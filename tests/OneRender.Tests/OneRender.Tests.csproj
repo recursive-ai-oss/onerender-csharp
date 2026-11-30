@@ -6,6 +6,11 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+    <!-- The zero-byte tests count managed allocation on the test thread. With tiered compilation, a loop method that is still
+         tier-0 gets an on-stack-replacement compile on whichever thread runs it, and that compile allocates a few KB. Under the
+         parallel suite it lands inside a measured window now and then. Fully optimized code from the first call, as under
+         NativeAOT, leaves the runtime nothing to compile later. -->
+    <TieredCompilation>false</TieredCompilation>
   </PropertyGroup>
 
   <ItemGroup>
