@@ -7,7 +7,7 @@ namespace OneRender.Interaction;
 /// <summary>Why an element received focus. It decides <c>:focus-visible</c> (Selectors 4 §11, HTML §6.6.4).</summary>
 public enum FocusReason : byte
 {
-    /// <summary>A script (the host calling <see cref="InteractivePage.Focus"/>). The element shows focus unless the last user input was a pointer and the previously focused element did not show it.</summary>
+    /// <summary>A script (the host calling <see cref="InteractivePage.Focus(Node, FocusReason, bool, CancellationToken)"/>). The element shows focus unless the last user input was a pointer and the previously focused element did not show it.</summary>
     Script = 0,
 
     /// <summary>A pointer press. Only text-entry controls and editing hosts then match <c>:focus-visible</c>.</summary>

@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `InteractivePage.Focus(MutableNode, ...)` and `FocusedMutableNode`: focus an element of the mutable document the page follows, with the same steps and events as `Focus(Node, ...)`. Pending edits are shown first, so an element inserted in the same transaction can be focused. The null node clears focus; an unattached element or one of another document returns `InputOutcome.None`.
+
 ### Fixed
 
 - The page's style rules and `style` attributes now style the shapes of an inline `<svg>`. Before, only presentation attributes reached them. Selectors (class, id, type, descendant, `:hover` on an ancestor), `fill`, `stroke`, `opacity`, `display`, `visibility` and the other presentation properties follow SVG 2 section 6: author rules and the `style` attribute beat presentation attributes, which beat inherited values, including `fill`, `color` and `font-*` passed down from HTML ancestors. A class, state or attribute change on a shape repaints it in place on an `InteractivePage`, including one that follows a mutable document. `.Pdf` gets the colours too, since it draws the same display item.

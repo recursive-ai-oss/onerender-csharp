@@ -39,7 +39,7 @@ public sealed partial class InteractivePage
     /// <summary>Removes focus from the focused element (<c>blur()</c>).</summary>
     /// <param name="cancellationToken">Cancels a restyle that follows.</param>
     /// <returns>What happened.</returns>
-    public InputOutcome Blur(CancellationToken cancellationToken = default) => Focus(default, FocusReason.Script, false, cancellationToken);
+    public InputOutcome Blur(CancellationToken cancellationToken = default) => Focus(default(Node), FocusReason.Script, false, cancellationToken);
 
     /// <summary>
     /// Moves focus along the sequential focus navigation order (HTML §6.6.5): elements with a positive <c>tabindex</c> in ascending order,
