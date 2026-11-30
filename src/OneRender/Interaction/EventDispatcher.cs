@@ -63,11 +63,17 @@ public sealed class EventDispatcher
     }
 
     private Document _document;
-    private int _pathCount;
     private Listeners?[] _byNode = new Listeners?[16];
     private Listeners? _window;
-    private EventTarget[] _pathBuffer = new EventTarget[32];
+    // One path buffer per nesting level: a listener may dispatch another event (a focus change, a layout flush that fires hover events),
+    // and that dispatch must not overwrite the path of the event still running.
+    private EventTarget[][] _paths = new EventTarget[4][];
+    private int[] _pathCounts = new int[4];
+    private DomEvent?[] _running = new DomEvent?[4];
     private int _depth;
+
+    /// <summary>How many dispatches are running now (0 outside any listener).</summary>
+    internal int Depth => _depth;
 
     /// <summary>Creates a dispatcher for one document.</summary>
     /// <param name="document">The document whose nodes are targets.</param>
@@ -201,10 +207,19 @@ public sealed class EventDispatcher
         CheckTarget(target);
         e.ClearFlagsAfterDispatch();
         e.Target = target;
-        int count = BuildPath(target, e.Type);
-        EventTarget[] path = _pathBuffer;
+        int level = _depth;
+        if (level == _paths.Length)
+        {
+            Array.Resize(ref _paths, level * 2);
+            Array.Resize(ref _pathCounts, level * 2);
+            Array.Resize(ref _running, level * 2);
+        }
+
+        int count = BuildPath(target, e.Type, level);
+        EventTarget[] path = _paths[level]!;
         e.SetPath(path, count);
-        _pathCount = count;
+        _pathCounts[level] = count;
+        _running[level] = e;
         e.IsDispatching = true;
         _depth++;
         try
@@ -239,6 +254,7 @@ public sealed class EventDispatcher
         finally
         {
             _depth--;
+            _running[level] = null;
             e.IsDispatching = false;
             e.Phase = EventPhase.None;
             e.CurrentTarget = default;
@@ -252,6 +268,11 @@ public sealed class EventDispatcher
     // DOM §2.10 "inner invoke": the listeners that exist now are visited; removed ones are skipped, added ones lie beyond the snapshot.
     private void Invoke(EventTarget target, DomEvent e, bool capturing)
     {
+        if (target.IsNull)
+        {
+            return;
+        }
+
         Listeners? list = Find(target);
         if (list is null || list.Count == 0)
         {
@@ -329,10 +350,11 @@ public sealed class EventDispatcher
     }
 
     // Walks parents without recursion. Past the cap the middle of the chain is dropped so the document and window stay on the path.
-    private int BuildPath(EventTarget target, string type)
+    private int BuildPath(EventTarget target, string type, int level)
     {
         int n = 0;
-        Add(ref n, target);
+        _paths[level] ??= new EventTarget[32];
+        Add(ref n, target, level);
         if (target.IsWindow)
         {
             return n;
@@ -345,14 +367,14 @@ public sealed class EventDispatcher
             {
                 if (p.Kind == NodeKind.Document)
                 {
-                    Add(ref n, EventTarget.Of(p));
+                    Add(ref n, EventTarget.Of(p), level);
                     reachedDocument = true;
                     break;
                 }
 
                 if (n < MaxPathLength - 2)
                 {
-                    Add(ref n, EventTarget.Of(p));
+                    Add(ref n, EventTarget.Of(p), level);
                 }
             }
         }
@@ -360,20 +382,22 @@ public sealed class EventDispatcher
         // DOM §2.9 get the parent of a Document: the window, except for load events.
         if (reachedDocument && !string.Equals(type, "load", StringComparison.Ordinal))
         {
-            Add(ref n, EventTarget.Window);
+            Add(ref n, EventTarget.Window, level);
         }
 
         return n;
     }
 
-    private void Add(ref int n, EventTarget t)
+    private void Add(ref int n, EventTarget t, int level)
     {
-        if (n == _pathBuffer.Length)
+        EventTarget[] buffer = _paths[level]!;
+        if (n == buffer.Length)
         {
-            Array.Resize(ref _pathBuffer, Math.Min(MaxPathLength, _pathBuffer.Length * 2));
+            Array.Resize(ref buffer, Math.Min(MaxPathLength, buffer.Length * 2));
+            _paths[level] = buffer;
         }
 
-        _pathBuffer[n++] = t;
+        buffer[n++] = t;
     }
 
     private void CheckTarget(EventTarget target)
@@ -470,20 +494,36 @@ public sealed class EventDispatcher
             }
         }
 
-        for (int i = 0; i < _pathCount && _depth > 0; i++)
+        // Events being dispatched keep their paths, targets and current targets as identities of the new numbering; a node that left the
+        // document is skipped by Invoke.
+        for (int level = 0; level < _depth; level++)
         {
-            EventTarget t = _pathBuffer[i];
-            if (t.IsWindow || t.IsNull)
+            EventTarget[] path = _paths[level]!;
+            for (int i = 0; i < _pathCounts[level]; i++)
             {
-                continue;
+                path[i] = Retarget(path[i], document, oldToNew);
             }
 
-            int idx = t.Node.Index;
-            int n = idx < oldToNew.Length ? oldToNew[idx] : -1;
-            _pathBuffer[i] = n >= 0 ? EventTarget.Of(document.GetNode(n)) : EventTarget.Of(default);
+            if (_running[level] is { } running)
+            {
+                running.Target = Retarget(running.Target, document, oldToNew);
+                running.CurrentTarget = Retarget(running.CurrentTarget, document, oldToNew);
+            }
         }
 
         _document = document;
+    }
+
+    private static EventTarget Retarget(EventTarget t, Document document, ReadOnlySpan<int> oldToNew)
+    {
+        if (t.IsWindow || t.IsNull)
+        {
+            return t;
+        }
+
+        int idx = t.Node.Index;
+        int n = idx < oldToNew.Length ? oldToNew[idx] : -1;
+        return n >= 0 ? EventTarget.Of(document.GetNode(n)) : EventTarget.Of(default);
     }
 
     /// <summary>Gives a node that was inserted again the listeners it had when it left.</summary>

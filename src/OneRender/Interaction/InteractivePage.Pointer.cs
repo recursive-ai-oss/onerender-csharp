@@ -227,6 +227,9 @@ public sealed partial class InteractivePage
             outcome |= InputOutcome.DefaultPrevented;
         }
 
+        // A listener may have committed edits, which renumbers the page's nodes.
+        target = Renode(target);
+
         // Default action of mousedown (HTML §6.6): focus the nearest focusable ancestor, or take focus away.
         if (button == 0 && !mouseCanceled)
         {
@@ -253,6 +256,10 @@ public sealed partial class InteractivePage
         Node down = _downTarget[button];
         _downTarget[button] = default;
 
+        // A listener of the pointer events may have committed edits, which renumbers the page's nodes.
+        target = Renode(target);
+        down = Renode(down);
+
         // Click goes to the nearest common inclusive ancestor of the press and release targets (UI Events, click).
         if (!down.IsNull)
         {
@@ -264,6 +271,7 @@ public sealed partial class InteractivePage
                     FirePointerClick(clickTarget, in p, _clickCount, ref outcome);
                     if (_clickCount == 2)
                     {
+                        clickTarget = Renode(clickTarget);
                         FireMouseOnly("dblclick", true, true, clickTarget, in p, 2, default);
                     }
                 }
