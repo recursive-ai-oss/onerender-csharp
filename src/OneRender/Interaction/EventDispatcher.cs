@@ -62,7 +62,8 @@ public sealed class EventDispatcher
         public bool Dirty;
     }
 
-    private readonly Document _document;
+    private Document _document;
+    private int _pathCount;
     private Listeners?[] _byNode = new Listeners?[16];
     private Listeners? _window;
     private EventTarget[] _pathBuffer = new EventTarget[32];
@@ -203,6 +204,7 @@ public sealed class EventDispatcher
         int count = BuildPath(target, e.Type);
         EventTarget[] path = _pathBuffer;
         e.SetPath(path, count);
+        _pathCount = count;
         e.IsDispatching = true;
         _depth++;
         try
@@ -439,5 +441,59 @@ public sealed class EventDispatcher
         Array.Clear(list.Items, w, list.Count - w);
         list.Count = w;
         list.Dirty = false;
+    }
+    // ------------------------------------------------------------------ a mutable document's snapshots renumber the nodes
+
+    /// <summary>
+    /// Moves to the next snapshot of a mutable document: each node's listeners follow it to its new index, those of nodes that are not in the
+    /// new document are parked under the node's identity, and an event being dispatched keeps its path (nodes that left are skipped).
+    /// </summary>
+    internal void Rebind(Document document, ReadOnlySpan<int> oldToNew, Func<int, ulong> keyOfOld, Dictionary<ulong, object> parked)
+    {
+        Listeners?[] old = _byNode;
+        _byNode = new Listeners?[Math.Max(16, document.NodeCount)];
+        for (int i = 0; i < old.Length; i++)
+        {
+            if (old[i] is not { } l)
+            {
+                continue;
+            }
+
+            int n = i < oldToNew.Length ? oldToNew[i] : -1;
+            if (n >= 0)
+            {
+                _byNode[n] = l;
+            }
+            else if (l.Count > 0)
+            {
+                parked[keyOfOld(i)] = l;
+            }
+        }
+
+        for (int i = 0; i < _pathCount && _depth > 0; i++)
+        {
+            EventTarget t = _pathBuffer[i];
+            if (t.IsWindow || t.IsNull)
+            {
+                continue;
+            }
+
+            int idx = t.Node.Index;
+            int n = idx < oldToNew.Length ? oldToNew[idx] : -1;
+            _pathBuffer[i] = n >= 0 ? EventTarget.Of(document.GetNode(n)) : EventTarget.Of(default);
+        }
+
+        _document = document;
+    }
+
+    /// <summary>Gives a node that was inserted again the listeners it had when it left.</summary>
+    internal void Restore(int index, object listeners)
+    {
+        if (index >= _byNode.Length)
+        {
+            Array.Resize(ref _byNode, Math.Max(index + 1, _byNode.Length * 2));
+        }
+
+        _byNode[index] ??= (Listeners)listeners;
     }
 }

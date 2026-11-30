@@ -125,6 +125,55 @@ internal sealed partial class AnimationController : IStyleHolder
     /// <summary>The earliest time, in the host's units, at which a live element next needs a tick; the host may sleep until then. NaN when nothing is live.</summary>
     public bool HasLiveEffects => _active.Count > 0;
 
+    // ------------------------------------------------------------------------------------------------------------ identity change
+
+    /// <summary>
+    /// After the document was replaced by a snapshot with other node indices (a mutable document): effects follow their elements to
+    /// the new indices, and those of elements that are gone, and queued events for them, are dropped.
+    /// </summary>
+    internal void RemapKeys(ReadOnlySpan<int> oldToNew)
+    {
+        if (_effects.Count > 0)
+        {
+            var all = new ElementEffects[_effects.Count];
+            _effects.Values.CopyTo(all, 0);
+            _effects.Clear();
+            foreach (ElementEffects e in all)
+            {
+                int n = e.Key >= 0 ? (e.Key < oldToNew.Length ? oldToNew[e.Key] : -1) : e.Key;
+                if (n == -1 && e.Key >= 0)
+                {
+                    _active.Remove(e);
+                    _pendingRemoval.Remove(e);
+                    continue;
+                }
+
+                e.Key = n;
+                _effects[n] = e;
+            }
+        }
+
+        int w = 0;
+        for (int i = 0; i < _eventCount; i++)
+        {
+            PendingMotionEvent ev = _events[i];
+            if (ev.Key >= 0)
+            {
+                int n = ev.Key < oldToNew.Length ? oldToNew[ev.Key] : -1;
+                if (n < 0)
+                {
+                    continue;
+                }
+
+                ev.Key = n;
+            }
+
+            _events[w++] = ev;
+        }
+
+        _eventCount = w;
+    }
+
     // ------------------------------------------------------------------------------------------------------------ identity
 
     // An element is identified across rebuilds by the index of its source node, or, for a builder tree, by its position.

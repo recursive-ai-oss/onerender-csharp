@@ -1,0 +1,466 @@
+using OneRender.Style;
+using OneRender.Tree;
+using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Mutation;
+
+namespace OneRender;
+
+public sealed partial class HtmlPage
+{
+    // Why the last mutation was not applied in place (null when it was); read by tests and diagnostics.
+    internal string? MutationFallbackReason { get; private set; }
+
+    // Attributes the engine reads only through the cascade; any other attribute (value, src, colspan, type...) is read when boxes are made.
+    private static bool AttributeIsStyleOnly(string name) =>
+        name is "class" or "id" or "style" or "title" or "hidden" or "disabled" or "tabindex" or "inert" or "href" or "role" or "lang"
+        || name.StartsWith("data-", StringComparison.Ordinal) || name.StartsWith("aria-", StringComparison.Ordinal);
+
+    private bool _scannedGenerated;
+    private bool _generatedPseudoRules;
+    private System.Collections.Generic.IReadOnlyList<StyleSheetInfo>? _generatedScan;
+
+    // Whether an author sheet has rules for ::before, ::after or ::marker: then whether those boxes exist depends on the cascade.
+    private bool HasGeneratedPseudoRules(DocumentStyles styles)
+    {
+        if (!_scannedGenerated || !ReferenceEquals(_generatedScan, styles.Sheets))
+        {
+            _scannedGenerated = true;
+            _generatedScan = styles.Sheets;
+            _generatedPseudoRules = false;
+            foreach (StyleSheetInfo info in styles.Sheets)
+            {
+                string t = info.Sheet.Text;
+                if (info.Origin == StyleOrigin.Author && (t.Contains("before", StringComparison.OrdinalIgnoreCase) || t.Contains("after", StringComparison.OrdinalIgnoreCase)
+                    || t.Contains("marker", StringComparison.OrdinalIgnoreCase) || t.Contains("counter", StringComparison.OrdinalIgnoreCase)))
+                {
+                    _generatedPseudoRules = true;
+                    break;
+                }
+            }
+        }
+
+        return _generatedPseudoRules;
+    }
+
+    /// <summary>
+    /// Moves the page from one snapshot of a mutable document to the next without building it again: the styled tree follows the change
+    /// set (removed nodes go, moved nodes move, inserted elements are built where they belong, text is replaced), the changed elements are
+    /// restyled, and boxes and layout are patched. The page is always left on the new snapshot's node numbering.
+    /// </summary>
+    /// <returns>False when the change reaches something that is only built as a whole (a control's content, generated content that the change
+    /// can create or drop, a display that came or went); the page is then stale and the caller builds a new one with <see cref="Rebuild"/>.</returns>
+    internal MutationResult TryApplyMutation(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, ReadOnlySpan<int> oldToNew, DocumentStyles oldView, StyleSource styles,
+        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, CancellationToken cancellationToken)
+    {
+        bool ok = ApplyMutation(changes, from, to, oldToNew, oldView, styles, restyled, pseudoMayDiffer, now, cancellationToken);
+        return new MutationResult(ok, ok ? null : MutationFallbackReason);
+    }
+
+    /// <summary>Whether a mutation was applied in place, and why not when it was not.</summary>
+    internal readonly record struct MutationResult(bool Applied, string? Reason);
+
+    /// <summary>Gives the page the new snapshot's node numbering without changing what it shows, before it is built again.</summary>
+    internal void PrepareForRebuild(WorkingSnapshot to, ReadOnlySpan<int> oldToNew)
+    {
+        Styled.RemapSource(to.Document, oldToNew, to.Document.NodeCount);
+        Document = to.Document;
+        Motion?.RemapKeys(oldToNew);
+    }
+
+    private bool ApplyMutation(DocumentChanges changes, WorkingSnapshot from, WorkingSnapshot to, ReadOnlySpan<int> oldToNew, DocumentStyles oldView, StyleSource styles,
+        ReadOnlySpan<int> restyled, IReadOnlyList<int>? pseudoMayDiffer, double now, CancellationToken cancellationToken)
+    {
+        StyledTree st = Styled;
+        Document doc = to.Document;
+        MutationFallbackReason = null;
+
+        // The styled nodes of what leaves or moves are found by the old numbering, before it changes.
+        var removedStyled = new List<int>(changes.Removed.Count);
+        foreach (RemovedNode r in changes.Removed)
+        {
+            StyledNode sn = from.Contains(r.Node) ? st.FindBySource(from.ToNode(r.Node).Index) : default;
+            if (!sn.IsNull)
+            {
+                removedStyled.Add(sn.Index);
+            }
+        }
+
+        int[] movedStyled = changes.Moved.Count == 0 ? [] : new int[changes.Moved.Count];
+        for (int i = 0; i < movedStyled.Length; i++)
+        {
+            MutableNode m = changes.Moved[i].Node;
+            Node old = from.ToNode(m);
+            movedStyled[i] = old.IsNull ? -1 : st.FindBySource(old.Index).IsNull ? -1 : st.FindBySource(old.Index).Index;
+            if (movedStyled[i] < 0 && old.Kind == NodeKind.Text)
+            {
+                movedStyled[i] = TextStyledOf(st, old.Index);
+            }
+        }
+
+        // Text nodes that were changed are found by the old numbering too (text is not renumbered by a text change, but the nodes around moved).
+        var textStyled = new List<(int Styled, MutableNode Node)>(changes.Text.Count);
+        foreach (TextChange t in changes.Text)
+        {
+            Node old = from.ToNode(t.Node);
+            textStyled.Add((old.IsNull ? -1 : TextStyledOf(st, old.Index), t.Node));
+        }
+
+        st.RemapSource(doc, oldToNew, doc.NodeCount);
+        Document = doc;
+        Motion?.RemapKeys(oldToNew);
+        if (_updater is null || _front is null)
+        {
+            return Fail("no incremental pipeline");
+        }
+
+        if (_front.UsesCounters)
+        {
+            return Fail("counters");
+        }
+
+        StyledNode root = st.Root;
+        if (root.IsNull || doc.DocumentElement.IsNull || st.SourceIndexOf(root.Index) != doc.DocumentElement.Index)
+        {
+            return Fail("root element");
+        }
+
+        // Attributes the boxes read when they are made, not only the cascade, build the page again.
+        foreach (AttributeChange a in changes.Attributes)
+        {
+            Node el = to.ToNode(a.Element);
+            if (el.IsNull || st.FindBySource(el.Index).IsNull)
+            {
+                continue;
+            }
+
+            foreach (AttributeDelta d in a.Deltas)
+            {
+                if (!AttributeIsStyleOnly(d.LocalName))
+                {
+                    return Fail("attribute " + d.LocalName);
+                }
+            }
+        }
+
+        // Whether a ::before, ::after or ::marker box exists is fixed when the boxes are made, so an element whose cascade moved and that
+        // has or had one is built again.
+        if (HasGeneratedPseudoRules(oldView))
+        {
+            foreach (int index in pseudoMayDiffer ?? [.. restyled.ToArray()])
+            {
+                Node el = doc.GetNode(index);
+                if (!el.IsElement || st.FindBySource(index).IsNull)
+                {
+                    continue;
+                }
+
+                Node old = from.ToNode(to.ToMutable(el));
+                if (PseudoExists(styles, el) || (!old.IsNull && PseudoExists(new StyleSource(oldView), old)))
+                {
+                    return Fail("generated content");
+                }
+            }
+        }
+
+        _front.CurrentStyles = styles;
+        if (styles.HasInteractivePseudoElementRules)
+        {
+            _front.MarkRangePartsDirty();
+        }
+
+        foreach (int r in removedStyled)
+        {
+            if (SubtreeHasSideState(st, r))
+            {
+                return Fail("removed content with table or fieldset state");
+            }
+
+            if (st.ParentOf(r) >= 0)
+            {
+                st.Remove(st.Make(r));
+            }
+        }
+
+        // Inserted and moved nodes are placed from the end of the document backwards, so the node after each (its anchor) is already there.
+        var insertedRoot = new HashSet<int>();
+        foreach (InsertedNode ins in changes.Inserted)
+        {
+            Node n = to.ToNode(ins.Node);
+            if (!n.IsNull)
+            {
+                insertedRoot.Add(n.Index);
+            }
+        }
+
+        var ops = new List<(int NewIndex, int Styled)>(insertedRoot.Count + changes.Moved.Count);
+        foreach (int i in insertedRoot)
+        {
+            ops.Add((i, -1));
+        }
+
+        for (int i = 0; i < movedStyled.Length; i++)
+        {
+            Node n = to.ToNode(changes.Moved[i].Node);
+            if (n.IsNull)
+            {
+                continue;
+            }
+
+            if (InsideInserted(n, insertedRoot))
+            {
+                // Built again with the inserted subtree it moved into.
+                if (movedStyled[i] >= 0 && st.ParentOf(movedStyled[i]) >= 0 && !SubtreeHasSideState(st, movedStyled[i]))
+                {
+                    st.Remove(st.Make(movedStyled[i]));
+                }
+                else if (movedStyled[i] >= 0 && st.ParentOf(movedStyled[i]) >= 0)
+                {
+                    return Fail("moved content with table or fieldset state");
+                }
+
+                continue;
+            }
+
+            ops.Add((n.Index, movedStyled[i]));
+        }
+
+        ops.Sort(static (a, b) => b.NewIndex.CompareTo(a.NewIndex));
+        DocumentStyles view = styles.ToSnapshot();
+        foreach ((int newIndex, int existing) in ops)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Node n = doc.GetNode(newIndex);
+            if (!PlaceNode(st, view, n, existing, cancellationToken))
+            {
+                return false;
+            }
+        }
+
+        // Changed characters.
+        foreach ((int styled, MutableNode m) in textStyled)
+        {
+            Node n = to.ToNode(m);
+            if (n.IsNull || n.Kind != NodeKind.Text)
+            {
+                continue;
+            }
+
+            ReadOnlySpan<char> data = n.Data;
+            if (styled >= 0 && st.ParentOf(styled) >= 0)
+            {
+                if (data.IsEmpty)
+                {
+                    st.Remove(st.Make(styled));
+                }
+                else
+                {
+                    st.SetText(st.Make(styled), data);
+                }
+            }
+            else if (!data.IsEmpty && TextStyledOf(st, n.Index) < 0 && !insertedRoot.Contains(n.Index) && !InsideInserted(n, insertedRoot))
+            {
+                if (!PlaceNode(st, view, n, -1, cancellationToken))
+                {
+                    return false;
+                }
+            }
+        }
+
+        foreach (int index in restyled)
+        {
+            StyledNode sn = st.FindBySource(index);
+            if (!sn.IsNull && st.KindOf(sn.Index) == (byte)StyledNodeKind.Element)
+            {
+                st.MarkStyleDirty(sn.Index);
+            }
+        }
+
+        _updater.Restyle();
+        if (Motion is { } motion && motion.RecalcPending(st, now, styles))
+        {
+            _updater.InvalidateBoxes();
+        }
+
+        // A display that came or went changes which nodes exist; the nodes are built again.
+        for (int k = 0; k < st.PendingCount; k++)
+        {
+            NodeChanges kinds = st.PendingKinds(k);
+            if ((kinds & NodeChanges.Style) == 0 || (kinds & (NodeChanges.Added | NodeChanges.Removed)) != 0)
+            {
+                continue;
+            }
+
+            int node = st.PendingNode(k);
+            DisplayType before = st.Styles[st.OldStyleOf(node)].Display, after = st.Styles[st.StyleOf(node)].Display;
+            if (before.IsNone != after.IsNone || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents)
+            {
+                return Fail("display changed");
+            }
+        }
+
+        _updater.UpdateBoxesAndLayout(cancellationToken);
+        return true;
+    }
+
+    private bool Fail(string reason)
+    {
+        MutationFallbackReason = reason;
+        return false;
+    }
+
+    private static int TextStyledOf(StyledTree st, int sourceIndex)
+    {
+        StyledNode n = st.FindBySource(sourceIndex);
+        return !n.IsNull && st.KindOf(n.Index) == (byte)StyledNodeKind.Text ? n.Index : -1;
+    }
+
+    private static bool PseudoExists(StyleSource styles, Node element) =>
+        styles.GetPseudoStyle(element, PseudoElementKind.Before) is not null || styles.GetPseudoStyle(element, PseudoElementKind.After) is not null
+        || styles.GetPseudoStyle(element, PseudoElementKind.Marker) is not null;
+
+    private static bool InsideInserted(Node node, HashSet<int> insertedRoots)
+    {
+        if (insertedRoots.Count == 0)
+        {
+            return false;
+        }
+
+        for (Node a = node.Parent; !a.IsNull; a = a.Parent)
+        {
+            if (insertedRoots.Contains(a.Index))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool SubtreeHasSideState(StyledTree st, int root)
+    {
+        var stack = new Stack<int>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            int n = stack.Pop();
+            if (_front!.HasSideState(n))
+            {
+                return true;
+            }
+
+            for (int c = st.FirstChildOf(n); c >= 0; c = st.NextSiblingOf(c))
+            {
+                stack.Push(c);
+            }
+        }
+
+        return false;
+    }
+
+    // Puts the styled node of a document node where the document has it: builds an element or text that is new (existing < 0), or moves
+    // the one it had. Returns false when the page has to be built again.
+    private bool PlaceNode(StyledTree st, DocumentStyles view, Node node, int existing, CancellationToken ct)
+    {
+        if (node.Kind != NodeKind.Element && node.Kind != NodeKind.Text)
+        {
+            return true;
+        }
+
+        Node parent = node.Parent;
+        StyledNode parentStyled = parent.IsNull ? default : st.FindBySource(parent.Index);
+        if (parentStyled.IsNull || st.KindOf(parentStyled.Index) != (byte)StyledNodeKind.Element)
+        {
+            // The parent has no styled node: it is inside content that is not shown (display: none) or built specially (a control's content).
+            for (Node a = parent; !a.IsNull; a = a.Parent)
+            {
+                StyledNode s = st.FindBySource(a.Index);
+                if (!s.IsNull)
+                {
+                    if (_front!.ChildPlacement(s.Index, a) != 0 && a.IsElement && !st.Styles[st.StyleOf(s.Index)].Display.IsNone)
+                    {
+                        return Fail("content of " + a.LocalName);
+                    }
+
+                    break;
+                }
+            }
+
+            if (existing >= 0 && st.ParentOf(existing) >= 0)
+            {
+                st.Remove(st.Make(existing));
+            }
+
+            return true;
+        }
+
+        int placement = _front!.ChildPlacement(parentStyled.Index, parent);
+        if (placement < 0)
+        {
+            return Fail("content of " + parent.LocalName);
+        }
+
+        if (placement == 0)
+        {
+            if (existing >= 0 && st.ParentOf(existing) >= 0)
+            {
+                st.Remove(st.Make(existing));
+            }
+
+            return true;
+        }
+
+        int before = -1;
+        for (Node s = node.NextSibling; !s.IsNull && before < 0; s = s.NextSibling)
+        {
+            StyledNode sn = st.FindBySource(s.Index);
+            if (!sn.IsNull && st.ParentOf(sn.Index) == parentStyled.Index)
+            {
+                before = sn.Index;
+            }
+        }
+
+        if (before < 0)
+        {
+            int last = st.LastChildOf(parentStyled.Index);
+            if (last >= 0 && st.KindOf(last) == (byte)StyledNodeKind.After)
+            {
+                before = last;
+            }
+        }
+
+        int idx = existing;
+        if (idx < 0 || st.ParentOf(idx) < 0 && idx != 0)
+        {
+            idx = -1;
+        }
+
+        if (idx >= 0)
+        {
+            st.Move(st.Make(idx), parentStyled, st.Make(before));
+            return true;
+        }
+
+        if (node.Kind == NodeKind.Text)
+        {
+            ReadOnlySpan<char> data = node.Data;
+            if (data.IsEmpty)
+            {
+                return true;
+            }
+
+            idx = st.AppendText(parentStyled.Index, data, node.Index);
+        }
+        else
+        {
+            idx = _front.BuildSubtree(view, node, parentStyled.Index, ct);
+        }
+
+        if (idx >= 0 && before >= 0)
+        {
+            st.Move(st.Make(idx), parentStyled, st.Make(before));
+        }
+
+        return true;
+    }
+}

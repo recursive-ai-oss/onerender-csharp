@@ -74,7 +74,14 @@ public sealed partial class InteractivePage
     }
 
     /// <summary>The current page. It is replaced when a state change restyles the whole document, so read it again after an input reports <see cref="InputOutcome.Relaid"/>.</summary>
-    public HtmlPage Page => _page;
+    public HtmlPage Page
+    {
+        get
+        {
+            FlushPending();
+            return _page;
+        }
+    }
 
     /// <summary>Counts the times the page was restyled and laid out again; starts at 0.</summary>
     public int Generation => _generation;
@@ -83,10 +90,24 @@ public sealed partial class InteractivePage
     public EventDispatcher Events => _events;
 
     /// <summary>The hit tester for the current page.</summary>
-    public HitTester Hits => _hits;
+    public HitTester Hits
+    {
+        get
+        {
+            FlushPending();
+            return _hits;
+        }
+    }
 
     /// <summary>CSSOM View queries for the current page.</summary>
-    public LayoutQueries Layout => _queries;
+    public LayoutQueries Layout
+    {
+        get
+        {
+            FlushPending();
+            return _queries;
+        }
+    }
 
     /// <summary>The scroll positions (shared with <see cref="Page"/>, and kept when it is replaced).</summary>
     public ScrollState Scroll => _page.Scroll;
@@ -120,7 +141,11 @@ public sealed partial class InteractivePage
     /// <param name="x">Viewport x in CSS px.</param>
     /// <param name="y">Viewport y in CSS px.</param>
     /// <returns>The element, or the null node when the point is outside the viewport.</returns>
-    public Node ElementFromPoint(double x, double y) => _hits.HitTest(x, y, out HitResult r) ? r.Node : default;
+    public Node ElementFromPoint(double x, double y)
+    {
+        FlushPending();
+        return _hits.HitTest(x, y, out HitResult r) ? r.Node : default;
+    }
 
     /// <summary>All elements at a viewport point, topmost first (<c>document.elementsFromPoint</c>).</summary>
     /// <param name="x">Viewport x in CSS px.</param>

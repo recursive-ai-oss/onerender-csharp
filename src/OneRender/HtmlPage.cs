@@ -114,7 +114,7 @@ public sealed partial class HtmlPage
     }
 
     /// <summary>The parsed document.</summary>
-    public Document Document { get; }
+    public Document Document { get; internal set; }
 
     // What the user changed in the form controls; carried to every page built for the same document.
     internal Forms.FormState Form { get; private set; } = new();

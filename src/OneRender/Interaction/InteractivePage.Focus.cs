@@ -26,6 +26,7 @@ public sealed partial class InteractivePage
     /// <exception cref="OperationCanceledException">Cancelled while restyling.</exception>
     public InputOutcome Focus(Node element, FocusReason reason = FocusReason.Script, bool scrollIntoView = true, CancellationToken cancellationToken = default)
     {
+        FlushPending();
         if (!element.IsNull && (!ReferenceEquals(element.Document, _page.Document) || !FocusRules.IsFocusable(element, _page.Styled)))
         {
             return InputOutcome.None;
@@ -49,6 +50,7 @@ public sealed partial class InteractivePage
     /// <returns>What happened.</returns>
     public InputOutcome MoveFocus(bool forward, CancellationToken cancellationToken = default)
     {
+        FlushPending();
         _lastInputWasPointer = false;
         Node from = _focused.IsNull ? _navigationStart : _focused;
         Node next = NextTabStop(from, forward);

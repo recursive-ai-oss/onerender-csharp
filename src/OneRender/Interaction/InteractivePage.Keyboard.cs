@@ -15,6 +15,7 @@ public sealed partial class InteractivePage
     /// <returns>What happened.</returns>
     public InputOutcome HandleKey(in KeyInput input, CancellationToken cancellationToken = default)
     {
+        FlushPending();
         _lastTime = input.Time;
         _lastInputWasPointer = false;
         Node target = _focused;
