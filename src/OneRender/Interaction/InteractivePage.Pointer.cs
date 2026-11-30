@@ -98,6 +98,19 @@ public sealed partial class InteractivePage
         }
 
         outcome |= SetHovered(target, in input);
+        Node current = Renode(target);
+        if (!current.Equals(target))
+        {
+            // A boundary listener committed: the hit belongs to the earlier numbering, so its fragment is no longer meaningful.
+            target = current;
+            hitFragment = -1;
+            if (target.IsNull)
+            {
+                // The element under the pointer left the document; the next move hits whatever is there now.
+                return outcome | FlushStates(cancellationToken);
+            }
+        }
+
         if (!_dragRange.IsNull)
         {
             outcome |= ContinueRangeDrag(in input, cancellationToken);
@@ -153,23 +166,42 @@ public sealed partial class InteractivePage
             b--;
         }
 
+        // The pointer is over the new element from the start of the run, so a layout query in a listener that re-checks what is under
+        // the pointer finds nothing to change and does not start a second run. RemapState keeps _hovered current across a commit.
+        _hovered = next;
+        MarkDirty();
+        // A listener in this run may commit edits (a tooltip opened on mouseenter), which renumbers the page. The chains and the related
+        // nodes were taken from the earlier numbering, so each is looked up again before use; nodes that left the document are skipped.
         if (!old.IsNull)
         {
-            FirePair("pointerout", "mouseout", true, true, old, in p, 0, next, suppressible: false);
+            Node target = Renode(old);
+            if (!target.IsNull)
+            {
+                FirePair("pointerout", "mouseout", true, true, target, in p, 0, Renode(next), suppressible: false);
+            }
+
             for (int i = 0; i < a; i++)
             {
-                FirePair("pointerleave", "mouseleave", false, false, _chainOld[i], in p, 0, next, suppressible: false);
+                Node leaving = Renode(_chainOld[i]);
+                if (!leaving.IsNull)
+                {
+                    FirePair("pointerleave", "mouseleave", false, false, leaving, in p, 0, Renode(next), suppressible: false);
+                }
             }
         }
 
-        _hovered = next;
-        MarkDirty();
+        next = Renode(next);
+        old = Renode(old);
         if (!next.IsNull)
         {
             FirePair("pointerover", "mouseover", true, true, next, in p, 0, old, suppressible: false);
             for (int i = b - 1; i >= 0; i--)
             {
-                FirePair("pointerenter", "mouseenter", false, false, _chainNew[i], in p, 0, old, suppressible: false);
+                Node entering = Renode(_chainNew[i]);
+                if (!entering.IsNull)
+                {
+                    FirePair("pointerenter", "mouseenter", false, false, entering, in p, 0, Renode(old), suppressible: false);
+                }
             }
         }
 

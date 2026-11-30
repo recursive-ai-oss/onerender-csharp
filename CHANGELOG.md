@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- A pointer move whose `mouseenter`, `mouseover`, `mouseleave` or `mouseout` listener commits edits to the mutable page (for example, one that opens a tooltip) no longer fails with "The target belongs to another document." The rest of the enter and leave events go to the same elements in the page as it is now, elements the listener removed are skipped, and the hovered element ends up in the current page.
+
 ## [1.5.0-preview.5] - 2026-11-30
 
 A preview: it depends on RecursiveAI.OneHtml 1.7.0-preview.3.
