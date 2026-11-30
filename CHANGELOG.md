@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.5.0-preview.4] - 2026-11-30
+
+A preview: it depends on RecursiveAI.OneHtml 1.7.0-preview.2.
+
 ### Added
 
 - Scrollbars. Scroll containers (`overflow: scroll`, or `auto` with content beyond the box) and the viewport get classic scrollbars: a gutter of 15 px (10 px thin) that takes room from the content box, and a track, arrow buttons and a thumb painted into the display list in Chrome's default look, light and dark. The thumb is a patched transform, so scrolling still needs no relayout and allocates nothing. `InteractivePage` handles presses on the buttons (a line), the track (a page towards the pointer) and the thumb (drag); a hit test over a bar answers the scroll container. New public enum `ScrollbarMode` (`Hidden`, `Classic`), `HtmlPageOptions.Scrollbars` (default Classic), `HtmlRenderOptions.Scrollbars` (default Hidden), `LayoutInput.Scrollbars` (default Hidden) and a `GeometryProbe.LayOut` overload that takes it. Paged output and PDF have none. `scrollbar-width` (`auto | thin | none`), `scrollbar-color` (`auto | <thumb> <track>`, inherited) and `scrollbar-gutter` (`auto | stable [both-edges]`), validated by `StyleValidation.Validator`. See `docs/layout-conventions.md`.
