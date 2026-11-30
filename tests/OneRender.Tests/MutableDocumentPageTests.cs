@@ -311,14 +311,11 @@ public class MutableDocumentPageTests
             p.OffsetWidth(tail);
         }
 
-        long a = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
+        TestSupport.Allocation.AssertZero(() =>
         {
             p.GetBoundingClientRect(tail);
             p.OffsetWidth(tail);
-        }
-
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - a);
+        }, "layout queries with no pending edit", warmup: 4, iterations: 100);
     }
 
     [Fact]

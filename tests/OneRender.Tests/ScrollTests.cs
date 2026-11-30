@@ -157,17 +157,17 @@ public class ScrollTests
             painter.PatchScroll(retained);
         }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        int patched = 0;
-        for (int i = 0; i < 200; i++)
+        int step = 0;
+        int missed = 0;
+        TestSupport.Allocation.AssertZero(() =>
         {
-            page.Scroll.SetOffset(s, 0, 100 + ((i * 37) % 5000));
-            patched += painter.PatchScroll(retained);
-        }
-
-        long after = GC.GetAllocatedBytesForCurrentThread();
-        Assert.Equal(0, after - before);
-        Assert.Equal(200, patched);
+            page.Scroll.SetOffset(s, 0, 100 + ((step++ * 37) % 5000));
+            if (painter.PatchScroll(retained) != 1)
+            {
+                missed++;
+            }
+        }, "scroll patching of a 1,000-box page", warmup: 4, iterations: 200);
+        Assert.Equal(0, missed);
         Assert.Equal(1, layout.Runs);
     }
 
@@ -328,14 +328,12 @@ public class ScrollTests
             painter.PatchScroll(retained);
         }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
+        int y = 0;
+        TestSupport.Allocation.AssertZero(() =>
         {
-            page.Scroll.SetViewportOffset(0, 70 + i);
+            page.Scroll.SetViewportOffset(0, 70 + (y++ % 100));
             painter.PatchScroll(retained);
-        }
-
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        }, "sticky patching", warmup: 4, iterations: 100);
         Assert.Equal(1, layout.Runs);
     }
 
