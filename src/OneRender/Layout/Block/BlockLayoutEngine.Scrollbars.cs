@@ -142,11 +142,20 @@ public sealed partial class BlockLayoutEngine
         }
 
         Insets border = _out.BorderOf(t.Frag);
-        Insets padding = _out.PaddingOf(t.Frag);
-        bool exceedsY = t.OvB > borderBoxHeight - t.BottomEdge + 0.001;
-        bool exceedsX = v.Direction == DirectionKind.Rtl
-            ? t.OvL < t.ContentLeft - 0.001
-            : t.OvR > t.W - border.Right - padding.Right - t.GutR + 0.001;
+        // Content that stays inside the padding box needs no bar, even when it reaches into the padding (a negative end margin lets a
+        // child's border edge sit there). A bar the box has now takes room, and content that fits only without that room would keep
+        // it alive for as long as it is there; a fresh layout, which starts without bars, would not have it. So when the content fits
+        // the scrollport the box has without its automatic bars (the padding box less the gutters `scrollbar-gutter: stable` keeps
+        // anyway), no automatic bar stays, and an incremental layout gives what a fresh one gives. Content that does not fit it keeps
+        // the bars it needs under the room they leave, as a fresh layout arrives at them one after the other.
+        ScrollbarBits.Gutters(in v, 0, out double stableL, out double stableR, out _);
+        bool rtl = v.Direction == DirectionKind.Rtl;
+        bool fitsWithoutBars = t.OvB <= borderBoxHeight - border.Bottom + 0.001
+            && (rtl ? t.OvL >= border.Left + stableL - 0.001 : t.OvR <= t.W - border.Right - stableR + 0.001);
+        bool exceedsY = !fitsWithoutBars && t.OvB > borderBoxHeight - border.Bottom - t.GutB + 0.001;
+        bool exceedsX = !fitsWithoutBars && (rtl
+            ? t.OvL < border.Left + t.GutL - 0.001
+            : t.OvR > t.W - border.Right - t.GutR + 0.001);
         SetBars(t.Box, ScrollbarBits.Desired(v.OverflowX, v.OverflowY, ScrollbarBits.Thickness(in v), exceedsY, exceedsX));
     }
 }

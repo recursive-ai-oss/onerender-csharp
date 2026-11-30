@@ -364,6 +364,16 @@ public sealed partial class BlockLayoutEngine
             cbw = Math.Max(0, cbb.Width - cbBorder.Horizontal);
             cbh = Math.Max(0, cbb.Height - cbBorder.Vertical);
             cbRtl = _boxes.Make(_out.BoxOf(a.Cb)).Values.Direction == DirectionKind.Rtl;
+            if (_sbOn)
+            {
+                // Overflow 3 §3: the scrollbars' gutters are not part of the area a scroll container's positioned children size against.
+                int cbBox = _out.BoxOf(a.Cb);
+                ScrollbarBits.GuttersOf(_boxes, cbBox, in _boxes.Make(cbBox).Values, out double gl, out double gr, out double gb);
+                cbx += gl;
+                cbw = Math.Max(0, cbw - gl - gr);
+                cbh = Math.Max(0, cbh - gb);
+            }
+
             if (a.HasGridArea)
             {
                 // Grid 2 §10.1: the containing block is the grid area; a missing line is the padding edge.

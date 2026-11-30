@@ -5,15 +5,15 @@ namespace OneRender.Layout;
 /// <summary>Whether layout gives scroll containers scrollbars.</summary>
 public enum ScrollbarMode : byte
 {
+    /// <summary>No scrollbars: nothing takes space and nothing is painted; boxes still scroll. Paged output and low-level layout (the default of a layout input) use this.</summary>
+    Hidden,
+
     /// <summary>
     /// Classic scrollbars, as a desktop browser shows them: a scroll container whose <c>overflow</c> is <c>scroll</c>, or <c>auto</c> with content
     /// beyond its box, keeps a gutter of 15 px (10 px for <c>scrollbar-width: thin</c>) between its border and its content, and the display list
     /// paints a track and a thumb there. The viewport has one too when the document is taller or wider than it.
     /// </summary>
     Classic,
-
-    /// <summary>No scrollbars: nothing takes space and nothing is painted; boxes still scroll. Paged output and low-level layout use this.</summary>
-    Hidden,
 }
 
 /// <summary>The scrollbars a box has after layout, as bits in the box tree.</summary>

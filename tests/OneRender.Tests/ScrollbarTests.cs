@@ -266,6 +266,45 @@ public class ScrollbarTests
     }
 
     [Fact]
+    public void ABarThatOverflowingContentNeedsCountsInTheShrinkToFitWidth()
+    {
+        InteractivePage p = Page("<div id=s style='float:left;overflow:auto;height:79px'><div style='width:10px;height:80px'></div></div>");
+        Assert.Equal(25, p.Layout.GetBoundingClientRect(Ix.Id(p, "s")).Width);
+        InteractivePage q = Page("<div style='display:flex'><div id=s style='overflow:auto;scrollbar-gutter:stable;height:50px'><div style='width:60px;height:20px'></div></div></div>");
+        Assert.Equal(75, q.Layout.GetBoundingClientRect(Ix.Id(q, "s")).Width);
+    }
+
+    [Fact]
+    public void ContentThatEndsInsideThePaddingBoxNeedsNoBar()
+    {
+        // A negative end margin lets the child's border edge sit in the padding; nothing reaches past the scrollport.
+        InteractivePage p = Page("<div id=s style='box-sizing:border-box;width:100px;height:100px;overflow:auto;padding-bottom:10px'><div id=c style='height:100px;margin-bottom:-10px'></div></div>");
+        Assert.Equal(100, p.Layout.GetBoundingClientRect(Ix.Id(p, "c")).Width);
+    }
+
+    [Fact]
+    public void APositionedChildSizesAgainstTheScrollportNotTheGutter()
+    {
+        InteractivePage p = Page("<div style='position:relative;overflow-y:auto;scrollbar-gutter:stable;width:100px;height:200px'><div id=a style='position:absolute;left:0;width:100%;height:100px'></div></div>");
+        Assert.Equal(85, p.Layout.GetBoundingClientRect(Ix.Id(p, "a")).Width);
+    }
+
+    [Fact]
+    public void ABoxThatIsNotVisiblePaintsNoBar()
+    {
+        RgbaImage img = Render(Head + "#s{overflow:scroll;width:100px;height:100px;visibility:hidden}</style></head><body><div id=s></div></body></html>", 200, 150);
+        Is(img, 92, 50, 255, 255, 255);
+    }
+
+    [Fact]
+    public void ARootWithPaintContainmentKeepsTheBodysOverflowOnTheBody()
+    {
+        InteractivePage p = Page("<div id=c style='height:20px'></div>", css: "html{contain:paint}body{overflow:scroll}");
+        // The body is the scroll container with the bar; the viewport has none, so the body is the width of the window less its bar.
+        Assert.Equal(385, p.Layout.GetBoundingClientRect(Ix.Id(p, "c")).Width);
+    }
+
+    [Fact]
     public void HiddenModeTakesNoRoom()
     {
         var options = new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, Scrollbars = ScrollbarMode.Hidden };
@@ -515,5 +554,28 @@ public class ScrollbarTests
         s.RemoveChild(s.LastChild);
         s.RemoveChild(s.LastChild);
         Assert.Equal(200, p.GetBoundingClientRect(s.FirstChild).Width);
+    }
+
+    [Fact]
+    public void ContentThatFitsOnlyWithoutBarsDropsThemAsAFreshLayoutWould()
+    {
+        // A 200 x 60 box holds a 200 x 60 child: it fits with no bar, but with both bars it would not. Having had bars (while the child was
+        // taller) must not keep them: a fresh layout of the same document has none.
+        MutableDocument md = MutableDocument.Parse(Head + "#s{overflow:auto;width:200px;height:60px}#c{width:200px;height:200px}</style></head><body><div id=s><div id=c></div></div></body></html>");
+        var options = new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 200 };
+        var p = InteractivePage.Create(md, options);
+        MutableNode s = FindMutable(md, "s");
+        MutableNode c = FindMutable(md, "c");
+        c.SetAttribute("style", "height:60px");
+        p.Flush();
+        MutableDocument md2 = MutableDocument.Create(md.Snapshot().Document);
+        InteractivePage fresh = InteractivePage.Create(md2, options);
+        var la = new DisplayList();
+        var lb = new DisplayList();
+        p.Page.Paint(la);
+        fresh.Page.Paint(lb);
+        Assert.Equal(lb.Count, la.Count);
+        // No bar items: the page is the box, the child and the background fills only.
+        Assert.Equal(0, p.Page.Boxes.BarsOf(p.Page.Boxes.PrincipalBox(p.Page.Styled.FindBySource(p.Page.Document.GetElementById("s").Index)).Index));
     }
 }

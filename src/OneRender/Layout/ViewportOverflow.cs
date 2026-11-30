@@ -33,6 +33,12 @@ internal static class ViewportOverflow
             return;
         }
 
+        // CSS Contain 1 §3.2, §3.3: a root with layout or paint containment keeps the body's overflow on the body.
+        if ((rv.Contain & (ContainParts.Layout | ContainParts.Paint)) != 0)
+        {
+            return;
+        }
+
         if (!root.Node.IsNull && root.Node.TagName.Equals("html", StringComparison.OrdinalIgnoreCase))
         {
             for (Box c = root.FirstChild; !c.IsNull; c = c.NextSibling)

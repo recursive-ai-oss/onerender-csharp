@@ -23,7 +23,7 @@ public class InlineSvgStyleTests
 
     private static RgbaImage Render(string style, string body) =>
         HtmlRender.ToImage("<!DOCTYPE html><html><head><style>" + style + "</style></head><body style='margin:0'>" + body + "</body></html>",
-            new HtmlRenderOptions { Width = 40, Height = 40 });
+            new HtmlRenderOptions { Width = 40, Height = 40, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden });
 
     private static void Is((int R, int G, int B) expected, RgbaImage img, int x, int y)
     {
@@ -176,7 +176,7 @@ public class InlineSvgStyleTests
         Is(Blue, img, 10, 10);
     }
 
-    private static HtmlPageOptions Options() => new(FontProviders.CreateDefault()) { ViewportWidth = 40, ViewportHeight = 40 };
+    private static HtmlPageOptions Options() => new(FontProviders.CreateDefault()) { ViewportWidth = 40, ViewportHeight = 40, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden };
 
     private static RgbaImage Raster(InteractivePage p)
     {

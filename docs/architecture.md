@@ -399,7 +399,8 @@ are reused, so a relayout of unchanged content allocates nothing.
   both insets on an axis, the start inset wins. The painter records the geometry in document space when it paints, so a scroll
   change is arithmetic on a table. A sticky box inside another sticky box is shifted relative to the outer one's final position.
   The scrollport of a sticky box is its nearest scroll container's padding box, or the viewport.
-- **Not done:** scrollbars (no gutter, nothing is drawn), scroll snapping, scroll events, `scroll-behavior`, `overscroll`, `contain`, and
+- **Scrollbars:** classic bars take room from the content box and are painted into the display list (`layout-conventions.md`, "Scrollbars"); `scrollbar-width`, `scrollbar-color` and `scrollbar-gutter` are supported, the bars of a box live in the box tree and layout runs again when they change.
+- **Not done:** scroll snapping, scroll events, `scroll-behavior`, `overscroll`, `contain`, and
   the overflow of the content of an atomic inline (the border box is used).
 - **Overflow of inline content.** Line boxes, inline box edges, text that runs past the end of its line (an unbreakable word, a
   `nowrap` line) and atomic inlines add to the scrollable overflow of the container (`InlineLayoutResult.Overflow*`).

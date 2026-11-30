@@ -39,7 +39,7 @@ public class InteractionResizeTests
         "<div id=tail style='height:1500px'>tail</div></body></html>";
 
     private static HtmlPageOptions Options(double w, double h, double dpr = 1) =>
-        new(FontProviders.CreateDefault()) { ViewportWidth = w, ViewportHeight = h, DevicePixelRatio = dpr };
+        new(FontProviders.CreateDefault()) { ViewportWidth = w, ViewportHeight = h, DevicePixelRatio = dpr, Scrollbars = ScrollbarMode.Hidden };
 
     private static string Describe(InteractivePage p) => p.Page.Styled.Dump() + "\n--\n" + p.Page.Boxes.Dump() + "\n--\n" + p.Page.Fragments.Dump();
 

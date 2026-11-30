@@ -193,7 +193,7 @@ public class DisplayListLimitTests
     [Fact]
     public void SeamStillReturnsBlankWhite()
     {
-        RgbaImage img = HtmlRenderSeam.Render("<p>hi</p>", "", 20, 10);
+        RgbaImage img = HtmlRenderSeam.Render("<body style=\"overflow:hidden\"><p style=\"color:transparent\">hi</p>", "", 20, 10);
         Assert.Equal(20, img.Width);
         Assert.Equal(10, img.Height);
         Assert.All(img.Pixels, b => Assert.Equal(255, b));

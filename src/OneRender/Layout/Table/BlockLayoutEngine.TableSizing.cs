@@ -575,7 +575,7 @@ public sealed partial class BlockLayoutEngine
                 Box cap = _boxes.Make(L.Captions[i]);
                 GetIntrinsic(cap, out double cmin, out double cmax);
                 ref readonly ComputedValues cv = ref cap.Values;
-                double extra = FixedPadding(in cv) + (cv.MarginLeft.IsPx ? cv.MarginLeft.Value : 0) + (cv.MarginRight.IsPx ? cv.MarginRight.Value : 0);
+                double extra = FixedPadding(cap.Index, in cv) + (cv.MarginLeft.IsPx ? cv.MarginLeft.Value : 0) + (cv.MarginRight.IsPx ? cv.MarginRight.Value : 0);
                 min = Math.Max(min, cmin + extra - ph);
                 max = Math.Max(max, cmax + extra - ph);
             }

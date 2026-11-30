@@ -47,7 +47,8 @@ public sealed partial class Painter
     {
         int box = _tree.BoxOf(f);
         byte bars = _boxes.BarsOf(box);
-        if (bars == 0)
+        // CSS2 §11.2: a box that is not visible draws none of its own parts, its scrollbars included.
+        if (bars == 0 || v.Visibility != VisibilityKind.Visible)
         {
             return;
         }
