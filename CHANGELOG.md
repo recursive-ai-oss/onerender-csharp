@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.5.0-preview.2] - 2026-11-30
+
+A preview: it depends on RecursiveAI.OneHtml 1.7.0-preview.2. Source note: with the new `InteractivePage.Focus(MutableNode, ...)` overload, a bare `Focus(default)` is ambiguous; write `default(Node)` or call `Blur()`.
+
 ### Added
 
 - `InteractivePage.Focus(MutableNode, ...)` and `FocusedMutableNode`: focus an element of the mutable document the page follows, with the same steps and events as `Focus(Node, ...)`. Pending edits are shown first, so an element inserted in the same transaction can be focused. The null node clears focus; an unattached element or one of another document returns `InputOutcome.None`.
