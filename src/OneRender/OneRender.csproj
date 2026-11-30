@@ -11,7 +11,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="RecursiveAI.OneHtml" />
+    <PackageReference Include="RecursiveAI.OneHtml" Condition="'$(OneHtmlFromSource)' != 'true'" />
+    <ProjectReference Include="$(OneHtmlRoot)OneHtml/OneHtml.csproj" Condition="'$(OneHtmlFromSource)' == 'true'" />
     <PackageReference Include="RecursiveAI.OneFont" />
   </ItemGroup>
 

@@ -48,4 +48,10 @@
     <PackageTags>html;css;layout;rendering;pdf;onerender</PackageTags>
   </PropertyGroup>
 
+  <!-- Temporary: builds against a source copy of the unreleased OneHtml mutable-document layer in .deps/onehtml instead of the
+       pinned package. Set OneHtmlFromSource=false to use the package again. -->
+  <PropertyGroup>
+    <OneHtmlFromSource Condition="'$(OneHtmlFromSource)' == ''">true</OneHtmlFromSource>
+    <OneHtmlRoot>$(MSBuildThisFileDirectory).deps/onehtml/src/</OneHtmlRoot>
+  </PropertyGroup>
 </Project>
