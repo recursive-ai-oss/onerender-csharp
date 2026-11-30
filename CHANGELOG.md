@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.5.0-preview.1] - 2026-11-30
+
+A preview: it depends on RecursiveAI.OneHtml 1.7.0-preview.1, the first OneHtml release with the mutable document.
+
 ### Added
 
 - `InteractivePage.Resize`, `SetDevicePixelRatio` and `SetViewport`, with `ViewportWidth`, `ViewportHeight`, `DevicePixelRatio`, `MaxViewportSize` and `MaxDevicePixelRatio`: the page lays out again in place for a new viewport size or device pixel ratio. Media queries (`width`, `height`, `aspect-ratio`, `orientation`, `resolution`) are evaluated again, viewport units and the initial containing block follow, and painting snaps to the new ratio. The page object, listeners, focus, hover, scroll positions (clamped to the new scrolling areas, with `scroll` events), form state including an IME composition, and running transitions and animations carry over. The element under the last pointer position is looked up again. A call that changes nothing does nothing and allocates nothing. See `docs/game-hosts.md`.
