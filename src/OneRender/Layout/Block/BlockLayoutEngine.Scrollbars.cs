@@ -1,0 +1,152 @@
+using OneRender.Style;
+using OneRender.Tree;
+
+namespace OneRender.Layout;
+
+public sealed partial class BlockLayoutEngine
+{
+    // ---------------------------------------------------------------------------------------------------------------------
+    // Scrollbars (CSS Overflow 3 §3, CSS Scrollbars 1).
+    //
+    // A classic scrollbar is a gutter between the border and the content: it takes room from the content box, not from the border box,
+    // so a box with a specified size keeps its size. Whether a box has bars depends on its overflow property and, for `auto`, on whether
+    // its content extends beyond its scrollport, which is only known once the content is laid out under the bars it has. The bars of
+    // each scroll container live in the box tree; a box that closes wanting different bars writes them there, and the layout is run
+    // again from scratch until a pass changes none (bounded). Content that fits without a bar but not with one keeps the bar it has
+    // (as browsers do), so the result can depend on the bars a box started with; that is the only case.
+    // ---------------------------------------------------------------------------------------------------------------------
+
+    private const int MaxScrollbarPasses = 4;
+
+    private bool _sbOn;
+    private int _sbPass;
+    private int[] _sbStamp = [];
+    private byte[] _sbStart = [];
+    private int[] _sbTouched = new int[16];
+    private int _sbTouchedCount;
+    private byte _sbViewportAtStart;
+
+    private void ScrollbarsBegin(BoxTree boxes, in LayoutInput input)
+    {
+        _sbOn = input.Scrollbars == ScrollbarMode.Classic && !boxes.Root.IsNull;
+        if (!_sbOn)
+        {
+            boxes.ViewportBars = 0;
+        }
+    }
+
+    private void ScrollbarsBeginPass(BoxTree boxes, int pass)
+    {
+        _sbTouchedCount = 0;
+        _sbViewportAtStart = boxes.ViewportBars;
+        if (!_sbOn)
+        {
+            return;
+        }
+
+        if (_sbStamp.Length < boxes.Count)
+        {
+            int n = boxes.Count + (boxes.Count / 2) + 1;
+            _sbStamp = new int[n];
+            _sbStart = new byte[n];
+            _sbPass = 0;
+        }
+
+        if (++_sbPass == int.MaxValue)
+        {
+            Array.Clear(_sbStamp);
+            _sbPass = 1;
+        }
+    }
+
+    // Writes the bars a scroll container wants once its content is laid out; remembers what the box had when the pass began.
+    private void SetBars(int box, byte want)
+    {
+        byte have = _boxes.BarsOf(box);
+        if (have == want)
+        {
+            return;
+        }
+
+        if (_sbStamp[box] != _sbPass)
+        {
+            _sbStamp[box] = _sbPass;
+            _sbStart[box] = have;
+            if (_sbTouchedCount == _sbTouched.Length)
+            {
+                Array.Resize(ref _sbTouched, _sbTouchedCount * 2);
+            }
+
+            _sbTouched[_sbTouchedCount++] = box;
+        }
+
+        _boxes.SetBars(box, want);
+    }
+
+    // After a pass: the viewport's bars follow the root's overflow; true when any box's bars (or the viewport's) differ from what the pass started with.
+    private bool ScrollbarsEndPass(BoxTree boxes, in LayoutInput input, FragmentTree output)
+    {
+        if (!_sbOn)
+        {
+            return false;
+        }
+
+        if (output.Count > 0 && input.AvailableWidth > 0 && input.AvailableHeight > 0 && double.IsFinite(input.AvailableHeight))
+        {
+            ViewportOverflow.Resolve(boxes, out OverflowKind vox, out OverflowKind voy, out _);
+            ref readonly ComputedValues rv = ref boxes.Root.Values;
+            double t = ScrollbarBits.Thickness(in rv);
+            byte used = boxes.ViewportBars;
+            Rect ov = output.OverflowOf(0);
+            double clientW = input.AvailableWidth - ((used & ScrollbarBits.Vertical) != 0 ? t : 0);
+            double clientH = input.AvailableHeight - ((used & ScrollbarBits.Horizontal) != 0 ? t : 0);
+            boxes.ViewportBars = ScrollbarBits.Desired(vox, voy, t, ov.Bottom > clientH + 0.001, ov.Right > clientW + 0.001);
+        }
+        else
+        {
+            boxes.ViewportBars = 0;
+        }
+
+        bool changed = boxes.ViewportBars != _sbViewportAtStart;
+        for (int i = 0; i < _sbTouchedCount && !changed; i++)
+        {
+            int b = _sbTouched[i];
+            changed = boxes.BarsOf(b) != _sbStart[b];
+        }
+
+        return changed;
+    }
+
+    // The initial containing block without the viewport's scrollbars.
+    private LayoutInput ViewportAdjusted(BoxTree boxes, in LayoutInput input)
+    {
+        byte bars = _sbOn ? boxes.ViewportBars : (byte)0;
+        if (bars == 0)
+        {
+            return input;
+        }
+
+        double t = ScrollbarBits.Thickness(in boxes.Root.Values);
+        double w = input.AvailableWidth - ((bars & ScrollbarBits.Vertical) != 0 ? t : 0);
+        double h = input.AvailableHeight - ((bars & ScrollbarBits.Horizontal) != 0 ? t : 0);
+        return new LayoutInput(Math.Max(0, w), double.IsNaN(h) ? h : Math.Max(0, h), input.Fonts) { Reuse = input.Reuse, Scrollbars = input.Scrollbars };
+    }
+
+    // At close: the scroll container's content against its scrollport, under the gutters it was laid out with.
+    private void ObserveScrollbars(in Frame t, double borderBoxHeight)
+    {
+        ref readonly ComputedValues v = ref _boxes.Make(t.Box).Values;
+        if (!ScrollbarBits.Applies(in v))
+        {
+            return;
+        }
+
+        Insets border = _out.BorderOf(t.Frag);
+        Insets padding = _out.PaddingOf(t.Frag);
+        bool exceedsY = t.OvB > borderBoxHeight - t.BottomEdge + 0.001;
+        bool exceedsX = v.Direction == DirectionKind.Rtl
+            ? t.OvL < t.ContentLeft - 0.001
+            : t.OvR > t.W - border.Right - padding.Right - t.GutR + 0.001;
+        SetBars(t.Box, ScrollbarBits.Desired(v.OverflowX, v.OverflowY, ScrollbarBits.Thickness(in v), exceedsY, exceedsX));
+    }
+}

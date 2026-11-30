@@ -114,8 +114,114 @@ internal sealed partial class StyleComputer
             case PropertyId.Cursor:
                 return ParseCursor(v);
 
+            case PropertyId.ScrollbarWidth:
+            {
+                // CSS Scrollbars 1 §3: auto | thin | none.
+                if (!Word(v, ScrollbarWidthWords, out int k))
+                {
+                    return false;
+                }
+
+                _r.ScrollbarWidth = (ScrollbarWidthKind)k;
+                return true;
+            }
+
+            case PropertyId.ScrollbarColor:
+                return ParseScrollbarColor(v);
+
+            case PropertyId.ScrollbarGutter:
+                return ParseScrollbarGutter(v);
+
             default: return false;
         }
+    }
+
+    private static readonly string[] ScrollbarWidthWords = ["auto", "thin", "none"];
+
+    // CSS Scrollbars 1 §2: auto | <color>{2}, the thumb color first and the track color second.
+    private bool ParseScrollbarColor(ComponentValueList v)
+    {
+        if (IsWord(v, "auto"))
+        {
+            _r.ScrollbarColorAuto = true;
+            return true;
+        }
+
+        int count = 0;
+        ColorValue thumb = default, track = default;
+        foreach (ComponentValue cv in v)
+        {
+            if (cv.IsWhitespace)
+            {
+                continue;
+            }
+
+            if (count == 2 || !TryColorPart(cv, out ColorValue c))
+            {
+                return false;
+            }
+
+            if (count == 0)
+            {
+                thumb = c;
+            }
+            else
+            {
+                track = c;
+            }
+
+            count++;
+        }
+
+        if (count != 2)
+        {
+            return false;
+        }
+
+        _r.ScrollbarColorAuto = false;
+        _r.ScrollbarThumbColor = thumb;
+        _r.ScrollbarTrackColor = track;
+        return true;
+    }
+
+    // CSS Overflow 4 §3: auto | stable && both-edges?
+    private bool ParseScrollbarGutter(ComponentValueList v)
+    {
+        if (IsWord(v, "auto"))
+        {
+            _r.ScrollbarGutter = ScrollbarGutterKind.Auto;
+            return true;
+        }
+
+        bool stable = false, both = false;
+        foreach (ComponentValue cv in v)
+        {
+            if (cv.IsWhitespace)
+            {
+                continue;
+            }
+
+            if (Ident(cv, "stable") && !stable)
+            {
+                stable = true;
+            }
+            else if (Ident(cv, "both-edges") && !both)
+            {
+                both = true;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        if (!stable)
+        {
+            return false;
+        }
+
+        _r.ScrollbarGutter = both ? ScrollbarGutterKind.StableBothEdges : ScrollbarGutterKind.Stable;
+        return true;
     }
 
     private const int MaxCursorImages = 32;
@@ -315,6 +421,9 @@ internal sealed partial class StyleComputer
         {
             case PropertyId.PointerEvents: d.PointerEvents = s.PointerEvents; break;
             case PropertyId.Cursor: d.Cursor = s.Cursor; d.CursorUrl = s.CursorUrl; d.CursorHasHotspot = s.CursorHasHotspot; d.CursorHotspotX = s.CursorHotspotX; d.CursorHotspotY = s.CursorHotspotY; break;
+            case PropertyId.ScrollbarWidth: d.ScrollbarWidth = s.ScrollbarWidth; break;
+            case PropertyId.ScrollbarColor: d.ScrollbarColorAuto = s.ScrollbarColorAuto; d.ScrollbarThumbColor = s.ScrollbarThumbColor; d.ScrollbarTrackColor = s.ScrollbarTrackColor; break;
+            case PropertyId.ScrollbarGutter: d.ScrollbarGutter = s.ScrollbarGutter; break;
             case PropertyId.Contain: d.Contain = s.Contain; break;
             case PropertyId.HostScope: d.HostScope = s.HostScope; d.HasHostScope = s.HasHostScope; break;
             case PropertyId.Appearance: d.Appearance = s.Appearance; break;

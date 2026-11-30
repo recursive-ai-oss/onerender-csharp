@@ -70,7 +70,9 @@ def main():
     w, h = (int(x) for x in os.environ.get("WINDOW", "900x400").split("x"))
     dpr = float(os.environ.get("DPR", "1"))
     prof = tempfile.mkdtemp()
-    p = subprocess.Popen([os.environ["CHROME"], "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars", "--font-render-hinting=none",
+    # SCROLLBARS=1 keeps Chrome's classic scrollbars (they take space and are painted); by default they are hidden.
+    hide = [] if os.environ.get("SCROLLBARS") == "1" else ["--hide-scrollbars"]
+    p = subprocess.Popen([os.environ["CHROME"], "--headless=new", "--no-sandbox", "--disable-gpu", *hide, "--font-render-hinting=none",
                           "--disable-lcd-text", "--force-color-profile=srgb", "--remote-debugging-port=0", "--user-data-dir=" + prof, "about:blank"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     try:

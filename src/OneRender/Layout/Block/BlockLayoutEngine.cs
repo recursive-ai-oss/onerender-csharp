@@ -143,6 +143,11 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         public int FlexIndex;
 
         // For a multi-column container (Layout/Multicol): the content width the columns share, the column width, the gap and the column count.
+        // The gutters of a scroll container (CSS Overflow 3 §3): the room its scrollbars and scrollbar-gutter take inside the border.
+        public double GutL;
+        public double GutR;
+        public double GutB;
+
         public double McFullW;
         public double McColW;
         public double McGap;
@@ -165,6 +170,24 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
             throw new ArgumentException("The fragment tree belongs to another box tree.", nameof(output));
         }
 
+        // Scrollbars take space that decides how content wraps, and whether a box needs one depends on that content, so a layout that
+        // finds a scroll container whose bars changed is run again from scratch with the new bars (at most a few times: each pass only
+        // adds or removes bars on boxes whose content moved).
+        ScrollbarsBegin(boxes, in input);
+        for (int pass = 0; ; pass++)
+        {
+            ScrollbarsBeginPass(boxes, pass);
+            LayoutInput run = pass == 0 ? input : new LayoutInput(input.AvailableWidth, input.AvailableHeight, input.Fonts) { Scrollbars = input.Scrollbars };
+            LayoutPass(boxes, in run, output, cancellationToken);
+            if (!ScrollbarsEndPass(boxes, in input, output) || pass + 1 >= MaxScrollbarPasses)
+            {
+                break;
+            }
+        }
+    }
+
+    private void LayoutPass(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
+    {
         _out = output;
         _recording = false;
         _boxes = boxes;
@@ -213,7 +236,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         _tableDepth = 0;
         _tableDepthReported = false;
         _tcActive = false;
-        BeginPositioning(boxes, in input);
+        // A scrollbar of the viewport narrows the initial containing block (and fixed boxes with it), as the gutter of any scroll container does.
+        LayoutInput icb = ViewportAdjusted(boxes, in input);
+        BeginPositioning(boxes, in icb);
         if (boxes.Root.Values.Position is PositionKind.Absolute or PositionKind.Fixed)
         {
             // The root element can itself be positioned; its containing block is the initial containing block (CSS2 §10.1).
@@ -221,7 +246,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         }
         else
         {
-            RunIndependent(boxes.Root, default, input.AvailableWidth, input.AvailableHeight, out _);
+            RunIndependent(boxes.Root, default, icb.AvailableWidth, icb.AvailableHeight, out _);
         }
 
         ResolveAbsolutes();

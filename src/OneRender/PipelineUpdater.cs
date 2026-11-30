@@ -31,6 +31,9 @@ internal sealed class PipelineUpdater
 
     public FragmentTree Fragments { get; }
 
+    /// <summary>Whether layout gives scroll containers scrollbars.</summary>
+    public ScrollbarMode Scrollbars { get; init; }
+
     public double Width { get; private set; }
 
     public double Height { get; private set; }
@@ -138,7 +141,7 @@ internal sealed class PipelineUpdater
 
     public void LayoutAll(CancellationToken cancellationToken)
     {
-        var input = new LayoutInput(Width, Height, _fonts) { Reuse = true };
+        var input = new LayoutInput(Width, Height, _fonts) { Reuse = true, Scrollbars = Scrollbars };
         _engine.Layout(Boxes, in input, Fragments, cancellationToken);
         Boxes.ClearDirty();
     }

@@ -239,19 +239,25 @@ public sealed partial class BlockLayoutEngine
             // overflows at the end edge also brings the end padding into the scrollable area.
             Insets border = _out.BorderOf(t.Frag);
             Insets padding = _out.PaddingOf(t.Frag);
-            if (ovR > t.W - border.Right - padding.Right)
+            // The scrollport is the padding box without the scrollbars' gutters (Overflow 3 §3), so the area never reaches into them.
+            if (_sbOn)
+            {
+                ObserveScrollbars(in t, bh);
+            }
+
+            if (ovR > t.W - border.Right - padding.Right - t.GutR)
             {
                 ovR += padding.Right;
             }
 
-            ovR = Math.Max(t.W - border.Right, ovR);
+            ovR = Math.Max(t.W - border.Right - t.GutR, ovR);
             ovB = t.OvB;
             if (ovB > bh - t.BottomEdge)
             {
                 ovB += padding.Bottom;
             }
 
-            ovB = Math.Max(bh - border.Bottom, ovB);
+            ovB = Math.Max(bh - border.Bottom - t.GutB, ovB);
         }
         else
         {

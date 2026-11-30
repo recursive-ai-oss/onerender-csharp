@@ -70,19 +70,21 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
         Insets border = tree.BorderOf(fragment);
         Rect ov = tree.OverflowOf(fragment);
         double maxX = 0, minX = 0, maxY = 0;
+        // The scrollport is the padding box without the scrollbars' gutters (CSS Overflow 3 §3).
+        ScrollbarBits.GuttersOf(tree.Boxes, tree.BoxOf(fragment), in v, out double gutL, out double gutR, out double gutB);
         if (v.OverflowX != OverflowKind.Visible && v.OverflowX != OverflowKind.Clip)
         {
-            maxX = Math.Max(0, ov.Right - (bb.Width - border.Right));
+            maxX = Math.Max(0, ov.Right - (bb.Width - border.Right - gutR));
             if (v.Direction == DirectionKind.Rtl)
             {
-                minX = Math.Min(0, ov.X - border.Left);
+                minX = Math.Min(0, ov.X - border.Left - gutL);
                 maxX = 0;
             }
         }
 
         if (v.OverflowY != OverflowKind.Visible && v.OverflowY != OverflowKind.Clip)
         {
-            maxY = Math.Max(0, ov.Bottom - (bb.Height - border.Bottom));
+            maxY = Math.Max(0, ov.Bottom - (bb.Height - border.Bottom - gutB));
         }
 
         return new ScrollRange(minX, maxX, 0, maxY);
@@ -288,8 +290,11 @@ public sealed class ScrollState
             return default;
         }
 
+        // The viewport's scrollbars take room from the area the document is shown in.
+        byte bars = fragments.Boxes.ViewportBars;
+        double thickness = bars == 0 ? 0 : ScrollbarBits.Thickness(in fragments.Boxes.Root.Values);
         Rect ov = fragments.OverflowOf(0);
-        return new ScrollRange(0, ov.Right - viewportWidth, 0, ov.Bottom - viewportHeight);
+        return new ScrollRange(0, ov.Right - (viewportWidth - ((bars & ScrollbarBits.Vertical) != 0 ? thickness : 0)), 0, ov.Bottom - (viewportHeight - ((bars & ScrollbarBits.Horizontal) != 0 ? thickness : 0)));
     }
 
     /// <summary>A scroll container's position after clamping to what it can reach.</summary>

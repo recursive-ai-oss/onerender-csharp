@@ -65,6 +65,12 @@ public readonly struct LayoutInput
     /// tree. The result is the same either way. Default false.
     /// </summary>
     public bool Reuse { get; init; }
+
+    /// <summary>
+    /// Whether scroll containers and the viewport get scrollbars (<see cref="ScrollbarMode"/>). Default <see cref="ScrollbarMode.Hidden"/>: low-level
+    /// callers opt in; <see cref="HtmlPageOptions"/> turns classic scrollbars on.
+    /// </summary>
+    public ScrollbarMode Scrollbars { get; init; }
 }
 
 /// <summary>

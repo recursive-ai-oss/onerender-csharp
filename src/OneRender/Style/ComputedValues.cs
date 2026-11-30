@@ -359,6 +359,21 @@ public partial struct ComputedValues
     /// <summary>The first <c>url()</c> of <c>cursor</c> as written (the host resolves and fetches it), or null when there is none; inherited.</summary>
     public string? CursorUrl { get; internal set; }
 
+    /// <summary><c>scrollbar-width</c> (CSS Scrollbars 1 §3); not inherited.</summary>
+    public ScrollbarWidthKind ScrollbarWidth { get; internal set; }
+
+    /// <summary>True for <c>scrollbar-color: auto</c> (the default look of the color scheme); inherited.</summary>
+    public bool ScrollbarColorAuto { get; internal set; }
+
+    /// <summary>The thumb color of <c>scrollbar-color</c> (CSS Scrollbars 1 §2) when <see cref="ScrollbarColorAuto"/> is false; inherited. The arrows take it too.</summary>
+    public ColorValue ScrollbarThumbColor { get; internal set; }
+
+    /// <summary>The track color of <c>scrollbar-color</c> when <see cref="ScrollbarColorAuto"/> is false; inherited.</summary>
+    public ColorValue ScrollbarTrackColor { get; internal set; }
+
+    /// <summary><c>scrollbar-gutter</c> (CSS Overflow 4 §3); not inherited.</summary>
+    public ScrollbarGutterKind ScrollbarGutter { get; internal set; }
+
     /// <summary>True when the first <c>cursor</c> image gave a hotspot (<see cref="CursorHotspotX"/>, <see cref="CursorHotspotY"/>).</summary>
     public bool CursorHasHotspot { get; internal set; }
 
