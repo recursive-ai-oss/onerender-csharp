@@ -77,6 +77,7 @@ public sealed partial class InteractivePage
     /// <exception cref="OperationCanceledException">Cancelled while laying out; calling again with the same arguments finishes the work.</exception>
     public InputOutcome SetViewport(double width, double height, double devicePixelRatio, CancellationToken cancellationToken = default)
     {
+        FlushPending();
         if (!(width >= 1 && width <= MaxViewportSize))
         {
             throw new ArgumentOutOfRangeException(nameof(width), width, "The viewport width must be from 1 to " + MaxViewportSize.ToString(System.Globalization.CultureInfo.InvariantCulture) + " px.");

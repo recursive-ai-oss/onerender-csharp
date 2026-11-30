@@ -28,6 +28,7 @@ public sealed partial class StyledTree : IStyleHolder
     private int[] _depth;
     private int[] _style;
     private int[] _source;
+    private int[] _tsrc;
     private int[] _tag;
     private int[] _textStart;
     private int[] _textLength;
@@ -67,6 +68,7 @@ public sealed partial class StyledTree : IStyleHolder
         _depth = new int[64];
         _style = new int[64];
         _source = new int[64];
+        _tsrc = new int[64];
         _tag = new int[64];
         _textStart = new int[64];
         _textLength = new int[64];
@@ -405,6 +407,46 @@ public sealed partial class StyledTree : IStyleHolder
 
     internal int SourceIndexOf(int i) => _source[i];
 
+    // The index of the document text node a text node was made from, or -1 (generated text, replaced content, a builder tree).
+    internal int TextSourceOf(int i) => _tsrc[i];
+
+    // After the document changed to a snapshot with other node indices (a mutable document): every node's source index moves to its new
+    // value, and the lookup from source to node is made again. A node whose source is gone, or a removed node, has none.
+    internal void RemapSource(Document document, ReadOnlySpan<int> oldToNew, int newCount)
+    {
+        _document = document;
+        if (_sourceToNode.Length < newCount)
+        {
+            _sourceToNode = new int[Math.Max(newCount, _sourceToNode.Length * 2)];
+        }
+
+        Array.Fill(_sourceToNode, -1);
+        for (int i = 0; i < _count; i++)
+        {
+            if (_kind[i] == FreeKind)
+            {
+                continue;
+            }
+
+            bool isText = _kind[i] == (byte)StyledNodeKind.Text;
+            int old = isText ? _tsrc[i] : _source[i];
+            int moved = old >= 0 && old < oldToNew.Length ? oldToNew[old] : -1;
+            if (isText)
+            {
+                _tsrc[i] = moved;
+            }
+            else
+            {
+                _source[i] = moved;
+            }
+
+            if (moved >= 0 && moved < _sourceToNode.Length)
+            {
+                _sourceToNode[moved] = i;
+            }
+        }
+    }
+
     internal int DepthOf(int i) => _depth[i];
 
     internal void SetDocument(Document? document, int sourceNodeCount)
@@ -466,7 +508,9 @@ public sealed partial class StyledTree : IStyleHolder
         _next[i] = -1;
         _depth[i] = depth;
         _style[i] = style.Index;
-        _source[i] = sourceIndex;
+        bool isText = kind == StyledNodeKind.Text;
+        _source[i] = isText ? -1 : sourceIndex;
+        _tsrc[i] = isText ? sourceIndex : -1;
         _tag[i] = 0;
         _textStart[i] = 0;
         _textLength[i] = 0;
@@ -533,7 +577,7 @@ public sealed partial class StyledTree : IStyleHolder
         return i;
     }
 
-    internal int AppendText(int parent, ReadOnlySpan<char> text)
+    internal int AppendText(int parent, ReadOnlySpan<char> text, int source = -1)
     {
         if (text.Length > Limits.MaxTextLength - _textCount)
         {
@@ -551,7 +595,7 @@ public sealed partial class StyledTree : IStyleHolder
             return -1;
         }
 
-        int idx = NewNode(StyledNodeKind.Text, parent, new StyleId(_style[parent]), -1);
+        int idx = NewNode(StyledNodeKind.Text, parent, new StyleId(_style[parent]), source);
         if (idx < 0)
         {
             return -1;
@@ -677,6 +721,7 @@ public sealed partial class StyledTree : IStyleHolder
         Array.Resize(ref _depth, n);
         Array.Resize(ref _style, n);
         Array.Resize(ref _source, n);
+        Array.Resize(ref _tsrc, n);
         Array.Resize(ref _tag, n);
         Array.Resize(ref _textStart, n);
         Array.Resize(ref _textLength, n);

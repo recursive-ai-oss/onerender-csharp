@@ -216,6 +216,7 @@ public sealed partial class StyledTree
         _next[n] = -1;
         _style[n] = 0;
         _source[n] = -1;
+        _tsrc[n] = -1;
         _decl[n] = null;
         _src[n] = null;
         if (_focusDecl is not null)

@@ -53,6 +53,7 @@ public sealed partial class InteractivePage
     /// <exception cref="OperationCanceledException">Cancelled while restyling.</exception>
     public InputOutcome HandlePointer(in PointerInput input, CancellationToken cancellationToken = default)
     {
+        FlushPending();
         _lastX = input.X;
         _lastY = input.Y;
         _lastButtons = input.Buttons;

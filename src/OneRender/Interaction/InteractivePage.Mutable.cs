@@ -1,0 +1,502 @@
+using OneRender.Forms;
+using OneRender.Layout;
+using OneRender.Style;
+using OneRender.Tree;
+using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Mutation;
+using RecursiveAI.OneHtml.Selectors;
+
+namespace OneRender.Interaction;
+
+// A page driven by a MutableDocument: the host edits the mutable document, and the page takes the net change set at its next flush.
+public sealed partial class InteractivePage
+{
+    private MutableDocument? _mutable;
+    private WorkingSnapshot? _snap;
+    private WorkingSnapshot? _prevSnap;
+
+    // The latest document version the page has looked at. It runs ahead of the shown snapshot when a commit changed nothing in net.
+    private long _seenVersion;
+    private readonly Dictionary<ulong, FormState.Parked> _parkedForm = [];
+    private readonly Dictionary<ulong, object> _parkedListeners = [];
+
+    /// <summary>
+    /// Makes a laid-out interactive page that follows a mutable document. The host edits <paramref name="document"/> (insert, remove and move
+    /// nodes, change attributes, classes, inline styles and text, set inner HTML); the page takes the net effect of those edits when it
+    /// is next flushed: by <see cref="Flush"/>, by the next input or <see cref="Advance"/>, or by a layout query. Edits made since the
+    /// document's last commit are committed by the page at that point.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The page restyles the elements the change reaches, builds the styled nodes of inserted elements, removes those of removed ones, moves
+    /// those of moved ones and patches boxes, layout and display list, keeping listeners, focus, hover, scroll positions, form state and
+    /// running transitions and animations of the nodes that stay. The result equals a page created from the document as it is.
+    /// </para>
+    /// <para>
+    /// A change is built again as a whole (<see cref="MutationRebuildCount"/> counts them, <see cref="LastMutationRebuildReason"/> says
+    /// why) when it adds, removes or edits a style sheet, when the document's change journal does not reach back to the last flush, or
+    /// when it reaches content that is built specially: the content of a form control, replaced element, <c>fieldset</c>, <c>details</c> or
+    /// table part; generated content whose existence the change can alter; attributes that boxes read directly (<c>value</c>, <c>src</c>,
+    /// <c>type</c>, <c>colspan</c> and so on); pages that use CSS counters; and a change of the root element. Listeners, focus, scroll
+    /// positions and form state are kept then too.
+    /// </para>
+    /// <para>
+    /// <see cref="Node"/> handles belong to one snapshot of the document: a page made this way renumbers its nodes at each flush, so
+    /// read <see cref="NodeOf"/> again after a flush instead of keeping them. Hosts that keep <see cref="MutableNode"/> handles use the
+    /// overloads and conversions that take them.
+    /// </para>
+    /// </remarks>
+    /// <param name="document">The mutable document. It needs a document element.</param>
+    /// <param name="options">Viewport, fonts and resource hooks.</param>
+    /// <param name="interaction">Double-click timing, scroll step sizes and tab wrapping; null for the defaults.</param>
+    /// <param name="cancellationToken">Cancels the work.</param>
+    /// <returns>The interactive page.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    /// <exception cref="OperationCanceledException">Cancelled.</exception>
+    public static InteractivePage Create(MutableDocument document, HtmlPageOptions options, InteractionOptions? interaction = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(options);
+        interaction ??= new InteractionOptions();
+        document.Commit();
+        WorkingSnapshot snap = document.Snapshot(cancellationToken);
+        HtmlPage page = HtmlPage.CreateWithStyles(snap.Document, options, out DocumentStyles styles, cancellationToken, incremental: true, animate: true, startTime: interaction.AnimationStartTime);
+        var created = new InteractivePage(page, styles, options, interaction) { _mutable = document, _snap = snap, _seenVersion = snap.Version };
+        created._motionNow = interaction.AnimationStartTime;
+        return created;
+    }
+
+    /// <summary>The mutable document the page follows, or null for a page made from HTML or a parsed document.</summary>
+    public MutableDocument? MutableDocument => _mutable;
+
+    /// <summary>True when the mutable document has edits the page has not shown yet (always false for other pages).</summary>
+    public bool HasPendingChanges => _mutable is not null && !_flushing && (_mutable.HasPendingChanges || _mutable.Version != _seenVersion);
+
+    /// <summary>How many flushes built the page again as a whole instead of updating it in place; see <see cref="Create(MutableDocument, HtmlPageOptions, InteractionOptions?, CancellationToken)"/>.</summary>
+    public int MutationRebuildCount { get; private set; }
+
+    /// <summary>How many flushes took a change set.</summary>
+    public int MutationFlushCount { get; private set; }
+
+    /// <summary>Why the latest flush that built the page again did, or null when none did.</summary>
+    public string? LastMutationRebuildReason { get; private set; }
+
+    /// <summary>
+    /// Shows the mutable document's edits: commits the pending ones, takes the changes since the last flush as one change set and brings
+    /// styles, boxes, layout and the hit tester up to date. Does nothing, allocates nothing and returns <see cref="InputOutcome.None"/> when
+    /// nothing is pending, and for pages that follow no mutable document.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the work; the next call does it again.</param>
+    /// <returns><see cref="InputOutcome.Relaid"/> when the page changed, with the focus and hover outcomes of what the change removed.</returns>
+    /// <exception cref="OperationCanceledException">Cancelled.</exception>
+    public InputOutcome Flush(CancellationToken cancellationToken = default) => HasPendingChanges ? FlushMutation(cancellationToken) : InputOutcome.None;
+
+    // Called at the start of everything that reads or changes the page.
+    private void FlushPending()
+    {
+        if (_mutable is not null && HasPendingChanges)
+        {
+            FlushMutation(default);
+        }
+    }
+
+    /// <summary>
+    /// The page's node for a mutable node, valid until the next flush. Pending edits are shown first, as a layout query would. The null node
+    /// for a node that is not attached to the document.
+    /// </summary>
+    /// <param name="node">A node of the mutable document the page follows.</param>
+    /// <returns>The node in the page's current snapshot.</returns>
+    /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
+    /// <exception cref="ArgumentException">The node belongs to another document.</exception>
+    public Node NodeOf(MutableNode node)
+    {
+        CheckMutableNode(node);
+        FlushPending();
+        return _snap!.ToNode(node);
+    }
+
+    /// <summary>The mutable node a page node stands for, for a node of the current snapshot or of the one before the latest flush.</summary>
+    /// <param name="node">A node of this page.</param>
+    /// <returns>The mutable node; the null node for the null node.</returns>
+    /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
+    /// <exception cref="ArgumentException">The node is from neither snapshot.</exception>
+    public MutableNode MutableNodeOf(Node node)
+    {
+        if (_mutable is null)
+        {
+            throw new InvalidOperationException("The page follows no mutable document.");
+        }
+
+        if (node.IsNull)
+        {
+            return default;
+        }
+
+        if (ReferenceEquals(node.Document, _snap!.Document))
+        {
+            return _snap.ToMutable(node);
+        }
+
+        if (_prevSnap is not null && ReferenceEquals(node.Document, _prevSnap.Document))
+        {
+            return _prevSnap.ToMutable(node);
+        }
+
+        throw new ArgumentException("The node is from a snapshot older than the last flush.", nameof(node));
+    }
+
+    /// <summary>Forgets what the page keeps for a node that was removed from the document and will not be inserted again: its listeners and form state.</summary>
+    /// <param name="node">A node of the mutable document.</param>
+    public void ReleaseState(MutableNode node)
+    {
+        if (node.IsNull)
+        {
+            return;
+        }
+
+        _parkedForm.Remove(node.Key);
+        _parkedListeners.Remove(node.Key);
+    }
+
+    /// <summary>The border box of an element in viewport coordinates (<c>getBoundingClientRect</c>), after showing the document's pending edits.</summary>
+    /// <param name="element">An element of the mutable document the page follows.</param>
+    /// <returns>The box; empty for an element that is not rendered or not attached.</returns>
+    /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
+    public Rect GetBoundingClientRect(MutableNode element) => _queries.GetBoundingClientRect(NodeOf(element));
+
+    /// <summary><c>offsetWidth</c> of an element after showing the document's pending edits.</summary>
+    /// <param name="element">An element of the mutable document the page follows.</param>
+    /// <returns>The layout width rounded to whole pixels; 0 when not rendered.</returns>
+    public int OffsetWidth(MutableNode element) => _queries.OffsetWidth(NodeOf(element));
+
+    /// <summary><c>offsetHeight</c> of an element after showing the document's pending edits.</summary>
+    /// <param name="element">An element of the mutable document the page follows.</param>
+    /// <returns>The layout height rounded to whole pixels; 0 when not rendered.</returns>
+    public int OffsetHeight(MutableNode element) => _queries.OffsetHeight(NodeOf(element));
+
+    /// <summary>The topmost element at a viewport point as a mutable node (<c>document.elementFromPoint</c>), after showing pending edits.</summary>
+    /// <param name="x">Viewport x in CSS px.</param>
+    /// <param name="y">Viewport y in CSS px.</param>
+    /// <returns>The element, or the null node when the point is outside the viewport.</returns>
+    public MutableNode MutableElementFromPoint(double x, double y)
+    {
+        Node n = ElementFromPoint(x, y);
+        return n.IsNull || _mutable is null ? default : _snap!.ToMutable(n);
+    }
+
+    private void CheckMutableNode(MutableNode node)
+    {
+        if (_mutable is null)
+        {
+            throw new InvalidOperationException("The page follows no mutable document.");
+        }
+
+        if (!node.IsNull && !ReferenceEquals(node.Document, _mutable))
+        {
+            throw new ArgumentException("The node belongs to another document.", nameof(node));
+        }
+    }
+
+    // ------------------------------------------------------------------ the flush
+
+    private bool _flushing;
+
+    private InputOutcome FlushMutation(CancellationToken ct)
+    {
+        // A listener that runs during the flush (blur at a removed element) and asks for layout sees the page as it was until the flush ends.
+        if (_flushing)
+        {
+            return InputOutcome.None;
+        }
+
+        _flushing = true;
+        try
+        {
+            return FlushMutationCore(ct);
+        }
+        finally
+        {
+            _flushing = false;
+        }
+    }
+
+    private InputOutcome FlushMutationCore(CancellationToken ct)
+    {
+        MutableDocument md = _mutable!;
+        md.Commit();
+        WorkingSnapshot from = _snap!;
+        WorkingSnapshot to = md.Snapshot(ct);
+        if (to.Version == _seenVersion)
+        {
+            return InputOutcome.None;
+        }
+
+        DocumentChanges changes = md.ChangesSince(from);
+        if (changes.IsEmpty)
+        {
+            _seenVersion = to.Version;
+            // Edits that cancelled out (an insert and its removal): the page shows the same document, so nothing is restyled or laid out.
+            return InputOutcome.None;
+        }
+        MutationFlushCount++;
+        InputOutcome outcome = FlushStates(ct);
+
+        // Interaction that names a node that leaves is settled while the page still has the old numbering, so the events go to nodes
+        // that are still in the page's document: focus fixup (HTML), and hover and press fall back to the nearest node that stays.
+        outcome |= SettleLeavingStates(from, to, ct);
+        outcome |= FlushStates(ct);
+
+        DocumentStyles oldView = CurrentView();
+        RestyleResult rs = oldView.Restyle(changes, from, to, ct);
+        var oldToNew = new int[from.Document.NodeCount];
+        from.MapTo(to, oldToNew);
+
+        // From here the page and its state are numbered by the new snapshot.
+        _prevSnap = from;
+        _snap = to;
+        _seenVersion = to.Version;
+        RemapState(from, to, oldToNew, changes);
+
+        DocumentStyles view = rs.Styles;
+        _view = view;
+        _live = null;
+        _viewStale = false;
+        _snapshot = null;
+        StyleSource source = new(view);
+        if (_page.Form.HasStyleState)
+        {
+            // Form state that the cascade reads (checkedness, selection) is applied to the new cascade again.
+            LiveDocumentStyles live = LiveDocumentStyles.Create(view);
+            live.ApplyFormState(FormStyleChanges(to.Document));
+            _live = live;
+            _viewStale = true;
+            source = new StyleSource(live);
+        }
+
+        int[] restyled = Merge(rs, _live);
+        _motionNow = Math.Max(_motionNow, _lastTime);
+        string? reason = null;
+        bool sheets = (changes.Impact & StyleImpact.StyleSheets) != 0;
+        if (sheets)
+        {
+            reason = "style sheets";
+            _page.RefreshFontFaces(oldView, view, ct);
+        }
+        else if (changes.IsApproximate)
+        {
+            reason = "change journal";
+        }
+        else if (rs.FullRecompute)
+        {
+            reason = "full restyle";
+        }
+        else if (DisableInPlaceRestyle || !_page.CanRestyleInPlace)
+        {
+            reason = "no incremental pipeline";
+        }
+
+        bool applied = false;
+        if (reason is null)
+        {
+            HtmlPage.MutationResult r = _page.TryApplyMutation(changes, from, to, oldToNew, oldView, source, restyled, rs.PseudoElementsMayDiffer, _motionNow, ct);
+            applied = r.Applied;
+            reason = r.Reason;
+        }
+        else
+        {
+            _page.PrepareForRebuild(to, oldToNew);
+        }
+
+        if (applied)
+        {
+            _hits.Rebuild();
+            LastMutationRebuildReason = null;
+        }
+        else
+        {
+            MutationRebuildCount++;
+            LastMutationRebuildReason = reason;
+            HtmlPage old = _page;
+            _page = old.Rebuild(source.ToSnapshot(), ct, _motionNow);
+            _page.Scroll.Remap(old.Styled, _page.Styled);
+            _hits = NewHitTester(_page);
+            _queries = new LayoutQueries(_page, _hits);
+        }
+
+        _generation++;
+        outcome |= InputOutcome.Relaid;
+        if (_page.Motion is { } motion)
+        {
+            DispatchMotionEvents(motion);
+        }
+
+        outcome |= ClampScrollPositions();
+        outcome |= RefreshHover();
+        if (!_focused.IsNull && !FocusRules.IsFocusable(_focused, _page.Styled))
+        {
+            outcome |= SetFocus(default, FocusReason.Script, false);
+        }
+
+        return outcome | FlushStates(ct);
+    }
+
+    // The indices of the elements to restyle: the cascade's own list plus the elements the form state moved.
+    private static int[] Merge(RestyleResult rs, LiveDocumentStyles? live)
+    {
+        if (live is null || live.ChangedElementCount == 0)
+        {
+            return [.. rs.RestyledElements];
+        }
+
+        var set = new SortedSet<int>(rs.RestyledElements);
+        foreach (int i in live.ChangedElementIndices)
+        {
+            set.Add(i);
+        }
+
+        return [.. set];
+    }
+
+    private FormStateChange[] FormStyleChanges(Document doc)
+    {
+        var list = new List<FormStateChange>();
+        _page.Form.CollectStyleState(list, i => doc.GetNode(i));
+        return [.. list];
+    }
+
+    // Hover, press and focus on a node that is not in the new snapshot.
+    private InputOutcome SettleLeavingStates(WorkingSnapshot from, WorkingSnapshot to, CancellationToken ct)
+    {
+        InputOutcome outcome = InputOutcome.None;
+        bool Gone(Node n) => !n.IsNull && !to.Contains(from.ToMutable(n));
+        Node Survivor(Node n)
+        {
+            for (Node a = n; !a.IsNull; a = a.Parent)
+            {
+                if (to.Contains(from.ToMutable(a)))
+                {
+                    return a;
+                }
+            }
+
+            return default;
+        }
+
+        if (Gone(_focused))
+        {
+            // HTML focus fixup: the element no longer renders, so the document has no focused element; blur and focusout fire at it.
+            outcome |= SetFocus(default, FocusReason.Script, false);
+        }
+
+        if (Gone(_hovered))
+        {
+            _hovered = Survivor(_hovered);
+            MarkDirty();
+        }
+
+        if (Gone(_active))
+        {
+            _active = Survivor(_active);
+            MarkDirty();
+        }
+
+        for (int i = 0; i < _downTarget.Length; i++)
+        {
+            if (Gone(_downTarget[i]))
+            {
+                _downTarget[i] = default;
+            }
+        }
+
+        if (Gone(_lastDownNode))
+        {
+            _lastDownNode = default;
+        }
+
+        if (Gone(_dragRange))
+        {
+            _dragRange = default;
+        }
+
+        if (Gone(_navigationStart))
+        {
+            _navigationStart = default;
+        }
+
+        int open = _page.Form.OpenIndex;
+        if (open >= 0 && Gone(from.Document.GetNode(open)))
+        {
+            _page.Form.SetOpen(from.Document.GetNode(open), false);
+        }
+
+        return outcome;
+    }
+
+    // Everything the page keys by a node's index or holds a node handle for moves to the new snapshot's numbering; state of nodes that left is
+    // parked under their identity and comes back when the same node is inserted again.
+    private void RemapState(WorkingSnapshot from, WorkingSnapshot to, int[] oldToNew, DocumentChanges changes)
+    {
+        Document doc = to.Document;
+        Func<int, ulong> keyOf = i => from.ToMutable(from.Document.GetNode(i)).Key;
+        _events.Rebind(doc, oldToNew, keyOf, _parkedListeners);
+        _page.Form.Remap(oldToNew, keyOf, _parkedForm);
+        Node Re(Node n) => n.IsNull ? default : n.Index < oldToNew.Length && oldToNew[n.Index] >= 0 ? doc.GetNode(oldToNew[n.Index]) : default;
+        _hovered = Re(_hovered);
+        _active = Re(_active);
+        _focused = Re(_focused);
+        _appliedHover = Re(_appliedHover);
+        _appliedActive = Re(_appliedActive);
+        _appliedFocus = Re(_appliedFocus);
+        _editElement = Re(_editElement);
+        _navigationStart = Re(_navigationStart);
+        _lastDownNode = Re(_lastDownNode);
+        _dragRange = Re(_dragRange);
+        for (int i = 0; i < _downTarget.Length; i++)
+        {
+            _downTarget[i] = Re(_downTarget[i]);
+        }
+
+        Array.Clear(_order, 0, _order.Length);
+        _orderCount = 0;
+        _listAnchor = _listAnchor >= 0 && _listAnchor < oldToNew.Length ? oldToNew[_listAnchor] : -1;
+        _listAnchorSelect = _listAnchorSelect >= 0 && _listAnchorSelect < oldToNew.Length ? oldToNew[_listAnchorSelect] : -1;
+        _listFocus = _listFocus >= 0 && _listFocus < oldToNew.Length ? oldToNew[_listFocus] : -1;
+        if (_mark.Length < doc.NodeCount)
+        {
+            _mark = new int[Math.Max(doc.NodeCount, _mark.Length * 2)];
+        }
+
+        if (_parkedForm.Count > 0 || _parkedListeners.Count > 0)
+        {
+            foreach (InsertedNode ins in changes.Inserted)
+            {
+                Node root = to.ToNode(ins.Node);
+                if (root.IsNull)
+                {
+                    continue;
+                }
+
+                RestoreParked(to, root);
+                foreach (Node d in root.Descendants)
+                {
+                    RestoreParked(to, d);
+                }
+            }
+        }
+    }
+
+    private void RestoreParked(WorkingSnapshot to, Node n)
+    {
+        ulong key = to.ToMutable(n).Key;
+        if (_parkedForm.Remove(key, out FormState.Parked? form))
+        {
+            _page.Form.Restore(n.Index, form);
+        }
+
+        if (_parkedListeners.Remove(key, out object? listeners))
+        {
+            _events.Restore(n.Index, listeners);
+        }
+    }
+}

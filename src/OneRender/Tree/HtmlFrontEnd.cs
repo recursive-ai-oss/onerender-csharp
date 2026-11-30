@@ -99,7 +99,6 @@ public sealed partial class HtmlFrontEnd
             return;
         }
 
-        int top = 0;
         _stack[0] = NewFrame(rootElement, rootIdx);
         if (_fieldsetOrig.ContainsKey(rootIdx))
         {
@@ -112,6 +111,12 @@ public sealed partial class HtmlFrontEnd
         }
 
         _eff[0] = 0;
+        RunFrames(styles, 0, cancellationToken);
+    }
+
+    // Runs the work stack from frame `top` until it is empty: every child of the frames on it becomes a styled node.
+    private void RunFrames(DocumentStyles styles, int top, CancellationToken cancellationToken)
+    {
         int counter = 0;
         while (top >= 0)
         {
@@ -162,7 +167,7 @@ public sealed partial class HtmlFrontEnd
                             parentIdx = EnsureFieldsetContent(ref f);
                         }
 
-                        _tree.AppendText(parentIdx, data);
+                        _tree.AppendText(parentIdx, data, child.Index);
                     }
 
                     break;
@@ -212,6 +217,65 @@ public sealed partial class HtmlFrontEnd
             }
         }
     }
+
+    /// <summary>
+    /// Builds the styled nodes of one document element and its descendants as the last children of an existing styled node, the way
+    /// <see cref="Build"/> would have made them: used when an element is inserted into a page that is kept. Returns the element's styled
+    /// index, or -1 when it made no node (a limit was hit).
+    /// </summary>
+    internal int BuildSubtree(DocumentStyles styles, Node element, int parentIdx, CancellationToken cancellationToken)
+    {
+        _styles = styles;
+        _current = styles;
+        int depth = _tree.DepthOf(parentIdx) + (_tree.Styles[_tree.StyleOf(parentIdx)].Display.IsContents ? 0 : 1);
+        int idx = AddElement(styles, element, parentIdx, depth);
+        if (idx >= 0 && ShouldDescend(idx))
+        {
+            if (_eff.Length < _stack.Length)
+            {
+                _eff = new int[_stack.Length];
+            }
+
+            _stack[0] = NewFrame(element, idx);
+            if (_fieldsetOrig.ContainsKey(idx))
+            {
+                _stack[0].Fieldset = idx;
+            }
+
+            _eff[0] = depth;
+            RunFrames(styles, 0, cancellationToken);
+        }
+
+        _popupParent = -1;
+        return idx;
+    }
+
+    /// <summary>
+    /// Whether a child can be added to the styled node made from <paramref name="element"/> without building the page again: 1 yes, 0 the
+    /// children are not part of the tree (the element is <c>display: none</c>), -1 the element's content is built specially (a control, replaced
+    /// content, a fieldset, a table part) so the page must be built again.
+    /// </summary>
+    internal int ChildPlacement(int styledIdx, Node element)
+    {
+        if (element.Namespace != ElementNamespace.Html || Classify(element) != ControlKind.None || _tree.ReplacedOf(styledIdx) != ReplacedKind.None || _fieldsetOrig.ContainsKey(styledIdx))
+        {
+            return -1;
+        }
+
+        if (_tree.Styles[_tree.StyleOf(styledIdx)].Display.IsNone)
+        {
+            return 0;
+        }
+
+        return element.LocalName is "table" or "thead" or "tbody" or "tfoot" or "tr" or "colgroup" or "fieldset" or "legend" or "details" ? -1 : 1;
+    }
+
+    /// <summary>True when generated-content counters are in use, so a subtree cannot be built apart from the rest.</summary>
+    internal bool UsesCounters => _gc is not null;
+
+    /// <summary>True when the front end keeps side state for the styled node (table hints, fieldset wrappers, slider parts), which a removed node must not leave behind.</summary>
+    internal bool HasSideState(int styledIdx) =>
+        _cellPadding.ContainsKey(styledIdx) || _fieldsetOrig.ContainsKey(styledIdx) || _wrapperOf.ContainsKey(styledIdx) || _ranges.Contains(styledIdx) || _alignHint.ContainsKey(styledIdx) || _tableBorder.ContainsKey(styledIdx);
 
     // Counter scopes ignore elements that generate no box of their own: the children of a display: contents element count as its siblings
     // (CSS Lists 3 section 4.4.2).

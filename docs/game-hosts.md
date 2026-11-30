@@ -15,9 +15,10 @@ There is no GPU code in the engine, and nothing here needs a clock, a thread or 
 7. [Harness support](#harness-support)
 8. [Changing text, classes and attributes after creation](#changing-text-classes-and-attributes-after-creation)
 9. [Resizing the window and changing the device pixel ratio](#resizing-the-window-and-changing-the-device-pixel-ratio)
-10. [Determinism and limits](#determinism-and-limits)
-11. [What the list already carries](#what-the-list-already-carries)
-12. [The cost of an animated layout property](#the-cost-of-an-animated-layout-property)
+10. [Following a mutable document](#following-a-mutable-document)
+11. [Determinism and limits](#determinism-and-limits)
+12. [What the list already carries](#what-the-list-already-carries)
+13. [The cost of an animated layout property](#the-cost-of-an-animated-layout-property)
 
 ## Two front ends, one list
 
@@ -228,6 +229,31 @@ The page object, `Events` and its listeners, focus (and `:focus-visible`), hover
 **Cost.** The 1,000-row list in `bench/OneRender.Benchmarks/ListPageBenchmarks.cs` (indicative, AMD Ryzen 9 7950X3D, .NET 10): a size change that crosses no media query lays out in place in about 6.5 ms and 0.5 MB, against 18 ms and 21 MB to create the page again; one that crosses a query makes the cascade again, about 13 ms and 3.9 MB; a ratio change that no query reads takes about 5 µs.
 
 **If cancelled.** A cancelled call leaves the page marked; calling again with the same arguments finishes the work.
+
+## Following a mutable document
+
+A host that changes its document many times a second keeps a `MutableDocument` (OneHtml's mutable working layer) and makes the page from it:
+
+```csharp
+MutableDocument doc = MutableDocument.Parse(html);
+InteractivePage page = InteractivePage.Create(doc, options);
+
+MutableNode row = doc.CreateElement("div");
+row.SetAttribute("class", "row");
+list.InsertBefore(row, list.FirstChild);       // any DOM mutation: insert, remove, move, attributes, classes, inline style, text, SetInnerHtml
+Rect box = page.GetBoundingClientRect(row);    // commits, shows the edits, answers from the new layout
+InputOutcome o = page.Flush();                 // or leave it to the next input, Advance or query
+```
+
+The page never re-creates itself for these edits. At a flush it commits what is pending, takes the net change set since the snapshot it last showed (several commits merge into one), restyles the elements the change reaches, builds the styled nodes of inserted elements, drops those of removed ones, moves those of moved ones and patches boxes, layout and the hit tester. The result equals a page created from the document as it is (tested on seeded random edit sequences over flex, grid, floats, lists under `:nth-child` and sibling selectors, `:empty`, generated content, a form and a scroll container).
+
+**Handles.** A `Node` belongs to one snapshot, and snapshots renumber nodes, so a page made this way hands out new `Node` values after each flush. Keep `MutableNode` handles and convert: `NodeOf(mutable)` (flushes first, null when the node is not attached), `MutableNodeOf(node)`, and the overloads `GetBoundingClientRect`, `OffsetWidth`, `OffsetHeight` and `MutableElementFromPoint`. Everything else (`Events.AddEventListener`, `Focus`, `SetValue`, `SetChecked`, `Click`, `ScrollElementTo`, `Layout.*`) takes the `Node` from `NodeOf`. `Page`, `Hits`, `Layout`, `ElementFromPoint`, input calls and `Advance` flush pending edits first. With nothing pending a query does no work and allocates nothing.
+
+**State that survives** for every node that stays: listeners, focus and `:focus-visible`, hover and active, scroll positions, form state (value, checkedness, selection, caret, dirty flags, an IME composition) and running transitions and animations. A removed focused element loses focus (HTML focus fixup) with `blur` and `focusout` at it; a removed hovered or pressed element is replaced by its nearest ancestor that stays; an open drop-down inside removed content closes. A node that is removed and inserted again later keeps its form state and listeners, as the DOM keeps them, until the host calls `ReleaseState(node)` or never inserts it again (then the parked state lives as long as the page; release nodes you will not reuse, and call `MutableDocument.Release` for the node itself).
+
+**When the page is built again.** `MutationRebuildCount` and `LastMutationRebuildReason` say when a flush could not be applied in place. The state above is kept then too. The cases: a style sheet was added, removed or edited (`StyleImpact.StyleSheets`); the document's change journal does not reach back to the last flush; a change reaches content that is built specially (inside or on a form control, replaced element, `fieldset`, `details` or table part); a change of an attribute that boxes read directly (`value`, `src`, `type`, `colspan`, ...); a change that can create or drop `::before`, `::after` or `::marker` boxes under a sheet that styles them; pages that use CSS counters; a change of the root element; or a `display` that came or went. Plain markup changes (`div`, `span`, `p`, lists, headings, links, text) are in place.
+
+**Cost.** The 1,000-row list in `bench/OneRender.Benchmarks/ListPageBenchmarks.cs` with a row inserted in the middle (indicative, AMD Ryzen 9 7950X3D, .NET 10): inserting or removing one row and flushing takes about 10.5 ms and 16.8 MB in place, against 14.0 ms and 18.5 MB to create the page again from markup with the row. About 7.5 ms of the in-place time is OneHtml's restyle of the new snapshot (it was measured at 0 elements restyled), and about 3 ms is the engine's boxes and layout; the work is still proportional to the page, not to the change, and will drop when the restyle becomes proportional to the change.
 
 ## Determinism and limits
 

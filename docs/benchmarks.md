@@ -44,6 +44,7 @@ The benchmarks:
 | | `TextChange` | sets a label's text, then flushes |
 | | `SubtreeRelayout` | resizes one quest row (a declaration swap), then flushes |
 | `ListPageBenchmarks` | `ResizeInPlace`, `ResizeAcrossMediaQuery`, `DevicePixelRatioInPlace` | a page of 1,000 list rows changes its viewport size (without and with crossing a media query) or its device pixel ratio, in place |
+| `ListPageBenchmarks` | `InsertOrRemoveOneRowInPlace`, `RecreateWithOneMoreRow`, `InsertOrRemoveOneRowInOneHtmlOnly` | one row goes into (and out of) the middle of a mutable document's list: the page follows it in place, against creating the page again, and OneHtml's own share |
 | | `RecreateAtNewSize` | the baseline: the same page created again at the new size (parse, cascade, boxes, layout) |
 | `StructuralBenchmarks` | `InsertSubtree`, `RemoveSubtree`, `MoveSubtree` | a floating layer of about 50 nodes is inserted, removed, or moved under another parent, then a flush; each call is one measured invocation with its setup (putting the layer in or out) outside the timing |
 | | `ChurnFrame` | one frame of the churn soak: a 50-node layer in and the last one out, one chat line in and the oldest out, then a flush |

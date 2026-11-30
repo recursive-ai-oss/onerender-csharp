@@ -50,6 +50,7 @@ public sealed partial class InteractivePage
     /// <exception cref="OperationCanceledException">Cancelled while laying out.</exception>
     public InputOutcome Advance(double nowMs, CancellationToken cancellationToken = default)
     {
+        FlushPending();
         if (double.IsNaN(nowMs))
         {
             nowMs = _motionNow;

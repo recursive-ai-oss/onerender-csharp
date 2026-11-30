@@ -1,4 +1,5 @@
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Selectors;
 
 namespace OneRender.Forms;
 
@@ -18,6 +19,9 @@ internal sealed class FormState
 
     /// <summary>What the painter draws over the control being edited, or null.</summary>
     internal TextEditView? ActiveView { get; set; }
+
+    /// <summary>True when some control has checkedness or selection state that the cascade reads.</summary>
+    internal bool HasStyleState => _checked.Count + _indeterminate.Count + _selected.Count > 0;
 
     /// <summary>Bumped on every change, so a page can tell whether it is up to date.</summary>
     public int Version { get; private set; }
@@ -129,6 +133,110 @@ internal sealed class FormState
             _open = want;
             _highlight = -1;
             Version++;
+        }
+    }
+    // ------------------------------------------------------------------ a mutable document's snapshots renumber the nodes
+
+    /// <summary>What a removed node's state was, kept until the node is inserted again (the DOM keeps a control's value while it is detached).</summary>
+    internal sealed class Parked
+    {
+        public bool? Checked;
+        public bool? Indeterminate;
+        public double? Range;
+        public bool? Selected;
+        public TextEditSession? Text;
+    }
+
+    private static void Carry<T>(Dictionary<int, T> map, ReadOnlySpan<int> oldToNew, Func<int, ulong> keyOfOld, Dictionary<ulong, Parked> parked, Action<Parked, T> park)
+    {
+        if (map.Count == 0)
+        {
+            return;
+        }
+
+        var items = new KeyValuePair<int, T>[map.Count];
+        ((ICollection<KeyValuePair<int, T>>)map).CopyTo(items, 0);
+        map.Clear();
+        foreach (KeyValuePair<int, T> kv in items)
+        {
+            int n = kv.Key >= 0 && kv.Key < oldToNew.Length ? oldToNew[kv.Key] : -1;
+            if (n >= 0)
+            {
+                map[n] = kv.Value;
+            }
+            else
+            {
+                ulong key = keyOfOld(kv.Key);
+                if (!parked.TryGetValue(key, out Parked? p))
+                {
+                    parked[key] = p = new Parked();
+                }
+
+                park(p, kv.Value);
+            }
+        }
+    }
+
+    /// <summary>Gives every entry its node's new index; the entries of nodes that are not in the new document are parked under the node's identity.</summary>
+    internal void Remap(ReadOnlySpan<int> oldToNew, Func<int, ulong> keyOfOld, Dictionary<ulong, Parked> parked)
+    {
+        Carry(_checked, oldToNew, keyOfOld, parked, static (p, v) => p.Checked = v);
+        Carry(_indeterminate, oldToNew, keyOfOld, parked, static (p, v) => p.Indeterminate = v);
+        Carry(_range, oldToNew, keyOfOld, parked, static (p, v) => p.Range = v);
+        Carry(_selected, oldToNew, keyOfOld, parked, static (p, v) => p.Selected = v);
+        Carry(_text, oldToNew, keyOfOld, parked, static (p, v) => p.Text = v);
+        _open = _open >= 0 && _open < oldToNew.Length ? oldToNew[_open] : -1;
+        _highlight = _highlight >= 0 && _highlight < oldToNew.Length ? oldToNew[_highlight] : -1;
+        Version++;
+    }
+
+    /// <summary>Puts parked state back on a node that was inserted again.</summary>
+    internal void Restore(int index, Parked p)
+    {
+        if (p.Checked is { } c)
+        {
+            _checked[index] = c;
+        }
+
+        if (p.Indeterminate is { } i)
+        {
+            _indeterminate[index] = i;
+        }
+
+        if (p.Range is { } r)
+        {
+            _range[index] = r;
+        }
+
+        if (p.Selected is { } s)
+        {
+            _selected[index] = s;
+        }
+
+        if (p.Text is { } t)
+        {
+            _text[index] = t;
+        }
+
+        Version++;
+    }
+
+    /// <summary>The nodes that have state: their indices, for restyling the cascade after a renumbering.</summary>
+    internal void CollectStyleState(List<FormStateChange> into, Func<int, Node> nodeOf)
+    {
+        foreach (KeyValuePair<int, bool> kv in _checked)
+        {
+            into.Add(FormStateChange.Checked(nodeOf(kv.Key), kv.Value));
+        }
+
+        foreach (KeyValuePair<int, bool> kv in _indeterminate)
+        {
+            into.Add(FormStateChange.Indeterminate(nodeOf(kv.Key), kv.Value ? true : null));
+        }
+
+        foreach (KeyValuePair<int, bool> kv in _selected)
+        {
+            into.Add(FormStateChange.Checked(nodeOf(kv.Key), kv.Value));
         }
     }
 }
