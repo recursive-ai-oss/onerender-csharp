@@ -8,6 +8,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - `InteractivePage.Focus(MutableNode, ...)` and `FocusedMutableNode`: focus an element of the mutable document the page follows, with the same steps and events as `Focus(Node, ...)`. Pending edits are shown first, so an element inserted in the same transaction can be focused. The null node clears focus; an unattached element or one of another document returns `InputOutcome.None`.
 
+### Changed
+
+- The OneHtml dependency is now 1.7.0-preview.2. A page that follows a mutable document carries its live styles across each flush (unchanged styles, hover, focus, active and form state move through the node map) instead of building them again, and releasing a removed node before the flush no longer builds the page again.
+
 ### Fixed
 
 - A listener that changed the document and asked for layout while its pointer, mouse, wheel, key, focus, input, composition, clipboard or scroll event was being dispatched could lose the rest of its work: the page's hover refresh fired pointerover and pointerenter on the pooled event object that was still mid-dispatch, which threw "already being dispatched" and was swallowed. Events fired while their pooled object is in use now use a fresh one; steady-state dispatch still allocates nothing.

@@ -281,9 +281,14 @@ public sealed partial class InteractivePage
         outcome |= FlushStates(ct);
 
         DocumentStyles oldView = CurrentView();
+        LiveDocumentStyles previousLive = EnsureLive();
         RestyleResult rs = oldView.Restyle(changes, from, to, ct);
         var oldToNew = new int[from.Document.NodeCount];
         from.MapTo(to, oldToNew);
+
+        // The live styles for the new snapshot are carried over from the old ones: unchanged styles, the interaction state and the form
+        // overrides of nodes that stay move through the node map instead of running the cascade again.
+        LiveDocumentStyles live = LiveDocumentStyles.Rebase(previousLive, rs, from, to, ct).Styles;
 
         // From here the page and its state are numbered by the new snapshot.
         _prevSnap = from;
@@ -293,20 +298,16 @@ public sealed partial class InteractivePage
 
         DocumentStyles view = rs.Styles;
         _view = view;
-        _live = null;
-        _viewStale = false;
+        _live = live;
+        _viewStale = true;
         _snapshot = null;
-        StyleSource source = new(view);
         if (_page.Form.HasStyleState)
         {
-            // Form state that the cascade reads (checkedness, selection) is applied to the new cascade again.
-            LiveDocumentStyles live = LiveDocumentStyles.Create(view);
+            // Form state the page keeps for nodes the live styles do not know (a removed node that came back) is applied again.
             live.ApplyFormState(FormStyleChanges(to.Document));
-            _live = live;
-            _viewStale = true;
-            source = new StyleSource(live);
         }
 
+        StyleSource source = new(live);
         int[] restyled = Merge(rs, _live);
         _motionNow = Math.Max(_motionNow, _lastTime);
         string? reason = null;
