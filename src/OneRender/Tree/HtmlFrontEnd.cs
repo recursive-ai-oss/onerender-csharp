@@ -285,9 +285,9 @@ public sealed partial class HtmlFrontEnd
         _eff[top] + (_tree.Styles[_tree.StyleOf(styledParent)].Display.IsContents ? 0 : 1);
 
     // Inline svg is replaced content: the subtree is serialized for the SVG renderer, and its size comes from width, height and viewBox.
-    private void AddSvg(Node element, int idx)
+    private void AddSvg(StyleSource styles, Node element, int idx)
     {
-        string? markup = SvgSerializer.Serialize(element, _svgText);
+        string? markup = SvgSerializer.Serialize(element, _svgText, styles);
         if (markup is null)
         {
             _tree.Diagnostics.Add(DiagnosticKind.LimitExceeded, "inline svg: more than " + SvgSerializer.MaxNodes + " nodes or " + SvgSerializer.MaxChars + " characters; it is not drawn");
@@ -341,7 +341,7 @@ public sealed partial class HtmlFrontEnd
         {
             if (replaced == ReplacedKind.Svg)
             {
-                AddSvg(element, idx);
+                AddSvg(new StyleSource(styles), element, idx);
                 return idx;
             }
 

@@ -288,6 +288,9 @@ public sealed partial class StyledTree
         _chg[node] |= bits;
     }
 
+    // Replaced content (the markup of an inline svg) changed without the node's style changing.
+    internal void NoteReplaced(int node) => Note(node, (byte)NodeChanges.Replaced);
+
     private void CheckNode(StyledNode node, string name)
     {
         if (!node.IsValid || !ReferenceEquals(node.Tree, this))
