@@ -4,6 +4,11 @@
     <Description>HTML and CSS layout and rendering engine: styled nodes in, box tree, incremental layout and a retained display list out.</Description>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <!-- Depends on a prerelease of OneHtml until its stable release carries the mutable document layer. -->
+    <NoWarn>$(NoWarn);NU5104</NoWarn>
+  </PropertyGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="OneRender.Tests" />
     <InternalsVisibleTo Include="OneRender.TestSupport" />
