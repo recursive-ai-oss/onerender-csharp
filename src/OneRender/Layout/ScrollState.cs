@@ -183,6 +183,57 @@ public sealed class ScrollState
         _gen = gen;
     }
 
+    // After a layout changed the scrollable areas (a resize): every stored position is written back clamped to the area it can reach, so
+    // a position that was pushed back by a smaller area stays there when the area grows again (CSSOM View: a scroll position is always
+    // inside the scrolling area). Returns how many containers moved, with their styled node indices in `moved`; `viewport` says whether the
+    // viewport's position moved.
+    internal int ClampToRanges(FragmentTree fragments, ScrollRange viewportRange, ref int[] moved, out bool viewport)
+    {
+        double vx = viewportRange.ClampX(ViewportX), vy = viewportRange.ClampY(ViewportY);
+        viewport = vx != ViewportX || vy != ViewportY;
+        if (viewport)
+        {
+            ViewportX = vx;
+            ViewportY = vy;
+        }
+
+        BoxTree boxes = fragments.Boxes;
+        StyledTree styled = boxes.Styled;
+        int count = 0;
+        int limit = Math.Min(_gen.Length, styled.Capacity);
+        for (int i = 0; i < limit; i++)
+        {
+            if (_gen[i] == 0 || (_x[i] == 0 && _y[i] == 0) || styled.IsFreeSlot(i) || styled.GenerationOf(i) + 1 != _gen[i])
+            {
+                continue;
+            }
+
+            Box box = boxes.PrincipalBox(styled.Make(i));
+            if (box.IsNull)
+            {
+                continue;
+            }
+
+            ScrollRange r = GetRange(fragments, box);
+            double nx = r.ClampX(_x[i]), ny = r.ClampY(_y[i]);
+            if (nx == _x[i] && ny == _y[i])
+            {
+                continue;
+            }
+
+            _x[i] = nx;
+            _y[i] = ny;
+            if (count == moved.Length)
+            {
+                Array.Resize(ref moved, Math.Max(8, moved.Length * 2));
+            }
+
+            moved[count++] = i;
+        }
+
+        return count;
+    }
+
     /// <summary>Forgets every position, including the viewport's.</summary>
     public void Clear()
     {

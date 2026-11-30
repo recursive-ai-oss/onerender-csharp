@@ -14,9 +14,10 @@ There is no GPU code in the engine, and nothing here needs a clock, a thread or 
 6. [Host scopes](#host-scopes)
 7. [Harness support](#harness-support)
 8. [Changing text, classes and attributes after creation](#changing-text-classes-and-attributes-after-creation)
-9. [Determinism and limits](#determinism-and-limits)
-10. [What the list already carries](#what-the-list-already-carries)
-11. [The cost of an animated layout property](#the-cost-of-an-animated-layout-property)
+9. [Resizing the window and changing the device pixel ratio](#resizing-the-window-and-changing-the-device-pixel-ratio)
+10. [Determinism and limits](#determinism-and-limits)
+11. [What the list already carries](#what-the-list-already-carries)
+12. [The cost of an animated layout property](#the-cost-of-an-animated-layout-property)
 
 ## Two front ends, one list
 
@@ -194,6 +195,39 @@ Node label = page.FindElement("volumeValue");
 page.SetTextContent(label, "7");
 page.ToggleClass(page.FindElement("mute"), "active", force: muted);
 ```
+
+## Resizing the window and changing the device pixel ratio
+
+A window keeps one `InteractivePage` for its whole life. When the window changes size, or moves to a screen with another device pixel ratio, tell the page:
+
+```csharp
+InputOutcome o = page.Resize(width, height);          // CSS px
+o |= page.SetDevicePixelRatio(2);                      // device pixels per CSS px
+o = page.SetViewport(width, height, devicePixelRatio); // both at once, one relayout
+if ((o & InputOutcome.Relaid) != 0) page.Repaint(painter, list, paint);   // paint options carry the new size and ratio
+```
+
+The page object, `Events` and its listeners, focus (and `:focus-visible`), hover and active state, form state (values, checkedness, selection, caret, an IME composition in progress) and running transitions and animations carry over. `ViewportWidth`, `ViewportHeight` and `DevicePixelRatio` read the current values. Sizes go from 1 to `MaxViewportSize` (1,000,000) CSS px and the ratio from above 0 to `MaxDevicePixelRatio` (100); anything else throws `ArgumentOutOfRangeException` and changes nothing.
+
+**What is recomputed.**
+
+- Media queries are evaluated again for the new size and ratio (`width`, `height`, `aspect-ratio`, `orientation`, `resolution`; Media Queries 4), so rules that switch on or off restyle their elements. `@media`, `media` attributes of `style` and `link` elements and `@font-face` inside `@media` follow. When every condition in the sheets answers the same for the old and new values, the cascade is kept as it is and only what depends on the size is computed again.
+- Viewport units (`vw`, `vh`, `vmin`, `vmax` and their small, large and dynamic variants; CSS Values 4 §6.1.2) and the initial containing block (CSS2 §10.1) follow the new size, so percentages, flex, grid, floats, fixed boxes and scroll ranges are laid out for it.
+- A ratio change that no media query reads changes only painting: box edges snap to `round(x·dpr)/dpr`, border widths floor to whole device pixels (minimum 1). Nothing is laid out again.
+- The result equals a page created at the final size and ratio (tested on fixed and seeded random sequences of resizes).
+
+**What the outcome says.** `InputOutcome.None` for a call with the current size and ratio (nothing is done and nothing allocated). Otherwise `Relaid`, with `Generation` counted up once. `Page` stays the same object unless a media query changed which elements are rendered (`display: none` coming or going), or the page has transitions or animations and the change set was too large to tell which elements changed; the page is then rebuilt, as after any restyle that does that, and the animations continue on the same clock. Painting through `Repaint` after a resize is a full paint into the same retained list; the ids of items that exist before and after are unchanged, so the list's damage region covers what moved.
+
+**State after the change.**
+
+- *Scroll positions* are clamped to the new scrolling areas and the clamped value is stored, so a position cut short by a smaller viewport does not come back when the viewport grows again (CSSOM View). Each position that moved fires a `scroll` event, and the outcome has `Scrolled`.
+- *Hover:* the element under the last pointer position is looked up again, because content moved under a still pointer. When it differs, `pointerout`/`pointerover` (with `pointerleave`/`pointerenter` and the mouse counterparts) fire and `:hover` follows; no `pointermove` is sent. A pointer the host reported as left stays unhovered; the host knows where its window ends and sends `PointerAction.Leave`.
+- *Focus:* a focused element that a media query hides loses focus, as when any change makes an element unfocusable.
+- *Transitions:* a style change that a rule switching on or off causes starts transitions like any other style change.
+
+**Cost.** The 1,000-row list in `bench/OneRender.Benchmarks/ListPageBenchmarks.cs` (indicative, AMD Ryzen 9 7950X3D, .NET 10): a size change that crosses no media query lays out in place in about 6.5 ms and 0.5 MB, against 18 ms and 21 MB to create the page again; one that crosses a query makes the cascade again, about 13 ms and 3.9 MB; a ratio change that no query reads takes about 5 µs.
+
+**If cancelled.** A cancelled call leaves the page marked; calling again with the same arguments finishes the work.
 
 ## Determinism and limits
 

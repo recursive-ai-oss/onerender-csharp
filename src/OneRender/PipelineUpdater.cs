@@ -54,6 +54,23 @@ internal sealed class PipelineUpdater
         _dirtyAll = true;
     }
 
+    /// <summary>
+    /// Takes a new viewport size for a restyle the caller marks node by node: the styles that depend on the viewport are computed again
+    /// when the caller restyles, and the next <see cref="UpdateBoxesAndLayout"/> lays out for the new initial containing block.
+    /// </summary>
+    public void ChangeViewport(double width, double height)
+    {
+        if (width == Width && height == Height)
+        {
+            return;
+        }
+
+        Width = width;
+        Height = height;
+        Styled.Styles.SetViewport(width, height);
+        _boxesStale = true;
+    }
+
     /// <summary>Makes the next <see cref="UpdateBoxesAndLayout"/> generate the boxes again (style rows were rewritten under their ids).</summary>
     public void InvalidateBoxes() => _boxesStale = true;
 

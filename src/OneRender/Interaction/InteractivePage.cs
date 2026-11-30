@@ -25,7 +25,7 @@ namespace OneRender.Interaction;
 /// </remarks>
 public sealed partial class InteractivePage
 {
-    private readonly HtmlPageOptions _options;
+    private HtmlPageOptions _options;
     private readonly InteractionOptions _io;
     private readonly EventDispatcher _events;
     private HtmlPage _page;
