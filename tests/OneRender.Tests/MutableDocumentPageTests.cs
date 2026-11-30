@@ -224,6 +224,68 @@ public class MutableDocumentPageTests
     }
 
     [Fact]
+    public void FocusByMutableNodeWorksForANodeInsertedInTheSameTransactionAndFiresEventsWithRelatedTargets()
+    {
+        (MutableDocument md, InteractivePage p) = Make(Head, Body);
+        MutableNode first = Find(md, "t");
+        Assert.True((p.Focus(first) & InputOutcome.FocusChanged) != 0);
+        Assert.Equal(first, p.FocusedMutableNode);
+
+        MutableNode added = md.CreateElement("input");
+        added.SetAttribute("id", "added");
+        Find(md, "form").AppendChild(added);
+        Assert.True(p.HasPendingChanges);
+
+        var log = new List<string>();
+        void Watch(MutableNode m)
+        {
+            foreach (string type in new[] { "blur", "focusout", "focus", "focusin" })
+            {
+                string t = type;
+                p.Events.AddEventListener(EventTarget.Of(p.NodeOf(m)), t, e =>
+                {
+                    Node related = ((FocusEvent)e).RelatedTarget.Node;
+                    log.Add(t + ":" + (related.IsNull ? "-" : related.GetAttribute("id")));
+                });
+            }
+        }
+
+        Watch(first);
+        Watch(added);
+        Assert.True((p.Focus(added, FocusReason.Keyboard) & InputOutcome.FocusChanged) != 0);
+        Assert.Equal(["blur:added", "focusout:added", "focus:t", "focusin:t"], log);
+        Assert.Equal(added, p.FocusedMutableNode);
+        Assert.True(p.Focus(added) == InputOutcome.None);
+
+        log.Clear();
+        Assert.True((p.Focus(first) & InputOutcome.FocusChanged) != 0);
+        Assert.Equal(["blur:t", "focusout:t", "focus:added", "focusin:added"], log);
+
+        log.Clear();
+        Assert.True((p.Focus(default(MutableNode)) & InputOutcome.FocusChanged) != 0);
+        Assert.Equal(["blur:-", "focusout:-"], log);
+        Assert.True(p.FocusedMutableNode.IsNull);
+        AssertSameAsFresh(p, md, "after focus changes");
+    }
+
+    [Fact]
+    public void FocusByMutableNodeIgnoresUnattachedReleasedAndForeignNodes()
+    {
+        (MutableDocument md, InteractivePage p) = Make(Head, Body);
+        MutableNode loose = md.CreateElement("input");
+        Assert.Equal(InputOutcome.None, p.Focus(loose));
+
+        MutableNode input = Find(md, "t");
+        input.Remove();
+        p.ReleaseState(input);
+        Assert.Equal(InputOutcome.None, p.Focus(input));
+
+        MutableDocument other = MutableDocument.Parse("<!DOCTYPE html><html><body><input id=x></body></html>");
+        Assert.Equal(InputOutcome.None, p.Focus(Find(other, "x")));
+        Assert.True(p.FocusedMutableNode.IsNull);
+    }
+
+    [Fact]
     public void AQueryWithPendingEditsEqualsTheAnswerAfterTheFlushAndCostsNothingWhenNothingIsPending()
     {
         (MutableDocument md, InteractivePage p) = Make(Head, Body);

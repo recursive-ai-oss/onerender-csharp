@@ -938,6 +938,30 @@ public sealed partial class StyledTree
         _forceRestyle = false;
     }
 
+    private bool IsPlaceholderNode(int parent, int text, StyleId parentStyle)
+    {
+        if (Styles[parentStyle].Control is not (Forms.ControlKind.TextField or Forms.ControlKind.Password or Forms.ControlKind.TextArea))
+        {
+            return false;
+        }
+
+        int texts = 0;
+        for (int c = _first[parent]; c >= 0; c = _next[c])
+        {
+            if ((StyledNodeKind)_kind[c] == StyledNodeKind.Text)
+            {
+                if (c == text)
+                {
+                    return texts == 1;
+                }
+
+                texts++;
+            }
+        }
+
+        return false;
+    }
+
     // Returns whether the node's style id changed.
     private bool Recompute(int n)
     {
@@ -947,7 +971,8 @@ public sealed partial class StyledTree
         switch ((StyledNodeKind)_kind[n])
         {
             case StyledNodeKind.Text:
-                next = parentStyle;
+                // A text control's placeholder is its second text node and keeps its own colour; every other text takes the parent's style.
+                next = _styler is not null && p >= 0 && IsPlaceholderNode(p, n, parentStyle) ? _styler.ComputeOther(this, n, parentStyle) : parentStyle;
                 break;
             case StyledNodeKind.Marker:
                 next = _styler is not null ? _styler.ComputeOther(this, n, parentStyle) : Styles.GetAnonymous(parentStyle, DisplayType.Inline);

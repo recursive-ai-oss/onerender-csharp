@@ -185,6 +185,39 @@ public sealed partial class InteractivePage
         return n.IsNull || _mutable is null ? default : _snap!.ToMutable(n);
     }
 
+    /// <summary>The focused element as a mutable node, or the null node when nothing is focused or the page follows no mutable document.</summary>
+    public MutableNode FocusedMutableNode => _mutable is null || _focused.IsNull ? default : _snap!.ToMutable(_focused);
+
+    /// <summary>
+    /// Gives focus to an element of the mutable document, with the semantics of <see cref="Focus(Node, FocusReason, bool, CancellationToken)"/>:
+    /// the HTML focusing steps and focusable check, <c>:focus-visible</c> by <paramref name="reason"/>, and <c>blur</c>, <c>focusout</c>,
+    /// <c>focus</c>, <c>focusin</c> in that order with <c>relatedTarget</c> (UI Events §3.3.2). Pending edits are shown first, so an element
+    /// inserted in the same transaction can be focused.
+    /// </summary>
+    /// <param name="element">A focusable element, or the null node to clear focus.</param>
+    /// <param name="reason">How focus was requested. Default <see cref="FocusReason.Script"/>.</param>
+    /// <param name="scrollIntoView">Whether to scroll the element into view (nearest) when it is not fully visible. Default true.</param>
+    /// <param name="cancellationToken">Cancels a restyle that follows.</param>
+    /// <returns>What happened; <see cref="InputOutcome.None"/> when the element is not focusable, not attached, belongs to another document, or is already focused.</returns>
+    /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
+    /// <exception cref="OperationCanceledException">Cancelled while restyling.</exception>
+    public InputOutcome Focus(MutableNode element, FocusReason reason = FocusReason.Script, bool scrollIntoView = true, CancellationToken cancellationToken = default)
+    {
+        if (_mutable is null)
+        {
+            throw new InvalidOperationException("The page follows no mutable document.");
+        }
+
+        // Like the Node overload, an element of another document is not focusable here: no exception.
+        if (!element.IsNull && !ReferenceEquals(element.Document, _mutable))
+        {
+            return InputOutcome.None;
+        }
+
+        FlushPending();
+        return Focus(element.IsNull ? default : _snap!.ToNode(element), reason, scrollIntoView, cancellationToken);
+    }
+
     private void CheckMutableNode(MutableNode node)
     {
         if (_mutable is null)
