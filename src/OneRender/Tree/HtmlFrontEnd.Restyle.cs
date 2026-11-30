@@ -39,6 +39,18 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             MarkPartsDirty(node);
         }
 
+        if (tree.ReplacedOf(node) == ReplacedKind.Svg && element.Namespace == ElementNamespace.Svg)
+        {
+            // The shapes inside are not styled nodes; the page's rules reach them through the markup the renderer reads, which is made again
+            // when a rule, attribute or state that touches the svg or anything in it changed.
+            string? markup = SvgSerializer.Serialize(element, _svgText, styles);
+            if (!string.Equals(markup, tree.ReplacedSourceOf(node), StringComparison.Ordinal))
+            {
+                tree.SetReplacedSource(node, markup);
+                tree.NoteReplaced(node);
+            }
+        }
+
         string tag = tree.TagNameOf(node);
         if (element.Namespace == ElementNamespace.Html && (tag.Equals("table", StringComparison.Ordinal) || tag.Equals("tr", StringComparison.Ordinal) || tag.Equals("td", StringComparison.Ordinal) || tag.Equals("th", StringComparison.Ordinal)))
         {

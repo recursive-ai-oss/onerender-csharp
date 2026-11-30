@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The page's style rules and `style` attributes now style the shapes of an inline `<svg>`. Before, only presentation attributes reached them. Selectors (class, id, type, descendant, `:hover` on an ancestor), `fill`, `stroke`, `opacity`, `display`, `visibility` and the other presentation properties follow SVG 2 section 6: author rules and the `style` attribute beat presentation attributes, which beat inherited values, including `fill`, `color` and `font-*` passed down from HTML ancestors. A class, state or attribute change on a shape repaints it in place on an `InteractivePage`, including one that follows a mutable document. `.Pdf` gets the colours too, since it draws the same display item.
 - A `<button>` with `display: flex`, `inline-flex`, `grid` or `inline-grid` lays out its children as a `div` with that display does (HTML 15.5.2). `align-items`, `align-content` and `justify-content` now place the children, instead of the button pushing them down by the block-centring padding or centring grid rows, and an inline-flex or inline-grid button sits on the line at the same height as the equivalent `div`. Buttons that are not flex or grid containers are unchanged.
 
 ## [1.5.0-preview.1] - 2026-11-30

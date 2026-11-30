@@ -129,6 +129,11 @@ public sealed partial class HtmlPage
         foreach (AttributeChange a in changes.Attributes)
         {
             Node el = to.ToNode(a.Element);
+            if (!el.IsNull && st.FindBySource(el.Index).IsNull)
+            {
+                MarkSvgOwnerDirty(st, el);
+            }
+
             if (el.IsNull || st.FindBySource(el.Index).IsNull)
             {
                 continue;
@@ -273,6 +278,10 @@ public sealed partial class HtmlPage
             if (!sn.IsNull && st.KindOf(sn.Index) == (byte)StyledNodeKind.Element)
             {
                 st.MarkStyleDirty(sn.Index);
+            }
+            else if (sn.IsNull)
+            {
+                MarkSvgOwnerDirty(st, doc.GetNode(index));
             }
         }
 

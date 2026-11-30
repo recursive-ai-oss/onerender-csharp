@@ -83,6 +83,10 @@ public sealed partial class HtmlPage
                 {
                     st.MarkStyleDirty(n.Index);
                 }
+                else
+                {
+                    MarkSvgOwnerDirty(st, styles.Document.GetNode(index));
+                }
             }
         }
 
@@ -133,6 +137,30 @@ public sealed partial class HtmlPage
 
         _updater.UpdateBoxesAndLayout(cancellationToken);
         return true;
+    }
+
+    // The shapes of an inline svg are not styled nodes: a change to one of them (or to a rule that reaches it) restyles the svg element, which
+    // writes its markup again.
+    internal static void MarkSvgOwnerDirty(StyledTree st, Node element)
+    {
+        if (!element.IsElement || element.Namespace != ElementNamespace.Svg)
+        {
+            return;
+        }
+
+        for (Node a = element.Parent; !a.IsNull; a = a.Parent)
+        {
+            StyledNode s = st.FindBySource(a.Index);
+            if (!s.IsNull)
+            {
+                if (st.ReplacedOf(s.Index) == ReplacedKind.Svg)
+                {
+                    st.MarkStyleDirty(s.Index);
+                }
+
+                return;
+            }
+        }
     }
 
     private byte[] _displayScratch = [];

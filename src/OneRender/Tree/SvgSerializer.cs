@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Css;
 
 namespace OneRender.Tree;
 
@@ -17,7 +18,7 @@ internal static class SvgSerializer
     public const int MaxChars = 1 << 20;
 
     /// <summary>Serializes <paramref name="root"/>; null when the subtree has too many nodes or is too large.</summary>
-    public static string? Serialize(Node root, StringBuilder sb)
+    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default)
     {
         sb.Clear();
         int nodes = 0;
@@ -33,8 +34,19 @@ internal static class SvgSerializer
             if (n.Kind == NodeKind.Element)
             {
                 sb.Append('<').Append(n.LocalName);
+                bool styled = false;
+                if (!styles.IsNull && n.Namespace == ElementNamespace.Svg)
+                {
+                    styled = AppendCascadedStyle(sb, styles.GetStyle(n), n, n.Index == root.Index);
+                }
+
                 foreach (Attr a in n.Attributes)
                 {
+                    if (styled && a.QualifiedName == "style")
+                    {
+                        continue; // merged into the style written above
+                    }
+
                     sb.Append(' ').Append(a.QualifiedName).Append("=\"");
                     Escape(sb, a.Value, true);
                     sb.Append('"');
@@ -85,6 +97,69 @@ internal static class SvgSerializer
                 }
             }
         }
+    }
+
+    // The properties the SVG renderer reads from a style attribute (SVG 2 section 6.4, presentation attributes). Names OneHtml's
+    // property table does not know simply read as null and are skipped.
+    private static readonly string[] CascadedProperties =
+    [
+        "clip-path", "clip-rule", "color", "color-interpolation", "color-rendering", "direction", "display", "dominant-baseline", "fill", "fill-opacity",
+        "fill-rule", "filter", "flood-color", "flood-opacity", "font-family", "font-size", "font-stretch", "font-style", "font-variant", "font-weight",
+        "image-rendering", "letter-spacing", "lighting-color", "marker-end", "marker-mid", "marker-start", "mask", "opacity", "paint-order",
+        "pointer-events", "shape-rendering", "stop-color", "stop-opacity", "stroke", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap",
+        "stroke-linejoin", "stroke-miterlimit", "stroke-opacity", "stroke-width", "text-anchor", "text-decoration", "text-rendering",
+        "vector-effect", "visibility", "word-spacing", "writing-mode",
+    ];
+
+    // SVG 2 section 6.1 and CSS Cascade 4: author rules and the style attribute beat presentation attributes, which beat inheritance.
+    // The renderer applies the attributes and inheritance itself, so only what the page's cascade declared for this element goes out
+    // as a style attribute (written before the element's own style attribute, which therefore still wins ties). The outermost svg
+    // also takes what its HTML ancestors pass down (fill, color, font-*), unless it has the attribute of that name; for deeper
+    // elements the parent's declared values reach them through the renderer's own inheritance.
+    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot)
+    {
+        bool open = false;
+        foreach (string name in CascadedProperties)
+        {
+            StyleValue? v = style.GetValue(name);
+            if (v is null || v.IsInitial || v.Source is not { } src || src.Origin == StyleOrigin.UserAgent)
+            {
+                continue;
+            }
+
+            if (!style.IsDeclared(name) && (!isRoot || element.HasAttribute(name)))
+            {
+                continue;
+            }
+
+            string text = v.Text;
+            if (text.Length == 0)
+            {
+                continue;
+            }
+
+            sb.Append(open ? ";" : " style=\"").Append(name).Append(':');
+            open = true;
+            Escape(sb, text, true);
+            if (src.IsImportant)
+            {
+                sb.Append(" !important");
+            }
+        }
+
+        if (!open)
+        {
+            return false;
+        }
+
+        if (element.GetAttribute("style") is { Length: > 0 } own)
+        {
+            sb.Append(';');
+            Escape(sb, own, true);
+        }
+
+        sb.Append('"');
+        return true;
     }
 
     private static void Escape(StringBuilder sb, ReadOnlySpan<char> text, bool attribute)
