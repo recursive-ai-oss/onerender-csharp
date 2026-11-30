@@ -186,12 +186,20 @@ jobs:
           global-json-file: global.json
       - name: Fuzz
         run: fuzz/ci.sh "${{ matrix.target }}" "${{ inputs.fuzz-seconds || '120' }}"
+      # upload-artifact refuses paths containing '..', so the findings are copied under the runner's temp directory first.
+      - name: Collect the findings
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/findings"
+          for d in "$ONERENDER_FUZZ_HOME"/work/*/findings/"$TARGET" "$ONERENDER_FUZZ_HOME/work/values/$TARGET/crashes"; do
+            if [ -d "$d" ]; then cp -r "$d" "$RUNNER_TEMP/findings/"; fi
+          done
+        env:
+          TARGET: ${{ matrix.target }}
       - name: Keep the findings
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: findings-${{ matrix.target }}
-          path: |
-            ${{ env.ONERENDER_FUZZ_HOME }}/work/*/findings/${{ matrix.target }}
-            ${{ env.ONERENDER_FUZZ_HOME }}/work/values/${{ matrix.target }}/crashes
+          path: ${{ runner.temp }}/findings
           if-no-files-found: ignore
