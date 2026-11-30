@@ -98,6 +98,16 @@ public sealed partial class HtmlFrontEnd : INodeStyler
                 return ps is null ? tree.StyleOf(node) : Resolve(ps, parentStyle, true, false);
             }
 
+            case StyledNodeKind.Text:
+            {
+                // The placeholder of a text control: the control's style with the placeholder colour.
+                StyleTable table = tree.Styles;
+                StyleId ts = table.GetAnonymous(parentStyle, DisplayType.Inline);
+                ComputedValues tv = table[ts];
+                tv.Color = PlaceholderColor(element, parentStyle);
+                return table.Derive(ts, in tv);
+            }
+
             default:
                 return tree.StyleOf(node);
         }
