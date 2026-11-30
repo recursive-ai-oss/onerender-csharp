@@ -49,7 +49,7 @@ public sealed partial class InteractivePage
         _view = styles;
         _options = options;
         _io = io;
-        _events = new EventDispatcher(page.Document);
+        _events = new EventDispatcher(page.Document) { ListenerExceptionHandler = io.ListenerExceptionHandler };
         _hits = NewHitTester(page);
         _queries = new LayoutQueries(page, _hits);
         InitEvents();

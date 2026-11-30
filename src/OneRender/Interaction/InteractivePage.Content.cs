@@ -28,18 +28,61 @@ public sealed partial class InteractivePage
         }
 
         Node live = Snapshot.GetNode(element.Index);
-        if (_page.TextOverrides is not { Count: > 0 } overrides)
+        Dictionary<int, string>? content = _page.ContentOverrides;
+        if (_page.TextOverrides is not { Count: > 0 } overrides && content is not { Count: > 0 })
         {
             return live.TextContent ?? string.Empty;
         }
 
         var sb = new StringBuilder();
-        foreach (Node n in live.Descendants)
+        if (!live.IsElement)
         {
+            return live.TextContent ?? string.Empty;
+        }
+
+        // Preorder walk of the element's subtree without recursion; an element whose children were replaced contributes its new text
+        // and its old children are skipped. A handle of a removed node reads the document as the page was created (it is not on the page).
+        if (content is not null && content.TryGetValue(live.Index, out string? own))
+        {
+            return own;
+        }
+
+        Node n = live.FirstChild;
+        while (!n.IsNull)
+        {
+            bool descend = false;
             if (n.Kind == NodeKind.Text)
             {
-                sb.Append(overrides.TryGetValue(n.Index, out string? replaced) ? replaced : n.Data.ToString());
+                sb.Append(_page.TextOverrides is { } o && o.TryGetValue(n.Index, out string? replaced) ? replaced : n.Data.ToString());
             }
+            else if (n.IsElement)
+            {
+                if (content is not null && content.TryGetValue(n.Index, out string? replacement))
+                {
+                    sb.Append(replacement);
+                }
+                else
+                {
+                    descend = !n.FirstChild.IsNull;
+                }
+            }
+
+            if (descend)
+            {
+                n = n.FirstChild;
+                continue;
+            }
+
+            while (n.NextSibling.IsNull)
+            {
+                n = n.Parent;
+                if (n.IsNull || n.Equals(live))
+                {
+                    return sb.ToString();
+                }
+            }
+
+            n = n.NextSibling;
         }
 
         return sb.ToString();
@@ -59,80 +102,188 @@ public sealed partial class InteractivePage
     }
 
     /// <summary>
-    /// Replaces the text of an element that holds one text node, as a script setting <c>textContent</c> would. The page restyles, lays
-    /// out and repaints only what the new text changes (an element with a text child that stays a text child, no generated content,
-    /// is updated in place; anything else is built again from the edited document). Focus, hover, scroll positions, form state and
-    /// listeners stay.
+    /// Replaces the content of an element with a text, as setting <c>textContent</c> does (DOM Standard §4.4 "string replace all"): all
+    /// the element's children go, and one text node holding the string takes their place, or nothing when the string is empty. The page
+    /// restyles, lays out and repaints only what the change reaches. Focus, hover, scroll positions, form state and listeners of the
+    /// nodes that stay are kept.
     /// </summary>
     /// <remarks>
-    /// The result equals a page created from the equivalent HTML. The cascade does not read text, so the new characters are kept
-    /// beside the document and shown without restyling: once warm this allocates nothing when the new text fits the room the old text
-    /// had. (A stylesheet with a <c>:empty</c> selector can read text, so then the change goes through OneHtml's document editor, which
-    /// re-parses the document source and allocates in proportion to its size.) The document keeps its tree shape: an element with no
-    /// text node, several children or element children, and an empty replacement (which would remove the text node), are refused;
-    /// give the element a text child (a single space shows nothing) to start from. The <see cref="Node"/> handles you hold keep
-    /// reading the text the page was created with; <see cref="GetTextContent"/> reads the current text.
+    /// <para>
+    /// The result equals a page created from the equivalent HTML: geometry, display list and <see cref="GetTextContent"/>. An element
+    /// with one text child that stays one text child is updated in place: the cascade does not read text, so the new characters are
+    /// kept beside the document and shown without restyling, and once warm this allocates nothing when the new text fits the room the
+    /// old text had. Any other change (an empty element, element children, several children, the empty string) builds the page again from
+    /// the document with the children left out.
+    /// </para>
+    /// <para>
+    /// Node handles: the page's <see cref="Node"/> handles stay valid. A handle of a node that was removed (a descendant of the
+    /// element) still reads the document as it was created, but the node is no longer part of the page: it has no box, is never hit,
+    /// focused or found by tab navigation, <see cref="GetTextContent"/> of it still reads its old text, and its text cannot be replaced.
+    /// Listeners on removed nodes stay registered and never run. If the focused element was removed, focus moves to nothing (HTML
+    /// focus fixup) and <c>blur</c> and <c>focusout</c> fire at it; a hovered element that was removed stops being hovered without
+    /// leave events, and the element now under the pointer takes the hover. An open drop-down inside the removed content closes.
+    /// </para>
+    /// <para>
+    /// Refused: <c>style</c>, <c>script</c>, <c>textarea</c>, <c>title</c>, <c>option</c>, <c>optgroup</c>, <c>select</c> and
+    /// <c>template</c> elements and elements that are not HTML elements, because their children are not content that is laid out (they
+    /// are a control's value, options, a style sheet or a script). When a style sheet uses <c>:empty</c> or <c>:has()</c> the cascade
+    /// reads the element's children, which this edit cannot restyle; only the change of one text child into another text then works.
+    /// </para>
     /// </remarks>
-    /// <param name="element">An element of this page's document with exactly one child, a text node.</param>
-    /// <param name="text">The new text, not markup. Not empty.</param>
+    /// <param name="element">An element of this page's document that is still part of the page.</param>
+    /// <param name="text">The new text, not markup. May be empty, which leaves the element with no children.</param>
     /// <param name="cancellationToken">Cancels the restyle and relayout.</param>
-    /// <returns><see cref="InputOutcome.Relaid"/> when the text changed; <see cref="InputOutcome.None"/> when it was already that text.</returns>
+    /// <returns><see cref="InputOutcome.Relaid"/> when the content changed; <see cref="InputOutcome.None"/> when the element already held exactly that text.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
-    /// <exception cref="ArgumentException">The element is null, not an element, or belongs to another document; or <paramref name="text"/> is empty.</exception>
-    /// <exception cref="InvalidOperationException">The element does not hold exactly one text node, or is not an HTML element or is a <c>style</c>, <c>script</c>, <c>textarea</c>, <c>title</c>, <c>option</c> or <c>template</c> element.</exception>
+    /// <exception cref="ArgumentException">The element is null, not an element, or belongs to another document.</exception>
+    /// <exception cref="InvalidOperationException">The element is not an HTML element, is one of the refused elements above, was removed by an earlier change, the content holds a <c>style</c>, <c>link</c> or <c>script</c> element (their sheets and scripts would stay in force), or the style sheets read its children (see above).</exception>
     /// <exception cref="OperationCanceledException">Cancelled.</exception>
     public InputOutcome SetTextContent(Node element, string text, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
         CheckOwnElement(element);
-        if (text.Length == 0)
-        {
-            throw new ArgumentException("An empty text would remove the text node; use a single space to show nothing.", nameof(text));
-        }
-
         Node live = Snapshot.GetNode(element.Index);
-        Node only = live.FirstChild;
-        if (only.IsNull || only.Kind != NodeKind.Text || !only.NextSibling.IsNull)
-        {
-            throw new InvalidOperationException("The element must hold exactly one text node.");
-        }
-
         string tag = live.LocalName;
-        if (tag is "style" or "script" or "textarea" or "title" or "option" or "template")
+        if (tag is "style" or "script" or "textarea" or "title" or "option" or "optgroup" or "select" or "template")
         {
-            throw new InvalidOperationException("The text of a <" + tag + "> element is not content that can be edited this way.");
+            throw new InvalidOperationException("The content of a <" + tag + "> element is not content that can be replaced this way.");
         }
 
         if (live.Namespace != ElementNamespace.Html)
         {
-            throw new InvalidOperationException("Only the text of HTML elements can be edited this way.");
+            throw new InvalidOperationException("Only the content of HTML elements can be replaced this way.");
         }
 
+        if (_page.IsRemoved(element))
+        {
+            throw new InvalidOperationException("The element was removed from the page by an earlier change.");
+        }
+
+        Dictionary<int, string>? content = _page.ContentOverrides;
+        bool replacedBefore = content is not null && content.ContainsKey(element.Index);
+        Node only = live.FirstChild;
+        bool oneText = !only.IsNull && only.Kind == NodeKind.Text && only.NextSibling.IsNull;
         Dictionary<int, string>? overrides = _page.TextOverrides;
-        ReadOnlySpan<char> now = overrides is not null && overrides.TryGetValue(only.Index, out string? shown) ? shown : only.Data;
-        if (now.SequenceEqual(text))
+        if (oneText && !replacedBefore && text.Length > 0)
+        {
+            ReadOnlySpan<char> now = overrides is not null && overrides.TryGetValue(only.Index, out string? shown) ? shown : only.Data;
+            if (now.SequenceEqual(text))
+            {
+                return InputOutcome.None;
+            }
+
+            if (UsesEmptySelector())
+            {
+                // A selector may read whether the element has text, so the cascade needs the edited snapshot; drop an older override of this node.
+                overrides?.Remove(only.Index);
+                return ApplyEdit(Edit.ReplaceText(only, text), element.Index, text, cancellationToken);
+            }
+
+            // The cascade does not read text, so the characters are kept beside the document (rebuilds read them from there) and the page
+            // just shows them: no new snapshot, no restyle.
+            InputOutcome fast = FlushStates(cancellationToken);
+            (_page.TextOverrides ??= [])[only.Index] = text;
+            fast |= ShowText(element.Index, text, cancellationToken);
+            RefreshHover();
+            return fast | FlushStates(cancellationToken);
+        }
+
+        // What the element holds now, to tell a no-op: the replacement, one equal text child, or nothing.
+        if (replacedBefore)
+        {
+            if (string.Equals(content![element.Index], text, StringComparison.Ordinal))
+            {
+                return InputOutcome.None;
+            }
+        }
+        else if (only.IsNull ? text.Length == 0 : oneText && (overrides is not null && overrides.TryGetValue(only.Index, out string? cur) ? cur : only.Data.ToString()).Equals(text, StringComparison.Ordinal))
         {
             return InputOutcome.None;
         }
 
-        if (UsesEmptySelector())
+        foreach (Node d in live.Descendants)
         {
-            // A selector may read whether the element has text, so the cascade needs the edited snapshot; drop an older override of this node.
-            overrides?.Remove(only.Index);
-            return ApplyEdit(Edit.ReplaceText(only, text), element.Index, text, cancellationToken);
+            if (d.IsElement && d.Namespace == ElementNamespace.Html && d.LocalName is "style" or "link" or "script")
+            {
+                throw new InvalidOperationException("The content holds a <" + d.LocalName + "> element, which would take its style sheet or script with it.");
+            }
         }
 
-        // The cascade does not read text, so the characters are kept beside the document (rebuilds read them from there) and the page
-        // just shows them: no new snapshot, no restyle.
+        if (UsesStructureSelector())
+        {
+            throw new InvalidOperationException("A style sheet uses :empty or :has(), which read the element's children; only one text child can be replaced by another text.");
+        }
+
         InputOutcome outcome = FlushStates(cancellationToken);
-        (_page.TextOverrides ??= [])[only.Index] = text;
+        (_page.ContentOverrides ??= [])[element.Index] = text;
+        DropStatesInRemovedContent();
         outcome |= ShowText(element.Index, text, cancellationToken);
         RefreshHover();
+
+        // HTML "focus fixup": a focused element that was removed no longer renders and loses focus.
+        if (!_focused.IsNull && !FocusRules.IsFocusable(_focused, _page.Styled))
+        {
+            outcome |= SetFocus(default, FocusReason.Script, false);
+        }
+
         return outcome | FlushStates(cancellationToken);
+    }
+
+    // Pointer, press and drag state that names a removed node is dropped; the hover is found again from the pointer afterwards.
+    private void DropStatesInRemovedContent()
+    {
+        if (_page.IsRemoved(_hovered))
+        {
+            _hovered = default;
+            MarkDirty();
+        }
+
+        if (_page.IsRemoved(_active))
+        {
+            _active = default;
+            MarkDirty();
+        }
+
+        for (int i = 0; i < _downTarget.Length; i++)
+        {
+            if (_page.IsRemoved(_downTarget[i]))
+            {
+                _downTarget[i] = default;
+            }
+        }
+
+        if (_page.IsRemoved(_lastDownNode))
+        {
+            _lastDownNode = default;
+        }
+
+        if (_page.IsRemoved(_dragRange))
+        {
+            _dragRange = default;
+        }
+
+        int open = _page.Form.OpenIndex;
+        if (open >= 0 && _page.IsRemoved(_page.Document.GetNode(open)))
+        {
+            _page.Form.SetOpen(_page.Document.GetNode(open), false);
+        }
     }
 
     private System.Collections.Generic.IReadOnlyList<StyleSheetInfo>? _scannedSheets;
     private bool _emptySelector;
+
+    private bool UsesStructureSelector()
+    {
+        foreach (StyleSheetInfo info in _view.Sheets)
+        {
+            if (info.Sheet.Text.Contains(":empty", StringComparison.OrdinalIgnoreCase) || info.Sheet.Text.Contains(":has(", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     // Whether any sheet has a `:empty` selector, the one thing in a cascade that reads whether an element has text.
     private bool UsesEmptySelector()

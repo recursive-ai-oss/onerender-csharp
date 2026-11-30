@@ -122,6 +122,29 @@ public sealed partial class HtmlPage
     // Text set after creation (InteractivePage.SetTextContent), by the index of the text node in the document; read when the tree is built.
     internal Dictionary<int, string>? TextOverrides { get; set; }
 
+    // Elements (by node index) whose children were replaced by one text node holding the string, or by nothing when it is empty
+    // (InteractivePage.SetTextContent). The document keeps the removed nodes; the tree is built as if they were not there.
+    internal Dictionary<int, string>? ContentOverrides { get; set; }
+
+    /// <summary>True when the node is a descendant of an element whose children were replaced, so it is not part of the page any more.</summary>
+    internal bool IsRemoved(Node node)
+    {
+        if (ContentOverrides is not { Count: > 0 } map || node.IsNull)
+        {
+            return false;
+        }
+
+        for (Node a = node.Parent; !a.IsNull; a = a.Parent)
+        {
+            if (map.ContainsKey(a.Index))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>The styled-node tree.</summary>
     public StyledTree Styled { get; }
 
@@ -278,14 +301,14 @@ public sealed partial class HtmlPage
     }
 
     private static HtmlPage Build(Document document, DocumentStyles styles, HtmlPageOptions options, ScrollState? scroll, ReferenceTable? references, CancellationToken cancellationToken,
-        bool incremental = false, Animation.AnimationController? motion = null, StyledTree? previous = null, double now = 0, double sampleAt = double.NaN, Forms.FormState? form = null, Dictionary<int, string>? textOverrides = null)
+        bool incremental = false, Animation.AnimationController? motion = null, StyledTree? previous = null, double now = 0, double sampleAt = double.NaN, Forms.FormState? form = null, Dictionary<int, string>? textOverrides = null, Dictionary<int, string>? contentOverrides = null)
     {
         var table = new StyleTable();
         table.SetViewport(options.ViewportWidth, options.ViewportHeight);
         table.PrefersDarkScheme = options.PrefersDarkColorScheme;
         table.Fonts = options.Fonts;
         var styled = new StyledTree(table) { Resolver = options.Replaced };
-        var front = new HtmlFrontEnd(styled) { References = references, Form = form ??= new Forms.FormState(), TextOverrides = textOverrides };
+        var front = new HtmlFrontEnd(styled) { References = references, Form = form ??= new Forms.FormState(), TextOverrides = textOverrides, ContentOverrides = contentOverrides };
         front.BuildFor(styles, document, cancellationToken);
 
         // Transitions and animations are applied to the styled tree before boxes are made from it, so the box tree, layout and paint all see
@@ -303,7 +326,7 @@ public sealed partial class HtmlPage
         BlockLayoutEngine? reusing = incremental && options.Layout is null ? new BlockLayoutEngine() : null;
         ILayoutEngine engine = options.Layout ?? reusing ?? new BlockLayoutEngine();
         engine.Layout(boxes, new LayoutInput(options.ViewportWidth, options.ViewportHeight, options.Fonts) { Reuse = reusing is not null }, fragments, cancellationToken);
-        var page = new HtmlPage(document, styled, boxes, fragments, options) { Motion = motion, UsedPageReferences = front.UsedPageReferences, Form = form, TextOverrides = textOverrides };
+        var page = new HtmlPage(document, styled, boxes, fragments, options) { Motion = motion, UsedPageReferences = front.UsedPageReferences, Form = form, TextOverrides = textOverrides, ContentOverrides = contentOverrides };
         page._sliderOnlyDynamic = DynamicPseudoRulesAreSliderOnly(new StyleSource(styles));
         if (reusing is not null)
         {

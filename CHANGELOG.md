@@ -8,8 +8,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - `InteractivePage.Resize`, `SetDevicePixelRatio` and `SetViewport`, with `ViewportWidth`, `ViewportHeight`, `DevicePixelRatio`, `MaxViewportSize` and `MaxDevicePixelRatio`: the page lays out again in place for a new viewport size or device pixel ratio. Media queries (`width`, `height`, `aspect-ratio`, `orientation`, `resolution`) are evaluated again, viewport units and the initial containing block follow, and painting snaps to the new ratio. The page object, listeners, focus, hover, scroll positions (clamped to the new scrolling areas, with `scroll` events), form state including an IME composition, and running transitions and animations carry over. The element under the last pointer position is looked up again. A call that changes nothing does nothing and allocates nothing. See `docs/game-hosts.md`.
 
+- `EventDispatcher.ListenerExceptionHandler`, `ListenerExceptionCount` and `LastListenerException`, the delegate `ListenerExceptionHandler` and `InteractionOptions.ListenerExceptionHandler`: a listener that throws is reported to the handler (HTML "report an exception") and dispatch goes on. With no handler the exception is counted and dropped.
+
 ### Fixed
 
+- `InteractivePage.SetTextContent` follows the DOM `textContent` setter (string replace all): it works on an empty element, on elements with element children or several children, and with the empty string, and the result equals a page created from the equivalent HTML. An element with one text child that stays one text child is still updated in place with no allocation. Listeners, focus, hover, scroll and form state of the nodes that stay are kept; focus on a removed element is fixed up and the hover moves to the element now under the pointer. `style`, `script`, `textarea`, `title`, `option`, `optgroup`, `select`, `template` and non-HTML elements stay refused, as do content holding `style`, `link` or `script` elements and, under style sheets that use `:empty` or `:has()`, any change but one text child for another.
+- An exception thrown by an event listener no longer aborts the dispatch or reaches the caller (DOM Standard inner invoke): the remaining listeners and phases run and `preventDefault` still decides the default action. `OperationCanceledException` still propagates.
 - A page created with a `DevicePixelRatio` other than 1 now answers `resolution` media queries with that ratio (they saw 1).
 
 ## [1.4.0] - 2026-11-06

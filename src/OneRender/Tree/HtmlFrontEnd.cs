@@ -100,7 +100,7 @@ public sealed partial class HtmlFrontEnd
         }
 
         int top = 0;
-        _stack[0] = new Frame(rootElement.FirstChild, rootIdx, rootElement);
+        _stack[0] = NewFrame(rootElement, rootIdx);
         if (_fieldsetOrig.ContainsKey(rootIdx))
         {
             _stack[0].Fieldset = rootIdx;
@@ -121,6 +121,24 @@ public sealed partial class HtmlFrontEnd
             }
 
             ref Frame f = ref _stack[top];
+            if (f.Replacement is { } replacement)
+            {
+                // The element's children were replaced (DOM textContent setter): one text node, or none for the empty string.
+                f.Replacement = null;
+                if (replacement.Length > 0)
+                {
+                    int target = f.StyledParent;
+                    if (f.Fieldset >= 0 && !replacement.AsSpan().IsWhiteSpace())
+                    {
+                        target = EnsureFieldsetContent(ref f);
+                    }
+
+                    _tree.AppendText(target, replacement);
+                }
+
+                continue;
+            }
+
             Node child = f.Cursor;
             if (child.IsNull)
             {
@@ -169,7 +187,7 @@ public sealed partial class HtmlFrontEnd
                             Array.Resize(ref _eff, _stack.Length);
                         }
 
-                        _stack[++top] = new Frame(child.FirstChild, idx, child);
+                        _stack[++top] = NewFrame(child, idx);
                         if (_fieldsetOrig.ContainsKey(idx))
                         {
                             _stack[top].Fieldset = idx;
@@ -715,6 +733,16 @@ public sealed partial class HtmlFrontEnd
         return true;
     }
 
+    private Frame NewFrame(Node element, int styledIndex)
+    {
+        if (ContentOverrides is not null && ContentOverrides.TryGetValue(element.Index, out string? text))
+        {
+            return new Frame(default, styledIndex, element) { Replacement = text };
+        }
+
+        return new Frame(element.FirstChild, styledIndex, element);
+    }
+
     private struct Frame(Node cursor, int styledParent, Node owner)
     {
         public Node Cursor = cursor;
@@ -725,5 +753,8 @@ public sealed partial class HtmlFrontEnd
         // anonymous content box (HTML §15.3.13), made when the first of them arrives.
         public int Fieldset = -1;
         public int Wrap = -1;
+
+        // The text that stands in for the element's children, when they were replaced; null when the document's children are used.
+        public string? Replacement;
     }
 }

@@ -22,6 +22,9 @@ public sealed partial class HtmlFrontEnd
     /// <summary>Text of text nodes (by node index) that replaces what the document holds; null for none.</summary>
     internal Dictionary<int, string>? TextOverrides { get; set; }
 
+    /// <summary>Elements (by node index) whose children are replaced by one text node with the string, or by nothing when it is empty; null for none.</summary>
+    internal Dictionary<int, string>? ContentOverrides { get; set; }
+
     private static readonly SelectorList DisabledSelector = SelectorList.Parse(":disabled");
     private static readonly SelectorList CheckedSelector = SelectorList.Parse(":checked");
     private static readonly SelectorList IndeterminateSelector = SelectorList.Parse(":indeterminate");

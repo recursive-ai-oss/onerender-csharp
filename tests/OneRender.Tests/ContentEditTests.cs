@@ -231,11 +231,9 @@ public class ContentEditTests
     [Fact]
     public void BadArgumentsAreRefusedWithoutChangingThePage()
     {
-        InteractivePage p = InteractivePage.Create("<body><p id=a>x</p><p id=b></p><p id=c>one <b>two</b></p></body>", Options());
+        InteractivePage p = InteractivePage.Create("<body><p id=a>x</p><textarea id=b></textarea><p id=c>one <b>two</b></p></body>", Options());
         string before = Describe(p);
-        Assert.Throws<ArgumentException>(() => p.SetTextContent(Ix.Id(p, "a"), string.Empty));
         Assert.Throws<InvalidOperationException>(() => p.SetTextContent(Ix.Id(p, "b"), "text"));
-        Assert.Throws<InvalidOperationException>(() => p.SetTextContent(Ix.Id(p, "c"), "text"));
         Assert.Throws<ArgumentException>(() => p.AddClass(Ix.Id(p, "a"), "two words"));
         Assert.Throws<ArgumentException>(() => p.AddClass(Ix.Id(p, "a"), string.Empty));
         Assert.Throws<ArgumentException>(() => p.SetTextContent(default, "x"));
