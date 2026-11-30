@@ -64,21 +64,24 @@ public interface IResourceResolver
 /// <summary>A handle to a node of a <see cref="StyledTree"/>. Cheap to copy; valid until the node is removed and its slot reclaimed, or the tree is cleared (see <see cref="IsValid"/>).</summary>
 public readonly struct StyledNode : IEquatable<StyledNode>
 {
+    // Field order matters on arm64: the two ints of a handle passed by value share one register, and .NET 10's JIT
+    // (10.0.14) addresses arrays with that whole register when the *low* half is the index, so a non-zero generation
+    // sent array stores to a wild address. Keeping Index in the high half makes the JIT shift it out first. Do not reorder.
     internal StyledNode(StyledTree tree, int index)
     {
         Tree = tree;
-        Index = index;
         Generation = tree.GenerationOf(index);
+        Index = index;
     }
 
     /// <summary>The tree the node belongs to; null for the default value.</summary>
     public StyledTree? Tree { get; }
 
-    /// <summary>The node's position in the tree's columns. Stable for as long as the node exists; the position of a removed node is reused by later nodes, so check <see cref="IsValid"/> before trusting an old handle.</summary>
-    public int Index { get; }
-
     /// <summary>Counts how often the slot at <see cref="Index"/> has been given back; a handle whose count differs from the slot's refers to a node that no longer exists.</summary>
     internal int Generation { get; }
+
+    /// <summary>The node's position in the tree's columns. Stable for as long as the node exists; the position of a removed node is reused by later nodes, so check <see cref="IsValid"/> before trusting an old handle.</summary>
+    public int Index { get; }
 
     /// <summary>
     /// True while the handle refers to the node it was made for. It becomes false once the node was removed and the tree reclaimed its
