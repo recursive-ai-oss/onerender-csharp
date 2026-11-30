@@ -168,7 +168,7 @@ public class RazorRendererTests
             o.AdditionalAssets.Add(lib);
             o.Stylesheets.Add("/_content/Acme.Ui/site.css?v=3");
         });
-        RazorImageResult r = await renderer.RenderImageAsync<Page>(Parameters("x"), new HtmlRenderOptions { Width = 50, Height = 50, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden });
+        RazorImageResult r = await renderer.RenderImageAsync<Page>(Parameters("x"), new HtmlRenderOptions { Width = 50, Height = 50 });
         Assert.Empty(r.MissingAssets);
         Assert.Equal(255, r.Image.Pixels[((45 * 50) + 45) * 4]);
     }

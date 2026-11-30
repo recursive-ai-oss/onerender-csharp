@@ -14,7 +14,7 @@ public class EffectsPixelTests
     private const string Head = "<!DOCTYPE html><html><body style='margin:0'>";
 
     private static RgbaImage Render(string body, int w = 64, int h = 64, float dpr = 1f) =>
-        HtmlRender.ToImage(Head + body, new HtmlRenderOptions { Width = w, Height = h, DevicePixelRatio = dpr, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden });
+        HtmlRender.ToImage(Head + body, new HtmlRenderOptions { Width = w, Height = h, DevicePixelRatio = dpr });
 
     private static (int R, int G, int B) Px(RgbaImage img, int x, int y)
     {
