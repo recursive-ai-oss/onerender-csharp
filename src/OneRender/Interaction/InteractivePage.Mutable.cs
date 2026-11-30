@@ -163,17 +163,29 @@ public sealed partial class InteractivePage
     /// <param name="element">An element of the mutable document the page follows.</param>
     /// <returns>The box; empty for an element that is not rendered or not attached.</returns>
     /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
-    public Rect GetBoundingClientRect(MutableNode element) => _queries.GetBoundingClientRect(NodeOf(element));
+    public Rect GetBoundingClientRect(MutableNode element) {
+        // NodeOf may rebuild the page and replace the query object, so the node is taken first.
+        Node node = NodeOf(element);
+        return _queries.GetBoundingClientRect(node);
+    }
 
     /// <summary><c>offsetWidth</c> of an element after showing the document's pending edits.</summary>
     /// <param name="element">An element of the mutable document the page follows.</param>
     /// <returns>The layout width rounded to whole pixels; 0 when not rendered.</returns>
-    public int OffsetWidth(MutableNode element) => _queries.OffsetWidth(NodeOf(element));
+    public int OffsetWidth(MutableNode element) {
+        // NodeOf may rebuild the page and replace the query object, so the node is taken first.
+        Node node = NodeOf(element);
+        return _queries.OffsetWidth(node);
+    }
 
     /// <summary><c>offsetHeight</c> of an element after showing the document's pending edits.</summary>
     /// <param name="element">An element of the mutable document the page follows.</param>
     /// <returns>The layout height rounded to whole pixels; 0 when not rendered.</returns>
-    public int OffsetHeight(MutableNode element) => _queries.OffsetHeight(NodeOf(element));
+    public int OffsetHeight(MutableNode element) {
+        // NodeOf may rebuild the page and replace the query object, so the node is taken first.
+        Node node = NodeOf(element);
+        return _queries.OffsetHeight(node);
+    }
 
     /// <summary>The topmost element at a viewport point as a mutable node (<c>document.elementFromPoint</c>), after showing pending edits.</summary>
     /// <param name="x">Viewport x in CSS px.</param>
@@ -235,6 +247,31 @@ public sealed partial class InteractivePage
 
     private bool _flushing;
 
+    // Snapshots the page replaced while an event was being dispatched. A listener that commits renumbers the page's nodes, but the code
+    // that dispatched the event (its default action, the rest of a click) still holds nodes of the numbering it started with;
+    // Renode finds them again by identity. Emptied by the first flush that happens outside any dispatch.
+    private readonly List<WorkingSnapshot> _replacedInDispatch = [];
+
+    // The node in the page's current snapshot for a node of an older one; the null node when it has left the document.
+    private Node Renode(Node node)
+    {
+        if (node.IsNull || _mutable is null || ReferenceEquals(node.Document, _snap!.Document))
+        {
+            return node;
+        }
+
+        foreach (WorkingSnapshot old in _replacedInDispatch)
+        {
+            if (ReferenceEquals(old.Document, node.Document))
+            {
+                MutableNode m = old.ToMutable(node);
+                return _snap.Contains(m) ? _snap.ToNode(m) : default;
+            }
+        }
+
+        return node;
+    }
+
     private InputOutcome FlushMutation(CancellationToken ct)
     {
         // A listener that runs during the flush (blur at a removed element) and asks for layout sees the page as it was until the flush ends.
@@ -291,6 +328,15 @@ public sealed partial class InteractivePage
         LiveDocumentStyles live = LiveDocumentStyles.Rebase(previousLive, rs, from, to, ct).Styles;
 
         // From here the page and its state are numbered by the new snapshot.
+        if (_events.Depth == 0)
+        {
+            _replacedInDispatch.Clear();
+        }
+        else
+        {
+            _replacedInDispatch.Add(from);
+        }
+
         _prevSnap = from;
         _snap = to;
         _seenVersion = to.Version;

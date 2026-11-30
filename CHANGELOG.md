@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- `InteractivePage.GetBoundingClientRect(MutableNode)`, `OffsetWidth` and `OffsetHeight` answered an empty box for an element inserted in the same transaction when showing the edits rebuilt the page (a style sheet added, or a box-read attribute changed): the query object was taken before the flush replaced it. They now flush first.
+- A listener that commits edits and asks for layout no longer upsets the rest of the event. Nested dispatches (a focus change inside a listener) each get their own path, so the outer event's remaining listeners run on its own path; the event's `Target` and `CurrentTarget` follow the renumbering; and the default actions after a click or press (checkbox toggle with `input` and `change`, label forwarding, submit and reset, focus on press, blur and focus events) go on with the elements the event was dispatched at, found again in the new snapshot.
+
 ## [1.5.0-preview.3] - 2026-11-30
 
 A preview: it depends on RecursiveAI.OneHtml 1.7.0-preview.2.
