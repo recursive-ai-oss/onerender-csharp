@@ -151,12 +151,12 @@ public class ContentReplaceTests
         }
 
         HtmlPage page = p.Page;
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        p.SetTextContent(t, "78");
-        p.SetTextContent(t, "90");
-        long used = GC.GetAllocatedBytesForCurrentThread() - before;
+        TestSupport.Allocation.AssertZero(() =>
+        {
+            p.SetTextContent(t, "78");
+            p.SetTextContent(t, "90");
+        }, "replacing one text child with another", warmup: 4, iterations: 20);
         Assert.Same(page, p.Page);
-        Assert.Equal(0, used);
         Assert.Equal("90", p.GetTextContent(t));
     }
 

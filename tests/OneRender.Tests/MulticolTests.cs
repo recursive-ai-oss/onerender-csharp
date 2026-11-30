@@ -523,10 +523,7 @@ public class MulticolTests
         }
 
         var input = new LayoutInput(800, double.NaN, new NoFonts());
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        l.Engine.Layout(l.P.Boxes, input, l.F);
-        long after = GC.GetAllocatedBytesForCurrentThread();
-        Assert.Equal(0, after - before);
+        TestSupport.Allocation.AssertZero(() => l.Engine.Layout(l.P.Boxes, input, l.F), "relayout of an unchanged multicol page");
         Assert.True(l.Columns("m").Length >= 4);
     }
 

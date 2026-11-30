@@ -569,9 +569,6 @@ public class PositioningTests
             l.Engine.Layout(l.P.Boxes, input, l.F);
         }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        l.Engine.Layout(l.P.Boxes, input, l.F);
-        long after = GC.GetAllocatedBytesForCurrentThread();
-        Assert.Equal(0, after - before);
+        TestSupport.Allocation.AssertZero(() => l.Engine.Layout(l.P.Boxes, input, l.F), "relayout of an unchanged tree with positioned boxes");
     }
 }
