@@ -193,7 +193,7 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        if ((fl & FrameFlags.Multicol) == 0 && Math.Abs(contentH - cursor) > 0.015625 && !_boxes.Make(t.Box).Values.ContentCenteredByPadding && CentersItsContent(_boxes.Make(t.Box).Values.Control, contentH > cursor))
+        if ((fl & FrameFlags.Multicol) == 0 && Math.Abs(contentH - cursor) > 0.015625 && !_boxes.Make(t.Box).Values.ContentCenteredByPadding && _boxes.Make(t.Box).Values.Display.Inside is not (InnerDisplay.Flex or InnerDisplay.Grid) && CentersItsContent(_boxes.Make(t.Box).Values.Control, contentH > cursor))
         {
             // HTML §15.5: the text of a button, text field or drop-down sits in the middle of the box when the box is taller than the
             // text (a stretched grid or flex item, a min-height), as the user agent sheet's align-content: center says.

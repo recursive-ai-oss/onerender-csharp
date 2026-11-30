@@ -191,7 +191,13 @@ public sealed partial class HtmlFrontEnd
                 CenterVertically(ref v, FormMetrics.UsedLineHeight(fonts, in v), borderBox);
                 break;
             case ControlKind.Button:
-                CenterVertically(ref v, FormMetrics.LineSpacing(fonts, in v, withGap: true), borderBox);
+                // HTML §15.5.2: the button's anonymous content box takes the button's inner display type, so a flex or grid button
+                // aligns its children by align-items and align-content, not by the centring a block-flow button gets.
+                if (v.Display.Inside is not (InnerDisplay.Flex or InnerDisplay.Grid))
+                {
+                    CenterVertically(ref v, FormMetrics.LineSpacing(fonts, in v, withGap: true), borderBox);
+                }
+
                 break;
             case ControlKind.Checkbox:
             case ControlKind.Radio:

@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- A `<button>` with `display: flex`, `inline-flex`, `grid` or `inline-grid` lays out its children as a `div` with that display does (HTML 15.5.2). `align-items`, `align-content` and `justify-content` now place the children, instead of the button pushing them down by the block-centring padding or centring grid rows, and an inline-flex or inline-grid button sits on the line at the same height as the equivalent `div`. Buttons that are not flex or grid containers are unchanged.
+
 ## [1.5.0-preview.1] - 2026-11-30
 
 A preview: it depends on RecursiveAI.OneHtml 1.7.0-preview.1, the first OneHtml release with the mutable document.

@@ -9,6 +9,10 @@ internal static class FormDefaults
 {
     public const string Css =
         "input,textarea,select,button{font:13.3333px Arial;margin:0;}" +
+        // HTML 15.5.2: the user agent sheet's align-content: center centres a button's content only while the button is not a flex or
+        // grid container; the engine centres block content itself, so a flex or grid button keeps the initial value and aligns its
+        // children by align-items, as a div does.
+        "button{align-content:normal;}" +
         // Chrome 156: fields and drop-downs take FieldText, buttons ButtonText (system colors, so they follow the color scheme).
         "input,textarea,select{color:FieldText;}" +
         "button,input:is([type=button i],[type=submit i],[type=reset i]){color:ButtonText;}" +
