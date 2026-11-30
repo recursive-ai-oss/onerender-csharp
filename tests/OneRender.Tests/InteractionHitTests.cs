@@ -15,7 +15,7 @@ internal static class Ix
     public static InteractivePage Page(string body, int w = 400, int h = 300, string extraStyle = "", InteractionOptions? io = null)
     {
         string html = Head.Replace("</style>", extraStyle + "</style>", StringComparison.Ordinal) + body + "</body></html>";
-        return InteractivePage.Create(html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = w, ViewportHeight = h }, io);
+        return InteractivePage.Create(html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = w, ViewportHeight = h, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden }, io);
     }
 
     public static Node Id(InteractivePage p, string id) => p.Page.Document.GetElementById(id);

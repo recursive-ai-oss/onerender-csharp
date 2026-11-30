@@ -177,6 +177,7 @@ public sealed class RazorRenderer
             DevicePixelRatio = options.DevicePixelRatio,
             Fonts = options.Fonts,
             Layout = options.Layout,
+            Scrollbars = options.Scrollbars,
             PageColor = options.PageColor,
             AnimationTime = options.AnimationTime,
             BaseUrl = _options.BaseUrl,

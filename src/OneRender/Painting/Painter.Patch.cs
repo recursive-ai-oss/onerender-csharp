@@ -101,7 +101,7 @@ public sealed partial class Painter
         int f = fr.Fragment;
         _spanStart[f] = start;
         _spanCount[f] = _list.Count - start;
-        if (fr.PreClips > 0 || _patchCount != entriesBefore || fr.Group || fr.Host || fr.Outer || fr.Scroll || fr.FxOuter != 0 || fr.FxInner != 0)
+        if (fr.PreClips > 0 || _patchCount != entriesBefore || fr.Group || fr.Host || fr.Outer || fr.Scroll || fr.Bars || fr.FxOuter != 0 || fr.FxInner != 0)
         {
             _jflags[f] |= JUnpatchable;
         }
@@ -201,7 +201,7 @@ public sealed partial class Painter
         if (layoutRan)
         {
             ViewportOverflow.Resolve(_boxes, out _, out _, out int source);
-            if (source != _vpSource)
+            if (source != _vpSource || _boxes.ViewportBars != _paintedViewportBars)
             {
                 return false;
             }
@@ -213,8 +213,9 @@ public sealed partial class Painter
                 ScrollRange range = ScrollState.GetViewportRange(_tree, _vw, _vh);
                 if (!range.Equals(_vpRange))
                 {
-                    if (range.CanScroll != _vpRange.CanScroll)
+                    if (range.CanScroll != _vpRange.CanScroll || _boxes.ViewportBars != 0)
                     {
+                        // The viewport's own scrollbar is sized by the range and is painted outside any fragment's span.
                         return false;
                     }
 
@@ -473,7 +474,7 @@ public sealed partial class Painter
             _stack[0] = new Frame { Fragment = x, Phase = -1, Cursor = -1 };
             Enter(0);
             ref Frame fr = ref _stack[0];
-            ok = !(fr.Group || fr.Outer || fr.Scroll || fr.FxOuter != 0 || fr.FxInner != 0) && _patchCount == entries;
+            ok = !(fr.Group || fr.Outer || fr.Scroll || fr.Bars || fr.FxOuter != 0 || fr.FxInner != 0) && _patchCount == entries;
         }
         else
         {

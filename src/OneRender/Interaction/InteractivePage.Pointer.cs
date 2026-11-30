@@ -62,11 +62,27 @@ public sealed partial class InteractivePage
         _havePointer = input.Action != PointerAction.Leave;
         _lastInputWasPointer = true;
         InputOutcome outcome = _dragEdit ? EditPointerDrag(in input) : InputOutcome.None;
+        if (_barDrag.Active)
+        {
+            outcome |= ContinueBarDrag(in input);
+        }
 
         Node target = default;
+        int hitFragment = -1;
         if (input.Action != PointerAction.Leave && _hits.HitTest(input.X, input.Y, out HitResult hit))
         {
             target = hit.Node;
+            hitFragment = hit.Fragment.IsNull ? -1 : hit.Fragment.Index;
+        }
+
+        if (input.Action == PointerAction.Down && input.Button == 0 && _page.Boxes.ViewportBars != 0)
+        {
+            // The viewport's scrollbar belongs to the window, not to the page: no events reach the document.
+            InputOutcome onBar = ScrollbarPress(in input, -1, out bool onViewportBar);
+            if (onViewportBar)
+            {
+                return outcome | onBar | FlushStates(cancellationToken);
+            }
         }
 
         if (target.IsNull)
@@ -96,6 +112,11 @@ public sealed partial class InteractivePage
             case PointerAction.Down:
                 outcome |= CloseDropdownOnOutsidePress(target, cancellationToken);
                 outcome |= PointerDown(target, in input);
+                if (input.Button == 0 && (outcome & InputOutcome.DefaultPrevented) == 0 && hitFragment >= 0)
+                {
+                    outcome |= ScrollbarPress(in input, hitFragment, out _);
+                }
+
                 break;
             case PointerAction.Up:
                 outcome |= PointerUp(target, in input);

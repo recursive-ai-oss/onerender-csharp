@@ -99,6 +99,13 @@ public sealed partial class BlockLayoutEngine
         }
 
         double ph = pl + pr + bl + br, pv = pt + pb + bt + bb;
+        // CSS Overflow 3 §3: the scrollbars of a scroll container take room from its content box, inside the border box.
+        double gutL = 0, gutR = 0, gutB = 0;
+        if (_sbOn && tableLevel is null && !tableCell && c.Kind == BoxKind.Container && c.Index != _vpSource && ScrollbarBits.Applies(in v))
+        {
+            ScrollbarBits.GuttersOf(_boxes, c.Index, in v, out gutL, out gutR, out gutB);
+        }
+
         double forceW = double.NaN, forceH = double.NaN;
         if (parentIsFlex)
         {
@@ -141,6 +148,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         double borderW, ml, mr, contentW;
+        bool gutterInWidth = false;
         if (!double.IsNaN(forceW))
         {
             // Flexbox §9.7: the flex algorithm has fixed the item's main or cross size; margins were resolved by the container.
@@ -151,7 +159,9 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            ResolveBoxWidth(c, in v, replaced, replacedW, w, w, ph, shrink, rtl, mlAuto, mrAuto, mlv, mrv, out borderW, out ml, out mr, out contentW);
+            // A shrink-to-fit box is as wide as its content plus its gutters; any other box keeps the width it was given.
+            gutterInWidth = shrink && v.Width.IsAuto && gutL + gutR > 0 && !forced;
+            ResolveBoxWidth(c, in v, replaced, replacedW, w, w, gutterInWidth ? ph + gutL + gutR : ph, shrink, rtl, mlAuto, mrAuto, mlv, mrv, out borderW, out ml, out mr, out contentW);
         }
 
         if (forced && !isFloat)
@@ -164,6 +174,11 @@ public sealed partial class BlockLayoutEngine
                 mr = _absMr;
                 contentW = Math.Max(0, borderW - ph);
             }
+        }
+
+        if (gutL + gutR > 0 && !gutterInWidth)
+        {
+            contentW = Math.Max(0, contentW - gutL - gutR);
         }
 
         double x = 0, y = 0;
@@ -274,6 +289,26 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        if (gutB > 0 && !replaced)
+        {
+            // The horizontal scrollbar takes its height from the content box too, so a specified height is the border box's all the same.
+            if (!double.IsNaN(specH))
+            {
+                specH = Math.Max(0, specH - gutB);
+            }
+
+            minH = Math.Max(0, minH - gutB);
+            if (!double.IsPositiveInfinity(maxH))
+            {
+                maxH = Math.Max(0, maxH - gutB);
+            }
+
+            if (!double.IsNaN(ratioH))
+            {
+                ratioH = Math.Max(0, ratioH - gutB);
+            }
+        }
+
         RelativeOffset(in v, w, PercentBasisH(in f), rtl, out double relDx, out double relDy, borderW);
         if (replaced)
         {
@@ -363,7 +398,7 @@ public sealed partial class BlockLayoutEngine
         double bfcLeft = 0, bfcTop = 0;
         if (!bfc)
         {
-            bfcLeft = f.BfcLeft + (x - f.ContentLeft) + bl + pl;
+            bfcLeft = f.BfcLeft + (x - f.ContentLeft) + bl + pl + gutL;
             if (!pending)
             {
                 bfcTop = f.BfcTop + (y - f.ContentTop) + bt + pt;
@@ -391,9 +426,12 @@ public sealed partial class BlockLayoutEngine
             X = x,
             Y = y,
             W = borderW,
-            ContentLeft = bl + pl,
+            ContentLeft = bl + pl + gutL,
             ContentTop = bt + pt,
-            BottomEdge = bb + pb,
+            BottomEdge = bb + pb + gutB,
+            GutL = gutL,
+            GutR = gutR,
+            GutB = gutB,
             ContentWidth = contentW,
             MarginTop = mt,
             MarginBottom = mb,
@@ -407,7 +445,7 @@ public sealed partial class BlockLayoutEngine
             FirstBaseline = double.NaN,
             BfcLeft = bfcLeft,
             BfcTop = bfcTop,
-            OvL = scrollC ? bl : 0,
+            OvL = scrollC ? bl + gutL : 0,
             OvT = scrollC ? bt : 0,
             OvR = scrollC ? double.NegativeInfinity : borderW,
             OvB = scrollC ? double.NegativeInfinity : 0,

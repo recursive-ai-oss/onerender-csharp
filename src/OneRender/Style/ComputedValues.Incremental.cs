@@ -46,6 +46,9 @@ public partial struct ComputedValues
         t.CursorHasHotspot = b.CursorHasHotspot;
         t.CursorHotspotX = b.CursorHotspotX;
         t.CursorHotspotY = b.CursorHotspotY;
+        t.ScrollbarColorAuto = b.ScrollbarColorAuto;
+        t.ScrollbarThumbColor = b.ScrollbarThumbColor;
+        t.ScrollbarTrackColor = b.ScrollbarTrackColor;
         t.HostScope = b.HostScope;
         t.HasHostScope = b.HasHostScope;
         t.ControlState = b.ControlState;

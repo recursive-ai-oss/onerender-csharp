@@ -28,6 +28,8 @@ public sealed partial class BoxTree : IStyleHolder
     private int[] _prev;
     private int[] _nextPiece;
     private int[] _nodeBox = [];
+    // Which scrollbars layout gave each scroll container (see Layout/Scrollbars.cs); written by layout, read by paint, hit testing and scroll ranges.
+    private byte[] _bars = new byte[64];
     private int[] _oldStamp = new int[64];
     private byte[] _fresh = new byte[64];
     private int[] _freeBox = new int[64];
@@ -125,6 +127,14 @@ public sealed partial class BoxTree : IStyleHolder
 
     internal int PreviousSiblingOf(int i) => _prev[i];
 
+    /// <summary>The scrollbars layout gave a box (bits of <c>ScrollbarBits</c>); 0 for a box that has none.</summary>
+    internal byte BarsOf(int i) => (uint)i < (uint)_bars.Length ? _bars[i] : (byte)0;
+
+    internal void SetBars(int i, byte bars) => _bars[i] = bars;
+
+    /// <summary>The scrollbars the viewport has after the last layout (bits of <c>ScrollbarBits</c>).</summary>
+    internal byte ViewportBars { get; set; }
+
     internal int NextPieceOf(int i) => _nextPiece[i];
 
     /// <summary>Creates a box and appends it to <paramref name="parent"/>'s children (no parent for -1). Returns -1 at the box limit.</summary>
@@ -169,6 +179,7 @@ public sealed partial class BoxTree : IStyleHolder
         }
 
         _oldStamp[i] = 0;
+        _bars[i] = 0;
         _kind[i] = (byte)kind;
         _level[i] = (byte)level;
         _ctx[i] = (byte)ctx;
@@ -245,6 +256,7 @@ public sealed partial class BoxTree : IStyleHolder
         Array.Resize(ref _nextPiece, n);
         Array.Resize(ref _oldStamp, n);
         Array.Resize(ref _fresh, n);
+        Array.Resize(ref _bars, n);
         if (_dirty.Length < n)
         {
             Array.Resize(ref _dirty, n);

@@ -173,13 +173,13 @@ internal sealed class ChromeOptions
 /// <summary>A headless Chrome child process with a DevTools connection. Only the process this object started is ever killed.</summary>
 internal sealed class ChromeInstance : IDisposable
 {
-    public static readonly string[] Flags =
+    private static readonly string[] BaseFlags =
     [
         "--headless=new", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", "--disable-gpu",
         "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-extensions",
         "--disable-default-apps", "--disable-breakpad", "--disable-client-side-phishing-detection",
         "--metrics-recording-only", "--mute-audio", "--force-color-profile=srgb", "--force-device-scale-factor=1",
-        "--lang=en-US", "--hide-scrollbars",
+        "--lang=en-US",
         // Linear (unhinted) glyph advances with subpixel positioning: the metrics an outline-based text engine produces.
         "--font-render-hinting=none", "--disable-lcd-text",
         "--disable-features=IsolateOrigins,site-per-process,Translate,OptimizationHints,MediaRouter,HttpsUpgrades,HttpsFirstBalancedModeAutoEnable",
@@ -187,6 +187,9 @@ internal sealed class ChromeInstance : IDisposable
         // Whatever escapes request interception goes to a dead proxy and an empty resolver.
         "--proxy-server=http://127.0.0.1:9", "--host-resolver-rules=MAP * ~NOTFOUND",
     ];
+
+    // GEOMDIFF_SCROLLBARS=classic leaves Chrome's scrollbars on (they take layout space); otherwise they are hidden.
+    public static readonly string[] Flags = [.. BaseFlags, .. (Environment.GetEnvironmentVariable("GEOMDIFF_SCROLLBARS") == "classic" ? Array.Empty<string>() : ["--hide-scrollbars"])];
 
     private readonly Process _process;
     public CdpConnection Cdp { get; }

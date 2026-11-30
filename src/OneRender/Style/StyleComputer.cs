@@ -319,6 +319,9 @@ internal sealed partial class StyleComputer
         v.CursorHasHotspot = p.CursorHasHotspot;
         v.CursorHotspotX = p.CursorHotspotX;
         v.CursorHotspotY = p.CursorHotspotY;
+        v.ScrollbarColorAuto = p.ScrollbarColorAuto;
+        v.ScrollbarThumbColor = p.ScrollbarThumbColor;
+        v.ScrollbarTrackColor = p.ScrollbarTrackColor;
         v.AccentColor = p.AccentColor;
         v.AccentColorAuto = p.AccentColorAuto;
         v.CaretColor = p.CaretColor;

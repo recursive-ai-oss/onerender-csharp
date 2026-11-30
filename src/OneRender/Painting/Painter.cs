@@ -157,8 +157,9 @@ public sealed partial class Painter
     private const byte PatchStickyKind = 1;
     private const byte PatchFixedKind = 2;
     private const byte PatchViewportKind = 3;
-    private const byte PatchAnimTransformKind = 4;
-    private const byte PatchAnimOpacityKind = 5;
+    private const byte PatchThumbKind = 4;
+    private const byte PatchAnimTransformKind = 5;
+    private const byte PatchAnimOpacityKind = 6;
 
     private struct PatchEntry
     {
@@ -186,6 +187,12 @@ public sealed partial class Painter
         public double Left;
         public double TotalX;
         public double TotalY;
+
+        // A scrollbar thumb: the axis it moves along (0 vertical, 1 horizontal), whether it belongs to the viewport, and its travel.
+        public byte Axis;
+        public bool OnViewport;
+        public double TrackLength;
+        public double ThumbLength;
     }
 
     private struct Frame
@@ -198,6 +205,7 @@ public sealed partial class Painter
         public bool Clip;
         public bool Outer;
         public bool Scroll;
+        public bool Bars;
         public bool Host;
         public byte FxOuter;
         public byte FxInner;
@@ -308,6 +316,8 @@ public sealed partial class Painter
         {
             _list.EndTag();
         }
+
+        PaintViewportScrollbars();
 
         _journalPending = !_noPatch && Diagnostics.Items.Count == 0 && Diagnostics.Dropped == 0;
     }
@@ -917,6 +927,8 @@ public sealed partial class Painter
                 PushScrollTransform(f, Id(f, 6), in v);
                 _stack[top].Scroll = true;
             }
+
+            _stack[top].Bars = _boxes.BarsOf(_tree.BoxOf(f)) != 0;
         }
     }
 
@@ -932,6 +944,12 @@ public sealed partial class Painter
 
         if (_stack[top].Clip)
         {
+            // The scrollbars sit above the content, still inside the clip, and stay put while the content scrolls.
+            if (_stack[top].Bars)
+            {
+                PaintBoxScrollbars(frag, in _boxes.Make(_tree.BoxOf(frag)).Values);
+            }
+
             _list.PopClip();
             _scopes--;
         }
@@ -1181,6 +1199,28 @@ public sealed partial class Painter
                 x = e.Range.ClampX(_scroll!.ViewportX);
                 y = e.Range.ClampY(_scroll.ViewportY);
                 break;
+            case PatchThumbKind:
+            {
+                // The thumb's offset along its track follows where the scroll position sits in its range; whole pixels, rounded down.
+                bool vertical = e.Axis == 0;
+                double min = vertical ? e.Range.MinY : e.Range.MinX, max = vertical ? e.Range.MaxY : e.Range.MaxX;
+                double pos;
+                if (e.OnViewport)
+                {
+                    pos = vertical ? e.Range.ClampY(_scroll!.ViewportY) : e.Range.ClampX(_scroll!.ViewportX);
+                }
+                else
+                {
+                    pos = vertical ? e.Range.ClampY(_scroll!.RequestedY(e.Node, e.Generation)) : e.Range.ClampX(_scroll!.RequestedX(e.Node, e.Generation));
+                }
+
+                double fraction = max > min ? (pos - min) / (max - min) : 0;
+                double d = Math.Floor((Math.Clamp(fraction, 0, 1) * (e.TrackLength - e.ThumbLength)) + 1e-9);
+                x = vertical ? 0 : d;
+                y = vertical ? d : 0;
+                break;
+            }
+
             default:
                 OffsetOf(k, out x, out y);
                 x = 0.0 - x;

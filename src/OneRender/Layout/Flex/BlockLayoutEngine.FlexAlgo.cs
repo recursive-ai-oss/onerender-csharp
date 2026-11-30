@@ -207,7 +207,7 @@ public sealed partial class BlockLayoutEngine
         it.Shrink = iv.FlexShrink;
         bool borderBox = iv.BoxSizing == BoxSizingKind.BorderBox;
         double pl = Pad(iv.PaddingLeft, cw), pr = Pad(iv.PaddingRight, cw), pt = Pad(iv.PaddingTop, cw), pb = Pad(iv.PaddingBottom, cw);
-        double ph = pl + pr + iv.BorderLeftWidth + iv.BorderRightWidth;
+        double ph = pl + pr + iv.BorderLeftWidth + iv.BorderRightWidth + GutterWidth(k.Index, in iv);
         double pv = pt + pb + iv.BorderTopWidth + iv.BorderBottomWidth;
         bool mlA = iv.MarginLeft.IsAuto, mrA = iv.MarginRight.IsAuto, mtA = iv.MarginTop.IsAuto, mbA = iv.MarginBottom.IsAuto;
         double mL = mlA ? 0 : MarginPx(iv.MarginLeft, cw), mR = mrA ? 0 : MarginPx(iv.MarginRight, cw);

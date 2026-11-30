@@ -30,6 +30,14 @@ public sealed class HtmlRenderOptions
     /// <summary>The layout to run; null uses the engine's default.</summary>
     public ILayoutEngine? Layout { get; init; }
 
+    /// <summary>
+    /// Whether the picture shows scrollbars like a browser window does: a scroll container whose content overflows, and the viewport when the
+    /// document is taller or wider than it, get a gutter and a painted track and thumb. Default <see cref="ScrollbarMode.Hidden"/>: a one-shot
+    /// picture has nobody to scroll it, so it shows the page alone and layout takes no room for bars; use <see cref="ScrollbarMode.Classic"/> for a
+    /// window-like picture.
+    /// </summary>
+    public ScrollbarMode Scrollbars { get; init; } = ScrollbarMode.Hidden;
+
     /// <summary>The page color behind everything, painted where the document paints no background. Default opaque white.</summary>
     public PaintColor PageColor { get; init; } = PaintColor.White;
 
@@ -85,6 +93,7 @@ public static class HtmlRender
             Layout = options.Layout,
             AnimationTime = options.AnimationTime,
             PrefersDarkColorScheme = options.PrefersDarkColorScheme,
+            Scrollbars = options.Scrollbars,
         };
         HtmlPage page = HtmlPage.Create(html, pageOptions, cancellationToken);
         var list = new DisplayList();

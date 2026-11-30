@@ -21,7 +21,7 @@ public class ChromeInteractionTests
     private static InteractivePage Load(string name, out JsonElement expected)
     {
         string html = File.ReadAllText(Path.Combine(Dir("pages"), name + ".html"));
-        InteractivePage p = InteractivePage.Create(html, new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 });
+        InteractivePage p = InteractivePage.Create(html, new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden });
         expected = JsonDocument.Parse(File.ReadAllText(Path.Combine(Dir("chrome"), name + ".json"))).RootElement;
 
         // The pages ask for scroll positions in data-scroll="left,top"; the browser applied them in its script.

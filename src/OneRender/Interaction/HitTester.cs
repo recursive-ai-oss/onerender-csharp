@@ -785,6 +785,15 @@ public sealed class HitTester
         double y = _absY[a] + border.Top;
         double w = Math.Max(0, bb.Width - border.Horizontal);
         double h = Math.Max(0, bb.Height - border.Vertical);
+        if (ScrollbarBits.Applies(in v))
+        {
+            // The scrollbars are not part of what the content shows through: a point on one belongs to the scroll container, not to what is under it.
+            ScrollbarBits.GuttersOf(_boxes, _tree.BoxOf(a), in v, out double gutL, out double gutR, out double gutB);
+            x += gutL;
+            w = Math.Max(0, w - gutL - gutR);
+            h = Math.Max(0, h - gutB);
+        }
+
         bool clipX = v.OverflowX == OverflowKind.Clip, clipY = v.OverflowY == OverflowKind.Clip;
         if ((clipX || clipY) && (v.OverflowClipMarginPx > 0 || v.OverflowClipMarginBox != ClipMarginBoxKind.PaddingBox))
         {
@@ -1089,6 +1098,13 @@ public sealed class HitTester
 
     /// <summary>The fragment whose clip and scroll offset apply to <paramref name="fragment"/>: its containing block (the parent, or the positioned ancestor for absolutely positioned boxes); -1 for the viewport.</summary>
     internal int ContainingOf(int fragment) => _containing[fragment];
+
+    /// <summary>A viewport point in a fragment's own layout space (undoing the scrolls and transforms above it); false when a clip above excludes it.</summary>
+    internal bool MapPoint(int fragment, double x, double y, out double qx, out double qy)
+    {
+        EnsureBuilt();
+        return MapToFragment(fragment, x, y, out qx, out qy);
+    }
 
     internal bool IsScrollContainer(int fragment) => (_flags[fragment] & FlagScroller) != 0;
 

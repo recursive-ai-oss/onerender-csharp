@@ -265,7 +265,7 @@ public sealed partial class BlockLayoutEngine
         if (b.Kind == BoxKind.Replaced)
         {
             ref readonly ComputedValues v = ref b.Values;
-            double ph = FixedPadding(in v);
+            double ph = PlainPadding(in v);
             ReplacedContentSize(b, in v, double.NaN, double.NaN, ph, 0, double.NaN, out double w, out _);
             // A size that did not come out finite must not poison every container that sums or maximizes over this box.
             min = max = double.IsFinite(w) ? Math.Max(0, w) : 0;
@@ -294,7 +294,24 @@ public sealed partial class BlockLayoutEngine
         _maxContent[b.Index] = max;
     }
 
-    private static double FixedPadding(in ComputedValues v) =>
+    // A scroll container's intrinsic contribution includes its gutters (CSS Overflow 4 §3): the room `overflow: scroll` or
+    // `scrollbar-gutter: stable` keeps, and the bar of a box whose content overflowed in the pass before.
+    private double FixedPadding(int box, in ComputedValues v) => PlainPadding(in v) + GutterWidth(box, in v);
+
+    // The width of the box's vertical gutters under the bars it has now: a bar that came from the content overflowing is known from
+    // the pass before, and layout runs again when it changes.
+    private double GutterWidth(int box, in ComputedValues v)
+    {
+        if (!_sbOn)
+        {
+            return 0;
+        }
+
+        ScrollbarBits.GuttersOf(_boxes, box, in v, out double left, out double right, out _);
+        return left + right;
+    }
+
+    private static double PlainPadding(in ComputedValues v) =>
         (v.PaddingLeft.IsPx ? Math.Max(0, v.PaddingLeft.Value) : 0)
         + (v.PaddingRight.IsPx ? Math.Max(0, v.PaddingRight.Value) : 0)
         + v.BorderLeftWidth + v.BorderRightWidth;
@@ -307,7 +324,7 @@ public sealed partial class BlockLayoutEngine
     {
         ref readonly ComputedValues v = ref c.Values;
         double a = _minContent[c.Index], b = _maxContent[c.Index];
-        double ph = FixedPadding(in v);
+        double ph = FixedPadding(c.Index, in v);
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
         Length w = v.Width;
         if (v.ControlInnerPadding > 0 && w.IsPercentage)

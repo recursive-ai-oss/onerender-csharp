@@ -46,14 +46,14 @@ public sealed partial class BlockLayoutEngine
     /// when it cannot shrink; a single-line row adds the contributions, a wrapping row breaks everywhere for min-content and never for
     /// max-content, and a column takes the widest item.
     /// </summary>
-    private static void MergeFlex(ref IntrinsicFrame parent, Box child, double minC, double maxC)
+    private void MergeFlex(ref IntrinsicFrame parent, Box child, double minC, double maxC)
     {
         ref readonly ComputedValues v = ref child.Values;
         double baseOuter = maxC;
         bool definiteBasis = false;
         if (parent.Flex != 3 && !v.FlexBasisContent && v.FlexBasis.IsPx)
         {
-            double ph = FixedPadding(in v);
+            double ph = FixedPadding(child.Index, in v);
             double edges = ph + (v.MarginLeft.IsPx ? v.MarginLeft.Value : 0) + (v.MarginRight.IsPx ? v.MarginRight.Value : 0);
             double inner = v.BoxSizing == BoxSizingKind.BorderBox ? v.FlexBasis.Value - ph : v.FlexBasis.Value;
             baseOuter = Math.Max(0, inner) + edges;

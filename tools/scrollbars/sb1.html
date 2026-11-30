@@ -1,0 +1,23 @@
+<!doctype html><meta charset=utf-8><style>
+body{margin:0;background:#fff;font:14px sans-serif}
+.b{position:absolute;top:10px;width:200px;height:100px;overflow:auto;background:#fcd}
+.t{height:300px}.w{width:400px;height:300px}
+#a{left:10px}#b{left:230px}#c{left:450px;scrollbar-width:thin}#d{left:670px;scrollbar-width:thin;scrollbar-color:#36c #def}
+.r2{top:140px}
+#e{left:10px;color-scheme:dark;background:#222;color:#eee}#f{left:230px}#g{left:450px;overflow:scroll}#h{left:670px;scrollbar-width:none}
+.r3{top:270px}
+#i{left:10px;overflow-x:scroll;overflow-y:hidden}#j{left:230px;overflow:scroll}#k{left:450px;scrollbar-gutter:stable}#l{left:670px;scrollbar-gutter:stable both-edges}
+</style>
+<div class=b id=a><div class=t>a</div></div>
+<div class=b id=b><div class=w>b</div></div>
+<div class=b id=c><div class=t>c</div></div>
+<div class=b id=d><div class=t>d</div></div>
+<div class='b r2' id=e><div class=t>e</div></div>
+<div class='b r2' id=f><div class=t>f</div></div>
+<div class='b r2' id=g><div>g short</div></div>
+<div class='b r2' id=h><div class=t>h</div></div>
+<div class='b r3' id=i><div class=w>i</div></div>
+<div class='b r3' id=j><div class=w>j</div></div>
+<div class='b r3' id=k><div>k short</div></div>
+<div class='b r3' id=l><div>l short</div></div>
+<script>document.getElementById('f').scrollTop=100;</script>

@@ -47,6 +47,15 @@ public sealed class HtmlPageOptions
     /// <summary>Device pixels per CSS px, used to snap box edges to whole device pixels when painting. Default 1.</summary>
     public double DevicePixelRatio { get; init; } = 1;
 
+    /// <summary>
+    /// Whether scroll containers and the viewport get scrollbars: <see cref="ScrollbarMode.Classic"/> (the default) keeps a gutter of 15 px
+    /// (10 px for <c>scrollbar-width: thin</c>) for each bar and paints a track and a thumb in it, as a desktop browser does;
+    /// <see cref="ScrollbarMode.Hidden"/> gives boxes no bars and no space. A page rendered for print (<see cref="PrintMedia"/>) never has bars.
+    /// </summary>
+    public ScrollbarMode Scrollbars { get; init; } = ScrollbarMode.Classic;
+
+    internal ScrollbarMode EffectiveScrollbars => PrintMedia ? ScrollbarMode.Hidden : Scrollbars;
+
     /// <summary>The layout to run; null uses <see cref="BlockLayoutEngine"/>.</summary>
     public ILayoutEngine? Layout { get; init; }
 
@@ -88,6 +97,7 @@ public sealed class HtmlPageOptions
         Layout = Layout,
         UserAgentStyles = UserAgentStyles,
         PrintMedia = PrintMedia,
+        Scrollbars = Scrollbars,
         PrefersReducedMotion = PrefersReducedMotion,
         PrefersDarkColorScheme = PrefersDarkColorScheme,
         AnimationTime = AnimationTime,
@@ -325,7 +335,7 @@ public sealed partial class HtmlPage
         // An interactive page keeps what it needs to restyle and lay out only what a state change reaches.
         BlockLayoutEngine? reusing = incremental && options.Layout is null ? new BlockLayoutEngine() : null;
         ILayoutEngine engine = options.Layout ?? reusing ?? new BlockLayoutEngine();
-        engine.Layout(boxes, new LayoutInput(options.ViewportWidth, options.ViewportHeight, options.Fonts) { Reuse = reusing is not null }, fragments, cancellationToken);
+        engine.Layout(boxes, new LayoutInput(options.ViewportWidth, options.ViewportHeight, options.Fonts) { Reuse = reusing is not null, Scrollbars = options.EffectiveScrollbars }, fragments, cancellationToken);
         var page = new HtmlPage(document, styled, boxes, fragments, options) { Motion = motion, UsedPageReferences = front.UsedPageReferences, Form = form, TextOverrides = textOverrides, ContentOverrides = contentOverrides };
         page._sliderOnlyDynamic = DynamicPseudoRulesAreSliderOnly(new StyleSource(styles));
         if (reusing is not null)
@@ -333,7 +343,7 @@ public sealed partial class HtmlPage
             boxes.ClearDirty();
             styled.Tracking = true;
             page._front = front;
-            page._updater = new PipelineUpdater(styled, boxes, fragments, reusing, options.Fonts, options.ViewportWidth, options.ViewportHeight);
+            page._updater = new PipelineUpdater(styled, boxes, fragments, reusing, options.Fonts, options.ViewportWidth, options.ViewportHeight) { Scrollbars = options.EffectiveScrollbars };
         }
         else
         {

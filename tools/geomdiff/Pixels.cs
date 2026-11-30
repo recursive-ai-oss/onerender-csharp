@@ -116,6 +116,7 @@ internal static class Pixels
             BaseUrl = url,
             StylesheetBytes = resources,
             PrefersDarkColorScheme = Environment.GetEnvironmentVariable("GEOMDIFF_PREFERS_DARK") == "1",
+            Scrollbars = EngineSide.ScrollbarSetting,
         };
         HtmlPage doc = HtmlPage.Create(html, options, ct);
         DisplayList list = new();

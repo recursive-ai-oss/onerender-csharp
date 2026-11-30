@@ -176,7 +176,7 @@ public class InlineSvgStyleTests
         Is(Blue, img, 10, 10);
     }
 
-    private static HtmlPageOptions Options() => new(FontProviders.CreateDefault()) { ViewportWidth = 40, ViewportHeight = 40 };
+    private static HtmlPageOptions Options() => new(FontProviders.CreateDefault()) { ViewportWidth = 40, ViewportHeight = 40, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden };
 
     private static RgbaImage Raster(InteractivePage p)
     {

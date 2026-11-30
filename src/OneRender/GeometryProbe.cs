@@ -51,7 +51,35 @@ public static class GeometryProbe
         int viewportHeight,
         IFontProvider fonts,
         ILayoutEngine? layout = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        LayOut(html, documentUrl, resolveResource, viewportWidth, viewportHeight, fonts, ScrollbarMode.Hidden, layout, cancellationToken);
+
+    /// <summary>
+    /// As the other overload, with the scrollbar space chosen: <see cref="ScrollbarMode.Hidden"/> lays out as a viewer that draws
+    /// no scrollbars (the other overload's behavior); <see cref="ScrollbarMode.Classic"/> reserves the classic bars' space.
+    /// </summary>
+    /// <param name="html">The document source, already decoded to text.</param>
+    /// <param name="documentUrl">The address the document is deemed to have; may be null.</param>
+    /// <param name="resolveResource">Returns resource bytes for an absolute address, or null; may be null.</param>
+    /// <param name="viewportWidth">Layout viewport width in CSS pixels; at least 1.</param>
+    /// <param name="viewportHeight">Layout viewport height in CSS pixels; at least 1.</param>
+    /// <param name="fonts">Chooses the faces text is laid out with.</param>
+    /// <param name="scrollbars">Whether scroll containers and the viewport reserve scrollbar space.</param>
+    /// <param name="layout">The layout to run; null uses the engine's default.</param>
+    /// <param name="cancellationToken">Cancels the layout.</param>
+    /// <returns>The boxes in document order.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="html"/> or <paramref name="fonts"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A viewport dimension is below 1.</exception>
+    public static IReadOnlyList<ElementBox> LayOut(
+        string html,
+        Uri? documentUrl,
+        Func<Uri, byte[]?>? resolveResource,
+        int viewportWidth,
+        int viewportHeight,
+        IFontProvider fonts,
+        ScrollbarMode scrollbars,
+        ILayoutEngine? layout,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(html);
         ArgumentNullException.ThrowIfNull(fonts);
@@ -65,6 +93,7 @@ public static class GeometryProbe
             BaseUrl = documentUrl?.AbsoluteUri,
             StylesheetBytes = resolveResource is null ? null : url => Uri.TryCreate(url, UriKind.Absolute, out Uri? u) ? resolveResource(u) : null,
             Layout = layout,
+            Scrollbars = scrollbars,
         };
         return HtmlPage.Create(html, options, cancellationToken).ElementBoxes(cancellationToken);
     }

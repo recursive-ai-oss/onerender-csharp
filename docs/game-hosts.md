@@ -16,10 +16,11 @@ There is no GPU code in the engine, and nothing here needs a clock, a thread or 
 8. [Changing text, classes and attributes after creation](#changing-text-classes-and-attributes-after-creation)
 9. [Resizing the window and changing the device pixel ratio](#resizing-the-window-and-changing-the-device-pixel-ratio)
 10. [Following a mutable document](#following-a-mutable-document)
-11. [The pointer shape](#the-pointer-shape)
-12. [Determinism and limits](#determinism-and-limits)
-13. [What the list already carries](#what-the-list-already-carries)
-14. [The cost of an animated layout property](#the-cost-of-an-animated-layout-property)
+11. [Scrollbars](#scrollbars)
+12. [The pointer shape](#the-pointer-shape)
+13. [Determinism and limits](#determinism-and-limits)
+14. [What the list already carries](#what-the-list-already-carries)
+15. [The cost of an animated layout property](#the-cost-of-an-animated-layout-property)
 
 ## Two front ends, one list
 
@@ -255,6 +256,10 @@ The page never re-creates itself for these edits. At a flush it commits what is 
 **When the page is built again.** `MutationRebuildCount` and `LastMutationRebuildReason` say when a flush could not be applied in place. The state above is kept then too. The cases: a style sheet was added, removed or edited (`StyleImpact.StyleSheets`); the document's change journal does not reach back to the last flush; a change reaches content that is built specially (inside or on a form control, replaced element, `fieldset`, `details` or table part); a change of an attribute that boxes read directly (`value`, `src`, `type`, `colspan`, ...); a change that can create or drop `::before`, `::after` or `::marker` boxes under a sheet that styles them; pages that use CSS counters; a change of the root element; or a `display` that came or went. Plain markup changes (`div`, `span`, `p`, lists, headings, links, text) are in place.
 
 **Cost.** The 1,000-row list in `bench/OneRender.Benchmarks/ListPageBenchmarks.cs` with a row inserted in the middle (indicative, AMD Ryzen 9 7950X3D, .NET 10): inserting or removing one row and flushing takes about 10.5 ms and 16.8 MB in place, against 14.0 ms and 18.5 MB to create the page again from markup with the row. About 7.5 ms of the in-place time is OneHtml's restyle of the new snapshot (it was measured at 0 elements restyled), and about 3 ms is the engine's boxes and layout; the work is still proportional to the page, not to the change, and will drop when the restyle becomes proportional to the change.
+
+## Scrollbars
+
+`HtmlPageOptions.Scrollbars` (and so `InteractivePage`) is `ScrollbarMode.Classic` by default; `HtmlRenderOptions.Scrollbars`, for one-shot pictures, is Hidden: a scroll container whose content overflows (or that has `overflow: scroll`) reserves a 15 px gutter (10 px with `scrollbar-width: thin`) between its border and its content, and the display list paints a track, two arrow buttons and a thumb there; the document gets a bar of its own when it is taller or wider than the viewport. `ScrollbarMode.Hidden` removes both the space and the painting; boxes still scroll. A host that draws its own scroll indicators, or lays out exact-size cards, should pass Hidden. The thumb follows scrolling through `Painter.PatchScroll` with no relayout and no allocation. `InteractivePage` handles presses on the buttons, the track (a page towards the pointer) and the thumb (drag), and a hit test over a bar answers the scroll container; a press on the document's bar raises no page events. `scrollbar-width: auto | thin | none`, `scrollbar-color` (inherited) and `scrollbar-gutter: auto | stable [both-edges]` are supported.
 
 ## The pointer shape
 
