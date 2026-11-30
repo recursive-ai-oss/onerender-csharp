@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.5.0-preview.3] - 2026-11-30
+
+A preview: it depends on RecursiveAI.OneHtml 1.7.0-preview.2.
+
 ### Added
 
 - The `cursor` property (CSS UI 4 section 5.1): `[ <url> [ <x> <y> ]?, ]* <keyword>` with every keyword, inherited, validated by `StyleValidation.Validator` (an invalid value is dropped). `InteractivePage.GetCursor(x, y)` returns the used cursor at a viewport point as a `CursorInfo` (keyword, first `url()` as written, hotspot): the `cursor` of the topmost element hit, with `auto` resolved to `text` over text and editable text controls and `default` elsewhere, and `default` outside the viewport. New public types `CursorKind` and `CursorInfo`; `ComputedValues` gains `Cursor`, `CursorUrl`, `CursorHasHotspot`, `CursorHotspotX` and `CursorHotspotY`. The engine draws nothing and never fetches the image. Buttons, selects, summaries, progress, meter and non-text inputs get `cursor: default` from the control defaults, as in Chrome.
