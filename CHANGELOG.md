@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Depends on RecursiveAI.OneHtml 1.7.0-preview.3, whose node and value handles carry the same arm64 workaround (field order), so pages built through the mutable DOM no longer risk the same crash when fully optimized.
 - A crash on Apple silicon and Linux arm64 (`AccessViolationException` in `StyledTree.SetReplacedSource`, and any other call that takes a `StyledNode` of a recycled slot) when the code is fully optimized, as it is once a method is hot or with `TieredCompilation` off. .NET 10.0.14's arm64 JIT addresses an array with the whole register that holds the handle's two ints instead of the index half, so a handle with a non-zero generation wrote far outside the column. `StyledNode` now stores the generation before the index, which makes the JIT shift the index out of the register first. The same runtime defect is not reachable through the other handle types, which hold a single int.
 
 ## [1.5.0-preview.4] - 2026-11-30
