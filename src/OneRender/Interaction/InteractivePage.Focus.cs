@@ -142,7 +142,7 @@ public sealed partial class InteractivePage
 
     private void FireFocus(string type, bool bubbles, Node target, Node related)
     {
-        FocusEvent e = _fe;
+        FocusEvent e = _fe.IsDispatching ? new FocusEvent("focus") : _fe;
         e.Reset(type, bubbles, false, _lastTime);
         e.Detail = 0;
         e.RelatedTarget = related.IsNull ? default : EventTarget.Of(related);

@@ -100,7 +100,7 @@ public sealed partial class InteractivePage
     // CSSOM View: scroll events do not bubble from elements, and bubble from the document to the window.
     private void FireScroll(Node target)
     {
-        DomEvent e = _se;
+        DomEvent e = _se.IsDispatching ? new DomEvent("scroll") : _se;
         bool isDocument = target.Kind == NodeKind.Document;
         e.Reset("scroll", isDocument, false, _lastTime);
         _events.Dispatch(e, EventTarget.Of(target));
@@ -216,7 +216,7 @@ public sealed partial class InteractivePage
         }
 
         InputOutcome outcome = SetHovered(hit.Node, new PointerInput { Action = PointerAction.Move, X = input.X, Y = input.Y, Buttons = input.Buttons, Modifiers = input.Modifiers, Time = input.Time });
-        WheelEvent e = _we;
+        WheelEvent e = _we.IsDispatching ? new WheelEvent() : _we;
         e.Reset("wheel", true, true, input.Time);
         e.Detail = 0;
         e.ClientX = input.X;
