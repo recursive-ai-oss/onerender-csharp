@@ -106,8 +106,8 @@ public sealed class HitTester
     private readonly FragmentTree _tree;
     private readonly BoxTree _boxes;
     private readonly ScrollState? _scroll;
-    private readonly double _vw;
-    private readonly double _vh;
+    private double _vw;
+    private double _vh;
 
     private int _built = -1;
     private int _builtVersion = -1;
@@ -155,11 +155,18 @@ public sealed class HitTester
     /// <summary>The fragment tree this tester reads.</summary>
     public FragmentTree Tree => _tree;
 
-    /// <summary>The viewport width given at creation.</summary>
+    /// <summary>The viewport width given at creation, or after the page it serves was resized.</summary>
     public double ViewportWidth => _vw;
 
-    /// <summary>The viewport height given at creation.</summary>
+    /// <summary>The viewport height given at creation, or after the page it serves was resized.</summary>
     public double ViewportHeight => _vh;
+
+    // The viewport changed size; the next Rebuild computes the viewport's scroll range for it.
+    internal void SetViewport(double width, double height)
+    {
+        _vw = width;
+        _vh = height;
+    }
 
     /// <summary>Indexes the fragment tree. Call it after each layout; queries also call it when the fragment count changed.</summary>
     public void Rebuild()

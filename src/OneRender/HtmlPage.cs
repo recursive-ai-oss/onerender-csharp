@@ -74,6 +74,24 @@ public sealed class HtmlPageOptions
     /// animations, as the cascade gives it. An <see cref="Interaction.InteractivePage"/> always runs animations and takes its time from the host.
     /// </summary>
     public double? AnimationTime { get; init; }
+
+    // The same options for another viewport and device pixel ratio; every other setting is carried over.
+    internal HtmlPageOptions WithViewport(double width, double height, double devicePixelRatio) => new(Fonts)
+    {
+        ViewportWidth = width,
+        ViewportHeight = height,
+        BaseUrl = BaseUrl,
+        StylesheetBytes = StylesheetBytes,
+        Replaced = Replaced,
+        Images = Images,
+        DevicePixelRatio = devicePixelRatio,
+        Layout = Layout,
+        UserAgentStyles = UserAgentStyles,
+        PrintMedia = PrintMedia,
+        PrefersReducedMotion = PrefersReducedMotion,
+        PrefersDarkColorScheme = PrefersDarkColorScheme,
+        AnimationTime = AnimationTime,
+    };
 }
 
 /// <summary>
@@ -113,8 +131,8 @@ public sealed partial class HtmlPage
     /// <summary>The fragment tree produced by layout.</summary>
     public FragmentTree Fragments { get; }
 
-    /// <summary>The options the page was created with.</summary>
-    public HtmlPageOptions Options { get; }
+    /// <summary>The options the page was created with; for a page owned by an <see cref="Interaction.InteractivePage"/>, the viewport size and device pixel ratio follow its resizes.</summary>
+    public HtmlPageOptions Options { get; internal set; }
 
     // Whether generated content read page numbers, so a second build with known pages can change the text.
     internal bool UsedPageReferences { get; private init; }
@@ -185,7 +203,7 @@ public sealed partial class HtmlPage
         ArgumentOutOfRangeException.ThrowIfLessThan(options.ViewportWidth, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.ViewportHeight, 1);
         cancellationToken.ThrowIfCancellationRequested();
-        var context = new StyleContext { Media = new MediaFeatures { Width = options.ViewportWidth, Height = options.ViewportHeight, Type = options.PrintMedia ? MediaType.Print : MediaType.Screen, ReducedMotion = options.PrefersReducedMotion ? PrefersReduced.Reduce : PrefersReduced.NoPreference, ColorScheme = options.PrefersDarkColorScheme ? PrefersColorScheme.Dark : PrefersColorScheme.Light } };
+        var context = new StyleContext { Media = new MediaFeatures { Width = options.ViewportWidth, Height = options.ViewportHeight, DevicePixelRatio = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1, Type = options.PrintMedia ? MediaType.Print : MediaType.Screen, ReducedMotion = options.PrefersReducedMotion ? PrefersReduced.Reduce : PrefersReduced.NoPreference, ColorScheme = options.PrefersDarkColorScheme ? PrefersColorScheme.Dark : PrefersColorScheme.Light } };
         Func<string, byte[]?>? bytes = options.StylesheetBytes;
         StyleSourceOptions MakeOptions(string? registered)
         {

@@ -134,7 +134,7 @@ internal sealed partial class AnimationController : IStyleHolder
         return s >= 0 ? s : -2 - i;
     }
 
-    private static bool HasTransitionsConfigured(in ComputedValues v)
+    internal static bool HasTransitionsConfigured(in ComputedValues v)
     {
         TransitionTarget[] props = v.TransitionProperty;
         if (props.Length == 0 || (props.Length == 1 && props[0].Kind == TransitionTargetKind.None))

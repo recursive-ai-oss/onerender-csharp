@@ -1,5 +1,6 @@
 using System.Threading;
 using OneRender.Style;
+using OneRender.Text;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Css;
@@ -37,7 +38,7 @@ public sealed partial class HtmlPage
     }
 
     // The same for a style source that may be live; `changed` holds the element indices whose style object differs from what the page shows (ignored when `all`).
-    internal bool TryRestyle(StyleSource styles, ReadOnlySpan<int> changed, bool all, CancellationToken cancellationToken, double now = 0, bool edit = false, int textElement = -1, string? text = null)
+    internal bool TryRestyle(StyleSource styles, ReadOnlySpan<int> changed, bool all, CancellationToken cancellationToken, double now = 0, bool edit = false, int textElement = -1, string? text = null, bool checkAllDisplays = false)
     {
         if (all || edit)
         {
@@ -91,7 +92,16 @@ public sealed partial class HtmlPage
             return false;
         }
 
+        // A restyle of the whole tree records no old styles, so the display kinds are read before and after.
+        byte[]? displays = checkAllDisplays ? DisplayKinds(st, ref _displayScratch) : null;
         _updater.Restyle();
+
+        // A change set that outgrew its list says which nodes changed no more, so transitions and animations cannot start from it: a page
+        // that has any is built again, which compares the old and new trees.
+        if (checkAllDisplays && st.PendingOverflowed && Motion is { } running && (running.ElementCount > 0 || AnyMotionConfigured(st)))
+        {
+            return false;
+        }
 
         // Transitions and animations see the restyled elements before boxes are touched. When any of them has effects, its style row now
         // differs in content from the recorded old style (rows are rewritten under their ids), so the boxes are generated again rather
@@ -116,8 +126,228 @@ public sealed partial class HtmlPage
             }
         }
 
+        if (displays is not null && DisplayKindsDiffer(st, displays))
+        {
+            return false;
+        }
+
         _updater.UpdateBoxesAndLayout(cancellationToken);
         return true;
+    }
+
+    private byte[] _displayScratch = [];
+
+    private static bool AnyMotionConfigured(StyledTree st)
+    {
+        for (int i = 0; i < st.Capacity; i++)
+        {
+            if (st.IsFreeSlot(i) || st.KindOf(i) != (byte)StyledNodeKind.Element)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues v = ref st.Styles[st.StyleOf(i)];
+            if (v.HasAnimations || Animation.AnimationController.HasTransitionsConfigured(in v))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Per styled node: whether it is display:none, a list item or display:contents (what decides which boxes exist); 0xFF for a free slot.
+    private static byte[] DisplayKinds(StyledTree st, ref byte[] buffer)
+    {
+        if (buffer.Length < st.Capacity)
+        {
+            buffer = new byte[Math.Max(st.Capacity, buffer.Length * 2)];
+        }
+
+        for (int i = 0; i < st.Capacity; i++)
+        {
+            buffer[i] = st.IsFreeSlot(i) ? (byte)0xFF : KindOf(st, i);
+        }
+
+        return buffer;
+    }
+
+    private static byte KindOf(StyledTree st, int node)
+    {
+        DisplayType d = st.Styles[st.StyleOf(node)].Display;
+        return (byte)((d.IsNone ? 1 : 0) | (d.IsListItem ? 2 : 0) | (d.IsContents ? 4 : 0));
+    }
+
+    private static bool DisplayKindsDiffer(StyledTree st, byte[] before)
+    {
+        for (int i = 0; i < st.Capacity; i++)
+        {
+            if (!st.IsFreeSlot(i) && before[i] != KindOf(st, i))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Takes a new viewport size and device pixel ratio without building the page again: the styles are computed again for the media
+    /// features in <paramref name="styles"/>, the boxes follow and everything is laid out for the new initial containing block.
+    /// </summary>
+    /// <returns>False when the change reaches which nodes and boxes exist (a media query that shows or hides an element); the caller builds a new page with <see cref="Rebuild"/>, which reads <see cref="Options"/>.</returns>
+    internal bool TryResize(HtmlPageOptions options, StyleSource styles, double now, CancellationToken cancellationToken)
+    {
+        Options = options;
+        if (_updater is null || _front is null)
+        {
+            return false;
+        }
+
+        _updater.ChangeViewport(options.ViewportWidth, options.ViewportHeight);
+        return TryRestyle(styles, [], true, cancellationToken, now, checkAllDisplays: true);
+    }
+
+    private const int MaxMediaRuleDepth = 32;
+
+    /// <summary>
+    /// Whether the cascade built for media features <paramref name="a"/> can differ from the one for <paramref name="b"/>: false only when every
+    /// media condition that gates a rule or a sheet (<c>@media</c> rules, <c>media</c> attributes of <c>style</c> and <c>link</c> elements)
+    /// evaluates the same for both. Anything it cannot read with certainty (imports with conditions, nested conditional rules) counts as
+    /// a difference.
+    /// </summary>
+    internal static bool MediaOutcomesMayDiffer(DocumentStyles styles, MediaFeatures a, MediaFeatures b)
+    {
+        var stack = new Stack<IEnumerator<CssNode>>();
+        foreach (StyleSheetInfo info in styles.Sheets)
+        {
+            if (info.IsImport)
+            {
+                return true;
+            }
+
+            if (!info.Owner.IsNull && info.Owner.GetAttribute("media") is { Length: > 0 } attr
+                && MediaQueryList.Parse(attr).Matches(a) != MediaQueryList.Parse(attr).Matches(b))
+            {
+                return true;
+            }
+
+            string text = info.Sheet.Text;
+            if (text.Contains("@import", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            int mentions = CountOrdinalIgnoreCase(text, "@media");
+            if (mentions == 0)
+            {
+                continue;
+            }
+
+            int seen = 0;
+            stack.Push(((IEnumerable<CssNode>)info.Sheet.Rules).GetEnumerator());
+            while (stack.Count > 0)
+            {
+                IEnumerator<CssNode> rules = stack.Peek();
+                if (!rules.MoveNext())
+                {
+                    rules.Dispose();
+                    stack.Pop();
+                    continue;
+                }
+
+                CssNode node = rules.Current;
+                if (node.Kind != CssNodeKind.AtRule || !node.HasBlock)
+                {
+                    continue;
+                }
+
+                switch (node.AtRuleKind)
+                {
+                    case AtRuleKind.Media:
+                        seen++;
+                        var query = node.Prelude.Trimmed();
+                        if (MediaQueryList.Parse(query).Matches(a) != MediaQueryList.Parse(query).Matches(b))
+                        {
+                            return true;
+                        }
+
+                        goto case AtRuleKind.Layer;
+                    case AtRuleKind.Layer:
+                    case AtRuleKind.Supports:
+                        if (stack.Count >= MaxMediaRuleDepth)
+                        {
+                            return true;
+                        }
+
+                        stack.Push(node.Rules.GetEnumerator());
+                        break;
+                }
+            }
+
+            if (seen != mentions)
+            {
+                // An @media the walk did not reach (inside a style rule, or in a rule kind it does not enter).
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static int CountOrdinalIgnoreCase(string text, string what)
+    {
+        int n = 0;
+        for (int i = text.IndexOf(what, StringComparison.OrdinalIgnoreCase); i >= 0; i = text.IndexOf(what, i + what.Length, StringComparison.OrdinalIgnoreCase))
+        {
+            n++;
+        }
+
+        return n;
+    }
+
+    /// <summary>Takes a new device pixel ratio when no style or layout can depend on it: only painting snaps to device pixels.</summary>
+    internal void SetPaintRatio(HtmlPageOptions options) => Options = options;
+
+    // @font-face rules inside @media (or in sheets that come and go with a media condition) can differ when the media features do. The
+    // catalog is only touched when a sheet has both a font face and a condition, so a resize of an ordinary page never reloads a font.
+    internal void RefreshFontFaces(DocumentStyles before, DocumentStyles after, CancellationToken cancellationToken)
+    {
+        bool faces = false, conditional = before.Sheets.Count != after.Sheets.Count;
+        ScanSheets(before, ref faces, ref conditional);
+        ScanSheets(after, ref faces, ref conditional);
+        if (!faces || !conditional)
+        {
+            return;
+        }
+
+        Func<string, byte[]?>? bytes = Options.StylesheetBytes;
+        FontCatalog catalog = Options.Fonts.Catalog;
+        IFontResourceResolver? saved = catalog.Resolver;
+        catalog.ClearFontFaces();
+        if (bytes is not null)
+        {
+            catalog.Resolver = new PageFontResolver(bytes, Options.BaseUrl);
+        }
+
+        try
+        {
+            AddFontFaces(after, catalog, after.Context.Media, cancellationToken);
+        }
+        finally
+        {
+            catalog.Resolver = saved;
+        }
+    }
+
+    private static void ScanSheets(DocumentStyles styles, ref bool faces, ref bool conditional)
+    {
+        foreach (StyleSheetInfo info in styles.Sheets)
+        {
+            string t = info.Sheet.Text;
+            faces |= t.Contains("@font-face", StringComparison.OrdinalIgnoreCase);
+            conditional |= info.IsImport || t.Contains("@media", StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     /// <summary>
