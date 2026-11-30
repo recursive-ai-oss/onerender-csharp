@@ -111,8 +111,147 @@ internal sealed partial class StyleComputer
             case PropertyId.ColorScheme:
                 return ParseColorScheme(v);
 
+            case PropertyId.Cursor:
+                return ParseCursor(v);
+
             default: return false;
         }
+    }
+
+    private const int MaxCursorImages = 32;
+
+    // CSS UI 4 §5.1: [ [ <url> [ <x> <y> ]? , ]* <cursor-keyword> ]. The images are the host's to fetch; the computed value keeps the
+    // first one (with its hotspot) and the keyword. A malformed image makes the whole declaration invalid, as the grammar has no
+    // error recovery inside the list.
+    private bool ParseCursor(ComponentValueList v)
+    {
+        string? firstUrl = null;
+        bool hasHotspot = false;
+        float hotX = 0;
+        float hotY = 0;
+        int images = 0;
+        int count = 0;
+        ComponentValue p0 = default;
+        ComponentValue p1 = default;
+        ComponentValue p2 = default;
+        foreach (ComponentValue cv in v)
+        {
+            if (cv.IsWhitespace)
+            {
+                continue;
+            }
+
+            if (cv.Kind == ComponentValueKind.Token && cv.Token.Kind == CssTokenKind.Comma)
+            {
+                // An image segment: <url> or <url> <x> <y>.
+                if ((count != 1 && count != 3) || !TryCursorUrl(p0, out string url) || images == MaxCursorImages)
+                {
+                    return false;
+                }
+
+                if (count == 3)
+                {
+                    if (!CursorNumber(p1, out double x) || !CursorNumber(p2, out double y))
+                    {
+                        return false;
+                    }
+
+                    if (images == 0)
+                    {
+                        hasHotspot = true;
+                        hotX = (float)x;
+                        hotY = (float)y;
+                    }
+                }
+
+                if (images == 0)
+                {
+                    firstUrl = url;
+                }
+
+                images++;
+                count = 0;
+                continue;
+            }
+
+            switch (count)
+            {
+                case 0: p0 = cv; break;
+                case 1: p1 = cv; break;
+                case 2: p2 = cv; break;
+                default: return false;
+            }
+
+            count++;
+        }
+
+        if (count != 1 || !IsIdent(p0))
+        {
+            return false;
+        }
+
+        int k = WordIndex(p0.Raw, CursorWords.All);
+        if (k < 0)
+        {
+            return false;
+        }
+
+        _r.Cursor = (CursorKind)k;
+        _r.CursorUrl = firstUrl;
+        _r.CursorHasHotspot = hasHotspot;
+        _r.CursorHotspotX = hotX;
+        _r.CursorHotspotY = hotY;
+        return true;
+    }
+
+    private static bool CursorNumber(ComponentValue part, out double value)
+    {
+        value = 0;
+        if (part.Kind != ComponentValueKind.Token || part.Token.Kind != CssTokenKind.Number)
+        {
+            return false;
+        }
+
+        value = part.Token.NumberValue;
+        return !double.IsNaN(value) && !double.IsInfinity(value);
+    }
+
+    private static bool TryCursorUrl(ComponentValue p, out string url)
+    {
+        url = string.Empty;
+        if (p.Kind == ComponentValueKind.Token)
+        {
+            if (p.Token.Kind != CssTokenKind.Url)
+            {
+                return false;
+            }
+
+            url = p.Token.Value;
+            return true;
+        }
+
+        if (p.Kind != ComponentValueKind.Function || !p.IsFunctionNamed("url"))
+        {
+            return false;
+        }
+
+        foreach (ComponentValue c in p.Children)
+        {
+            if (c.IsWhitespace)
+            {
+                continue;
+            }
+
+            if (c.Kind == ComponentValueKind.Token && c.Token.Kind == CssTokenKind.QuotedString)
+            {
+                url = c.Token.Value;
+                return true;
+            }
+
+            return false;
+        }
+
+        return false;
     }
 
     // CSS Color Adjust 1 §2.1: normal | [ light | dark | <custom-ident> ]+ && only?. `only` stands first or last, once; `normal` stands alone;
@@ -175,6 +314,7 @@ internal sealed partial class StyleComputer
         switch (id)
         {
             case PropertyId.PointerEvents: d.PointerEvents = s.PointerEvents; break;
+            case PropertyId.Cursor: d.Cursor = s.Cursor; d.CursorUrl = s.CursorUrl; d.CursorHasHotspot = s.CursorHasHotspot; d.CursorHotspotX = s.CursorHotspotX; d.CursorHotspotY = s.CursorHotspotY; break;
             case PropertyId.Contain: d.Contain = s.Contain; break;
             case PropertyId.HostScope: d.HostScope = s.HostScope; d.HasHostScope = s.HasHostScope; break;
             case PropertyId.Appearance: d.Appearance = s.Appearance; break;

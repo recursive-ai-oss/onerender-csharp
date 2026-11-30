@@ -4,9 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- The `cursor` property (CSS UI 4 section 5.1): `[ <url> [ <x> <y> ]?, ]* <keyword>` with every keyword, inherited, validated by `StyleValidation.Validator` (an invalid value is dropped). `InteractivePage.GetCursor(x, y)` returns the used cursor at a viewport point as a `CursorInfo` (keyword, first `url()` as written, hotspot): the `cursor` of the topmost element hit, with `auto` resolved to `text` over text and editable text controls and `default` elsewhere, and `default` outside the viewport. New public types `CursorKind` and `CursorInfo`; `ComputedValues` gains `Cursor`, `CursorUrl`, `CursorHasHotspot`, `CursorHotspotX` and `CursorHotspotY`. The engine draws nothing and never fetches the image. Buttons, selects, summaries, progress, meter and non-text inputs get `cursor: default` from the control defaults, as in Chrome.
+
 ### Fixed
 
 - Inline `<svg>` painted with `currentColor`, `fill`, `stroke`, `stop-color`, `flood-color` or `lighting-color` took any colour the SVG renderer could not read (`oklch()`, `oklab()`, `lab()`, `color()`, `color-mix()`, `light-dark()`, relative colours, and `var()` holding them) as black. These properties now reach the renderer as the computed colour, in `rgb()`/`rgba()` with alpha kept, and `light-dark()` follows the element's used colour scheme. The svg's own `color`, including the light text colour of a dark scheme, is what `currentColor` means inside it.
+
 
 ## [1.5.0-preview.2] - 2026-11-30
 

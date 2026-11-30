@@ -450,6 +450,33 @@ public sealed class HitTester
     }
 
     /// <summary>
+    /// The used <c>cursor</c> at a viewport point (CSS UI 4 §5.1): that of the topmost element hit, with <c>auto</c> resolved to
+    /// <c>text</c> over text and editable text controls and to <c>default</c> elsewhere. A point outside the viewport gives <c>default</c>.
+    /// </summary>
+    internal CursorInfo CursorAt(double x, double y)
+    {
+        int n = Collect(x, y, _one);
+        HitResult hit = n > 0 ? _one[0] : default;
+        _one[0] = default;
+        if (n == 0 || hit.Fragment.IsNull)
+        {
+            return new CursorInfo(CursorKind.Default, null, false, 0, 0);
+        }
+
+        ref readonly ComputedValues v = ref hit.Fragment.Box.Values;
+        CursorKind kind = v.Cursor;
+        if (kind == CursorKind.Auto)
+        {
+            // CSS UI 4: auto is text over selectable text or an editable text control, the default cursor elsewhere.
+            kind = hit.IsText || v.Control is Forms.ControlKind.TextField or Forms.ControlKind.Password or Forms.ControlKind.TextArea
+                ? CursorKind.Text
+                : CursorKind.Default;
+        }
+
+        return new CursorInfo(kind, v.CursorUrl, v.CursorHasHotspot, v.CursorHotspotX, v.CursorHotspotY);
+    }
+
+    /// <summary>
     /// Finds every element under a point, topmost first (<c>elementsFromPoint</c>): one result per element, each from its topmost
     /// fragment, ending with the root element, which covers the whole canvas.
     /// </summary>

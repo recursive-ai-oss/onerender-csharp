@@ -37,6 +37,8 @@ internal static class FormDefaults
         "option{display:block;padding:0 2px 1px;white-space:nowrap;min-width:0;min-height:1.2em;align-items:normal;gap:0;}" +
         "option:enabled:hover,option:enabled:active{background-color:transparent;}" +
         "optgroup{display:block;font-weight:bold;}" +
+        // Chrome 156: controls that are not text show the arrow over their label, not the I-beam of auto over text.
+        "button,select,summary,progress,meter,input:is([type=button i],[type=submit i],[type=reset i],[type=checkbox i],[type=radio i],[type=range i],[type=image i],[type=file i]){cursor:default;}" +
         "progress{display:inline-block;box-sizing:border-box;width:10em;height:1em;vertical-align:-0.2em;}" +
         "meter{display:inline-block;box-sizing:border-box;width:5em;height:1em;vertical-align:-0.2em;}" +
         "fieldset{border-color:light-dark(#efefef,#bfbfbf);}" +

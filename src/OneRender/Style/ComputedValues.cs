@@ -353,6 +353,21 @@ public partial struct ComputedValues
     /// <summary><c>pointer-events</c>; inherited.</summary>
     public PointerEventsKind PointerEvents { get; internal set; }
 
+    /// <summary><c>cursor</c> (CSS UI 4 §5.1): the trailing keyword; inherited. <see cref="CursorKind.Auto"/> is resolved at a point by the page.</summary>
+    public CursorKind Cursor { get; internal set; }
+
+    /// <summary>The first <c>url()</c> of <c>cursor</c> as written (the host resolves and fetches it), or null when there is none; inherited.</summary>
+    public string? CursorUrl { get; internal set; }
+
+    /// <summary>True when the first <c>cursor</c> image gave a hotspot (<see cref="CursorHotspotX"/>, <see cref="CursorHotspotY"/>).</summary>
+    public bool CursorHasHotspot { get; internal set; }
+
+    /// <summary>The hotspot x of the first <c>cursor</c> image, in image pixels.</summary>
+    public float CursorHotspotX { get; internal set; }
+
+    /// <summary>The hotspot y of the first <c>cursor</c> image, in image pixels.</summary>
+    public float CursorHotspotY { get; internal set; }
+
     /// <summary>
     /// True for a checkbox, radio button or slider drawn natively: as an inline-level box it sits on its border-box bottom edge, not on its
     /// bottom margin edge, so the margin below it hangs under the baseline. Set by the HTML front end; not a CSS property.

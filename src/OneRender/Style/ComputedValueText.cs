@@ -162,9 +162,22 @@ internal static partial class ComputedValueText
             case PropertyId.CaretColor: return v.CaretColorAuto ? "auto" : v.CaretColor.ToCss();
             case PropertyId.HostScope: return v.HasHostScope ? v.HostScope.ToString(System.Globalization.CultureInfo.InvariantCulture) : "none";
             case PropertyId.AccentColor: return v.AccentColorAuto ? "auto" : v.AccentColor.ToCss();
+            case PropertyId.Cursor: return CursorText(in v);
             case PropertyId.ColorScheme: return ColorSchemeText(v.ColorScheme);
             default: return (id >= PropertyId.TransitionProperty && id <= PropertyId.AnimationPlayState ? MotionText(id, in v) : PaintText(id, in v)) ?? string.Empty;
         }
+    }
+
+    private static string CursorText(in ComputedValues v)
+    {
+        string keyword = CursorWords.Of(v.Cursor);
+        if (v.CursorUrl is null)
+        {
+            return keyword;
+        }
+
+        string url = "url(\"" + v.CursorUrl + "\")";
+        return v.CursorHasHotspot ? url + " " + CssText.Number(v.CursorHotspotX) + " " + CssText.Number(v.CursorHotspotY) + ", " + keyword : url + ", " + keyword;
     }
 
     private static string ContainText(ContainParts f)
