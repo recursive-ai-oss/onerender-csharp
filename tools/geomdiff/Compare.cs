@@ -328,6 +328,11 @@ internal static class EngineSide
     // GEOMDIFF_PREFERS_DARK=1 makes both sides prefer a dark color scheme (Chrome through media emulation).
     private static readonly bool PrefersDark = Environment.GetEnvironmentVariable("GEOMDIFF_PREFERS_DARK") == "1";
 
+    // GEOMDIFF_SCROLLBARS=classic: Chrome runs with its scrollbars shown and the engine reserves classic scrollbar space.
+    // Otherwise Chrome hides them (--hide-scrollbars) and the engine reserves none.
+    internal static readonly bool ClassicScrollbars = Environment.GetEnvironmentVariable("GEOMDIFF_SCROLLBARS") == "classic";
+    internal static OneRender.Layout.ScrollbarMode ScrollbarSetting => ClassicScrollbars ? OneRender.Layout.ScrollbarMode.Classic : OneRender.Layout.ScrollbarMode.Hidden;
+
     private static OneRender.Text.TextFontProvider Fonts => OneRender.Image.FontProviders.ForCurrentThread();
 
     public static GeometryCapture LayOut(string snapshotRoot, string pageId, ViewportSize vp, CancellationToken ct)
@@ -335,8 +340,8 @@ internal static class EngineSide
         (SnapshotPage page, string html, Dictionary<string, (byte[] Body, string Type)> res) = Snapshots.Load(snapshotRoot, pageId);
         Func<Uri, byte[]?> resolve = uri => res.TryGetValue(Snapshots.UrlKey(uri.AbsoluteUri), out (byte[] Body, string Type) r) ? r.Body : null;
         IReadOnlyList<ElementBox> boxes = PrefersDark
-            ? HtmlPage.Create(html, new HtmlPageOptions(Fonts) { ViewportWidth = vp.Width, ViewportHeight = vp.Height, BaseUrl = page.Url, PrefersDarkColorScheme = true, StylesheetBytes = u => Uri.TryCreate(u, UriKind.Absolute, out Uri? a) ? resolve(a) : null }, ct).ElementBoxes(ct)
-            : GeometryProbe.LayOut(html, new Uri(page.Url), resolve, vp.Width, vp.Height, Fonts, null, ct);
+            ? HtmlPage.Create(html, new HtmlPageOptions(Fonts) { ViewportWidth = vp.Width, ViewportHeight = vp.Height, BaseUrl = page.Url, PrefersDarkColorScheme = true, Scrollbars = ScrollbarSetting, StylesheetBytes = u => Uri.TryCreate(u, UriKind.Absolute, out Uri? a) ? resolve(a) : null }, ct).ElementBoxes(ct)
+            : GeometryProbe.LayOut(html, new Uri(page.Url), resolve, vp.Width, vp.Height, Fonts, ScrollbarSetting, null, ct);
         GeometryCapture cap = new() { Source = "engine", Page = pageId, Viewport = vp };
         foreach (ElementBox b in boxes)
         {

@@ -259,6 +259,7 @@ internal static class FactsCompare
         {
             ViewportWidth = vp.Width,
             ViewportHeight = vp.Height,
+            Scrollbars = EngineSide.ScrollbarSetting,
             BaseUrl = page.Url,
             StylesheetBytes = url => res.TryGetValue(Snapshots.UrlKey(url), out (byte[] Body, string Type) r) ? r.Body : null,
         };
