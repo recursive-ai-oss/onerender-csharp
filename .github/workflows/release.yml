@@ -136,10 +136,11 @@ jobs:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: |
           # --no-symbols: pushing a .nupkg would otherwise also push the .snupkg beside it, and the next line pushes it again.
+          # --timeout 900: the large font packages (CJK, about 32 MB) can take longer than the default 300 s to upload.
           dotnet nuget push "$RUNNER_TEMP/packages/*.nupkg" --api-key "$NUGET_API_KEY" --no-symbols \
-            --source https://api.nuget.org/v3/index.json --skip-duplicate
+            --source https://api.nuget.org/v3/index.json --skip-duplicate --timeout 900
           dotnet nuget push "$RUNNER_TEMP/packages/*.snupkg" --api-key "$NUGET_API_KEY" \
-            --source https://api.nuget.org/v3/index.json --skip-duplicate
+            --source https://api.nuget.org/v3/index.json --skip-duplicate --timeout 900
 
   release:
     needs: publish
