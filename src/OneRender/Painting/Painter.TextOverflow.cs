@@ -1,0 +1,473 @@
+using OneRender.Layout;
+using OneRender.Style;
+using OneRender.Text;
+using OneRender.Tree;
+
+namespace OneRender.Painting;
+
+// CSS Overflow 3 §3 text-overflow. Layout is untouched (boxes, scroll extents and hit tests keep the full text); the painter decides, per
+// line, whether the inline content passes the line's inline-end edge and, if so, draws only the whole clusters that leave room for the
+// ellipsis and then the ellipsis itself. A page that uses it always repaints in full, so the incremental paint paths never see it.
+public sealed partial class Painter
+{
+    private const int PartEllipsis = 17;
+    private const double EllipsisEpsilon = 0.01;
+
+    private bool _elAny;
+    private int _elLine = -1;
+    private int _elLast = -1;
+    private int _elStart = -1;
+    private bool _elActive;
+    private bool _elDrawn;
+    private bool _elRtl;
+    private int _elBlock;
+    private double _elCut;
+    private double _elAnchor;
+    private double _elBase;
+    private double _elWidth;
+    private bool _decoOverride;
+    private double _decoX;
+    private double _decoW;
+
+    // The line a fragment sits on, or -1 when an atomic inline box or a block lies between (their own lines answer for their text).
+    private int LineOf(int f)
+    {
+        int p = _tree.ParentOf(f);
+        for (int steps = 0; p >= 0 && steps < 4096; steps++, p = _tree.ParentOf(p))
+        {
+            FragmentKind k = (FragmentKind)_tree.KindOf(p);
+            if (k == FragmentKind.Line)
+            {
+                return p;
+            }
+
+            if (k != FragmentKind.Box)
+            {
+                return -1;
+            }
+
+            Box b = _boxes.Make(_tree.BoxOf(p));
+            if (b.Level != BoxLevel.Inline || b.IsAtomicInline)
+            {
+                return -1;
+            }
+        }
+
+        return -1;
+    }
+
+    // Pre-order walk of the items on a line: text runs and atomic inline boxes. Inline boxes are entered; atomic inlines and
+    // out-of-flow boxes are not.
+    private int NextInLine(int line, int cur)
+    {
+        bool descend = cur == line || IsInlineContainer(cur);
+        while (true)
+        {
+            if (descend)
+            {
+                int c = _tree.FirstChildOf(cur);
+                if (c >= 0)
+                {
+                    cur = c;
+                    if (IsLineItem(cur))
+                    {
+                        return cur;
+                    }
+
+                    descend = IsInlineContainer(cur);
+                    continue;
+                }
+            }
+
+            while (true)
+            {
+                if (cur == line)
+                {
+                    return -1;
+                }
+
+                int s = _tree.NextSiblingOf(cur);
+                if (s >= 0)
+                {
+                    cur = s;
+                    break;
+                }
+
+                cur = _tree.ParentOf(cur);
+            }
+
+            if (IsLineItem(cur))
+            {
+                return cur;
+            }
+
+            descend = IsInlineContainer(cur);
+        }
+    }
+
+    private bool IsLineItem(int i)
+    {
+        FragmentKind k = (FragmentKind)_tree.KindOf(i);
+        if (k == FragmentKind.Text)
+        {
+            return _tree.GlyphRunOf(i).IsValid;
+        }
+
+        return k == FragmentKind.Box && IsAtomicInlineFragment(i);
+    }
+
+    private bool IsAtomicInlineFragment(int i)
+    {
+        Box b = _boxes.Make(_tree.BoxOf(i));
+        return b.Level == BoxLevel.Inline && b.IsAtomicInline && b.Values.Floating == FloatKind.None
+            && b.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed);
+    }
+
+    private bool IsInlineContainer(int i)
+    {
+        if ((FragmentKind)_tree.KindOf(i) != FragmentKind.Box)
+        {
+            return false;
+        }
+
+        Box b = _boxes.Make(_tree.BoxOf(i));
+        return b.Level == BoxLevel.Inline && !b.IsAtomicInline && b.Values.Floating == FloatKind.None
+            && b.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed);
+    }
+
+    private bool EllipsisFor(int line)
+    {
+        if (line != _elLine)
+        {
+            ComputeEllipsis(line);
+        }
+
+        return _elActive;
+    }
+
+    private void ComputeEllipsis(int line)
+    {
+        _elLine = line;
+        _elLast = -1;
+        _elActive = false;
+        _elDrawn = false;
+        if (_fonts is null)
+        {
+            return;
+        }
+
+        // The block container is the line's parent; anonymous wrappers stand in for the element that made them.
+        int p = _tree.ParentOf(line);
+        for (int steps = 0; p >= 0 && steps < 64; steps++)
+        {
+            if ((FragmentKind)_tree.KindOf(p) != FragmentKind.Box)
+            {
+                return;
+            }
+
+            if (!_boxes.Make(_tree.BoxOf(p)).IsAnonymous)
+            {
+                break;
+            }
+
+            p = _tree.ParentOf(p);
+        }
+
+        if (p < 0)
+        {
+            return;
+        }
+
+        Box blk = _boxes.Make(_tree.BoxOf(p));
+        ref readonly ComputedValues v = ref blk.Values;
+        if (v.TextOverflow == TextOverflowKind.Clip || v.OverflowX == OverflowKind.Visible || blk.Kind == BoxKind.Inline || v.Visibility != VisibilityKind.Visible)
+        {
+            return;
+        }
+
+        Rect bb = _tree.BorderBoxOf(p);
+        Insets bd = _tree.BorderOf(p), pd = _tree.PaddingOf(p);
+        double cl = _absX[p] + bd.Left + pd.Left;
+        double cr = _absX[p] + bb.Width - bd.Right - pd.Right;
+        bool rtl = v.Direction == DirectionKind.Rtl;
+
+        // Does any item pass the inline-end edge?
+        bool over = false;
+        double minLeft = double.MaxValue, maxRight = double.MinValue;
+        int firstItem = -1;
+        for (int i = NextInLine(line, line); i >= 0; i = NextInLine(line, i))
+        {
+            _elLast = i;
+            if (firstItem < 0)
+            {
+                firstItem = i;
+            }
+
+            double left = _absX[i];
+            double right = left + _tree.BorderBoxOf(i).Width;
+            minLeft = Math.Min(minLeft, left);
+            maxRight = Math.Max(maxRight, right);
+            over |= rtl ? left < cl - EllipsisEpsilon : right > cr + EllipsisEpsilon;
+        }
+
+        if (!over)
+        {
+            _elLast = -1;
+            return;
+        }
+
+        // The string: U+2026, or three full stops when no face has it (CSS Overflow 3 §3.1).
+        string text = v.TextOverflow == TextOverflowKind.Custom ? v.TextOverflowString ?? string.Empty : "\u2026";
+        double w = 0;
+        if (text.Length > 0)
+        {
+            ShapedText st = _fonts.Shape(text, in v, rtl);
+            if (v.TextOverflow == TextOverflowKind.Ellipsis && st.MissingGlyphCount > 0)
+            {
+                st = _fonts.Shape("...", in v, rtl);
+            }
+
+            w = st.Width;
+        }
+
+        // CSS Overflow 3 §3.1: the first character or atomic inline of a line is clipped, never replaced by the ellipsis.
+        _elStart = rtl ? _elLast : firstItem;
+        _elBlock = p;
+        _elRtl = rtl;
+        _elWidth = w;
+        _elBase = _baseY[line];
+        _elCut = rtl ? Math.Min(cl + w, cr) : Math.Max(cr - w, cl);
+        _elActive = true;
+
+        // Where the ellipsis goes: against the last whole content that is kept; at the line's start when nothing is.
+        double anchor = rtl ? maxRight : minLeft;
+        bool any = false;
+        for (int i = NextInLine(line, line); i >= 0; i = NextInLine(line, i))
+        {
+            double left = _absX[i];
+            double right = left + _tree.BorderBoxOf(i).Width;
+            double edge;
+            if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Text)
+            {
+                if (!TextKeep(i, out int first, out int end, out edge) || end <= first)
+                {
+                    continue;
+                }
+            }
+            else if (i == _elStart || (rtl ? left >= _elCut - EllipsisEpsilon : right <= _elCut + EllipsisEpsilon))
+            {
+                edge = rtl ? left : right;
+            }
+            else
+            {
+                continue;
+            }
+
+            anchor = !any ? edge : rtl ? Math.Min(anchor, edge) : Math.Max(anchor, edge);
+            any = true;
+        }
+
+        _elAnchor = anchor;
+    }
+
+    // The glyphs of a text run that stay: [first, end) in the run's visual order, cut on cluster boundaries. edge is the visual edge of the
+    // kept part that faces the cut (its right edge going left to right, its left edge going right to left), in page coordinates.
+    private bool TextKeep(int f, out int first, out int end, out double edge)
+    {
+        GlyphRun run = _tree.GetGlyphRun(_tree.GlyphRunOf(f));
+        int count = run.GlyphCount;
+        ReadOnlySpan<double> xs = _tree.GlyphX(in run);
+        ReadOnlySpan<int> cl = _tree.GlyphClusters(in run);
+        double left = _absX[f];
+        double w = _tree.BorderBoxOf(f).Width;
+        first = 0;
+        end = count;
+        edge = _elRtl ? left : left + w;
+        if (count == 0)
+        {
+            return false;
+        }
+
+        if (!_elRtl)
+        {
+            if (left + w <= _elCut + EllipsisEpsilon)
+            {
+                return true;
+            }
+
+            int k = 0;
+            while (k < count)
+            {
+                int g = k + 1;
+                while (g < count && cl[g] == cl[k])
+                {
+                    g++;
+                }
+
+                double right = left + (g < count ? xs[g] : w);
+                if (right > _elCut + EllipsisEpsilon)
+                {
+                    break;
+                }
+
+                k = g;
+            }
+
+            if (k == 0 && f == _elStart)
+            {
+                k = 1;
+                while (k < count && cl[k] == cl[0])
+                {
+                    k++;
+                }
+            }
+
+            end = k;
+            edge = k == 0 ? left : left + (k < count ? xs[k] : w);
+            return true;
+        }
+
+        if (left >= _elCut - EllipsisEpsilon)
+        {
+            return true;
+        }
+
+        int s = count;
+        while (s > 0)
+        {
+            int g = s - 1;
+            while (g > 0 && cl[g - 1] == cl[s - 1])
+            {
+                g--;
+            }
+
+            if (left + xs[g] < _elCut - EllipsisEpsilon)
+            {
+                break;
+            }
+
+            s = g;
+        }
+
+        if (s == count && f == _elStart)
+        {
+            s = count - 1;
+            while (s > 0 && cl[s - 1] == cl[count - 1])
+            {
+                s--;
+            }
+        }
+
+        first = s;
+        edge = s == count ? left + w : left + xs[s];
+        return true;
+    }
+
+    // An atomic inline that crosses the cut is hidden whole, and the line's ellipsis is drawn if no text has drawn it yet.
+    private bool AtomicHiddenByEllipsis(int f)
+    {
+        if (!IsAtomicInlineFragment(f))
+        {
+            return false;
+        }
+
+        int line = LineOf(f);
+        if (line < 0 || !EllipsisFor(line))
+        {
+            return false;
+        }
+
+        Rect bb = _tree.BorderBoxOf(f);
+        double left = _absX[f];
+        bool hidden = f != _elStart && (_elRtl ? left < _elCut - EllipsisEpsilon : left + bb.Width > _elCut + EllipsisEpsilon);
+        if (hidden || f == _elLast)
+        {
+            DrawEllipsisOnce(f);
+        }
+
+        return hidden;
+    }
+
+    private void DrawEllipsisOnce(int f)
+    {
+        if (_elDrawn)
+        {
+            return;
+        }
+
+        _elDrawn = true;
+        Box blk = _boxes.Make(_tree.BoxOf(_elBlock));
+        ref readonly ComputedValues v = ref blk.Values;
+        string text = v.TextOverflow == TextOverflowKind.Custom ? v.TextOverflowString ?? string.Empty : "\u2026";
+        if (text.Length == 0 || _fonts is null)
+        {
+            return;
+        }
+
+        ShapedText st = _fonts.Shape(text, in v, _elRtl);
+        if (v.TextOverflow == TextOverflowKind.Ellipsis && st.MissingGlyphCount > 0)
+        {
+            st = _fonts.Shape("...", in v, _elRtl);
+        }
+
+        PaintColor color = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
+        double originX = _elRtl ? _elAnchor - st.Width : _elAnchor;
+        ReadOnlySpan<ShapedTextSegment> segs = st.Segments;
+        OneFont.FontFace? face = null;
+        for (int s = 0; s < segs.Length; s++)
+        {
+            ShapedTextSegment seg = segs[s];
+            int count = seg.GlyphCount;
+            if (count == 0)
+            {
+                continue;
+            }
+
+            face ??= seg.Face.Face;
+            if (_gx.Length < count)
+            {
+                int size = Math.Max(count, _gx.Length * 2);
+                _gx = new float[size];
+                _gy = new float[size];
+                _gc = new int[size];
+            }
+
+            ReadOnlySpan<float> sx = st.X, sy = st.Y;
+            ReadOnlySpan<int> cl = st.GlyphClusters;
+            float x0 = sx[seg.GlyphStart];
+            for (int k = 0; k < count; k++)
+            {
+                _gx[k] = sx[seg.GlyphStart + k] - x0;
+                _gy[k] = sy[seg.GlyphStart + k];
+                _gc[k] = Math.Clamp(cl[seg.GlyphStart + k] - seg.TextStart, 0, seg.TextLength);
+            }
+
+            _list.DrawGlyphRun(
+                Id2(f, PartEllipsis, s),
+                seg.Face.Face,
+                st.Size,
+                C(originX + x0),
+                C(_elBase),
+                color,
+                st.GlyphIds.Slice(seg.GlyphStart, count),
+                _gx.AsSpan(0, count),
+                _gy.AsSpan(0, count),
+                _gc.AsSpan(0, count),
+                st.Text.Slice(seg.TextStart, seg.TextLength),
+                st.RightToLeft);
+        }
+
+        // Text Decoration 4 §2.1: the block container's own decorations run under the ellipsis too.
+        if (face is not null && v.TextDecorationLine != TextDecorationLines.None)
+        {
+            var run = new GlyphRun(face, st.Size, 0, 0, 0, 0, _elRtl);
+            _decorators[0] = _elBlock;
+            _decoOverride = true;
+            _decoX = originX;
+            _decoW = st.Width;
+            PaintDecorations(f, in run, 1, color, true);
+            PaintDecorations(f, in run, 1, color, false);
+            _decoOverride = false;
+        }
+    }
+}

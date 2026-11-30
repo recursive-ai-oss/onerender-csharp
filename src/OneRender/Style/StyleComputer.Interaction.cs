@@ -111,6 +111,38 @@ internal sealed partial class StyleComputer
             case PropertyId.ColorScheme:
                 return ParseColorScheme(v);
 
+            case PropertyId.TextOverflow:
+            {
+                // CSS Overflow 3 §3: clip | ellipsis | <string>. The two-value form is not supported, so it is invalid.
+                if (!SinglePart(v, out ComponentValue to))
+                {
+                    return false;
+                }
+
+                if (IsIdent(to) && to.Raw.Equals("clip", StringComparison.OrdinalIgnoreCase))
+                {
+                    _r.TextOverflow = TextOverflowKind.Clip;
+                    _r.TextOverflowString = null;
+                    return true;
+                }
+
+                if (IsIdent(to) && to.Raw.Equals("ellipsis", StringComparison.OrdinalIgnoreCase))
+                {
+                    _r.TextOverflow = TextOverflowKind.Ellipsis;
+                    _r.TextOverflowString = null;
+                    return true;
+                }
+
+                if (to.Kind == ComponentValueKind.Token && to.Token.Kind == CssTokenKind.QuotedString)
+                {
+                    _r.TextOverflow = TextOverflowKind.Custom;
+                    _r.TextOverflowString = to.Token.Value;
+                    return true;
+                }
+
+                return false;
+            }
+
             default: return false;
         }
     }
@@ -181,6 +213,7 @@ internal sealed partial class StyleComputer
             case PropertyId.CaretColor: d.CaretColor = s.CaretColor; d.CaretColorAuto = s.CaretColorAuto; break;
             case PropertyId.AccentColor: d.AccentColor = s.AccentColor; d.AccentColorAuto = s.AccentColorAuto; break;
             case PropertyId.ColorScheme: d.ColorScheme = s.ColorScheme; d.DarkScheme = s.DarkScheme; break;
+            case PropertyId.TextOverflow: d.TextOverflow = s.TextOverflow; d.TextOverflowString = s.TextOverflowString; break;
         }
     }
 }

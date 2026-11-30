@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- `text-overflow: ellipsis` and `text-overflow: <string>` (CSS Overflow 3 §3) on block containers whose `overflow` is not `visible`. A line whose inline content passes its inline-end edge (the right edge, or the left with `direction: rtl`) keeps the whole grapheme clusters that leave room for the ellipsis, hides an atomic inline that crosses the cut, and draws U+2026 (three full stops when no font has it) or the string in the block's style, with the block's text decoration. The first character or atomic inline of a line is clipped, never replaced. Layout, `scrollWidth` and hit testing are unchanged; the cut text is neither drawn nor extracted from a PDF. `ComputedValues.TextOverflow` and `TextOverflowString` expose the value. The two-value form is not supported (the declaration is dropped), and the ellipsis does not follow scrolling of the box: it stays at the end of the unscrolled line.
+
 ## [1.5.0-preview.2] - 2026-11-30
 
 A preview: it depends on RecursiveAI.OneHtml 1.7.0-preview.2. Source note: with the new `InteractivePage.Focus(MutableNode, ...)` overload, a bare `Focus(default)` is ambiguous; write `default(Node)` or call `Blur()`.

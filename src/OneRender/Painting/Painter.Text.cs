@@ -31,6 +31,29 @@ public sealed partial class Painter
             return;
         }
 
+        // text-overflow: the line may keep only part of this run, and the ellipsis is drawn once per line.
+        int first = 0, kept = count;
+        bool trimmed = false;
+        if (_elAny && !_recolor)
+        {
+            int line = LineOf(f);
+            if (line >= 0 && EllipsisFor(line))
+            {
+                TextKeep(f, out first, out int end, out _);
+                kept = end - first;
+                trimmed = kept != count;
+                if (kept <= 0)
+                {
+                    if (f == _elLast)
+                    {
+                        DrawEllipsisOnce(f);
+                    }
+
+                    return;
+                }
+            }
+        }
+
         if (_gx.Length < count)
         {
             int size = Math.Max(count, _gx.Length * 2);
@@ -46,12 +69,43 @@ public sealed partial class Painter
         int start = Math.Clamp(_tree.TextStartOf(f), 0, all.Length);
         int length = Math.Clamp(_tree.TextLengthOf(f), 0, all.Length - start);
         ReadOnlySpan<char> text = all.Slice(start, length);
-        for (int k = 0; k < count; k++)
+        for (int k = 0; k < kept; k++)
         {
-            _gx[k] = C(xs[k]);
-            _gy[k] = C(ys[k]);
+            _gx[k] = C(xs[first + k]);
+            _gy[k] = C(ys[first + k]);
             // Clusters are offsets into the box's text; the list wants them relative to the run's text.
-            _gc[k] = Math.Clamp(clusters[k] - start, 0, length);
+            _gc[k] = Math.Clamp(clusters[first + k] - start, 0, length);
+        }
+
+        double decoX0 = 0, decoX1 = 0;
+        if (trimmed)
+        {
+            // Only the text that is still drawn stays the run's source text (and so its extracted text).
+            int tmin = int.MaxValue, tmax = 0;
+            for (int k = 0; k < kept; k++)
+            {
+                tmin = Math.Min(tmin, _gc[k]);
+                tmax = Math.Max(tmax, _gc[k]);
+            }
+
+            int tend = length;
+            for (int k = 0; k < count; k++)
+            {
+                int c = Math.Clamp(clusters[k] - start, 0, length);
+                if (c > tmax && c < tend)
+                {
+                    tend = c;
+                }
+            }
+
+            for (int k = 0; k < kept; k++)
+            {
+                _gc[k] -= tmin;
+            }
+
+            text = text.Slice(tmin, Math.Max(0, tend - tmin));
+            decoX0 = _absX[f] + xs[first];
+            decoX1 = _absX[f] + (first + kept < count ? xs[first + kept] : _tree.BorderBoxOf(f).Width);
         }
 
         PaintColor color = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
@@ -74,23 +128,33 @@ public sealed partial class Painter
                 continue;
             }
 
-            DrawRun(Id2(f, 7, s), in run, ox + C(sh.OffsetX), oy + C(sh.OffsetY), sc, count, text, C(Math.Max(0, sh.Blur)));
+            DrawRun(Id2(f, 7, s), in run, ox + C(sh.OffsetX), oy + C(sh.OffsetY), sc, kept, text, C(Math.Max(0, sh.Blur)), first);
         }
 
         int decorators = CollectDecorators(f);
+        _decoOverride = trimmed;
+        _decoX = decoX0;
+        _decoW = decoX1 - decoX0;
         if (decorators > 0)
         {
             PaintDecorations(f, in run, decorators, color, true);
         }
 
-        DrawRun(Id(f, 2), in run, ox, oy, color, count, text, 0f);
+        DrawRun(Id(f, 2), in run, ox, oy, color, kept, text, 0f, first);
         if (decorators > 0)
         {
             PaintDecorations(f, in run, decorators, color, false);
         }
+
+        _decoOverride = false;
+        if (_elAny && f == _elLast && _elActive && !_recolor)
+        {
+            // The ellipsis follows the last content of the line, so it comes last in the list too.
+            DrawEllipsisOnce(f);
+        }
     }
 
-    private void DrawRun(ItemId id, in GlyphRun run, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, float blur)
+    private void DrawRun(ItemId id, in GlyphRun run, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, float blur, int firstGlyph = 0)
     {
         _list.DrawGlyphRun(
             id,
@@ -99,7 +163,7 @@ public sealed partial class Painter
             ox,
             oy,
             color,
-            _tree.GlyphIds(in run),
+            _tree.GlyphIds(in run).Slice(firstGlyph, count),
             _gx.AsSpan(0, count),
             _gy.AsSpan(0, count),
             _gc.AsSpan(0, count),
@@ -143,8 +207,8 @@ public sealed partial class Painter
         FontFaceMetrics(run, out double upem, out double asc, out double ulPos, out double ulThick, out double stPos, out double stThick);
         double fs = run.FontSize;
         double scale = fs / upem;
-        double x = _absX[f];
-        double w = _tree.BorderBoxOf(f).Width;
+        double x = _decoOverride ? _decoX : _absX[f];
+        double w = _decoOverride ? _decoW : _tree.BorderBoxOf(f).Width;
         double baseline = _baseY[f];
         if (!(w > 0))
         {

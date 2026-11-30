@@ -268,6 +268,8 @@ public sealed partial class Painter
         EnsureCapacity(options.Tags ? n * 2 : n);
         _noPatch = options.Tags || Observer is not null || _tree.HasTableBorders;
         _journalPending = false;
+        _elAny = false;
+        _elLine = -1;
         Array.Fill(_head, -1, 0, n * PhaseCount);
         Array.Fill(_tail, -1, 0, n * PhaseCount);
         Array.Fill(_outlineHead, -1, 0, n);
@@ -398,6 +400,13 @@ public sealed partial class Painter
 
         Box b = _boxes.Make(_tree.BoxOf(i));
         ref readonly ComputedValues v = ref b.Values;
+        if (v.TextOverflow != TextOverflowKind.Clip && v.OverflowX != OverflowKind.Visible)
+        {
+            // text-overflow is decided per line while painting, so the incremental paint paths stay out of it.
+            _elAny = true;
+            _noPatch = true;
+        }
+
         _jflags[i] = JournalFlagsOf(b, in v);
         AddAnchor(i);
         if (v.OutlineWidth > 0 && (v.OutlineStyle != BorderStyleKind.None || v.OutlineAuto) && v.Visibility == VisibilityKind.Visible)
@@ -796,6 +805,11 @@ public sealed partial class Painter
             _stack[top].Cursor = _nextEntry[entry];
             if ((_flags[entry] & FlagAtomic) != 0)
             {
+                if (_elAny && AtomicHiddenByEllipsis(entry))
+                {
+                    continue;
+                }
+
                 // Stacking-context children come from further up the tree than their parent, so the clips of the
                 // containing blocks between are applied around them.
                 ulong mask = 0;
