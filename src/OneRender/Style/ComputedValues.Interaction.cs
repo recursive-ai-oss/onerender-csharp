@@ -45,11 +45,17 @@ public partial struct ComputedValues
         v.DarkScheme = false;
         v.HostScope = 0;
         v.HasHostScope = false;
+        v.Cursor = CursorKind.Auto;
+        v.CursorUrl = null;
+        v.CursorHasHotspot = false;
+        v.CursorHotspotX = 0;
+        v.CursorHotspotY = 0;
     }
 
     internal static bool InteractionEquals(in ComputedValues a, in ComputedValues b) =>
         a.PointerEvents == b.PointerEvents && a.Control == b.Control && a.ControlState == b.ControlState && a.ControlFraction.Equals(b.ControlFraction) && a.ThumbFraction.Equals(b.ThumbFraction) && a.DisplayWasInlineLevel == b.DisplayWasInlineLevel
-        && a.BaselineAtBorderEdge == b.BaselineAtBorderEdge && a.InnerBaseline.Equals(b.InnerBaseline) && a.ControlWidth.Equals(b.ControlWidth) && a.WidthIsIntrinsic == b.WidthIsIntrinsic && a.HeightIsIntrinsic == b.HeightIsIntrinsic && a.ContentCenteredByPadding == b.ContentCenteredByPadding && a.LegendGap.Equals(b.LegendGap) && a.ControlInnerPadding.Equals(b.ControlInnerPadding) && a.Appearance == b.Appearance && a.AccentColorAuto == b.AccentColorAuto && a.AccentColor.Equals(b.AccentColor) && a.CaretColorAuto == b.CaretColorAuto && a.CaretColor.Equals(b.CaretColor) && a.ColorScheme == b.ColorScheme && a.DarkScheme == b.DarkScheme && a.HostScope == b.HostScope && a.HasHostScope == b.HasHostScope;
+        && a.BaselineAtBorderEdge == b.BaselineAtBorderEdge && a.InnerBaseline.Equals(b.InnerBaseline) && a.ControlWidth.Equals(b.ControlWidth) && a.WidthIsIntrinsic == b.WidthIsIntrinsic && a.HeightIsIntrinsic == b.HeightIsIntrinsic && a.ContentCenteredByPadding == b.ContentCenteredByPadding && a.LegendGap.Equals(b.LegendGap) && a.ControlInnerPadding.Equals(b.ControlInnerPadding) && a.Appearance == b.Appearance && a.AccentColorAuto == b.AccentColorAuto && a.AccentColor.Equals(b.AccentColor) && a.CaretColorAuto == b.CaretColorAuto && a.CaretColor.Equals(b.CaretColor) && a.ColorScheme == b.ColorScheme && a.DarkScheme == b.DarkScheme && a.HostScope == b.HostScope && a.HasHostScope == b.HasHostScope
+        && a.Cursor == b.Cursor && a.CursorUrl == b.CursorUrl && a.CursorHasHotspot == b.CursorHasHotspot && a.CursorHotspotX.Equals(b.CursorHotspotX) && a.CursorHotspotY.Equals(b.CursorHotspotY);
 
     internal static void InteractionHash(ref HashCode h, in ComputedValues v)
     {
@@ -76,5 +82,10 @@ public partial struct ComputedValues
         h.Add(v.DarkScheme);
         h.Add(v.HostScope);
         h.Add(v.HasHostScope);
+        h.Add(v.Cursor);
+        h.Add(v.CursorUrl, StringComparer.Ordinal);
+        h.Add(v.CursorHasHotspot);
+        h.Add(v.CursorHotspotX);
+        h.Add(v.CursorHotspotY);
     }
 }
