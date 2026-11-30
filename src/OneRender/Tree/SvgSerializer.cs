@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using OneRender.Style;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Css;
 
@@ -18,7 +19,7 @@ internal static class SvgSerializer
     public const int MaxChars = 1 << 20;
 
     /// <summary>Serializes <paramref name="root"/>; null when the subtree has too many nodes or is too large.</summary>
-    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default)
+    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false)
     {
         sb.Clear();
         int nodes = 0;
@@ -37,7 +38,7 @@ internal static class SvgSerializer
                 bool styled = false;
                 if (!styles.IsNull && n.Namespace == ElementNamespace.Svg)
                 {
-                    styled = AppendCascadedStyle(sb, styles.GetStyle(n), n, n.Index == root.Index);
+                    styled = AppendCascadedStyle(sb, styles.GetStyle(n), n, n.Index == root.Index, rootColor, dark);
                 }
 
                 foreach (Attr a in n.Attributes)
@@ -116,9 +117,10 @@ internal static class SvgSerializer
     // as a style attribute (written before the element's own style attribute, which therefore still wins ties). The outermost svg
     // also takes what its HTML ancestors pass down (fill, color, font-*), unless it has the attribute of that name; for deeper
     // elements the parent's declared values reach them through the renderer's own inheritance.
-    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot)
+    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark)
     {
         bool open = false;
+        bool colorWritten = false;
         foreach (string name in CascadedProperties)
         {
             StyleValue? v = style.GetValue(name);
@@ -132,7 +134,34 @@ internal static class SvgSerializer
                 continue;
             }
 
-            string text = v.Text;
+            // CSS Color 4 §4 and §14: a colour goes out as its computed value, because the renderer reads only plain colour syntax
+            // (not oklch(), color-mix(), light-dark() and the rest). currentcolor stays a keyword and follows the written `color`.
+            string text;
+            if (isRoot && name == "color")
+            {
+                text = Rgb(rootColor);
+            }
+            else if (IsColorProperty(name) && CssColor.TryParse(v.Tokens, out CssColor parsed, dark ? DarkOptions : ColorParseOptions.Default))
+            {
+                if (parsed.IsCurrentColor)
+                {
+                    if (name == "color")
+                    {
+                        continue; // currentcolor on color itself means the inherited colour
+                    }
+
+                    text = "currentColor";
+                }
+                else
+                {
+                    text = Rgb(ToColorValue(in parsed, dark));
+                }
+            }
+            else
+            {
+                text = v.Text;
+            }
+
             if (text.Length == 0)
             {
                 continue;
@@ -145,6 +174,13 @@ internal static class SvgSerializer
             {
                 sb.Append(" !important");
             }
+        }
+
+        if (isRoot && !colorWritten && !element.HasAttribute("color") && !rootColor.IsCurrentColor)
+        {
+            // The renderer's own default is black; the page's used colour (white text under a dark scheme, say) is what currentColor means.
+            sb.Append(open ? ";" : " style=\"").Append("color:").Append(Rgb(rootColor));
+            open = true;
         }
 
         if (!open)
@@ -160,6 +196,36 @@ internal static class SvgSerializer
 
         sb.Append('"');
         return true;
+    }
+
+    private static readonly ColorParseOptions DarkOptions = new() { DarkScheme = true };
+
+    private static bool IsColorProperty(string name) =>
+        name is "color" or "fill" or "stroke" or "stop-color" or "flood-color" or "lighting-color";
+
+    // A parsed colour as sRGB; system colours take their value under the used scheme (CSS Color Adjust 1 §2.2).
+    private static ColorValue ToColorValue(in CssColor c, bool dark)
+    {
+        if (c.SystemName is { } system && SystemColors.TryResolve(system, dark, out ColorValue resolved))
+        {
+            return resolved;
+        }
+
+        (double r, double g, double b, double a) = c.ToSrgb();
+        return new ColorValue((float)r, (float)g, (float)b, (float)a);
+    }
+
+    // rgb()/rgba() with the alpha kept to three places: the plainest syntax the renderer reads. Out-of-gamut channels clamp (CSS Color 4 §13.2).
+    private static string Rgb(ColorValue c)
+    {
+        static int Ch(float v) => (int)Math.Round(Math.Clamp(v, 0f, 1f) * 255, MidpointRounding.AwayFromZero);
+        string rgb = Ch(c.R).ToString(CultureInfo.InvariantCulture) + ", " + Ch(c.G).ToString(CultureInfo.InvariantCulture) + ", " + Ch(c.B).ToString(CultureInfo.InvariantCulture);
+        if (c.A >= 1)
+        {
+            return "rgb(" + rgb + ")";
+        }
+
+        return "rgba(" + rgb + ", " + Math.Round(Math.Clamp(c.A, 0f, 1f), 3).ToString("0.###", CultureInfo.InvariantCulture) + ")";
     }
 
     private static void Escape(StringBuilder sb, ReadOnlySpan<char> text, bool attribute)
