@@ -6,6 +6,12 @@ namespace OneRender.Interaction;
 /// <param name="e">The event. For events the engine creates it is only valid during the call.</param>
 public delegate void EventListener(DomEvent e);
 
+/// <summary>Receives an exception a listener threw (HTML Standard "report an exception").</summary>
+/// <param name="exception">What the listener threw.</param>
+/// <param name="e">The event being dispatched; only valid during the call.</param>
+/// <param name="currentTarget">The target whose listener threw.</param>
+public delegate void ListenerExceptionHandler(Exception exception, DomEvent e, EventTarget currentTarget);
+
 /// <summary>Options of <see cref="EventDispatcher.AddEventListener"/> (DOM Standard §2.7, <c>AddEventListenerOptions</c>).</summary>
 public readonly record struct EventListenerOptions
 {
@@ -30,6 +36,8 @@ public readonly record struct EventListenerOptions
 /// (DOM Standard §2.10 "inner invoke": the list is cloned, and removed listeners are skipped). The path is capped at
 /// <see cref="MaxPathLength"/> targets: for a deeper element only the nearest ancestors below the cap are on the path, followed by the
 /// document and the window, so a hostile tree cannot make one event expensive. Dispatch allocates nothing once the path buffer is sized.
+/// An exception thrown by a listener does not stop the dispatch (DOM Standard §2.10 "inner invoke": it is reported, then the next
+/// listener runs); see <see cref="ListenerExceptionHandler"/> and <see cref="ListenerExceptionCount"/>.
 /// </remarks>
 public sealed class EventDispatcher
 {
@@ -71,6 +79,21 @@ public sealed class EventDispatcher
 
     /// <summary>The document.</summary>
     public Document Document => _document;
+
+    /// <summary>
+    /// Called with each exception a listener throws, as HTML's "report an exception" does for a script error: dispatch then goes on with
+    /// the next listener, the rest of the path and the default action. Default null: the exception is only counted
+    /// (<see cref="ListenerExceptionCount"/>, <see cref="LastListenerException"/>) and dropped. An exception the handler itself throws is
+    /// dropped too. An <see cref="OperationCanceledException"/> is not reported: it propagates out of the dispatch, so a host's
+    /// cancellation still stops the work.
+    /// </summary>
+    public ListenerExceptionHandler? ListenerExceptionHandler { get; set; }
+
+    /// <summary>How many listener exceptions were reported (to the handler or, with none set, dropped) since this dispatcher was made.</summary>
+    public int ListenerExceptionCount { get; private set; }
+
+    /// <summary>The latest exception a listener threw, or null.</summary>
+    public Exception? LastListenerException { get; private set; }
 
     /// <summary>Registers a listener. Adding the same type, callback and capture setting again does nothing (DOM Standard §2.7).</summary>
     /// <param name="target">The node or window to listen on.</param>
@@ -257,6 +280,11 @@ public sealed class EventDispatcher
                 {
                     callback(e);
                 }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // DOM §2.10 inner invoke step: report the exception and go on with the next listener.
+                    ReportListenerException(ex, e, target);
+                }
                 finally
                 {
                     e.Passive = false;
@@ -275,6 +303,26 @@ public sealed class EventDispatcher
             {
                 Compact(list);
             }
+        }
+    }
+
+    private void ReportListenerException(Exception ex, DomEvent e, EventTarget target)
+    {
+        ListenerExceptionCount++;
+        LastListenerException = ex;
+        if (ListenerExceptionHandler is not { } handler)
+        {
+            return;
+        }
+
+        // The listener's flags stay as the listener left them; a handler that throws must not stop the dispatch either.
+        try
+        {
+            handler(ex, e, target);
+        }
+        catch (Exception inner) when (inner is not OperationCanceledException)
+        {
+            LastListenerException = inner;
         }
     }
 

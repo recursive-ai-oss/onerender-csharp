@@ -250,7 +250,7 @@ public sealed partial class InteractivePage
         Node owner = FormOwner(radio);
         foreach (Node n in _page.Document.DocumentElement.Descendants)
         {
-            if (n.IsElement && IsRadio(n) && string.Equals(DocumentSnapshots.Attr(n, "name"), name, StringComparison.Ordinal) && FormOwner(n).Equals(owner))
+            if (n.IsElement && IsRadio(n) && !_page.IsRemoved(n) && string.Equals(DocumentSnapshots.Attr(n, "name"), name, StringComparison.Ordinal) && FormOwner(n).Equals(owner))
             {
                 group.Add(n);
             }
@@ -265,7 +265,7 @@ public sealed partial class InteractivePage
         if (!string.IsNullOrEmpty(id))
         {
             Node f = DocumentSnapshots.Original(DocumentSnapshots.Of(_page.Document).GetElementById(id), _page.Document);
-            return !f.IsNull && FocusRules.IsHtml(f, "form") ? f : default;
+            return !f.IsNull && !_page.IsRemoved(f) && FocusRules.IsHtml(f, "form") ? f : default;
         }
 
         return DocumentSnapshots.Original(DocumentSnapshots.Current(control).Closest(FormSelector), _page.Document);
@@ -581,7 +581,7 @@ public sealed partial class InteractivePage
         if (!string.IsNullOrEmpty(id))
         {
             Node c = DocumentSnapshots.Original(DocumentSnapshots.Of(_page.Document).GetElementById(id), _page.Document);
-            return !c.IsNull && IsLabelable(c) ? c : default;
+            return !c.IsNull && !_page.IsRemoved(c) && IsLabelable(c) ? c : default;
         }
 
         foreach (Node n in label.Descendants)
@@ -626,7 +626,7 @@ public sealed partial class InteractivePage
             bool invalid = false;
             foreach (Node n in form.Descendants)
             {
-                if (n.IsElement && DocumentSnapshots.Current(n).Matches(InvalidSelector) && !FocusRules.IsHtml(n, "fieldset") && !FocusRules.IsHtml(n, "form"))
+                if (n.IsElement && !_page.IsRemoved(n) && DocumentSnapshots.Current(n).Matches(InvalidSelector) && !FocusRules.IsHtml(n, "fieldset") && !FocusRules.IsHtml(n, "form"))
                 {
                     invalid = true;
                     FireSimple("invalid", false, true, n, _lastTime);
@@ -666,7 +666,7 @@ public sealed partial class InteractivePage
         var changed = new List<Node>();
         foreach (Node n in form.Descendants)
         {
-            if (n.IsElement && (IsCheckable(n) || IsRange(n) || FocusRules.IsHtml(n, "select") || FocusRules.IsHtml(n, "option")))
+            if (n.IsElement && !_page.IsRemoved(n) && (IsCheckable(n) || IsRange(n) || FocusRules.IsHtml(n, "select") || FocusRules.IsHtml(n, "option")))
             {
                 changed.Add(n);
             }

@@ -130,6 +130,9 @@ public sealed class InteractionOptions
 
     /// <summary>The page's animation clock at creation, in the host's milliseconds. Animations and transitions started by the first style begin at this time. Default 0.</summary>
     public double AnimationStartTime { get; init; }
+
+    /// <summary>Receives the exceptions listeners throw during dispatch (set on <see cref="InteractivePage.Events"/> as <see cref="EventDispatcher.ListenerExceptionHandler"/>). Default null: they are counted and dropped.</summary>
+    public ListenerExceptionHandler? ListenerExceptionHandler { get; init; }
 }
 
 /// <summary>The kind of a <see cref="PointerInput"/>.</summary>
