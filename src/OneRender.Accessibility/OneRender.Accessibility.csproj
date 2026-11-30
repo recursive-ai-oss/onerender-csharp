@@ -6,8 +6,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../OneRender/OneRender.csproj" />
-    <PackageReference Include="RecursiveAI.OneHtml.Accessibility" Condition="'$(OneHtmlFromSource)' != 'true'" />
-    <ProjectReference Include="$(OneHtmlRoot)OneHtml.Accessibility/OneHtml.Accessibility.csproj" Condition="'$(OneHtmlFromSource)' == 'true'" />
+    <PackageReference Include="RecursiveAI.OneHtml.Accessibility" />
   </ItemGroup>
 
 </Project>
