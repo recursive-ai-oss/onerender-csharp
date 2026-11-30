@@ -11,7 +11,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 ### Fixed
 
 - Inline `<svg>` painted with `currentColor`, `fill`, `stroke`, `stop-color`, `flood-color` or `lighting-color` took any colour the SVG renderer could not read (`oklch()`, `oklab()`, `lab()`, `color()`, `color-mix()`, `light-dark()`, relative colours, and `var()` holding them) as black. These properties now reach the renderer as the computed colour, in `rgb()`/`rgba()` with alpha kept, and `light-dark()` follows the element's used colour scheme. The svg's own `color`, including the light text colour of a dark scheme, is what `currentColor` means inside it.
-
+- `flex: <number>` now expands to a `0%` flex basis, as Flexbox §7.2.3 says, not `0px`. In an auto-height column the percentage is indefinite and falls back to the content size, so `flex: 1; min-height: 0` sizes the item and the container to the content, as Chrome does, instead of giving the item no height. `flex: 1 1 0px` keeps its definite zero basis.
 
 ## [1.5.0-preview.2] - 2026-11-30
 
