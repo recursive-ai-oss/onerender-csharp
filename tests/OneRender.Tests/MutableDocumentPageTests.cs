@@ -277,6 +277,59 @@ public class MutableDocumentPageTests
         AssertSameAsFresh(p, md, "control inserted");
     }
 
+    [Fact]
+    public void HoverAndARunningTransitionSurviveAnInsertAboveThem()
+    {
+        string head = Head.Replace("</style>", ".box{width:100px;height:20px;background:#00f;transition:width 1000ms linear}.box.wide{width:300px}</style>", StringComparison.Ordinal);
+        (MutableDocument md, InteractivePage p) = Make(head, "<ul id=list><li class=row>one</li><li class=row>two</li></ul><div id=b class=box></div></body></html>");
+        MutableNode two = Find(md, "list").LastChild;
+        Rect r = p.GetBoundingClientRect(two);
+        p.HandlePointer(new PointerInput { Action = PointerAction.Move, X = r.X + 3, Y = r.Y + 3, Time = 1 });
+        Assert.Equal(two, p.MutableNodeOf(p.HoveredElement));
+        MutableNode box = Find(md, "b");
+        p.Advance(0);
+        box.AddClass("wide");
+        p.Advance(1);
+        p.Advance(500);
+        Assert.True(p.OffsetWidth(box) > 100 && p.OffsetWidth(box) < 300);
+
+        MutableNode one = Find(md, "list").FirstChild;
+        MutableNode li = md.CreateElement("li");
+        li.SetAttribute("class", "row");
+        li.AppendChild(md.CreateTextNode("first"));
+        Find(md, "list").PrependChild(li);
+        p.Advance(750);
+        Assert.Equal(0, p.MutationRebuildCount);
+        // The rows moved down under a still pointer, so the hover follows the pointer to the row that is there now, as after a scroll.
+        Assert.Equal(one, p.MutableNodeOf(p.HoveredElement));
+        Assert.InRange(p.OffsetWidth(box), 249, 251);
+        p.Advance(1000);
+        Assert.Equal(300, p.OffsetWidth(box));
+    }
+
+    [Fact]
+    public void AListenerThatEditsAndQueriesWhileAnEventIsDispatchedKeepsDispatching()
+    {
+        (MutableDocument md, InteractivePage p) = Make(Head, Body);
+        MutableNode flex = Find(md, "flex");
+        MutableNode first = flex.FirstChild;
+        var log = new List<string>();
+        p.Events.AddEventListener(EventTarget.Of(p.NodeOf(first)), "click", _ =>
+        {
+            MutableNode d = md.CreateElement("div");
+            d.AppendChild(md.CreateTextNode("new"));
+            flex.InsertBefore(d, flex.FirstChild);
+            log.Add("first " + p.OffsetWidth(first));
+        });
+        p.Events.AddEventListener(EventTarget.Of(p.NodeOf(flex)), "click", e => log.Add("bubbled to " + p.MutableNodeOf(e.CurrentTarget.Node).LocalName));
+        p.Click(p.NodeOf(first), 0);
+        Assert.Equal(2, log.Count);
+        Assert.StartsWith("first ", log[0], StringComparison.Ordinal);
+        Assert.Equal("bubbled to div", log[1]);
+        AssertSameAsFresh(p, md, "after listener edit");
+        Assert.Equal(0, p.MutationRebuildCount);
+    }
+
     private static void RandomEdits(MutableDocument md, Random rng, string[] containers)
     {
         MutableNode c = Find(md, containers[rng.Next(containers.Length)]);
