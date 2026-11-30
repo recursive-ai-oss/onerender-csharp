@@ -355,7 +355,7 @@ public sealed partial class InteractivePage
 
     private bool FirePointerOnly(string type, bool bubbles, bool cancelable, Node target, in PointerInput p, Node related, int detail = 0)
     {
-        PointerEvent e = _pe;
+        PointerEvent e = _pe.IsDispatching ? new PointerEvent("pointermove", true, true) : _pe;
         e.Reset(type, bubbles, cancelable, p.Time);
         FillMouse(e, in p, detail, related);
         e.PointerId = p.PointerId == 0 ? 1 : p.PointerId;
@@ -368,7 +368,7 @@ public sealed partial class InteractivePage
     // A click, with the default action of the control it activates.
     private bool FirePointerClick(Node target, in PointerInput p, int detail, ref InputOutcome outcome)
     {
-        PointerEvent e = _pe;
+        PointerEvent e = _pe.IsDispatching ? new PointerEvent("pointermove", true, true) : _pe;
         e.Reset("click", true, true, p.Time);
         FillMouse(e, in p, detail, default);
         e.PointerId = p.PointerId == 0 ? 1 : p.PointerId;
@@ -380,7 +380,7 @@ public sealed partial class InteractivePage
 
     private bool FireMouseOnly(string type, bool bubbles, bool cancelable, Node target, in PointerInput p, int detail, Node related)
     {
-        MouseEvent e = _me;
+        MouseEvent e = _me.IsDispatching ? new MouseEvent("mousemove", true, true) : _me;
         e.Reset(type, bubbles, cancelable, p.Time);
         FillMouse(e, in p, detail, related);
         return _events.Dispatch(e, EventTarget.Of(target));

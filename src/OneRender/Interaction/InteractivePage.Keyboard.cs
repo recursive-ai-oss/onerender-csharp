@@ -30,7 +30,7 @@ public sealed partial class InteractivePage
         }
 
         string key = input.Key ?? string.Empty;
-        KeyboardEvent e = _ke;
+        KeyboardEvent e = _ke.IsDispatching ? new KeyboardEvent("keydown") : _ke;
         e.Reset(input.Down ? "keydown" : "keyup", true, true, input.Time);
         e.Detail = 0;
         e.Key = key;
@@ -164,7 +164,7 @@ public sealed partial class InteractivePage
     private InputOutcome Activate(Node target, double time)
     {
         var p = new PointerInput { Action = PointerAction.Up, X = 0, Y = 0, Button = 0, Buttons = MouseButtons.None, Time = time };
-        PointerEvent e = _pe;
+        PointerEvent e = _pe.IsDispatching ? new PointerEvent("pointermove", true, true) : _pe;
         e.Reset("click", true, true, time);
         FillMouse(e, in p, 0, default);
         e.PointerId = 1;

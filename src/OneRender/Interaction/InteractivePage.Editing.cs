@@ -35,7 +35,7 @@ public sealed partial class InteractivePage
 
         public override bool BeforeInput(string inputType, string? data, bool composing, double time)
         {
-            InputEvent e = page._ie;
+            InputEvent e = page._ie.IsDispatching ? new InputEvent("input") : page._ie;
             e.Reset("beforeinput", true, !composing, time);
             e.Detail = 0;
             e.InputType = inputType;
@@ -46,7 +46,7 @@ public sealed partial class InteractivePage
 
         public override void Input(string inputType, string? data, bool composing, double time)
         {
-            InputEvent e = page._ie;
+            InputEvent e = page._ie.IsDispatching ? new InputEvent("input") : page._ie;
             e.Reset("input", true, false, time);
             e.Detail = 0;
             e.InputType = inputType;
@@ -68,7 +68,7 @@ public sealed partial class InteractivePage
 
         public override void Composition(string type, string data, double time)
         {
-            CompositionEvent e = page._cev;
+            CompositionEvent e = page._cev.IsDispatching ? new CompositionEvent("compositionstart") : page._cev;
             e.Reset(type, true, false, time);
             e.Detail = 0;
             e.Data = data;
@@ -77,7 +77,7 @@ public sealed partial class InteractivePage
 
         public override bool ClipboardEvent(string type, double time)
         {
-            DomEvent e = page._clipEvent;
+            DomEvent e = page._clipEvent.IsDispatching ? new DomEvent("copy", true, true) : page._clipEvent;
             e.Reset(type, true, true, time);
             return page._events.Dispatch(e, EventTarget.Of(page._editElement));
         }

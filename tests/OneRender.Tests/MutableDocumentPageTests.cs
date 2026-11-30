@@ -409,8 +409,7 @@ public class MutableDocumentPageTests
         Assert.Equal(0, p.MutationFlushCount);
         AssertSameAsFresh(p, md, "cancelled out");
 
-        // Released after the flush the node costs nothing more; released before it, OneHtml cannot say what the dead subtree held and reports
-        // a possible style sheet change, so the page is built again (and still equals a fresh page).
+        // Released after the flush or before it, the node costs nothing more: the page stays in place.
         MutableNode victim = list.FirstChild.NextSibling;
         list.RemoveChild(victim);
         p.Flush();
@@ -421,7 +420,7 @@ public class MutableDocumentPageTests
         list.RemoveChild(early);
         md.Release(early);
         p.Flush();
-        Assert.Equal(1, p.MutationRebuildCount);
+        Assert.Equal(0, p.MutationRebuildCount);
         AssertSameAsFresh(p, md, "released before");
 
         // The page takes commits made with edits pending, and the next query commits what is pending.
@@ -429,6 +428,56 @@ public class MutableDocumentPageTests
         Assert.True(p.HasPendingChanges);
         Assert.True(p.OffsetHeight(list) > 0);
         Assert.False(p.HasPendingChanges);
+    }
+
+    [Fact]
+    public void AClickListenerThatInsertsAnOverlayAndQueriesItGetsTheHoverMoveWithoutBreakingItsOwnEvent()
+    {
+        (MutableDocument md, InteractivePage p) = Make(Head, Body);
+        MutableNode target = Find(md, "tail");
+        Rect r = p.GetBoundingClientRect(target);
+        double x = r.X + 2, y = r.Y + 2;
+        p.HandlePointer(Ix.Move(x, y));
+
+        MutableNode overlay = md.CreateElement("div");
+        overlay.SetAttribute("id", "overlay");
+        overlay.SetAttribute("style", "position:fixed;inset:0");
+        var log = new List<string>();
+        bool after = false;
+        p.Events.AddEventListener(EventTarget.Of(p.NodeOf(target)), "click", _ =>
+        {
+            md.Root.LastChild.LastChild.AppendChild(overlay);
+            Rect box = p.GetBoundingClientRect(overlay);
+            log.Add("queried:" + (int)box.Width);
+            after = true;
+        });
+        p.Events.AddEventListener(EventTarget.Window, "pointerover", e => log.Add("over:" + ((PointerEvent)e).Type + ":" + Ix.IdOf(e.Target.Node)));
+        p.Events.AddEventListener(EventTarget.Window, "pointerenter", e => log.Add("enter:" + Ix.IdOf(e.Target.Node)));
+        p.Events.ListenerExceptionHandler = (ex, _, _) => log.Add("EXCEPTION " + ex.Message);
+
+        p.HandlePointer(Ix.Down(x, y));
+        p.HandlePointer(Ix.Up(x, y));
+        Assert.True(after);
+        Assert.DoesNotContain(log, l => l.StartsWith("EXCEPTION", StringComparison.Ordinal));
+        Assert.Equal(0, p.Events.ListenerExceptionCount);
+        Assert.Equal("overlay", Ix.IdOf(p.HoveredElement));
+        Assert.Single(log.FindAll(l => l.StartsWith("over:", StringComparison.Ordinal) && l.EndsWith("overlay", StringComparison.Ordinal)));
+        Assert.Contains("queried:500", log);
+    }
+
+    [Fact]
+    public void ReorderingTheTextOfAStyleElementBuildsThePageAgainAndEqualsAFreshPage()
+    {
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><html><head><style id=s>#a{height:10px}</style></head><body><div id=a>x</div></body></html>");
+        InteractivePage p = InteractivePage.Create(md, Options());
+        MutableNode style = Find(md, "s");
+        style.AppendChild(md.CreateTextNode("#a{height:30px}"));
+        p.Flush();
+        int rebuilds = p.MutationRebuildCount;
+        style.InsertBefore(style.LastChild, style.FirstChild);
+        p.Flush();
+        Assert.Equal(rebuilds + 1, p.MutationRebuildCount);
+        AssertSameAsFresh(p, md, "style text reordered");
     }
 
     private static void RandomEdits(MutableDocument md, Random rng, string[] containers)
