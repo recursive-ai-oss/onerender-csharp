@@ -165,6 +165,26 @@ USE_TYPO_METRICS or has no header values; the Windows metrics as the last resort
 `size-adjust`/`ascent-override`/`descent-override`/`line-gap-override` descriptors of an `@font-face` face applied. Values are
 not rounded. `font-size-adjust` is computed by layout from `XHeight`, `CapHeight` and `ZeroAdvance`.
 
+## text-overflow
+
+`text-overflow: clip | ellipsis | <string>` (CSS Overflow 3 §3, one value) is applied by the painter, per line, so layout, scroll extents and
+hit tests keep the full text. It acts on a line of a block container whose `overflow-x` is not `visible` (lines of an anonymous block
+belong to the element that made it) when the line's items (text runs and atomic inlines, in flow) pass the content box's inline-end edge:
+
+- The string is U+2026, or `...` when no face has the character, or the declared string. It is shaped in the block's style and
+  drawn in the block's colour; the block's own text decoration runs under it.
+- Room for it is made from the inline-end side: a text run keeps the glyph clusters that end before `edge - width` (a prefix going
+  left to right, a suffix going right to left); an atomic inline that crosses that line is not painted. The ellipsis starts where the
+  kept content ends.
+- The first character (cluster) or atomic inline of a line is never removed: it stays and is clipped by the box, and the ellipsis
+  follows it, outside the clip when there is no room (CSS Overflow 3 §3.1).
+- The kept run's source text is the kept characters only, so a PDF extracts what is visible plus the ellipsis.
+- The ellipsis is placed for the unscrolled line and moves with the content when the box scrolls. [Chrome 156 draws it at the box edge
+  in the same place until the text end scrolls into view; not matched.]
+- Chrome 156 (black-box probe) ignores a `<string>` value and keeps the previous value; the engine follows the specification. The
+  two-value form is not supported (invalid, dropped).
+- A page with such a box repaints in full (the incremental paint paths are not used), because the cut depends on the whole line.
+
 ## Limits and determinism
 
 Hostile font data fails with a status and detail, at the `FontLimits` above. A fuzz target (`fuzz/`, target `fontdata`) drives

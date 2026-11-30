@@ -503,3 +503,16 @@ public enum TextJustifyKind : byte
     /// <summary><c>inter-character</c>.</summary>
     InterCharacter,
 }
+
+/// <summary>The computed <c>text-overflow</c> (CSS Overflow 3 §3).</summary>
+public enum TextOverflowKind : byte
+{
+    /// <summary><c>clip</c> (initial): the overflowing content is clipped at the box edge.</summary>
+    Clip,
+
+    /// <summary><c>ellipsis</c>: whole characters are dropped to make room for U+2026 at the line end.</summary>
+    Ellipsis,
+
+    /// <summary>A <c>&lt;string&gt;</c>: it is drawn in place of the dropped content.</summary>
+    Custom,
+}

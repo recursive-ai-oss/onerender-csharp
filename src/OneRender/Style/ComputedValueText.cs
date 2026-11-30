@@ -167,6 +167,7 @@ internal static partial class ComputedValueText
             case PropertyId.ScrollbarColor: return v.ScrollbarColorAuto ? "auto" : v.ScrollbarThumbColor.ToCss() + " " + v.ScrollbarTrackColor.ToCss();
             case PropertyId.ScrollbarGutter: return v.ScrollbarGutter switch { ScrollbarGutterKind.Stable => "stable", ScrollbarGutterKind.StableBothEdges => "stable both-edges", _ => "auto" };
             case PropertyId.ColorScheme: return ColorSchemeText(v.ColorScheme);
+            case PropertyId.TextOverflow: return v.TextOverflow switch { TextOverflowKind.Ellipsis => "ellipsis", TextOverflowKind.Custom => QuoteCssString(v.TextOverflowString ?? string.Empty), _ => "clip" };
             default: return (id >= PropertyId.TransitionProperty && id <= PropertyId.AnimationPlayState ? MotionText(id, in v) : PaintText(id, in v)) ?? string.Empty;
         }
     }
@@ -267,6 +268,8 @@ internal static partial class ComputedValueText
     }
 
     // CSS Color Adjust 1 §2.1: the computed value lists the known schemes in the order light, dark, with `only` last.
+    private static string QuoteCssString(string s) => "\"" + s.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+
     private static string ColorSchemeText(ColorSchemes s)
     {
         bool light = (s & ColorSchemes.Light) != 0, dark = (s & ColorSchemes.Dark) != 0, only = (s & ColorSchemes.Only) != 0;

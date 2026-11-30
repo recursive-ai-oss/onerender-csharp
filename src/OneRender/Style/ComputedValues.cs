@@ -464,6 +464,12 @@ public partial struct ComputedValues
     /// <summary>True for <c>accent-color: auto</c>, the user agent's accent. Inherited.</summary>
     public bool AccentColorAuto { get; internal set; }
 
+    /// <summary>The computed <c>text-overflow</c> (CSS Overflow 3 §3). Not inherited. It changes only how overflowing inline content is drawn, never a size.</summary>
+    public TextOverflowKind TextOverflow { get; internal set; }
+
+    /// <summary>The string of <c>text-overflow</c> when <see cref="TextOverflow"/> is <see cref="TextOverflowKind.Custom"/>; otherwise null.</summary>
+    public string? TextOverflowString { get; internal set; }
+
     /// <summary>The computed <c>color-scheme</c> (CSS Color Adjust 1 §2.1); <see cref="ColorSchemes.Normal"/> when it is <c>normal</c>. Inherited.</summary>
     public ColorSchemes ColorScheme { get; internal set; }
 

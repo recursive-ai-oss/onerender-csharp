@@ -61,7 +61,8 @@ public partial struct ComputedValues
         a.PointerEvents == b.PointerEvents && a.Control == b.Control && a.ControlState == b.ControlState && a.ControlFraction.Equals(b.ControlFraction) && a.ThumbFraction.Equals(b.ThumbFraction) && a.DisplayWasInlineLevel == b.DisplayWasInlineLevel
         && a.BaselineAtBorderEdge == b.BaselineAtBorderEdge && a.InnerBaseline.Equals(b.InnerBaseline) && a.ControlWidth.Equals(b.ControlWidth) && a.WidthIsIntrinsic == b.WidthIsIntrinsic && a.HeightIsIntrinsic == b.HeightIsIntrinsic && a.ContentCenteredByPadding == b.ContentCenteredByPadding && a.LegendGap.Equals(b.LegendGap) && a.ControlInnerPadding.Equals(b.ControlInnerPadding) && a.Appearance == b.Appearance && a.AccentColorAuto == b.AccentColorAuto && a.AccentColor.Equals(b.AccentColor) && a.CaretColorAuto == b.CaretColorAuto && a.CaretColor.Equals(b.CaretColor) && a.ColorScheme == b.ColorScheme && a.DarkScheme == b.DarkScheme && a.HostScope == b.HostScope && a.HasHostScope == b.HasHostScope
         && a.Cursor == b.Cursor && a.CursorUrl == b.CursorUrl && a.CursorHasHotspot == b.CursorHasHotspot && a.CursorHotspotX.Equals(b.CursorHotspotX) && a.CursorHotspotY.Equals(b.CursorHotspotY)
-        && a.ScrollbarWidth == b.ScrollbarWidth && a.ScrollbarColorAuto == b.ScrollbarColorAuto && a.ScrollbarThumbColor.Equals(b.ScrollbarThumbColor) && a.ScrollbarTrackColor.Equals(b.ScrollbarTrackColor) && a.ScrollbarGutter == b.ScrollbarGutter;
+        && a.ScrollbarWidth == b.ScrollbarWidth && a.ScrollbarColorAuto == b.ScrollbarColorAuto && a.ScrollbarThumbColor.Equals(b.ScrollbarThumbColor) && a.ScrollbarTrackColor.Equals(b.ScrollbarTrackColor) && a.ScrollbarGutter == b.ScrollbarGutter
+        && a.TextOverflow == b.TextOverflow && string.Equals(a.TextOverflowString, b.TextOverflowString, StringComparison.Ordinal);
 
     internal static void InteractionHash(ref HashCode h, in ComputedValues v)
     {
@@ -98,5 +99,7 @@ public partial struct ComputedValues
         h.Add(v.ScrollbarThumbColor);
         h.Add(v.ScrollbarTrackColor);
         h.Add(v.ScrollbarGutter);
+        h.Add(v.TextOverflow);
+        h.Add(v.TextOverflowString, StringComparer.Ordinal);
     }
 }

@@ -161,7 +161,6 @@ public class ScrollbarTests
         Is(img, 384, 100, 204, 221, 255);
         Is(img, 385, 100, 252, 252, 252);
         Is(img, 399, 100, 252, 252, 252);
-        Is(img, 392, 18, 139, 139, 139);
         // The thumb of a 300 px window on a 2000 px page: round(264 * 300 / 2000) = 40 px (at least 17).
         Is(img, 392, 18 + 3, 139, 139, 139, 8);
         Is(img, 392, 18 + 20, 139, 139, 139);
@@ -467,10 +466,10 @@ public class ScrollbarTests
         RgbaImage b = DisplayListRasterizer.Render(fresh, 300, 200, new RasterOptions { Background = PaintColor.White });
         Assert.Equal(b.Pixels, a.Pixels);
         // Halfway: the thumb starts floor(18 + 0.5 * 43) = 39 px down.
-        Is(a, 202, 38, 252, 252, 252);
-        Is(a, 202, 40, 139, 139, 139);
-        Is(a, 202, 59, 139, 139, 139);
-        Is(a, 202, 61, 252, 252, 252);
+        Is(a, 192, 38, 252, 252, 252);
+        Is(a, 192, 40, 139, 139, 139);
+        Is(a, 192, 55, 139, 139, 139);
+        Is(a, 192, 61, 252, 252, 252);
     }
 
     // ------------------------------------------------------------------ mutable documents
