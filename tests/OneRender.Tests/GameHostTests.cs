@@ -220,6 +220,25 @@ public class GameHostTests
         Assert.Equal(1, page.InvalidateImage(new ImageHandle(2)));
     }
 
+    [Fact]
+    public void ANodeHandleKeepsItsIndexAfterItsGenerationInMemory()
+    {
+        // On arm64, .NET 10.0.14's optimizing JIT indexes arrays with the whole register that carries a by-value handle's two ints when the
+        // index is the low half, so a recycled slot (generation above zero) crashed SetReplacedSource. Index must stay the later field.
+        var fields = new List<string>();
+        foreach (System.Reflection.FieldInfo f in typeof(StyledNode).GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic))
+        {
+            if (f.FieldType == typeof(int))
+            {
+                fields.Add(f.Name);
+            }
+        }
+
+        Assert.Equal(2, fields.Count);
+        Assert.Contains("Generation", fields[0], StringComparison.Ordinal);
+        Assert.Contains("Index", fields[1], StringComparison.Ordinal);
+    }
+
     // ------------------------------------------------------------------ SVG keys
 
     [Fact]
