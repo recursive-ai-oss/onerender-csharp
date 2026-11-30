@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.5.0-preview.5] - 2026-11-30
+
+A preview: it depends on RecursiveAI.OneHtml 1.7.0-preview.3.
+
 ### Fixed
 
 - Depends on RecursiveAI.OneHtml 1.7.0-preview.3, whose node and value handles carry the same arm64 workaround (field order), so pages built through the mutable DOM no longer risk the same crash when fully optimized.
