@@ -15,6 +15,9 @@ public sealed partial class InteractivePage
     private MutableDocument? _mutable;
     private WorkingSnapshot? _snap;
     private WorkingSnapshot? _prevSnap;
+
+    // The latest document version the page has looked at. It runs ahead of the shown snapshot when a commit changed nothing in net.
+    private long _seenVersion;
     private readonly Dictionary<ulong, FormState.Parked> _parkedForm = [];
     private readonly Dictionary<ulong, object> _parkedListeners = [];
 
@@ -59,7 +62,7 @@ public sealed partial class InteractivePage
         document.Commit();
         WorkingSnapshot snap = document.Snapshot(cancellationToken);
         HtmlPage page = HtmlPage.CreateWithStyles(snap.Document, options, out DocumentStyles styles, cancellationToken, incremental: true, animate: true, startTime: interaction.AnimationStartTime);
-        var created = new InteractivePage(page, styles, options, interaction) { _mutable = document, _snap = snap };
+        var created = new InteractivePage(page, styles, options, interaction) { _mutable = document, _snap = snap, _seenVersion = snap.Version };
         created._motionNow = interaction.AnimationStartTime;
         return created;
     }
@@ -68,7 +71,7 @@ public sealed partial class InteractivePage
     public MutableDocument? MutableDocument => _mutable;
 
     /// <summary>True when the mutable document has edits the page has not shown yet (always false for other pages).</summary>
-    public bool HasPendingChanges => _mutable is not null && (_mutable.HasPendingChanges || _mutable.Version != _snap!.Version);
+    public bool HasPendingChanges => _mutable is not null && !_flushing && (_mutable.HasPendingChanges || _mutable.Version != _seenVersion);
 
     /// <summary>How many flushes built the page again as a whole instead of updating it in place; see <see cref="Create(MutableDocument, HtmlPageOptions, InteractionOptions?, CancellationToken)"/>.</summary>
     public int MutationRebuildCount { get; private set; }
@@ -197,19 +200,46 @@ public sealed partial class InteractivePage
 
     // ------------------------------------------------------------------ the flush
 
+    private bool _flushing;
+
     private InputOutcome FlushMutation(CancellationToken ct)
+    {
+        // A listener that runs during the flush (blur at a removed element) and asks for layout sees the page as it was until the flush ends.
+        if (_flushing)
+        {
+            return InputOutcome.None;
+        }
+
+        _flushing = true;
+        try
+        {
+            return FlushMutationCore(ct);
+        }
+        finally
+        {
+            _flushing = false;
+        }
+    }
+
+    private InputOutcome FlushMutationCore(CancellationToken ct)
     {
         MutableDocument md = _mutable!;
         md.Commit();
         WorkingSnapshot from = _snap!;
         WorkingSnapshot to = md.Snapshot(ct);
-        if (ReferenceEquals(from, to) || to.Version == from.Version)
+        if (to.Version == _seenVersion)
         {
             return InputOutcome.None;
         }
 
-        MutationFlushCount++;
         DocumentChanges changes = md.ChangesSince(from);
+        if (changes.IsEmpty)
+        {
+            _seenVersion = to.Version;
+            // Edits that cancelled out (an insert and its removal): the page shows the same document, so nothing is restyled or laid out.
+            return InputOutcome.None;
+        }
+        MutationFlushCount++;
         InputOutcome outcome = FlushStates(ct);
 
         // Interaction that names a node that leaves is settled while the page still has the old numbering, so the events go to nodes
@@ -225,6 +255,7 @@ public sealed partial class InteractivePage
         // From here the page and its state are numbered by the new snapshot.
         _prevSnap = from;
         _snap = to;
+        _seenVersion = to.Version;
         RemapState(from, to, oldToNew, changes);
 
         DocumentStyles view = rs.Styles;

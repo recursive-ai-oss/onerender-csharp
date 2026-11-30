@@ -330,6 +330,45 @@ public class MutableDocumentPageTests
         Assert.Equal(0, p.MutationRebuildCount);
     }
 
+    [Fact]
+    public void EditsThatCancelOutCostNoRelayoutAndAReleasedRemovedNodeIsStillRemoved()
+    {
+        (MutableDocument md, InteractivePage p) = Make(Head, Body);
+        MutableNode list = Find(md, "list");
+        int generation = p.Generation;
+        MutableNode temp = md.CreateElement("li");
+        list.AppendChild(temp);
+        md.Commit();
+        list.RemoveChild(temp);
+        md.Commit();
+        p.Flush();
+        Assert.Equal(generation, p.Generation);
+        Assert.False(p.HasPendingChanges);
+        Assert.Equal(0, p.MutationFlushCount);
+        AssertSameAsFresh(p, md, "cancelled out");
+
+        // Released after the flush the node costs nothing more; released before it, OneHtml cannot say what the dead subtree held and reports
+        // a possible style sheet change, so the page is built again (and still equals a fresh page).
+        MutableNode victim = list.FirstChild.NextSibling;
+        list.RemoveChild(victim);
+        p.Flush();
+        md.Release(victim);
+        Assert.Equal(0, p.MutationRebuildCount);
+        AssertSameAsFresh(p, md, "released after");
+        MutableNode early = list.FirstChild.NextSibling;
+        list.RemoveChild(early);
+        md.Release(early);
+        p.Flush();
+        Assert.Equal(1, p.MutationRebuildCount);
+        AssertSameAsFresh(p, md, "released before");
+
+        // The page takes commits made with edits pending, and the next query commits what is pending.
+        list.AppendChild(md.CreateElement("li"));
+        Assert.True(p.HasPendingChanges);
+        Assert.True(p.OffsetHeight(list) > 0);
+        Assert.False(p.HasPendingChanges);
+    }
+
     private static void RandomEdits(MutableDocument md, Random rng, string[] containers)
     {
         MutableNode c = Find(md, containers[rng.Next(containers.Length)]);
