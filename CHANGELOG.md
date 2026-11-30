@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Inline `<svg>` painted with `currentColor`, `fill`, `stroke`, `stop-color`, `flood-color` or `lighting-color` took any colour the SVG renderer could not read (`oklch()`, `oklab()`, `lab()`, `color()`, `color-mix()`, `light-dark()`, relative colours, and `var()` holding them) as black. These properties now reach the renderer as the computed colour, in `rgb()`/`rgba()` with alpha kept, and `light-dark()` follows the element's used colour scheme. The svg's own `color`, including the light text colour of a dark scheme, is what `currentColor` means inside it.
+
 ## [1.5.0-preview.2] - 2026-11-30
 
 A preview: it depends on RecursiveAI.OneHtml 1.7.0-preview.2. Source note: with the new `InteractivePage.Focus(MutableNode, ...)` overload, a bare `Focus(default)` is ambiguous; write `default(Node)` or call `Blur()`.
