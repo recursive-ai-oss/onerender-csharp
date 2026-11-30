@@ -408,4 +408,53 @@ public class FlexLayoutTests
         Lay l = Run("<div id=c style='display:flex;position:relative;width:200px;height:100px;justify-content:center'><div id=p style='position:absolute;left:5px;top:7px;width:10px;height:20px'></div></div>");
         Assert.Equal(new Rect(5, 7, 10, 20), l["p"]);
     }
+
+    // ---- `flex: <number>` is `<number> 1 0%` (Flexbox §7.2.3): the percentage basis is indefinite in an auto-height column, so it is content ----
+
+    private static string ColumnWith(string fillStyle, string colStyle = "") =>
+        "<div id=c style='display:flex;flex-direction:column;width:300px;" + colStyle + "'>" + Item("h", "height:20px")
+        + "<div id=f style='" + fillStyle + "'><div style='height:40px'></div></div></div>";
+
+    [Theory]
+    [InlineData("flex:1;min-height:0", 60, 40)]
+    [InlineData("flex:1", 60, 40)]
+    [InlineData("flex-grow:1", 60, 40)]
+    [InlineData("flex:1 1 0;min-height:0", 20, 0)]
+    [InlineData("flex:1 1 0px;min-height:0", 20, 0)]
+    public void AnAutoHeightColumnIsAsTallAsItsItemsContent(string fill, double containerHeight, double fillHeight)
+    {
+        // A 0px basis is definite and stays 0, as in Chrome; only the percentage basis falls back to content.
+        Lay l = Run(ColumnWith(fill));
+        Assert.Equal(containerHeight, l["c"].Height, 6);
+        Assert.Equal(fillHeight, l["f"].Height, 6);
+    }
+
+    [Fact]
+    public void AColumnWithADefiniteHeightGivesTheFlexItemTheRest()
+    {
+        Lay l = Run(ColumnWith("flex:1;min-height:0", "height:200px"));
+        Assert.Equal(200, l["c"].Height, 6);
+        Assert.Equal(180, l["f"].Height, 6);
+    }
+
+    [Theory]
+    [InlineData("flex:1;min-width:0")]
+    [InlineData("flex:1 1 0px;min-width:0")]
+    public void AShrinkToFitRowWithAZeroMinWidthItemIsAsWideAsItsContent(string fill)
+    {
+        Lay l = Run("<div style='float:left'><div id=c style='display:flex'><div id=f style='" + fill + "'><div style='width:120px;height:5px'></div></div>"
+            + Item("s", "width:30px;height:5px") + "</div></div>");
+        Assert.Equal(150, l["c"].Width, 6);
+        Assert.Equal(120, l["f"].Width, 6);
+    }
+
+    [Fact]
+    public void APercentageHeightInAnItemOfAnAutoHeightColumnStaysAuto()
+    {
+        // Flexbox §9.8: the container's main size is indefinite, so the item's flexed height is too and `height:100%` behaves as auto.
+        Lay l = Run("<div id=c style='display:flex;flex-direction:column'><div id=f style='flex:1 1;height:100px;min-height:0'>"
+            + Item("g", "height:100px;width:100px") + Item("r", "height:100%;width:100px") + "</div></div>");
+        Assert.Equal(100, l["c"].Height, 6);
+        Assert.Equal(0, l["r"].Height, 6);
+    }
 }

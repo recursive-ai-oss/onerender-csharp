@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- `flex: <number>` now expands to a `0%` flex basis, as Flexbox §7.2.3 says, not `0px`. In an auto-height column the percentage is indefinite and falls back to the content size, so `flex: 1; min-height: 0` sizes the item and the container to the content, as Chrome does, instead of giving the item no height. `flex: 1 1 0px` keeps its definite zero basis.
+
 ## [1.5.0-preview.2] - 2026-11-30
 
 A preview: it depends on RecursiveAI.OneHtml 1.7.0-preview.2. Source note: with the new `InteractivePage.Focus(MutableNode, ...)` overload, a bare `Focus(default)` is ambiguous; write `default(Node)` or call `Blur()`.
