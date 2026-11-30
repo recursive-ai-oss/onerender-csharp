@@ -18,4 +18,12 @@ public class InlineSvgStyleTests
         Assert.False(red.AsSpan().SequenceEqual(blue));
         Assert.True(red.AsSpan().SequenceEqual(Pdf(".r{fill:#f00}")));
     }
+
+    [Fact]
+    public void AColourInAnySyntaxIsDrawnLikeItsSrgbEquivalent()
+    {
+        byte[] oklch = Pdf(".r{fill:oklch(0.556 0 0)}");
+        Assert.True(oklch.AsSpan().SequenceEqual(Pdf(".r{fill:#737373}")));
+        Assert.False(oklch.AsSpan().SequenceEqual(Pdf("")));
+    }
 }

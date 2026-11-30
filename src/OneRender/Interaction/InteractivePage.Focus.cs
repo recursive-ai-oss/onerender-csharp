@@ -109,7 +109,10 @@ public sealed partial class InteractivePage
             MarkDirty();
             EndEditing(old, _lastTime);
             FireFocus("blur", false, old, target);
+            old = Renode(old);
+            target = Renode(target);
             FireFocus("focusout", true, old, target);
+            target = Renode(target);
             if (token != _focusToken)
             {
                 return InputOutcome.FocusChanged;
@@ -124,7 +127,10 @@ public sealed partial class InteractivePage
             MarkDirty();
             BeginEditing(target, reason, _lastTime);
             FireFocus("focus", false, target, old);
+            target = Renode(target);
+            old = Renode(old);
             FireFocus("focusin", true, target, old);
+            target = Renode(target);
             if (token != _focusToken)
             {
                 return InputOutcome.FocusChanged;

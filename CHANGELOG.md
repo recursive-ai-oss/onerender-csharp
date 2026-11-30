@@ -8,6 +8,24 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - `text-overflow: ellipsis` and `text-overflow: <string>` (CSS Overflow 3 §3) on block containers whose `overflow` is not `visible`. A line whose inline content passes its inline-end edge (the right edge, or the left with `direction: rtl`) keeps the whole grapheme clusters that leave room for the ellipsis, hides an atomic inline that crosses the cut, and draws U+2026 (three full stops when no font has it) or the string in the block's style, with the block's text decoration. The first character or atomic inline of a line is clipped, never replaced. Layout, `scrollWidth` and hit testing are unchanged; the cut text is neither drawn nor extracted from a PDF. `ComputedValues.TextOverflow` and `TextOverflowString` expose the value. The two-value form is not supported (the declaration is dropped), and the ellipsis does not follow scrolling of the box: it stays at the end of the unscrolled line.
 
+### Fixed
+
+- `InteractivePage.GetBoundingClientRect(MutableNode)`, `OffsetWidth` and `OffsetHeight` answered an empty box for an element inserted in the same transaction when showing the edits rebuilt the page (a style sheet added, or a box-read attribute changed): the query object was taken before the flush replaced it. They now flush first.
+- A listener that commits edits and asks for layout no longer upsets the rest of the event. Nested dispatches (a focus change inside a listener) each get their own path, so the outer event's remaining listeners run on its own path; the event's `Target` and `CurrentTarget` follow the renumbering; and the default actions after a click or press (checkbox toggle with `input` and `change`, label forwarding, submit and reset, focus on press, blur and focus events) go on with the elements the event was dispatched at, found again in the new snapshot.
+
+## [1.5.0-preview.3] - 2026-11-30
+
+A preview: it depends on RecursiveAI.OneHtml 1.7.0-preview.2.
+
+### Added
+
+- The `cursor` property (CSS UI 4 section 5.1): `[ <url> [ <x> <y> ]?, ]* <keyword>` with every keyword, inherited, validated by `StyleValidation.Validator` (an invalid value is dropped). `InteractivePage.GetCursor(x, y)` returns the used cursor at a viewport point as a `CursorInfo` (keyword, first `url()` as written, hotspot): the `cursor` of the topmost element hit, with `auto` resolved to `text` over text and editable text controls and `default` elsewhere, and `default` outside the viewport. New public types `CursorKind` and `CursorInfo`; `ComputedValues` gains `Cursor`, `CursorUrl`, `CursorHasHotspot`, `CursorHotspotX` and `CursorHotspotY`. The engine draws nothing and never fetches the image. Buttons, selects, summaries, progress, meter and non-text inputs get `cursor: default` from the control defaults, as in Chrome.
+
+### Fixed
+
+- Inline `<svg>` painted with `currentColor`, `fill`, `stroke`, `stop-color`, `flood-color` or `lighting-color` took any colour the SVG renderer could not read (`oklch()`, `oklab()`, `lab()`, `color()`, `color-mix()`, `light-dark()`, relative colours, and `var()` holding them) as black. These properties now reach the renderer as the computed colour, in `rgb()`/`rgba()` with alpha kept, and `light-dark()` follows the element's used colour scheme. The svg's own `color`, including the light text colour of a dark scheme, is what `currentColor` means inside it.
+- `flex: <number>` now expands to a `0%` flex basis, as Flexbox §7.2.3 says, not `0px`. In an auto-height column the percentage is indefinite and falls back to the content size, so `flex: 1; min-height: 0` sizes the item and the container to the content, as Chrome does, instead of giving the item no height. `flex: 1 1 0px` keeps its definite zero basis.
+
 ## [1.5.0-preview.2] - 2026-11-30
 
 A preview: it depends on RecursiveAI.OneHtml 1.7.0-preview.2. Source note: with the new `InteractivePage.Focus(MutableNode, ...)` overload, a bare `Focus(default)` is ambiguous; write `default(Node)` or call `Blur()`.

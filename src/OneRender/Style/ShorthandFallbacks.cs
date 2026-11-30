@@ -352,7 +352,7 @@ internal static partial class ShorthandFallbacks
 
         output.Add((PropertyId.FlexGrow, Text(numberCount > 0 ? numbers[0]! : "1")));
         output.Add((PropertyId.FlexShrink, Text(numberCount > 1 ? numbers[1]! : "1")));
-        output.Add((PropertyId.FlexBasis, Text(basis ?? (numberCount > 0 ? "0px" : "auto"))));
+        output.Add((PropertyId.FlexBasis, Text(basis ?? (numberCount > 0 ? "0%" : "auto"))));
         if (numberCount == 0 && basis is not null && basis.Equals("initial", StringComparison.OrdinalIgnoreCase))
         {
             return false;

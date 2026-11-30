@@ -41,6 +41,11 @@ public partial struct ComputedValues
         t.CaretColorAuto = b.CaretColorAuto;
         t.ColorScheme = b.ColorScheme;
         t.DarkScheme = b.DarkScheme;
+        t.Cursor = b.Cursor;
+        t.CursorUrl = b.CursorUrl;
+        t.CursorHasHotspot = b.CursorHasHotspot;
+        t.CursorHotspotX = b.CursorHotspotX;
+        t.CursorHotspotY = b.CursorHotspotY;
         t.HostScope = b.HostScope;
         t.HasHostScope = b.HasHostScope;
         t.ControlState = b.ControlState;

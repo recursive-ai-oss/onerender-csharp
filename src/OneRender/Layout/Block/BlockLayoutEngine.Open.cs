@@ -122,7 +122,7 @@ public sealed partial class BlockLayoutEngine
         if (replaced)
         {
             bfc = true;
-            ReplacedContentSize(c, in v, w, f.SpecH, ph, pv, availContent, out replacedW, out replacedH);
+            ReplacedContentSize(c, in v, w, PercentBasisH(in f), ph, pv, availContent, out replacedW, out replacedH);
             if (_gridReplacedForce)
             {
                 // A grid item's used size was settled by the grid algorithm.
@@ -245,7 +245,7 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            ResolveHeights(in v, f.SpecH, pv, mt, mb, borderW, contentW, out specH, out minH, out maxH, out ratioH);
+            ResolveHeights(in v, PercentBasisH(in f), pv, mt, mb, borderW, contentW, out specH, out minH, out maxH, out ratioH);
             if (parentIsFlex && !double.IsNaN(forceH))
             {
                 // A negative forced height asks for the content height: height, min-height and max-height are ignored (Flexbox §4.5 content size suggestion).
@@ -274,7 +274,7 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        RelativeOffset(in v, w, f.SpecH, rtl, out double relDx, out double relDy, borderW);
+        RelativeOffset(in v, w, PercentBasisH(in f), rtl, out double relDx, out double relDy, borderW);
         if (replaced)
         {
             double bh = replacedH + pv;
@@ -303,6 +303,12 @@ public sealed partial class BlockLayoutEngine
         Fragment frag = NewFragment(preFragment, in f, c, new Rect(x, y, borderW, 0));
         _out.SetEdges(frag, new Insets(bt, br, bb, bl), new Insets(pt, pr, pb, pl));
         FrameFlags flags = FrameFlags.None;
+        if (parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && !_fx[f.FlexIndex].Row && double.IsNaN(_fx[f.FlexIndex].SpecH))
+        {
+            // Flexbox §9.8: a flexed main size is definite only when the container's main size is; an auto-height column's items stay indefinite for percentages.
+            flags |= FrameFlags.PercentHeightIndefinite;
+        }
+
         if (pending)
         {
             flags |= FrameFlags.TopPending;
@@ -697,4 +703,7 @@ public sealed partial class BlockLayoutEngine
     }
 
     private const int MaxMarginChain = 64;
+
+    /// <summary>The height children's percentages resolve against (CSS2 §10.5): the specified height, or NaN when the box's height is indefinite.</summary>
+    private static double PercentBasisH(in Frame f) => (f.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : f.SpecH;
 }

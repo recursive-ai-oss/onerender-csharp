@@ -449,7 +449,8 @@ public sealed partial class InteractivePage
         if (activation.IsNull || (FocusRules.IsHtml(activation, "label") ? false : IsDisabledControl(activation)))
         {
             bool ok = _events.Dispatch(click, EventTarget.Of(target));
-            if (ok && activation.IsNull)
+            target = Renode(target);
+            if (ok && activation.IsNull && !target.IsNull)
             {
                 outcome |= SelectActivation(target, ct);
             }
@@ -506,6 +507,20 @@ public sealed partial class InteractivePage
         }
 
         bool notCanceled = _events.Dispatch(click, EventTarget.Of(target));
+
+        // A click listener may have committed edits, which renumbers the page's nodes; the default action goes on with the same elements.
+        target = Renode(target);
+        activation = Renode(activation);
+        for (int i = 0; i < radios.Length; i++)
+        {
+            radios[i] = Renode(radios[i]);
+        }
+
+        if (activation.IsNull)
+        {
+            return notCanceled;
+        }
+
         if (toggles && !notCanceled)
         {
             int n = 0;

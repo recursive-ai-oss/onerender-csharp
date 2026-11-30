@@ -99,6 +99,21 @@ public sealed partial class InteractivePage
         }
     }
 
+    /// <summary>
+    /// The used <c>cursor</c> at a viewport point, so a native host can show the right pointer (CSS UI 4 §5.1). It is the <c>cursor</c> of the
+    /// topmost element hit; <c>auto</c> becomes <see cref="CursorKind.Text"/> over text and editable text controls and
+    /// <see cref="CursorKind.Default"/> elsewhere, and a point outside the viewport or over nothing gives <see cref="CursorKind.Default"/>.
+    /// Links get <c>pointer</c> from the user agent style sheet. Allocates nothing.
+    /// </summary>
+    /// <param name="x">Viewport x in CSS px.</param>
+    /// <param name="y">Viewport y in CSS px.</param>
+    /// <returns>The keyword and, when the author gave one, the first image URL with its hotspot. The engine never fetches the image.</returns>
+    public CursorInfo GetCursor(double x, double y)
+    {
+        FlushPending();
+        return _hits.CursorAt(x, y);
+    }
+
     /// <summary>CSSOM View queries for the current page.</summary>
     public LayoutQueries Layout
     {

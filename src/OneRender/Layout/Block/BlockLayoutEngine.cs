@@ -76,6 +76,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
 
         // A block whose clear property names a side that has floats in its formatting context, whether or not clearance was needed.
         ClearsFloats = 8192,
+
+        // A flex item whose flexed height is not definite for its children's percentages (Flexbox §9.8: the container's main size is indefinite).
+        PercentHeightIndefinite = 16384,
     }
 
     private struct Frame

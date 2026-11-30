@@ -314,6 +314,11 @@ internal sealed partial class StyleComputer
         ComputedValues v = ComputedValues.Initial;
         v.Visibility = p.Visibility;
         v.PointerEvents = p.PointerEvents;
+        v.Cursor = p.Cursor;
+        v.CursorUrl = p.CursorUrl;
+        v.CursorHasHotspot = p.CursorHasHotspot;
+        v.CursorHotspotX = p.CursorHotspotX;
+        v.CursorHotspotY = p.CursorHotspotY;
         v.AccentColor = p.AccentColor;
         v.AccentColorAuto = p.AccentColorAuto;
         v.CaretColor = p.CaretColor;
