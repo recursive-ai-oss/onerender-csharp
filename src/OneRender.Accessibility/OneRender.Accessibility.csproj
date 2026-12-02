@@ -6,7 +6,6 @@
 
   <PropertyGroup>
     <!-- Depends on a prerelease of OneHtml until its stable release carries the mutable document layer. -->
-    <NoWarn>$(NoWarn);NU5104</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
