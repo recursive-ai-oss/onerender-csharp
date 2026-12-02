@@ -4,6 +4,15 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- Depends on RecursiveAI.OneImage and RecursiveAI.OneImage.Svg 1.11.2 (were 1.10.2). The two packages pin each other exactly, so a project that uses OneRender beside another library on OneImage 1.11 no longer fails restore with NU1608.
+
+### Added
+
+- `.Pdf`: an outline (bookmarks) from headings. `HtmlPdfOptions.Outline` takes a `PdfOutlineOptions` (shallowest and deepest level, entry limit); each rendered `h1` to `h6` becomes an entry that goes to where the heading starts, nested by level. The low level has `DisplayListPdfWriter.AddBookmark`. Off by default.
+- `.Pdf`: `PdfOutputOptions.Links` with `PdfLinkPolicy` (`All`, `Web`, `InternalOnly`, `None`) chooses which hyperlinks become link annotations. The default, `All`, writes what it wrote before.
+
 ## [1.5.0] - 2026-12-02
 
 The stable release of the 1.5.0 previews: live HTML pages from OneHtml's mutable document (structural edits, resize in place, synchronous layout queries, listeners that commit), classic scrollbars, `cursor`, `text-overflow`, variable fonts, and the arm64 fix. It depends on RecursiveAI.OneHtml 1.7.0 and RecursiveAI.OneFont 1.5.0. The changes since 1.4.0 are listed under this version and the previews below.

@@ -21,6 +21,22 @@ public enum PdfProfile
     PdfA2aAndUA1,
 }
 
+/// <summary>Which hyperlinks become link annotations in the file.</summary>
+public enum PdfLinkPolicy
+{
+    /// <summary>Every link: external addresses of any scheme, and in-document anchors. The default.</summary>
+    All = 0,
+
+    /// <summary>In-document anchors, and external addresses that use <c>http</c>, <c>https</c>, <c>mailto</c> or <c>tel</c>. Other schemes (and relative references, which a file has no base for) are dropped.</summary>
+    Web,
+
+    /// <summary>Only links to anchors inside the document.</summary>
+    InternalOnly,
+
+    /// <summary>No link annotations; the structure tree still marks the link text.</summary>
+    None,
+}
+
 /// <summary>A page size and its margins, in CSS px (1/96 inch).</summary>
 /// <remarks>The content area is the size minus the margins; the document is laid out at the content width and cut into content-height pieces.</remarks>
 public readonly record struct PdfPageSetup
@@ -145,6 +161,9 @@ public sealed class PdfOutputOptions
     /// <summary>The most pages one document may have. Default 100,000; the write fails with <see cref="PdfRenderException"/> beyond it.</summary>
     public int MaxPages { get; init; } = 100_000;
 
+    /// <summary>Which hyperlinks become link annotations. Default <see cref="PdfLinkPolicy.All"/>.</summary>
+    public PdfLinkPolicy Links { get; init; }
+
     /// <summary>Leave the output stream open after <c>Finish</c> or disposal. Default false.</summary>
     public bool LeaveOpen { get; init; }
 
@@ -163,6 +182,7 @@ public sealed class PdfOutputOptions
         DocumentId = DocumentId,
         RasterDpi = RasterDpi,
         MaxPages = MaxPages,
+        Links = Links,
         LeaveOpen = LeaveOpen,
     };
 
@@ -181,6 +201,7 @@ public sealed class PdfOutputOptions
         DocumentId = DocumentId,
         RasterDpi = RasterDpi,
         MaxPages = MaxPages,
+        Links = Links,
         LeaveOpen = true,
     };
 

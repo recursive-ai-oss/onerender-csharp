@@ -23,7 +23,7 @@ internal sealed class PdfShared
         Options = options;
         Images = images;
         Diagnostics = diagnostics;
-        Tags = new TagWriter(writer, options.Tagged);
+        Tags = new TagWriter(writer, options.Tagged) { Links = options.Links };
     }
 
     public PdfDocumentWriter Writer { get; }
