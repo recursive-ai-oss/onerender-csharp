@@ -24,7 +24,7 @@ public readonly struct CursorInfo : IEquatable<CursorInfo>
     /// </summary>
     public CursorKind Kind { get; }
 
-    /// <summary>The first <c>url()</c> of the declaration exactly as written (not resolved against the document), or null when it has none.</summary>
+    /// <summary>The first <c>url()</c> of the declaration as an absolute address when it was written in a linked or imported style sheet (relative to that sheet, CSS Values 4 §4.5.1), otherwise exactly as written (the host resolves it against the document), or null when it has none.</summary>
     public string? Url { get; }
 
     /// <summary>True when the first <c>url()</c> was followed by a hotspot; otherwise the image's own hotspot, or its top-left corner, applies.</summary>

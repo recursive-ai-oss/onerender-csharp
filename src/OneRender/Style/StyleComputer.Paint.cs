@@ -421,6 +421,46 @@ internal sealed partial class StyleComputer
 
     // ---- images and gradients ----
 
+    /// <summary>
+    /// CSS Values 4 §4.5.1: a relative <c>url()</c> resolves against the style sheet that holds the declaration, so its computed value is
+    /// absolute. Without a sheet URL (inline style, the builder, an address with a scheme, a same-document <c>#fragment</c>) the text stays
+    /// as written and the host resolves it against the document. Runs once per cascade of a node, never per frame.
+    /// </summary>
+    private string ResolveUrl(string url)
+    {
+        if (!_resolveUrls || url.Length == 0 || url[0] == '#' || HasScheme(url) || _source.SheetUrl(_applying) is not { } sheet)
+        {
+            return url;
+        }
+
+        return ResourceAddress.Resolve(sheet, url);
+    }
+
+    private static bool HasScheme(string url)
+    {
+        // RFC 3986 §3.1: ALPHA *( ALPHA / DIGIT / "+" / "-" / "." ) ":"
+        if (!char.IsAsciiLetter(url[0]))
+        {
+            return false;
+        }
+
+        for (int i = 1; i < url.Length; i++)
+        {
+            char c = url[i];
+            if (c == ':')
+            {
+                return true;
+            }
+
+            if (!char.IsAsciiLetterOrDigit(c) && c != '+' && c != '-' && c != '.')
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
     private bool TryImage(ComponentValue p, out ImageSpec image)
     {
         image = ImageSpec.None;
@@ -428,7 +468,7 @@ internal sealed partial class StyleComputer
         {
             if (p.Token.Kind == CssTokenKind.Url)
             {
-                image = ImageSpec.FromUrl(p.Token.Value);
+                image = ImageSpec.FromUrl(ResolveUrl(p.Token.Value));
                 return true;
             }
 
@@ -451,7 +491,7 @@ internal sealed partial class StyleComputer
 
                 if (c.Kind == ComponentValueKind.Token && c.Token.Kind == CssTokenKind.QuotedString)
                 {
-                    image = ImageSpec.FromUrl(c.Token.Value);
+                    image = ImageSpec.FromUrl(ResolveUrl(c.Token.Value));
                     return true;
                 }
 

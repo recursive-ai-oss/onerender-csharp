@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- A relative `url()` in a linked or `@import`ed style sheet now resolves against that sheet's own address, as CSS Values 4 section 4.5.1 says, not against the page. `background-image: url("../../img/red.png")` in `styles/deep/s.css` used to ask the resource resolver for a path under the page and draw nothing. This covers `background` and its longhands, `border-image-source`, `list-style-image`, `mask-image` and `cursor` (`CursorInfo.Url` is now absolute for a sheet's `url()`). Inline `<style>`, `style=""`, absolute and `data:` URLs, `#fragment` references and the builder front end are unchanged. A `url()` that reaches a property through `var()` resolves against the sheet that holds the declaration using the variable, not the one declaring the custom property; browsers use the latter, and the two differ only when a variable crosses sheets in different directories.
+
 - A pointer move whose `mouseenter`, `mouseover`, `mouseleave` or `mouseout` listener commits edits to the mutable page (for example, one that opens a tooltip) no longer fails with "The target belongs to another document." The rest of the enter and leave events go to the same elements in the page as it is now, elements the listener removed are skipped, and the hovered element ends up in the current page.
 
 ## [1.5.0-preview.5] - 2026-11-30
