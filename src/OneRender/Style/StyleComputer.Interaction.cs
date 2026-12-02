@@ -304,7 +304,7 @@ internal sealed partial class StyleComputer
 
                 if (images == 0)
                 {
-                    firstUrl = url;
+                    firstUrl = ResolveUrl(url);
                 }
 
                 images++;

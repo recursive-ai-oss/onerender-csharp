@@ -18,6 +18,7 @@ public sealed class StyleDeclaration
 {
     private readonly ValueOrigin[] _origin = new ValueOrigin[Properties.Count];
     private readonly ComponentValueList[] _values = new ComponentValueList[Properties.Count];
+    private readonly string?[] _urlOverride = new string?[Properties.Count];
     private readonly List<(PropertyId Id, ComponentValueList Value)> _scratch = new(8);
 
     /// <summary>Changes whenever a value is set; part of the key that caches the computed style.</summary>
@@ -180,6 +181,7 @@ internal sealed class OneHtmlSource : DeclarationSource
 {
     private readonly ValueOrigin[] _originOverride = new ValueOrigin[Properties.Count];
     private readonly ComponentValueList[] _valueOverride = new ComponentValueList[Properties.Count];
+    private readonly string?[] _urlOverride = new string?[Properties.Count];
     private readonly List<(PropertyId Id, ComponentValueList Value)> _scratch = new(8);
     private ComputedStyle? _style;
     private bool _hasOverride;
@@ -229,6 +231,7 @@ internal sealed class OneHtmlSource : DeclarationSource
                     default:
                         _originOverride[(int)id] = ValueOrigin.Specified;
                         _valueOverride[(int)id] = value;
+                        _urlOverride[(int)id] = sv.Source?.SheetUrl;
                         break;
                 }
             }
@@ -253,6 +256,22 @@ internal sealed class OneHtmlSource : DeclarationSource
 
         value = CssTree.ParseComponentValueList(text).Values;
         return value.IsEmpty ? ValueOrigin.Unset : ValueOrigin.Specified;
+    }
+
+    public override string? SheetUrl(PropertyId id)
+    {
+        if (_style is null)
+        {
+            return null;
+        }
+
+        StyleValue? sv = _style.GetValue(Properties.NameOf(id));
+        if ((sv is null || sv.IsInitial || sv.IsInherited || sv.Tokens.IsEmpty) && _hasOverride && _originOverride[(int)id] != ValueOrigin.Unset)
+        {
+            return _urlOverride[(int)id]; // the longhand came from an expanded shorthand: that declaration's sheet
+        }
+
+        return sv?.Source?.SheetUrl;
     }
 
     public override ValueOrigin Get(PropertyId id, out ComponentValueList value)

@@ -26,6 +26,13 @@ internal abstract class DeclarationSource
 {
     /// <summary>The value of <paramref name="id"/>; <paramref name="value"/> is meaningful only for <see cref="ValueOrigin.Specified"/>.</summary>
     public abstract ValueOrigin Get(PropertyId id, out ComponentValueList value);
+
+    /// <summary>
+    /// The URL of the style sheet that holds the declaration <see cref="Get"/> returned for <paramref name="id"/>, or null when it has none
+    /// (inline style, presentational hints, the builder front end): a relative <c>url()</c> in a sheet is relative to that sheet
+    /// (CSS Values 4 §4.5.1), anywhere else to the document.
+    /// </summary>
+    public virtual string? SheetUrl(PropertyId id) => null;
 }
 
 /// <summary>What styles are computed against: the viewport (for <c>vw</c> and friends), the root element's font size (for <c>rem</c>) and the host's preferred color scheme.</summary>
@@ -47,6 +54,9 @@ internal sealed partial class StyleComputer
     private readonly double[] _rawBorderWidth = new double[4];
     private ComputedValues _r;
     private ComputedValues _parent;
+    // The property whose declared value is being applied, so a url() in it can find its sheet; None while only validating.
+    private PropertyId _applying;
+    private bool _resolveUrls;
     private bool _hasParent;
     private DeclarationSource _source = null!;
     private LengthContext _ctx = LengthContext.Default;
@@ -196,6 +206,7 @@ internal sealed partial class StyleComputer
     /// </summary>
     public bool IsValid(PropertyId id, ComponentValueList value)
     {
+        _resolveUrls = false;
         _env = new ComputeEnvironment(800, 600, 16);
         _hasParent = false;
         _parent = ComputedValues.Initial;
@@ -243,6 +254,8 @@ internal sealed partial class StyleComputer
 
                 break;
             default:
+                _resolveUrls = true;
+                _applying = id;
                 if (!Apply(id, value))
                 {
                     // Invalid at computed-value time: behaves as `unset` (CSS Variables 1 §3.2). Plain values the engine parses are dropped

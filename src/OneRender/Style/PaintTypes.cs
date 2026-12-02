@@ -174,7 +174,7 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
     /// <summary>What this image is.</summary>
     public ImageSourceKind Kind { get; }
 
-    /// <summary>The address as written in <c>url()</c> (already resolved against the style sheet's base when the cascade supplied it), or null.</summary>
+    /// <summary>The address of <c>url()</c>: absolute when it was written in a linked or imported style sheet, otherwise as written; or null.</summary>
     public string? Url { get; }
 
     /// <summary>The gradient, or null.</summary>
