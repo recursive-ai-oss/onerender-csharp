@@ -1,3 +1,4 @@
+using OneRender.Style;
 using OneFont;
 
 namespace OneRender.Text;
@@ -122,8 +123,19 @@ public readonly struct FontMetricsInfo
 /// </summary>
 public sealed class ResolvedFace
 {
-    internal ResolvedFace(FaceEntry entry, bool syntheticBold, bool syntheticItalic, float slant)
+    private readonly FontFace? _instance;
+    private readonly FontRequest? _request;
+    private FontMetricsBase? _instanceMetrics;
+    private VariationPlan? _plan;
+    private bool _planned;
+    private float _lastKey = float.NaN;
+    private ResolvedFace? _lastInstance;
+    private Dictionary<float, ResolvedFace>? _instances;
+
+    internal ResolvedFace(FaceEntry entry, bool syntheticBold, bool syntheticItalic, float slant, FontRequest? request = null, FontFace? instance = null)
     {
+        _request = request;
+        _instance = instance;
         Entry = entry;
         SyntheticBold = syntheticBold;
         SyntheticItalic = syntheticItalic;
@@ -133,7 +145,8 @@ public sealed class ResolvedFace
     internal FaceEntry Entry { get; }
 
     /// <summary>The font. Never null for a face that appears in a <see cref="ShapedText"/>.</summary>
-    public FontFace Face => Entry.Face ?? throw new InvalidOperationException("The face has not been loaded.");
+    /// <remarks>For the face of a shaped segment of a variable font, the instance the request's weight, stretch, style, optical size and <c>font-variation-settings</c> chose.</remarks>
+    public FontFace Face => _instance ?? Entry.Face ?? throw new InvalidOperationException("The face has not been loaded.");
 
     /// <summary>The family name the face was registered under.</summary>
     public string FamilyName => Entry.Family;
@@ -165,7 +178,79 @@ public sealed class ResolvedFace
     /// <summary>The face's measurements at a size.</summary>
     /// <param name="size">The font size in CSS pixels.</param>
     /// <returns>The scaled metrics.</returns>
-    public FontMetricsInfo GetMetrics(float size) => Entry.GetMetrics(size);
+    public FontMetricsInfo GetMetrics(float size)
+    {
+        ResolvedFace at = At(size);
+        return at._instance is null ? Entry.GetMetrics(size) : Entry.GetMetrics(size, at._instance, ref at._instanceMetrics);
+    }
+
+    /// <summary>
+    /// The face to shape and draw with at a font size (CSS Fonts 4 §2.2 to §2.4, §7.1, §7.2): for a variable font, the instance whose axes
+    /// follow the request; otherwise this face. Instances are made once and then looked up, so asking again allocates nothing.
+    /// </summary>
+    /// <param name="size">The font size in CSS pixels.</param>
+    /// <returns>This face, or the instance's face with the same family, id and size adjustment.</returns>
+    public ResolvedFace At(float size)
+    {
+        try
+        {
+            return AtCore(size);
+        }
+        catch (FontFormatException)
+        {
+            // Damaged variation tables: the face stays at its default instance.
+            _plan = null;
+            _planned = true;
+            return this;
+        }
+    }
+
+    private ResolvedFace AtCore(float size)
+    {
+        if (_request is null || _instance is not null || Entry.Face is not { IsVariable: true } baseFace)
+        {
+            return this;
+        }
+
+        if (!_planned)
+        {
+            _plan = VariationPlan.Make(Entry, _request, baseFace);
+            _planned = true;
+        }
+
+        if (_plan is null)
+        {
+            return this;
+        }
+
+        float key = _plan.KeyFor(size);
+        if (key == _lastKey && _lastInstance is not null)
+        {
+            return _lastInstance;
+        }
+
+        _instances ??= new Dictionary<float, ResolvedFace>();
+        if (!_instances.TryGetValue(key, out ResolvedFace? made))
+        {
+            if (_instances.Count >= MaxInstances)
+            {
+                _instances.Clear();
+            }
+
+            made = _plan.Make(this, Entry, baseFace, key);
+            _instances[key] = made;
+        }
+
+        _lastKey = key;
+        _lastInstance = made;
+        return made;
+    }
+
+    private const int MaxInstances = 64;
+
+    // The same choice made by the same request, over an instance's outlines. Weight and slant the axes provide are not faked again.
+    internal ResolvedFace WithInstance(FontFace instance, bool italicFromAxis) =>
+        new(Entry, SyntheticBold, SyntheticItalic && !italicFromAxis, _request?.SyntheticSlant ?? SyntheticSlant, _request, instance);
 }
 
 /// <summary>
@@ -349,5 +434,141 @@ internal sealed class FontSlot(FaceEntry[] group, ResolvedFace[] faces, bool isG
         }
 
         return null;
+    }
+}
+
+// What a request makes of a variable face's axes. The values that do not depend on the font size are fixed once; the optical size, when
+// it follows the font size, is the one axis that varies with the key.
+internal sealed class VariationPlan
+{
+    private readonly string[] _tags;
+    private readonly float[] _values;
+    private readonly int _opsz;
+    private readonly float _opszMin;
+    private readonly float _opszMax;
+    private readonly bool _italicFromAxis;
+
+    private VariationPlan(string[] tags, float[] values, int opsz, float opszMin, float opszMax, bool italicFromAxis)
+    {
+        _tags = tags;
+        _values = values;
+        _opsz = opsz;
+        _opszMin = opszMin;
+        _opszMax = opszMax;
+        _italicFromAxis = italicFromAxis;
+    }
+
+    // CSS Fonts 4 §2.2 to §2.4: weight, stretch and style map to wght, wdth, ital and slnt, each clamped to the range the @font-face
+    // rule declares; §7.2 sets opsz to the font size; §7.1 font-variation-settings is applied last and wins.
+    public static VariationPlan? Make(FaceEntry e, FontRequest r, FontFace face)
+    {
+        IReadOnlyList<FontAxis> axes = face.Axes;
+        if (axes.Count == 0)
+        {
+            return null;
+        }
+
+        var tags = new string[axes.Count];
+        var values = new float[axes.Count];
+        int opsz = -1;
+        bool hasItal = false, hasSlnt = false;
+        for (int i = 0; i < axes.Count; i++)
+        {
+            hasItal |= axes[i].Tag == "ital";
+            hasSlnt |= axes[i].Tag == "slnt";
+        }
+
+        bool italicFromAxis = false;
+        for (int i = 0; i < axes.Count; i++)
+        {
+            FontAxis a = axes[i];
+            tags[i] = a.Tag;
+            float v = a.Default;
+            switch (a.Tag)
+            {
+                case "wght":
+                    v = Math.Clamp(r.Weight, e.WeightMin, e.WeightMax);
+                    break;
+                case "wdth":
+                    v = Math.Clamp(r.Stretch, e.StretchMin, e.StretchMax);
+                    break;
+                case "ital":
+                    // An upright rule (font-style: normal) is the face the page asked to be italicised; a rule that says italic is already one.
+                    if (r.Style == FontStyleKind.Italic && e.Style == FontStyleKind.Normal)
+                    {
+                        v = 1;
+                        italicFromAxis = true;
+                    }
+
+                    break;
+                case "slnt":
+                    if (r.Style == FontStyleKind.Oblique && e.Style is FontStyleKind.Normal or FontStyleKind.Oblique)
+                    {
+                        float angle = e.Style == FontStyleKind.Oblique ? Math.Clamp(r.ObliqueAngle, e.ObliqueMin, e.ObliqueMax) : r.ObliqueAngle;
+                        v = -angle;
+                        italicFromAxis = true;
+                    }
+                    else if (r.Style == FontStyleKind.Italic && !hasItal && e.Style == FontStyleKind.Normal)
+                    {
+                        // No italic axis: the slant axis stands in at the default oblique angle (CSS Fonts 4 §2.3).
+                        v = -14;
+                        italicFromAxis = true;
+                    }
+
+                    break;
+                case "opsz":
+                    if (r.OpticalSizingAuto)
+                    {
+                        opsz = i;
+                    }
+
+                    break;
+            }
+
+            values[i] = v;
+        }
+
+        if (r.Variations is { } s)
+        {
+            for (int k = 0; k < s.Count; k++)
+            {
+                for (int i = 0; i < tags.Length; i++)
+                {
+                    if (string.Equals(tags[i], s.TagAt(k), StringComparison.Ordinal))
+                    {
+                        values[i] = s.ValueAt(k);
+                        if (i == opsz)
+                        {
+                            opsz = -1;
+                        }
+                    }
+                }
+            }
+        }
+
+        return new VariationPlan(tags, values, opsz, opsz >= 0 ? axes[opsz].Minimum : 0, opsz >= 0 ? axes[opsz].Maximum : 0, italicFromAxis);
+    }
+
+    // The cache key: the optical size the font size maps to (clamped to the axis, so sizes past its range share one instance), else 0.
+    public float KeyFor(float size) => _opsz < 0 ? 0 : Math.Clamp(size, _opszMin, _opszMax);
+
+    public ResolvedFace Make(ResolvedFace owner, FaceEntry e, FontFace baseFace, float key)
+    {
+        var vars = new FontVariation[_tags.Length];
+        var text = new System.Text.StringBuilder();
+        for (int i = 0; i < vars.Length; i++)
+        {
+            float v = i == _opsz ? key : _values[i];
+            vars[i] = new FontVariation(_tags[i], v);
+            text.Append(_tags[i]).Append('=').Append(v.ToString("R", System.Globalization.CultureInfo.InvariantCulture)).Append(';');
+        }
+
+        FontFace face = e.Instance(baseFace, text.ToString(), vars);
+        if (ReferenceEquals(face, baseFace) && !_italicFromAxis)
+        {
+            return owner;
+        }
+
+        return owner.WithInstance(face, _italicFromAxis);
     }
 }

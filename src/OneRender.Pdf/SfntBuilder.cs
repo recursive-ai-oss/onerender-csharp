@@ -30,6 +30,12 @@ internal static class SfntBuilder
             }
         }
 
+        // A variable font at a non-default instance is embedded as that instance: the file holds its outlines and advances, not the default's.
+        if (SfntInstance.IsNonDefault(face) && !SfntInstance.Replace(face, tables))
+        {
+            return null;
+        }
+
         // Tags are sorted ascending as bytes, which the directory requires for binary search (OpenType: Table Directory).
         tables.Sort(static (a, b) => string.CompareOrdinal(a.Tag, b.Tag));
         bool hasHead = false, hasMaxp = false, hasOutlines = false;

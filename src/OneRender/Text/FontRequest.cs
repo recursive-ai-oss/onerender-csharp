@@ -278,6 +278,24 @@ public sealed class FontRequest : IEquatable<FontRequest>
     /// <param name="language">A BCP 47 language tag (the <c>lang</c> of the text), used to choose language-specific glyphs; null for none.</param>
     /// <exception cref="ArgumentException">A value is out of range, or the family list is longer than <see cref="MaxFamilies"/>.</exception>
     public FontRequest(ReadOnlySpan<FontFamilyName> families, float size, float weight = 400, FontStyleKind style = FontStyleKind.Normal, float obliqueAngle = 14, float stretch = 100, FontSynthesis synthesis = FontSynthesis.All, FontFeatureSettings? features = null, string? language = null)
+        : this(families, size, weight, style, obliqueAngle, stretch, synthesis, features, language, null, true)
+    {
+    }
+
+    /// <summary>Creates a request that also carries the variable-font properties.</summary>
+    /// <param name="families">The <c>font-family</c> list in order; may be empty (the default faces are used).</param>
+    /// <param name="size">The font size in CSS pixels; finite and above 0.</param>
+    /// <param name="weight">The <c>font-weight</c> from 1 to 1000.</param>
+    /// <param name="style">The <c>font-style</c> kind.</param>
+    /// <param name="obliqueAngle">The angle in degrees for <see cref="FontStyleKind.Oblique"/>, from -90 to 90.</param>
+    /// <param name="stretch">The <c>font-stretch</c> as a percentage of normal, above 0.</param>
+    /// <param name="synthesis">What may be faked.</param>
+    /// <param name="features">Features and kerning; <see cref="FontFeatureSettings.Default"/> when null.</param>
+    /// <param name="language">A BCP 47 language tag, or null.</param>
+    /// <param name="variations"><c>font-variation-settings</c>, applied after every other property; null for <c>normal</c>.</param>
+    /// <param name="opticalSizingAuto"><c>font-optical-sizing: auto</c> (true) sets an <c>opsz</c> axis to the font size in CSS pixels; <c>none</c> (false) leaves it at its default.</param>
+    /// <exception cref="ArgumentException">A value is out of range, or the family list is longer than <see cref="MaxFamilies"/>.</exception>
+    public FontRequest(ReadOnlySpan<FontFamilyName> families, float size, float weight, FontStyleKind style, float obliqueAngle, float stretch, FontSynthesis synthesis, FontFeatureSettings? features, string? language, FontVariationSettings? variations, bool opticalSizingAuto)
     {
         if (families.Length > MaxFamilies)
         {
@@ -298,6 +316,8 @@ public sealed class FontRequest : IEquatable<FontRequest>
         Synthesis = synthesis;
         Features = features ?? FontFeatureSettings.Default;
         Language = string.IsNullOrEmpty(language) ? null : language;
+        Variations = variations is { Count: > 0 } ? variations : null;
+        OpticalSizingAuto = opticalSizingAuto;
 
         var h = new HashCode();
         foreach (FontFamilyName f in _families)
@@ -312,6 +332,8 @@ public sealed class FontRequest : IEquatable<FontRequest>
         h.Add((int)synthesis);
         h.Add(Features);
         h.Add(Language, StringComparer.OrdinalIgnoreCase);
+        h.Add(Variations);
+        h.Add(opticalSizingAuto);
         _styleHash = h.ToHashCode();
     }
 
@@ -339,6 +361,12 @@ public sealed class FontRequest : IEquatable<FontRequest>
     /// <summary>Features and kerning.</summary>
     public FontFeatureSettings Features { get; }
 
+    /// <summary><c>font-variation-settings</c>, or null for <c>normal</c>. Applied to a variable face after weight, stretch, style and optical size.</summary>
+    public FontVariationSettings? Variations { get; }
+
+    /// <summary>True for <c>font-optical-sizing: auto</c>: a variable face's <c>opsz</c> axis follows <see cref="Size"/>.</summary>
+    public bool OpticalSizingAuto { get; }
+
     /// <summary>The language tag, or null.</summary>
     public string? Language { get; }
 
@@ -350,7 +378,7 @@ public sealed class FontRequest : IEquatable<FontRequest>
     /// <summary>The same request at another size.</summary>
     /// <param name="size">The new size in CSS pixels.</param>
     /// <returns>A request equal to this one in everything but size.</returns>
-    public FontRequest WithSize(float size) => new(_families, size, Weight, Style, SyntheticSlant, Stretch, Synthesis, Features, Language);
+    public FontRequest WithSize(float size) => new(_families, size, Weight, Style, SyntheticSlant, Stretch, Synthesis, Features, Language, Variations, OpticalSizingAuto);
 
     /// <summary>Whether two requests match fonts and shape identically, ignoring size.</summary>
     /// <param name="other">The other request.</param>
@@ -364,7 +392,7 @@ public sealed class FontRequest : IEquatable<FontRequest>
 
         if (other is null || _styleHash != other._styleHash || _families.Length != other._families.Length || Weight != other.Weight || Style != other.Style
             || Stretch != other.Stretch || Synthesis != other.Synthesis || !string.Equals(Language, other.Language, StringComparison.OrdinalIgnoreCase)
-            || !Features.Equals(other.Features) || ObliqueAngle != other.ObliqueAngle)
+            || !Features.Equals(other.Features) || ObliqueAngle != other.ObliqueAngle || OpticalSizingAuto != other.OpticalSizingAuto || !Equals(Variations, other.Variations))
         {
             return false;
         }

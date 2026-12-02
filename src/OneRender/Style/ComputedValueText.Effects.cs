@@ -51,6 +51,8 @@ internal static partial class ComputedValueText
             case PropertyId.MixBlendMode: return BlendNames[(int)v.MixBlendMode];
             case PropertyId.Isolation: return v.Isolate ? "isolate" : "auto";
             case PropertyId.ImageOrientation: return v.ImageOrientationNone ? "none" : "from-image";
+            case PropertyId.FontVariationSettings: return v.FontVariationSettings is null ? "normal" : v.FontVariationSettings.ToString();
+            case PropertyId.FontOpticalSizing: return v.FontOpticalSizingNone ? "none" : "auto";
             case PropertyId.BackgroundBlendMode: return JoinEach(v.BackgroundBlendModes, b => BlendNames[(int)b]);
             default: return null;
         }

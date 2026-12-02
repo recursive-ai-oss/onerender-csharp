@@ -42,7 +42,7 @@ public sealed class TextFontProvider : IFontProvider
     /// <returns>The cached request.</returns>
     public FontRequest GetRequest(in ComputedValues style)
     {
-        var key = new RequestKey(style.FontFamily, style.FontWeight, style.FontStyle, style.ObliqueAngle, style.FontStretch, style.FontSize);
+        var key = new RequestKey(style.FontFamily, style.FontWeight, style.FontStyle, style.ObliqueAngle, style.FontStretch, style.FontSize, style.FontVariationSettings, style.FontOpticalSizingNone);
         if (_requests.TryGetValue(key, out FontRequest? hit))
         {
             return hit;
@@ -66,7 +66,7 @@ public sealed class TextFontProvider : IFontProvider
         double weight = double.IsNaN(style.FontWeight) ? 400 : Math.Clamp(style.FontWeight, 1, 1000);
         double stretch = style.FontStretch > 0 && double.IsFinite(style.FontStretch) ? Math.Clamp(style.FontStretch, 0.01, 10_000) : 100;
         double angle = double.IsNaN(style.ObliqueAngle) ? 14 : Math.Clamp(style.ObliqueAngle, -90, 90);
-        var request = new FontRequest(names, (float)size, (float)weight, style.FontStyle, (float)angle, (float)stretch);
+        var request = new FontRequest(names, (float)size, (float)weight, style.FontStyle, (float)angle, (float)stretch, FontSynthesis.All, null, null, style.FontVariationSettings, !style.FontOpticalSizingNone);
         _requests[key] = request;
         return request;
     }
@@ -80,7 +80,7 @@ public sealed class TextFontProvider : IFontProvider
     /// <inheritdoc/>
     public FontMetricsInfo GetMetrics(in ComputedValues style) => Resolve(in style).GetMetrics((float)GetRequest(in style).Size);
 
-    private readonly struct RequestKey(FontFamilyList? families, double weight, FontStyleKind style, double angle, double stretch, double size) : IEquatable<RequestKey>
+    private readonly struct RequestKey(FontFamilyList? families, double weight, FontStyleKind style, double angle, double stretch, double size, FontVariationSettings? variations, bool opticalNone) : IEquatable<RequestKey>
     {
         private readonly FontFamilyList? _families = families;
         private readonly double _weight = weight;
@@ -88,13 +88,16 @@ public sealed class TextFontProvider : IFontProvider
         private readonly double _stretch = stretch;
         private readonly double _size = size;
         private readonly FontStyleKind _style = style;
+        private readonly FontVariationSettings? _variations = variations;
+        private readonly bool _opticalNone = opticalNone;
 
         public bool Equals(RequestKey o) =>
             (ReferenceEquals(_families, o._families) || (_families is not null && _families.Equals(o._families)))
-            && _weight.Equals(o._weight) && _style == o._style && _angle.Equals(o._angle) && _stretch.Equals(o._stretch) && _size.Equals(o._size);
+            && _weight.Equals(o._weight) && _style == o._style && _angle.Equals(o._angle) && _stretch.Equals(o._stretch) && _size.Equals(o._size)
+            && _opticalNone == o._opticalNone && Equals(_variations, o._variations);
 
         public override bool Equals(object? obj) => obj is RequestKey k && Equals(k);
 
-        public override int GetHashCode() => HashCode.Combine(_families?.GetHashCode() ?? 0, _weight, (int)_style, _angle, _stretch, _size);
+        public override int GetHashCode() => HashCode.Combine(_families?.GetHashCode() ?? 0, _weight, (int)_style, _angle, _stretch, _size, _variations, _opticalNone);
     }
 }

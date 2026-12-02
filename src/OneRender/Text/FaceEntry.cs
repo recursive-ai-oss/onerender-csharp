@@ -248,6 +248,30 @@ internal sealed class FaceEntry
 
     public bool IsFailed => _state == LoadState.Failed;
 
+    private Dictionary<string, FontFace>? _instances;
+
+    // One FontFace per distinct axis values, shared by every request that lands on them, so equal instances are one object everywhere
+    // (shaped runs, display lists, PDF fonts). The table is bounded; past the bound it is rebuilt.
+    public FontFace Instance(FontFace baseFace, string key, FontVariation[] values)
+    {
+        _instances ??= new Dictionary<string, FontFace>(StringComparer.Ordinal);
+        if (_instances.TryGetValue(key, out FontFace? hit))
+        {
+            return hit;
+        }
+
+        if (_instances.Count >= MaxInstances)
+        {
+            _instances.Clear();
+        }
+
+        FontFace made = baseFace.WithVariations(values);
+        _instances[key] = made;
+        return made;
+    }
+
+    private const int MaxInstances = 256;
+
     // Glyph coverage that survives damaged tables: a font whose cmap is corrupt loads fine (tables are read lazily) and then
     // throws on first lookup. That marks the face failed, reports it, and counts as "no glyph".
     public bool HasGlyph(int codePoint, FontCatalog owner)
@@ -283,11 +307,14 @@ internal sealed class FaceEntry
         }
     }
 
-    public FontMetricsInfo GetMetrics(float size)
+    public FontMetricsInfo GetMetrics(float size) => GetMetrics(size, null, ref _metrics);
+
+    // The measurements of a variable instance come from the instance's own tables (MVAR), cached by the caller.
+    public FontMetricsInfo GetMetrics(float size, FontFace? instance, ref FontMetricsBase? cache)
     {
-        FontFace face = Face ?? throw new InvalidOperationException("The face has not been loaded.");
-        _metrics ??= ReadMetricsOrDefault(face);
-        FontMetricsBase m = _metrics;
+        FontFace face = instance ?? Face ?? throw new InvalidOperationException("The face has not been loaded.");
+        cache ??= ReadMetricsOrDefault(face);
+        FontMetricsBase m = cache;
         float scale = size * SizeAdjust / m.UnitsPerEm;
         float ascent = float.IsNaN(AscentOverride) ? m.Ascent * scale : AscentOverride * size;
         float descent = float.IsNaN(DescentOverride) ? m.Descent * scale : DescentOverride * size;

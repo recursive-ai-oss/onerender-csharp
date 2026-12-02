@@ -18,6 +18,9 @@ internal sealed partial class StyleComputer
     {
         switch (id)
         {
+            case PropertyId.FontVariationSettings:
+            case PropertyId.FontOpticalSizing:
+                return ApplyEffects(id, v);
             case PropertyId.PointerEvents:
             {
                 if (!Word(v, PointerEventsWords, out int k))

@@ -4,6 +4,14 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Variable fonts (CSS Fonts 4 sections 2.2 to 2.4, 5, 7.1 and 7.2). A face with variation axes is shaped, measured, drawn and embedded at the instance the used properties choose: `font-weight` sets `wght` (clamped to the `@font-face` `font-weight` range, so one face with `font-weight: 400 900` serves every weight and no bold is faked), `font-stretch` sets `wdth`, `font-style: italic` sets `ital` (or `slnt` when that is all the face has) and `oblique <angle>` sets `slnt`, and `font-optical-sizing: auto` sets `opsz` to the font size in CSS px. The new properties `font-variation-settings` and `font-optical-sizing` are parsed, validated and inherited; `font-variation-settings` is applied last and wins. Static faces are unchanged. New public API: `FontVariationSettings`, `FontRequest.Variations` and `FontRequest.OpticalSizingAuto` with a constructor that takes them, `ResolvedFace.At(size)`, and `ComputedValues.FontVariationSettings` and `FontOpticalSizingNone`. `.Pdf` embeds each instance as its own font program; extracted text is unchanged. `GlyphRunView.FaceKey` now includes the axis coordinates of a non-default instance, so a host's glyph atlas keeps instances of one font apart (keys of other faces are unchanged).
+
+### Changed
+
+- Depends on RecursiveAI.OneFont 1.5.0, which reads the variation tables.
+
 ### Fixed
 
 - Painting a page no longer throws "Coordinates must be finite and within ±1e9" when a `transform` produces a matrix the display list cannot store (for example `scale(5)` about the middle of a box a billion pixels wide, or a translation of 1e30px). Such a box and its descendants are not drawn, as for a transform that puts the box behind the viewer; an animated transform that reaches this state asks for a repaint instead of patching the list.

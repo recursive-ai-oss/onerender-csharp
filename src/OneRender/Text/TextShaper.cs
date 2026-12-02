@@ -387,7 +387,7 @@ public sealed class TextShaper
     {
         for (int s = 0; s < _segCount; s++)
         {
-            ResolvedFace face = _segFace[s]!;
+            ResolvedFace face = _segFace[s]!.At(size);
             int start = _segStart[s];
             int length = _segLength[s];
             float scale = size * face.SizeAdjust / face.Face.UnitsPerEm;

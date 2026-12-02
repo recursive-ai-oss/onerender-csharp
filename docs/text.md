@@ -67,13 +67,30 @@ under a different root x-height ratio is recomputed.
 `white-space` is a shorthand of `white-space-collapse` and `text-wrap-mode` (CSS Text 4 §3.1, with `white-space-trim` accepted and
 ignored); OneHtml expands it, and both longhands inherit, so a child of `white-space: pre` keeps preserved newlines and no wrapping.
 
+## Variable fonts
+
+A face with variation axes (`fvar`) is shaped, measured, drawn and embedded at the **instance** the used font properties choose
+(CSS Fonts 4 §2.2 to §2.4, §7.1, §7.2). `ResolvedFace.At(size)` returns it; a shaped segment's `Face` is already the instance, so
+`ShapedText`, glyph runs and the display list carry the instance's `FontFace` and every consumer sees its outlines and advances.
+The axis values, in order, each applied only where the face has the axis (an unknown tag is ignored, a value is clamped to the axis range):
+
+1. `wght` = `font-weight`, clamped first to the `@font-face` `font-weight` range, then to the axis. A rule with no range is one weight (400), so such a face stays at 400 and bold is synthesized as for a static face.
+2. `wdth` = `font-stretch` (a percentage), clamped to the rule's `font-stretch` range.
+3. `ital` = 1 for `font-style: italic` on a rule that says `font-style: normal`. When the face has no `ital` axis but has `slnt`, italic sets `slnt` = -14. `oblique <angle>` sets `slnt` = -angle (a CSS angle leans right, the axis stores it negated), clamped to the rule's `oblique` range. A rule that itself says `italic` or `oblique` is already that face and keeps its default slant. Synthetic italic is dropped when an axis provided the slant.
+4. `opsz` = the used font size in CSS px when `font-optical-sizing` is `auto` (the initial value), clamped to the axis; `none` leaves the axis at its default.
+5. `font-variation-settings` last: each `"tag" value` pair sets that axis, later pairs win, and a value for `opsz` stops the automatic size. Invalid values (a tag that is not four printable ASCII characters, a missing or non-numeric value, more than 64 pairs) drop the declaration.
+
+Synthetic bold stays tied to the rule's `font-weight` range: bold is faked only when the request is at least 600 and the range ends below 600, so a face with a range up to 900 never gets synthetic bold on top of its real 900 instance.
+
+Instances are made once per distinct axis values (shared by every request that lands on them) and looked up afterwards without allocating; a size that maps to an `opsz` already seen reuses its instance, and sizes beyond the axis range share one. Matching ignores size, so the resolved list is shared across sizes and the instance is picked per size when the run is shaped. `FaceKey` (display list 1.3) includes the axis coordinates of a non-default instance, so a host's glyph atlas keeps the instances apart; the key of a static face and of a default instance is unchanged. `.Pdf` embeds each instance as its own static TrueType font program (glyphs, advances and header written from the instance; no `fvar`/`gvar`), so extracted text and `/ToUnicode` are unchanged; CFF2 instances are not embeddable and raise the "no embeddable outlines" diagnostic. A font the host registers through `AddFont` keeps the single weight it was registered with, so only `@font-face` rules open a face's weight range. COLR v1 and `avar` 2 are not supported.
+
 ## `@font-face`
 
 `FontFaceRule` carries `font-family`, `src`, `font-weight`/`-style`/`-stretch` (ranges, with `auto` = 400 / normal / 100%;
 reversed ranges are swapped), `unicode-range` and `font-display` (recorded only: there is no clock-driven swap).
 `src` entries are tried in order: `url()` through the host's `IFontResourceResolver` (the engine never fetches; `data:` URLs
 are decoded in place), `local()` through the system provider, `format()`/`tech()` filtering (unknown formats, colour, AAT and
-palette tech are skipped; `variations` is accepted and the default instance is used). Faces load lazily the first time a
+palette tech are skipped; `variations` is accepted, see Variable fonts). Faces load lazily the first time a
 character needs them. A face outside its `unicode-range` is skipped for that character. Failures become diagnostics, never
 exceptions.
 
