@@ -21,6 +21,12 @@ The page layer (page background and margin boxes) is drawn first, as artifacts, 
 
 For a long document, `ToPdf` collects the heap between building, painting and writing (at 40 pages or more) and does not keep the cascade alive after the trees are built; the 10,000-row table (213 pages) peaks at about 340 MB instead of 440 MB. Layout and the display list of the whole document are still in memory; paging them out would need a layout that can be resumed page by page.
 
+## Outline and links
+
+`HtmlPdfOptions.Outline` (a `PdfOutlineOptions`) writes bookmarks: one per rendered `h1` to `h6` in document order, titled with the heading's text and going to the place where it starts. A level that skips nests one step below the entry before it, because an outline cannot skip a level. Headings that are not rendered or have no text make no entry. The low-level `DisplayListPdfWriter.AddBookmark` takes the same data.
+
+`PdfOutputOptions.Links` chooses which hyperlinks become link annotations: `All` (default, every external address and every declared in-document anchor), `Web` (anchors, and `http`, `https`, `mailto` and `tel` addresses), `InternalOnly`, `None`. The link text stays marked as `Link` in the structure tree either way.
+
 ## Vector or island
 
 Everything PDF can express is written as vector content:

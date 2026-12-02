@@ -46,6 +46,9 @@ internal sealed class TagWriter
     /// <summary>Anchors that in-document links may point to; a link to any other <c>#name</c> makes no annotation.</summary>
     public HashSet<string>? Destinations { get; set; }
 
+    /// <summary>Which links become annotations.</summary>
+    public PdfLinkPolicy Links { get; set; }
+
     public int Depth => _open.Count;
 
     /// <summary>Maximum structure nesting: deeper tags are folded into their parent so a hostile document cannot build an unbounded tree.</summary>
@@ -250,9 +253,12 @@ internal sealed class TagWriter
                 var area = new PdfRectangle(o.Left, o.Bottom, o.Right, o.Top);
                 if (target[0] != '#')
                 {
-                    page.AddLink(area, target, o.Element, description);
+                    if (AllowsExternal(target))
+                    {
+                        page.AddLink(area, target, o.Element, description);
+                    }
                 }
-                else if (target.Length > 1 && Destinations is not null && Destinations.Contains(Uri.UnescapeDataString(target[1..])))
+                else if (Links != PdfLinkPolicy.None && target.Length > 1 && Destinations is not null && Destinations.Contains(Uri.UnescapeDataString(target[1..])))
                 {
                     page.AddLinkToDestination(area, Uri.UnescapeDataString(target[1..]), o.Element, description);
                 }
@@ -265,6 +271,32 @@ internal sealed class TagWriter
 
         o.Text = null;
         _open[index] = o;
+    }
+
+    // PdfLinkPolicy.Web: a scheme is the text before the first colon when that comes before any '/', '?' or '#' (RFC 3986 3.1); a
+    // reference without one is relative, and a file has nothing to resolve it against.
+    private bool AllowsExternal(string target)
+    {
+        switch (Links)
+        {
+            case PdfLinkPolicy.All:
+                return true;
+            case PdfLinkPolicy.Web:
+                int colon = target.IndexOf(':', StringComparison.Ordinal);
+                int stop = target.AsSpan().IndexOfAny('/', '?', '#');
+                if (colon <= 0 || (stop >= 0 && stop < colon))
+                {
+                    return false;
+                }
+
+                ReadOnlySpan<char> scheme = target.AsSpan(0, colon);
+                return scheme.Equals("http", StringComparison.OrdinalIgnoreCase)
+                    || scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
+                    || scheme.Equals("mailto", StringComparison.OrdinalIgnoreCase)
+                    || scheme.Equals("tel", StringComparison.OrdinalIgnoreCase);
+            default:
+                return false;
+        }
     }
 
     public void Finish(PdfStreamPageBuilder? page)

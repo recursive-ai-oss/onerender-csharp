@@ -134,6 +134,43 @@ public sealed class DisplayListPdfWriter : IDisposable
         }
     }
 
+    /// <summary>
+    /// Adds a bookmark (an outline entry) that goes to a place on an already written page. Bookmarks nest by <paramref name="level"/>;
+    /// add them in document order, before <see cref="Finish"/>.
+    /// </summary>
+    /// <param name="title">The text shown in the outline.</param>
+    /// <param name="level">Nesting depth, 0 for top level; at most one deeper than the previous bookmark.</param>
+    /// <param name="pageIndex">The 0-based page, already added.</param>
+    /// <param name="page">The setup that page was added with.</param>
+    /// <param name="y">The distance of the target below the top of the page area, in CSS px.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="title"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The level jumps by more than one, the page does not exist or <paramref name="y"/> is not finite.</exception>
+    public void AddBookmark(string title, int level, int pageIndex, in PdfPageSetup page, double y)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!double.IsFinite(y))
+        {
+            throw new ArgumentOutOfRangeException(nameof(y));
+        }
+
+        if (pageIndex < 0 || pageIndex >= _shared.Pages)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pageIndex));
+        }
+
+        const double K = 0.75;
+        double top = (page.Height - page.MarginTop - Math.Max(0, y)) * K;
+        try
+        {
+            _writer.AddBookmark(title, level, pageIndex, top);
+        }
+        catch (PdfException e)
+        {
+            throw new PdfRenderException("The PDF writer refused the bookmark: " + e.Message, e);
+        }
+    }
+
     private void SetInfo(string key, string? value)
     {
         if (value is not null)
