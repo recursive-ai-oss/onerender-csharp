@@ -31,7 +31,7 @@
 
   <ItemGroup>
     <Content Include="../../testdata/fonts/*" Link="testdata/fonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../../testdata/fonts/variable/*" Link="testdata/fonts/variable/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../testdata/fonts/variable/**/*" Link="testdata/fonts/variable/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../testdata/fuzz/*" Link="testdata/fuzz/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

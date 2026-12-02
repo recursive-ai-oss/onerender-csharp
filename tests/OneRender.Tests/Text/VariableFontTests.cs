@@ -12,8 +12,8 @@ namespace OneRender.Tests.Text;
 /// </summary>
 public class VariableFontTests
 {
-    private const string Sans = "variable/schibsted-grotesk-latin-arrows-wght.woff2";
-    private const string Serif = "variable/newsreader-latin-opsz-normal.woff2";
+    private const string Sans = "variable/schibsted-grotesk/schibsted-grotesk-latin-arrows-wght.woff2";
+    private const string Serif = "variable/newsreader/newsreader-latin-opsz-normal.woff2";
     private const string Text = "Hamburgefonstiv";
 
     private static (FontCatalog Catalog, TextShaper Shaper) Make(string family, string file, params (string Name, string Value)[] descriptors)
@@ -185,7 +185,7 @@ public class VariableFontTests
     [Fact]
     public void TheNamedInstanceOfTheItalicFaceIsStillChosenByStyle()
     {
-        var resolver = new MapResolver().Add("up.woff2", TestFonts.Data(Serif)).Add("it.woff2", TestFonts.Data("variable/newsreader-latin-opsz-italic.woff2"));
+        var resolver = new MapResolver().Add("up.woff2", TestFonts.Data(Serif)).Add("it.woff2", TestFonts.Data("variable/newsreader/newsreader-latin-opsz-italic.woff2"));
         var catalog = new FontCatalog(resolver, new DefaultFontAliases());
         catalog.AddFontFace(TestFonts.Rule("N", "url(up.woff2) format(woff2)", ("font-weight", "200 800")));
         catalog.AddFontFace(TestFonts.Rule("N", "url(it.woff2) format(woff2)", ("font-weight", "200 800"), ("font-style", "italic")));

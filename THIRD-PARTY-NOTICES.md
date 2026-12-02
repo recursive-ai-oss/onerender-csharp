@@ -111,7 +111,7 @@ The MIT notice for each: "The above copyright notice and this permission notice 
 
 ## Variable font test files (test use only)
 
-`testdata/fonts/variable/` holds three web-font files used by the variable-font tests; they are never part of any package.
+`testdata/fonts/variable/newsreader/` and `testdata/fonts/variable/schibsted-grotesk/` hold three web-font files used by the variable-font tests, each folder with its family's OFL.txt; they are never part of any package.
 
 - `newsreader-latin-opsz-normal.woff2` and `newsreader-latin-opsz-italic.woff2`: Newsreader (variable `opsz` and `wght`), copyright 2020 The Newsreader Project Authors, <https://github.com/productiontype/Newsreader>, SIL Open Font License 1.1 (`OFL-newsreader.txt`).
 - `schibsted-grotesk-latin-arrows-wght.woff2`: Schibsted Grotesk (variable `wght`), copyright 2023 The Schibsted-Grotesk Project Authors, <https://github.com/schibsted/schibsted-grotesk>, SIL Open Font License 1.1 (`OFL-schibsted-grotesk.txt`).

@@ -9,7 +9,7 @@ namespace OneRender.Pdf.Tests;
 /// <summary>A variable font reaches the PDF as the instance the page asked for: each instance is its own embedded font program.</summary>
 public class VariableFontPdfTests
 {
-    private static readonly byte[] Sans = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "testdata", "fonts", "variable", "schibsted-grotesk-latin-arrows-wght.woff2"));
+    private static readonly byte[] Sans = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "testdata", "fonts", "variable", "schibsted-grotesk", "schibsted-grotesk-latin-arrows-wght.woff2"));
 
     private const string Head = "<!DOCTYPE html><html lang='en'><head><title>V</title><style>@font-face{font-family:V;src:url(v.woff2) format('woff2');font-weight:400 900}body{font-family:V;font-size:24px}p{margin:4px}</style></head><body>";
 

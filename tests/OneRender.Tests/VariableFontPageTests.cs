@@ -16,8 +16,8 @@ namespace OneRender.Tests;
 /// </summary>
 public class VariableFontPageTests
 {
-    private static readonly byte[] Sans = Tests.Text.TestFonts.Data("variable/schibsted-grotesk-latin-arrows-wght.woff2");
-    private static readonly byte[] Serif = Tests.Text.TestFonts.Data("variable/newsreader-latin-opsz-normal.woff2");
+    private static readonly byte[] Sans = Tests.Text.TestFonts.Data("variable/schibsted-grotesk/schibsted-grotesk-latin-arrows-wght.woff2");
+    private static readonly byte[] Serif = Tests.Text.TestFonts.Data("variable/newsreader/newsreader-latin-opsz-normal.woff2");
 
     private const string Faces =
         "@font-face{font-family:V;src:url(sans.woff2) format('woff2');font-weight:400 900}" +
