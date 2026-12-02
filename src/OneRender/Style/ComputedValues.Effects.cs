@@ -51,6 +51,8 @@ public partial struct ComputedValues
         a.MixBlendMode == b.MixBlendMode &&
         a.Isolate == b.Isolate &&
         a.ImageOrientationNone == b.ImageOrientationNone &&
+        Equals(a.FontVariationSettings, b.FontVariationSettings) &&
+        a.FontOpticalSizingNone == b.FontOpticalSizingNone &&
         a.BackgroundBlendModes.AsSpan().SequenceEqual(b.BackgroundBlendModes);
 
     private static void EffectsHash(ref HashCode h, in ComputedValues v)
@@ -66,5 +68,7 @@ public partial struct ComputedValues
         h.Add(v.MixBlendMode);
         h.Add(v.Isolate);
         h.Add(v.ImageOrientationNone);
+        h.Add(v.FontVariationSettings);
+        h.Add(v.FontOpticalSizingNone);
     }
 }

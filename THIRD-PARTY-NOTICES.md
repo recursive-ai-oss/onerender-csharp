@@ -109,6 +109,15 @@ The MIT notice for each: "The above copyright notice and this permission notice 
 - `NotoSans-Bidi-Subset.ttf` is modified further: it merges the Noto Sans, Noto Sans Arabic and Noto Sans Hebrew subsets into one font.
 - SHA-256: `NotoSans-Bidi-Subset.ttf` 7e55e394…cbef520, `NotoSansArabic-Subset-Regular.ttf` dc004195…ce0cae1, `NotoSansHebrew-Subset-Regular.ttf` 89d6ab25…d1e898 (full values: `sha256sum testdata/fonts/*`).
 
+## Variable font test files (test use only)
+
+`testdata/fonts/variable/` holds three web-font files used by the variable-font tests; they are never part of any package.
+
+- `newsreader-latin-opsz-normal.woff2` and `newsreader-latin-opsz-italic.woff2`: Newsreader (variable `opsz` and `wght`), copyright 2020 The Newsreader Project Authors, <https://github.com/productiontype/Newsreader>, SIL Open Font License 1.1 (`OFL-newsreader.txt`).
+- `schibsted-grotesk-latin-arrows-wght.woff2`: Schibsted Grotesk (variable `wght`), copyright 2023 The Schibsted-Grotesk Project Authors, <https://github.com/schibsted/schibsted-grotesk>, SIL Open Font License 1.1 (`OFL-schibsted-grotesk.txt`).
+- Modified: these are Latin subsets in WOFF2 as served for the web, not the upstream release files, and are kept only as test inputs.
+- SHA-256: `newsreader-latin-opsz-normal.woff2` 6e4f2958…ef401d101, `newsreader-latin-opsz-italic.woff2` 5dfcd10d…fc9597506, `schibsted-grotesk-latin-arrows-wght.woff2` 9e0c6062…df4004194 (full values: `sha256sum testdata/fonts/variable/*`).
+
 ## Sample style sheet
 
 `samples/InvoiceApp/wwwroot/css/app.css` is compiled by the Tailwind CSS v4.3.3 standalone CLI (MIT, Copyright (c) Tailwind Labs, Inc.,

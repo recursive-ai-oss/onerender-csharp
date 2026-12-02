@@ -272,7 +272,7 @@ public sealed class FontCatalog
             FaceEntry e = group[i];
             bool bold = (request.Synthesis & FontSynthesis.Weight) != 0 && request.Weight >= 600 && e.WeightMax < 600;
             bool italic = (request.Synthesis & FontSynthesis.Style) != 0 && request.Style != FontStyleKind.Normal && e.Style == FontStyleKind.Normal;
-            resolved[i] = new ResolvedFace(e, bold, italic, request.SyntheticSlant);
+            resolved[i] = new ResolvedFace(e, bold, italic, request.SyntheticSlant, request);
         }
 
         slots.Add(new FontSlot(group, resolved, generic));

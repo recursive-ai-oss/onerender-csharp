@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Text;
 using OneRender.Painting;
+using OneRender.Text;
 using RecursiveAI.OneHtml.Css;
 
 namespace OneRender.Style;
@@ -274,9 +275,89 @@ internal sealed partial class StyleComputer
                 }
 
                 return false;
+            case PropertyId.FontOpticalSizing:
+                if (IsWord(v, "auto") || IsWord(v, "none"))
+                {
+                    _r.FontOpticalSizingNone = IsWord(v, "none");
+                    return true;
+                }
+
+                return false;
+            case PropertyId.FontVariationSettings:
+                return ParseFontVariationSettings(v);
             default:
                 return false;
         }
+    }
+
+    // CSS Fonts 4 §7.1: normal | [ <opentype-tag> <number> ]#. A tag is a string of four printable ASCII characters; a bad tag, a missing
+    // or non-numeric value or a list beyond the bound makes the declaration invalid.
+    private bool ParseFontVariationSettings(ComponentValueList v)
+    {
+        if (IsWord(v, "normal"))
+        {
+            _r.FontVariationSettings = null;
+            return true;
+        }
+
+        var tags = new List<string>();
+        var values = new List<float>();
+        string? tag = null;
+        bool haveTag = false, haveValue = false;
+        foreach (ComponentValue cv in v)
+        {
+            if (cv.IsWhitespace)
+            {
+                continue;
+            }
+
+            if (cv.Kind != ComponentValueKind.Token)
+            {
+                return false;
+            }
+
+            switch (cv.Token.Kind)
+            {
+                case CssTokenKind.QuotedString when !haveTag:
+                    tag = cv.Token.Value;
+                    if (!FontVariationSettings.IsValidTag(tag))
+                    {
+                        return false;
+                    }
+
+                    haveTag = true;
+                    break;
+                case CssTokenKind.Number when haveTag && !haveValue:
+                    double n = cv.Token.NumberValue;
+                    if (!double.IsFinite(n))
+                    {
+                        return false;
+                    }
+
+                    tags.Add(tag!);
+                    values.Add((float)Math.Clamp(n, -1e9, 1e9));
+                    haveValue = true;
+                    break;
+                case CssTokenKind.Comma when haveTag && haveValue:
+                    haveTag = haveValue = false;
+                    break;
+                default:
+                    return false;
+            }
+
+            if (tags.Count > FontVariationSettings.MaxEntries)
+            {
+                return false;
+            }
+        }
+
+        if (!haveTag || !haveValue || tags.Count == 0)
+        {
+            return false;
+        }
+
+        _r.FontVariationSettings = new FontVariationSettings(tags.ToArray(), values.ToArray());
+        return true;
     }
 
     private static void CopyEffectsProperty(PropertyId id, ref ComputedValues d, in ComputedValues s)
@@ -308,6 +389,8 @@ internal sealed partial class StyleComputer
             case PropertyId.Isolation: d.Isolate = s.Isolate; break;
             case PropertyId.BackgroundBlendMode: d.BackgroundBlendModes = s.BackgroundBlendModes; break;
             case PropertyId.ImageOrientation: d.ImageOrientationNone = s.ImageOrientationNone; break;
+            case PropertyId.FontVariationSettings: d.FontVariationSettings = s.FontVariationSettings; break;
+            case PropertyId.FontOpticalSizing: d.FontOpticalSizingNone = s.FontOpticalSizingNone; break;
         }
     }
 

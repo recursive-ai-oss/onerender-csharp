@@ -118,6 +118,23 @@ public sealed partial class DisplayList
             h = (h ^ b) * Prime;
         }
 
+        // Instances of one variable font share every name and the head table; their axis coordinates tell them apart. The default
+        // instance has none, so keys of static fonts and default instances are unchanged.
+        if (face.IsVariable)
+        {
+            foreach (float c in face.GetNormalizedCoordinates())
+            {
+                if (c != 0f)
+                {
+                    h = Fnv32(h, (uint)BitConverter.SingleToInt32Bits(c));
+                }
+                else
+                {
+                    h = (h ^ 0x5AUL) * Prime;
+                }
+            }
+        }
+
         return h;
     }
 

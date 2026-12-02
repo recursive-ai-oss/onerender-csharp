@@ -365,6 +365,8 @@ internal sealed partial class StyleComputer
         v.TextShadow = p.TextShadow;
         v.ImageRendering = p.ImageRendering;
         v.ImageOrientationNone = p.ImageOrientationNone;
+        v.FontVariationSettings = p.FontVariationSettings;
+        v.FontOpticalSizingNone = p.FontOpticalSizingNone;
         v.TextUnderlineOffset = p.TextUnderlineOffset;
         v.TextUnderlinePosition = p.TextUnderlinePosition;
         v.ListStyleImage = p.ListStyleImage;

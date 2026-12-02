@@ -745,6 +745,12 @@ public partial struct ComputedValues
     /// <summary>True for <c>image-orientation: none</c>: images are drawn with the pixel layout stored in the file, ignoring EXIF orientation. Inherited.</summary>
     internal bool ImageOrientationNone { get; set; }
 
+    /// <summary><c>font-variation-settings</c> (CSS Fonts 4 §7.1): null for <c>normal</c>. Inherited.</summary>
+    public Text.FontVariationSettings? FontVariationSettings { get; internal set; }
+
+    /// <summary>True for <c>font-optical-sizing: none</c> (CSS Fonts 4 §7.2); false for <c>auto</c>, the initial value. Inherited.</summary>
+    public bool FontOpticalSizingNone { get; internal set; }
+
     /// <summary><c>break-before</c>.</summary>
     public BreakKind BreakBefore { get; internal set; }
 
