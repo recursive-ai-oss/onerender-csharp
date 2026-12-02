@@ -39,9 +39,11 @@ public sealed partial class Painter
         if (v.CreatesTransformContext || ParentHasPerspective(f))
         {
             bool has = ComputeBoxMatrix(f, in v, out Matrix4x4 m);
-            if (has && !(m.M14 != 0f || m.M24 != 0f) && !(m.M44 > 0f))
+            if (has && (!MatrixFitsList(in m) || (!(m.M14 != 0f || m.M24 != 0f) && !(m.M44 > 0f))))
             {
                 // Without perspective the plane maps with a constant w; a w at or below zero puts it behind the viewer, so nothing is drawn.
+                // A matrix the list cannot store (a non-finite or beyond-1e9 entry, as a scale of 5 on a box a billion pixels wide gives)
+                // maps the box to coordinates no device can show: it is not drawn either, instead of failing the paint.
                 _list.PushClipRect(Id2(f, PartHidden, 0), RectF.Empty);
                 _scopes++;
                 return FxHidden;
@@ -76,6 +78,31 @@ public sealed partial class Painter
         }
 
         return fx;
+    }
+
+    // Whether PushTransform3D / PatchTransform3D accept the matrix: every entry finite and within the list's coordinate range and, when it
+    // is stored as a planar transform (no perspective), the entries divided by M44 as well.
+    private static bool MatrixFitsList(in Matrix4x4 m)
+    {
+        const float Limit = 1e9f;
+        ReadOnlySpan<float> e = [m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44];
+        foreach (float x in e)
+        {
+            if (!float.IsFinite(x) || Math.Abs(x) > Limit)
+            {
+                return false;
+            }
+        }
+
+        if (m.M14 != 0f || m.M24 != 0f)
+        {
+            return true;
+        }
+
+        float w = m.M44;
+        return w > 0f && float.IsFinite((m.M11 + m.M12 + m.M21 + m.M22 + m.M41 + m.M42) / w)
+            && Math.Abs(m.M11 / w) <= Limit && Math.Abs(m.M12 / w) <= Limit && Math.Abs(m.M21 / w) <= Limit && Math.Abs(m.M22 / w) <= Limit
+            && Math.Abs(m.M41 / w) <= Limit && Math.Abs(m.M42 / w) <= Limit;
     }
 
     // The matrix of the box's transform properties, in root space, with the parent's perspective folded in. False when the box has neither.
