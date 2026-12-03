@@ -445,6 +445,7 @@ public sealed partial class BlockLayoutEngine
             FirstBaseline = double.NaN,
             BfcLeft = bfcLeft,
             BfcTop = bfcTop,
+            InflowEnd = double.NaN,
             OvL = scrollC ? bl + gutL : 0,
             OvT = scrollC ? bt : 0,
             OvR = scrollC ? double.NegativeInfinity : borderW,

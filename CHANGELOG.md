@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- `grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr))`, and the same with `max()`, `clamp()` or a percentage as the track minimum, made one track per item, so a card grid ran far past its container. A track minimum written with a math function or a percentage counted as zero when the repeats were counted. It now resolves against the grid container's content box when that size is definite (CSS Grid 2 section 7.2.3.2; CSS Values 4 section 10), for `auto-fill` and `auto-fit` and for rows with a definite height. A container with no definite size still makes one repeat.
+- `scrollHeight` of a scroll container counted the end padding after the border edge of its last item, not after the item's margin edge. With a negative bottom margin on the last flex item, grid item or block child it was too large; and padding was also added after overflow that is not in-flow content (an overflowing descendant, a relative offset, a transform). The end padding now follows the bottom margin edge of the in-flow content, floats included, and the scrollable overflow reaches whichever is lower, as in Chrome (CSS Overflow 3 section 2.2).
+- A table cell that spans rows and is taller than the rows it covers shared the missing height equally between them. It is now shared in proportion to the rows' heights, so an empty row stays empty and, when every covered row is empty, the last one takes it all. This is what Chrome does; CSS 2.2 section 17.5.3 leaves the split open.
+
 ## [1.6.1] - 2026-12-03
 
 ### Fixed

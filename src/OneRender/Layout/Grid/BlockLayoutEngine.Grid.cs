@@ -481,18 +481,18 @@ public sealed partial class BlockLayoutEngine
         double fixedSum = 0;
         for (int i = 0; i < h; i++)
         {
-            fixedSum += RepeatTrackSize(in list.Head[i]);
+            fixedSum += RepeatTrackSize(in list.Head[i], size);
         }
 
         for (int i = 0; i < t; i++)
         {
-            fixedSum += RepeatTrackSize(in list.Tail[i]);
+            fixedSum += RepeatTrackSize(in list.Tail[i], size);
         }
 
         double autoSum = 0;
         for (int i = 0; i < kk; i++)
         {
-            autoSum += Math.Max(1, RepeatTrackSize(in list.Auto[i]));
+            autoSum += Math.Max(1, RepeatTrackSize(in list.Auto[i], size));
         }
 
         double per = Math.Max(1, autoSum + kk * gap);
@@ -512,17 +512,39 @@ public sealed partial class BlockLayoutEngine
         return (int)Math.Min(r, GridTrackList.MaxTracks);
     }
 
-    // Each repeated track counts as its max track sizing function if that is definite, else its min; percentages are not definite here.
-    private static double RepeatTrackSize(in GridTrackSize t)
+    // Each repeated track counts as its max track sizing function if that is definite, else its min (Grid 2 §7.2.3.2).
+    // A percentage, or a calc()/min()/max()/clamp() holding one, is definite only when the container's size is; it then
+    // resolves against that size (Values 4 §10.1: a math function with a percentage resolves like the percentage would).
+    private static double RepeatTrackSize(in GridTrackSize t, double basis)
     {
-        double max = t.Max.Kind == GridBreadthKind.Length && t.Max.Length.Kind == LengthKind.Px ? t.Max.Length.Value : double.NaN;
-        double min = t.Min.Kind == GridBreadthKind.Length && t.Min.Length.Kind == LengthKind.Px ? t.Min.Length.Value : double.NaN;
+        double max = RepeatBreadth(t.Max, basis);
+        double min = RepeatBreadth(t.Min, basis);
         if (!double.IsNaN(max))
         {
             return double.IsNaN(min) ? max : Math.Max(max, min);
         }
 
         return double.IsNaN(min) ? 0 : min;
+    }
+
+    private static double RepeatBreadth(GridBreadth b, double basis)
+    {
+        if (b.Kind != GridBreadthKind.Length)
+        {
+            return double.NaN;
+        }
+
+        Length l = b.Length;
+        switch (l.Kind)
+        {
+            case LengthKind.Px:
+                return l.Value;
+            case LengthKind.Percent:
+            case LengthKind.Calc:
+                return double.IsNaN(basis) ? double.NaN : Math.Max(0, l.Resolve(basis));
+            default:
+                return double.NaN;
+        }
     }
 
     /// <summary>Line names of a subgrid axis: the subgrid's own names, then the parent's names on the spanned lines (Grid 2 §9).</summary>
