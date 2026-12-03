@@ -4,9 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-03
+
 ### Changed
 
-- Depends on RecursiveAI.OneImage and RecursiveAI.OneImage.Svg 1.11.2 (were 1.10.2). The two packages pin each other exactly, so a project that uses OneRender beside another library on OneImage 1.11 no longer fails restore with NU1608.
+- Depends on RecursiveAI.OneImage and RecursiveAI.OneImage.Svg 1.11.3 (were 1.10.2). The two packages pin each other exactly, so a project that uses OneRender beside another library on OneImage 1.11 no longer fails restore with NU1608.
 
 ### Added
 
@@ -262,6 +264,8 @@ First release. All packages share one version.
 - Container queries and `@scope` depend on OneHtml support that is not yet available.
 - WOFF2 fonts on browser WebAssembly need decoded bytes from the host (the platform has no Brotli).
 
+[1.6.0]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.0
+[1.5.0]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.5.0
 [1.4.0]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.4.0
 [1.3.3]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.3.3
 [1.3.2]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.3.2
