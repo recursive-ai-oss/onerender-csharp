@@ -433,6 +433,9 @@ public sealed partial class BlockLayoutEngine
                 p.OvT = Math.Min(p.OvT, py + dy + ovT);
                 p.OvR = Math.Max(p.OvR, px + dx + ovR);
                 p.OvB = Math.Max(p.OvB, py + dy + ovB);
+                // The item's bottom margin edge, where it sat before any relative offset: the in-flow content ends there.
+                double inflow = py + h + MarginPx(_boxes.Make(it.Box).Values.MarginBottom, fx.CW);
+                p.InflowEnd = double.IsNaN(p.InflowEnd) ? inflow : Math.Max(p.InflowEnd, inflow);
                 if ((it.Flags & LastBaselineFlag) != 0)
                 {
                     // Walking down the last children costs the item's depth, so it is only done for items that align on it.
@@ -495,6 +498,11 @@ public sealed partial class BlockLayoutEngine
             // has an explicit min-height, its content size is the automatic minimum.
             bool contentMinimum = (t.Flags & FrameFlags.ScrollContainer) == 0 && _boxes.Make(t.Box).Values.MinHeight.Kind == LengthKind.Auto;
             contentH = Math.Max(t.MinH, Math.Min(t.MaxH, contentMinimum ? Math.Max(t.RatioH, contentH) : t.RatioH));
+        }
+
+        if (double.IsNaN(t.InflowEnd))
+        {
+            t.InflowEnd = t.ContentTop;
         }
 
         t.SpecH = contentH;

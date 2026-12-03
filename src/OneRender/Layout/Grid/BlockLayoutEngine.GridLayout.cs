@@ -78,6 +78,8 @@ public sealed partial class BlockLayoutEngine
         }
 
         f.Cursor = double.IsNaN(root.CH) ? 0 : root.CH;
+        GridAxis rows = L.AxisOf(0, 1);
+        f.InflowEnd = f.ContentTop + (rows.Count == 0 ? 0 : Math.Max(0, rows.End[rows.Count - 1]));
         f.NextChild = -1;
         f.Flags |= FrameFlags.HasContent | FrameFlags.AnyChild;
         f.FirstBaseline = GridFirstBaseline(L);

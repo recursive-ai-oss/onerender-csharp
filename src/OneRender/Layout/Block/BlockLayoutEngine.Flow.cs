@@ -154,6 +154,8 @@ public sealed partial class BlockLayoutEngine
         // margin collapses with this box's own bottom margin (§8.3.1: no bottom padding or border, auto height, not a BFC root).
         double contentH;
         double cursor = t.Cursor;
+        double endMargin = _pos + _neg;
+        double floatEnd = double.NegativeInfinity;
         bool scroll = (fl & FrameFlags.ScrollContainer) != 0;
         if ((fl & FrameFlags.Multicol) != 0)
         {
@@ -218,6 +220,7 @@ public sealed partial class BlockLayoutEngine
         {
             // Float border boxes are scrollable overflow of the box that contains them; they are tracked per formatting context.
             ref BfcState s = ref _bfcs[_bsp - 1];
+            floatEnd = t.ContentTop + s.MaxBottom;
             if (s.OvR >= s.OvL && (fl & FrameFlags.Multicol) == 0)
             {
                 t.OvL = Math.Min(t.OvL, s.OvL + t.ContentLeft);
@@ -235,8 +238,10 @@ public sealed partial class BlockLayoutEngine
         double ovB, ovR = t.OvR;
         if (scroll)
         {
-            // Overflow 3 §2.2: a scroll container's scrollable overflow is its padding box plus its content, and content that
-            // overflows at the end edge also brings the end padding into the scrollable area.
+            // Overflow 3 §2.2: a scroll container's scrollable overflow is its padding box plus its content, and when the content
+            // reaches past the end edge the end padding is added after the in-flow content's bottom margin edge (floats count as
+            // in-flow here). Overflow of descendants, offsets and transforms get no padding of their own, and a negative margin on
+            // the last child pulls that edge in, so the padding can end above the child's border edge.
             Insets border = _out.BorderOf(t.Frag);
             Insets padding = _out.PaddingOf(t.Frag);
             // The scrollport is the padding box without the scrollbars' gutters (Overflow 3 §3), so the area never reaches into them.
@@ -251,11 +256,8 @@ public sealed partial class BlockLayoutEngine
             }
 
             ovR = Math.Max(t.W - border.Right - t.GutR, ovR);
-            ovB = t.OvB;
-            if (ovB > bh - t.BottomEdge)
-            {
-                ovB += padding.Bottom;
-            }
+            double inflowEnd = double.IsNaN(t.InflowEnd) ? t.ContentTop + cursor + endMargin : t.InflowEnd;
+            ovB = Math.Max(t.OvB, Math.Max(inflowEnd, floatEnd) + padding.Bottom);
 
             ovB = Math.Max(bh - border.Bottom - t.GutB, ovB);
         }

@@ -46,6 +46,7 @@ public sealed partial class BlockLayoutEngine
         public double MaxH;
         public double RatioH;
         public double FirstBaseline;
+        public double InflowEnd;
         public double OvL;
         public double OvT;
         public double OvR;
@@ -257,6 +258,7 @@ public sealed partial class BlockLayoutEngine
         f.MaxH = e.MaxH;
         f.RatioH = e.RatioH;
         f.FirstBaseline = e.FirstBaseline;
+        f.InflowEnd = e.InflowEnd;
         f.OvL = e.OvL;
         f.OvT = e.OvT;
         f.OvR = e.OvR;
@@ -297,6 +299,7 @@ public sealed partial class BlockLayoutEngine
             MaxH = t.MaxH,
             RatioH = t.RatioH,
             FirstBaseline = t.FirstBaseline,
+            InflowEnd = t.InflowEnd,
             OvL = t.OvL,
             OvT = t.OvT,
             OvR = t.OvR,

@@ -116,6 +116,11 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         public double BfcLeft;
         public double BfcTop;
 
+        // Where the in-flow content ends: the bottom margin edge of the last in-flow child (flex and grid containers set it as
+        // they place items), in this box's border-box coordinates; NaN until a flex or grid container sets it, when the block
+        // flow's cursor says. A scroll container adds its end padding after this edge (Overflow 3 §2.2).
+        public double InflowEnd;
+
         // Scrollable overflow so far, in this box's border-box coordinates.
         public double OvL;
         public double OvT;
