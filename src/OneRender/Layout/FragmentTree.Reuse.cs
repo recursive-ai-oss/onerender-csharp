@@ -170,6 +170,11 @@ public sealed partial class FragmentTree
 
         _first[parent] = d0;
         _last[parent] = source._last[sourceParent] + delta;
+        for (int k = d0; k < need; k++)
+        {
+            DropTableBorders(k);
+        }
+
         _count = need;
         _copyShifted |= delta != 0;
 

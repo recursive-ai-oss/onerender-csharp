@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- With `border-collapse: collapse`, a box that is not a table part (a bordered `inline-flex` pill after a table row, for example) could lose its left and right borders and its radii, and show the row border on its top and bottom instead. The table cells' collapsed borders (CSS 2.2 section 17.6.2) were remembered by fragment slot, and a slot freed by a discarded trial layout (flex items, page fragmentation) kept the cell's entry when a later box took it. A new fragment now starts with no collapsed borders.
+
 ## [1.6.0] - 2026-12-03
 
 ### Changed

@@ -24,6 +24,17 @@ public sealed partial class FragmentTree
         }
     }
 
+    // A fragment index is reused after Truncate (a discarded trial layout) and is only meaningful for the fragment written last.
+    // Winners recorded for the old occupant of the slot must not be painted for the new one: they would replace the new box's own
+    // borders and radii (CSS2 §17.6.2 applies to table cells and the table only).
+    private void DropTableBorders(int fragment)
+    {
+        if (_tbCount > 0 && fragment < _tbIndex.Length)
+        {
+            _tbIndex[fragment] = -1;
+        }
+    }
+
     /// <summary>Records the collapsed-border winners that fragment <paramref name="fragment"/> paints instead of its own style's borders.</summary>
     internal void SetTableBorders(int fragment, in TableBorderPaint paint)
     {
