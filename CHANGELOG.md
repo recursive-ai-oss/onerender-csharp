@@ -10,8 +10,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Running elements (CSS GCPM 3 section 3): `position: running(name)` takes an element out of the flow, and `content: element(name)` in a page-margin box draws it there, with the keywords `first`, `start`, `last` and `first-except`. The element may hold any markup (images, flex or table layout, styled text) and is styled by the document's own sheets; `counter(page)` and `counter(pages)` inside it, for example in `::after`, give the number of the page it is drawn on. A running element belongs to the page of the first box that follows it in the document, and a page with none shows the one carried over from earlier pages. The margin boxes are page layers, so tagged PDF output draws them as artifacts. No public API changed.
 - `.Pdf`: an outline (bookmarks) from headings. `HtmlPdfOptions.Outline` takes a `PdfOutlineOptions` (shallowest and deepest level, entry limit); each rendered `h1` to `h6` becomes an entry that goes to where the heading starts, nested by level. The low level has `DisplayListPdfWriter.AddBookmark`. Off by default.
 - `.Pdf`: `PdfOutputOptions.Links` with `PdfLinkPolicy` (`All`, `Web`, `InternalOnly`, `None`) chooses which hyperlinks become link annotations. The default, `All`, writes what it wrote before.
+
+### Fixed
+
+- Painting no longer throws when a `text-shadow` blur radius is beyond the display list's range (for example `2555555px`); the blur is cut to the limit.
 
 ## [1.5.0] - 2026-12-02
 
