@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-03
+
 ### Fixed
 
 - `grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr))`, and the same with `max()`, `clamp()` or a percentage as the track minimum, made one track per item, so a card grid ran far past its container. A track minimum written with a math function or a percentage counted as zero when the repeats were counted. It now resolves against the grid container's content box when that size is definite (CSS Grid 2 section 7.2.3.2; CSS Values 4 section 10), for `auto-fill` and `auto-fit` and for rows with a definite height. A container with no definite size still makes one repeat.
@@ -276,6 +278,7 @@ First release. All packages share one version.
 - Container queries and `@scope` depend on OneHtml support that is not yet available.
 - WOFF2 fonts on browser WebAssembly need decoded bytes from the host (the platform has no Brotli).
 
+[1.6.2]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.2
 [1.6.1]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.1
 [1.6.0]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.0
 [1.5.0]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.5.0
