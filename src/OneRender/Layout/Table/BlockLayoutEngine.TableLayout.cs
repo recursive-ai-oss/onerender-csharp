@@ -195,11 +195,22 @@ public sealed partial class BlockLayoutEngine
             double need = cell.Height - (sum + (L.SpacingV * (n - 1)));
             if (need > 0)
             {
+                // CSS2 §17.5.3 leaves the split open. Chrome 156 gives each spanned row a share of the shortfall in proportion to
+                // its height, so a row that is empty stays empty, and when every spanned row is empty the last one takes it all.
+                int lastRow = -1;
                 for (int r = cell.Row; r < cell.Row + cell.RowSpan; r++)
                 {
                     if (!L.Rows[r].Collapsed)
                     {
-                        L.Rows[r].Height += need / n;
+                        lastRow = r;
+                    }
+                }
+
+                for (int r = cell.Row; r < cell.Row + cell.RowSpan; r++)
+                {
+                    if (!L.Rows[r].Collapsed)
+                    {
+                        L.Rows[r].Height += sum > 0 ? need * L.Rows[r].Height / sum : r == lastRow ? need : 0;
                     }
                 }
             }
