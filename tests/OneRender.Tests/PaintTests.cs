@@ -35,6 +35,14 @@ public class PaintTests
 
     private static string Box(string style, string inner = "") => "<div style='" + style + "'>" + inner + "</div>";
 
+    [Fact]
+    public void TextShadowBlurBeyondTheListRangeIsCutInsteadOfFailingThePaint()
+    {
+        // A text-shadow blur radius of millions of px used to throw from the display list; it is cut to the list's limit.
+        RgbaImage img = Render(Box("text-shadow:1px 1px 2555555px #000;font-size:16px", "Hello"));
+        Assert.Equal(64, img.Width);
+    }
+
     // ---------------------------------------------------------------- Appendix E order
 
     [Fact]
