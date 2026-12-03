@@ -1,14 +1,12 @@
 name: ci
 
+# Quick check on Linux x64. The wider checks (Windows and macOS, NativeAOT on every platform, the WebAssembly smoke test in a browser,
+# package checks, workflow lint and the fuzz targets) run on self-hosted test machines and report as commit statuses (`matrix/*`).
 on:
   push:
     branches: [main, 'ci-check/**']
   pull_request:
   workflow_dispatch:
-    inputs:
-      fuzz-seconds:
-        description: Seconds of fuzzing per target
-        default: "120"
 
 permissions:
   contents: read
@@ -22,25 +20,18 @@ env:
   DOTNET_NOLOGO: "1"
 
 jobs:
-  # Build output goes outside the checkout, as it does locally (ONERENDER_ARTIFACTS), in every job below.
-  build-test:
-    name: build and test (${{ matrix.rid }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: windows-latest, rid: win-x64 }
-          - { os: ubuntu-latest, rid: linux-x64 }
-          - { os: ubuntu-24.04-arm, rid: linux-arm64 }
-          - { os: macos-latest, rid: osx-arm64 }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+  # Build output goes outside the checkout, as it does locally (ONERENDER_ARTIFACTS).
+  quick:
+    name: build and test (linux-x64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Artifacts directory
-        shell: bash
         run: echo "ONERENDER_ARTIFACTS=$RUNNER_TEMP/artifacts" >> "$GITHUB_ENV"
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
         with:
           global-json-file: global.json
       - name: Restore
@@ -49,157 +40,3 @@ jobs:
         run: dotnet build --no-restore -c Release OneRender.slnx
       - name: Test
         run: dotnet test --no-build -c Release --solution OneRender.slnx
-
-  aot:
-    name: NativeAOT smoke (${{ matrix.rid }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: windows-latest, rid: win-x64 }
-          - { os: ubuntu-latest, rid: linux-x64 }
-          - { os: ubuntu-24.04-arm, rid: linux-arm64 }
-          - { os: macos-latest, rid: osx-arm64 }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - name: Artifacts directory
-        shell: bash
-        run: echo "ONERENDER_ARTIFACTS=$RUNNER_TEMP/artifacts" >> "$GITHUB_ENV"
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-      - name: Native AOT toolchain (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang zlib1g-dev
-      - name: Publish the AOT smoke app (trim and AOT warnings are errors)
-        run: dotnet publish tests/OneRender.AotSmoke -c Release -r ${{ matrix.rid }} -o "${{ runner.temp }}/smoke" -warnaserror
-      - name: Run it
-        shell: bash
-        run: |
-          exe="$RUNNER_TEMP/smoke/OneRender.AotSmoke"
-          if [ "$RUNNER_OS" = "Windows" ]; then exe="$exe.exe"; fi
-          "$exe"
-
-  wasm:
-    name: WebAssembly trim check
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - name: Artifacts directory
-        run: echo "ONERENDER_ARTIFACTS=$RUNNER_TEMP/artifacts" >> "$GITHUB_ENV"
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-      - name: Publish the browser-wasm smoke app (trim warnings are errors)
-        run: dotnet publish tests/OneRender.WasmSmoke -c Release -o "${{ runner.temp }}/wasm" -warnaserror
-      # Run in a real browser, in both the trimmed Release build and the untrimmed Debug build on the Mono interpreter. This SDK
-      # has no wasm-tools workload, so neither build relinks the native runtime: the configuration many consumers use.
-      - name: Run the Release build in headless Chrome
-        run: node tests/OneRender.WasmSmoke/run-browser.mjs "${{ runner.temp }}/wasm/wwwroot"
-      - name: Publish the Debug build
-        run: dotnet publish tests/OneRender.WasmSmoke -c Debug -o "${{ runner.temp }}/wasm-debug"
-      - name: Run the Debug build in headless Chrome
-        run: node tests/OneRender.WasmSmoke/run-browser.mjs "${{ runner.temp }}/wasm-debug/wwwroot"
-
-  packages:
-    name: pack and check the packages
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - name: Artifacts directory
-        run: echo "ONERENDER_ARTIFACTS=$RUNNER_TEMP/artifacts" >> "$GITHUB_ENV"
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-      - name: Pack every library (nothing is pushed anywhere)
-        run: dotnet pack OneRender.slnx -c Release -o "${{ runner.temp }}/packages"
-      - name: Check metadata, contents and symbols of every package
-        run: python3 tools/ci/check-packages.py "${{ runner.temp }}/packages"
-      - name: Check that every third-party item has a notice
-        run: bash tools/ci/check-notices.sh
-      - name: Check the public text
-        run: bash tools/ci/check-public-text.sh
-      - name: Check the shipped fonts against upstream
-        run: bash tools/fonts/verify-fonts.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: packages
-          path: ${{ runner.temp }}/packages/*
-          if-no-files-found: error
-
-  workflow-lint:
-    name: actionlint
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install actionlint 1.7.7 (checksum pinned)
-        run: |
-          curl -fsSL -o actionlint.tgz https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz
-          echo "023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757  actionlint.tgz" | sha256sum -c -
-          tar xzf actionlint.tgz actionlint
-      - name: Lint the workflows
-        run: ./actionlint -color
-
-  fuzz:
-    # Replays the committed inputs of each target, then fuzzes it for a short, bounded time (linux-x64: the libFuzzer driver is a
-    # Linux x64 binary). Longer campaigns use the same script: fuzz/ci.sh <target> <seconds>.
-    name: fuzz ${{ matrix.target }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        target:
-          - values
-          - tree
-          - html
-          - layout
-          - inline
-          - positioning
-          - paint
-          - flex
-          - fragmentation
-          - motion
-          - displaylist
-          - fontdata
-          - colorglyphs
-          - grid
-          - flow
-          - table
-          - effects
-          - incremental
-          - paged
-          - pdf
-    env:
-      ONERENDER_FUZZ_HOME: ${{ github.workspace }}/../fuzz-home
-    steps:
-      - uses: actions/checkout@v4
-      - name: Artifacts directory
-        run: echo "ONERENDER_ARTIFACTS=$RUNNER_TEMP/artifacts" >> "$GITHUB_ENV"
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-      - name: Fuzz
-        run: fuzz/ci.sh "${{ matrix.target }}" "${{ inputs.fuzz-seconds || '120' }}"
-      # upload-artifact refuses paths containing '..', so the findings are copied under the runner's temp directory first.
-      - name: Collect the findings
-        if: failure()
-        run: |
-          mkdir -p "$RUNNER_TEMP/findings"
-          for d in "$ONERENDER_FUZZ_HOME"/work/*/findings/"$TARGET" "$ONERENDER_FUZZ_HOME/work/values/$TARGET/crashes"; do
-            if [ -d "$d" ]; then cp -r "$d" "$RUNNER_TEMP/findings/"; fi
-          done
-        env:
-          TARGET: ${{ matrix.target }}
-      - name: Keep the findings
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: findings-${{ matrix.target }}
-          path: ${{ runner.temp }}/findings
-          if-no-files-found: ignore
