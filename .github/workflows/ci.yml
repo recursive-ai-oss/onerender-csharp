@@ -1,7 +1,8 @@
 name: ci
 
-# Quick check on Linux x64. The wider checks (Windows and macOS, NativeAOT on every platform, the WebAssembly smoke test in a browser,
-# package checks, workflow lint and the fuzz targets) run on self-hosted test machines and report as commit statuses (`matrix/*`).
+# Quick check on Linux x64, plus build, test and NativeAOT smoke on Linux arm64 (no self-hosted arm64 machine exists). The wider checks
+# (Windows and macOS, NativeAOT on x64, the WebAssembly smoke test in a browser, package checks, workflow lint and the fuzz targets)
+# run on self-hosted test machines and report as commit statuses (`matrix/*`).
 on:
   push:
     branches: [main, 'ci-check/**']
@@ -40,3 +41,43 @@ jobs:
         run: dotnet build --no-restore -c Release OneRender.slnx
       - name: Test
         run: dotnet test --no-build -c Release --solution OneRender.slnx
+
+  build-test-arm64:
+    name: build and test (linux-arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Artifacts directory
+        run: echo "ONERENDER_ARTIFACTS=$RUNNER_TEMP/artifacts" >> "$GITHUB_ENV"
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - name: Restore
+        run: dotnet restore OneRender.slnx
+      - name: Build (warnings are errors)
+        run: dotnet build --no-restore -c Release OneRender.slnx
+      - name: Test
+        run: dotnet test --no-build -c Release --solution OneRender.slnx
+
+  aot-arm64:
+    name: NativeAOT smoke (linux-arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Artifacts directory
+        run: echo "ONERENDER_ARTIFACTS=$RUNNER_TEMP/artifacts" >> "$GITHUB_ENV"
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          global-json-file: global.json
+      - name: Native AOT toolchain
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang zlib1g-dev
+      - name: Publish the AOT smoke app (trim and AOT warnings are errors)
+        run: dotnet publish tests/OneRender.AotSmoke -c Release -r linux-arm64 -o "$RUNNER_TEMP/smoke" -warnaserror
+      - name: Run it
+        run: '"$RUNNER_TEMP/smoke/OneRender.AotSmoke"'
