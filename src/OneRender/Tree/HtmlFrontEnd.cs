@@ -20,6 +20,7 @@ public sealed partial class HtmlFrontEnd
     private readonly ReferenceTable _ownRefs = new();
     private GeneratedContent? _gc;
     private bool _gcConfigured;
+    private bool _running;
     private DocumentStyles? _styles;
 
     /// <summary>
@@ -79,6 +80,8 @@ public sealed partial class HtmlFrontEnd
         _tableBorder.Clear();
         _styles = styles;
         _gcConfigured = false;
+        _running = GeneratedContent.MentionsRunning(styles);
+        References?.Running.Clear();
         if (References is not null || GeneratedContent.Mentions(styles))
         {
             Generated();
@@ -323,6 +326,16 @@ public sealed partial class HtmlFrontEnd
         ControlKind control = Classify(element);
         _noDescend = control is ControlKind.SelectMenu or ControlKind.Progress or ControlKind.Meter or ControlKind.TextArea;
         _tree.ReplaceStyle(idx, AdjustControlStyle(element, SplitFieldset(element, idx, _tree.StyleOf(idx)), parentIdx < 0 ? default : _tree.StyleOf(parentIdx)));
+        if (_running && element.Namespace == ElementNamespace.Html && GeneratedContent.RunningName(cs) is { } runningName)
+        {
+            // GCPM 3 section 3.1: a running element is taken out of the flow; page-margin boxes show it through element().
+            StyleTable runningTable = _tree.Styles;
+            ComputedValues rv = runningTable[_tree.StyleOf(idx)];
+            rv.Display = DisplayType.None;
+            _tree.ReplaceStyle(idx, runningTable.Derive(_tree.StyleOf(idx), in rv));
+            References?.Running.Add(new RunningEvent(element, runningName));
+        }
+
         if (_gcConfigured && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone)
         {
             _gc!.Enter(cs, element, depth, false);

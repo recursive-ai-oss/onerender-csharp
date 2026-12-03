@@ -7,6 +7,9 @@ namespace OneRender.Tree;
 /// <summary>An assignment made by <c>string-set</c> on an element (GCPM 3 §2.1).</summary>
 internal readonly record struct StringSetEvent(Node Element, string Name, string Value);
 
+/// <summary>A running element: an element whose <c>position</c> is <c>running(name)</c> (GCPM 3 §3.1), taken out of the flow.</summary>
+internal readonly record struct RunningEvent(Node Element, string Name);
+
 /// <summary>
 /// What generated content needs to know about other places in the document: the counters in scope at each element with an <c>id</c>,
 /// and (once the document is paginated) the page each such element starts on. Built by one pass and read by the next, because a
@@ -36,8 +39,14 @@ internal sealed class ReferenceTable
     /// <summary>The number of pages of the previous pass, for <c>counter(pages)</c>; 0 until known.</summary>
     public int Pages { get; set; }
 
+    /// <summary>The 1-based page number <c>counter(page)</c> reads, for a page-margin layer; 0 in ordinary content, where it reads 0.</summary>
+    public int PageNumber { get; set; }
+
     /// <summary>The <c>string-set</c> assignments of the last build, in document order.</summary>
     public List<StringSetEvent> StringSets { get; } = [];
+
+    /// <summary>The running elements of the last build, in document order.</summary>
+    public List<RunningEvent> Running { get; } = [];
 
     /// <summary>Set when an evaluation needed a page number that is not known yet.</summary>
     public bool NeedsPages { get; set; }
@@ -82,6 +91,40 @@ internal sealed class GeneratedContent
 
     /// <summary>Whether some content depends on page numbers.</summary>
     public bool UsesPageReferences { get; private set; }
+
+    /// <summary>Whether the author sheets mention <c>running(</c>, so elements must be checked for <c>position: running()</c>.</summary>
+    public static bool MentionsRunning(DocumentStyles styles)
+    {
+        IReadOnlyList<StyleSheetInfo> sheets = styles.Sheets;
+        for (int i = 0; i < sheets.Count; i++)
+        {
+            if (sheets[i].Origin == StyleOrigin.Author && sheets[i].Sheet.Text.Contains("running(", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The name of <c>position: running(name)</c> on a style, or null when the position is anything else.</summary>
+    public static string? RunningName(ComputedStyle cs)
+    {
+        StyleValue? v = cs.GetValue("position");
+        if (v is null || v.IsInitial)
+        {
+            return null;
+        }
+
+        string t = v.Text.Trim();
+        if (!t.StartsWith("running(", StringComparison.OrdinalIgnoreCase) || !t.EndsWith(')'))
+        {
+            return null;
+        }
+
+        string name = t[8..^1].Trim();
+        return name.Length is > 0 and <= 256 && name.IndexOfAny([' ', ',', '(', ')']) < 0 ? name : null;
+    }
 
     /// <summary>Whether the author sheets mention a feature that needs work on every element (counters, string-set, targets).</summary>
     public static bool Mentions(DocumentStyles styles)
@@ -600,7 +643,7 @@ internal sealed class GeneratedContent
                 if (ContentList.IsPageCounter(it.A))
                 {
                     // The page a box lands on is only known after pagination; counter(pages) is the previous pass's count.
-                    CounterStyles.Append(_sb, it.A.Equals("pages", StringComparison.OrdinalIgnoreCase) ? _refs.Pages : 0, it.B);
+                    CounterStyles.Append(_sb, it.A.Equals("pages", StringComparison.OrdinalIgnoreCase) ? _refs.Pages : _refs.PageNumber, it.B);
                     break;
                 }
 

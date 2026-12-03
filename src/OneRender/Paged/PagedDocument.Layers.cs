@@ -52,6 +52,7 @@ public sealed partial class PagedDocument
         // The boxes' text for this page.
         var texts = new string?[16];
         var key = new StringBuilder();
+        _usedRunning = false;
         if (!_styleIds.TryGetValue(style, out int sid))
         {
             sid = _styleIds.Count;
@@ -73,13 +74,19 @@ public sealed partial class PagedDocument
             }
         }
 
+        if (_usedRunning)
+        {
+            // Running elements show the page counters of their page through the layer's own counters.
+            key.Append('\u0003').Append(index.ToString(CultureInfo.InvariantCulture));
+        }
+
         string cacheKey = key.ToString();
         if (_layerCache.TryGetValue(cacheKey, out DisplayList? cached))
         {
             return cached;
         }
 
-        DisplayList list = RenderLayer(style, texts, cancellationToken);
+        DisplayList list = RenderLayer(style, texts, index, cancellationToken);
         if (_layerCache.Count >= MaxLayerCache)
         {
             _layerCache.Clear();
@@ -89,6 +96,9 @@ public sealed partial class PagedDocument
         return list;
     }
 
+    private bool _usedRunning;
+
+    // The content of a margin box as markup: text is escaped, and element() inserts the markup of a running element.
     private string EvaluateMarginContent(string raw, int pageIndex)
     {
         if (!_contentCache.TryGetValue(raw, out ContentList? cv))
@@ -111,7 +121,7 @@ public sealed partial class PagedDocument
             switch (it.Kind)
             {
                 case GeneratedItemKind.Text:
-                    sb.Append(it.A);
+                    sb.Append(Escape(it.A));
                     break;
                 case GeneratedItemKind.Counter:
                     if (it.A.Equals("page", StringComparison.OrdinalIgnoreCase))
@@ -125,7 +135,11 @@ public sealed partial class PagedDocument
 
                     break;
                 case GeneratedItemKind.StringRef:
-                    sb.Append(LookupString(it.A, it.B, pageIndex));
+                    sb.Append(Escape(Lookup(_strings, it.A, it.B, pageIndex)));
+                    break;
+                case GeneratedItemKind.ElementRef:
+                    _usedRunning = true;
+                    sb.Append(Lookup(_running, it.A, it.B, pageIndex));
                     break;
                 case GeneratedItemKind.OpenQuote:
                     sb.Append('\u201C');
@@ -142,10 +156,10 @@ public sealed partial class PagedDocument
         return sb.ToString();
     }
 
-    // GCPM 3 §2.2: the value string(name, keyword) takes on a page.
-    private string LookupString(string name, string keyword, int page)
+    // GCPM 3 §2.2 and §3.2: the value string(name, keyword) or element(name, keyword) takes on a page.
+    private static string Lookup(Dictionary<string, List<StringEntry>> entries, string name, string keyword, int page)
     {
-        if (!_strings.TryGetValue(name, out List<StringEntry>? list))
+        if (!entries.TryGetValue(name, out List<StringEntry>? list))
         {
             return string.Empty;
         }
@@ -188,13 +202,13 @@ public sealed partial class PagedDocument
         }
     }
 
-    private DisplayList RenderLayer(PageStyle style, string?[] texts, CancellationToken ct)
+    private DisplayList RenderLayer(PageStyle style, string?[] texts, int pageIndex, CancellationToken ct)
     {
         PageGeometry g = style.Geometry;
-        RectF[] rects = ComputeBoxRects(style, texts, ct);
-        string prelude = Prelude(style);
+        RectF[] rects = ComputeBoxRects(style, texts, pageIndex, ct);
+        string prelude = Prelude(style, pageIndex);
         var sb = new StringBuilder(prelude);
-        sb.Append("<div class=\"pg\">");
+        sb.Append("<div class=\"orpg\">");
         for (int b = 0; b < 16; b++)
         {
             if (texts[b] is null || rects[b].IsEmpty)
@@ -204,14 +218,14 @@ public sealed partial class PagedDocument
 
             MarginBoxStyle mb = style.Boxes[b]!;
             string vertical = (mb.VerticalAlign ?? DefaultVerticalAlign[b]) switch { "top" => "flex-start", "bottom" => "flex-end", _ => "center" };
-            sb.Append("<div class=\"mb\" style=\"left:").Append(Px(rects[b].X)).Append(";top:").Append(Px(rects[b].Y))
+            sb.Append("<div class=\"ormb\" style=\"left:").Append(Px(rects[b].X)).Append(";top:").Append(Px(rects[b].Y))
                 .Append(";width:").Append(Px(rects[b].Width)).Append(";height:").Append(Px(rects[b].Height))
                 .Append(";justify-content:").Append(vertical).Append(";text-align:").Append(DefaultTextAlign[b]).Append(';')
-                .Append(Attr(mb.Css)).Append("\"><div>").Append(Escape(texts[b]!)).Append("</div></div>");
+                .Append(Attr(mb.Css)).Append("\"><div>").Append(texts[b]!).Append("</div></div>");
         }
 
         sb.Append("</div></body></html>");
-        HtmlPage page = HtmlPage.Create(sb.ToString(), LayerOptions(g.Width, g.Height), ct);
+        HtmlPage page = HtmlPage.CreateForLayer(sb.ToString(), LayerOptions(g.Width, g.Height), pageIndex + 1, _pages.Length, ct);
         var list = new DisplayList();
         new Painter().Paint(page.Fragments, list, new PaintOptions(g.Width, g.Height) { Scroll = page.Scroll, Images = _options.Images, Fonts = _options.Fonts, DevicePixelRatio = 1, BaseUrl = _options.BaseUrl }, ct);
         return list;
@@ -231,16 +245,17 @@ public sealed partial class PagedDocument
     };
 
     // The shared head of a layer document: the web fonts of the content, the root's text properties, and the page context's own.
-    private string Prelude(PageStyle style)
+    private string Prelude(PageStyle style, int pageIndex)
     {
         var sb = new StringBuilder("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>");
         sb.Append(_fontFaceCss);
+        sb.Append(_authorCss);
         sb.Append("html,body{margin:0;padding:0;background:transparent}");
-        sb.Append(".pg{position:relative;overflow:hidden;box-sizing:border-box;width:").Append(Px(style.Geometry.Width)).Append(";height:").Append(Px(style.Geometry.Height)).Append(';');
+        sb.Append(".orpg{margin:0;padding:0;border:0;position:relative;overflow:hidden;box-sizing:border-box;width:").Append(Px(style.Geometry.Width)).Append(";height:").Append(Px(style.Geometry.Height)).Append(';');
         sb.Append(_rootCss);
 
         sb.Append(Attr(style.Css));
-        sb.Append("}.mb{position:absolute;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden}</style></head><body>");
+        sb.Append("}.ormb{margin:0;padding:0;border:0;position:absolute;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden}</style></head><body>");
         return sb.ToString();
     }
 
@@ -255,7 +270,7 @@ public sealed partial class PagedDocument
 
     // ---- CSS Paged Media 3 §4.2 and §5.3: where the margin boxes go and how big they are ----
 
-    private RectF[] ComputeBoxRects(PageStyle style, string?[] texts, CancellationToken ct)
+    private RectF[] ComputeBoxRects(PageStyle style, string?[] texts, int pageIndex, CancellationToken ct)
     {
         PageGeometry g = style.Geometry;
         var rects = new RectF[16];
@@ -300,7 +315,7 @@ public sealed partial class PagedDocument
                 cross[s] = sides[s].Fixed;
             }
 
-            Measure(style, texts, slots, cross, measured, ct);
+            Measure(style, texts, pageIndex, slots, cross, measured, ct);
         }
 
         for (int s = 0; s < 4; s++)
@@ -350,10 +365,10 @@ public sealed partial class PagedDocument
 
     // Max-content extent of each auto-sized box in a probe document: widths of top and bottom boxes at max-content, heights of side
     // boxes when wrapped to the margin's width.
-    private void Measure(PageStyle style, string?[] texts, int[][] slots, double[] crossSizes, double[][] measured, CancellationToken ct)
+    private void Measure(PageStyle style, string?[] texts, int pageIndex, int[][] slots, double[] crossSizes, double[][] measured, CancellationToken ct)
     {
-        var sb = new StringBuilder(Prelude(style));
-        sb.Append("<div class=\"pg\">");
+        var sb = new StringBuilder(Prelude(style, pageIndex));
+        sb.Append("<div class=\"orpg\">");
         for (int s = 0; s < 4; s++)
         {
             for (int k = 0; k < 3; k++)
@@ -367,13 +382,13 @@ public sealed partial class PagedDocument
                 MarginBoxStyle mb = style.Boxes[bi]!;
                 string size = s < 2 ? "width:max-content" : "width:" + Px(crossSizes[s]) + ";height:auto";
                 sb.Append("<div id=\"m").Append(bi.ToString(CultureInfo.InvariantCulture)).Append("\" style=\"position:absolute;left:0;top:0;box-sizing:border-box;").Append(size)
-                    .Append(";text-align:").Append(DefaultTextAlign[bi]).Append(';').Append(Attr(mb.Css)).Append("\">").Append(Escape(texts[bi]!)).Append("</div>");
+                    .Append(";text-align:").Append(DefaultTextAlign[bi]).Append(';').Append(Attr(mb.Css)).Append("\">").Append(texts[bi]!).Append("</div>");
             }
         }
 
         sb.Append("</div></body></html>");
         PageGeometry g = style.Geometry;
-        HtmlPage probe = HtmlPage.Create(sb.ToString(), LayerOptions(g.Width, g.Height), ct);
+        HtmlPage probe = HtmlPage.CreateForLayer(sb.ToString(), LayerOptions(g.Width, g.Height), pageIndex + 1, _pages.Length, ct);
         for (int s = 0; s < 4; s++)
         {
             for (int k = 0; k < 3; k++)
