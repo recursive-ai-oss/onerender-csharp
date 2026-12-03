@@ -211,6 +211,17 @@ public sealed partial class HtmlPage
         return CreateWithStyles(Document.Parse(html, null, cancellationToken), options, out styles, cancellationToken, incremental, animate, startTime);
     }
 
+    // A page-margin layer: counter(page) and counter(pages) inside the layer's content (running elements) read these numbers.
+    internal static HtmlPage CreateForLayer(string html, HtmlPageOptions options, int pageNumber, int pageCount, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(html);
+        ArgumentNullException.ThrowIfNull(options);
+        Document document = Document.Parse(html, null, cancellationToken);
+        DocumentStyles styles = CreateStyles(document, options, cancellationToken);
+        var refs = new ReferenceTable { Pages = pageCount, PageNumber = pageNumber };
+        return BuildFromStyles(document, styles, options, refs, cancellationToken);
+    }
+
     /// <summary>Cascades, builds the box tree and lays out a document the host has already parsed.</summary>
     /// <param name="document">The parsed document. The page keeps it and never changes it.</param>
     /// <param name="options">Viewport, fonts, resource hooks and layout.</param>

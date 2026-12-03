@@ -47,7 +47,10 @@ internal enum GeneratedItemKind : byte
     /// <summary><c>content(which)</c>: B is text, before, after or first-letter.</summary>
     ElementContent,
 
-    /// <summary>Something the engine does not draw (an image, <c>element()</c>); it contributes nothing.</summary>
+    /// <summary><c>element(name, keyword)</c> (GCPM 3 §3.2): A name, B keyword (first, start, last, first-except).</summary>
+    ElementRef,
+
+    /// <summary>Something the engine does not draw (an image); it contributes nothing.</summary>
     Unsupported,
 }
 
@@ -233,6 +236,8 @@ internal sealed class ContentList
 
             case "string":
                 return new GeneratedItem(GeneratedItemKind.StringRef, Arg(0), Arg(1).Length == 0 ? "first" : Arg(1).ToLowerInvariantAscii());
+            case "element":
+                return Arg(0).Length == 0 ? new GeneratedItem(GeneratedItemKind.Unsupported, name) : new GeneratedItem(GeneratedItemKind.ElementRef, Arg(0), Arg(1).Length == 0 ? "first" : Arg(1).ToLowerInvariantAscii());
             case "target-counter":
             {
                 (string link, bool isAttr) = LinkOf(Arg(0));

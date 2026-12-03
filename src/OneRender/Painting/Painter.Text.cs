@@ -156,6 +156,8 @@ public sealed partial class Painter
 
     private void DrawRun(ItemId id, in GlyphRun run, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, float blur, int firstGlyph = 0)
     {
+        // The list refuses a blur beyond its coordinate range; a blur that wide paints nothing visible anyway, so it is cut to the limit.
+        blur = Math.Min(blur, 1e6f);
         _list.DrawGlyphRun(
             id,
             run.Face,

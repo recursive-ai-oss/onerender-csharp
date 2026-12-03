@@ -80,6 +80,8 @@ public sealed partial class PagedDocument
     private readonly List<PageDestination> _destinations = [];
     private readonly List<Diagnostic> _diagnostics = [];
     private readonly Dictionary<string, List<StringEntry>> _strings = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<StringEntry>> _running = new(StringComparer.Ordinal);
+    private string _authorCss = string.Empty;
     private readonly Dictionary<string, ContentList> _contentCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DisplayList> _layerCache = new(StringComparer.Ordinal);
     private readonly Dictionary<PageStyle, int> _styleIds = new(ReferenceEqualityComparer.Instance);
@@ -106,6 +108,20 @@ public sealed partial class PagedDocument
         _contentWidth = contentWidth;
         _fontFaceCss = CollectFontFaces(styles);
         _rootCss = RootCss(content, styles);
+        if (GeneratedContent.MentionsRunning(styles))
+        {
+            // Running elements are laid out in the page layers, which need the sheets that style them.
+            var css = new StringBuilder();
+            foreach (StyleSheetInfo info in styles.Sheets)
+            {
+                if (info.Origin == StyleOrigin.Author && css.Length < (1 << 20))
+                {
+                    css.Append(info.Sheet.Text).Append('\n');
+                }
+            }
+
+            _authorCss = css.ToString().Replace("</", "<\\/", StringComparison.Ordinal);
+        }
     }
 
     // The root's text properties, which the margin boxes inherit; read once so the cascade does not have to stay in memory.
@@ -336,7 +352,56 @@ public sealed partial class PagedDocument
             list.Add(new StringEntry { Page = p, AtTop = r.Y < 1, Value = e.Value });
         }
 
+        CollectRunning(refs, stride, ct);
         CollectDestinations(stride, ct);
+    }
+
+    // GCPM 3 section 3.2: each running element is assigned to the page where it would have appeared in the flow. It generates no box, so
+    // that is the page (and whether the top) of the next box that follows it in document order, or the last page when none does.
+    private void CollectRunning(ReferenceTable refs, double stride, CancellationToken ct)
+    {
+        if (refs.Running.Count == 0)
+        {
+            return;
+        }
+
+        foreach (RunningEvent e in refs.Running)
+        {
+            ct.ThrowIfCancellationRequested();
+            int page = _pages.Length - 1;
+            bool atTop = false;
+            Node n = e.Element;
+            for (int step = 0; step < 20_000; step++)
+            {
+                n = n.NextInDocumentOrder(default);
+                if (n.IsNull)
+                {
+                    break;
+                }
+
+                if (n.IsElement && !e.Element.Contains(n) && Content.Fragments.TryGetFirstBorderBox(n, out Rect r))
+                {
+                    page = Math.Clamp((int)Math.Floor((r.X + 0.5) / stride), 0, _pages.Length - 1);
+                    atTop = r.Y < 1;
+                    break;
+                }
+            }
+
+            string? markup = RunningMarkup.Serialize(e.Element);
+            if (markup is null)
+            {
+                _diagnostics.Add(new Diagnostic(DiagnosticKind.LimitExceeded, "running element '" + e.Name + "' has more than " + RunningMarkup.MaxNodes + " nodes or is too large; it is not used"));
+                continue;
+            }
+
+            if (!_running.TryGetValue(e.Name, out List<StringEntry>? list))
+            {
+                list = [];
+                _running[e.Name] = list;
+            }
+
+            list.Add(new StringEntry { Page = page, AtTop = atTop, Value = markup });
+        }
     }
 
     // Elements that "#id" links point to, with the page and offset where each starts.
