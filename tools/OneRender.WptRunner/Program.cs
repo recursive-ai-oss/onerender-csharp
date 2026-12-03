@@ -162,11 +162,16 @@ internal sealed class ChromeAdapter : IPagedReftestRenderer
 internal static partial class Program
 {
     private const string Usage = """
-        usage: OneRender.WptRunner run --wpt <checkout> --renderer onerender|chrome [options]
+        usage: OneRender.WptRunner run --wpt <checkout> --renderer onerender|chrome|images [options]
+        OneRender.WptRunner list --wpt <checkout> [--module <ids>] [--screen-only]
 
           --wpt <dir>         WPT checkout (fetch-wpt.sh prints it); its folder name is the commit, or pass --commit
           --commit <sha>      commit to record when the folder is not named after it
-          --renderer <name>   onerender (the engine, through the image seam) or chrome (calibration)
+          --renderer <name>   onerender (the engine, through the image seam), chrome (calibration), or images (judge another
+                              renderer's PNGs read from --images; see docs/wpt-results.md)
+          --images <dir>      images: the directory holding <wpt-path>.png for every document (and .err files for failures)
+          --name <name>       images: the renderer name recorded in the results (default images)
+          --renderer-version <text>  the version text recorded in the results (default: the renderer's own)
           --chrome <path>     chrome executable (default: $ONERENDER_CACHE/chrome/<pinned>/chrome-linux64/chrome)
           --fonts <dir>       restrict Chrome to the fonts in this directory
           --modules <file>    module list (default tools/wpt/modules.json)
@@ -174,22 +179,26 @@ internal static partial class Program
           --filter <text>     only tests whose path contains the text
           --test <path>       run one WPT-relative test path (repeatable); prints the verdict
           --sample <n>        run at most about n tests per module, taking every Nth in path order
+          --timeout <sec>     fail a test with "error: timeout" when judging it (rendering all its documents) takes longer (default: no limit)
           --parallel <n>      concurrent tests (default 8 for onerender, 6 for chrome)
           --dump <dir>        save every rendered image as a PNG (for --test runs)
           --out <dir>         write results to <dir>/<commit>/<renderer>/
+
+        list prints, one WPT-relative path per line, every file a renderer must produce an image for: each runnable test of the
+        modules and every reference reachable from it. --screen-only leaves out print reftests and what only they need.
         """;
 
     private static int Main(string[] args)
     {
         try
         {
-            if (args.Length == 0 || args[0] != "run")
+            if (args.Length == 0 || args[0] is not ("run" or "list"))
             {
                 Console.Error.WriteLine(Usage);
                 return 2;
             }
 
-            return Run(ParseOptions(args));
+            return args[0] == "list" ? List(ParseOptions(args)) : Run(ParseOptions(args));
         }
         catch (ArgumentException ex)
         {
@@ -204,6 +213,12 @@ internal static partial class Program
         var o = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         for (int i = 1; i < args.Length; i++)
         {
+            if (args[i] == "--screen-only")
+            {
+                o["screen-only"] = ["1"];
+                continue;
+            }
+
             if (!args[i].StartsWith("--", StringComparison.Ordinal) || i + 1 >= args.Length)
             {
                 throw new ArgumentException("bad argument: " + args[i]);
@@ -226,14 +241,78 @@ internal static partial class Program
 
     private static string? Opt(Dictionary<string, List<string>> o, string key) => o.TryGetValue(key, out var l) ? l[^1] : null;
 
+    // A test that overruns is recorded as a failure; its thread is abandoned (the process ends when the run does).
+    private static Verdict RunWithTimeout(ReftestEvaluator evaluator, string test, int seconds)
+    {
+        Task<Verdict> task = Task.Factory.StartNew(() => evaluator.Run(test), TaskCreationOptions.LongRunning);
+        return task.Wait(TimeSpan.FromSeconds(seconds))
+            ? task.Result
+            : new Verdict(Outcome.Fail, "error: timeout after " + seconds.ToString(CultureInfo.InvariantCulture) + " s");
+    }
+
+    private static int List(Dictionary<string, List<string>> o)
+    {
+        string wpt = Opt(o, "wpt") ?? throw new ArgumentException("--wpt is required");
+        var store = new ReftestStore(wpt);
+        List<ModuleDef> all = ReftestStore.LoadModules(Opt(o, "modules") ?? "tools/wpt/modules.json");
+        var wanted = o.TryGetValue("module", out var ml)
+            ? ml.SelectMany(m => m.Split(',', StringSplitOptions.RemoveEmptyEntries)).ToHashSet(StringComparer.Ordinal)
+            : null;
+        bool screenOnly = o.ContainsKey("screen-only");
+
+        // Print reftests count as runnable here: the question is which files a renderer has to draw, not which it can.
+        var evaluator = new ReftestEvaluator(store, new ImageDirectoryRenderer(string.Empty));
+        var files = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (ModuleDef m in all)
+        {
+            if (wanted is not null && !wanted.Contains(m.Id))
+            {
+                continue;
+            }
+
+            foreach (string test in store.Discover(m))
+            {
+                if (evaluator.SkipReason(test) is not null || (screenOnly && ReftestEvaluator.IsPrint(test)))
+                {
+                    continue;
+                }
+
+                var queue = new Queue<string>();
+                queue.Enqueue(test);
+                while (queue.Count > 0)
+                {
+                    string p = queue.Dequeue();
+                    if (!files.Add(p))
+                    {
+                        continue;
+                    }
+
+                    foreach (ReferenceLink l in store.Get(p)!.References)
+                    {
+                        queue.Enqueue(l.Path);
+                    }
+                }
+            }
+        }
+
+        foreach (string f in files)
+        {
+            Console.WriteLine(f);
+        }
+
+        return 0;
+    }
+
     private static int Run(Dictionary<string, List<string>> o)
     {
         string wpt = Opt(o, "wpt") ?? throw new ArgumentException("--wpt is required");
         string renderer = Opt(o, "renderer") ?? throw new ArgumentException("--renderer is required");
-        if (renderer is not ("onerender" or "chrome"))
+        if (renderer is not ("onerender" or "chrome" or "images"))
         {
-            throw new ArgumentException("--renderer must be onerender or chrome");
+            throw new ArgumentException("--renderer must be onerender, chrome or images");
         }
+
+        string name = renderer == "images" ? Opt(o, "name") ?? "images" : renderer;
 
         string commit = Opt(o, "commit") ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(wpt)));
         if (!ShaRegex().IsMatch(commit))
@@ -255,6 +334,7 @@ internal static partial class Program
         int sample = int.Parse(Opt(o, "sample") ?? "0", CultureInfo.InvariantCulture);
         int parallel = int.Parse(Opt(o, "parallel") ?? (renderer == "chrome" ? "6" : "8"), CultureInfo.InvariantCulture);
         string? filter = Opt(o, "filter");
+        int timeoutSeconds = int.Parse(Opt(o, "timeout") ?? "0", CultureInfo.InvariantCulture);
         string? outRoot = Opt(o, "out");
 
         StaticFileServer? server = null;
@@ -274,11 +354,17 @@ internal static partial class Program
                 rendererVersion = chrome.Version;
                 impl = new ChromeAdapter(chrome, server.BaseUri);
             }
+            else if (renderer == "images")
+            {
+                impl = new ImageDirectoryRenderer(Opt(o, "images") ?? throw new ArgumentException("--images is required"));
+                rendererVersion = "external";
+            }
             else
             {
                 impl = new EngineRenderer(store);
             }
 
+            rendererVersion = Opt(o, "renderer-version") ?? rendererVersion;
             string? dump = Opt(o, "dump");
             if (dump is not null)
             {
@@ -286,7 +372,7 @@ internal static partial class Program
             }
 
             var evaluator = new ReftestEvaluator(store, impl);
-            string? outDir = outRoot is null ? null : Path.Combine(outRoot, commit, renderer);
+            string? outDir = outRoot is null ? null : Path.Combine(outRoot, commit, name);
 
             if (o.TryGetValue("test", out List<string>? single))
             {
@@ -320,7 +406,7 @@ internal static partial class Program
                 Parallel.ForEach(
                     tests,
                     new ParallelOptions { MaxDegreeOfParallelism = parallel },
-                    t => verdicts[t] = evaluator.Run(t));
+                    t => verdicts[t] = timeoutSeconds > 0 ? RunWithTimeout(evaluator, t, timeoutSeconds) : evaluator.Run(t));
 
                 var result = new ModuleResult
                 {
@@ -334,7 +420,7 @@ internal static partial class Program
                     $"{m.Id,-18} total {c.Total,6} pass {c.Pass,6} fail {c.Fail,6} blank {c.Blank,6} skipped {c.Skipped,6} rate {ResultsWriter.Rate(c)}  ({sw.Elapsed.TotalSeconds:0.0}s)");
                 if (outDir is not null)
                 {
-                    ResultsWriter.WriteModule(outDir, commit, renderer, rendererVersion, result);
+                    ResultsWriter.WriteModule(outDir, commit, name, rendererVersion, result);
                 }
             }
 

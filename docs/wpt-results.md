@@ -24,6 +24,19 @@ A file whose name ends in `-print` right before the extension and any `.tentativ
 
 `ONERENDER_WPT_TRACE=1` writes the stack of a rendering error to stderr.
 
+## Judging another renderer
+
+The comparator can judge any renderer whose output is a set of PNG files, so two renderers are compared by the same rules:
+
+```
+dotnet run --project tools/OneRender.WptRunner -- list --wpt <checkout> [--module <ids>] [--screen-only] > files.txt
+# the renderer draws every file in files.txt at 800x600 and writes <wpt-path>.png under a directory;
+# on failure it writes <wpt-path>.err holding the reason instead
+dotnet run --project tools/OneRender.WptRunner -- run --wpt <checkout> --renderer images --images <dir> --name <name> --renderer-version <text> --out <results>
+```
+
+`list` prints every runnable test and every reference reachable from it, one WPT-relative path per line; `--screen-only` leaves out print reftests. The `images` renderer applies the same match and mismatch rules, chains, fuzzy allowances and blank rule as the others; transparent pixels count as white. Pages of a print reftest are read from `<wpt-path>.p1.png`, `.p2.png`, and so on; a renderer that does not paginate leaves them out and the test fails with the reason from its `.err` file or "no pages". A missing image fails with "no image". The results go to `<results>/<commit>/<name>/` in the format below, with `<name>` as the renderer name.
+
 ## Outcomes
 
 | Outcome | Meaning |
