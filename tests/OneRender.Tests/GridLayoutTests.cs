@@ -184,6 +184,48 @@ public class GridLayoutTests
         Is(fixedFill, "b", 110, 0, 100, 5);
     }
 
+    // A repeat's track minimum written as min()/max()/clamp()/calc() or a percentage resolves against the container's content
+    // box when the repeats are counted (Grid 2 §7.2.3.2, Values 4 §10.1); it used to count as zero, one track per item.
+    [Theory]
+    [InlineData("minmax(300px,1fr)", 2)]
+    [InlineData("minmax(min(300px,100%),1fr)", 2)]
+    [InlineData("minmax(max(200px,20%),1fr)", 3)]
+    [InlineData("minmax(calc(100px + 100px),1fr)", 3)]
+    [InlineData("minmax(clamp(100px,50%,250px),1fr)", 2)]
+    [InlineData("minmax(20%,1fr)", 4)]
+    [InlineData("min(300px,100%)", 2)]
+    [InlineData("minmax(min(300px,100%),300px)", 2)]
+    public void AutoFillCountsTracksWithAMathFunctionMinimumAgainstTheContainer(string track, int columns)
+    {
+        // 680px container, 8px gap, 8 items: n tracks need n*min + (n-1)*8.
+        Lay l = Run(IdItems(8), "#g{display:grid;grid-template-columns:repeat(auto-fill," + track + ");gap:8px;width:680px}i{display:block;height:5px}");
+        Rect last = l["i7"];
+        Assert.Equal(Math.Ceiling(8.0 / columns) * 13 - 8, last.Y + 5, 3);
+        Assert.True(l["i0"].Right <= 680.0001);
+        Assert.True(l["i" + (columns - 1)].Right <= 680.0001);
+        Assert.True(l["i" + columns].X < 0.0001, "the next item starts the second row");
+    }
+
+    [Fact]
+    public void AutoFitWithAMathFunctionMinimumCollapsesEmptyTracks()
+    {
+        Lay l = Run(IdItems(2), "#g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:8px;width:680px}i{display:block;height:5px}");
+        // Two tracks fit; both are used, so they share the container.
+        Is(l, "i0", 0, 0, 336, 5);
+        Is(l, "i1", 344, 0, 336, 5);
+        Lay one = Run(IdItems(1), "#g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:8px;width:680px}i{display:block;height:5px}");
+        Is(one, "i0", 0, 0, 680, 5);
+    }
+
+    [Fact]
+    public void AutoFillRowsWithAMathFunctionMinimumCountAgainstTheDefiniteHeight()
+    {
+        // 100px tall, 30px minimum rows: three fit, so each 1fr row is a third of the height.
+        Lay l = Run(IdItems(2), "#g{display:grid;grid-template-rows:repeat(auto-fill,minmax(min(30px,100%),1fr));height:100px;width:100px}i{display:block}");
+        Is(l, "i0", 0, 0, 100, 100.0 / 3);
+        Is(l, "i1", 0, 100.0 / 3, 100, 100.0 / 3);
+    }
+
     // ---- track sizing (Grid 2 §12) ----
 
     [Fact]
@@ -365,6 +407,17 @@ public class GridLayoutTests
     }
 
     // ---- limits and allocation ----
+
+    private static string IdItems(int n)
+    {
+        var sb = new System.Text.StringBuilder("<div id=g>");
+        for (int i = 0; i < n; i++)
+        {
+            sb.Append("<i id=i").Append(i).Append("></i>");
+        }
+
+        return sb.Append("</div>").ToString();
+    }
 
     private static string Items(int n)
     {
