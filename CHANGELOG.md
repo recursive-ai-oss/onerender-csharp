@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-03
+
 ### Fixed
 
 - With `border-collapse: collapse`, a box that is not a table part (a bordered `inline-flex` pill after a table row, for example) could lose its left and right borders and its radii, and show the row border on its top and bottom instead. The table cells' collapsed borders (CSS 2.2 section 17.6.2) were remembered by fragment slot, and a slot freed by a discarded trial layout (flex items, page fragmentation) kept the cell's entry when a later box took it. A new fragment now starts with no collapsed borders.
@@ -268,6 +270,7 @@ First release. All packages share one version.
 - Container queries and `@scope` depend on OneHtml support that is not yet available.
 - WOFF2 fonts on browser WebAssembly need decoded bytes from the host (the platform has no Brotli).
 
+[1.6.1]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.1
 [1.6.0]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.0
 [1.5.0]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.5.0
 [1.4.0]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.4.0
