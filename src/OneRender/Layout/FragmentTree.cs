@@ -647,6 +647,7 @@ public sealed partial class FragmentTree
         }
 
         int i = _count++;
+        DropTableBorders(i);
         _kind[i] = (byte)kind;
         _srcOf[i] = -1;
         _traits[i] = 0;
