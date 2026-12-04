@@ -171,6 +171,13 @@ public sealed partial class Painter
             }
 
             p = _tree.ParentOf(p);
+            if (p >= 0 && (FragmentKind)_tree.KindOf(p) == FragmentKind.Box
+                && _boxes.Make(_tree.BoxOf(p)).Context is FormattingContext.Flex or FormattingContext.Grid)
+            {
+                // CSS Flexbox 1 §4 / Grid 2 §6: text wrapped in an anonymous flex or grid item has an item of its own, and
+                // text-overflow is not inherited, so the item uses the initial value (clip); the container's value has no effect.
+                return;
+            }
         }
 
         if (p < 0)

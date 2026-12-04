@@ -20,10 +20,12 @@ public class MulticolPaintTests
         return (img.Pixels[o], img.Pixels[o + 1], img.Pixels[o + 2]);
     }
 
-    private static readonly (byte, byte, byte) Red = (255, 0, 0);
-    private static readonly (byte, byte, byte) Green = (0, 128, 0);
-    private static readonly (byte, byte, byte) Blue = (0, 0, 255);
-    private static readonly (byte, byte, byte) White = (255, 255, 255);
+    // Properties, not static readonly fields: a static readonly tuple read inside a loop in the first test to run in the
+    // process compared as (0, 0, 0) under the optimizing JIT, which made the nested-column-rule search below miss a green pixel.
+    private static (byte, byte, byte) Red => (255, 0, 0);
+    private static (byte, byte, byte) Green => (0, 128, 0);
+    private static (byte, byte, byte) Blue => (0, 0, 255);
+    private static (byte, byte, byte) White => (255, 255, 255);
 
     [Fact]
     public void ColumnRuleIsDrawnInTheMiddleOfTheGap()

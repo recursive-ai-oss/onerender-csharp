@@ -86,6 +86,17 @@ public class TextOverflowTests
     }
 
     [Fact]
+    public void TextOverflowOnAFlexOrGridContainerDoesNotReachItsItems()
+    {
+        // The container is not a block container, and an item (anonymous or not) does not inherit text-overflow.
+        foreach (string display in new[] { "display:flex", "display:grid" })
+        {
+            Assert.Equal(Long, Joined(Runs(Paint(Open(Page(display, Long))))));
+            Assert.Equal(Long, Joined(Runs(Paint(Open(Page(display, "<div>" + Long + "</div>"))))));
+        }
+    }
+
+    [Fact]
     public void AStringReplacesTheEllipsis()
     {
         var runs = Runs(Paint(Open(Page("text-overflow:'[..]'", Long))));
