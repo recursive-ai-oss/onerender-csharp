@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!-- Records what Chrome does when a label is activated: the order of focus and click events, which control ends up focused, whether a
+     checkbox toggles once, and what a disabled control, a canceled click and a click on a control inside its label do.
+     Run: chrome --headless=new --dump-dom file://.../label-probe.html ; the answer is in <pre id=out>. -->
+<body>
+<div id=host></div>
+<script>
+var out = [];
+function run(name, html, act, cancelLabel) {
+  var host = document.getElementById('host');
+  host.innerHTML = html;
+  document.activeElement && document.activeElement.blur();
+  var log = [];
+  var l = host.querySelector('label'), c = host.querySelector('#c');
+  ['focus', 'blur', 'click', 'change'].forEach(function (t) {
+    c.addEventListener(t, function () { log.push(t + (t === 'click' ? ':' + (document.activeElement && document.activeElement.id) : '')); });
+  });
+  if (cancelLabel) l.addEventListener('click', function (e) { e.preventDefault(); });
+  (act === 'control' ? c : l).click();
+  var fv = false;
+  try { fv = c.matches(':focus-visible'); } catch (e) {}
+  out.push(name + ' => focused=' + (document.activeElement && document.activeElement.id) + ' checked=' + c.checked + ' focusVisible=' + fv + ' log=' + log.join(','));
+}
+run('for+text', '<label for=c>L</label><input id=c>');
+run('implicit+text', '<label>L <input id=c></label>');
+run('checkbox', '<label for=c>L</label><input id=c type=checkbox>');
+run('radio', '<label for=c>L</label><input id=c type=radio>');
+run('select', '<label for=c>L</label><select id=c><option>a</option></select>');
+run('textarea', '<label for=c>L</label><textarea id=c></textarea>');
+run('button', '<label for=c>L</label><button id=c>b</button>');
+run('disabled', '<label for=c>L</label><input id=c type=checkbox disabled>');
+run('canceled', '<label for=c>L</label><input id=c type=checkbox>', 'label', true);
+run('control-in-implicit-label', '<label>L <input id=c type=checkbox></label>', 'control');
+var pre = document.createElement('pre'); pre.id = 'out'; pre.textContent = out.join('\n'); document.body.appendChild(pre);
+</script>
+</body>

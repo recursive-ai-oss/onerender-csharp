@@ -10,6 +10,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A scroll container that was a flex item (a list inside a flex column, for example) could be laid out without the gutter of its vertical scrollbar while it still had the bar: its rows ran the full width and were drawn under the bar. The trial layout flex makes to measure an item recorded that the content needed no bar and cleared the bar the real layout had found, so the real layout ran without room for it (and a list with an explicit width, as a flex item, grew by the bar instead of keeping its width). A trial layout no longer decides which bars a box has. An edited page (rows added or removed, so a bar appears or goes) now equals a fresh page, bars and gutters included.
 - `text-overflow` set on a flex or grid container no longer puts an ellipsis on text in its anonymous items. The container is not a block container and the property is not inherited, so those items clip (CSS Overflow 3 §3).
 
+- Activating a `<label>` (pointer press and release, `for=` or a control inside it) clicked the labeled control but left focus where it was, so `<label for=f>Branch</label><input id=f>` never focused the field. The labeled control is now focused first when it is focusable (HTML section 4.10.4; focusing steps in section 6.6.3), then clicked once, so a checkbox or radio still toggles once. A disabled control gets neither focus nor click, and a label click a listener cancels does neither.
+
 ## [1.6.2] - 2026-12-03
 
 ### Fixed
