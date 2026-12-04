@@ -331,6 +331,71 @@ public class FormControlTests
         Assert.True(p.IsChecked(Ix.Id(p, "d")));
     }
 
+    // HTML §4.10.4 / §6.6.3: activating a label focuses the labeled control and clicks it once.
+    [Theory]
+    [InlineData("<label id=l for=c>Branch</label><input id=c>")]
+    [InlineData("<label id=l>Branch <input id=c></label>")]
+    [InlineData("<label id=l for=c>Branch</label><textarea id=c></textarea>")]
+    [InlineData("<label id=l for=c>Branch</label><select id=c><option>a</option></select>")]
+    [InlineData("<label id=l for=c>Branch</label><button id=c>go</button>")]
+    [InlineData("<label id=l for=c>Branch</label><input id=c type=checkbox>")]
+    [InlineData("<label id=l for=c>Branch</label><input id=c type=radio>")]
+    public void ClickingALabelFocusesItsControl(string body)
+    {
+        InteractivePage p = Page(body);
+        Click(p, "l");
+        Assert.Equal("c", Ix.IdOf(p.FocusedElement));
+    }
+
+    [Fact]
+    public void ALabelClickTogglesACheckboxOnceAndFocusesItBeforeTheClick()
+    {
+        InteractivePage p = Page("<label id=l for=c>Branch</label><input id=c type=checkbox>");
+        var log = new List<string>();
+        Node c = Ix.Id(p, "c");
+        p.Events.AddEventListener(EventTarget.Of(c), "click", e => log.Add("click:" + Ix.IdOf(p.FocusedElement)));
+        p.Events.AddEventListener(EventTarget.Of(c), "change", e => log.Add("change"));
+        Click(p, "l");
+        Assert.True(p.IsChecked(c));
+        Assert.Equal(["click:c", "change"], log);
+    }
+
+    [Fact]
+    public void AClickOnAControlInsideItsLabelActivatesItOnce()
+    {
+        InteractivePage p = Page("<label id=l>Branch <input id=c></label>");
+        int clicks = 0;
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "c")), "click", e => clicks++);
+        Click(p, "c");
+        Assert.Equal(1, clicks);
+        Assert.Equal("c", Ix.IdOf(p.FocusedElement));
+    }
+
+    [Fact]
+    public void ALabelOfADisabledControlDoesNothing()
+    {
+        InteractivePage p = Page("<label id=l for=c>Branch</label><input id=c type=checkbox disabled>");
+        int clicks = 0;
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "c")), "click", e => clicks++);
+        Click(p, "l");
+        Assert.True(p.FocusedElement.IsNull);
+        Assert.Equal(0, clicks);
+        Assert.False(p.IsChecked(Ix.Id(p, "c")));
+    }
+
+    [Fact]
+    public void ACanceledLabelClickNeitherFocusesNorForwards()
+    {
+        InteractivePage p = Page("<label id=l for=c>Branch</label><input id=c type=checkbox>");
+        int clicks = 0;
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "l")), "click", e => e.PreventDefault());
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "c")), "click", e => clicks++);
+        Click(p, "l");
+        Assert.True(p.FocusedElement.IsNull);
+        Assert.Equal(0, clicks);
+        Assert.False(p.IsChecked(Ix.Id(p, "c")));
+    }
+
     [Fact]
     public void ADisabledControlIgnoresClicks()
     {

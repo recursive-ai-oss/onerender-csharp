@@ -557,8 +557,16 @@ public sealed partial class InteractivePage
         else if (FocusRules.IsHtml(activation, "label"))
         {
             Node control = LabeledControl(activation);
-            if (!control.IsNull && !IsInclusive(activation, target, control))
+            // HTML §4.10.4: a label's activation behavior is the labeled control's, and a disabled control has none. Browsers also
+            // focus a focusable control first (HTML §6.6.3 focusing steps), so a label click leaves the control focused.
+            if (!control.IsNull && !IsInclusive(activation, target, control) && !IsDisabledControl(control))
             {
+                if (FocusRules.IsFocusable(control, _page.Styled))
+                {
+                    outcome |= SetFocus(control, FocusReason.PointingDevice, scroll: false);
+                    control = Renode(control);
+                }
+
                 var inner = new PointerEvent("click", true, true);
                 DispatchClick(control, inner, ref outcome, ct);
             }
