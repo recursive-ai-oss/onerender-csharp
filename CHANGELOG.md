@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-04
+
 ### Fixed
 
 - With classic scrollbars, `clientWidth` and `clientHeight` of a scroll container ignored the bars: a 150 by 100 `overflow: auto` box with a 400 by 500 child reported 150 by 100 while its scroll range already counted the bars. They now leave out the bars and the gutter `scrollbar-gutter: stable` keeps (135 by 85 for two 15 px bars, 140 by 90 with `scrollbar-width: thin`), as in Chrome and CSSOM View section 6, and `scrollWidth` and `scrollHeight` are at least that size. Pages without scrollbars (`ScrollbarMode.Hidden`, print, PDF) are unchanged.
@@ -283,6 +285,7 @@ First release. All packages share one version.
 - Container queries and `@scope` depend on OneHtml support that is not yet available.
 - WOFF2 fonts on browser WebAssembly need decoded bytes from the host (the platform has no Brotli).
 
+[1.6.3]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.3
 [1.6.2]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.2
 [1.6.1]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.1
 [1.6.0]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.0
