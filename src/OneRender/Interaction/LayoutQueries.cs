@@ -216,7 +216,7 @@ public sealed class LayoutQueries
             return Round(ViewportWidth);
         }
 
-        return HasClientBox(element, out Fragment f) ? Round(Math.Max(0, f.BorderBox.Width - f.Border.Horizontal)) : 0;
+        return HasClientBox(element, out Fragment f) ? Round(ClientExtent(f, horizontal: true)) : 0;
     }
 
     /// <summary><see cref="ClientHeight(Node)"/> for a styled node (the viewport height for the root).</summary>
@@ -229,7 +229,7 @@ public sealed class LayoutQueries
             return Round(ViewportHeight);
         }
 
-        return HasClientBox(element, out Fragment f) ? Round(Math.Max(0, f.BorderBox.Height - f.Border.Vertical)) : 0;
+        return HasClientBox(element, out Fragment f) ? Round(ClientExtent(f, horizontal: false)) : 0;
     }
 
     /// <summary><c>offsetHeight</c>: the height of the border box in px, rounded; 0 without a box.</summary>
@@ -313,6 +313,21 @@ public sealed class LayoutQueries
         return !(box.Kind == BoxKind.Inline);
     }
 
+    // CSSOM View §6: clientWidth and clientHeight are the padding box less the scroll bars, which a classic bar takes from the padding box
+    // (CSS Overflow 3 §3), so a box that has bars, or keeps a gutter for them with `scrollbar-gutter`, reports what is left.
+    private double ClientExtent(Fragment f, bool horizontal)
+    {
+        double extent = horizontal ? f.BorderBox.Width - f.Border.Horizontal : f.BorderBox.Height - f.Border.Vertical;
+        Box box = f.Box;
+        if (ScrollbarBits.Applies(in box.Values))
+        {
+            ScrollbarBits.GuttersOf(_boxes, box.Index, in box.Values, out double left, out double right, out double bottom);
+            extent -= horizontal ? left + right : bottom;
+        }
+
+        return Math.Max(0, extent);
+    }
+
     /// <summary><c>clientTop</c>: the top border width, rounded; 0 for inline boxes and elements without a box.</summary>
     /// <param name="element">The element.</param>
     public int ClientTop(Node element) => HasClientBox(StyledOf(element), out Fragment f) ? Round(f.Border.Top) : 0;
@@ -334,7 +349,7 @@ public sealed class LayoutQueries
             return Round(ViewportWidth);
         }
 
-        return HasClientBox(s, out Fragment f) ? Round(Math.Max(0, f.BorderBox.Width - f.Border.Horizontal)) : 0;
+        return HasClientBox(s, out Fragment f) ? Round(ClientExtent(f, horizontal: true)) : 0;
     }
 
     /// <summary><c>clientHeight</c>: see <see cref="ClientWidth(Node)"/>.</summary>
@@ -347,7 +362,7 @@ public sealed class LayoutQueries
             return Round(ViewportHeight);
         }
 
-        return HasClientBox(s, out Fragment f) ? Round(Math.Max(0, f.BorderBox.Height - f.Border.Vertical)) : 0;
+        return HasClientBox(s, out Fragment f) ? Round(ClientExtent(f, horizontal: false)) : 0;
     }
 
     private bool IsViewportElement(Node element, StyledNode s) =>
