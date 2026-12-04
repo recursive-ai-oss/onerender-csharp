@@ -135,6 +135,14 @@ public sealed partial class BlockLayoutEngine
     // At close: the scroll container's content against its scrollport, under the gutters it was laid out with.
     private void ObserveScrollbars(in Frame t, double borderBoxHeight)
     {
+        // A trial layout (a flex item measured before its size is fixed) is undone, and what it saw is not the box's real layout: its
+        // content may be sized differently (an unclamped height, another width). Letting it write the bars would clear the bar a real
+        // layout of the box needs, and the real layout would then run without the gutter while the box tree still records the bar.
+        if (_trialNesting > 0)
+        {
+            return;
+        }
+
         ref readonly ComputedValues v = ref _boxes.Make(t.Box).Values;
         if (!ScrollbarBits.Applies(in v))
         {

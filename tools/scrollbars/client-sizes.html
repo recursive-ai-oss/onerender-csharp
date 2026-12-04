@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<!-- Probe for the client box of a scroll container with classic scrollbars (CSSOM View 6, CSS Overflow 3 3).
+     Run in Chrome with its scrollbars shown (no --hide-scrollbars):
+       chrome --headless=new --no-sandbox --virtual-time-budget=2000 --dump-dom client-sizes.html
+     The <pre id=out> lists, per box: clientWidth x clientHeight, scrollWidth x scrollHeight, offsetWidth x offsetHeight,
+     the border-box rect, the scrollTop and scrollLeft reached by scrolling far past the end, and the first child's width. -->
+<html><head><style>
+html,body{margin:0}*{box-sizing:border-box}
+.b{position:absolute;left:0;width:150px;height:100px;overflow:auto}
+.b>div{width:400px;height:500px}
+#v>div{width:100px}
+#h>div{height:50px}
+#s{overflow:scroll}#s>div{width:10px;height:10px}
+#thin{scrollbar-width:thin}
+#none{scrollbar-width:none}
+#st{scrollbar-gutter:stable}#st>div{width:10px;height:10px}
+#stb{scrollbar-gutter:stable both-edges}#stb>div{width:10px;height:10px}
+#sty{overflow:hidden;scrollbar-gutter:stable}#sty>div{width:10px;height:10px}
+#rtl{direction:rtl}#rtl>div{width:100px}
+#bd{border:4px solid #888;padding:3px}#bd>div{width:100px}
+#fit>div{width:100px;height:50px}
+#hx{overflow-x:hidden}
+#sx{overflow-x:scroll;overflow-y:hidden}#sx>div{width:10px;height:10px}
+/* a list inside a flex column: the rows must stop at the vertical bar */
+.w{position:absolute;left:300px;width:300px;display:flex;flex-direction:column}
+.l{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;max-height:100px;overflow-y:auto}
+.l li{height:36px}.l button{display:block;box-sizing:border-box;width:100%;height:36px;border:0;padding:0}
+</style></head><body>
+<div class=b id=v><div></div></div>
+<div class=b id=h><div></div></div>
+<div class=b id=both><div></div></div>
+<div class=b id=s><div></div></div>
+<div class=b id=thin><div></div></div>
+<div class=b id=none><div></div></div>
+<div class=b id=st><div></div></div>
+<div class=b id=stb><div></div></div>
+<div class=b id=sty><div></div></div>
+<div class=b id=rtl><div></div></div>
+<div class=b id=bd><div></div></div>
+<div class=b id=fit><div></div></div>
+<div class=b id=hx><div></div></div>
+<div class=b id=sx><div></div></div>
+<div class=w id=w8><ul class=l id=l8></ul></div>
+<div class=w id=w2 style="top:150px"><ul class=l id=l2></ul></div>
+<pre id=out></pre>
+<script>
+function rows(id, n){ var u=document.getElementById(id); for(var i=0;i<n;i++){ var li=document.createElement('li'); li.innerHTML='<button>x</button>'; u.appendChild(li);} }
+rows('l8',8); rows('l2',2);
+var out=[];
+function line(id){
+  var e=document.getElementById(id), r=e.getBoundingClientRect();
+  var cw=e.clientWidth, ch=e.clientHeight, sw=e.scrollWidth, sh=e.scrollHeight;
+  e.scrollTo(1e6,1e6); var st=e.scrollTop, sl=e.scrollLeft; e.scrollTo(0,0);
+  var f=e.firstElementChild, fr=f.getBoundingClientRect();
+  out.push(id+' client '+cw+'x'+ch+' scroll '+sw+'x'+sh+' offset '+e.offsetWidth+'x'+e.offsetHeight+' rect '+r.width+'x'+r.height+' maxScroll '+sl+','+st+' child '+fr.width+'x'+fr.height);
+}
+['v','h','both','s','thin','none','st','stb','sty','rtl','bd','fit','hx','sx','l8','l2'].forEach(line);
+var d=document.documentElement; out.push('root client '+d.clientWidth+'x'+d.clientHeight);
+document.getElementById('out').textContent=out.join('\n');
+</script></body></html>

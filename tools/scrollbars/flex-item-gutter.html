@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<!-- Probe for a vertical scroll container's gutter as a flex item, grid item, block child and box with an explicit width.
+     Run in Chrome with its scrollbars shown:
+       chrome --headless=new --no-sandbox --virtual-time-budget=2000 --dump-dom flex-item-gutter.html
+     <pre id=out> lists, per case: the list's clientWidth, offsetWidth and the first row's width (rows are width:100% buttons). -->
+<html><head><style>
+body{margin:0;font:14px sans-serif}
+.case{width:528px;margin:0 0 12px 20px}
+.list{margin:0;padding:0;list-style:none;gap:2px;max-height:120px;overflow-y:auto}
+.cmd{box-sizing:border-box;display:block;width:100%;height:36px;border:0;background:#dde;font:inherit}
+</style></head><body>
+<div class=case id=cA style="display:flex;flex-direction:column"><ul class=list id=A style="display:flex;flex-direction:column"></ul></div>
+<div class=case id=cB><ul class=list id=B style="display:flex;flex-direction:column"></ul></div>
+<div class=case id=cC style="display:flex;flex-direction:column"><ul class=list id=C></ul></div>
+<div class=case id=cD style="display:flex;flex-direction:column"><ul class=list id=D style="align-self:flex-start;width:528px"></ul></div>
+<div class=case id=cE style="display:grid"><ul class=list id=E></ul></div>
+<div class=case id=cF style="display:flex"><ul class=list id=F style="flex:1"></ul></div>
+<div class=case id=cG><ul class=list id=G style="width:528px"></ul></div>
+<div class=case id=cH><ul class=list id=H style="width:528px;box-sizing:border-box"></ul></div>
+<div class=case id=cI style="display:flex"><ul class=list id=I style="width:300px;flex:none"></ul></div>
+<div class=case id=cJ style="display:flex;flex-direction:column"><ul class=list id=J style="overflow-y:scroll"></ul></div>
+<div class=case id=cK style="display:flex;flex-direction:column"><ul class=list id=K style="scrollbar-gutter:stable"></ul></div>
+<div class=case id=cL style="display:flex;flex-direction:column"><ul class=list id=L style="scrollbar-width:thin"></ul></div>
+<pre id=out></pre>
+<script>
+var few={J:1,K:1};
+var out=[];
+for(var v of 'ABCDEFGHIJKL'){
+  var u=document.getElementById(v), n=few[v]?2:10;
+  for(var i=0;i<n;i++){var li=document.createElement('li');li.innerHTML='<button class=cmd id='+v+i+'>Row '+i+'</button>';u.appendChild(li);}
+  out.push(v+' client '+u.clientWidth+' offset '+u.offsetWidth+' row '+document.getElementById(v+'0').getBoundingClientRect().width);
+}
+document.getElementById('out').textContent=out.join('\n');
+</script></body></html>

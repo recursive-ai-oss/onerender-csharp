@@ -4,6 +4,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- With classic scrollbars, `clientWidth` and `clientHeight` of a scroll container ignored the bars: a 150 by 100 `overflow: auto` box with a 400 by 500 child reported 150 by 100 while its scroll range already counted the bars. They now leave out the bars and the gutter `scrollbar-gutter: stable` keeps (135 by 85 for two 15 px bars, 140 by 90 with `scrollbar-width: thin`), as in Chrome and CSSOM View section 6, and `scrollWidth` and `scrollHeight` are at least that size. Pages without scrollbars (`ScrollbarMode.Hidden`, print, PDF) are unchanged.
+- A scroll container that was a flex item (a list inside a flex column, for example) could be laid out without the gutter of its vertical scrollbar while it still had the bar: its rows ran the full width and were drawn under the bar. The trial layout flex makes to measure an item recorded that the content needed no bar and cleared the bar the real layout had found, so the real layout ran without room for it (and a list with an explicit width, as a flex item, grew by the bar instead of keeping its width). A trial layout no longer decides which bars a box has. An edited page (rows added or removed, so a bar appears or goes) now equals a fresh page, bars and gutters included.
+
 ## [1.6.2] - 2026-12-03
 
 ### Fixed
