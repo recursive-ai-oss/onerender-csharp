@@ -100,4 +100,35 @@ public class RasterDeviationTests
         AssertColor(img, 50, 50, "255,255,255");
         AssertColor(img, 50, 90, "0,255,0");
     }
+
+    [Fact]
+    public void NestedRotatedPlanesWithABlendedChildLeaveNoFringe()
+    {
+        // Three rotations that cancel out: the blended red child over lime stays lime, so red anywhere is the coverage fringe c(1 - c) of
+        // blending along an antialiased clip edge. The rotated elements composite in nested planes (Transforms 1 section 6, Compositing 1
+        // section 3); the child's own blend still sees the lime behind it inside its parent's plane.
+        RgbaImage img = Render(
+            "<div style='position:absolute;left:0;top:0;width:160px;height:120px;background:black'></div>"
+            + "<div style='position:absolute;left:60px;top:20px;width:100px;height:100px;background:lime;overflow:hidden;transform:rotate(30deg)'>"
+            + "<div style='width:100px;height:100px;background:lime;overflow:hidden;transform:rotate(20deg)'>"
+            + "<div style='width:100px;height:100px;background:red;transform:rotate(-50deg);mix-blend-mode:overlay;will-change:transform'></div></div></div>");
+        int max = 0;
+        for (int i = 0; i < img.Width * img.Height; i++)
+        {
+            max = Math.Max(max, img.Pixels[i * 4]);
+        }
+
+        Assert.True(max <= 2, "red fringe " + max);
+    }
+
+    [Fact]
+    public void ElementsOwnBlendModeStillSeesTheBackdropWhenRotated()
+    {
+        // The element's own mix-blend-mode blends with the page behind it, so a rotated multiply of yellow over red is red.
+        RgbaImage img = Render(
+            "<div style='position:absolute;left:0;top:0;width:160px;height:120px;background:red'></div>"
+            + "<div style='position:absolute;left:40px;top:30px;width:60px;height:60px;background:yellow;transform:rotate(30deg);mix-blend-mode:multiply'>"
+            + "<div style='width:10px;height:10px;background:lime'></div></div>");
+        AssertColor(img, 70, 60, "255,0,0");
+    }
 }
