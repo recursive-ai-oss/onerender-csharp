@@ -1,4 +1,8 @@
+using OneRender.Image;
+using OneRender.Interaction;
 using OneRender.Layout;
+using OneRender.Painting;
+using OneRender.TestSupport;
 using Xunit;
 
 namespace OneRender.Tests;
@@ -48,5 +52,24 @@ public class ContainSizingTests
         ElementBox box = Find(boxes, "div");
         Assert.True(box.Width > 0 && box.Width < 100);
         Assert.True(box.Height > 0 && box.Height < 100);
+    }
+
+    [Theory]
+    [InlineData("hidden", false)]
+    [InlineData("visible", true)]
+    public void ContentVisibilityHiddenSkipsTheContentsOfARootSvg(string value, bool drawn)
+    {
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><body><svg width='20' height='20' viewBox='0 0 20 20' style='content-visibility:" + value + "'><rect width='20' height='20'/></svg></body>",
+            new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 100, ViewportHeight = 100 });
+        var retained = new RetainedDisplayList();
+        new Painter().Paint(page.Fragments, retained, new PaintOptions(100, 100) { Scroll = page.Scroll });
+        bool any = false;
+        for (int i = 0; i < retained.Current.Count; i++)
+        {
+            any |= retained.Current[i].Kind == ItemKind.SvgImage;
+        }
+
+        Assert.Equal(drawn, any);
     }
 }

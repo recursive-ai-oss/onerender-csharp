@@ -19,7 +19,7 @@ public partial struct ComputedValues
     /// True when <c>contain</c> includes size containment and it applies: not to table boxes or internal table boxes other than captions,
     /// cells included (Containment 2 §3.1). Non-atomic inlines are not told apart here: a replaced element is also <c>display: inline</c>.
     /// </summary>
-    public readonly bool HasSizeContainment => (Contain & ContainParts.Size) != 0
+    public readonly bool HasSizeContainment => ((Contain & ContainParts.Size) != 0 || ContentVisibility == ContentVisibilityKind.Hidden)
         && Display.Inside != InnerDisplay.Table
         && !(Display.Outside == OuterDisplay.TableInternal && Display.Inside != InnerDisplay.TableCaption);
 
