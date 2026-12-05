@@ -228,7 +228,7 @@ public sealed partial class Painter
     {
         // The list refuses a blur beyond its coordinate range; a blur that wide paints nothing visible anyway, so it is cut to the limit.
         blur = Math.Min(blur, 1e6f);
-        if ((run.SyntheticBold || run.SyntheticSlant > 0f) && blur <= 0f && _scopes + 2 < MaxScopes)
+        if ((run.SyntheticSlant > 0f) && blur <= 0f && _scopes + 2 < MaxScopes)
         {
             DrawSyntheticRun(id, in run, ox, oy, color, count, text, firstGlyph);
             return;
@@ -247,14 +247,15 @@ public sealed partial class Painter
             _gc.AsSpan(0, count),
             text,
             run.RightToLeft,
-            blur);
+            blur,
+            run.SyntheticBold);
     }
 
     private int[] _zeroClusters = new int[64];
 
     // CSS Fonts 4 §5.2 synthesis, as Chrome 156 does it: an oblique shear of tan(14 degrees) about the baseline, and bold by
-    // emboldening the outline by 1/24 of the size at 9 px and below down to 1/32 at 36 px and above, which a second copy of the run
-    // shifted by that amount reproduces for horizontal strokes. The copy carries no text, so extraction sees the text once.
+    // emboldening the outline by 1/24 of the size at 9 px and below down to 1/32 at 36 px and above. Bold is a flag on the run; the
+    // backend draws it, so the text is in the list once and extraction sees it exactly once.
     private void DrawSyntheticRun(ItemId id, in GlyphRun run, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, int firstGlyph)
     {
         bool slant = run.SyntheticSlant > 0f;
@@ -265,19 +266,7 @@ public sealed partial class Painter
             _scopes++;
         }
 
-        _list.DrawGlyphRun(id, run.Face, (float)run.FontSize, ox, oy, color, _tree.GlyphIds(in run).Slice(firstGlyph, count), _gx.AsSpan(0, count), _gy.AsSpan(0, count), _gc.AsSpan(0, count), text, run.RightToLeft, 0f);
-        if (run.SyntheticBold)
-        {
-            double size = run.FontSize;
-            double extra = size * Math.Clamp(1.0 / 24 + ((size - 9) / 27 * (1.0 / 32 - 1.0 / 24)), 1.0 / 32, 1.0 / 24);
-            if (_zeroClusters.Length < count)
-            {
-                _zeroClusters = new int[Math.Max(count, _zeroClusters.Length * 2)];
-            }
-
-            _list.DrawGlyphRun(new ItemId(id.Value ^ 0x4200000000000000UL), run.Face, (float)size, ox + (float)extra, oy, color, _tree.GlyphIds(in run).Slice(firstGlyph, count), _gx.AsSpan(0, count), _gy.AsSpan(0, count), _zeroClusters.AsSpan(0, count), default, run.RightToLeft, 0f);
-        }
-
+        _list.DrawGlyphRun(id, run.Face, (float)run.FontSize, ox, oy, color, _tree.GlyphIds(in run).Slice(firstGlyph, count), _gx.AsSpan(0, count), _gy.AsSpan(0, count), _gc.AsSpan(0, count), text, run.RightToLeft, 0f, run.SyntheticBold);
         if (slant)
         {
             _list.PopTransform();

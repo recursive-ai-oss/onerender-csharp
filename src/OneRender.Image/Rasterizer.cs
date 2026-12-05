@@ -622,6 +622,32 @@ internal sealed partial class Rasterizer : IDisposable
 
         Brush brush = Brush.Solid(ToRgba(run.Color));
         DrawPath(brush, path, IntersectionRule.NonZero);
+        if (run.SyntheticBold)
+        {
+            // The outline grows by BoldExtra; a copy shifted by that much thickens every horizontal stroke by it.
+            PathBuilder pb2 = new();
+            GlyphSink sink2 = new(pb2);
+            float dx = run.BoldExtra;
+            for (int i = 0; i < ids.Length; i++)
+            {
+                if (ids[i] == 0)
+                {
+                    continue;
+                }
+
+                GlyphOutline outline = face.GetOutline(ids[i]);
+                if (!outline.IsEmpty)
+                {
+                    outline.Write(sink2, new Matrix3x2(scale, 0, 0, -scale, run.OriginX + xs[i] + dx, run.OriginY + ys[i]));
+                }
+            }
+
+            Path bold = pb2.Build();
+            if (!bold.IsEmpty)
+            {
+                DrawPath(brush, bold, IntersectionRule.NonZero);
+            }
+        }
     }
 
     private sealed class GlyphSink(PathBuilder b) : IOutlineSink
