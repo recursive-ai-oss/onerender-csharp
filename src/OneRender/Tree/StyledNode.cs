@@ -62,6 +62,19 @@ public interface IResourceResolver
     /// <param name="height">The natural height in CSS px, 0 or more.</param>
     /// <returns>False when the size is unknown; the engine then uses the defaults of HTML Standard §15.4 (300 by 150 for canvas, video, iframe and embedded objects, no natural size for an image).</returns>
     bool TryGetNaturalSize(ReplacedKind kind, ReadOnlySpan<char> source, out double width, out double height);
+
+    /// <summary>
+    /// Supplies the source text of an HTML document that an <c>iframe</c>, <c>object</c> or <c>embed</c> shows (HTML Standard §4.8.5 to §4.8.7).
+    /// The engine lays the document out in the element's content box and paints it into the page's display list.
+    /// </summary>
+    /// <param name="address">The absolute address of the resource: the element's <c>src</c> (or <c>data</c>) resolved against the address of the document that contains it, without a fragment.</param>
+    /// <param name="html">The document's source decoded to text.</param>
+    /// <returns>False when the host has no HTML document at the address (it may be an image, or missing); the element then shows what its resource is, if anything. The default implementation returns false, so an element shows no nested document.</returns>
+    bool TryGetDocument(string address, out string? html)
+    {
+        html = null;
+        return false;
+    }
 }
 
 /// <summary>A handle to a node of a <see cref="StyledTree"/>. Cheap to copy; valid until the node is removed and its slot reclaimed, or the tree is cleared (see <see cref="IsValid"/>).</summary>

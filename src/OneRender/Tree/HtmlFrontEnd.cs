@@ -378,6 +378,10 @@ public sealed partial class HtmlFrontEnd
         {
             ApplyTableHints(element, idx, tag);
         }
+        else if (element.Namespace == ElementNamespace.Html && tag.Equals("iframe", StringComparison.Ordinal))
+        {
+            ApplyFrameHints(element, idx);
+        }
         // CSS Generated Content 3 section 2: an element whose content is an image is replaced by it, as if it were an img.
         ImageSpec contentImage = _tree.Styles[_tree.StyleOf(idx)].ContentImage;
         if (contentImage.Kind != ImageSourceKind.None && element.Namespace == ElementNamespace.Html && control == ControlKind.None && replaced is (ReplacedKind.None or ReplacedKind.Image or ReplacedKind.Video)
@@ -938,6 +942,26 @@ public sealed partial class HtmlFrontEnd
         {
             _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in v));
         }
+    }
+
+    // HTML Standard §15.4.1 (Embedded content): an iframe whose frameborder attribute is 0 has no border; the user agent sheet's inset border
+    // stays for any other value. An author rule that set its own border is left alone.
+    private void ApplyFrameHints(Node element, int idx)
+    {
+        if (element.GetAttribute("frameborder")?.Trim() is not ("0" or "no" or "NO" or "No"))
+        {
+            return;
+        }
+
+        ComputedValues v = _tree.Styles[_tree.StyleOf(idx)];
+        if (v.BorderTopStyle != BorderStyleKind.Inset || v.BorderRightStyle != BorderStyleKind.Inset || v.BorderBottomStyle != BorderStyleKind.Inset || v.BorderLeftStyle != BorderStyleKind.Inset)
+        {
+            return;
+        }
+
+        v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.None;
+        v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 0;
+        _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in v));
     }
 
     // HTML Standard §15.3.8: a table's border attribute is its border width in pixels; zero turns the user agent's outset border off, and

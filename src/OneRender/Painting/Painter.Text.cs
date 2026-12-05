@@ -829,6 +829,11 @@ public sealed partial class Painter
             return;
         }
 
+        if (box.Node.Replaced == ReplacedKind.Embedded && PaintNestedFrame(f, box, in v, in g))
+        {
+            return;
+        }
+
         string? src = box.Node.ReplacedSource;
         RectF cr = g.Content;
         if (v.ContentImage.Kind == ImageSourceKind.Gradient && !cr.IsEmpty)

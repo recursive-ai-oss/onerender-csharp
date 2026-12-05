@@ -54,6 +54,9 @@ public readonly struct PaintOptions
 
     /// <summary>The editing state of the focused text control (selection, caret, preedit), or null when nothing is being edited. See <see cref="OneRender.Forms.TextEditView"/>.</summary>
     public OneRender.Forms.TextEditView? Editing { get; init; }
+
+    // The nested documents (iframe, object, embed with an HTML resource) of the page being painted; null when the page has none.
+    internal NestedFrames? Frames { get; init; }
 }
 
 /// <summary>
@@ -233,11 +236,15 @@ public sealed partial class Painter
         PaintCore(fragments, list, in options, cancellationToken);
     }
 
-    private void PaintCore(FragmentTree fragments, DisplayList list, in PaintOptions options, CancellationToken cancellationToken)
+    private void PaintCore(FragmentTree fragments, DisplayList list, in PaintOptions options, CancellationToken cancellationToken, bool clear = true)
     {
         ArgumentNullException.ThrowIfNull(fragments);
         ArgumentNullException.ThrowIfNull(list);
-        list.Clear();
+        if (clear)
+        {
+            list.Clear();
+        }
+
         if (fragments.Count == 0)
         {
             return;
@@ -256,6 +263,23 @@ public sealed partial class Painter
             _tree = null!;
             _list = null!;
             _boxes = null!;
+        }
+    }
+
+    // Paints a nested document's page into a list that already holds the page around it, between the caller's clip and translation.
+    // The frame's ids carry the salt, so they cannot clash with the outer page's.
+    internal void PaintNested(FragmentTree fragments, DisplayList list, in PaintOptions options, ulong salt, CancellationToken cancellationToken)
+    {
+        _journalValid = false;
+        ulong saved = list.IdSalt;
+        list.IdSalt = salt;
+        try
+        {
+            PaintCore(fragments, list, in options, cancellationToken, clear: false);
+        }
+        finally
+        {
+            list.IdSalt = saved;
         }
     }
 
@@ -305,6 +329,7 @@ public sealed partial class Painter
         _scroll = options.Scroll;
         _images = options.Images;
         _fonts = options.Fonts;
+        _frames = options.Frames;
         _dpr = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1;
         Diagnostics.Clear();
         _vw = options.ViewportWidth;

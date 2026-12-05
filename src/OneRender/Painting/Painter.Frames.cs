@@ -1,0 +1,60 @@
+using System.Numerics;
+using OneRender.Style;
+using OneRender.Tree;
+
+namespace OneRender.Painting;
+
+// Nested documents (HTML Standard §15.4.1 and §4.8.5 to §4.8.7): an iframe, object or embed whose resource is an HTML document paints that
+// document's own page into the content box of the element, clipped to it.
+public sealed partial class Painter
+{
+    private const int PartFrameClip = 36;
+    private const int PartFrameOrigin = 37;
+
+    private NestedFrames? _frames;
+    private Painter? _childPainter;
+
+    // Returns true when the element showed a document (so nothing else is drawn for it).
+    private bool PaintNestedFrame(int f, Box box, in ComputedValues v, in BoxGeometry g)
+    {
+        RectF cr = g.Content;
+        if (_frames is null || cr.IsEmpty || _scopes + 2 > MaxScopes || !_frames.TryGet(box.Node, cr.Width, cr.Height, out HtmlPage? child) || child is null)
+        {
+            return false;
+        }
+
+        // The frame's own page is painted through a second painter into this list; this painter's incremental paths know nothing of it.
+        _noPatch = true;
+        if (g.ContentRadii.IsZero)
+        {
+            _list.PushClipRect(Id2(f, PartFrameClip, 0), cr);
+        }
+        else
+        {
+            _list.PushClipRoundedRect(Id2(f, PartFrameClip, 0), cr, g.ContentRadii);
+        }
+
+        _list.PushTransform(Id2(f, PartFrameOrigin, 0), Matrix3x2.CreateTranslation(cr.X, cr.Y));
+        _scopes += 2;
+
+        _childPainter ??= new Painter();
+        var options = new PaintOptions(cr.Width, cr.Height)
+        {
+            Scroll = child.Scroll,
+            Images = child.Options.Images,
+            Fonts = child.Options.Fonts,
+            DevicePixelRatio = _dpr,
+            Tags = _tags,
+            BaseUrl = child.Options.BaseUrl,
+            Frames = child.NestedFrames,
+        };
+        ulong serial = (ulong)++_list.FrameSerial;
+        ulong salt = _list.IdSalt ^ (serial * 0x9E3779B97F4A7C15UL);
+        _childPainter.PaintNested(child.Fragments, _list, in options, salt, default);
+
+        _list.PopTransform();
+        _list.PopClip();
+        _scopes -= 2;
+        return true;
+    }
+}
