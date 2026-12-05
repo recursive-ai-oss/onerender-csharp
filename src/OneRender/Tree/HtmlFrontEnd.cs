@@ -1021,6 +1021,11 @@ public sealed partial class HtmlFrontEnd
     {
         StyleId parentStyle = parentIdx < 0 ? default : _tree.StyleOf(parentIdx);
         StyleId sid = Resolve(cs, parentStyle, parentIdx >= 0, parentIdx < 0);
+        if (kind == StyledNodeKind.Element)
+        {
+            sid = WithOwnContainer(sid, sourceIndex);
+        }
+
         int idx = _tree.NewNode(kind, parentIdx, sid, sourceIndex);
         if (idx >= 0)
         {
