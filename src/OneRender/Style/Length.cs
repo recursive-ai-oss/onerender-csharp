@@ -325,7 +325,15 @@ internal static class CssText
     /// The effective zoom of the element whose values are being written (CSS Viewport 1 §4.1): computed-style text reports unscaled lengths, so
     /// <see cref="Px"/> divides by it. 1 outside a serialization.
     /// </summary>
-    internal static double Unzoom = 1;
+    internal static double Unzoom
+    {
+        get => s_unzoom == 0 ? 1 : s_unzoom;
+        set => s_unzoom = value;
+    }
+
+    // Per thread, so pages serialized on different threads never see each other's zoom; 0 (the thread's default) reads as 1.
+    [ThreadStatic]
+    private static double s_unzoom;
 
     public static string Px(double v) => Unzoom != 1 ? PxUnzoomed(v / Unzoom) : PxUnzoomed(v);
 

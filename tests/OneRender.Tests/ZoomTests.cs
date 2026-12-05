@@ -238,4 +238,27 @@ public class ZoomTests
         Assert.Equal(48, r.Width, 0.1);
         Assert.Equal(20, r.Height);
     }
+
+    [Fact]
+    public void SerializingPagesOfDifferentZoomOnManyThreadsDoesNotCrossTalk()
+    {
+        // The unscaling of computed values is per thread: two pages read at once each report their own unscaled lengths.
+        InteractivePage[] pages = [Open("<div id=a style='zoom:2;width:10px'></div>"), Open("<div id=a style='zoom:4;width:10px'></div>"), Open("<div id=a style='width:10px'></div>")];
+        Node[] nodes = [Id(pages[0], "a"), Id(pages[1], "a"), Id(pages[2], "a")];
+        _ = Box(pages[0], "a");
+        _ = Box(pages[1], "a");
+        _ = Box(pages[2], "a");
+        int bad = 0;
+        Parallel.For(0, 3, k =>
+        {
+            for (int i = 0; i < 3000; i++)
+            {
+                if (pages[k].GetResolvedValue(nodes[k], "width") != "10px")
+                {
+                    Interlocked.Increment(ref bad);
+                }
+            }
+        });
+        Assert.Equal(0, bad);
+    }
 }
