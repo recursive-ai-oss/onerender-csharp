@@ -63,6 +63,9 @@ public enum InnerDisplay : byte
 
     /// <summary><c>table-caption</c>.</summary>
     TableCaption,
+
+    /// <summary><c>grid-lanes</c>: a grid container whose items stack in one axis (CSS Grid 3).</summary>
+    GridLanes,
 }
 
 /// <summary>The <c>position</c> property (CSS Positioned Layout 3 §2).</summary>

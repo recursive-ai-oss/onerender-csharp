@@ -497,6 +497,11 @@ fragmentainer. Breaking never feeds back into inline layout, because every fragm
   with prefix tables, so a 100,000-line paragraph cuts in milliseconds. A flow makes at most 100,000 fragmentainers and 4,000,000
   extra box pieces; past either the rest stays whole in the last or current fragmentainer and a diagnostic is recorded. All storage is
   pooled: re-cutting an unchanged flow allocates nothing.
+- **Boxes placed against the container.** An absolutely positioned box whose containing block is the multi-column container itself (not
+  a box inside it) and whose `top` is not `auto` sits where that offset says: the column is the one that lies that far down the row (the
+  columns are all one height), whichever way the strip was cut; with `top: auto` its static position follows the strip. A float that follows an
+  in-flow sibling is a break point of its own (Fragmentation 3 §5.1: it moves whole), which obeys the avoid rules of the break next to it, and no
+  break falls inside the border or padding of an empty box (§4.1).
 - **Choices where the specs leave room.** Class C points other than the end gap are not used. Floats and absolutely positioned
   boxes are never fragmented (Fragmentation 3 leaves their fragmentation to the layout mode). A box whose containing block is
   inside the strip is placed by the strip's coordinates, so an absolutely positioned box is assigned to the column its top lands
@@ -518,10 +523,21 @@ CSS Paged Media 3, CSS Generated Content 3 and GCPM 3 on top of the fragmenter. 
 - **Named pages.** `page` is inherited through `auto`. A change of the used name between siblings forces a break (§7.3). Page sizes are
   per page, so the cut is planned again when a named page has a different height: at most 4 passes. Pages whose content width differs
   from the one the strip was laid out at keep the strip's width (content is cut or padded) and a diagnostic says so.
-- **Margin boxes.** The 16 boxes are sized by the algorithm of §5.3 (`ComputeBoxRects`): corners are fixed by the margins; the three
-  boxes of an edge share the edge's length by the resolved-width rules, with `auto` widths distributed by the content's max-content
-  widths (`Distribute`), and a box that has no content takes no room. A margin box is a flex column with `overflow: hidden`, and the
+- **Margin boxes.** The 16 boxes are sized by the algorithm of §5.3 (`ComputeBoxRects`). The fixed dimension of every box (height of a top
+  or bottom box, width of a side box, both for a corner) comes from `ResolveFixed`: `margin + border + padding + size + margin` fills the
+  margin, auto margins are zero when the box does not fit, a fully specified box drops the margin next to the page area (§5.3.3), an auto
+  size takes the rest and two auto margins are equal. The variable dimension of the three boxes of an edge is shared in outer extents
+  (margins included) by `Distribute` (§5.3.2.2): with a middle box, it is shared against an imaginary box twice the larger of the other
+  two, and each auto side box then takes half of what is left; without one, two auto boxes share the free space by max-content widths, or
+  by max minus min content when only the min-content widths fit, or by min-content widths when nothing fits. `min-` and `max-` sizes
+  re-run the sharing with the limit as the size (§5.3.2.3). Min- and max-content extents come from a probe document, where a side box is
+  measured at its own width. A box that has no content takes no room. A margin box is a flex column that does not clip, and the
   `vertical-align` of the box sets its `justify-content`. Their text properties inherit from the root element, not from the page.
+- **Page size and media.** Media queries see the default page area, not the size an `@page` rule picks, and viewport units in a page
+  rule are relative to the default page box. A negative page margin, or auto margins around a page area larger than the page, make the page
+  area larger than the page. `page-orientation` (`rotate-left`, `rotate-right`) is carried as `PageGeometry.Rotation`; layout is upright and
+  the backend turns the finished page. A box with content but no block size does not force a break by its page name (the name change is
+  checked between boxes that have height); an empty named box still does.
 - **Page box.** `border`, `outline` and `padding` of the page context sit inside the margins (Paged Media 3 §4.1) and come out of the page
   area: `PageGeometry.MarginTop` and the others include them (the page area starts there) and `InsetTop` and the others say how much of each
   is border and padding; the margin boxes keep to the true margins. Percentages of vertical margins and padding refer to the page height,

@@ -11,6 +11,9 @@ internal sealed partial class Fragmenter
         public int Next;
         public double Top;
         public int PrevFrag;
+
+        /// <summary>The last in-flow child with a block size: the box whose page name counts for a name change (a box with no height has no page of its own).</summary>
+        public int NameFrag;
         public double PrevBottom;
         public int Lines;
         public int LineNo;
@@ -22,6 +25,9 @@ internal sealed partial class Fragmenter
         public int Widows;
         public double ContentW;
         public bool IsRoot;
+
+        /// <summary>The strip offset below which in-flow content of this box overflows it (the border-box bottom of the nearest ancestor that has one; infinity at the root): overflow is not part of the flow that breaks are chosen in.</summary>
+        public double ClipBottom;
 
         /// <summary>A flex container: its children may sit side by side, so a break needs every earlier child to end above it.</summary>
         public bool Overlapping;
@@ -47,11 +53,18 @@ internal sealed partial class Fragmenter
         public double CloneTop;
         public double CloneBottom;
 
+        /// <summary>Border plus padding at the top and bottom of an empty box: a break cannot fall inside them (Fragmentation 3 section 4.1).</summary>
+        public double EdgeTop;
+        public double EdgeBottom;
+
         /// <summary>The box has size containment: it is only cut when it is taller than a fragmentainer.</summary>
         public bool Mono;
 
         /// <summary>The box is inside a table row: it is cut only when no break between rows is available (CSS Tables 3 §17).</summary>
         public bool InRow;
+
+        /// <summary>Border-box bottom of the nearest ancestor with a fixed size (infinity when none; 0 for fillers that do not record one): below it the box is overflow, which is cut only when no break between boxes is available (CSS Break 3 section 5.1: overflow is not part of the flow that breaks are chosen in).</summary>
+        public double Clip;
 
         /// <summary>For a filler inside a table row: the strip offset of the row's bottom.</summary>
         public double RowBottom;
@@ -264,11 +277,13 @@ internal sealed partial class Fragmenter
             Next = firstChild,
             Top = top,
             PrevFrag = -1,
+            NameFrag = -1,
             Lines = lines,
             Orphans = v.Orphans,
             Widows = v.Widows,
             ContentW = Math.Max(0, bb.Width - border.Horizontal - pad.Horizontal),
             IsRoot = isRoot,
+            ClipBottom = isRoot || _kind != FragmentationKind.Column ? double.PositiveInfinity : Math.Min(parent.ClipBottom, top + bb.Height),
             Overlapping = box.Context is FormattingContext.Flex or FormattingContext.Grid or FormattingContext.TableRow,
             LineCand = -1,
         };
@@ -460,6 +475,16 @@ internal sealed partial class Fragmenter
 
             if (isFloat)
             {
+                // A float is never cut (it is monolithic here), so the only way to move one that does not fit is to break before it.
+                // That break exists only where the float follows an in-flow sibling and nothing else overlaps its top (Fragmentation 3
+                // section 5.1: floats move to the next fragmentainer as a whole when they do not fit).
+                ref Walk fw = ref _walk[wi];
+                if (fw.PrevFrag >= 0 && !fw.Overlapping && cTop >= fw.PrevBottom - Eps && cBot - cTop > Eps)
+                {
+                    Add(Math.Min(fw.PrevBottom, cTop), cTop, in fw, fw.AvoidUp || fw.RowUp ? 2 : 0, false, false, BreakBits.None);
+                    _c[_cn - 1].FloatTop = true;
+                }
+
                 AddMonoFiller(wi, cTop, cBot, in v);
                 if (_flN == _floats.Length)
                 {
@@ -498,6 +523,7 @@ internal sealed partial class Fragmenter
             _spanTmp[_spanTmpN++] = new SpannerRecord { Frag = c, Top = cTop, Bottom = cBot };
             ResetRow(_spanTmpN);
             _walk[wi].PrevFrag = -1;
+            _walk[wi].NameFrag = -1;
             return;
         }
 
@@ -529,6 +555,11 @@ internal sealed partial class Fragmenter
 
         _walk[wi].PrevBottom = _walk[wi].Overlapping && _walk[wi].PrevFrag >= 0 ? Math.Max(_walk[wi].PrevBottom, cBot) : cBot;
         _walk[wi].PrevFrag = c;
+        if (cBot - cTop > Eps || _t.FirstChildOf(c) < 0)
+        {
+            _walk[wi].NameFrag = c;
+        }
+
         if (IsMono(c, box))
         {
             if (box.Kind != BoxKind.Marker)
@@ -572,11 +603,14 @@ internal sealed partial class Fragmenter
                 {
                     Top = cTop,
                     Bottom = cBot,
+                    Clip = w.ClipBottom,
                     CloneTop = w.CloneTop + (clone ? border.Top + pad.Top : 0),
                     CloneBottom = w.CloneBottom + (clone ? border.Bottom + pad.Bottom : 0),
                     Mono = v.HasSizeContainment,
                     InRow = w.RowUp,
                     RowBottom = w.RowBottom,
+                    EdgeTop = border.Top + pad.Top,
+                    EdgeBottom = border.Bottom + pad.Bottom,
                 };
             }
         }
@@ -612,7 +646,9 @@ internal sealed partial class Fragmenter
     }
 
     // §3.1.1: a break-before on the first in-flow child counts for its parent, a break-after on the last for its parent, all the way up.
-    private BreakBits ChainBits(int frag, bool first, out string? pageName)
+    private BreakBits ChainBits(int frag, bool first, out string? pageName) => ChainBits(frag, first, out pageName, true);
+
+    private BreakBits ChainBits(int frag, bool first, out string? pageName, bool rowCells)
     {
         BreakBits bits = BreakBits.None;
         pageName = null;
@@ -632,6 +668,21 @@ internal sealed partial class Fragmenter
             nameFrozen |= box.Context is FormattingContext.Flex or FormattingContext.Grid;
             if (Monolithic(box))
             {
+                break;
+            }
+
+            if (rowCells && box.Context == FormattingContext.TableRow)
+            {
+                // CSS Break 3 section 3.1: a forced break between cells of a row is a forced break of the row, so it propagates to
+                // the row's own edge: every cell's break values count there, not only the first or last cell's.
+                for (int g = _t.FirstChildOf(x); g >= 0; g = _t.NextSiblingOf(g))
+                {
+                    if ((FragmentKind)_t.KindOf(g) == FragmentKind.Box && InFlowBox(g))
+                    {
+                        bits |= ChainBits(g, first, out _, false);
+                    }
+                }
+
                 break;
             }
 
@@ -669,7 +720,15 @@ internal sealed partial class Fragmenter
     {
         ref Walk w = ref _walk[wi];
         BreakBits bits = ChainBits(w.PrevFrag, false, out string? prevName) | ChainBits(c, true, out string? nextName);
-        if (_kind == FragmentationKind.Page && !w.Overlapping && !string.Equals(prevName, nextName, StringComparison.Ordinal))
+        if (w.NameFrag >= 0 && w.NameFrag != w.PrevFrag)
+        {
+            ChainBits(w.NameFrag, false, out prevName);
+        }
+
+        // Paged Media 3 section 7.2 counts boxes that have a page: one with content but no block size takes up none, so it does not
+        // force a break by its name; the next box that has height is compared with the last one that had.
+        bool emptyNext = _t.BorderBoxOf(c).Height <= Eps && _t.FirstChildOf(c) >= 0;
+        if (_kind == FragmentationKind.Page && !w.Overlapping && !emptyNext && !string.Equals(prevName, nextName, StringComparison.Ordinal))
         {
             // Paged Media 3 §7.2: a change of used page name between consecutive boxes forces a page break.
             bits |= BreakBits.ForcePage;
@@ -742,6 +801,35 @@ internal sealed partial class Fragmenter
         if (!sorted)
         {
             new Span<BreakCandidate>(_c, 0, _cn).Sort(ByPosition);
+        }
+
+        // A break before a float is the same place as the break between its in-flow neighbours and obeys their avoid rules: the
+        // strictest candidate at that position decides.
+        for (int i = 0; i < _cn; i++)
+        {
+            if (!_c[i].FloatTop || _c[i].Forced)
+            {
+                continue;
+            }
+
+            byte lvl = _c[i].Level;
+            for (int j = i - 1; j >= 0 && _c[i].Ye - _c[j].Ye <= Eps; j--)
+            {
+                if (!_c[j].FloatTop)
+                {
+                    lvl = Math.Max(lvl, _c[j].Level);
+                }
+            }
+
+            for (int j = i + 1; j < _cn && _c[j].Ye - _c[i].Ye <= Eps; j++)
+            {
+                if (!_c[j].FloatTop)
+                {
+                    lvl = Math.Max(lvl, _c[j].Level);
+                }
+            }
+
+            _c[i].Level = lvl;
         }
 
         // A break that would cut through a float is a last resort: the float stays whole in the earlier fragmentainer.

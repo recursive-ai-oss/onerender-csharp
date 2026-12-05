@@ -105,7 +105,7 @@ internal sealed partial class InlineWorker
 
     // Extent of everything the lines occupy, in the container fragment's border-box coordinates (scrollable overflow).
     private double _ovL, _ovT, _ovR, _ovB;
-    private double _lineX, _lineY;
+    private double _lineX, _lineY, _lineH;
 
     private void AddOverflow(double x, double y, double w, double h)
     {
@@ -430,10 +430,12 @@ internal sealed partial class InlineWorker
         Box b = _boxes.Make(_el[elem].Box);
         double end = request.ContentLeft + _availW;
         bool rtl = _container.Values.Direction == DirectionKind.Rtl;
-        if (!inkBefore)
+        if (!inkBefore || !b.Values.DisplayWasInlineLevel)
         {
             // Nothing but out-of-flow boxes before it on the line: the box sits at the container's start edge, not after the floats.
-            _host!.QueueAbsolute(b, containingFrag, request.ContentLeft, end, lineTop);
+            // A box that was block-level (CSS2 §9.7: its hypothetical box is a block) starts at the start edge whatever precedes it:
+            // the text before it forms its own line and the block begins on the next one (§10.3.7).
+            _host!.QueueAbsolute(b, containingFrag, request.ContentLeft, end, inkBefore && !b.Values.DisplayWasInlineLevel ? lineTop + _lineH : lineTop);
             return;
         }
 
