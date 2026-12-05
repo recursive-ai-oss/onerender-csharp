@@ -141,8 +141,9 @@ public sealed class GridTrackList : IEquatable<GridTrackList>
 
     internal static readonly string[]?[] NoNames = [null];
 
-    internal GridTrackList(bool isSubgrid, GridTrackSize[] head, string[]?[] headNames, GridTrackSize[] auto, string[]?[] autoNames, bool autoFit, GridTrackSize[] tail, string[]?[] tailNames, bool hasAuto = false)
+    internal GridTrackList(bool isSubgrid, GridTrackSize[] head, string[]?[] headNames, GridTrackSize[] auto, string[]?[] autoNames, bool autoFit, GridTrackSize[] tail, string[]?[] tailNames, bool hasAuto = false, string? written = null)
     {
+        Written = written;
         HasAutoRepeat = hasAuto;
         IsSubgrid = isSubgrid;
         Head = head;
@@ -153,6 +154,9 @@ public sealed class GridTrackList : IEquatable<GridTrackList>
         Tail = tail;
         TailNames = tailNames;
     }
+
+    /// <summary>The value as written when it has a fixed <c>repeat()</c> (the computed value of a non-grid-container keeps it), else null.</summary>
+    internal string? Written { get; }
 
     /// <summary>The value <c>none</c>.</summary>
     public static GridTrackList None { get; } = new(false, [], NoNames, [], NoNames, false, [], NoNames);
@@ -192,7 +196,7 @@ public sealed class GridTrackList : IEquatable<GridTrackList>
 
     /// <inheritdoc />
     public bool Equals(GridTrackList? other) =>
-        other is not null && IsSubgrid == other.IsSubgrid && AutoFit == other.AutoFit
+        other is not null && IsSubgrid == other.IsSubgrid && AutoFit == other.AutoFit && string.Equals(Written, other.Written, StringComparison.Ordinal)
         && Same(Head, other.Head) && Same(Auto, other.Auto) && Same(Tail, other.Tail)
         && Same(HeadNames, other.HeadNames) && Same(AutoNames, other.AutoNames) && Same(TailNames, other.TailNames);
 
@@ -237,6 +241,81 @@ public sealed class GridTrackList : IEquatable<GridTrackList>
 
         Section(sb, Tail, TailNames);
         return sb.ToString();
+    }
+
+    /// <summary>
+    /// CSSOM §7.1 / Grid 2 §7.2.3.2: the resolved value of a grid container, every track (implicit ones too) as its used size with the
+    /// line names of the explicit grid. <paramref name="before"/> tracks of implicit grid come first and <paramref name="explicitCount"/>
+    /// tracks are explicit. Null when the sizes do not fit the template.
+    /// </summary>
+    internal string? ResolvedText(ReadOnlySpan<double> sizes, int before, int explicitCount)
+    {
+        if (IsSubgrid || before < 0 || explicitCount < 0 || before + explicitCount > sizes.Length)
+        {
+            return null;
+        }
+
+        int fixedCount = Head.Length + Tail.Length;
+        int repeats = Auto.Length > 0 ? (explicitCount - fixedCount) / Auto.Length : 0;
+        bool fits = Auto.Length > 0 ? repeats >= 0 && fixedCount + (repeats * Auto.Length) == explicitCount : fixedCount == explicitCount;
+
+        // Names of the explicit lines 0..explicitCount, a line shared by two repeats carrying the names of both. Areas can make the
+        // explicit grid larger than the template; the names are then left out.
+        var lines = new List<string>[explicitCount + 1];
+        for (int i = 0; i < lines.Length; i++)
+        {
+            lines[i] = [];
+        }
+
+        if (fits)
+        {
+            int line = 0;
+            for (int i = 0; i <= Head.Length; i++)
+            {
+                AddNames(lines[line + i], HeadNames, i);
+            }
+
+            line = Head.Length;
+            for (int r = 0; r < repeats; r++)
+            {
+                for (int i = 0; i <= Auto.Length; i++)
+                {
+                    AddNames(lines[line + i], AutoNames, i);
+                }
+
+                line += Auto.Length;
+            }
+
+            for (int i = 0; i <= Tail.Length; i++)
+            {
+                AddNames(lines[line + i], TailNames, i);
+            }
+        }
+
+        var sb = new System.Text.StringBuilder();
+        for (int t = 0; t <= sizes.Length; t++)
+        {
+            int e = t - before;
+            if (e >= 0 && e <= explicitCount && lines[e].Count > 0)
+            {
+                sb.Append(sb.Length > 0 ? " [" : "[").Append(string.Join(' ', lines[e])).Append(']');
+            }
+
+            if (t < sizes.Length)
+            {
+                sb.Append(sb.Length > 0 ? " " : string.Empty).Append(CssText.Px(sizes[t]));
+            }
+        }
+
+        return sb.Length == 0 ? "none" : sb.ToString();
+    }
+
+    private static void AddNames(List<string> into, string[]?[] names, int index)
+    {
+        if (index < names.Length && names[index] is { } n)
+        {
+            into.AddRange(n);
+        }
     }
 
     private static void Section(System.Text.StringBuilder sb, GridTrackSize[] sizes, string[]?[] names)
@@ -371,8 +450,8 @@ public readonly struct GridLine : IEquatable<GridLine>
     public string ToCss() => Kind switch
     {
         GridLineKind.Auto => "auto",
-        GridLineKind.Span => "span" + (Name is null || Number != 1 ? " " + Number.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty) + (Name is null ? string.Empty : " " + Name),
-        _ => Number == 0 ? Name ?? "auto" : Number.ToString(System.Globalization.CultureInfo.InvariantCulture) + (Name is null ? string.Empty : " " + Name),
+        GridLineKind.Span => "span" + (Name is null || Number != 1 ? " " + Number.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty) + (Name is null ? string.Empty : " " + CssText.Ident(Name)),
+        _ => Number == 0 ? (Name is null ? "auto" : CssText.Ident(Name)) : Number.ToString(System.Globalization.CultureInfo.InvariantCulture) + (Name is null ? string.Empty : " " + CssText.Ident(Name)),
     };
 }
 
