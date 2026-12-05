@@ -513,13 +513,16 @@ public sealed partial class BlockLayoutEngine
 
                 return Math.Max(0, sizing == BoxSizingKind.BorderBox ? v - ph : v);
             case LengthKind.MinContent:
-                GetIntrinsic(c, out v, out _);
+                GetIntrinsic(c, out v, out double unusedMax);
+                RatioContribution(c, in c.Values, ph, true, ref v, ref unusedMax);
                 return v;
             case LengthKind.MaxContent:
-                GetIntrinsic(c, out _, out v);
+                GetIntrinsic(c, out double unusedMin, out v);
+                RatioContribution(c, in c.Values, ph, true, ref unusedMin, ref v);
                 return v;
             case LengthKind.FitContent:
                 GetIntrinsic(c, out double a, out double b);
+                RatioContribution(c, in c.Values, ph, true, ref a, ref b);
                 return Math.Min(b, Math.Max(a, available));
             case LengthKind.FitContentPx:
             case LengthKind.FitContentPercent:

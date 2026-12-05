@@ -488,7 +488,8 @@ public sealed partial class BlockLayoutEngine
                 basisH = dh;
             }
 
-            ReplacedContentSize(b, in v, double.NaN, basisH, ph, 0, double.NaN, out double w, out _);
+            double pvPlain = v.BorderTopWidth + v.BorderBottomWidth + (v.PaddingTop.IsPx ? Math.Max(0, v.PaddingTop.Value) : 0) + (v.PaddingBottom.IsPx ? Math.Max(0, v.PaddingBottom.Value) : 0);
+            ReplacedContentSize(b, in v, double.NaN, basisH, ph, pvPlain, double.NaN, out double w, out _);
             // A size that did not come out finite must not poison every container that sums or maximizes over this box.
             min = max = double.IsFinite(w) ? Math.Max(0, w) : 0;
             if (v.Width.IsPercentage)
@@ -542,6 +543,56 @@ public sealed partial class BlockLayoutEngine
         + v.BorderLeftWidth + v.BorderRightWidth;
 
     /// <summary>
+    /// CSS Sizing 4 §5.1 and §5.2: a definite block size, and a minimum or maximum block size, reach the inline axis through the preferred
+    /// aspect ratio. <paramref name="a"/> and <paramref name="b"/> are the content-box min-content and max-content widths to adjust.
+    /// </summary>
+    private static void RatioContribution(Box c, in ComputedValues v, double ph, bool widthAuto, ref double a, ref double b)
+    {
+        if (!(v.AspectRatio > 0 && c.Kind == BoxKind.Container))
+        {
+            return;
+        }
+
+        bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
+            // CSS Sizing 4 §5.1 and §5.2: a definite block size, and a minimum or maximum block size, reach the inline axis through the preferred
+            // aspect ratio (a plain ratio sizes the border box, `auto` the content box).
+        double pv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+        bool box = borderBox && !v.AspectRatioAuto;
+        double ratio = v.AspectRatio;
+        double ToW(double h) => box ? Math.Max(0, (h + pv) * ratio - ph) : Math.Max(0, h * ratio);
+        double Content(double len) => Math.Max(0, borderBox ? len - pv : len);
+        if (widthAuto && v.Height.Kind == LengthKind.Px)
+        {
+            double rw = ToW(Content(v.Height.Value));
+            if (v.IsScrollContainer)
+            {
+                // A scroll container has no automatic minimum size: its min-content contribution does not hold the ratio width up.
+                a = 0;
+                b = rw;
+            }
+            else
+            {
+                // CSS Sizing 4 §5.2: the automatic minimum size (min-width: auto) is the content's min-content size.
+                a = b = Math.Max(rw, a);
+            }
+        }
+
+        if (v.MaxHeight.IsPx)
+        {
+            double mx = ToW(Content(v.MaxHeight.Value));
+            a = Math.Min(a, mx);
+            b = Math.Min(b, mx);
+        }
+
+        if (v.MinHeight.IsPx && v.MinHeight.Value > 0)
+        {
+            double mn = ToW(Content(v.MinHeight.Value));
+            a = Math.Max(a, mn);
+            b = Math.Max(b, mn);
+        }
+    }
+
+    /// <summary>
     /// CSS Sizing 3 §5.1: a block-level child contributes its own intrinsic size, or its definite width, plus its margin, border
     /// and padding. Percent margins and paddings and auto margins count as zero.
     /// </summary>
@@ -571,44 +622,9 @@ public sealed partial class BlockLayoutEngine
                 break;
         }
 
-        if (v.AspectRatio > 0 && c.Kind == BoxKind.Container && w.Kind is LengthKind.Auto or LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent)
+        if (w.Kind is LengthKind.Auto or LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent)
         {
-            // CSS Sizing 4 §5.1 and §5.2: a definite block size, and a minimum or maximum block size, reach the inline axis through the preferred
-            // aspect ratio (a plain ratio sizes the border box, `auto` the content box).
-            double pv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
-            bool box = borderBox && !v.AspectRatioAuto;
-            double ratio = v.AspectRatio;
-            double ToW(double h) => box ? Math.Max(0, (h + pv) * ratio - ph) : Math.Max(0, h * ratio);
-            double Content(double len) => Math.Max(0, borderBox ? len - pv : len);
-            if (w.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Px)
-            {
-                double rw = ToW(Content(v.Height.Value));
-                if (v.IsScrollContainer)
-                {
-                    // A scroll container has no automatic minimum size: its min-content contribution does not hold the ratio width up.
-                    a = 0;
-                    b = rw;
-                }
-                else
-                {
-                    // CSS Sizing 4 §5.2: the automatic minimum size (min-width: auto) is the content's min-content size.
-                    a = b = Math.Max(rw, a);
-                }
-            }
-
-            if (v.MaxHeight.IsPx)
-            {
-                double mx = ToW(Content(v.MaxHeight.Value));
-                a = Math.Min(a, mx);
-                b = Math.Min(b, mx);
-            }
-
-            if (v.MinHeight.IsPx && v.MinHeight.Value > 0)
-            {
-                double mn = ToW(Content(v.MinHeight.Value));
-                a = Math.Max(a, mn);
-                b = Math.Max(b, mn);
-            }
+            RatioContribution(c, in v, ph, w.Kind == LengthKind.Auto, ref a, ref b);
         }
 
         if (v.MaxWidth.IsPx)
@@ -625,8 +641,54 @@ public sealed partial class BlockLayoutEngine
             b = Math.Max(b, mn);
         }
 
+        if (v.MaxWidth.IsIntrinsicKeyword || v.MinWidth.IsIntrinsicKeyword)
+        {
+            // CSS Sizing 3 §5.1: min-width and max-width keywords stand for the box's own intrinsic sizes; fit-content is its min-content
+            // size for a min-content contribution (nothing available) and its max-content size for a max-content contribution.
+            double ia = _minContent[c.Index], ib = _maxContent[c.Index];
+            RatioContribution(c, in v, ph, true, ref ia, ref ib);
+            if (v.MaxWidth.IsIntrinsicKeyword && v.MaxWidth.Kind != LengthKind.Stretch)
+            {
+                KeywordBounds(v.MaxWidth, ia, ib, out double lo, out double hi);
+                a = Math.Min(a, lo);
+                b = Math.Min(b, hi);
+            }
+
+            if (v.MinWidth.IsIntrinsicKeyword && v.MinWidth.Kind != LengthKind.Stretch)
+            {
+                KeywordBounds(v.MinWidth, ia, ib, out double lo, out double hi);
+                a = Math.Max(a, lo);
+                b = Math.Max(b, hi);
+            }
+        }
+
         double edges = ph + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
         minC = a + edges;
         maxC = b + edges;
+    }
+
+    /// <summary>The size an intrinsic sizing keyword gives for a min-content contribution (<paramref name="low"/>) and a max-content contribution (<paramref name="high"/>).</summary>
+    private static void KeywordBounds(Length l, double minContent, double maxContent, out double low, out double high)
+    {
+        switch (l.Kind)
+        {
+            case LengthKind.MinContent:
+                low = high = minContent;
+                break;
+            case LengthKind.MaxContent:
+                low = high = maxContent;
+                break;
+            case LengthKind.FitContentPx:
+                // fit-content(L) is min(max-content, max(min-content, L)); a percentage is cyclic here and counts as 0.
+                low = high = Math.Min(maxContent, Math.Max(minContent, l.Value));
+                break;
+            case LengthKind.FitContentPercent:
+                low = high = minContent;
+                break;
+            default:
+                low = minContent;
+                high = maxContent;
+                break;
+        }
     }
 }
