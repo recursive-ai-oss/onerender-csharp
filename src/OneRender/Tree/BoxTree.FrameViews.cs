@@ -1,0 +1,149 @@
+using OneRender.Style;
+
+namespace OneRender.Tree;
+
+// Layout reads each box's style through its flow frame (CSS Writing Modes 4 §7): a box in a vertical writing mode sees its physical
+// sides and sizes renamed so the block, float and inline algorithms can stay written for lines that run left to right and blocks that
+// stack top to bottom. The renamed rows replace the boxes' own rows for the length of one layout pass, so nothing else has to know.
+public sealed partial class BoxTree
+{
+    private int[] _phys = [];
+    private bool _viewsOn;
+    private int _rootRow;
+    private readonly Dictionary<long, int> _viewRows = new(16);
+    private int _viewGeneration = -1;
+
+    /// <summary>True while layout holds the frame views.</summary>
+    internal bool ViewsOn => _viewsOn;
+
+    /// <summary>Swaps in the frame view of every box whose style has a vertical writing mode, or sits under such a box. Returns false when no box needs one.</summary>
+    internal bool EnterFrameViews()
+    {
+        if (_viewsOn)
+        {
+            return true;
+        }
+
+        StyleTable styles = Styled.Styles;
+        if (!styles.HasVertical || _count == 0)
+        {
+            return false;
+        }
+
+        if (_viewGeneration != StyleTable.ResetGeneration)
+        {
+            _viewRows.Clear();
+            _viewGeneration = StyleTable.ResetGeneration;
+        }
+
+        if (_phys.Length < _count)
+        {
+            _phys = new int[Math.Max(_count, _phys.Length * 2)];
+        }
+
+        Array.Copy(_style, _phys, _count);
+        // CSS Writing Modes 4 §8: the root element takes the writing mode and direction of its body child.
+        _rootRow = _style[0];
+        for (int c = _first[0]; c >= 0; c = _next[c])
+        {
+            if (_node[c] >= 0 && string.Equals(NodeOf(c).TagName, "body", StringComparison.OrdinalIgnoreCase))
+            {
+                ref readonly ComputedValues body = ref styles[new StyleId(_style[c])];
+                ComputedValues rv = styles[new StyleId(_style[0])];
+                if (rv.WritingMode != body.WritingMode || rv.Direction != body.Direction)
+                {
+                    rv.WritingMode = body.WritingMode;
+                    rv.Direction = body.Direction;
+                    _phys[0] = styles.Derive(new StyleId(_style[0]), in rv).Index;
+                }
+
+                break;
+            }
+        }
+
+        for (int b = 0; b < _count; b++)
+        {
+            FlowFrame own = styles[new StyleId(_phys[b])].OwnFrame;
+            int p = _parent[b];
+            FlowFrame outer = p < 0 ? FlowFrame.HorizontalTb : styles[new StyleId(_phys[p])].OwnFrame;
+            if (outer == FlowFrame.HorizontalTb && own == FlowFrame.HorizontalTb)
+            {
+                continue;
+            }
+
+            _style[b] = ViewRow(styles, _phys[b], outer);
+        }
+
+        _viewsOn = true;
+        return true;
+    }
+
+    /// <summary>Puts every box's own style row back.</summary>
+    internal void ExitFrameViews()
+    {
+        if (!_viewsOn)
+        {
+            return;
+        }
+
+        Array.Copy(_phys, _style, _count);
+        _style[0] = _rootRow;
+        _viewsOn = false;
+    }
+
+    /// <summary>Makes the box's style the view for its own content: the frame its writing mode lays content out in. Undone by <see cref="UseOuterView"/>.</summary>
+    internal void UseInnerView(int box)
+    {
+        StyleTable styles = Styled.Styles;
+        _style[box] = ViewRow(styles, _phys[box], styles[new StyleId(_phys[box])].OwnFrame);
+    }
+
+    /// <summary>Puts back the view the box's parent sees it through.</summary>
+    internal void UseOuterView(int box)
+    {
+        StyleTable styles = Styled.Styles;
+        int p = _parent[box];
+        _style[box] = ViewRow(styles, _phys[box], p < 0 ? FlowFrame.HorizontalTb : styles[new StyleId(_phys[p])].OwnFrame);
+    }
+
+    /// <summary>The style row of the box's own (physical) style, also while the views are on.</summary>
+    internal StyleId PhysicalStyleOf(int box) => _viewsOn ? new StyleId(_phys[box]) : new StyleId(_style[box]);
+
+    /// <summary>True for a box whose writing mode lays its content out in another frame than its parent's: the root of an orthogonal or opposed flow.</summary>
+    internal bool IsFlowRootBox(int box)
+    {
+        if (!_viewsOn)
+        {
+            return false;
+        }
+
+        StyleTable styles = Styled.Styles;
+        int p = _parent[box];
+        return styles[new StyleId(_phys[box])].OwnFrame != (p < 0 ? FlowFrame.HorizontalTb : styles[new StyleId(_phys[p])].OwnFrame);
+    }
+
+    private int ViewRow(StyleTable styles, int physRow, FlowFrame frame)
+    {
+        var id = new StyleId(physRow);
+        if (frame == FlowFrame.HorizontalTb && styles[id].Frame == FlowFrame.HorizontalTb)
+        {
+            return physRow;
+        }
+
+        bool cacheable = !styles.IsPrivateRow(id);
+        long key = ((long)physRow << 3) | (long)frame;
+        if (cacheable && _viewRows.TryGetValue(key, out int row))
+        {
+            return row;
+        }
+
+        ComputedValues view = ComputedValues.ToFrame(in styles[id], frame);
+        StyleId made = styles.Derive(id, in view);
+        if (cacheable)
+        {
+            _viewRows[key] = made.Index;
+        }
+
+        return made.Index;
+    }
+}

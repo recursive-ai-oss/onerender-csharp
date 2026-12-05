@@ -60,6 +60,8 @@ public sealed partial class BlockLayoutEngine
         double w = (f.Flags & FrameFlags.Multicol) != 0 && v.ColumnSpan == ColumnSpanKind.All && !outOfFlow ? f.McFullW : f.ContentWidth;
         bool rtl = (f.Flags & FrameFlags.Rtl) != 0;
         bool isFloat = outOfFlow;
+        // A box whose writing mode runs along other axes than its parent's is sized like a replaced box and lays its content out in its own frame.
+        bool island = c.Kind == BoxKind.Container && v.IsFlowRoot && c.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid;
 
         // CSS2 §10.3.5 and §10.3.9: a float or a shrink-to-fit box (inline-block) never has auto margins; they compute to 0.
         if (isFloat)
@@ -101,7 +103,7 @@ public sealed partial class BlockLayoutEngine
         double ph = pl + pr + bl + br, pv = pt + pb + bt + bb;
         // CSS Overflow 3 §3: the scrollbars of a scroll container take room from its content box, inside the border box.
         double gutL = 0, gutR = 0, gutB = 0;
-        if (_sbOn && tableLevel is null && !tableCell && c.Kind == BoxKind.Container && c.Index != _vpSource && ScrollbarBits.Applies(in v))
+        if (_sbOn && tableLevel is null && !tableCell && c.Kind == BoxKind.Container && !island && c.Index != _vpSource && ScrollbarBits.Applies(in v))
         {
             ScrollbarBits.GuttersOf(_boxes, c.Index, in v, out gutL, out gutR, out gutB);
         }
@@ -123,13 +125,22 @@ public sealed partial class BlockLayoutEngine
         double mlFixed = mlAuto ? 0 : mlv, mrFixed = mrAuto ? 0 : mrv;
         double availContent = Math.Max(0, w - mlFixed - mrFixed - ph);
 
-        bool replaced = c.Kind == BoxKind.Replaced;
+        bool replaced = c.Kind == BoxKind.Replaced || island;
         double replacedH = double.NaN, replacedW = 0;
         bool bfc;
         if (replaced)
         {
             bfc = true;
-            ReplacedContentSize(c, in v, w, PercentBasisH(in f), ph, pv, availContent, out replacedW, out replacedH);
+            if (island)
+            {
+                MeasureFlowRoot(c, FragmentAt(in f), in v, w, PercentBasisH(in f), ph, pv, availContent, out replacedW, out replacedH);
+                f = ref _frames[pi];
+            }
+            else
+            {
+                ReplacedContentSize(c, in v, w, PercentBasisH(in f), ph, pv, availContent, out replacedW, out replacedH);
+            }
+
             if (_gridReplacedForce)
             {
                 // A grid item's used size was settled by the grid algorithm.
@@ -313,7 +324,32 @@ public sealed partial class BlockLayoutEngine
         if (replaced)
         {
             double bh = replacedH + pv;
-            Fragment rf = NewFragment(preFragment, in f, c, new Rect(x, y, borderW, bh));
+            Fragment rf;
+            if (island)
+            {
+                // A box positioned out of flow already has its (empty) fragment; the content lays out under it and moves up.
+                Fragment under = preFragment >= 0 ? new Fragment(_out, preFragment) : FragmentAt(in f);
+                rf = PlaceFlowRoot(c, under, in v, w, bh, replacedW);
+                if (preFragment >= 0 && !rf.IsNull)
+                {
+                    _out.MergeInto(rf, under);
+                    rf = under;
+                }
+
+                f = ref _frames[pi];
+                if (c.Index == 0 && v.OwnFrame == FlowFrame.VerticalRl)
+                {
+                    // CSS Writing Modes 4 §8.1: the root of a right-to-left block flow starts at the right edge of the initial containing block.
+                    x = _icbW - borderW;
+                }
+
+                _out.SetBorderBox(rf, new Rect(x, y, borderW, bh));
+            }
+            else
+            {
+                rf = NewFragment(preFragment, in f, c, new Rect(x, y, borderW, bh));
+            }
+
             _out.SetEdges(rf, new Insets(bt, br, bb, bl), new Insets(pt, pr, pb, pl));
             _out.SetBaseline(rf, double.NaN);
             if (isFloat)

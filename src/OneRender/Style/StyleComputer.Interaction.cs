@@ -21,6 +21,9 @@ internal sealed partial class StyleComputer
             case PropertyId.FontVariationSettings:
             case PropertyId.FontOpticalSizing:
             case PropertyId.WillChange:
+            case PropertyId.WritingMode:
+            case PropertyId.TextOrientation:
+            case PropertyId.TextCombineUpright:
                 return ApplyEffects(id, v);
             case PropertyId.OffsetPath:
             case PropertyId.OffsetDistance:

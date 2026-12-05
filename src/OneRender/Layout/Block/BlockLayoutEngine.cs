@@ -193,6 +193,20 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
 
     private void LayoutPass(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
     {
+        // Boxes in vertical writing modes are laid out through their flow frame's view of their style (see BoxTree.EnterFrameViews).
+        boxes.EnterFrameViews();
+        try
+        {
+            LayoutPassCore(boxes, in input, output, cancellationToken);
+        }
+        finally
+        {
+            boxes.ExitFrameViews();
+        }
+    }
+
+    private void LayoutPassCore(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
+    {
         _out = output;
         _recording = false;
         _boxes = boxes;

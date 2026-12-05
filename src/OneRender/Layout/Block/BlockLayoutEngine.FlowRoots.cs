@@ -1,0 +1,99 @@
+using OneRender.Style;
+using OneRender.Tree;
+
+namespace OneRender.Layout;
+
+// Flow roots: a box whose writing mode lays its content out along other axes than its parent's (CSS Writing Modes 4 §7.3, orthogonal
+// flows, and §7.1 for a vertical box in a horizontal one). The parent treats it like a replaced box of a size the content decides;
+// its content is laid out in its own frame by a nested run and then turned into the page's axes.
+public sealed partial class BlockLayoutEngine
+{
+    private double IcbBlock(FlowFrame frame) => frame == FlowFrame.HorizontalTb ? _icbH : _icbW;
+
+    private static double ClampTo(double v, double min, double max) => Math.Max(min, Math.Min(max, v));
+
+    /// <summary>
+    /// The content size in the parent's frame of a flow root (CSS Writing Modes 4 §7.3.1): the root's physical height is the line length
+    /// of its content, taken from its own <c>height</c> or else the room the containing block's block axis (or the initial containing
+    /// block) leaves, shrunk to fit the content; its physical width is the block size of that content unless it has its own.
+    /// </summary>
+    private void MeasureFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double basisH, double ph, double pv, double availContent, out double width, out double height)
+    {
+        bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
+        double sw = ReplacedLength(v.Width, containing, ph, borderBox, availContent);
+        double sh = ReplacedLengthH(v.Height, basisH, pv, borderBox);
+        double minW = ReplacedLength(v.MinWidth, containing, ph, borderBox, availContent);
+        double maxW = ReplacedLength(v.MaxWidth, containing, ph, borderBox, availContent);
+        double minH = ReplacedLengthH(v.MinHeight, basisH, pv, borderBox);
+        double maxH = ReplacedLengthH(v.MaxHeight, basisH, pv, borderBox);
+        minW = double.IsNaN(minW) ? 0 : minW;
+        minH = double.IsNaN(minH) ? 0 : minH;
+        maxW = double.IsNaN(maxW) ? double.PositiveInfinity : maxW;
+        maxH = double.IsNaN(maxH) ? double.PositiveInfinity : maxH;
+
+        if (c.Index == 0 && double.IsNaN(sh))
+        {
+            // The root's line length is the initial containing block's (CSS Writing Modes 4 §8.1).
+            sh = Math.Max(0, IcbBlock(v.Frame) - pv);
+        }
+
+        double availBlock = double.IsNaN(basisH) ? IcbBlock(v.Frame) : basisH;
+        bool fixedLine = !double.IsNaN(sh);
+        FragmentMark mark = parent.IsNull ? _out.MarkRoot() : _out.Mark(parent);
+        Fragment r = RunFlowRoot(c, parent, fixedLine ? ClampTo(sh, minH, maxH) + pv : double.NaN, double.NaN, Math.Max(0, availBlock));
+        double blockExtent = 0, lineExtent = 0;
+        if (!r.IsNull)
+        {
+            Rect rb = r.BorderBox;
+            lineExtent = rb.Width;
+            blockExtent = rb.Height;
+        }
+
+        _out.Truncate(mark);
+        width = ClampTo(double.IsNaN(sw) ? Math.Max(0, blockExtent - ph) : sw, minW, maxW);
+        height = ClampTo(fixedLine ? sh : Math.Max(0, lineExtent - pv), minH, maxH);
+    }
+
+    /// <summary>Lays a flow root's content out in its own frame and returns the root's fragment, still in that frame. A NaN <paramref name="lineBorder"/> shrinks the box to fit <paramref name="containingLine"/>.</summary>
+    private Fragment RunFlowRoot(Box c, Fragment parent, double lineBorder, double blockContent, double containingLine)
+    {
+        Fragment savedParent = _rootParent;
+        Fragment savedLast = _lastFragment;
+        Insets savedMargins = _lastMargins;
+        _boxes.UseInnerView(c.Index);
+        if (double.IsNaN(lineBorder))
+        {
+            _shrinkNext = true;
+        }
+        else
+        {
+            _absForce = true;
+            _absW = lineBorder;
+            _absMl = 0;
+            _absMr = 0;
+            _absH = blockContent;
+        }
+
+        Fragment r = RunIndependent(c, parent, containingLine, double.NaN, out _);
+        _absForce = false;
+        _shrinkNext = false;
+        _boxes.UseOuterView(c.Index);
+        _rootParent = savedParent;
+        _lastFragment = savedLast;
+        _lastMargins = savedMargins;
+        return r;
+    }
+
+    /// <summary>Lays out the content of a flow root at the size its parent settled and turns it into the page's axes.</summary>
+    private Fragment PlaceFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double lineBorder, double blockContent)
+    {
+        Fragment r = RunFlowRoot(c, parent, lineBorder, blockContent, containing);
+        if (r.IsNull)
+        {
+            return _out.AddBox(parent, c, default);
+        }
+
+        _out.MapFlowRoot(r, v.OwnFrame);
+        return r;
+    }
+}
