@@ -128,4 +128,24 @@ public class GridSizingAlignRegressionTests
         Assert.Equal(100, m["0/1/0/1"].X, 6);
         Assert.Equal(200, m["0/1/0/1"].Width, 6);
     }
+
+    // Box Alignment 3 §9.1, §9.2: boxes with no baseline in the inline axis take their start margin edge as it, so those in one column line up.
+    [Fact]
+    public void ParallelBoxesWithJustifyBaselineAlignAtTheirBorderEdges()
+    {
+        var m = Lay("<div style='display:grid;justify-items:baseline;width:200px;justify-content:start'><div style='width:50px;height:10px;margin-left:0'></div><div style='width:50px;height:10px;margin-left:10px'></div></div>");
+        Assert.Equal(m["0/1/0/0"].X, m["0/1/0/1"].X, 6);
+        Assert.Equal(10, m["0/1/0/0"].X, 6);
+    }
+
+    // Grid 2 §11.5: items that end in the same row and align on their last baseline share a group, and the shim counts toward the row.
+    [Fact]
+    public void LastBaselineItemsShareTheirBaselineInARow()
+    {
+        var m = Lay("<div style='display:grid;grid-template-columns:50px 50px;font:10px/1 Ahem'><div style='align-self:last baseline'>x<br>x</div><div style='align-self:last baseline;font-size:20px'>x<br>x</div></div>");
+        // The text is twice as big in the second item, so its last baseline lies twice as far above its bottom edge. Aligning the two
+        // baselines therefore leaves the first item's bottom edge above the second's by the first item's distance, a few pixels.
+        double gap = (m["0/1/0/1"].Y + m["0/1/0/1"].Height) - (m["0/1/0/0"].Y + m["0/1/0/0"].Height);
+        Assert.InRange(gap, 0.5, 4);
+    }
 }
