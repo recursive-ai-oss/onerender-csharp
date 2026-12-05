@@ -237,10 +237,7 @@ internal sealed partial class StyleComputer
 
             case PropertyId.TextTransform:
             {
-                // The keyword forms only: full-width and full-size-kana are not implemented, and a combination with them is dropped.
-                if (!Word(v, TextTransformWords, out int k)) { return false; }
-                _r.TextTransform = (TextTransformKind)k;
-                return true;
+                return ParseTextTransform(v);
             }
 
             case PropertyId.WordBreak:
@@ -289,7 +286,20 @@ internal sealed partial class StyleComputer
                 return Len(v, LengthAllow.Number | LengthAllow.NonNegative, out Length tab) && Assign(ref _r, id, tab);
             case PropertyId.TextIndent: return ParseTextIndent(v);
             case PropertyId.LetterSpacing:
-                return Len(v, LengthAllow.Normal, out Length ls) && Assign(ref _r, id, ls);
+            {
+                // CSS Text 4 letter-spacing: a percentage is of the element's own font size, and what inherits is the length.
+                if (!Len(v, LengthAllow.Normal | LengthAllow.Percent, out Length ls))
+                {
+                    return false;
+                }
+
+                if (ls.Kind is LengthKind.Percent or LengthKind.Calc)
+                {
+                    ls = new Length(LengthKind.Px, ls.Resolve(_r.FontSize));
+                }
+
+                return Assign(ref _r, id, ls);
+            }
             case PropertyId.WordSpacing:
                 return Len(v, LengthAllow.Normal | LengthAllow.Percent, out Length ws) && Assign(ref _r, id, ws);
             case PropertyId.Direction:

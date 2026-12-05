@@ -35,4 +35,7 @@ Layout always works in a frame where lines run left to right and blocks stack to
 - A table cell whose mode is orthogonal to the table aligns its content with `vertical-align` along the cell's own block axis (the table's inline axis): `top`, `middle` and `bottom` act only when the cell has a block size of its own, and baseline alignment behaves as `top`. Evidence: the css-writing-modes table-cell-valign and table-cell-align tests.
 - Collapsed borders: the winners are resolved in the frame the table is laid out in and turned to the page's sides when the frame is mapped. A collapsing table that is a flow root keeps the half outer borders its content recorded.
 - An inline-block among vertical text sits on the baseline of its last line box (the central baseline), like a horizontal one; replaced and flow-root boxes are centred on it.
+- An inline box whose block flow direction differs from its parent's is an inline-block (Writing Modes 3 section 3.1); one that is a multicol container is left alone until columns work in vertical flows.
+- The scrollable overflow of an orthogonal flow root is turned from the root's own axes, not the parent's, which is why such a root no longer makes its container scroll sideways.
+- A background clipped to the border box stops at the inner edge of opaque solid borders (no bleed into the antialiased corner pixels of the borders).
 - Upright glyphs, `text-combine-upright`, vertical form controls and fragmentation of vertical flows are not done yet.

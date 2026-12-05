@@ -454,10 +454,6 @@ css/css-text/parsing/letter-spacing-computed.html	computed	letter-spacing	110%	l
 css/css-text/parsing/letter-spacing-computed.html	computed	letter-spacing	-5%	letter-spacing percentages are not modelled and spacing keeps normal/0 distinct from 0px
 css/css-text/parsing/letter-spacing-computed.html	computed	letter-spacing	calc(10% - 20%)	letter-spacing percentages are not modelled and spacing keeps normal/0 distinct from 0px
 css/css-text/parsing/letter-spacing-computed.html	computed	letter-spacing	calc(10px - (5% + 10%)	letter-spacing percentages are not modelled and spacing keeps normal/0 distinct from 0px
-css/css-text/parsing/letter-spacing-valid.html	valid	letter-spacing	120%	letter-spacing percentages are not modelled and spacing keeps normal/0 distinct from 0px
-css/css-text/parsing/letter-spacing-valid.html	valid	letter-spacing	-10%	letter-spacing percentages are not modelled and spacing keeps normal/0 distinct from 0px
-css/css-text/parsing/letter-spacing-valid.html	valid	letter-spacing	calc(2ch - 30%)	letter-spacing percentages are not modelled and spacing keeps normal/0 distinct from 0px
-css/css-text/parsing/letter-spacing-valid.html	valid	letter-spacing	calc(40% + 50px)	letter-spacing percentages are not modelled and spacing keeps normal/0 distinct from 0px
 css/css-text/parsing/word-spacing-computed.html	computed	word-spacing	normal	letter-spacing percentages are not modelled and spacing keeps normal/0 distinct from 0px
 css/css-text/parsing/word-spacing-computed.html	computed	word-spacing	calc(10px - (5% + 10%)	letter-spacing percentages are not modelled and spacing keeps normal/0 distinct from 0px
 css/css-values/calc-infinity-nan-computed.html	computed	width	calc(NaN * 1%)	calc() with infinity/NaN and percentages: getComputedStyle returns the used value, and infinite lengths are not clamped
