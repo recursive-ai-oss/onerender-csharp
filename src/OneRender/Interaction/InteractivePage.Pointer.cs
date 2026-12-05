@@ -99,7 +99,7 @@ public sealed partial class InteractivePage
         _lastTime = input.Time;
         _havePointer = input.Action != PointerAction.Leave;
         _lastInputWasPointer = true;
-        InputOutcome outcome = framed | (_dragEdit ? EditPointerDrag(in input) : InputOutcome.None);
+        InputOutcome outcome = framed | (_dragEdit ? EditPointerDrag(in input) : InputOutcome.None) | (_hostDrag ? HostPointerDrag(in input) : InputOutcome.None);
         if (_barDrag.Active)
         {
             outcome |= ContinueBarDrag(in input);
@@ -634,6 +634,7 @@ public sealed partial class InteractivePage
             outcome |= SetFocus(focusable, FocusReason.PointingDevice, scroll: false);
             outcome |= BeginRangeDrag(target, in p, default);
             outcome |= EditPointerDown(target, in p, default);
+            outcome |= HostPointerDown(target, in p);
         }
 
         // UI Events §3.5 (contextmenu): the secondary button's menu request follows its press, whatever the press listeners did.
