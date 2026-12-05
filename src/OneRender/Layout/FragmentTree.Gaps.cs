@@ -162,6 +162,9 @@ public sealed partial class FragmentTree
 
     internal ref readonly GapRuleRecord GapRuleAt(int index) => ref _gr[index];
 
+    /// <summary>The record at <paramref name="index"/> for in-place edits while a flex container is unfolded across fragmentainers.</summary>
+    internal ref GapRuleRecord GapRuleEdit(int index) => ref _gr[index];
+
     private void CopyGapRules(FragmentTree source, int s0, int d0, int n)
     {
         if (source._grTotal == 0)
