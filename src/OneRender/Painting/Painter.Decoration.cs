@@ -186,9 +186,10 @@ public sealed partial class Painter
         }
 
         // CSS UI 4 §6.1: an author's border and background replace the frame of a drop-down or textarea, not its arrow or resize handle.
-        if (look == NativeLook.None && v.NativeWidget && !sliceStart && !sliceEnd && !g.Border.IsEmpty)
+        // The handle belongs to `resize`, not to the native look, so a textarea drawn as a plain box keeps it.
+        if (look == NativeLook.None && !sliceStart && !sliceEnd && !g.Border.IsEmpty)
         {
-            if (v.Control == ControlKind.SelectMenu)
+            if (v.Control == ControlKind.SelectMenu && v.NativeWidget)
             {
                 PaintSelectArrow(f, in v, g.Border, cur);
             }
