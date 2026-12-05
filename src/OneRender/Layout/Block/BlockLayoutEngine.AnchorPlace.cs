@@ -281,7 +281,7 @@ public sealed partial class BlockLayoutEngine
     // CSS Box Alignment 3 §4.4.1.2: an absolutely positioned box aligned inside its inset-modified containing block stays inside it when it fits;
     // when it does not, it covers that block and may overflow it only within the overflow limit rect, the bounding rectangle of the block and the
     // original containing block, opened to infinity where a scroll container could scroll to reach the box. A box too big for the limit rect is
-    // start-aligned in it. `unsafe` keeps the alignment as given.
+    // start-aligned in it. The keyword that allows overflow keeps the alignment as given.
     private static double Limit(double pos, double size, double imStart, double imEnd, double cbStart, double cbEnd, AlignOverflowKind kind, bool loOpen, bool hiOpen, bool startIsLo)
     {
         if (kind == AlignOverflowKind.Unsafe)
