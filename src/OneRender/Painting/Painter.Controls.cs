@@ -30,8 +30,9 @@ public sealed partial class Painter
     private static bool Near(ColorValue c, int r, int g, int b) =>
         Math.Abs((c.R * 255f) - r) < 1.5f && Math.Abs((c.G * 255f) - g) < 1.5f && Math.Abs((c.B * 255f) - b) < 1.5f;
 
-    private static bool IsDefaultBorderColor(ColorValue c, bool dark) =>
-        c.IsButtonBorder ||
+    private static bool IsDefaultBorderColor(ColorValue c, bool dark) => c.IsButtonBorder || IsDefaultBorderShade(c, dark);
+
+    private static bool IsDefaultBorderShade(ColorValue c, bool dark) =>
         dark
             ? c.A > 0.99f && (Near(c, 133, 133, 133) || Near(c, 107, 107, 107) || Near(c, 97, 97, 97) || Near(c, 98, 98, 98) || Near(c, 54, 54, 54) || Near(c, 74, 74, 74) || Near(c, 59, 59, 59))
             : (c.A > 0.99f && (Near(c, 118, 118, 118) || Near(c, 79, 79, 79) || Near(c, 70, 70, 70) || Near(c, 141, 141, 141) || Near(c, 226, 226, 226)))
