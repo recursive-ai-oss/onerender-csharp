@@ -103,4 +103,19 @@ public class StyleValueSerializationTests
     {
         Assert.Equal("30px", Value("<div id=t style='font-size:10px;line-height:20px;text-indent:1rlh'></div>", "text-indent", css: "html{font-size:20px;line-height:1.5}"));
     }
+
+    [Fact]
+    public void ALetterSpacingPercentageStaysAPercentage()
+    {
+        Assert.Equal("10%", Value("<div id=t style='font-size:16px;letter-spacing:10%'></div>", "letter-spacing"));
+        Assert.Equal("2px", Value("<div id=t style='letter-spacing:2px'></div>", "letter-spacing"));
+    }
+
+    [Fact]
+    public void AGridLineNameIsSerializedAsAnIdentifier()
+    {
+        // CSSOM §2.1: an identifier that starts with a digit is written with an escape.
+        Assert.Equal("\\31 x", Value("<div id=t style='grid-row-start:\\31 x'></div>", "grid-row-start"));
+        Assert.Equal("A", Value("<div id=t style='grid-row-start:A'></div>", "grid-row-start"));
+    }
 }

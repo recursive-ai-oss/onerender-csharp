@@ -450,8 +450,8 @@ public readonly struct GridLine : IEquatable<GridLine>
     public string ToCss() => Kind switch
     {
         GridLineKind.Auto => "auto",
-        GridLineKind.Span => "span" + (Name is null || Number != 1 ? " " + Number.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty) + (Name is null ? string.Empty : " " + Name),
-        _ => Number == 0 ? Name ?? "auto" : Number.ToString(System.Globalization.CultureInfo.InvariantCulture) + (Name is null ? string.Empty : " " + Name),
+        GridLineKind.Span => "span" + (Name is null || Number != 1 ? " " + Number.ToString(System.Globalization.CultureInfo.InvariantCulture) : string.Empty) + (Name is null ? string.Empty : " " + CssText.Ident(Name)),
+        _ => Number == 0 ? (Name is null ? "auto" : CssText.Ident(Name)) : Number.ToString(System.Globalization.CultureInfo.InvariantCulture) + (Name is null ? string.Empty : " " + CssText.Ident(Name)),
     };
 }
 

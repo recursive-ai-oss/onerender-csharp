@@ -427,6 +427,9 @@ public static class ComputedStyleSerializer
                     return written.Length > 2 && written[1] == ' ' && written[0] is 'x' or 'y' or 'z' && space > 0 ? written[0] + engine.Substring(space) : engine;
                 }
 
+            case "letter-spacing":
+                // CSS Text 4: a percentage stays a percentage in the computed value (of the font size of the element it is read on); layout uses the px.
+                return source.GetPropertyValue(property) is { Length: > 1 } ls && ls[^1] == '%' && !ls.Contains('(', StringComparison.Ordinal) ? ls : engine;
             case "text-align":
                 return source.GetPropertyValue(property) is "-webkit-center" or "-webkit-left" or "-webkit-right" ? source.GetPropertyValue(property) : engine;
             case "animation-duration":

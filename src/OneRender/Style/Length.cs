@@ -239,6 +239,50 @@ internal sealed class CalcValue(CssQuantity quantity, in LengthContext context) 
 /// <summary>Number formatting for serialized values: invariant, shortest round-trip, no exponent for ordinary sizes.</summary>
 internal static class CssText
 {
+    /// <summary>CSSOM §2.1 "serialize an identifier": characters that cannot stand in an identifier are escaped (a leading digit as <c>\31 </c>).</summary>
+    public static string Ident(string name)
+    {
+        bool plain = name.Length > 0;
+        for (int i = 0; i < name.Length && plain; i++)
+        {
+            char c = name[i];
+            plain = c >= 0x80 || c == '_' || char.IsAsciiLetter(c) || (i > 0 && char.IsAsciiDigit(c)) || (c == '-' && name.Length > 1);
+        }
+
+        if (plain && !(name.Length == 1 && name[0] == '-') && !(name.Length > 1 && name[0] == '-' && char.IsAsciiDigit(name[1])))
+        {
+            return name;
+        }
+
+        var sb = new StringBuilder();
+        for (int i = 0; i < name.Length; i++)
+        {
+            char c = name[i];
+            if (c == '\0')
+            {
+                sb.Append('\uFFFD');
+            }
+            else if (c is < ' ' or '\u007F' || (i == 0 && char.IsAsciiDigit(c)) || (i == 1 && name[0] == '-' && char.IsAsciiDigit(c)))
+            {
+                sb.Append('\\').Append(((int)c).ToString("x", System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
+            }
+            else if (i == 0 && c == '-' && name.Length == 1)
+            {
+                sb.Append("\\-");
+            }
+            else if (c >= 0x80 || c == '_' || c == '-' || char.IsAsciiLetterOrDigit(c))
+            {
+                sb.Append(c);
+            }
+            else
+            {
+                sb.Append('\\').Append(c);
+            }
+        }
+
+        return sb.ToString();
+    }
+
     public static string Number(double v)
     {
         if (double.IsNaN(v))
