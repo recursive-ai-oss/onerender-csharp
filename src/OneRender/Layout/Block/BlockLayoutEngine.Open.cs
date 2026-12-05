@@ -872,6 +872,8 @@ public sealed partial class BlockLayoutEngine
                 // CSS Sizing 4 §5.2: the automatic minimum size of a box with a preferred ratio is its min-content size.
                 GetIntrinsic(c, out double rmin, out _);
                 cw = Math.Max(cw, rmin);
+                // A maximum transferred through the ratio does not clamp that automatic minimum; an explicit max-width still does.
+                maxW = Math.Min(explicitMax, Math.Max(maxW, rmin));
             }
         }
         else if (double.IsNaN(cw) && (shrink || c.Context == FormattingContext.Table) && v.Width.Kind is LengthKind.Auto)
