@@ -43,7 +43,7 @@ public sealed partial class PagedDocument
     {
         PageInfo info = GetPage(index);
         PageStyle style = _rules.Resolve(info.Name, index, info.IsRight, info.IsBlank);
-        bool background = style.Css.Contains("background", StringComparison.Ordinal);
+        bool background = style.Css.Contains("background", StringComparison.Ordinal) || style.BoxCss.Length > 0;
         if (!style.HasBoxes && !background)
         {
             return null;
@@ -209,6 +209,14 @@ public sealed partial class PagedDocument
         string prelude = Prelude(style, pageIndex);
         var sb = new StringBuilder(prelude);
         sb.Append("<div class=\"orpg\">");
+        if (style.BoxCss.Length > 0)
+        {
+            // The page box: its border and padding sit inside the margins; the page area is what is left.
+            sb.Append("<div class=\"orbox\" style=\"left:").Append(Px(g.MarginLeft - g.InsetLeft)).Append(";top:").Append(Px(g.MarginTop - g.InsetTop))
+                .Append(";width:").Append(Px(g.Width - (g.MarginLeft - g.InsetLeft) - (g.MarginRight - g.InsetRight)))
+                .Append(";height:").Append(Px(g.Height - (g.MarginTop - g.InsetTop) - (g.MarginBottom - g.InsetBottom))).Append(';').Append(Attr(style.BoxCss)).Append("\"></div>");
+        }
+
         for (int b = 0; b < 16; b++)
         {
             if (texts[b] is null || rects[b].IsEmpty)
@@ -251,7 +259,7 @@ public sealed partial class PagedDocument
         sb.Append(_fontFaceCss);
         sb.Append(_authorCss);
         sb.Append("html,body{margin:0;padding:0;background:transparent}");
-        sb.Append(".orpg{margin:0;padding:0;border:0;position:relative;overflow:hidden;box-sizing:border-box;width:").Append(Px(style.Geometry.Width)).Append(";height:").Append(Px(style.Geometry.Height)).Append(';');
+        sb.Append(".orbox{position:absolute;box-sizing:border-box;margin:0;border:0 solid;background:transparent;color:inherit}.orpg{margin:0;padding:0;border:0;position:relative;overflow:hidden;box-sizing:border-box;width:").Append(Px(style.Geometry.Width)).Append(";height:").Append(Px(style.Geometry.Height)).Append(';');
         sb.Append(_rootCss);
 
         sb.Append(Attr(style.Css));
@@ -272,7 +280,7 @@ public sealed partial class PagedDocument
 
     private RectF[] ComputeBoxRects(PageStyle style, string?[] texts, int pageIndex, CancellationToken ct)
     {
-        PageGeometry g = style.Geometry;
+        PageGeometry g = style.Geometry.WithoutInsets();
         var rects = new RectF[16];
         double w = g.Width, h = g.Height;
         // Corners are fixed by the margins.
@@ -328,7 +336,8 @@ public sealed partial class PagedDocument
                 gen[k] = texts[bi] is not null;
                 if (gen[k] && style.Boxes[bi]!.Size is { } sz && PageRuleSet.TryParseLength(sz, 16, sides[s].Avail, out double px) && px >= 0)
                 {
-                    fixedSize[k] = Math.Min(px, sides[s].Avail);
+                    // The authored size is the content box's (the UA sheet leaves box-sizing alone); border and padding come on top.
+                    fixedSize[k] = Math.Min(px + style.Boxes[bi]!.BoxMain, sides[s].Avail);
                 }
             }
 
@@ -343,9 +352,24 @@ public sealed partial class PagedDocument
                 }
 
                 int bi = slots[s][k];
+                // Paged Media 3 section 5.3: a box with an authored size across the margin sits against the page area edge: the bottom
+                // of a top margin, the top of a bottom margin, the left of a right margin and the right of a left one.
+                double across = sides[s].Fixed;
+                MarginBoxStyle mbs = style.Boxes[bi]!;
+                if (mbs.Cross is { } cs && PageRuleSet.TryParseLength(cs, 16, across, out double cpx) && cpx >= 0)
+                {
+                    across = Math.Min(cpx + mbs.BoxCross, sides[s].Fixed);
+                }
+
+                double crossPos = sides[s].Cross;
+                if (s == 0 || s == 3)
+                {
+                    crossPos += sides[s].Fixed - across;
+                }
+
                 rects[bi] = sides[s].Horizontal
-                    ? new RectF((float)(sides[s].Origin + pos[k]), (float)sides[s].Cross, (float)extent[k], (float)sides[s].Fixed)
-                    : new RectF((float)sides[s].Cross, (float)(sides[s].Origin + pos[k]), (float)sides[s].Fixed, (float)extent[k]);
+                    ? new RectF((float)(sides[s].Origin + pos[k]), (float)crossPos, (float)extent[k], (float)across)
+                    : new RectF((float)crossPos, (float)(sides[s].Origin + pos[k]), (float)across, (float)extent[k]);
             }
         }
 
@@ -387,7 +411,7 @@ public sealed partial class PagedDocument
         }
 
         sb.Append("</div></body></html>");
-        PageGeometry g = style.Geometry;
+        PageGeometry g = style.Geometry.WithoutInsets();
         HtmlPage probe = HtmlPage.CreateForLayer(sb.ToString(), LayerOptions(g.Width, g.Height), pageIndex + 1, _pages.Length, ct);
         for (int s = 0; s < 4; s++)
         {

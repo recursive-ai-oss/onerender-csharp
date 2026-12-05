@@ -15,11 +15,39 @@ namespace OneRender.Paged;
 /// <param name="MarginLeft">The left margin.</param>
 public readonly record struct PageGeometry(double Width, double Height, double MarginTop, double MarginRight, double MarginBottom, double MarginLeft)
 {
+    /// <summary>
+    /// The part of <see cref="MarginTop"/> that is the page box's own border and padding (Paged Media 3 section 4.1). The margin values
+    /// include it, so the page area starts at <see cref="MarginTop"/> either way; the page-margin boxes lie outside it. Default 0.
+    /// </summary>
+    public double InsetTop { get; init; }
+
+    /// <summary>The part of <see cref="MarginRight"/> that is the page box's border and padding. Default 0.</summary>
+    public double InsetRight { get; init; }
+
+    /// <summary>The part of <see cref="MarginBottom"/> that is the page box's border and padding. Default 0.</summary>
+    public double InsetBottom { get; init; }
+
+    /// <summary>The part of <see cref="MarginLeft"/> that is the page box's border and padding. Default 0.</summary>
+    public double InsetLeft { get; init; }
+
     /// <summary>The width of the page area (the content area) in px.</summary>
     public double ContentWidth => Width - MarginLeft - MarginRight;
 
     /// <summary>The height of the page area in px.</summary>
     public double ContentHeight => Height - MarginTop - MarginBottom;
+
+    // The geometry with the margins the page-margin boxes lie in: the page box's border and padding left out.
+    internal PageGeometry WithoutInsets() => this with
+    {
+        MarginTop = MarginTop - InsetTop,
+        MarginRight = MarginRight - InsetRight,
+        MarginBottom = MarginBottom - InsetBottom,
+        MarginLeft = MarginLeft - InsetLeft,
+        InsetTop = 0,
+        InsetRight = 0,
+        InsetBottom = 0,
+        InsetLeft = 0,
+    };
 
     /// <summary>A4 portrait with 20 mm margins on every side.</summary>
     public static PageGeometry A4 { get; } = new(793.7007874015748, 1122.5196850393702, 75.59055118110236, 75.59055118110236, 75.59055118110236, 75.59055118110236);
@@ -30,6 +58,15 @@ internal sealed class MarginBoxStyle
 {
     /// <summary>The value of <c>content</c> as written, or null when it is absent, <c>none</c> or <c>normal</c> (the box is not generated).</summary>
     public string? Content;
+
+    /// <summary>The value of <c>height</c> (top and bottom boxes) or <c>width</c> (side boxes) when authored: the box's size across the margin.</summary>
+    public string? Cross;
+
+    /// <summary>Border and padding of the box along the margin (left and right of a top or bottom box, top and bottom of a side box), in px.</summary>
+    public double BoxMain;
+
+    /// <summary>Border and padding of the box across the margin, in px.</summary>
+    public double BoxCross;
 
     /// <summary>The value of <c>width</c> (top and bottom boxes) or <c>height</c> (side boxes) when authored.</summary>
     public string? Size;
@@ -47,8 +84,11 @@ internal sealed class PageStyle
     /// <summary>Size and margins.</summary>
     public PageGeometry Geometry;
 
-    /// <summary>The declarations of the page context other than size and margins (fonts, colour, background) as CSS text.</summary>
+    /// <summary>The declarations of the page context other than size, margins, border, outline and padding (fonts, colour, background) as CSS text.</summary>
     public string Css = string.Empty;
+
+    /// <summary>The border, outline and padding of the page box as CSS text, padding resolved to px.</summary>
+    public string BoxCss = string.Empty;
 
     /// <summary>The sixteen margin boxes in <see cref="PageRuleSet.BoxNames"/> order; null where nothing is declared.</summary>
     public MarginBoxStyle?[] Boxes = new MarginBoxStyle?[16];
@@ -644,11 +684,12 @@ internal sealed class PageRuleSet
             }
         }
 
-        var style = new PageStyle { Geometry = ResolveGeometry(size, margin) };
+        var style = new PageStyle { Geometry = ResolveGeometry(size, margin, ctx, ctxOrder, out string boxCss) };
+        style.BoxCss = boxCss;
         var css = new StringBuilder();
         foreach (string pn in ctxOrder)
         {
-            if (IsForwardable(pn))
+            if (IsForwardable(pn) && !IsBoxProperty(pn))
             {
                 AppendDeclaration(css, pn, ctx[pn]);
             }
@@ -676,6 +717,10 @@ internal sealed class PageRuleSet
                     case "height" when b is 5 or 6 or 7 or 13 or 14 or 15:
                         mb.Size = v.Equals("auto", StringComparison.OrdinalIgnoreCase) ? null : v;
                         break;
+                    case "height" when b is 1 or 2 or 3 or 9 or 10 or 11:
+                    case "width" when b is 5 or 6 or 7 or 13 or 14 or 15:
+                        mb.Cross = v.Equals("auto", StringComparison.OrdinalIgnoreCase) ? null : v;
+                        break;
                     case "vertical-align":
                         mb.VerticalAlign = v.ToLowerInvariantAscii();
                         break;
@@ -690,6 +735,13 @@ internal sealed class PageRuleSet
             }
 
             mb.Css = bcss.ToString();
+            var bw = new double[4];
+            var bp = new double[4];
+            ResolveBox(map, boxOrder[BoxNames[b]], style.Geometry.Width, style.Geometry.Height, bw, bp, new StringBuilder());
+            bool topBottom = b is 1 or 2 or 3 or 9 or 10 or 11;
+            double horizontal = bw[1] + bw[3] + bp[1] + bp[3], vertical = bw[0] + bw[2] + bp[0] + bp[2];
+            mb.BoxMain = topBottom ? horizontal : vertical;
+            mb.BoxCross = topBottom ? vertical : horizontal;
             style.Boxes[b] = mb;
             style.HasBoxes |= mb.Content is not null;
         }
@@ -759,7 +811,196 @@ internal sealed class PageRuleSet
         margin[3] = parts.Length > 3 ? parts[3] : margin[1];
     }
 
-    private PageGeometry ResolveGeometry(string? size, string?[] margin)
+    // The page box's own decoration (Paged Media 3 section 4.1): border, outline and padding are laid out by the layer around the page area.
+    private static bool IsBoxProperty(string name) =>
+        name.StartsWith("border", StringComparison.Ordinal) || name.StartsWith("outline", StringComparison.Ordinal) || name.StartsWith("padding", StringComparison.Ordinal);
+
+    private static double BorderKeyword(string v, double em, out bool ok)
+    {
+        ok = true;
+        switch (v.ToLowerInvariantAscii())
+        {
+            case "thin": return 1;
+            case "medium": return 3;
+            case "thick": return 5;
+        }
+
+        if (TryParseLength(v, em, 0, out double px) && px >= 0 && !v.EndsWith('%'))
+        {
+            return px;
+        }
+
+        ok = false;
+        return 0;
+    }
+
+    private static bool IsBorderStyle(string v) => v.ToLowerInvariantAscii() is "none" or "hidden" or "dotted" or "dashed" or "solid" or "double" or "groove" or "ridge" or "inset" or "outset";
+
+    // Reads the border widths and padding the page context declares. Percentages of vertical padding refer to the page box height and
+    // those of horizontal padding to its width (Paged Media 3 section 4.1, unlike an ordinary box).
+    private void ResolveBox(Dictionary<string, string> ctx, List<string> order, double w, double h, double[] border, double[] padding, StringBuilder boxCss)
+    {
+        var width = new double[4] { 3, 3, 3, 3 };
+        var style = new bool[4];
+        var pad = new double[4];
+        string[] sides = ["top", "right", "bottom", "left"];
+
+        void Four(string value, Action<int, string> set)
+        {
+            string[] parts = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length is < 1 or > 4)
+            {
+                return;
+            }
+
+            for (int k = 0; k < 4; k++)
+            {
+                string pv = k switch { 0 => parts[0], 1 => parts.Length > 1 ? parts[1] : parts[0], 2 => parts.Length > 2 ? parts[2] : parts[0], _ => parts.Length > 3 ? parts[3] : parts.Length > 1 ? parts[1] : parts[0] };
+                set(k, pv);
+            }
+        }
+
+        void Shorthand(int k, string value)
+        {
+            foreach (string tok in value.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (IsBorderStyle(tok))
+                {
+                    style[k] = !tok.Equals("none", StringComparison.OrdinalIgnoreCase) && !tok.Equals("hidden", StringComparison.OrdinalIgnoreCase);
+                }
+                else
+                {
+                    double bw = BorderKeyword(tok, _em, out bool ok);
+                    if (ok)
+                    {
+                        width[k] = bw;
+                    }
+                }
+            }
+        }
+
+        foreach (string pn in order)
+        {
+            string pv = ctx[pn];
+            if (pn == "border")
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    style[k] = false;
+                    width[k] = 3;
+                    Shorthand(k, pv);
+                }
+            }
+            else if (pn == "border-width")
+            {
+                Four(pv, (k, v) => { double bw = BorderKeyword(v, _em, out bool ok); if (ok) { width[k] = bw; } });
+            }
+            else if (pn == "border-style")
+            {
+                Four(pv, (k, v) => style[k] = IsBorderStyle(v) && !v.Equals("none", StringComparison.OrdinalIgnoreCase) && !v.Equals("hidden", StringComparison.OrdinalIgnoreCase));
+            }
+            else if (pn.StartsWith("border-", StringComparison.Ordinal))
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    if (pn == "border-" + sides[k])
+                    {
+                        style[k] = false;
+                        width[k] = 3;
+                        Shorthand(k, pv);
+                    }
+                    else if (pn == "border-" + sides[k] + "-width")
+                    {
+                        double bw = BorderKeyword(pv, _em, out bool ok);
+                        if (ok)
+                        {
+                            width[k] = bw;
+                        }
+                    }
+                    else if (pn == "border-" + sides[k] + "-style")
+                    {
+                        style[k] = IsBorderStyle(pv) && !pv.Equals("none", StringComparison.OrdinalIgnoreCase) && !pv.Equals("hidden", StringComparison.OrdinalIgnoreCase);
+                    }
+                }
+            }
+            else if (pn == "padding")
+            {
+                Four(pv, (k, v) => { if (TryParseLength(v, _em, k % 2 == 0 ? h : w, out double px) && px >= 0) { pad[k] = px; } });
+            }
+            else if (pn.StartsWith("padding-", StringComparison.Ordinal))
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    if (pn == "padding-" + sides[k] && TryParseLength(pv, _em, k % 2 == 0 ? h : w, out double px) && px >= 0)
+                    {
+                        pad[k] = px;
+                    }
+                }
+            }
+        }
+
+        for (int k = 0; k < 4; k++)
+        {
+            border[k] = style[k] ? width[k] : 0;
+            padding[k] = pad[k];
+        }
+
+        bool any = false;
+        foreach (string pn in order)
+        {
+            if (IsBoxProperty(pn))
+            {
+                any = true;
+                if (!pn.StartsWith("padding", StringComparison.Ordinal))
+                {
+                    AppendDeclaration(boxCss, pn, ctx[pn]);
+                }
+            }
+        }
+
+        for (int k = 0; any && k < 4; k++)
+        {
+            AppendDeclaration(boxCss, "padding-" + sides[k], Math.Round(pad[k], 4).ToString("0.####", CultureInfo.InvariantCulture) + "px");
+        }
+    }
+
+    private double? AreaSize(Dictionary<string, string> ctx, string name, double basis)
+    {
+        if (ctx.TryGetValue(name, out string? v) && !v.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase) && TryParseLength(v, _em, basis, out double px) && px >= 0)
+        {
+            return px;
+        }
+
+        return null;
+    }
+
+    // One axis of the page box: the start and end margins (NaN for auto) around an area of the given size. Auto margins share the room
+    // that the size leaves; with no auto margin the page box is resized to fit the margins, insets and area instead (which is how an
+    // over-constrained page behaves in practice, rather than dropping a margin).
+    private static (double Start, double End, double Extent) SolveAxis(double extent, double inset, double start, double end, double? size)
+    {
+        bool autoStart = double.IsNaN(start), autoEnd = double.IsNaN(end);
+        if (size is not { } area)
+        {
+            return (autoStart ? 0 : start, autoEnd ? 0 : end, extent);
+        }
+
+        area = Math.Max(area, 1);
+        if (!autoStart && !autoEnd)
+        {
+            return (start, end, Math.Min(14400, start + inset + area + end));
+        }
+
+        double rest = Math.Max(0, extent - inset - Math.Min(area, extent - inset));
+        if (autoStart && autoEnd)
+        {
+            return (rest / 2, rest / 2, extent);
+        }
+
+        return autoStart ? (Math.Max(0, rest - end), end, extent) : (start, Math.Max(0, rest - start), extent);
+    }
+
+    private PageGeometry ResolveGeometry(string? size, string?[] margin, Dictionary<string, string> ctx, List<string> ctxOrder, out string boxCss)
     {
         double w = _defaults.Width, h = _defaults.Height;
         if (size is not null && !TryParseSize(size, out w, out h))
@@ -778,8 +1019,13 @@ internal sealed class PageRuleSet
                 return fallback;
             }
 
-            // Percentages of margins refer to the page box width (CSS Box 3 §6.3).
-            if (TryParseLength(margin[k]!, _em, w, out double px) && px >= 0)
+            if (margin[k]!.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase))
+            {
+                return double.NaN;
+            }
+
+            // Percentages of margins refer to the page box width, and vertical ones to its height (Paged Media 3 section 4.1).
+            if (TryParseLength(margin[k]!, _em, k % 2 == 0 ? h : w, out double px) && px >= 0)
             {
                 return px;
             }
@@ -789,6 +1035,19 @@ internal sealed class PageRuleSet
         }
 
         double mt = Edge(0, _defaults.MarginTop), mr = Edge(1, _defaults.MarginRight), mb = Edge(2, _defaults.MarginBottom), ml = Edge(3, _defaults.MarginLeft);
+        var bsb = new StringBuilder();
+        var border = new double[4];
+        var padding = new double[4];
+        ResolveBox(ctx, ctxOrder, w, h, border, padding, bsb);
+        boxCss = bsb.ToString();
+        double it = border[0] + padding[0], ir = border[1] + padding[1], ib = border[2] + padding[2], il = border[3] + padding[3];
+
+        // Paged Media 3 section 5.2: the page area has the size the page context's width and height give, and the margins that are auto
+        // share what is left (CSS2 section 10.3.3: an over-constrained set of values drops the right and bottom margin). Without a
+        // size, auto margins are 0 and the page area fills the page.
+        double? areaW = AreaSize(ctx, "width", w), areaH = AreaSize(ctx, "height", h);
+        (ml, mr, w) = SolveAxis(w, il + ir, ml, mr, areaW);
+        (mt, mb, h) = SolveAxis(h, it + ib, mt, mb, areaH);
 
         // The page area keeps at least 1 px; an oversized margin pair is cut back evenly.
         if (w - ml - mr < 1)
@@ -807,7 +1066,18 @@ internal sealed class PageRuleSet
             mb -= excess * mb / total;
         }
 
-        return new PageGeometry(w, h, mt, mr, mb, ml);
+        // The border and padding come out of the page area (Paged Media 3 section 4.1); the margin boxes keep to the margins.
+        if (w - ml - mr - il - ir < 1)
+        {
+            il = ir = 0;
+        }
+
+        if (h - mt - mb - it - ib < 1)
+        {
+            it = ib = 0;
+        }
+
+        return new PageGeometry(w, h, mt + it, mr + ir, mb + ib, ml + il) { InsetTop = it, InsetRight = ir, InsetBottom = ib, InsetLeft = il };
     }
 
     // CSS Page Size 3 §3: size: auto | <length>{1,2} | [ <page-size> || [ portrait | landscape ] ]
