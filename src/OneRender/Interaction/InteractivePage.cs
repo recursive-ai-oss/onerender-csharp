@@ -191,7 +191,30 @@ public sealed partial class InteractivePage
     public Node ElementFromPoint(double x, double y)
     {
         FlushPending();
-        return _hits.HitTest(x, y, out HitResult r) ? r.Node : default;
+        return _hits.HitTest(x, y, out HitResult r) ? RetargetToDocument(r.Node) : default;
+    }
+
+    // CSSOM View 1 section 5 (elementFromPoint) with DOM 4.2.2 retargeting: an element inside a shadow tree (a slot that holds the text under the
+    // point, or a node of the shadow content itself) is reported as the shadow host that is visible from the document.
+    internal static Node RetargetToDocument(Node n)
+    {
+        while (!n.IsNull)
+        {
+            Node root = n;
+            while (!root.Parent.IsNull)
+            {
+                root = root.Parent;
+            }
+
+            if (!root.IsShadowRoot || root.Host.IsNull)
+            {
+                break;
+            }
+
+            n = root.Host;
+        }
+
+        return n;
     }
 
     /// <summary>
