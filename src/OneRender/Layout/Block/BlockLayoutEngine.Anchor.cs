@@ -194,9 +194,56 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>Anchor Positioning 1 §2.3: whether <paramref name="anchor"/> is an acceptable anchor element for the positioned box <paramref name="query"/>.</summary>
+    // CSS Anchor Positioning 1 §2.1 (anchor names are tree-scoped names, CSS Scoping 1 §3.1): a reference sees the names declared in its own
+    // tree and in the trees that contain it (a shadow tree sees its host's tree and above), never those of a tree below it. The tree of a
+    // name is taken to be the tree of the element that carries it.
+    private bool NameVisibleFrom(int anchor, int query)
+    {
+        if (_boxes.Styled.SourceDocument is not { } doc)
+        {
+            return true;
+        }
+
+        int ta = TreeOfBox(doc, anchor), tq = TreeOfBox(doc, query);
+        for (int guard = 0; ta != tq && guard < 256; guard++)
+        {
+            if (tq < 0)
+            {
+                return false;
+            }
+
+            tq = TreeOf(doc, doc.GetNode(tq).Host.Index);
+        }
+
+        return ta == tq;
+    }
+
+    // The source index of the shadow root a box's element is in, or -1 for the document tree.
+    private int TreeOfBox(RecursiveAI.OneHtml.Document doc, int box)
+    {
+        StyledNode n = _boxes.NodeOf(box);
+        while (!n.IsNull && n.SourceIndex < 0)
+        {
+            n = n.Parent;
+        }
+
+        return n.IsNull ? -1 : TreeOf(doc, n.SourceIndex);
+    }
+
+    private static int TreeOf(RecursiveAI.OneHtml.Document doc, int sourceIndex)
+    {
+        RecursiveAI.OneHtml.Node root = doc.GetNode(sourceIndex).ContainingShadowRoot;
+        return root.IsNull ? -1 : root.Index;
+    }
+
     private bool AcceptableAnchor(int anchor, int query, string? name)
     {
         if (anchor == query || _out.FirstFragmentOfBox(anchor) < 0)
+        {
+            return false;
+        }
+
+        if (name is not null && !NameVisibleFrom(anchor, query))
         {
             return false;
         }

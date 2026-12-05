@@ -244,4 +244,52 @@ public class AnchorPositioningTests
         Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("child"), out Rect r));
         Assert.Equal(100, r.Height);
     }
+
+    private static Rect BorderBoxOfElement(HtmlPage page, string id)
+    {
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById(id), out Rect r));
+        return r;
+    }
+
+    [Fact]
+    public void AnAnchorNameInAShadowTreeIsNotVisibleOutsideIt()
+    {
+        // CSS Scoping 1 §3.1: a reference does not see names of a tree below it, so the fallback length is used.
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0}#t{position:absolute;left:anchor(--n right, 37px);top:0;width:10px;height:10px}</style></head><body>" +
+            "<div style='margin-left:50px'><template shadowrootmode=open><style>div{anchor-name:--n;width:100px;height:20px}</style><div></div></template></div>" +
+            "<div id=t></div></body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        Assert.Equal(37, BorderBoxOfElement(page, "t").X);
+    }
+
+    [Fact]
+    public void AnAnchorNameFromAHigherTreeIsVisibleInAShadowTree()
+    {
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0}#h{anchor-name:--n;width:100px;height:20px;margin-left:50px}</style></head><body>" +
+            "<div id=h><template shadowrootmode=open><style>div{position:absolute;left:anchor(--n right, 37px);top:0;width:10px;height:10px}</style><div></div></template></div>" +
+            "</body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("h"), out Rect host));
+        Assert.Equal(150, host.Right);
+        RenderedLeft(page, 150);
+    }
+
+    private static void RenderedLeft(HtmlPage page, double left)
+    {
+        // The shadow tree's only box that is positioned is the one anchored to the host; find it among the fragments.
+        bool found = false;
+        for (int i = 0; i < page.Fragments.Count; i++)
+        {
+            Fragment f = new(page.Fragments, i);
+            if (f.BorderBox.Width == 10 && f.BorderBox.Height == 10)
+            {
+                Assert.Equal(left, page.Fragments.AbsoluteBorderBox(f).X);
+                found = true;
+            }
+        }
+
+        Assert.True(found);
+    }
 }
