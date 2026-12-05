@@ -1,7 +1,7 @@
 namespace OneRender.Style;
 
 /// <summary>The longhand properties the engine computes. The order is the order they are computed in: <c>font-size</c> first, because other lengths use it.</summary>
-internal enum PropertyId : byte
+internal enum PropertyId : ushort
 {
     FontSize,
     Display,

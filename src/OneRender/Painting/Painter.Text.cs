@@ -141,6 +141,7 @@ public sealed partial class Painter
         }
 
         DrawRun(Id(f, 2), in run, ox, oy, color, kept, text, 0f, first);
+        PaintControlCharacters(f, v.FontSize, in run, text, kept, first, xs, ox, oy, color);
         if (decorators > 0)
         {
             PaintDecorations(f, in run, decorators, color, false);
@@ -153,6 +154,36 @@ public sealed partial class Painter
             DrawEllipsisOnce(f);
         }
     }
+
+    // CSS Text 3 §4.1.1: a control character other than a tab or a segment break is not removed or hidden; it is shown. A face has no
+    // glyph worth showing for it, so a hollow box the width of its advance stands for it.
+    private void PaintControlCharacters(int f, double fontSize, in GlyphRun run, ReadOnlySpan<char> text, int kept, int first, ReadOnlySpan<double> xs, float ox, float oy, PaintColor color)
+    {
+        int index = 0;
+        for (int k = 0; k < kept; k++)
+        {
+            int c = _gc[k];
+            if ((uint)c >= (uint)text.Length || !(IsShownControl(text[c]) || (text[c] == '\uFFFD' && _tree.GlyphIds(in run)[first + k] == 0)) || (k > 0 && _gc[k - 1] == c))
+            {
+                continue;
+            }
+
+            double x0 = xs[first + k];
+            double x1 = first + k + 1 < xs.Length ? xs[first + k + 1] : x0 + (fontSize * 0.5);
+            double w = Math.Max(x1 - x0, fontSize * 0.25);
+            float size = (float)fontSize;
+            var r = new RectF(ox + C(x0) + (size * 0.05f), oy - (size * 0.7f), (float)w - (size * 0.1f), size * 0.7f);
+            if (r.IsEmpty)
+            {
+                continue;
+            }
+
+            var side = new BorderSide(1f, BorderStyle.Solid, color);
+            _list.DrawBorder(Id2(f, 40, index++), r, CornerRadii.Zero, side, side, side, side);
+        }
+    }
+
+    private static bool IsShownControl(char c) => (c < ' ' && c is not ('\t' or '\n' or '\r')) || (c >= '\u007F' && c <= '\u009F');
 
     private void DrawRun(ItemId id, in GlyphRun run, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, float blur, int firstGlyph = 0)
     {
