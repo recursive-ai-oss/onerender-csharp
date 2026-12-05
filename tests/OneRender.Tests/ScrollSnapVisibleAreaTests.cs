@@ -33,13 +33,10 @@ public class ScrollSnapVisibleAreaTests
         + "#a{left:0;top:0}#b{left:0;top:800px}#c{left:800px;top:0}#m{left:700px;top:800px}</style></head><body><div id=scroller><div id=space></div>"
         + "<div id=a class=snap></div><div id=m class=snap></div><div id=c class=snap></div><div id=b class=snap></div></div></body></html>";
 
-    private static (double, double) ScrollTo(string type, double x, double y, bool dropBottomLeft = false)
+    private static (double, double) ScrollTo(string type, double x, double y, string drop)
     {
         string html = Page(type);
-        if (dropBottomLeft)
-        {
-            html = html.Replace("<div id=b class=snap></div>", string.Empty, StringComparison.Ordinal);
-        }
+        html = html.Replace("<div id=" + drop + " class=snap></div>", string.Empty, StringComparison.Ordinal);
 
         MutableDocument doc = MutableDocument.Parse(html);
         InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 800, Scrollbars = ScrollbarMode.Hidden });
@@ -52,12 +49,12 @@ public class ScrollSnapVisibleAreaTests
     public void AnAreaOutsideTheSnapportOnTheOtherAxisIsNotASnapPosition()
     {
         // The middle area (700, 800) is nearest on x, but it is not visible at scrollTop 0.
-        Assert.Equal((800d, 0d), ScrollTo("x", 500, 0, dropBottomLeft: true));
+        Assert.Equal((800d, 0d), ScrollTo("x", 500, 0, "b"));
     }
 
     [Fact]
     public void WhenTheNearestPerAxisPairShowsNoAreaTheNearestAreaWins()
     {
-        Assert.Equal((0d, 800d), ScrollTo("both", 500, 600, dropBottomLeft: false));
+        Assert.Equal((0d, 800d), ScrollTo("both", 500, 600, "m"));
     }
 }
