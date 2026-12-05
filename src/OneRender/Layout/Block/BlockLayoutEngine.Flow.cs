@@ -168,6 +168,7 @@ public sealed partial class BlockLayoutEngine
         else if (!double.IsNaN(t.SpecH))
         {
             contentH = t.SpecH;
+            ContentKeywordClamp(in t, ref contentH, cursor + _pos + _neg);
             _pos = _neg = 0;
         }
         else
@@ -194,6 +195,7 @@ public sealed partial class BlockLayoutEngine
                 }
 
                 contentH = Math.Max(t.MinH, Math.Min(t.MaxH, h));
+                ContentKeywordClamp(in t, ref contentH, h);
             }
         }
 
@@ -217,7 +219,15 @@ public sealed partial class BlockLayoutEngine
             t.OvB += dy;
         }
 
-        ShiftForBlockAlignContent(ref t, contentH, cursor, fl);
+        // A block formatting context root contains the bottom margin of its last child, so that margin is part of the content being aligned.
+        double alignExtent = cursor;
+        if ((fl & FrameFlags.Bfc) != 0)
+        {
+            // ... and so are the floats it contains.
+            alignExtent = Math.Max(cursor + endMargin, _bfcs[_bsp - 1].MaxBottom);
+        }
+
+        ShiftForBlockAlignContent(ref t, contentH, alignExtent, fl);
 
         double bh = t.ContentTop + contentH + t.BottomEdge;
         if ((fl & FrameFlags.Bfc) != 0)
@@ -330,6 +340,25 @@ public sealed partial class BlockLayoutEngine
         }
 
         _sp--;
+    }
+
+    /// <summary>
+    /// CSS Sizing 3 §5.1: in the block axis <c>min-content</c>, <c>max-content</c> and <c>fit-content</c> all mean the box's content height,
+    /// so a <c>min-height</c> or <c>max-height</c> with one of them clamps the height to what the content needs.
+    /// </summary>
+    private void ContentKeywordClamp(in Frame t, ref double contentH, double autoH)
+    {
+        LengthKind mn = _boxes.Make(t.Box).Values.MinHeight.Kind;
+        LengthKind mx = _boxes.Make(t.Box).Values.MaxHeight.Kind;
+        if (mn is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent)
+        {
+            contentH = Math.Max(contentH, autoH);
+        }
+
+        if (mx is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent)
+        {
+            contentH = Math.Min(contentH, autoH);
+        }
     }
 
     /// <summary>CSS2 §10.5, §10.6.3, §10.7 and CSS Sizing 4 §5: the specified, minimum and maximum content heights and the height an aspect ratio asks for.</summary>
@@ -492,13 +521,16 @@ public sealed partial class BlockLayoutEngine
 
                 return Math.Max(0, sizing == BoxSizingKind.BorderBox ? v - ph : v);
             case LengthKind.MinContent:
-                GetIntrinsic(c, out v, out _);
+                GetIntrinsic(c, out v, out double unusedMax);
+                RatioContribution(c, in c.Values, ph, true, ref v, ref unusedMax);
                 return v;
             case LengthKind.MaxContent:
-                GetIntrinsic(c, out _, out v);
+                GetIntrinsic(c, out double unusedMin, out v);
+                RatioContribution(c, in c.Values, ph, true, ref unusedMin, ref v);
                 return v;
             case LengthKind.FitContent:
                 GetIntrinsic(c, out double a, out double b);
+                RatioContribution(c, in c.Values, ph, true, ref a, ref b);
                 return Math.Min(b, Math.Max(a, available));
             case LengthKind.FitContentPx:
             case LengthKind.FitContentPercent:
@@ -567,6 +599,34 @@ public sealed partial class BlockLayoutEngine
         double maxW = ReplacedLength(v.MaxWidth, containing, ph, borderBox, available);
         double minH = ReplacedLengthH(v.MinHeight, basisH, pv, borderBox, availableH);
         double maxH = ReplacedLengthH(v.MaxHeight, basisH, pv, borderBox, availableH);
+        if (IsContentKeyword(v.MinWidth) || IsContentKeyword(v.MaxWidth) || IsContentKeyword(v.MinHeight) || IsContentKeyword(v.MaxHeight))
+        {
+            // CSS Sizing 3 §5.1: min-content, max-content and fit-content are the box's own content size on that axis; for a replaced
+            // element that is the size it would have with the other dimension as specified and with no minimum or maximum.
+            double ihr = !double.IsNaN(sh) ? sh : (double.IsNaN(nh) ? 150 : nh);
+            double iw = !double.IsNaN(sh) && ratio > 0 ? sh * ratio : (double.IsNaN(nw) ? (ratio > 0 && !double.IsNaN(nh) ? nh * ratio : 300) : nw);
+            double ih = !double.IsNaN(sw) && ratio > 0 ? sw / ratio : ihr;
+            if (IsContentKeyword(v.MinWidth))
+            {
+                minW = iw;
+            }
+
+            if (IsContentKeyword(v.MaxWidth))
+            {
+                maxW = iw;
+            }
+
+            if (IsContentKeyword(v.MinHeight))
+            {
+                minH = ih;
+            }
+
+            if (IsContentKeyword(v.MaxHeight))
+            {
+                maxH = ih;
+            }
+        }
+
         if (double.IsNaN(minW))
         {
             minW = 0;
@@ -727,6 +787,8 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    private static bool IsContentKeyword(Length l) => l.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent;
+
     private static double ReplacedLengthH(Length l, double basis, double pv, bool borderBox, double availableH = double.NaN)
     {
         if (l.Kind == LengthKind.Stretch)
@@ -757,7 +819,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         ref readonly ComputedValues v = ref _boxes.Make(t.Box).Values;
-        if (v.AlignContent == AlignKind.Normal || v.Control != Forms.ControlKind.None || v.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid || _boxes.Make(t.Box).Context != FormattingContext.Block)
+        if (v.AlignContent == AlignKind.Normal || v.Control != Forms.ControlKind.None || v.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid || _boxes.Make(t.Box).Context is not (FormattingContext.Block or FormattingContext.FlowRoot))
         {
             return;
         }
@@ -791,6 +853,15 @@ public sealed partial class BlockLayoutEngine
         {
             Rect cb = _out.BorderBoxOf(c);
             _out.SetBorderBox(new Fragment(_out, c), new Rect(cb.X, cb.Y + dy, cb.Width, cb.Height));
+        }
+
+        for (int i = _absCount - 1; i >= 0; i--)
+        {
+            // The static position of a positioned child moves with the in-flow content, which may be nothing at all (Align 3 §7.1).
+            if (_abs[i].Parent == t.Frag)
+            {
+                _abs[i].StaticTop += dy;
+            }
         }
 
         if (!double.IsNaN(t.FirstBaseline))

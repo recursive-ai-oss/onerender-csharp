@@ -168,7 +168,49 @@ public sealed partial class BlockLayoutEngine
                 RatioTransfer(in v, PercentBasisH(in f), mt, mb, ph, pv, out ratioW, out tMinW, out tMaxW);
             }
 
-            ResolveBoxWidth(c, in v, replaced, replacedW, w, w, gutterInWidth ? ph + gutL + gutR : ph, shrink, rtl, mlAuto, mrAuto, mlv, mrv, ratioW, tMinW, tMaxW, out borderW, out ml, out mr, out contentW);
+            // CSS Align 3 §6.2: on a block-level box justify-self other than normal, auto or stretch sizes an auto width as fit-content and
+            // positions the box within the line; auto margins take the free space first.
+            bool selfAligned = !shrink && !isFloat && !forced && !tableCell && tableLevel is null && f.Box >= 0 && (f.Flags & FrameFlags.Flex) == 0
+                && v.JustifySelf is not (AlignKind.Auto or AlignKind.Normal or AlignKind.Stretch)
+                && _boxes.Make(f.Box).Context is FormattingContext.Block or FormattingContext.FlowRoot;
+            if (selfAligned)
+            {
+                ResolveBoxWidth(c, in v, replaced, replacedW, w, w, ph, true, rtl, false, false, MarginPx(v.MarginLeft, w), MarginPx(v.MarginRight, w), ratioW, tMinW, tMaxW, out borderW, out ml, out mr, out contentW);
+                double freeW = w - borderW - ml - mr;
+                bool autoL = v.MarginLeft.IsAuto, autoR = v.MarginRight.IsAuto;
+                if (autoL || autoR)
+                {
+                    double share = Math.Max(0, freeW);
+                    if (autoL && autoR)
+                    {
+                        ml += share / 2;
+                        mr += share / 2;
+                    }
+                    else if (autoL)
+                    {
+                        ml += share;
+                    }
+                    else
+                    {
+                        mr += share;
+                    }
+                }
+                else
+                {
+                    double frac = StaticFraction(v.JustifySelf, rtl, v.Direction == DirectionKind.Rtl);
+                    if (freeW < 0 && v.JustifySelfOverflow == AlignOverflowKind.Safe)
+                    {
+                        frac = rtl ? 1 : 0;
+                    }
+
+                    ml += freeW * frac;
+                    mr += freeW * (1 - frac);
+                }
+            }
+            else
+            {
+                ResolveBoxWidth(c, in v, replaced, replacedW, w, w, gutterInWidth ? ph + gutL + gutR : ph, shrink, rtl, mlAuto, mrAuto, mlv, mrv, ratioW, tMinW, tMaxW, out borderW, out ml, out mr, out contentW);
+            }
         }
 
         if (forced && !isFloat)
@@ -263,7 +305,7 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        double specH, minH, maxH, ratioH = double.NaN;
+        double specH, minH, maxH, ratioH = double.NaN, ownSpecH = double.NaN;
         if (replaced)
         {
             specH = replacedH;
@@ -288,7 +330,7 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
-            ResolveHeights(in v, PercentBasisH(in f), pv, smt, smb, borderW, contentW, out specH, out minH, out maxH, out ratioH);
+            ResolveHeights(in v, PercentBasisH(in f), pv, smt, smb, borderW, gutterInWidth ? contentW : contentW + gutL + gutR, out specH, out minH, out maxH, out ratioH);
             if (double.IsNaN(specH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
             {
                 // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max.
@@ -297,6 +339,7 @@ public sealed partial class BlockLayoutEngine
                 ratioH = double.NaN;
             }
 
+            ownSpecH = specH;
             if (parentIsFlex && !double.IsNaN(forceH))
             {
                 // A negative forced height asks for the content height: height, min-height and max-height are ignored (Flexbox §4.5 content size suggestion).
@@ -374,7 +417,7 @@ public sealed partial class BlockLayoutEngine
         Fragment frag = NewFragment(preFragment, in f, c, new Rect(x, y, borderW, 0));
         _out.SetEdges(frag, new Insets(bt, br, bb, bl), new Insets(pt, pr, pb, pl));
         FrameFlags flags = FrameFlags.None;
-        if (parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && !_fx[f.FlexIndex].Row && double.IsNaN(_fx[f.FlexIndex].SpecH))
+        if (parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && !_fx[f.FlexIndex].Row && double.IsNaN(_fx[f.FlexIndex].SpecH) && (double.IsNaN(ownSpecH) || v.FlexGrow > 0))
         {
             // Flexbox §9.8: a flexed main size is definite only when the container's main size is; an auto-height column's items stay indefinite for percentages.
             flags |= FrameFlags.PercentHeightIndefinite;
@@ -915,5 +958,6 @@ public sealed partial class BlockLayoutEngine
         return true;
     }
 
-    private static double PercentBasisH(in Frame f) => (f.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : f.SpecH;
+    // CSS Sizing 4 00a75.1: a block size that follows from a preferred aspect ratio and a definite inline size is definite for percentages.
+    private static double PercentBasisH(in Frame f) => (f.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : double.IsNaN(f.SpecH) ? f.RatioH : f.SpecH;
 }

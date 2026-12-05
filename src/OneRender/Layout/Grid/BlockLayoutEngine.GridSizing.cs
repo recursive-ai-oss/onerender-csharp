@@ -625,7 +625,7 @@ public sealed partial class BlockLayoutEngine
         Contribution(b, out double minC, out double maxC);
         double extra = it.ES0 + it.EE0;
         // Percent margins and paddings count as zero while the column is unsized (the same simplification as for block children).
-        double edges = FixedPadding(b.Index, in v) + (v.MarginLeft.IsPx ? v.MarginLeft.Value : 0) + (v.MarginRight.IsPx ? v.MarginRight.Value : 0);
+        double edges = FixedPadding(b.Index, in v) + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
         si.MinContent = minC + extra;
         si.MaxContent = maxC + extra;
         _ = basis;

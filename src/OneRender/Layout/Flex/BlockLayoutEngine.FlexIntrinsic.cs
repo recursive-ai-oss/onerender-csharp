@@ -54,7 +54,7 @@ public sealed partial class BlockLayoutEngine
         if (parent.Flex != 3 && !v.FlexBasisContent && v.FlexBasis.IsPx)
         {
             double ph = FixedPadding(child.Index, in v);
-            double edges = ph + (v.MarginLeft.IsPx ? v.MarginLeft.Value : 0) + (v.MarginRight.IsPx ? v.MarginRight.Value : 0);
+            double edges = ph + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
             double inner = v.BoxSizing == BoxSizingKind.BorderBox ? v.FlexBasis.Value - ph : v.FlexBasis.Value;
             baseOuter = Math.Max(0, inner) + edges;
             definiteBasis = true;
