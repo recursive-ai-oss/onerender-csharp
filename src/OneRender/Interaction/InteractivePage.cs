@@ -195,6 +195,58 @@ public sealed partial class InteractivePage
     }
 
     /// <summary>
+    /// <c>elementFromPoint</c> through nested documents: when the topmost element at the point is an <c>iframe</c>, <c>object</c> or <c>embed</c>
+    /// showing an HTML document, the deepest element of that document under the point (through frames inside frames, to a depth of 4).
+    /// </summary>
+    /// <param name="x">Viewport x in CSS px.</param>
+    /// <param name="y">Viewport y in CSS px.</param>
+    /// <param name="page">Receives the nested page the element belongs to.</param>
+    /// <param name="element">Receives the element in <paramref name="page"/>'s document; the document element when the point is on the page's canvas.</param>
+    /// <returns>False when the point is outside every nested document (<see cref="ElementFromPoint"/> answers it).</returns>
+    public bool TryElementFromPointInFrame(double x, double y, out HtmlPage? page, out Node element)
+    {
+        FlushPending();
+        page = null;
+        element = default;
+        if (!_hits.HitTest(x, y, out HitResult cur))
+        {
+            return false;
+        }
+
+        NestedFrames frames = _page.NestedFrames;
+        for (int depth = 0; depth < 4; depth++)
+        {
+            StyledNode el = cur.Element;
+            Fragment f = cur.Fragment;
+            if (el.IsNull || el.Replaced != ReplacedKind.Embedded || f.IsNull || f.Kind != FragmentKind.Box)
+            {
+                break;
+            }
+
+            Rect bb = f.BorderBox;
+            Insets b = f.Border, p = f.Padding;
+            double w = bb.Width - b.Horizontal - p.Horizontal, h = bb.Height - b.Vertical - p.Vertical;
+            double cx = cur.LocalX - b.Left - p.Left, cy = cur.LocalY - b.Top - p.Top;
+            if (cx < 0 || cy < 0 || cx >= w || cy >= h || !frames.TryGetHits(el, w, h, out HtmlPage? child, out HitTester? tester) || child is null || tester is null)
+            {
+                break;
+            }
+
+            page = child;
+            frames = child.NestedFrames;
+            if (!tester.HitTest(cx, cy, out cur))
+            {
+                element = child.Document.DocumentElement;
+                break;
+            }
+
+            element = cur.Node;
+        }
+
+        return page is not null;
+    }
+
+    /// <summary>
     /// All elements at a viewport point, topmost first (<c>document.elementsFromPoint</c>, CSSOM View §5): the deepest element of each hit box in
     /// paint order, honouring <c>visibility</c>, <c>pointer-events</c>, clips and transforms like <see cref="ElementFromPoint"/>. Elements inside
     /// shadow trees are reported as they are: the caller retargets for the tree it reads from.

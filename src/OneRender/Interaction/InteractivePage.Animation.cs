@@ -193,13 +193,15 @@ public sealed partial class InteractivePage
         ArgumentNullException.ThrowIfNull(list);
         // The paint half of the update: edits that are still pending are laid out first, so the list matches the tree.
         FlushPending();
+        // Documents shown in iframe, object and embed elements are painted by the same painter; a list that holds one is painted in full each time.
+        PaintOptions framed = options with { Frames = _page.NestedFrames };
         FragmentTree fragments = _page.Fragments;
         PipelineUpdater? updater = _page.Updater;
         bool same = ReferenceEquals(painter, _repaintPainter) && ReferenceEquals(list, _repaintList);
         if (same && updater is not null)
         {
             bool layoutRan = fragments.Version != painter.JournalVersion;
-            if (painter.TryPatch(fragments, list, in options, layoutRan ? updater.LayoutDelta : null, layoutRan)
+            if (painter.TryPatch(fragments, list, in framed, layoutRan ? updater.LayoutDelta : null, layoutRan)
                 && (_patchCount == 0 || painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount)) >= 0))
             {
                 _page.Boxes.ClearTouched();
@@ -207,7 +209,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        painter.Paint(fragments, list, in options);
+        painter.Paint(fragments, list, in framed);
         _page.Boxes.ClearTouched();
         _repaintPainter = painter;
         _repaintList = list;

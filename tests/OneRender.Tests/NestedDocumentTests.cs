@@ -46,6 +46,14 @@ public class NestedDocumentTests
         return list;
     }
 
+    [Fact]
+    public void ABlockInsideAnInlineBoxPaintsInAPageThatCanHoldFrames()
+    {
+        // The painter looks at every box for an embedded document; boxes made around a block in an inline have no element of their own.
+        DisplayList list = Paint("<style>div::first-line{background:orange}</style><div><span>One<br>Two<div>Block</div>After</span></div>", null);
+        Assert.True(list.Count > 0);
+    }
+
     private static int CountGreenFills(DisplayList list, out RectF area)
     {
         int n = 0;
@@ -129,5 +137,75 @@ public class NestedDocumentTests
         Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("a"), out Layout.Rect r));
         Assert.Equal(300, r.Width);
         Assert.Equal(96, r.Height);
+    }
+
+    private static bool HasFill(DisplayList list, Func<PaintColor, bool> match, out int index, out RectF area)
+    {
+        index = -1;
+        area = default;
+        for (int i = 0; i < list.Count; i++)
+        {
+            DisplayItem it = list[i];
+            if (it.Kind == ItemKind.FillRect && match(it.Paint.Color))
+            {
+                index = i;
+                area = it.RootBounds;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    [Fact]
+    public void ABlockLevelFramePaintsItsContentAfterLaterBlockBackgrounds()
+    {
+        // CSS2 Appendix E: the frame's own background is step 4, its content is foreground, so a later block pulled over it paints between them.
+        DisplayList list = Paint("<iframe srcdoc=\"<style>html{background:lime}</style>\" style='display:block;border:0;width:100px;height:100px;background:red'></iframe>"
+            + "<div style='width:100px;height:100px;background:green;margin-top:-100px'></div>", null);
+        Assert.True(HasFill(list, c => c.G > 0.9f && c.R < 0.1f, out int lime, out _));
+        Assert.True(HasFill(list, c => c.G > 0.4f && c.G < 0.6f && c.R < 0.1f, out int green, out _));
+        Assert.True(lime > green);
+    }
+
+    [Fact]
+    public void AFragmentOpensTheFrameScrolledToItsTarget()
+    {
+        var docs = new Documents(new Dictionary<string, string>
+        {
+            ["http://host/dir/tall.html"] = "<body style='margin:0'><div style='height:500px'></div><div id=t style='height:100px;background:#0f0'></div><div style='height:2000px'></div>",
+        });
+        DisplayList list = Paint("<iframe src='tall.html#t' style='display:block;border:0;width:100px;height:100px'></iframe>", docs);
+        Assert.True(HasFill(list, c => c.G > 0.9f && c.R < 0.1f, out _, out RectF area));
+        Assert.Equal(0, area.Y);
+    }
+
+    [Fact]
+    public void AMetaColorSchemeSetsTheRootScheme()
+    {
+        HtmlPage page = HtmlPage.Create("<!DOCTYPE html><meta name=color-scheme content='dark'><body>x", new HtmlPageOptions(FontProviders.CreateDefault()));
+        var list = new DisplayList();
+        page.Paint(list);
+        Assert.True(HasFill(list, c => c.R < 0.1f && c.G < 0.1f && c.B < 0.1f && c.A > 0.99f, out _, out _));
+    }
+
+    [Fact]
+    public void InteractivePagesPaintFramesAndFindElementsInThem()
+    {
+        var docs = new Documents(new Dictionary<string, string>
+        {
+            ["http://host/dir/c.html"] = "<body style='margin:0'><div id=inner style='height:30px;background:#0f0'></div>",
+        });
+        Interaction.InteractivePage page = Interaction.InteractivePage.Create("<!DOCTYPE html><body style='margin:0'><div style='height:20px'></div><iframe id=f src='c.html' style='display:block;border:0;width:100px;height:50px'></iframe>",
+            new HtmlPageOptions(FontProviders.CreateDefault()) { Replaced = docs, BaseUrl = "http://host/dir/page.html", Scrollbars = Layout.ScrollbarMode.Hidden });
+        var painter = new Painter();
+        var retained = new RetainedDisplayList();
+        page.Repaint(painter, retained, new PaintOptions(800, 600));
+        Assert.True(HasFill(retained.Current, c => c.G > 0.9f && c.R < 0.1f, out _, out RectF area));
+        Assert.Equal(new RectF(0, 20, 100, 30), area);
+        Assert.True(page.TryElementFromPointInFrame(10, 25, out HtmlPage? child, out RecursiveAI.OneHtml.Node element));
+        Assert.Equal("inner", element.GetAttribute("id"));
+        Assert.NotNull(child);
+        Assert.False(page.TryElementFromPointInFrame(10, 5, out _, out _));
     }
 }
