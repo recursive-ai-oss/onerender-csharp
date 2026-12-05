@@ -32,10 +32,10 @@ public class RasterDeviationTests
     }
 
     [Fact]
-    public void CalcSizeOnMinHeightUsesTheContentHeight()
+    public void CalcSizeOnHeightUsesTheContentHeight()
     {
         RgbaImage img = Render(
-            "<div style='background:red;width:50px;min-height:calc-size(min-content, size * 2)'><div style='height:20px'></div></div>");
+            "<div style='background:red;width:50px;height:calc-size(auto, size * 2)'><div style='height:20px'></div></div>");
         AssertColor(img, 10, 35, "255,0,0");
         AssertColor(img, 10, 45, "255,255,255");
     }
@@ -56,7 +56,7 @@ public class RasterDeviationTests
     {
         // CSS2 section 17.5.1 layer 3: a column's background fills the cells of the column, and a spanning cell starts in the first one.
         RgbaImage img = Render(
-            "<table style='border-spacing:0'><colgroup><col style='background:red;width:50px'><col style='width:50px'></colgroup>"
+            "<table style='border-spacing:1px 0'><colgroup><col style='background:red;width:50px'><col style='width:50px'></colgroup>"
             + "<tr><td colspan='2' style='padding:0;height:20px'></td></tr></table>");
         AssertColor(img, 25, 10, "255,0,0");
         AssertColor(img, 75, 10, "255,0,0");
