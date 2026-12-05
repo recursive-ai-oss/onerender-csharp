@@ -626,6 +626,11 @@ internal sealed partial class Fragmenter
             prev = piece;
         }
 
+        if (count > 1 && !clone)
+        {
+            MarkBlockPieces(pbase, count);
+        }
+
         PushFrame(new AFrame
         {
             Src = c,
@@ -836,6 +841,11 @@ internal sealed partial class Fragmenter
             prev = piece;
         }
 
+        if (kE > kS && !clone)
+        {
+            MarkBlockPieces(pbase, kE - kS + 1);
+        }
+
         PushFrame(new AFrame
         {
             Src = c,
@@ -904,6 +914,28 @@ internal sealed partial class Fragmenter
             _accR[piece] = r.Width;
             _accB[piece] = rect.Height;
             Contribute(parentPiece, rect, _t.OverflowOf(c));
+        }
+    }
+
+    // CSS Break 3 §5.4: with box-decoration-break: slice the box is drawn as if cut from one unfragmented box, so the corners that
+    // face a break are square.
+    private void MarkBlockPieces(int pbase, int count)
+    {
+        for (int j = 0; j < count; j++)
+        {
+            int piece = _pieces[pbase + j];
+            var t = (FragmentTraits)_t.TraitsOf(piece);
+            if (j > 0)
+            {
+                t |= FragmentTraits.BlockContinuesBefore;
+            }
+
+            if (j < count - 1)
+            {
+                t |= FragmentTraits.BlockContinuesAfter;
+            }
+
+            _t.SetKindFlag(piece, t);
         }
     }
 

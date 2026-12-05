@@ -66,7 +66,7 @@ public sealed partial class Painter
                 Math.Max(0, bb.Width - bl - br - pl - pr),
                 Math.Max(0, bb.Height - border.Top - border.Bottom - pad.Top - pad.Bottom)),
         };
-        g.BorderRadii = ResolveRadii(in v, bb.Width, bb.Height, (sliceStart ? 1 : 0) | (sliceEnd ? 2 : 0));
+        g.BorderRadii = ResolveRadii(in v, bb.Width, bb.Height, (sliceStart ? 1 : 0) | (sliceEnd ? 2 : 0) | ((traits & FragmentTraits.BlockContinuesBefore) != 0 ? 4 : 0) | ((traits & FragmentTraits.BlockContinuesAfter) != 0 ? 8 : 0));
         g.PaddingRadii = Inner(g.BorderRadii, bl, br, border.Top, border.Bottom);
         g.ContentRadii = Inner(g.PaddingRadii, pl, pr, pad.Top, pad.Bottom);
         return g;

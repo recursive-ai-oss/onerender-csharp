@@ -1788,6 +1788,16 @@ public sealed partial class Painter
             trx = tryy = brx = bry = 0;
         }
 
+        if ((slice & 4) != 0)
+        {
+            tlx = tly = trx = tryy = 0;
+        }
+
+        if ((slice & 8) != 0)
+        {
+            blx = bly = brx = bry = 0;
+        }
+
         return new CornerRadii(tlx, tly, trx, tryy, brx, bry, blx, bly);
     }
 
