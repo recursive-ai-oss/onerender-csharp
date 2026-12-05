@@ -500,7 +500,7 @@ public sealed partial class BlockLayoutEngine
             bool filled = false;
             if (dense && !_lanesMeasure)
             {
-                filled = LanesBackfill(axG, occ!, tracks, s, sp, !it.LaneAuto, outer, pos, stackGap, tol, ref budgetDense, out int fillLine, out double fillPos);
+                filled = LanesBackfill(axG, occ!, tracks, s, sp, !it.LaneAuto, outer, pos, stackGap, tol, trackReverse, ref budgetDense, out int fillLine, out double fillPos);
                 if (filled)
                 {
                     // Grid 3 section 4.3: the item goes into the highest empty slot of tracks of the same total size; the cursor and
@@ -925,7 +925,7 @@ public sealed partial class BlockLayoutEngine
 
     // The highest position, over every line where the spanned tracks have the same total size as the item's, at which the item fits
     // between the items already placed (with the gap on both sides) and above where normal placement would put it.
-    private static bool LanesBackfill(GridAxis ax, List<(double Lo, double Hi)>[] occ, int tracks, int s, int sp, bool fixedLine, double outer, double normalPos, double gap, double tol, ref long budget, out int line, out double y)
+    private static bool LanesBackfill(GridAxis ax, List<(double Lo, double Hi)>[] occ, int tracks, int s, int sp, bool fixedLine, double outer, double normalPos, double gap, double tol, bool reverse, ref long budget, out int line, out double y)
     {
         line = -1;
         y = normalPos;
@@ -975,7 +975,7 @@ public sealed partial class BlockLayoutEngine
                 }
 
                 // A space as high as the normal position still wins when its lane comes first: "the start-most of them" (Grid 3 section 4.4).
-                if (cand + 1e-6 >= bestY[l] || cand > normalPos + 1e-6 || (cand + 1e-6 >= normalPos && l >= s))
+                if (cand + 1e-6 >= bestY[l] || cand > normalPos + 1e-6 || (cand + 1e-6 >= normalPos && (reverse ? l <= s : l >= s)))
                 {
                     continue;
                 }
@@ -1013,8 +1013,10 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
-        for (int l = 0; l + sp <= tracks; l++)
+        for (int i = 0; i + sp <= tracks; i++)
         {
+            // Under track-reverse the lanes run from the last line, so the start-most space is the one with the highest line.
+            int l = reverse ? tracks - sp - i : i;
             if (bestY[l] <= minY + tol + 1e-6)
             {
                 line = l;
