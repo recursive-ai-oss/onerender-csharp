@@ -359,31 +359,42 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
-            if (!areaCb)
-            {
-                continue;
-            }
-
             ref AbsEntry e = ref _abs[_absCount - 1];
-            e.HasGridArea = true;
             ref readonly ComputedValues gcv = ref _boxes.Make(cx.Box).Values;
-            e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl);
-            e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false);
             GridAxis ax0 = L.AxisOf(cx.Owner0, 0), ax1 = L.AxisOf(cx.Owner1, 1);
             AbsLines(c.Values.GridColumnStart, c.Values.GridColumnEnd, ax0, cx.Owner0 == k ? cx : L.Ctx[cx.Owner0], 0, out double l0, out double l1);
             AbsLines(c.Values.GridRowStart, c.Values.GridRowEnd, ax1, cx.Owner1 == k ? cx : L.Ctx[cx.Owner1], 1, out double t0, out double t1);
+            double w = double.IsNaN(cx.CW) ? 0 : cx.CW;
+            double a = double.IsNaN(l0) ? double.NaN : l0 - (cx.Sub0 ? cx.Org0 : 0);
+            double z = double.IsNaN(l1) ? double.NaN : l1 - (cx.Sub0 ? cx.Org0 : 0);
+            if (cx.Rtl)
+            {
+                (a, z) = (double.IsNaN(z) ? double.NaN : w - z, double.IsNaN(a) ? double.NaN : w - a);
+            }
+
+            double ta = double.IsNaN(t0) ? double.NaN : t0 - (cx.Sub1 ? cx.Org1 : 0);
+            double tz = double.IsNaN(t1) ? double.NaN : t1 - (cx.Sub1 ? cx.Org1 : 0);
+            if (!areaCb)
+            {
+                // Grid 2 §10.2: a box whose containing block is elsewhere has the static position of a sole grid item in an area that
+                // coincides with the container's content box, whatever grid lines it names.
+                e.HasArea = true;
+                e.AreaX = cx.PadL;
+                e.AreaY = cx.PadT;
+                e.AreaW = w;
+                e.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
+                e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl);
+                e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false);
+                continue;
+            }
+
+            e.HasGridArea = true;
+            e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl);
+            e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false);
             double padL = cx.PadL - border.Left, padT = cx.PadT - border.Top;
             _ = padding;
             if (!double.IsNaN(l0) || !double.IsNaN(l1))
             {
-                double w = double.IsNaN(cx.CW) ? 0 : cx.CW;
-                double a = double.IsNaN(l0) ? double.NaN : l0 - (cx.Sub0 ? cx.Org0 : 0);
-                double z = double.IsNaN(l1) ? double.NaN : l1 - (cx.Sub0 ? cx.Org0 : 0);
-                if (cx.Rtl)
-                {
-                    (a, z) = (double.IsNaN(z) ? double.NaN : w - z, double.IsNaN(a) ? double.NaN : w - a);
-                }
-
                 e.GridAreaL = double.IsNaN(a) ? double.NaN : padL + a;
                 e.GridAreaR = double.IsNaN(z) ? double.NaN : padL + z;
             }
@@ -392,8 +403,8 @@ public sealed partial class BlockLayoutEngine
                 e.GridAreaL = e.GridAreaR = double.NaN;
             }
 
-            e.GridAreaT = double.IsNaN(t0) ? double.NaN : padT + t0 - (cx.Sub1 ? cx.Org1 : 0);
-            e.GridAreaB = double.IsNaN(t1) ? double.NaN : padT + t1 - (cx.Sub1 ? cx.Org1 : 0);
+            e.GridAreaT = double.IsNaN(ta) ? double.NaN : padT + ta;
+            e.GridAreaB = double.IsNaN(tz) ? double.NaN : padT + tz;
         }
     }
 
