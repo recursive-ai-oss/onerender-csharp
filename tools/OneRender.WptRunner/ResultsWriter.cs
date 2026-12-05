@@ -126,6 +126,41 @@ public static class ResultsWriter
         }
     }
 
+    /// <summary>Reads a module file written by <see cref="WriteModule"/> back into a result (version text and commit are not kept).</summary>
+    public static ModuleResult ReadModule(string file)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(file));
+        JsonElement root = doc.RootElement;
+        var tests = new SortedDictionary<string, Verdict>(StringComparer.Ordinal);
+        foreach (JsonElement e in root.GetProperty("pass").EnumerateArray())
+        {
+            tests[e.GetString()!] = new Verdict(Outcome.Pass, string.Empty);
+        }
+
+        foreach (JsonElement e in root.GetProperty("blank").EnumerateArray())
+        {
+            tests[e.GetString()!] = new Verdict(Outcome.Blank, "test rendered nothing");
+        }
+
+        foreach (JsonProperty p in root.GetProperty("fail").EnumerateObject())
+        {
+            tests[p.Name] = new Verdict(Outcome.Fail, p.Value.GetString() ?? string.Empty);
+        }
+
+        foreach (JsonProperty p in root.GetProperty("skipped").EnumerateObject())
+        {
+            tests[p.Name] = new Verdict(Outcome.Skipped, p.Value.GetString() ?? string.Empty);
+        }
+
+        return new ModuleResult
+        {
+            Module = root.GetProperty("module").GetString()!,
+            SampleStride = root.GetProperty("sampleStride").GetInt32(),
+            Discovered = root.GetProperty("discovered").GetInt32(),
+            Tests = tests,
+        };
+    }
+
     /// <summary>Rate formatted with four decimals, culture-free, so files diff cleanly.</summary>
     public static string Rate(Counts c) => c.Rate.ToString("0.0000", CultureInfo.InvariantCulture);
 

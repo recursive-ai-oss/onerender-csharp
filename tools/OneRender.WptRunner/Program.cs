@@ -212,6 +212,9 @@ internal static partial class Program
           --dump <dir>        save every rendered image as a PNG (for --test runs)
           --out <dir>         write results to <dir>/<commit>/<renderer>/
           --count-skips       render nothing: print how many tests each module has, how many are skipped and why
+          --rerun-failures <n>  judge again, one at a time, every test the result files under --out record as failed, up to n times, and keep
+                              a pass: a browser under load now and then draws a page before its web font arrives
+          --only <file>       with --rerun-failures: only the test ids listed in this file (one per line)
           --resume            skip modules that already have a result file under --out (a run that stopped goes on where it was)
           --budget-min <n>    start no new module after n minutes; exit 3 when modules are left, so the caller runs the same command again
 
@@ -293,6 +296,42 @@ internal static partial class Program
             : new Verdict(Outcome.Fail, "error: timeout after " + seconds.ToString(CultureInfo.InvariantCulture) + " s");
     }
 
+    private static int RerunFailures(ReftestEvaluator evaluator, string outDir, List<ModuleDef> modules, int times, string commit, string name, string version, HashSet<string>? only)
+    {
+        foreach (ModuleDef m in modules)
+        {
+            string file = Path.Combine(outDir, m.Id + ".json");
+            if (!File.Exists(file))
+            {
+                continue;
+            }
+
+            ModuleResult r = ResultsWriter.ReadModule(file);
+            int fixedCount = 0, total = 0;
+            foreach (string t in r.Tests.Where(kv => kv.Value.Outcome == Outcome.Fail && (only is null || only.Contains(kv.Key))).Select(kv => kv.Key).ToList())
+            {
+                total++;
+                for (int i = 0; i < times; i++)
+                {
+                    evaluator.ClearCaches();
+                    Verdict v = evaluator.Run(t);
+                    if (v.Outcome is Outcome.Pass or Outcome.Blank)
+                    {
+                        r.Tests[t] = v;
+                        fixedCount++;
+                        break;
+                    }
+                }
+            }
+
+            Console.WriteLine($"{m.Id,-26} failures {total,5} passed on rerun {fixedCount,4}");
+            ResultsWriter.WriteModule(outDir, commit, name, version, r);
+        }
+
+        ResultsWriter.WriteSummary(outDir);
+        return 0;
+    }
+
     // Discovery and skip rules only, no rendering: the size of each module and the skip buckets (the same rules Run applies).
     private static int CountSkips(ReftestStore store, ReftestEvaluator evaluator, List<ModuleDef> modules)
     {
@@ -345,6 +384,20 @@ internal static partial class Program
             int colon = decl.IndexOf(':', StringComparison.Ordinal);
             string expr = "CSS.supports(" + System.Text.Json.JsonSerializer.Serialize(decl[..colon].Trim()) + "," + System.Text.Json.JsonSerializer.Serialize(decl[(colon + 1)..].Trim()) + ")";
             Console.WriteLine(chrome.Evaluate(expr) + "\t" + decl);
+        }
+
+        // One declaration per line ("property: value"), all asked in a single evaluation; prints "true|false<TAB>declaration" lines.
+        foreach (string file in o.GetValueOrDefault("decl-file") ?? [])
+        {
+            string[] lines = File.ReadAllLines(file).Where(l => l.Contains(':', StringComparison.Ordinal)).ToArray();
+            var pairs = lines.Select(l => new[] { l[..l.IndexOf(':', StringComparison.Ordinal)].Trim(), l[(l.IndexOf(':', StringComparison.Ordinal) + 1)..].Trim() }).ToArray();
+            string json = System.Text.Json.JsonSerializer.Serialize(pairs);
+            string result = chrome.Evaluate("JSON.stringify(" + json + ".map(function(d){try{return CSS.supports(d[0],d[1])}catch(e){return false}}))");
+            bool[] flags = System.Text.Json.JsonSerializer.Deserialize<bool[]>(result) ?? [];
+            for (int i = 0; i < lines.Length && i < flags.Length; i++)
+            {
+                Console.WriteLine((flags[i] ? "true" : "false") + "\t" + lines[i]);
+            }
         }
 
         foreach (string expr in o.GetValueOrDefault("js") ?? [])
@@ -502,6 +555,17 @@ internal static partial class Program
                 }
 
                 return 0;
+            }
+
+            if (o.ContainsKey("rerun-failures"))
+            {
+                if (outDir is null)
+                {
+                    throw new ArgumentException("--rerun-failures needs --out");
+                }
+
+                HashSet<string>? only = Opt(o, "only") is { } onlyFile ? File.ReadAllLines(onlyFile).Select(l => l.Trim()).Where(l => l.Length > 0).ToHashSet(StringComparer.Ordinal) : null;
+                return RerunFailures(evaluator, outDir, modules, int.Parse(Opt(o, "rerun-failures")!, CultureInfo.InvariantCulture), commit, name, rendererVersion, only);
             }
 
             if (o.ContainsKey("count-skips"))

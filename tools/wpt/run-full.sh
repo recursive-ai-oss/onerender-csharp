@@ -4,6 +4,7 @@
 #   tools/wpt/run-full.sh setup            fetch the pinned WPT checkout (and Chrome for the chrome stage), build the runner
 #   tools/wpt/run-full.sh onerender        run the engine over the modules; stops after BUDGET_MIN minutes and exits 3 if modules are left
 #   tools/wpt/run-full.sh chrome           the same through the pinned Chrome for Testing (rarely rerun)
+#   tools/wpt/run-full.sh rerun            judge the chrome failures again one at a time and keep passes (load noise)
 #   tools/wpt/run-full.sh report           rate table, skip buckets and failure lists from what the stages wrote
 #
 # A stage that exits 3 has more to do: run the same command again; finished modules are kept (--resume). Delete a module's json to rerun it.
@@ -21,7 +22,7 @@
 #   EXTRA           more runner arguments, for example "--include-manual"
 # Results: $ONERENDER_HOME/wpt-results/$TAG/<commit>/<renderer>/<module>.json and the report beside them.
 set -euo pipefail
-stage="${1:?stage: setup | onerender | chrome | report}"
+stage="${1:?stage: setup | onerender | chrome | rerun | report}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 cd "$repo"
@@ -72,6 +73,14 @@ case "$stage" in
     dotnet "$runner" run --wpt "$wpt" --renderer chrome --chrome "$chrome" --fontconfig "$conf" --out "$results" --resume \
       --budget-min "$budget" --scrollbars "$scrollbars" --timeout "$timeout_s" --parallel "${PARALLEL:-6}" "${select_args[@]}" "${extra[@]}" || code=$?
     exit "$code"
+    ;;
+  rerun)
+    # Judges every chrome failure again, one at a time, and keeps a pass (a browser under load sometimes draws a page before its web font arrives).
+    [ -f "$runner" ] || { echo "run '$0 setup' first" >&2; exit 2; }
+    chrome="$("$here/fetch-chrome.sh")"
+    conf="$("$here/wpt-fontconfig.sh" "$wpt" "$home/cache/wpt-fonts.conf")"
+    dotnet "$runner" run --wpt "$wpt" --renderer chrome --chrome "$chrome" --fontconfig "$conf" --out "$results" --rerun-failures "${RERUNS:-2}" \
+      --scrollbars "$scrollbars" --timeout "$timeout_s" --parallel 1 "${select_args[@]}" "${extra[@]}"
     ;;
   report)
     [ -f "$runner" ] || { echo "run '$0 setup' first" >&2; exit 2; }

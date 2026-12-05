@@ -162,6 +162,13 @@ public sealed class ReftestEvaluator
         return (flagEnd < 0 ? flag : flag[..flagEnd]) == "print";
     }
 
+    /// <summary>Forgets every rendered image, so the next <see cref="Run"/> draws its documents again (a retry must not reuse a bad picture).</summary>
+    public void ClearCaches()
+    {
+        _images.Clear();
+        _pages.Clear();
+    }
+
     /// <summary>Runs one test.</summary>
     public Verdict Run(string testPath)
     {
