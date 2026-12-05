@@ -438,7 +438,7 @@ internal sealed partial class Fragmenter
         int fFrag = f.Frag;
         Box fb = _boxes.Make(tree.BoxOf(fFrag));
         ref readonly ComputedValues fv = ref fb.Values;
-        if (fv.WritingMode != WritingModeKind.HorizontalTb || fv.FlexWrap == FlexWrapKind.WrapReverse || AvoidInside(fv.BreakInside))
+        if (fv.WritingMode != WritingModeKind.HorizontalTb || AvoidInside(fv.BreakInside))
         {
             return 0;
         }
@@ -451,12 +451,7 @@ internal sealed partial class Fragmenter
             return 0;
         }
 
-        if (!fv.ColumnRules.NeverPaints || !fv.RowRules.NeverPaints)
-        {
-            // The gap decorations were resolved against the unsplit container and are cut to the pieces by where the items sat then, so
-            // moving items would leave the decorations behind (Gaps 1 section 3 with Break 3). Such containers keep the plain cut.
-            return 0;
-        }
+        bool painted = !fv.ColumnRules.NeverPaints || !fv.RowRules.NeverPaints;
 
         for (int p = tree.ParentOf(fFrag), n = 0; p >= 0 && p != rootFrag && n < 100_000; p = tree.ParentOf(p), n++)
         {
@@ -502,6 +497,24 @@ internal sealed partial class Fragmenter
             return 0;
         }
 
+        bool column = fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
+        if (painted)
+        {
+            // The gap decorations were resolved against the unsplit container; they follow the items to where the unfolding puts them.
+            if (column)
+            {
+                SnapshotItems(n2);
+            }
+            else
+            {
+                SortItems(n2, false);
+                if (!ScanRowLines(n2, fv.FlexWrap != FlexWrapKind.NoWrap) || !RowRulesRemappable(tree, fFrag))
+                {
+                    return 0;
+                }
+            }
+        }
+
         _uL0 = l0;
         _uH = h;
         _ucN = 0;
@@ -509,7 +522,6 @@ internal sealed partial class Fragmenter
         int savedMax = _maxCols;
         _maxCols = _uColsLeft;
         _monoH = h;
-        bool column = fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
         bool wrap = fv.FlexWrap != FlexWrapKind.NoWrap;
         double fs = f.Top;
         int outcome;
@@ -536,6 +548,18 @@ internal sealed partial class Fragmenter
             double d = Limit(fs) - fs;
             Propagate(tree, fFrag, rootFrag, d, 0, out rootDelta);
             return 2;
+        }
+
+        if (painted)
+        {
+            if (column)
+            {
+                RemapColumnRules(tree, fFrag);
+            }
+            else
+            {
+                RemapRowRules(tree, fFrag);
+            }
         }
 
         if (grow > Eps)
@@ -694,6 +718,227 @@ internal sealed partial class Fragmenter
 
     private bool ItemBreaksForced(in UItem it, bool before) => (ChainBits(it.Frag, before, out _) & ForcedMask) != 0;
 
+    private struct UOld
+    {
+        public int Frag;
+        public double Left;
+        public double Right;
+        public double Top;
+        public double Bottom;
+        public double MTop;
+        public double MBottom;
+    }
+
+    private UOld[] _uo = new UOld[16];
+    private int _uoN;
+
+    private void SnapshotItems(int n)
+    {
+        if (_uo.Length < n)
+        {
+            Array.Resize(ref _uo, n * 2);
+        }
+
+        _uoN = n;
+        for (int i = 0; i < n; i++)
+        {
+            _uo[i] = new UOld { Frag = _ui[i].Frag, Left = _ui[i].Left, Right = _ui[i].Right, Top = _ui[i].Top - _ui[i].MTop, Bottom = _ui[i].Bottom + _ui[i].MBottom, MTop = _ui[i].MTop, MBottom = _ui[i].MBottom };
+        }
+    }
+
+    // The decoration of the gap between two items of a column container is recentred on the gap their unfolded positions leave: items
+    // that a break moved apart leave a gap the break cuts, which the split drops (Gaps 1 section 3, Break 3 section 5.1). The
+    // decorations between the columns run along the break axis and stay.
+    private void RemapColumnRules(FragmentTree tree, int fFrag)
+    {
+        int n = tree.GapRulesOf(fFrag, out int first);
+        for (int i = 0; i < n; i++)
+        {
+            ref GapRuleRecord r = ref tree.GapRuleEdit(first + i);
+            if (r.Axis == 0 != r.Turned)
+            {
+                continue;
+            }
+
+            int before = -1, after = -1;
+            for (int k = 0; k < _uoN; k++)
+            {
+                double mid = (_uo[k].Left + _uo[k].Right) / 2;
+                if (mid < r.Start - Eps || mid > r.End + Eps)
+                {
+                    continue;
+                }
+
+                if (_uo[k].Bottom <= r.Cross + Eps && (before < 0 || _uo[k].Bottom > _uo[before].Bottom))
+                {
+                    before = k;
+                }
+
+                if (_uo[k].Top >= r.Cross - Eps && (after < 0 || _uo[k].Top < _uo[after].Top))
+                {
+                    after = k;
+                }
+            }
+
+            if (before < 0 || after < 0)
+            {
+                continue;
+            }
+
+            Rect rb = tree.BorderBoxOf(_uo[before].Frag), ra = tree.BorderBoxOf(_uo[after].Frag);
+            double a = rb.Bottom + _uo[before].MBottom, b = ra.Y - _uo[after].MTop;
+            r.Cross = (float)((a + b) / 2);
+            r.Size = (float)Math.Max(0, b - a);
+        }
+    }
+
+    private struct ULine
+    {
+        public double Old0;
+        public double Old1;
+        public double New0;
+        public double New1;
+    }
+
+    private ULine[] _ul = new ULine[16];
+    private int _ulN;
+
+    // The flex lines of a row container as the items stand now (margin boxes, box-relative), in line order. False for too many lines.
+    private bool ScanRowLines(int n, bool wrap)
+    {
+        _ulN = 0;
+        int i0 = 0;
+        while (i0 < n)
+        {
+            int i1 = GroupLine(i0, n, wrap, out double ly, out double lb);
+
+            if (_ulN == MaxUnfoldLines)
+            {
+                return false;
+            }
+
+            if (_ulN == _ul.Length)
+            {
+                Array.Resize(ref _ul, _ulN * 2);
+            }
+
+            _ul[_ulN++] = new ULine { Old0 = ly, Old1 = lb, New0 = ly, New1 = lb };
+            i0 = i1;
+        }
+
+        return true;
+    }
+
+    private const int MaxUnfoldLines = 4096;
+
+    // The line a segment along the break axis belongs to: the one whose extent, widened by half of the gap on each side, holds it all; -1 when it runs through several.
+    private int LineOfSegment(double start, double end)
+    {
+        for (int k = 0; k < _ulN; k++)
+        {
+            double before = k == 0 ? double.MaxValue : (_ul[k].Old0 - _ul[k - 1].Old1) / 2;
+            double after = k + 1 == _ulN ? double.MaxValue : (_ul[k + 1].Old0 - _ul[k].Old1) / 2;
+            if (start >= _ul[k].Old0 - before - Eps && end <= _ul[k].Old1 + after + Eps)
+            {
+                return k;
+            }
+        }
+
+        return -1;
+    }
+
+    private bool RowRulesRemappable(FragmentTree tree, int fFrag)
+    {
+        int n = tree.GapRulesOf(fFrag, out int first);
+        for (int i = 0; i < n; i++)
+        {
+            ref readonly GapRuleRecord r = ref tree.GapRuleAt(first + i);
+            if (r.Axis == 0 != r.Turned && LineOfSegment(r.Start, r.End) < 0)
+            {
+                // One decoration through several lines cannot follow lines that move by different amounts.
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // CSS Gaps 1 section 3 with Break 3 section 5.1: the decorations follow the lines they were laid out against. A segment across the
+    // lines moves with its line; the decoration of the gap between two lines is recentred on the gap the unfolded lines now leave, which
+    // a break may have cut off (the split then drops it, as for margins).
+    private void RemapRowRules(FragmentTree tree, int fFrag)
+    {
+        int n = tree.GapRulesOf(fFrag, out int first);
+        for (int i = 0; i < n; i++)
+        {
+            ref GapRuleRecord r = ref tree.GapRuleEdit(first + i);
+            if (r.Axis == 0 != r.Turned)
+            {
+                int k = LineOfSegment(r.Start, r.End);
+                if (k >= 0)
+                {
+                    r.Start = (float)(r.Start + _ul[k].New0 - _ul[k].Old0);
+                    r.End = (float)(r.End + _ul[k].New1 - _ul[k].Old1);
+                }
+
+                continue;
+            }
+
+            for (int k = 0; k + 1 < _ulN; k++)
+            {
+                if (r.Cross >= _ul[k].Old1 - Eps && r.Cross <= _ul[k + 1].Old0 + Eps)
+                {
+                    double a = _ul[k].New1, b = _ul[k + 1].New0;
+                    r.Cross = (float)((a + b) / 2);
+                    r.Size = (float)Math.Max(0, b - a);
+                    break;
+                }
+            }
+        }
+    }
+
+    private int GroupLine(int i0, int n, bool wrap, out double ly, out double lb)
+    {
+        int i1 = i0 + 1;
+        ly = _ui[i0].Top - _ui[i0].MTop;
+        lb = _ui[i0].Bottom + _ui[i0].MBottom;
+        while (i1 < n)
+        {
+            double itop = _ui[i1].Top - _ui[i1].MTop;
+            if (wrap && itop >= lb - Eps && lb - ly > Eps)
+            {
+                break;
+            }
+
+            ly = Math.Min(ly, itop);
+            lb = Math.Max(lb, _ui[i1].Bottom + _ui[i1].MBottom);
+            i1++;
+        }
+
+        return i1;
+    }
+
+    private bool AvoidBetween(int lo, int mid, int hi)
+    {
+        for (int k = lo; k < mid; k++)
+        {
+            if ((ChainBits(_ui[k].Frag, false, out _) & AvoidMask) != 0)
+            {
+                return true;
+            }
+        }
+
+        for (int k = mid; k < hi; k++)
+        {
+            if ((ChainBits(_ui[k].Frag, true, out _) & AvoidMask) != 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private int UnfoldRow(FragmentTree tree, int fFrag, int n, bool wrap, double fs, bool autoHeight, out double grow)
     {
         grow = 0;
@@ -751,6 +996,22 @@ internal sealed partial class Fragmenter
                 }
 
                 lyS = fs + ly + s;
+            }
+
+            if (i1 < n)
+            {
+                // Break 3 section 3.1: a break between two lines is avoided when an item after it asks for no break before, or one before it
+                // for none after. When the next line would start at a fragmentainer boundary, this line starts the fragmentainer instead,
+                // unless it already does (an unavoidable break is taken).
+                int i2 = GroupLine(i1, n, wrap, out double nly, out _);
+                double limit = Limit(lyS);
+                bool atTopNow = lyS - (limit - _uH) <= Eps;
+                if (!atTopNow && lyS + lh <= limit + Eps && lyS + lh + (nly - lb) >= limit - Eps && AvoidBetween(i0, i1, i2))
+                {
+                    s += limit - lyS;
+                    lyS = fs + ly + s;
+                    changed = true;
+                }
             }
 
             int mark = _ucN;
@@ -832,6 +1093,12 @@ internal sealed partial class Fragmenter
                     tree.SetBorderBox(new Fragment(tree, _ui[k].Frag), new Rect(r.X, newY, r.Width, Math.Max(0, newH)));
                     changed = true;
                 }
+            }
+
+            if (lineNo < _ul.Length)
+            {
+                _ul[lineNo].New0 = ly + s;
+                _ul[lineNo].New1 = lineEnd - fs;
             }
 
             s += delta;
