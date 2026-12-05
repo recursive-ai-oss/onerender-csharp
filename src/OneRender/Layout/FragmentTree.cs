@@ -84,6 +84,7 @@ public sealed partial class FragmentTree
         _runCount = 0;
         _glyphCount = 0;
         ClearTableBorders();
+        ClearGapRules();
         int n = Boxes.Count;
         if (_boxFirst.Length < n)
         {
@@ -651,6 +652,7 @@ public sealed partial class FragmentTree
 
         int i = _count++;
         DropTableBorders(i);
+        DropGapRules(i);
         _kind[i] = (byte)kind;
         _srcOf[i] = -1;
         _traits[i] = 0;

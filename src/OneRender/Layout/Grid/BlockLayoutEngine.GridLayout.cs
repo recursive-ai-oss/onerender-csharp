@@ -49,6 +49,8 @@ public sealed partial class BlockLayoutEngine
             QueueGridAbsolutes(L, k, ni);
         }
 
+        RecordGridGaps(L);
+
         // Scrollable overflow flows from the deepest subgrid up to the container's frame.
         for (int k = L.CtxCount - 1; k >= 1; k--)
         {

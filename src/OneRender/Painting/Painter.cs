@@ -280,7 +280,7 @@ public sealed partial class Painter
         int n = _tree.Count;
         _n = n;
         EnsureCapacity(options.Tags ? n * 2 : n);
-        _noPatch = options.Tags || Observer is not null || _tree.HasTableBorders;
+        _noPatch = options.Tags || Observer is not null || _tree.HasTableBorders || _tree.HasGapRules;
         _journalPending = false;
         _elAny = false;
         _elLine = -1;
@@ -589,11 +589,13 @@ public sealed partial class Painter
         }
 
         bool positioned = v.Position != PositionKind.Static;
-        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || v.CreatesEffectContext;
+        // Flexbox 1 §4.3 and Grid 2 §6.4: z-index applies to flex and grid items even when they are not positioned.
+        bool zApplies = positioned || (!v.ZIndexAuto && IsFlexOrGridItem(parent));
+        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (!positioned && zApplies) || v.CreatesEffectContext;
         if (stacking)
         {
             // Compositing 1 §3: opacity below 1 paints like a positioned element with z-index 0 in a stacking context of its own.
-            int z = positioned && !v.ZIndexAuto ? v.ZIndex : 0;
+            int z = zApplies && !v.ZIndexAuto ? v.ZIndex : 0;
             _flags[i] |= FlagAtomic | FlagStackingContext;
             _ownerFor[i] = i;
             _contextFor[i] = i;
@@ -735,6 +737,17 @@ public sealed partial class Painter
 
     // Filter Effects 2 §2: the backdrop of a backdrop-filter stops at the nearest ancestor that is a backdrop root (opacity below 1, a filter,
     // a mask, a clip path, blending or a backdrop filter of its own). Those with a layer of their own already stop it; the others get one.
+    private bool IsFlexOrGridItem(int parent)
+    {
+        if (parent < 0)
+        {
+            return false;
+        }
+
+        int pb = _tree.BoxOf(parent);
+        return pb >= 0 && _boxes.Make(pb).Values.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes;
+    }
+
     private void MarkBackdropRoot(int parent)
     {
         for (int p = parent; p > 0; p = _tree.ParentOf(p))

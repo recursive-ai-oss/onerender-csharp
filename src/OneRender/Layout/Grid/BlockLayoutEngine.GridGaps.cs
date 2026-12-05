@@ -1,0 +1,176 @@
+using OneRender.Style;
+
+namespace OneRender.Layout;
+
+public sealed partial class BlockLayoutEngine
+{
+    private static int CompactTracks(GridAxis ax, ref int[] live, ref int[] ord)
+    {
+        int n = ax.Count;
+        if (live.Length < n + 1)
+        {
+            live = new int[Math.Max(n + 1, live.Length * 2)];
+            ord = new int[live.Length];
+        }
+
+        int c = 0;
+        for (int t = 0; t < n; t++)
+        {
+            ord[t] = c;
+            if (!ax.Collapsed[t])
+            {
+                live[c++] = t;
+            }
+        }
+
+        ord[n] = c;
+        return c;
+    }
+
+    /// <summary>
+    /// CSS Gaps 1 §3.1: the gap decoration segments of a grid container. A gap segment lies between two crossing gaps (every crossing
+    /// gap is a junction), it is discontiguous where an item spans the gap, and the break and visibility values decide how segments join
+    /// and which paint.
+    /// </summary>
+    private void RecordGridGaps(GridLevel L)
+    {
+        ref GCtx cx = ref L.Ctx[0];
+        if (cx.LaneAxis >= 0)
+        {
+            return;
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(cx.Box).Values;
+        bool colPaint = !v.ColumnRules.NeverPaints, rowPaint = !v.RowRules.NeverPaints;
+        if (!colPaint && !rowPaint)
+        {
+            return;
+        }
+
+        _out.BeginGapRules(cx.Frag);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            // The overlap order: the decorations painted later are on top (§3.5), and the painter draws records in order.
+            int axis = (pass == 0) == v.RuleColumnOverRow ? 1 : 0;
+            if (axis == 0 ? colPaint : rowPaint)
+            {
+                GridGapsOfAxis(L, in v, axis, colPaint, rowPaint);
+            }
+        }
+
+        _out.EndGapRules();
+    }
+
+    private void GridGapsOfAxis(GridLevel L, in ComputedValues v, int axis, bool colPaint, bool rowPaint)
+    {
+        ref GCtx cx = ref L.Ctx[0];
+        GapScratch s = _gaps;
+        GridAxis ax = L.AxisOf(0, axis), bx = L.AxisOf(0, 1 - axis);
+        int la = CompactTracks(ax, ref s.Live, ref s.Ord);
+        int lb = CompactTracks(bx, ref s.LiveB, ref s.OrdB);
+        if (la < 2 || lb < 1)
+        {
+            return;
+        }
+
+        long cells = (long)la * lb;
+        if (cells > (1 << 22))
+        {
+            GridDiagnostic("gap decorations skipped: the grid has too many cells");
+            return;
+        }
+
+        byte[] occ = EnsureBytes(ref s.Occ, cells);
+        byte[] spanGap = EnsureBytes(ref s.SpanGap, cells);
+        byte[] block = EnsureBytes(ref s.Block, cells);
+        long work = 0;
+        for (int ii = 0; ii < L.ItemCount; ii++)
+        {
+            ref GItem it = ref L.Item[ii];
+            if (it.Ctx != 0 || it.Frag < 0)
+            {
+                continue;
+            }
+
+            int oa = axis == 0 ? it.O0 : it.O1, sa = axis == 0 ? it.Span0 : it.Span1;
+            int ob = axis == 0 ? it.O1 : it.O0, sb = axis == 0 ? it.Span1 : it.Span0;
+            int a0 = s.Ord[Math.Clamp(oa, 0, ax.Count)], a1 = s.Ord[Math.Clamp(oa + Math.Max(sa, 1), 0, ax.Count)];
+            int b0 = s.OrdB[Math.Clamp(ob, 0, bx.Count)], b1 = s.OrdB[Math.Clamp(ob + Math.Max(sb, 1), 0, bx.Count)];
+            if (a1 <= a0 || b1 <= b0)
+            {
+                continue;
+            }
+
+            work += (long)(a1 - a0) * (b1 - b0);
+            if (work > GapWorkBudget)
+            {
+                GridDiagnostic("gap decorations skipped: the items cover too many cells");
+                return;
+            }
+
+            for (int a = a0; a < a1; a++)
+            {
+                for (int b = b0; b < b1; b++)
+                {
+                    occ[(a * lb) + b] = 1;
+                    // The item crosses the gap after track a, and the crossing gap after track b.
+                    if (a + 1 < a1)
+                    {
+                        spanGap[(a * lb) + b] = 1;
+                    }
+
+                    if (b + 1 < b1)
+                    {
+                        block[(a * lb) + b] = 1;
+                    }
+                }
+            }
+        }
+
+        GapRuleSet mine = axis == 0 ? v.ColumnRules : v.RowRules;
+        GapRuleSet other = axis == 0 ? v.RowRules : v.ColumnRules;
+        bool otherPaints = axis == 0 ? rowPaint : colPaint;
+        RuleBreakKind brk = axis == 0 ? v.ColumnRuleBreak : v.RowRuleBreak;
+        RuleVisibilityKind vis = axis == 0 ? v.ColumnRuleVisibility : v.RowRuleVisibility;
+        RuleInsets ins = axis == 0 ? v.ColumnRuleInsets : v.RowRuleInsets;
+        double cw = double.IsFinite(cx.CW) ? cx.CW : 0;
+        bool rtl = cx.Rtl;
+        double offX = cx.PadL, offY = cx.PadT;
+        int crossGaps = lb - 1;
+        for (int g = 0; g < la - 1; g++)
+        {
+            s.Reset();
+            for (int tb = 0; tb < lb; tb++)
+            {
+                int tt = s.LiveB[tb];
+                double p0 = bx.Start[tt], p1 = bx.End[tt];
+                double crossS = tb > 0 ? p0 - bx.End[s.LiveB[tb - 1]] : 0;
+                double crossE = tb < lb - 1 ? bx.Start[s.LiveB[tb + 1]] - p1 : 0;
+                double ruleS = tb > 0 && otherPaints ? other.WidthOf(CrossIndex(axis, rtl, tb - 1, crossGaps), crossGaps) : 0;
+                double ruleE = tb < lb - 1 && otherPaints ? other.WidthOf(CrossIndex(axis, rtl, tb, crossGaps), crossGaps) : 0;
+                double along = axis == 0 ? offY : (rtl ? 0 : offX);
+                s.Add(p0 + along, p1 + along, tb > 0 && otherPaints, tb < lb - 1 && otherPaints, crossS, crossE, ruleS, ruleE);
+                int k = s.N - 1;
+                s.Discontiguous[k] = spanGap[(g * lb) + tb] != 0;
+                bool left = occ[(g * lb) + tb] != 0, right = occ[((g + 1) * lb) + tb] != 0;
+                s.Visible[k] = vis switch
+                {
+                    RuleVisibilityKind.Around => left || right,
+                    RuleVisibilityKind.Between => left && right,
+                    _ => true,
+                };
+                s.FlankedAfter[k] = tb < lb - 1 && block[(g * lb) + tb] != 0 && block[((g + 1) * lb) + tb] != 0;
+            }
+
+            int ta = s.Live[g], tn = s.Live[g + 1];
+            double center = (ax.End[ta] + ax.Start[tn]) / 2;
+            int idx = axis == 0 && rtl ? la - 2 - g : g;
+            double cross = axis == 0 ? offX + (rtl ? cw - center : center) : offY + center;
+            bool flip = axis == 1 && rtl;
+            EmitGapDecorations(cx.Frag, axis, idx, la - 1, cross, brk, in ins, flip, offX + cw);
+        }
+    }
+
+    // The cross-axis gaps' value index for the decoration widths: row gaps count from the top, column gaps from the inline start.
+    private static int CrossIndex(int axis, bool rtl, int h, int count) => axis == 1 && rtl ? count - 1 - h : h;
+}

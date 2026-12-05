@@ -130,6 +130,13 @@ internal sealed class GapRuleSet
 
     public RuleList<ColorValue> Colors { get; }
 
+    /// <summary>The painted width of gap <paramref name="index"/> of <paramref name="count"/>: zero when its style is none or hidden.</summary>
+    public double WidthOf(int index, int count)
+    {
+        BorderStyleKind st = Styles.Get(index, count);
+        return st is BorderStyleKind.None or BorderStyleKind.Hidden ? 0 : Math.Max(0, Widths.Get(index, count));
+    }
+
     public GapRuleSet WithWidths(RuleList<double> w) => new(w, Styles, Colors);
 
     public GapRuleSet WithStyles(RuleList<BorderStyleKind> s) => new(Widths, s, Colors);

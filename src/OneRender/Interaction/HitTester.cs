@@ -250,6 +250,17 @@ public sealed class HitTester
         _sortFrags = new int[size];
     }
 
+    private bool IsFlexOrGridItem(int parent)
+    {
+        if (parent < 0)
+        {
+            return false;
+        }
+
+        int pb = _tree.BoxOf(parent);
+        return pb >= 0 && _boxes.Make(pb).Values.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes;
+    }
+
     private void Visit(int i)
     {
         int parent = _tree.ParentOf(i);
@@ -335,10 +346,12 @@ public sealed class HitTester
         }
 
         bool positioned = v.Position != PositionKind.Static;
-        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || v.CreatesEffectContext;
+        // Flexbox 1 §4.3 and Grid 2 §6.4: z-index applies to flex and grid items even when they are not positioned.
+        bool zApplies = positioned || (!v.ZIndexAuto && IsFlexOrGridItem(parent));
+        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (!positioned && zApplies) || v.CreatesEffectContext;
         if (stacking)
         {
-            int z = positioned && !v.ZIndexAuto ? v.ZIndex : 0;
+            int z = zApplies && !v.ZIndexAuto ? v.ZIndex : 0;
             _flags[i] |= FlagAtomic | FlagStacking;
             _owner[i] = i;
             _context[i] = i;

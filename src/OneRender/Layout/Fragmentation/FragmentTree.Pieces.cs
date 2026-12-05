@@ -54,6 +54,7 @@ public sealed partial class FragmentTree
 
         int i = _count++;
         DropTableBorders(i);
+        DropGapRules(i);
         _kind[i] = _kind[source];
         _traits[i] = _traits[source];
         _box[i] = _box[source];
@@ -126,6 +127,7 @@ public sealed partial class FragmentTree
 
         int i = _count++;
         DropTableBorders(i);
+        DropGapRules(i);
         _srcOf[i] = -1;
         _kind[i] = _kind[source];
         _traits[i] = (byte)(_traits[source] | (byte)FragmentTraits.Repeated);

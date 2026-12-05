@@ -190,6 +190,11 @@ public sealed partial class Painter
             PaintColumnRules(f, in v);
         }
 
+        if (_tree.HasGapRules)
+        {
+            PaintGapRules(f, in v);
+        }
+
         if (look is NativeLook.Overlay or NativeLook.Bare)
         {
             PaintNativeParts(f, in v, in g);
@@ -247,6 +252,46 @@ public sealed partial class Painter
             }
 
             prev = c;
+        }
+    }
+
+    // CSS Gaps 1 §3: the decoration segments layout resolved for this container, in the order they stack (§3.5). Each is a border-style
+    // line centered in its gap, so dotted and dashed segments match a border of the same width.
+    private void PaintGapRules(int f, in ComputedValues v)
+    {
+        int count = _tree.GapRulesOf(f, out int first);
+        if (count == 0)
+        {
+            return;
+        }
+
+        PaintColor cur = ToColor(v.Color, v.Color);
+        for (int i = 0; i < count; i++)
+        {
+            GapRuleRecord r = _tree.GapRuleAt(first + i);
+            GapRuleSet set = r.Axis == 0 ? v.ColumnRules : v.RowRules;
+            double wd = set.WidthOf(r.Gap, r.Count);
+            if (!(wd > 0))
+            {
+                continue;
+            }
+
+            float w = SnapWidth(wd);
+            BorderStyle style = MapStyle(set.Styles.Get(r.Gap, r.Count));
+            PaintColor color = ToColor(set.Colors.Get(r.Gap, r.Count), cur);
+            var none = new BorderSide(0f, BorderStyle.None, color);
+            var line = new BorderSide(w, style, color);
+            ItemId id = Id2(f, 17, i);
+            if (r.Axis == 0)
+            {
+                RectF rect = SnapRect(_absX[f] + r.Cross - (w / 2), _absY[f] + r.Start, w, r.End - r.Start);
+                _list.DrawBorder(id, rect, default, none, line, none, none);
+            }
+            else
+            {
+                RectF rect = SnapRect(_absX[f] + r.Start, _absY[f] + r.Cross - (w / 2), r.End - r.Start, w);
+                _list.DrawBorder(id, rect, default, none, none, line, none);
+            }
         }
     }
 
