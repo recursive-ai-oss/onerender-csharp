@@ -896,14 +896,6 @@ public sealed partial class Painter
         {
             // The layers are positioned against the root element's boxes and cover the whole canvas.
             BoxGeometry g = GeometryOf(root, in rv);
-            double gl = _boxes.ViewportGutterLeft, gr = _boxes.ViewportGutterRight;
-            if ((gl > 0 || gr > 0) && rv.Position is not (PositionKind.Absolute or PositionKind.Fixed))
-            {
-                // The viewport's scrollbar gutters belong to the canvas, which the root's background image is positioned over (CSS Overflow 4 §3).
-                g.Border = new RectF(g.Border.X - C(gl), g.Border.Y, g.Border.Width + C(gl) + C(gr), g.Border.Height);
-                g.Padding = new RectF(g.Padding.X - C(gl), g.Padding.Y, g.Padding.Width + C(gl) + C(gr), g.Padding.Height);
-            }
-
             PaintBackground(root, in bgValues, in g, new PaintColor(bgValues.Color.R, bgValues.Color.G, bgValues.Color.B, bgValues.Color.A), true, in canvas);
         }
     }
