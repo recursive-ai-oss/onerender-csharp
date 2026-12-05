@@ -530,7 +530,7 @@ public sealed partial class BlockLayoutEngine
             tz = double.IsNaN(t1) ? double.NaN : t1 - (cx.Sub1 ? cx.Org1 : 0);
     }
 
-    private static double StaticFraction(AlignKind k, bool rtl) => k switch
+    internal static double StaticFraction(AlignKind k, bool rtl) => k switch
     {
         AlignKind.End or AlignKind.FlexEnd or AlignKind.SelfEnd or AlignKind.LastBaseline => rtl ? 0 : 1,
         AlignKind.Right => 1,
