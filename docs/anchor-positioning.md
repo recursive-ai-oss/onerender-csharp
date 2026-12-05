@@ -79,4 +79,4 @@ A descendant that sets a property to `inherit` takes the value of its parent (Ca
 - `flip-start` and the logical names inside `@position-try` rules (`inset-block-start`, ...) are written for horizontal-tb.
 - Anchors inside fragmented content (multi-column) are measured before the content is split into columns, so a box outside the multi-column container that anchors to something inside it sees the stacked position, not the final one.
 - Animation of anchor-dependent lengths is not done. The tree of a name comes from its element, not from the style sheet that declared it.
-- A descendant's `inherit` is honoured for the properties a `@position-try` rule sets, one level of boxes at a time; `inherit` through `var()` or `all` is not followed.
+- Only the properties a `@position-try` rule sets are re-inherited; a position-area or flip option changes no such property.
