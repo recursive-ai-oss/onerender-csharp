@@ -141,7 +141,48 @@ public sealed partial class LayoutQueries
     /// </summary>
     /// <param name="element">The element.</param>
     /// <returns>The rectangle.</returns>
-    public Rect GetBoundingClientRect(Node element) => GetBoundingClientRect(StyledOf(element));
+    public Rect GetBoundingClientRect(Node element)
+    {
+        StyledNode s = StyledOf(element);
+        return s.IsNull && TrySvgRect(element, out Rect svgRect) ? svgRect : GetBoundingClientRect(s);
+    }
+
+    // An element inside an inline svg has no box of its own: its rectangle is the bounding box of its shapes (SVG 2 §8.9, getBBox) carried
+    // through the transforms down to the svg's content box, then into the viewport. A tspan is the box of the text it holds.
+    private bool TrySvgRect(Node element, out Rect rect)
+    {
+        rect = default;
+        if (element.IsNull || !element.IsElement || element.Namespace != ElementNamespace.Svg)
+        {
+            return false;
+        }
+
+        for (Node a = element.Parent; !a.IsNull; a = a.Parent)
+        {
+            if (!a.IsElement || a.Namespace != ElementNamespace.Svg || !a.LocalName.Equals("svg", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            StyledNode svg = _styled.FindBySource(a.Index);
+            if (svg.IsNull || svg.Replaced != ReplacedKind.Svg)
+            {
+                continue;
+            }
+
+            Fragment first = FirstFragment(svg);
+            if (first.IsNull || _hits.SvgSceneOf(first.Index, svg, out double ox, out double oy) is not { } scene || !scene.TryBounds(element, out double x, out double y, out double w, out double h))
+            {
+                return false;
+            }
+
+            Rect box = _hits.AbsoluteBox(first.Index);
+            rect = _hits.ToViewport(first, new Rect(box.X + ox + x, box.Y + oy + y, w, h));
+            return true;
+        }
+
+        return false;
+    }
 
     /// <summary><see cref="GetBoundingClientRect(Node)"/> for a styled node.</summary>
     /// <param name="element">The styled element.</param>
