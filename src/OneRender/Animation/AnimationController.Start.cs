@@ -58,6 +58,7 @@ internal sealed partial class AnimationController
 
                 inst = new AnimationInstance { Name = name, StartTime = now, Order = _order++, Owner = this, Key = e.Key, CssKeyframes = resolved };
                 ResolveKeyframes(tree, e, node, inst, resolved, cascade!, in after);
+                ResolveCustomKeyframes(inst, resolved);
                 if (inst.Tracks.Length == 0 && !HasTimingEffect(inst))
                 {
                     // A rule with no animatable declarations still runs (its events fire), just without values.
@@ -372,7 +373,7 @@ internal sealed partial class AnimationController
         for (int i = e.Transitions.Count - 1; i >= 0; i--)
         {
             TransitionInstance t = e.Transitions[i];
-            if (!TransitionListed(in after, t.Property))
+            if (t.CustomName is not null ? !CustomTransitionListed(in after, t.CustomName) : !TransitionListed(in after, t.Property))
             {
                 CancelTransition(e, t, now);
                 e.Transitions.RemoveAt(i);
@@ -400,7 +401,7 @@ internal sealed partial class AnimationController
     }
 
     /// <summary>Starts, reverses and cancels transitions for one element at a style change (CSS Transitions 1 §3.2 and §3.3).</summary>
-    private void UpdateTransitions(StyledTree tree, ElementEffects e, in ComputedValues before, bool hasBefore, in ComputedValues after, bool configured, double now)
+    private void UpdateTransitions(StyledTree tree, ElementEffects e, int node, IReadOnlyDictionary<string, string>? beforeCustom, in ComputedValues before, bool hasBefore, in ComputedValues after, bool configured, double now)
     {
         CancelTransitionsNotIn(e, in after, now);
         if (!configured || !hasBefore || before.Display.IsNone)
@@ -408,6 +409,11 @@ internal sealed partial class AnimationController
             // CSS Transitions 1 §3: an element that was display: none at the previous style change event has no before-change style
             // (it had no boxes), so nothing transitions when it appears.
             return;
+        }
+
+        if (!_onlyDisplay)
+        {
+            UpdateCustomTransitions(tree, e, node, beforeCustom, in after, now);
         }
 
         // Transitions start from the before-change style: what the page last showed, with running transitions and animations at their
@@ -476,7 +482,7 @@ internal sealed partial class AnimationController
                 // sets the property gives the two the same value and no transition starts; one already running is cancelled.
                 for (int r = 0; r < e.Transitions.Count; r++)
                 {
-                    if (e.Transitions[r].Property == id)
+                    if (e.Transitions[r].CustomName is null && e.Transitions[r].Property == id)
                     {
                         CancelTransition(e, e.Transitions[r], now);
                         e.Transitions.RemoveAt(r);
@@ -487,7 +493,39 @@ internal sealed partial class AnimationController
                 continue;
             }
 
+            if (id is PropertyId.BorderTopWidth or PropertyId.BorderRightWidth or PropertyId.BorderBottomWidth or PropertyId.BorderLeftWidth)
+            {
+                // CSS Backgrounds and Borders 4 §4: the style does not change the computed width, only the used one, so the transition
+                // runs between the specified widths (a running one carries on from the value it shows).
+                ComputedValues b2 = before, a2 = after;
+                bool runs = false;
+                for (int r = 0; r < e.Transitions.Count; r++)
+                {
+                    runs |= e.Transitions[r].CustomName is null && e.Transitions[r].Property == id;
+                }
+
+                if (!runs)
+                {
+                    SpecifiedWidth(ref b2, id);
+                }
+
+                SpecifiedWidth(ref a2, id);
+                ConsiderTransition(table, e, id, in b2, in a2, durationMs, delayMs, easing, allowDiscrete, now);
+                continue;
+            }
+
             ConsiderTransition(table, e, id, in before, in after, durationMs, delayMs, easing, allowDiscrete, now);
+        }
+    }
+
+    private static void SpecifiedWidth(ref ComputedValues v, PropertyId id)
+    {
+        switch (id)
+        {
+            case PropertyId.BorderTopWidth: v.BorderTopWidth = v.SpecifiedBorderTopWidth; break;
+            case PropertyId.BorderRightWidth: v.BorderRightWidth = v.SpecifiedBorderRightWidth; break;
+            case PropertyId.BorderBottomWidth: v.BorderBottomWidth = v.SpecifiedBorderBottomWidth; break;
+            default: v.BorderLeftWidth = v.SpecifiedBorderLeftWidth; break;
         }
     }
 
@@ -552,7 +590,7 @@ internal sealed partial class AnimationController
         int runningIndex = -1;
         for (int i = 0; i < e.Transitions.Count; i++)
         {
-            if (e.Transitions[i].Property == id)
+            if (e.Transitions[i].CustomName is null && e.Transitions[i].Property == id)
             {
                 running = e.Transitions[i];
                 runningIndex = i;

@@ -34,15 +34,20 @@ public sealed class StyleDeclaration
         return this;
     }
 
-    /// <summary>Declares a length property in px.</summary>
-    /// <param name="property">A property name that takes a length.</param>
-    /// <param name="px">The size; a non-finite number is ignored.</param>
+    /// <summary>Declares a length property in px. A property that takes a plain number rather than a length (<c>flex-grow</c>, <c>flex-shrink</c>, <c>opacity</c>, <c>z-index</c>, <c>order</c>, <c>column-count</c>, <c>orphans</c>, <c>widows</c>) gets the number itself.</summary>
+    /// <param name="property">A property name that takes a length or a number.</param>
+    /// <param name="px">The size in px, or the number; a non-finite number is ignored.</param>
     /// <returns>This declaration, for chaining.</returns>
     public StyleDeclaration SetPx(string property, double px)
     {
         if (double.IsFinite(px))
         {
-            TrySet(property, CssText.Number(px) + "px");
+            // CSS Flexbox 1 §7.2, CSS Color 4 (opacity), CSS2 §9.9.1: these values are numbers, and "1px" is not one.
+            bool number = property.Equals("flex-grow", StringComparison.OrdinalIgnoreCase) || property.Equals("flex-shrink", StringComparison.OrdinalIgnoreCase)
+                || property.Equals("opacity", StringComparison.OrdinalIgnoreCase) || property.Equals("z-index", StringComparison.OrdinalIgnoreCase)
+                || property.Equals("order", StringComparison.OrdinalIgnoreCase) || property.Equals("column-count", StringComparison.OrdinalIgnoreCase)
+                || property.Equals("orphans", StringComparison.OrdinalIgnoreCase) || property.Equals("widows", StringComparison.OrdinalIgnoreCase);
+            TrySet(property, number ? CssText.Number(px) : CssText.Number(px) + "px");
         }
 
         return this;

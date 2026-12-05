@@ -533,7 +533,15 @@ internal sealed partial class PageEmitter
         // written into every later text object (PDF 32000-1 9.3.6: Tr persists across BT/ET). Each run sets the mode it needs, and a
         // bitmap run restores Fill below. A color bitmap font has no outlines to paint: its text is written invisibly so it stays
         // selectable and extractable, and each glyph's bitmap is drawn over it.
-        _b.SetTextRenderMode(bitmaps ? PdfTextRenderMode.Invisible : PdfTextRenderMode.Fill);
+        // A synthetic bold strokes the outline in the fill color (text render mode 2), as wide as the raster's emboldening.
+        bool bold = run.SyntheticBold && !bitmaps;
+        if (bold)
+        {
+            Geo.SetStroke(_b, color);
+            _b.SetLineWidth(run.BoldExtra);
+        }
+
+        _b.SetTextRenderMode(bitmaps ? PdfTextRenderMode.Invisible : bold ? PdfTextRenderMode.FillStroke : PdfTextRenderMode.Fill);
         _b.DrawGlyphRun(0, 0, glyphs, source);
         _b.Restore();
         if (bitmaps)

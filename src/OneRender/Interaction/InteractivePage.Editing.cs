@@ -69,7 +69,7 @@ public sealed partial class InteractivePage
         public override void Composition(string type, string data, double time)
         {
             CompositionEvent e = page._cev.IsDispatching ? new CompositionEvent("compositionstart") : page._cev;
-            e.Reset(type, true, false, time);
+            e.Reset(type, true, true, time);
             e.Detail = 0;
             e.Data = data;
             page._events.Dispatch(e, EventTarget.Of(page._editElement));
@@ -342,7 +342,8 @@ public sealed partial class InteractivePage
         TextEditSession? s = SessionFor(control, create: false);
         if (s is not null)
         {
-            return s.Editor.Text.ToString();
+            // HTML §4.10.5: while an IME composes, the field's value already holds the preedit text.
+            return s.Composing ? s.Display.ToString() : s.Editor.Text.ToString();
         }
 
         return IsEditableText(control) ? HtmlFrontEnd.InitialValue(control, HtmlFrontEnd.Classify(control)) : string.Empty;
@@ -399,6 +400,13 @@ public sealed partial class InteractivePage
         if (s is null)
         {
             return IsEditableText(control);
+        }
+
+        if (s.Composing)
+        {
+            // The caret sits inside the preedit (UI Events §5.7), which the value already contains.
+            start = end = s.ReplaceStart + s.PreeditCaret;
+            return true;
         }
 
         start = s.Editor.Start;

@@ -378,18 +378,21 @@ internal sealed partial class AnimationController : IStyleHolder
 
         ComputedValues before = default;
         bool hasBefore = false;
+        IReadOnlyDictionary<string, string>? beforeCustom = null;
         if (previous is not null)
         {
             int prevNode = MapNode(tree, previous, i);
             if (prevNode >= 0)
             {
                 before = previous.Styles[previous.StyleOf(prevNode)];
+                beforeCustom = previous.CustomOf(prevNode);
                 hasBefore = true;
             }
         }
         else if (useOld)
         {
             before = tree.Styles[oldStyle];
+            beforeCustom = tree.OldCustomOf(i);
             hasBefore = true;
         }
 
@@ -401,16 +404,15 @@ internal sealed partial class AnimationController : IStyleHolder
             if (hasBefore && wantsTransitions)
             {
                 _onlyDisplay = true;
-                UpdateTransitions(tree, e, in before, true, in baseValues, wantsTransitions, now);
+                UpdateTransitions(tree, e, i, beforeCustom, in before, true, in baseValues, wantsTransitions, now);
                 _onlyDisplay = false;
             }
 
             FinishRecalc(tree, e, i, hadRow, now);
             return;
         }
-
         UpdateAnimations(tree, e, i, in baseValues, now);
-        UpdateTransitions(tree, e, in before, hasBefore, in baseValues, wantsTransitions, now);
+        UpdateTransitions(tree, e, i, beforeCustom, in before, hasBefore, in baseValues, wantsTransitions, now);
         FinishRecalc(tree, e, i, hadRow, now);
     }
 

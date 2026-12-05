@@ -233,7 +233,7 @@ public sealed partial class HtmlFrontEnd
                     }
 
                     int childDepth = ChildDepth(top, parentIdx);
-                    if (f.Fieldset >= 0 && !IsRenderedLegend(child))
+                    if (f.Fieldset >= 0 && !IsFlowLegend(styles, child))
                     {
                         parentIdx = EnsureFieldsetContent(ref f);
                     }
@@ -411,6 +411,7 @@ public sealed partial class HtmlFrontEnd
             return -1;
         }
 
+        _tree.SetCustom(idx, cs.CustomProperties as Dictionary<string, string>);
         string tag = element.LocalName;
         ReplacedKind replaced = element.Namespace switch
         {
@@ -490,6 +491,21 @@ public sealed partial class HtmlFrontEnd
             // HTML §15.4.2: where scripting is disabled a canvas is an unknown inline element and its fallback content shows.
             replaced = ReplacedKind.None;
             _tree.SetElementInfo(idx, tag, replaced);
+        }
+
+        if (replaced == ReplacedKind.Embedded && tag.Equals("object", StringComparison.Ordinal) && element.Namespace == ElementNamespace.Html
+            && element.GetAttribute("data") is not { Length: > 0 })
+        {
+            // HTML Standard section 4.8.7: an object with no resource shows its fallback content, as an element of its own.
+            replaced = ReplacedKind.None;
+            _tree.SetElementInfo(idx, tag, replaced);
+            if (_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
+            {
+                // CSS Display 3 section 2.5 (unbox-html): an object with display: contents computes to none, as every element of its kind does.
+                ComputedValues ov = _tree.Styles[_tree.StyleOf(idx)];
+                ov.Display = DisplayType.None;
+                _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in ov));
+            }
         }
 
         if (replaced == ReplacedKind.Image && contentImage.Kind == ImageSourceKind.None && IsBrokenImage(element, _tree.StyleOf(idx), out bool brokenAlt) && brokenAlt)
@@ -846,6 +862,7 @@ public sealed partial class HtmlFrontEnd
         int idx = _tree.NewNode(kind, ownerIdx, sid, -1);
         if (idx >= 0 && kind != StyledNodeKind.Marker)
         {
+            _tree.SetCustom(idx, cs.CustomProperties as Dictionary<string, string>);
             // CSS Generated Content 3 §2: counters change before the box's own content reads them.
             if (_gcConfigured)
             {

@@ -24,12 +24,13 @@ public sealed partial class DisplayList
     public const int FormatMajor = 1;
 
     /// <summary>Minor version of the format this library writes. Higher minors only add item kinds and fields.</summary>
-    public const int FormatMinor = 4;
+    public const int FormatMinor = 5;
 
     private const int FlagInset = 1;
     private const int FlagTiled = 2;
     private const int FlagEvenOdd = 1;
     private const int FlagRtl = 1;
+    private const int FlagSyntheticBold = 2;
 
     internal ItemRecord[] _items = new ItemRecord[64];
     private int _count;
@@ -506,6 +507,10 @@ public sealed partial class DisplayList
     /// Format 1.1: when above 0 the glyphs are blurred with a Gaussian of standard deviation <c>blur / 2</c> before they are painted, as
     /// a <c>text-shadow</c> needs. 0 draws sharp glyphs, as in format 1.0.
     /// </param>
+    /// <param name="syntheticBold">
+    /// Format 1.5: the face has no bold, so the backend emboldens the outline by <see cref="GlyphRunView.BoldExtra"/>. false draws the
+    /// outline as it is.
+    /// </param>
     public void DrawGlyphRun(
         ItemId id,
         FontFace face,
@@ -519,7 +524,8 @@ public sealed partial class DisplayList
         ReadOnlySpan<int> clusters,
         ReadOnlySpan<char> text,
         bool rightToLeft = false,
-        float blur = 0f)
+        float blur = 0f,
+        bool syntheticBold = false)
     {
         ArgumentNullException.ThrowIfNull(face);
         if (!(blur >= 0f) || blur > 1e6f)
@@ -568,7 +574,14 @@ public sealed partial class DisplayList
             _requiredMinor = Math.Max(_requiredMinor, 1);
         }
 
-        Begin(ItemKind.GlyphRun, id, bounds, rightToLeft ? FlagRtl : 0, 8);
+        if (syntheticBold)
+        {
+            // Format 1.5: the face has no bold, so the backend emboldens the outline (CSS Fonts 4 §5.2 synthesis).
+            bounds = bounds.Inflate(fontSize / 24f);
+            _requiredMinor = Math.Max(_requiredMinor, 5);
+        }
+
+        Begin(ItemKind.GlyphRun, id, bounds, (rightToLeft ? FlagRtl : 0) | (syntheticBold ? FlagSyntheticBold : 0), 8);
         int idx = _count - 1;
         PutF(originX);
         PutF(originY);
@@ -589,6 +602,11 @@ public sealed partial class DisplayList
         Grow(ref _text, _textCount + text.Length);
         H(_faceHashes[faceIndex]);
         H(rightToLeft ? 1UL : 0UL);
+        if (syntheticBold)
+        {
+            H(0x5B01DUL);
+        }
+
         H((ulong)glyphIds.Length);
         for (int i = 0; i < glyphIds.Length; i++)
         {
