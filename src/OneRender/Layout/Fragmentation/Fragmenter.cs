@@ -119,6 +119,9 @@ internal struct PlanRecord
     /// <summary>The container starts the next outer column: a forced break precedes it, so its first row is as tall as the outer columns.</summary>
     public bool PushBefore;
 
+    /// <summary>The container has a definite height: content past it overflows sideways instead of making rows.</summary>
+    public bool Definite;
+
     /// <summary>Room the container leaves empty at its top because its columns start in the next outer column.</summary>
     public double Lead;
 

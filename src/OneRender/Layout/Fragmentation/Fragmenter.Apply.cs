@@ -302,12 +302,19 @@ internal sealed partial class Fragmenter
             // Multicol 2 section 4.4: with column-wrap the columns beyond one row's worth start a new row below.
             int inRow = plan.Wrap ? k % plan.PerRow : k;
             double rowOffset = plan.Wrap ? (k / plan.PerRow) * (rec.H + plan.RowGap) : 0;
+            int sub = plan.Nested ? k / plan.PerRow : 0;
+            if (plan.Nested && plan.Definite && sub >= plan.SubRows)
+            {
+                // Content past the container's own height makes overflow columns beside the last row (Multicol 1 section 8).
+                sub = plan.SubRows - 1;
+                inRow = k - (sub * plan.PerRow);
+            }
+
             double x = plan.Rtl ? plan.ContentLeft + plan.ContentW - plan.ColW - (inRow * plan.Stride) : plan.ContentLeft + (inRow * plan.Stride);
             double colH = rec.H;
             if (plan.Nested)
             {
-                colH = NestedColumnHeight(in plan, k / plan.PerRow);
-                int sub = k / plan.PerRow;
+                colH = NestedColumnHeight(in plan, sub);
                 rowOffset = plan.Lead + (sub == 0 ? 0 : plan.FirstH + ((sub - 1) * plan.RestH));
             }
 
@@ -329,7 +336,7 @@ internal sealed partial class Fragmenter
         subRow == plan.ContentRows - 1 ? plan.LastH : subRow == 0 ? plan.FirstH : plan.RestH;
 
     // The block size of fragmentainer k of the row being applied.
-    private double ColumnHeightOf(int k) => _rNest ? NestedColumnHeight(in _rPlan, k / _rPlan.PerRow) : _rH;
+    private double ColumnHeightOf(int k) => _rNest ? NestedColumnHeight(in _rPlan, _rPlan.Definite ? Math.Min(k / _rPlan.PerRow, _rPlan.SubRows - 1) : k / _rPlan.PerRow) : _rH;
 
     // Multicol 1 section 7.1: absolutely positioned content that reaches past the last column goes into further columns, which the
     // container's width does not make room for (they overflow it). Abspos boxes are only positioned after the strip was planned, so the

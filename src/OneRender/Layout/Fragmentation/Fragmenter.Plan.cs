@@ -390,7 +390,7 @@ internal sealed partial class Fragmenter
     {
         bool definite = !double.IsNaN(spec);
         // Rows past the container's height (overflow) are as tall as the outer columns, so one more row of that size ends the list.
-        int rows = definite ? Math.Min(NestedRows(first, rest, spec), 256) + 1 : 1;
+        int rows = definite ? Math.Min(NestedRows(first, rest, spec), 256) : 1;
         int n = definite ? rows * cols : cols + 1;
         if (_nestSizes.Length < n)
         {
@@ -421,7 +421,7 @@ internal sealed partial class Fragmenter
         ClearRecord();
         _emptyOk = true;
         _nestMode = true;
-        _nestTail = definite ? cols : 0;
+        _nestTail = 0;
         _monoH = rest; // content that fits a whole outer column is moved to one, not cut
         SliceResult res = Slice(0, CandidateCount, 0, ce, new ReadOnlySpan<double>(_nestSizes, 0, n), int.MaxValue, true);
         _emptyOk = false;
@@ -519,7 +519,8 @@ internal sealed partial class Fragmenter
         {
             // A definite block size is cut into rows by the outer columns whether or not content fills them; the columns of the row that
             // ends the content are as tall as the row, or balanced within it.
-            subRows = Math.Max(contentRows, NestedRows(first, rest, spec));
+            subRows = NestedRows(first, rest, spec);
+            contentRows = Math.Min(contentRows, subRows);
             colLastH = double.IsNaN(balancedH) ? NestedRowSize(contentRows - 1, first, rest, spec) : balancedH;
             total = lead + spec;
         }
@@ -551,7 +552,7 @@ internal sealed partial class Fragmenter
             Array.Resize(ref _pB, n);
         }
 
-        var row = new RowRecord { FkStart = _pN, FkCount = count, H = rest, OutY = 0, ColBase = 0 };
+        var row = new RowRecord { FkStart = _pN, FkCount = count, H = definite ? NestedRowSize(subRows - 1, first, rest, spec) : rest, OutY = 0, ColBase = 0 };
         for (int i = 0; i < count; i++)
         {
             _pYs[_pN] = _fkYs[i];
@@ -591,6 +592,7 @@ internal sealed partial class Fragmenter
             RowGap = 0,
             Nested = true,
             Lead = lead,
+            Definite = definite,
             PushBefore = pushed,
             FirstH = first,
             RestH = rest,
