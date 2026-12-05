@@ -424,17 +424,12 @@ public sealed partial class BlockLayoutEngine
         _ = axis;
         p0 = p1 = double.NaN;
         int n = ax.Count;
-        if (n == 0)
-        {
-            return;
-        }
-
         if (start.Kind == GridLineKind.Line)
         {
             int idx = GridPlacer.LineIndex(start, ax.Explicit, ax.Names, false) + ax.Before;
             if (idx >= 0 && idx <= n)
             {
-                p0 = idx == n ? ax.End[n - 1] : ax.Start[idx];
+                p0 = idx == n ? (n == 0 ? 0 : ax.End[n - 1]) : ax.Start[idx];
             }
         }
 
@@ -443,7 +438,7 @@ public sealed partial class BlockLayoutEngine
             int idx = GridPlacer.LineIndex(end, ax.Explicit, ax.Names, true) + ax.Before;
             if (idx >= 0 && idx <= n)
             {
-                p1 = idx == n ? ax.End[n - 1] : ax.Start[idx];
+                p1 = idx == n ? (n == 0 ? 0 : ax.End[n - 1]) : ax.Start[idx];
             }
         }
     }
