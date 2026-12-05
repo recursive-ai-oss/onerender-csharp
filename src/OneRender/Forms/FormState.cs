@@ -20,6 +20,9 @@ internal sealed class FormState
     /// <summary>What the painter draws over the control being edited, or null.</summary>
     internal TextEditView? ActiveView { get; set; }
 
+    /// <summary>What the painter draws for the editing host being edited, or null.</summary>
+    internal HostEditView? HostView { get; set; }
+
     /// <summary>True when some control has checkedness or selection state that the cascade reads.</summary>
     internal bool HasStyleState => _checked.Count + _indeterminate.Count + _selected.Count > 0;
 
