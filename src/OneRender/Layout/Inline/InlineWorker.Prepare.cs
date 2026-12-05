@@ -109,7 +109,7 @@ internal sealed partial class InlineWorker
                         {
                             case WordBreakKind.KeepAll:
                                 // CSS Text 3 §5.2: no breaks between letters of CJK text, only at spaces and punctuation.
-                                if (_opp[p] == OppAllowed && a != '\u3000' && IsCjk(a) && IsCjk(b))
+                                if (_opp[p] == OppAllowed && a != '\u3000' && IsCjk(a) && IsCjk(b) && IsLetterOrNumber(a) && IsLetterOrNumber(b))
                                 {
                                     _opp[p] = OppNone;
                                 }
