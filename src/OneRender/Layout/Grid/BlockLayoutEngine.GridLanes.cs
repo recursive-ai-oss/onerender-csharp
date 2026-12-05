@@ -285,6 +285,41 @@ public sealed partial class BlockLayoutEngine
     private double _lanesExtent;
     private double _lanesWidest;
 
+    // Every lane of the template is the same fixed px length (lanes in `grid-template-rows` for a row-lanes container).
+    private static bool UniformFixedLanes(in ComputedValues v, out double length)
+    {
+        length = 0;
+        GridTrackList rows = v.GridTemplateRows;
+        if (rows.IsSubgrid || (rows.Head.Length + rows.Auto.Length + rows.Tail.Length) == 0)
+        {
+            return false;
+        }
+
+        bool first = true;
+        foreach (GridTrackSize[] list in (ReadOnlySpan<GridTrackSize[]>)[rows.Head, rows.Auto, rows.Tail])
+        {
+            foreach (GridTrackSize t in list)
+            {
+                if (t.Min.Kind != GridBreadthKind.Length || t.Max.Kind != GridBreadthKind.Length || !t.Max.Length.IsPx || !t.Min.Length.IsPx || t.Min.Length.Value != t.Max.Length.Value)
+                {
+                    return false;
+                }
+
+                if (first)
+                {
+                    length = t.Max.Length.Value;
+                    first = false;
+                }
+                else if (length != t.Max.Length.Value)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return !first;
+    }
+
     private void LanesLayout(GridLevel L, int ni, Box c)
     {
         ref GCtx cx = ref L.Ctx[0];
@@ -353,12 +388,20 @@ public sealed partial class BlockLayoutEngine
             axS.Count = 1;
             axS.Start[0] = 0;
             axS.End[0] = cw;
+            bool uniformLanes = UniformFixedLanes(in v, out double laneLength);
             for (int i = 0; i < n; i++)
             {
                 ref GItem it = ref L.Item[first + i];
                 it.UseForceW = false;
                 it.O0 = 0;
                 it.Span0 = 1;
+                if (uniformLanes && it.Span1 == 1 && it.Box < _gridRowLength.Length && it.Ctx == 0 && it.Child < 0)
+                {
+                    // Grid 3 §6: a percentage height on a lane item resolves against its lane, and the lanes are all one fixed length, so the
+                    // length is known before the item picks its lane (an image with a ratio takes its width from it).
+                    _gridRowLength[it.Box] = laneLength;
+                }
+
                 ResolveInline(L, first + i);
             }
 

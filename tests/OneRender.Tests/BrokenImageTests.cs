@@ -29,6 +29,7 @@ public class BrokenImageTests
     [InlineData("<img src=missing.png width=100 height=40>", 100, 40)]
     [InlineData("<img src=missing.png width=100 height=40 alt=''>", 100, 40)]
     [InlineData("<img width=30 height=30>", 30, 30)]
+    [InlineData("<img srcset='a.png 1x, b.png 2x'>", 16, 16)]
     public void TheBoxIsTheIconsOrTheGivenSize(string img, double width, double height)
     {
         Layout.Rect r = Box(img);

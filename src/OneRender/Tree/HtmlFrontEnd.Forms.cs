@@ -190,7 +190,7 @@ public sealed partial class HtmlFrontEnd
         // HTML rendering §15.4.1: without alt text a broken image is its own box when both sizes are given, with a 1 px border and the icon
         // when the box is at least 18 px each way. An axis left open is the icon's 16 px if the author wrote no alt attribute at all (an empty
         // alt makes it nothing).
-        bool hasSource = element.GetAttribute("src") is { Length: > 0 };
+        bool hasSource = NamesAnImage(element);
         if (widthGiven && heightGiven)
         {
             if (hasSource)
@@ -220,7 +220,7 @@ public sealed partial class HtmlFrontEnd
     {
         hasAlt = false;
         string? alt = element.GetAttribute("alt");
-        if (alt is null && element.GetAttribute("src") is not { Length: > 0 })
+        if (alt is null && !NamesAnImage(element))
         {
             return false;
         }
@@ -240,6 +240,10 @@ public sealed partial class HtmlFrontEnd
         hasAlt = alt is { Length: > 0 };
         return true;
     }
+
+    // HTML §4.8.4.3: an img names a resource through src, srcset or the choice the host made for it (sizes, picture).
+    private bool NamesAnImage(Node element) =>
+        element.GetAttribute("src") is { Length: > 0 } || element.GetAttribute("srcset") is { Length: > 0 } || !ImageSourceOf(element, ReplacedKind.Image).IsEmpty;
 
     private static bool IsFileInput(Node element) =>
         IsHtmlTag(element, "input") && FocusRules.TryGetAttribute(element, "type", out ReadOnlySpan<char> t) && t.Equals("file", StringComparison.OrdinalIgnoreCase);
