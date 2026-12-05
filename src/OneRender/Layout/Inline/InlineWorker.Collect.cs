@@ -70,6 +70,7 @@ internal sealed partial class InlineWorker
         public double Ws;    // word-spacing (px, or percent when WsPercent)
         public int Frag;     // Atomic: fragment index, -1 when none
         public double Tail;  // Text: kerning with the first character of the text that follows in another inline box, added to the last cluster's advance
+        public bool OutMarker; // Open: an outside list marker, which takes no room in the line (its content ends where the line starts)
         public bool Leader;  // Text: a leader (GCPM 3 section 3), a repeated pattern that fills the room left on its line
     }
 
@@ -370,6 +371,7 @@ internal sealed partial class InlineWorker
         ref Elem e = ref AddRaw(EK.Open, b.Index, b.Index, _n, 0);
         e.Outer = margin;
         e.W = margin + inner;
+        e.OutMarker = (b.Flags & BoxTraits.OutsideRichMarker) != 0;
         if ((b.Flags & BoxTraits.Continuation) != 0)
         {
             // A later piece of an inline box split around a block continues the box: no start edge (CSS2 §9.2.1.1, slice).

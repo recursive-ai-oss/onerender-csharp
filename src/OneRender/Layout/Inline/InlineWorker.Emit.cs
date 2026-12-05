@@ -94,7 +94,7 @@ internal sealed partial class InlineWorker
         m.Parent = parent;
         ref BM p = ref _bm[parent];
         AlignShift(in v, l, m.A, m.D, m.HL, m.HB, ref p, out m.Mode, out m.Shift);
-        m.Excl = m.Mode != 0 || p.Excl;
+        m.Excl = m.Mode != 0 || p.Excl || (bx.Flags & BoxTraits.OutsideRichMarker) != 0;
         m.Abs = p.Abs + m.Shift;
     }
 

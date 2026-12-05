@@ -311,6 +311,40 @@ internal sealed partial class InlineWorker
         }
 
         ComputeTails(0);
+        ApplyOutsideMarkers();
+    }
+
+    // CSS Lists 3 section 3.1: an outside marker sits before the start of the list item's first line, so its box takes no room there:
+    // the start edge gets a negative width that cancels the marker's own content and end edge.
+    private void ApplyOutsideMarkers()
+    {
+        for (int i = 0; i < _elN; i++)
+        {
+            if (_el[i].Kind != EK.Open || !_el[i].OutMarker)
+            {
+                continue;
+            }
+
+            double sum = 0;
+            for (int j = i + 1; j < _elN; j++)
+            {
+                ref Elem e = ref _el[j];
+                if (e.Kind == EK.Text && _shaped[j] is { } st)
+                {
+                    sum += TextWidth(j, 0, st.Clusters.Length, out _);
+                }
+                else if (e.Kind is EK.Open or EK.Close or EK.Atomic)
+                {
+                    sum += e.W;
+                    if (e.Kind == EK.Close && e.Box == _el[i].Box)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            _el[i].W = -sum;
+        }
     }
 
     private static bool SameShaping(in ComputedValues a, in ComputedValues b) =>

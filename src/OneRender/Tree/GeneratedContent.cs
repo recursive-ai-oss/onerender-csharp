@@ -192,18 +192,23 @@ internal sealed class GeneratedContent
         if (_counters)
         {
             string? reset = Declared(cs, "counter-reset");
+            string? inc = Declared(cs, "counter-increment");
+            string? set = Declared(cs, "counter-set");
+            if (!pseudo)
+            {
+                ImplicitListItemCounter(cs, owner, depth, reset, inc, set);
+            }
+
             if (reset is not null)
             {
                 ForEachCounter(reset, 0, depth, 0, owner);
             }
 
-            string? inc = Declared(cs, "counter-increment");
             if (inc is not null)
             {
                 ForEachCounter(inc, 1, depth, 1, owner);
             }
 
-            string? set = Declared(cs, "counter-set");
             if (set is not null)
             {
                 ForEachCounter(set, 0, depth, 2, owner);
@@ -224,6 +229,37 @@ internal sealed class GeneratedContent
             }
         }
     }
+
+    // CSS Lists 3 section 4.4: ol, ul and menu reset the list-item counter and every list item increments it, unless the author's own
+    // counter-reset, counter-increment or counter-set names it. The start attribute of an ol and the value attribute of an li set it (HTML
+    // Standard rendering section 15.3.8).
+    private void ImplicitListItemCounter(ComputedStyle cs, Node owner, int depth, string? reset, string? inc, string? set)
+    {
+        string tag = owner.LocalName;
+        if ((tag is "ol" or "ul" or "menu") && !NamesListItem(reset))
+        {
+            string? start = tag == "ol" ? owner.GetAttribute("start") : null;
+            int first = start is not null && int.TryParse(start.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int s) ? Math.Clamp(s, -1_000_000, 1_000_000) - 1 : 0;
+            ForEachCounter("list-item " + first.ToString(System.Globalization.CultureInfo.InvariantCulture), 0, depth, 0, owner);
+        }
+
+        if (!IsListItem(cs))
+        {
+            return;
+        }
+
+        string? value = tag == "li" ? owner.GetAttribute("value") : null;
+        if (value is not null && !NamesListItem(set) && int.TryParse(value.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int v))
+        {
+            ForEachCounter("list-item " + Math.Clamp(v, -1_000_000, 1_000_000).ToString(System.Globalization.CultureInfo.InvariantCulture), 0, depth, 2, owner);
+        }
+        else if (!NamesListItem(inc) && !NamesListItem(set))
+        {
+            ForEachCounter("list-item", 1, depth, 1, owner);
+        }
+    }
+
+    private static bool NamesListItem(string? list) => list is not null && list.Contains("list-item", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>An element at nesting depth <paramref name="depth"/> has ended: the counters its children created go out of scope.</summary>
     public void Exit(int depth)

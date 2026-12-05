@@ -33,6 +33,7 @@ public sealed partial class BlockLayoutEngine
             if ((c.Flags & BoxTraits.OutsideMarker) != 0)
             {
                 PlaceOutsideMarker(pi, c);
+                GiveEmptyItemALine(pi);
             }
 
             return;

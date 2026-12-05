@@ -99,8 +99,13 @@ public sealed partial class BoxTree
 
                 return;
             case StyledNodeKind.Marker:
-                AddMarker(s, parentBox, sid);
-                return;
+                if (st.TextOf(s).IsEmpty)
+                {
+                    AddMarker(s, parentBox, sid);
+                    return;
+                }
+
+                break; // a marker with text of its own is a box of inline content
         }
 
         ref readonly ComputedValues v = ref st.Styles[sid];
@@ -132,6 +137,22 @@ public sealed partial class BoxTree
 
         bool outOfFlow = v.IsOutOfFlow;
         BoxTraits flags = outOfFlow ? BoxTraits.OutOfFlow : BoxTraits.None;
+        bool richMarker = kind == StyledNodeKind.Marker;
+        if (richMarker)
+        {
+            flags |= BoxTraits.RichMarker;
+            if (parentBox >= 0 && st.Styles[new StyleId(_style[parentBox])].ListStylePosition == ListStylePositionKind.Outside)
+            {
+                flags |= BoxTraits.OutsideRichMarker;
+            }
+
+            if (d.IsBlockLevel)
+            {
+                // The marker sits in a line: a block display makes it an inline-block (CSS Lists 3 section 3.1).
+                d = new DisplayType(OuterDisplay.Inline, d.Inside == InnerDisplay.Flow ? InnerDisplay.FlowRoot : d.Inside);
+            }
+        }
+
         if (d.IsListItem)
         {
             flags |= BoxTraits.ListItem;
@@ -465,8 +486,105 @@ public sealed partial class BoxTree
         }
     }
 
+    // CSS Lists 3 section 3.1: the marker belongs to the first line box of the list item. When the item's content starts with blocks, the
+    // line box is the first one in the first block that has any, so the marker moves there (an empty block has no line box).
+    private void MoveMarkerToFirstLine(int item)
+    {
+        int marker = _first[item];
+        if (marker < 0 || (_flags[marker] & (ushort)BoxTraits.RichMarker) == 0)
+        {
+            return;
+        }
+
+        Span<int> stack = stackalloc int[MaxMarkerDepth];
+        int sp = 0;
+        int node = item;
+        int c = _next[marker];
+        int target = -1;
+        while (true)
+        {
+            if (c < 0)
+            {
+                if (sp == 0)
+                {
+                    return;
+                }
+
+                c = _next[stack[--sp]];
+                continue;
+            }
+
+            if (IsNeutral(c))
+            {
+                c = _next[c];
+                continue;
+            }
+
+            if (_level[c] != (byte)BoxLevel.Block || (BoxKind)_kind[c] != BoxKind.Container)
+            {
+                if (IsCollapsibleWhiteSpace(c))
+                {
+                    c = _next[c];
+                    continue;
+                }
+
+                return; // inline content before any block: the marker stays in the item's own first line
+            }
+
+            if (_childLayout[c] == (byte)ChildLayout.Inline)
+            {
+                target = c;
+                break;
+            }
+
+            if (_childLayout[c] == (byte)ChildLayout.Block && sp < stack.Length)
+            {
+                stack[sp++] = c;
+                node = c;
+                c = _first[c];
+                continue;
+            }
+
+            c = _next[c];
+        }
+
+        _ = node;
+        int after = _next[marker];
+        _first[item] = after;
+        if (after >= 0)
+        {
+            _prev[after] = -1;
+        }
+        else
+        {
+            _last[item] = -1;
+        }
+
+        int head = _first[target];
+        _parent[marker] = target;
+        _prev[marker] = -1;
+        _next[marker] = head;
+        if (head >= 0)
+        {
+            _prev[head] = marker;
+        }
+        else
+        {
+            _last[target] = marker;
+        }
+
+        _first[target] = marker;
+    }
+
+    private const int MaxMarkerDepth = 64;
+
     private void FinishFlow(int box)
     {
+        if ((((BoxTraits)_flags[box]) & (BoxTraits.ListItem | BoxTraits.HasBlockChild)) == (BoxTraits.ListItem | BoxTraits.HasBlockChild))
+        {
+            MoveMarkerToFirstLine(box);
+        }
+
         if (((BoxTraits)_flags[box] & BoxTraits.HasBlockChild) == 0)
         {
             // An inline formatting context (or empty): trim the white space that would collapse away at the line edges.

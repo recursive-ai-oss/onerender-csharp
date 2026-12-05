@@ -80,6 +80,7 @@ public sealed partial class HtmlFrontEnd
         _tableBorder.Clear();
         _styles = styles;
         _gcConfigured = false;
+        _listCounts.Clear();
         HasShadowContent = false;
         _running = GeneratedContent.MentionsRunning(styles);
         References?.Running.Clear();
@@ -395,12 +396,16 @@ public sealed partial class HtmlFrontEnd
 
         if (table[_tree.StyleOf(idx)].Display.IsListItem)
         {
+            _listOrdinal = NextListOrdinal(element, parentIdx);
             ComputedStyle? marker = styles.GetPseudoStyle(element, PseudoElementKind.Marker);
             if (marker is null)
             {
-                _tree.AddMarker(idx, default);
+                if (!TryCreateRichMarker(null, idx, element, depth + 1))
+                {
+                    _tree.AddMarker(idx, default);
+                }
             }
-            else
+            else if (!TryCreateRichMarker(marker, idx, element, depth + 1))
             {
                 CreatePseudoNode(StyledNodeKind.Marker, marker, idx, element, depth + 1);
             }
@@ -408,6 +413,145 @@ public sealed partial class HtmlFrontEnd
 
         AddPseudo(styles, element, idx, PseudoElementKind.Before, depth + 1);
         return idx;
+    }
+
+    // The ordinal of a list item among its parent's items: the start attribute of an ol gives the first, an li's value attribute sets its own
+    // and the ones after it (HTML Standard rendering section 15.3.8).
+    private readonly Dictionary<int, int> _listCounts = [];
+    private int _listOrdinal;
+
+    private int NextListOrdinal(Node element, int parentIdx)
+    {
+        if (!_listCounts.TryGetValue(parentIdx, out int count))
+        {
+            count = 0;
+            if (parentIdx >= 0)
+            {
+                Node parent = element.Parent;
+                if (!parent.IsNull && parent.LocalName == "ol" && int.TryParse(parent.GetAttribute("start")?.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int start))
+                {
+                    count = Math.Clamp(start, -1_000_000, 1_000_000) - 1;
+                }
+            }
+        }
+
+        if (element.LocalName == "li" && int.TryParse(element.GetAttribute("value")?.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int value))
+        {
+            count = Math.Clamp(value, -1_000_000, 1_000_000) - 1;
+        }
+
+        count++;
+        _listCounts[parentIdx] = count;
+        return count;
+    }
+
+    private static string OrdinalText(int ordinal, string type)
+    {
+        var sb = new System.Text.StringBuilder(16);
+        CounterStyles.Append(sb, ordinal, type);
+        return sb.ToString();
+    }
+
+    // Properties of ::marker that need the marker to be a box of text laid out with the rest of the line (CSS Pseudo-Elements 4 section 4.1
+    // and CSS Lists 3 section 3.1), not the drawn symbol or counter text of the plain marker.
+    private static readonly string[] RichMarkerProperties =
+    [
+        "content", "letter-spacing", "word-spacing", "text-transform", "text-shadow", "text-decoration", "text-decoration-line", "text-emphasis",
+        "text-emphasis-style", "white-space", "white-space-collapse", "text-wrap-mode", "hyphens", "line-break", "word-break", "overflow-wrap", "word-wrap",
+        "unicode-bidi", "direction", "display", "text-combine-upright", "font-variant-numeric", "font-variant", "line-height", "padding", "margin",
+        "border", "background", "background-color", "width", "height", "text-align", "text-decoration-skip-ink", "opacity", "tab-size", "text-indent",
+    ];
+
+    private bool TryCreateRichMarker(ComputedStyle? marker, int listItemIdx, Node element, int depth)
+    {
+        bool rich = false;
+        foreach (string name in RichMarkerProperties)
+        {
+            if (marker is not null && marker.IsDeclared(name))
+            {
+                rich = true;
+                break;
+            }
+        }
+
+        StyleTable table = _tree.Styles;
+        ref readonly ComputedValues li = ref table[_tree.StyleOf(listItemIdx)];
+        // Only string markers use the text path unless the author styles ::marker: making counting styles text too moved css-lists tests (see handoff).
+        rich |= li.ListStyleTypeIsString;
+        if (!rich || li.ListStyleImage.Kind == ImageSourceKind.Url)
+        {
+            return false; // the plain marker draws a symbol, a number or an image
+        }
+
+        StyleId sid = marker is null ? table.GetAnonymous(_tree.StyleOf(listItemIdx), DisplayType.Inline) : Resolve(marker, _tree.StyleOf(listItemIdx), true, false);
+        ComputedValues mv = table[sid];
+        if (mv.Content == ContentKind.None)
+        {
+            return true; // content: none: the list item has no marker
+        }
+
+        if (mv.Display.IsNone)
+        {
+            return true;
+        }
+
+        if (_gcConfigured && marker is not null)
+        {
+            _gc!.Enter(marker, element, depth, true);
+        }
+
+        string text;
+        if (mv.Content == ContentKind.Text)
+        {
+            text = mv.ContentText;
+        }
+        else if (mv.Content == ContentKind.Other)
+        {
+            text = Generated().Evaluate(mv.ContentText, element, false, mv.Quotes);
+        }
+        else if (li.ListStyleTypeIsString)
+        {
+            text = li.ListStyleType;
+        }
+        else
+        {
+            string type = li.ListStyleType;
+            if (type.Equals("none", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            // The marker of a symbolic style is the symbol and a space; of a counting style, the number and its suffix (Counter Styles 3).
+            text = type.ToLowerInvariant() switch
+            {
+                "disc" => "• ",
+                "circle" => "◦ ",
+                "square" => "▪ ",
+                _ => OrdinalText(_listOrdinal, type) + ". ",
+            };
+        }
+
+        if (text.Length == 0)
+        {
+            return true;
+        }
+
+        // UA style of ::marker: spaces are kept, and the text does not change case unless the author says so.
+        mv.WhiteSpaceCollapse = marker is not null && (marker.IsDeclared("white-space") || marker.IsDeclared("white-space-collapse")) ? mv.WhiteSpaceCollapse : WhiteSpaceCollapseKind.Preserve;
+        if (marker is null || (!marker.IsDeclared("white-space") && !marker.IsDeclared("text-wrap-mode")))
+        {
+            mv.TextWrapMode = TextWrapModeKind.Wrap;
+        }
+
+        StyleId finalStyle = table.Derive(sid, in mv);
+        int idx = _tree.NewNode(StyledNodeKind.Marker, listItemIdx, finalStyle, -1);
+        if (idx >= 0)
+        {
+            _tree.SetText(idx, text);
+            _tree.HasSplitText = true; // the page is built from parts the in-place paths do not track
+        }
+
+        return true;
     }
 
     private void AddPseudo(DocumentStyles styles, Node owner, int ownerIdx, PseudoElementKind kind, int depth)
