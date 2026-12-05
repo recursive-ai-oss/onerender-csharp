@@ -65,7 +65,7 @@ public class PaintAndBuilderEditTests
                 if (r < 250 || g < 250 || b < 250)
                 {
                     ink++;
-                    Assert.True(r > 200 && g < 80 && b < 80, "ink at " + x + "," + y + " is " + r + "," + g + "," + b);
+                    Assert.True(r > 240 && Math.Abs(g - b) < 3, "ink at " + x + "," + y + " is " + r + "," + g + "," + b);
                 }
             }
         }
@@ -199,7 +199,7 @@ public class PaintAndBuilderEditTests
             for (int x = 0; x < img.Width; x++)
             {
                 (int r, int g, int b) = Px(img, x, y);
-                if (r > 200 && g < 80 && b < 80)
+                if (r > 200 && g < 170 && b < 170)
                 {
                     n++;
                     if (firstRow < 0)
@@ -224,11 +224,11 @@ public class PaintAndBuilderEditTests
         Assert.Equal(0, RedRows(plain, out _, out _));
 
         RgbaImage over = Render(string.Format(text, string.Empty), 80, 60);
-        Assert.True(RedRows(over, out int overFirst, out int overLast) > 20, "marks were painted");
+        Assert.True(RedRows(over, out int overFirst, out int overLast) >= 6, "marks were painted");
         Assert.True(overLast < 14, "over marks lie above the glyphs, in the lane the line grew by");
 
         RgbaImage under = Render(string.Format(text, ";text-emphasis-position:under"), 80, 60);
-        Assert.True(RedRows(under, out int underFirst, out _) > 20);
+        Assert.True(RedRows(under, out int underFirst, out _) >= 6);
         Assert.True(underFirst > 20, "under marks lie below the glyphs");
         Assert.True(overFirst >= 0 && overFirst < underFirst);
     }

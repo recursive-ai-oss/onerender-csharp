@@ -99,7 +99,7 @@ public sealed partial class Painter
 
                 if (sink.Verbs.Count > 0 && sink.Verbs.Count < 4096)
                 {
-                    _list.FillPath(Id2(f, PartEmphasis, index), System.Runtime.InteropServices.CollectionsMarshal.AsSpan(sink.Verbs), System.Runtime.InteropServices.CollectionsMarshal.AsSpan(sink.Coords), Paint.FromColor(color));
+                    _list.FillPath(Id2(f, PartEmphasis, index), sink.Verbs.ToArray(), sink.Coords.ToArray(), OneRender.Painting.Paint.FromColor(color));
                     index++;
                 }
             }
