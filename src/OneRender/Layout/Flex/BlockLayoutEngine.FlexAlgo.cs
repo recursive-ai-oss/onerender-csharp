@@ -14,6 +14,12 @@ public sealed partial class BlockLayoutEngine
         }
 
         StyledNode node = k.Node;
+        if (node.NaturalIsDefault)
+        {
+            // HTML Standard section 15.4: the 300 by 150 of a frame or embedded resource with no size is a default size, not a ratio.
+            return 0;
+        }
+
         double nw = node.NaturalWidth, nh = node.NaturalHeight;
         if (nw > 0 && nh > 0 && double.IsFinite(nw) && double.IsFinite(nh))
         {

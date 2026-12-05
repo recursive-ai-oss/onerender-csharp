@@ -229,4 +229,65 @@ public class NestedDocumentTests
         Assert.NotNull(child);
         Assert.False(page.TryElementFromPointInFrame(10, 5, out _, out _));
     }
+
+    private static Interaction.InteractivePage FramePage(string child, out Painter painter, out RetainedDisplayList retained)
+    {
+        var docs = new Documents(new Dictionary<string, string> { ["http://host/dir/c.html"] = child });
+        Interaction.InteractivePage page = Interaction.InteractivePage.Create("<!DOCTYPE html><body style='margin:0'><div id=top style='height:20px'></div><iframe id=f src='c.html' style='display:block;border:0;width:100px;height:50px'></iframe>",
+            new HtmlPageOptions(FontProviders.CreateDefault()) { Replaced = docs, BaseUrl = "http://host/dir/page.html", Scrollbars = Layout.ScrollbarMode.Hidden });
+        painter = new Painter();
+        retained = new RetainedDisplayList();
+        page.Repaint(painter, retained, new PaintOptions(800, 600));
+        return page;
+    }
+
+    [Fact]
+    public void PointerInputInAFrameReachesTheDocumentInsideAtItsOwnCoordinates()
+    {
+        Interaction.InteractivePage page = FramePage("<body style='margin:0'><div id=inner tabindex=0 style='height:30px;background:#0f0'></div>", out _, out _);
+        Assert.True(page.TryGetFramePage(page.Page.Document.GetElementById("f"), out Interaction.InteractivePage? frame));
+        var seen = new List<string>();
+        frame!.Events.AddEventListener(Interaction.EventTarget.Of(frame.Page.Document.GetElementById("inner")), "click", e => seen.Add("click" + ((Interaction.MouseEvent)e).ClientX));
+        page.Events.AddEventListener(Interaction.EventTarget.Of(page.Page.Document.GetElementById("f")), "click", _ => seen.Add("outer"));
+        var down = new Interaction.PointerInput { Action = Interaction.PointerAction.Down, X = 10, Y = 25, Button = 0, Buttons = Interaction.MouseButtons.Primary, Time = 1 };
+        page.HandlePointer(in down);
+        Interaction.InputOutcome up = page.HandlePointer(new Interaction.PointerInput { Action = Interaction.PointerAction.Up, X = 10, Y = 25, Button = 0, Time = 2 });
+        Assert.Equal(["click10"], seen);
+        Assert.NotEqual(Interaction.InputOutcome.None, up);
+        Assert.Equal("inner", frame.FocusedElement.GetAttribute("id"));
+    }
+
+    [Fact]
+    public void WheelAndKeysGoToTheFrameUnderThePointerAndTheFocusedFrame()
+    {
+        Interaction.InteractivePage page = FramePage("<body style='margin:0'><div id=inner tabindex=0 style='height:400px;background:#0f0'></div>", out Painter painter, out RetainedDisplayList retained);
+        Assert.True(page.TryGetFramePage(page.Page.Document.GetElementById("f"), out Interaction.InteractivePage? frame));
+        Interaction.InputOutcome o = page.HandleWheel(new Interaction.WheelInput { X = 10, Y = 25, DeltaY = 40, Time = 1 });
+        Assert.True((o & Interaction.InputOutcome.Relaid) != 0);
+        Assert.Equal(40, frame!.Scroll.ViewportY);
+        page.Repaint(painter, retained, new PaintOptions(800, 600));
+        Assert.Equal(0, page.Scroll.ViewportY);
+        // A press focuses the frame, then keys scroll it.
+        page.HandlePointer(new Interaction.PointerInput { Action = Interaction.PointerAction.Down, X = 10, Y = 25, Button = 0, Buttons = Interaction.MouseButtons.Primary, Time = 2 });
+        page.HandlePointer(new Interaction.PointerInput { Action = Interaction.PointerAction.Up, X = 10, Y = 25, Button = 0, Time = 3 });
+        double before = frame.Scroll.ViewportY;
+        page.HandleKey(new Interaction.KeyInput { Down = true, Key = "PageDown", Code = "PageDown", Time = 4 });
+        Assert.True(frame.Scroll.ViewportY > before);
+        // A wheel over the page's own area scrolls the page, not the frame.
+        double inner = frame.Scroll.ViewportY;
+        page.HandleWheel(new Interaction.WheelInput { X = 10, Y = 5, DeltaY = 40, Time = 5 });
+        Assert.Equal(inner, frame.Scroll.ViewportY);
+    }
+
+    [Fact]
+    public void AnimationsInAFrameRunOnThePagesClockAndRepaint()
+    {
+        Interaction.InteractivePage page = FramePage("<style>@keyframes k{from{background:#f00}to{background:#00f}} #a{height:30px;animation:k 1s linear forwards}</style><body style='margin:0'><div id=a></div>", out Painter painter, out RetainedDisplayList retained);
+        Assert.True(page.IsAnimating);
+        Assert.True(HasFill(retained.Current, c => c.R > 0.9f && c.B < 0.1f, out _, out _));
+        Interaction.InputOutcome o = page.Advance(1000);
+        Assert.True((o & Interaction.InputOutcome.Animated) != 0 && (o & Interaction.InputOutcome.Relaid) != 0);
+        page.Repaint(painter, retained, new PaintOptions(800, 600));
+        Assert.True(HasFill(retained.Current, c => c.B > 0.9f && c.R < 0.1f, out _, out _));
+    }
 }

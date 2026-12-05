@@ -264,6 +264,20 @@ public class ScrollTests
     }
 
     [Fact]
+    public void AStickyBoxPastTheEndOfItsContainingBlockStillFollowsTheScrollportBack()
+    {
+        // A 200px scroller whose content overflows: the box sits at 600, past the containing block's bottom edge (200), and its bottom inset
+        // still pins it to the bottom of the scrollport wherever that is.
+        var cb = new Rect(0, 0, 100, 200);
+        var port = new Rect(0, 0, 100, 200);
+        var box = new Rect(0, 600, 100, 20);
+        StickyPositioning.Offset(box, 0, 0, 0, 0, cb, port, 0, 0, double.NaN, double.NaN, 5, double.NaN, out _, out double dy0);
+        Assert.Equal(-(620 - 195), dy0);
+        StickyPositioning.Offset(box, 0, 0, 0, 0, cb, port, 0, 100, double.NaN, double.NaN, 5, double.NaN, out _, out double dy100);
+        Assert.Equal(-(620 - 295), dy100);
+    }
+
+    [Fact]
     public void StickyMarginsCountInTheContainingBlockLimit()
     {
         StickyPositioning.Offset(new Rect(0, 40, 100, 20), 0, 0, 12, 0, new Rect(0, 0, 100, 100), Port, 0, 500, 0, double.NaN, double.NaN, double.NaN, out _, out double dy);

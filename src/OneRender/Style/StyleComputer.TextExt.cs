@@ -36,6 +36,51 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.BlockStepSize:
+            {
+                // CSS Rhythm 1 section 2.1: none | <length [0,inf]>.
+                if (!Len(v, LengthAllow.None | LengthAllow.NonNegative, out Length bs) || bs.Kind is not (LengthKind.None or LengthKind.Px))
+                {
+                    return false;
+                }
+
+                _r.Ext.BlockStepSize = bs.Kind == LengthKind.Px ? bs.Value : 0;
+                return true;
+            }
+
+            case PropertyId.BlockStepInsert:
+            {
+                if (!Word(v, TextExt.BlockStepInsertWords, out int bi))
+                {
+                    return false;
+                }
+
+                _r.Ext.BlockStepInsert = (byte)bi;
+                return true;
+            }
+
+            case PropertyId.BlockStepAlign:
+            {
+                if (!Word(v, TextExt.BlockStepAlignWords, out int ba))
+                {
+                    return false;
+                }
+
+                _r.Ext.BlockStepAlign = (byte)ba;
+                return true;
+            }
+
+            case PropertyId.BlockStepRound:
+            {
+                if (!Word(v, TextExt.BlockStepRoundWords, out int br))
+                {
+                    return false;
+                }
+
+                _r.Ext.BlockStepRound = (byte)br;
+                return true;
+            }
+
             case PropertyId.ReadingOrder:
             {
                 // CSS Display 4 section 5.1: <integer>.

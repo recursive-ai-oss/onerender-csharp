@@ -65,11 +65,25 @@ internal sealed class GridNameIndex
     public bool Has(string name) => _ids.ContainsKey(name);
 
     /// <summary>Copies the names of lines <paramref name="lo"/>..<paramref name="hi"/> (inclusive) to <paramref name="dst"/>, renumbered to start at 0.</summary>
-    public void CopyRange(GridNameIndex dst, int lo, int hi)
+    public void CopyRange(GridNameIndex dst, int lo, int hi, bool reverse = false)
     {
         foreach (KeyValuePair<string, int> kv in _ids)
         {
             List<int> l = _lists[kv.Value];
+            if (reverse)
+            {
+                // Grid 2 §9: a subgrid whose direction is opposite to its parent's numbers the shared lines from the other end.
+                for (int i = l.Count - 1; i >= 0; i--)
+                {
+                    if (l[i] >= lo && l[i] <= hi)
+                    {
+                        dst.Add(kv.Key, hi - l[i]);
+                    }
+                }
+
+                continue;
+            }
+
             for (int i = 0; i < l.Count; i++)
             {
                 if (l[i] >= lo && l[i] <= hi)

@@ -58,6 +58,7 @@ internal sealed partial class AnimationController
 
                 inst = new AnimationInstance { Name = name, StartTime = now, Order = _order++, Owner = this, Key = e.Key, CssKeyframes = resolved };
                 ResolveKeyframes(tree, e, node, inst, resolved, cascade!, in after);
+                ResolveCustomKeyframes(inst, resolved);
                 if (inst.Tracks.Length == 0 && !HasTimingEffect(inst))
                 {
                     // A rule with no animatable declarations still runs (its events fire), just without values.
@@ -492,7 +493,39 @@ internal sealed partial class AnimationController
                 continue;
             }
 
+            if (id is PropertyId.BorderTopWidth or PropertyId.BorderRightWidth or PropertyId.BorderBottomWidth or PropertyId.BorderLeftWidth)
+            {
+                // CSS Backgrounds and Borders 4 §4: the style does not change the computed width, only the used one, so the transition
+                // runs between the specified widths (a running one carries on from the value it shows).
+                ComputedValues b2 = before, a2 = after;
+                bool runs = false;
+                for (int r = 0; r < e.Transitions.Count; r++)
+                {
+                    runs |= e.Transitions[r].CustomName is null && e.Transitions[r].Property == id;
+                }
+
+                if (!runs)
+                {
+                    SpecifiedWidth(ref b2, id);
+                }
+
+                SpecifiedWidth(ref a2, id);
+                ConsiderTransition(table, e, id, in b2, in a2, durationMs, delayMs, easing, allowDiscrete, now);
+                continue;
+            }
+
             ConsiderTransition(table, e, id, in before, in after, durationMs, delayMs, easing, allowDiscrete, now);
+        }
+    }
+
+    private static void SpecifiedWidth(ref ComputedValues v, PropertyId id)
+    {
+        switch (id)
+        {
+            case PropertyId.BorderTopWidth: v.BorderTopWidth = v.SpecifiedBorderTopWidth; break;
+            case PropertyId.BorderRightWidth: v.BorderRightWidth = v.SpecifiedBorderRightWidth; break;
+            case PropertyId.BorderBottomWidth: v.BorderBottomWidth = v.SpecifiedBorderBottomWidth; break;
+            default: v.BorderLeftWidth = v.SpecifiedBorderLeftWidth; break;
         }
     }
 

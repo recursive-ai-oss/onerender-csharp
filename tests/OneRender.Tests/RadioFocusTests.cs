@@ -27,7 +27,7 @@ public class RadioFocusTests
     [Fact]
     public void CheckedAttributeMakesThatRadioTheOnlyStop()
     {
-        InteractivePage p = Ix.Page("<button id=a></button><input type=radio name=g id=r1><input type=radio name=g id=r2 checked><input type=radio name=g id=r3><button id=z></button>");
+        InteractivePage p = Ix.Page("<button id=a></button><input type=radio name=g id=r1><input type=radio name=g id=r2 checked><input type=radio name=g id=r3><button id=z></button>", io: new InteractionOptions { WrapTabNavigation = true });
         Assert.Equal(["a", "r2", "z", "a"], Tabs(p, true, 4));
         Assert.Equal(["z", "r2", "a"], Tabs(p, false, 3));
     }
