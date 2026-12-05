@@ -51,7 +51,7 @@ public sealed partial class InteractivePage
         _io = io;
         _events = new EventDispatcher(page.Document) { ListenerExceptionHandler = io.ListenerExceptionHandler };
         _hits = NewHitTester(page);
-        _queries = new LayoutQueries(page, _hits);
+        _queries = new LayoutQueries(page, _hits, this);
         InitEvents();
     }
 
@@ -162,13 +162,18 @@ public sealed partial class InteractivePage
         return _hits.HitTest(x, y, out HitResult r) ? r.Node : default;
     }
 
-    /// <summary>All elements at a viewport point, topmost first (<c>document.elementsFromPoint</c>).</summary>
+    /// <summary>
+    /// All elements at a viewport point, topmost first (<c>document.elementsFromPoint</c>, CSSOM View §5): the deepest element of each hit box in
+    /// paint order, honouring <c>visibility</c>, <c>pointer-events</c>, clips and transforms like <see cref="ElementFromPoint"/>. Elements inside
+    /// shadow trees are reported as they are: the caller retargets for the tree it reads from.
+    /// </summary>
     /// <param name="x">Viewport x in CSS px.</param>
     /// <param name="y">Viewport y in CSS px.</param>
     /// <param name="results">Receives the elements.</param>
     /// <returns>How many were written.</returns>
     public int ElementsFromPoint(double x, double y, Span<Node> results)
     {
+        FlushPending();
         HitResult[] buffer = _hitBuffer;
         int n = _hits.HitTestAll(x, y, buffer.AsSpan(0, Math.Min(buffer.Length, results.Length)));
         for (int i = 0; i < n; i++)
@@ -178,6 +183,37 @@ public sealed partial class InteractivePage
         }
 
         return n;
+    }
+
+    /// <summary>
+    /// The text position under a viewport point (<c>document.caretPositionFromPoint</c>, CSSOM View §5): the text node and the UTF-16 offset where
+    /// a caret placed at the point would sit, from the same hit test as <see cref="ElementFromPoint"/>.
+    /// </summary>
+    /// <param name="x">Viewport x in CSS px.</param>
+    /// <param name="y">Viewport y in CSS px.</param>
+    /// <param name="node">The text node; the null node when the point is not on text.</param>
+    /// <param name="offset">The offset into the node's data; 0 when there is none.</param>
+    /// <returns>True when the point is on text that belongs to a document node.</returns>
+    public bool CaretPositionFromPoint(double x, double y, out Node node, out int offset)
+    {
+        FlushPending();
+        node = default;
+        offset = 0;
+        if (!_hits.HitTest(x, y, out HitResult r) || !r.IsText || r.TextNode.IsNull)
+        {
+            return false;
+        }
+
+        Document? doc = r.TextNode.Tree!.SourceDocument;
+        int src = r.TextNode.Tree!.TextSourceOf(r.TextNode.Index);
+        if (doc is null || src < 0)
+        {
+            return false;
+        }
+
+        node = doc.GetNode(src);
+        offset = r.TextOffset;
+        return !node.IsNull;
     }
 
     private readonly HitResult[] _hitBuffer = new HitResult[HitBufferSize];
@@ -371,7 +407,7 @@ public sealed partial class InteractivePage
             }
 
             _hits = NewHitTester(_page);
-            _queries = new LayoutQueries(_page, _hits);
+            _queries = new LayoutQueries(_page, _hits, this);
         }
 
         _generation++;
@@ -397,7 +433,7 @@ public sealed partial class InteractivePage
             _page = _page.Rebuild(CurrentView(), ct, _motionNow);
             _page.Scroll.Remap(before.Styled, _page.Styled);
             _hits = NewHitTester(_page);
-            _queries = new LayoutQueries(_page, _hits);
+            _queries = new LayoutQueries(_page, _hits, this);
         }
 
         _generation++;
@@ -447,7 +483,7 @@ public sealed partial class InteractivePage
 
         _page = page;
         _hits = NewHitTester(page);
-        _queries = new LayoutQueries(page, _hits);
+        _queries = new LayoutQueries(page, _hits, this);
         _generation++;
     }
 }

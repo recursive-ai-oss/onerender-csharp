@@ -150,7 +150,7 @@ public sealed partial class InteractivePage
                 _page = old.Rebuild(source.ToSnapshot(), cancellationToken, _motionNow);
                 _page.Scroll.Remap(old.Styled, _page.Styled);
                 _hits = NewHitTester(_page);
-                _queries = new LayoutQueries(_page, _hits);
+                _queries = new LayoutQueries(_page, _hits, this);
             }
         }
 
