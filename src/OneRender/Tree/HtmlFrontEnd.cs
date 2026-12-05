@@ -1500,11 +1500,6 @@ public sealed partial class HtmlFrontEnd
     // from it, not from the details.
     private readonly Dictionary<int, int> _detailsWrap = [];
 
-    // OneHtml serves ::details-content from the release that added PseudoElementKind.DetailsContent (24); with an older one the box is made
-    // from the user-agent rules alone.
-    private const PseudoElementKind DetailsContentKind = (PseudoElementKind)24;
-    private static readonly bool DetailsContentServed = Enum.IsDefined(DetailsContentKind);
-
     private StyleId DetailsContentStyle(StyleId parentStyle, int detailsIdx)
     {
         StyleTable table = _tree.Styles;
@@ -1515,9 +1510,9 @@ public sealed partial class HtmlFrontEnd
         if (!styles.IsNull && source >= 0)
         {
             details = styles.Document.GetNode(source);
-            if (DetailsContentServed && details.IsElement)
+            if (details.IsElement)
             {
-                ps = styles.GetPseudoStyle(details, DetailsContentKind);
+                ps = styles.GetPseudoStyle(details, PseudoElementKind.DetailsContent);
             }
         }
 

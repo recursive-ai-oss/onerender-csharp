@@ -194,8 +194,21 @@ internal sealed partial class AnimationController
         {
             ResolvedKeyframe frame = frames[b];
             var decl = new StyleDeclaration();
+            bool hasVerticalAlign = false;
             foreach (KeyframeValue v in frame.Values)
             {
+                hasVerticalAlign |= string.Equals(v.Property, "vertical-align", StringComparison.Ordinal);
+            }
+
+            foreach (KeyframeValue v in frame.Values)
+            {
+                if (hasVerticalAlign && v.Property is "baseline-shift" or "alignment-baseline" or "baseline-source")
+                {
+                    // CSS Inline 3 §4: vertical-align is the shorthand of these longhands, and the cascade lists them beside it; the shorthand's
+                    // own entry already carries the value, and a longhand track would overwrite it.
+                    continue;
+                }
+
                 // CSS Fonts 4: font-stretch is the legacy name of font-width, and the cascade may hand the keyframe over under either.
                 string name = string.Equals(v.Property, "font-width", StringComparison.Ordinal) ? "font-stretch" : v.Property;
                 if (!Properties.TryGet(name, out PropertyId pid))
