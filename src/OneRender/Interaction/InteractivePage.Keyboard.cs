@@ -38,6 +38,8 @@ public sealed partial class InteractivePage
         e.Repeat = input.Repeat;
         e.IsComposing = input.IsComposing;
         e.Location = 0;
+        e.KeyCode = LegacyKeys.KeyCode(key, input.Code);
+        e.CharCode = 0;
         e.Modifiers = input.Modifiers;
         bool notCanceled = _events.Dispatch(e, EventTarget.Of(target));
         InputOutcome outcome = InputOutcome.None;
@@ -49,6 +51,17 @@ public sealed partial class InteractivePage
         if (input.IsComposing)
         {
             return outcome | FlushStates(cancellationToken);
+        }
+
+        // UI Events §4.5 (keypress, deprecated but still dispatched): a key that produces a character fires keypress after keydown and before
+        // the editing and activation it leads to; canceling it cancels them. Enter counts (charCode 13); Tab, Escape and the arrows do not.
+        if (input.Down && (input.Modifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) == 0)
+        {
+            int charCode = key.Length == 1 ? key[0] : key == "Enter" ? 13 : 0;
+            if (charCode != 0 && !FireKeyPress(target, in input, key, charCode))
+            {
+                return outcome | InputOutcome.DefaultPrevented | FlushStates(cancellationToken);
+            }
         }
 
         bool plain = (input.Modifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) == 0;
@@ -89,6 +102,22 @@ public sealed partial class InteractivePage
         }
 
         return outcome | FlushStates(cancellationToken);
+    }
+
+    private bool FireKeyPress(Node target, in KeyInput input, string key, int charCode)
+    {
+        KeyboardEvent e = _ke.IsDispatching ? new KeyboardEvent("keypress") : _ke;
+        e.Reset("keypress", true, true, input.Time);
+        e.Detail = 0;
+        e.Key = key;
+        e.Code = input.Code ?? string.Empty;
+        e.Repeat = input.Repeat;
+        e.IsComposing = false;
+        e.Location = 0;
+        e.KeyCode = charCode;
+        e.CharCode = charCode;
+        e.Modifiers = input.Modifiers;
+        return _events.Dispatch(e, EventTarget.Of(Renode(target)));
     }
 
     private static bool IsRadioArrow(string key) => key is "ArrowDown" or "ArrowUp" or "ArrowLeft" or "ArrowRight";

@@ -517,7 +517,20 @@ public sealed partial class Painter
 
         if (kind == FragmentKind.Line)
         {
-            _baseY[i] = _absY[i] + _tree.BaselineOf(i);
+            FlowFrame lineFrame = parent >= 0 && (FragmentKind)_tree.KindOf(parent) == FragmentKind.Box && _tree.BoxOf(parent) >= 0
+                ? _boxes.Make(_tree.BoxOf(parent)).Values.OwnFrame
+                : FlowFrame.HorizontalTb;
+            if (lineFrame == FlowFrame.HorizontalTb)
+            {
+                _baseY[i] = _absY[i] + _tree.BaselineOf(i);
+            }
+            else
+            {
+                // A vertical line: _baseY holds the physical x of its baseline. Lines of vertical-lr are set like vertical-rl lines, with the
+                // line-over side to the right (CSS Writing Modes 4 §7.5); sideways-lr has it on the left.
+                _baseY[i] = lineFrame == FlowFrame.SidewaysLr ? _absX[i] + _tree.BaselineOf(i) : _absX[i] + bb.Width - _tree.BaselineOf(i);
+            }
+
             return;
         }
 

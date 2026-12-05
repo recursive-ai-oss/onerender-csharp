@@ -519,3 +519,54 @@ public enum TextOverflowKind : byte
     /// <summary>A <c>&lt;string&gt;</c>: it is drawn in place of the dropped content.</summary>
     Custom,
 }
+
+/// <summary>The <c>writing-mode</c> property (CSS Writing Modes 4 §3.1).</summary>
+public enum WritingModeKind : byte
+{
+    /// <summary><c>horizontal-tb</c> (initial): lines run left to right or right to left, blocks stack top to bottom.</summary>
+    HorizontalTb,
+
+    /// <summary><c>vertical-rl</c>: lines run top to bottom, blocks stack right to left.</summary>
+    VerticalRl,
+
+    /// <summary><c>vertical-lr</c>: lines run top to bottom, blocks stack left to right.</summary>
+    VerticalLr,
+
+    /// <summary><c>sideways-rl</c>: like <c>vertical-rl</c> with every glyph set sideways.</summary>
+    SidewaysRl,
+
+    /// <summary><c>sideways-lr</c>: lines run bottom to top, blocks stack left to right, glyphs set sideways.</summary>
+    SidewaysLr,
+}
+
+/// <summary>The <c>text-orientation</c> property (CSS Writing Modes 4 §5.1).</summary>
+public enum TextOrientationKind : byte
+{
+    /// <summary><c>mixed</c> (initial): scripts that are upright in vertical text stand upright, the rest are set sideways.</summary>
+    Mixed,
+
+    /// <summary><c>upright</c>: every character stands upright, and the used direction is ltr.</summary>
+    Upright,
+
+    /// <summary><c>sideways</c>: every glyph is set sideways.</summary>
+    Sideways,
+}
+
+/// <summary>The <c>text-combine-upright</c> property (CSS Writing Modes 4 §9.1).</summary>
+public enum TextCombineKind : byte
+{
+    /// <summary><c>none</c> (initial).</summary>
+    None,
+
+    /// <summary><c>all</c>: the whole inline box is set in one upright cell.</summary>
+    All,
+
+    /// <summary><c>digits 2</c>.</summary>
+    Digits2,
+
+    /// <summary><c>digits 3</c>.</summary>
+    Digits3,
+
+    /// <summary><c>digits 4</c> (also plain <c>digits</c>).</summary>
+    Digits4,
+}

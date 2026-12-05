@@ -329,7 +329,7 @@ public sealed partial class LayoutQueries
         Box box = f.Box;
         if (ScrollbarBits.Applies(in box.Values))
         {
-            ScrollbarBits.GuttersOf(_boxes, box.Index, in box.Values, out double left, out double right, out double bottom);
+            ScrollbarBits.PhysicalGuttersOf(_boxes, box.Index, in box.Values, out double left, out double right, out double bottom);
             extent -= horizontal ? left + right : bottom;
         }
 

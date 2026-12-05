@@ -72,6 +72,10 @@ public partial struct ComputedValues
         a.WordSpacing.Equals(b.WordSpacing) &&
         a.Direction == b.Direction &&
         a.UnicodeBidi == b.UnicodeBidi &&
+        a.WritingMode == b.WritingMode &&
+        a.Frame == b.Frame &&
+        a.TextOrientation == b.TextOrientation &&
+        a.TextCombineUpright == b.TextCombineUpright &&
         a.Color.Equals(b.Color) &&
         a.Opacity.Equals(b.Opacity) &&
         a.BackgroundColor.Equals(b.BackgroundColor) &&
@@ -169,6 +173,10 @@ public partial struct ComputedValues
         h.Add(v.WordSpacing);
         h.Add(v.Direction);
         h.Add(v.UnicodeBidi);
+        h.Add(v.WritingMode);
+        h.Add(v.Frame);
+        h.Add(v.TextOrientation);
+        h.Add(v.TextCombineUpright);
         h.Add(v.Color);
         h.Add(v.Opacity);
         h.Add(v.BackgroundColor);

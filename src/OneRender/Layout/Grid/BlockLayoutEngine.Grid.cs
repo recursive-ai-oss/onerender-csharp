@@ -149,6 +149,8 @@ public sealed partial class BlockLayoutEngine
         public int ItemCount;
         public GridAxis[] Axis = new GridAxis[8];
         public SizeItem[] Size = new SizeItem[16];
+        public SizeItem[] Placeholder = new SizeItem[8]; // Grid 2 §9: the zero-size items standing in for an empty edge of a subgrid
+        public int PlaceholderCount;
         public int[] SizeMap = new int[16];
         public int[] Stack = new int[16];
         public int[] Abs = new int[16];

@@ -285,6 +285,25 @@ internal sealed partial class StyleComputer
                 return false;
             case PropertyId.WillChange:
                 return ParseWillChange(v);
+            case PropertyId.WritingMode:
+                if (Word(v, WritingModeWords, out int wmk))
+                {
+                    _r.WritingMode = (WritingModeKind)wmk;
+                    return true;
+                }
+
+                return false;
+            case PropertyId.TextOrientation:
+                if (Word(v, TextOrientationWords, out int tok))
+                {
+                    // sideways-right is the legacy spelling of sideways (CSS Writing Modes 4 §5.1); use-glyph-orientation is deprecated and computes like mixed.
+                    _r.TextOrientation = tok == 3 ? TextOrientationKind.Sideways : tok == 4 ? TextOrientationKind.Mixed : (TextOrientationKind)tok;
+                    return true;
+                }
+
+                return false;
+            case PropertyId.TextCombineUpright:
+                return ParseTextCombine(v);
             case PropertyId.FontOpticalSizing:
                 if (IsWord(v, "auto") || IsWord(v, "none"))
                 {
@@ -403,6 +422,9 @@ internal sealed partial class StyleComputer
             case PropertyId.ImageOrientation: d.ImageOrientationNone = s.ImageOrientationNone; break;
             case PropertyId.FontVariationSettings: d.FontVariationSettings = s.FontVariationSettings; break;
             case PropertyId.FontOpticalSizing: d.FontOpticalSizingNone = s.FontOpticalSizingNone; break;
+            case PropertyId.WritingMode: d.WritingMode = s.WritingMode; break;
+            case PropertyId.TextOrientation: d.TextOrientation = s.TextOrientation; break;
+            case PropertyId.TextCombineUpright: d.TextCombineUpright = s.TextCombineUpright; break;
             case PropertyId.OffsetPath:
             case PropertyId.OffsetDistance:
             case PropertyId.OffsetPosition:
