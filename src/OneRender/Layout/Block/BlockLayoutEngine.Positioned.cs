@@ -672,12 +672,17 @@ public sealed partial class BlockLayoutEngine
             double aw = a.StaticInArea ? cbw : a.AreaW, ah = a.StaticInArea ? cbh : a.AreaH;
             if (double.IsNaN(left) && double.IsNaN(right))
             {
-                x = ax + ((aw - bb.Width - ml - mr) * a.FracX) + ml;
+                double freeX = aw - bb.Width - ml - mr;
+                // CSS Align 3 §4.4: `safe` falls back to start alignment when the box would overflow the alignment container.
+                double fracX = freeX < 0 && v.JustifySelfOverflow == AlignOverflowKind.Safe ? (a.ParentRtl ? 1 : 0) : a.FracX;
+                x = ax + (freeX * fracX) + ml;
             }
 
             if (double.IsNaN(top) && double.IsNaN(bottom))
             {
-                y = ay + ((ah - bb.Height - mt - (double.IsNaN(mbv) ? 0 : mbv)) * a.FracY) + mt;
+                double freeY = ah - bb.Height - mt - (double.IsNaN(mbv) ? 0 : mbv);
+                double fracY = freeY < 0 && v.AlignSelfOverflow == AlignOverflowKind.Safe ? 0 : a.FracY;
+                y = ay + (freeY * fracY) + mt;
             }
         }
 

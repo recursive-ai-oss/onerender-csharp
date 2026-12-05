@@ -219,7 +219,15 @@ public sealed partial class BlockLayoutEngine
             t.OvB += dy;
         }
 
-        ShiftForBlockAlignContent(ref t, contentH, cursor, fl);
+        // A block formatting context root contains the bottom margin of its last child, so that margin is part of the content being aligned.
+        double alignExtent = cursor;
+        if ((fl & FrameFlags.Bfc) != 0)
+        {
+            // ... and so are the floats it contains.
+            alignExtent = Math.Max(cursor + endMargin, _bfcs[_bsp - 1].MaxBottom);
+        }
+
+        ShiftForBlockAlignContent(ref t, contentH, alignExtent, fl);
 
         double bh = t.ContentTop + contentH + t.BottomEdge;
         if ((fl & FrameFlags.Bfc) != 0)
