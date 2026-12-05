@@ -26,4 +26,14 @@ public sealed class FormResolvedValueTests
         InteractivePage p = Ix.Page("<div id=a style='color-scheme:" + declared + "'></div>");
         Assert.Equal(expected, p.GetResolvedValue(Ix.Id(p, "a"), "color-scheme"));
     }
+
+    [Fact]
+    public void AButtonsBorderColorComputesToButtonBorderUnderEachScheme()
+    {
+        // CSS Color 4 section 6.2: the user agent border of a button is the system color ButtonBorder, which the scheme resolves.
+        InteractivePage p = Ix.Page("<button id=a>x</button><div style='color-scheme:dark'><button id=b>x</button></div><button id=c style='border:2px outset #000'>x</button>");
+        Assert.Equal("rgb(0, 0, 0)", p.GetResolvedValue(Ix.Id(p, "a"), "border-top-color"));
+        Assert.Equal("rgb(255, 255, 255)", p.GetResolvedValue(Ix.Id(p, "b"), "border-top-color"));
+        Assert.Equal("rgb(0, 0, 0)", p.GetResolvedValue(Ix.Id(p, "c"), "border-top-color"));
+    }
 }
