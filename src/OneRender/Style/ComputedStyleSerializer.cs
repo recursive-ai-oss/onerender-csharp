@@ -16,7 +16,7 @@ public static class ComputedStyleSerializer
     public static string? Get(StyledNode node, string property)
     {
         ArgumentNullException.ThrowIfNull(property);
-        return !node.IsValid ? null : Modeled(property, node);
+        return !node.IsValid ? null : WithAttributes(node, property, Modeled(property, node));
     }
 
     // The properties the engine computes come from its own values; custom properties and the properties it has no use for (no layout or
@@ -171,6 +171,43 @@ public static class ComputedStyleSerializer
         return metric.Length == 0 ? ratio : metric + " " + ratio;
     }
 
+    // CSS Generated Content 3 section 2: attr() in content is replaced by the attribute's value (the fallback, or nothing, when the
+    // originating element has none), so a list of strings and attr() reads back as one string.
+    private static string? WithAttributes(StyledNode node, string property, string? value)
+    {
+        if (value is null || node.Values.Content != ContentKind.Other || property != "content" || !value.Contains("attr(", StringComparison.OrdinalIgnoreCase) || value.Contains('/', StringComparison.Ordinal))
+        {
+            return value;
+        }
+
+        StyledNode owner = node.Kind is StyledNodeKind.Before or StyledNodeKind.After ? node.Parent : node;
+        RecursiveAI.OneHtml.Document? doc = node.Tree!.SourceDocument;
+        int src = owner.IsValid ? owner.SourceIndex : -1;
+        if (doc is null || src < 0)
+        {
+            return value;
+        }
+
+        var element = doc.GetNode(src);
+        var sb = new StringBuilder();
+        foreach (GeneratedItem it in ContentList.Parse(value).Items)
+        {
+            switch (it.Kind)
+            {
+                case GeneratedItemKind.Text:
+                    sb.Append(it.A);
+                    break;
+                case GeneratedItemKind.Attr:
+                    sb.Append(element.IsElement ? element.GetAttribute(it.A) ?? it.B : it.B);
+                    break;
+                default:
+                    return value;
+            }
+        }
+
+        return "\"" + sb.ToString().Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal).Replace("\n", "\\a ", StringComparison.Ordinal) + "\"";
+    }
+
     /// <summary>
     /// The resolved value of a property (CSSOM §7.1.2), which is what <c>getComputedStyle()</c> returns: the computed value, except
     /// that for a node with a box the properties that resolve to the used value are given as the used px (<c>width</c>,
@@ -192,7 +229,7 @@ public static class ComputedStyleSerializer
             return null;
         }
 
-        string? value = Modeled(property, node);
+        string? value = WithAttributes(node, property, Modeled(property, node));
         if (value is null)
         {
             return null;

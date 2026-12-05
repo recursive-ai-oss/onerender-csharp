@@ -147,9 +147,13 @@ internal static class SvgMarkup
     /// with a <c>viewBox</c> gives the other by the viewBox ratio; a <c>viewBox</c> alone gives its own size as a stand-in for a bare ratio. An axis
     /// with nothing to go on is 0.
     /// </summary>
-    public static bool Intrinsic(string markup, out double width, out double height)
+    public static bool Intrinsic(string markup, out double width, out double height) => Intrinsic(markup, out width, out height, out _);
+
+    /// <summary>As above; <paramref name="ratioOnly"/> is true when the size came from a <c>viewBox</c> alone, which is a ratio and not a size.</summary>
+    public static bool Intrinsic(string markup, out double width, out double height, out bool ratioOnly)
     {
         width = height = 0;
+        ratioOnly = false;
         int open = markup.IndexOf("<svg", StringComparison.Ordinal);
         if (open < 0)
         {
@@ -232,6 +236,7 @@ internal static class SvgMarkup
         {
             width = vw;
             height = vh;
+            ratioOnly = vw > 0;
         }
 
         return true;

@@ -75,6 +75,20 @@ public interface IResourceResolver
         html = null;
         return false;
     }
+
+    /// <summary>
+    /// Looks up the aspect ratio of embedded content that has a ratio but no size of its own, such as an SVG document with a <c>viewBox</c> and no
+    /// <c>width</c> or <c>height</c>. The host then answers <see cref="double.PositiveInfinity"/> from <see cref="TryGetNaturalSize"/> for that content.
+    /// </summary>
+    /// <param name="kind">What kind of element asks.</param>
+    /// <param name="source">The element's source attribute.</param>
+    /// <param name="ratio">The width divided by the height.</param>
+    /// <returns>False when the content has no ratio of its own; the default implementation returns false.</returns>
+    bool TryGetNaturalRatio(ReplacedKind kind, ReadOnlySpan<char> source, out double ratio)
+    {
+        ratio = 0;
+        return false;
+    }
 }
 
 /// <summary>A handle to a node of a <see cref="StyledTree"/>. Cheap to copy; valid until the node is removed and its slot reclaimed, or the tree is cleared (see <see cref="IsValid"/>).</summary>

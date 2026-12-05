@@ -256,9 +256,9 @@ public sealed partial class HtmlFrontEnd
                 return AdjustBrokenImage(element, style);
             }
 
-            if ((IsHtmlTag(element, "audio") && element.GetAttribute("controls") is null) || (IsHtmlTag(element, "embed") && element.GetAttribute("src") is not { Length: > 0 }))
+            if ((IsHtmlTag(element, "audio") && element.GetAttribute("controls") is null) || (IsHtmlTag(element, "embed") && element.GetAttribute("src") is not { Length: > 0 } && element.GetAttribute("type") is not { Length: > 0 }))
             {
-                // HTML §15.4: audio without controls and embed without an address render nothing.
+                // HTML §15.4: audio without controls and embed without an address or a type render nothing; an embed that names a type keeps its box.
                 ComputedValues hv = _tree.Styles[style];
                 if (!hv.Display.IsNone)
                 {

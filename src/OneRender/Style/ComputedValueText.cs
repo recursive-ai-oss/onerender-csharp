@@ -173,7 +173,7 @@ internal static partial class ComputedValueText
                 return v.Content switch
                 {
                     ContentKind.None => "none",
-                    ContentKind.Text => ContentString(v.ContentText),
+                    ContentKind.Text => ContentString(v.ContentText) + (v.ContentAlt.Length > 0 ? " / " + v.ContentAlt : string.Empty),
                     ContentKind.Other => Requote(AbsoluteUrls(v.ContentText)),
                     _ => "normal",
                 };
