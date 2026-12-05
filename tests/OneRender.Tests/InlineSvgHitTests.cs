@@ -195,6 +195,78 @@ public class InlineSvgHitTests
         Assert.Equal("s", Ix.IdOf(p.ElementFromPoint(35, 35)));
     }
 
+    // CSS Masking 1 section 3: clipping affects hit testing, masking does not.
+    [Fact]
+    public void AClipPathLeavesItsOutsideTransparentToPointerEventsAndAMaskDoesNot()
+    {
+        InteractivePage p = Page(
+            "<svg id=s width=200 height=100 viewBox='0 0 200 100'><defs><clipPath id=c><circle cx=25 cy=25 r=20 /></clipPath>" +
+            "<clipPath id=b clipPathUnits=objectBoundingBox><rect width=0.5 height=1 /></clipPath><mask id=m><rect width=200 height=100 fill=black /></mask></defs>" +
+            "<rect id=circ x=0 y=0 width=50 height=50 clip-path='url(#c)' />" +
+            "<rect id=half x=100 y=0 width=40 height=40 clip-path='url(#b)' />" +
+            "<g clip-path='url(#c)' transform='translate(0 60)'><rect id=grp width=50 height=40 /></g>" +
+            "<rect id=shape x=150 y=0 width=40 height=40 style='clip-path:circle(10px at 20px 20px)' />" +
+            "<rect id=masked x=60 y=60 width=30 height=30 mask='url(#m)' />" +
+            "<rect id=gone x=100 y=60 width=30 height=30 clip-path='url(#missing)' /></svg>");
+        Assert.Equal("circ", At(p, 25, 25));
+        Assert.Equal("s", At(p, 2, 2));
+        Assert.Equal("half", At(p, 110, 20));
+        Assert.Equal("s", At(p, 130, 20)); // the right half of the box is clipped away
+        Assert.Equal("grp", At(p, 25, 85)); // a clip on the group applies in the group's own user space
+        Assert.Equal("s", At(p, 2, 62));
+        Assert.Equal("shape", At(p, 170, 20));
+        Assert.Equal("s", At(p, 152, 2));
+        Assert.Equal("masked", At(p, 75, 75)); // the mask hides it and still takes the pointer
+        Assert.Equal("s", At(p, 115, 75)); // a reference to nothing clips everything
+    }
+
+    [Fact]
+    public void ACursorDeclaredOnAShapeIsTheCursorOverIt()
+    {
+        InteractivePage p = Page("<svg width=200 height=100 style='cursor:crosshair'><rect id=a x=0 y=0 width=50 height=50 style='cursor:pointer' /><rect id=b x=60 y=0 width=50 height=50 />" +
+            "<g style='cursor:url(c.cur) 3 3, grab'><circle id=c cx=150 cy=25 r=20 /></g><text id=t x=10 y=90 font-size=20>Hi</text></svg>", "text{cursor:auto}");
+        Assert.Equal(OneRender.Style.CursorKind.PointingHand, p.GetCursor(20, 20).Kind);
+        Assert.Equal(OneRender.Style.CursorKind.Crosshair, p.GetCursor(80, 20).Kind); // inherited from the svg
+        OneRender.Interaction.CursorInfo c = p.GetCursor(150, 25);
+        Assert.Equal(OneRender.Style.CursorKind.Grab, c.Kind);
+        Assert.Equal("c.cur", c.Url);
+        Assert.Equal(OneRender.Style.CursorKind.Text, p.GetCursor(15, 85).Kind); // auto over text
+    }
+
+    [Theory]
+    [InlineData("translate(50%, 0)")]
+    [InlineData("translateX(50%)")]
+    [InlineData("translate3d(50px, 0px, 0px)")]
+    [InlineData("translate3d(50%, 0, 10px)")]
+    [InlineData("matrix3d(1,0,0,0, 0,1,0,0, 0,0,1,0, 50,0,0,1)")]
+    public void PercentageAndThreeDimensionalTranslatesMoveSvgShapes(string transform)
+    {
+        // The reference box of a percentage is the view box: 100 wide, so 50% is 50.
+        string html = "<!DOCTYPE html><html><body style='margin:0'><svg id=s width=100 height=100 viewBox='0 0 100 100' style='display:block'>" +
+            "<rect id=r width=10 height=10 fill='#00ff00' style='transform:" + transform + "' /></svg></body></html>";
+        RgbaImage img = HtmlRender.ToImage(html, new HtmlRenderOptions { Width = 100, Height = 100 });
+        int moved = ((5 * img.Width) + 55) * 4, home = ((5 * img.Width) + 5) * 4;
+        Assert.True(img.Pixels[moved] == 0 && img.Pixels[moved + 1] == 255, "painted at the moved place");
+        Assert.NotEqual(0, img.Pixels[home]);
+        InteractivePage p = InteractivePage.Create(html, new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 100, ViewportHeight = 100 });
+        Assert.Equal("r", Ix.IdOf(p.ElementFromPoint(55, 5)));
+        Assert.Equal("s", Ix.IdOf(p.ElementFromPoint(5, 5)));
+    }
+
+    [Fact]
+    public void TextIsHitOnItsMeasuredAdvance()
+    {
+        // Liberation Sans at 20 px: four capital Ws are about 75 px wide, four lower-case is about 18 px; half an em a character would say 40 for both.
+        InteractivePage p = Page("<svg width=300 height=100 font-family='sans-serif' font-size=20><text id=w x=10 y=30>WWWW</text><text id=i x=10 y=70>iiii</text></svg>");
+        Assert.Equal("w", At(p, 10 + 70, 25));
+        Assert.NotEqual("w", At(p, 10 + 90, 25));
+        Assert.Equal("i", At(p, 10 + 10, 65));
+        Assert.NotEqual("i", At(p, 10 + 35, 65));
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "w"));
+        Assert.InRange(r.Width, 70, 80);
+        Assert.InRange(r.Height, 20, 26);
+    }
+
     // The number of clearly dark pixels in a box.
     private static int Ink(RgbaImage img, int x0, int y0, int x1, int y1)
     {
