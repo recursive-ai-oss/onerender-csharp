@@ -94,7 +94,7 @@ public enum InputOutcome : byte
     /// <summary>Hover, active or focus states changed.</summary>
     StatesChanged = 4,
 
-    /// <summary>The page was restyled and laid out again: <see cref="InteractivePage.Page"/> is a new object and the display list must be painted again.</summary>
+    /// <summary>The page was restyled and laid out again: <see cref="InteractivePage.Page"/> is a new object and the display list must be painted again. Also set when a document shown in a frame of the page changed (the frame is painted into this page's list, so paint again; <see cref="InteractivePage.Page"/> may be the same object).</summary>
     Relaid = 8,
 
     /// <summary>Focus moved to another element or was cleared.</summary>

@@ -55,6 +55,11 @@ public sealed partial class InteractivePage
     public InputOutcome HandlePointer(in PointerInput input, CancellationToken cancellationToken = default)
     {
         FlushPending();
+        if (TryRoutePointerToFrame(in input, cancellationToken, out InputOutcome framed))
+        {
+            return framed | FlushStates(cancellationToken);
+        }
+
         _lastX = input.X;
         _lastY = input.Y;
         _lastButtons = input.Buttons;
@@ -62,7 +67,7 @@ public sealed partial class InteractivePage
         _lastTime = input.Time;
         _havePointer = input.Action != PointerAction.Leave;
         _lastInputWasPointer = true;
-        InputOutcome outcome = _dragEdit ? EditPointerDrag(in input) : InputOutcome.None;
+        InputOutcome outcome = framed | (_dragEdit ? EditPointerDrag(in input) : InputOutcome.None);
         if (_barDrag.Active)
         {
             outcome |= ContinueBarDrag(in input);
