@@ -24,12 +24,13 @@ public sealed partial class DisplayList
     public const int FormatMajor = 1;
 
     /// <summary>Minor version of the format this library writes. Higher minors only add item kinds and fields.</summary>
-    public const int FormatMinor = 4;
+    public const int FormatMinor = 5;
 
     private const int FlagInset = 1;
     private const int FlagTiled = 2;
     private const int FlagEvenOdd = 1;
     private const int FlagRtl = 1;
+    private const int FlagSyntheticBold = 2;
 
     internal ItemRecord[] _items = new ItemRecord[64];
     private int _count;
@@ -481,6 +482,36 @@ public sealed partial class DisplayList
 
     // ---------------------------------------------------------------- glyph runs
 
+    /// <summary>Appends a glyph run without synthetic bold (display list formats 1.0 and 1.1); see the overload that takes <c>syntheticBold</c>.</summary>
+    /// <param name="id">The item's stable id.</param>
+    /// <param name="face">The OneFont face; the list keeps a reference until it is cleared.</param>
+    /// <param name="fontSize">Font size in CSS pixels, greater than 0.</param>
+    /// <param name="originX">X of the run's origin.</param>
+    /// <param name="originY">Y of the run's baseline origin.</param>
+    /// <param name="color">Text color.</param>
+    /// <param name="glyphIds">Glyph ids in the face, in visual order.</param>
+    /// <param name="x">Per-glyph x of the pen position, relative to the origin.</param>
+    /// <param name="y">Per-glyph y offset from the baseline; empty or the same length as <paramref name="glyphIds"/>.</param>
+    /// <param name="clusters">Per-glyph index into <paramref name="text"/> of the first UTF-16 unit of the glyph's cluster.</param>
+    /// <param name="text">The source text of the run, in logical order.</param>
+    /// <param name="rightToLeft">True when the run's text direction is right to left. Default false.</param>
+    /// <param name="blur">When above 0 the glyphs are blurred with a Gaussian of standard deviation <c>blur / 2</c>. Default 0.</param>
+    public void DrawGlyphRun(
+        ItemId id,
+        FontFace face,
+        float fontSize,
+        float originX,
+        float originY,
+        in PaintColor color,
+        ReadOnlySpan<int> glyphIds,
+        ReadOnlySpan<float> x,
+        ReadOnlySpan<float> y,
+        ReadOnlySpan<int> clusters,
+        ReadOnlySpan<char> text,
+        bool rightToLeft = false,
+        float blur = 0f) =>
+        DrawGlyphRun(id, face, fontSize, originX, originY, in color, glyphIds, x, y, clusters, text, rightToLeft, blur, false);
+
     /// <summary>
     /// Draws a run of glyphs of one face. Glyph i is drawn with its origin (the pen position on the baseline) at
     /// <c>(originX + x[i], originY + y[i])</c>. The glyph outline is the face's outline scaled by <c>fontSize / UnitsPerEm</c>, with y up
@@ -506,6 +537,10 @@ public sealed partial class DisplayList
     /// Format 1.1: when above 0 the glyphs are blurred with a Gaussian of standard deviation <c>blur / 2</c> before they are painted, as
     /// a <c>text-shadow</c> needs. 0 draws sharp glyphs, as in format 1.0.
     /// </param>
+    /// <param name="syntheticBold">
+    /// Format 1.5: the face has no bold, so the backend emboldens the outline by <see cref="GlyphRunView.BoldExtra"/>. false draws the
+    /// outline as it is.
+    /// </param>
     public void DrawGlyphRun(
         ItemId id,
         FontFace face,
@@ -518,8 +553,9 @@ public sealed partial class DisplayList
         ReadOnlySpan<float> y,
         ReadOnlySpan<int> clusters,
         ReadOnlySpan<char> text,
-        bool rightToLeft = false,
-        float blur = 0f)
+        bool rightToLeft,
+        float blur,
+        bool syntheticBold)
     {
         ArgumentNullException.ThrowIfNull(face);
         if (!(blur >= 0f) || blur > 1e6f)
@@ -568,7 +604,14 @@ public sealed partial class DisplayList
             _requiredMinor = Math.Max(_requiredMinor, 1);
         }
 
-        Begin(ItemKind.GlyphRun, id, bounds, rightToLeft ? FlagRtl : 0, 8);
+        if (syntheticBold)
+        {
+            // Format 1.5: the face has no bold, so the backend emboldens the outline (CSS Fonts 4 §5.2 synthesis).
+            bounds = bounds.Inflate(fontSize / 24f);
+            _requiredMinor = Math.Max(_requiredMinor, 5);
+        }
+
+        Begin(ItemKind.GlyphRun, id, bounds, (rightToLeft ? FlagRtl : 0) | (syntheticBold ? FlagSyntheticBold : 0), 8);
         int idx = _count - 1;
         PutF(originX);
         PutF(originY);
@@ -589,6 +632,11 @@ public sealed partial class DisplayList
         Grow(ref _text, _textCount + text.Length);
         H(_faceHashes[faceIndex]);
         H(rightToLeft ? 1UL : 0UL);
+        if (syntheticBold)
+        {
+            H(0x5B01DUL);
+        }
+
         H((ulong)glyphIds.Length);
         for (int i = 0; i < glyphIds.Length; i++)
         {

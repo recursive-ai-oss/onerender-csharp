@@ -105,6 +105,30 @@ public readonly struct GlyphRunView
     /// <summary>True when the run's direction is right to left.</summary>
     public bool RightToLeft => (Rec.Flags & 1) != 0;
 
+    /// <summary>
+    /// True when the face has no bold and the run asks for one (format 1.5). Backends embolden the outline by <see cref="BoldExtra"/>
+    /// without changing advances or text.
+    /// </summary>
+    public bool SyntheticBold => (Rec.Flags & 2) != 0;
+
+    /// <summary>
+    /// How much a synthetic bold thickens the outline, in CSS px: 1/24 of the font size at 9 px and below, down to 1/32 at 36 px and above,
+    /// linear between. 0 when <see cref="SyntheticBold"/> is false.
+    /// </summary>
+    public float BoldExtra
+    {
+        get
+        {
+            if (!SyntheticBold)
+            {
+                return 0f;
+            }
+
+            double size = FontSize;
+            return (float)(size * Math.Clamp((1.0 / 24) + ((size - 9) / 27 * ((1.0 / 32) - (1.0 / 24))), 1.0 / 32, 1.0 / 24));
+        }
+    }
+
     /// <summary>Glyph ids in the face, in visual order.</summary>
     public ReadOnlySpan<int> GlyphIds => new(_list._glyphIds, Rec.B, Rec.C);
 

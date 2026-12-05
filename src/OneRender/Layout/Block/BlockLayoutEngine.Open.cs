@@ -144,7 +144,7 @@ public sealed partial class BlockLayoutEngine
             bfc = true;
             if (island)
             {
-                MeasureFlowRoot(c, FragmentAt(in f), in v, w, PercentBasisFor(in f, in v), ph, pv, availContent, forced && !isFloat ? _absW - ph : double.NaN, out replacedW, out replacedH, FlowCap(pi, in f));
+                MeasureFlowRoot(c, FragmentAt(in f), in v, w, f.Box >= 0 && SizeContainedAuto(f.Box) ? double.NaN : PercentBasisFor(in f, in v), ph, pv, availContent, forced && !isFloat ? _absW - ph : double.NaN, out replacedW, out replacedH, FlowCap(pi, in f), blockLevel: !shrink && !isFloat && !forced && !parentIsFlex && c.Values.Display.Outside == OuterDisplay.Block);
                 if (forced && !isFloat && !double.IsNaN(_absH))
                 {
                     // The size a grid or positioned box settled on is the root's physical height; its own size rules gave only a first guess.
@@ -155,7 +155,27 @@ public sealed partial class BlockLayoutEngine
             }
             else
             {
-                ReplacedContentSize(c, in v, w, PercentBasisFor(in f, in v), ph, pv, availContent, out replacedW, out replacedH);
+                // CSS Sizing 4 section 4.2 (stretch-fit): a replaced box with a stretch block size fills the containing block's height, less its margins.
+                double stretchH = double.NaN;
+                if (v.Height.Kind == LengthKind.Stretch || v.MinHeight.Kind == LengthKind.Stretch || v.MaxHeight.Kind == LengthKind.Stretch)
+                {
+                    // The block an anonymous box wraps content for is the one whose height is meant.
+                    int sk = pi;
+                    while (sk > 0 && _frames[sk].Box >= 0 && _boxes.Make(_frames[sk].Box).IsAnonymous)
+                    {
+                        sk--;
+                    }
+
+                    double basisH = sk == pi ? PercentBasisFor(in f, in v) : PercentBasisH(in _frames[sk]);
+                    if (double.IsNaN(basisH) && _frames[pi].Box < 0)
+                    {
+                        basisH = _atomicStretchBasis;
+                    }
+
+                    stretchH = double.IsNaN(basisH) ? double.NaN : Math.Max(0, basisH - mt - mb - pv);
+                }
+
+                ReplacedContentSize(c, in v, w, PercentBasisFor(in f, in v), ph, pv, availContent, out replacedW, out replacedH, stretchH);
             }
 
             if (_gridReplacedForce)
@@ -167,7 +187,11 @@ public sealed partial class BlockLayoutEngine
             }
             else if (parentIsFlex)
             {
-                ForceReplaced(forceW, forceH, ph, pv, ref replacedW, ref replacedH);
+                // The other axis follows the ratio only when it is auto and the content has a ratio; a size the style gives stays.
+                bool hasRatio = v.AspectRatio > 0 || NaturalRatioOf(c) > 0;
+                bool hFixed = v.Height.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc or LengthKind.Stretch;
+                bool wFixed = v.Width.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc or LengthKind.Stretch;
+                ForceReplaced(forceW, forceH, ph, pv, ref replacedW, ref replacedH, hasRatio && !hFixed, hasRatio && !wFixed);
             }
         }
         else
@@ -358,6 +382,11 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
+            if (v.Height.Kind == LengthKind.Percent && !double.IsNaN(f.SpecH))
+            {
+                f.PercentChild = true;
+            }
+
             ResolveHeights(in v, PercentBasisFor(in f, in v), pv, smt, smb, borderW, gutterInWidth ? contentW : contentW + gutL + gutR, out specH, out minH, out maxH, out ratioH);
             if (tableCell)
             {
@@ -404,8 +433,14 @@ public sealed partial class BlockLayoutEngine
             if (forced && !double.IsNaN(_absH))
             {
                 specH = _absH;
-                minH = 0;
-                maxH = double.PositiveInfinity;
+                if (!(v.Height.Kind == LengthKind.Auto && _boxes.IsFlowRootBox(c.Index)))
+                {
+                    // An orthogonal root forced to the size its lines settled on still bounds what is inside it by its own limits
+                    // (CSS Writing Modes 4 §7.3.1), so those stay in the frame.
+                    minH = 0;
+                    maxH = double.PositiveInfinity;
+                }
+
                 ratioH = double.NaN;
             }
         }
@@ -434,6 +469,14 @@ public sealed partial class BlockLayoutEngine
         if (replaced)
         {
             double bh = replacedH + pv;
+            if (v.Ext.BlockStepSize > 0 && v.Display.IsBlockLevel && !isFloat && !parentIsFlex && v.Position is not (PositionKind.Absolute or PositionKind.Fixed)
+                && v.Ext.BlockStepInsert == 0 && BlockStepExtra(in v, bh, mt, mb, out double stepExtra, out double stepBefore))
+            {
+                // CSS Rhythm 1 section 2: the replaced box's outer height is rounded to the step; the extra goes into its margins.
+                y += stepBefore;
+                mb += stepExtra - stepBefore;
+            }
+
             Fragment rf;
             if (island)
             {
@@ -450,7 +493,8 @@ public sealed partial class BlockLayoutEngine
                 if (c.Index == 0 && v.OwnFrame == FlowFrame.VerticalRl)
                 {
                     // CSS Writing Modes 4 §8.1: the root of a right-to-left block flow starts at the right edge of the initial containing block.
-                    x = _icbW - borderW;
+                    // The root's own right margin is its block-start margin there, so it keeps its distance from that edge (CSS Box 3 §4).
+                    x = _icbW - borderW - MarginPx(v.MarginRight, w);
                 }
 
                 _out.SetBorderBox(rf, new Rect(x, y, borderW, bh));
@@ -514,6 +558,14 @@ public sealed partial class BlockLayoutEngine
         if (parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && !_fx[f.FlexIndex].Row && double.IsNaN(_fx[f.FlexIndex].SpecH) && (double.IsNaN(ownSpecH) || v.FlexGrow > 0) && !ratioHeightDefinite)
         {
             // Flexbox §9.8: a flexed main size is definite only when the container's main size is; an auto-height column's items stay indefinite for percentages.
+            flags |= FrameFlags.PercentHeightIndefinite;
+        }
+
+        if (forced && !double.IsNaN(_absH) && v.Height.Kind == LengthKind.Auto && _boxes.IsFlowRootBox(c.Index)
+            && !(!c.Parent.IsNull && c.Parent.Context is FormattingContext.Flex or FormattingContext.Grid))
+        {
+            // The block size an orthogonal root settled on from its content is not one its style gave it, so percentages of what is inside
+            // it still resolve as they did while it was measured (CSS Writing Modes 4 §7.3.1).
             flags |= FrameFlags.PercentHeightIndefinite;
         }
 
@@ -701,8 +753,16 @@ public sealed partial class BlockLayoutEngine
             ref Frame t = ref _frames[ni];
             var req = new InlineLayoutRequest(c, t.ContentWidth, t.ContentLeft, t.ContentTop, t.BfcLeft, t.BfcTop, _fonts, this);
             // CSS2 §10.5: the percentage height of an inline-block resolves against the height of the block container it sits in.
-            double savedAtomicCb = _atomicCbHeight;
+            double savedAtomicCb = _atomicCbHeight, savedAtomicStretch = _atomicStretchBasis;
             _atomicCbHeight = t.SpecH;
+            // CSS Sizing 4 section 4.2: a stretch block size looks through the anonymous block that wraps inline content to the block it belongs to.
+            int stretchFrame = ni;
+            while (stretchFrame > 0 && _frames[stretchFrame].Box >= 0 && _boxes.Make(_frames[stretchFrame].Box).IsAnonymous)
+            {
+                stretchFrame--;
+            }
+
+            _atomicStretchBasis = PercentBasisH(in _frames[stretchFrame]);
             InlineLayoutResult r;
             try
             {
@@ -711,6 +771,7 @@ public sealed partial class BlockLayoutEngine
             finally
             {
                 _atomicCbHeight = savedAtomicCb;
+                _atomicStretchBasis = savedAtomicStretch;
             }
 
             t = ref _frames[ni];
@@ -1113,7 +1174,7 @@ public sealed partial class BlockLayoutEngine
     /// initial containing block at the top, skipping the auto-height ones in between.
     /// </summary>
     private double PercentBasisFor(in Frame f, in ComputedValues childValues) =>
-        _quirks && f.QuirkPass && childValues.Height.Kind == LengthKind.Percent && (childValues.Position is PositionKind.Static or PositionKind.Relative or PositionKind.Sticky)
+        _quirks && f.QuirkPass && childValues.Height.Kind is LengthKind.Percent or LengthKind.Stretch && (childValues.Position is PositionKind.Static or PositionKind.Relative or PositionKind.Sticky)
             ? f.QuirkH
             : PercentBasisH(in f);
 

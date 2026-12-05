@@ -4,6 +4,7 @@ using OneRender.Tree;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Editing;
+using RecursiveAI.OneHtml.Mutation;
 using RecursiveAI.OneHtml.Selectors;
 
 namespace OneRender.Interaction;
@@ -147,6 +148,11 @@ public sealed partial class InteractivePage
         if (tag is "style" or "script" or "textarea" or "title" or "option" or "optgroup" or "select" or "template")
         {
             throw new InvalidOperationException("The content of a <" + tag + "> element is not content that can be replaced this way.");
+        }
+
+        if (_mutable is not null)
+        {
+            return MutableEdit(element, MutableOp.SetText, null, text, cancellationToken);
         }
 
         if (live.Namespace != ElementNamespace.Html)
@@ -318,6 +324,11 @@ public sealed partial class InteractivePage
     {
         ArgumentNullException.ThrowIfNull(className);
         CheckOwnElement(element);
+        if (_mutable is not null)
+        {
+            return MutableEdit(element, MutableOp.SetAttribute, "class", className, cancellationToken);
+        }
+
         Node live = Snapshot.GetNode(element.Index);
         if (string.Equals(live.GetAttribute("class") ?? string.Empty, className, StringComparison.Ordinal) && live.HasAttribute("class"))
         {
@@ -368,8 +379,13 @@ public sealed partial class InteractivePage
     {
         CheckOwnElement(element);
         CheckToken(token);
+        if (_mutable is not null)
+        {
+            FlushPending();
+        }
+
         Node live = Snapshot.GetNode(element.Index);
-        string current = live.GetAttribute("class") ?? string.Empty;
+        string current = (_mutable is not null ? _snap!.ToMutable(element).GetAttribute("class") : live.GetAttribute("class")) ?? string.Empty;
         bool present = HasToken(current, token);
         if ((add && present) || (remove && !present))
         {
@@ -395,6 +411,11 @@ public sealed partial class InteractivePage
             }
 
             next = sb.ToString();
+        }
+
+        if (_mutable is not null)
+        {
+            return MutableEdit(element, MutableOp.SetAttribute, "class", next, ct);
         }
 
         return ApplyEdit(Edit.SetAttribute(live, "class", next), -1, null, ct);
@@ -524,6 +545,11 @@ public sealed partial class InteractivePage
             return SetClassName(element, value, cancellationToken);
         }
 
+        if (_mutable is not null)
+        {
+            return MutableEdit(element, MutableOp.SetAttribute, lower, value, cancellationToken);
+        }
+
         Node live = Snapshot.GetNode(element.Index);
         if (live.HasAttribute(lower) && string.Equals(live.GetAttribute(lower), value, StringComparison.Ordinal))
         {
@@ -546,6 +572,11 @@ public sealed partial class InteractivePage
     public InputOutcome RemoveAttribute(Node element, string name, CancellationToken cancellationToken = default)
     {
         string lower = CheckAttributeEdit(element, name);
+        if (_mutable is not null)
+        {
+            return MutableEdit(element, MutableOp.RemoveAttribute, lower, null, cancellationToken);
+        }
+
         Node live = Snapshot.GetNode(element.Index);
         if (!live.HasAttribute(lower))
         {
@@ -657,6 +688,49 @@ public sealed partial class InteractivePage
         return s;
     }
 
+    private enum MutableOp { SetAttribute, RemoveAttribute, SetText }
+
+    // On a page that follows a mutable document the document is the one place edits are made: an edit through the page's own methods goes to
+    // the mutable node, and the page takes it with the next flush like any other change (two writers would leave the snapshots disagreeing).
+    private InputOutcome MutableEdit(Node element, MutableOp op, string? name, string? value, CancellationToken ct)
+    {
+        FlushPending();
+        MutableNode m = _snap!.ToMutable(element);
+        switch (op)
+        {
+            case MutableOp.SetAttribute:
+                if (m.HasAttribute(name!) && string.Equals(m.GetAttribute(name!), value, StringComparison.Ordinal))
+                {
+                    return InputOutcome.None;
+                }
+
+                m.SetAttribute(name!, value!);
+                break;
+            case MutableOp.RemoveAttribute:
+                if (!m.RemoveAttribute(name!))
+                {
+                    return InputOutcome.None;
+                }
+
+                break;
+            default:
+                // Equal characters are a no-op only when the element already holds just that text: "Hello <b>world</b>" replaced by
+                // "Hello world" still loses its <b> (DOM textContent setter replaces all children).
+                MutableNode first = m.FirstChild;
+                bool same = first.IsNull ? value!.Length == 0 : first.Kind == NodeKind.Text && first.NextSibling.IsNull
+                    && string.Equals(m.TextContent, value, StringComparison.Ordinal);
+                if (same)
+                {
+                    return InputOutcome.None;
+                }
+
+                m.SetTextContent(value!);
+                break;
+        }
+
+        return FlushMutation(ct);
+    }
+
     // Applies one edit to the cascade's snapshot, restyles from what the edit reaches, and updates the page from it.
     private InputOutcome ApplyEdit(Edit edit, int textElement, string? text, CancellationToken ct, bool rebuild = false, Action? afterSnapshot = null)
     {
@@ -693,5 +767,25 @@ public sealed partial class InteractivePage
         }
 
         return outcome | FlushStates(ct);
+    }
+
+    /// <summary>
+    /// Tells the page that an image it could not show before is available now, or that the host chose another image or canvas bitmap for
+    /// an element (<see cref="Painting.IImageSource.TryGetElementSource"/>, <see cref="Painting.IImageSource.TryGetCanvas"/>): the host's
+    /// image source is asked again for every image and canvas, so a late image gets its natural size, a broken-image box with alt text
+    /// becomes the image (HTML §4.8.4.3, §15.4.3), and the page is laid out again from the document. It is a rebuild, so the result equals a
+    /// fresh page; scroll positions, focus and form state are kept. When only the pixels behind a handle changed, repaint instead and
+    /// use <see cref="LivePage.InvalidateImage(Painting.ImageHandle)"/> or the damage of your display list: nothing is laid out.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the relayout.</param>
+    /// <returns><see cref="InputOutcome.Relaid"/>; <see cref="Generation"/> has moved, so paint again.</returns>
+    /// <exception cref="OperationCanceledException">Cancelled.</exception>
+    public InputOutcome ImageAvailable(CancellationToken cancellationToken = default)
+    {
+        InputOutcome outcome = FlushStates(cancellationToken);
+        HtmlPage before = _page;
+        outcome |= Rebuild(cancellationToken);
+        _page.Scroll.Remap(before.Styled, _page.Styled);
+        return outcome;
     }
 }
