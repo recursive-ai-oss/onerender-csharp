@@ -955,6 +955,16 @@ public sealed partial class BlockLayoutEngine
                 fits = fill > 0 && contentW + FitEpsilon >= imin;
             }
 
+            if (fits && !replaced && v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Auto && !double.IsPositiveInfinity(next))
+            {
+                // A box whose height follows from its width through an aspect ratio must also fit the room beside the floats vertically,
+                // as Chrome places it; otherwise it goes on down to where the floats end (CSS2 §9.5: it may not overlap them).
+                double pvr = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, containing) + Pad(v.PaddingBottom, containing);
+                bool boxRatio = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
+                double hr = boxRatio ? borderW / v.AspectRatio : contentW / v.AspectRatio + pvr;
+                fits = hr <= next - by + FitEpsilon;
+            }
+
             if (fits || double.IsPositiveInfinity(next))
             {
                 break;
@@ -1027,7 +1037,6 @@ public sealed partial class BlockLayoutEngine
         return true;
     }
 
-    // CSS Sizing 4 00a75.1: a block size that follows from a preferred aspect ratio and a definite inline size is definite for percentages.
     private bool _quirks;
 
     /// <summary>
@@ -1040,5 +1049,6 @@ public sealed partial class BlockLayoutEngine
             ? f.QuirkH
             : PercentBasisH(in f);
 
+    /// <summary>The height children's percentages resolve against (CSS2 §10.5): the specified height, or the one a preferred aspect ratio gives (CSS Sizing 4 §5.1), or NaN when the box's height is indefinite.</summary>
     private static double PercentBasisH(in Frame f) => (f.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : double.IsNaN(f.SpecH) ? f.RatioH : f.SpecH;
 }
