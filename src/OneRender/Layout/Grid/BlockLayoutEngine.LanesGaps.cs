@@ -16,6 +16,8 @@ public sealed partial class BlockLayoutEngine
     private int[] _lnGTrack = new int[16];
     private double[] _lnPts = new double[16];
     private double _lnRangeLo;
+    private double _lnShift;
+    private bool _lnReverse;
 
     private static void GrowD(ref double[] a, int n)
     {
@@ -33,6 +35,8 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private void RecordLanesGaps(GridLevel L, int first, int n, int tracks, int ga, double stackGap, double shift, bool reverse, double flipBase, double alongEnd)
     {
+        _lnShift = shift;
+        _lnReverse = reverse != (ga == 1 && L.Ctx[0].Rtl);
         ref GCtx cx = ref L.Ctx[0];
         ref readonly ComputedValues v = ref _boxes.Make(cx.Box).Values;
         bool colPaint = !v.ColumnRules.NeverPaints, rowPaint = !v.RowRules.NeverPaints;
@@ -258,6 +262,12 @@ public sealed partial class BlockLayoutEngine
             {
                 Rect r = _out.BorderBoxOf(it.Frag);
                 double lo = (ga == 0 ? r.Y : r.X) - offStack, hi = (ga == 0 ? r.Bottom : r.Right) - offStack;
+                // The item crosses the gap anywhere within its alignment container, which runs to the next item of the lanes it spans.
+                if (!_lnReverse && double.IsFinite(it.SEnd))
+                {
+                    hi = Math.Max(hi, it.SEnd + _lnShift);
+                }
+
                 _lnLo[cap] = lo - stackGap;
                 _lnHi[cap] = hi + stackGap;
                 _lnKind[cap++] = 2;
