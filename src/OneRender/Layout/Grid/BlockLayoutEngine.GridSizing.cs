@@ -700,8 +700,9 @@ public sealed partial class BlockLayoutEngine
                 double peff = a == 0 ? L.Ctx[y.Parent].Eff0 : L.Ctx[y.Parent].Eff1;
                 double half = (eff - peff) / 2;
                 // Only the side a placeholder stands for takes the gutter difference; the far side counts border and padding only.
-                es += s == ylo ? (a == 0 ? y.S0 : y.S1) : (side == 0 ? half : 0);
-                ee += s + 1 == yhi ? (a == 0 ? y.E0 : y.E1) : (side == 1 ? half : 0);
+                // A subgrid of one track with no items stands for a single empty item that has both of its sides in that track.
+                es += s == ylo ? (a == 0 ? y.S0 : y.S1) : (side == 0 || span == 1 ? half : 0);
+                ee += s + 1 == yhi ? (a == 0 ? y.E0 : y.E1) : (side == 1 || span == 1 ? half : 0);
             }
 
             if (L.PlaceholderCount == L.Placeholder.Length)

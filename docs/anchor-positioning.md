@@ -57,10 +57,26 @@ A box aligned by a position area, `anchor-center` or a single inset stays inside
 
 The initial containing block takes the root's direction, so an over-wide root of a right-to-left document overflows to the left.
 
+## Tree-scoped names
+
+Anchor names are tree-scoped (CSS Scoping 1 §3.1, Anchor Positioning 1 §2.1): a reference finds the names declared by elements in its own tree and in the trees that contain it, so a box inside a shadow tree can anchor to its host or to anything outside, and a box outside cannot see a name declared inside a shadow tree. The tree of a name is taken to be the tree of the element that carries it; a name set on a shadow element from an outer style sheet through `::part()` therefore stays invisible outside its shadow tree.
+
+## Scrollable containing block
+
+A box that has a default anchor and whose containing block is a scroll container (§2.4) is placed against the scrollable containing block instead of the padding box: the padding box grown to hold the in-flow content it overflows, plus the padding at the end of that content (Overflow 3 §2.2). Relative offsets are taken back out of the content's extent, so the area is the layout's own, not where a box was moved to afterwards; absolutely positioned boxes and what a nested clip or scroll container holds do not count. In a right-to-left container, or a reversed flex container, the area opens at the start edge.
+
+## Default scroll shift
+
+A box aligned to its default anchor in an axis (a `position-area`, `anchor-center`, or an `anchor()` on that anchor in one of its insets there) follows the anchor when a scroll container that holds the anchor but not the box is scrolled (§3.5), and a fixed box follows the viewport's scroll too. Layout records the anchor box and the axes on the fragment; painting applies the shift as a translation scope patched by `PatchScroll`, and hit testing adds the same shift to its chain, so scrolling needs no relayout and no allocation.
+
+## Descendants that inherit from an option
+
+A descendant that sets a property to `inherit` takes the value of its parent (Cascade 5 §7.3), which under a fallback option is the option's value. While an option is tried, boxes below the anchored box that say `inherit` for a property the option's `@position-try` rule sets get styles carrying the option's value; the styles are put back when the trial ends.
+
 ## Known gaps
 
 - A positioned box whose anchor sits inside an orthogonal flow root between them is measured in the wrong frame; such boxes are not anchored.
 - `flip-start` and the logical names inside `@position-try` rules (`inset-block-start`, ...) are written for horizontal-tb.
 - Anchors inside fragmented content (multi-column) are measured before the content is split into columns, so a box outside the multi-column container that anchors to something inside it sees the stacked position, not the final one.
-- Default scroll shift (§3.5), scrollable containing blocks, shadow-tree scoping of anchor names, animation of anchor-dependent lengths, and re-styling of a box's descendants that inherit a property a fallback option changed are not done.
-- Under `transform-style: preserve-3d` the painter flattens each level, so a pair of cancelling 3D rotations still paints skewed (the anchor itself is measured correctly).
+- Animation of anchor-dependent lengths is not done. The tree of a name comes from its element, not from the style sheet that declared it.
+- Only the properties a `@position-try` rule sets are re-inherited; a position-area or flip option changes no such property.

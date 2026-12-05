@@ -44,6 +44,7 @@ public sealed partial class BlockLayoutEngine
     private int _anDefault = -2; // -2 not looked up yet, -1 none
     private double _anDefL, _anDefT, _anDefR, _anDefB;
     private bool _anDefaultMissing;
+    private int _anRefAxes; // page axes an anchor() on the default anchor was evaluated in (bit 0 horizontal, bit 1 vertical)
 
     // What the resolution of one box leaves for the fallback loop and for position-visibility.
     private double _anFitL, _anFitT, _anFitR, _anFitB; // margin box, document space
@@ -193,9 +194,56 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>Anchor Positioning 1 §2.3: whether <paramref name="anchor"/> is an acceptable anchor element for the positioned box <paramref name="query"/>.</summary>
+    // CSS Anchor Positioning 1 §2.1 (anchor names are tree-scoped names, CSS Scoping 1 §3.1): a reference sees the names declared in its own
+    // tree and in the trees that contain it (a shadow tree sees its host's tree and above), never those of a tree below it. The tree of a
+    // name is taken to be the tree of the element that carries it.
+    private bool NameVisibleFrom(int anchor, int query)
+    {
+        if (_boxes.Styled.SourceDocument is not { } doc)
+        {
+            return true;
+        }
+
+        int ta = TreeOfBox(doc, anchor), tq = TreeOfBox(doc, query);
+        for (int guard = 0; ta != tq && guard < 256; guard++)
+        {
+            if (tq < 0)
+            {
+                return false;
+            }
+
+            tq = TreeOf(doc, doc.GetNode(tq).Host.Index);
+        }
+
+        return ta == tq;
+    }
+
+    // The source index of the shadow root a box's element is in, or -1 for the document tree.
+    private int TreeOfBox(RecursiveAI.OneHtml.Document doc, int box)
+    {
+        StyledNode n = _boxes.NodeOf(box);
+        while (!n.IsNull && n.SourceIndex < 0)
+        {
+            n = n.Parent;
+        }
+
+        return n.IsNull ? -1 : TreeOf(doc, n.SourceIndex);
+    }
+
+    private static int TreeOf(RecursiveAI.OneHtml.Document doc, int sourceIndex)
+    {
+        RecursiveAI.OneHtml.Node root = doc.GetNode(sourceIndex).ContainingShadowRoot;
+        return root.IsNull ? -1 : root.Index;
+    }
+
     private bool AcceptableAnchor(int anchor, int query, string? name)
     {
         if (anchor == query || _out.FirstFragmentOfBox(anchor) < 0)
+        {
+            return false;
+        }
+
+        if (name is not null && !NameVisibleFrom(anchor, query))
         {
             return false;
         }
@@ -766,6 +814,11 @@ public sealed partial class BlockLayoutEngine
         if (!horizontalSlot && slot is not (AnchorSlot.Top or AnchorSlot.Bottom))
         {
             return double.NaN; // anchor() is for the inset properties only
+        }
+
+        if (e.Name is null || FindAnchor(e.Name, _anQuery) == ResolveDefaultAnchor())
+        {
+            _anRefAxes |= horizontalSlot ? 1 : 2;
         }
 
         PageAxisInFrame(_anFrame, horizontalSlot ? 0 : 1, out int axisIndex, out bool minIsMin);

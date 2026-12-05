@@ -22,6 +22,7 @@ public sealed partial class BlockLayoutEngine
         public AnchorStyle An = AnchorStyle.Default;
         public byte[] Tactics = NoTactics;
         public PositionTryRules? Rules;
+        public uint Declared; // bits of TryProperties the option's @position-try rule sets
     }
 
     private readonly Dictionary<(int Style, int Option), OptionStyle?> _optionCache = new();
@@ -46,6 +47,7 @@ public sealed partial class BlockLayoutEngine
         _anSelfRtl = lv.Direction == DirectionKind.Rtl;
         _anSelfFrame = lv.OwnFrame;
         _anDefault = -2;
+        _anRefAxes = 0;
         _anDefaultMissing = false;
         _anEnv ??= new AnchorEvalEnv(this);
         Array.Clear(_anInsetSet);
@@ -57,6 +59,17 @@ public sealed partial class BlockLayoutEngine
         _anCbY = cby;
         _anCbW = cbw;
         _anCbH = cbh;
+
+        // Anchor Positioning 1 §2.4: a box with a default anchor element uses the scrollable containing block in place of a scroll
+        // container's padding box, so the whole scrollable overflow area is there to position in.
+        if (_anCbFrag >= 0 && !_anIsFixed && ResolveDefaultAnchor() >= 0)
+        {
+            ScrollableContainingBlock(_anCbFrag, cbRtl, ref cbx, ref cby, ref cbw, ref cbh);
+            _anCbX = cbx;
+            _anCbY = cby;
+            _anCbW = cbw;
+            _anCbH = cbh;
+        }
 
         bool needsDefault = an.Area.IsSet || an.JustifyAnchorCenter || an.AlignAnchorCenter;
         bool haveDefault = needsDefault && ResolveDefaultAnchor() >= 0;
@@ -483,7 +496,9 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
+            int overrides = os.Declared != 0 ? OverrideInheritingDescendants(c, os) : 0;
             ResolveCore(e, in os.V, os.An, os.Tactics);
+            RestoreOverrides(overrides);
         }
 
         _trialNesting--;
@@ -498,6 +513,203 @@ public sealed partial class BlockLayoutEngine
         _frag.DropPlansFrom(mark.Count);
         _absCount = absMark;
         return fit;
+    }
+
+    private int[] _scbStack = new int[64];
+    private double[] _scbDx = new double[64];
+    private double[] _scbDy = new double[64];
+    private const int MaxScbFragments = 100_000;
+
+    // The padding box of a scroll container grown to hold the in-flow content it overflows and the padding at the end of it (Overflow 3 §2.2),
+    // in the container's frame. Relative offsets are taken back out: the area is the one the layout made, not where a box was moved to
+    // afterwards. Boxes that are out of flow, and what a nested scroll container or clip holds, do not count.
+    private void ScrollableContainingBlock(int cb, bool rtl, ref double cbx, ref double cby, ref double cbw, ref double cbh)
+    {
+        ref readonly ComputedValues cv = ref _boxes.Make(_out.BoxOf(cb)).Values;
+        if (cv.OverflowX is OverflowKind.Visible or OverflowKind.Clip && cv.OverflowY is OverflowKind.Visible or OverflowKind.Clip)
+        {
+            return;
+        }
+
+        double x0 = cbx, y0 = cby, x1 = cbx + cbw, y1 = cby + cbh;
+        double minX = double.PositiveInfinity, minY = double.PositiveInfinity, maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+        int top = 0, visited = 0;
+        _scbStack[top] = cb;
+        _scbDx[top] = 0;
+        _scbDy[top] = 0;
+        top++;
+        while (top > 0 && visited < MaxScbFragments)
+        {
+            top--;
+            int f = _scbStack[top];
+            double dx = _scbDx[top], dy = _scbDy[top];
+            for (int c = _out.FirstChildOf(f); c >= 0 && visited < MaxScbFragments; c = _out.NextSiblingOf(c))
+            {
+                visited++;
+                int bi = _out.BoxOf(c);
+                ref readonly ComputedValues v = ref bi >= 0 ? ref _boxes.Make(bi).Values : ref cv;
+                if (bi >= 0 && v.Position is PositionKind.Absolute or PositionKind.Fixed)
+                {
+                    continue;
+                }
+
+                double cdx = dx, cdy = dy;
+                if (bi >= 0 && v.Position == PositionKind.Relative)
+                {
+                    Rect pb = _out.BorderBoxOf(f);
+                    RelativeOffset(in v, pb.Width, pb.Height, rtl, out double rx, out double ry);
+                    cdx += rx;
+                    cdy += ry;
+                }
+
+                Rect b = _out.BorderBoxOf(c);
+                double l = _ox[c] - cdx, t = _oy[c] - cdy;
+                minX = Math.Min(minX, l);
+                minY = Math.Min(minY, t);
+                maxX = Math.Max(maxX, l + b.Width);
+                maxY = Math.Max(maxY, t + b.Height);
+                bool clips = bi >= 0 && (v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible);
+                if (!clips && _out.FirstChildOf(c) >= 0)
+                {
+                    if (top == _scbStack.Length)
+                    {
+                        Array.Resize(ref _scbStack, top * 2);
+                        Array.Resize(ref _scbDx, top * 2);
+                        Array.Resize(ref _scbDy, top * 2);
+                    }
+
+                    _scbStack[top] = c;
+                    _scbDx[top] = cdx;
+                    _scbDy[top] = cdy;
+                    top++;
+                }
+            }
+        }
+
+        if (minX > maxX)
+        {
+            return;
+        }
+
+        Insets pad = _out.PaddingOf(cb);
+        if (maxX + pad.Right > x1)
+        {
+            x1 = maxX + pad.Right;
+        }
+
+        if (maxY + pad.Bottom > y1)
+        {
+            y1 = maxY + pad.Bottom;
+        }
+
+        if (minX < x0)
+        {
+            x0 = minX - pad.Left;
+        }
+
+        if (minY < y0)
+        {
+            y0 = minY - pad.Top;
+        }
+
+        cbx = x0;
+        cby = y0;
+        cbw = x1 - x0;
+        cbh = y1 - y0;
+    }
+
+    private static readonly string[] TryPropertyNames =
+    [
+        "top", "right", "bottom", "left", "margin-top", "margin-right", "margin-bottom", "margin-left",
+        "width", "height", "min-width", "min-height", "max-width", "max-height",
+        "align-self", "justify-self", "position-anchor", "position-area",
+    ];
+
+    private int[] _ovBox = new int[8];
+    private int[] _ovOld = new int[8];
+    private int _ovCount;
+    private int[] _ovWork = new int[8];
+
+    // CSS Cascade 5 §7.3: a descendant that sets a property to `inherit` takes the value of its parent, which under a fallback option is
+    // the option's value. The cascade ran before layout chose the option, so the boxes that say `inherit` for a property the option's
+    // rule sets get styles with the option's value for the duration of the trial. Returns the mark for RestoreOverrides.
+    private int OverrideInheritingDescendants(Box c, OptionStyle os)
+    {
+        int mark = _ovCount;
+        StyledTree st = _boxes.Styled;
+        int work = 0;
+        PushWork(ref work, c.Index);
+        // _ovWork holds boxes whose children are still to be visited; each carries the style (as a row) their children inherit from.
+        while (work > 0)
+        {
+            int p = _ovWork[--work];
+            ComputedValues pv = p == c.Index ? os.V : _boxes.Styled.Styles[_boxes.StyleOf(p)];
+            for (int ch = _boxes.FirstChildOf(p); ch >= 0; ch = _boxes.NextSiblingOf(ch))
+            {
+                int ni = _boxes.NodeIndexOf(ch);
+                if (ni < 0)
+                {
+                    // An anonymous box passes the parent's values on to the boxes inside it.
+                    PushWork(ref work, ch);
+                    continue;
+                }
+
+                RecursiveAI.OneHtml.Css.ComputedStyle? cs = st.ComputedSourceOf(ni);
+                if (cs is null)
+                {
+                    continue;
+                }
+
+                ComputedValues cv = _boxes.Styled.Styles[_boxes.StyleOf(ch)];
+                bool any = false;
+                for (int pi = 0; pi < TryProperties.Length; pi++)
+                {
+                    if ((os.Declared & (1u << pi)) != 0 && cs.IsExplicitInherit(TryPropertyNames[pi]))
+                    {
+                        _boxes.Styled.Styles.CopyProperty(TryProperties[pi], ref cv, in pv);
+                        any = true;
+                    }
+                }
+
+                if (!any)
+                {
+                    continue;
+                }
+
+                StyleId ns = _boxes.Styled.Styles.Derive(_boxes.StyleOf(ch), in cv);
+                if (_ovCount == _ovBox.Length)
+                {
+                    Array.Resize(ref _ovBox, _ovCount * 2);
+                    Array.Resize(ref _ovOld, _ovCount * 2);
+                }
+
+                _ovBox[_ovCount] = ch;
+                _ovOld[_ovCount++] = _boxes.StyleOf(ch).Index;
+                _boxes.SetStyleRow(ch, ns);
+                PushWork(ref work, ch);
+            }
+        }
+
+        return mark;
+    }
+
+    private void PushWork(ref int work, int box)
+    {
+        if (work == _ovWork.Length)
+        {
+            Array.Resize(ref _ovWork, work * 2);
+        }
+
+        _ovWork[work++] = box;
+    }
+
+    private void RestoreOverrides(int mark)
+    {
+        while (_ovCount > mark)
+        {
+            _ovCount--;
+            _boxes.SetStyleRow(_ovBox[_ovCount], new StyleId(_ovOld[_ovCount]));
+        }
     }
 
     private OptionStyle? OptionFor(Box c, AnchorStyle an, int index)
@@ -525,6 +737,7 @@ public sealed partial class BlockLayoutEngine
         ComputedValues v = c.Values;
         AnchorStyle an = baseAn.Clone();
         byte[] tactics = NoTactics;
+        uint declared = 0;
         if (opt.IsArea)
         {
             an.Area = opt.Area;
@@ -544,10 +757,12 @@ public sealed partial class BlockLayoutEngine
                 // style and the frame view is made again.
                 bool framed = _boxes.ViewsOn;
                 ComputedValues target = framed ? _boxes.Styled.Styles[_boxes.PhysicalStyleOf(c.Index)] : v;
-                foreach (PropertyId id in TryProperties)
+                for (int pi = 0; pi < TryProperties.Length; pi++)
                 {
+                    PropertyId id = TryProperties[pi];
                     if (rule.Declares(id))
                     {
+                        declared |= 1u << pi;
                         _boxes.Styled.Styles.CopyProperty(id, ref target, in cv);
                     }
                 }
@@ -565,7 +780,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         v.AnchorData = an;
-        return new OptionStyle { Base = c.Values, V = v, An = an, Tactics = tactics, Rules = rules };
+        return new OptionStyle { Base = c.Values, V = v, An = an, Tactics = tactics, Rules = rules, Declared = declared };
     }
 
     private static bool ContainingRtl(Box c)
@@ -700,6 +915,32 @@ public sealed partial class BlockLayoutEngine
         if (!hidden && (flags & AnchorStyle.VisAnchorVisible) != 0 && _anDefault >= 0 && AnchorIsInvisible(_anDefault, c.Index))
         {
             hidden = true;
+        }
+
+        // §3.5 default scroll shift: the box follows its default anchor's scrolling in an axis when it is aligned to that anchor in the axis
+        // (a position-area, anchor-center) or one of its insets there is an anchor() on it.
+        if (_anDefault >= 0)
+        {
+            int axes = _anRefAxes;
+            if (_anAreaActive)
+            {
+                axes |= 3;
+            }
+
+            if (_anModeX == 2)
+            {
+                axes |= 1 << PageAxisOfFrameAxis(_anFrame, 0);
+            }
+
+            if (_anModeY == 2)
+            {
+                axes |= 1 << PageAxisOfFrameAxis(_anFrame, 1);
+            }
+
+            if (axes != 0)
+            {
+                _out.SetScrollShift(_abs[e].Frag, _anDefault, axes);
+            }
         }
 
         if (hidden)
