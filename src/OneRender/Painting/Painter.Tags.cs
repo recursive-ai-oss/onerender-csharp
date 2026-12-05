@@ -289,11 +289,6 @@ public sealed partial class Painter
                 continue;
             }
 
-            if (role == TagRole.ListLabel && n > 0 && (TagRole)_wantRole[n - 1] == TagRole.ListLabel)
-            {
-                continue; // the label's own text box inside the label
-            }
-
             if (role == TagRole.ListLabel && n > 0 && (TagRole)_wantRole[n - 1] == TagRole.ListItem)
             {
                 // The label is one element of its item however many boxes the marker's text is laid out in.
@@ -301,6 +296,13 @@ public sealed partial class Painter
                 _wantRole[n] = (byte)TagRole.ListLabel;
                 _wantVirtual[n] = true;
                 n++;
+                continue;
+            }
+
+            if (role == TagRole.ListLabel)
+            {
+                // Inside the label already (its text box), or a marker whose item is not a list item element (display: list-item on a div):
+                // a label outside a list item is not valid structure (ISO 14289-1 7.6).
                 continue;
             }
 
