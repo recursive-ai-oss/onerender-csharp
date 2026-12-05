@@ -75,9 +75,10 @@ internal sealed partial class InlineWorker
             return;
         }
 
+        // The content area (backgrounds, borders) stays that of the first available font (CSS2 section 10.6.1); only the line box grows,
+        // so the extra goes into the half-leading above and below.
         ref BM m = ref _bm[bi];
-        double a = m.A, d = m.D, gap = m.HL + m.HB;
-        bool grew = false;
+        double top = m.A + m.HL, bottom = m.D + m.HB;
         bool rtl = (_el[p.Elem].Flags & EF.Rtl) != 0;
         int k = st.Clusters.Length;
         int va = rtl ? k - p.Cb : p.Ca;
@@ -90,25 +91,13 @@ internal sealed partial class InlineWorker
             }
 
             RoundMetrics(segs[i].Face.GetMetrics(st.Size), out double fa, out double fd, out double fg);
-            if (fa > a || fd > d || fg > gap)
-            {
-                a = Math.Max(a, fa);
-                d = Math.Max(d, fd);
-                gap = Math.Max(gap, fg);
-                grew = true;
-            }
+            double fl = Math.Floor((fg * _boxes.Styled.Styles.DevicePixelRatio / 2) + 1e-9) / _boxes.Styled.Styles.DevicePixelRatio;
+            top = Math.Max(top, fa + fl);
+            bottom = Math.Max(bottom, fd + fg - fl);
         }
 
-        if (!grew)
-        {
-            return;
-        }
-
-        double dpr = _boxes.Styled.Styles.DevicePixelRatio;
-        m.A = a;
-        m.D = d;
-        m.HL = Math.Floor((gap * dpr / 2) + 1e-9) / dpr;
-        m.HB = gap - m.HL;
+        m.HL = top - m.A;
+        m.HB = bottom - m.D;
     }
 
     private static double LineHeightOf(in ComputedValues v, double a, double d, double gap)
