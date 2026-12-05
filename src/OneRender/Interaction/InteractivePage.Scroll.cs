@@ -94,13 +94,15 @@ public sealed partial class InteractivePage
     }
 
     /// <summary>
-    /// <c>element.scrollIntoView()</c> with no argument (CSSOM View §7): aligns the element's top to the top of each scrolling box above it
-    /// (<c>block: start</c>, <c>inline: nearest</c>), then the viewport. Use <see cref="ScrollIntoView(Node, in ScrollIntoViewOptions)"/> for
-    /// another alignment, <see cref="ScrollIntoViewOptions.Block"/> <see cref="ScrollLogicalPosition.Nearest"/> to only reveal the element.
+    /// Reveals the element: block and inline <see cref="ScrollLogicalPosition.Nearest"/>, through every scroll container above it and then the
+    /// viewport, so nothing moves when the element is already inside all of them. This is the behavior of this overload in every release; it
+    /// is not CSSOM View's <c>scrollIntoView()</c> default. A script binding that must follow CSSOM View (block <c>start</c>, inline <c>nearest</c>)
+    /// calls <see cref="ScrollIntoView(Node, in ScrollIntoViewOptions)"/>, whose default <see cref="ScrollIntoViewOptions.Block"/> is
+    /// <see cref="ScrollLogicalPosition.Start"/>.
     /// </summary>
     /// <param name="element">The element.</param>
     /// <returns>True when any position changed.</returns>
-    public bool ScrollIntoView(Node element) => !element.IsNull && ScrollIntoView(element, new ScrollIntoViewOptions());
+    public bool ScrollIntoView(Node element) => !element.IsNull && ScrollIntoView(element, ScrollIntoViewOptions.Nearest);
 
     private int FragmentIndexOf(Node element)
     {

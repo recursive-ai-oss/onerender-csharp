@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Text;
 using OneImage.Svg;
+using RecursiveAI.OneHtml.Css;
 using OneRender.Painting;
 using IntersectionRule = OneImage.Drawing.IntersectionRule;
 using Rgba32 = OneImage.Rgba32;
@@ -241,6 +242,26 @@ internal static class SvgRaster
                 raw[(i * 4) + 3] = px[i].A;
             }
 
+            if (SvgMarkup.RootBackground(markup, out float br, out float bg, out float bb, out float ba))
+            {
+                // CSS Backgrounds 3 section 2.11.2 applies to the root element of an SVG document too: its background fills the whole
+                // image, under the drawing (source-over, so a translucent drawing shows it through).
+                for (int i = 0; i < raw.Length; i += 4)
+                {
+                    float a = raw[i + 3] / 255f;
+                    float outA = a + (ba * (1f - a));
+                    if (outA <= 0f)
+                    {
+                        continue;
+                    }
+
+                    raw[i] = (byte)Math.Clamp(MathF.Round(((raw[i] / 255f * a) + (br * ba * (1f - a))) / outA * 255f), 0f, 255f);
+                    raw[i + 1] = (byte)Math.Clamp(MathF.Round(((raw[i + 1] / 255f * a) + (bg * ba * (1f - a))) / outA * 255f), 0f, 255f);
+                    raw[i + 2] = (byte)Math.Clamp(MathF.Round(((raw[i + 2] / 255f * a) + (bb * ba * (1f - a))) / outA * 255f), 0f, 255f);
+                    raw[i + 3] = (byte)Math.Clamp(MathF.Round(outA * 255f), 0f, 255f);
+                }
+            }
+
             return new RgbaImage((int)pw, (int)ph, raw);
         }
         catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException)
@@ -253,6 +274,74 @@ internal static class SvgRaster
 /// <summary>Edits the root start tag of an SVG document so that it renders at a given size.</summary>
 internal static class SvgMarkup
 {
+    /// <summary>
+    /// The background color the root <c>svg</c> element's <c>style</c> attribute gives (<c>background</c> or <c>background-color</c> with a
+    /// plain color), as straight 0 to 1 components. False when there is none.
+    /// </summary>
+    public static bool RootBackground(string markup, out float r, out float g, out float b, out float a)
+    {
+        r = g = b = a = 0;
+        int open = markup.IndexOf("<svg", StringComparison.Ordinal);
+        int close = open < 0 ? -1 : markup.IndexOf('>', open);
+        if (close < 0)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> tag = markup.AsSpan(open, close - open);
+        int at = tag.IndexOf(" style=", StringComparison.Ordinal);
+        if (at < 0 || at + 7 >= tag.Length)
+        {
+            return false;
+        }
+
+        char quote = tag[at + 7];
+        if (quote is not ('\'' or '"'))
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> rest = tag.Slice(at + 8);
+        int end = rest.IndexOf(quote);
+        if (end < 0)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> decls = rest.Slice(0, end);
+        bool found = false;
+        while (!decls.IsEmpty)
+        {
+            int semi = decls.IndexOf(';');
+            ReadOnlySpan<char> decl = semi < 0 ? decls : decls.Slice(0, semi);
+            decls = semi < 0 ? default : decls.Slice(semi + 1);
+            int colon = decl.IndexOf(':');
+            if (colon < 0)
+            {
+                continue;
+            }
+
+            ReadOnlySpan<char> name = decl.Slice(0, colon).Trim();
+            if (!name.Equals("background", StringComparison.OrdinalIgnoreCase) && !name.Equals("background-color", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string value = decl.Slice(colon + 1).Trim().ToString();
+            if (CssColor.TryParse(CssTree.ParseComponentValueList(value).Values, out CssColor color, ColorParseOptions.Default) && !color.IsCurrentColor)
+            {
+                (double cr, double cg, double cb, double ca) = color.ToSrgb();
+                r = (float)cr;
+                g = (float)cg;
+                b = (float)cb;
+                a = (float)ca;
+                found = a > 0f;
+            }
+        }
+
+        return found;
+    }
+
     /// <summary>True when the bytes start (after a BOM, white space, an XML declaration, comments or a doctype) with an <c>svg</c> element.</summary>
     public static bool LooksLikeSvg(ReadOnlySpan<byte> bytes)
     {
@@ -481,7 +570,7 @@ internal static class SvgMarkup
 
         var sb = new StringBuilder(tag.Length + 128);
         string? oldW = null, oldH = null;
-        bool hasViewBox = false, hasXmlns = false, hasColor = false;
+        bool hasViewBox = false, hasXmlns = false, hasColor = false, hasAspect = false;
         int p = 0;
         while (p < tag.Length)
         {
@@ -543,6 +632,7 @@ internal static class SvgMarkup
                 hasViewBox |= name == "viewBox";
                 hasXmlns |= name == "xmlns";
                 hasColor |= name == "color";
+                hasAspect |= name == "preserveAspectRatio";
                 sb.Append(' ').Append(name);
                 if (value is not null)
                 {
@@ -554,6 +644,12 @@ internal static class SvgMarkup
         if (!hasViewBox && TryNumber(oldW, out double ow) && TryNumber(oldH, out double oh) && ow > 0 && oh > 0)
         {
             sb.Append(" viewBox=\"0 0 ").Append(ow.ToString("0.####", CultureInfo.InvariantCulture)).Append(' ').Append(oh.ToString("0.####", CultureInfo.InvariantCulture)).Append('"');
+            if (!hasAspect)
+            {
+                // With no viewBox the size is the whole coordinate system, and an image drawn at another aspect ratio (a cross-fade() argument
+                // rescaled to the cross-fade's size, CSS Images 4 section 2.6.2, or background-size: 100% 100%) is stretched, not letterboxed.
+                sb.Append(" preserveAspectRatio=\"none\"");
+            }
         }
 
         if (!hasXmlns)
