@@ -538,10 +538,6 @@ public sealed partial class BlockLayoutEngine
             // CSS Sizing 4 §6: size containment replaces the natural size by contain-intrinsic-size (0 for none) and drops the natural ratio.
             nw = double.IsNaN(v.ContainIntrinsicWidth) ? 0 : v.ContainIntrinsicWidth;
             nh = double.IsNaN(v.ContainIntrinsicHeight) ? 0 : v.ContainIntrinsicHeight;
-            if (turned)
-            {
-                (nw, nh) = (nh, nw);
-            }
         }
         // SVG 2 §5.1: width="0" or height="0" on an svg element is a size of zero; for other replaced content a zero size means no natural size.
         bool svgZero = node.Replaced == ReplacedKind.Svg || contained;
