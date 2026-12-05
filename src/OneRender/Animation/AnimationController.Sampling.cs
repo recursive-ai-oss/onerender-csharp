@@ -113,6 +113,7 @@ internal sealed partial class AnimationController
         StyleTable table = _table!;
         ref ComputedValues row = ref table.MutableRow(e.Row);
         MotionLevel level = initial ? MotionLevel.Layout : MotionLevel.None;
+        e.CustomNow?.Clear();
 
         // Start from the cascaded value of every property an effect drives, then lay the effects over it in composite order.
         PropertyId[] touched = e.Touched;
@@ -292,6 +293,11 @@ internal sealed partial class AnimationController
         for (int i = 0; i < a.Tracks.Length; i++)
         {
             SampleTrack(table, e, a, a.Tracks[i], in sample, ref row, in ctx);
+        }
+
+        for (int i = 0; i < a.CustomTracks.Length; i++)
+        {
+            SampleCustomTrack(e, a, a.CustomTracks[i], in sample);
         }
 
         return level;

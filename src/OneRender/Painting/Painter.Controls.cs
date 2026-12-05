@@ -199,9 +199,19 @@ public sealed partial class Painter
     // Probe: the chevron is 8 px wide and 4.5 px tall with 2 px strokes, its tip 9 px in from the right edge.
     private void PaintSelectArrow(int f, in ComputedValues v, in RectF r, PaintColor cur)
     {
-        float right = r.X + r.Width, cy = r.Y + (r.Height / 2);
+        // Probe: the chevron sits on a whole pixel row, the one at or above the box's middle (a 19 px box at y 20 and a 26 px box at y 20 give rows 26-32 and 30-36).
+        float right = r.X + r.Width, cy = MathF.Floor(r.Y + (r.Height / 2));
         PaintColor c = ToColor(v.Color, cur);
-        FillPolyline3(ControlId(f, 2), right - 13f, cy - 3.2f, right - 9f, cy + 1.6f, right - 5f, cy - 3.2f, 2f, c);
+        if ((v.ControlState & ControlStates.Disabled) != 0)
+        {
+            // Probe (Chrome 156, 26 px tall drop-down): a disabled drop-down's chevron is its grey text colour (rgb 128 for a builder control, whose
+            // own colour is the page's) at 70% opacity, so on the 250 face it reads 165 where it is fully covered.
+            PaintColor gray = v.NativeFrame && !v.DarkScheme ? Rgb(128, 128, 128) : c;
+            c = new PaintColor(gray.R, gray.G, gray.B, gray.A * 0.7f);
+        }
+
+        // Probe: the chevron's arms run at 45 degrees, 4 px across each, and its outer tip is 5.6 px below the top of the strokes.
+        FillPolyline3(ControlId(f, 2), right - 13f, cy - 2.4f, right - 9f, cy + 1.6f, right - 5f, cy - 2.4f, 2f, c);
     }
 
     // Probe: two diagonal 1 px strokes in the bottom right corner, 7 px and 3 px long, 3.5 px in from the edges (#666 light, #171717 dark),
