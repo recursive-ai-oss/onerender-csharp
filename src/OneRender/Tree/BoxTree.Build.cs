@@ -99,7 +99,7 @@ public sealed partial class BoxTree
 
                 return;
             case StyledNodeKind.Marker:
-                if (st.TextOf(s).IsEmpty)
+                if (st.TextOf(s).IsEmpty && st.FirstChildOf(s) < 0)
                 {
                     AddMarker(s, parentBox, sid);
                     return;

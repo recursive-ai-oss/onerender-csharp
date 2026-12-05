@@ -1208,6 +1208,7 @@ internal sealed partial class StyleComputer
 
     private bool ParseContent(ComponentValueList v)
     {
+        _r.ContentImage = ImageSpec.None;
         if (IsWord(v, "normal"))
         {
             _r.Content = ContentKind.Normal;
@@ -1261,6 +1262,11 @@ internal sealed partial class StyleComputer
         {
             _r.Content = ContentKind.Other;
             _r.ContentText = v.Raw.ToString().Trim();
+            // A lone <image> (before any `/ alt`) is the replaced content of CSS Generated Content 3 section 2.
+            if (!onlyStrings && strings == 0 && !IsSlash(_parts[0]) && (n == 1 || IsSlash(_parts[1])) && TryImage(_parts[0], out ImageSpec image) && image.Kind != ImageSourceKind.None)
+            {
+                _r.ContentImage = image;
+            }
         }
 
         return true;

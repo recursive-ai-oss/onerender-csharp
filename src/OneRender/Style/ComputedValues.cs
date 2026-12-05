@@ -554,6 +554,9 @@ public partial struct ComputedValues
     /// <summary>The concatenated strings of <c>content</c> when <see cref="Content"/> is <see cref="ContentKind.Text"/>; the value as written when it is <see cref="ContentKind.Other"/>; otherwise empty.</summary>
     public string ContentText { get; internal set; }
 
+    /// <summary>The image of <c>content</c> when it is a single <c>&lt;image&gt;</c> (<c>url()</c>, <c>image-set()</c>, a gradient), which replaces the element or fills an anonymous replaced box inside a pseudo-element (CSS Generated Content 3 section 2); <see cref="ImageSpec.None"/> otherwise.</summary>
+    public ImageSpec ContentImage { get; internal set; }
+
     /// <summary><c>list-style-type</c>: a counter-style name, <c>none</c>, or the text of a string value when <see cref="ListStyleTypeIsString"/>.</summary>
     public string ListStyleType { get; internal set; }
 
@@ -1029,6 +1032,7 @@ public partial struct ComputedValues
         v.Opacity = 1;
         v.BackgroundColor = ColorValue.Transparent;
         v.ContentText = string.Empty;
+        v.ContentImage = ImageSpec.None;
         v.ListStyleType = "disc";
         v.Quotes = "auto";
         v.TabSize = new Length(LengthKind.Number, 8);

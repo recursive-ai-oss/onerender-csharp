@@ -369,6 +369,19 @@ public sealed partial class HtmlFrontEnd
         {
             ApplyTableHints(element, idx, tag);
         }
+        // CSS Generated Content 3 section 2: an element whose content is an image is replaced by it, as if it were an img.
+        ImageSpec contentImage = _tree.Styles[_tree.StyleOf(idx)].ContentImage;
+        if (contentImage.Kind != ImageSourceKind.None && element.Namespace == ElementNamespace.Html && control == ControlKind.None && replaced is ReplacedKind.None or ReplacedKind.Image or ReplacedKind.Video
+            && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone && !_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
+        {
+            replaced = ReplacedKind.Image;
+            _tree.SetElementInfo(idx, tag, replaced);
+        }
+        else
+        {
+            contentImage = ImageSpec.None;
+        }
+
         if (replaced != ReplacedKind.None)
         {
             if (_tree.Styles[_tree.StyleOf(idx)].Display.IsListItem)
@@ -382,7 +395,7 @@ public sealed partial class HtmlFrontEnd
                 return idx;
             }
 
-            ReadOnlySpan<char> src = SourceAttribute(element, replaced);
+            ReadOnlySpan<char> src = contentImage.Kind != ImageSourceKind.None ? (contentImage.Kind == ImageSourceKind.Url ? contentImage.Url.AsSpan() : default) : SourceAttribute(element, replaced);
             _tree.SetDefaultNaturalSize(idx, replaced, src);
             _tree.SetReplacedSource(idx, src);
             ApplySizeAttributes(element, idx, replaced);
@@ -556,6 +569,20 @@ public sealed partial class HtmlFrontEnd
             _gc!.Enter(marker, element, depth, true);
         }
 
+        if (mv.Content == ContentKind.Other && mv.ContentImage.Kind != ImageSourceKind.None)
+        {
+            // content: <image> on ::marker: the marker is a box holding the image.
+            mv.Display = marker is not null && marker.IsDeclared("display") && !mv.Display.IsNone && !mv.Display.IsContents ? mv.Display : DisplayType.Inline;
+            int mi = _tree.NewNode(StyledNodeKind.Marker, listItemIdx, table.Derive(sid, in mv), -1);
+            if (mi >= 0)
+            {
+                AddContentImage(mi, mv.ContentImage);
+                _tree.HasSplitText = true;
+            }
+
+            return true;
+        }
+
         string text;
         if (mv.Content == ContentKind.Text)
         {
@@ -660,11 +687,41 @@ public sealed partial class HtmlFrontEnd
             {
                 _tree.SetText(idx, v.ContentText);
             }
+            else if (v.Content == ContentKind.Other && v.ContentImage.Kind != ImageSourceKind.None)
+            {
+                AddContentImage(idx, v.ContentImage);
+            }
             else if (v.Content == ContentKind.Other)
             {
                 _tree.SetText(idx, Generated().Evaluate(v.ContentText, owner, false, v.Quotes));
             }
         }
+    }
+
+    // CSS Generated Content 3 section 2: the image of a pseudo-element's content is an anonymous inline replaced box inside it. An image with no
+    // size of its own (a gradient) takes the size of the pseudo-element's content box (CSS Images 3 section 5.3, default object size).
+    private void AddContentImage(int boxIdx, ImageSpec image)
+    {
+        StyleTable table = _tree.Styles;
+        StyleId anon = table.GetAnonymous(_tree.StyleOf(boxIdx), DisplayType.Inline);
+        ComputedValues cv = table[anon];
+        cv.ContentImage = image;
+        if (image.Kind != ImageSourceKind.Url)
+        {
+            cv.Width = new Length(LengthKind.Percent, 100);
+            cv.Height = new Length(LengthKind.Percent, 100);
+        }
+
+        int child = _tree.NewNode(StyledNodeKind.Element, boxIdx, table.Derive(anon, in cv), -1);
+        if (child < 0)
+        {
+            return;
+        }
+
+        _tree.SetElementInfo(child, "img", ReplacedKind.Image);
+        ReadOnlySpan<char> src = image.Kind == ImageSourceKind.Url ? image.Url.AsSpan() : default;
+        _tree.SetDefaultNaturalSize(child, ReplacedKind.Image, src);
+        _tree.SetReplacedSource(child, src);
     }
 
     private int Create(StyledNodeKind kind, ComputedStyle cs, int parentIdx, int sourceIndex)
