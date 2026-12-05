@@ -940,7 +940,13 @@ internal sealed partial class InlineWorker
         double maxX = double.IsInfinity(s.MaxX) ? minX : s.MaxX;
         s.OriginX = minX;
         s.OriginY = top;
-        AddOverflow(minX, top, maxX - minX, h);
+        if ((bx.Flags & BoxTraits.OutsideRichMarker) == 0)
+        {
+            // An outside marker hangs beyond the item's start edge in a box of no inline size (CSS Lists 3 section 3.1): what it
+            // draws there is ink, not scrollable overflow.
+            AddOverflow(minX, top, maxX - minX, h);
+        }
+
         // CSS2 §9.4.3: a relatively positioned inline box is drawn shifted; its content moves with it and the line does not change.
         BlockLayoutEngine.RelativeOffset(in v, bw, ContainerDefiniteHeight(), _container.Values.Direction == DirectionKind.Rtl, out double relDx, out double relDy);
         Fragment f = _out.AddBox(parentFrag, bx, new Rect(minX - px + relDx, top - py + relDy, maxX - minX, h));
