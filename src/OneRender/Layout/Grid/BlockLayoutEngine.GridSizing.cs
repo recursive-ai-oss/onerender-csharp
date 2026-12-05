@@ -45,6 +45,8 @@ public sealed partial class BlockLayoutEngine
             {
                 ResolveInline(L, cx.FirstItem + i);
             }
+
+            PlaceBaselineGroupsAtEnd(L, k);
         }
     }
 
@@ -422,6 +424,10 @@ public sealed partial class BlockLayoutEngine
 
                 double d = InlineBaselineOffset(L, L.SizeMap[i], ref it, out bool flowsRl);
                 key = key * 2 + (flowsRl ? 1 : 0);
+                it.GKey = key;
+                // The group is placed by the fallback alignment of its boxes, in physical terms (Box Alignment 3 §9.3): a box that flows
+                // against the grid's inline direction starts on the opposite side, so its first-baseline group goes to the end.
+                it.GEnd = it.JB ? flowsRl != RtlOf(L, ref it) : flowsRl == RtlOf(L, ref it);
                 double[] g = it.JB ? L.GroupBase : L.GroupBaseLast;
                 if (pass == 0)
                 {
@@ -471,6 +477,65 @@ public sealed partial class BlockLayoutEngine
         double fromLeft = v.OwnFrame == FlowFrame.VerticalLr ? bl : borderW - bl;
         double fromStart = rtl ? borderW - fromLeft : fromLeft;
         return it.JL ? mEnd + borderW - fromStart : mStart + fromStart;
+    }
+
+    private static bool RtlOf(GridLevel L, ref GItem it)
+    {
+        ref GCtx cx = ref L.Ctx[it.Ctx];
+        return cx.Sub0 ? L.Ctx[cx.Owner0].Rtl : cx.Rtl;
+    }
+
+    /// <summary>Moves each inline-axis baseline group whose fallback alignment is the end of its track to the end (Box Alignment 3 §9.3).</summary>
+    private static void PlaceBaselineGroupsAtEnd(GridLevel L, int k)
+    {
+        ref GCtx cx = ref L.Ctx[k];
+        bool any = false;
+        for (int i = 0; i < cx.ItemCount && !any; i++)
+        {
+            ref GItem it = ref L.Item[cx.FirstItem + i];
+            any = (it.JB | it.JL) && it.GEnd;
+        }
+
+        if (!any)
+        {
+            return;
+        }
+
+        GridAxis ax = L.AxisOf(cx.Owner0, 0);
+        int slots = 2 * (ax.Count + 1);
+        if (L.GroupBase.Length < slots)
+        {
+            L.GroupBase = new double[Math.Max(slots, L.GroupBase.Length * 2)];
+        }
+
+        Array.Fill(L.GroupBase, double.NegativeInfinity, 0, slots);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            for (int i = 0; i < cx.ItemCount; i++)
+            {
+                ref GItem it = ref L.Item[cx.FirstItem + i];
+                if (!((it.JB | it.JL) && it.GEnd) || it.GKey < 0 || it.GKey >= slots)
+                {
+                    continue;
+                }
+
+                bool rtl = RtlOf(L, ref it);
+                double right = it.X + it.W + (rtl ? it.ML : it.MR) + it.EE0;
+                if (pass == 0)
+                {
+                    L.GroupBase[it.GKey] = Math.Max(L.GroupBase[it.GKey], right);
+                    continue;
+                }
+
+                int last = Math.Min(Math.Max(it.O0 + it.Span0, 1), ax.Count) - 1;
+                double areaEnd = ax.End[last];
+                double room = areaEnd - L.GroupBase[it.GKey];
+                if (room > 0 && !(it.JO == AlignOverflowKind.Safe && room < 0))
+                {
+                    it.X += room;
+                }
+            }
+        }
     }
 
     /// <summary>Collects the items whose sizes the axis of grid <paramref name="k"/> must accommodate, subgridded items' children included (Grid 2 §12.1).</summary>

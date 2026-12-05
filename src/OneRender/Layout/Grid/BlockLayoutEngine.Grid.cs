@@ -120,6 +120,8 @@ public sealed partial class BlockLayoutEngine
         public double ShimX;
         public bool JB;
         public bool JL;
+        public int GKey;
+        public bool GEnd;
         public bool LastB;
 
         // A replaced item's natural width-to-height ratio (0 for none), kept to derive its width from a stretched height.
