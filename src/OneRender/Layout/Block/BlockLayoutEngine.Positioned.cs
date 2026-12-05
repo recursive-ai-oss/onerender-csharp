@@ -471,14 +471,20 @@ public sealed partial class BlockLayoutEngine
                 // CSS Sizing 4 §5.1: an auto width takes the preferred aspect ratio from a definite height, either the height property or
                 // the room between top and bottom, unless left and right fill the width (then the height follows the width instead).
                 RatioTransfer(in v, cbh, double.IsNaN(mtv) ? 0 : mtv, double.IsNaN(mbv) ? 0 : mbv, ph, pv, out double ratioW, out double tMin, out double tMax);
-                minW = Math.Max(minW, tMin);
-                maxW = Math.Min(maxW, tMax);
+                double explicitMin = minW, explicitMax = maxW;
+                minW = Math.Max(minW, Math.Min(tMin, explicitMax));
+                maxW = Math.Min(maxW, Math.Max(tMax, explicitMin));
                 bool stretchedW = !double.IsNaN(left) && !double.IsNaN(right);
                 if (!stretchedW)
                 {
                     if (!double.IsNaN(ratioW))
                     {
                         sizeW = ratioW;
+                        if (v.MinWidth.Kind == LengthKind.Auto && !v.IsScrollContainer)
+                        {
+                            GetIntrinsic(c, out double rmin, out _);
+                            sizeW = Math.Max(sizeW, rmin);
+                        }
                     }
                     else if (!double.IsNaN(top) && !double.IsNaN(bottom) && v.Height.Kind == LengthKind.Auto)
                     {

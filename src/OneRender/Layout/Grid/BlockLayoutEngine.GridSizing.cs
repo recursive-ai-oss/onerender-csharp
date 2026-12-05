@@ -825,7 +825,7 @@ public sealed partial class BlockLayoutEngine
                 RatioTransfer(in v, double.NaN, 0, 0, ph, pvv, out double ratioW, out double tMin, out double tMax);
                 minW = double.IsNaN(minW) ? tMin : Math.Max(minW, tMin);
                 maxW = double.IsNaN(maxW) ? (double.IsPositiveInfinity(tMax) ? double.NaN : tMax) : Math.Min(maxW, tMax);
-                if (!double.IsNaN(ratioW))
+                if (!double.IsNaN(ratioW) && j != AlignKind.Stretch)
                 {
                     cwv = ratioW;
                     stretch = false;

@@ -733,12 +733,20 @@ public sealed partial class BlockLayoutEngine
             maxW = double.PositiveInfinity;
         }
 
-        minW = Math.Max(minW, tMinW);
-        maxW = Math.Min(maxW, tMaxW);
+        // CSS Sizing 4 §5.2: transferred minimum and maximum sizes yield to the explicit ones.
+        double explicitMin = minW, explicitMax = maxW;
+        minW = Math.Max(minW, Math.Min(tMinW, explicitMax));
+        maxW = Math.Min(maxW, Math.Max(tMaxW, explicitMin));
         if (double.IsNaN(cw) && !double.IsNaN(ratioW) && v.Width.Kind is LengthKind.Auto && c.Context != FormattingContext.Table)
         {
             // CSS Sizing 4 §5.1: an auto inline size follows from a definite block size through the preferred aspect ratio.
             cw = ratioW;
+            if (v.MinWidth.Kind == LengthKind.Auto && !v.IsScrollContainer)
+            {
+                // CSS Sizing 4 §5.2: the automatic minimum size of a box with a preferred ratio is its min-content size.
+                GetIntrinsic(c, out double rmin, out _);
+                cw = Math.Max(cw, rmin);
+            }
         }
         else if (double.IsNaN(cw) && (shrink || c.Context == FormattingContext.Table) && v.Width.Kind is LengthKind.Auto)
         {

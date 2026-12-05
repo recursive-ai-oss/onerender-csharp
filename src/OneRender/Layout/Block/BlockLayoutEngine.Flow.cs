@@ -539,7 +539,7 @@ public sealed partial class BlockLayoutEngine
         {
             ratio = v.AspectRatio;
         }
-        else if (!double.IsNaN(nw) && !double.IsNaN(nh))
+        else if (!double.IsNaN(nw) && !double.IsNaN(nh) && !contained)
         {
             ratio = nw / nh;
         }
