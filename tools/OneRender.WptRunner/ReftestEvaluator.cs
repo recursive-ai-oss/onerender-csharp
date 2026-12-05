@@ -169,33 +169,6 @@ public sealed class ReftestEvaluator
         _pages.Clear();
     }
 
-    // Tests whose point is that nothing shows (a box that must be hidden, with a blank reference): a blank render of them is the correct
-    // one, not a sign of a renderer that draws nothing. The list is testdata/wpt-results/blank-ok.tsv: path, spec clause, reason.
-    private static HashSet<string>? _blankOk;
-
-    private static bool BlankIsCorrect(string testPath)
-    {
-        if (_blankOk is null)
-        {
-            var set = new HashSet<string>(StringComparer.Ordinal);
-            string file = Path.Combine("testdata", "wpt-results", "blank-ok.tsv");
-            if (File.Exists(file))
-            {
-                foreach (string line in File.ReadAllLines(file))
-                {
-                    if (line.Length > 0 && line[0] != '#')
-                    {
-                        set.Add(line.Split('\t')[0]);
-                    }
-                }
-            }
-
-            _blankOk = set;
-        }
-
-        return _blankOk.Contains(testPath);
-    }
-
     /// <summary>Runs one test.</summary>
     public Verdict Run(string testPath)
     {
@@ -219,7 +192,7 @@ public sealed class ReftestEvaluator
             bool blank = print
                 ? Pages(testPath, file).All(ImageComparer.IsBlank)
                 : ImageComparer.IsBlank(Image(testPath));
-            return blank && !BlankIsCorrect(testPath)
+            return blank
                 ? new Verdict(Outcome.Blank, "test rendered nothing")
                 : new Verdict(Outcome.Pass, string.Empty);
         }
