@@ -25,25 +25,6 @@ public static class ComputedStyleSerializer
         return !node.IsValid ? null : WithAttributes(node, property, Modeled(property, node));
     }
 
-    // CSS Properties and Values API 1 §5: the computed value of a custom property on the node, or what a running transition or animation
-    // shows for it (CSS Transitions 1 §3). Null when the element declares none (the style it came from may still carry one).
-    private static string? CustomProperty(StyledNode node, string name)
-    {
-        if (!node.IsValid)
-        {
-            return null;
-        }
-
-        StyledTree tree = node.Tree!;
-        int index = node.Index;
-        if (tree.CustomMotion is { } motion && motion.TryGetCustomValue(tree, index, name, out string animated))
-        {
-            return animated;
-        }
-
-        return tree.CustomOf(index) is { } own && own.TryGetValue(name, out string? value) ? value : null;
-    }
-
     // The properties the engine computes come from its own values; custom properties and the properties it has no use for (no layout or
     // paint effect) are read from the OneHtml computed style the node came from.
     private static string? Modeled(string property, StyledNode node)
@@ -82,6 +63,11 @@ public static class ComputedStyleSerializer
                 && !values.Display.IsNone && !values.Display.IsContents)
             {
                 text = values.Display.Blockified().ToCss();
+            }
+
+            if (property == "font-size-adjust")
+            {
+                text = FontSizeAdjustText(text, node, in values);
             }
 
             // CSS Content 3 §2: on an element (not a pseudo-element) none computes to normal.
