@@ -24,6 +24,12 @@ public enum AppearanceKind : byte
     /// instead of the field colour (CSS UI 4 §6.1.2: "CSS properties such as color, background-color, and border should not be disregarded").
     /// </summary>
     MenulistButton,
+
+    /// <summary>
+    /// <c>base</c> (CSS Forms 1, base appearance): native like <see cref="Auto"/> for the controls that have no base style yet; a button, text field,
+    /// text area or color input takes the plain base style (no native look), which author declarations still override.
+    /// </summary>
+    Base,
 }
 
 public partial struct ComputedValues

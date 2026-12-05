@@ -350,15 +350,15 @@ internal sealed partial class StyleComputer
             ReadOnlySpan<char> t = p.Raw;
             if (t.Equals("thin", StringComparison.OrdinalIgnoreCase))
             {
-                px = 1;
+                px = 1 * _zoom;
             }
             else if (t.Equals("medium", StringComparison.OrdinalIgnoreCase))
             {
-                px = 3;
+                px = 3 * _zoom;
             }
             else if (t.Equals("thick", StringComparison.OrdinalIgnoreCase))
             {
-                px = 5;
+                px = 5 * _zoom;
             }
             else
             {

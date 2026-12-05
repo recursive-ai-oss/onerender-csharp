@@ -20,7 +20,7 @@ public sealed partial class BlockLayoutEngine
             return 0;
         }
 
-        double nw = node.NaturalWidth, nh = node.NaturalHeight;
+        double nw = node.ScaledNaturalWidth, nh = node.ScaledNaturalHeight;
         if (nw > 0 && nh > 0 && double.IsFinite(nw) && double.IsFinite(nh))
         {
             return nw / nh;

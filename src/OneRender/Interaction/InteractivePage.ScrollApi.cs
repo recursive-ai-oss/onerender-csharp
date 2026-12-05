@@ -120,6 +120,14 @@ public sealed partial class InteractivePage
         // CSSOM View §7: a missing option leaves the axis; NaN and infinities are 0 (WebIDL unrestricted double normalised by the algorithm).
         bool useX = options.Left.HasValue, useY = options.Top.HasValue;
         double x = useX ? Finite(options.Left!.Value) : 0, y = useY ? Finite(options.Top!.Value) : 0;
+        if (!viewport)
+        {
+            // CSS Viewport 1 §4.1: the offsets script passes and reads are unscaled; the box scrolls in its own scaled lengths.
+            double zoom = ScrollBoxValues(viewport, fragment).Zoom;
+            x *= zoom;
+            y *= zoom;
+        }
+
         if (relative)
         {
             x += ox;
