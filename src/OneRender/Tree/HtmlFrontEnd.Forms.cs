@@ -99,7 +99,9 @@ public sealed partial class HtmlFrontEnd
         IsAny(value, a, b, c) || IsAny(value, d, e, f) || IsAny(value, g, h, i);
 
     // HTML §4.10.7: a select with the multiple attribute, or a size attribute above 1, is a list box.
-    private static bool IsListbox(Node select) => select.HasAttribute("multiple") || ListSize(select) > 1;
+    // Chrome 156 draws `multiple size=1` as a drop-down box (probe: 83 x 19, wide enough for "1 selected"), as the HTML rendering section
+    // allows for a select "being rendered as a drop-down box" (§15.5.14).
+    private static bool IsListbox(Node select) => ListSize(select) > 1 || (select.HasAttribute("multiple") && ListSize(select) != 1);
 
     private static int ListSize(Node select)
     {
@@ -160,6 +162,14 @@ public sealed partial class HtmlFrontEnd
                 v.Height = Length.Auto;
             }
 
+            if (v.AspectRatioAuto && element.GetAttribute("width") is { } wr && TryParseDimension(wr, out double rw) && element.GetAttribute("height") is { } hr
+                && TryParseDimension(hr, out double rh) && v.AspectRatioWidth == rw && v.AspectRatioHeight == rh)
+            {
+                // The ratio the size attributes map to belongs to the image, not to the box holding its alt text.
+                v.AspectRatioAuto = false;
+                v.AspectRatioWidth = v.AspectRatioHeight = 0;
+            }
+
             if (v.PaddingLeft.Kind == LengthKind.Px && v.PaddingLeft.Value == 0)
             {
                 v.PaddingLeft = Length.FromPx(16);
@@ -205,6 +215,28 @@ public sealed partial class HtmlFrontEnd
         return true;
     }
 
+    // HTML §15.5.4 (input type=image): a replaced element whose width and height attributes are presentational hints for its size, also
+    // while there is no image to show.
+    private StyleId AdjustImageInput(Node element, StyleId style)
+    {
+        StyleTable table = _tree.Styles;
+        ComputedValues v = table[style];
+        bool changed = false;
+        if (v.Width.IsAuto && element.GetAttribute("width") is { } w && TryParsePositive(w, out int pw))
+        {
+            v.Width = Length.FromPx(pw);
+            changed = true;
+        }
+
+        if (v.Height.IsAuto && element.GetAttribute("height") is { } h && TryParsePositive(h, out int ph))
+        {
+            v.Height = Length.FromPx(ph);
+            changed = true;
+        }
+
+        return changed ? table.Derive(style, in v) : style;
+    }
+
     /// <summary>
     /// Returns the style of a control element with its widget size applied: the used width and height Chrome gives an auto-sized
     /// control (probe tables in <c>docs/forms.md</c>), and for a select the room its inner text needs.
@@ -235,6 +267,11 @@ public sealed partial class HtmlFrontEnd
                 }
             }
 
+            if (IsHtmlTag(element, "input") && string.Equals(element.GetAttribute("type"), "image", StringComparison.OrdinalIgnoreCase))
+            {
+                return AdjustImageInput(element, style);
+            }
+
             return IsRenderedLegend(element) ? AdjustLegend(style, parentStyle) : style;
         }
 
@@ -261,7 +298,15 @@ public sealed partial class HtmlFrontEnd
                 }
 
                 double line = FormMetrics.UsedLineHeight(fonts, in v);
-                SetContentWidth(ref v, FormMetrics.TextFieldWidth(fonts, in v, size), borderBox);
+                double fieldWidth = FormMetrics.TextFieldWidth(fonts, in v, size);
+                if (kind == ControlKind.TextField && string.Equals(element.GetAttribute("type"), "number", StringComparison.OrdinalIgnoreCase)
+                    && FormValues.NumberFieldCharacters(element.GetAttribute("min"), element.GetAttribute("max"), element.GetAttribute("step")) is int chars and > 0)
+                {
+                    // A number input with a range is sized for the widest bound plus its spin button (15 px), not for 20 characters (measured from Chrome).
+                    fieldWidth = FormMetrics.TextFieldWidth(fonts, in v, chars) + 15;
+                }
+
+                SetContentWidth(ref v, fieldWidth, borderBox);
                 // The inner editor gives a text field its height whatever min-height says, and the box still stretches in a grid or flex line.
                 SetContentHeight(ref v, line, borderBox, stretchable: true);
                 SingleLine(ref v);
@@ -284,6 +329,11 @@ public sealed partial class HtmlFrontEnd
                 if (v.Display.Inside is not (InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes))
                 {
                     CenterVertically(ref v, FormMetrics.LineSpacing(fonts, in v, withGap: true), borderBox);
+                }
+                else if (v.Display.IsBlockLevel && v.Width.IsAuto)
+                {
+                    // HTML §15.5.2: a button whose inline-size is auto takes the fit-content inline size, also as a block-level flex or grid container.
+                    v.Width = new Length(LengthKind.FitContent, 0);
                 }
 
                 break;
@@ -333,6 +383,8 @@ public sealed partial class HtmlFrontEnd
                     rows = r;
                 }
 
+                // CSS UI 4 §6.1: with resize: none the textarea has no resize handle. A textarea nobody declared resize for keeps its default handle.
+                v.ResizeNone = !_current.IsNull && _current.GetStyle(element) is { } cs && cs.IsDeclared("resize") && string.Equals(cs.GetComputedValue("resize"), "none", StringComparison.Ordinal);
                 bool bar = v.OverflowY is OverflowKind.Auto or OverflowKind.Scroll;
                 SetContentWidth(ref v, FormMetrics.TextAreaWidth(fonts, in v, cols, bar), borderBox);
                 SetContentHeight(ref v, rows * FormMetrics.UsedLineHeight(fonts, in v), borderBox, stretchable: true);
@@ -340,7 +392,7 @@ public sealed partial class HtmlFrontEnd
             }
 
             case ControlKind.SelectMenu:
-                AdjustMenulist(element, ref v, fonts, borderBox);
+                AdjustMenulist(element, ref v, fonts, borderBox, native);
                 if (Form is not null && Form.IsOpen(element))
                 {
                     // The popup is positioned against the select and must not be clipped by it.
@@ -357,7 +409,7 @@ public sealed partial class HtmlFrontEnd
             case ControlKind.SelectList:
             {
                 int rows = ListSize(element);
-                if (rows <= 1)
+                if (rows < 1)
                 {
                     rows = 4; // HTML §15.5.14: a multiple select without a size shows four rows.
                 }
@@ -574,8 +626,19 @@ public sealed partial class HtmlFrontEnd
         v.Position = PositionKind.Absolute;
         v.Left = Length.FromPx(-1);
         v.Right = Length.FromPx(-1);
-        v.Top = Length.FromPercent(100);
-        v.MarginTop = Length.FromPx(1);
+        if (Form is not null && Form.PopupAbove)
+        {
+            // HTML §15.5.14: a list that does not fit below the control opens above it.
+            v.Top = Length.Auto;
+            v.Bottom = Length.FromPercent(100);
+            v.MarginBottom = Length.FromPx(1);
+        }
+        else
+        {
+            v.Top = Length.FromPercent(100);
+            v.MarginTop = Length.FromPx(1);
+        }
+
         v.BoxSizing = BoxSizingKind.BorderBox;
         v.ZIndexAuto = false;
         v.ZIndex = int.MaxValue;
@@ -608,7 +671,8 @@ public sealed partial class HtmlFrontEnd
         {
             if ((StyledNodeKind)_tree.KindOf(c) == StyledNodeKind.Text)
             {
-                _tree.SetText(c, text);
+                // The public overload records the change, so layout runs again for the new label (the one by index is for building).
+                _tree.SetText(_tree.Make(c), text);
                 return;
             }
         }
@@ -671,7 +735,7 @@ public sealed partial class HtmlFrontEnd
     // A select shown as a drop-down: its text is the selected option's, with 4 px before it and 16 px after (the arrow's room);
     // Probe: an empty select is 22 px wide with 1 px borders, one option "A" at 13.33 px is 31, and the width is the widest option's text
     // rounded up plus those 20 px. The height is the rounded ascent and descent plus 2 px of padding inside the borders.
-    private static void AdjustMenulist(Node select, ref ComputedValues v, Layout.IFontProvider? fonts, bool borderBox)
+    private static void AdjustMenulist(Node select, ref ComputedValues v, Layout.IFontProvider? fonts, bool borderBox, bool native)
     {
         double widest = 0;
         if (fonts is not null)
@@ -681,18 +745,30 @@ public sealed partial class HtmlFrontEnd
                 string label = OptionLabel(o);
                 if (label.Length > 0)
                 {
-                    widest = Math.Max(widest, fonts.Shape(label, in v).Width);
+                    // Probe: an option inside an optgroup is indented 15 px in the list, and the select is as wide as the list.
+                    double indent = !o.Parent.Equals(select) && IsHtmlTag(o.Parent, "optgroup") ? 15 : 0;
+                    widest = Math.Max(widest, fonts.Shape(label, in v).Width + indent);
                 }
             }
         }
 
+        if (fonts is not null && select.HasAttribute("multiple"))
+        {
+            // HTML §15.5.14: a multiple drop-down is wide enough for its "N selected" text.
+            widest = Math.Max(widest, fonts.Shape("1 selected", in v).Width);
+        }
+
         double inner = Math.Ceiling(widest);
         double line = FormMetrics.LineSpacing(fonts, in v, withGap: false);
-        v.ControlInnerPadding = 20;
-        v.PaddingLeft = Length.FromPx(FormMetrics.Px(v.PaddingLeft) + 4);
-        v.PaddingRight = Length.FromPx(FormMetrics.Px(v.PaddingRight) + 16);
-        v.PaddingTop = Length.FromPx(FormMetrics.Px(v.PaddingTop) + 1);
-        v.PaddingBottom = Length.FromPx(FormMetrics.Px(v.PaddingBottom) + 1);
+        if (native)
+        {
+            // CSS UI 4 §6.1: with appearance none there is no widget, so no room for the arrow and no inset (probe: an `a` select is 10 x 17).
+            v.ControlInnerPadding = 20;
+            v.PaddingLeft = Length.FromPx(FormMetrics.Px(v.PaddingLeft) + 4);
+            v.PaddingRight = Length.FromPx(FormMetrics.Px(v.PaddingRight) + 16);
+            v.PaddingTop = Length.FromPx(FormMetrics.Px(v.PaddingTop) + 1);
+            v.PaddingBottom = Length.FromPx(FormMetrics.Px(v.PaddingBottom) + 1);
+        }
         if (v.AspectRatio > 0 && v.Height.Kind == LengthKind.Px && v.Width.IsAuto)
         {
             // CSS Sizing 4 §5.1: the height and the ratio give the width; the widest option is the automatic minimum (min-width: auto).
@@ -1019,7 +1095,15 @@ public sealed partial class HtmlFrontEnd
             return NormalizeNewlines(element.TextContent ?? string.Empty);
         }
 
-        return Sanitize(element.GetAttribute("value"));
+        string sanitized = Sanitize(element.GetAttribute("value"));
+        if (sanitized.Length > 0 && string.Equals(element.GetAttribute("type"), "number", StringComparison.OrdinalIgnoreCase)
+            && !FormValues.TryParseNumber(sanitized, out _))
+        {
+            // HTML §4.10.5.1.12 (number state), value sanitization algorithm: text that is not a valid floating-point number becomes empty.
+            return string.Empty;
+        }
+
+        return sanitized;
     }
 
     /// <summary>The placeholder of a text control, with line breaks as the control allows (none in a single-line field).</summary>
