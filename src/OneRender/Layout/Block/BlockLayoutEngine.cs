@@ -273,7 +273,13 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         }
         else
         {
-            RunIndependent(boxes.Root, default, icb.AvailableWidth, icb.AvailableHeight, out _);
+            Fragment rootFrag = RunIndependent(boxes.Root, default, icb.AvailableWidth, icb.AvailableHeight, out _);
+            if (boxes.ViewportGutterLeft > 0 && !rootFrag.IsNull)
+            {
+                // scrollbar-gutter: both-edges keeps the start edge's gutter free as well (CSS Overflow 4 §3).
+                Rect rb = _out.BorderBoxOf(rootFrag.Index);
+                _out.SetBorderBox(rootFrag, new Rect(rb.X + boxes.ViewportGutterLeft, rb.Y, rb.Width, rb.Height));
+            }
         }
 
         ResolveAbsolutes();

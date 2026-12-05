@@ -268,6 +268,25 @@ public sealed partial class BlockLayoutEngine
 
             PopBfc();
         }
+        else if (_bsp > 0 && _bfcs[_bsp - 1].OvR >= _bfcs[_bsp - 1].OvL && !t.MemoRec)
+        {
+            // Overflow 3 §2.2: the scrollable overflow of a box includes the border boxes of the boxes it is the containing block of. A float
+            // belongs to the nearest block ancestor, which may not be the root of the formatting context that tracks it.
+            for (int c = _out.FirstChildOf(t.Frag); c >= 0; c = _out.NextSiblingOf(c))
+            {
+                int cb = _out.BoxOf(c);
+                if (cb < 0 || _boxes.Make(cb).Values.Floating == FloatKind.None)
+                {
+                    continue;
+                }
+
+                Rect fb = _out.BorderBoxOf(c);
+                t.OvL = Math.Min(t.OvL, fb.X);
+                t.OvT = Math.Min(t.OvT, fb.Y);
+                t.OvR = Math.Max(t.OvR, fb.Right);
+                t.OvB = Math.Max(t.OvB, fb.Bottom);
+            }
+        }
 
         var frag = new Fragment(_out, t.Frag);
         _out.SetBorderBox(frag, new Rect(t.X + t.RelDx, t.Y + t.RelDy, t.W, bh));

@@ -90,6 +90,24 @@ public sealed partial class Painter
     public IPaintObserver? Observer { get; set; }
 
     private const int MaxScopes = 240;
+    private bool _scopeLimitReported;
+
+    // Room for `reserve` more scopes; running out is reported once per paint, since the box then paints without its group, clip or transform.
+    private bool ScopeRoom(int reserve = 0)
+    {
+        if (_scopes < MaxScopes - reserve)
+        {
+            return true;
+        }
+
+        if (!_scopeLimitReported)
+        {
+            _scopeLimitReported = true;
+            Diagnostics.Add(DiagnosticKind.LimitExceeded, "nesting deeper than " + MaxScopes + " clips, groups and transforms; the inner ones are not applied");
+        }
+
+        return false;
+    }
     private const int MaxClipSteps = 4096;
     private const int MaxDeferredClips = 64;
 
@@ -307,6 +325,7 @@ public sealed partial class Painter
         _fonts = options.Fonts;
         _dpr = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1;
         Diagnostics.Clear();
+        _scopeLimitReported = false;
         _vw = options.ViewportWidth;
         _vh = options.ViewportHeight;
         _patchCount = 0;
@@ -997,7 +1016,7 @@ public sealed partial class Painter
             _stack[top].FxOuter = EnterTransform(f, in v);
         }
 
-        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeEffects || _blendInside[f]) && (_flags[f] & FlagStackingContext) != 0 && _scopes < MaxScopes)
+        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeEffects || _blendInside[f]) && (_flags[f] & FlagStackingContext) != 0 && ScopeRoom())
         {
             ItemId gid = Id(f, 4);
             _list.PushGroup(gid, (float)Math.Clamp(v.Opacity, 0.0, 1.0), v.MixBlendMode);
@@ -1071,7 +1090,7 @@ public sealed partial class Painter
         // The root's background went to the canvas (Backgrounds 3 §2.11.2); its border is its own.
         PaintBoxDecoration(f);
 
-        if ((_flags[f] & FlagClips) != 0 && _scopes < MaxScopes)
+        if ((_flags[f] & FlagClips) != 0 && ScopeRoom())
         {
             PushOverflowClip(f, in v, Id(f, 5));
             _scopes++;
