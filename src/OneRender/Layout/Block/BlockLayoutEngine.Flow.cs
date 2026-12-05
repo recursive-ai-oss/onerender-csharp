@@ -770,7 +770,9 @@ public sealed partial class BlockLayoutEngine
             (nw, nh) = (nh, nw);
         }
 
-        bool contained = v.HasSizeContainment;
+        // CSS Containment 2 §4: content-visibility: hidden skips the contents of a replaced element such as the root svg, which then has
+        // no natural size either. (A block's own size stays what its styles give: it is the contents that are skipped.)
+        bool contained = v.HasSizeContainment || (v.ContentVisibility == ContentVisibilityKind.Hidden && c.Node.Replaced == ReplacedKind.Svg);
         if (contained)
         {
             // CSS Sizing 4 §6: size containment replaces the natural size by contain-intrinsic-size (0 for none) and drops the natural ratio.
