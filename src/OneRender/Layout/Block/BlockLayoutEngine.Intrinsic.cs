@@ -315,9 +315,10 @@ public sealed partial class BlockLayoutEngine
     /// Quirks §3.5: for a box with a percentage height, the nearest ancestor block container that has a height other than <c>auto</c>
     /// (or is positioned absolutely, or is not a block container), skipping the others. A null box stands for the initial containing block.
     /// </summary>
-    private static Box QuirkPercentContainingBlock(Box start)
+    private static Box QuirkPercentContainingBlock(Box start, out bool indefinite)
     {
         Box p = start;
+        indefinite = false;
         int guard = 0;
         while (!p.IsNull && guard++ < 4096)
         {
@@ -325,6 +326,13 @@ public sealed partial class BlockLayoutEngine
             {
                 p = p.Parent;
                 continue;
+            }
+
+            if (p.Context == FormattingContext.TableCell && p.Index != start.Index)
+            {
+                // Quirks §3.5 leaves what a table cell offers to the user agent: nothing, past a box that only passed it on.
+                indefinite = true;
+                return p;
             }
 
             ref readonly ComputedValues pv = ref p.Values;
@@ -419,7 +427,11 @@ public sealed partial class BlockLayoutEngine
 
                 if (QuirkAppliesTo(in v))
                 {
-                    p = QuirkPercentContainingBlock(b.Parent);
+                    p = QuirkPercentContainingBlock(b.Parent, out bool quirkIndefinite);
+                    if (quirkIndefinite)
+                    {
+                        return false;
+                    }
                 }
 
                 if (b.Index < _gridRowLength.Length && double.IsFinite(_gridRowLength[b.Index]))
@@ -636,7 +648,11 @@ public sealed partial class BlockLayoutEngine
 
             if (QuirkAppliesTo(in v))
             {
-                cb = QuirkPercentContainingBlock(b.Parent);
+                cb = QuirkPercentContainingBlock(b.Parent, out bool quirkIndefinite);
+                if (quirkIndefinite)
+                {
+                    cb = default;
+                }
             }
 
             if (b.Index < _gridRowLength.Length && double.IsFinite(_gridRowLength[b.Index]) && v.Height.Kind == LengthKind.Percent)

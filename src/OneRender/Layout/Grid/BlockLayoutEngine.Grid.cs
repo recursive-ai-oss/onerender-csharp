@@ -271,11 +271,13 @@ public sealed partial class BlockLayoutEngine
                 return true;
             }
 
+            double specifiedHeight = rc.CH;
             SizeAllColumns(L);
             SizeAllRows(L);
             if (RegisterItemAreas(L, true))
             {
                 // Grid 2 §12.1 step 3: a min-content contribution that changed with the row sizes re-resolves the columns, once only.
+                L.Ctx[0].CH = specifiedHeight;
                 SizeAllColumns(L);
                 SizeAllRows(L);
             }

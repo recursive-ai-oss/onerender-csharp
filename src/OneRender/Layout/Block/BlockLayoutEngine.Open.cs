@@ -579,7 +579,7 @@ public sealed partial class BlockLayoutEngine
             MaxH = maxH,
             RatioH = ratioH,
             QuirkPass = _quirks && v.Height.Kind == LengthKind.Auto && (c.Context is FormattingContext.Block or FormattingContext.FlowRoot) && v.Position is not (PositionKind.Absolute or PositionKind.Fixed),
-            QuirkH = _quirks ? (f.QuirkPass ? f.QuirkH : PercentBasisH(in f)) : double.NaN,
+            QuirkH = _quirks ? QuirkBasisBelow(in f, c, mt + mb + bt + bb + pt + pb) : double.NaN,
             Cursor = 0,
             FirstBaseline = double.NaN,
             BfcLeft = bfcLeft,
@@ -1045,6 +1045,22 @@ public sealed partial class BlockLayoutEngine
     }
 
     private bool _quirks;
+
+    /// <summary>
+    /// The height percentages of the children of <paramref name="c"/> resolve against under the quirk: what its parent offers, less
+    /// the margins, borders and padding of the root and body elements it passes through (the viewport height those leave).
+    /// </summary>
+    private double QuirkBasisBelow(in Frame parent, Box c, double verticalEdges)
+    {
+        double basis = parent.QuirkPass ? parent.QuirkH : (parent.Box >= 0 && _boxes.Make(parent.Box).Context == FormattingContext.TableCell ? double.NaN : PercentBasisH(in parent));
+        if (double.IsNaN(basis) || c.Values.Height.Kind != LengthKind.Auto)
+        {
+            return basis;
+        }
+
+        bool rootOrBody = c.Index == 0 || (c.Parent.Index == 0 && !c.Node.IsNull && c.Node.TagName.Equals("body", StringComparison.OrdinalIgnoreCase));
+        return rootOrBody ? Math.Max(0, basis - verticalEdges) : basis;
+    }
 
     /// <summary>
     /// Quirks §3.5, the percentage height calculation: in quirks mode a percentage height on an in-flow box resolves against the nearest
