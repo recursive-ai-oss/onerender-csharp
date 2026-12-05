@@ -14,11 +14,16 @@ public partial struct ComputedValues
         v.ColumnRuleColor = ColorValue.CurrentColor;
     }
 
-    /// <summary>True when <c>contain</c> includes size containment.</summary>
-    public readonly bool HasSizeContainment => (Contain & ContainParts.Size) != 0;
+    /// <summary>
+    /// True when <c>contain</c> includes size containment and it applies: not to table boxes or internal table boxes other than captions,
+    /// cells included (Containment 2 §3.1). Non-atomic inlines are not told apart here: a replaced element is also <c>display: inline</c>.
+    /// </summary>
+    public readonly bool HasSizeContainment => (Contain & ContainParts.Size) != 0
+        && Display.Inside != InnerDisplay.Table
+        && !(Display.Outside == OuterDisplay.TableInternal && Display.Inside != InnerDisplay.TableCaption);
 
     // CSS Containment 3 §4: inline-size containment (and size containment, which includes it) sizes the box's inline axis as if it had no content.
-    internal readonly bool HasInlineSizeContainment => (Contain & ContainParts.Size) != 0 || ((Contain & ContainParts.InlineSize) != 0 && Display.Inside != InnerDisplay.Table);
+    internal readonly bool HasInlineSizeContainment => HasSizeContainment || ((Contain & ContainParts.InlineSize) != 0 && Display.Inside != InnerDisplay.Table);
 
     // CSS Containment 2 §3.2 and §3.3: layout and paint containment do not apply to non-atomic inline boxes, ruby internal boxes or internal table boxes
     // other than cells. content-visibility, which implies them, does not apply there either.

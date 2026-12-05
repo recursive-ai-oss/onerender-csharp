@@ -549,12 +549,13 @@ public sealed partial class BlockLayoutEngine
         // CSS Overflow 3 §3: each axis that is not visible clips, and a clipped box adds only its own border box to its parent's overflow.
         if (c.Index != _vpSource)
         {
-            if (v.OverflowX != OverflowKind.Visible)
+            // Containment 2 §3.3: paint containment clips like overflow: clip, so what overflows is not scrollable overflow of the ancestors.
+            if (v.OverflowX != OverflowKind.Visible || v.HasPaintContainment)
             {
                 flags |= FrameFlags.ClipX;
             }
 
-            if (v.OverflowY != OverflowKind.Visible)
+            if (v.OverflowY != OverflowKind.Visible || v.HasPaintContainment)
             {
                 flags |= FrameFlags.ClipY;
             }
