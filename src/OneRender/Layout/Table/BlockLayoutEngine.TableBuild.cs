@@ -184,6 +184,11 @@ public sealed partial class BlockLayoutEngine
             col.GroupBox = groupBox;
             col.Collapsed = collapsed;
             ApplyColumnWidth(ref col, colBox.Values);
+            if (groupBox >= 0 && double.IsNaN(col.Fixed) && double.IsNaN(col.Percent))
+            {
+                // A column with no width of its own takes its column group's (CSS Tables 3 §3.6 column measures).
+                ApplyColumnWidth(ref col, _boxes.Make(groupBox).Values);
+            }
         }
     }
 
@@ -215,6 +220,7 @@ public sealed partial class BlockLayoutEngine
         g.Box = group.Index;
         g.FirstRow = L.RowCount;
         g.Collapsed = group.Values.Visibility == VisibilityKind.Collapse;
+        g.Spec = group.Values.Height.Kind == LengthKind.Px ? group.Values.Height.Value : double.NaN;
         int end = L.RowCount + rows;
         for (Box ch = group.FirstChild; !ch.IsNull; ch = ch.NextSibling)
         {
@@ -235,8 +241,8 @@ public sealed partial class BlockLayoutEngine
         row.Group = group;
         row.FirstCell = L.CellCount;
         row.Spec = rowBox.Values.Height.Kind == LengthKind.Px ? rowBox.Values.Height.Value : double.NaN;
-        row.Collapsed = rowBox.Values.Visibility == VisibilityKind.Collapse;
-        row.ZeroHeight = group >= 0 && L.Groups[group].Collapsed;
+        // CSS Tables 3 §3.6 and CSS2 §17.5.5: collapsing a row group collapses each of its rows.
+        row.Collapsed = rowBox.Values.Visibility == VisibilityKind.Collapse || (group >= 0 && L.Groups[group].Collapsed);
         int col = 0;
         for (Box ch = rowBox.FirstChild; !ch.IsNull; ch = ch.NextSibling)
         {

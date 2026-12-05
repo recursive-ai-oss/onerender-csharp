@@ -25,6 +25,7 @@ public class ScriptGeometryTests
 
     [Theory]
     [InlineData("", 25, 5, 100, 120)]
+    [InlineData("writing-mode:vertical-rl", 5, 25, 120, 100)]
     public void ClientBoxOfATextFieldLeavesOutItsInlinePadding(string mode, int left, int top, int width, int height)
     {
         // CSSOM View §6: an input clips its text at the content box in the inline axis, so the inline padding is outside client*.
@@ -73,6 +74,42 @@ public class ScriptGeometryTests
         InteractivePage p = Open("<div id=w style='display:" + display + ";overflow:hidden;width:80px;height:80px;padding:1px 4px 8px 16px;border-width:1px 50px 40px 4px;border-style:solid'><div style='margin:-100px;height:300px;width:300px'></div></div>");
         Assert.Equal(width, p.Layout.ScrollWidth(Id(p, "w")));
         Assert.Equal(height, p.Layout.ScrollHeight(Id(p, "w")));
+    }
+
+    [Theory]
+    [InlineData("hidden", "flex")]
+    [InlineData("auto", "block")]
+    [InlineData("scroll", "flow-root")]
+    [InlineData("clip", "inline-block")]
+    [InlineData("hidden", "grid")]
+    [InlineData("auto", "inline-flex")]
+    public void LayoutContainmentGivesTheScrollableOverflowOfAScroller(string overflow, string display)
+    {
+        // CSS Containment 2 section 3.2: a layout-contained box has the scrollable overflow a scroll container has, end padding included,
+        // so scrollHeight and scrollWidth do not depend on whether it scrolls.
+        string box(string o) => "<div id=t style='contain:layout;height:0;width:0;padding:2px;border:3px solid;display:" + display + ";overflow:" + o + "'><div style='height:2000px'></div></div>";
+        InteractivePage visible = Open(box("visible"));
+        InteractivePage other = Open(box(overflow));
+        Assert.Equal(visible.Layout.ScrollHeight(Id(visible, "t")), other.Layout.ScrollHeight(Id(other, "t")));
+        Assert.Equal(visible.Layout.ScrollWidth(Id(visible, "t")), other.Layout.ScrollWidth(Id(other, "t")));
+        Assert.Equal(2004, other.Layout.ScrollHeight(Id(other, "t")));
+    }
+
+    [Theory]
+    [InlineData("visible", "block")]
+    [InlineData("hidden", "flex")]
+    [InlineData("auto", "flow-root")]
+    [InlineData("scroll", "inline-flex")]
+    [InlineData("clip", "inline-block")]
+    public void NegativeMarginsThatStayInsideThePaddingBoxAddNoScrollableOverflow(string overflow, string display)
+    {
+        // CSS Overflow 3 section 2.2: the end padding follows the margin edge of the in-flow content, so children whose negative margins pull their
+        // border boxes out past the content box by less than the padding leave the scrollable area as large as the padding box.
+        string css = "#t{width:20px;flex-direction:column;padding:10px 20px;overflow:" + overflow + ";display:" + display + "}#t>div{margin:-5px -7px}#t>div>div{height:20px;width:20px}";
+        InteractivePage p = Open("<div id=t><div><div></div></div><div><div></div></div><div><div></div></div><div><div></div></div></div>", css);
+        Node t = Id(p, "t");
+        Assert.Equal(p.Layout.ClientHeight(t), p.Layout.ScrollHeight(t));
+        Assert.Equal(p.Layout.ClientWidth(t), p.Layout.ScrollWidth(t));
     }
 
     [Fact]

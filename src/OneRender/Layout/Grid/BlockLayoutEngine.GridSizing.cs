@@ -397,13 +397,13 @@ public sealed partial class BlockLayoutEngine
     /// column share a group. A box in a block flow orthogonal to the grid's has a baseline running across the axis, and a parallel box has
     /// none, so it takes its start (or end) margin edge as the baseline.
     /// </summary>
-    private void MeasureColumnBaselines(GridLevel L, int k, int leaves, int tracks)
+    private void MeasureColumnBaselines(GridLevel L, int k, int leaves, int tracks, int direct = -1)
     {
         Box cbox = _boxes.Make(L.Ctx[k].Box);
         bool any = false;
         for (int i = 0; i < leaves; i++)
         {
-            ref GItem it = ref L.Item[L.SizeMap[i]];
+            ref GItem it = ref L.Item[direct >= 0 ? direct + i : L.SizeMap[i]];
             it.ShimX = 0;
             it.JB = false;
             it.JL = false;
@@ -442,7 +442,7 @@ public sealed partial class BlockLayoutEngine
         {
             for (int i = 0; i < leaves; i++)
             {
-                ref GItem it = ref L.Item[L.SizeMap[i]];
+                ref GItem it = ref L.Item[direct >= 0 ? direct + i : L.SizeMap[i]];
                 if (!(it.JB | it.JL))
                 {
                     continue;
@@ -455,7 +455,7 @@ public sealed partial class BlockLayoutEngine
                     continue;
                 }
 
-                double d = InlineBaselineOffset(L, L.SizeMap[i], ref it, out bool flowsRl);
+                double d = InlineBaselineOffset(L, direct >= 0 ? direct + i : L.SizeMap[i], ref it, out bool flowsRl);
                 key = key * 2 + (flowsRl ? 1 : 0);
                 it.GKey = key;
                 // The group is placed by the fallback alignment of its boxes, in physical terms (Box Alignment 3 §9.3): a box that flows
@@ -1143,6 +1143,12 @@ public sealed partial class BlockLayoutEngine
         AlignKind kind = a == 0 ? v.JustifyContent : v.AlignContent;
         AlignOverflowKind ov = a == 0 ? v.JustifyContentOverflow : v.AlignContentOverflow;
         bool rtlAxis = a == 0 && v.Direction == DirectionKind.Rtl;
+        if (v.IsGridLanes && v.GridLanesTrackReverse && LanesGridAxis(in v) == a)
+        {
+            // Grid 3 section 6.2: flow-start and flow-end follow the placement direction, which track-reverse turns around.
+            kind = kind switch { AlignKind.FlexStart => AlignKind.End, AlignKind.FlexEnd => AlignKind.Start, _ => kind };
+        }
+
         double total = 0;
         int nonCollapsed = 0;
         for (int t = 0; t < n; t++)
@@ -1284,13 +1290,27 @@ public sealed partial class BlockLayoutEngine
         AlignKind j = SelfAlign(in v, in cbox.Values, true, out AlignOverflowKind jo);
         if (j == AlignKind.Baseline || j == AlignKind.LastBaseline)
         {
-            // Box Alignment 3 §9.3: a baseline in the inline axis falls back to start (first) or end (last).
-            j = j == AlignKind.LastBaseline && cx.LaneAxis != 1 ? AlignKind.End : AlignKind.Start;
+            // Box Alignment 3 §9.3: a baseline in the inline axis falls back to start (first) or safe end (last).
+            if (j == AlignKind.LastBaseline && cx.LaneAxis != 1)
+            {
+                // A group on the side the box's own flow starts from (a box flowing right to left in a left-to-right grid) sits at the start.
+                j = it.JL && !it.GEnd ? AlignKind.Start : AlignKind.End;
+                jo = AlignOverflowKind.Safe;
+            }
+            else
+            {
+                j = AlignKind.Start;
+            }
         }
 
         if (cx.LaneAxis == 1 && j == AlignKind.Normal)
         {
             j = AlignKind.Start; // Grid 3 §6.4: in the stacking axis only an explicit stretch stretches; normal behaves as the start.
+        }
+
+        if (cx.LaneAxis == 1 ? cbox.Values.GridLanesFillReverse : cx.LaneAxis == 0 && cbox.Values.GridLanesTrackReverse)
+        {
+            j = j switch { AlignKind.FlexStart => AlignKind.End, AlignKind.FlexEnd => AlignKind.Start, _ => j };
         }
 
         bool widthAuto = v.Width.Kind is LengthKind.Auto or LengthKind.Stretch || v.WidthIsIntrinsic;

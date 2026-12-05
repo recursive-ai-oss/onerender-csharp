@@ -587,6 +587,7 @@ public sealed partial class InteractivePage
         }
 
         FlushSelectionSignal();
+        RefreshHostViewAfterFlush();
         return outcome | FlushStates(ct);
     }
 
