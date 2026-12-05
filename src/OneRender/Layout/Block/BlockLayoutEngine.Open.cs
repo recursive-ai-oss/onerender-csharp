@@ -517,6 +517,14 @@ public sealed partial class BlockLayoutEngine
             flags |= FrameFlags.PercentHeightIndefinite;
         }
 
+        if (forced && !double.IsNaN(_absH) && v.Height.Kind == LengthKind.Auto && _boxes.IsFlowRootBox(c.Index)
+            && !(!c.Parent.IsNull && c.Parent.Context is FormattingContext.Flex or FormattingContext.Grid))
+        {
+            // The block size an orthogonal root settled on from its content is not one its style gave it, so percentages of what is inside
+            // it still resolve as they did while it was measured (CSS Writing Modes 4 §7.3.1).
+            flags |= FrameFlags.PercentHeightIndefinite;
+        }
+
         if (pending)
         {
             flags |= FrameFlags.TopPending;
