@@ -572,6 +572,10 @@ internal sealed partial class InlineWorker
                         _segPos = segmentBreak && collapse ? sp : -1;
                         _prevSpace = collapse;
                     }
+                    else if (segmentBreak && collapse && _n > 0 && _t[_n - 1] == ' ')
+                    {
+                        _segPos = _n - 1; // white space around a segment break is removed first, so the break takes its place
+                    }
 
                     continue;
                 }
