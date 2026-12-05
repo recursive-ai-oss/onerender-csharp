@@ -964,7 +964,9 @@ public sealed partial class HtmlFrontEnd
     private static void SetContentWidth(ref ComputedValues v, double content, bool borderBox)
     {
         v.ControlWidth = content;
-        if (v.Width.IsAuto)
+        // CSS Box Alignment 3 section 6.2: justify-self: stretch makes a block-level widget fill its containing block; the other values
+        // (normal included) leave it at its own width.
+        if (v.Width.IsAuto && v.JustifySelf != AlignKind.Stretch)
         {
             v.WidthIsIntrinsic = true;
             v.Width = Length.FromPx(content + (borderBox ? FormMetrics.Extra(in v, true) : 0));
