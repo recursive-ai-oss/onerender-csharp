@@ -77,7 +77,10 @@ internal sealed partial class AnimationController
 
         foreach (TransitionInstance t in e.Transitions)
         {
-            Add(t.Property);
+            if (t.CustomName is null)
+            {
+                Add(t.Property);
+            }
         }
 
         foreach (AnimationInstance a in e.Animations)
@@ -190,13 +193,13 @@ internal sealed partial class AnimationController
         if (!t.RunSent)
         {
             t.RunSent = true;
-            Emit(MotionEventKind.TransitionRun, e.Key, PropertyIdName(t.Property), Math.Max(Math.Min(-t.Delay, activeMs), 0), t.StartTime, t.Order);
+            Emit(MotionEventKind.TransitionRun, e.Key, t.Name, Math.Max(Math.Min(-t.Delay, activeMs), 0), t.StartTime, t.Order);
         }
 
         if (s.Phase != EffectPhase.Before && !t.StartSent)
         {
             t.StartSent = true;
-            Emit(MotionEventKind.TransitionStart, e.Key, PropertyIdName(t.Property), Math.Max(Math.Min(-t.Delay, activeMs), 0), t.StartTime + Math.Max(t.Delay, 0), t.Order);
+            Emit(MotionEventKind.TransitionStart, e.Key, t.Name, Math.Max(Math.Min(-t.Delay, activeMs), 0), t.StartTime + Math.Max(t.Delay, 0), t.Order);
         }
 
         double eased;
@@ -206,7 +209,7 @@ internal sealed partial class AnimationController
             if (!t.EndSent)
             {
                 t.EndSent = true;
-                Emit(MotionEventKind.TransitionEnd, e.Key, PropertyIdName(t.Property), activeMs, t.StartTime + t.Delay + activeMs, t.Order);
+                Emit(MotionEventKind.TransitionEnd, e.Key, t.Name, activeMs, t.StartTime + t.Delay + activeMs, t.Order);
             }
 
             done = true;
@@ -222,7 +225,22 @@ internal sealed partial class AnimationController
         t.LastPhase = s.Phase;
         if (progressChanged)
         {
-            level = LevelOf(t.Property);
+            level = t.CustomName is null ? LevelOf(t.Property) : MotionLevel.None;
+        }
+
+        if (t.CustomName is not null)
+        {
+            // CSS Properties and Values API 1 §5: the animated value of a custom property is text the style reads; nothing is drawn from it directly.
+            if (done)
+            {
+                e.CustomNow?.Remove(t.CustomName);
+            }
+            else
+            {
+                (e.CustomNow ??= new Dictionary<string, string>(StringComparer.Ordinal))[t.CustomName] = CustomText(t, eased);
+            }
+
+            return level;
         }
 
         if (done)
@@ -391,7 +409,7 @@ internal sealed partial class AnimationController
         for (int i = e.Transitions.Count - 1; i >= 0; i--)
         {
             TransitionInstance t = e.Transitions[i];
-            if (t.Property != PropertyId.Display)
+            if (t.CustomName is not null || t.Property != PropertyId.Display)
             {
                 CancelTransition(e, t, now);
                 e.Transitions.RemoveAt(i);
@@ -415,7 +433,7 @@ internal sealed partial class AnimationController
         if (t.RunSent && !t.EndSent)
         {
             double local = t.LocalTime(now);
-            Emit(MotionEventKind.TransitionCancel, e.Key, PropertyIdName(t.Property), Math.Max(Math.Min(local - t.Delay, t.Duration), 0), now, t.Order);
+            Emit(MotionEventKind.TransitionCancel, e.Key, t.Name, Math.Max(Math.Min(local - t.Delay, t.Duration), 0), now, t.Order);
         }
 
         if (t.Handle is not null && t.PlayState != PlayStateKind.Idle)

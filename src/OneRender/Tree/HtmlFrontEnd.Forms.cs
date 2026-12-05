@@ -205,7 +205,7 @@ public sealed partial class HtmlFrontEnd
             return false;
         }
 
-        ReadOnlySpan<char> src = SourceAttribute(element, ReplacedKind.Image);
+        ReadOnlySpan<char> src = ImageSourceOf(element, ReplacedKind.Image);
         if (_tree.Resolver is not null && _tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, src, out _, out _))
         {
             return false;

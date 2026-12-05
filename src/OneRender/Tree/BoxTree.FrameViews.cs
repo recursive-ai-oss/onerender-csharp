@@ -66,10 +66,22 @@ public sealed partial class BoxTree
                     int originalRoot = _style[0];
                     for (int g = _first[0]; g >= 0; g = _next[g])
                     {
-                        if (_node[g] < 0 && _style[g] == originalRoot)
+                        bool wrapper = _node[g] < 0 && (BoxLevel)_level[g] == BoxLevel.Block;
+                        if (wrapper && (_style[g] == originalRoot || styles[new StyleId(_style[g])].WritingMode == inherited))
                         {
-                            // A block the root's content was wrapped in is the root's own style, so it lays its lines out in the used mode.
-                            _phys[g] = _phys[0];
+                            // A block the root's content was wrapped in (around generated content next to the body, say) holds lines of the
+                            // root's own, so it lays them out in the used mode and direction (CSS Writing Modes 4 §8).
+                            if (_style[g] == originalRoot)
+                            {
+                                _phys[g] = _phys[0];
+                            }
+                            else
+                            {
+                                ComputedValues wv = styles[new StyleId(_style[g])];
+                                wv.WritingMode = body.WritingMode;
+                                wv.Direction = body.Direction;
+                                _phys[g] = styles.Derive(new StyleId(_style[g]), in wv).Index;
+                            }
                             for (int h = _first[g]; h >= 0; h = _next[h])
                             {
                                 FollowBodyMode(styles, h, inherited, body.WritingMode);
@@ -110,6 +122,8 @@ public sealed partial class BoxTree
             FlowFrame outer = OuterFrameOf(b);
             if (outer == FlowFrame.HorizontalTb && own == FlowFrame.HorizontalTb)
             {
+                // The root's wrapper blocks may have taken the body's direction.
+                _style[b] = _phys[b];
                 continue;
             }
 
