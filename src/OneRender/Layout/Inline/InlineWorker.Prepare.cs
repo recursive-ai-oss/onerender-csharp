@@ -834,15 +834,22 @@ internal sealed partial class InlineWorker
             // items to look at (evidence: docs/layout-conventions.md, inline flex baseline).
             e.Base = m.Top + f.Baseline;
         }
-        else if (b.Kind == BoxKind.Container && !b.Values.IsScrollContainer && ((bv.Contain & ContainParts.Layout) == 0 || bv.Control != OneRender.Forms.ControlKind.None))
+        else if (b.Kind == BoxKind.Container && !b.Values.IsScrollContainer && ((bv.Contain & ContainParts.Layout) == 0 || bv.Control is not (OneRender.Forms.ControlKind.None or OneRender.Forms.ControlKind.TextField or OneRender.Forms.ControlKind.Password or OneRender.Forms.ControlKind.Fieldset)))
         {
-            // CSS Containment 2 §3.2: a layout containment box has no baseline of its own, so it sits on its bottom margin edge (the default above); a form control keeps the
-            // baseline it has (an empty button and a contained one align alike).
+            // CSS Containment 2 §3.2: a layout containment box has no baseline of its own, so it sits on its bottom margin edge (the default above); a button, a menu and the
+            // other widgets keep the baseline they have (an empty button and a contained one align alike), but a text field and a fieldset do not.
             // CSS2 §10.8.1: the baseline of an inline-block is that of its last line box in normal flow; with none, or with a
             // scrolling overflow, it is the bottom margin edge. overflow: clip does not scroll (CSS Overflow 3 §3.1), so the baseline stays
             // on the text; a text field depends on it (probe: the baseline of an input is its text's, not its bottom edge).
             // An inline-table sits on the baseline of its first row; any other inline-block on its last line box.
             double last = b.Context == FormattingContext.Table ? LastLineBaseline(f, true) : LastLineBaseline(f);
+            if (bv.Control == OneRender.Forms.ControlKind.Button && (bv.Contain & ContainParts.Layout) != 0)
+            {
+                // CSS Containment 2 §3.2: the text inside a layout-contained button gives no baseline, so the baseline is synthesized from the
+                // content box's bottom edge, as for a button with no line (not from the margin edge).
+                last = double.NaN;
+            }
+
             if (!double.IsNaN(last))
             {
                 e.Base = m.Top + last;
@@ -924,7 +931,9 @@ internal sealed partial class InlineWorker
                 ref readonly ComputedValues v = ref cur.Box.Values;
                 // The rows and cells of a table are searched too: a table's baseline comes from its rows (CSS2 §17.4, §10.8.1).
                 // CSS Align 3 §9.1: an orthogonal flow contributes no baseline to its parent, so the walk skips over it.
+                // CSS Containment 2 §3.2: a box with layout containment has no baseline, so no line inside it is looked at.
                 descend = !v.IsOutOfFlow && v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible
+                    && !((v.Contain & ContainParts.Layout) != 0 && v.HasLayoutOrPaintContainment)
                     && cur.Box.Kind == BoxKind.Container && (cur.Box.Level == BoxLevel.Block || cur.Box.Context is FormattingContext.Table or FormattingContext.TableRowGroup
                         or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup or FormattingContext.TableRow or FormattingContext.TableCell)
                     && !(_boxes.IsFlowRootBox(cur.Box.Index) && cur.Box.Context is not (FormattingContext.TableCell));

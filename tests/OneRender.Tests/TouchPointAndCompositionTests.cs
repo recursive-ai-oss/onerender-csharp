@@ -99,4 +99,42 @@ public class TouchPointAndCompositionTests
         Assert.False(p.IsComposingIn(a));
         Assert.Equal("aかb", p.GetValue(a));
     }
+
+    [Fact]
+    public void CommittedValueAndPreeditRangeSeparateThePreeditFromTheValue()
+    {
+        InteractivePage p = Ix.Page("<input id=a value='xy'>", 300, 100);
+        Node a = Ix.Id(p, "a");
+        p.Focus(a);
+        p.SetSelection(a, 1, 1);
+        Assert.False(p.TryGetPreeditRange(a, out _, out _));
+        p.CompositionStart();
+        p.CompositionUpdate("ni");
+        Assert.Equal("xniy", p.GetValue(a));
+        Assert.Equal("xy", p.GetCommittedValue(a));
+        Assert.True(p.TryGetPreeditRange(a, out int start, out int length));
+        Assert.Equal((1, 2), (start, length));
+
+        // A host that writes back the displayed value it read changes nothing: the preedit stays a preedit.
+        p.SetValue(a, p.GetValue(a));
+        Assert.True(p.IsComposingIn(a));
+        Assert.Equal("xy", p.GetCommittedValue(a));
+        p.CompositionEnd("\u4f60");
+        Assert.Equal("x\u4f60y", p.GetValue(a));
+        Assert.Equal("x\u4f60y", p.GetCommittedValue(a));
+        Assert.False(p.TryGetPreeditRange(a, out _, out _));
+    }
+
+    [Fact]
+    public void WritingADifferentValueDuringACompositionCancelsIt()
+    {
+        InteractivePage p = Ix.Page("<input id=a>", 300, 100);
+        Node a = Ix.Id(p, "a");
+        p.Focus(a);
+        p.CompositionStart();
+        p.CompositionUpdate("ni");
+        p.SetValue(a, "fresh");
+        Assert.False(p.IsComposingIn(a));
+        Assert.Equal("fresh", p.GetValue(a));
+    }
 }

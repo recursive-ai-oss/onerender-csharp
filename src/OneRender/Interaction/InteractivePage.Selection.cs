@@ -368,6 +368,7 @@ public sealed partial class InteractivePage
     {
         FireSimple("selectionchange", false, false, _page.Document.Root, _lastTime);
         SelectionChanged?.Invoke(this);
+        RefreshHostView(_lastTime, restart: true);
     }
 
     private bool IsInDocument(Node node)

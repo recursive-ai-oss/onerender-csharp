@@ -198,6 +198,9 @@ public sealed partial class BlockLayoutEngine
         double endMargin = _pos + _neg;
         double floatEnd = double.NegativeInfinity;
         bool scroll = (fl & FrameFlags.ScrollContainer) != 0;
+        // CSS Containment 2 §3.2: a layout-contained box takes its descendants' overflow in as a scroll container does, so its scrollable overflow
+        // reaches the end padding too whether or not it scrolls.
+        bool padEnd = scroll || (t.Box >= 0 && _boxes.Make(t.Box).Values.HasLayoutOrPaintContainment);
         if ((fl & FrameFlags.Multicol) != 0)
         {
             contentH = MulticolClose(ti);
@@ -326,7 +329,7 @@ public sealed partial class BlockLayoutEngine
         // CSS Containment 2 §3.2: a box with layout containment has no baseline of its own, whoever asks (flex, grid and inline layout synthesize one).
         _out.SetBaseline(frag, t.Box >= 0 && (_boxes.Make(t.Box).Values.Contain & ContainParts.Layout) != 0 && _boxes.Make(t.Box).Values.HasLayoutOrPaintContainment ? double.NaN : t.FirstBaseline);
         double ovB, ovR = t.OvR;
-        if (scroll)
+        if (padEnd)
         {
             // Overflow 3 §2.2: a scroll container's scrollable overflow is its padding box plus its content, and when the content
             // reaches past the end edge the end padding is added after the in-flow content's bottom margin edge (floats count as
@@ -335,7 +338,7 @@ public sealed partial class BlockLayoutEngine
             Insets border = _out.BorderOf(t.Frag);
             Insets padding = _out.PaddingOf(t.Frag);
             // The scrollport is the padding box without the scrollbars' gutters (Overflow 3 §3), so the area never reaches into them.
-            if (_sbOn)
+            if (_sbOn && scroll)
             {
                 ObserveScrollbars(in t, bh);
             }
@@ -348,6 +351,10 @@ public sealed partial class BlockLayoutEngine
             }
 
             ovR = Math.Max(t.W - border.Right - t.GutR, ovR);
+            if (!scroll)
+            {
+                ovR = Math.Max(ovR, t.W);
+            }
             double inflowEnd = double.IsNaN(t.InflowEnd) ? t.ContentTop + cursor + endMargin : t.InflowEnd;
             ovB = Math.Max(t.OvB, Math.Max(inflowEnd, floatEnd) + padding.Bottom);
 
@@ -773,7 +780,9 @@ public sealed partial class BlockLayoutEngine
             (nw, nh) = (nh, nw);
         }
 
-        bool contained = v.HasSizeContainment;
+        // CSS Containment 2 §4: content-visibility: hidden skips the contents of a replaced element such as the root svg, which then has
+        // no natural size either. (A block's own size stays what its styles give: it is the contents that are skipped.)
+        bool contained = v.HasSizeContainment || (v.ContentVisibility == ContentVisibilityKind.Hidden && c.Node.Replaced == ReplacedKind.Svg);
         if (contained)
         {
             // CSS Sizing 4 §6: size containment replaces the natural size by contain-intrinsic-size (0 for none) and drops the natural ratio.
