@@ -224,21 +224,46 @@ public sealed partial class BlockLayoutEngine
         double px, double py, double cb0x, double cb0y, double cb0w, double cb0h, double cbx, double cby, double cbw, double cbh, bool cbRtl,
         AlignOverflowKind jOverflow, AlignOverflowKind aOverflow)
     {
-        _ = cbRtl;
         double imL = cbx + (double.IsNaN(left) ? 0 : left), imR = cbx + cbw - (double.IsNaN(right) ? 0 : right);
         double imT = cby + (double.IsNaN(top) ? 0 : top), imB = cby + cbh - (double.IsNaN(bottom) ? 0 : bottom);
         double mw = bb.Width + ml + mr, mh = bb.Height + mt + mb;
+        double oL = cb0x, oR = cb0x + cb0w, oT = cb0y, oB = cb0y + cb0h;
+        bool root = _anCbFrag < 0;
+        bool scroller = root ? !_anIsFixed : ClipsOverflow(_out.BoxOf(_anCbFrag));
+        if (root && _anIsFixed && _out.Count > 0)
+        {
+            // A fixed box can be scrolled to when it is outside the viewport: its limit is the root's whole scrollable overflow area.
+            Rect ov = _out.OverflowOf(0);
+            // Only the reachable side counts: content past the scroll origin (left of it, or above it) cannot be scrolled to.
+            if (jOverflow == AlignOverflowKind.Default)
+            {
+                if (cbRtl)
+                {
+                    oL = Math.Min(oL, _ox[0] + ov.X);
+                }
+                else
+                {
+                    oR = Math.Max(oR, _ox[0] + ov.Right);
+                }
+            }
+
+            if (aOverflow == AlignOverflowKind.Default)
+            {
+                oB = Math.Max(oB, _oy[0] + ov.Bottom);
+            }
+        }
+
         if (_anModeX != 0)
         {
             double pos = _anModeX == 2 ? ((_anDefL + _anDefR) / 2) - (mw / 2) : imL + ((imR - imL - mw) * _anFracX);
-            pos = Limit(pos, mw, imL, imR, cb0x, cb0x + cb0w, jOverflow);
+            pos = Limit(pos, mw, imL, imR, oL, oR, jOverflow, scroller && cbRtl, scroller && !cbRtl, !cbRtl);
             x = pos + ml - px;
         }
 
         if (_anModeY != 0)
         {
             double pos = _anModeY == 2 ? ((_anDefT + _anDefB) / 2) - (mh / 2) : imT + ((imB - imT - mh) * _anFracY);
-            pos = Limit(pos, mh, imT, imB, cb0y, cb0y + cb0h, aOverflow);
+            pos = Limit(pos, mh, imT, imB, oT, oB, aOverflow, false, scroller, true);
             y = pos + mt - py;
         }
 
@@ -253,35 +278,54 @@ public sealed partial class BlockLayoutEngine
         _anImNegative = imR < imL || imB < imT;
     }
 
-    // CSS Box Alignment 3 §4.4: the default (unsafe with scroll-safety limits) alignment may overflow the alignment container, but a box
-    // that fits the original containing block is kept inside it; `safe` falls back to the start edge.
-    private static double Limit(double pos, double size, double imStart, double imEnd, double cbStart, double cbEnd, AlignOverflowKind kind)
+    // CSS Box Alignment 3 §4.4.1.2: an absolutely positioned box aligned inside its inset-modified containing block stays inside it when it fits;
+    // when it does not, it covers that block and may overflow it only within the overflow limit rect, the bounding rectangle of the block and the
+    // original containing block, opened to infinity where a scroll container could scroll to reach the box. A box too big for the limit rect is
+    // start-aligned in it. `unsafe` keeps the alignment as given.
+    private static double Limit(double pos, double size, double imStart, double imEnd, double cbStart, double cbEnd, AlignOverflowKind kind, bool loOpen, bool hiOpen, bool startIsLo)
     {
-        bool overflows = pos < imStart - 0.001 || pos + size > imEnd + 0.001;
-        if (!overflows)
-        {
-            return pos;
-        }
-
-        if (kind == AlignOverflowKind.Safe)
-        {
-            return imStart;
-        }
-
         if (kind == AlignOverflowKind.Unsafe)
         {
             return pos;
         }
 
-        double hi = cbEnd - size;
-        return hi >= cbStart ? Math.Min(Math.Max(pos, cbStart), hi) : pos;
+        const double eps = 0.001;
+        if (imEnd >= imStart && size <= imEnd - imStart + eps)
+        {
+            return Math.Min(Math.Max(pos, imStart), imEnd - size);
+        }
+
+        double lo = loOpen ? double.NegativeInfinity : Math.Min(imStart, cbStart);
+        double hi = hiOpen ? double.PositiveInfinity : Math.Max(imEnd, cbEnd);
+        if (imEnd >= imStart && size <= hi - lo + eps)
+        {
+            double minPos = Math.Max(lo, imEnd - size), maxPos = Math.Min(imStart, hi - size);
+            if (minPos <= maxPos)
+            {
+                return Math.Min(Math.Max(pos, minPos), maxPos);
+            }
+        }
+
+        return startIsLo && !double.IsInfinity(lo) ? lo : (!double.IsInfinity(hi) ? hi - size : pos);
     }
 
     // ---- the fallback loop (§6.5) ----
 
+    // The queue this resolution works through (see ResolveAbsolutesFrom): which entries are ready to be placed now.
+    private int _pendFrom;
+    private int _pendFirst = int.MinValue;
+    private bool _pendIcb = true;
+    private int _anEarlyDepth;
+
     private void ResolveOne(int e)
     {
+        if (_abs[e].Resolved)
+        {
+            return;
+        }
+
         int box = _abs[e].Box;
+        int cbBox = _abs[e].Cb >= 0 ? _out.BoxOf(_abs[e].Cb) : -1;
         Box c = _boxes.Make(box);
         AnchorStyle? an = c.Values.AnchorData;
         if (an is null || !an.UsesAnchors)
@@ -290,12 +334,45 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
+            ResolveEarlierBoxes(e, box);
             ResolveAnchored(e, c, an);
         }
 
+        _abs[e].Resolved = true;
         if ((uint)box < (uint)_anDone.Length)
         {
             _anDone[box] = _anGen;
+            _anCbBox[box] = cbBox;
+        }
+    }
+
+    // Anchor Positioning 1 §2.3: an anchor must be laid out before the box that uses it, so every queued positioned box that comes earlier
+    // in tree order (and could therefore hold the anchor, or be it) is placed first. The queue is in discovery order, which differs from
+    // tree order when a positioned box sits inside another one.
+    private void ResolveEarlierBoxes(int e, int box)
+    {
+        if (_anEarlyDepth >= 32)
+        {
+            return;
+        }
+
+        for (int o = _pendFrom; o < Math.Min(_absCount, 4096); o++)
+        {
+            AbsEntry other = _abs[o];
+            if (o == e || other.Resolved || other.Cb == int.MinValue || other.Box >= box)
+            {
+                continue;
+            }
+
+            if (!(other.Cb >= _pendFirst || (_pendIcb && other.Cb == -1)))
+            {
+                continue;
+            }
+
+            _anEarlyDepth++;
+            ResolveOne(o);
+            _anEarlyDepth--;
+            _abs[o].Cb = int.MinValue;
         }
     }
 

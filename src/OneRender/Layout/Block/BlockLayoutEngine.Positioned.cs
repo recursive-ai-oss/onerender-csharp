@@ -13,6 +13,7 @@ public sealed partial class BlockLayoutEngine
         public int Frag; // the placeholder fragment, created in tree order so paint order sees the box where it sits in the document
         public int Cb; // containing block fragment, -1 for the initial containing block
         public bool Fixed;
+        public bool Resolved; // placed early because a later box anchors to something inside it
         public bool ParentRtl;
         public double StaticStart; // parent-relative border-box coordinates of the hypothetical box's margin edges
         public double StaticEnd;
@@ -366,6 +367,9 @@ public sealed partial class BlockLayoutEngine
                 _token.ThrowIfCancellationRequested();
             }
 
+            _pendFrom = 0;
+            _pendFirst = int.MinValue;
+            _pendIcb = true;
             ResolveOne(e);
         }
 
@@ -391,7 +395,15 @@ public sealed partial class BlockLayoutEngine
         {
             if (_abs[e].Cb >= firstFragment || (includeIcb && _abs[e].Cb == -1))
             {
+                int sf = _pendFrom, sx = _pendFirst;
+                bool si = _pendIcb;
+                _pendFrom = from;
+                _pendFirst = firstFragment;
+                _pendIcb = includeIcb;
                 ResolveOne(e);
+                _pendFrom = sf;
+                _pendFirst = sx;
+                _pendIcb = si;
                 _abs[e].Cb = int.MinValue;
                 any = true;
             }
@@ -472,6 +484,8 @@ public sealed partial class BlockLayoutEngine
         }
 
         bool cbRtl = _boxes.Root.Values.Direction == DirectionKind.Rtl;
+        double gridPbX = 0, gridPbY = 0, gridPbW = 0, gridPbH = 0;
+        bool gridPb = false;
         if (a.Cb >= 0)
         {
             Rect cbb = _out.BorderBoxOf(a.Cb);
@@ -498,6 +512,8 @@ public sealed partial class BlockLayoutEngine
             if (a.HasGridArea)
             {
                 // Grid 2 §10.1: the containing block is the grid area; a missing line is the padding edge.
+                gridPb = true;
+                (gridPbX, gridPbY, gridPbW, gridPbH) = (cbx, cby, cbw, cbh);
                 double x0 = double.IsNaN(a.GridAreaL) ? 0 : a.GridAreaL, x1 = double.IsNaN(a.GridAreaR) ? cbw : a.GridAreaR;
                 double y0 = double.IsNaN(a.GridAreaT) ? 0 : a.GridAreaT, y1 = double.IsNaN(a.GridAreaB) ? cbh : a.GridAreaB;
                 cbx += x0;
@@ -535,10 +551,14 @@ public sealed partial class BlockLayoutEngine
 
         // CSS Anchor Positioning 1: the anchor functions, the position area and the alignment that goes with it are settled against the
         // containing block before any size is read.
-        double cb0x = cbx, cb0y = cby, cb0w = cbw, cb0h = cbh;
+        // The box a shifted alignment stays inside (Anchor Positioning 1 §4.1) is the containing block of the box, which for a grid child is the
+        // grid container's padding box rather than its grid area.
+        double cb0x = gridPb ? gridPbX : cbx, cb0y = gridPb ? gridPbY : cby, cb0w = gridPb ? gridPbW : cbw, cb0h = gridPb ? gridPbH : cbh;
         bool anchored = an is not null && cbFrame == FlowFrame.HorizontalTb && v.Frame == FlowFrame.HorizontalTb;
         if (anchored)
         {
+            _anCbFrag = a.Cb;
+            _anIsFixed = a.Fixed;
             AnchorBegin(a.Box, an!, tactics, ref anchoredCopy, ref cbx, ref cby, ref cbw, ref cbh, cbRtl);
         }
 
