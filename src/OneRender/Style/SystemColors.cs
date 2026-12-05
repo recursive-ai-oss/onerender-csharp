@@ -30,7 +30,7 @@ internal static class SystemColors
         Gray("FieldText", 0, 255);
         Gray("ButtonFace", 239, 107);
         Gray("ButtonText", 0, 255);
-        Gray("ButtonBorder", 0, 255);
+        Add("ButtonBorder", ColorValue.SystemButtonBorder(0, 0, 0), ColorValue.SystemButtonBorder(1, 1, 1));
         Same("GrayText", Rgb(128, 128, 128));
         Same("Highlight", Rgb(0, 65, 198, 0.8f));
         Same("HighlightText", Rgb(255, 255, 255));

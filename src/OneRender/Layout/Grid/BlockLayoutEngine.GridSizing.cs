@@ -22,6 +22,15 @@ public sealed partial class BlockLayoutEngine
                 break;
             }
 
+            for (int i = 0; i < L.Ctx[k].ItemCount; i++)
+            {
+                ref GItem bi = ref L.Item[L.Ctx[k].FirstItem + i];
+                bi.JB = bi.JL = false;
+                bi.ShimX = 0;
+            }
+
+            L.ColLeaves = 0;
+
             if (!L.Ctx[k].Sub0)
             {
                 double avail = _gridIntrinsicMode != 0 ? double.NaN : L.Ctx[k].CW;
@@ -38,6 +47,18 @@ public sealed partial class BlockLayoutEngine
             {
                 ResolveInline(L, cx.FirstItem + i);
             }
+
+            // Items of subgrids were placed before this grid knew its baseline shims: place those that take part again.
+            for (int i = 0; i < L.ColLeaves; i++)
+            {
+                int ii = L.SizeMap[i];
+                if (L.Item[ii].Ctx != k && (L.Item[ii].JB | L.Item[ii].JL))
+                {
+                    ResolveInline(L, ii);
+                }
+            }
+
+            PlaceBaselineGroupsAtEnd(L, k);
         }
     }
 
@@ -215,6 +236,11 @@ public sealed partial class BlockLayoutEngine
         {
             MeasureRowItems(L, k, leaves, n);
         }
+        else
+        {
+            MeasureColumnBaselines(L, k, leaves, n);
+            L.ColLeaves = leaves;
+        }
 
         int total = leaves + L.PlaceholderCount;
         if (L.Size.Length < total)
@@ -286,8 +312,9 @@ public sealed partial class BlockLayoutEngine
             it.A = al;
             it.AO = ao;
             it.Baseline = al == AlignKind.Baseline;
-            anyBaseline |= it.Baseline;
-            MeasureItem(L, L.SizeMap[i], it.Baseline);
+            it.LastB = al == AlignKind.LastBaseline && L.Ctx[k].LaneAxis < 0;
+            anyBaseline |= it.Baseline | it.LastB;
+            MeasureItem(L, L.SizeMap[i], it.Baseline, it.LastB);
         }
 
         if (!anyBaseline)
@@ -295,7 +322,16 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        // Box Alignment 3 §9.3: items that start in the same row and align on their first baseline share a group, and so do those that
+        // end in the same row and align on their last baseline. Each item is moved so the baselines of its group line up; the room that
+        // takes counts toward the row's size (Grid 2 §11.5).
         Array.Fill(L.GroupBase, double.NegativeInfinity, 0, tracks + 1);
+        if (L.GroupBaseLast.Length < tracks + 1)
+        {
+            L.GroupBaseLast = new double[L.GroupBase.Length];
+        }
+
+        Array.Fill(L.GroupBaseLast, double.NegativeInfinity, 0, tracks + 1);
         for (int i = 0; i < leaves; i++)
         {
             ref GItem it = ref L.Item[L.SizeMap[i]];
@@ -303,6 +339,10 @@ public sealed partial class BlockLayoutEngine
             {
                 double bl = it.ES1 + it.MT + (double.IsNaN(it.MeasBase) ? it.MeasH : it.MeasBase);
                 L.GroupBase[it.O1] = Math.Max(L.GroupBase[it.O1], bl);
+            }
+            else if (it.LastB && LastTrack(in it, tracks) is int lt and >= 0)
+            {
+                L.GroupBaseLast[lt] = Math.Max(L.GroupBaseLast[lt], LastBelow(in it));
             }
         }
 
@@ -313,6 +353,200 @@ public sealed partial class BlockLayoutEngine
             {
                 double bl = it.ES1 + it.MT + (double.IsNaN(it.MeasBase) ? it.MeasH : it.MeasBase);
                 it.Shim = double.IsFinite(L.GroupBase[it.O1] - bl) ? L.GroupBase[it.O1] - bl : 0;
+            }
+            else if (it.LastB && LastTrack(in it, tracks) is int lt and >= 0)
+            {
+                double d = L.GroupBaseLast[lt] - LastBelow(in it);
+                it.Shim = double.IsFinite(d) ? d : 0;
+            }
+        }
+    }
+
+    private static int LastTrack(in GItem it, int tracks)
+    {
+        int e = it.O1 + Math.Max(it.Span1, 1) - 1;
+        return it.O1 >= 0 && e < tracks ? e : -1;
+    }
+
+    /// <summary>The room an item needs below its last baseline, margin and subgrid edge included.</summary>
+    private static double LastBelow(in GItem it) =>
+        (double.IsNaN(it.MeasLastBase) ? 0 : it.MeasH - it.MeasLastBase) + it.MB + it.EE1;
+
+    /// <summary>
+    /// Finds the shims that line up items aligned on a baseline in the inline axis (Box Alignment 3 §9.2, §9.3). Items in the same
+    /// column share a group. A box in a block flow orthogonal to the grid's has a baseline running across the axis, and a parallel box has
+    /// none, so it takes its start (or end) margin edge as the baseline.
+    /// </summary>
+    private void MeasureColumnBaselines(GridLevel L, int k, int leaves, int tracks)
+    {
+        Box cbox = _boxes.Make(L.Ctx[k].Box);
+        bool any = false;
+        for (int i = 0; i < leaves; i++)
+        {
+            ref GItem it = ref L.Item[L.SizeMap[i]];
+            it.ShimX = 0;
+            it.JB = false;
+            it.JL = false;
+            if (L.Ctx[it.Ctx].LaneAxis == 1 || it.Child >= 0)
+            {
+                continue;
+            }
+
+            AlignKind j = SelfAlign(in _boxes.Make(it.Box).Values, in cbox.Values, true, out _);
+            it.JB = j == AlignKind.Baseline;
+            it.JL = j == AlignKind.LastBaseline;
+            any |= it.JB | it.JL;
+        }
+
+        if (!any)
+        {
+            return;
+        }
+
+        // Two groups per track: boxes whose blocks flow left to right and those whose blocks flow right to left share no baseline of
+        // the same preference (Box Alignment 3 §9.2). A parallel box counts as flowing with the grid's direction (§9.1).
+        int slots = 2 * (tracks + 1);
+        if (L.GroupBase.Length < slots)
+        {
+            L.GroupBase = new double[Math.Max(slots, L.GroupBase.Length * 2)];
+        }
+
+        if (L.GroupBaseLast.Length < slots)
+        {
+            L.GroupBaseLast = new double[L.GroupBase.Length];
+        }
+
+        Array.Fill(L.GroupBase, double.NegativeInfinity, 0, slots);
+        Array.Fill(L.GroupBaseLast, double.NegativeInfinity, 0, slots);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            for (int i = 0; i < leaves; i++)
+            {
+                ref GItem it = ref L.Item[L.SizeMap[i]];
+                if (!(it.JB | it.JL))
+                {
+                    continue;
+                }
+
+                int key = it.JB ? it.O0 : it.O0 + Math.Max(it.Span0, 1) - 1;
+                if (key < 0 || key >= tracks)
+                {
+                    it.JB = it.JL = false;
+                    continue;
+                }
+
+                double d = InlineBaselineOffset(L, L.SizeMap[i], ref it, out bool flowsRl);
+                key = key * 2 + (flowsRl ? 1 : 0);
+                it.GKey = key;
+                // The group is placed by the fallback alignment of its boxes, in physical terms (Box Alignment 3 §9.3): a box that flows
+                // against the grid's inline direction starts on the opposite side, so its first-baseline group goes to the end.
+                it.GEnd = it.JB ? flowsRl != RtlOf(L, ref it) : flowsRl == RtlOf(L, ref it);
+                double[] g = it.JB ? L.GroupBase : L.GroupBaseLast;
+                if (pass == 0)
+                {
+                    g[key] = Math.Max(g[key], d);
+                }
+                else
+                {
+                    it.ShimX = double.IsFinite(g[key] - d) ? g[key] - d : 0;
+                }
+            }
+        }
+    }
+
+    /// <summary>The distance from an item's start (first baseline) or end (last baseline) margin edge to its baseline in the inline axis.</summary>
+    private double InlineBaselineOffset(GridLevel L, int ii, ref GItem it, out bool flowsRl)
+    {
+        ref GCtx cx = ref L.Ctx[it.Ctx];
+        Box b = _boxes.Make(it.Box);
+        ref readonly ComputedValues v = ref b.Values;
+        double basis = double.IsNaN(cx.CW) ? 0 : cx.CW;
+        bool rtl = cx.Sub0 ? L.Ctx[cx.Owner0].Rtl : cx.Rtl;
+        double mL = MarginPx(v.MarginLeft, basis), mR = MarginPx(v.MarginRight, basis);
+        double mStart = (rtl ? mR : mL) + it.ES0, mEnd = (rtl ? mL : mR) + it.EE0;
+        flowsRl = rtl;
+        if (!v.IsFlowRoot || (v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
+        {
+            return it.JL ? mEnd : mStart;
+        }
+
+        flowsRl = v.OwnFrame != FlowFrame.VerticalLr;
+
+        // Orthogonal box: lay it out at the line length its rows give, and read where its first baseline falls across its width.
+        if (!FixedRowsOf(L, ii, out double lineLength))
+        {
+            lineLength = double.NaN;
+        }
+
+        double ph = FixedPadding(b.Index, in v);
+        MeasureFlowRoot(b, _out.Count == 0 ? default : _out.Root, in v, double.NaN, lineLength, ph, 0, double.NaN, double.NaN, out double fw, out _);
+        double bl = _measuredRootBaseline;
+        if (double.IsNaN(bl) || !double.IsFinite(fw))
+        {
+            return it.JL ? mEnd : mStart;
+        }
+
+        double borderW = Math.Max(0, fw) + ph;
+        double fromLeft = v.OwnFrame == FlowFrame.VerticalLr ? bl : borderW - bl;
+        double fromStart = rtl ? borderW - fromLeft : fromLeft;
+        return it.JL ? mEnd + borderW - fromStart : mStart + fromStart;
+    }
+
+    private static bool RtlOf(GridLevel L, ref GItem it)
+    {
+        ref GCtx cx = ref L.Ctx[it.Ctx];
+        return cx.Sub0 ? L.Ctx[cx.Owner0].Rtl : cx.Rtl;
+    }
+
+    /// <summary>Moves each inline-axis baseline group whose fallback alignment is the end of its track to the end (Box Alignment 3 §9.3).</summary>
+    private static void PlaceBaselineGroupsAtEnd(GridLevel L, int k)
+    {
+        ref GCtx cx = ref L.Ctx[k];
+        bool any = false;
+        for (int i = 0; i < cx.ItemCount && !any; i++)
+        {
+            ref GItem it = ref L.Item[cx.FirstItem + i];
+            any = (it.JB | it.JL) && it.GEnd;
+        }
+
+        if (!any)
+        {
+            return;
+        }
+
+        GridAxis ax = L.AxisOf(cx.Owner0, 0);
+        int slots = 2 * (ax.Count + 1);
+        if (L.GroupBase.Length < slots)
+        {
+            L.GroupBase = new double[Math.Max(slots, L.GroupBase.Length * 2)];
+        }
+
+        Array.Fill(L.GroupBase, double.NegativeInfinity, 0, slots);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            for (int i = 0; i < cx.ItemCount; i++)
+            {
+                ref GItem it = ref L.Item[cx.FirstItem + i];
+                if (!((it.JB | it.JL) && it.GEnd) || it.GKey < 0 || it.GKey >= slots)
+                {
+                    continue;
+                }
+
+                bool rtl = RtlOf(L, ref it);
+                double right = it.X + it.W + (rtl ? it.ML : it.MR) + it.EE0;
+                if (pass == 0)
+                {
+                    L.GroupBase[it.GKey] = Math.Max(L.GroupBase[it.GKey], right);
+                    continue;
+                }
+
+                int last = Math.Min(Math.Max(it.O0 + it.Span0, 1), ax.Count) - 1;
+                double areaEnd = ax.End[last];
+                double room = areaEnd - L.GroupBase[it.GKey];
+                if (room > 0 && !(it.JO == AlignOverflowKind.Safe && room < 0))
+                {
+                    it.X += room;
+                }
             }
         }
     }
@@ -442,6 +676,13 @@ public sealed partial class BlockLayoutEngine
             {
                 Array.Resize(ref L.Placeholder, L.Placeholder.Length * 2);
             }
+
+            if (L.PlaceholderCtx.Length < L.Placeholder.Length)
+            {
+                Array.Resize(ref L.PlaceholderCtx, L.Placeholder.Length);
+            }
+
+            L.PlaceholderCtx[L.PlaceholderCount] = c;
 
             double size = es + ee;
             L.Placeholder[L.PlaceholderCount++] = new SizeItem { Start = s, End = s + 1, MinContent = size, MaxContent = size, MinContribution = size };
@@ -734,7 +975,7 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        double extra = it.ES0 + it.EE0;
+        double extra = it.ES0 + it.EE0 + it.ShimX;
         // Percent margins and paddings count as zero while the column is unsized (the same simplification as for block children).
         double edges = FixedPadding(b.Index, in v) + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
         si.MinContent = minC + extra;
@@ -995,7 +1236,8 @@ public sealed partial class BlockLayoutEngine
         AlignKind j = SelfAlign(in v, in cbox.Values, true, out AlignOverflowKind jo);
         if (j == AlignKind.Baseline || j == AlignKind.LastBaseline)
         {
-            j = AlignKind.Start; // Box Alignment 3 §9.3: baseline alignment in the inline axis falls back to start.
+            // Box Alignment 3 §9.3: a baseline in the inline axis falls back to start (first) or end (last).
+            j = j == AlignKind.LastBaseline && cx.LaneAxis != 1 ? AlignKind.End : AlignKind.Start;
         }
 
         if (cx.LaneAxis == 1 && j == AlignKind.Normal)
@@ -1005,6 +1247,12 @@ public sealed partial class BlockLayoutEngine
 
         bool widthAuto = v.Width.Kind is LengthKind.Auto or LengthKind.Stretch || v.WidthIsIntrinsic;
         bool stretch = (isSubgridInline || IsStretchLike(j, it.Replaced) && widthAuto) && !msAuto && !meAuto;
+        if (_lanesFit && !isSubgridInline)
+        {
+            // Grid 3 §4.4: items are stacked at their fit-content size; stretching happens once the alignment containers are known.
+            stretch = false;
+        }
+
         double availContent = Math.Max(0, areaW - ms - me - ph);
         double borderW;
         if (it.Replaced)
@@ -1147,7 +1395,7 @@ public sealed partial class BlockLayoutEngine
                 shift = 0;
             }
 
-            offset = ms + shift;
+            offset = ms + shift + (it.JB ? it.ShimX : 0) - (it.JL ? it.ShimX : 0);
         }
 
         it.X = areaStart + offset;
@@ -1185,8 +1433,9 @@ public sealed partial class BlockLayoutEngine
     // ---- items: measuring ----
 
     /// <summary>Lays an item out at its inline size to learn its block size and baseline, then discards the fragments.</summary>
-    private void MeasureItem(GridLevel L, int ii, bool needBaseline)
+    private void MeasureItem(GridLevel L, int ii, bool needBaseline, bool needLast = false)
     {
+        needBaseline |= needLast;
         ref GItem it = ref L.Item[ii];
         Box b = _boxes.Make(it.Box);
         ref readonly ComputedValues v = ref b.Values;
@@ -1197,6 +1446,7 @@ public sealed partial class BlockLayoutEngine
         it.MT = mt;
         it.MB = mb;
         it.Shim = 0;
+        it.MeasLastBase = double.NaN;
         if (it.Child >= 0)
         {
             ref GCtx child = ref L.Ctx[it.Child];
@@ -1239,7 +1489,7 @@ public sealed partial class BlockLayoutEngine
         // convention) and the row length a percentage height resolves against (the grid sizes items a second time against another one).
         double memoX = 0.0009765625 + it.ML + (it.MR * 4194304.0) + (_gridIntrinsicMode * 1099511627776.0);
         double memoY = b.Index < _gridRowLength.Length ? _gridRowLength[b.Index] : double.NaN;
-        if (MemoLookup(b.Index, it.W, double.NaN, areaW, double.NaN, out double memoH, out double memoBase, memoX, memoY))
+        if (!needLast && MemoLookup(b.Index, it.W, double.NaN, areaW, double.NaN, out double memoH, out double memoBase, memoX, memoY))
         {
             it.MeasH = memoH;
             it.MeasBase = memoBase;
@@ -1269,6 +1519,11 @@ public sealed partial class BlockLayoutEngine
             Rect r = _out.BorderBoxOf(f.Index);
             it.MeasH = r.Height;
             it.MeasBase = _out.BaselineOf(f.Index);
+            if (needLast)
+            {
+                it.MeasLastBase = LastBaselineFromFragment(f, r.Height);
+            }
+
             MemoStore(b.Index, it.W, double.NaN, areaW, double.NaN, it.MeasH, it.MeasBase, memoX, memoY);
         }
 

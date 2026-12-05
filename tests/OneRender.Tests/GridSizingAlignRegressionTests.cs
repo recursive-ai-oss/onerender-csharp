@@ -102,4 +102,50 @@ public class GridSizingAlignRegressionTests
         var m = Lay("<div style='display:grid;grid-template:50px 50px/50px 50px;position:relative;width:100px'><div style='position:absolute;grid-area:2/2/2/2;top:0;left:0;right:0;bottom:0'></div></div>");
         Assert.Equal(50, m["0/1/0/0"].Width, 6);
     }
+
+    // CSS Sizing 4 §4.2: a flex item's `height: stretch` fills the container's definite height, and a ratio carries it to the width.
+    [Fact]
+    public void FlexItemWithStretchedHeightTakesItsWidthFromTheRatio()
+    {
+        var m = Lay("<div style='display:flex;height:200px;width:200px'><canvas width=100 height=100 style='height:stretch;align-self:start'></canvas></div>");
+        Assert.Equal(200, m["0/1/0/0"].Height, 6);
+        Assert.Equal(200, m["0/1/0/0"].Width, 6);
+    }
+
+    // CSS Sizing 4 §4.2 and CSS Tables 3: `width: stretch` is a definite width, so a fixed-layout table ignores its cells' content.
+    [Fact]
+    public void FixedLayoutTableWithStretchWidthIgnoresCellContent()
+    {
+        var m = Lay("<div style='width:100px'><div style='display:table;table-layout:fixed;width:stretch'><div style='display:table-cell;width:100px'><div style='width:200px;height:10px'></div></div></div></div>");
+        Assert.Equal(100, m["0/1/0/0"].Width, 6);
+    }
+
+    // CSS2 §9.5: the border box of a block formatting context root stays clear of a float's margin box, but its own margin may overlap it.
+    [Fact]
+    public void FlowRootMarginMayOverlapAnAdjacentFloat()
+    {
+        var m = Lay("<div style='width:300px'><div style='float:left;width:100px;height:50px'></div><div style='display:flow-root;margin-left:10px;width:stretch;height:20px'></div></div>");
+        Assert.Equal(100, m["0/1/0/1"].X, 6);
+        Assert.Equal(200, m["0/1/0/1"].Width, 6);
+    }
+
+    // Box Alignment 3 §9.1, §9.2: boxes with no baseline in the inline axis take their start margin edge as it, so those in one column line up.
+    [Fact]
+    public void ParallelBoxesWithJustifyBaselineAlignAtTheirBorderEdges()
+    {
+        var m = Lay("<div style='display:grid;justify-items:baseline;width:200px;justify-content:start'><div style='width:50px;height:10px;margin-left:0'></div><div style='width:50px;height:10px;margin-left:10px'></div></div>");
+        Assert.Equal(m["0/1/0/0"].X, m["0/1/0/1"].X, 6);
+        Assert.Equal(10, m["0/1/0/0"].X, 6);
+    }
+
+    // Grid 2 §11.5: items that end in the same row and align on their last baseline share a group, and the shim counts toward the row.
+    [Fact]
+    public void LastBaselineItemsShareTheirBaselineInARow()
+    {
+        var m = Lay("<div style='display:grid;grid-template-columns:50px 50px;font:10px/1 Ahem'><div style='align-self:last baseline'>x<br>x</div><div style='align-self:last baseline;font-size:20px'>x<br>x</div></div>");
+        // The text is twice as big in the second item, so its last baseline lies twice as far above its bottom edge. Aligning the two
+        // baselines therefore leaves the first item's bottom edge above the second's by the first item's distance, a few pixels.
+        double gap = (m["0/1/0/1"].Y + m["0/1/0/1"].Height) - (m["0/1/0/0"].Y + m["0/1/0/0"].Height);
+        Assert.InRange(gap, 0.5, 4);
+    }
 }

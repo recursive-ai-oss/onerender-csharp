@@ -674,7 +674,7 @@ internal sealed partial class InlineWorker
     /// Hands an absolutely positioned box in the content to the block layout. Its static position (CSS2 §10.3.7, §10.6.4) is where the
     /// box would have been as an inline-level box: at the inline position reached on the line, at the top of the line box.
     /// </summary>
-    private void QueueAbs(in InlineLayoutRequest request, int elem, double x, double lineTop, int containingFrag, bool inkBefore = false, bool inLeftToRightRun = false)
+    private void QueueAbs(in InlineLayoutRequest request, int elem, double x, double lineTop, int containingFrag, bool inkBefore = false, bool inLeftToRightRun = false, double dx = 0, double dy = 0)
     {
         Box b = _boxes.Make(_el[elem].Box);
         double end = request.ContentLeft + _availW;
@@ -684,7 +684,7 @@ internal sealed partial class InlineWorker
             // Nothing but out-of-flow boxes before it on the line: the box sits at the container's start edge, not after the floats.
             // A box that was block-level (CSS2 §9.7: its hypothetical box is a block) starts at the start edge whatever precedes it:
             // the text before it forms its own line and the block begins on the next one (§10.3.7).
-            _host!.QueueAbsolute(b, containingFrag, request.ContentLeft, end, inkBefore && !b.Values.DisplayWasInlineLevel ? lineTop + _lineH : lineTop);
+            _host!.QueueAbsolute(b, containingFrag, request.ContentLeft + dx, end + dx, (inkBefore && !b.Values.DisplayWasInlineLevel ? lineTop + _lineH : lineTop) + dy);
             return;
         }
 
@@ -692,11 +692,11 @@ internal sealed partial class InlineWorker
         {
             // In a right-to-left container, a box inside a left-to-right run of the line (Latin text, say) sits left to right: its left edge is
             // at the point reached on the line, as the surrounding text's would be.
-            _host!.QueueAbsolute(b, containingFrag, x, end, lineTop, true);
+            _host!.QueueAbsolute(b, containingFrag, x + dx, end + dx, lineTop + dy, true);
             return;
         }
 
-        _host!.QueueAbsolute(b, containingFrag, rtl ? request.ContentLeft : x, rtl ? x : end, lineTop);
+        _host!.QueueAbsolute(b, containingFrag, (rtl ? request.ContentLeft : x) + dx, (rtl ? x : end) + dx, lineTop + dy);
     }
 
     private void PlaceDeferredFloats(in InlineLayoutRequest request, IExclusionSpace ex, double lineBottom)
