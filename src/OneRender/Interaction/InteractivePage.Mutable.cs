@@ -373,6 +373,29 @@ public sealed partial class InteractivePage
         }
     }
 
+    // FlatChildrenChanged is a superset: it also names the plain parents of inserted and removed nodes. A batch whose only entries are such
+    // nodes (an insert and its removal) changes nothing the page shows. Hosts and slots do change what the flat tree holds, so they count.
+    private static bool OnlyOrdinaryFlatChildren(DocumentChanges c, WorkingSnapshot to)
+    {
+        if (c.IsApproximate || c.FlatChildrenChanged.Count == 0 || c.Inserted.Count + c.Removed.Count + c.Moved.Count + c.Attributes.Count + c.Classes.Count
+            + c.InlineStyles.Count + c.Text.Count + c.ChildListChanged.Count + c.SlotsChanged.Count + c.ShadowRootsAttached.Count
+            + c.AdoptedStyleSheetsChanged.Count + c.CustomElementsChanged.Count > 0)
+        {
+            return false;
+        }
+
+        foreach (MutableNode m in c.FlatChildrenChanged)
+        {
+            Node n = to.ToNode(m);
+            if (n.IsNull || n.IsShadowHost || n.IsSlot || n.IsShadowRoot)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private InputOutcome FlushMutationCore(CancellationToken ct)
     {
         MutableDocument md = _mutable!;
@@ -385,7 +408,7 @@ public sealed partial class InteractivePage
         }
 
         DocumentChanges changes = md.ChangesSince(from);
-        if (changes.IsEmpty)
+        if (changes.IsEmpty || OnlyOrdinaryFlatChildren(changes, to))
         {
             _seenVersion = to.Version;
             // Edits that cancelled out (an insert and its removal): the page shows the same document, so nothing is restyled or laid out.
