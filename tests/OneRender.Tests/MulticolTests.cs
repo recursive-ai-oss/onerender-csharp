@@ -605,7 +605,7 @@ public class MulticolTests
         // Multicol 2 section 4.2: four boxes with a column break after each fill two rows of two columns; balancing the last row does
         // not take the break that began it a second time.
         string items = Block("a", 1, "break-after:column") + Block("b", 1, "break-after:column") + Block("c", 1, "break-after:column") + Block("d", 1, "break-after:column");
-        Lay l = Run("<div id=m style='columns:2;column-height:25px;column-wrap:wrap;column-gap:0;width:100px'>" + items + "</div>");
+        Lay l = Run("<div id=m style='columns:2;column-height:25px;column-wrap:wrap;gap:0;width:100px'>" + items + "</div>");
         Assert.Equal(50, l["m"].Height, 2);
         Assert.Equal(0, l["c"].X, 2);
         Assert.Equal(50, l["d"].X, 2);
