@@ -694,18 +694,25 @@ internal sealed partial class StyleComputer
             _r.Display = _r.Display.Blockified();
         }
 
-        // CSS Overflow 3 §3.1: visible and clip cannot be combined with a scrolling value on the other axis.
+        // CSS Overflow 4 §3.1: visible cannot be combined with a scrolling value on the other axis and computes to auto.
+        // clip stays clip: the box is then a single-axis scroll container whose clip axis never scrolls.
         bool xScroll = _r.OverflowX is not (OverflowKind.Visible or OverflowKind.Clip);
         bool yScroll = _r.OverflowY is not (OverflowKind.Visible or OverflowKind.Clip);
         if (xScroll != yScroll)
         {
             if (xScroll)
             {
-                _r.OverflowY = _r.OverflowY == OverflowKind.Visible ? OverflowKind.Auto : OverflowKind.Hidden;
+                if (_r.OverflowY == OverflowKind.Visible)
+                {
+                    _r.OverflowY = OverflowKind.Auto;
+                }
             }
             else
             {
-                _r.OverflowX = _r.OverflowX == OverflowKind.Visible ? OverflowKind.Auto : OverflowKind.Hidden;
+                if (_r.OverflowX == OverflowKind.Visible)
+                {
+                    _r.OverflowX = OverflowKind.Auto;
+                }
             }
         }
     }
