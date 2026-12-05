@@ -1,6 +1,7 @@
 using System;
 using OneRender.Layout;
 using OneRender.Style;
+using OneRender.Tests.Support;
 using OneRender.Tree;
 using Xunit;
 
