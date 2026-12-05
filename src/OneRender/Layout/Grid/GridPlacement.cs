@@ -606,7 +606,7 @@ internal sealed class GridPlacer
         return Math.Max(-(m - k), -GridTrackList.MaxTracks);
     }
 
-    private static int EndForSpan(int start, GridLine span, int explicitCount, GridNameIndex names)
+    internal static int EndForSpan(int start, GridLine span, int explicitCount, GridNameIndex names)
     {
         int n = Math.Max(1, span.Number);
         if (span.Name is null)
@@ -637,7 +637,7 @@ internal sealed class GridPlacer
         return Math.Max(explicitCount, start) + n;
     }
 
-    private static int StartForSpan(int end, GridLine span, int explicitCount, GridNameIndex names)
+    internal static int StartForSpan(int end, GridLine span, int explicitCount, GridNameIndex names)
     {
         _ = explicitCount;
         int n = Math.Max(1, span.Number);
