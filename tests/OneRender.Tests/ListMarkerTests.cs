@@ -141,4 +141,23 @@ public class ListMarkerTests
         Assert.StartsWith("\u00ab", fr);
         Assert.Equal("<|a|>", Texts("<q style='quotes:\"<\" \">\"'>a</q>"));
     }
+
+    [Fact]
+    public void ABlockAfterAnInsideMarkerStartsANewLineBelowIt()
+    {
+        // CSS Lists 3 section 3.1: an inside marker is an inline box at the start of the item, so a block child cannot share its line.
+        InteractivePage p = Ix.Page("<ol style='margin:0;padding:0'><li id=i style='list-style-position:inside;font-size:20px;line-height:20px'><div id=d>x</div></ol>", 400, 300, "");
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        double markerY = double.NaN, textY = double.NaN;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Kind == ItemKind.GlyphRun)
+            {
+                if (double.IsNaN(markerY)) { markerY = list[i].RootBounds.Y; } else { textY = list[i].RootBounds.Y; }
+            }
+        }
+
+        Assert.True(textY >= markerY + 19, "marker y " + markerY + ", text y " + textY);
+    }
 }
