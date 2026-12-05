@@ -103,6 +103,15 @@ internal struct PlanRecord
 
     /// <summary>The container balances its columns (<c>column-fill: balance</c>); absolutely positioned content then adds no columns.</summary>
     public bool Balanced;
+
+    /// <summary>Columns beyond <see cref="PerRow"/> make further rows below (Multicol 2 <c>column-wrap</c>).</summary>
+    public bool Wrap;
+
+    /// <summary>Columns in one row when <see cref="Wrap"/> is set.</summary>
+    public int PerRow;
+
+    /// <summary>The gap between rows of columns when <see cref="Wrap"/> is set.</summary>
+    public double RowGap;
 }
 
 /// <summary>

@@ -31,8 +31,22 @@ internal sealed partial class StyleComputer
             case PropertyId.OffsetAnchor:
             case PropertyId.OffsetRotate:
                 return ApplyOffset(id, v);
+            case PropertyId.ColumnHeight:
+            case PropertyId.ColumnWrap:
+                return ApplyFragmentation(id, v);
             case PropertyId.TouchAction:
                 return ParseTouchAction(v);
+            case PropertyId.OverflowAnchor: // appended after the gap and text-extension properties, so it must be matched before their range
+            {
+                if (!Word(v, OverflowAnchorWords, out int oa))
+                {
+                    return false;
+                }
+
+                _r.OverflowAnchor = (OverflowAnchorKind)oa;
+                return true;
+            }
+
             case >= PropertyId.FlowTolerance:
                 return ApplyGaps(id, v);
             case PropertyId.PointerEvents:
@@ -316,6 +330,7 @@ internal sealed partial class StyleComputer
 
     private static readonly string[] ContentVisibilityWords = ["visible", "auto", "hidden"];
 
+    private static readonly string[] OverflowAnchorWords = ["auto", "none"];
     private static readonly string[] ScrollBehaviorWords = ["auto", "smooth"];
     private static readonly string[] ScrollSnapStopWords = ["normal", "always"];
     private static readonly string[] ScrollSnapAxisWords = ["none", "x", "y", "block", "inline", "both"];
@@ -779,6 +794,7 @@ internal sealed partial class StyleComputer
             case PropertyId.ContentVisibility: d.ContentVisibility = s.ContentVisibility; break;
             case PropertyId.ScrollBehavior: d.ScrollBehavior = s.ScrollBehavior; break;
             case PropertyId.TouchAction: d.TouchAction = s.TouchAction; break;
+            case PropertyId.OverflowAnchor: d.OverflowAnchor = s.OverflowAnchor; break;
             case PropertyId.ScrollSnapType: d.ScrollSnapType = s.ScrollSnapType; d.ScrollSnapStrictness = s.ScrollSnapStrictness; break;
             case PropertyId.ScrollSnapAlign: d.ScrollSnapAlignBlock = s.ScrollSnapAlignBlock; d.ScrollSnapAlignInline = s.ScrollSnapAlignInline; break;
             case PropertyId.ScrollSnapStop: d.ScrollSnapStop = s.ScrollSnapStop; break;

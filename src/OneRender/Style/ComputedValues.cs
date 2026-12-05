@@ -402,6 +402,8 @@ public partial struct ComputedValues
 
     /// <summary><c>touch-action</c>; not inherited. The gestures the element itself allows; the effective set of a touch is the intersection up the ancestors to the scroller.</summary>
     public TouchActionKinds TouchAction { get; internal set; }
+    /// <summary><c>overflow-anchor</c> (CSS Scroll Anchoring 1 §3); not inherited.</summary>
+    public OverflowAnchorKind OverflowAnchor { get; internal set; }
 
     /// <summary><c>scroll-behavior</c>; not inherited.</summary>
     public ScrollBehaviorKind ScrollBehavior { get; internal set; }
@@ -975,6 +977,12 @@ public partial struct ComputedValues
 
     /// <summary><c>column-width</c>: <c>auto</c> or a length in px.</summary>
     public Length ColumnWidth { get; internal set; }
+
+    /// <summary><c>column-height</c> (Multicol 2 §4.2): <c>auto</c> or a length in px.</summary>
+    public Length ColumnHeight { get; internal set; }
+
+    /// <summary><c>column-wrap</c> (Multicol 2 §4.4).</summary>
+    public ColumnWrapKind ColumnWrap { get; internal set; }
 
     /// <summary><c>column-fill</c>.</summary>
     public ColumnFillKind ColumnFill { get; internal set; }
