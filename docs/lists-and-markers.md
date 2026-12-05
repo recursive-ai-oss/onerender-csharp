@@ -24,7 +24,7 @@ The style of the first line is chosen at layout: the container and every inline 
 
 ## `quotes: auto`
 
-The marks come from a table of languages keyed by the `lang` of the quote's parent element (the language's primary subtag, then the full tag); an unknown language gets the English marks. `quotes` pairs may be separated by white space.
+The marks come from a table of languages (the Unicode CLDR quotation marks) keyed by the `lang` of the quote's parent element, compared without case; the longest tag prefix found wins (`fr-CA`, then `fr`), and an unknown or empty language gets the root marks. `quotes` pairs may be separated by white space.
 
 ## Kerning across inline boxes
 
