@@ -357,9 +357,17 @@ public sealed partial class Painter
             // decoration still reaches the block's text (Text Decoration 3 section 2: every in-flow child of the decorating box).
             if (b.Kind == BoxKind.Container && !b.IsAtomicInline && b.Values.Floating == FloatKind.None && b.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))
             {
-                Box a = b.Parent;
-                for (int up = 0; !a.IsNull && a.Kind == BoxKind.Inline && up < 256 && n < MaxDecorators; up++, a = a.Parent)
+                // Walk the styled parents: the inline elements the block sits in, whose pieces are in sibling anonymous blocks.
+                StyledNode boxParent = b.Parent.IsNull ? default : b.Parent.Node;
+                StyledNode sn = b.Node.IsNull ? default : b.Node.Parent;
+                for (int up = 0; !sn.IsNull && (boxParent.IsNull || sn.Index != boxParent.Index) && up < 256 && n < MaxDecorators; up++, sn = sn.Parent)
                 {
+                    Box a = _boxes.PrincipalBox(sn);
+                    if (a.IsNull || a.Kind != BoxKind.Inline)
+                    {
+                        break;
+                    }
+
                     if (a.Values.TextDecorationLine != TextDecorationLines.None)
                     {
                         _decoratorBoxes[n] = a.Index;

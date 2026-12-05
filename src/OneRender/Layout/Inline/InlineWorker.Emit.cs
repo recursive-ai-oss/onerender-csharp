@@ -820,7 +820,7 @@ internal sealed partial class InlineWorker
                         // CSS Overflow 3 section 2.2: what an inline-block overflows (text of a zero-width box, say) is scrollable overflow of its container too.
                         Rect aov = af.ScrollableOverflow;
                         ref readonly ComputedValues atv = ref _boxes.Make(el.Box).Values;
-                        if (atv.OverflowX == OverflowKind.Visible && atv.OverflowY == OverflowKind.Visible && !atv.HasPaintContainment && _boxes.Make(el.Box).Kind == BoxKind.Container
+                        if (atv.OverflowX == OverflowKind.Visible && atv.OverflowY == OverflowKind.Visible && !atv.HasPaintContainment && _boxes.Make(el.Box).Kind == BoxKind.Container && (_boxes.Make(el.Box).Flags & BoxTraits.CombinedText) == 0
                             && (aov.X < 0 || aov.Y < 0 || aov.X + aov.Width > bb.Width || aov.Y + aov.Height > bb.Height))
                         {
                             AddOverflow(ax + aov.X, ay + aov.Y, aov.Width, aov.Height);

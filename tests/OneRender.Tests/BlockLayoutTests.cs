@@ -391,6 +391,15 @@ public class BlockLayoutTests
         Assert.Equal(86, marker.BorderBox.X);
     }
 
+    [Fact]
+    public void AFloatsOverflowCountsTowardsItsScrollContainer()
+    {
+        // CSS Overflow 3 section 2.2: the scrollable overflow of a float is part of its container's.
+        Lay l = Run("<div id=m style='width:300px;height:50px;overflow:auto'><div style='float:left;width:50px'><div style='width:400px;height:5px'></div></div></div>");
+        Fragment m = l.F.FragmentOf(l.P.Boxes.PrincipalBox(l.P.Styled.FindBySource(l.P.Document.GetElementById("m").Index)));
+        Assert.True(m.ScrollableOverflow.Width >= 400, m.ScrollableOverflow.Width.ToString());
+    }
+
     // ---- dumps are stable and deterministic ----
 
     [Fact]
