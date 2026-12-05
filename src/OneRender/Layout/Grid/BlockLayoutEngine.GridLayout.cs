@@ -821,7 +821,8 @@ public sealed partial class BlockLayoutEngine
                     max = _lanesExtent;
                     lc.CW = 0;
                     LanesLayout(L, -1, b);
-                    min = _lanesWidest;
+                    // Grid 3 section 5: under a min-content constraint the stacking range is stacked from the items' min-content sizes.
+                    min = _lanesExtent;
                 }
                 finally
                 {
