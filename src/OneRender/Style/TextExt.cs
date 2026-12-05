@@ -27,6 +27,9 @@ internal struct TextExt
     /// <summary><c>reading-order</c> (CSS Display 4 section 5.1): the ordinal group of an item of a reading flow container; 0 initially.</summary>
     public int ReadingOrder;
 
+    /// <summary><c>text-decoration-skip-ink</c> (Text Decoration 4 section 3.2): 0 auto, 1 none, 2 all.</summary>
+    public byte SkipInk;
+
     /// <summary>The initial values.</summary>
     public static TextExt Initial => new() { InsetStart = Length.Zero, InsetEnd = Length.Zero };
 
@@ -36,10 +39,11 @@ internal struct TextExt
         TextExt t = Initial;
         t.WordSpaceTransform = parent.WordSpaceTransform;
         t.TransformFlags = parent.TransformFlags;
+        t.SkipInk = parent.SkipInk;
         return t;
     }
 
-    public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags
+    public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags && SkipInk == o.SkipInk
         && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder;
 
     public readonly void Add(ref HashCode h)
@@ -48,6 +52,7 @@ internal struct TextExt
         h.Add(InsetEnd);
         h.Add(WordSpaceTransform);
         h.Add(TransformFlags);
+        h.Add(SkipInk);
         h.Add(ReadingFlow);
         h.Add(ReadingOrder);
     }
@@ -59,6 +64,7 @@ internal struct TextExt
         {
             case PropertyId.TextDecorationInset: d.InsetStart = s.InsetStart; d.InsetEnd = s.InsetEnd; break;
             case PropertyId.WordSpaceTransform: d.WordSpaceTransform = s.WordSpaceTransform; break;
+            case PropertyId.TextDecorationSkipInk: d.SkipInk = s.SkipInk; break;
             case PropertyId.ReadingFlow: d.ReadingFlow = s.ReadingFlow; break;
             case PropertyId.ReadingOrder: d.ReadingOrder = s.ReadingOrder; break;
         }
@@ -109,6 +115,8 @@ internal struct TextExt
                 return k == 0 ? "none" : (k == 1 ? "space" : "ideographic-space") + ap;
             }
 
+            case PropertyId.TextDecorationSkipInk:
+                return SkipInkWords[Math.Min(v.Ext.SkipInk, (byte)2)];
             case PropertyId.ReadingFlow:
                 return ReadingFlowWords[Math.Min(v.Ext.ReadingFlow, (byte)(ReadingFlowWords.Length - 1))];
             case PropertyId.ReadingOrder:
@@ -117,6 +125,8 @@ internal struct TextExt
                 return null;
         }
     }
+
+    internal static readonly string[] SkipInkWords = ["auto", "none", "all"];
 
     /// <summary>The keywords of <c>reading-flow</c>, indexed by <see cref="ReadingFlowKind"/>.</summary>
     internal static readonly string[] ReadingFlowWords = ["normal", "source-order", "flex-visual", "flex-flow", "grid-rows", "grid-columns", "grid-order"];

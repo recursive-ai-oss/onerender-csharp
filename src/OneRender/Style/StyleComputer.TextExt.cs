@@ -14,6 +14,17 @@ internal sealed partial class StyleComputer
                 return ParseWordSpaceTransform(v);
             case PropertyId.BaselineShift:
                 return ParseBaselineShift(v);
+            case PropertyId.TextDecorationSkipInk:
+            {
+                if (!Word(v, TextExt.SkipInkWords, out int si))
+                {
+                    return false;
+                }
+
+                _r.Ext.SkipInk = (byte)si;
+                return true;
+            }
+
             case PropertyId.ReadingFlow:
             {
                 if (!Word(v, TextExt.ReadingFlowWords, out int rf))
