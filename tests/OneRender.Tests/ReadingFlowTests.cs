@@ -127,4 +127,13 @@ public class ReadingFlowTests
     {
         Assert.Equal(["p", "x", "b", "a", "y"], Order(Grid + "<button id=x></button><div class=g><button id=a style='order:2'></button><button id=b style='order:1'></button></div><button id=y></button><button id=p tabindex=1></button>"));
     }
+
+    [Fact]
+    public void AScrollerWithAScrollMarkerGroupIsFocusableAndComesFirst()
+    {
+        // CSS Overflow 5 section 3.2, and the carousel reading-flow case: the scroller, then its items in grid order.
+        Assert.Equal(["s", "c", "a", "b"], Order("<style>#s{width:120px;height:100px;overflow-x:auto;scroll-marker-group:before;display:grid;grid-auto-flow:column;reading-flow:grid-order}</style>"
+            + "<div id=s><div id=a tabindex=0 style='order:2'></div><div id=b tabindex=0 style='order:3'></div><div id=c tabindex=0 style='order:1'></div></div>"));
+        Assert.Equal(["a"], Order("<div style='width:50px;height:50px;overflow:auto'><div id=a tabindex=0></div></div>"));
+    }
 }

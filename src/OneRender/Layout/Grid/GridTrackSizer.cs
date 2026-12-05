@@ -446,6 +446,11 @@ internal sealed class GridTrackSizer
                 double cur = ax.Limit[t];
                 bool wasInf = double.IsPositiveInfinity(cur);
                 ax.Limit[t] = wasInf ? ax.Base[t] + inc : cur + inc;
+                if (ax.MaxKind[t] == TrackKind.FitContent)
+                {
+                    // A fit-content() growth limit never passes its argument, or the base size when that is already larger.
+                    ax.Limit[t] = Math.Min(ax.Limit[t], Math.Max(ax.FitPx[t], ax.Base[t]));
+                }
                 if (wasInf && phase == Phase.IntrinsicMaximums)
                 {
                     _infGrow[t] = true;
@@ -458,13 +463,19 @@ internal sealed class GridTrackSizer
         }
     }
 
-    private static bool Affected(GridAxis ax, int t, Phase phase, int mode) => phase switch
+    /// <summary>
+    /// Whether fit-content() tracks take part in the max-content maximums step for the item being distributed: its growth limits grow only
+    /// when no spanned track has a max-content or auto maximum to take the space instead (the reference rendering of Grid 2 §11.5.1).
+    /// </summary>
+    private bool _fitOk = true;
+
+    private bool Affected(GridAxis ax, int t, Phase phase, int mode) => phase switch
     {
         Phase.IntrinsicMinimums => IsIntrinsicMin(ax.MinKind[t]),
         Phase.ContentMinimums => ax.MinKind[t] is TrackKind.MinContent or TrackKind.MaxContent,
         Phase.MaxContentMinimums => mode == 3 ? ax.MinKind[t] == TrackKind.MaxContent : ax.MinKind[t] is TrackKind.Auto or TrackKind.MaxContent,
         Phase.IntrinsicMaximums => IsIntrinsicMax(ax.MaxKind[t]),
-        _ => ax.MaxKind[t] is TrackKind.MaxContent or TrackKind.Auto or TrackKind.FitContent,
+        _ => ax.MaxKind[t] is TrackKind.MaxContent or TrackKind.Auto || (ax.MaxKind[t] == TrackKind.FitContent && _fitOk),
     };
 
     /// <summary>Distributes one item's contribution over the tracks it spans (§12.5.1). Returns whether anything was planned.</summary>
@@ -472,6 +483,16 @@ internal sealed class GridTrackSizer
     {
         bool limits = phase is Phase.IntrinsicMaximums or Phase.MaxContentMaximums;
         int s = it.Start, e = it.End;
+        _fitOk = true;
+        for (int t = s; t < e; t++)
+        {
+            if (ax.MaxKind[t] is TrackKind.MaxContent or TrackKind.Auto)
+            {
+                _fitOk = false;
+                break;
+            }
+        }
+
         double sum = ax.GapsBetween(s, e);
         int affectedCount = 0;
         for (int t = s; t < e; t++)
@@ -521,7 +542,7 @@ internal sealed class GridTrackSizer
             {
                 for (int t = s; t < e; t++)
                 {
-                    if (!ax.Collapsed[t] && Affected(ax, t, phase, mode))
+                    if (!ax.Collapsed[t] && Affected(ax, t, phase, mode) && !AtFitLimit(ax, t, phase, limits))
                     {
                         count++;
                     }
@@ -533,7 +554,7 @@ internal sealed class GridTrackSizer
                 double each = space / count;
                 for (int t = s; t < e; t++)
                 {
-                    if (strict ? BeyondTarget(ax, t, phase, mode, strict: true) : !ax.Collapsed[t] && Affected(ax, t, phase, mode))
+                    if (strict ? BeyondTarget(ax, t, phase, mode, strict: true) : !ax.Collapsed[t] && Affected(ax, t, phase, mode) && !AtFitLimit(ax, t, phase, limits))
                     {
                         _inc[t] += each;
                     }
@@ -554,6 +575,10 @@ internal sealed class GridTrackSizer
 
         return anyPlanned;
     }
+
+    /// <summary>A growth limit that has reached its fit-content() limit takes no more of a spanning item's space (Grid 2 §11.5.1: the limit is clamped by the argument).</summary>
+    private bool AtFitLimit(GridAxis ax, int t, Phase phase, bool limits) =>
+        limits && ax.MaxKind[t] == TrackKind.FitContent && Size(ax, t, phase) >= ax.FitPx[t] - 1e-9;
 
     private bool BeyondTarget(GridAxis ax, int t, Phase phase, int mode, bool strict)
     {

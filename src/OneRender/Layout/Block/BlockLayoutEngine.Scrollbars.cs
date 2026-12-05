@@ -174,4 +174,38 @@ public sealed partial class BlockLayoutEngine
             : t.OvR > t.W - border.Right - t.GutR + 0.001);
         SetBars(t.Box, ScrollbarBits.Desired(v.OverflowX, v.OverflowY, ScrollbarBits.Thickness(in v), exceedsY, exceedsX));
     }
+
+    // Overflow 3 §2.2: an absolutely positioned descendant is placed after its containing block has closed, so the bars the box wants are
+    // judged again once that overflow is added; the layout passes repeat when they change.
+    private void ObserveScrollbarsAfterAbsolutes(int frag)
+    {
+        if (!_sbOn || _trialNesting > 0)
+        {
+            return;
+        }
+
+        int boxIndex = _out.BoxOf(frag);
+        if (boxIndex < 0)
+        {
+            return;
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(boxIndex).Values;
+        if (!ScrollbarBits.Applies(in v) || boxIndex == _vpSource || v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible)
+        {
+            return;
+        }
+
+        Insets border = _out.BorderOf(frag);
+        Rect bb = _out.BorderBoxOf(frag);
+        Rect ov = _out.OverflowOf(frag);
+        ScrollbarBits.GuttersOf(_boxes, boxIndex, in v, out double gl, out double gr, out double gb);
+        bool rtl = v.Direction == DirectionKind.Rtl;
+        ScrollbarBits.Gutters(in v, 0, out double stableL, out double stableR, out _);
+        bool fitsWithoutBars = ov.Bottom <= bb.Height - border.Bottom + 0.001
+            && (rtl ? ov.X >= border.Left + stableL - 0.001 : ov.Right <= bb.Width - border.Right - stableR + 0.001);
+        bool exceedsY = !fitsWithoutBars && ov.Bottom > bb.Height - border.Bottom - gb + 0.001;
+        bool exceedsX = !fitsWithoutBars && (rtl ? ov.X < border.Left + gl - 0.001 : ov.Right > bb.Width - border.Right - gr + 0.001);
+        SetBars(boxIndex, ScrollbarBits.Desired(v.OverflowX, v.OverflowY, ScrollbarBits.Thickness(in v), exceedsY, exceedsX));
+    }
 }
