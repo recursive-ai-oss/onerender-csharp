@@ -331,6 +331,7 @@ public sealed partial class BlockLayoutEngine
         double minCross = row ? hMin : wMin, maxCross = row ? hMax : wMax;
         bool minAuto = row ? iv.MinWidth.Kind == LengthKind.Auto : iv.MinHeight.Kind == LengthKind.Auto;
         it.MainSpec = mainS;
+        it.RatioMain = double.NaN;
         it.CrossStyle = crossS;
         it.MinC = double.IsNaN(minCross) ? 0 : minCross;
         it.MaxC = double.IsNaN(maxCross) ? double.PositiveInfinity : maxCross;
@@ -383,6 +384,7 @@ public sealed partial class BlockLayoutEngine
             ratioMain = Math.Max(0, borderBox ? mb2 - it.PBMain : mb2);
         }
 
+        it.RatioMain = ratioMain;
         bool needBaseTrial = false;
         double baseSize;
         if (!double.IsNaN(basis))
@@ -503,7 +505,9 @@ public sealed partial class BlockLayoutEngine
                 if ((it.Flags & NeedMinTrial) != 0)
                 {
                     double spec = double.IsNaN(it.MainSpec) ? double.PositiveInfinity : it.MainSpec;
-                    it.MinM = Math.Min(Math.Min(spec, content), it.MaxM);
+                    // With a preferred ratio and a definite cross size the content size suggestion also holds the size the ratio gives.
+                    double suggestion = double.IsNaN(it.RatioMain) ? content : Math.Max(content, it.RatioMain);
+                    it.MinM = Math.Min(Math.Min(spec, suggestion), it.MaxM);
                 }
             }
 

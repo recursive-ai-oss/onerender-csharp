@@ -309,12 +309,155 @@ internal sealed partial class InlineWorker
                     break;
             }
         }
+
+        ComputeTails(0);
+        ApplyOutsideMarkers();
     }
 
-    private void BuildText(in Elem raw)
+    // CSS Lists 3 section 3.1: an outside marker sits before the start of the list item's first line, so its box takes no room there:
+    // the start edge gets a negative width that cancels the marker's own content and end edge.
+    private void ApplyOutsideMarkers()
     {
-        ref readonly ComputedValues v = ref V(raw.Box);
-        EF baseFlags = EF.None;
+        for (int i = 0; i < _elN; i++)
+        {
+            if (_el[i].Kind != EK.Open || !_el[i].OutMarker)
+            {
+                continue;
+            }
+
+            // The marker sits against the list item's start edge, not at the indented start of its first line (CSS Lists 3 section 3.1), so
+            // the indent is taken back before the marker and given again after it.
+            double indent = IndentFor(in _container.Values, true, true, Edge(_container.Values.TextIndent, _layout ? _availW : 0));
+            double sum = 0;
+            for (int j = i + 1; j < _elN; j++)
+            {
+                ref Elem e = ref _el[j];
+                if (e.Kind == EK.Text && _shaped[j] is { } st)
+                {
+                    sum += TextWidth(j, 0, st.Clusters.Length, out _);
+                }
+                else if (e.Kind == EK.Tab)
+                {
+                    sum += TabAdvance(in e, sum); // stops count from the marker's own start
+                }
+                else if (e.Kind is EK.Open or EK.Close or EK.Atomic)
+                {
+                    sum += e.W;
+                    if (e.Kind == EK.Close && e.Box == _el[i].Box)
+                    {
+                        e.W += indent;
+                        break;
+                    }
+                }
+            }
+
+            _el[i].W = -sum - indent;
+        }
+    }
+
+    // The nearest box, from the text's own up to the line's container, that is raised or lowered by vertical-align; text on a different
+    // baseline shift is shaped apart (CSS Text 3 section 4.4).
+    private int AlignKey(int box)
+    {
+        int container = _container.Index;
+        for (int guard = 0; box >= 0 && box != container && guard < 256; guard++)
+        {
+            Box b = _boxes.Make(box);
+            if (b.Values.VerticalAlign != VerticalAlignKind.Baseline || b.Values.VerticalAlignOffset.Value != 0)
+            {
+                return box;
+            }
+
+            box = b.Parent.Index;
+        }
+
+        return -1;
+    }
+
+    private static bool SameShaping(in ComputedValues a, in ComputedValues b) =>
+        a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.ObliqueAngle == b.ObliqueAngle && a.FontStretch == b.FontStretch
+        && a.FontOpticalSizingNone == b.FontOpticalSizingNone && a.FontSynthesisOff == b.FontSynthesisOff && a.FontKerningNone == b.FontKerningNone && Equals(a.FontVariationSettings, b.FontVariationSettings)
+        && (ReferenceEquals(a.FontFamily, b.FontFamily) || (a.FontFamily is not null && a.FontFamily.Equals(b.FontFamily)));
+
+    // CSS Text 3 section 4.4 / CSS Fonts 4 section 6.4: text in adjacent inline boxes that use the same font is shaped as one run, so a
+    // kerning pair across the boundary (the T and o of <b>T</b>omato) still applies. Each box is shaped on its own here; the pair's kerning
+    // is the width of the two characters shaped together minus shaped apart, added to the first box's last advance. Only where no break
+    // can fall between the two.
+    private void ComputeTails(int from)
+    {
+        Span<char> pair = stackalloc char[40];
+        for (int i = Math.Max(0, from); i < _elN; i++)
+        {
+            _el[i].Tail = 0;
+        }
+
+        int prev = -1;
+        double between = 0; // margin, border and padding between the two texts: shaping is broken there (CSS Text 3 section 4.4)
+        for (int i = Math.Max(0, from); i < _elN; i++)
+        {
+            ref Elem e = ref _el[i];
+            if (e.Kind is EK.Open or EK.Close)
+            {
+                between += Math.Abs(e.W) + Math.Abs(e.Outer);
+                continue;
+            }
+
+            if (e.Kind == EK.Text && e.Len > 0 && !e.Leader)
+            {
+                if (prev >= 0)
+                {
+                    ref Elem p = ref _el[prev];
+                    if (between == 0 && p.Start + p.Len == e.Start && _opp[e.Start] == OppNone && e.Box != p.Box && ((p.Flags ^ e.Flags) & EF.Rtl) == 0)
+                    {
+                        ref readonly ComputedValues pv = ref V(p.Box);
+                        ref readonly ComputedValues ev = ref V(e.Box);
+                        if (SameShaping(in pv, in ev) && AlignKey(e.Box) == AlignKey(p.Box))
+                        {
+                            int a = e.Start - 1;
+                            while (a > p.Start && _gs[a] == 0)
+                            {
+                                a--;
+                            }
+
+                            int b = e.Start + 1;
+                            while (b < e.Start + e.Len && _gs[b] == 0)
+                            {
+                                b++;
+                            }
+
+                            int la = e.Start - a, lb = b - e.Start;
+                            if (la + lb <= pair.Length)
+                            {
+                                _t.AsSpan(a, la).CopyTo(pair);
+                                _t.AsSpan(e.Start, lb).CopyTo(pair[la..]);
+                                bool rtl = (e.Flags & EF.Rtl) != 0;
+                                double joined = _fonts.Shape(pair[..(la + lb)], in pv, rtl).Width;
+                                double apart = _fonts.Shape(_t.AsSpan(a, la), in pv, rtl).Width + _fonts.Shape(_t.AsSpan(e.Start, lb), in pv, rtl).Width;
+                                double d = joined - apart;
+                                if (Math.Abs(d) > 1e-4 && Math.Abs(d) < pv.FontSize)
+                                {
+                                    p.Tail = d;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                prev = i;
+                between = 0;
+            }
+            else
+            {
+                prev = -1;
+                between = 0;
+            }
+        }
+    }
+
+    // The flags and spacing of the text of one box, which come from its style.
+    private static void TextStyleFlags(in ComputedValues v, out EF baseFlags, out double ls, out double ws)
+    {
+        baseFlags = EF.None;
         if (v.TextWrapMode == TextWrapModeKind.Wrap)
         {
             baseFlags |= EF.Wrap;
@@ -331,8 +474,8 @@ internal sealed partial class InlineWorker
             }
         }
 
-        double ls = v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : 0;
-        double ws = 0;
+        ls = v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : 0;
+        ws = 0;
         if (v.WordSpacing.Kind == LengthKind.Px)
         {
             ws = v.WordSpacing.Value;
@@ -342,7 +485,12 @@ internal sealed partial class InlineWorker
             ws = v.WordSpacing.Value / 100;
             baseFlags |= EF.WsPercent;
         }
+    }
 
+    private void BuildText(in Elem raw)
+    {
+        ref readonly ComputedValues v = ref V(raw.Box);
+        TextStyleFlags(in v, out EF baseFlags, out double ls, out double ws);
         int pos = raw.Start;
         int end = raw.Start + raw.Len;
         while (pos < end)

@@ -67,6 +67,7 @@ internal sealed class GeneratedContent
         public string Name;
         public int Value;
         public int Depth;
+        public bool Reversed; // a reversed(name) counter: its default increment is -1 (CSS Lists 3 section 4.4.2)
     }
 
     private ReferenceTable _refs = new();
@@ -80,11 +81,19 @@ internal sealed class GeneratedContent
     private Counter[] _stack = new Counter[16];
     private int _n;
     private int _quoteDepth;
+    private string _quotes = "auto"; // the quotes property of the box being evaluated
+    private string _quoteLang = string.Empty; // the language `quotes: auto` takes its marks from
 
     /// <summary>Creates an evaluator; <see cref="Configure"/> readies it for a build.</summary>
     public GeneratedContent()
     {
     }
+
+    /// <summary>Set by the front end when the markup needs the list-item counter (see <see cref="MentionsInMarkup"/>).</summary>
+    public bool ForceCounters { get; set; }
+
+    /// <summary>Whether counters are being tracked for this build.</summary>
+    public bool CountersOn => _counters;
 
     /// <summary>Whether the document has leaders to place (the layout then needs the leader mark).</summary>
     public bool UsesLeaders { get; private set; }
@@ -124,6 +133,58 @@ internal sealed class GeneratedContent
 
         string name = t[8..^1].Trim();
         return name.Length is > 0 and <= 256 && name.IndexOfAny([' ', ',', '(', ')']) < 0 ? name : null;
+    }
+
+    /// <summary>
+    /// Whether the markup itself drives the list-item counter in a way plain numbering cannot: a reversed list, an item with a <c>value</c>
+    /// attribute, or a style attribute that sets counters (style attributes are not in the sheet text).
+    /// </summary>
+    public static bool MentionsInMarkup(Document doc)
+    {
+        Node root = doc.DocumentElement;
+        if (root.IsNull)
+        {
+            return false;
+        }
+
+        Node n = root;
+        int budget = MaxScanNodes;
+        while (!n.IsNull && budget-- > 0)
+        {
+            if (n.Kind == NodeKind.Element && n.HasAttributes)
+            {
+                string tag = n.LocalName;
+                bool isOl = tag == "ol", isLi = tag == "li";
+                foreach (Attr a in n.Attributes)
+                {
+                    string an = a.LocalName;
+                    if ((isOl && an == "reversed") || (isLi && an == "value") || (an == "style" && a.Value.Contains("counter", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            // Pre-order walk with parent links, so no stack is needed.
+            Node next = n.FirstChild;
+            while (next.IsNull)
+            {
+                if (n.Index == root.Index)
+                {
+                    return false;
+                }
+
+                next = n.NextSibling;
+                if (next.IsNull)
+                {
+                    n = n.Parent;
+                }
+            }
+
+            n = next;
+        }
+
+        return false;
     }
 
     /// <summary>Whether the author sheets mention a feature that needs work on every element (counters, string-set, targets).</summary>
@@ -171,7 +232,7 @@ internal sealed class GeneratedContent
         _refs = refs;
         _styles = styles;
         _scanBudget = MaxScanNodes;
-        _counters = counters || targets;
+        _counters = counters || targets || ForceCounters;
         _strings = strings;
         _targets = targets;
         _n = 0;
@@ -190,21 +251,47 @@ internal sealed class GeneratedContent
         if (_counters)
         {
             string? reset = Declared(cs, "counter-reset");
+            string? inc = Declared(cs, "counter-increment");
+            string? set = Declared(cs, "counter-set");
+            if (!pseudo)
+            {
+                ImplicitListItemCounter(cs, owner, depth, reset, inc, set);
+            }
+
+            if (!pseudo && reset is not null && reset.Equals("list-item", StringComparison.OrdinalIgnoreCase) && owner.LocalName == "ol" && cs.GetValue("counter-reset")?.Source?.Origin == StyleOrigin.UserAgent)
+            {
+                // The user agent's own reset of a list: the start and reversed attributes of an ol refine it (HTML Standard section 4.4.5).
+                string? st0 = owner.GetAttribute("start");
+                bool hasStart0 = st0 is not null && int.TryParse(st0.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int sv0);
+                int start0 = hasStart0 ? Math.Clamp(int.Parse(st0!.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture), -1_000_000, 1_000_000) : 0;
+                if (owner.HasAttribute("reversed"))
+                {
+                    reset = hasStart0 ? "reversed(list-item) " + (start0 + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) : "reversed(list-item)";
+                }
+                else if (hasStart0)
+                {
+                    reset = "list-item " + (start0 - 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+            }
+
             if (reset is not null)
             {
                 ForEachCounter(reset, 0, depth, 0, owner);
             }
 
-            string? inc = Declared(cs, "counter-increment");
             if (inc is not null)
             {
                 ForEachCounter(inc, 1, depth, 1, owner);
             }
 
-            string? set = Declared(cs, "counter-set");
             if (set is not null)
             {
                 ForEachCounter(set, 0, depth, 2, owner);
+            }
+
+            if (!pseudo)
+            {
+                ImplicitValueSet(cs, owner, depth, set);
             }
         }
 
@@ -222,6 +309,59 @@ internal sealed class GeneratedContent
             }
         }
     }
+
+    // CSS Lists 3 section 4.4: ol, ul and menu reset the list-item counter and every list item increments it, unless the author's own
+    // counter-reset, counter-increment or counter-set names it. The start attribute of an ol and the value attribute of an li set it (HTML
+    // Standard rendering section 15.3.8).
+    private void ImplicitListItemCounter(ComputedStyle cs, Node owner, int depth, string? reset, string? inc, string? set)
+    {
+        string tag = owner.LocalName;
+        if ((tag is "ol" or "ul" or "menu") && !NamesListItem(reset))
+        {
+            string? start = tag == "ol" ? owner.GetAttribute("start") : null;
+            bool hasStart = start is not null && int.TryParse(start.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int s0);
+            int sv = hasStart ? Math.Clamp(int.Parse(start!.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture), -1_000_000, 1_000_000) : 0;
+            if (tag == "ol" && owner.HasAttribute("reversed"))
+            {
+                // HTML Standard section 4.4.5: a reversed list counts down from its start attribute, else from its number of items.
+                ForEachCounter(hasStart ? "reversed(list-item) " + (sv + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) : "reversed(list-item)", 0, depth, 0, owner);
+            }
+            else
+            {
+                int first = hasStart ? sv - 1 : 0;
+                ForEachCounter("list-item " + first.ToString(System.Globalization.CultureInfo.InvariantCulture), 0, depth, 0, owner);
+            }
+        }
+
+        if (!IsListItem(cs))
+        {
+            return;
+        }
+
+        if (!HasValueAttribute(tag, owner, out _) && !NamesListItem(inc) && !NamesListItem(set))
+        {
+            ForEachCounter("list-item", 1, depth, 1, owner);
+        }
+    }
+
+    private static bool HasValueAttribute(string tag, Node owner, out int v)
+    {
+        v = 0;
+        string? value = tag == "li" ? owner.GetAttribute("value") : null;
+        return value is not null && int.TryParse(value.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out v);
+    }
+
+    // The value attribute of an li sets the list-item counter after the element's own counter-increment (CSS Lists 3 section 4.4.1 orders
+    // reset, increment, set; HTML Standard rendering section 15.3.8).
+    private void ImplicitValueSet(ComputedStyle cs, Node owner, int depth, string? set)
+    {
+        if (IsListItem(cs) && HasValueAttribute(owner.LocalName, owner, out int v) && !NamesListItem(set))
+        {
+            ForEachCounter("list-item " + Math.Clamp(v, -1_000_000, 1_000_000).ToString(System.Globalization.CultureInfo.InvariantCulture), 0, depth, 2, owner);
+        }
+    }
+
+    private static bool NamesListItem(string? list) => list is not null && list.Contains("list-item", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>An element at nesting depth <paramref name="depth"/> has ended: the counters its children created go out of scope.</summary>
     public void Exit(int depth)
@@ -283,7 +423,7 @@ internal sealed class GeneratedContent
             switch (mode)
             {
                 case 0:
-                    Push(name, value, depth, replaceSibling: true);
+                    Push(name, value, depth, replaceSibling: true, reversed);
                     break;
                 case 1:
                 {
@@ -296,6 +436,11 @@ internal sealed class GeneratedContent
 
                     if (k >= 0)
                     {
+                        if (!given && _stack[k].Reversed)
+                        {
+                            value = -value;
+                        }
+
                         _stack[k].Value = (int)Math.Clamp((long)_stack[k].Value + value, int.MinValue, int.MaxValue);
                     }
 
@@ -334,11 +479,17 @@ internal sealed class GeneratedContent
 
         long num = 0, lastNonZero = 0;
         var stack = new Stack<Node>();
+        bool listOwner = owner.LocalName is "ol" or "ul" or "menu";
         for (Node sib = owner; !sib.IsNull && _scanBudget > 0; sib = sib.NextSibling)
         {
             if (sib.Kind != NodeKind.Element)
             {
                 continue;
+            }
+
+            if (listOwner && sib.Index != owner.Index)
+            {
+                break; // the items of a list are its own; the siblings after a list belong to the list around it
             }
 
             stack.Push(sib);
@@ -366,6 +517,11 @@ internal sealed class GeneratedContent
                 }
 
                 string? st = Declared(cs, "counter-set");
+                if (name == "list-item" && !NamesListItem(st) && IsListItem(cs) && HasValueAttribute(e.LocalName, e, out int attrValue))
+                {
+                    st = "list-item " + attrValue.ToString(System.Globalization.CultureInfo.InvariantCulture); // the value attribute sets the counter
+                }
+
                 int inc = 0;
                 bool incremented = false;
                 string? incText = Declared(cs, "counter-increment");
@@ -393,7 +549,7 @@ internal sealed class GeneratedContent
 
                 if (st is not null && MentionsCounter(st, name, 0, out int setValue))
                 {
-                    return Finish(num + setValue, lastNonZero, false);
+                    return Finish(num + setValue, lastNonZero, inc == 0); // a setter that does not count itself stands in for one more item
                 }
 
                 // Children are pushed in reverse so they come out in tree order.
@@ -479,7 +635,7 @@ internal sealed class GeneratedContent
 
     // CSS Lists 3 §4.4.1: instantiating a counter replaces one of the same name made by this element or an earlier sibling, which is
     // the innermost counter of that name when it was made at this depth.
-    private void Push(string name, int value, int depth, bool replaceSibling)
+    private void Push(string name, int value, int depth, bool replaceSibling, bool reversed = false)
     {
         if (replaceSibling)
         {
@@ -487,6 +643,7 @@ internal sealed class GeneratedContent
             if (k >= 0 && _stack[k].Depth == depth)
             {
                 _stack[k].Value = value;
+                _stack[k].Reversed = reversed;
                 return;
             }
         }
@@ -501,7 +658,7 @@ internal sealed class GeneratedContent
             Array.Resize(ref _stack, _n * 2);
         }
 
-        _stack[_n++] = new Counter { Name = name, Value = value, Depth = depth };
+        _stack[_n++] = new Counter { Name = name, Value = value, Depth = depth, Reversed = reversed };
     }
 
     private void RecordTarget(Node element)
@@ -604,8 +761,11 @@ internal sealed class GeneratedContent
     /// <param name="raw">The value as written.</param>
     /// <param name="owner">The element that owns the generated box (its attributes are read by <c>attr()</c>).</param>
     /// <param name="forStringSet">True when evaluating a <c>string-set</c> value, where <c>content()</c> reads the element's own text.</param>
-    public string Evaluate(string raw, Node owner, bool forStringSet = false)
+    /// <param name="quotes">The box's computed <c>quotes</c>: <c>auto</c>, <c>none</c> or the strings joined by U+0001.</param>
+    public string Evaluate(string raw, Node owner, bool forStringSet = false, string quotes = "auto")
     {
+        _quotes = quotes;
+        _quoteLang = quotes == "auto" ? LanguageOfContext(owner) : string.Empty;
         if (!_parsed.TryGetValue(raw, out ContentList? cv))
         {
             cv = ContentList.Parse(raw);
@@ -629,6 +789,65 @@ internal sealed class GeneratedContent
         }
 
         return _sb.ToString();
+    }
+
+    // The marks of a quote come from the language of the element the quote sits in, so a quote with its own lang inside another quote
+    // still uses the surrounding language's pair for its level (css-content quotes-030).
+    private static string LanguageOfContext(Node owner)
+    {
+        for (Node n = owner.IsNull ? owner : owner.Parent; !n.IsNull && n.IsElement; n = n.Parent)
+        {
+            string? lang = n.GetAttribute("lang");
+            if (lang is not null)
+            {
+                return lang;
+            }
+        }
+
+        return string.Empty;
+    }
+
+    // CSS Generated Content 3 section 3.1: the pair for the nesting level, the last pair for deeper levels; none gives no mark.
+    private void AppendQuote(int depth, bool close)
+    {
+        if (_quotes == "none")
+        {
+            return;
+        }
+
+        if (_quotes == "auto")
+        {
+            _sb.Append(QuoteMarks.Get(_quoteLang, depth, close));
+            return;
+        }
+
+        ReadOnlySpan<char> all = _quotes;
+        int pairs = 1;
+        foreach (char c in all)
+        {
+            if (c == '\u0001')
+            {
+                pairs++;
+            }
+        }
+
+        int pair = Math.Min(depth, pairs / 2 - 1);
+        int want = pair * 2 + (close ? 1 : 0);
+        int index = 0, start = 0;
+        for (int i = 0; i <= all.Length; i++)
+        {
+            if (i == all.Length || all[i] == '\u0001')
+            {
+                if (index == want)
+                {
+                    _sb.Append(all.Slice(start, i - start));
+                    return;
+                }
+
+                index++;
+                start = i + 1;
+            }
+        }
     }
 
     private void AppendItem(in GeneratedItem it, Node owner)
@@ -682,15 +901,19 @@ internal sealed class GeneratedContent
                 {
                     _sb.Append(av);
                 }
+                else
+                {
+                    _sb.Append(it.B);
+                }
 
                 break;
             case GeneratedItemKind.OpenQuote:
-                _sb.Append(_quoteDepth % 2 == 0 ? '\u201C' : '\u2018');
+                AppendQuote(_quoteDepth, close: false);
                 _quoteDepth++;
                 break;
             case GeneratedItemKind.CloseQuote:
                 _quoteDepth = Math.Max(0, _quoteDepth - 1);
-                _sb.Append(_quoteDepth % 2 == 0 ? '\u201D' : '\u2019');
+                AppendQuote(_quoteDepth, close: true);
                 break;
             case GeneratedItemKind.NoOpenQuote:
                 _quoteDepth++;

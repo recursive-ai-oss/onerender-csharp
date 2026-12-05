@@ -63,7 +63,7 @@ internal sealed partial class InlineWorker
 
     private void InitBoxMetrics(int b, bool isRoot)
     {
-        Box bx = _boxes.Make(b);
+        Box bx = _boxes.Make(isRoot && _flOn ? _flRoot : b);
         ref readonly ComputedValues v = ref bx.Values;
         FontBox(in v, bx.Style, out double a, out double d, out double gap, out double xh);
         double l = LineHeightOf(in v, a, d, gap);
@@ -107,7 +107,7 @@ internal sealed partial class InlineWorker
         m.Parent = parent;
         ref BM p = ref _bm[parent];
         AlignShift(in v, l, m.A, m.D, m.HL, m.HB, ref p, out m.Mode, out m.Shift);
-        m.Excl = m.Mode != 0 || p.Excl;
+        m.Excl = m.Mode != 0 || p.Excl || (bx.Flags & BoxTraits.OutsideRichMarker) != 0;
         m.Abs = p.Abs + m.Shift;
     }
 
@@ -358,9 +358,26 @@ internal sealed partial class InlineWorker
             }
         }
 
+        // Quirks §3.4: in quirks and limited-quirks mode a block has no strut, so a line whose root box holds no text of its own is as
+        // tall as what the other boxes on it need.
+        bool noStrut = _quirks;
+        for (int i = 0; noStrut && i < _pn; i++)
+        {
+            ref Piece q = ref _pc[i];
+            if (q.Owner == root && q.Kind is PK.Text or PK.Tab or PK.Hyphen or PK.Br or PK.Leader)
+            {
+                noStrut = false;
+            }
+        }
+
         for (int i = 0; i < _tn; i++)
         {
             ref BM m = ref _bm[_touched[i]];
+            if (noStrut && _touched[i] == root)
+            {
+                continue;
+            }
+
             if (m.Mode != 0)
             {
                 tallAligned = Math.Max(tallAligned, m.A + m.D + m.HL + m.HB);
@@ -606,6 +623,12 @@ internal sealed partial class InlineWorker
         _lineY = request.ContentTop + y;
         _lineH = lineH;
         AddOverflow(0, 0, lineW, lineH);
+        if (_flOn && _boxes.FirstLineBackgroundOf(root) is int bgBox and >= 0 && x > x0)
+        {
+            // CSS2 section 5.12.1: the background of ::first-line covers the content area of the line's text.
+            _out.AddBox(line, _boxes.Make(bgBox), new Rect(x0, rb - _bm[root].A, x - x0, _bm[root].A + _bm[root].D));
+        }
+
         AddOverflow(x0, 0, x - x0, lineH); // text that runs past the line end
         int cur = -1;
         Fragment curFrag = line;
@@ -895,7 +918,8 @@ internal sealed partial class InlineWorker
                 _gc[j] = srcOff;
             }
 
-            cx += cl.Advance + ex;
+            // Kerning with the text of the next inline box narrows or widens the box after the glyph, which stays at the box's start edge.
+            cx += cl.Advance + ex + (el.Tail != 0 && !hyphen && cl.TextStart + cl.TextLength >= el.Len ? el.Tail : 0);
             pen += cl.Advance;
         }
 

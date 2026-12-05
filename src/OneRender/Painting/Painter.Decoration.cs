@@ -235,7 +235,7 @@ public sealed partial class Painter
             var none = new BorderSide(0f, BorderStyle.None, color);
             var line = new BorderSide(w, style, color);
             ItemId id = Id2(f, 17, i);
-            if (r.Axis == 0)
+            if ((r.Axis == 0) != r.Turned)
             {
                 RectF rect = SnapRect(_absX[f] + r.Cross - (w / 2), _absY[f] + r.Start, w, r.End - r.Start);
                 _list.DrawBorder(id, rect, default, none, line, none, none);

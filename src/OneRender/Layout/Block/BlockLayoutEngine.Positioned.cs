@@ -72,6 +72,7 @@ public sealed partial class BlockLayoutEngine
         ViewportOverflow.Resolve(boxes, out _, out _, out _vpSource);
         _icbW = input.AvailableWidth;
         _icbH = input.AvailableHeight;
+        _quirks = boxes.Styled.SourceDocument?.Mode == RecursiveAI.OneHtml.QuirksMode.Quirks;
     }
 
     private Fragment NewFragment(int preCreated, in Frame parent, Box c, Rect borderBox)
@@ -585,7 +586,7 @@ public sealed partial class BlockLayoutEngine
                 minW = Math.Max(minW, Math.Min(tMin, explicitMax));
                 maxW = Math.Min(maxW, Math.Max(tMax, explicitMin));
                 bool stretchedW = !double.IsNaN(left) && !double.IsNaN(right);
-                if (!stretchedW)
+                if (!stretchedW || !double.IsNaN(ratioW))
                 {
                     if (!double.IsNaN(ratioW))
                     {
@@ -620,6 +621,7 @@ public sealed partial class BlockLayoutEngine
 
         // Vertical: the height can come from the box, from an aspect ratio, from the insets, or from its content.
         double sizeH = replacedH, minH = 0, maxH = double.PositiveInfinity;
+        bool heightFromRatio = false;
         if (!replaced)
         {
             // CSS Position 3 §5.3: a stretch size is the containing block less the insets and margins that are given.
@@ -631,6 +633,9 @@ public sealed partial class BlockLayoutEngine
             }
 
             sizeH = !double.IsNaN(specH) ? specH : (!double.IsNaN(ratioH) ? ratioH : double.NaN);
+            // CSS Sizing 4 §5.2: the content-based minimum size of a box with a preferred aspect ratio holds its height up, so the
+            // layout finds the height itself from the ratio and its content instead of being forced to the ratio's.
+            heightFromRatio = double.IsNaN(specH) && !double.IsNaN(ratioH) && v.MinHeight.Kind == LengthKind.Auto && !v.IsScrollContainer && v.Height.Kind == LengthKind.Auto;
         }
 
         // Grid 2 §10.2: with auto insets the static position rectangle of a box with a grid placement is its grid area.
@@ -658,7 +663,7 @@ public sealed partial class BlockLayoutEngine
             _absW = usedW + ph;
             _absMl = ml;
             _absMr = mr;
-            _absH = usedH;
+            _absH = heightFromRatio ? double.NaN : usedH;
         }
         else if (v.Width.Kind == LengthKind.Stretch || v.Height.Kind == LengthKind.Stretch)
         {

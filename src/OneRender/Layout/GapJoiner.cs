@@ -76,10 +76,12 @@ internal sealed class GapJoiner
         /// Joins the gap segments added since <c>Reset</c> into gap decoration segments by the break rule (CSS Gaps 1 §3.1.3), keeps the visible
         /// runs, applies the insets (§3.3) and appends the records. Coordinates are along the gap; <paramref name="flip"/> mirrors them inside <paramref name="flipBase"/> for right-to-left rows.
         /// </summary>
-        public void Emit(FragmentTree tree, int axis, int gapIndex, int gapCount, double cross, RuleBreakKind brk, in RuleInsets ins, bool flip, double flipBase)
+        public void Emit(FragmentTree tree, int axis, int gapIndex, int gapCount, double cross, RuleBreakKind brk, in RuleInsets ins, bool flip, double flipBase, double gapSize = 0, bool mergeOverlaps = false)
         {
             GapJoiner g = this;
             int n = g.N;
+            GapRuleRecord pending = default;
+            bool havePending = false;
             if (n == 0)
             {
                 return;
@@ -161,11 +163,31 @@ internal sealed class GapJoiner
                         Gap = gapIndex,
                         Count = gapCount,
                         Cross = (float)cross,
+                        Size = (float)gapSize,
                         Start = (float)p0,
                         End = (float)p1,
                     };
-                    tree.AddGapRule(in rec);
+                    // In a flex container the segments that overlap (overlap-join extends both into the junction) are one decoration, so a translucent colour is painted once.
+                    if (mergeOverlaps && havePending && rec.Start < pending.End - 1e-3f && pending.Start < rec.End - 1e-3f)
+                    {
+                        pending.Start = Math.Min(pending.Start, rec.Start);
+                        pending.End = Math.Max(pending.End, rec.End);
+                        continue;
+                    }
+
+                    if (havePending)
+                    {
+                        tree.AddGapRule(in pending);
+                    }
+
+                    pending = rec;
+                    havePending = true;
                 }
+            }
+
+            if (havePending)
+            {
+                tree.AddGapRule(in pending);
             }
         }
 }
