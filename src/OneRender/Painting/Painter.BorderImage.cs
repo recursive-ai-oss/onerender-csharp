@@ -10,9 +10,9 @@ public sealed partial class Painter
     {
         BorderImageSpec bi = v.BorderImage;
         ImageSpec image = bi.Source;
-        if (image.Kind == ImageSourceKind.Filter)
+        if (image.Kind is ImageSourceKind.Filter or ImageSourceKind.CrossFade)
         {
-            return false; // a filter() image as border-image-source is not painted
+            return false; // a filter() or cross-fade() image as border-image-source is not painted
         }
 
         ImageInfo info = default;

@@ -198,8 +198,15 @@ public sealed partial class BlockLayoutEngine
             for (int i = 0; i < leaves; i++)
             {
                 ref GItem it = ref L.Item[_laneLeaf[i]];
-                it.Baseline = false;
-                MeasureItem(L, _laneLeaf[i], false);
+                Box ib = _boxes.Make(it.Box);
+                AlignKind al = SelfAlign(in ib.Values, in _boxes.Make(L.Ctx[it.Ctx].Box).Values, false, out AlignOverflowKind ao);
+                it.A = al;
+                it.AO = ao;
+                it.Baseline = al == AlignKind.Baseline;
+                it.LastB = al == AlignKind.LastBaseline;
+                it.BEdge = 0;
+                it.Opp = OppositeBlockFlow(ib.Values.Frame, ib.Values.OwnFrame);
+                MeasureItem(L, _laneLeaf[i], it.Baseline, it.LastB);
             }
         }
 
@@ -257,8 +264,20 @@ public sealed partial class BlockLayoutEngine
 
         if (a == 0)
         {
-            MeasureColumnBaselines(L, k, total, n);
+            // Which lane an automatically placed item takes isn't known yet, so inline baseline groups are formed after stacking.
+            for (int i = 0; i < total; i++)
+            {
+                ref GItem bi = ref L.Item[L.SizeMap[i]];
+                bi.JB = bi.JL = false;
+                bi.ShimX = 0;
+            }
+
             L.ColLeaves = total;
+        }
+
+        if (a == 1)
+        {
+            LanesHypotheticalGroups(L, total, n);
         }
 
         for (int i = 0; i < total; i++)
@@ -269,6 +288,11 @@ public sealed partial class BlockLayoutEngine
             }
 
             ref SizeItem si = ref L.Size[i];
+            if (a == 1)
+            {
+                SetEntryShim(L, i, n);
+            }
+
             if (a == 0)
             {
                 ColumnContribution(L, L.SizeMap[i], ref si, ax);
@@ -726,6 +750,32 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        if (ga == 0)
+        {
+            // Box Alignment 3 section 9.3: items of a lane that align on an inline-axis baseline share a group; place them again with the shims.
+            MeasureColumnBaselines(L, 0, n, tracks, first);
+            bool placed = false;
+            for (int i = 0; i < n; i++)
+            {
+                ref GItem it = ref L.Item[first + i];
+                if (it.JB | it.JL)
+                {
+                    ResolveInline(L, first + i);
+                    placed = true;
+                }
+            }
+
+            if (placed)
+            {
+                PlaceBaselineGroupsAtEnd(L, 0);
+            }
+        }
+
+        if (ga == 1)
+        {
+            LanesRowBaselines(L, first, n, tracks);
+        }
+
         LayoutGridItems(L, ni);
         // Gaps cover the stacking range itself (CSS Gaps 1 §3.1 with Grid 3 §6.3): the space the content alignment leaves outside it is not decorated.
         double alongEnd = extent + shiftFwd;
@@ -983,6 +1033,112 @@ public sealed partial class BlockLayoutEngine
 
         rows.Start[n] = rows.End[n] = n == 0 ? 0 : rows.End[n - 1];
         cx.Count1 = n;
+    }
+
+    /// <summary>
+    /// The distance from the margin edge a row-lane item's baseline group is measured from to its baseline (Box Alignment 3 section 9.1:
+    /// boxes stacking their blocks against the lane's share no group with the others and use the opposite edge), and the group slot.
+    /// </summary>
+    private double LanesBaselineMetric(ref GItem it, int track, int stride, out int slot)
+    {
+        bool first = it.Baseline, opp = it.Opp;
+        bool atStart = first != opp;
+        it.BEdge = (byte)(atStart ? 1 : 2);
+        slot = (((first ? 0 : 1) + (opp ? 2 : 0)) * stride) + track;
+        double synth = SynthesizedBaseline(_boxes.Make(it.Box).Values.Frame, it.MeasH);
+        double bl = first ? (double.IsNaN(it.MeasBase) ? synth : it.MeasBase) : (double.IsNaN(it.MeasLastBase) ? synth : it.MeasLastBase);
+        return atStart ? it.ES1 + it.MT + bl : it.MeasH - bl + it.MB + it.EE1;
+    }
+
+    private static void LanesGroupRows(GridLevel L, int tracks)
+    {
+        int stride = tracks + 1;
+        if (L.GroupRow.Length < 4 * stride)
+        {
+            L.GroupRow = new double[Math.Max(4 * stride, L.GroupRow.Length * 2)];
+        }
+
+        Array.Fill(L.GroupRow, double.NegativeInfinity, 0, 4 * stride);
+    }
+
+    /// <summary>
+    /// Box Alignment 3 section 9.3 in row lanes: items that start in the same lane and align on their first baseline share a group, and so do
+    /// those that end in the same lane on their last baseline. The lane an automatically placed item takes is known only now.
+    /// </summary>
+    private void LanesRowBaselines(GridLevel L, int first, int n, int tracks)
+    {
+        bool any = false;
+        for (int i = 0; i < n; i++)
+        {
+            ref GItem it = ref L.Item[first + i];
+            it.Shim = 0;
+            any |= (it.Baseline | it.LastB) && it.Child < 0;
+        }
+
+        if (!any)
+        {
+            return;
+        }
+
+        LanesGroupRows(L, tracks);
+        int stride = tracks + 1;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                ref GItem it = ref L.Item[first + i];
+                int track = it.Baseline ? it.O1 : it.LastB ? LastTrack(in it, tracks) : -1;
+                if (it.Child >= 0 || track < 0 || track >= tracks)
+                {
+                    continue;
+                }
+
+                double m = LanesBaselineMetric(ref it, track, stride, out int slot);
+                if (pass == 0)
+                {
+                    L.GroupRow[slot] = Math.Max(L.GroupRow[slot], m);
+                }
+                else
+                {
+                    double d = L.GroupRow[slot] - m;
+                    it.Shim = double.IsFinite(d) ? d : 0;
+                }
+            }
+        }
+    }
+
+    /// <summary>Row lanes: groups the baseline-aligned entries of the sizing list by the lane they start (or end) in, assuming each lane an item could take.</summary>
+    private void LanesHypotheticalGroups(GridLevel L, int total, int tracks)
+    {
+        LanesGroupRows(L, tracks);
+        int stride = tracks + 1;
+        for (int i = 0; i < total; i++)
+        {
+            ref GItem it = ref L.Item[L.SizeMap[i]];
+            SizeItem si = L.Size[i];
+            if (it.Child >= 0 || !(it.Baseline | it.LastB) || si.Start < 0 || si.End > tracks || si.End <= si.Start)
+            {
+                continue;
+            }
+
+            double m = LanesBaselineMetric(ref it, it.Baseline ? si.Start : si.End - 1, stride, out int slot);
+            L.GroupRow[slot] = Math.Max(L.GroupRow[slot], m);
+        }
+    }
+
+    private void SetEntryShim(GridLevel L, int i, int tracks)
+    {
+        ref GItem it = ref L.Item[L.SizeMap[i]];
+        SizeItem si = L.Size[i];
+        it.Shim = 0;
+        if (it.Child >= 0 || !(it.Baseline | it.LastB) || si.Start < 0 || si.End > tracks || si.End <= si.Start)
+        {
+            return;
+        }
+
+        double m = LanesBaselineMetric(ref it, it.Baseline ? si.Start : si.End - 1, tracks + 1, out int slot);
+        double d = L.GroupRow[slot] - m;
+        it.Shim = double.IsFinite(d) ? d : 0;
     }
 
     // The highest position, over every line where the spanned tracks have the same total size as the item's, at which the item fits

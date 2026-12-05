@@ -553,4 +553,17 @@ public class PaintPixelTests
         RgbaImage lch = Render("<div style='width:64px;height:8px;background:linear-gradient(to right in lch longer hue, red, blue)'></div>");
         Assert.NotEqual(Px(plain, 32, 4), Px(lch, 32, 4));
     }
+
+    [Fact]
+    public void AGradientWithAModernColorAndNoSpaceInterpolatesInOklabAndLegacyColorsStayInSrgb()
+    {
+        // CSS Images 4 §3.5: the default space is Oklab; stops that are all legacy sRGB colors keep the premultiplied sRGB mix.
+        // A `none` component makes the color modern (CSS Color 4 §4.4) and counts as 0 after conversion (§12.2).
+        RgbaImage oklab = Render("<div style='width:64px;height:8px;background:linear-gradient(to right in oklab, rgb(0 255 0), rgb(255 0 0))'></div>");
+        RgbaImage implied = Render("<div style='width:64px;height:8px;background:linear-gradient(to right, rgb(none 255 0), rgb(255, 0, 0))'></div>");
+        Assert.Equal(Px(oklab, 32, 4), Px(implied, 32, 4));
+        RgbaImage legacy = Render("<div style='width:64px;height:8px;background:linear-gradient(to right, rgb(0, 255, 0), rgb(255, 0, 0))'></div>");
+        Assert.NotEqual(Px(oklab, 32, 4), Px(legacy, 32, 4));
+        Near((128, 128, 0), legacy, 32, 4, 6);
+    }
 }

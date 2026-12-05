@@ -158,4 +158,29 @@ public class GridSizingAlignRegressionTests
         Assert.Equal(0, m["0/1/0/0"].X, 6);
         Assert.Equal(200, m["0/1/0/1"].X + m["0/1/0/1"].Width, 6);
     }
+
+    // Grid 2 §11.5.1: a spanning item's max-content space never grows a fit-content() track past its limit, even when it is all that is left.
+    [Fact]
+    public void SpanningMaxContentStopsAtTheFitContentLimit()
+    {
+        var m = Lay("<div style='display:grid;justify-content:start;width:100px;column-gap:5px;grid-template-columns:fit-content(20px) 50%'><div style='grid-column:1/-1'><span style='display:inline-block;width:30px'></span> <span style='display:inline-block;width:20px'></span> <span style='display:inline-block;width:30px'></span></div><div style='grid-row:2;grid-column:1;height:1px'></div><div style='grid-row:2;grid-column:2;height:1px'></div></div>");
+        Assert.Equal(20, m["0/1/0/1"].Width, 6);
+        Assert.Equal(50, m["0/1/0/2"].Width, 6);
+    }
+
+    // Grid 2 §10.2: the static position of an out-of-flow child of a vertical grid is in the grid's axes, so align-self (block axis)
+    // moves it across the page and justify-self (inline axis) down it.
+    [Fact]
+    public void StaticPositionInAVerticalGridFollowsTheGridAxes()
+    {
+        string css = "div.c{display:grid;writing-mode:vertical-rl;width:30px;height:60px;grid:20px/40px}div.c>div{position:absolute;width:6px;height:8px}";
+        var end = Lay("<div class=c><div style='align-self:end'></div></div>", css);
+        var start = Lay("<div class=c><div style='align-self:start'></div></div>", css);
+        var justifyEnd = Lay("<div class=c><div style='justify-self:end'></div></div>", css);
+        // Blocks stack from the right in vertical-rl: the block end is the left edge, and the inline end is the bottom.
+        Assert.Equal(0, end["0/1/0/0"].X, 6);
+        Assert.Equal(30 - 6, start["0/1/0/0"].X, 6);
+        Assert.Equal(0, end["0/1/0/0"].Y, 6);
+        Assert.Equal(60 - 8, justifyEnd["0/1/0/0"].Y, 6);
+    }
 }

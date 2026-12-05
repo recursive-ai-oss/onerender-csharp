@@ -22,7 +22,7 @@ A host turns one task into one frame in this order. Each API below says where it
 ## Scrolling (`InteractivePage`)
 
 - `ScrollViewport`, `ScrollViewportBy`, `ScrollTo(element, ScrollToOptions)`, `ScrollBy`: absolute and relative; a missing axis stays, NaN counts as 0, positions clamp to the scrolling area (CSSOM View §7).
-- `ScrollIntoView(element, ScrollIntoViewOptions)`: `block`/`inline` of start, center, end, nearest, for every scrolling ancestor.
+- `ScrollIntoView(element, ScrollIntoViewOptions)`: `block`/`inline` of start, center, end, nearest, for every scrolling ancestor. A null `Block` is CSSOM View's default, `start`; a script binding calls this overload. `ScrollIntoView(element)` without options only reveals the element (nearest on both axes) and is not the script default.
 - `behavior`: `auto` follows the `scroll-behavior` property; `smooth` animates on the host clock. The duration is clamp(25·√distance, 100, 750) ms with a smoothstep curve, starting at the first `Advance` after the call; the specification leaves both to the user agent. `IsScrollAnimating`, `CancelScrollAnimations()`.
 - Snapping (CSS Scroll Snap 1): a programmatic scroll snaps on the axes the caller set; `proximity` uses a threshold of a third of the snapport. `scroll-snap-*`, `scroll-margin-*`, `scroll-padding-*` are parsed and computed.
 - `ScrollingElement` / `ScrollingMutableElement`: the root element in standards mode, the body in quirks mode, when it scrolls.

@@ -397,13 +397,13 @@ public sealed partial class BlockLayoutEngine
     /// column share a group. A box in a block flow orthogonal to the grid's has a baseline running across the axis, and a parallel box has
     /// none, so it takes its start (or end) margin edge as the baseline.
     /// </summary>
-    private void MeasureColumnBaselines(GridLevel L, int k, int leaves, int tracks)
+    private void MeasureColumnBaselines(GridLevel L, int k, int leaves, int tracks, int direct = -1)
     {
         Box cbox = _boxes.Make(L.Ctx[k].Box);
         bool any = false;
         for (int i = 0; i < leaves; i++)
         {
-            ref GItem it = ref L.Item[L.SizeMap[i]];
+            ref GItem it = ref L.Item[direct >= 0 ? direct + i : L.SizeMap[i]];
             it.ShimX = 0;
             it.JB = false;
             it.JL = false;
@@ -442,7 +442,7 @@ public sealed partial class BlockLayoutEngine
         {
             for (int i = 0; i < leaves; i++)
             {
-                ref GItem it = ref L.Item[L.SizeMap[i]];
+                ref GItem it = ref L.Item[direct >= 0 ? direct + i : L.SizeMap[i]];
                 if (!(it.JB | it.JL))
                 {
                     continue;
@@ -455,7 +455,7 @@ public sealed partial class BlockLayoutEngine
                     continue;
                 }
 
-                double d = InlineBaselineOffset(L, L.SizeMap[i], ref it, out bool flowsRl);
+                double d = InlineBaselineOffset(L, direct >= 0 ? direct + i : L.SizeMap[i], ref it, out bool flowsRl);
                 key = key * 2 + (flowsRl ? 1 : 0);
                 it.GKey = key;
                 // The group is placed by the fallback alignment of its boxes, in physical terms (Box Alignment 3 §9.3): a box that flows
@@ -988,6 +988,22 @@ public sealed partial class BlockLayoutEngine
             minC = maxC = rw + phBox + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
         }
 
+        if (v.AspectRatio > 0 && b.Kind == BoxKind.Container && v.Width.Kind == LengthKind.Percent && v.Height.Kind == LengthKind.Px)
+        {
+            // Sizing 3 §5.2.1: a percentage width that cannot resolve yet counts as auto for the intrinsic contribution, so a definite height
+            // carries through the preferred aspect ratio (Sizing 4 §5.1).
+            double pvBox = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+            double phBox = FixedPadding(b.Index, in v);
+            ResolveHeights(in v, double.NaN, pvBox, 0, 0, 0, 0, out double specH, out _, out _, out _);
+            if (!double.IsNaN(specH))
+            {
+                bool boxRatio = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
+                double rw = boxRatio ? Math.Max(0, (specH + pvBox) * v.AspectRatio - phBox) : Math.Max(0, specH * v.AspectRatio);
+                imin = imax = rw;
+                minC = maxC = rw + phBox + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
+            }
+        }
+
         if (v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Auto && !v.IsFlowRoot
             && SelfAlign(in v, in _boxes.Make(L.Ctx[it.Ctx].Box).Values, false, out _) == AlignKind.Stretch
             && (SelfAlign(in v, in _boxes.Make(L.Ctx[it.Ctx].Box).Values, true, out _) != AlignKind.Stretch || v.MarginLeft.IsAuto || v.MarginRight.IsAuto) && FixedRowsOf(L, ii, out double stretchLength))
@@ -1127,6 +1143,12 @@ public sealed partial class BlockLayoutEngine
         AlignKind kind = a == 0 ? v.JustifyContent : v.AlignContent;
         AlignOverflowKind ov = a == 0 ? v.JustifyContentOverflow : v.AlignContentOverflow;
         bool rtlAxis = a == 0 && v.Direction == DirectionKind.Rtl;
+        if (v.IsGridLanes && v.GridLanesTrackReverse && LanesGridAxis(in v) == a)
+        {
+            // Grid 3 section 6.2: flow-start and flow-end follow the placement direction, which track-reverse turns around.
+            kind = kind switch { AlignKind.FlexStart => AlignKind.End, AlignKind.FlexEnd => AlignKind.Start, _ => kind };
+        }
+
         double total = 0;
         int nonCollapsed = 0;
         for (int t = 0; t < n; t++)
@@ -1268,13 +1290,27 @@ public sealed partial class BlockLayoutEngine
         AlignKind j = SelfAlign(in v, in cbox.Values, true, out AlignOverflowKind jo);
         if (j == AlignKind.Baseline || j == AlignKind.LastBaseline)
         {
-            // Box Alignment 3 §9.3: a baseline in the inline axis falls back to start (first) or end (last).
-            j = j == AlignKind.LastBaseline && cx.LaneAxis != 1 ? AlignKind.End : AlignKind.Start;
+            // Box Alignment 3 §9.3: a baseline in the inline axis falls back to start (first) or safe end (last).
+            if (j == AlignKind.LastBaseline && cx.LaneAxis != 1)
+            {
+                // A group on the side the box's own flow starts from (a box flowing right to left in a left-to-right grid) sits at the start.
+                j = it.JL && !it.GEnd ? AlignKind.Start : AlignKind.End;
+                jo = AlignOverflowKind.Safe;
+            }
+            else
+            {
+                j = AlignKind.Start;
+            }
         }
 
         if (cx.LaneAxis == 1 && j == AlignKind.Normal)
         {
             j = AlignKind.Start; // Grid 3 §6.4: in the stacking axis only an explicit stretch stretches; normal behaves as the start.
+        }
+
+        if (cx.LaneAxis == 1 ? cbox.Values.GridLanesFillReverse : cx.LaneAxis == 0 && cbox.Values.GridLanesTrackReverse)
+        {
+            j = j switch { AlignKind.FlexStart => AlignKind.End, AlignKind.FlexEnd => AlignKind.Start, _ => j };
         }
 
         bool widthAuto = v.Width.Kind is LengthKind.Auto or LengthKind.Stretch || v.WidthIsIntrinsic;
@@ -1319,7 +1355,9 @@ public sealed partial class BlockLayoutEngine
                 // otherwise `normal` stretches it in the inline axis, unless the block axis is explicitly stretched (then the
                 // width follows the final height, see PlaceGridItem).
                 double pvv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, areaW) + Pad(v.PaddingBottom, areaW);
-                RatioTransfer(in v, double.NaN, 0, 0, ph, pvv, out double ratioW, out double tMin, out double tMax);
+                // A percentage block size resolves against the grid area when its rows are fixed (Grid 2 §6.2).
+                double ratioBasis = v.Height.Kind == LengthKind.Percent && FixedRowsOf(L, ii, out double rowsLength) ? rowsLength : double.NaN;
+                RatioTransfer(in v, ratioBasis, it.MT, it.MB, ph, pvv, out double ratioW, out double tMin, out double tMax);
                 minW = double.IsNaN(minW) ? tMin : Math.Max(minW, tMin);
                 maxW = double.IsNaN(maxW) ? (double.IsPositiveInfinity(tMax) ? double.NaN : tMax) : Math.Min(maxW, tMax);
                 if (!double.IsNaN(ratioW) && j != AlignKind.Stretch)

@@ -468,6 +468,24 @@ internal sealed partial class StyleComputer
         return double.IsFinite(n);
     }
 
+    // CSS Transforms 2 §scale(): a scale factor is a <number> or a <percentage>, and 50% denotes the number 0.5.
+    private bool ScaleFactorOf(ComponentValue[] seg, out double factor)
+    {
+        factor = 0;
+        if (NumberOf(seg, out factor))
+        {
+            return true;
+        }
+
+        if (seg.Length == 1 && TryLengthPart(seg[0], LengthAllow.Percent, out Length l) && l.Kind == LengthKind.Percent)
+        {
+            factor = l.Value / 100;
+            return double.IsFinite(factor);
+        }
+
+        return false;
+    }
+
     private bool LengthOf(ComponentValue[] seg, bool allowPercent, out Length l)
     {
         l = Length.Zero;
@@ -619,25 +637,25 @@ internal sealed partial class StyleComputer
                 return true;
             case "scale":
                 f.Kind = TransformKind.Scale;
-                if (c is < 1 or > 2 || !NumberOf(a[0], out f.A))
+                if (c is < 1 or > 2 || !ScaleFactorOf(a[0], out f.A))
                 {
                     return false;
                 }
 
                 f.B = f.A;
-                return c == 1 || NumberOf(a[1], out f.B);
+                return c == 1 || ScaleFactorOf(a[1], out f.B);
             case "scalex":
                 f.Kind = TransformKind.Scale;
-                return c == 1 && NumberOf(a[0], out f.A);
+                return c == 1 && ScaleFactorOf(a[0], out f.A);
             case "scaley":
                 f.Kind = TransformKind.Scale;
-                return c == 1 && NumberOf(a[0], out f.B);
+                return c == 1 && ScaleFactorOf(a[0], out f.B);
             case "scalez":
                 f.Kind = TransformKind.Scale;
-                return c == 1 && NumberOf(a[0], out f.C);
+                return c == 1 && ScaleFactorOf(a[0], out f.C);
             case "scale3d":
                 f.Kind = TransformKind.Scale;
-                return c == 3 && NumberOf(a[0], out f.A) && NumberOf(a[1], out f.B) && NumberOf(a[2], out f.C);
+                return c == 3 && ScaleFactorOf(a[0], out f.A) && ScaleFactorOf(a[1], out f.B) && ScaleFactorOf(a[2], out f.C);
             case "rotate":
             case "rotatez":
                 f.Kind = TransformKind.Rotate;
@@ -929,8 +947,8 @@ internal sealed partial class StyleComputer
             }
 
             // The properties that make a stacking context and a backdrop root when they have a non-initial value (Filter Effects 2 §2).
-            effects |= name is "opacity" or "filter" or "backdrop-filter" or "mask" or "mask-image" or "mask-border" or "clip-path" or "mix-blend-mode" or "isolation";
-            containing |= name is "transform" or "translate" or "rotate" or "scale" or "perspective" or "filter" or "backdrop-filter";
+            effects |= name is "opacity" or "filter" or "backdrop-filter" or "mask" or "mask-image" or "mask-border" or "clip-path" or "mix-blend-mode" or "isolation" or "contain";
+            containing |= name is "transform" or "translate" or "rotate" or "scale" or "perspective" or "filter" or "backdrop-filter" or "contain";
             if (i > 0)
             {
                 text.Append(", ");
