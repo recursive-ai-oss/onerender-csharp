@@ -76,7 +76,7 @@ public sealed partial class BoxTree
             int next = _next[c];
             int role = RoleOf(c);
             bool proper = ctx == FormattingContext.Table ? role is >= RoleCaption and <= RoleRow : role == properRole;
-            if (IsNeutral(c))
+            if (IsNeutral(c) && !IsFloat(c))
             {
                 if (runHead >= 0)
                 {
@@ -148,6 +148,8 @@ public sealed partial class BoxTree
         head = tail = -1;
     }
 
+    private bool IsFloat(int b) => ((BoxTraits)_flags[b] & BoxTraits.OutOfFlow) != 0 && Styled.Styles[new StyleId(_style[b])].Floating != FloatKind.None;
+
     private void FlushTableRun(int parent, FormattingContext ctx, ref int head, ref int tail)
     {
         if (head < 0)
@@ -155,7 +157,21 @@ public sealed partial class BoxTree
             return;
         }
 
-        if (TrimRun(ref head, ref tail))
+        // A float is content here: it goes into an anonymous row or cell like any other non-table child (CSS2 §17.2.1).
+        bool kept = TrimRun(ref head, ref tail);
+        if (!kept && head >= 0)
+        {
+            for (int c = head; c >= 0; c = c == tail ? -1 : _next[c])
+            {
+                if (IsFloat(c))
+                {
+                    kept = true;
+                    break;
+                }
+            }
+        }
+
+        if (kept)
         {
             DisplayType display = ctx == FormattingContext.TableCell
                 ? new DisplayType(OuterDisplay.TableInternal, InnerDisplay.TableCell)

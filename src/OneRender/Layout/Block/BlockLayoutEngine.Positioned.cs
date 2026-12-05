@@ -609,6 +609,12 @@ public sealed partial class BlockLayoutEngine
             if (double.IsNaN(sizeW))
             {
                 GetIntrinsic(c, out fitMin, out fitMax);
+                if (c.Kind == BoxKind.Container && c.Context == FormattingContext.Table && !double.IsNaN(left) && !double.IsNaN(right))
+                {
+                    // CSS Tables 3 §3.4: an auto-width table is shrink-to-fit even when both insets are given; it does not stretch like a block.
+                    double room = cbw - left - right - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph;
+                    sizeW = Math.Min(fitMax, Math.Max(fitMin, Math.Max(0, room)));
+                }
             }
         }
 
