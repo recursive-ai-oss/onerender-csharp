@@ -340,14 +340,15 @@ public sealed partial class InteractivePage
         }
 
         Node target = hit.Node;
-        // A notched wheel scrolls with an animation in a browser; the scroll events follow the animation's frames.
-        bool smoothWheel = _io.SmoothWheelScroll && input.Mode != WheelDeltaMode.Pixel;
+        // A notched wheel (line or page units) scrolls at once, but its scroll events wait for the next frame (CSSOM View: scroll events run at
+        // the next update the rendering); a precise (pixel) wheel reports them with the wheel event.
+        bool notched = input.Mode != WheelDeltaMode.Pixel;
         bool wasDeferred = DeferScrollEvents;
         if (!blocking)
         {
             // The scroll events follow the wheel event (CSSOM View: scroll events run at the next update the rendering), so they wait here.
             DeferScrollEvents = true;
-            if (ScrollChain(hit.Fragment.Index, dx, dy, smooth: smoothWheel))
+            if (ScrollChain(hit.Fragment.Index, dx, dy))
             {
                 outcome |= InputOutcome.Scrolled | RefreshHover();
             }
@@ -379,7 +380,7 @@ public sealed partial class InteractivePage
         e.DeltaZ = 0;
         e.DeltaMode = input.Mode;
         bool notCanceled = _events.Dispatch(e, EventTarget.Of(target));
-        if (!blocking && !wasDeferred)
+        if (!blocking && !wasDeferred && !notched)
         {
             DispatchPendingScrollEvents();
         }
@@ -389,9 +390,15 @@ public sealed partial class InteractivePage
             return outcome | InputOutcome.DefaultPrevented | FlushStates(cancellationToken);
         }
 
-        if (blocking && ScrollChain(hit.Fragment.Index, dx, dy, smooth: smoothWheel))
+        if (blocking)
         {
-            outcome |= InputOutcome.Scrolled | RefreshHover();
+            DeferScrollEvents = wasDeferred || notched;
+            bool moved = ScrollChain(hit.Fragment.Index, dx, dy);
+            DeferScrollEvents = wasDeferred;
+            if (moved)
+            {
+                outcome |= InputOutcome.Scrolled | RefreshHover();
+            }
         }
 
         return outcome | FlushStates(cancellationToken);
@@ -409,7 +416,7 @@ public sealed partial class InteractivePage
     /// (CSS Overflow 3: only <c>auto</c> and <c>scroll</c> are user-scrollable), then the viewport. A container already at its limit in
     /// the direction of a delta passes that delta on.
     /// </summary>
-    private bool ScrollChain(int start, double dx, double dy, bool pageY = false, SnapKind snap = SnapKind.EndPosition, bool smooth = false)
+    private bool ScrollChain(int start, double dx, double dy, bool pageY = false, SnapKind snap = SnapKind.EndPosition)
     {
         bool moved = false;
         // A page step (dy of +1 or -1 with pageY) is a fraction of the scrolling box's own height, not of the window's (CSS Overflow 3 §3.2
@@ -456,20 +463,7 @@ public sealed partial class InteractivePage
                 dy = 0;
             }
 
-            if (smooth)
-            {
-                Node node = NodeOfFragment(cur);
-                CancelSmooth(false, node);
-                if (nx != ox || ny != oy)
-                {
-                    StartSmooth(false, node, ox, oy, nx, ny);
-                    moved = true;
-                }
-            }
-            else
-            {
-                moved |= SetContainerScroll(cur, nx, ny);
-            }
+            moved |= SetContainerScroll(cur, nx, ny);
         }
 
         if ((dx != 0 || dy != 0) && _hits.ViewportRange.CanScroll)
@@ -494,19 +488,7 @@ public sealed partial class InteractivePage
                     SnapDestination(true, -1, in r, takeX, takeY, ref nx, ref ny, snap == SnapKind.Directional, ox, oy);
                 }
 
-                if (smooth)
-                {
-                    CancelSmooth(true, default);
-                    if (nx != ox || ny != oy)
-                    {
-                        StartSmooth(true, default, ox, oy, nx, ny);
-                        moved = true;
-                    }
-                }
-                else
-                {
-                    moved |= ScrollViewportRaw(nx, ny);
-                }
+                moved |= ScrollViewportRaw(nx, ny);
             }
         }
 

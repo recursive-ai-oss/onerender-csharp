@@ -326,7 +326,7 @@ public class WheelAndKeyScrollTests
     [Fact]
     public void LinesPagesAndShiftConvertToPixels()
     {
-        InteractivePage p = Ix.Page("<div style='height:3000px;width:3000px'></div>", 200, 100, io: new InteractionOptions { SmoothWheelScroll = false });
+        InteractivePage p = Ix.Page("<div style='height:3000px;width:3000px'></div>", 200, 100, io: null);
         Wheel(p, 5, 5, 2, mode: WheelDeltaMode.Line);
         Assert.Equal(80, p.Scroll.ViewportY);
         Wheel(p, 5, 5, 1, mode: WheelDeltaMode.Page);

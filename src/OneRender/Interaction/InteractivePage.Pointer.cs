@@ -441,6 +441,9 @@ public sealed partial class InteractivePage
         }
 
         MarkDirty();
+        // UI Events (mouseover) and Chrome: the hover state already holds when the boundary listeners run, so a listener that asks whether
+        // the target matches :hover, or reads the style of something that depends on it, sees the new state.
+        InputOutcome early = FlushStates();
         // A listener in this run may commit edits (a tooltip opened on mouseenter), which renumbers the page. The chains and the related
         // nodes were taken from the earlier numbering, so each is looked up again before use; nodes that left the document are skipped.
         for (int pass = 0; pass < 2; pass++)
@@ -489,7 +492,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        return InputOutcome.None;
+        return early;
     }
 
     private void FireBoundary(bool mouse, string kind, bool bubbles, bool cancelable, Node target, in PointerInput p, Node related)
@@ -554,6 +557,8 @@ public sealed partial class InteractivePage
         {
             _active = target;
             MarkDirty();
+            // :active holds before mousedown reaches its listeners.
+            outcome |= FlushStates();
         }
 
         // UI Events §3.5: the click count is what the system reports. A host that gives none gets the count derived: it grows while presses of

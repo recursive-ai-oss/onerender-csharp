@@ -104,21 +104,19 @@ public class TouchAndWheelTests
     }
 
     [Fact]
-    public void ANotchedWheelScrollsOnTheHostClockAndAPixelWheelAtOnce()
+    public void ANotchedWheelScrollsAtOnceAndItsScrollEventsWaitForTheFrame()
     {
         InteractivePage p = Ix.Page(Tall, 300, 200);
         var scrolls = new List<double>();
         p.Events.AddEventListener(EventTarget.Window, "scroll", _ => scrolls.Add(p.Scroll.ViewportY));
         p.HandleWheel(new WheelInput { X = 5, Y = 5, DeltaY = 3, Mode = WheelDeltaMode.Line, Time = 0 });
-        Assert.Equal(0, p.Scroll.ViewportY);
-        Assert.Empty(scrolls);
-        Assert.True(p.IsScrollAnimating);
-        p.Advance(0, default);
-        p.Advance(1000, default);
         Assert.Equal(120, p.Scroll.ViewportY);
-        Assert.False(p.IsScrollAnimating);
-        p.HandleWheel(new WheelInput { X = 5, Y = 5, DeltaY = 10, Mode = WheelDeltaMode.Pixel, Time = 1001 });
+        Assert.Empty(scrolls);
+        p.Advance(16, default);
+        Assert.Equal([120d], scrolls);
+        p.HandleWheel(new WheelInput { X = 5, Y = 5, DeltaY = 10, Mode = WheelDeltaMode.Pixel, Time = 17 });
         Assert.Equal(130, p.Scroll.ViewportY);
+        Assert.Equal([120d, 130d], scrolls);
     }
 
     private static List<string> Tap(InteractivePage p, Func<string, bool>? cancel = null)
@@ -184,5 +182,24 @@ public class TouchAndWheelTests
         p.Events.AddEventListener(EventTarget.Window, "pointerrawupdate", e => log.Add("raw:" + e.Cancelable));
         p.HandlePointer(Ix.Move(7, 7, 2));
         Assert.Equal(["move", "raw:False", "move"], log);
+    }
+
+    [Fact]
+    public void HoverAndActiveStyleAlreadyHoldWhenTheBoundaryAndPressListenersRun()
+    {
+        InteractivePage p = Ix.Page("<div id=a style='height:50px'></div>", 300, 200, extraStyle: "#a{background-color:rgb(0,0,0)} #a:hover{background-color:rgb(255,0,0)} #a:active{background-color:rgb(0,0,255)}");
+        var seen = new List<string>();
+        Node a = Ix.Id(p, "a");
+        float Red() => p.Page.Styled.FindBySource(a.Index).Values.BackgroundColor.R;
+        float Blue() => p.Page.Styled.FindBySource(a.Index).Values.BackgroundColor.B;
+        foreach (string type in new[] { "pointerover", "mouseover", "pointerenter", "mouseenter" })
+        {
+            p.Events.AddEventListener(EventTarget.Of(a), type, e => seen.Add(e.Type + ":" + Red()));
+        }
+
+        p.Events.AddEventListener(EventTarget.Of(a), "mousedown", e => seen.Add("mousedown:" + Blue()));
+        p.HandlePointer(Ix.Move(5, 5, 0));
+        p.HandlePointer(Ix.Down(5, 5, 1));
+        Assert.Equal(["pointerover:1", "pointerenter:1", "mouseover:1", "mouseenter:1", "mousedown:1"], seen);
     }
 }

@@ -10,7 +10,6 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 - `touch-action` (Pointer Events 3): parsed and computed (`auto`, `none`, `manipulation`, `pan-x`/`pan-y`/`pan-left`/`pan-right`/`pan-up`/`pan-down`, `pinch-zoom`; not inherited; `TouchActionKinds` on `ComputedValues`). A touch contact that moves past `InteractionOptions.TouchSlop` (15 px) in a direction that the `touch-action` values from the target up to its scroll container allow, over content that can scroll that way, is taken over by the page: it receives `pointercancel` and the content scrolls with the finger. Otherwise the contact keeps its pointer events and nothing scrolls.
-- `InteractionOptions.SmoothWheelScroll` (default true): a wheel turn in line or page units scrolls with a smooth animation on the host's clock, like a notched mouse wheel in a browser; `IsScrollAnimating` is true until `Advance` finishes it. Pixel-unit wheels still scroll at once.
 - Touch Events: `TouchEvent` (`Touches`, `TargetTouches`, `ChangedTouches` of `Touch`) fires `touchstart`, `touchmove`, `touchend` and `touchcancel` at the element a contact started on, right after the pointer event of the same contact and before the legacy mouse events. A canceled `touchstart` or `touchend` keeps the browser's pan, the legacy mouse events and the click away; a canceled `touchstart` or `touchmove` stops the page from taking the contact over to scroll.
 - `pointerrawupdate` fires before each `pointermove` when something on the path listens (bubbles, not cancelable).
 - Presentational hints for `width` on `col` and `colgroup`, the `body` margin attributes (`marginwidth`, `leftmargin`, `marginheight`, `topmargin`), and `hspace`, `vspace`, `border` and `align` on `img`.
@@ -34,7 +33,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - `InteractionOptions.WrapTabNavigation` now defaults to false: Tab past the last (or first) focusable element leaves the page (blur and `focusout` at the element, a window `blur`, and a window `focus` when Tab comes back), as in a browser. Set `WrapTabNavigation = true` for the old cycling.
 - `InteractivePage.ScrollIntoView(Node)` is `element.scrollIntoView()`: it aligns the element's top to the top of the scrollport (block `start`). Use `ScrollIntoView(Node, in ScrollIntoViewOptions)` with `Block = Nearest` for the old "just reveal it" movement.
-- A notched wheel (line or page units) scrolls with an animation by default; set `InteractionOptions.SmoothWheelScroll = false` to scroll at once.
+- The `scroll` events of a notched wheel (line or page units) wait for the next `Advance` frame instead of running with the wheel event, as in a browser; the position changes at once. A precise (pixel) wheel still reports them with the wheel event.
 - A touch contact reports a pointer id other than 1 (the mouse's): a host id of 1 or none becomes 2. Compatibility mouse events of a touch come only after a tap, and the contact's end sends only pointer events out of the element.
 
 ### Fixed
