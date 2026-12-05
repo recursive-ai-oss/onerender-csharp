@@ -859,8 +859,9 @@ public sealed partial class BlockLayoutEngine
         }
         else if (percentWidth && !double.IsNaN(available) && available > 0)
         {
+            // CSS2 §10.3.2: a ratio and no size takes the width of a block-level non-replaced box, and the height follows from the ratio.
             w = available;
-            h = turned ? 300 : 150;
+            h = ratio > 0 ? w / ratio : (turned ? 300 : 150);
         }
         else if (!double.IsNaN(nw))
         {
@@ -885,6 +886,15 @@ public sealed partial class BlockLayoutEngine
 
         // CSS2 §10.4: the nine cases of the constraint table. The table works with the proportion w/h. A box with no width to take
         // a share of (a ratio and an indefinite available width gives w = h = 0) would make that 0/0, so the ratio stands in for it.
+        if (!(ratio > 0))
+        {
+            // CSS2 §10.4: the table keeps the proportion of a box that has an intrinsic ratio; a default size or a size contained away is not
+            // one, so each dimension is clamped on its own.
+            width = Math.Max(minW, Math.Min(maxW, w));
+            height = Math.Max(minH, Math.Min(maxH, h));
+            return;
+        }
+
         double wh = h > 0 && w > 0 ? w / h : (ratio > 0 ? ratio : 1);
         if (w > maxW && h > maxH)
         {

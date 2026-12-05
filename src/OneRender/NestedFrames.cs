@@ -405,6 +405,12 @@ internal sealed class NestedFrames
             return resolver is not null && resolver.TryGetNaturalSize(kind, ResourceAddress.Resolve(baseUrl, source.ToString()), out width, out height);
         }
 
+        public bool TryGetNaturalRatio(ReplacedKind kind, ReadOnlySpan<char> source, out double ratio)
+        {
+            ratio = 0;
+            return resolver is not null && resolver.TryGetNaturalRatio(kind, ResourceAddress.Resolve(baseUrl, source.ToString()), out ratio);
+        }
+
         public bool TryGetDocument(string address, out string? html)
         {
             html = null;

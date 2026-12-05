@@ -155,7 +155,15 @@ public sealed partial class BlockLayoutEngine
             }
             else
             {
-                ReplacedContentSize(c, in v, w, PercentBasisFor(in f, in v), ph, pv, availContent, out replacedW, out replacedH);
+                // CSS Sizing 4 section 4.2 (stretch-fit): a replaced box with a stretch block size fills the containing block's height, less its margins.
+                double stretchH = double.NaN;
+                if (v.Height.Kind == LengthKind.Stretch || v.MinHeight.Kind == LengthKind.Stretch || v.MaxHeight.Kind == LengthKind.Stretch)
+                {
+                    double basisH = PercentBasisFor(in f, in v);
+                    stretchH = double.IsNaN(basisH) ? double.NaN : Math.Max(0, basisH - mt - mb - pv);
+                }
+
+                ReplacedContentSize(c, in v, w, PercentBasisFor(in f, in v), ph, pv, availContent, out replacedW, out replacedH, stretchH);
             }
 
             if (_gridReplacedForce)

@@ -492,6 +492,21 @@ public sealed partial class HtmlFrontEnd
             _tree.SetElementInfo(idx, tag, replaced);
         }
 
+        if (replaced == ReplacedKind.Embedded && tag.Equals("object", StringComparison.Ordinal) && element.Namespace == ElementNamespace.Html
+            && element.GetAttribute("data") is not { Length: > 0 })
+        {
+            // HTML Standard section 4.8.7: an object with no resource shows its fallback content, as an element of its own.
+            replaced = ReplacedKind.None;
+            _tree.SetElementInfo(idx, tag, replaced);
+            if (_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
+            {
+                // CSS Display 3 section 2.5 (unbox-html): an object with display: contents computes to none, as every element of its kind does.
+                ComputedValues ov = _tree.Styles[_tree.StyleOf(idx)];
+                ov.Display = DisplayType.None;
+                _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in ov));
+            }
+        }
+
         if (replaced == ReplacedKind.Image && contentImage.Kind == ImageSourceKind.None && IsBrokenImage(element, _tree.StyleOf(idx), out bool brokenAlt) && brokenAlt)
         {
             // The broken image is a box holding its alt text (see AdjustBrokenImage), not replaced content.
