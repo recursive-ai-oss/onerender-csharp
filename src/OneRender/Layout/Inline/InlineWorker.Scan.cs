@@ -203,7 +203,9 @@ internal sealed partial class InlineWorker
                         bool lastOfText = i == k - 1;
                         double adv = ClusterAdvance(in el, in cl, fl, lastOfText);
                         double ownLs = SpacingAfter(in el, lastOfText);
-                        bool hang = collapsible || ((fl & CfPreserved) != 0 && wrap && (fl & CfBreakSpace) == 0);
+                        // CSS Text 4 section 4.1.3: an ideographic space hangs at the end of a wrapped line, whatever the white-space value.
+                        bool hang = collapsible || ((fl & CfPreserved) != 0 && wrap && (fl & CfBreakSpace) == 0)
+                            || (wrap && _t[pos] == '\u3000' && V(el.Box).WhiteSpaceCollapse != WhiteSpaceCollapseKind.BreakSpaces);
                         if (hang)
                         {
                             w += adv;

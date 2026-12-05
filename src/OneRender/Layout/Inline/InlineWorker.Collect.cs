@@ -624,6 +624,11 @@ internal sealed partial class InlineWorker
             }
 
             byte flags = c == '\u00A0' ? CfWordSep : (byte)0;
+            if (c == '\u3000' && mode == WhiteSpaceCollapseKind.BreakSpaces)
+            {
+                flags |= CfBreakSpace; // CSS Text 4 section 4.1.3: under break-spaces a break may follow every ideographic space too
+            }
+
             if (v.TextTransform == TextTransformKind.None && v.Ext.TransformFlags == 0)
             {
                 Put(c, i, flags);
