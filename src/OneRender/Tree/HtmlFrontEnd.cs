@@ -466,7 +466,7 @@ public sealed partial class HtmlFrontEnd
 
         // CSS Generated Content 3 section 2: an element whose content is an image is replaced by it, as if it were an img.
         ImageSpec contentImage = _tree.Styles[_tree.StyleOf(idx)].ContentImage;
-        if (contentImage.Kind != ImageSourceKind.None && element.Namespace == ElementNamespace.Html && control == ControlKind.None && replaced is (ReplacedKind.None or ReplacedKind.Image or ReplacedKind.Video)
+        if (contentImage.Kind != ImageSourceKind.None && element.Namespace == ElementNamespace.Html && control == ControlKind.None && replaced is (ReplacedKind.None or ReplacedKind.Image or ReplacedKind.Video or ReplacedKind.Canvas)
             && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone && !_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
         {
             replaced = ReplacedKind.Image;
@@ -518,11 +518,17 @@ public sealed partial class HtmlFrontEnd
                 return idx;
             }
 
-            ReadOnlySpan<char> src = contentImage.Kind != ImageSourceKind.None ? (contentImage.Kind == ImageSourceKind.Url ? contentImage.Url.AsSpan() : default) : SourceAttribute(element, replaced);
+            ReadOnlySpan<char> src = contentImage.Kind != ImageSourceKind.None ? (contentImage.Kind == ImageSourceKind.Url ? contentImage.Url.AsSpan() : default) : ImageSourceOf(element, replaced);
             _tree.SetDefaultNaturalSize(idx, replaced, src);
             UseStoredOrientationSize(idx, replaced, src);
             _tree.SetReplacedSource(idx, src);
             ApplySizeAttributes(element, idx, replaced);
+            if (replaced == ReplacedKind.Canvas)
+            {
+                // HTML §4.12.5: with scripting the host's bitmap is the canvas's content (see IImageSource.TryGetCanvas).
+                _tree.SetCanvasHandle(idx, Images is not null && Images.TryGetCanvas(element, out Painting.ImageInfo canvas) ? canvas.Handle : null);
+            }
+
             if (tag.Equals("audio", StringComparison.Ordinal))
             {
                 _tree.SetNatural(idx, 300, 54);
@@ -1430,7 +1436,8 @@ public sealed partial class HtmlFrontEnd
         return (int)v;
     }
 
-    // HTML Standard §15.4.2 / §4.12.5: a canvas's size is its width and height attributes (default 300 by 150).
+    // HTML Standard §4.12.5: a canvas's width and height attributes are parsed with the rules for non-negative integers (§2.3.4.1);
+    // a missing or invalid one gives the default, 300 by 150.
     private void ApplySizeAttributes(Node element, int idx, ReplacedKind kind)
     {
         if (kind != ReplacedKind.Canvas)
@@ -1438,16 +1445,16 @@ public sealed partial class HtmlFrontEnd
             return;
         }
 
-        double w = 300, h = 150;
+        int w = 300, h = 150;
         foreach (Attr a in element.Attributes)
         {
-            if (a.LocalName.Equals("width", StringComparison.Ordinal) && TryParseDimension(a.Value, out double pw))
+            if (a.LocalName.Equals("width", StringComparison.Ordinal))
             {
-                w = pw;
+                w = ParseNonNegative(a.Value, 300);
             }
-            else if (a.LocalName.Equals("height", StringComparison.Ordinal) && TryParseDimension(a.Value, out double ph))
+            else if (a.LocalName.Equals("height", StringComparison.Ordinal))
             {
-                h = ph;
+                h = ParseNonNegative(a.Value, 150);
             }
         }
 
@@ -1474,6 +1481,17 @@ public sealed partial class HtmlFrontEnd
         }
 
         return true;
+    }
+
+    // HTML §4.8.4.3: the host may have chosen the image an img shows (srcset, sizes, picture); otherwise the src attribute.
+    private ReadOnlySpan<char> ImageSourceOf(Node element, ReplacedKind kind)
+    {
+        if (kind == ReplacedKind.Image && Images is not null && element.LocalName.Equals("img", StringComparison.Ordinal) && Images.TryGetElementSource(element, out string chosen))
+        {
+            return chosen;
+        }
+
+        return SourceAttribute(element, kind);
     }
 
     // HTML §15.5.5: a details element has an internal shadow tree with a slot for its first summary and a slot for everything else, which
