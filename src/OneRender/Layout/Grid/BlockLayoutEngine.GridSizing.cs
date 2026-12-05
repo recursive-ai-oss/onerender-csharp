@@ -1236,8 +1236,17 @@ public sealed partial class BlockLayoutEngine
         AlignKind j = SelfAlign(in v, in cbox.Values, true, out AlignOverflowKind jo);
         if (j == AlignKind.Baseline || j == AlignKind.LastBaseline)
         {
-            // Box Alignment 3 §9.3: a baseline in the inline axis falls back to start (first) or end (last).
-            j = j == AlignKind.LastBaseline && cx.LaneAxis != 1 ? AlignKind.End : AlignKind.Start;
+            // Box Alignment 3 §9.3: a baseline in the inline axis falls back to start (first) or safe end (last).
+            if (j == AlignKind.LastBaseline && cx.LaneAxis != 1)
+            {
+                // A group on the side the box's own flow starts from (a box flowing right to left in a left-to-right grid) sits at the start.
+                j = it.JL && !it.GEnd ? AlignKind.Start : AlignKind.End;
+                jo = AlignOverflowKind.Safe;
+            }
+            else
+            {
+                j = AlignKind.Start;
+            }
         }
 
         if (cx.LaneAxis == 1 && j == AlignKind.Normal)
