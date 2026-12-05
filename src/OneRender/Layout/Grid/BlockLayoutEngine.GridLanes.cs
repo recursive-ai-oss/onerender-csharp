@@ -428,7 +428,7 @@ public sealed partial class BlockLayoutEngine
                 {
                     if (IsLanesSubgrid(L, k))
                     {
-                        LanesStackSub(L, k);
+                        LanesPrepSub(L, k);
                     }
 
                     continue;
@@ -445,11 +445,19 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
+            // Heights come from the inside out: the grids nested in a lanes subgrid are sized before it stacks them.
             for (int k = L.CtxCount - 1; k > 0; k--)
             {
-                if (!L.Ctx[k].Sub1 && !_boxes.Make(L.Ctx[k].Box).Values.IsGridLanes)
+                if (!_boxes.Make(L.Ctx[k].Box).Values.IsGridLanes)
                 {
-                    SizeRowsOf(L, k, definiteHeight: false);
+                    if (!L.Ctx[k].Sub1)
+                    {
+                        SizeRowsOf(L, k, definiteHeight: false);
+                    }
+                }
+                else if (IsLanesSubgrid(L, k))
+                {
+                    LanesStackSub(L, k);
                 }
             }
         }
@@ -951,8 +959,57 @@ public sealed partial class BlockLayoutEngine
     /// <summary>Whether the context is a grid lanes container whose lanes are the columns of its parent (Grid 3 §3.5, column lanes only).</summary>
     private bool IsLanesSubgrid(GridLevel L, int k)
     {
-        ref GCtx c = ref L.Ctx[k];
-        return c.Sub0 && !c.Sub1 && c.Parent == 0 && L.Ctx[0].LaneAxis == 0 && LanesGridAxis(in _boxes.Make(c.Box).Values) == 0;
+        // Every ancestor up to the lanes container is a lanes subgrid of the same lanes, so the chain shares the lanes of the root.
+        for (int guard = 0; guard < 4096; guard++)
+        {
+            ref GCtx c = ref L.Ctx[k];
+            if (!c.Sub0 || c.Sub1 || LanesGridAxis(in _boxes.Make(c.Box).Values) != 0 || !_boxes.Make(c.Box).Values.IsGridLanes)
+            {
+                return false;
+            }
+
+            if (c.Parent == 0)
+            {
+                return L.Ctx[0].LaneAxis == 0;
+            }
+
+            k = c.Parent;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The inline sizes of a lanes subgrid's explicitly placed items that hold nested grids, found before anything is stacked: widths come
+    /// from the outside in, heights from the inside out.
+    /// </summary>
+    private void LanesPrepSub(GridLevel L, int k)
+    {
+        ref GCtx cx = ref L.Ctx[k];
+        int tracks = Math.Max(1, cx.Span0);
+        GridAxis names = L.AxisOf(k, 0);
+        for (int i = 0; i < cx.ItemCount; i++)
+        {
+            int ii = cx.FirstItem + i;
+            ref GItem it = ref L.Item[ii];
+            if (it.Child < 0)
+            {
+                continue;
+            }
+
+            ref GridPlaceItem pl = ref L.Place[ii];
+            GridPlacer.ResolveAxis(pl.ColStart, pl.ColEnd, tracks, names.Names, out bool def, out int pos, out int span);
+            if (!def)
+            {
+                continue;
+            }
+
+            span = Math.Clamp(span, 1, tracks);
+            it.Pos0 = Math.Clamp(pos, 0, tracks - span);
+            it.O0 = cx.Off0 + it.Pos0;
+            it.Span0 = span;
+            ResolveInline(L, ii);
+        }
     }
 
     /// <summary>
