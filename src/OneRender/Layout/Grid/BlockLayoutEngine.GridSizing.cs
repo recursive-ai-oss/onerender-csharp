@@ -929,7 +929,8 @@ public sealed partial class BlockLayoutEngine
         double borderW;
         if (it.Replaced)
         {
-            ReplacedContentSize(b, in v, areaW, double.NaN, ph, v.BorderTopWidth + v.BorderBottomWidth, availContent, out double rw, out double rh);
+            double rowBasis = v.Height.Kind == LengthKind.Percent && b.Index < _gridRowLength.Length ? _gridRowLength[b.Index] : double.NaN;
+            ReplacedContentSize(b, in v, areaW, rowBasis, ph, v.BorderTopWidth + v.BorderBottomWidth, availContent, out double rw, out double rh);
             if (stretch && j == AlignKind.Stretch)
             {
                 double ratio = rh > 0 ? rw / rh : 0;

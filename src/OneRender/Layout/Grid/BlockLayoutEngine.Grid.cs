@@ -328,7 +328,7 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private bool RegisterItemAreas(GridLevel L, bool sized)
     {
-        if (_gridRowLength.Length == 0 || _gridIntrinsicMode != 0)
+        if (_gridRowLength.Length == 0 || (sized && _gridIntrinsicMode != 0))
         {
             return false;
         }
