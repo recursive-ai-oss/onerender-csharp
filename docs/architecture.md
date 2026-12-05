@@ -277,7 +277,7 @@ are reused, so a relayout of unchanged content allocates nothing.
 - **Vertical metrics.** Each inline box has ascent, descent and half-leading from its font and `line-height`; `vertical-align`
   shifts it (baseline, sub, super, text-top, text-bottom, middle, lengths and percentages of the line height; top and bottom
   align to the line box after the others are placed). An inline-block's baseline is the baseline of its last in-flow line, or
-  its bottom margin edge when `overflow` is not `visible` or it has no line; an inline-table sits on the baseline of its first row. The first baseline is stored on the container's
+  its bottom margin edge when `overflow` is not `visible` or it has no line; an inline-table sits on its first row (see docs/layout-conventions.md, baseline of a table among text). The first baseline is stored on the container's
   fragment (`SetBaseline`); an inline-block's last baseline is found by walking its fragments.
 - **Emit.** Alignment (`text-align`, `text-align-last`, `text-indent` with `hanging` and `each-line`, justification between
   words, `letter-spacing`, `word-spacing`), then bidi reordering of the line's pieces (UAX #9 L2), then fragments: a `Line`
