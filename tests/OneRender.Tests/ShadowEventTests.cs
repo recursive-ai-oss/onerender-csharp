@@ -278,8 +278,9 @@ public class ShadowEventTests
             "<button id=a>a</button><div id=host><template shadowrootmode=open><button id=r1>r1</button><button id=r2 tabindex=2>r2</button><button id=r3 tabindex=1>r3</button></template></div>" +
             "<button id=z tabindex=1>z</button>");
         RequireRendered(p, In(Root(p, "host"), "r1"));
-        // Positive values come first across the flattened scope of the document: z (1), r3 (1) in tree order, then r2 (2), then the zeros.
-        Assert.Equal("z,r3,r2,a,r1", Order(p));
+        // Positive values only order within their own scope (HTML §6.6.5): the document scope runs z (1), then a and the host in tree
+        // order, and the host's scope is replaced in place by its own order r3 (1), r2 (2), r1 (0).
+        Assert.Equal("z,a,r3,r2,r1", Order(p));
     }
 
     [Fact]
@@ -292,9 +293,12 @@ public class ShadowEventTests
         p.Focus(Ix.Id(p, "host"));
         Assert.Equal(In(root, "i"), p.FocusedElement);
         p.Blur();
-        // Clicking inside the host's root on something that cannot take focus focuses the delegate (HTML §6.6.4).
-        p.Focus(Ix.Id(p, "z"));
-        Assert.Equal("z", Ix.IdOf(p.FocusedElement));
+        // Pressing on something inside the root that cannot take focus focuses the delegate (HTML §6.6.4).
+        Layout.Rect r = p.Layout.GetBoundingClientRect(In(root, "s"));
+        p.HandlePointer(Ix.Move(r.X + 1, r.Y + 1, 1));
+        p.HandlePointer(Ix.Down(r.X + 1, r.Y + 1, 2));
+        p.HandlePointer(Ix.Up(r.X + 1, r.Y + 1, 3));
+        Assert.Equal(In(root, "i"), p.FocusedElement);
     }
 
     [Fact]
