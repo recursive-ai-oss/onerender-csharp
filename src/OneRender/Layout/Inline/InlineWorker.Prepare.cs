@@ -387,7 +387,7 @@ internal sealed partial class InlineWorker
             bool marker = false;
             for (Box tbx = _boxes.Make(_el[i].Box); !tbx.IsNull && !marker && tbx.Index != _container.Index; tbx = tbx.Parent)
             {
-                marker = tbx.Kind == BoxKind.Marker;
+                marker = tbx.Kind == BoxKind.Marker || (tbx.Flags & (BoxTraits.RichMarker | BoxTraits.OutsideRichMarker)) != 0;
             }
             int j = i + 1;
             while (j < _elN && _el[j].Kind is EK.Open or EK.Close)
