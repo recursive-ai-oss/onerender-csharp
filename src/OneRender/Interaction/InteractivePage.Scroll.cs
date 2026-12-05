@@ -284,7 +284,8 @@ public sealed partial class InteractivePage
             return 0;
         }
 
-        if ((aOut && elementSize < portSize) || (bOut && elementSize > portSize))
+        // An element exactly as large as the scrolling box has both edges to align; its start edge is the one used.
+        if ((aOut && elementSize <= portSize) || (bOut && elementSize >= portSize))
         {
             return start - portStart;
         }
