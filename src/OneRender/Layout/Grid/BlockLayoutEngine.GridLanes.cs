@@ -1529,7 +1529,12 @@ public sealed partial class BlockLayoutEngine
 
             double baseline = _out.BaselineOf(it.Frag);
             Rect bb = _out.BorderBoxOf(it.Frag);
-            double v = bb.Y + (double.IsNaN(baseline) ? bb.Height : baseline);
+            if (double.IsNaN(baseline))
+            {
+                continue;
+            }
+
+            double v = bb.Y + baseline;
             if (double.IsNaN(best) || v < best)
             {
                 best = v;
