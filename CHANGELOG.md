@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- Pins OneHtml and OneHtml.Accessibility 1.8.0. `::details-content` author styling is served through `PseudoElementKind.DetailsContent`; registered `light-dark()` colours resolve correctly, `color-scheme: normal` means light and a dark scheme applies the dark system palette; popover contents follow their invoker in sequential focus order; form controls take the current Chrome user-agent style (font, borders, padding, background and cursor), and `textarea`, `meter` and `progress` are `inline-block`.
+
 ### Fixed
 
 - A drop-down's label stays stale after `SetSelectedIndex` or a script's selectedness change: the label text change was not recorded, so layout did not run again and the old glyphs stayed.
@@ -24,7 +28,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - Table model fixes: the excess of a spanning cell is shared once; percentage columns over 100% are cut off in column order; captions widen a table by their min-content width and wrap inside it; a cell's `max-width` caps its column and `min-height` is ignored; only the first `thead` and `tfoot` are moved; extra table height goes to body rows; `visibility: collapse` rows, row groups and columns keep zero-size boxes; column boxes cover the rows only; row and row group backgrounds show the table background between cells; floats directly in a table get an anonymous row and cell; absolutely positioned auto-width tables shrink to fit; inline-tables sit on their first row's baseline.
 
 - `reading-flow` (`normal`, `source-order`, `flex-visual`, `flex-flow`, `grid-rows`, `grid-columns`, `grid-order`) and `reading-order` (CSS Display 4 section 5): sequential focus navigation visits the children of a reading flow container in the order the keyword asks for, through slots, shadow roots and `display: contents` elements; nothing about layout or painting changes. See `docs/reading-order.md`.
-- `::details-content`: the content of a `details` element sits in its own box, styled by author rules (when the pinned OneHtml serves the pseudo-element) and hidden while the details is closed through `content-visibility: hidden`. `content-visibility: hidden` now skips the contents of any element.
+- `::details-content`: the content of a `details` element sits in its own box, styled by author rules and hidden while the details is closed through `content-visibility: hidden`. `content-visibility: hidden` now skips the contents of any element.
 - Paint containment (`contain: paint`, and `content-visibility: hidden`) clips the box's contents to its padding box in paint and hit testing; `content-visibility: hidden` does not apply to non-atomic inline and ruby boxes (Containment 2 section 3).
 - Nested documents: an `iframe` (`src`, `srcdoc`), `object` or `embed` with an HTML resource is laid out as a page of its own in its content box and painted, clipped, into the embedder's display list; hosts supply the source through the new default interface member `IResourceResolver.TryGetDocument` (answered by `ImageStore`). `frameborder="0"` removes the default frame border, and the default 300 by 150 size of a frame no longer acts as an aspect ratio. See `docs/nested-documents.md`.
 - Form state on the DOM node: a script runtime or host that sets `MutableNode.Checked`, `MutableNode.Value` or a `FormStateKind` flag on a live page sees it at the next `Flush` or layout query, with no attribute edit and no rebuild (checkedness and selectedness go to the page's form state, values to the text control, validity, user-interacted, popover and modal state to the live cascade). New host calls `InteractivePage.SetPopoverOpen`, `SetModal`, `SetValidity` and `SetUserInteracted` feed `:popover-open`, `:modal`, `:valid`/`:invalid` and `:user-valid`/`:user-invalid`; see `docs/forms.md`.
