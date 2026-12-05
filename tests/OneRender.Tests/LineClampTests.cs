@@ -105,4 +105,30 @@ public class LineClampTests
         // The block is the container's first child at (36,36); the floats sit beside the text there and are then shifted.
         Assert.Equal("31,29;41,36;36,41;31,29;", o);
     }
+
+    private static string Texts(InteractivePage p)
+    {
+        var list = new OneRender.Painting.DisplayList();
+        p.Page.Paint(list);
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Kind == OneRender.Painting.ItemKind.GlyphRun)
+            {
+                sb.Append(list[i].GlyphRun.Text).Append('|');
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    [Fact]
+    public void ABlockBetweenTheTextOfAnInlineBoxStillHasLinesAfterIt()
+    {
+        // A block inside an inline box splits the inline box, so the text after it sits in an anonymous block of inline boxes.
+        string a = Texts(Page("<div style='line-clamp:3;-webkit-box-orient:vertical'><span>\n1<br>\n2<br>\n<div>3</div>\n4<br>\n5\n</span></div>"));
+        string b = Texts(Page("<div style='line-clamp:3;-webkit-box-orient:vertical'>\n1<br>\n2<br>\n<div>3</div>\n4<br>\n5\n</div>"));
+        Assert.Equal(b, a);
+        Assert.StartsWith("1|2|3|", a, StringComparison.Ordinal);
+    }
 }

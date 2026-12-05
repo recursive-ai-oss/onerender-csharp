@@ -339,7 +339,7 @@ public sealed partial class BlockLayoutEngine
                 {
                     return true;
                 }
-                else if (cur.Kind == BoxKind.Container && !cur.FirstChild.IsNull)
+                else if (cur.Kind is BoxKind.Container or BoxKind.Inline && !cur.FirstChild.IsNull)
                 {
                     cur = cur.FirstChild;
                     continue;
