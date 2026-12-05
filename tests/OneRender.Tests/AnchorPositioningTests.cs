@@ -150,13 +150,13 @@ public class AnchorPositioningTests
     [Fact]
     public void MatchParentFollowsTheParentOnlyWhenPositionAnchorAppliesToIt()
     {
-        const string Inner = "<div style='anchor-name:--a;position:absolute;left:100px;top:50px;width:60px;height:40px'></div>" +
-            "<div id=t style='position:absolute;position-anchor:match-parent;position-area:bottom right;width:20px;height:10px'></div>";
-        PositioningTests.Lay applies = PositioningTests.Run("<div style='position:absolute;left:0;top:0;width:300px;height:300px;position-anchor:--a'>" + Inner + "</div>");
+        const string Anchor = "<div style='anchor-name:--a;position:absolute;left:100px;top:50px;width:60px;height:40px'></div>";
+        const string Probe = "<div id=t style='position:fixed;position-anchor:match-parent;position-area:bottom right;width:20px;height:10px'></div>";
+        PositioningTests.Lay applies = PositioningTests.Run(Anchor + "<div style='position:fixed;inset:0;position-anchor:--a'>" + Probe + "</div>");
         Assert.Equal(new Rect(160, 90, 20, 10), applies["t"]);
 
         // A relatively positioned parent is not a box position-anchor applies to, so there is no anchor to match.
-        PositioningTests.Lay none = PositioningTests.Run("<div style='position:relative;width:300px;height:300px;position-anchor:--a'>" + Inner + "</div>");
+        PositioningTests.Lay none = PositioningTests.Run(Anchor + "<div style='position:relative;position-anchor:--a'>" + Probe + "</div>");
         Assert.NotEqual(160, none["t"].X);
     }
 
@@ -175,8 +175,8 @@ public class AnchorPositioningTests
     {
         PositioningTests.Lay l = PositioningTests.Run(
             "<div style='width:100px'><span style='position:relative'><div><div style='anchor-name:--a;width:50px;height:20px'></div></div>" +
-            "<div id=t style='position:absolute;position-anchor:--a;position-area:right;width:10px;height:10px'></div></span></div>");
-        Assert.Equal(50, l["t"].X);
+            "<div id=t style='position:absolute;position-anchor:--a;left:anchor(right);top:anchor(top);width:10px;height:10px'></div></span></div>");
+        Assert.Equal(new Rect(50, 0, 10, 10), l["t"]);
     }
 
     [Fact]
