@@ -597,6 +597,11 @@ public sealed partial class BlockLayoutEngine
         && v.Top.Kind is LengthKind.Px or LengthKind.Percent && v.Bottom.Kind is LengthKind.Px or LengthKind.Percent
         && v.MarginTop.Kind is LengthKind.Px or LengthKind.Auto && v.MarginBottom.Kind is LengthKind.Px or LengthKind.Auto;
 
+    // CSS Sizing 4 §5: a text field or textarea whose width is an intrinsic keyword is as wide as the text it holds, not as its default widget.
+    private static bool ShowsTextForIntrinsicWidth(in ComputedValues v) =>
+        v.Width.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent
+        && v.Control is Forms.ControlKind.TextField or Forms.ControlKind.Password or Forms.ControlKind.TextArea;
+
     private void LeafIntrinsic(Box b)
     {
         double min = 0, max = 0;
@@ -623,7 +628,7 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        if (b.Kind == BoxKind.Container && !double.IsNaN(b.Values.ControlWidth))
+        if (b.Kind == BoxKind.Container && !double.IsNaN(b.Values.ControlWidth) && !ShowsTextForIntrinsicWidth(in b.Values))
         {
             // A form control behaves as a replaced element: its widget width is its max-content, and also its min-content unless
             // its width is a percentage (CSS Sizing 3 §5.2.2). The text it shows is clipped, so it adds nothing.
@@ -689,6 +694,13 @@ public sealed partial class BlockLayoutEngine
         }
 
         MulticolIntrinsic(b, ref min, ref max);
+        if (_sbOn && b.Values.Control == Forms.ControlKind.TextArea && b.Values.IsScrollContainer && ShowsTextForIntrinsicWidth(in b.Values))
+        {
+            // A textarea keeps room for its vertical bar whether or not one shows, so a width as wide as its text includes it.
+            min += Forms.FormMetrics.ScrollbarWidth;
+            max += Forms.FormMetrics.ScrollbarWidth;
+        }
+
         _minContent[b.Index] = min;
         _maxContent[b.Index] = max;
     }
