@@ -13,9 +13,13 @@ internal static class GradientInterpolation
     public static PaintColor Mix(ColorValue a, ColorValue b, byte space, int hueMethod, float t)
     {
         var target = (ColorSpace)(space - 1);
-        CssColor ca = In(a, target);
-        CssColor cb = In(b, target);
-        double aa = ca.Alpha * (1 - t), ba = cb.Alpha * t;
+        CssColor ca = In(a, target, out byte maskA);
+        CssColor cb = In(b, target, out byte maskB);
+        // CSS Color 4 §12.2: a missing alpha takes the other color's alpha.
+        bool alphaA = (maskA & 8) != 0, alphaB = (maskB & 8) != 0;
+        double alphaFrom = alphaA ? (alphaB ? 0 : cb.Alpha) : ca.Alpha;
+        double alphaTo = alphaB ? (alphaA ? 0 : ca.Alpha) : cb.Alpha;
+        double aa = alphaFrom * (1 - t), ba = alphaTo * t;
         double alpha = aa + ba;
         if (alpha <= 0)
         {
@@ -31,8 +35,8 @@ internal static class GradientInterpolation
         Span<double> o = stackalloc double[3];
         for (int i = 0; i < 3; i++)
         {
-            bool ma = (ca.MissingMask & (1 << i)) != 0;
-            bool mb = (cb.MissingMask & (1 << i)) != 0;
+            bool ma = (maskA & (1 << i)) != 0;
+            bool mb = (maskB & (1 << i)) != 0;
             double va = ma ? (mb ? 0 : Component(cb, i)) : Component(ca, i);
             double vb = mb ? (ma ? 0 : Component(ca, i)) : Component(cb, i);
             o[i] = i == hueIndex ? Hue(va, vb, t, hueMethod) : ((va * aa) + (vb * ba)) / alpha;
@@ -47,12 +51,37 @@ internal static class GradientInterpolation
 
     private static float Q(double v) => (float)(Math.Round(Math.Clamp(v, 0, 1) * 4080) / 4080);
 
-    private static CssColor In(ColorValue c, ColorSpace target)
+    // The color in the target space, with the components that stay missing: the analogous ones carry through the conversion (CSS Color 4
+    // §12.2) and a hue that carries no information after it is missing too (§12.4).
+    private static CssColor In(ColorValue c, ColorSpace target, out byte mask)
     {
-        CssColor source = c.SpaceCode != 0
-            ? CssColor.Create((ColorSpace)(c.SpaceCode - 1), c.C1, c.C2, c.C3, c.A)
-            : CssColor.Create(ColorSpace.Srgb, c.R, c.G, c.B, c.A);
-        return source.Space == target ? source : source.ConvertTo(target);
+        if (c.SpaceCode == 0)
+        {
+            // A legacy function written with `none` keeps its mask.
+            CssColor plain = CssColor.Create(ColorSpace.Srgb, c.R, c.G, c.B, c.A);
+            // The component bits of an hsl() or hwb() are not rgb: only its alpha counts, the converted channels already hold 0 for `none`.
+            mask = (c.Missing & ColorValue.FromHslMask) != 0 ? (byte)(c.Missing & 8) : ColorInterpolation.Carry(ColorSpace.Srgb, c.Missing, target);
+            if (target == ColorSpace.Srgb)
+            {
+                return plain;
+            }
+
+            CssColor viaSrgb = plain.ConvertTo(target);
+            mask |= (byte)(viaSrgb.MissingMask & 7);
+            return viaSrgb;
+        }
+
+        var space = (ColorSpace)(c.SpaceCode - 1);
+        CssColor source = CssColor.Create(space, c.C1, c.C2, c.C3, c.A);
+        if (space == target)
+        {
+            mask = c.Missing;
+            return source;
+        }
+
+        CssColor converted = source.ConvertTo(target);
+        mask = (byte)(ColorInterpolation.Carry(space, c.Missing, target) | (converted.MissingMask & 7));
+        return converted;
     }
 
     private static double Component(in CssColor c, int i) => i switch { 0 => c.C1, 1 => c.C2, _ => c.C3 };

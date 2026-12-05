@@ -1555,7 +1555,14 @@ public sealed partial class Painter
         }
         else if (space == (byte)RecursiveAI.OneHtml.Css.ColorSpace.Srgb + 1)
         {
-            space = 0;
+            // Plain sRGB mixing has no missing components to carry forward; a stop with `none` needs the general path (CSS Color 4 §12.2).
+            bool missingComponent = false;
+            for (int i = 0; i < m; i++)
+            {
+                missingComponent |= (_stopColor[i].Missing & 7) != 0 && (_stopColor[i].Missing & ColorValue.FromHslMask) == 0;
+            }
+
+            space = missingComponent ? space : (byte)0;
         }
 
         ColorValue curValue = new(cur.R, cur.G, cur.B, cur.A);

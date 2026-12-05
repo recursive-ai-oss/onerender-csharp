@@ -701,21 +701,8 @@ internal static partial class PropertyAnimator
         }
     }
 
-    // CSS Color 4 §12.3: interpolate premultiplied. All colors are sRGB here (see docs/animations.md for the reason).
-    private static ColorValue LerpColor(ColorValue a, ColorValue b, double t)
-    {
-        double aa = a.A, ab = b.A;
-        double alpha = Math.Clamp(Lerp(aa, ab, t), 0, 1);
-        if (alpha <= 0)
-        {
-            return new ColorValue(0, 0, 0, 0);
-        }
-
-        float r = Chan(Lerp(a.R * aa, b.R * ab, t) / alpha);
-        float g = Chan(Lerp(a.G * aa, b.G * ab, t) / alpha);
-        float bl = Chan(Lerp(a.B * aa, b.B * ab, t) / alpha);
-        return new ColorValue(r, g, bl, (float)alpha);
-    }
+    // CSS Color 4 §12: legacy sRGB colors mix premultiplied in sRGB, any other color in Oklab (see ColorInterpolation).
+    private static ColorValue LerpColor(ColorValue a, ColorValue b, double t) => ColorInterpolation.Lerp(in a, in b, t);
 
     private static float Chan(double v) => (float)Math.Clamp(v, 0, 1);
 
