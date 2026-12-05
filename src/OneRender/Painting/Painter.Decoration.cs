@@ -190,7 +190,8 @@ public sealed partial class Painter
             PaintColumnRules(f, in v);
         }
 
-        if (_tree.HasGapRules)
+        // A box that opens a scope (clip, scroll, effects) draws its gap decorations from Enter, inside them; others draw them here.
+        if (_tree.HasGapRules && (_flags[f] & FlagAtomic) == 0)
         {
             PaintGapRules(f, in v);
         }

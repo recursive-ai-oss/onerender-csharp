@@ -5,6 +5,7 @@ using IntersectionRule = OneImage.Drawing.IntersectionRule;
 using OBlend = OneImage.BlendMode;
 using Path = OneImage.Drawing.Path;
 using PathBoolean = OneImage.Drawing.PathBoolean;
+using PathBuilder = OneImage.Drawing.PathBuilder;
 using Pen = OneImage.Drawing.Pen;
 using StrokeCap = OneImage.Drawing.StrokeCap;
 using StrokeJoin = OneImage.Drawing.StrokeJoin;
@@ -158,10 +159,41 @@ internal sealed partial class Rasterizer
         // Dashes follow the middle line of the ring and are cut to this side's part of it. Dashed: dash 2w, gap w. Dotted:
         // round dots of diameter w with a gap of w. Patterns start at the top-left corner and are not fitted to the sides.
         float w = s.Width;
-        Path mid = Shapes.Inset(rect, radii, wT / 2, wR / 2, wB / 2, wL / 2, out bool empty);
-        if (empty)
+        Path mid;
+        if (radii == default && (wT > 0f ? 1 : 0) + (wR > 0f ? 1 : 0) + (wB > 0f ? 1 : 0) + (wL > 0f ? 1 : 0) == 1)
         {
-            return;
+            // A lone straight side is a line of its own, drawn from its start (top to bottom, left to right), so the same decoration
+            // looks the same whichever side of a box carries it (gap decorations are such lines).
+            PathBuilder lb = new();
+            switch (side)
+            {
+                case 0:
+                    lb.MoveTo(rect.X, rect.Y + (wT / 2));
+                    lb.LineTo(rect.Right, rect.Y + (wT / 2));
+                    break;
+                case 1:
+                    lb.MoveTo(rect.Right - (wR / 2), rect.Y);
+                    lb.LineTo(rect.Right - (wR / 2), rect.Bottom);
+                    break;
+                case 2:
+                    lb.MoveTo(rect.X, rect.Bottom - (wB / 2));
+                    lb.LineTo(rect.Right, rect.Bottom - (wB / 2));
+                    break;
+                default:
+                    lb.MoveTo(rect.X + (wL / 2), rect.Y);
+                    lb.LineTo(rect.X + (wL / 2), rect.Bottom);
+                    break;
+            }
+
+            mid = lb.Build();
+        }
+        else
+        {
+            mid = Shapes.Inset(rect, radii, wT / 2, wR / 2, wB / 2, wL / 2, out bool empty);
+            if (empty)
+            {
+                return;
+            }
         }
 
         Path ring = RingPath(rect, radii, 0, 0, 0, 0, wT, wR, wB, wL, out IntersectionRule ringRule);
@@ -172,21 +204,9 @@ internal sealed partial class Rasterizer
             return;
         }
 
-        // A lone straight side starts its pattern at its own start, not wherever the closed middle line has got to by then, so the same
-        // line looks the same whichever side of a box carries it (gap decorations are such lines). The line runs clockwise from the
-        // top-left corner: top, right, bottom, left.
-        float offset = 0f;
-        bool lone = radii == default && (wT > 0f ? 1 : 0) + (wR > 0f ? 1 : 0) + (wB > 0f ? 1 : 0) + (wL > 0f ? 1 : 0) == 1;
-        if (lone)
-        {
-            float mw = rect.Width - (wL / 2) - (wR / 2), mh = rect.Height - (wT / 2) - (wB / 2);
-            float travelled = side switch { 1 => mw, 2 => mw + mh, 3 => (2 * mw) + mh, _ => 0f };
-            offset = -travelled;
-        }
-
         Pen pen = s.Style == BorderStyle.Dashed
-            ? new Pen(Brush.Solid(ToRgba(s.Color)), w, StrokeJoin.Miter, StrokeCap.Butt, 4f, new[] { 2f * w, w }, offset)
-            : new Pen(Brush.Solid(ToRgba(s.Color)), w, StrokeJoin.Round, StrokeCap.Round, 4f, new[] { 0.01f, (2f * w) - 0.01f }, offset);
+            ? new Pen(Brush.Solid(ToRgba(s.Color)), w, StrokeJoin.Miter, StrokeCap.Butt, 4f, new[] { 2f * w, w })
+            : new Pen(Brush.Solid(ToRgba(s.Color)), w, StrokeJoin.Round, StrokeCap.Round, 4f, new[] { 0.01f, (2f * w) - 0.01f });
         _target.Draw(pen, mid, true, 1f, OBlend.Normal, OneImage.AlphaComposition.SrcOver, false, _ctm, clip, IntersectionRule.NonZero);
     }
 

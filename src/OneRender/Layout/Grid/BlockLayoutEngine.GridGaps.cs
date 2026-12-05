@@ -64,7 +64,7 @@ public sealed partial class BlockLayoutEngine
     private void GridGapsOfAxis(GridLevel L, in ComputedValues v, int axis, bool colPaint, bool rowPaint)
     {
         ref GCtx cx = ref L.Ctx[0];
-        GapScratch s = _gaps;
+        GapJoiner s = _gaps;
         GridAxis ax = L.AxisOf(0, axis), bx = L.AxisOf(0, 1 - axis);
         int la = CompactTracks(ax, ref s.Live, ref s.Ord);
         int lb = CompactTracks(bx, ref s.LiveB, ref s.OrdB);
@@ -167,7 +167,7 @@ public sealed partial class BlockLayoutEngine
             int idx = axis == 0 && rtl ? la - 2 - g : g;
             double cross = axis == 0 ? offX + (rtl ? cw - center : center) : offY + center;
             bool flip = axis == 1 && rtl;
-            EmitGapDecorations(cx.Frag, axis, idx, la - 1, cross, brk, in ins, flip, offX + cw);
+            _gaps.Emit(_out, axis, idx, la - 1, cross, brk, in ins, flip, offX + cw);
         }
     }
 

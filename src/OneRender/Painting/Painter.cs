@@ -1069,6 +1069,13 @@ public sealed partial class Painter
 
             _stack[top].Bars = _boxes.BarsOf(_tree.BoxOf(f)) != 0;
         }
+
+        // CSS Gaps 1 §3: decorations sit just above the container's border and background, below its items, and they scroll with the
+        // content of a scroll container, so they are drawn inside its clip and scroll transform.
+        if (_tree.HasGapRules)
+        {
+            PaintGapRules(f, in v);
+        }
     }
 
     private void Exit(int top)
