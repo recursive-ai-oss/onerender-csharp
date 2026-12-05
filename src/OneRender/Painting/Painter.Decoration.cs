@@ -394,7 +394,7 @@ public sealed partial class Painter
 
     private static RectF MaskNoClipArea(in BoxGeometry g)
     {
-        const float Reach = 8192f;
+        const float Reach = 1024f;
         RectF b = g.Border;
         return new RectF(b.X - Reach, b.Y - Reach, b.Width + (2 * Reach), b.Height + (2 * Reach));
     }

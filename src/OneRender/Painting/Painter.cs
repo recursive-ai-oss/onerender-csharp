@@ -1423,6 +1423,31 @@ public sealed partial class Painter
             }
         }
 
+        // Masking 1 Appendix A: the clip property clips everything inside its element, including a box that paints later in the stacking
+        // context (a fixed box, say), whose containing block is elsewhere.
+        Span<int> clipped = stackalloc int[16];
+        int nc = 0;
+        for (int a = _tree.ParentOf(entry), steps = 0; a >= 0 && a != context && steps < MaxClipSteps && nc < clipped.Length; a = _tree.ParentOf(a), steps++)
+        {
+            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box)
+            {
+                ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
+                if (av.ClipRect is not null && av.Position is PositionKind.Absolute or PositionKind.Fixed)
+                {
+                    clipped[nc++] = a;
+                }
+            }
+        }
+
+        for (int k = nc - 1; k >= 0 && _scopes < MaxScopes; k--)
+        {
+            int a = clipped[k];
+            ClipRectSpec cr = _boxes.Make(_tree.BoxOf(a)).Values.ClipRect!;
+            _list.PushClipRect(ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(12 | (k << 4)), (ushort)_ordinal[entry]), ClipPropertyRect(a, cr));
+            _scopes++;
+            pushed++;
+        }
+
         return pushed;
     }
 

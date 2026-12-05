@@ -315,7 +315,6 @@ public sealed partial class Painter
                 return g.Content;
             case GeometryBox.MarginBox:
                 {
-                    radii = CornerRadii.Zero;
                     int p = _tree.ParentOf(f);
                     double cbW = _vw;
                     if (p >= 0 && (FragmentKind)_tree.KindOf(p) == FragmentKind.Box)
@@ -326,6 +325,12 @@ public sealed partial class Painter
 
                     double mt = MarginOf(v.MarginTop, cbW), mr = MarginOf(v.MarginRight, cbW), mb = MarginOf(v.MarginBottom, cbW), ml = MarginOf(v.MarginLeft, cbW);
                     RectF b = g.Border;
+                    // Backgrounds 3 §5.2: a rounded corner grows by the margin on its sides; a square corner stays square.
+                    CornerRadii br = g.BorderRadii;
+                    static float Grow(float r, double m) => r > 0f ? C(r + Math.Max(0, m)) : 0f;
+                    radii = br.IsZero ? CornerRadii.Zero : new CornerRadii(
+                        Grow(br.TopLeftX, ml), Grow(br.TopLeftY, mt), Grow(br.TopRightX, mr), Grow(br.TopRightY, mt),
+                        Grow(br.BottomRightX, mr), Grow(br.BottomRightY, mb), Grow(br.BottomLeftX, ml), Grow(br.BottomLeftY, mb));
                     return new RectF(C(b.X - ml), C(b.Y - mt), C(Math.Max(0, b.Width + ml + mr)), C(Math.Max(0, b.Height + mt + mb)));
                 }
 

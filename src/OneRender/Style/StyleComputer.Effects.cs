@@ -1496,7 +1496,7 @@ internal sealed partial class StyleComputer
 
     // mask-origin and mask-clip: <geometry-box> | no-clip. The SVG boxes (fill-box and the like) act as the border box on HTML elements.
     // Masking 1 §6.4 and §6.5: for an element with a CSS layout box, fill-box, stroke-box and view-box compute to content-box, border-box and
-    // border-box for mask-clip, and to the initial border-box for mask-origin.
+    // border-box, for mask-origin and mask-clip alike.
     private static bool ParseMaskBox(ComponentValue[] seg, bool clip, out BackgroundBoxKind k)
     {
         k = BackgroundBoxKind.BorderBox;
@@ -1536,7 +1536,7 @@ internal sealed partial class StyleComputer
 
         if (w.Equals("fill-box", StringComparison.OrdinalIgnoreCase))
         {
-            k = clip ? BackgroundBoxKind.ContentBox : BackgroundBoxKind.BorderBox;
+            k = BackgroundBoxKind.ContentBox;
             return true;
         }
 

@@ -178,9 +178,63 @@ internal static class SvgShapeClips
                 return Points(e.GetAttribute("points"), out x, out y, out w, out h);
             case "path":
                 return PathBounds(e.GetAttribute("d"), out x, out y, out w, out h);
+            case "g":
+                return GroupBounds(e, out x, out y, out w, out h);
             default:
                 return false;
         }
+    }
+
+    // The union of the shapes below a group, when none of them is transformed (a transform would need a matrix this does not apply).
+    private static bool GroupBounds(Node g, out double x, out double y, out double w, out double h)
+    {
+        x = y = w = h = 0;
+        double x0 = double.MaxValue, y0 = double.MaxValue, x1 = double.MinValue, y1 = double.MinValue;
+        var stack = new Stack<Node>();
+        stack.Push(g.FirstChild);
+        int visited = 0;
+        while (stack.Count > 0 && ++visited <= 2048)
+        {
+            Node n = stack.Pop();
+            if (n.IsNull)
+            {
+                continue;
+            }
+
+            stack.Push(n.NextSibling);
+            if (n.Kind != NodeKind.Element)
+            {
+                continue;
+            }
+
+            if (n.HasAttribute("transform"))
+            {
+                return false;
+            }
+
+            if (n.LocalName == "g")
+            {
+                stack.Push(n.FirstChild);
+            }
+            else if (BoundingBox(n, out double bx, out double by, out double bw, out double bh))
+            {
+                x0 = Math.Min(x0, bx);
+                y0 = Math.Min(y0, by);
+                x1 = Math.Max(x1, bx + bw);
+                y1 = Math.Max(y1, by + bh);
+            }
+        }
+
+        if (x0 > x1)
+        {
+            return false;
+        }
+
+        x = x0;
+        y = y0;
+        w = x1 - x0;
+        h = y1 - y0;
+        return true;
     }
 
     private static bool Points(string? pts, out double x, out double y, out double w, out double h)
