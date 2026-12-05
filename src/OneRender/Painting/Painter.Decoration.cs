@@ -338,7 +338,8 @@ public sealed partial class Painter
         {
             // The color is clipped like the bottom (last) layer (Backgrounds 3 §3.10).
             BackgroundBoxKind colorClip = bg.Clips[(bg.LayerCount - 1) % bg.Clips.Length];
-            ClipBoxOf(colorClip, in g, out RectF cr, out CornerRadii crad);
+            ClipBoxOf(colorClip, f, in v, in g, out RectF cr, out CornerRadii crad);
+            AvoidBleed(colorClip, f, in v, in g, ref cr, in crad);
             PaintColor c = ToColor(v.BackgroundColor, cur);
             if (!cr.IsEmpty)
             {
@@ -421,6 +422,31 @@ public sealed partial class Painter
         ClipBoxOf(k, in g, out rect, out radii);
     }
 
+    // Opaque borders hide what lies under them, so a background clipped to the border box stops at their inner edge: otherwise the
+    // antialiased pixels where two borders meet at a corner would blend with the background instead of with what is behind the box.
+    private void AvoidBleed(BackgroundBoxKind k, int f, in ComputedValues v, in BoxGeometry g, ref RectF rect, in CornerRadii radii)
+    {
+        if (k == BackgroundBoxKind.BorderBox && radii.IsZero && OpaqueSolidBorders(f, in v, in g))
+        {
+            rect = g.Padding;
+        }
+    }
+
+    private bool OpaqueSolidBorders(int f, in ComputedValues v, in BoxGeometry g)
+    {
+        if (v.BorderTopWidth <= 0 || v.BorderRightWidth <= 0 || v.BorderBottomWidth <= 0 || v.BorderLeftWidth <= 0
+            || v.BorderImage.Source.Kind != ImageSourceKind.None || v.Mask.HasImages || _tree.TryGetTableBorders(f, out _))
+        {
+            return false;
+        }
+
+        return OpaqueSolid(v.BorderTopStyle, v.BorderTopColor) && OpaqueSolid(v.BorderRightStyle, v.BorderRightColor)
+            && OpaqueSolid(v.BorderBottomStyle, v.BorderBottomColor) && OpaqueSolid(v.BorderLeftStyle, v.BorderLeftColor);
+
+        static bool OpaqueSolid(BorderStyleKind s, ColorValue c) =>
+            s is BorderStyleKind.Solid or BorderStyleKind.Inset or BorderStyleKind.Outset && (c.IsCurrentColor || c.A >= 1f);
+    }
+
     private static void ClipBoxOf(BackgroundBoxKind k, in BoxGeometry g, out RectF rect, out CornerRadii radii)
     {
         switch (k)
@@ -471,6 +497,7 @@ public sealed partial class Painter
         else
         {
             ClipBoxOf(clipKind, f, in v, in g, out clipRect, out clipRadii);
+            AvoidBleed(clipKind, f, in v, in g, ref clipRect, in clipRadii);
         }
 
         if (clipRect.IsEmpty)
