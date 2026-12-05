@@ -320,6 +320,14 @@ internal sealed partial class InlineWorker
     {
         for (int i = 0; i < _elN; i++)
         {
+            if (_el[i].Kind == EK.Atomic && _el[i].OutMarker)
+            {
+                // An atomic marker (display: grid and the like) is drawn against the start edge and leaves the line as it found it.
+                _el[i].Dx = -_el[i].W - IndentFor(in _container.Values, true, true, Edge(_container.Values.TextIndent, _layout ? _availW : 0));
+                _el[i].W = 0;
+                continue;
+            }
+
             if (_el[i].Kind != EK.Open || !_el[i].OutMarker)
             {
                 continue;
@@ -379,10 +387,7 @@ internal sealed partial class InlineWorker
         && a.FontOpticalSizingNone == b.FontOpticalSizingNone && a.FontSynthesisOff == b.FontSynthesisOff && a.FontKerningNone == b.FontKerningNone && Equals(a.FontVariationSettings, b.FontVariationSettings)
         && (ReferenceEquals(a.FontFamily, b.FontFamily) || (a.FontFamily is not null && a.FontFamily.Equals(b.FontFamily)));
 
-    // CSS Text 3 section 4.4 / CSS Fonts 4 section 6.4: text in adjacent inline boxes that use the same font is shaped as one run, so a
-    // kerning pair across the boundary (the T and o of <b>T</b>omato) still applies. Each box is shaped on its own here; the pair's kerning
-    // is the width of the two characters shaped together minus shaped apart, added to the first box's last advance. Only where no break
-    // can fall between the two.
+    // CSS Text 3 section 4.4 / CSS Fonts 4 section 6.4: text in adjacent inline boxes that use the same font XX
     private void ComputeTails(int from)
     {
         Span<char> pair = stackalloc char[40];
@@ -407,7 +412,7 @@ internal sealed partial class InlineWorker
                 if (prev >= 0)
                 {
                     ref Elem p = ref _el[prev];
-                    if (between == 0 && p.Start + p.Len == e.Start && _opp[e.Start] == OppNone && e.Box != p.Box && ((p.Flags ^ e.Flags) & EF.Rtl) == 0)
+                    if (between == 0 && p.Start + p.Len == e.Start && (_opp[e.Start] == OppNone || _t[e.Start - 1] == ' ') && e.Box != p.Box && ((p.Flags ^ e.Flags) & EF.Rtl) == 0)
                     {
                         ref readonly ComputedValues pv = ref V(p.Box);
                         ref readonly ComputedValues ev = ref V(e.Box);
@@ -552,6 +557,17 @@ internal sealed partial class InlineWorker
 
     private void PrepareAtomic(ref Elem e)
     {
+        if (_boxes.Make(e.Box).Kind == BoxKind.Marker)
+        {
+            // The bullet and the gap after it, sized from the font like the outside marker's box (see the painter).
+            ref readonly ComputedValues mv = ref V(e.Box);
+            e.W = e.W2 = Math.Max(1.0, Math.Round(mv.FontSize * 0.3125)) + (mv.FontSize * 0.5);
+            e.H = 0;
+            e.Base = 0;
+            e.Frag = -1;
+            return;
+        }
+
         if (!_layout)
         {
             if (_host is null)
@@ -589,6 +605,15 @@ internal sealed partial class InlineWorker
         e.W = m.Left + bb.Width + m.Right;
         e.H = m.Top + bb.Height + m.Bottom;
         e.Base = bv.BaselineAtBorderEdge ? m.Top + bb.Height : e.H;
+        if (bv.IsFlowRoot && bv.Frame != FlowFrame.HorizontalTb && bv.OwnFrame != FlowFrame.HorizontalTb && b.Kind == BoxKind.Container
+            && !bv.IsScrollContainer && CentralBaseline(in _container.Values) && !double.IsNaN(LastLineCentre(f, out double centreX, out bool nested)) && nested)
+        {
+            // A vertical-lr box among vertical-rl lines whose last line sits in a nested block: its last line box (the one on the right) holds the baseline, which is the
+            // middle of that line (CSS Inline 3 §3.2, central). The fragment's content is in page terms, so measure from the right edge.
+            e.Base = m.Top + (bb.Height - centreX);
+            return;
+        }
+
         if (bv.Frame != FlowFrame.HorizontalTb && CentralBaseline(in _container.Values)
             && !(b.Kind == BoxKind.Container && !bv.IsFlowRoot && !bv.IsScrollContainer && !double.IsNaN(LastLineBaseline(f))))
         {
@@ -682,5 +707,61 @@ internal sealed partial class InlineWorker
         }
 
         return best;
+    }
+
+    /// <summary>The page x of the baseline of the last in-flow line box in a flow root's mapped content, from the fragment's left edge; NaN when there is none.</summary>
+    private double LastLineCentre(Fragment root, out double centreX, out bool nested)
+    {
+        centreX = double.NaN;
+        nested = false;
+        Fragment cur = root.FirstChild;
+        double offX = 0;
+        int guard = 0;
+        while (!cur.IsNull)
+        {
+            if ((++guard & 1023) == 0)
+            {
+                _ct.ThrowIfCancellationRequested();
+            }
+
+            Rect r = cur.BorderBox;
+            bool descend = false;
+            if (cur.Kind == FragmentKind.Line)
+            {
+                centreX = offX + r.X + (r.Width / 2);
+                nested = cur.Parent.Index != root.Index;
+            }
+            else if (cur.Kind == FragmentKind.Box)
+            {
+                ref readonly ComputedValues v = ref cur.Box.Values;
+                descend = !v.IsOutOfFlow && cur.Box.Kind == BoxKind.Container && cur.Box.Level == BoxLevel.Block;
+            }
+
+            if (descend && !cur.FirstChild.IsNull)
+            {
+                offX += r.X;
+                cur = cur.FirstChild;
+                continue;
+            }
+
+            while (true)
+            {
+                if (!cur.NextSibling.IsNull)
+                {
+                    cur = cur.NextSibling;
+                    break;
+                }
+
+                cur = cur.Parent;
+                if (cur.IsNull || cur == root)
+                {
+                    return centreX;
+                }
+
+                offX -= cur.BorderBox.X;
+            }
+        }
+
+        return centreX;
     }
 }

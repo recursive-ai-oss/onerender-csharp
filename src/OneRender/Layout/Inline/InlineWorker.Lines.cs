@@ -230,7 +230,7 @@ internal sealed partial class InlineWorker
         int e = 0, c = 0;
         bool first = true;
         bool afterForced = true;
-        Ensure(ref _bm, _boxes.Count);
+        Ensure(ref _bm, _boxes.Count + 1);
         double strut = StrutHeight();
         _quirks = _boxes.Styled.SourceDocument?.Mode is RecursiveAI.OneHtml.QuirksMode.Quirks or RecursiveAI.OneHtml.QuirksMode.LimitedQuirks;
         while (e < _elN)
@@ -417,6 +417,8 @@ internal sealed partial class InlineWorker
                 Fragment f = ex.PlaceFloat(in request, _parent, _boxes.Make(el.Box), request.BfcTop + top, out _);
                 el.Frag = f.IsNull ? int.MaxValue : f.Index;
                 placed = true;
+                // CSS2 §9.5.1 rule 6: the next float on this line must fit beside this one as well as beside the content.
+                avail -= fw;
             }
             else
             {

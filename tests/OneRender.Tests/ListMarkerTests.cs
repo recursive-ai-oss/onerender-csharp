@@ -50,6 +50,69 @@ public class ListMarkerTests
     }
 
     [Fact]
+    public void StyleContainmentScopesTheListItemCounterOfItsSubtree()
+    {
+        // CSS Containment 2 section 4.5: items inside a contained subtree count on their own and do not move the outer list.
+        Assert.Equal("4. |A|3. |B|1. |X|2. |Y|2. |C|1. |D",
+            Texts("<ol reversed><li>A</li><li>B</li><div style='contain:style'><li>X</li><li>Y</li></div><li>C</li><li>D</li></ol>"));
+    }
+
+    [Theory]
+    [InlineData(10, "simp-chinese-formal", "壹拾")]
+    [InlineData(101, "simp-chinese-formal", "壹佰零壹")]
+    [InlineData(10, "simp-chinese-informal", "十")]
+    [InlineData(1000, "trad-chinese-informal", "一千")]
+    [InlineData(0, "simp-chinese-informal", "零")]
+    public void ChineseLonghandHasNoLeadingZeroDigit(int n, string style, string expected)
+    {
+        var sb = new System.Text.StringBuilder();
+        OneRender.Tree.CounterStyles.Append(sb, n, style);
+        Assert.Equal(expected, sb.ToString());
+    }
+
+    [Fact]
+    public void AContentImageTheHostCannotSizeGeneratesNothing()
+    {
+        string with = Texts("<p>x</p>", "p::before{content:url(missing.png)}");
+        Assert.Equal(Texts("<p>x</p>"), with);
+    }
+
+    [Fact]
+    public void AContentListMixesStringsAndImagesInOrder()
+    {
+        string t = Texts("<p>x</p>", "p::before{content:'a' url(i.png) 'b'}");
+        Assert.Equal("a|b|x", t);
+    }
+
+    [Fact]
+    public void ACloseQuoteAtDepthZeroDrawsNothing()
+    {
+        Assert.Equal("x", Texts("<p>x</p>", "p::after{content:close-quote}"));
+    }
+
+    [Fact]
+    public void QuotesInsideAStyleContainedElementDoNotChangeTheDepthOutside()
+    {
+        Assert.Equal("A|Z|Z", Texts("<div><span></span></div>",
+            "div{quotes:'A' 'Z' '1' '9'} div::before{content:open-quote} div::after,span::after{content:close-quote} span{contain:style}"));
+    }
+
+    [Fact]
+    public void AnItemThatResetsTheListItemCounterCountsItself()
+    {
+        Assert.Equal("2|1", Texts("<div style='counter-reset: reversed(list-item)'><span style='display:list-item;counter-reset:reversed(list-item)'></span><span style='display:list-item'></span></div>",
+            "span::before{content:counter(list-item)}"));
+    }
+
+    [Fact]
+    public void AResetOverAnInheritedCounterIsScopedToItsElementAndDescendants()
+    {
+        // CSS Lists 3 section 4.4: the counter made beside the ancestor's is not inherited by the following siblings.
+        Assert.Equal("1|2|99|3", Texts("<div id=t><span></span><span></span><span style='counter-reset:c 98'></span><span></span></div>",
+            "#t{counter-reset:c} #t span{counter-increment:c} span::before{content:counter(c)}"));
+    }
+
+    [Fact]
     public void ACounterIncrementOnAnotherElementMovesTheListItemCounter()
     {
         Assert.Equal("4. |Four", Texts("<ol start=2><div style='counter-increment: list-item 2'></div><li>Four</ol>"));

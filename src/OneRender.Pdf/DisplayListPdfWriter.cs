@@ -284,7 +284,7 @@ public sealed class DisplayListPdfWriter : IDisposable
     {
         const double K = 0.75; // points per CSS px
         _shared.Tags.Start();
-        PdfStreamPageBuilder page = _writer.BeginPage(setup.Width * K, setup.Height * K);
+        PdfStreamPageBuilder page = _writer.BeginPage(setup.Width * K, setup.Height * K, setup.Rotation is 90 or 180 or 270 ? setup.Rotation : 0);
         _shared.Pages++;
         if (layer is not null)
         {

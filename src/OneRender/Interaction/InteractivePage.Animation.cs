@@ -230,12 +230,15 @@ public sealed partial class InteractivePage
         for (int i = 0; i < count; i++)
         {
             PendingMotionEvent p = batch[i];
-            if (p.Key < 0)
+            bool pseudo = AnimationKeys.IsPseudo(p.Key);
+            if (p.Key < 0 && !pseudo)
             {
                 continue;
             }
 
-            Node target = doc.GetNode(p.Key);
+            // An event of a generated box goes to the element it belongs to, with the box named in pseudoElement (CSS Animations 1 §4.2).
+            Node target = doc.GetNode(pseudo ? AnimationKeys.ElementOf(p.Key) : p.Key);
+            string pseudoName = !pseudo ? string.Empty : AnimationKeys.IsAfter(p.Key) ? "::after" : "::before";
             if (target.IsNull)
             {
                 continue;
@@ -258,6 +261,7 @@ public sealed partial class InteractivePage
                 TransitionEvent e = _transitionEvent ??= new TransitionEvent(type);
                 e.Reset(type, true, false, _lastTime);
                 e.PropertyName = p.Name;
+                e.PseudoElement = pseudoName;
                 e.ElapsedTime = p.ElapsedSeconds;
                 _events.Dispatch(e, EventTarget.Of(target));
             }
@@ -266,6 +270,7 @@ public sealed partial class InteractivePage
                 AnimationEvent e = _animationEvent ??= new AnimationEvent(type);
                 e.Reset(type, true, false, _lastTime);
                 e.AnimationName = p.Name;
+                e.PseudoElement = pseudoName;
                 e.ElapsedTime = p.ElapsedSeconds;
                 _events.Dispatch(e, EventTarget.Of(target));
             }
