@@ -894,6 +894,11 @@ public sealed partial class Painter
                 Box b = _boxes.Make(_tree.BoxOf(c));
                 if (!b.IsAnonymous && b.Kind == BoxKind.Container && string.Equals(b.Node.TagName, "body", StringComparison.Ordinal))
                 {
+                    if (((rv.Contain | b.Values.Contain) & ViewportOverflow.PropagationBlockers) != 0)
+                    {
+                        break;
+                    }
+
                     bgValues = b.Values;
                     bg = b.Values.BackgroundColor.Resolve(b.Values.Color);
                     _skipBackground = c;
@@ -1614,8 +1619,9 @@ public sealed partial class Painter
             Box box = _boxes.Make(_tree.BoxOf(a));
             ref readonly ComputedValues av = ref box.Values;
             ItemId id = ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(3 | (k << 4)), (ushort)_ordinal[entry]);
-            // Only an in-flow box (one that is a stacking context for another reason, such as containment) is kept off the scroll bars.
-            PushOverflowClip(a, in av, id, _boxes.Make(_tree.BoxOf(entry)).Values.Position == PositionKind.Static);
+            // Only an in-flow box that is a stacking context because of containment is kept off the scroll bars; a transformed or positioned one has always painted over them.
+            Box entryBox = _boxes.Make(_tree.BoxOf(entry));
+            PushOverflowClip(a, in av, id, KeepsOffScrollBars(in entryBox.Values));
             _scopes++;
             int slot = pushed++;
             if ((_flags[a] & FlagScrollable) != 0 && _scopes < MaxScopes)
@@ -1709,6 +1715,9 @@ public sealed partial class Painter
 
         return -1;
     }
+
+    private static bool KeepsOffScrollBars(in ComputedValues e) =>
+        e.Position == PositionKind.Static && e.HasLayoutOrPaintContainment && !e.CreatesEffectContext;
 
     private void PushOverflowClip(int f, in ComputedValues v, ItemId id, bool excludeGutters = false)
     {
