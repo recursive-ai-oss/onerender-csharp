@@ -443,6 +443,21 @@ internal sealed partial class Fragmenter
             return 0;
         }
 
+        if (fv.FlexWrap != FlexWrapKind.NoWrap && fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse
+            && fv.JustifyContent is AlignKind.Center or AlignKind.SpaceBetween or AlignKind.SpaceAround or AlignKind.SpaceEvenly)
+        {
+            // Free space shared out among the items depends on the container's size, which the cut changes per fragmentainer; the
+            // plain cut matches the browsers here, so it is kept.
+            return 0;
+        }
+
+        if (!fv.ColumnRules.NeverPaints || !fv.RowRules.NeverPaints)
+        {
+            // The gap decorations were resolved against the unsplit container and are cut to the pieces by where the items sat then, so
+            // moving items would leave the decorations behind (Gaps 1 section 3 with Break 3). Such containers keep the plain cut.
+            return 0;
+        }
+
         for (int p = tree.ParentOf(fFrag), n = 0; p >= 0 && p != rootFrag && n < 100_000; p = tree.ParentOf(p), n++)
         {
             if (tree.KindOf(p) == (byte)FragmentKind.Box && AvoidInside(_boxes.Make(tree.BoxOf(p)).Values.BreakInside))
