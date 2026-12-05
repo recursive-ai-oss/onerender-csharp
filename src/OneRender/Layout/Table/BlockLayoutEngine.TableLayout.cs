@@ -135,6 +135,7 @@ public sealed partial class BlockLayoutEngine
             Fragment rowFrag = _out.AddBox(rowParent, _boxes.Make(row.Box), new Rect(0, 0, 0, 0));
             row.Frag = rowFrag.Index;
             double h = 0, asc = 0, below = 0;
+            row.SpecifiedHeight = !double.IsNaN(row.Spec);
             for (int k = 0; k < row.CellCount; k++)
             {
                 ref TableCell cell = ref L.Cells[row.FirstCell + k];
@@ -151,6 +152,7 @@ public sealed partial class BlockLayoutEngine
 
                 if (cell.RowSpan == 1)
                 {
+                    row.SpecifiedHeight |= _boxes.Make(cell.Box).Values.Height.Kind == LengthKind.Px;
                     if (IsBaselineAligned(_boxes.Make(cell.Box).Values.VerticalAlign))
                     {
                         asc = Math.Max(asc, cell.Baseline);
@@ -238,12 +240,30 @@ public sealed partial class BlockLayoutEngine
         if (target > rowsTotal && visibleRows > 0)
         {
             double extra = target - rowsTotal;
-            double heights = rowsTotal - (L.SpacingV * (visibleRows + 1));
+            // The extra height goes to the rows whose height is not specified, when there are any; all rows share it otherwise.
+            int autoRows = 0;
+            double heights = 0;
             for (int r = 0; r < R; r++)
             {
-                if (!L.Rows[r].Collapsed)
+                if (!L.Rows[r].Collapsed && !L.Rows[r].SpecifiedHeight)
                 {
-                    L.Rows[r].Height += heights > 0 ? extra * L.Rows[r].Height / heights : extra / visibleRows;
+                    autoRows++;
+                    heights += L.Rows[r].Height;
+                }
+            }
+
+            bool onlyAuto = autoRows > 0;
+            if (!onlyAuto)
+            {
+                autoRows = visibleRows;
+                heights = rowsTotal - (L.SpacingV * (visibleRows + 1));
+            }
+
+            for (int r = 0; r < R; r++)
+            {
+                if (!L.Rows[r].Collapsed && (!onlyAuto || !L.Rows[r].SpecifiedHeight))
+                {
+                    L.Rows[r].Height += heights > 0 ? extra * L.Rows[r].Height / heights : extra / autoRows;
                 }
             }
 

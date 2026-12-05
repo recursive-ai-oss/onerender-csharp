@@ -48,6 +48,7 @@ internal struct TableRow
     public int FirstCell;
     public int CellCount;
     public double Spec;
+    public bool SpecifiedHeight;
     public bool Collapsed;
     public double Height;
     public double Y;
