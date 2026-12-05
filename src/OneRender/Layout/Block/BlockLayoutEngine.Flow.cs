@@ -658,6 +658,9 @@ public sealed partial class BlockLayoutEngine
 
         // CSS Sizing 4 §4.1: a plain <ratio> relates the box-sizing boxes, so with border-box sizing the borders and padding count on both sides.
         bool ratioBorderBox = borderBox && v.AspectRatio > 0 && !v.AspectRatioAuto && ratio == v.AspectRatio;
+        // CSS2 §10.4: a minimum width above the maximum width wins.
+        maxW = Math.Max(maxW, minW);
+        maxH = Math.Max(maxH, minH);
         double w, h;
         if (!double.IsNaN(sw) && !double.IsNaN(sh))
         {
@@ -685,11 +688,11 @@ public sealed partial class BlockLayoutEngine
         }
 
         // Neither is specified: natural size, else ratio, else the 300 x 150 default (CSS2 §10.3.2).
-        if (node.Replaced == ReplacedKind.Svg && !v.AspectRatioAuto && v.AspectRatio > 0 && !double.IsNaN(nw))
+        if (!v.AspectRatioAuto && v.AspectRatio > 0 && !double.IsNaN(nw) && !contained)
         {
-            // CSS Sizing 4 §5.1: an explicit ratio replaces the natural one, which an svg's height came from.
+            // CSS Sizing 4 §5.1: an explicit ratio replaces the natural one: the natural size is coerced to it, keeping the natural width.
             w = nw;
-            h = nw / ratio;
+            h = ratioBorderBox ? Math.Max(0, (nw + ph) / ratio - pv) : nw / ratio;
         }
         else if (!double.IsNaN(nw) && !double.IsNaN(nh))
         {
