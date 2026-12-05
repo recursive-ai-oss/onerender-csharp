@@ -193,6 +193,13 @@ internal sealed partial class StyleComputer
             return true;
         }
 
+        if (self && first.Equals("anchor-center", StringComparison.OrdinalIgnoreCase))
+        {
+            // CSS Anchor Positioning 1 §4.2: without an anchor box the value centers the box in its alignment container, as `center` does.
+            kind = AlignKind.Center;
+            return true;
+        }
+
         int k = WordIndex(first, AlignWords);
         if (k < 0)
         {

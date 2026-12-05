@@ -605,7 +605,8 @@ internal sealed partial class InlineWorker
         e.W = m.Left + bb.Width + m.Right;
         e.H = m.Top + bb.Height + m.Bottom;
         e.Base = bv.BaselineAtBorderEdge ? m.Top + bb.Height : e.H;
-        if (bv.Frame != FlowFrame.HorizontalTb && CentralBaseline(in _container.Values))
+        if (bv.Frame != FlowFrame.HorizontalTb && CentralBaseline(in _container.Values)
+            && !(b.Kind == BoxKind.Container && !bv.IsFlowRoot && !bv.IsScrollContainer && !double.IsNaN(LastLineBaseline(f))))
         {
             // A replaced or flow-root box among central-baseline text is centred on the line's central baseline (CSS Inline 3 §3.2).
             e.Base = e.H / 2;

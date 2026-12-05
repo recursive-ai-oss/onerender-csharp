@@ -405,9 +405,26 @@ internal sealed partial class InlineWorker
             }
         }
 
+        // Quirks §3.4: in quirks and limited-quirks mode a block has no strut, so a line whose root box holds no text of its own is as
+        // tall as what the other boxes on it need.
+        bool noStrut = _quirks;
+        for (int i = 0; noStrut && i < _pn; i++)
+        {
+            ref Piece q = ref _pc[i];
+            if (q.Owner == root && q.Kind is PK.Text or PK.Tab or PK.Hyphen or PK.Br or PK.Leader)
+            {
+                noStrut = false;
+            }
+        }
+
         for (int i = 0; i < _tn; i++)
         {
             ref BM m = ref _bm[_touched[i]];
+            if (noStrut && _touched[i] == root)
+            {
+                continue;
+            }
+
             if (m.Mode != 0)
             {
                 tallAligned = Math.Max(tallAligned, m.A + m.D + m.HL + m.HB);
