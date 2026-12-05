@@ -91,6 +91,20 @@ public class ListMarkerTests
     }
 
     [Fact]
+    public void QuotesInsideAStyleContainedElementDoNotChangeTheDepthOutside()
+    {
+        Assert.Equal("A|Z|Z", Texts("<div><span></span></div>",
+            "div{quotes:'A' 'Z' '1' '9'} div::before{content:open-quote} div::after,span::after{content:close-quote} span{contain:style}"));
+    }
+
+    [Fact]
+    public void AnItemThatResetsTheListItemCounterCountsItself()
+    {
+        Assert.Equal("2|1", Texts("<div style='counter-reset: reversed(list-item)'><span style='display:list-item;counter-reset:reversed(list-item)'></span><span style='display:list-item'></span></div>",
+            "span::before{content:counter(list-item)}"));
+    }
+
+    [Fact]
     public void ACounterIncrementOnAnotherElementMovesTheListItemCounter()
     {
         Assert.Equal("4. |Four", Texts("<ol start=2><div style='counter-increment: list-item 2'></div><li>Four</ol>"));

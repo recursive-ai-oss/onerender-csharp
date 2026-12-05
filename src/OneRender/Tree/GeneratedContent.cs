@@ -237,6 +237,7 @@ internal sealed class GeneratedContent
         _targets = targets;
         _n = 0;
         _quoteDepth = 0;
+        _containN = 0;
         UsesLeaders = false;
         UsesPageReferences = false;
         _refs.StringSets.Clear();
@@ -248,6 +249,12 @@ internal sealed class GeneratedContent
     /// </summary>
     public void Enter(ComputedStyle cs, Node owner, int depth, bool pseudo)
     {
+        if (!pseudo && _containN < _contain.Length && ContainsStyle(cs))
+        {
+            // Quotes opened or closed inside a style-contained subtree do not change the depth outside it (CSS Containment 2 section 4.5).
+            _contain[_containN++] = (depth, _quoteDepth);
+        }
+
         if (_counters)
         {
             string? reset = Declared(cs, "counter-reset");
@@ -308,6 +315,11 @@ internal sealed class GeneratedContent
                 ForEachCounter(reset, 0, depth, 0, owner);
             }
 
+            if (!pseudo)
+            {
+                ImplicitListItemIncrement(cs, owner, depth, inc, set);
+            }
+
             if (inc is not null)
             {
                 ForEachCounter(inc, 1, depth, 1, owner);
@@ -362,12 +374,13 @@ internal sealed class GeneratedContent
             }
         }
 
-        if (!IsListItem(cs))
-        {
-            return;
-        }
+    }
 
-        if (!HasValueAttribute(tag, owner, out _) && !NamesListItem(inc) && !NamesListItem(set))
+    // The list item's own increment of list-item. It comes after the element's counter-reset (CSS Lists 3 section 4.4.1: reset, increment, set),
+    // so an item that also resets the counter counts itself.
+    private void ImplicitListItemIncrement(ComputedStyle cs, Node owner, int depth, string? inc, string? set)
+    {
+        if (IsListItem(cs) && !HasValueAttribute(owner.LocalName, owner, out _) && !NamesListItem(inc) && !NamesListItem(set))
         {
             ForEachCounter("list-item", 1, depth, 1, owner);
         }
@@ -395,6 +408,11 @@ internal sealed class GeneratedContent
     /// <summary>An element at nesting depth <paramref name="depth"/> has ended: the counters its children created go out of scope.</summary>
     public void Exit(int depth)
     {
+        while (_containN > 0 && _contain[_containN - 1].Depth >= depth)
+        {
+            _quoteDepth = _contain[--_containN].SavedQuoteDepth;
+        }
+
         while (_n > 0 && _stack[_n - 1].Depth > depth)
         {
             _n--;
@@ -493,6 +511,10 @@ internal sealed class GeneratedContent
             }
         }
     }
+
+    // Elements with style containment that are open, with the quote depth to restore when each ends.
+    private readonly (int Depth, int SavedQuoteDepth)[] _contain = new (int, int)[256];
+    private int _containN;
 
     private const int MaxScanNodes = 2_000_000;
 
