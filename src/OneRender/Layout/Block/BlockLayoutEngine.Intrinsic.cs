@@ -285,7 +285,25 @@ public sealed partial class BlockLayoutEngine
         {
             ref readonly ComputedValues v = ref b.Values;
             double ph = PlainPadding(in v);
-            ReplacedContentSize(b, in v, double.NaN, double.NaN, ph, 0, double.NaN, out double w, out _);
+            // CSS Sizing 3 §5.2.1: a percentage height resolves against a containing block whose height is definite (a specified length).
+            double basisH = double.NaN;
+            Box cb = b.Parent;
+            while (!cb.IsNull && cb.IsAnonymous)
+            {
+                cb = cb.Parent;
+            }
+
+            if (!cb.IsNull && cb.Values.Height.Kind == LengthKind.Px && !cb.Values.HasSizeContainment)
+            {
+                ref readonly ComputedValues cv = ref cb.Values;
+                basisH = cv.Height.Value;
+                if (cv.BoxSizing == BoxSizingKind.BorderBox)
+                {
+                    basisH = Math.Max(0, basisH - cv.BorderTopWidth - cv.BorderBottomWidth - Pad(cv.PaddingTop, 0) - Pad(cv.PaddingBottom, 0));
+                }
+            }
+
+            ReplacedContentSize(b, in v, double.NaN, basisH, ph, 0, double.NaN, out double w, out _);
             // A size that did not come out finite must not poison every container that sums or maximizes over this box.
             min = max = double.IsFinite(w) ? Math.Max(0, w) : 0;
             if (v.Width.IsPercentage)
