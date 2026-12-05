@@ -638,6 +638,14 @@ internal sealed partial class Fragmenter
             }
         }
 
+        else if (!_walk[wi].IsRoot && !_walk[wi].Overlapping && _walk[wi].FloatBottom > double.NegativeInfinity && _walk[wi].FloatBottom <= cTop + Eps && cTop - _walk[wi].FloatBottom <= Eps
+            && v.Clear != ClearKind.None && cBot - cTop > Eps)
+        {
+            // Break 3 section 4.1 class C: a box that clears the floats before it (with nothing in flow between) starts below them; the
+            // room the floats occupy can be cut off here, leaving them in the fragmentainer that ends and the box in the next one.
+            Add(_walk[wi].FloatBottom, cTop, in _walk[wi], _walk[wi].AvoidUp || _walk[wi].RowUp ? 2 : 0, false, false, BreakBits.None);
+        }
+
         _walk[wi].FloatBottom = double.NegativeInfinity;
         _walk[wi].PrevBottom = _walk[wi].Overlapping && _walk[wi].PrevFrag >= 0 ? Math.Max(_walk[wi].PrevBottom, cBot) : cBot;
         _walk[wi].PrevFrag = c;
