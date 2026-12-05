@@ -320,8 +320,10 @@ internal sealed class ImageSamplerBrush : Brush
             }
             else
             {
-                int ix = Math.Clamp((int)Math.Floor(u), _sx, _sx + _sw - 1);
-                int iy = Math.Clamp((int)Math.Floor(v), _sy, _sy + _sh - 1);
+                // A pixel center that falls exactly on the boundary between two source pixels takes the earlier one, as Chrome 156 does
+                // (a 4-pixel image shown at 30 px changes block at pixel 8, not 7).
+                int ix = Math.Clamp((int)Math.Floor(u - 1e-6), _sx, _sx + _sw - 1);
+                int iy = Math.Clamp((int)Math.Floor(v - 1e-6), _sy, _sy + _sh - 1);
                 int p = ((iy * _image.Width) + ix) * 4;
                 byte[] d = _image.Pixels;
                 o[0] = d[p] / 255f;

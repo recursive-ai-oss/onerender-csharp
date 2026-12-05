@@ -30,6 +30,31 @@ public class ListMarkerTests
         return sb.ToString();
     }
 
+    [Theory]
+    [InlineData(20, 6, 13)]
+    [InlineData(32, 10, 16)]
+    [InlineData(64, 19, 26)]
+    public void ADiscSitsWhereTheMeasuredBrowserPutsIt(int fontSize, int diameter, int gapToItem)
+    {
+        // A disc is a third of the ascent wide and ends floor(ascent / 3 + 7) px before its item.
+        InteractivePage p = Ix.Page("<ul style='margin:0;padding:0 0 0 100px;font:" + fontSize + "px/" + (2 * fontSize) + "px Liberation Sans'><li style='height:" + (2 * fontSize) + "px'></li></ul>", 300, 200, "body{margin:0}");
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        bool found = false;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Kind == ItemKind.FillRoundedRect)
+            {
+                RectF r = list[i].Rect;
+                Assert.Equal(diameter, r.Width, 0.01);
+                Assert.Equal(100 - gapToItem, r.Right, 0.01);
+                found = true;
+            }
+        }
+
+        Assert.True(found);
+    }
+
     [Fact]
     public void AReversedListCountsDownFromItsItemCount()
     {
