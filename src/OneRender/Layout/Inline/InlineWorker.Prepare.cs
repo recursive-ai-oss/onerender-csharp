@@ -827,7 +827,7 @@ internal sealed partial class InlineWorker
             // The lines of a flow root were turned into the page's axes; the baseline is the margin box's own edge (CSS Writing Modes 4 §4.1).
             return;
         }
-        if (b.Kind == BoxKind.Container && b.Context is FormattingContext.Flex or FormattingContext.Grid && !double.IsNaN(f.Baseline))
+        if (b.Kind == BoxKind.Container && b.Context is FormattingContext.Flex or FormattingContext.Grid && !double.IsNaN(f.Baseline) && (bv.Contain & ContainParts.Layout) == 0)
         {
             // Flexbox §8.5 and Grid §11.6: an inline flex or grid container sits on the first baseline set it computed, whatever its
             // overflow. Reading it from the container keeps it right when the container was only measured, with no line boxes of its

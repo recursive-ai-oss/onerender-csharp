@@ -1,0 +1,804 @@
+using System.Numerics;
+using OneRender.Interaction;
+using OneRender.Painting;
+using OneRender.Style;
+using OneRender.Tree;
+
+namespace OneRender.Layout;
+
+// CSS Anchor Positioning 1 for absolutely positioned boxes: finding the anchor, resolving anchor() and anchor-size(), the position-area
+// grid, area-specific alignment, position-try fallbacks and position-visibility.
+public sealed partial class BlockLayoutEngine
+{
+    private const int MaxTryOptions = 32;
+
+    private sealed class AnchorEvalEnv(BlockLayoutEngine owner) : AnchorEnv
+    {
+        public override double Anchor(AnchorExpr e, AnchorSlot slot) => owner.EvalAnchor(e, slot);
+
+        public override double AnchorSize(AnchorExpr e, AnchorSlot slot) => owner.EvalAnchorSize(e, slot);
+    }
+
+    private AnchorEvalEnv? _anEnv;
+
+    // Boxes that declare anchor names, in tree order; rebuilt once per layout pass, on first use.
+    private int[] _anNamed = new int[16];
+    private int _anNamedCount;
+    private bool _anIndexBuilt;
+
+    // Per box: the pass in which its absolutely positioned box was resolved (an anchor that is itself positioned counts only once placed).
+    private int[] _anDone = new int[64];
+    private int[] _anCbBox = new int[64]; // for a box placed in this pass: the box generating its containing block, -1 for the initial one
+    private int _anGen = 1;
+
+    // The box being resolved and what its anchor expressions are measured against.
+    private int _anQuery = -1;
+    private bool _anIsFixed;
+    private int _anCbFrag = -2; // the fragment of the containing block of the box being resolved (-1 initial containing block, -2 none)
+    private AnchorStyle? _anStyle;
+    private double _anCbX, _anCbY, _anCbW, _anCbH;
+    private bool _anCbRtl;
+    private bool _anSelfRtl;
+    private FlowFrame _anSelfFrame;
+    private int _anDefault = -2; // -2 not looked up yet, -1 none
+    private double _anDefL, _anDefT, _anDefR, _anDefB;
+    private bool _anDefaultMissing;
+
+    // What the resolution of one box leaves for the fallback loop and for position-visibility.
+    private double _anFitL, _anFitT, _anFitR, _anFitB; // margin box, document space
+    private double _anImL, _anImT, _anImR, _anImB; // inset-modified containing block, document space
+    private bool _anImNegative;
+
+    private void BeginAnchors(int boxCount)
+    {
+        if (_anDone.Length < boxCount)
+        {
+            _anDone = new int[Math.Max(boxCount, _anDone.Length * 2)];
+            _anCbBox = new int[_anDone.Length];
+        }
+
+        _anIndexBuilt = false;
+        _anNamedCount = 0;
+        _anGen++;
+        if (_anGen == int.MaxValue)
+        {
+            Array.Clear(_anDone);
+            _anGen = 1;
+        }
+    }
+
+    private void EnsureAnchorIndex()
+    {
+        if (_anIndexBuilt)
+        {
+            return;
+        }
+
+        _anIndexBuilt = true;
+        _anNamedCount = 0;
+        if (_anDone.Length < _boxes.Count)
+        {
+            _anDone = new int[Math.Max(_boxes.Count, _anDone.Length * 2)];
+            _anCbBox = new int[_anDone.Length];
+        }
+
+        int n = _boxes.Count;
+        for (int i = 0; i < n; i++)
+        {
+            if (_boxes.Make(i).Values.AnchorData?.Names is null)
+            {
+                continue;
+            }
+
+            if (_anNamedCount == _anNamed.Length)
+            {
+                Array.Resize(ref _anNamed, _anNamed.Length * 2);
+            }
+
+            _anNamed[_anNamedCount++] = i;
+        }
+    }
+
+    private static bool HasName(AnchorStyle? a, string name)
+    {
+        if (a?.Names is null)
+        {
+            return false;
+        }
+
+        foreach (string s in a.Names)
+        {
+            if (string.Equals(s, name, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsAbsolutelyPositioned(int box) => _boxes.Make(box).Values.Position is PositionKind.Absolute or PositionKind.Fixed;
+
+    private bool IsDescendantOrSelf(int box, int ancestor)
+    {
+        for (int b = box; b >= 0; b = _boxes.ParentOf(b))
+        {
+            if (b == ancestor)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The nearest ancestor-or-self whose anchor-scope covers the name, or -1.
+    private int NearestScope(int box, string name, bool includeSelf)
+    {
+        for (int b = includeSelf ? box : _boxes.ParentOf(box); b >= 0; b = _boxes.ParentOf(b))
+        {
+            AnchorStyle? a = _boxes.Make(b).Values.AnchorData;
+            if (a is null || a.ScopeKind == 0)
+            {
+                continue;
+            }
+
+            if (a.ScopeKind == 1 || HasScopeName(a, name))
+            {
+                return b;
+            }
+        }
+
+        return -1;
+    }
+
+    private static bool HasScopeName(AnchorStyle a, string name)
+    {
+        if (a.ScopeNames is null)
+        {
+            return false;
+        }
+
+        foreach (string s in a.ScopeNames)
+        {
+            if (string.Equals(s, name, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Anchor Positioning 1 §2.3: whether <paramref name="anchor"/> is an acceptable anchor element for the positioned box <paramref name="query"/>.</summary>
+    private bool AcceptableAnchor(int anchor, int query, string? name)
+    {
+        if (anchor == query || _out.FirstFragmentOfBox(anchor) < 0)
+        {
+            return false;
+        }
+
+        // Laid out strictly before: an anchor that is positioned (or sits in a positioned box) counts only once that box is placed, and
+        // never when it is the box itself or sits inside it.
+        for (int x = anchor; x >= 0; x = _boxes.ParentOf(x))
+        {
+            if (x == query)
+            {
+                return false;
+            }
+
+            if (IsAbsolutelyPositioned(x) && (_anDone[x] != _anGen || x > query))
+            {
+                return false;
+            }
+        }
+
+        // The containing blocks must agree: the anchor's is the positioned box's, or is itself an acceptable anchor (and so on up).
+        if (!SharesContainingBlockChain(anchor, query))
+        {
+            return false;
+        }
+
+        if (name is not null)
+        {
+            // anchor-scope: a name an element scopes is visible only inside its subtree, and an element that scopes it sees only anchors inside.
+            int sa = NearestScope(anchor, name, includeSelf: true);
+            if (sa >= 0 && (sa == query || !IsDescendantOrSelf(query, sa)))
+            {
+                return false;
+            }
+
+            int sq = NearestScope(query, name, includeSelf: false);
+            if (sq >= 0 && !IsDescendantOrSelf(anchor, sq))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // The box that generates the containing block a box was laid out in: the abs containing block of a positioned box, else the nearest
+    // block container above it. -1 for the initial containing block, which no element generates.
+    private int OriginalCbOf(int box)
+    {
+        if (IsAbsolutelyPositioned(box))
+        {
+            if ((uint)box < (uint)_anDone.Length && _anDone[box] == _anGen)
+            {
+                return _anCbBox[box];
+            }
+
+            for (int e = 0; e < _absCount; e++)
+            {
+                if (_abs[e].Box == box)
+                {
+                    return _abs[e].Cb >= 0 ? _out.BoxOf(_abs[e].Cb) : -1;
+                }
+            }
+
+            return -1;
+        }
+
+        int p = _boxes.ParentOf(box);
+        while (p >= 0 && _boxes.Make(p).Kind != BoxKind.Container)
+        {
+            p = _boxes.ParentOf(p);
+        }
+
+        return p;
+    }
+
+    // §2.3 "laid out strictly before", second half: same original containing block, or the element generating the anchor's containing block
+    // is itself acceptable for the positioned box. An anchor outside the positioned box's containing block therefore never qualifies
+    // unless the two blocks chain up to a shared one.
+    private bool SharesContainingBlockChain(int anchor, int query)
+    {
+        int qcb = OriginalCbOf(query);
+        int a = anchor;
+        for (int steps = 0; steps <= _boxes.Count; steps++)
+        {
+            int acb = OriginalCbOf(a);
+            if (acb == qcb)
+            {
+                return true;
+            }
+
+            if (acb < 0)
+            {
+                return false;
+            }
+
+            a = acb;
+        }
+
+        return false;
+    }
+
+    /// <summary>Anchor Positioning 1 §2.3: the nearest ancestor with the name, else the last such element in tree order; -1 for none.</summary>
+    private int FindAnchor(string name, int query)
+    {
+        EnsureAnchorIndex();
+        for (int b = _boxes.ParentOf(query); b >= 0; b = _boxes.ParentOf(b))
+        {
+            if (HasName(_boxes.Make(b).Values.AnchorData, name) && AcceptableAnchor(b, query, name))
+            {
+                return b;
+            }
+        }
+
+        for (int k = _anNamedCount - 1; k >= 0; k--)
+        {
+            int b = _anNamed[k];
+            if (HasName(_boxes.Make(b).Values.AnchorData, name) && AcceptableAnchor(b, query, name))
+            {
+                return b;
+            }
+        }
+
+        return -1;
+    }
+
+    // The implicit anchor element (§2.4.1): the originating element of a pseudo-element.
+    private int ImplicitAnchorOf(int query)
+    {
+        StyledNode node = _boxes.NodeOf(query);
+        if (node.IsNull)
+        {
+            return -1;
+        }
+
+        StyledNodeKind kind = node.Kind;
+        if (kind is StyledNodeKind.Before or StyledNodeKind.After or StyledNodeKind.Marker or StyledNodeKind.FirstLetter)
+        {
+            Box origin = _boxes.PrincipalBox(node.Parent);
+            if (!origin.IsNull && AcceptableAnchor(origin.Index, query, null))
+            {
+                return origin.Index;
+            }
+        }
+
+        if (kind == StyledNodeKind.Element && _boxes.Styled.SourceDocument is { } doc)
+        {
+            return PopoverInvokerOf(doc, node, query);
+        }
+
+        return -1;
+    }
+
+    // Anchor Positioning 1 §2.4.1: a popover's invoker (the element whose popovertarget names it) is its implicit anchor. The invoker is the
+    // first such element in tree order, which is the one a click on it would use.
+    private int PopoverInvokerOf(RecursiveAI.OneHtml.Document doc, StyledNode node, int query)
+    {
+        RecursiveAI.OneHtml.Node el = doc.GetNode(node.SourceIndex);
+        if (el.IsNull || !el.IsElement || !FocusRules.TryGetAttribute(el, "popover", out _) || !FocusRules.TryGetAttribute(el, "id", out ReadOnlySpan<char> id) || id.IsEmpty)
+        {
+            return -1;
+        }
+
+        for (RecursiveAI.OneHtml.Node n = doc.Root.NextInDocumentOrder(default); !n.IsNull; n = n.NextInDocumentOrder(default))
+        {
+            if (n.IsElement && FocusRules.TryGetAttribute(n, "popovertarget", out ReadOnlySpan<char> target) && target.Equals(id, StringComparison.Ordinal))
+            {
+                StyledNode sn = _boxes.Styled.FindBySource(n.Index);
+                if (sn.IsNull)
+                {
+                    return -1;
+                }
+
+                Box b = _boxes.PrincipalBox(sn);
+                return !b.IsNull && AcceptableAnchor(b.Index, query, null) ? b.Index : -1;
+            }
+        }
+
+        return -1;
+    }
+
+    private int ResolveDefaultAnchor()
+    {
+        if (_anDefault != -2)
+        {
+            return _anDefault;
+        }
+
+        AnchorStyle a = _anStyle!;
+        int kind = a.AnchorKind;
+        string? anchorName = a.AnchorName;
+        // Anchor Positioning 1 §2.4.2: match-parent takes the parent's computed position-anchor (and so on up through parents that say it too).
+        for (int hops = 0, up = _anQuery; kind == 4 && hops < 64; hops++)
+        {
+            up = _boxes.ParentOf(up);
+            AnchorStyle? pa = up >= 0 ? _boxes.Make(up).Values.AnchorData : null;
+            kind = pa?.AnchorKind ?? 0;
+            anchorName = pa?.AnchorName;
+            if (up < 0)
+            {
+                break;
+            }
+        }
+
+        if (kind == 0 || kind == 4)
+        {
+            kind = a.Area.IsSet ? 2 : 1;
+        }
+
+        int found = kind switch
+        {
+            2 => ImplicitAnchorOf(_anQuery),
+            3 => FindAnchor(anchorName!, _anQuery),
+            _ => -1,
+        };
+        _anDefault = found;
+        if (found >= 0 && RectOfBox(found, out double l, out double t, out double r, out double b))
+        {
+            _anDefL = l;
+            _anDefT = t;
+            _anDefR = r;
+            _anDefB = b;
+        }
+        else
+        {
+            _anDefault = -1;
+        }
+
+        return _anDefault;
+    }
+
+    /// <summary>The border box of an anchor in document space: the bounding rectangle of its fragments (§2).</summary>
+    private bool RectOfBox(int box, out double l, out double t, out double r, out double b)
+    {
+        l = t = double.PositiveInfinity;
+        r = b = double.NegativeInfinity;
+        bool any = false;
+        for (int f = _out.FirstFragmentOfBox(box); f >= 0; f = _out.NextOfBoxOf(f))
+        {
+            Rect bb = _out.BorderBoxOf(f);
+            double x = _ox[f], y = _oy[f];
+            l = Math.Min(l, x);
+            t = Math.Min(t, y);
+            r = Math.Max(r, x + bb.Width);
+            b = Math.Max(b, y + bb.Height);
+            any = true;
+        }
+
+        if (any && _anCbFrag != -2)
+        {
+            TransformToContainingBlock(box, ref l, ref t, ref r, ref b);
+        }
+
+        return any;
+    }
+
+    // Anchor Positioning 1 §2.2 / Transforms 1: an anchor's position is where its transformed border box lies, as the axis-aligned bounding
+    // rectangle, measured in the positioned box's containing block. Transforms shared by both boxes cancel, so only the anchor's chain up to the
+    // lowest common ancestor is applied, followed by the inverse of the containing block's own chain up to it.
+    private void TransformToContainingBlock(int anchor, ref double l, ref double t, ref double r, ref double b)
+    {
+        int cbBox = _anCbFrag >= 0 ? _out.BoxOf(_anCbFrag) : -1;
+        int stop = -1;
+        if (cbBox >= 0)
+        {
+            stop = cbBox;
+            if (!IsDescendantOrSelf(anchor, cbBox))
+            {
+                stop = -1;
+                for (int x = _boxes.ParentOf(cbBox); x >= 0; x = _boxes.ParentOf(x))
+                {
+                    if (IsDescendantOrSelf(anchor, x))
+                    {
+                        stop = x;
+                        break;
+                    }
+                }
+            }
+        }
+
+        bool anyA = ChainMatrix(anchor, stop, out Matrix4x4 ma);
+        Matrix4x4 mc = Matrix4x4.Identity;
+        bool anyC = cbBox >= 0 && cbBox != stop && ChainMatrix(cbBox, stop, out mc);
+        if (!anyA && !anyC)
+        {
+            return;
+        }
+
+        Matrix4x4 total = ma;
+        if (anyC)
+        {
+            if (!Matrix4x4.Invert(mc, out Matrix4x4 inv))
+            {
+                return;
+            }
+
+            total = ma * inv;
+        }
+
+        double minX = double.PositiveInfinity, minY = double.PositiveInfinity, maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+        for (int i = 0; i < 4; i++)
+        {
+            float cx = (float)((i & 1) == 0 ? l : r), cy = (float)((i & 2) == 0 ? t : b);
+            if (!TransformGeometry.MapPoint(in total, cx, cy, out float ox, out float oy))
+            {
+                return;
+            }
+
+            minX = Math.Min(minX, ox);
+            minY = Math.Min(minY, oy);
+            maxX = Math.Max(maxX, ox);
+            maxY = Math.Max(maxY, oy);
+        }
+
+        l = minX;
+        t = minY;
+        r = maxX;
+        b = maxY;
+    }
+
+    // The product of the transforms of a box and its ancestors up to (not including) stop, innermost first; false when none applies.
+    private bool ChainMatrix(int from, int stop, out Matrix4x4 m)
+    {
+        m = Matrix4x4.Identity;
+        bool any = false;
+        for (int x = from; x >= 0 && x != stop; x = _boxes.ParentOf(x))
+        {
+            Box bx = _boxes.Make(x);
+            if (!bx.Values.HasTransform || bx.Kind == BoxKind.Inline)
+            {
+                continue;
+            }
+
+            int f = _out.FirstFragmentOfBox(x);
+            if (f < 0)
+            {
+                continue;
+            }
+
+            Rect bb = _out.BorderBoxOf(f);
+            var rect = new RectF((float)_ox[f], (float)_oy[f], (float)bb.Width, (float)bb.Height);
+            if (TransformGeometry.Compute(in bx.Values, in rect, in rect, out Matrix4x4 tm))
+            {
+                m *= tm;
+                any = true;
+            }
+        }
+
+        return any;
+    }
+
+    private bool AnchorRectFor(string? name, out double l, out double t, out double r, out double b)
+    {
+        l = t = r = b = 0;
+        int target;
+        if (name is null)
+        {
+            target = ResolveDefaultAnchor();
+            if (target < 0)
+            {
+                _anDefaultMissing = true;
+                return false;
+            }
+
+            l = _anDefL;
+            t = _anDefT;
+            r = _anDefR;
+            b = _anDefB;
+            return true;
+        }
+
+        target = FindAnchor(name, _anQuery);
+        return target >= 0 && RectOfBox(target, out l, out t, out r, out b);
+    }
+
+    // Whether the start edge of an axis is its lesser coordinate, for a writing mode (Writing Modes 4 §3.3).
+    private static bool StartIsMin(bool xAxis, FlowFrame frame, bool rtl)
+    {
+        if (xAxis)
+        {
+            return frame switch
+            {
+                FlowFrame.HorizontalTb => !rtl,
+                FlowFrame.VerticalRl => false,
+                _ => true,
+            };
+        }
+
+        return frame switch
+        {
+            FlowFrame.HorizontalTb => true,
+            FlowFrame.SidewaysLr => rtl,
+            _ => !rtl,
+        };
+    }
+
+    private static bool IsHorizontalSlot(AnchorSlot s) => s is AnchorSlot.Left or AnchorSlot.Right or AnchorSlot.Width or AnchorSlot.MinWidth or AnchorSlot.MaxWidth
+        or AnchorSlot.MarginLeft or AnchorSlot.MarginRight;
+
+    private double EvalAnchor(AnchorExpr e, AnchorSlot slot)
+    {
+        if (!AnchorRectFor(e.Name, out double l, out double t, out double r, out double b))
+        {
+            return double.NaN;
+        }
+
+        bool xAxis;
+        switch (slot)
+        {
+            case AnchorSlot.Left:
+            case AnchorSlot.Right: xAxis = true; break;
+            case AnchorSlot.Top:
+            case AnchorSlot.Bottom: xAxis = false; break;
+            default: return double.NaN; // anchor() is for the inset properties only
+        }
+
+        double min = xAxis ? l : t, max = xAxis ? r : b;
+        double edge;
+        bool slotIsStartSide = slot is AnchorSlot.Left or AnchorSlot.Top;
+        switch (e.Side)
+        {
+            case AnchorSideKind.Left:
+            case AnchorSideKind.Right:
+                if (!xAxis)
+                {
+                    return double.NaN;
+                }
+
+                edge = e.Side == AnchorSideKind.Left ? min : max;
+                break;
+            case AnchorSideKind.Top:
+            case AnchorSideKind.Bottom:
+                if (xAxis)
+                {
+                    return double.NaN;
+                }
+
+                edge = e.Side == AnchorSideKind.Top ? min : max;
+                break;
+            case AnchorSideKind.Inside:
+                edge = slotIsStartSide ? min : max;
+                break;
+            case AnchorSideKind.Outside:
+                edge = slotIsStartSide ? max : min;
+                break;
+            case AnchorSideKind.Start:
+            case AnchorSideKind.End:
+            {
+                bool startMin = StartIsMin(xAxis, FlowFrame.HorizontalTb, _anCbRtl);
+                edge = (e.Side == AnchorSideKind.Start) == startMin ? min : max;
+                break;
+            }
+
+            case AnchorSideKind.SelfStart:
+            case AnchorSideKind.SelfEnd:
+            {
+                bool startMin = StartIsMin(xAxis, _anSelfFrame, _anSelfRtl);
+                edge = (e.Side == AnchorSideKind.SelfStart) == startMin ? min : max;
+                break;
+            }
+
+            default:
+            {
+                bool startMin = StartIsMin(xAxis, FlowFrame.HorizontalTb, _anCbRtl);
+                double w = max - min;
+                edge = startMin ? min + (w * e.Value / 100) : max - (w * e.Value / 100);
+                break;
+            }
+        }
+
+        return slot switch
+        {
+            AnchorSlot.Left => edge - _anCbX,
+            AnchorSlot.Right => _anCbX + _anCbW - edge,
+            AnchorSlot.Top => edge - _anCbY,
+            _ => _anCbY + _anCbH - edge,
+        };
+    }
+
+    private double EvalAnchorSize(AnchorExpr e, AnchorSlot slot)
+    {
+        if (!AnchorRectFor(e.Name, out double l, out double t, out double r, out double b))
+        {
+            return double.NaN;
+        }
+
+        double w = r - l, h = b - t;
+        switch (e.Size)
+        {
+            case AnchorSizeKind.Width: return w;
+            case AnchorSizeKind.Height: return h;
+            case AnchorSizeKind.Block: return h; // the containing block is horizontal-tb
+            case AnchorSizeKind.Inline: return w;
+            case AnchorSizeKind.SelfBlock: return _anSelfFrame == FlowFrame.HorizontalTb ? h : w;
+            case AnchorSizeKind.SelfInline: return _anSelfFrame == FlowFrame.HorizontalTb ? w : h;
+            default: return IsHorizontalSlot(slot) ? w : h;
+        }
+    }
+
+    // ---- position-area ----
+
+    private static void TrackRange(in AreaKeyword k, bool startMin, out int t0, out int t1)
+    {
+        switch (k.Pos)
+        {
+            case AreaKeyword.Start: t0 = t1 = startMin ? 0 : 2; break;
+            case AreaKeyword.End: t0 = t1 = startMin ? 2 : 0; break;
+            case AreaKeyword.Center: t0 = t1 = 1; break;
+            case AreaKeyword.SpanAll: t0 = 0; t1 = 2; break;
+            case AreaKeyword.SpanStart: if (startMin) { t0 = 0; t1 = 1; } else { t0 = 1; t1 = 2; } break;
+            default: if (startMin) { t0 = 1; t1 = 2; } else { t0 = 0; t1 = 1; } break;
+        }
+    }
+
+    // The physical axis a keyword names (0 horizontal, 1 vertical), or -1 when it is ambiguous.
+    private int AreaAxisOf(AreaKeyword k)
+    {
+        switch (k.Axis)
+        {
+            case AreaKeyword.AxisX: return 0;
+            case AreaKeyword.AxisY: return 1;
+            case AreaKeyword.AxisBlock:
+            case AreaKeyword.AxisInline:
+            {
+                FlowFrame f = k.Self ? _anSelfFrame : FlowFrame.HorizontalTb;
+                bool blockIsY = f == FlowFrame.HorizontalTb;
+                return (k.Axis == AreaKeyword.AxisBlock) == blockIsY ? 1 : 0;
+            }
+
+            default: return -1;
+        }
+    }
+
+    /// <summary>
+    /// Anchor Positioning 1 §3.1: the tracks (0 to 2, in each physical axis) a position-area value selects. <paramref name="tactics"/> are the
+    /// try tactics of the option in force, applied to the selection in order.
+    /// </summary>
+    private void AreaTracks(in PositionAreaSpec area, byte[] tactics, out int x0, out int x1, out int y0, out int y1)
+    {
+        int a1 = AreaAxisOf(area.First), a2 = AreaAxisOf(area.Second);
+        if (a1 < 0 && a2 < 0)
+        {
+            a1 = 1; // the first ambiguous keyword is the containing block's block axis
+            a2 = 0;
+        }
+        else if (a1 < 0)
+        {
+            a1 = 1 - a2;
+        }
+        else if (a2 < 0)
+        {
+            a2 = 1 - a1;
+        }
+
+        x0 = y0 = 0;
+        x1 = y1 = 2;
+        for (int i = 0; i < 2; i++)
+        {
+            AreaKeyword k = i == 0 ? area.First : area.Second;
+            int axis = i == 0 ? a1 : a2;
+            bool xAxis = axis == 0;
+            bool startMin = k.Physical || StartIsMin(xAxis, k.Self ? _anSelfFrame : FlowFrame.HorizontalTb, k.Self ? _anSelfRtl : _anCbRtl);
+            TrackRange(in k, startMin, out int t0, out int t1);
+            if (xAxis)
+            {
+                x0 = t0;
+                x1 = t1;
+            }
+            else
+            {
+                y0 = t0;
+                y1 = t1;
+            }
+        }
+
+        foreach (byte t in tactics)
+        {
+            int ox0 = x0, ox1 = x1, oy0 = y0, oy1 = y1;
+            switch (t)
+            {
+                case TryOption.FlipBlock:
+                case TryOption.FlipY:
+                    y0 = 2 - oy1;
+                    y1 = 2 - oy0;
+                    break;
+                case TryOption.FlipInline:
+                case TryOption.FlipX:
+                    x0 = 2 - ox1;
+                    x1 = 2 - ox0;
+                    break;
+                default:
+                    // flip-start: block-start and inline-start trade places, so the selection is mirrored along the diagonal.
+                    if (_anCbRtl)
+                    {
+                        x0 = 2 - oy1;
+                        x1 = 2 - oy0;
+                        y0 = 2 - ox1;
+                        y1 = 2 - ox0;
+                    }
+                    else
+                    {
+                        x0 = oy0;
+                        x1 = oy1;
+                        y0 = ox0;
+                        y1 = ox1;
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    // The area's alignment in one axis when `normal` self-alignment stands (§4.1): a fraction of the free space measured from the lesser edge, or
+    // NaN for anchor-center.
+    private static double AreaDefaultFraction(int t0, int t1)
+    {
+        if (t0 == 1 && t1 == 1)
+        {
+            return 0.5;
+        }
+
+        if (t0 == 0 && t1 == 2)
+        {
+            return double.NaN;
+        }
+
+        return t1 < 2 ? 1 : 0;
+    }
+}

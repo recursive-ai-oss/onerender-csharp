@@ -15,6 +15,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [nested-documents.md](nested-documents.md) | `iframe`, `object` and `embed` showing HTML documents: how the host supplies them, layout, paint, defaults and known gaps. |
 | [forms.md](forms.md) | Form controls, their metrics and states, text editing and IME composition. |
 | [animations.md](animations.md) | CSS Transitions and Animations on the host's clock, and where they deviate from the specifications. |
+| [anchor-positioning.md](anchor-positioning.md) | CSS Anchor Positioning 1: how anchors are found, how the area, alignment and fallbacks are applied, hiding, known gaps. |
 | [motion-path.md](motion-path.md) | CSS Motion Path 1: values, the offset transform and its order, where path coordinates start, SVG shapes by `url()`, animation, known gaps. |
 | [pdf.md](pdf.md) | PDF output: pages, vector or raster islands, tags, limits, known limitations, how it is validated. |
 | [razor.md](razor.md) | Rendering a Razor component to a PDF or an image. |

@@ -40,7 +40,7 @@ public sealed partial class Painter
 
     // polygon(): straight edges, or with `round <length>` each vertex is replaced by a circular arc of that radius tangent to both edges,
     // limited so no edge gives up more than half its length (CSS Shapes 1 §3.1.2).
-    private static void BuildPolygon(ClipPathSpec cp, RectF r, PathBuffer path)
+    internal static void BuildPolygon(ClipPathSpec cp, RectF r, PathBuffer path)
     {
         double w = r.Width, h = r.Height;
         int n = cp.Points.Length / 2;

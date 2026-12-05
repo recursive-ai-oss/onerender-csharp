@@ -36,4 +36,18 @@ public sealed class FormResolvedValueTests
         Assert.Equal("rgb(255, 255, 255)", p.GetResolvedValue(Ix.Id(p, "b"), "border-top-color"));
         Assert.Equal("rgb(0, 0, 0)", p.GetResolvedValue(Ix.Id(p, "c"), "border-top-color"));
     }
+
+    [Fact]
+    public void ARangeAndAnOptionOfADropDownAnswerComputedColors()
+    {
+        // The range's user agent colors (Chrome 156): the field color behind it and #9d968e as its color, whatever the scheme; an option, which has
+        // no styled node of its own, answers from the cascade and inherits the select's colors.
+        InteractivePage p = Ix.Page("<input id=a type=range><div style='color-scheme:dark'><input id=b type=range></div><select id=c><option id=o>s</select>");
+        Assert.Equal("rgb(255, 255, 255)", p.GetResolvedValue(Ix.Id(p, "a"), "background-color"));
+        Assert.Equal("rgb(157, 150, 142)", p.GetResolvedValue(Ix.Id(p, "a"), "color"));
+        Assert.Equal("rgb(157, 150, 142)", p.GetResolvedValue(Ix.Id(p, "a"), "border-top-color"));
+        Assert.Equal("rgb(59, 59, 59)", p.GetResolvedValue(Ix.Id(p, "b"), "background-color"));
+        Assert.Equal("rgb(0, 0, 0)", p.GetResolvedValue(Ix.Id(p, "o"), "color"));
+        Assert.Equal("rgba(0, 0, 0, 0)", p.GetResolvedValue(Ix.Id(p, "o"), "background-color"));
+    }
 }

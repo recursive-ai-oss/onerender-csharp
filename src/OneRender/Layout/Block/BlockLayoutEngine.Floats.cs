@@ -20,6 +20,9 @@ public sealed partial class BlockLayoutEngine
         public double Right;
         public double Bottom;
         public bool IsLeft;
+
+        // Index into the engine's pool of float shapes, or -1: the float area is the margin box (CSS Shapes 1 §1.3).
+        public int Shape;
     }
 
     /// <summary>Per block formatting context state; the floats are the tail of <see cref="_floats"/> from <see cref="FloatBase"/>.</summary>
@@ -65,6 +68,9 @@ public sealed partial class BlockLayoutEngine
         // Relative positioning of the float (CSS2 §9.4.3): drawn shifted, but it occupies its normal place for everything else.
         public double Dx;
         public double Dy;
+
+        // The float's shape-outside area, or -1 (see FloatRect.Shape).
+        public int Shape;
     }
 
     private FloatRect[] _floats = new FloatRect[64];
@@ -79,6 +85,13 @@ public sealed partial class BlockLayoutEngine
 
     private PendingFloat[] _deferred = new PendingFloat[8];
     private int _defCount;
+
+    // Shapes of the floats laid out in this run, pooled so a relayout allocates nothing once warm. Floats refer to them by index.
+    private FloatShape[] _shapes = new FloatShape[4];
+    private int _shapeCount;
+    private long _shapeRows;
+    private FloatShapeBuilder? _shapeBuilder;
+    private const long MaxShapeRows = 1 << 23;
 
     private void PushBfc()
     {
@@ -132,7 +145,7 @@ public sealed partial class BlockLayoutEngine
     /// The room between the floats that intersect the band [y, y + h) inside [cbL, cbR], and the smallest bottom edge among them.
     /// The floats are sorted by top (rule 5 of CSS2 §9.5.1), so the scan stops at the first one that starts below the band.
     /// </summary>
-    private void BandAll(ref BfcState s, double y, double h, double cbL, double cbR, out double left, out double right, out double next)
+    private void BandAll(ref BfcState s, double y, double h, double cbL, double cbR, out double left, out double right, out double next, bool shaped = false)
     {
         left = cbL;
         right = cbR;
@@ -155,6 +168,43 @@ public sealed partial class BlockLayoutEngine
 
             if (f.Bottom <= y)
             {
+                continue;
+            }
+
+            if (shaped && f.Shape >= 0)
+            {
+                // CSS Shapes 1 §1.3, §3: lines wrap around the float's shape rather than its margin box, on the float's own side only. Where the
+                // shape does not reach the band the float changes nothing, and the next place the room may differ is the next row of the shape.
+                FloatShape sh = _shapes[f.Shape];
+                s.Work += 4;
+                if (!sh.Extent(y - f.Top, h > 0 ? yEnd - f.Top : y - f.Top, out double lo, out double hi))
+                {
+                    continue;
+                }
+
+                if (f.IsLeft)
+                {
+                    double edge = f.Left + hi;
+                    if (edge > left)
+                    {
+                        left = edge;
+                    }
+                }
+                else
+                {
+                    double edge = f.Left + lo;
+                    if (edge < right)
+                    {
+                        right = edge;
+                    }
+                }
+
+                double rowEnd = f.Top + sh.NextBoundary(y - f.Top);
+                if (Math.Min(rowEnd, f.Bottom) < next)
+                {
+                    next = Math.Min(rowEnd, f.Bottom);
+                }
+
                 continue;
             }
 
@@ -365,7 +415,7 @@ public sealed partial class BlockLayoutEngine
                     Array.Resize(ref _live, _live.Length * 2);
                 }
 
-                _floats[_floatCount] = new FloatRect { Left = x, Top = y, Right = x + w, Bottom = bottom, IsLeft = r.Left };
+                _floats[_floatCount] = new FloatRect { Left = x, Top = y, Right = x + w, Bottom = bottom, IsLeft = r.Left, Shape = r.Shape };
                 _live[_liveCount++] = _floatCount++;
             }
         }
@@ -403,6 +453,7 @@ public sealed partial class BlockLayoutEngine
             OwnerContentTop = p.ContentTop,
             Dx = dx,
             Dy = dy,
+            Shape = MakeShape(in v, frag, bw, bh, mt, mr, mb, ml, p.ContentWidth),
         };
         if ((p.Flags & FrameFlags.TopPending) != 0)
         {
@@ -462,7 +513,7 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        BandAll(ref _bfcs[_bsp - 1], bfcTop, Math.Max(0, height), bfcLeft, bfcRight, out rangeStart, out double right, out nextEdge);
+        BandAll(ref _bfcs[_bsp - 1], bfcTop, Math.Max(0, height), bfcLeft, bfcRight, out rangeStart, out double right, out nextEdge, true);
         rangeEnd = Math.Max(rangeStart, right);
     }
 
@@ -502,6 +553,7 @@ public sealed partial class BlockLayoutEngine
             OwnerWidth = request.AvailableWidth,
             OwnerContentLeft = request.ContentLeft,
             OwnerContentTop = request.ContentTop,
+            Shape = MakeShape(in floatBox.Values, frag.Index, bb.Width, bb.Height, m.Top, m.Right, m.Bottom, m.Left, request.AvailableWidth),
         };
         marginBox = PlaceFloatRecord(in rec, request.BfcTop, minBfcTop);
         return frag;

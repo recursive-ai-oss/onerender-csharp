@@ -327,6 +327,11 @@ public sealed partial class FragmentTree
     public void SetTraits(Fragment fragment, FragmentTraits traits)
     {
         Check(fragment);
+        if ((traits & FragmentTraits.Hidden) != 0)
+        {
+            AnyHidden = true;
+        }
+
         _srcOf[fragment.Index] = -1;
         _traits[fragment.Index] = (byte)traits;
     }
@@ -602,6 +607,28 @@ public sealed partial class FragmentTree
     internal byte KindOf(int i) => _kind[i];
 
     internal byte TraitsOf(int i) => _traits[i];
+
+    /// <summary>True once a fragment of this tree was marked <see cref="FragmentTraits.Hidden"/>; it stays set (a cheap guard for the paint and hit-test walks).</summary>
+    internal bool AnyHidden { get; private set; }
+
+    /// <summary>Whether the fragment or one of its ancestors is hidden by <c>position-visibility</c>.</summary>
+    internal bool IsHiddenByPosition(int i)
+    {
+        if (!AnyHidden)
+        {
+            return false;
+        }
+
+        for (; i >= 0; i = _parent[i])
+        {
+            if ((_traits[i] & (byte)FragmentTraits.Hidden) != 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     internal int BoxOf(int i) => _box[i];
 

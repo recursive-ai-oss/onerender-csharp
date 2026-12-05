@@ -253,7 +253,22 @@ public sealed partial class Painter
                 PaintRadio(f, in v, r, disabled);
                 break;
             case ControlKind.Range:
-                PaintRange(f, in v, r, g.Content, disabled);
+                if (v.WritingMode != WritingModeKind.HorizontalTb)
+                {
+                    // A vertical slider is drawn as a horizontal one in a frame laid along the page (see PushBarAxis).
+                    RectF rr = r;
+                    bool startBottom = (v.WritingMode == WritingModeKind.SidewaysLr) != (v.Direction == DirectionKind.Rtl);
+                    RectF cr = g.Content;
+                    float along = startBottom ? (r.Y + r.Height) - (cr.Y + cr.Height) : cr.Y - r.Y;
+                    bool turned = PushBarAxis(f, in v, ref rr);
+                    PaintRange(f, in v, rr, new RectF(along, cr.X - r.X, cr.Height, cr.Width), disabled, false);
+                    PopBarAxis(turned);
+                }
+                else
+                {
+                    PaintRange(f, in v, r, g.Content, disabled, v.Direction == DirectionKind.Rtl);
+                }
+
                 break;
             case ControlKind.RangeThumb:
                 // The thumb is drawn where layout put it, not snapped to device pixels (measured from Chrome's rendering).
@@ -416,13 +431,12 @@ public sealed partial class Painter
     // the thumb is a 16 px accent circle that travels between 8 px in from each end. The input draws the native track and the filled part;
     // the thumb is a box of its own inside the range (its fragment is placed by layout, see BlockLayoutEngine.RelativeOffset) and draws
     // itself through PaintRangeThumb, so an author-styled track or thumb replaces either one independently.
-    private void PaintRange(int f, in ComputedValues v, in RectF r, in RectF content, bool disabled)
+    private void PaintRange(int f, in ComputedValues v, in RectF r, in RectF content, bool disabled, bool rtl)
     {
         FormPalette pal = FormPalette.For(v.DarkScheme);
         float cy = r.Y + (r.Height / 2);
         PaintColor accent = disabled ? pal.DisabledRangeAccent : AccentOf(in v, pal);
         float travel = Math.Max(0, content.Width - 16f);
-        bool rtl = v.Direction == DirectionKind.Rtl;
         float t = (float)Math.Clamp(v.ControlFraction, 0, 1);
         // The thumb is a box in the content box, so the filled part ends at its center.
         float cx = content.X + 8f + (travel * (rtl ? 1f - t : t));

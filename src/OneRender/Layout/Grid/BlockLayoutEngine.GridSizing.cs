@@ -1,3 +1,4 @@
+using OneRender.Text;
 using OneRender.Style;
 using OneRender.Tree;
 
@@ -313,6 +314,8 @@ public sealed partial class BlockLayoutEngine
             it.AO = ao;
             it.Baseline = al == AlignKind.Baseline;
             it.LastB = al == AlignKind.LastBaseline && L.Ctx[k].LaneAxis < 0;
+            it.Opp = OppositeBlockFlow(b.Values.Frame, b.Values.OwnFrame);
+            it.BEdge = 0;
             anyBaseline |= it.Baseline | it.LastB;
             MeasureItem(L, L.SizeMap[i], it.Baseline, it.LastB);
         }
@@ -323,54 +326,71 @@ public sealed partial class BlockLayoutEngine
         }
 
         // Box Alignment 3 §9.3: items that start in the same row and align on their first baseline share a group, and so do those that
-        // end in the same row and align on their last baseline. Each item is moved so the baselines of its group line up; the room that
-        // takes counts toward the row's size (Grid 2 §11.5).
-        Array.Fill(L.GroupBase, double.NegativeInfinity, 0, tracks + 1);
-        if (L.GroupBaseLast.Length < tracks + 1)
+        // end in the same row and align on their last baseline. Boxes that stack their blocks against the grid's share no group with the
+        // others, and their first baseline falls back to the end of the track (§9.1), their last to the start. Each item is moved so the
+        // baselines of its group line up; the room that takes counts toward the row's size (Grid 2 §11.5).
+        int stride = tracks + 1;
+        if (L.GroupRow.Length < 4 * stride)
         {
-            L.GroupBaseLast = new double[L.GroupBase.Length];
+            L.GroupRow = new double[Math.Max(4 * stride, L.GroupRow.Length * 2)];
         }
 
-        Array.Fill(L.GroupBaseLast, double.NegativeInfinity, 0, tracks + 1);
-        for (int i = 0; i < leaves; i++)
+        Array.Fill(L.GroupRow, double.NegativeInfinity, 0, 4 * stride);
+        for (int pass = 0; pass < 2; pass++)
         {
-            ref GItem it = ref L.Item[L.SizeMap[i]];
-            if (it.Baseline && it.O1 >= 0 && it.O1 < tracks)
+            for (int i = 0; i < leaves; i++)
             {
-                double bl = it.ES1 + it.MT + (double.IsNaN(it.MeasBase) ? it.MeasH : it.MeasBase);
-                L.GroupBase[it.O1] = Math.Max(L.GroupBase[it.O1], bl);
-            }
-            else if (it.LastB && LastTrack(in it, tracks) is int lt and >= 0)
-            {
-                L.GroupBaseLast[lt] = Math.Max(L.GroupBaseLast[lt], LastBelow(in it));
-            }
-        }
+                ref GItem it = ref L.Item[L.SizeMap[i]];
+                it.BEdge = 0;
+                int track = it.Baseline ? it.O1 : it.LastB ? LastTrack(in it, tracks) : -1;
+                if (track < 0 || track >= tracks)
+                {
+                    continue;
+                }
 
-        for (int i = 0; i < leaves; i++)
-        {
-            ref GItem it = ref L.Item[L.SizeMap[i]];
-            if (it.Baseline && it.O1 >= 0 && it.O1 < tracks)
-            {
-                double bl = it.ES1 + it.MT + (double.IsNaN(it.MeasBase) ? it.MeasH : it.MeasBase);
-                it.Shim = double.IsFinite(L.GroupBase[it.O1] - bl) ? L.GroupBase[it.O1] - bl : 0;
-            }
-            else if (it.LastB && LastTrack(in it, tracks) is int lt and >= 0)
-            {
-                double d = L.GroupBaseLast[lt] - LastBelow(in it);
-                it.Shim = double.IsFinite(d) ? d : 0;
+                bool first = it.Baseline;
+                bool opp = it.Opp;
+                // Items stacking against the grid use the baseline from the other side of the box.
+                bool atStart = first != opp;
+                it.BEdge = (byte)(atStart ? 1 : 2);
+                int slot = ((first ? 0 : 1) + (opp ? 2 : 0)) * stride + track;
+                double m;
+                double synth = SynthesizedBaseline(_boxes.Make(it.Box).Values.Frame, it.MeasH);
+                if (first)
+                {
+                    double bl = double.IsNaN(it.MeasBase) ? synth : it.MeasBase;
+                    m = atStart ? it.ES1 + it.MT + bl : it.MeasH - bl + it.MB + it.EE1;
+                }
+                else
+                {
+                    double bl = double.IsNaN(it.MeasLastBase) ? synth : it.MeasLastBase;
+                    m = atStart ? it.ES1 + it.MT + bl : it.MeasH - bl + it.MB + it.EE1;
+                }
+
+                if (pass == 0)
+                {
+                    L.GroupRow[slot] = Math.Max(L.GroupRow[slot], m);
+                }
+                else
+                {
+                    double d = L.GroupRow[slot] - m;
+                    it.Shim = double.IsFinite(d) ? d : 0;
+                }
             }
         }
     }
+
+    /// <summary>
+    /// A box with no baseline of its own in the block axis takes its border box's line-under edge (Box Alignment 3 §9.1). Sideways text
+    /// has its under side on the left, so in a frame whose blocks stack from the left that edge is the block start, and in the others the end.
+    /// </summary>
+    private static double SynthesizedBaseline(FlowFrame frame, double height) => frame == FlowFrame.VerticalLr ? 0 : height;
 
     private static int LastTrack(in GItem it, int tracks)
     {
         int e = it.O1 + Math.Max(it.Span1, 1) - 1;
         return it.O1 >= 0 && e < tracks ? e : -1;
     }
-
-    /// <summary>The room an item needs below its last baseline, margin and subgrid edge included.</summary>
-    private static double LastBelow(in GItem it) =>
-        (double.IsNaN(it.MeasLastBase) ? 0 : it.MeasH - it.MeasLastBase) + it.MB + it.EE1;
 
     /// <summary>
     /// Finds the shims that line up items aligned on a baseline in the inline axis (Box Alignment 3 §9.2, §9.3). Items in the same
@@ -470,7 +490,9 @@ public sealed partial class BlockLayoutEngine
             return it.JL ? mEnd : mStart;
         }
 
-        flowsRl = v.OwnFrame != FlowFrame.VerticalLr;
+        // A horizontal box in a vertical grid has its block axis along the grid's inline axis, so its ordinary first baseline counts, from its top.
+        bool inVertical = v.OwnFrame == FlowFrame.HorizontalTb;
+        flowsRl = inVertical ? rtl != (v.Frame == FlowFrame.SidewaysLr) : v.OwnFrame != FlowFrame.VerticalLr;
 
         // Orthogonal box: lay it out at the line length its rows give, and read where its first baseline falls across its width.
         if (!FixedRowsOf(L, ii, out double lineLength))
@@ -487,7 +509,17 @@ public sealed partial class BlockLayoutEngine
         }
 
         double borderW = Math.Max(0, fw) + ph;
-        double fromLeft = v.OwnFrame == FlowFrame.VerticalLr ? bl : borderW - bl;
+        if (InlineWorker.CentralBaseline(in v) && !_measuredRootEmpty && v.OwnFrame != FlowFrame.VerticalLr)
+        {
+            // A vertical-rl box with mixed or upright text sits on its central baseline, but the grid's context is horizontal, so the
+            // boxes align on the alphabetic one: it lies half the difference of ascent and descent beyond the middle of the line, away
+            // from the block start (CSS Inline 3 §3.2, Box Alignment 3 §9.2). A vertical-lr box keeps its central baseline: the
+            // grid-self-baseline-changes-grid-area-size tests only line up that way.
+            FontMetricsInfo fm = _fonts.GetMetrics(in v);
+            bl += (Math.Round(fm.Ascent, MidpointRounding.AwayFromZero) - Math.Round(fm.Descent, MidpointRounding.AwayFromZero)) / 2;
+        }
+
+        double fromLeft = inVertical ? (v.Frame == FlowFrame.SidewaysLr ? borderW - bl : bl) : v.OwnFrame == FlowFrame.VerticalLr ? bl : borderW - bl;
         double fromStart = rtl ? borderW - fromLeft : fromLeft;
         return it.JL ? mEnd + borderW - fromStart : mStart + fromStart;
     }
@@ -956,6 +988,22 @@ public sealed partial class BlockLayoutEngine
             minC = maxC = rw + phBox + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
         }
 
+        if (v.AspectRatio > 0 && b.Kind == BoxKind.Container && v.Width.Kind == LengthKind.Percent && v.Height.Kind == LengthKind.Px)
+        {
+            // Sizing 3 §5.2.1: a percentage width that cannot resolve yet counts as auto for the intrinsic contribution, so a definite height
+            // carries through the preferred aspect ratio (Sizing 4 §5.1).
+            double pvBox = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+            double phBox = FixedPadding(b.Index, in v);
+            ResolveHeights(in v, double.NaN, pvBox, 0, 0, 0, 0, out double specH, out _, out _, out _);
+            if (!double.IsNaN(specH))
+            {
+                bool boxRatio = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
+                double rw = boxRatio ? Math.Max(0, (specH + pvBox) * v.AspectRatio - phBox) : Math.Max(0, specH * v.AspectRatio);
+                imin = imax = rw;
+                minC = maxC = rw + phBox + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
+            }
+        }
+
         if (v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Auto && !v.IsFlowRoot
             && SelfAlign(in v, in _boxes.Make(L.Ctx[it.Ctx].Box).Values, false, out _) == AlignKind.Stretch
             && (SelfAlign(in v, in _boxes.Make(L.Ctx[it.Ctx].Box).Values, true, out _) != AlignKind.Stretch || v.MarginLeft.IsAuto || v.MarginRight.IsAuto) && FixedRowsOf(L, ii, out double stretchLength))
@@ -1287,7 +1335,9 @@ public sealed partial class BlockLayoutEngine
                 // otherwise `normal` stretches it in the inline axis, unless the block axis is explicitly stretched (then the
                 // width follows the final height, see PlaceGridItem).
                 double pvv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, areaW) + Pad(v.PaddingBottom, areaW);
-                RatioTransfer(in v, double.NaN, 0, 0, ph, pvv, out double ratioW, out double tMin, out double tMax);
+                // A percentage block size resolves against the grid area when its rows are fixed (Grid 2 §6.2).
+                double ratioBasis = v.Height.Kind == LengthKind.Percent && FixedRowsOf(L, ii, out double rowsLength) ? rowsLength : double.NaN;
+                RatioTransfer(in v, ratioBasis, it.MT, it.MB, ph, pvv, out double ratioW, out double tMin, out double tMax);
                 minW = double.IsNaN(minW) ? tMin : Math.Max(minW, tMin);
                 maxW = double.IsNaN(maxW) ? (double.IsPositiveInfinity(tMax) ? double.NaN : tMax) : Math.Min(maxW, tMax);
                 if (!double.IsNaN(ratioW) && j != AlignKind.Stretch)

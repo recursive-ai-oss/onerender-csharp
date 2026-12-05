@@ -439,6 +439,20 @@ public sealed partial class HtmlFrontEnd
             {
                 // Probe (Chrome 156): a range is 129 px wide with either appearance, and as high as its track, which is as high as its thumb
                 // unless the author sizes it; its parts are boxes inside it (HtmlFrontEnd.Range.cs).
+                if (v.WritingMode != WritingModeKind.HorizontalTb)
+                {
+                    // HTML rendering, range: the slider runs along the inline axis, so in a vertical writing mode it is 129 px high and as
+                    // wide as its track.
+                    SetContentHeight(ref v, 129, borderBox);
+                    if (!v.Width.IsAuto)
+                    {
+                        SetContentWidth(ref v, 16, borderBox);
+                    }
+
+                    v.BaselineAtBorderEdge = true;
+                    break;
+                }
+
                 SetContentWidth(ref v, 129, borderBox);
                 bool autoHeight = v.Height.IsAuto;
                 if (!autoHeight)
@@ -501,7 +515,7 @@ public sealed partial class HtmlFrontEnd
 
                 // Probe: a row is the larger of the line and 1.2em, plus the 1 px under each option's text; an empty list's rows have no extra.
                 double row = Math.Max(FormMetrics.LineSpacing(fonts, in v, withGap: true), Math.Floor(1.2 * v.FontSize * 64) / 64);
-                SetContentHeight(ref v, rows * (row + (element.FirstChild.IsNull ? 0 : 1)), borderBox, stretchable: true);
+                SetContentHeight(ref v, rows * (row + (FirstOption(element).IsNull || v.HasSizeContainment ? 0 : 1)), borderBox, stretchable: true);
                 break;
             }
         }
@@ -846,7 +860,9 @@ public sealed partial class HtmlFrontEnd
     private static void AdjustMenulist(Node select, ref ComputedValues v, Layout.IFontProvider? fonts, bool borderBox, bool native)
     {
         double widest = 0;
-        if (fonts is not null)
+        // CSS Containment 2 §3.1: with size containment the options give no size, so the select is as wide as an empty one.
+        bool sizeContained = v.HasSizeContainment;
+        if (fonts is not null && !sizeContained)
         {
             for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o))
             {
