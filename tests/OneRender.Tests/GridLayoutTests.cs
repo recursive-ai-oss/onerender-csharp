@@ -170,6 +170,16 @@ public class GridLayoutTests
     }
 
     [Fact]
+    public void AnAutoPlacedRowSubgridMeasuresAgainstAnAutoLaneStretchedByTheContainer()
+    {
+        Lay l = Run("<div id=lanes><div id=k></div><div id=s><div id=p></div></div></div>",
+            "#lanes{display:grid-lanes;grid-template-rows:50px auto;flow-tolerance:0;height:150px}#k{grid-row:1;width:100px;height:50px}"
+            + "#s{display:grid;grid:subgrid / auto;grid-row:auto / span 1;overflow:hidden}#p{aspect-ratio:1;height:100%}");
+        Is(l, "s", 0, 50, 100, 100);
+        Is(l, "p", 0, 50, 100, 100);
+    }
+
+    [Fact]
     public void AnAutoPlacedRowSubgridNestedInASubgridMeasuresAgainstTheLaneToo()
     {
         Lay l = Run("<div id=lanes><div id=k></div><div id=s><div id=n><div id=p></div></div></div></div>",

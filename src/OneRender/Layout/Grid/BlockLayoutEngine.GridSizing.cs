@@ -945,6 +945,19 @@ public sealed partial class BlockLayoutEngine
         return true;
     }
 
+    /// <summary>The length a percentage block size of an item resolves against: fixed rows, or the area registered once the rows were sized (Grid 2 §6.2).</summary>
+    private bool AreaRowsOf(GridLevel L, int ii, out double length)
+    {
+        if (FixedRowsOf(L, ii, out length))
+        {
+            return true;
+        }
+
+        int box = L.Item[ii].Box;
+        length = box < _gridRowLength.Length ? _gridRowLength[box] : double.NaN;
+        return double.IsFinite(length);
+    }
+
     private static double NaturalRatioOf(Box b, in ComputedValues v)
     {
         ReplacedContentSize(b, in v, double.NaN, double.NaN, 0, 0, double.NaN, out double w, out double h);
@@ -974,7 +987,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         if (v.AspectRatio > 0 && b.Kind == BoxKind.Container && v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Percent
-            && FixedRowsOf(L, ii, out double areaLength))
+            && AreaRowsOf(L, ii, out double areaLength))
         {
             // Grid 2 §6.2 and Sizing 4 §5.1: a percentage block size resolves against the grid area when its rows are fixed, and the
             // preferred aspect ratio carries it into the inline axis.
@@ -1356,7 +1369,7 @@ public sealed partial class BlockLayoutEngine
                 // width follows the final height, see PlaceGridItem).
                 double pvv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, areaW) + Pad(v.PaddingBottom, areaW);
                 // A percentage block size resolves against the grid area when its rows are fixed (Grid 2 §6.2).
-                double ratioBasis = v.Height.Kind == LengthKind.Percent && FixedRowsOf(L, ii, out double rowsLength) ? rowsLength : double.NaN;
+                double ratioBasis = v.Height.Kind == LengthKind.Percent && AreaRowsOf(L, ii, out double rowsLength) ? rowsLength : double.NaN;
                 RatioTransfer(in v, ratioBasis, it.MT, it.MB, ph, pvv, out double ratioW, out double tMin, out double tMax);
                 minW = double.IsNaN(minW) ? tMin : Math.Max(minW, tMin);
                 maxW = double.IsNaN(maxW) ? (double.IsPositiveInfinity(tMax) ? double.NaN : tMax) : Math.Min(maxW, tMax);
