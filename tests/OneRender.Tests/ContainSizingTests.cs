@@ -154,4 +154,12 @@ public class ContainSizingTests
             Assert.True(img.Pixels[i] > 200);
         }
     }
+
+    [Fact]
+    public void AFlowRootWhoseHeightComesFromItsContentKeepsOffFloatsLowerDown()
+    {
+        // CSS2 section 9.5: the 170 px tall box would overlap the left float 100 px down, so it goes below the floats that block it.
+        ElementBox[] boxes = Lay("<div style='width:400px'><div style='float:right;width:200px;height:100px'></div><div style='float:left;width:250px;height:100px'></div><div style='float:right;width:300px;height:100px'></div><div style='contain:inline-size;display:flow-root;width:fit-content'><div style='height:170px'></div></div></div>");
+        Assert.Equal(200, Find(boxes, "div", 4).Y, 3);
+    }
 }
