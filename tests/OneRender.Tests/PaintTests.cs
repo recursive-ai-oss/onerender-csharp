@@ -46,6 +46,19 @@ public class PaintTests
     // ---------------------------------------------------------------- Appendix E order
 
     [Fact]
+    public void AnAbsoluteBoxInsideASplitPositionedInlinePaintsOverEveryPieceOfIt()
+    {
+        // E.2 step 8: the inline is one z-index:auto positioned element, so the absolute box in its first line, in tree order after the
+        // element, paints over the piece of the element on the second line too.
+        RgbaImage img = Render("<div style='font:16px/16px sans-serif'>"
+            + "<span style='position:relative;background:red;color:red'>aaa"
+            + Box("position:absolute;width:40px;height:16px;background:rgb(0,128,0)")
+            + "<br>bbbbbbbb</span></div>");
+        Assert.Equal(Red, Px(img, 5, 8)); // first line: the piece of the span
+        Assert.Equal(Green, Px(img, 5, 24)); // second line, under the absolute box's static position
+    }
+
+    [Fact]
     public void NegativeZIndexPaintsOverTheContextBackgroundButUnderInFlowBlocks()
     {
         // E.2 step 1 (context background), 3 (negative z-index children), 4 (in-flow block backgrounds).
