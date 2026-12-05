@@ -370,7 +370,7 @@ public sealed partial class BlockLayoutEngine
             bool filled = false;
             if (dense && !_lanesMeasure)
             {
-                filled = LanesBackfill(axG, occ!, tracks, s, sp, outer, pos, stackGap, tol, ref budgetDense, out int fillLine, out double fillPos);
+                filled = LanesBackfill(axG, occ!, tracks, s, sp, !it.LaneAuto, outer, pos, stackGap, tol, ref budgetDense, out int fillLine, out double fillPos);
                 if (filled)
                 {
                     // Grid 3 section 4.3: the item goes into the highest empty slot of tracks of the same total size; the cursor and
@@ -518,7 +518,16 @@ public sealed partial class BlockLayoutEngine
         }
 
         LayoutGridItems(L, ni);
-        double alongEnd = ga == 0 ? (double.IsNaN(cx.CH) ? extent + shift : Math.Max(extent + shift, cx.CH)) : cw;
+        // Gaps cover the stacking range itself (CSS Gaps 1 §3.1 with Grid 3 §6.3): the space the content alignment leaves outside it is not decorated.
+        double alongEnd = extent + shift;
+        _lnRangeLo = shift;
+        if (reverse != (ga == 1 && cx.Rtl) || content is AlignKind.Normal or AlignKind.Stretch or AlignKind.Auto)
+        {
+            // Without a content alignment, or with the range reversed, the gaps keep running over the whole container (css-gaps grid-lanes 021, auto-fit-visibility-items).
+            _lnRangeLo = 0;
+            alongEnd = ga == 0 ? (double.IsNaN(cx.CH) ? extent + shift : Math.Max(extent + shift, cx.CH)) : cw;
+        }
+
         RecordLanesGaps(L, first, n, tracks, ga, stackGap, shift, reverse, flipBase, alongEnd);
         ref Frame f = ref _frames[ni];
         if (ga == 0)
@@ -530,7 +539,7 @@ public sealed partial class BlockLayoutEngine
 
     // The highest position, over every line where the spanned tracks have the same total size as the item's, at which the item fits
     // between the items already placed (with the gap on both sides) and above where normal placement would put it.
-    private static bool LanesBackfill(GridAxis ax, List<(double Lo, double Hi)>[] occ, int tracks, int s, int sp, double outer, double normalPos, double gap, double tol, ref long budget, out int line, out double y)
+    private static bool LanesBackfill(GridAxis ax, List<(double Lo, double Hi)>[] occ, int tracks, int s, int sp, bool fixedLine, double outer, double normalPos, double gap, double tol, ref long budget, out int line, out double y)
     {
         line = -1;
         y = normalPos;
@@ -540,7 +549,8 @@ public sealed partial class BlockLayoutEngine
         for (int l = 0; l + sp <= tracks; l++)
         {
             bestY[l] = double.PositiveInfinity;
-            if (Math.Abs((ax.End[l + sp - 1] - ax.Start[l]) - size) > 1e-6)
+            // An item with a definite line keeps it; it can only move up within its own lanes (Grid 3 §4.3).
+            if ((fixedLine && l != s) || Math.Abs((ax.End[l + sp - 1] - ax.Start[l]) - size) > 1e-6)
             {
                 continue;
             }

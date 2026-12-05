@@ -81,8 +81,11 @@ public partial struct ComputedValues
         a.BackgroundColor.Equals(b.BackgroundColor) &&
         a.Content == b.Content &&
         string.Equals(a.ContentText, b.ContentText, StringComparison.Ordinal) &&
+        a.ContentImage.Equals(b.ContentImage) &&
         string.Equals(a.ListStyleType, b.ListStyleType, StringComparison.Ordinal) &&
         a.ListStyleTypeIsString.Equals(b.ListStyleTypeIsString) &&
+        string.Equals(a.Quotes, b.Quotes, StringComparison.Ordinal) &&
+        a.FontSynthesisOff == b.FontSynthesisOff && a.FontKerningNone == b.FontKerningNone &&
         a.ListStylePosition == b.ListStylePosition &&
         a.WordBreak == b.WordBreak &&
         a.TextTransform == b.TextTransform &&
@@ -184,6 +187,9 @@ public partial struct ComputedValues
         h.Add(v.ContentText, StringComparer.Ordinal);
         h.Add(v.ListStyleType, StringComparer.Ordinal);
         h.Add(v.ListStyleTypeIsString);
+        h.Add(v.Quotes, StringComparer.Ordinal);
+        h.Add(v.FontSynthesisOff);
+        h.Add(v.FontKerningNone);
         h.Add(v.ListStylePosition);
         h.Add(v.WordBreak);
         h.Add(v.TextTransform);

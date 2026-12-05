@@ -69,6 +69,9 @@ internal sealed partial class InlineWorker
         public double Ls;    // letter-spacing
         public double Ws;    // word-spacing (px, or percent when WsPercent)
         public int Frag;     // Atomic: fragment index, -1 when none
+        public double Tail;  // Text: kerning with the first character of the text that follows in another inline box, added to the last cluster's advance
+        public bool OutMarker; // Open: an outside list marker, which takes no room in the line (its content ends where the line starts); Atomic: the same for an atomic marker
+        public double Dx;    // Atomic outside marker: how far left of its place in the line the box is drawn
         public bool Leader;  // Text: a leader (GCPM 3 section 3), a repeated pattern that fills the room left on its line
     }
 
@@ -285,13 +288,27 @@ internal sealed partial class InlineWorker
                     {
                         // CSS Text 3 §5.1: an atomic inline takes part in line breaking as U+FFFC.
                         int p = Put('\uFFFC', -1, 0);
-                        AddRaw(EK.Atomic, ch.Index, fb, p, 1);
+                        AddRaw(EK.Atomic, ch.Index, fb, p, 1).OutMarker = (flags & BoxTraits.OutsideRichMarker) != 0;
+                        _prevSpace = false;
+                    }
+
+                    break;
+                case BoxKind.Marker:
+                    if ((flags & BoxTraits.OutsideMarker) == 0)
+                    {
+                        // A symbol marker of list-style-position: inside is an inline box in the first line holding the bullet and the gap
+                        // after it, so its font and line-height count like any inline box's (CSS Lists 3 section 3.1).
+                        EmitOpen(ch, fb);
+                        _bdepth[ch.Index] = _sp;
+                        int mp = Put('\uFFFC', -1, 0);
+                        AddRaw(EK.Atomic, ch.Index, ch.Index, mp, 1);
+                        EmitClose(ch);
                         _prevSpace = false;
                     }
 
                     break;
                 default:
-                    break; // markers inside the line are not laid out yet
+                    break;
             }
         }
 
@@ -369,6 +386,7 @@ internal sealed partial class InlineWorker
         ref Elem e = ref AddRaw(EK.Open, b.Index, b.Index, _n, 0);
         e.Outer = margin;
         e.W = margin + inner;
+        e.OutMarker = (b.Flags & BoxTraits.OutsideRichMarker) != 0;
         if ((b.Flags & BoxTraits.Continuation) != 0)
         {
             // A later piece of an inline box split around a block continues the box: no start edge (CSS2 §9.2.1.1, slice).
@@ -387,6 +405,11 @@ internal sealed partial class InlineWorker
         double bw = _layout ? _availW : 0;
         double margin = Edge(rtl ? v.MarginLeft : v.MarginRight, bw);
         double inner = (rtl ? v.BorderLeftWidth : v.BorderRightWidth) + Math.Max(0, Edge(rtl ? v.PaddingLeft : v.PaddingRight, bw));
+        if ((b.Flags & BoxTraits.OutsideRichMarker) != 0)
+        {
+            _prevSpace = true; // an outside marker sits apart from the line: white space after it is still at the line start (CSS Text 3 section 4.1.2)
+        }
+
         ref Elem e = ref AddRaw(EK.Close, b.Index, b.Index, _n, 0);
         e.Outer = margin;
         e.W = margin + inner;
@@ -555,6 +578,14 @@ internal sealed partial class InlineWorker
         if (char.IsLetterOrDigit(last))
         {
             return true;
+        }
+
+        if (char.IsLowSurrogate(last) && _n > 1 && char.IsHighSurrogate(_t[_n - 2]))
+        {
+            // A supplementary letter (a mathematical letter, say) continues the word like a BMP one.
+            System.Globalization.UnicodeCategory cat = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(char.ConvertToUtf32(_t[_n - 2], last));
+            return cat is System.Globalization.UnicodeCategory.UppercaseLetter or System.Globalization.UnicodeCategory.LowercaseLetter or System.Globalization.UnicodeCategory.TitlecaseLetter
+                or System.Globalization.UnicodeCategory.ModifierLetter or System.Globalization.UnicodeCategory.OtherLetter or System.Globalization.UnicodeCategory.DecimalDigitNumber;
         }
 
         return last is '\'' or '\u2019' && _n > 1 && char.IsLetterOrDigit(_t[_n - 2]);

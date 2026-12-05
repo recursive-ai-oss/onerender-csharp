@@ -15,6 +15,9 @@ public sealed partial class BlockLayoutEngine
     private double[] _lnGHi = new double[16];
     private int[] _lnGTrack = new int[16];
     private double[] _lnPts = new double[16];
+    private double _lnRangeLo;
+    private double _lnShift;
+    private bool _lnReverse;
 
     private static void GrowD(ref double[] a, int n)
     {
@@ -32,10 +35,12 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private void RecordLanesGaps(GridLevel L, int first, int n, int tracks, int ga, double stackGap, double shift, bool reverse, double flipBase, double alongEnd)
     {
+        _lnShift = shift;
+        _lnReverse = reverse != (ga == 1 && L.Ctx[0].Rtl);
         ref GCtx cx = ref L.Ctx[0];
         ref readonly ComputedValues v = ref _boxes.Make(cx.Box).Values;
         bool colPaint = !v.ColumnRules.NeverPaints, rowPaint = !v.RowRules.NeverPaints;
-        if ((!colPaint && !rowPaint) || n == 0 || tracks <= 0)
+        if ((!colPaint && !rowPaint) || tracks <= 0)
         {
             return;
         }
@@ -84,7 +89,8 @@ public sealed partial class BlockLayoutEngine
                     }
 
                     double lo = it.SPos - stackGap + shift, hi = it.SPos + shift;
-                    if (reverse)
+                    // An inline stacking axis starts at the right under rtl, as fill-reverse does in ltr; both together cancel.
+                    if (reverse != (ga == 1 && cx.Rtl))
                     {
                         (lo, hi) = (flipBase - hi, flipBase - lo);
                     }
@@ -155,10 +161,23 @@ public sealed partial class BlockLayoutEngine
                     for (int g = 0; g < cnt; g++)
                     {
                         s2.Reset();
-                        s2.Add(axG.Start[t] + offGrid, axG.End[t] + offGrid, false, false, 0, 0, 0, 0);
+                        // A neighbouring live track means a grid-axis gap crosses the ends of this gap (CSS Gaps 1 §3.3: junction insets).
+                        int pt = t - 1, nt = t + 1;
+                        while (pt >= 0 && axG.Collapsed[pt])
+                        {
+                            pt--;
+                        }
+
+                        while (nt < tracks && axG.Collapsed[nt])
+                        {
+                            nt++;
+                        }
+
+                        bool sj = pt >= 0, ej = nt < tracks;
+                        s2.Add(axG.Start[t] + offGrid, axG.End[t] + offGrid, sj, ej, sj ? axG.Start[t] - axG.End[pt] : 0, ej ? axG.Start[nt] - axG.End[t] : 0, crossRuleOfStack, crossRuleOfStack);
                         int at = _lnTrackStart[t] + g;
                         double cross = ((sLo[at] + sHi[at]) / 2) + offStack;
-                        s2.Emit(_out, stackAxisId, g, cnt, cross, RuleBreakKind.None, in stackIns, false, 0);
+                        s2.Emit(_out, stackAxisId, g, cnt, cross, RuleBreakKind.None, in stackIns, false, 0, sHi[at] - sLo[at]);
                     }
                 }
 
@@ -203,7 +222,6 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        _ = crossRuleOfStack;
         _out.EndGapRules();
     }
 
@@ -244,6 +262,12 @@ public sealed partial class BlockLayoutEngine
             {
                 Rect r = _out.BorderBoxOf(it.Frag);
                 double lo = (ga == 0 ? r.Y : r.X) - offStack, hi = (ga == 0 ? r.Bottom : r.Right) - offStack;
+                // The item crosses the gap anywhere within its alignment container, which runs to the next item of the lanes it spans.
+                if (!_lnReverse && double.IsFinite(it.SEnd))
+                {
+                    hi = Math.Max(hi, it.SEnd + _lnShift);
+                }
+
                 _lnLo[cap] = lo - stackGap;
                 _lnHi[cap] = hi + stackGap;
                 _lnKind[cap++] = 2;
@@ -261,7 +285,7 @@ public sealed partial class BlockLayoutEngine
         Array.Sort(ord, Comparer<int>.Create((a, b) => lo0[a].CompareTo(lo0[b])));
         int segCount = 0;
         s.Reset();
-        double at = 0;
+        double at = _lnRangeLo;
         double prevW = 0;
         bool prevJunction = false;
         int idx = 0;
@@ -269,15 +293,22 @@ public sealed partial class BlockLayoutEngine
         {
             double mlo = lo0[ord[idx]], mhi = hi0[ord[idx]];
             byte kinds = _lnKind[ord[idx]];
+            double gLo = (kinds & 1) != 0 ? lo0[ord[idx]] : double.PositiveInfinity, gHi = (kinds & 1) != 0 ? hi0[ord[idx]] : double.NegativeInfinity;
             idx++;
             while (idx < cap && lo0[ord[idx]] <= mhi + 1e-6)
             {
                 mhi = Math.Max(mhi, hi0[ord[idx]]);
                 kinds |= _lnKind[ord[idx]];
+                if ((_lnKind[ord[idx]] & 1) != 0)
+                {
+                    gLo = Math.Min(gLo, lo0[ord[idx]]);
+                    gHi = Math.Max(gHi, hi0[ord[idx]]);
+                }
+
                 idx++;
             }
 
-            mlo = Math.Max(mlo, 0);
+            mlo = Math.Max(mlo, _lnRangeLo);
             mhi = Math.Min(mhi, alongEnd);
             if (mhi <= mlo)
             {
@@ -285,10 +316,14 @@ public sealed partial class BlockLayoutEngine
             }
 
             bool junction = (kinds & 1) != 0;
-            double w = junction ? mhi - mlo : 0;
+            // The crossing gap is the stacking gutters themselves, not a spanner that may be merged with them.
+            double w = junction ? Math.Min(gHi, mhi) - Math.Max(gLo, mlo) : 0;
+            // Beside a spanner the gutter is a junction only on the side where it touches the segment (CSS Gaps 1 §3.3).
+            bool junctionAtStart = junction && (kinds & 2) == 0 || junction && gLo <= mlo + 1e-6;
+            bool junctionAtEnd = junction && (kinds & 2) == 0 || junction && gHi >= mhi - 1e-6;
             if (mlo > at + 1e-6)
             {
-                AddLanesSegment(L, first, n, ga, t, u, at, mlo, vis, prevJunction, junction, prevW, w, crossRule, offStack, false);
+                AddLanesSegment(L, first, n, ga, t, u, at, mlo, vis, prevJunction, junctionAtStart, prevW, w, crossRule, offStack, false);
                 segCount++;
             }
 
@@ -296,8 +331,8 @@ public sealed partial class BlockLayoutEngine
             {
                 AddLanesSegment(L, first, n, ga, t, u, mlo, mhi, vis, false, false, 0, 0, crossRule, offStack, true);
                 segCount++;
-                prevJunction = false;
-                prevW = 0;
+                prevJunction = junctionAtEnd;
+                prevW = junctionAtEnd ? w : 0;
             }
             else
             {
@@ -314,7 +349,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         double center = ((axG.End[t] + axG.Start[u]) / 2) + offGrid;
-        s.Emit(_out, ga, gapNo, gapCount, center, brk, in ins, false, 0);
+        s.Emit(_out, ga, gapNo, gapCount, center, brk, in ins, false, 0, axG.Start[u] - axG.End[t]);
         _ = frag;
     }
 

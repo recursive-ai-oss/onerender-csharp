@@ -171,6 +171,11 @@ public sealed partial class BlockLayoutEngine
             int b = _boxes.DirtyAt(i);
             _minContent[b] = double.NaN;
             _maxContent[b] = double.NaN;
+            if (b < _gridRowLength.Length)
+            {
+                _gridRowLength[b] = double.NaN;
+            }
+
             if (b < _minInner.Length)
             {
                 _minInner[b] = double.NaN;
@@ -184,6 +189,7 @@ public sealed partial class BlockLayoutEngine
     private bool MemoEligible(Box c, in Frame nf)
     {
         return _recording
+            && !_quirks
             && _mcOpen == 0
             && c.Kind == BoxKind.Container
             && (c.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex || (c.Context == FormattingContext.Grid && !IsSubgridBox(c)))

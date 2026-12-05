@@ -63,7 +63,7 @@ internal sealed partial class InlineWorker
 
     private void InitBoxMetrics(int b, bool isRoot)
     {
-        Box bx = _boxes.Make(b);
+        Box bx = _boxes.Make(isRoot && _flOn ? _flRoot : b);
         ref readonly ComputedValues v = ref bx.Values;
         FontBox(in v, bx.Style, out double a, out double d, out double gap, out double xh);
         double l = LineHeightOf(in v, a, d, gap);
@@ -104,10 +104,15 @@ internal sealed partial class InlineWorker
         }
 
         int parent = bx.Parent.Index;
+        if (_anon >= 0 && parent == _container.Index)
+        {
+            parent = _anon; // inside the anonymous ::first-line inline box
+        }
+
         m.Parent = parent;
         ref BM p = ref _bm[parent];
         AlignShift(in v, l, m.A, m.D, m.HL, m.HB, ref p, out m.Mode, out m.Shift);
-        m.Excl = m.Mode != 0 || p.Excl;
+        m.Excl = m.Mode != 0 || p.Excl || (bx.Flags & BoxTraits.OutsideRichMarker) != 0;
         m.Abs = p.Abs + m.Shift;
     }
 
@@ -149,6 +154,47 @@ internal sealed partial class InlineWorker
             default:
                 break;
         }
+    }
+
+    private int _anon = -1;
+
+    private int BmOf(int owner) => _anon >= 0 && owner == _container.Index ? _anon : owner;
+
+    // CSS Pseudo-Elements 4 section 2.1: ::first-line acts as an anonymous inline box around the first line's content, so its
+    // vertical-align moves that content (and the box's own strut) relative to the block's strut. The box takes the slot after the last
+    // real box in the metrics table.
+    private void InitAnonFirstLine()
+    {
+        _anon = -1;
+        if (!_flOn)
+        {
+            return;
+        }
+
+        ref readonly ComputedValues fv = ref _boxes.Make(_flRoot).Values;
+        if (fv.VerticalAlign == VerticalAlignKind.Baseline && fv.VerticalAlignOffset.Value == 0)
+        {
+            return;
+        }
+
+        int slot = _boxes.Count;
+        ref BM root = ref _bm[_container.Index];
+        ref BM m = ref _bm[slot];
+        FontBox(in fv, _boxes.Make(_flRoot).Style, out double a, out double d, out double gap, out double xh);
+        double l = LineHeightOf(in fv, a, d, gap);
+        m = root;
+        m.Stamp = _stamp;
+        m.Parent = _container.Index;
+        AlignShift(in fv, l, root.A, root.D, root.HL, root.HB, ref root, out m.Mode, out m.Shift);
+        m.Excl = m.Mode != 0 || root.Excl;
+        m.Abs = root.Abs + m.Shift;
+        if (_tn == _touched.Length)
+        {
+            Array.Resize(ref _touched, _tn * 2);
+        }
+
+        _touched[_tn++] = slot;
+        _anon = slot;
     }
 
     private void EnsureBox(int b)
@@ -325,6 +371,7 @@ internal sealed partial class InlineWorker
         _stamp++;
         _tn = 0;
         EnsureBox(root);
+        InitAnonFirstLine();
 
         // ---- vertical metrics (CSS2 §10.8, CSS Inline 3 §4)
         double minTop = double.PositiveInfinity, maxBottom = double.NegativeInfinity, tallAligned = 0;
@@ -340,7 +387,7 @@ internal sealed partial class InlineWorker
             ref Elem el = ref _el[p.Elem];
             Box ab = _boxes.Make(el.Box);
             ref readonly ComputedValues av = ref ab.Values;
-            ref BM ob = ref _bm[p.Owner];
+            ref BM ob = ref _bm[BmOf(p.Owner)];
             double a = el.Base, d = el.H - el.Base;
             double l = LineHeightOf(in av, a, d, 0);
             AlignShift(in av, l, a, d, 0, 0, ref ob, out byte mode, out double shift);
@@ -358,9 +405,26 @@ internal sealed partial class InlineWorker
             }
         }
 
+        // Quirks §3.4: in quirks and limited-quirks mode a block has no strut, so a line whose root box holds no text of its own is as
+        // tall as what the other boxes on it need.
+        bool noStrut = _quirks;
+        for (int i = 0; noStrut && i < _pn; i++)
+        {
+            ref Piece q = ref _pc[i];
+            if (q.Owner == root && q.Kind is PK.Text or PK.Tab or PK.Hyphen or PK.Br or PK.Leader)
+            {
+                noStrut = false;
+            }
+        }
+
         for (int i = 0; i < _tn; i++)
         {
             ref BM m = ref _bm[_touched[i]];
+            if (noStrut && _touched[i] == root)
+            {
+                continue;
+            }
+
             if (m.Mode != 0)
             {
                 tallAligned = Math.Max(tallAligned, m.A + m.D + m.HL + m.HB);
@@ -405,7 +469,7 @@ internal sealed partial class InlineWorker
             {
                 1 => el.Base,
                 2 => lineH - d,
-                _ => _bm[p.Owner].Base + p.Shift,
+                _ => _bm[BmOf(p.Owner)].Base + p.Shift,
             };
         }
 
@@ -606,6 +670,12 @@ internal sealed partial class InlineWorker
         _lineY = request.ContentTop + y;
         _lineH = lineH;
         AddOverflow(0, 0, lineW, lineH);
+        if (_flOn && _boxes.FirstLineBackgroundOf(root) is int bgBox and >= 0 && x > x0)
+        {
+            // CSS2 section 5.12.1: the background of ::first-line covers the content area of the line's text.
+            _out.AddBox(line, _boxes.Make(bgBox), new Rect(x0, _bm[BmOf(root)].Base - _bm[BmOf(root)].A, x - x0, _bm[BmOf(root)].A + _bm[BmOf(root)].D));
+        }
+
         AddOverflow(x0, 0, x - x0, lineH); // text that runs past the line end
         int cur = -1;
         Fragment curFrag = line;
@@ -666,8 +736,8 @@ internal sealed partial class InlineWorker
                         _out.Reparent(af, curFrag);
                         // CSS2 §9.4.3: an inline-block or replaced box that is relatively positioned is drawn shifted; the line keeps its place.
                         BlockLayoutEngine.RelativeOffset(in _boxes.Make(el.Box).Values, _availW, double.NaN, _container.Values.Direction == DirectionKind.Rtl, out double adx, out double ady);
-                        _out.SetBorderBox(af, new Rect(p.X + el.Ml - ox + adx, p.Base - el.Base + el.Mt - oy + ady, bb.Width, bb.Height));
-                        AddOverflow(p.X + el.Ml + adx, p.Base - el.Base + el.Mt + ady, bb.Width, bb.Height);
+                        _out.SetBorderBox(af, new Rect(p.X + el.Dx + el.Ml - ox + adx, p.Base - el.Base + el.Mt - oy + ady, bb.Width, bb.Height));
+                        AddOverflow(p.X + el.Dx + el.Ml + adx, p.Base - el.Base + el.Mt + ady, bb.Width, bb.Height);
                     }
 
                     break;
@@ -695,7 +765,7 @@ internal sealed partial class InlineWorker
                     ref Elem el = ref _el[p.Elem];
                     if ((el.Flags & EF.Br) != 0)
                     {
-                        ref BM ob = ref _bm[p.Owner];
+                        ref BM ob = ref _bm[BmOf(p.Owner)];
                         _out.AddBox(curFrag, _boxes.Make(el.Box), new Rect(p.X - ox, ob.Base - ob.A - oy, 0, ob.A + ob.D));
                     }
 
@@ -828,7 +898,7 @@ internal sealed partial class InlineWorker
     private void EmitText(in Piece p, Fragment parent, double ox, double oy, bool hyphen)
     {
         ref Elem el = ref _el[p.Elem];
-        ref BM ob = ref _bm[p.Owner];
+        ref BM ob = ref _bm[BmOf(p.Owner)];
         Box tb = _boxes.Make(el.Box);
         ShapedText st = hyphen ? _fonts.Shape("-", in tb.Values, (el.Flags & EF.Rtl) != 0) : _shaped[p.Elem]!;
         ReadOnlySpan<GlyphCluster> cls = st.Clusters;
@@ -895,7 +965,8 @@ internal sealed partial class InlineWorker
                 _gc[j] = srcOff;
             }
 
-            cx += cl.Advance + ex;
+            // Kerning with the text of the next inline box narrows or widens the box after the glyph, which stays at the box's start edge.
+            cx += cl.Advance + ex + (el.Tail != 0 && !hyphen && cl.TextStart + cl.TextLength >= el.Len ? el.Tail : 0);
             pen += cl.Advance;
         }
 

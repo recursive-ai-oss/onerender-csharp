@@ -51,6 +51,27 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>CSS Lists 3 §3: a stand-in for an outside marker, one em wide and one line high, just outside the list item's start edge.</summary>
+    // CSS Lists 3 section 3.1: the marker sits in the first line box of its list item, so an item with no content still has that line and
+    // is one line tall (and its margins no longer collapse through it).
+    private void GiveEmptyItemALine(int pi)
+    {
+        ref Frame f = ref _frames[pi];
+        if (f.Box < 0)
+        {
+            return;
+        }
+
+        Box item = _boxes.Make(f.Box);
+        if ((item.Flags & BoxTraits.ListItem) == 0 || item.FirstChild.IsNull || !item.FirstChild.NextSibling.IsNull)
+        {
+            return; // only an item whose sole child is the marker has no line of its own
+        }
+
+        ResolveStrut();
+        f.Cursor = Math.Max(f.Cursor, PlaceholderInlineLayout.LineHeight(in item.Values));
+        f.Flags |= FrameFlags.HasContent | FrameFlags.AnyChild;
+    }
+
     private void PlaceOutsideMarker(int pi, Box marker)
     {
         ref Frame f = ref _frames[pi];
@@ -168,7 +189,9 @@ public sealed partial class BlockLayoutEngine
         else if (!double.IsNaN(t.SpecH))
         {
             contentH = t.SpecH;
-            ContentKeywordClamp(in t, ref contentH, cursor + _pos + _neg);
+            // A grid container's content height is its tracks' total, not the height it was given.
+            bool gridTracks = !double.IsNaN(t.InflowEnd) && _boxes.Make(t.Box).Context == FormattingContext.Grid;
+            ContentKeywordClamp(in t, ref contentH, gridTracks ? t.InflowEnd - t.ContentTop : cursor + _pos + _neg);
             _pos = _neg = 0;
         }
         else
@@ -586,7 +609,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         double ratio = 0;
-        if (v.AspectRatio > 0 && !(v.AspectRatioAuto && !double.IsNaN(nw) && !double.IsNaN(nh)))
+        if (v.AspectRatio > 0 && !(v.AspectRatioAuto && ((!double.IsNaN(nw) && !double.IsNaN(nh)) || (node.NaturalRatio > 0 && !contained))))
         {
             ratio = v.AspectRatio;
         }
@@ -654,6 +677,11 @@ public sealed partial class BlockLayoutEngine
             maxH = double.PositiveInfinity;
         }
 
+        // CSS Sizing 4 §4.1: a plain <ratio> relates the box-sizing boxes, so with border-box sizing the borders and padding count on both sides.
+        bool ratioBorderBox = borderBox && v.AspectRatio > 0 && !v.AspectRatioAuto && ratio == v.AspectRatio;
+        // CSS2 §10.4: a minimum width above the maximum width wins.
+        maxW = Math.Max(maxW, minW);
+        maxH = Math.Max(maxH, minH);
         double w, h;
         if (!double.IsNaN(sw) && !double.IsNaN(sh))
         {
@@ -665,7 +693,7 @@ public sealed partial class BlockLayoutEngine
         if (!double.IsNaN(sw))
         {
             w = Math.Max(minW, Math.Min(maxW, sw));
-            h = ratio > 0 ? w / ratio : (double.IsNaN(nh) ? (turned ? 300 : 150) : nh);
+            h = ratio > 0 ? (ratioBorderBox ? Math.Max(0, (w + ph) / ratio - pv) : w / ratio) : (double.IsNaN(nh) ? (turned ? 300 : 150) : nh);
             width = w;
             height = Math.Max(minH, Math.Min(maxH, h));
             return;
@@ -674,14 +702,20 @@ public sealed partial class BlockLayoutEngine
         if (!double.IsNaN(sh))
         {
             h = Math.Max(minH, Math.Min(maxH, sh));
-            w = ratio > 0 ? h * ratio : (double.IsNaN(nw) ? (turned ? 150 : 300) : nw);
+            w = ratio > 0 ? (ratioBorderBox ? Math.Max(0, (h + pv) * ratio - ph) : h * ratio) : (double.IsNaN(nw) ? (turned ? 150 : 300) : nw);
             height = h;
             width = Math.Max(minW, Math.Min(maxW, w));
             return;
         }
 
         // Neither is specified: natural size, else ratio, else the 300 x 150 default (CSS2 §10.3.2).
-        if (!double.IsNaN(nw) && !double.IsNaN(nh))
+        if (!v.AspectRatioAuto && v.AspectRatio > 0 && !double.IsNaN(nw) && !contained)
+        {
+            // CSS Sizing 4 §5.1: an explicit ratio replaces the natural one: the natural size is coerced to it, keeping the natural width.
+            w = nw;
+            h = ratioBorderBox ? Math.Max(0, (nw + ph) / ratio - pv) : nw / ratio;
+        }
+        else if (!double.IsNaN(nw) && !double.IsNaN(nh))
         {
             w = nw;
             h = nh;

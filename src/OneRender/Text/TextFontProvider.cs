@@ -1,3 +1,4 @@
+using OneFont;
 using OneRender.Layout;
 using OneRender.Style;
 
@@ -33,6 +34,8 @@ public sealed class TextFontProvider : IFontProvider
     /// <summary>The shaper behind <see cref="Shape"/>; use it for <see cref="TextShaper.ShapeInto"/> into retained buffers.</summary>
     public TextShaper Shaper { get; }
 
+    private static readonly FontFeatureSettings NoKerning = new([], KerningMode.None);
+
     /// <summary>
     /// The request for a style: <c>font-family</c> (generic keywords as generics), weight, style, oblique angle, stretch and size.
     /// A <c>font-size</c> of 0 or less is raised to 0.001 px, since a request needs a positive size; weight is clamped to 1..1000.
@@ -42,7 +45,7 @@ public sealed class TextFontProvider : IFontProvider
     /// <returns>The cached request.</returns>
     public FontRequest GetRequest(in ComputedValues style)
     {
-        var key = new RequestKey(style.FontFamily, style.FontWeight, style.FontStyle, style.ObliqueAngle, style.FontStretch, style.FontSize, style.FontVariationSettings, style.FontOpticalSizingNone);
+        var key = new RequestKey(style.FontFamily, style.FontWeight, style.FontStyle, style.ObliqueAngle, style.FontStretch, style.FontSize, style.FontVariationSettings, style.FontOpticalSizingNone, style.FontSynthesisOff, style.FontKerningNone);
         if (_requests.TryGetValue(key, out FontRequest? hit))
         {
             return hit;
@@ -66,7 +69,7 @@ public sealed class TextFontProvider : IFontProvider
         double weight = double.IsNaN(style.FontWeight) ? 400 : Math.Clamp(style.FontWeight, 1, 1000);
         double stretch = style.FontStretch > 0 && double.IsFinite(style.FontStretch) ? Math.Clamp(style.FontStretch, 0.01, 10_000) : 100;
         double angle = double.IsNaN(style.ObliqueAngle) ? 14 : Math.Clamp(style.ObliqueAngle, -90, 90);
-        var request = new FontRequest(names, (float)size, (float)weight, style.FontStyle, (float)angle, (float)stretch, FontSynthesis.All, null, null, style.FontVariationSettings, !style.FontOpticalSizingNone);
+        var request = new FontRequest(names, (float)size, (float)weight, style.FontStyle, (float)angle, (float)stretch, (FontSynthesis.All & ~(((style.FontSynthesisOff & 1) != 0 ? FontSynthesis.Weight : FontSynthesis.None) | ((style.FontSynthesisOff & 2) != 0 ? FontSynthesis.Style : FontSynthesis.None))), style.FontKerningNone ? NoKerning : null, null, style.FontVariationSettings, !style.FontOpticalSizingNone);
         _requests[key] = request;
         return request;
     }
@@ -80,7 +83,7 @@ public sealed class TextFontProvider : IFontProvider
     /// <inheritdoc/>
     public FontMetricsInfo GetMetrics(in ComputedValues style) => Resolve(in style).GetMetrics((float)GetRequest(in style).Size);
 
-    private readonly struct RequestKey(FontFamilyList? families, double weight, FontStyleKind style, double angle, double stretch, double size, FontVariationSettings? variations, bool opticalNone) : IEquatable<RequestKey>
+    private readonly struct RequestKey(FontFamilyList? families, double weight, FontStyleKind style, double angle, double stretch, double size, FontVariationSettings? variations, bool opticalNone, byte synthesisOff, bool kerningNone) : IEquatable<RequestKey>
     {
         private readonly FontFamilyList? _families = families;
         private readonly double _weight = weight;
@@ -90,14 +93,16 @@ public sealed class TextFontProvider : IFontProvider
         private readonly FontStyleKind _style = style;
         private readonly FontVariationSettings? _variations = variations;
         private readonly bool _opticalNone = opticalNone;
+        private readonly byte _synthesisOff = synthesisOff;
+        private readonly bool _kerningNone = kerningNone;
 
         public bool Equals(RequestKey o) =>
             (ReferenceEquals(_families, o._families) || (_families is not null && _families.Equals(o._families)))
             && _weight.Equals(o._weight) && _style == o._style && _angle.Equals(o._angle) && _stretch.Equals(o._stretch) && _size.Equals(o._size)
-            && _opticalNone == o._opticalNone && Equals(_variations, o._variations);
+            && _opticalNone == o._opticalNone && _synthesisOff == o._synthesisOff && _kerningNone == o._kerningNone && Equals(_variations, o._variations);
 
         public override bool Equals(object? obj) => obj is RequestKey k && Equals(k);
 
-        public override int GetHashCode() => HashCode.Combine(_families?.GetHashCode() ?? 0, _weight, (int)_style, _angle, _stretch, _size, _variations, _opticalNone);
+        public override int GetHashCode() => HashCode.Combine(_families?.GetHashCode() ?? 0, _weight, (int)_style, _angle, _stretch, _size, _variations, HashCode.Combine(_opticalNone, _synthesisOff, _kerningNone));
     }
 }

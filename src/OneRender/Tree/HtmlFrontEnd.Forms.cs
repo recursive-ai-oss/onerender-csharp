@@ -203,8 +203,11 @@ public sealed partial class HtmlFrontEnd
             case ControlKind.Radio:
                 if (native)
                 {
+                    // Grid 2 §6.2 / Box Alignment 3 §6.2: with an auto height the box stretches like any item whose natural size is not a ratio.
+                    bool autoSize = v.Height.IsAuto;
                     SetContentWidth(ref v, 13, borderBox);
                     SetContentHeight(ref v, 13, borderBox);
+                    v.HeightIsIntrinsic = autoSize;
                     v.BaselineAtBorderEdge = true;
                 }
 
@@ -602,7 +605,20 @@ public sealed partial class HtmlFrontEnd
         v.PaddingRight = Length.FromPx(FormMetrics.Px(v.PaddingRight) + 16);
         v.PaddingTop = Length.FromPx(FormMetrics.Px(v.PaddingTop) + 1);
         v.PaddingBottom = Length.FromPx(FormMetrics.Px(v.PaddingBottom) + 1);
-        SetContentWidth(ref v, inner, borderBox);
+        if (v.AspectRatio > 0 && v.Height.Kind == LengthKind.Px && v.Width.IsAuto)
+        {
+            // CSS Sizing 4 §5.1: the height and the ratio give the width; the widest option is the automatic minimum (min-width: auto).
+            v.ControlWidth = inner; 
+            if (v.MinWidth.IsAuto)
+            {
+                v.MinWidth = Length.FromPx(inner + (borderBox ? FormMetrics.Extra(in v, true) : 0));
+            }
+        }
+        else
+        {
+            SetContentWidth(ref v, inner, borderBox);
+        }
+
         SetContentHeight(ref v, line, borderBox, stretchable: true);
         SingleLine(ref v);
         CenterVertically(ref v, line, borderBox);

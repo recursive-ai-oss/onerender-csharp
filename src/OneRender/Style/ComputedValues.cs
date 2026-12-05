@@ -182,7 +182,11 @@ public partial struct ComputedValues
     public double AspectRatioHeight { get; internal set; }
 
     /// <summary>The preferred ratio of <c>aspect-ratio</c> as width divided by height; 0 when there is none (<c>auto</c> alone, or a ratio with a zero term, which is degenerate and counts as none).</summary>
-    public readonly double AspectRatio => AspectRatioWidth > 0 && AspectRatioHeight > 0 ? AspectRatioWidth / AspectRatioHeight : 0;
+    public readonly double AspectRatio => AspectRatioWidth > 0 && AspectRatioHeight > 0 && !IsInternalTableBox ? AspectRatioWidth / AspectRatioHeight : 0;
+
+    // CSS Sizing 4 §4.1: aspect-ratio does not apply to internal table boxes (rows, cells, groups, columns).
+    private readonly bool IsInternalTableBox => Display.Inside is InnerDisplay.TableRowGroup or InnerDisplay.TableHeaderGroup or InnerDisplay.TableFooterGroup
+        or InnerDisplay.TableRow or InnerDisplay.TableCell or InnerDisplay.TableColumnGroup or InnerDisplay.TableColumn;
 
     /// <summary><c>margin-top</c>.</summary>
     public Length MarginTop { get; internal set; }
@@ -554,6 +558,9 @@ public partial struct ComputedValues
     /// <summary>The concatenated strings of <c>content</c> when <see cref="Content"/> is <see cref="ContentKind.Text"/>; the value as written when it is <see cref="ContentKind.Other"/>; otherwise empty.</summary>
     public string ContentText { get; internal set; }
 
+    /// <summary>The image of <c>content</c> when it is a single <c>&lt;image&gt;</c> (<c>url()</c>, <c>image-set()</c>, a gradient), which replaces the element or fills an anonymous replaced box inside a pseudo-element (CSS Generated Content 3 section 2); <see cref="ImageSpec.None"/> otherwise.</summary>
+    public ImageSpec ContentImage { get; internal set; }
+
     /// <summary><c>list-style-type</c>: a counter-style name, <c>none</c>, or the text of a string value when <see cref="ListStyleTypeIsString"/>.</summary>
     public string ListStyleType { get; internal set; }
 
@@ -562,6 +569,15 @@ public partial struct ComputedValues
 
     /// <summary><c>list-style-position</c>.</summary>
     public ListStylePositionKind ListStylePosition { get; internal set; }
+
+    /// <summary><c>quotes</c> (CSS Generated Content 3 section 3): <c>auto</c>, <c>none</c>, or the string pairs joined by U+0001 (open, close, open, close, ...). Inherited.</summary>
+    public string Quotes { get; internal set; }
+
+    /// <summary>Bit 0: <c>font-synthesis-weight: none</c>; bit 1: <c>font-synthesis-style: none</c> (CSS Fonts 4 section 2.5). Both faking modes are on in the initial value. Inherited.</summary>
+    public byte FontSynthesisOff { get; internal set; }
+
+    /// <summary>True for <c>font-kerning: none</c> (CSS Fonts 4 section 6.2); <c>auto</c> and <c>normal</c> both apply the font's pair kerning. Inherited.</summary>
+    public bool FontKerningNone { get; internal set; }
 
     /// <summary><c>text-transform</c>; inherited.</summary>
     public TextTransformKind TextTransform { get; internal set; }
@@ -1020,7 +1036,9 @@ public partial struct ComputedValues
         v.Opacity = 1;
         v.BackgroundColor = ColorValue.Transparent;
         v.ContentText = string.Empty;
+        v.ContentImage = ImageSpec.None;
         v.ListStyleType = "disc";
+        v.Quotes = "auto";
         v.TabSize = new Length(LengthKind.Number, 8);
         InitFlex(ref v);
         InitFragmentation(ref v);

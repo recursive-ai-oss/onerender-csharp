@@ -33,6 +33,7 @@ public sealed partial class BlockLayoutEngine
             if ((c.Flags & BoxTraits.OutsideMarker) != 0)
             {
                 PlaceOutsideMarker(pi, c);
+                GiveEmptyItemALine(pi);
             }
 
             return;
@@ -69,7 +70,16 @@ public sealed partial class BlockLayoutEngine
             shrink = true;
         }
 
-        double pl = Pad(v.PaddingLeft, w), pr = Pad(v.PaddingRight, w), pt = Pad(v.PaddingTop, w), pb = Pad(v.PaddingBottom, w);
+        // Percentages on a flow root's margins and padding resolve against its containing block's inline size, which is not the line
+        // length its content runs along (CSS Writing Modes 4 §7.2).
+        double pw = w;
+        if (!double.IsNaN(_pctBasis))
+        {
+            pw = _pctBasis;
+            _pctBasis = double.NaN;
+        }
+
+        double pl = Pad(v.PaddingLeft, pw), pr = Pad(v.PaddingRight, pw), pt = Pad(v.PaddingTop, pw), pb = Pad(v.PaddingBottom, pw);
         double bl = v.BorderLeftWidth, br = v.BorderRightWidth, bt = v.BorderTopWidth, bb = v.BorderBottomWidth;
         TableLevel? tableLevel = null;
         bool tableCell = false;
@@ -114,8 +124,8 @@ public sealed partial class BlockLayoutEngine
             forceW = _fx[f.FlexIndex].ForceW;
             forceH = _fx[f.FlexIndex].ForceH;
         }
-        double mt = MarginPx(v.MarginTop, w), mb = MarginPx(v.MarginBottom, w);
-        double mlv = MarginPx(v.MarginLeft, w), mrv = MarginPx(v.MarginRight, w);
+        double mt = MarginPx(v.MarginTop, pw), mb = MarginPx(v.MarginBottom, pw);
+        double mlv = MarginPx(v.MarginLeft, pw), mrv = MarginPx(v.MarginRight, pw);
         if (tableCell)
         {
             mt = mb = mlv = mrv = 0;
@@ -134,7 +144,7 @@ public sealed partial class BlockLayoutEngine
             bfc = true;
             if (island)
             {
-                MeasureFlowRoot(c, FragmentAt(in f), in v, w, PercentBasisH(in f), ph, pv, availContent, forced && !isFloat ? _absW - ph : double.NaN, out replacedW, out replacedH);
+                MeasureFlowRoot(c, FragmentAt(in f), in v, w, PercentBasisFor(in f, in v), ph, pv, availContent, forced && !isFloat ? _absW - ph : double.NaN, out replacedW, out replacedH, FlowCap(pi, in f));
                 if (forced && !isFloat && !double.IsNaN(_absH))
                 {
                     // The size a grid or positioned box settled on is the root's physical height; its own size rules gave only a first guess.
@@ -145,7 +155,7 @@ public sealed partial class BlockLayoutEngine
             }
             else
             {
-                ReplacedContentSize(c, in v, w, PercentBasisH(in f), ph, pv, availContent, out replacedW, out replacedH);
+                ReplacedContentSize(c, in v, w, PercentBasisFor(in f, in v), ph, pv, availContent, out replacedW, out replacedH);
             }
 
             if (_gridReplacedForce)
@@ -182,7 +192,7 @@ public sealed partial class BlockLayoutEngine
             double ratioW = double.NaN, tMinW = 0, tMaxW = double.PositiveInfinity;
             if (!replaced)
             {
-                RatioTransfer(in v, PercentBasisH(in f), mt, mb, ph, pv, out ratioW, out tMinW, out tMaxW);
+                RatioTransfer(in v, PercentBasisFor(in f, in v), mt, mb, ph, pv, out ratioW, out tMinW, out tMaxW);
             }
 
             // CSS Align 3 §6.2: on a block-level box justify-self other than normal, auto or stretch sizes an auto width as fit-content and
@@ -316,7 +326,7 @@ public sealed partial class BlockLayoutEngine
                     if (replaced && v.Width.Kind == LengthKind.Stretch && double.IsNaN(forceW) && !_gridReplacedForce)
                     {
                         replacedW = contentW;
-                        ReplacedContentSize(c, in v, w, PercentBasisH(in f), ph, pv, contentW, out replacedW, out replacedH);
+                        ReplacedContentSize(c, in v, w, PercentBasisFor(in f, in v), ph, pv, contentW, out replacedW, out replacedH);
                     }
                 }
             }
@@ -347,7 +357,7 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
-            ResolveHeights(in v, PercentBasisH(in f), pv, smt, smb, borderW, gutterInWidth ? contentW : contentW + gutL + gutR, out specH, out minH, out maxH, out ratioH);
+            ResolveHeights(in v, PercentBasisFor(in f, in v), pv, smt, smb, borderW, gutterInWidth ? contentW : contentW + gutL + gutR, out specH, out minH, out maxH, out ratioH);
             if (double.IsNaN(specH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
             {
                 // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max.
@@ -451,7 +461,16 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
-            _out.SetEdges(rf, new Insets(bt, br, bb, bl), new Insets(pt, pr, pb, pl));
+            if (island && c.Context == FormattingContext.Table && v.BorderCollapse == BorderCollapseKind.Collapse)
+            {
+                // The collapsing table recorded its half outer borders in its own frame.
+                _out.ConvertRootEdges(rf, v.OwnFrame, v.Frame);
+            }
+            else
+            {
+                _out.SetEdges(rf, new Insets(bt, br, bb, bl), new Insets(pt, pr, pb, pl));
+            }
+
             _out.SetBaseline(rf, double.NaN);
             if (isFloat)
             {
@@ -578,6 +597,8 @@ public sealed partial class BlockLayoutEngine
             MinH = minH,
             MaxH = maxH,
             RatioH = ratioH,
+            QuirkPass = _quirks && v.Height.Kind == LengthKind.Auto && (c.Context is FormattingContext.Block or FormattingContext.FlowRoot) && v.Position is not (PositionKind.Absolute or PositionKind.Fixed),
+            QuirkH = _quirks ? QuirkBasisBelow(in f, c, mt + mb + bt + bb + pt + pb) : double.NaN,
             Cursor = 0,
             FirstBaseline = double.NaN,
             BfcLeft = bfcLeft,
@@ -847,6 +868,13 @@ public sealed partial class BlockLayoutEngine
         double cw = ResolveWidthLength(c, v.Width, containing, ph, v.BoxSizing, availContent, isMin: false);
         double minW = ResolveWidthLength(c, v.MinWidth, containing, ph, v.BoxSizing, availContent, isMin: true);
         double maxW = ResolveWidthLength(c, v.MaxWidth, containing, ph, v.BoxSizing, availContent, isMin: false);
+        if (v.MinWidth.Kind == LengthKind.MinContent && double.IsNaN(cw) && !double.IsNaN(ratioW) && v.Width.Kind == LengthKind.Auto)
+        {
+            // CSS Sizing 4 §5.1: the min-content inline size of a box with a preferred ratio and a definite block size is the size the
+            // ratio gives, not its content's.
+            minW = ratioW;
+        }
+
         if (double.IsNaN(minW))
         {
             minW = 0;
@@ -870,6 +898,8 @@ public sealed partial class BlockLayoutEngine
                 // CSS Sizing 4 §5.2: the automatic minimum size of a box with a preferred ratio is its min-content size.
                 GetIntrinsic(c, out double rmin, out _);
                 cw = Math.Max(cw, rmin);
+                // A maximum transferred through the ratio does not clamp that automatic minimum; an explicit max-width still does.
+                maxW = Math.Min(explicitMax, Math.Max(maxW, rmin));
             }
         }
         else if (double.IsNaN(cw) && (shrink || c.Context == FormattingContext.Table) && v.Width.Kind is LengthKind.Auto)
@@ -951,6 +981,16 @@ public sealed partial class BlockLayoutEngine
                 fits = fill > 0 && contentW + FitEpsilon >= imin;
             }
 
+            if (fits && !replaced && v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Auto && !double.IsPositiveInfinity(next))
+            {
+                // A box whose height follows from its width through an aspect ratio must also fit the room beside the floats vertically,
+                // as Chrome places it; otherwise it goes on down to where the floats end (CSS2 §9.5: it may not overlap them).
+                double pvr = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, containing) + Pad(v.PaddingBottom, containing);
+                bool boxRatio = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
+                double hr = boxRatio ? borderW / v.AspectRatio : contentW / v.AspectRatio + pvr;
+                fits = hr <= next - by + FitEpsilon;
+            }
+
             if (fits || double.IsPositiveInfinity(next))
             {
                 break;
@@ -1024,5 +1064,41 @@ public sealed partial class BlockLayoutEngine
     }
 
     // CSS Sizing 4 00a75.1: a block size that follows from a preferred aspect ratio and a definite inline size is definite for percentages.
+    private double FlowCap(int pi, in Frame f)
+    {
+        double cap = double.IsPositiveInfinity(f.MaxH) ? double.NaN : f.MaxH;
+        double anc = AncestorDefiniteHeight(pi);
+        return double.IsNaN(cap) ? anc : double.IsNaN(anc) ? cap : Math.Min(cap, anc);
+    }
+
+    private bool _quirks;
+
+    /// <summary>
+    /// The height percentages of the children of <paramref name="c"/> resolve against under the quirk: what its parent offers, less
+    /// the margins, borders and padding of the root and body elements it passes through (the viewport height those leave).
+    /// </summary>
+    private double QuirkBasisBelow(in Frame parent, Box c, double verticalEdges)
+    {
+        double basis = parent.QuirkPass ? parent.QuirkH : (parent.Box >= 0 && _boxes.Make(parent.Box).Context == FormattingContext.TableCell ? double.NaN : PercentBasisH(in parent));
+        if (double.IsNaN(basis) || c.Values.Height.Kind != LengthKind.Auto)
+        {
+            return basis;
+        }
+
+        bool rootOrBody = c.Index == 0 || (c.Parent.Index == 0 && !c.Node.IsNull && c.Node.TagName.Equals("body", StringComparison.OrdinalIgnoreCase));
+        return rootOrBody ? Math.Max(0, basis - verticalEdges) : basis;
+    }
+
+    /// <summary>
+    /// Quirks §3.5, the percentage height calculation: in quirks mode a percentage height on an in-flow box resolves against the nearest
+    /// ancestor block container whose height is not <c>auto</c> (or that is positioned absolutely or is not a block container), the
+    /// initial containing block at the top, skipping the auto-height ones in between.
+    /// </summary>
+    private double PercentBasisFor(in Frame f, in ComputedValues childValues) =>
+        _quirks && f.QuirkPass && childValues.Height.Kind == LengthKind.Percent && (childValues.Position is PositionKind.Static or PositionKind.Relative or PositionKind.Sticky)
+            ? f.QuirkH
+            : PercentBasisH(in f);
+
+    /// <summary>The height children's percentages resolve against (CSS2 §10.5): the specified height, or the one a preferred aspect ratio gives (CSS Sizing 4 §5.1), or NaN when the box's height is indefinite.</summary>
     private static double PercentBasisH(in Frame f) => (f.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : double.IsNaN(f.SpecH) ? f.RatioH : f.SpecH;
 }

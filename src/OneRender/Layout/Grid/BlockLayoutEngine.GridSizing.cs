@@ -98,15 +98,46 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(cx.CH))
         {
             double h = total;
+            double foundHeight = double.NaN;
+            bool percentGap = k == 0 && cx.Eff1 >= 0 && v.RowGap.Kind is LengthKind.Percent or LengthKind.Calc && v.RowGap.IsPercentage;
+            if (percentGap)
+            {
+                hasPercent = true;
+            }
+
+            if (!hasPercent)
+            {
+                // Flexible rows whose factors add up to less than one fill only that fraction of a definite height: with the height just
+                // found, the rows are sized again as against a definite container (Grid 2 §12.7, the same result as for columns).
+                double flexSum = 0;
+                for (int t = 0; t < ax.Count; t++)
+                {
+                    if (ax.MaxKind[t] == TrackKind.Flex && !ax.Collapsed[t])
+                    {
+                        flexSum += ax.Flex[t];
+                    }
+                }
+
+                hasPercent = flexSum > 0 && flexSum < 1;
+            }
+
             if (hasPercent)
             {
                 // Percentages in row sizes were treated as auto to find the height; now they resolve against it (Grid 2 §7.2.1).
                 h = Math.Max(min is var m && !double.IsNaN(m) ? m : 0, Math.Min(double.IsNaN(max) ? double.PositiveInfinity : max, h));
+                if (percentGap)
+                {
+                    // Box Alignment 3 §8.1: the percentage gap resolves against the content box once its height is known.
+                    cx.Eff1 = ResolveGap(v.RowGap, h);
+                    foundHeight = h;
+                }
+
                 SizeAxisFor(L, k, 1, h, 0, min, max);
                 total = ax.Count == 0 ? 0 : ax.End[ax.Count - 1];
             }
 
-            cx.SizedH = Math.Max(double.IsNaN(min) ? 0 : min, Math.Min(double.IsNaN(max) ? double.PositiveInfinity : max, total));
+            // The container keeps the height found with the gap counted as zero; the rows then overflow by the gap that resolved against it.
+            cx.SizedH = Math.Max(double.IsNaN(min) ? 0 : min, Math.Min(double.IsNaN(max) ? double.PositiveInfinity : max, double.IsNaN(foundHeight) ? total : foundHeight));
             cx.CH = cx.SizedH;
             if (!hasPercent && Math.Abs(cx.SizedH - total) > 1e-6)
             {
@@ -663,6 +694,21 @@ public sealed partial class BlockLayoutEngine
             imin = imax = minC = maxC = fw;
         }
 
+        if (v.AspectRatio > 0 && b.Kind == BoxKind.Container && v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Percent
+            && FixedRowsOf(L, ii, out double areaLength))
+        {
+            // Grid 2 §6.2 and Sizing 4 §5.1: a percentage block size resolves against the grid area when its rows are fixed, and the
+            // preferred aspect ratio carries it into the inline axis.
+            double pvBox = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+            double phBox = FixedPadding(b.Index, in v);
+            double hb = Math.Max(0, v.Height.Value / 100.0 * areaLength - it.MT - it.MB);
+            double hContent = Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? hb - pvBox : hb);
+            bool boxRatio = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
+            double rw = boxRatio ? Math.Max(0, (hContent + pvBox) * v.AspectRatio - phBox) : Math.Max(0, hContent * v.AspectRatio);
+            imin = imax = rw;
+            minC = maxC = rw + phBox + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
+        }
+
         double extra = it.ES0 + it.EE0;
         // Percent margins and paddings count as zero while the column is unsized (the same simplification as for block children).
         double edges = FixedPadding(b.Index, in v) + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
@@ -746,9 +792,32 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        si.MinContribution = AutomaticMinimumApplies(ax, in v, 1, si.Start, si.End)
-            ? outer
-            : Math.Min(outer, verticalPb + it.MT + it.MB + it.ES1 + it.EE1 + it.Shim);
+        if (AutomaticMinimumApplies(ax, in v, 1, si.Start, si.End))
+        {
+            si.MinContribution = outer;
+            // Grid 2 §6.6: spanning only tracks with a fixed maximum, the automatic minimum is also limited to the room those tracks give.
+            bool allFixed = si.End > si.Start;
+            double room = ax.GapsBetween(si.Start, si.End);
+            for (int t = si.Start; t < si.End && t < ax.Count; t++)
+            {
+                if (ax.MaxKind[t] != TrackKind.Fixed)
+                {
+                    allFixed = false;
+                    break;
+                }
+
+                room += ax.MaxPx[t];
+            }
+
+            if (allFixed)
+            {
+                si.MinContribution = Math.Min(outer, Math.Max(room, verticalPb + it.MT + it.MB + it.ES1 + it.EE1 + it.Shim));
+            }
+
+            return;
+        }
+
+        si.MinContribution = Math.Min(outer, verticalPb + it.MT + it.MB + it.ES1 + it.EE1 + it.Shim);
     }
 
     // ---- alignment of the tracks (Box Alignment 3 §5, Grid 2 §11.5) ----
@@ -914,7 +983,8 @@ public sealed partial class BlockLayoutEngine
         double borderW;
         if (it.Replaced)
         {
-            ReplacedContentSize(b, in v, areaW, double.NaN, ph, v.BorderTopWidth + v.BorderBottomWidth, availContent, out double rw, out double rh);
+            double rowBasis = (v.Height.Kind == LengthKind.Percent || v.MaxHeight.Kind == LengthKind.Percent || v.MinHeight.Kind == LengthKind.Percent) && b.Index < _gridRowLength.Length ? _gridRowLength[b.Index] : double.NaN;
+            ReplacedContentSize(b, in v, areaW, rowBasis, ph, v.BorderTopWidth + v.BorderBottomWidth, availContent, out double rw, out double rh);
             if (stretch && j == AlignKind.Stretch)
             {
                 double ratio = rh > 0 ? rw / rh : 0;

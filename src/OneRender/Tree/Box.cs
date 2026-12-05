@@ -126,6 +126,12 @@ public enum BoxTraits : ushort
 
     /// <summary>A block-level box inside an inline box that the engine could not split because the inline nesting passed the limit; it is laid out as an inline-block.</summary>
     UnsplitBlockInInline = 128,
+
+    /// <summary>A <c>::marker</c> that is a box of inline content (text from <c>content</c> or the list style) instead of a drawn symbol.</summary>
+    RichMarker = 256,
+
+    /// <summary>A <see cref="RichMarker"/> of <c>list-style-position: outside</c>: it ends where the list item's line starts.</summary>
+    OutsideRichMarker = 512,
 }
 
 /// <summary>A handle to a box of a <see cref="BoxTree"/>. Cheap to copy; valid until the tree is rebuilt.</summary>

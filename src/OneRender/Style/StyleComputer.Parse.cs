@@ -327,6 +327,29 @@ internal sealed partial class StyleComputer
 
             case PropertyId.Content: return ParseContent(v);
             case PropertyId.ListStyleType: return ParseListStyleType(v);
+            case PropertyId.Quotes: return ParseQuotes(v);
+            case PropertyId.FontKerning:
+                if (!IsWord(v, "none") && !IsWord(v, "auto") && !IsWord(v, "normal"))
+                {
+                    return false;
+                }
+
+                _r.FontKerningNone = IsWord(v, "none");
+                return true;
+            case PropertyId.FontSynthesisWeight:
+            case PropertyId.FontSynthesisStyle:
+            {
+                // auto | none, and oblique-only for style (faking an oblique, not an italic, which a slant already is here).
+                bool none = IsWord(v, "none");
+                if (!none && !IsWord(v, "auto") && !(id == PropertyId.FontSynthesisStyle && IsWord(v, "oblique-only")))
+                {
+                    return false;
+                }
+
+                int bit = id == PropertyId.FontSynthesisWeight ? 1 : 2;
+                _r.FontSynthesisOff = (byte)(none ? _r.FontSynthesisOff | bit : _r.FontSynthesisOff & ~bit);
+                return true;
+            }
             case PropertyId.ListStylePosition:
             {
                 if (!Word(v, ListPositionWords, out int k))
@@ -1185,6 +1208,7 @@ internal sealed partial class StyleComputer
 
     private bool ParseContent(ComponentValueList v)
     {
+        _r.ContentImage = ImageSpec.None;
         if (IsWord(v, "normal"))
         {
             _r.Content = ContentKind.Normal;
@@ -1238,8 +1262,113 @@ internal sealed partial class StyleComputer
         {
             _r.Content = ContentKind.Other;
             _r.ContentText = v.Raw.ToString().Trim();
+            // A lone <image> (before any `/ alt`) is the replaced content of CSS Generated Content 3 section 2.
+            if (!onlyStrings && strings == 0 && !IsSlash(_parts[0]) && (n == 1 || IsSlash(_parts[1])) && TryImage(_parts[0], out ImageSpec image) && image.Kind != ImageSourceKind.None)
+            {
+                _r.ContentImage = image;
+            }
+            else if (!onlyStrings)
+            {
+                _r.ContentText = MarkContentImages(n, _r.ContentText);
+            }
         }
 
+        return true;
+    }
+
+    /// <summary>Marks the start of an image inside the text of a content list; the resolved address follows, then <see cref="ImageEnd"/>.</summary>
+    internal const char ImageStart = '\uE0FA';
+
+    /// <summary>Ends an image mark in the text of a content list.</summary>
+    internal const char ImageEnd = '\uE0FB';
+
+    // CSS Generated Content 3 section 2: a content list may hold images between its strings and counters. Each url() becomes a string item
+    // made of the marks around the address resolved against the sheet, so the list evaluates to text the box builder splits into text and
+    // image boxes. Other image kinds in a list are left as they were (they generate nothing).
+    private string MarkContentImages(int n, string raw)
+    {
+        var sb = new System.Text.StringBuilder(raw.Length + 16);
+        bool any = false;
+        for (int i = 0; i < n; i++)
+        {
+            ComponentValue p = _parts[i];
+            if (IsSlash(p))
+            {
+                break;
+            }
+
+            if (sb.Length > 0)
+            {
+                sb.Append(' ');
+            }
+
+            if (TryImage(p, out ImageSpec image) && image.Kind == ImageSourceKind.Url && image.Url is not null)
+            {
+                any = true;
+                sb.Append('"').Append(ImageStart);
+                foreach (char c in image.Url)
+                {
+                    if (c is '"' or '\\')
+                    {
+                        sb.Append('\\');
+                    }
+
+                    sb.Append(c);
+                }
+
+                sb.Append(ImageEnd).Append('"');
+            }
+            else
+            {
+                sb.Append(p.Raw);
+            }
+        }
+
+        return any ? sb.ToString() : raw;
+    }
+
+    // CSS Generated Content 3 section 3: quotes: auto | none | [ <string> <string> ]+
+    private bool ParseQuotes(ComponentValueList v)
+    {
+        if (SinglePart(v, out ComponentValue one) && IsIdent(one))
+        {
+            if (one.Raw.Equals("none", StringComparison.OrdinalIgnoreCase) || one.Raw.Equals("auto", StringComparison.OrdinalIgnoreCase))
+            {
+                _r.Quotes = one.Raw.ToString().ToLowerInvariant();
+                return true;
+            }
+
+            return false;
+        }
+
+        var sb = new System.Text.StringBuilder();
+        int count = 0;
+        foreach (ComponentValue p in v)
+        {
+            if (p.IsWhitespace)
+            {
+                continue;
+            }
+
+            if (p.Kind != ComponentValueKind.Token || p.Token.Kind != CssTokenKind.QuotedString || ++count > 64)
+            {
+                return false;
+            }
+
+            if (count > 1)
+            {
+                sb.Append('\u0001');
+            }
+
+            sb.Append(p.Token.Value);
+        }
+
+        if (count == 0 || (count & 1) != 0)
+        {
+            return false; // pairs only
+        }
+
+        _r.Quotes = sb.ToString();
         return true;
     }
 

@@ -29,6 +29,9 @@ public sealed partial class HtmlFrontEnd
     /// </summary>
     internal ReferenceTable? References { get; set; }
 
+    /// <summary>The host's images, to tell a marker image that loads (drawn as an image) from one that does not (the list style type shows instead).</summary>
+    internal Painting.IImageSource? Images { get; set; }
+
     /// <summary>Whether generated content of the last build read page numbers (<c>counter(page)</c>, <c>target-counter(..., page)</c>).</summary>
     internal bool UsedPageReferences => _gc?.UsesPageReferences ?? false;
 
@@ -80,11 +83,15 @@ public sealed partial class HtmlFrontEnd
         _tableBorder.Clear();
         _styles = styles;
         _gcConfigured = false;
+        _listCounts.Clear();
         HasShadowContent = false;
         _running = GeneratedContent.MentionsRunning(styles);
         References?.Running.Clear();
-        if (References is not null || GeneratedContent.Mentions(styles))
+        bool markup = GeneratedContent.MentionsInMarkup(doc);
+        if (References is not null || markup || GeneratedContent.Mentions(styles))
         {
+            _gc ??= new GeneratedContent();
+            _gc.ForceCounters = markup;
             Generated();
         }
 
@@ -116,6 +123,7 @@ public sealed partial class HtmlFrontEnd
 
         _eff[0] = 0;
         RunFrames(styles, 0, cancellationToken);
+        ApplyFirstLines(styles);
     }
 
     // Runs the work stack from frame `top` until it is empty: every child of the frames on it becomes a styled node.
@@ -153,6 +161,7 @@ public sealed partial class HtmlFrontEnd
             {
                 // Children done: ::after comes last (CSS Pseudo-Elements 4 §4).
                 AddPseudo(styles, f.Owner, f.StyledParent, PseudoElementKind.After, ChildDepth(top, f.StyledParent));
+                AddFirstLetter(styles, f.Owner, f.StyledParent);
                 _gc?.Exit(_eff[top]);
                 top--;
                 continue;
@@ -261,7 +270,7 @@ public sealed partial class HtmlFrontEnd
     /// </summary>
     internal int ChildPlacement(int styledIdx, Node element)
     {
-        if (element.Namespace != ElementNamespace.Html || Classify(element) != ControlKind.None || _tree.ReplacedOf(styledIdx) != ReplacedKind.None || _fieldsetOrig.ContainsKey(styledIdx))
+        if (_tree.HasSplitText || element.Namespace != ElementNamespace.Html || Classify(element) != ControlKind.None || _tree.ReplacedOf(styledIdx) != ReplacedKind.None || _fieldsetOrig.ContainsKey(styledIdx))
         {
             return -1;
         }
@@ -360,15 +369,33 @@ public sealed partial class HtmlFrontEnd
         {
             ApplyTableHints(element, idx, tag);
         }
+        // CSS Generated Content 3 section 2: an element whose content is an image is replaced by it, as if it were an img.
+        ImageSpec contentImage = _tree.Styles[_tree.StyleOf(idx)].ContentImage;
+        if (contentImage.Kind != ImageSourceKind.None && element.Namespace == ElementNamespace.Html && control == ControlKind.None && replaced is (ReplacedKind.None or ReplacedKind.Image or ReplacedKind.Video)
+            && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone && !_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
+        {
+            replaced = ReplacedKind.Image;
+            _tree.SetElementInfo(idx, tag, replaced);
+        }
+        else
+        {
+            contentImage = ImageSpec.None;
+        }
+
         if (replaced != ReplacedKind.None)
         {
+            if (_tree.Styles[_tree.StyleOf(idx)].Display.IsListItem)
+            {
+                _ = NextListOrdinal(element, parentIdx); // a replaced list item has no marker but still counts (CSS Lists 3 section 4.4.1)
+            }
+
             if (replaced == ReplacedKind.Svg)
             {
                 AddSvg(new StyleSource(styles), element, idx);
                 return idx;
             }
 
-            ReadOnlySpan<char> src = SourceAttribute(element, replaced);
+            ReadOnlySpan<char> src = contentImage.Kind != ImageSourceKind.None ? (contentImage.Kind == ImageSourceKind.Url ? contentImage.Url.AsSpan() : default) : SourceAttribute(element, replaced);
             _tree.SetDefaultNaturalSize(idx, replaced, src);
             _tree.SetReplacedSource(idx, src);
             ApplySizeAttributes(element, idx, replaced);
@@ -393,12 +420,16 @@ public sealed partial class HtmlFrontEnd
 
         if (table[_tree.StyleOf(idx)].Display.IsListItem)
         {
+            _listOrdinal = NextListOrdinal(element, parentIdx);
             ComputedStyle? marker = styles.GetPseudoStyle(element, PseudoElementKind.Marker);
             if (marker is null)
             {
-                _tree.AddMarker(idx, default);
+                if (!TryCreateRichMarker(null, idx, element, depth + 1))
+                {
+                    _tree.AddMarker(idx, default);
+                }
             }
-            else
+            else if (!TryCreateRichMarker(marker, idx, element, depth + 1))
             {
                 CreatePseudoNode(StyledNodeKind.Marker, marker, idx, element, depth + 1);
             }
@@ -406,6 +437,223 @@ public sealed partial class HtmlFrontEnd
 
         AddPseudo(styles, element, idx, PseudoElementKind.Before, depth + 1);
         return idx;
+    }
+
+    // The ordinal of a list item among its parent's items: the start attribute of an ol gives the first, an li's value attribute sets its own
+    // and the ones after it (HTML Standard rendering section 15.3.8).
+    private readonly Dictionary<int, int> _listCounts = [];
+    private int _listOrdinal;
+
+    private int NextListOrdinal(Node element, int parentIdx)
+    {
+        Node parent = parentIdx >= 0 ? element.Parent : default;
+        bool reversed = !parent.IsNull && parent.LocalName == "ol" && parent.HasAttribute("reversed");
+        int step = reversed ? -1 : 1;
+        if (!_listCounts.TryGetValue(parentIdx, out int count))
+        {
+            count = 0;
+            if (!parent.IsNull && parent.LocalName == "ol")
+            {
+                if (int.TryParse(parent.GetAttribute("start")?.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int start))
+                {
+                    count = Math.Clamp(start, -1_000_000, 1_000_000) - step;
+                }
+                else if (reversed)
+                {
+                    // HTML Standard section 4.4.5: a reversed list starts at the number of its list items, or, when an item sets its
+                    // value (CSS Lists 3 section 4.4.2), at the number that makes that item come out as set.
+                    int items = 0, first = int.MinValue;
+                    for (Node c = parent.FirstChild; !c.IsNull && items < 1_000_000; c = c.NextSibling)
+                    {
+                        if (c.IsElement && c.LocalName == "li")
+                        {
+                            if (first == int.MinValue && int.TryParse(c.GetAttribute("value")?.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int v))
+                            {
+                                first = Math.Clamp(v, -1_000_000, 1_000_000) + items;
+                            }
+
+                            items++;
+                        }
+                    }
+
+                    count = (first == int.MinValue ? items : first) + 1;
+                }
+            }
+        }
+
+        if (element.LocalName == "li" && int.TryParse(element.GetAttribute("value")?.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int value))
+        {
+            count = Math.Clamp(value, -1_000_000, 1_000_000) - step;
+        }
+
+        count += step;
+        _listCounts[parentIdx] = count;
+        return count;
+    }
+
+    private static string OrdinalText(int ordinal, string type)
+    {
+        var sb = new System.Text.StringBuilder(16);
+        CounterStyles.Append(sb, ordinal, type);
+        return sb.ToString();
+    }
+
+    // Properties of ::marker that need the marker to be a box of text laid out with the rest of the line (CSS Pseudo-Elements 4 section 4.1
+    // and CSS Lists 3 section 3.1), not the drawn symbol or counter text of the plain marker.
+    private static readonly string[] RichMarkerProperties =
+    [
+        "content", "letter-spacing", "word-spacing", "text-transform", "text-shadow", "text-decoration", "text-decoration-line", "text-emphasis",
+        "text-emphasis-style", "white-space", "white-space-collapse", "text-wrap-mode", "hyphens", "line-break", "word-break", "overflow-wrap", "word-wrap",
+        "unicode-bidi", "direction", "display", "text-combine-upright", "font-variant-numeric", "font-variant", "line-height", "padding", "margin",
+        "border", "background", "background-color", "width", "height", "text-align", "text-decoration-skip-ink", "opacity", "tab-size", "text-indent",
+    ];
+
+    // What makes a marker with one of the three drawn symbols a box of text: the properties that act on a box or its content. Text-shaping
+    // properties (spacing, bidi, tab size, line height) leave the symbol a shape.
+    private static readonly string[] SymbolMarkerProperties =
+    [
+        "content", "padding", "margin", "border", "background", "background-color", "width", "height", "opacity", "text-shadow", "text-decoration",
+        "text-decoration-line", "text-emphasis", "text-emphasis-style", "display",
+    ];
+
+    private bool TryCreateRichMarker(ComputedStyle? marker, int listItemIdx, Node element, int depth)
+    {
+        bool rich = false;
+        // Symbol markers are painted independently of the bidi properties (CSS Lists 3 section 3.1.1 wording tested by list-marker-symbol-bidi).
+        string t0 = _tree.Styles[_tree.StyleOf(listItemIdx)].ListStyleType;
+        bool isSymbol = !_tree.Styles[_tree.StyleOf(listItemIdx)].ListStyleTypeIsString && (t0.Equals("disc", StringComparison.OrdinalIgnoreCase) || t0.Equals("circle", StringComparison.OrdinalIgnoreCase) || t0.Equals("square", StringComparison.OrdinalIgnoreCase));
+        foreach (string name in RichMarkerProperties)
+        {
+            if (isSymbol && Array.IndexOf(SymbolMarkerProperties, name) < 0)
+            {
+                continue;
+            }
+
+            if (marker is not null && marker.IsDeclared(name))
+            {
+                rich = true;
+                break;
+            }
+        }
+
+        StyleTable table = _tree.Styles;
+        ref readonly ComputedValues li = ref table[_tree.StyleOf(listItemIdx)];
+        // A string or a counting style is text laid out with the line, so the properties the marker inherits from its item (spacing, shadow, case,
+        // break rules) and its line-height apply (CSS Lists 3 section 3.1). The three symbols stay shapes drawn from the font size, like browsers.
+        string type0 = li.ListStyleType;
+        bool symbol = !li.ListStyleTypeIsString && (type0.Equals("disc", StringComparison.OrdinalIgnoreCase) || type0.Equals("circle", StringComparison.OrdinalIgnoreCase) ||
+                                                    type0.Equals("square", StringComparison.OrdinalIgnoreCase) || type0.Equals("none", StringComparison.OrdinalIgnoreCase));
+        rich |= !symbol;
+        bool imageUsable = li.ListStyleImage.Kind == ImageSourceKind.Url && Images is not null && Images.TryGetImage(li.ListStyleImage.Url!, out _);
+        // content on ::marker replaces whatever list-style-image would draw (CSS Lists 3 section 3.1).
+        bool contentGiven = marker is not null && marker.IsDeclared("content");
+        if (!rich || (!contentGiven && (imageUsable || li.ListStyleImage.Kind is ImageSourceKind.Gradient or ImageSourceKind.Filter)))
+        {
+            return false; // the plain marker draws a symbol, a number or an image
+        }
+
+        StyleId sid = marker is null ? table.GetAnonymous(_tree.StyleOf(listItemIdx), DisplayType.Inline) : Resolve(marker, _tree.StyleOf(listItemIdx), true, false);
+        ComputedValues mv = table[sid];
+        if (mv.Content == ContentKind.None)
+        {
+            return true; // content: none: the list item has no marker
+        }
+
+        if (mv.Display.IsNone)
+        {
+            return true;
+        }
+
+        if (_gcConfigured && marker is not null)
+        {
+            _gc!.Enter(marker, element, depth, true);
+        }
+
+        if (mv.Content == ContentKind.Other && mv.ContentImage.Kind != ImageSourceKind.None)
+        {
+            // content: <image> on ::marker: the marker is a box holding the image.
+            mv.Display = marker is not null && marker.IsDeclared("display") && !mv.Display.IsNone && !mv.Display.IsContents ? mv.Display : DisplayType.Inline;
+            int mi = _tree.NewNode(StyledNodeKind.Marker, listItemIdx, table.Derive(sid, in mv), -1);
+            if (mi >= 0)
+            {
+                AddContentImage(mi, mv.ContentImage);
+                _tree.HasSplitText = true;
+            }
+
+            return true;
+        }
+
+        string text;
+        if (mv.Content == ContentKind.Text)
+        {
+            text = mv.ContentText;
+        }
+        else if (mv.Content == ContentKind.Other)
+        {
+            text = Generated().Evaluate(mv.ContentText, element, false, mv.Quotes);
+        }
+        else if (li.ListStyleTypeIsString)
+        {
+            text = li.ListStyleType;
+        }
+        else
+        {
+            string type = li.ListStyleType;
+            if (type.Equals("none", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            // With counters tracked, the list-item counter gives the number (it carries counter-* properties, value and reversed lists).
+            bool counted = _gcConfigured && _gc!.CountersOn;
+            // The marker of a symbolic style is the symbol and a space; of a counting style, the number and its suffix (Counter Styles 3).
+            text = type.ToLowerInvariant() switch
+            {
+                "disc" => "• ",
+                "circle" => "◦ ",
+                "square" => "▪ ",
+                _ => CounterStyles.Prefix(type) + (counted ? Generated().Evaluate("counter(list-item, " + type + ")", element, false, "auto") : OrdinalText(_listOrdinal, type)) + CounterStyles.Suffix(type),
+            };
+        }
+
+        if (text.Length == 0)
+        {
+            return true;
+        }
+
+        // The marker box is laid out in the item's first line: inline by default, and an author display other than none makes it an atomic
+        // inline of that kind (block becomes inline-block, grid inline-grid, CSS Lists 3 section 3.1).
+        if (marker is null || !marker.IsDeclared("display") || mv.Display.IsNone || mv.Display.IsContents)
+        {
+            mv.Display = DisplayType.Inline;
+        }
+
+        // UA style of ::marker: spaces are kept, and the text does not change case unless the author says so.
+        mv.WhiteSpaceCollapse = marker is not null && (marker.IsDeclared("white-space") || marker.IsDeclared("white-space-collapse")) ? mv.WhiteSpaceCollapse : WhiteSpaceCollapseKind.Preserve;
+        if (marker is null || (!marker.IsDeclared("white-space") && !marker.IsDeclared("text-wrap-mode")))
+        {
+            mv.TextWrapMode = TextWrapModeKind.Wrap;
+        }
+
+        if (marker is null || !marker.IsDeclared("unicode-bidi"))
+        {
+            mv.UnicodeBidi = UnicodeBidiKind.Isolate; // the UA style of ::marker (CSS Lists 3 section 3.1): the marker's text does not mix into the item's bidi run
+        }
+
+        if (marker is null || !marker.IsDeclared("text-transform"))
+        {
+            mv.TextTransform = TextTransformKind.None; // the UA style of ::marker (CSS Pseudo 4 section 4.1) does not take the item's case change
+        }
+
+        StyleId finalStyle = table.Derive(sid, in mv);
+        int idx = _tree.NewNode(StyledNodeKind.Marker, listItemIdx, finalStyle, -1);
+        if (idx >= 0)
+        {
+            _tree.SetText(idx, text);
+            _tree.HasSplitText = true; // the page is built from parts the in-place paths do not track
+        }
+
+        return true;
     }
 
     private void AddPseudo(DocumentStyles styles, Node owner, int ownerIdx, PseudoElementKind kind, int depth)
@@ -439,11 +687,91 @@ public sealed partial class HtmlFrontEnd
             {
                 _tree.SetText(idx, v.ContentText);
             }
+            else if (v.Content == ContentKind.Other && v.ContentImage.Kind != ImageSourceKind.None)
+            {
+                AddContentImage(idx, v.ContentImage);
+            }
             else if (v.Content == ContentKind.Other)
             {
-                _tree.SetText(idx, Generated().Evaluate(v.ContentText, owner));
+                string generated = Generated().Evaluate(v.ContentText, owner, false, v.Quotes, keepImages: true);
+                if (generated.Contains(StyleComputer.ImageStart, StringComparison.Ordinal))
+                {
+                    AddContentParts(idx, generated);
+                }
+                else
+                {
+                    _tree.SetText(idx, generated);
+                }
+            }
+
+            if (_gcConfigured)
+            {
+                _gc!.Exit(depth); // a counter the pseudo-element made on top of its owner's lives only for the pseudo-element
             }
         }
+    }
+
+    // CSS Generated Content 3 section 2: a content list with images is a run of text pieces and anonymous replaced boxes in the pseudo-element,
+    // in the order written. The style computer marks each image as the start mark, its address, the end mark.
+    private void AddContentParts(int boxIdx, string generated)
+    {
+        _tree.HasSplitText = true;
+        int pos = 0;
+        while (pos < generated.Length)
+        {
+            int open = generated.IndexOf(StyleComputer.ImageStart, pos);
+            if (open < 0)
+            {
+                _tree.AppendText(boxIdx, generated.AsSpan(pos), -1);
+                break;
+            }
+
+            if (open > pos)
+            {
+                _tree.AppendText(boxIdx, generated.AsSpan(pos, open - pos), -1);
+            }
+
+            int close = generated.IndexOf(StyleComputer.ImageEnd, open + 1);
+            if (close < 0)
+            {
+                break;
+            }
+
+            AddContentImage(boxIdx, ImageSpec.FromUrl(generated.Substring(open + 1, close - open - 1)));
+            pos = close + 1;
+        }
+    }
+
+    // CSS Generated Content 3 section 2: the image of a pseudo-element's content is an anonymous inline replaced box inside it. An image with no
+    // size of its own (a gradient) takes the size of the pseudo-element's content box (CSS Images 3 section 5.3, default object size).
+    private void AddContentImage(int boxIdx, ImageSpec image)
+    {
+        // A url the host cannot size is a missing image: it generates nothing (CSS Generated Content 3 section 2, CSS Images 3 section 4).
+        if (image.Kind == ImageSourceKind.Url && _tree.Resolver is not null && !_tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, image.Url.AsSpan(), out _, out _))
+        {
+            return;
+        }
+
+        StyleTable table = _tree.Styles;
+        StyleId anon = table.GetAnonymous(_tree.StyleOf(boxIdx), DisplayType.Inline);
+        ComputedValues cv = table[anon];
+        cv.ContentImage = image;
+        if (image.Kind != ImageSourceKind.Url)
+        {
+            cv.Width = new Length(LengthKind.Percent, 100);
+            cv.Height = new Length(LengthKind.Percent, 100);
+        }
+
+        int child = _tree.NewNode(StyledNodeKind.Element, boxIdx, table.Derive(anon, in cv), -1);
+        if (child < 0)
+        {
+            return;
+        }
+
+        _tree.SetElementInfo(child, "img", ReplacedKind.Image);
+        ReadOnlySpan<char> src = image.Kind == ImageSourceKind.Url ? image.Url.AsSpan() : default;
+        _ = _tree.SetDefaultNaturalSize(child, ReplacedKind.Image, src);
+        _tree.SetReplacedSource(child, src);
     }
 
     private int Create(StyledNodeKind kind, ComputedStyle cs, int parentIdx, int sourceIndex)

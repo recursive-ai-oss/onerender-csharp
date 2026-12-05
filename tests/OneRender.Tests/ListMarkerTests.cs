@@ -1,0 +1,144 @@
+using OneRender.Interaction;
+using OneRender.Painting;
+using OneRender.TestSupport;
+using Xunit;
+
+namespace OneRender.Tests;
+
+/// <summary>List item numbering and markers as text: reversed lists, value attributes, counter properties, quotes and the marker's own white space.</summary>
+public class ListMarkerTests
+{
+    private static string Texts(string body, string style = "")
+    {
+        InteractivePage p = Ix.Page(body, 400, 300, style);
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Kind == ItemKind.GlyphRun)
+            {
+                if (sb.Length > 0)
+                {
+                    sb.Append('|');
+                }
+
+                sb.Append(list[i].GlyphRun.Text);
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    [Fact]
+    public void AReversedListCountsDownFromItsItemCount()
+    {
+        Assert.Equal("3. |a|2. |b|1. |c", Texts("<ol reversed><li>a<li>b<li>c</ol>"));
+    }
+
+    [Fact]
+    public void AReversedListWithStartCountsDownFromIt()
+    {
+        Assert.Equal("5. |a|4. |b", Texts("<ol reversed start=5><li>a<li>b</ol>"));
+    }
+
+    [Fact]
+    public void AValueAttributeSetsTheNumberAndTheItemsAfterItContinue()
+    {
+        Assert.Equal("4. |a|5. |b|9. |c|10. |d", Texts("<ol><li value=4>a<li>b<li value=9>c<li>d</ol>"));
+        Assert.Equal("7. |a|6. |b|5. |c", Texts("<ol reversed><li>a<li value=6>b<li>c</ol>"));
+    }
+
+    [Fact]
+    public void StyleContainmentScopesTheListItemCounterOfItsSubtree()
+    {
+        // CSS Containment 2 section 4.5: items inside a contained subtree count on their own and do not move the outer list.
+        Assert.Equal("4. |A|3. |B|1. |X|2. |Y|2. |C|1. |D",
+            Texts("<ol reversed><li>A</li><li>B</li><div style='contain:style'><li>X</li><li>Y</li></div><li>C</li><li>D</li></ol>"));
+    }
+
+    [Theory]
+    [InlineData(10, "simp-chinese-formal", "壹拾")]
+    [InlineData(101, "simp-chinese-formal", "壹佰零壹")]
+    [InlineData(10, "simp-chinese-informal", "十")]
+    [InlineData(1000, "trad-chinese-informal", "一千")]
+    [InlineData(0, "simp-chinese-informal", "零")]
+    public void ChineseLonghandHasNoLeadingZeroDigit(int n, string style, string expected)
+    {
+        var sb = new System.Text.StringBuilder();
+        OneRender.Tree.CounterStyles.Append(sb, n, style);
+        Assert.Equal(expected, sb.ToString());
+    }
+
+    [Fact]
+    public void AContentImageTheHostCannotSizeGeneratesNothing()
+    {
+        string with = Texts("<p>x</p>", "p::before{content:url(missing.png)}");
+        Assert.Equal(Texts("<p>x</p>"), with);
+    }
+
+    [Fact]
+    public void AContentListMixesStringsAndImagesInOrder()
+    {
+        string t = Texts("<p>x</p>", "p::before{content:'a' url(i.png) 'b'}");
+        Assert.Equal("a|b|x", t);
+    }
+
+    [Fact]
+    public void ACloseQuoteAtDepthZeroDrawsNothing()
+    {
+        Assert.Equal("x", Texts("<p>x</p>", "p::after{content:close-quote}"));
+    }
+
+    [Fact]
+    public void QuotesInsideAStyleContainedElementDoNotChangeTheDepthOutside()
+    {
+        Assert.Equal("A|Z|Z", Texts("<div><span></span></div>",
+            "div{quotes:'A' 'Z' '1' '9'} div::before{content:open-quote} div::after,span::after{content:close-quote} span{contain:style}"));
+    }
+
+    [Fact]
+    public void AnItemThatResetsTheListItemCounterCountsItself()
+    {
+        Assert.Equal("2|1", Texts("<div style='counter-reset: reversed(list-item)'><span style='display:list-item;counter-reset:reversed(list-item)'></span><span style='display:list-item'></span></div>",
+            "span::before{content:counter(list-item)}"));
+    }
+
+    [Fact]
+    public void AResetOverAnInheritedCounterIsScopedToItsElementAndDescendants()
+    {
+        // CSS Lists 3 section 4.4: the counter made beside the ancestor's is not inherited by the following siblings.
+        Assert.Equal("1|2|99|3", Texts("<div id=t><span></span><span></span><span style='counter-reset:c 98'></span><span></span></div>",
+            "#t{counter-reset:c} #t span{counter-increment:c} span::before{content:counter(c)}"));
+    }
+
+    [Fact]
+    public void ACounterIncrementOnAnotherElementMovesTheListItemCounter()
+    {
+        Assert.Equal("4. |Four", Texts("<ol start=2><div style='counter-increment: list-item 2'></div><li>Four</ol>"));
+    }
+
+    [Fact]
+    public void ACollapsibleSpaceAfterAnOutsideMarkerIsStillAtTheLineStart()
+    {
+        // The marker sits apart from the line, so the item's leading space must not be kept after it.
+        Assert.Equal("1. |One.", Texts("<ol><li> One.</li></ol>"));
+    }
+
+    [Fact]
+    public void ListStyleTypeStringsAndTheMarkerPseudoElementAreText()
+    {
+        Assert.Equal("[x] |a", Texts("<ul><li style='list-style-type:\"[x] \"'>a</ul>"));
+        Assert.Equal("(1) |a", Texts("<ol><li>a</ol>", "li::marker{content:\"(\" counter(list-item) \") \"}"));
+    }
+
+    [Fact]
+    public void QuotesFollowTheLanguageOfTheirElement()
+    {
+        string en = Texts("<p lang=en><q>a</q></p>");
+        string fr = Texts("<p lang=fr><q>a</q></p>");
+        Assert.StartsWith("\u201c", en);
+        Assert.StartsWith("\u00ab", fr);
+        Assert.Equal("<|a|>", Texts("<q style='quotes:\"<\" \">\"'>a</q>"));
+    }
+}

@@ -141,6 +141,8 @@ public sealed partial class StyledTree : IStyleHolder
     /// <summary>Removes every node and diagnostic; keeps all storage and cached styles.</summary>
     public void Clear()
     {
+        _firstLine.Clear();
+        _firstLineBackground.Clear();
         // Handles from before the call stop being valid.
         for (int i = 0; i < _count; i++)
         {
@@ -617,6 +619,131 @@ public sealed partial class StyledTree : IStyleHolder
         return idx;
     }
 
+    // Splits the text node `t` at a ::first-letter: the part before and the letter become new nodes in front of it, and `t` keeps the rest,
+    // so the source text node still maps to the text that follows the letter.
+    internal void SplitFirstLetter(int t, int start, int length, StyleId letterStyle, bool generated)
+    {
+        HasSplitText = true;
+        if (generated)
+        {
+            // ::before and ::after hold their string themselves; it moves into children so the letter can be a box of its own.
+            string text = TextOf(t).ToString();
+            SetText(t, default);
+            if (start > 0)
+            {
+                AppendText(t, text.AsSpan(0, start));
+            }
+
+            int g = NewNode(StyledNodeKind.FirstLetter, t, letterStyle, -1);
+            if (g >= 0)
+            {
+                SetText(g, text.AsSpan(start, length));
+            }
+
+            if (start + length < text.Length)
+            {
+                AppendText(t, text.AsSpan(start + length));
+            }
+
+            return;
+        }
+
+        string whole = TextOf(t).ToString();
+        int parent = _parent[t];
+        if (start > 0)
+        {
+            int before = NewNodeBefore(StyledNodeKind.Text, parent, new StyleId(_style[parent]), t);
+            if (before >= 0)
+            {
+                SetText(before, whole.AsSpan(0, start));
+            }
+        }
+
+        int fl = NewNodeBefore(StyledNodeKind.FirstLetter, parent, letterStyle, t);
+        if (fl >= 0)
+        {
+            SetText(fl, whole.AsSpan(start, length));
+        }
+
+        SetText(t, whole.AsSpan(start + length));
+        HasSplitText = true;
+    }
+
+    private readonly Dictionary<int, int> _firstLine = [];
+    private readonly Dictionary<int, int> _firstLineBackground = [];
+
+    /// <summary>The style of the anonymous inline box that paints the background of a container's first line, or the default value.</summary>
+    internal StyleId FirstLineBackgroundOf(int i) => _firstLineBackground.TryGetValue(i, out int s) ? new StyleId(s) : default;
+
+    internal void SetFirstLineBackground(int i, StyleId style) => _firstLineBackground[i] = style.Index;
+
+    internal bool HasFirstLine(int i) => _firstLine.ContainsKey(i);
+
+    /// <summary>The style the node has on the first line of its block container (CSS2 section 5.12.1), or the default value when it has none.</summary>
+    internal StyleId FirstLineOf(int i) => _firstLine.TryGetValue(i, out int s) ? new StyleId(s) : default;
+
+    internal void SetFirstLine(int i, StyleId style)
+    {
+        _firstLine[i] = style.Index;
+        HasSplitText = true;
+    }
+
+    /// <summary>True when a text node was split into pseudo-element parts while building (::first-letter), so edits to that text go through a full rebuild.</summary>
+    internal bool HasSplitText { get; set; }
+
+    private int NewNodeBefore(StyledNodeKind kind, int parent, StyleId style, int before)
+    {
+        int i = NewNode(kind, parent, style, -1);
+        if (i < 0)
+        {
+            return -1;
+        }
+
+        // NewNode appended it as the last child; move it in front of `before`.
+        int pred = -1;
+        for (int c = _first[parent]; c >= 0 && c != i; c = _next[c])
+        {
+            if (_next[c] == i)
+            {
+                pred = c;
+            }
+        }
+
+        if (pred >= 0)
+        {
+            _next[pred] = -1;
+            _last[parent] = pred;
+        }
+        else
+        {
+            _first[parent] = -1;
+            _last[parent] = -1;
+        }
+
+        int before2 = -1;
+        for (int c = _first[parent]; c >= 0; c = _next[c])
+        {
+            if (c == before)
+            {
+                break;
+            }
+
+            before2 = c;
+        }
+
+        _next[i] = before;
+        if (before2 >= 0)
+        {
+            _next[before2] = i;
+        }
+        else
+        {
+            _first[parent] = i;
+        }
+
+        return i;
+    }
+
     internal void SetText(int idx, ReadOnlySpan<char> text)
     {
         if (_textCount + text.Length > _text.Length)
@@ -649,13 +776,15 @@ public sealed partial class StyledTree : IStyleHolder
     }
 
     /// <summary>Gives replaced content its natural size: the host's answer, else the HTML defaults.</summary>
-    internal void SetDefaultNaturalSize(int idx, ReplacedKind kind, ReadOnlySpan<char> source)
+    internal bool SetDefaultNaturalSize(int idx, ReplacedKind kind, ReadOnlySpan<char> source)
     {
         double w = double.NaN, h = double.NaN;
+        bool known = false;
         if (Resolver is not null && Resolver.TryGetNaturalSize(kind, source, out double rw, out double rh) && rw >= 0 && rh >= 0)
         {
             w = rw;
             h = rh;
+            known = true;
         }
         else if (kind != ReplacedKind.Image)
         {
@@ -666,6 +795,7 @@ public sealed partial class StyledTree : IStyleHolder
 
         _naturalW[idx] = w;
         _naturalH[idx] = h;
+        return known;
     }
 
     internal int AddMarker(int listItem, StyleId markerStyle)
