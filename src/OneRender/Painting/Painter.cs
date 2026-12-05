@@ -613,7 +613,7 @@ public sealed partial class Painter
         ref readonly ComputedValues v = ref box.Values;
         // CSS Overflow 3 §3.3: the box whose overflow went to the viewport neither clips nor scrolls.
         bool propagated = boxIndex == _vpSource;
-        bool clips = !propagated && (v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible);
+        bool clips = !propagated && (v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible || v.HasPaintContainment);
         if (clips)
         {
             _flags[i] |= FlagClips;
@@ -1762,13 +1762,13 @@ public sealed partial class Painter
         }
 
         // Only the axes that clip are bounded; a visible axis stays open (Overflow 3 §3.1, overflow: clip with a visible other axis).
-        if (v.OverflowX == OverflowKind.Visible)
+        if (v.OverflowX == OverflowKind.Visible && !v.HasPaintContainment)
         {
             x = -1e6;
             w = 2e6;
         }
 
-        if (v.OverflowY == OverflowKind.Visible)
+        if (v.OverflowY == OverflowKind.Visible && !v.HasPaintContainment)
         {
             y = -1e6;
             h = 2e6;

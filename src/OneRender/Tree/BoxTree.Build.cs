@@ -315,7 +315,7 @@ public sealed partial class BoxTree
         if (bk is BoxKind.Container or BoxKind.Inline)
         {
             bool hasChildren = kind is StyledNodeKind.Element or StyledNodeKind.SliderContainer or StyledNodeKind.SliderTrack or StyledNodeKind.SliderThumb || st.FirstChildOf(s) >= 0;
-            PushFrame(s, hasChildren ? st.FirstChildOf(s) : -1, b, splitBase);
+            PushFrame(s, hasChildren && !ContentsSkipped(s) ? st.FirstChildOf(s) : -1, b, splitBase);
             if (!hasChildren && !st.TextOf(s).IsEmpty)
             {
                 // The generated string of ::before / ::after is the box's only child.
@@ -327,6 +327,10 @@ public sealed partial class BoxTree
             }
         }
     }
+
+    // CSS Containment 2 section 3.2: an element with content-visibility: hidden skips its contents; it is laid out as if it had none, and
+    // nothing of them is painted or hit. The styled nodes stay, so the contents come back when the property changes.
+    private bool ContentsSkipped(int s) => (StyledNodeKind)Styled.KindOf(s) == StyledNodeKind.Element && Styled.Styles[Styled.StyleOf(s)].SkipsContents;
 
     private static int BlockFlowOf(WritingModeKind m) => m switch
     {

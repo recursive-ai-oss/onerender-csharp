@@ -162,6 +162,14 @@ public sealed partial class HtmlFrontEnd
                 v.Height = Length.Auto;
             }
 
+            if (v.AspectRatioAuto && element.GetAttribute("width") is { } wr && TryParseDimension(wr, out double rw) && element.GetAttribute("height") is { } hr
+                && TryParseDimension(hr, out double rh) && v.AspectRatioWidth == rw && v.AspectRatioHeight == rh)
+            {
+                // The ratio the size attributes map to belongs to the image, not to the box holding its alt text.
+                v.AspectRatioAuto = false;
+                v.AspectRatioWidth = v.AspectRatioHeight = 0;
+            }
+
             if (v.PaddingLeft.Kind == LengthKind.Px && v.PaddingLeft.Value == 0)
             {
                 v.PaddingLeft = Length.FromPx(16);
