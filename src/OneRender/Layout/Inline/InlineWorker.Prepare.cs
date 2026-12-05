@@ -379,10 +379,7 @@ internal sealed partial class InlineWorker
         && a.FontOpticalSizingNone == b.FontOpticalSizingNone && a.FontSynthesisOff == b.FontSynthesisOff && a.FontKerningNone == b.FontKerningNone && Equals(a.FontVariationSettings, b.FontVariationSettings)
         && (ReferenceEquals(a.FontFamily, b.FontFamily) || (a.FontFamily is not null && a.FontFamily.Equals(b.FontFamily)));
 
-    // CSS Text 3 section 4.4 / CSS Fonts 4 section 6.4: text in adjacent inline boxes that use the same font is shaped as one run, so a
-    // kerning pair across the boundary (the T and o of <b>T</b>omato) still applies. Each box is shaped on its own here; the pair's kerning
-    // is the width of the two characters shaped together minus shaped apart, added to the first box's last advance. Only where no break
-    // can fall between the two.
+    // CSS Text 3 section 4.4 / CSS Fonts 4 section 6.4: text in adjacent inline boxes that use the same font XX
     private void ComputeTails(int from)
     {
         Span<char> pair = stackalloc char[40];
@@ -407,7 +404,7 @@ internal sealed partial class InlineWorker
                 if (prev >= 0)
                 {
                     ref Elem p = ref _el[prev];
-                    if (between == 0 && p.Start + p.Len == e.Start && _opp[e.Start] == OppNone && e.Box != p.Box && ((p.Flags ^ e.Flags) & EF.Rtl) == 0)
+                    if (between == 0 && p.Start + p.Len == e.Start && (_opp[e.Start] == OppNone || _t[e.Start - 1] == ' ') && e.Box != p.Box && ((p.Flags ^ e.Flags) & EF.Rtl) == 0)
                     {
                         ref readonly ComputedValues pv = ref V(p.Box);
                         ref readonly ComputedValues ev = ref V(e.Box);

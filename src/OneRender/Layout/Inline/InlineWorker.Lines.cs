@@ -230,7 +230,7 @@ internal sealed partial class InlineWorker
         int e = 0, c = 0;
         bool first = true;
         bool afterForced = true;
-        Ensure(ref _bm, _boxes.Count);
+        Ensure(ref _bm, _boxes.Count + 1);
         double strut = StrutHeight();
         while (e < _elN)
         {
