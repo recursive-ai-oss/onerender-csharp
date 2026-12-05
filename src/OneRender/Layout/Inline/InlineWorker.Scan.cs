@@ -35,6 +35,10 @@ internal sealed partial class InlineWorker
     private static double ClusterAdvance(in Elem e, in GlyphCluster cl, byte flags)
     {
         double adv = cl.Advance + e.Ls;
+        if (e.Tail != 0 && cl.TextStart + cl.TextLength >= e.Len)
+        {
+            adv += e.Tail;
+        }
         if ((flags & CfWordSep) != 0)
         {
             adv += (e.Flags & EF.WsPercent) != 0 ? e.Ws * cl.Advance : e.Ws;

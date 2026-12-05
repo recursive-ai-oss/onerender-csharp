@@ -328,6 +328,28 @@ internal sealed partial class StyleComputer
             case PropertyId.Content: return ParseContent(v);
             case PropertyId.ListStyleType: return ParseListStyleType(v);
             case PropertyId.Quotes: return ParseQuotes(v);
+            case PropertyId.FontKerning:
+                if (!IsWord(v, "none") && !IsWord(v, "auto") && !IsWord(v, "normal"))
+                {
+                    return false;
+                }
+
+                _r.FontKerningNone = IsWord(v, "none");
+                return true;
+            case PropertyId.FontSynthesisWeight:
+            case PropertyId.FontSynthesisStyle:
+            {
+                // auto | none, and oblique-only for style (faking an oblique, not an italic, which a slant already is here).
+                bool none = IsWord(v, "none");
+                if (!none && !IsWord(v, "auto") && !(id == PropertyId.FontSynthesisStyle && IsWord(v, "oblique-only")))
+                {
+                    return false;
+                }
+
+                int bit = id == PropertyId.FontSynthesisWeight ? 1 : 2;
+                _r.FontSynthesisOff = (byte)(none ? _r.FontSynthesisOff | bit : _r.FontSynthesisOff & ~bit);
+                return true;
+            }
             case PropertyId.ListStylePosition:
             {
                 if (!Word(v, ListPositionWords, out int k))

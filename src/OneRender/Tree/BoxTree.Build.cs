@@ -605,6 +605,45 @@ public sealed partial class BoxTree
         return false;
     }
 
+    // The first line of a container whose content starts with inline-level boxes before a block (the first piece of a block-in-inline, or
+    // text before a child block) is the first line of the anonymous block that wraps them, so that block takes the container's first-line
+    // style (CSS Pseudo-Elements 4 section 2.1: the first formatted line of the box, wherever it sits).
+    private void MakeAnonymousFirstLineTwin(int parent, int anon, int head)
+    {
+        if (_twin.Count == 0 || !_twin.TryGetValue(parent, out int pt))
+        {
+            return;
+        }
+
+        for (int c = _prev[head]; c >= 0; c = _prev[c])
+        {
+            if (!IsNeutral(c))
+            {
+                return;
+            }
+        }
+
+        StyleId style = Styled.Styles.GetAnonymous(new StyleId(_style[pt]), DisplayType.Block);
+        int t = NewBox(BoxKind.Container, BoxLevel.Block, FormattingContext.Block, BoxTraits.Anonymous, style, -1, -1);
+        if (t < 0)
+        {
+            return;
+        }
+
+        _parent[t] = parent;
+        _twin[anon] = t;
+        _twinOrigin[t] = anon;
+        if (_firstLineBackground.TryGetValue(parent, out int bg))
+        {
+            int nbg = NewBox(BoxKind.Inline, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, new StyleId(_style[bg]), -1, -1);
+            if (nbg >= 0)
+            {
+                _firstLineBackground[anon] = nbg;
+                _twinOrigin[nbg] = anon;
+            }
+        }
+    }
+
     private void WrapRun(int parent, int head, int tail)
     {
         StyleId style = Styled.Styles.GetAnonymous(new StyleId(_style[parent]), DisplayType.Block);
@@ -614,6 +653,7 @@ public sealed partial class BoxTree
             return;
         }
 
+        MakeAnonymousFirstLineTwin(parent, anon, head);
         int before = _prev[head];
         int after = _next[tail];
         _parent[anon] = parent;
@@ -644,6 +684,10 @@ public sealed partial class BoxTree
         for (int c = head; c >= 0; c = _next[c])
         {
             _parent[c] = anon;
+            if (_twin.Count > 0 && _twin.TryGetValue(c, out int ct) && _parent[ct] == parent)
+            {
+                _parent[ct] = anon; // a first-line twin keeps the parent chain of its box
+            }
         }
 
         _childLayout[anon] = (byte)ChildLayout.Inline;

@@ -125,6 +125,8 @@ public sealed partial class HtmlFrontEnd
         if (font || rules.IsDeclared("line-height")) { v.LineHeight = r.LineHeight; }
         if (rules.IsDeclared("font-variation-settings")) { v.FontVariationSettings = r.FontVariationSettings; }
         if (rules.IsDeclared("font-optical-sizing")) { v.FontOpticalSizingNone = r.FontOpticalSizingNone; }
+        if (rules.IsDeclared("font-kerning")) { v.FontKerningNone = r.FontKerningNone; }
+        if (rules.IsDeclared("font-synthesis-weight") || rules.IsDeclared("font-synthesis-style")) { v.FontSynthesisOff = r.FontSynthesisOff; }
         if (rules.IsDeclared("vertical-align")) { v.VerticalAlign = r.VerticalAlign; }
         if (rules.IsDeclared("letter-spacing")) { v.LetterSpacing = r.LetterSpacing; }
         if (rules.IsDeclared("word-spacing")) { v.WordSpacing = r.WordSpacing; }

@@ -222,12 +222,15 @@ internal enum PropertyId : byte
     ScrollPaddingLeft,
     ContentVisibility,
     Quotes,
+    FontSynthesisWeight,
+    FontSynthesisStyle,
+    FontKerning,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.Quotes + 1;
+    public const int Count = (int)PropertyId.FontKerning + 1;
 
     private static readonly string[] Names =
     [
@@ -259,7 +262,7 @@ internal static class Properties
         "animation-name", "animation-duration", "animation-timing-function", "animation-delay", "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state",
         "appearance", "accent-color", "caret-color", "contain", "--host-scope", "color-scheme", "cursor", "scrollbar-width", "scrollbar-color", "scrollbar-gutter", "text-overflow", "font-variation-settings", "font-optical-sizing", "offset-path", "offset-distance", "offset-position", "offset-anchor", "offset-rotate", "will-change",
         "scroll-behavior", "scroll-snap-type", "scroll-snap-align", "scroll-snap-stop", "scroll-margin-top", "scroll-margin-right", "scroll-margin-bottom", "scroll-margin-left", "scroll-padding-top", "scroll-padding-right", "scroll-padding-bottom", "scroll-padding-left",
-        "content-visibility", "quotes",
+        "content-visibility", "quotes", "font-synthesis-weight", "font-synthesis-style", "font-kerning",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
@@ -281,7 +284,7 @@ internal static class Properties
             or PropertyId.TextUnderlineOffset or PropertyId.TextUnderlinePosition
             or PropertyId.WordBreak or PropertyId.OverflowWrap or PropertyId.LineBreak or PropertyId.Hyphens or PropertyId.TabSize
             or PropertyId.TextAlignLast or PropertyId.TextJustify or PropertyId.TextTransform
-            or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing or PropertyId.Quotes => true,
+            or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing or PropertyId.Quotes or PropertyId.FontSynthesisWeight or PropertyId.FontSynthesisStyle or PropertyId.FontKerning => true,
         _ => false,
     };
 

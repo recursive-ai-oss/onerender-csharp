@@ -36,7 +36,7 @@ public sealed partial class HtmlFrontEnd
 
         _letterSegments.Clear();
         _flDutch = IsDutch(owner);
-        FindFirstLetterText(ownerIdx, _letterSegments);
+        FindFirstLetterText(styles, ownerIdx, _letterSegments);
         foreach ((int node, int start, int length) in _letterSegments)
         {
             int parent = _tree.ParentOf(node);
@@ -90,7 +90,7 @@ public sealed partial class HtmlFrontEnd
     // before and after it, which can sit in different inline boxes). Out-of-flow boxes and display: none are skipped, block containers and
     // inline boxes are entered, and anything atomic (a replaced element, an inline-block, a table, a flex or grid container, a line break)
     // ends the search, because the line starts with it.
-    private void FindFirstLetterText(int ownerIdx, List<(int Node, int Start, int Length)> found)
+    private void FindFirstLetterText(DocumentStyles styles, int ownerIdx, List<(int Node, int Start, int Length)> found)
     {
         FirstLetterExtent.Phase phase = FirstLetterExtent.Phase.Start;
         int n = _tree.FirstChildOf(ownerIdx);
@@ -128,6 +128,17 @@ public sealed partial class HtmlFrontEnd
                     if (v.Display.IsNone || v.IsOutOfFlow)
                     {
                         break;
+                    }
+
+                    if (kind == StyledNodeKind.Element)
+                    {
+                        // A form control is atomic: its inner text is not part of the line (css-pseudo first-letter-input-textarea).
+                        Node src = styles.Document.GetNode(_tree.SourceIndexOf(n));
+                        if (!src.IsNull && Classify(src) != ControlKind.None)
+                        {
+                            phase = FirstLetterExtent.Phase.Done;
+                            break;
+                        }
                     }
 
                     bool generatedText = kind != StyledNodeKind.Element && _tree.FirstChildOf(n) < 0;
@@ -366,7 +377,7 @@ internal static class FirstLetterExtent
 
     private static bool IsFixedSpace(char c) => c is '\u00A0' or '\u2007' or '\u202F';
 
-    private static bool IsSpace(char c) => c is ' ' or '\t' or '\n' or '\r' or '\f' || (c > 127 && char.IsWhiteSpace(c) && c != '\u00A0' && c != '\u2007' && c != '\u202F');
+    private static bool IsSpace(char c) => c is ' ' or '\t' or '\n' or '\r' or '\f';
 
     // The length of the text element at `i` when its first code point is punctuation (any P* class), else 0. A combining mark belongs to
     // its base, so it travels with the punctuation.

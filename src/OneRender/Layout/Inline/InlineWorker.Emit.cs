@@ -893,6 +893,11 @@ internal sealed partial class InlineWorker
                 _gc[j] = srcOff;
             }
 
+            if (el.Tail != 0 && !hyphen && cl.TextStart + cl.TextLength >= el.Len)
+            {
+                ex += el.Tail;
+            }
+
             cx += cl.Advance + ex;
             pen += cl.Advance;
         }

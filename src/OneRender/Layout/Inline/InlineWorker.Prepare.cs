@@ -309,6 +309,83 @@ internal sealed partial class InlineWorker
                     break;
             }
         }
+
+        ComputeTails(0);
+    }
+
+    private static bool SameShaping(in ComputedValues a, in ComputedValues b) =>
+        a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.ObliqueAngle == b.ObliqueAngle && a.FontStretch == b.FontStretch
+        && a.FontOpticalSizingNone == b.FontOpticalSizingNone && a.FontSynthesisOff == b.FontSynthesisOff && a.FontKerningNone == b.FontKerningNone && Equals(a.FontVariationSettings, b.FontVariationSettings)
+        && (ReferenceEquals(a.FontFamily, b.FontFamily) || (a.FontFamily is not null && a.FontFamily.Equals(b.FontFamily)));
+
+    // CSS Text 3 section 4.4 / CSS Fonts 4 section 6.4: text in adjacent inline boxes that use the same font is shaped as one run, so a
+    // kerning pair across the boundary (the T and o of <b>T</b>omato) still applies. Each box is shaped on its own here; the pair's kerning
+    // is the width of the two characters shaped together minus shaped apart, added to the first box's last advance. Only where no break
+    // can fall between the two, and for left-to-right runs.
+    private void ComputeTails(int from)
+    {
+        Span<char> pair = stackalloc char[40];
+        for (int i = Math.Max(0, from); i < _elN; i++)
+        {
+            _el[i].Tail = 0;
+        }
+
+        int prev = -1;
+        for (int i = Math.Max(0, from); i < _elN; i++)
+        {
+            ref Elem e = ref _el[i];
+            if (e.Kind is EK.Open or EK.Close)
+            {
+                continue;
+            }
+
+            if (e.Kind == EK.Text && e.Len > 0 && !e.Leader && (e.Flags & EF.Rtl) == 0)
+            {
+                if (prev >= 0)
+                {
+                    ref Elem p = ref _el[prev];
+                    if (p.Start + p.Len == e.Start && _opp[e.Start] == OppNone && e.Box != p.Box)
+                    {
+                        ref readonly ComputedValues pv = ref V(p.Box);
+                        ref readonly ComputedValues ev = ref V(e.Box);
+                        if (SameShaping(in pv, in ev))
+                        {
+                            int a = e.Start - 1;
+                            while (a > p.Start && _gs[a] == 0)
+                            {
+                                a--;
+                            }
+
+                            int b = e.Start + 1;
+                            while (b < e.Start + e.Len && _gs[b] == 0)
+                            {
+                                b++;
+                            }
+
+                            int la = e.Start - a, lb = b - e.Start;
+                            if (la + lb <= pair.Length)
+                            {
+                                _t.AsSpan(a, la).CopyTo(pair);
+                                _t.AsSpan(e.Start, lb).CopyTo(pair[la..]);
+                                double joined = _fonts.Shape(pair[..(la + lb)], in pv).Width;
+                                double apart = _fonts.Shape(_t.AsSpan(a, la), in pv).Width + _fonts.Shape(_t.AsSpan(e.Start, lb), in pv).Width;
+                                double d = joined - apart;
+                                if (Math.Abs(d) > 1e-4 && Math.Abs(d) < pv.FontSize)
+                                {
+                                    p.Tail = d;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                prev = i;
+            }
+            else
+            {
+                prev = -1;
+            }
+        }
     }
 
     // The flags and spacing of the text of one box, which come from its style.

@@ -41,6 +41,7 @@ internal sealed partial class InlineWorker
                 }
 
                 e.Box = tb;
+                RefreshEdge(ref e);
             }
 
             int to = e.Owner == _container.Index ? -1 : _boxes.TwinOf(e.Owner);
@@ -53,6 +54,25 @@ internal sealed partial class InlineWorker
 
         _flRoot = root;
         _flOn = true;
+    }
+
+    // The margin, border and padding of an inline box's start or end edge, read again from the style the box has now: with a first-line
+    // style an `em` there is relative to the first-line font size (CSS Pseudo-Elements 4 section 2.1).
+    private void RefreshEdge(ref Elem e)
+    {
+        if (e.Kind is not (EK.Open or EK.Close) || (e.Flags & EF.NoEdge) != 0)
+        {
+            return;
+        }
+
+        ref readonly ComputedValues v = ref V(e.Box);
+        bool rtl = v.Direction == DirectionKind.Rtl;
+        double bw = _layout ? _availW : 0;
+        bool left = (e.Kind == EK.Open) != rtl;
+        double margin = Edge(left ? v.MarginLeft : v.MarginRight, bw);
+        double inner = (left ? v.BorderLeftWidth : v.BorderRightWidth) + Math.Max(0, Edge(left ? v.PaddingLeft : v.PaddingRight, bw));
+        e.Outer = margin;
+        e.W = margin + inner;
     }
 
     // Puts the normal boxes and their shaping back for everything after the first line, which ended before cluster `c` of element `e`.
@@ -85,6 +105,7 @@ internal sealed partial class InlineWorker
             int b = _boxes.CanonicalOf(el.Box);
             el.Box = b;
             el.Owner = _boxes.CanonicalOf(el.Owner);
+            RefreshEdge(ref el);
             if (el.Kind == EK.Text && el.Len > 0)
             {
                 ref readonly ComputedValues v = ref V(b);
@@ -96,5 +117,7 @@ internal sealed partial class InlineWorker
                 _shaped[k] = _fonts.Shape(_t.AsSpan(el.Start, el.Len), in v, rtl);
             }
         }
+
+        ComputeTails(Math.Max(0, from - 1));
     }
 }
