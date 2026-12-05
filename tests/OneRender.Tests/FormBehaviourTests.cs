@@ -318,4 +318,109 @@ public class FormBehaviourTests
         Assert.True(DarkPixels(img, 205, 114, 214, 123) > 4, "handle of a styled textarea");
         Assert.Equal(0, DarkPixels(img, 205, 174, 214, 183));
     }
+
+    private static MutableNode FindById(MutableDocument md, string id)
+    {
+        var stack = new Stack<MutableNode>();
+        stack.Push(md.Root);
+        while (stack.Count > 0)
+        {
+            MutableNode n = stack.Pop();
+            if (n.Kind == NodeKind.Element && n.GetAttribute("id") == id)
+            {
+                return n;
+            }
+
+            for (MutableNode c = n.LastChild; !c.IsNull; c = c.PreviousSibling)
+            {
+                stack.Push(c);
+            }
+        }
+
+        return default;
+    }
+
+    private static int RedFills(DisplayList list)
+    {
+        int n = 0;
+        for (int i = 0; i < list.Count; i++)
+        {
+            DisplayItem it = list[i];
+            if (it.Kind is ItemKind.FillRect or ItemKind.FillRoundedRect && it.Paint.Kind == PaintKind.Solid && it.Paint.Color.R > 0.9f && it.Paint.Color.G < 0.1f)
+            {
+                n++;
+            }
+        }
+
+        return n;
+    }
+
+    [Fact]
+    public void OptionSelectednessSetOnTheNodeRestylesAndRepaintsAListBox()
+    {
+        // HTML §4.10.10: a script that sets an option's selectedness changes what :checked matches and which rows a list box highlights.
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><html><head><style>option:checked{background:#f00 !important}</style></head><body style='margin:0'><select id=m multiple style='height:60px'><option id=a>A<option id=b selected>B<option id=c>C</select></body></html>");
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 200 });
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        Assert.Equal(1, RedFills(list));
+        FindById(md, "a").Checked = true;
+        FindById(md, "b").Checked = false;
+        FindById(md, "c").Checked = true;
+        InputOutcome outcome = p.Flush();
+        Assert.NotEqual(InputOutcome.None, outcome);
+        Assert.True(p.IsOptionSelected(p.NodeOf(FindById(md, "a"))));
+        Assert.False(p.IsOptionSelected(p.NodeOf(FindById(md, "b"))));
+        list = new DisplayList();
+        p.Page.Paint(list);
+        Assert.Equal(2, RedFills(list));
+    }
+
+    [Fact]
+    public void OptionSelectednessOfAnInsertedListBoxIsShownToo()
+    {
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><html><head><style>option:checked{background:#f00 !important}</style></head><body style='margin:0'><div id=root></div></body></html>");
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 200 });
+        FindById(md, "root").SetInnerHtml("<select id=m multiple style='height:60px'><option id=a>A<option id=b selected>B<option id=c>C</select><select id=m2 multiple style='height:60px'><option id=d>D<option id=e>E</select>");
+        p.Flush();
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        Assert.Equal(1, RedFills(list));
+        FindById(md, "a").Checked = true;
+        FindById(md, "b").Checked = false;
+        FindById(md, "d").Checked = true;
+        FindById(md, "e").Checked = true;
+        InputOutcome outcome = p.Flush();
+        Assert.NotEqual(InputOutcome.None, outcome);
+        list = new DisplayList();
+        p.Page.Paint(list);
+        Assert.Equal(3, RedFills(list));
+        Assert.True(p.IsOptionSelected(p.NodeOf(FindById(md, "e"))));
+    }
+
+    [Fact]
+    public void ASelectednessChangeShownByAQueryIsStillReportedByTheNextFlush()
+    {
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><html><body style='margin:0'><select id=m multiple style='height:60px'><option id=a>A<option id=b>B</select></body></html>");
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 200 });
+        Assert.Equal(InputOutcome.None, p.Flush());
+        FindById(md, "b").Checked = true;
+        _ = p.GetBoundingClientRect(FindById(md, "m"));
+        Assert.NotEqual(InputOutcome.None, p.Flush());
+        Assert.Equal(InputOutcome.None, p.Flush());
+    }
+
+    [Fact]
+    public void SetOptionSelectedHighlightsAListBoxRowAndMovesADropDown()
+    {
+        InteractivePage p = Page("<select id=m multiple><option id=a>A<option id=b selected>B</select><select id=d><option id=x>X<option id=y>Y</select>");
+        Assert.NotEqual(InputOutcome.None, p.SetOptionSelected(Ix.Id(p, "a"), true));
+        Assert.True(p.IsOptionSelected(Ix.Id(p, "a")));
+        Assert.True(p.IsOptionSelected(Ix.Id(p, "b")));
+        Assert.NotEqual(InputOutcome.None, p.SetOptionSelected(Ix.Id(p, "b"), false));
+        Assert.False(p.IsOptionSelected(Ix.Id(p, "b")));
+        Assert.Equal(InputOutcome.None, p.SetOptionSelected(Ix.Id(p, "b"), false));
+        p.SetOptionSelected(Ix.Id(p, "y"), true);
+        Assert.Equal(1, p.GetSelectedIndex(Ix.Id(p, "d")));
+    }
 }

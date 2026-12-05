@@ -308,6 +308,46 @@ public sealed partial class InteractivePage
     public bool IsOptionSelected(Node option) =>
         _page.Form.TryGetSelected(option, out bool on) ? on : FocusRules.HasAttribute(option, "selected");
 
+    /// <summary>Sets one option's selectedness as <c>option.selected = value</c> does (no events): in a drop-down choosing an option deselects the others.</summary>
+    /// <param name="option">An <c>option</c> element of a <c>select</c>.</param>
+    /// <param name="selected">The new selectedness. Deselecting the only selected option of a drop-down leaves it as it is, as HTML §4.10.7 reselects the first.</param>
+    /// <param name="cancellationToken">Cancels the restyle.</param>
+    /// <returns>What changed on the page; <see cref="InputOutcome.None"/> when nothing did or the node is not an option of a select.</returns>
+    public InputOutcome SetOptionSelected(Node option, bool selected, CancellationToken cancellationToken = default)
+    {
+        if (!FocusRules.IsHtml(option, "option"))
+        {
+            return InputOutcome.None;
+        }
+
+        Node select = option.Parent;
+        if (!select.IsNull && FocusRules.IsHtml(select, "optgroup"))
+        {
+            select = select.Parent;
+        }
+
+        if (select.IsNull || !FocusRules.IsHtml(select, "select"))
+        {
+            return InputOutcome.None;
+        }
+
+        FlushPending();
+        if (!IsMultipleOrList(select))
+        {
+            return selected ? SetSelectedIndex(select, IndexOfOption(select, option), cancellationToken) : InputOutcome.None;
+        }
+
+        if (IsOptionSelected(option) == selected)
+        {
+            return InputOutcome.None;
+        }
+
+        _page.Form.SetSelected(option, selected);
+        int n = 0;
+        AddScratch(ref n, option);
+        return ApplyFormChange(n, cancellationToken);
+    }
+
     private static bool IsMultipleOrList(Node select) =>
         FocusRules.HasAttribute(select, "multiple") || (int.TryParse(DocumentSnapshots.Attr(select, "size"), out int s) && s > 1);
 
