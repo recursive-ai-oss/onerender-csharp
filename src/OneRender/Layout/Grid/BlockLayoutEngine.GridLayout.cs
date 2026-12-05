@@ -16,6 +16,7 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private void LayoutGridItems(GridLevel L, int ni)
     {
+        int absLo = _absCount;
         for (int k = 0; k < L.CtxCount; k++)
         {
             ref GCtx cx = ref L.Ctx[k];
@@ -48,6 +49,8 @@ public sealed partial class BlockLayoutEngine
 
             QueueGridAbsolutes(L, k, ni);
         }
+
+        PlaceGridAbsoluteDescendants(L, absLo);
 
         // Scrollable overflow flows from the deepest subgrid up to the container's frame.
         for (int k = L.CtxCount - 1; k >= 1; k--)
@@ -332,6 +335,63 @@ public sealed partial class BlockLayoutEngine
 
     // ---- absolutely positioned children (Grid 2 §10) ----
 
+    /// <summary>
+    /// Grid 2 §10.1: a positioned box whose containing block is a grid container, even through other boxes, takes the grid area its
+    /// placement names as the containing block. Boxes that are children of the container are handled by <see cref="QueueGridAbsolutes"/>.
+    /// </summary>
+    private void PlaceGridAbsoluteDescendants(GridLevel L, int absLo)
+    {
+        Dictionary<int, int>? byFrag = null;
+        for (int i = absLo; i < _absCount; i++)
+        {
+            ref AbsEntry e = ref _abs[i];
+            if (e.Cb < 0 || e.Fixed || e.HasGridArea || e.HasArea)
+            {
+                continue;
+            }
+
+            Box c = _boxes.Make(e.Box);
+            ref readonly ComputedValues av = ref c.Values;
+            if (av.GridColumnStart.Kind == GridLineKind.Auto && av.GridColumnEnd.Kind == GridLineKind.Auto
+                && av.GridRowStart.Kind == GridLineKind.Auto && av.GridRowEnd.Kind == GridLineKind.Auto)
+            {
+                continue;
+            }
+
+            if (byFrag is null)
+            {
+                byFrag = new Dictionary<int, int>();
+                for (int k = 0; k < L.CtxCount; k++)
+                {
+                    byFrag.TryAdd(L.Ctx[k].Frag, k);
+                }
+            }
+
+            if (!byFrag.TryGetValue(e.Cb, out int ck))
+            {
+                continue;
+            }
+
+            ref GCtx cx = ref L.Ctx[ck];
+            if (e.Parent == cx.Frag || cx.CbFrag != cx.Frag)
+            {
+                continue;
+            }
+
+            GridAreaLines(L, ck, ref cx, c, out _, out _, out double t0, out double t1, out double a, out double z, out double ta, out double tz, out _);
+            _ = t0;
+            _ = t1;
+            Insets border = _out.BorderOf(cx.Frag);
+            double padL = cx.PadL - border.Left, padT = cx.PadT - border.Top;
+            e.HasGridArea = true;
+            e.GridAreaL = double.IsNaN(a) ? double.NaN : padL + a;
+            e.GridAreaR = double.IsNaN(z) ? double.NaN : padL + z;
+            e.GridAreaT = double.IsNaN(ta) ? double.NaN : padT + ta;
+            e.GridAreaB = double.IsNaN(tz) ? double.NaN : padT + tz;
+        }
+    }
+
+
     private void QueueGridAbsolutes(GridLevel L, int k, int ni)
     {
         ref GCtx cx = ref L.Ctx[k];
@@ -385,19 +445,8 @@ public sealed partial class BlockLayoutEngine
 
             ref AbsEntry e = ref _abs[_absCount - 1];
             ref readonly ComputedValues gcv = ref _boxes.Make(cx.Box).Values;
-            GridAxis ax0 = L.AxisOf(cx.Owner0, 0), ax1 = L.AxisOf(cx.Owner1, 1);
-            AbsLines(c.Values.GridColumnStart, c.Values.GridColumnEnd, ax0, cx.Owner0 == k ? cx : L.Ctx[cx.Owner0], 0, out double l0, out double l1);
-            AbsLines(c.Values.GridRowStart, c.Values.GridRowEnd, ax1, cx.Owner1 == k ? cx : L.Ctx[cx.Owner1], 1, out double t0, out double t1);
-            double w = double.IsNaN(cx.CW) ? 0 : cx.CW;
-            double a = double.IsNaN(l0) ? double.NaN : l0 - (cx.Sub0 ? cx.Org0 : 0);
-            double z = double.IsNaN(l1) ? double.NaN : l1 - (cx.Sub0 ? cx.Org0 : 0);
-            if (cx.Rtl)
-            {
-                (a, z) = (double.IsNaN(z) ? double.NaN : w - z, double.IsNaN(a) ? double.NaN : w - a);
-            }
-
-            double ta = double.IsNaN(t0) ? double.NaN : t0 - (cx.Sub1 ? cx.Org1 : 0);
-            double tz = double.IsNaN(t1) ? double.NaN : t1 - (cx.Sub1 ? cx.Org1 : 0);
+            double l0, l1, t0, t1, a, z, ta, tz, w;
+            GridAreaLines(L, k, ref cx, c, out l0, out l1, out t0, out t1, out a, out z, out ta, out tz, out w);
             if (!areaCb)
             {
                 // Grid 2 §10.2: a box whose containing block is elsewhere has the static position of a sole grid item in an area that
@@ -419,8 +468,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             e.HasGridArea = true;
-            e.StaticInArea = av.Position != PositionKind.Fixed && (av.GridColumnStart.Kind != GridLineKind.Auto || av.GridColumnEnd.Kind != GridLineKind.Auto)
-                && (av.GridRowStart.Kind != GridLineKind.Auto || av.GridRowEnd.Kind != GridLineKind.Auto);
+            e.StaticInArea = av.Position != PositionKind.Fixed && true;
             e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl);
             e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false);
             double padL = cx.PadL - border.Left, padT = cx.PadT - border.Top;
@@ -438,6 +486,24 @@ public sealed partial class BlockLayoutEngine
             e.GridAreaT = double.IsNaN(ta) ? double.NaN : padT + ta;
             e.GridAreaB = double.IsNaN(tz) ? double.NaN : padT + tz;
         }
+    }
+
+    /// <summary>Track-space lines of a positioned box's grid placement in a grid context, flipped for rtl, relative to the context's content box.</summary>
+    private static void GridAreaLines(GridLevel L, int k, ref GCtx cx, Box c, out double l0, out double l1, out double t0, out double t1, out double a, out double z, out double ta, out double tz, out double w)
+    {
+        GridAxis ax0 = L.AxisOf(cx.Owner0, 0), ax1 = L.AxisOf(cx.Owner1, 1);
+        AbsLines(c.Values.GridColumnStart, c.Values.GridColumnEnd, ax0, cx.Owner0 == k ? cx : L.Ctx[cx.Owner0], 0, out l0, out l1);
+        AbsLines(c.Values.GridRowStart, c.Values.GridRowEnd, ax1, cx.Owner1 == k ? cx : L.Ctx[cx.Owner1], 1, out t0, out t1);
+        w = double.IsNaN(cx.CW) ? 0 : cx.CW;
+        a = double.IsNaN(l0) ? double.NaN : l0 - (cx.Sub0 ? cx.Org0 : 0);
+        z = double.IsNaN(l1) ? double.NaN : l1 - (cx.Sub0 ? cx.Org0 : 0);
+        if (cx.Rtl)
+        {
+            (a, z) = (double.IsNaN(z) ? double.NaN : w - z, double.IsNaN(a) ? double.NaN : w - a);
+        }
+
+        ta = double.IsNaN(t0) ? double.NaN : t0 - (cx.Sub1 ? cx.Org1 : 0);
+            tz = double.IsNaN(t1) ? double.NaN : t1 - (cx.Sub1 ? cx.Org1 : 0);
     }
 
     private static double StaticFraction(AlignKind k, bool rtl) => k switch
