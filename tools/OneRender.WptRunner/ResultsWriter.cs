@@ -58,8 +58,20 @@ public static class ResultsWriter
     public static void WriteModule(string dir, string commit, string renderer, string rendererVersion, ModuleResult r)
     {
         Directory.CreateDirectory(dir);
-        using var fs = File.Create(Path.Combine(dir, r.Module + ".json"));
-        using var w = new Utf8JsonWriter(fs, new JsonWriterOptions { Indented = true });
+        // Written beside the target and moved into place, so a run killed mid-write never leaves a half file that --resume would trust.
+        string target = Path.Combine(dir, r.Module + ".json");
+        string temp = target + ".tmp";
+        using (var fs = File.Create(temp))
+        using (var w = new Utf8JsonWriter(fs, new JsonWriterOptions { Indented = true }))
+        {
+            WriteModuleJson(w, commit, renderer, rendererVersion, r);
+        }
+
+        File.Move(temp, target, overwrite: true);
+    }
+
+    private static void WriteModuleJson(Utf8JsonWriter w, string commit, string renderer, string rendererVersion, ModuleResult r)
+    {
         Counts c = r.Counts;
         w.WriteStartObject();
         w.WriteNumber("formatVersion", FormatVersion);
