@@ -218,9 +218,9 @@ public sealed partial class BoxTree
         if (richMarker)
         {
             flags |= BoxTraits.RichMarker;
-            if (parentBox >= 0 && st.Styles[new StyleId(_style[parentBox])].ListStylePosition == ListStylePositionKind.Outside)
+            if (parentBox >= 0 && st.Styles[new StyleId(_style[parentBox])].ListStylePosition == ListStylePositionKind.Outside && (BoxKind)_kind[parentBox] != BoxKind.Inline)
             {
-                flags |= BoxTraits.OutsideRichMarker;
+                flags |= BoxTraits.OutsideRichMarker; // an inline-level item's marker stays inside (CSS Lists 3 section 3.1)
             }
 
             if (d.IsBlockLevel)
@@ -494,6 +494,16 @@ public sealed partial class BoxTree
         }
 
         bool outside = styles[new StyleId(_style[parentBox])].ListStylePosition == ListStylePositionKind.Outside;
+        if (outside && (BoxKind)_kind[parentBox] == BoxKind.Inline)
+        {
+            // CSS Lists 3 section 3.1: an inline-level list item has no block container to hang the marker outside of, so the marker
+            // sits inside, as the first inline of the item.
+            outside = false;
+            ComputedValues inside = styles[sid];
+            inside.ListStylePosition = ListStylePositionKind.Inside;
+            sid = styles.Derive(sid, in inside);
+        }
+
         int m = NewBox(BoxKind.Marker, BoxLevel.Inline, FormattingContext.None, outside ? BoxTraits.OutsideMarker : BoxTraits.None, sid, s, parentBox);
         if (m >= 0)
         {

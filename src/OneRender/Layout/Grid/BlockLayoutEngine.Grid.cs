@@ -116,6 +116,17 @@ public sealed partial class BlockLayoutEngine
         public double MB;
         public double MeasH;
         public double MeasBase;
+        public double MeasLastBase;
+        public double ShimX;
+        public bool JB;
+        public bool JL;
+        public int GKey;
+        public bool GEnd;
+        public bool LastB;
+
+        // Row-axis baseline sharing: 1 when the item's group is aligned at the start of its track, 2 at the end, 0 for none (Box Alignment 3 §9.3).
+        public byte BEdge;
+        public bool Opp;
 
         // A replaced item's natural width-to-height ratio (0 for none), kept to derive its width from a stretched height.
         public double NatRatio;
@@ -135,6 +146,7 @@ public sealed partial class BlockLayoutEngine
         // and whether it has an automatic position in the grid axis.
         public double SPos;
         public double SOuter;
+        public double SRaw;
         public double SEnd;
         public bool LaneAuto;
 
@@ -153,6 +165,7 @@ public sealed partial class BlockLayoutEngine
         public GridAxis[] Axis = new GridAxis[8];
         public SizeItem[] Size = new SizeItem[16];
         public SizeItem[] Placeholder = new SizeItem[8]; // Grid 2 §9: the zero-size items standing in for an empty edge of a subgrid
+        public int[] PlaceholderCtx = new int[8];
         public int PlaceholderCount;
         public int[] SizeMap = new int[16];
         public int[] Stack = new int[16];
@@ -161,6 +174,9 @@ public sealed partial class BlockLayoutEngine
         public long[] OrderKeys = new long[16];
         public int[] Group = new int[16];
         public double[] GroupBase = new double[16];
+        public double[] GroupBaseLast = new double[16];
+        public double[] GroupRow = new double[16];
+        public int ColLeaves;
         public bool[] Used = new bool[16];
 
         public void Reset()
@@ -242,6 +258,8 @@ public sealed partial class BlockLayoutEngine
 
         GridLevel L = LevelAt(_gridDepth);
         _gridDepth++;
+        bool outerFit = _lanesFit;
+        _lanesFit = false;
         try
         {
             L.Reset();
@@ -306,6 +324,7 @@ public sealed partial class BlockLayoutEngine
         finally
         {
             _gridDepth--;
+            _lanesFit = outerFit;
         }
     }
 

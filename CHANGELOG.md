@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- CSS Anchor Positioning 1 for absolutely positioned boxes: `anchor-name`, `anchor-scope`, `position-anchor`, `anchor-size()` in sizes and margins, `position-area`, `anchor-center`, `position-try-fallbacks` with `@position-try` and the `position-try` shorthand, `position-try-order` and `position-visibility`. Insets written with `anchor()` need OneHtml to accept them at parse time. See `docs/anchor-positioning.md`.
+
 ### Changed
 
 - Pins OneHtml and OneHtml.Accessibility 1.8.0. `::details-content` author styling is served through `PseudoElementKind.DetailsContent`; registered `light-dark()` colours resolve correctly, `color-scheme: normal` means light and a dark scheme applies the dark system palette; popover contents follow their invoker in sequential focus order; form controls take the current Chrome user-agent style (font, borders, padding, background and cursor), and `textarea`, `meter` and `progress` are `inline-block`.
@@ -24,6 +28,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - `InteractivePage.ElementFromPoint` retargets shadow content and slotted text to the shadow host (CSSOM View, `elementFromPoint`); a floated or absolutely positioned `legend` is not the fieldset's rendered legend (HTML §15.5.14).
 
+- `shadowRoot.elementFromPoint` (CSSOM View 1 section 6.1): `InteractivePage.ElementFromPoint(x, y, root)` and `MutableElementFromPoint(x, y, root)` retarget the hit against the root the query is made on, so a shadow root's query reports the node inside it where the document's reports the host. The two-argument forms still answer for the document.
 - A disabled drop-down's chevron is grey at 70% opacity, the chevron sits on a whole pixel row with 45-degree arms, `getComputedStyle` reports `caret-color: auto` as the text colour (CSS UI 4 section 5.2), and `color-scheme` is written with `only` last (`light only`).
 
 - `StyleDeclaration.SetPx` writes the plain number for properties that take one (`flex-grow`, `flex-shrink`, `opacity`, `z-index`, `order`, `column-count`, `orphans`, `widows`) instead of `1px`, which those properties ignore; a built range's track now grows and its thumb travels with the value.
@@ -31,8 +36,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - With separate borders, column and column-group backgrounds show under their cells only, like row backgrounds; a column rule runs to the container's content bottom when the balanced columns are shorter than a container with a set height.
 - Block and replaced-content fixes: the viewport's classic scrollbar gutters count in `clientWidth` and `clientHeight` and in `scrollbar-gutter` on the root; floats and right-to-left start-side overflow count in `scrollWidth`; `contain: layout` and `contain: paint` establish a block formatting context and contain absolute and fixed descendants, and `contain: inline-size` sizes intrinsically without content; a replaced flex item stretched across a definite cross size takes its main size from its natural ratio; a canvas without scripting shows its fallback content, `audio` without `controls` and `embed` without `src` are not rendered, `audio` with `controls` is 300 by 54, an `iframe` has no intrinsic ratio, and a broken `img` with alt text is a box holding the text; `details` without a `summary` shows "Details"; a percentage `width` or `height` on `svg`; painting past the scope depth limit and an oversized gradient pool report a diagnostic instead of failing.
 
+### Changed
+
+- Script-visible geometry: `clientWidth` and `clientLeft` of a single-line text field leave out its inline padding; a table's client size is its wrapper box; `scrollWidth` and `scrollHeight` count a child that a negative margin pulls into the border, a scroll container's end padding follows the in-flow margin edge (not a child's overflow), and a reversed flex container adds its start padding; a table with no rows keeps its specified height; a caption's definite width widens an absolutely positioned or shrink-to-fit table; an auto margin on the cross axis of a single-line row flex item resolves to its used value; a fixed box inside a transformed or `will-change` ancestor scrolls with the scroller that is that containing block.
+
 ### Added
-- `DisplayList.DrawGlyphRun` keeps its 1.6 signature (without `syntheticBold`) and forwards to the new overload that takes it, so the 1.7 change is additive.
 - `ScriptingEnabled` on `HtmlPageOptions`, `HtmlRenderOptions`, `PagedOptions` and `HtmlPdfOptions` (default true): false renders a `canvas` as with scripting disabled (HTML §15.4.2), as an unknown inline element that shows its fallback content. A broken `img` with alt text still reports the missing image as a diagnostic.
 - `InteractivePage.IsCaretVisible`, `InteractivePage.IsOptionSelected` and `InteractivePage.SetOptionSelected`; `GetResolvedValue` answers for `::placeholder`, `::selection` and `::marker` (`PseudoElementTarget.Placeholder`, `Selection`, `Marker`).
 - Interpolation of `tab-size`, `caret-color`, `accent-color`, `aspect-ratio` (geometric), `grid-template-columns` and `grid-template-rows` (same track shape), and the list values of `background-position-x`, `background-position-y`, `background-size`, `mask-position` and `mask-size`.

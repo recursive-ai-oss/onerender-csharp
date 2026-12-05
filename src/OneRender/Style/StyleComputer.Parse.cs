@@ -44,6 +44,11 @@ internal sealed partial class StyleComputer
 
     private bool Apply(PropertyId id, ComponentValueList v)
     {
+        if (TryApplyAnchorLength(id, v, out bool anchorValid))
+        {
+            return anchorValid;
+        }
+
         switch (id)
         {
             case PropertyId.FontSize: return ParseFontSize(v);
@@ -226,6 +231,20 @@ internal sealed partial class StyleComputer
 
             case PropertyId.TextAlign:
             {
+                // The -webkit- spellings align the line contents like their plain keywords; the written keyword is kept for the computed value.
+                if (IsWord(v, "-webkit-center") || IsWord(v, "-webkit-left") || IsWord(v, "-webkit-right"))
+                {
+                    _r.TextAlign = IsWord(v, "-webkit-center") ? TextAlignKind.Center : IsWord(v, "-webkit-left") ? TextAlignKind.Left : TextAlignKind.Right;
+                    return true;
+                }
+
+                // HTML 15.3.8 (th): the user agent keyword -internal-center centres unless the parent already set an alignment, which it keeps.
+                if (IsWord(v, "-internal-center"))
+                {
+                    _r.TextAlign = _hasParent && _parent.TextAlign != TextAlignKind.Start ? _parent.TextAlign : TextAlignKind.Center;
+                    return true;
+                }
+
                 if (!Word(v, TextAlignWords, out int k))
                 {
                     return false;
@@ -1029,6 +1048,24 @@ internal sealed partial class StyleComputer
         return true;
     }
 
+    // A <number> that may be a calc() of numbers (CSS Values 4 §10): flex factors, orphans, widows and column-count take one.
+    private bool ListNumber(ComponentValueList v, out double value)
+    {
+        value = 0;
+        if (SinglePart(v, out ComponentValue p) && PartNumber(p, out value))
+        {
+            return true;
+        }
+
+        if (!CssQuantity.TryParse(v, QuantityKinds.Number, out CssQuantity q))
+        {
+            return false;
+        }
+
+        value = q.Calc is not null ? q.Calc.Resolve(in _ctx, 0) : q.Value;
+        return value >= 0 && double.IsFinite(value);
+    }
+
     private static bool PartNumber(ComponentValue part, out double value)
     {
         value = 0;
@@ -1101,7 +1138,9 @@ internal sealed partial class StyleComputer
         }
         else
         {
+            _legacyFunction = SinglePart(v, out ComponentValue only) && IsLegacyFunction(only);
             value = ToColorValue(in c);
+            _legacyFunction = false;
         }
 
         switch (id)

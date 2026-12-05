@@ -115,6 +115,7 @@ public sealed class HitTester
     private const ushort FlagFixed = 128;
     private const ushort FlagSticky = 256;
     private const ushort FlagClipPath = 512;
+    private const ushort FlagSnap = 1024;
 
     private readonly FragmentTree _tree;
     private readonly BoxTree _boxes;
@@ -310,6 +311,11 @@ public sealed class HitTester
         if (!propagated && v.IsScrollContainer)
         {
             _flags[i] |= FlagScroller;
+            if (v.ScrollSnapType != ScrollSnapAxis.None)
+            {
+                _flags[i] |= FlagSnap;
+            }
+
             ScrollRange r = ScrollRange.Of(_tree, i, in v);
             _range[i] = r;
             if (_scroll is not null && r.CanScroll)
@@ -417,14 +423,28 @@ public sealed class HitTester
     // are contained by the viewport, which neither clips nor scrolls them.
     private int ContainingBlockOf(int f, PositionKind position)
     {
-        if (position == PositionKind.Fixed)
-        {
-            return -1;
-        }
-
         for (int a = _tree.ParentOf(f); a >= 0; a = _tree.ParentOf(a))
         {
-            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && (a == 0 || _boxes.Make(_tree.BoxOf(a)).Values.Position != PositionKind.Static))
+            if ((FragmentKind)_tree.KindOf(a) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
+            // Transforms 1 §2 and Filter Effects 1 §5: a transform, perspective, filter or will-change that implies one makes its box the
+            // containing block of fixed boxes as well as absolute ones, so a fixed box scrolls with the scroll container that is that block.
+            bool formsBlock = av.CreatesTransformContext || (av.CreatesFilterContainingBlock && a != 0);
+            if (position == PositionKind.Fixed)
+            {
+                if (formsBlock)
+                {
+                    return a;
+                }
+
+                continue;
+            }
+
+            if (a == 0 || av.Position != PositionKind.Static || formsBlock)
             {
                 return a;
             }
@@ -623,7 +643,7 @@ public sealed class HitTester
     {
         FragmentKind kind = (FragmentKind)_tree.KindOf(f);
         int boxIndex = _tree.BoxOf(f);
-        if (boxIndex < 0)
+        if (boxIndex < 0 || _tree.IsHiddenByPosition(f))
         {
             return;
         }
@@ -858,6 +878,27 @@ public sealed class HitTester
                 bx = by = 0;
             }
         }
+
+        _stickyTotalX = bx;
+        _stickyTotalY = by;
+    }
+
+    private double _stickyTotalX, _stickyTotalY;
+
+    /// <summary>The distance sticky positioning (CSS Position 3 §3.4) currently shifts a fragment from where layout put it, counting the sticky boxes it sits in; (0, 0) for one that is not shifted.</summary>
+    internal void StickyShiftOf(int fragment, out double dx, out double dy)
+    {
+        EnsureBuilt();
+        dx = dy = 0;
+        int count = GatherChain(fragment, out _);
+        if (count < 0)
+        {
+            return;
+        }
+
+        ComputeStickyShifts(count);
+        dx = _stickyTotalX;
+        dy = _stickyTotalY;
     }
 
     private void StickyShift(int a, double bx, double by, out double dx, out double dy)
@@ -899,7 +940,10 @@ public sealed class HitTester
         {
             Rect sb = _tree.BorderBoxOf(s);
             Insets si = _tree.BorderOf(s);
-            port = new Rect(_absX[s] + si.Left, _absY[s] + si.Top, Math.Max(0, sb.Width - si.Horizontal), Math.Max(0, sb.Height - si.Vertical));
+            // The insets are measured from the scroll container's content edges: its padding keeps a stuck box clear of the container's border
+            // edge, the way a box that is not stuck is (the interoperable reading of the scrollport in CSS Position 3 section 3.4).
+            Insets sPad = _tree.PaddingOf(s);
+            port = new Rect(_absX[s] + si.Left + sPad.Left, _absY[s] + si.Top + sPad.Top, Math.Max(0, sb.Width - si.Horizontal - sPad.Horizontal), Math.Max(0, sb.Height - si.Vertical - sPad.Vertical));
             if ((_flags[s] & FlagScrollable) != 0)
             {
                 ScrollOffset(s, out sx, out sy);
@@ -913,7 +957,17 @@ public sealed class HitTester
         Insets pBorder = _tree.BorderOf(p);
         Insets pPad = _tree.PaddingOf(p);
         double cbW = Math.Max(0, pb.Width - pBorder.Horizontal - pPad.Horizontal);
-        var cb = new Rect(_absX[p] + pBorder.Left + pPad.Left, _absY[p] + pBorder.Top + pPad.Top, cbW, Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical));
+        double cbH = Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical), cbRectW = cbW;
+        if (p == s && s >= 0)
+        {
+            // A box whose containing block is the scroll container itself is held to the container's scrollable overflow, not to the content box
+            // that scrolls away under it (the content box is only the first screenful).
+            ScrollRange pr = _range[s];
+            cbRectW = Math.Max(cbW, port.Width + (pr.MaxX - pr.MinX));
+            cbH = Math.Max(cbH, port.Height + (pr.MaxY - pr.MinY));
+        }
+
+        var cb = new Rect(_absX[p] + pBorder.Left + pPad.Left, _absY[p] + pBorder.Top + pPad.Top, cbRectW, cbH);
         Rect bb = _tree.BorderBoxOf(a);
         var box = new Rect(_absX[a], _absY[a], bb.Width, bb.Height);
         StickyPositioning.Offset(
@@ -1763,6 +1817,9 @@ public sealed class HitTester
         EnsureBuilt();
         return MapToFragment(fragment, x, y, out qx, out qy);
     }
+
+    /// <summary>Whether the fragment's box is a scroll container with a <c>scroll-snap-type</c>.</summary>
+    internal bool IsSnapContainer(int fragment) => (_flags[fragment] & (FlagScroller | FlagSnap)) == (FlagScroller | FlagSnap);
 
     internal bool IsScrollContainer(int fragment) => (_flags[fragment] & FlagScroller) != 0;
 

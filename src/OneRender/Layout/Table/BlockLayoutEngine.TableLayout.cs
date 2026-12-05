@@ -158,7 +158,9 @@ public sealed partial class BlockLayoutEngine
             }
 
             row.Ascent = asc;
-            row.Height = row.Collapsed || row.ZeroHeight ? 0 : Math.Max(Math.Max(double.IsNaN(row.Spec) ? 0 : row.Spec, h), asc + below);
+            double natural = Math.Max(Math.Max(double.IsNaN(row.Spec) ? 0 : row.Spec, h), asc + below);
+            row.CollapsedNatural = row.Collapsed && !row.ZeroHeight ? natural : 0;
+            row.Height = row.Collapsed || row.ZeroHeight ? 0 : natural;
         }
 
         // Cells that span rows raise the rows they cover when they are taller than them (CSS2 §17.5.3).
@@ -171,13 +173,19 @@ public sealed partial class BlockLayoutEngine
             }
 
             int n = 0;
-            double sum = 0;
+            double sum = 0, hiddenRoom = 0;
             for (int r = cell.Row; r < cell.Row + cell.RowSpan; r++)
             {
                 if (!L.Rows[r].Collapsed)
                 {
                     n++;
                     sum += L.Rows[r].Height;
+                }
+                else
+                {
+                    // CSS2 §17.5.5: a row spanned by a cell and collapsed still counts toward the height the cell needs;
+                    // the cell is then clipped to what the visible rows leave.
+                    hiddenRoom += L.Rows[r].CollapsedNatural;
                 }
             }
 
@@ -186,7 +194,7 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
-            double need = cell.Height - (sum + (L.SpacingV * (n - 1)));
+            double need = cell.Height - (sum + hiddenRoom + (L.SpacingV * (n - 1)));
             if (need > 0)
             {
                 // CSS2 §17.5.3 leaves the split open. Chrome 156 gives each spanned row a share of the shortfall in proportion to
@@ -277,6 +285,11 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
+            rowsTotal = target;
+        }
+        else if (target > rowsTotal)
+        {
+            // CSS2 §17.5.3: a table with no rows still honours its specified height.
             rowsTotal = target;
         }
 
@@ -635,6 +648,20 @@ public sealed partial class BlockLayoutEngine
         double alignH = h;
         double used = cell.Height;
         VerticalAlignKind va = cv.VerticalAlign;
+        // CSS Align 3 §6.3 (block containers): a table cell's `align-content` other than normal overrides `vertical-align`; `normal` maps
+        // vertical-align to a safe alignment, and an unsafe value may shift the content past the start edge.
+        bool unsafeShift = false;
+        if (cv.AlignContent != AlignKind.Normal)
+        {
+            unsafeShift = cv.AlignContentOverflow == AlignOverflowKind.Unsafe;
+            va = cv.AlignContent switch
+            {
+                AlignKind.End or AlignKind.FlexEnd or AlignKind.SelfEnd or AlignKind.LastBaseline => VerticalAlignKind.Bottom,
+                AlignKind.Center => VerticalAlignKind.Middle,
+                _ => VerticalAlignKind.Top,
+            };
+        }
+
         // The cell's own block axis in page terms when it is orthogonal to the table: the content is already in page axes here.
         int orthAxis = 0; // 0 none, 1 page y, 2 page x growing right, 3 page x growing left
         if (cv.IsFlowRoot && (cv.OwnFrame == FlowFrame.HorizontalTb) != (_boxes.Make(L.BoxIndex).Values.OwnFrame == FlowFrame.HorizontalTb))
@@ -706,7 +733,7 @@ public sealed partial class BlockLayoutEngine
                 break;
         }
 
-        if (dy > 0 && !double.IsNaN(dy))
+        if ((dy > 0 || (unsafeShift && dy < 0)) && !double.IsNaN(dy))
         {
             for (int c = _out.FirstChildOf(cell.Frag); c >= 0; c = _out.NextSiblingOf(c))
             {
@@ -728,7 +755,8 @@ public sealed partial class BlockLayoutEngine
 
         Rect ov = _out.OverflowOf(cell.Frag);
         double top = Math.Min(0, ov.Y);
-        double bottom = Math.Max(h, ov.Y + ov.Height + (dy > 0 ? dy : 0));
+        double bottom = Math.Max(h, ov.Y + ov.Height + (dy > 0 || unsafeShift ? dy : 0));
+        top = Math.Min(top, unsafeShift && dy < 0 ? ov.Y + dy : top);
         _out.SetScrollableOverflow(frag, new Rect(ov.X, top, ov.Width, bottom - top));
         _ = old;
         double ax = cx, ay = rowAbsY;
