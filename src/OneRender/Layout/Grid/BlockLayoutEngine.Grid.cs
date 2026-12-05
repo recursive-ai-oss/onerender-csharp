@@ -241,6 +241,8 @@ public sealed partial class BlockLayoutEngine
 
         GridLevel L = LevelAt(_gridDepth);
         _gridDepth++;
+        bool outerFit = _lanesFit;
+        _lanesFit = false;
         try
         {
             L.Reset();
@@ -290,6 +292,7 @@ public sealed partial class BlockLayoutEngine
         finally
         {
             _gridDepth--;
+            _lanesFit = outerFit;
         }
     }
 

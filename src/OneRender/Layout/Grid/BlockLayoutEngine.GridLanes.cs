@@ -326,6 +326,7 @@ public sealed partial class BlockLayoutEngine
     // ---- the stacking pass (Grid 3 §4.4) ----
 
     private bool _lanesMeasure;
+    private bool _lanesFit;
     private double _lanesExtent;
     private double _lanesWidest;
 
@@ -397,13 +398,21 @@ public sealed partial class BlockLayoutEngine
             axS.Count = 1;
             axS.Start[0] = 0;
             axS.End[0] = cw;
-            for (int i = 0; i < n; i++)
+            _lanesFit = true;
+            try
             {
-                ref GItem it = ref L.Item[first + i];
-                it.UseForceW = false;
-                it.O0 = 0;
-                it.Span0 = 1;
-                ResolveInline(L, first + i);
+                for (int i = 0; i < n; i++)
+                {
+                    ref GItem it = ref L.Item[first + i];
+                    it.UseForceW = false;
+                    it.O0 = 0;
+                    it.Span0 = 1;
+                    ResolveInline(L, first + i);
+                }
+            }
+            finally
+            {
+                _lanesFit = false;
             }
 
             // Subgrids of the items: their own columns are sized against the width their item resolved to.
