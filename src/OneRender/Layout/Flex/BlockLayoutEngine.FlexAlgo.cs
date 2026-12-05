@@ -441,6 +441,13 @@ public sealed partial class BlockLayoutEngine
                 double spec = double.IsNaN(mainS) ? double.PositiveInfinity : mainS;
                 it.MinM = Math.Min(Math.Min(spec, rh), it.MaxM);
             }
+            else if (!double.IsNaN(ratioMain))
+            {
+                // Flexbox §4.5: with a preferred ratio and a definite cross size the content size suggestion is that cross size
+                // converted through the ratio.
+                double spec = double.IsNaN(mainS) ? double.PositiveInfinity : mainS;
+                it.MinM = Math.Min(Math.Min(spec, ratioMain), it.MaxM);
+            }
             else
             {
                 it.Flags |= NeedMinTrial;
