@@ -61,6 +61,7 @@ public sealed partial class BoxTree
             }
         }
 
+        _style[0] = _phys[0];
         for (int b = 0; b < _count; b++)
         {
             FlowFrame own = styles[new StyleId(_phys[b])].OwnFrame;
