@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- A top layer for modal dialogs and popovers fed through `SetModal`, `SetPopoverOpen` or a `MutableDocument`'s form-state feed: they paint and hit-test above everything else, later ones above earlier ones, with their `::backdrop`. See `docs/forms.md`.
 - CSS Anchor Positioning 1 for absolutely positioned boxes: `anchor-name`, `anchor-scope`, `position-anchor`, `anchor-size()` in sizes and margins, `position-area`, `anchor-center`, `position-try-fallbacks` with `@position-try` and the `position-try` shorthand, `position-try-order` and `position-visibility`. Insets written with `anchor()` need OneHtml to accept them at parse time. See `docs/anchor-positioning.md`.
 
 ### Changed
@@ -18,6 +19,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- While `blur` and `focusout` run, `document.activeElement` and `:focus` no longer name the element losing focus. `MutableDocument.FocusVisible` follows the `:focus-visible` heuristics before the focus events fire.
+- A `position: fixed` box under a clipping scroller and a `z-index` item is no longer clipped by that scroller.
 - `Touch.Identifier` counts contacts from 0 within a touch sequence and starts again once all have lifted, as Chrome does, instead of echoing pointer ids (`PointerEvent.pointerId` is unchanged); `Touch.RotationAngle` follows the input's twist.
 - IME documentation says the field's value includes the preedit during a composition, which is what `GetValue` returns.
 
