@@ -403,6 +403,18 @@ public partial struct ComputedValues
     /// <summary>True for an element, text or generated box inside the contents of a <c>content-visibility: hidden</c> element (Containment 2 §3.2): it is laid out so geometry can be read, but is never painted, hit or focused, so its visibility is forced to hidden.</summary>
     internal bool InSkippedSubtree { get; set; }
 
+    /// <summary>The content-box width in px of the nearest ancestor query container that exposes its width, which <c>cqw</c> and <c>cqi</c> resolve against; -1 when none is known. Inherited through the container chain, not through the cascade.</summary>
+    internal double ContainerW { get; set; }
+
+    /// <summary>As <see cref="ContainerW"/> for the height (<c>cqh</c>, <c>cqb</c>); -1 when none is known.</summary>
+    internal double ContainerH { get; set; }
+
+    /// <summary>The content-box width of this element when it is a query container whose size the page measured; -1 otherwise. What its descendants see as <see cref="ContainerW"/>.</summary>
+    internal double OwnContainerW { get; set; }
+
+    /// <summary>As <see cref="OwnContainerW"/> for the height.</summary>
+    internal double OwnContainerH { get; set; }
+
     /// <summary><c>touch-action</c>; not inherited. The gestures the element itself allows; the effective set of a touch is the intersection up the ancestors to the scroller.</summary>
     public TouchActionKinds TouchAction { get; internal set; }
     /// <summary><c>overflow-anchor</c> (CSS Scroll Anchoring 1 §3); not inherited.</summary>
@@ -517,6 +529,12 @@ public partial struct ComputedValues
     /// user agent style sheet would give an HTML control (see <see cref="Forms.ControlKind"/>). Not a CSS property.
     /// </summary>
     internal bool NativeFrame { get; set; }
+
+    /// <summary>
+    /// What a broken <c>img</c> draws (HTML rendering §15.4.1): 0 nothing, 1 a box of its own size with a 1 px border and the icon, 2 the icon alone
+    /// (an axis was left to the icon's own 16 px), 3 the icon at the start of the box that holds the alt text. Set by the front end.
+    /// </summary>
+    internal byte BrokenImage { get; set; }
 
     /// <summary>
     /// An author declaration of one of the appearance-disabling properties (CSS UI 4 §6.1.1) won the cascade for this button, text field, text area,

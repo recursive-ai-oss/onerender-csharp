@@ -104,6 +104,11 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
             // An SVG document with no size of its own is 100% by 100% (SVG 2 §8.2): infinity tells layout to use the available width.
             width = height = double.PositiveInfinity;
         }
+        else if (kind == ReplacedKind.Image && GetSvg(info.Handle) is { RatioOnly: true })
+        {
+            // CSS Images 3 §5.1: an SVG image with a viewBox and no width or height has a ratio and no natural size.
+            width = height = double.PositiveInfinity;
+        }
 
         return true;
     }
@@ -112,7 +117,7 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     public bool TryGetNaturalRatio(ReplacedKind kind, ReadOnlySpan<char> source, out double ratio)
     {
         ratio = 0;
-        if (kind != ReplacedKind.Embedded || source.IsEmpty || !TryGetImage(source.ToString(), out ImageInfo info) || GetSvg(info.Handle) is not { RatioOnly: true, Height: > 0 } svg)
+        if ((kind != ReplacedKind.Embedded && kind != ReplacedKind.Image) || source.IsEmpty || !TryGetImage(source.ToString(), out ImageInfo info) || GetSvg(info.Handle) is not { RatioOnly: true, Height: > 0 } svg)
         {
             return false;
         }

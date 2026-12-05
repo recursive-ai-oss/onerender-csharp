@@ -22,6 +22,74 @@ public sealed partial class FragmentTree
         return first;
     }
 
+    /// <summary>Cuts <paramref name="parent"/>'s children after <paramref name="child"/> off its list and returns the first of them (their sibling links stay), or -1.</summary>
+    internal int TruncateAfter(int parent, int child)
+    {
+        _copyShifted = true;
+        int tail = _next[child];
+        _next[child] = -1;
+        _last[parent] = child;
+        return tail;
+    }
+
+    /// <summary>Unlinks <paramref name="child"/>, which must be the last child of <paramref name="parent"/>.</summary>
+    internal void RemoveLastChild(int parent, int child)
+    {
+        _copyShifted = true;
+        int prev = -1;
+        for (int c = _first[parent]; c >= 0 && c != child; c = _next[c])
+        {
+            prev = c;
+        }
+
+        if (prev < 0)
+        {
+            _first[parent] = -1;
+            _last[parent] = -1;
+        }
+        else
+        {
+            _next[prev] = -1;
+            _last[parent] = prev;
+        }
+
+        _next[child] = -1;
+    }
+
+    /// <summary>Links the detached fragment <paramref name="child"/> into the parent of <paramref name="after"/>, right after it.</summary>
+    internal void InsertAfter(int after, int child)
+    {
+        _copyShifted = true;
+        int parent = _parent[after];
+        _parent[child] = parent;
+        _next[child] = _next[after];
+        _next[after] = child;
+        if (parent >= 0 && _last[parent] == after)
+        {
+            _last[parent] = child;
+        }
+    }
+
+    /// <summary>Unlinks <paramref name="child"/> from <paramref name="parent"/>'s list; <paramref name="prev"/> is the sibling before it, or -1.</summary>
+    internal void UnlinkChild(int parent, int prev, int child)
+    {
+        _copyShifted = true;
+        int next = _next[child];
+        if (prev < 0)
+        {
+            _first[parent] = next;
+        }
+        else
+        {
+            _next[prev] = next;
+        }
+
+        if (_last[parent] == child)
+        {
+            _last[parent] = prev;
+        }
+    }
+
     /// <summary>Appends an existing fragment (detached, or a fresh piece) as the last child of <paramref name="parent"/>.</summary>
     internal void AppendChild(int parent, int child)
     {
@@ -57,6 +125,8 @@ public sealed partial class FragmentTree
         DropGapRules(i);
         _kind[i] = _kind[source];
         _traits[i] = _traits[source];
+        _anchorBox[i] = _anchorBox[source];
+        _anchorAxes[i] = _anchorAxes[source];
         _box[i] = _box[source];
         _parent[i] = -1;
         _first[i] = -1;
@@ -131,6 +201,8 @@ public sealed partial class FragmentTree
         _srcOf[i] = -1;
         _kind[i] = _kind[source];
         _traits[i] = (byte)(_traits[source] | (byte)FragmentTraits.Repeated);
+        _anchorBox[i] = _anchorBox[source];
+        _anchorAxes[i] = _anchorAxes[source];
         _box[i] = _box[source];
         _parent[i] = -1;
         _first[i] = -1;

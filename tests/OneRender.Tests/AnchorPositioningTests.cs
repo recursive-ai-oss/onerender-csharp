@@ -9,7 +9,7 @@ public class AnchorPositioningTests
 {
     private const string Anchor = "<div id=anc style='anchor-name:--a;position:absolute;left:100px;top:50px;width:60px;height:40px'></div>";
 
-    [Fact(Skip = "OneHtml's typed inset parsing rejects anchor() at parse time, so the declaration never reaches the engine")]
+    [Fact]
     public void AnchorFunctionsPlaceTheBoxAgainstTheAnchorEdges()
     {
         PositioningTests.Lay l = PositioningTests.Run(Anchor + "<div id=t style='position:absolute;position-anchor:--a;left:anchor(right);bottom:anchor(top);width:20px;height:10px'></div>");
@@ -121,5 +121,223 @@ public class AnchorPositioningTests
         string dump = l.F.Dump();
         TestSupport.Allocation.AssertZero(() => l.Engine.Layout(l.P.Boxes, input, l.F), "relayout of anchored boxes");
         Assert.Equal(dump, l.F.Dump());
+    }
+
+    [Fact]
+    public void APositionAreaInAVerticalContainerNamesPageSides()
+    {
+        // Anchor Positioning 1 §3.1: `top left` are the page's sides, whatever way the containing block flows. The box is aligned toward the
+        // anchor, so it ends at the anchor's left and top edges.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='position:relative;writing-mode:vertical-rl;width:300px;height:300px'>" +
+            "<div style='anchor-name:--a;position:absolute;left:100px;top:50px;width:60px;height:40px'></div>" +
+            "<div id=t style='position:absolute;position-anchor:--a;position-area:top left;width:20px;height:10px'></div></div>");
+        Assert.Equal(new Rect(80, 40, 20, 10), l["t"]);
+    }
+
+    [Fact]
+    public void LogicalPositionAreaKeywordsFollowTheContainingBlocksFlow()
+    {
+        // In vertical-rl the block axis runs from the right edge to the left, so `block-start` is the right-hand side and `inline-end` the bottom.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='position:relative;writing-mode:vertical-rl;width:300px;height:300px'>" +
+            "<div style='anchor-name:--a;position:absolute;left:100px;top:50px;width:60px;height:40px'></div>" +
+            "<div id=t style='position:absolute;position-anchor:--a;position-area:block-start inline-end;width:20px;height:10px'></div></div>");
+        Assert.Equal(160, l["t"].X);
+        Assert.Equal(90, l["t"].Y);
+    }
+
+    [Fact]
+    public void MatchParentFollowsTheParentOnlyWhenPositionAnchorAppliesToIt()
+    {
+        const string Anchor = "<div style='anchor-name:--a;position:absolute;left:100px;top:50px;width:60px;height:40px'></div>";
+        const string Probe = "<div id=t style='position:fixed;position-anchor:match-parent;position-area:bottom right;width:20px;height:10px'></div>";
+        PositioningTests.Lay applies = PositioningTests.Run(Anchor + "<div style='position:fixed;inset:0;position-anchor:--a'>" + Probe + "</div>");
+        Assert.Equal(new Rect(160, 90, 20, 10), applies["t"]);
+
+        // A relatively positioned parent is not a box position-anchor applies to, so there is no anchor to match.
+        PositioningTests.Lay none = PositioningTests.Run(Anchor + "<div style='position:relative;position-anchor:--a'>" + Probe + "</div>");
+        Assert.NotEqual(160, none["t"].X);
+    }
+
+    [Fact]
+    public void AnInlineAnchorSplitByABlockCoversTheBlocksAndTheContainerWidth()
+    {
+        // The pieces of the inline box and the anonymous block holding the block between them make one anchor box, as wide as the container.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='position:relative;width:200px'>aa <span style='anchor-name:--a'>x<div style='width:50px;height:30px'>b</div>y</span>" +
+            "<div id=t style='position:absolute;position-anchor:--a;position-area:bottom center;width:10px;height:10px'></div></div>");
+        Assert.Equal(95, l["t"].X);
+    }
+
+    [Fact]
+    public void ABoxInsideAnInlineContainingBlockFindsAnAnchorInsideTheInline()
+    {
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='width:100px'><span style='position:relative'><div><div style='anchor-name:--a;width:50px;height:20px'></div></div>" +
+            "<div id=t style='position:absolute;position-anchor:--a;left:anchor(right);top:anchor(top);width:10px;height:10px'></div></span></div>");
+        Assert.Equal(new Rect(50, 0, 10, 10), l["t"]);
+    }
+
+    [Fact]
+    public void ADeclaredUnsetInATryRuleRemovesTheBoxsOwnInset()
+    {
+        // `left: unset` in the rule drops the inset that pushed the box out of its area; the box then fits and is aligned toward the anchor.
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0}" +
+            "@position-try --noinset{left:unset}" +
+            "#c{position:relative;width:100px;height:100px}" +
+            "#a{position:absolute;anchor-name:--a;left:50px;top:25px;width:25px;height:25px}" +
+            "#t{position:absolute;position-anchor:--a;position-area:top left;left:100px;position-try-fallbacks:--noinset;width:15px;height:15px}" +
+            "</style></head><body><div id=c><div id=a></div><div id=t></div></div></body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("t"), out Rect r));
+        Assert.Equal(new Rect(35, 10, 15, 15), r);
+    }
+
+    [Fact]
+    public void ATryRuleCanChangeMinHeightOfAnAutoHeightBox()
+    {
+        // The box is laid out from the style of the option that is used, so a smaller min-height lets it fit the room above the anchor.
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0}" +
+            "@position-try --small{min-height:50px}" +
+            "#c{position:relative;width:100px;height:100px}" +
+            "#a{position:absolute;anchor-name:--a;left:0;top:60px;width:100px;height:20px}" +
+            "#t{position:absolute;position-anchor:--a;position-area:top;width:100px;min-height:150px;position-try-fallbacks:--small}" +
+            "</style></head><body><div id=c><div id=a></div><div id=t></div></div></body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("t"), out Rect r));
+        Assert.Equal(50, r.Height);
+    }
+
+    [Fact]
+    public void SelfAlignmentOtherThanStretchMakesAnAutoSizeFitTheContent()
+    {
+        // Position 3 §5.3: with both insets given, `normal` stretches the box and `center` fits it and centres it in the room between them.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='position:relative;width:100px;height:100px'>" +
+            "<div id=s style='position:absolute;inset:0;border:5px solid'></div>" +
+            "<div id=c style='position:absolute;inset:0;border:5px solid;place-self:center'></div></div>");
+        Assert.Equal(new Rect(0, 0, 100, 100), l["s"]);
+        Assert.Equal(new Rect(45, 45, 10, 10), l["c"]);
+    }
+
+    [Fact]
+    public void OverflowPastTheStartEdgeOfARightToLeftRootIsNotScrollable()
+    {
+        PositioningTests.Lay l = PositioningTests.Run("<div style='position:absolute;left:700px;width:300px;height:10px'></div>", "body{direction:rtl}");
+        Assert.True(l.F.OverflowOf(0).Right <= 800);
+    }
+
+    [Fact]
+    public void ADescendantThatInheritsASizeSeesTheFallbackOptionsValue()
+    {
+        // Cascade 5 §7.3: `height: inherit` takes the parent's value, which under a fallback option is the option's.
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0}" +
+            "#container{position:relative}#anchor{anchor-name:--a1;width:0;height:100px}" +
+            "#anchored{position-area:left center;position:absolute;position-anchor:--a1;position-try-fallbacks:--f1;width:100px}" +
+            "#child{height:inherit}@position-try --f1{position-area:right center;height:100px}" +
+            "</style></head><body><div id=container><div id=anchor></div><div id=anchored><div id=child></div></div></div></body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("child"), out Rect r));
+        Assert.Equal(100, r.Height);
+    }
+
+    private static Rect BorderBoxOfElement(HtmlPage page, string id)
+    {
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById(id), out Rect r));
+        return r;
+    }
+
+    [Fact]
+    public void AnAnchorNameInAShadowTreeIsNotVisibleOutsideIt()
+    {
+        // CSS Scoping 1 §3.1: a reference does not see names of a tree below it, so the fallback length is used.
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0}#t{position:absolute;left:anchor(--n right, 37px);top:0;width:10px;height:10px}</style></head><body>" +
+            "<div style='margin-left:50px'><template shadowrootmode=open><style>div{anchor-name:--n;width:100px;height:20px}</style><div></div></template></div>" +
+            "<div id=t></div></body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        Assert.Equal(37, BorderBoxOfElement(page, "t").X);
+    }
+
+    [Fact]
+    public void AnAnchorNameFromAHigherTreeIsVisibleInAShadowTree()
+    {
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0}#h{anchor-name:--n;width:100px;height:20px;margin-left:50px}</style></head><body>" +
+            "<div id=h><template shadowrootmode=open><style>div{position:absolute;left:anchor(--n right, 37px);top:0;width:10px;height:10px}</style><div></div></template></div>" +
+            "</body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("h"), out Rect host));
+        Assert.Equal(150, host.Right);
+        RenderedLeft(page, 150);
+    }
+
+    private static void RenderedLeft(HtmlPage page, double left)
+    {
+        // The shadow tree's only box that is positioned is the one anchored to the host; find it among the fragments.
+        bool found = false;
+        for (int i = 0; i < page.Fragments.Count; i++)
+        {
+            Fragment f = new(page.Fragments, i);
+            if (f.BorderBox.Width == 10 && f.BorderBox.Height == 10)
+            {
+                Assert.Equal(left, page.Fragments.AbsoluteBorderBox(f).X);
+                found = true;
+            }
+        }
+
+        Assert.True(found);
+    }
+
+    private const string ScrollerCss =
+        ".scroller{overflow:hidden;position:relative;width:80px;height:80px;margin:10px;border:solid 3px;padding:10px}" +
+        ".filler{background:orange;min-width:180px;min-height:180px}.translate{translate:50px}.relative{position:relative;left:20px;top:40px}" +
+        ".anchor{anchor-name:--a;width:50px;height:50px;position:relative;left:60px;top:60px}" +
+        ".target{position:absolute;position-anchor:--a;place-self:stretch}";
+
+    // Checks the target's offset from the scroller's padding edge and its size.
+    private static void CheckTarget(string scrollerStyle, string fillerClass, string targetStyle, double x, double y, double w, double h)
+    {
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0}" + ScrollerCss + "</style></head><body>" +
+            "<div id=s class=scroller style='" + scrollerStyle + "'><div class='filler " + fillerClass + "'><div class=anchor></div></div>" +
+            "<div id=t class=target style='" + targetStyle + "'></div></div></body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 400 });
+        Rect s = BorderBoxOfElement(page, "s"), t = BorderBoxOfElement(page, "t");
+        Assert.Equal(new Rect(x, y, w, h), new Rect(t.X - s.X - 3, t.Y - s.Y - 3, t.Width, t.Height));
+    }
+
+    [Theory]
+    [InlineData("", "", 0, 0)]
+    [InlineData("", "relative", 0, 0)]
+    [InlineData("", "translate", 0, 0)]
+    [InlineData("display:flex", "", 0, 0)]
+    [InlineData("display:flex", "relative", 0, 0)]
+    [InlineData("display:flex", "translate", 0, 0)]
+    [InlineData("display:grid", "", 0, 0)]
+    [InlineData("display:grid", "relative", 0, 0)]
+    [InlineData("display:grid", "translate", 0, 0)]
+    [InlineData("display:flex;flex-direction:column-reverse", "", 0, -100)]
+    [InlineData("display:flex;flex-direction:row-reverse", "", -100, 0)]
+    [InlineData("direction:rtl", "", -100, 0)]
+    public void ThePaddingEdgeOfAScrollableContainingBlockIsItsScrollableOverflow(string scrollerStyle, string fillerClass, double x, double y)
+    {
+        // Anchor Positioning 1 §3.1.1 / Position 3 §3: an anchored box in a scroll container's containing block is sized against the
+        // scrollable overflow rectangle, whatever shifted the content.
+        CheckTarget(scrollerStyle, fillerClass, "inset:0", x, y, 200, 200);
+    }
+
+    [Theory]
+    [InlineData("position-area:top", 0, 0, 200, 70)]
+    [InlineData("position-area:right", 120, 0, 80, 200)]
+    [InlineData("position-area:bottom", 0, 120, 200, 80)]
+    [InlineData("position-area:left", 0, 0, 70, 200)]
+    public void APositionAreaInAScrollableContainingBlockSpansTheScrollableOverflow(string target, double x, double y, double w, double h)
+    {
+        CheckTarget("", "", target, x, y, w, h);
     }
 }

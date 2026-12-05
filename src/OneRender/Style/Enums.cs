@@ -66,6 +66,18 @@ public enum InnerDisplay : byte
 
     /// <summary><c>grid-lanes</c>: a grid container whose items stack in one axis (CSS Grid 3).</summary>
     GridLanes,
+
+    /// <summary><c>ruby-base</c> (CSS Ruby 1 §2.1).</summary>
+    RubyBase,
+
+    /// <summary><c>ruby-text</c>, a ruby annotation.</summary>
+    RubyText,
+
+    /// <summary><c>ruby-base-container</c>.</summary>
+    RubyBaseContainer,
+
+    /// <summary><c>ruby-text-container</c>.</summary>
+    RubyTextContainer,
 }
 
 /// <summary>The <c>position</c> property (CSS Positioned Layout 3 §2).</summary>
@@ -419,6 +431,12 @@ public enum WordBreakKind : byte
 
     /// <summary><c>break-word</c>: <c>normal</c> plus <c>overflow-wrap: anywhere</c>.</summary>
     BreakWord,
+
+    /// <summary><c>auto-phrase</c> (CSS Text 4): in Japanese text a line breaks only between phrases.</summary>
+    AutoPhrase,
+
+    /// <summary><c>manual</c> (CSS Text 4): no automatic word boundary detection in scripts written without spaces, so only the usual UAX #14 breaks apply.</summary>
+    Manual,
 }
 
 /// <summary>The <c>overflow-wrap</c> property (CSS Text 3 §5.5).</summary>
