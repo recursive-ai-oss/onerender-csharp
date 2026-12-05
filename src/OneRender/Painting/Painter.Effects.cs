@@ -963,6 +963,8 @@ public sealed partial class Painter
     // ------------------------------------------------------------------ inline SVG
 
     // HTML Standard §15.4.4 / SVG 2: the svg element is a replaced element; its content box is the viewport of the document.
+    private readonly Dictionary<(string Markup, float Width, float Height), string> _svgOverflowCache = new();
+
     private void PaintSvg(int f, Box box, in ComputedValues v, in BoxGeometry g)
     {
         string? markup = box.Node.ReplacedSource;
@@ -986,7 +988,29 @@ public sealed partial class Painter
             _scopes++;
         }
 
-        _list.SvgImage(Id2(f, PartSvg, 0), cr, markup, cur);
+        if (v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible && !clip && SvgOverflow.MarginFor(cr.Width, cr.Height) is double margin and > 0)
+        {
+            // CSS Overflow 3 §3: the document paints outside its viewport, so the item covers a larger area around it.
+            var key = (markup, cr.Width, cr.Height);
+            if (!_svgOverflowCache.TryGetValue(key, out string? wrapped))
+            {
+                if (_svgOverflowCache.Count >= 64)
+                {
+                    _svgOverflowCache.Clear();
+                }
+
+                wrapped = SvgOverflow.Wrap(markup, cr.Width, cr.Height, margin);
+                _svgOverflowCache[key] = wrapped;
+            }
+
+            float m = (float)margin;
+            _list.SvgImage(Id2(f, PartSvg, 0), new RectF(cr.X - m, cr.Y - m, cr.Width + (2 * m), cr.Height + (2 * m)), wrapped, cur);
+        }
+        else
+        {
+            _list.SvgImage(Id2(f, PartSvg, 0), cr, markup, cur);
+        }
+
         if (clip)
         {
             _list.PopClip();

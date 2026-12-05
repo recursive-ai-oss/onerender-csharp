@@ -27,6 +27,19 @@ internal static class CornerContour
     // Segments per corner arc. A corner is a quarter turn, so 32 segments keep a 1000 px radius within a few thousandths of a pixel.
     private const int Segments = 32;
 
+    // Working lists, reused so drawing a contour allocates nothing once they have grown.
+    private sealed class Scratch
+    {
+        public readonly List<V> Corner = new(Segments + 8);
+        public readonly List<V> Figure = new(4 * (Segments + 8));
+        public readonly List<V> Loop = new(4 * (Segments + 8));
+    }
+
+    [ThreadStatic]
+    private static Scratch? t_scratch;
+
+    private static Scratch Work => t_scratch ??= new Scratch();
+
     private readonly record struct V(double X, double Y)
     {
         public static V operator +(V a, V b) => new(a.X + b.X, a.Y + b.Y);
@@ -109,10 +122,13 @@ internal static class CornerContour
     /// <param name="left">Inset of the left edge.</param>
     /// <param name="dx">Added to every x.</param>
     /// <param name="dy">Added to every y.</param>
-    public static void Append(PathBuffer dst, double x, double y, double w, double h, in CornerRadii radii, in CornerKs ks, double top, double right, double bottom, double left, double dx = 0, double dy = 0)
+    /// <param name="startAtTopEdge">Start the figure where the top edge begins (clockwise from there), as a motion path does.</param>
+    public static void Append(PathBuffer dst, double x, double y, double w, double h, in CornerRadii radii, in CornerKs ks, double top, double right, double bottom, double left, double dx = 0, double dy = 0, bool startAtTopEdge = false)
     {
         double tx = x + left, ty = y + top, rx = x + w - right, by = y + h - bottom;
-        var sink = new Sink(dst, dx, dy);
+        Scratch work = Work;
+        work.Figure.Clear();
+        var sink = new Sink(work.Figure);
         var rect = new Bounds(tx, ty, Math.Max(tx, rx), Math.Max(ty, by));
         if (rx < tx)
         {
@@ -132,38 +148,150 @@ internal static class CornerContour
         Corner(ref sink, in rect, radii.BottomLeftY, radii.BottomLeftX, bliH, bliW, new V(tx, by), new V(1, 0), new V(0, -1), ks.BottomLeft);
         AdjustedInset(radii.TopLeftX, radii.TopLeftY, left, top, w, h, out double tliW, out double tliH);
         Corner(ref sink, in rect, radii.TopLeftX, radii.TopLeftY, tliW, tliH, new V(tx, ty), new V(0, 1), new V(1, 0), ks.TopLeft);
-        dst.Close();
-    }
-
-    private struct Sink
-    {
-        private readonly PathBuffer _path;
-        private readonly double _dx, _dy;
-        private bool _started;
-
-        public Sink(PathBuffer path, double dx, double dy)
+        if ((top > 0 || right > 0 || bottom > 0 || left > 0) && (ks.TopLeft < 0 || ks.TopRight < 0 || ks.BottomRight < 0 || ks.BottomLeft < 0))
         {
-            _path = path;
-            _dx = dx;
-            _dy = dy;
-            _started = false;
+            RemoveReversedLoops(work.Figure, work.Loop);
         }
 
-        public void Point(V p)
+        List<V> fig = work.Figure;
+        if (startAtTopEdge && fig.Count > 1)
         {
-            float px = Clamp(p.X + _dx), py = Clamp(p.Y + _dy);
-            if (!_started)
+            // A coord-box motion path starts where the top edge begins, which is the end of the top-left corner (the last point).
+            V last = fig[fig.Count - 1];
+            fig.RemoveAt(fig.Count - 1);
+            fig.Insert(0, last);
+        }
+
+        for (int i = 0; i < fig.Count; i++)
+        {
+            float px = Clamp(fig[i].X + dx), py = Clamp(fig[i].Y + dy);
+            if (i == 0)
             {
-                _path.MoveTo(px, py);
-                _started = true;
+                dst.MoveTo(px, py);
             }
             else
             {
-                _path.LineTo(px, py);
+                dst.LineTo(px, py);
             }
         }
 
-        private static float Clamp(double v) => double.IsNaN(v) ? 0f : (float)Math.Clamp(v, -5e8, 5e8);
+        dst.Close();
+    }
+
+    private static float Clamp(double v) => double.IsNaN(v) ? 0f : (float)Math.Clamp(v, -5e8, 5e8);
+
+    // Where the cut-outs of two concave corners overlap, the inset contour runs on past the point where they meet and back, which draws a
+    // loop wound the opposite way to the contour. Such a loop lies in the cut-out; it is removed so the contour is the boundary of what
+    // remains. Bounded: a corner shape has four corners, so a handful of passes suffices.
+    private static void RemoveReversedLoops(List<V> pts, List<V> scratch)
+    {
+        for (int pass = 0; pass < 8; pass++)
+        {
+            int n = pts.Count;
+            if (n < 4 || n > 4096)
+            {
+                return;
+            }
+
+            double total = Area(pts, 0, n);
+            bool cut = false;
+            for (int i = 0; i < n && !cut; i++)
+            {
+                V a = pts[i], b = pts[(i + 1) % n];
+                for (int j = i + 2; j < n; j++)
+                {
+                    if (i == 0 && j == n - 1)
+                    {
+                        continue;
+                    }
+
+                    V c = pts[j], d = pts[(j + 1) % n];
+                    if (!SegmentsCross(a, b, c, d, out V x))
+                    {
+                        continue;
+                    }
+
+                    // The loop is x, pts[i+1 .. j], back to x.
+                    scratch.Clear();
+                    scratch.Add(x);
+                    for (int m = i + 1; m <= j; m++)
+                    {
+                        scratch.Add(pts[m]);
+                    }
+
+                    double loop = Area(scratch, 0, scratch.Count);
+                    if (loop * total >= 0)
+                    {
+                        continue;
+                    }
+
+                    scratch.Clear();
+                    for (int m = 0; m <= i; m++)
+                    {
+                        scratch.Add(pts[m]);
+                    }
+
+                    scratch.Add(x);
+                    for (int m = j + 1; m < n; m++)
+                    {
+                        scratch.Add(pts[m]);
+                    }
+
+                    pts.Clear();
+                    pts.AddRange(scratch);
+                    cut = true;
+                    break;
+                }
+            }
+
+            if (!cut)
+            {
+                return;
+            }
+        }
+    }
+
+    private static double Area(List<V> p, int start, int count)
+    {
+        double a = 0;
+        for (int i = 0; i < count; i++)
+        {
+            V u = p[start + i], v = p[start + ((i + 1) % count)];
+            a += (u.X * v.Y) - (v.X * u.Y);
+        }
+
+        return a / 2;
+    }
+
+    // Proper crossing of segment ab with segment cd (shared end points and touching do not count).
+    private static bool SegmentsCross(V a, V b, V c, V d, out V x)
+    {
+        x = default;
+        double d1x = b.X - a.X, d1y = b.Y - a.Y, d2x = d.X - c.X, d2y = d.Y - c.Y;
+        double den = (d1x * d2y) - (d1y * d2x);
+        if (Math.Abs(den) < 1e-12)
+        {
+            return false;
+        }
+
+        double t = (((c.X - a.X) * d2y) - ((c.Y - a.Y) * d2x)) / den;
+        double u = (((c.X - a.X) * d1y) - ((c.Y - a.Y) * d1x)) / den;
+        if (t <= 1e-9 || t >= 1 - 1e-9 || u <= 1e-9 || u >= 1 - 1e-9)
+        {
+            return false;
+        }
+
+        x = new V(a.X + (t * d1x), a.Y + (t * d1y));
+        return true;
+    }
+
+    private readonly struct Sink
+    {
+        private readonly List<V> _points;
+
+        public Sink(List<V> points) => _points = points;
+
+        public void Point(V p) => _points.Add(p);
     }
 
     private readonly record struct Bounds(double Left, double Top, double Right, double Bottom)
@@ -370,7 +498,9 @@ internal static class CornerContour
             }
         }
 
-        var pts = new List<V>(Segments + 4) { miterStart };
+        List<V> pts = Work.Corner;
+        pts.Clear();
+        pts.Add(miterStart);
         if (haveSelf)
         {
             pts.Add(self);

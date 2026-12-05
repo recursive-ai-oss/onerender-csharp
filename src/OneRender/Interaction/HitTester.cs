@@ -1274,7 +1274,13 @@ public sealed class HitTester
         var padding = new RectF((float)(ax + bd.Left), (float)(ay + bd.Top), (float)Math.Max(0, bb.Width - bd.Horizontal), (float)Math.Max(0, bb.Height - bd.Vertical));
         var content = new RectF((float)(ax + bd.Left + pd.Left), (float)(ay + bd.Top + pd.Top),
             (float)Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal), (float)Math.Max(0, bb.Height - bd.Vertical - pd.Vertical));
-        return new MotionContext(in border, in padding, in content, Painter.ResolveBorderRadii(in cv, bb.Width, bb.Height)) { Shapes = ShapesOf(a) };
+        CornerRadii radii = Painter.ResolveBorderRadii(in cv, bb.Width, bb.Height);
+        if (Painter.ShapedCornerRadii(in cv, radii, bb.Width, bb.Height, out CornerRadii shaped, out CornerKs ks))
+        {
+            return new MotionContext(in border, in padding, in content, in shaped) { Shapes = ShapesOf(a), Ks = ks };
+        }
+
+        return new MotionContext(in border, in padding, in content, in radii) { Shapes = ShapesOf(a) };
     }
 
     private bool InverseTransform(int a, ref double qx, ref double qy)

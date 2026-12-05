@@ -21,11 +21,23 @@ public sealed partial class Painter
         Border,
         Padding,
         Content,
+
+        // Where a background is clipped by background-clip: border-box. For a corner shape it is the border edge; for a single border shape
+        // it is the shape itself (the middle of the stroke, so the stroke is not drawn over a second, anti-aliased edge of the fill); for two
+        // border shapes it is the inner shape.
+        Fill,
     }
 
-    // Border-shape strokes and offsets join at sharp corners with miters; Chrome 156 lets a polygon's tips run out to a limit far above SVG's 4
-    // (the polygon reftests compare against a miter limit of 1000).
-    private const double ShapeMiterLimit = 1000;
+    // Border-shape strokes and offsets join at sharp corners with miters. Chrome 156 lets the tips of a shape made of straight lines run out to a
+    // limit far above SVG's default of 4 (the polygon, path and shape() reftests compare against a miter limit of 1000), but a shape with arcs
+    // or curves keeps the default.
+    private const double StraightMiterLimit = 1000;
+    private const double CurvedMiterLimit = 4;
+
+    // Whether the shape FlatShape read last had curves, which picks the miter limit.
+    private bool _shapeCurved;
+
+    private double ShapeMiterLimit => _shapeCurved ? CurvedMiterLimit : StraightMiterLimit;
 
     private readonly PathBuffer _shA = new();
     private readonly PathBuffer _shB = new();
@@ -39,8 +51,11 @@ public sealed partial class Painter
         _ => EdgeKind.Border,
     };
 
+    private static EdgeKind FillEdgeOf(BackgroundBoxKind k) => k == BackgroundBoxKind.BorderBox ? EdgeKind.Fill : EdgeOf(k);
+
     private static RectF EdgeRect(in BoxGeometry g, EdgeKind k) => k switch
     {
+        EdgeKind.Fill => g.Border,
         EdgeKind.Padding => g.Padding,
         EdgeKind.Content => g.Content,
         _ => g.Border,
@@ -62,19 +77,9 @@ public sealed partial class Painter
             return;
         }
 
-        var ks = new CornerKs(v.Ext.CornerK(0), v.Ext.CornerK(1), v.Ext.CornerK(2), v.Ext.CornerK(3));
-        if (ks.IsRound)
+        if (!ShapedCornerRadii(in v, g.BorderRadii, g.Border.Width, g.Border.Height, out CornerRadii r, out CornerKs ks))
         {
             return;
-        }
-
-        // Backgrounds 3 §5.5 first, then §3.9.5: concave corners of opposite corners are reduced until their hulls do not meet.
-        CornerRadii r = g.BorderRadii.Constrained(g.Border.Width, g.Border.Height);
-        double s = CornerContour.OppositeScale(g.Border.Width, g.Border.Height, in r, in ks);
-        if (s < 1)
-        {
-            float f = (float)s;
-            r = new CornerRadii(r.TopLeftX * f, r.TopLeftY * f, r.TopRightX * f, r.TopRightY * f, r.BottomRightX * f, r.BottomRightY * f, r.BottomLeftX * f, r.BottomLeftY * f);
         }
 
         g.Shape = 1;
@@ -82,6 +87,35 @@ public sealed partial class Painter
         g.BorderRadii = r;
         g.PaddingRadii = Inner(r, g.Padding.X - g.Border.X, g.Border.Right - g.Padding.Right, g.Padding.Y - g.Border.Y, g.Border.Bottom - g.Padding.Bottom);
         g.ContentRadii = Inner(g.PaddingRadii, g.Content.X - g.Padding.X, g.Padding.Right - g.Content.Right, g.Content.Y - g.Padding.Y, g.Padding.Bottom - g.Content.Bottom);
+    }
+
+    // The border radii and corner shapes of a box as its contour uses them: the radii constrained to the box (Backgrounds 3 §5.5), then reduced
+    // where concave corners of opposite corners would meet (Borders 4 §3.9.5). False when every corner is round.
+    internal static bool ShapedCornerRadii(in ComputedValues v, in CornerRadii radii, double width, double height, out CornerRadii adjusted, out CornerKs ks)
+    {
+        adjusted = radii;
+        ks = CornerKs.Round;
+        if (!v.Ext.HasCornerShape || radii.IsZero)
+        {
+            return false;
+        }
+
+        ks = new CornerKs(v.Ext.CornerK(0), v.Ext.CornerK(1), v.Ext.CornerK(2), v.Ext.CornerK(3));
+        if (ks.IsRound)
+        {
+            return false;
+        }
+
+        CornerRadii r = radii.Constrained((float)width, (float)height);
+        double s = CornerContour.OppositeScale(width, height, in r, in ks);
+        if (s < 1)
+        {
+            float f = (float)s;
+            r = new CornerRadii(r.TopLeftX * f, r.TopLeftY * f, r.TopRightX * f, r.TopRightY * f, r.BottomRightX * f, r.BottomRightY * f, r.BottomLeftX * f, r.BottomLeftY * f);
+        }
+
+        adjusted = r;
+        return true;
     }
 
     // The contour of an edge of a shaped box, moved inward by `extra` (negative: outward) and by (dx, dy), appended to dst as closed figures.
@@ -196,17 +230,19 @@ public sealed partial class Painter
         }
     }
 
-    // A basic shape as a path in `r` (CSS Shapes 1 §3.1); false when its data could not be read.
-    private bool AppendBasicShape(ClipPathSpec cp, RectF r, PathBuffer dst)
+    // The shapes that are a rounded rectangle (CSS Shapes 1 §3.1): inset(), rect(), xywh(), circle() and ellipse(). Shadows and outlines of a
+    // border shape that is one of these use the same rounded-rectangle drawing as a plain box with border-radius.
+    private static bool RoundRectOf(ClipPathSpec cp, RectF r, out double bx, out double by, out double bw, out double bh, out CornerRadii cr)
     {
         double w = r.Width, h = r.Height;
+        cr = default;
+        bx = by = bw = bh = 0;
         switch (cp.Shape)
         {
             case ShapeKind.Inset:
             case ShapeKind.Rect:
             case ShapeKind.Xywh:
                 {
-                    double bx, by, bw, bh;
                     if (cp.Shape == ShapeKind.Inset)
                     {
                         double t = cp.Lengths[0].ResolveOr(h, 0), rt = cp.Lengths[1].ResolveOr(w, 0), b = cp.Lengths[2].ResolveOr(h, 0), l = cp.Lengths[3].ResolveOr(w, 0);
@@ -248,7 +284,7 @@ public sealed partial class Painter
                         bh = Math.Max(0, cp.Lengths[3].ResolveOr(h, 0));
                     }
 
-                    CornerRadii cr = default;
+                    cr = default;
                     if (cp.Radii.Length == 8)
                     {
                         Length[] q = cp.Radii;
@@ -257,7 +293,6 @@ public sealed partial class Painter
                             C(q[4].ResolveOr(w, 0)), C(q[5].ResolveOr(h, 0)), C(q[6].ResolveOr(w, 0)), C(q[7].ResolveOr(h, 0)));
                     }
 
-                    OffsetMotion.AppendRoundRect(dst, bx, by, bx + bw, by + bh, in cr);
                     return true;
                 }
 
@@ -279,7 +314,40 @@ public sealed partial class Painter
                         ry = cp.RadiusKeyY == 0 ? cp.Lengths[1].ResolveOr(h, 0) : RadialKeyword(cp.RadiusKeyY, dl, dr, dt, db, 1);
                     }
 
-                    AddEllipse(dst, cx, cy, Math.Max(0, rx), Math.Max(0, ry));
+                    rx = Math.Max(0, rx);
+                    ry = Math.Max(0, ry);
+                    bx = cx - rx;
+                    by = cy - ry;
+                    bw = 2 * rx;
+                    bh = 2 * ry;
+                    cr = new CornerRadii(C(rx), C(ry), C(rx), C(ry), C(rx), C(ry), C(rx), C(ry));
+                    return true;
+                }
+
+            default:
+                return false;
+        }
+    }
+
+    // A basic shape as a path in `r` (CSS Shapes 1 §3.1); false when its data could not be read.
+    private bool AppendBasicShape(ClipPathSpec cp, RectF r, PathBuffer dst)
+    {
+        switch (cp.Shape)
+        {
+            case ShapeKind.Inset:
+            case ShapeKind.Rect:
+            case ShapeKind.Xywh:
+                {
+                    RoundRectOf(cp, r, out double bx, out double by, out double bw, out double bh, out CornerRadii cr);
+                    OffsetMotion.AppendRoundRect(dst, bx, by, bx + bw, by + bh, in cr);
+                    return true;
+                }
+
+            case ShapeKind.Circle:
+            case ShapeKind.Ellipse:
+                {
+                    RoundRectOf(cp, r, out double bx, out double by, out double bw, out double bh, out _);
+                    AddEllipse(dst, bx + (bw / 2), by + (bh / 2), bw / 2, bh / 2);
                     return true;
                 }
 
@@ -303,6 +371,16 @@ public sealed partial class Painter
         {
             Diagnostics.Add(DiagnosticKind.InvalidValue, "border-shape: the shape could not be read");
             return false;
+        }
+
+        _shapeCurved = false;
+        foreach (byte verb in _shA.Verbs)
+        {
+            if ((PathVerb)verb is PathVerb.Quad or PathVerb.Cubic)
+            {
+                _shapeCurved = true;
+                break;
+            }
         }
 
         ShapePaths.Flatten(_shA, flat);
@@ -333,11 +411,11 @@ public sealed partial class Painter
             }
 
             RelevantSide(in v, out double w, out _);
-            distance = kind switch { EdgeKind.Border => w / 2, EdgeKind.Padding => -w / 2, _ => (-w / 2) - padAvg };
+            distance = kind switch { EdgeKind.Border => w / 2, EdgeKind.Fill => 0, EdgeKind.Padding => -w / 2, _ => (-w / 2) - padAvg };
         }
         else
         {
-            if (!FlatShape(f, in v, in g, kind == EdgeKind.Border ? outer : inner, _shB))
+            if (!FlatShape(f, in v, in g, kind is EdgeKind.Border ? outer : inner, _shB))
             {
                 return false;
             }
@@ -347,6 +425,63 @@ public sealed partial class Painter
 
         ShapePaths.Offset(_shB, distance - extra, ShapeMiterLimit, dst, dx, dy);
         return true;
+    }
+
+    // The edge of a border shape as a rounded rectangle, moved inward by `extra`, when the shape is one (see RoundRectOf). Single shapes
+    // are offset like BorderShapeEdge does, with the radii growing by the same distance.
+    private bool EdgeRoundRect(int f, in BoxGeometry g, EdgeKind kind, double extra, out RectF rect, out CornerRadii radii)
+    {
+        rect = default;
+        radii = default;
+        if (g.Shape != 2)
+        {
+            return false;
+        }
+
+        Box box = _boxes.Make(_tree.BoxOf(f));
+        ref readonly ComputedValues v = ref box.Values;
+        ClipPathSpec? outer = v.Ext.BorderShapeOuter;
+        ClipPathSpec? inner = v.Ext.BorderShapeInner;
+        if (outer is null)
+        {
+            return false;
+        }
+
+        Insets pad = _tree.PaddingOf(f);
+        double padAvg = (pad.Left + pad.Right + pad.Top + pad.Bottom) / 4;
+        ClipPathSpec spec;
+        double distance;
+        if (inner is null)
+        {
+            spec = outer;
+            RelevantSide(in v, out double w, out _);
+            distance = kind switch { EdgeKind.Border => w / 2, EdgeKind.Fill => 0, EdgeKind.Padding => -w / 2, _ => (-w / 2) - padAvg };
+        }
+        else
+        {
+            spec = kind is EdgeKind.Border ? outer : inner;
+            distance = kind == EdgeKind.Content ? -padAvg : 0;
+        }
+
+        if (!RoundRectOf(spec, ShapeReference(f, in v, in g, spec.Box), out double bx, out double by, out double bw, out double bh, out CornerRadii cr))
+        {
+            return false;
+        }
+
+        double d = distance - extra;
+        double nw = bw + (2 * d), nh = bh + (2 * d);
+        if (!(nw > 0) || !(nh > 0))
+        {
+            return false;
+        }
+
+        rect = new RectF(C(bx - d), C(by - d), C(nw), C(nh));
+        radii = new CornerRadii(
+            Grown(cr.TopLeftX, d), Grown(cr.TopLeftY, d), Grown(cr.TopRightX, d), Grown(cr.TopRightY, d),
+            Grown(cr.BottomRightX, d), Grown(cr.BottomRightY, d), Grown(cr.BottomLeftX, d), Grown(cr.BottomLeftY, d)).Constrained(rect.Width, rect.Height);
+        return true;
+
+        static float Grown(float radius, double by) => radius > 0 ? (float)Math.Max(0, radius + by) : 0f;
     }
 
     // ------------------------------------------------------------------ painting helpers
@@ -371,7 +506,9 @@ public sealed partial class Painter
     {
         _shC.Clear();
         EdgePath(f, in g, kind, 0, 0, 0, _shC);
-        _list.PushClipPath(id, _shC);
+        // The inset contour of a corner shape can loop over itself where two concave corners' cut-outs overlap; the border ring is filled
+        // even-odd, so the content inside it is clipped the same way and the two never overlap or leave a gap.
+        _list.PushClipPath(id, _shC, g.Shape == 1 ? FillRule.EvenOdd : FillRule.NonZero);
     }
 
     // The area between two contours of the box, in one color.
@@ -398,6 +535,25 @@ public sealed partial class Painter
 
             if (v.Ext.BorderShapeInner is null && !(rw > 0))
             {
+                return true;
+            }
+
+            if (v.Ext.BorderShapeInner is null && rw > 0 && EdgeRoundRect(f, in g, EdgeKind.Border, 0, out RectF rr, out CornerRadii rrad))
+            {
+                // A single rounded-rectangle shape is stroked like a box border of that width along its path.
+                float sw = C(rw);
+                var side = new BorderSide(sw, BorderStyle.Solid, color);
+                _list.DrawBorder(Id2(f, PartShapeRing, 0), rr, rrad, side, side, side, side);
+                return true;
+            }
+
+            _shB.Clear();
+            if (v.Ext.BorderShapeInner is null && v.Ext.BorderShapeOuter is not null && FlatShape(f, in v, in g, v.Ext.BorderShapeOuter, _shB) && (ShapePaths.SelfIntersects(_shB) || ShapePaths.HasSharpCorner(_shB, 100)))
+            {
+                // §7.2: a single shape is stroked along its path, so a path that crosses itself is one stroke, not the ring between two offsets (a simple path takes the ring, whose edges are anti-aliased exactly).
+                _shC.Clear();
+                ShapePaths.Stroke(_shB, rw, ShapeMiterLimit, _shC);
+                _list.FillPath(Id2(f, PartShapeRing, 0), _shC, color);
                 return true;
             }
 
@@ -476,22 +632,29 @@ public sealed partial class Painter
             return;
         }
 
+        if (g.Shape == 2 && EdgeRoundRect(f, in g, s.Inset ? EdgeKind.Padding : EdgeKind.Border, 0, out RectF rr, out CornerRadii rrad))
+        {
+            // A shape that is a rounded rectangle casts the shadow a plain box with that radius would.
+            _list.DrawBoxShadow(Id2(f, s.Inset ? 3 : 2, index), rr, rrad, color, C(s.OffsetX), C(s.OffsetY), C(blur), C(s.Spread), s.Inset);
+            return;
+        }
+
         RectF reach = g.Border;
         double margin = Math.Abs(s.OffsetX) + Math.Abs(s.OffsetY) + Math.Abs(s.Spread) + (3 * sigma) + 64;
         int pushed = 0;
         if (!s.Inset)
         {
-            _shA.Clear();
-            AddBigRect(_shA, in reach, margin);
-            EdgePath(f, in g, EdgeKind.Border, 0, 0, 0, _shA);
-            _list.PushClipPath(Id2(f, PartShapeKnock, index), _shA, FillRule.EvenOdd);
+            _shC.Clear();
+            AddBigRect(_shC, in reach, margin);
+            EdgePath(f, in g, EdgeKind.Border, 0, 0, 0, _shC);
+            _list.PushClipPath(Id2(f, PartShapeKnock, index), _shC, FillRule.EvenOdd);
             pushed++;
         }
         else
         {
-            _shA.Clear();
-            EdgePath(f, in g, EdgeKind.Padding, 0, 0, 0, _shA);
-            _list.PushClipPath(Id2(f, PartShapeKnock, 0x100 | index), _shA);
+            _shC.Clear();
+            EdgePath(f, in g, EdgeKind.Padding, 0, 0, 0, _shC);
+            _list.PushClipPath(Id2(f, PartShapeKnock, 0x100 | index), _shC);
             pushed++;
         }
 
@@ -504,17 +667,17 @@ public sealed partial class Painter
             _scopes++;
         }
 
-        _shB.Clear();
+        _shD.Clear();
         if (!s.Inset)
         {
-            EdgePath(f, in g, EdgeKind.Border, -s.Spread, s.OffsetX, s.OffsetY, _shB);
-            _list.FillPath(Id2(f, PartShapeFill, index), _shB, color);
+            EdgePath(f, in g, EdgeKind.Border, -s.Spread, s.OffsetX, s.OffsetY, _shD);
+            _list.FillPath(Id2(f, PartShapeFill, index), _shD, color);
         }
         else
         {
-            AddBigRect(_shB, in reach, margin);
-            EdgePath(f, in g, EdgeKind.Padding, s.Spread, s.OffsetX, s.OffsetY, _shB);
-            _list.FillPath(Id2(f, PartShapeFill, 0x100 | index), _shB, color, FillRule.EvenOdd);
+            AddBigRect(_shD, in reach, margin);
+            EdgePath(f, in g, EdgeKind.Padding, s.Spread, s.OffsetX, s.OffsetY, _shD);
+            _list.FillPath(Id2(f, PartShapeFill, 0x100 | index), _shD, color, FillRule.EvenOdd);
         }
 
         if (filtered)
@@ -528,10 +691,18 @@ public sealed partial class Painter
     }
 
     // The outline ring of a shaped box: from `outer - width` to `outer` outside the border edge.
-    private void PaintShapedRing(int f, in BoxGeometry g, int index, double outer, double width, PaintColor color)
+    private void PaintShapedRing(int f, in BoxGeometry g, int index, double outer, double width, PaintColor color, BorderStyle style = BorderStyle.Solid)
     {
         if (color.IsTransparent || !(width > 0))
         {
+            return;
+        }
+
+        if (EdgeRoundRect(f, in g, EdgeKind.Border, -outer, out RectF rr, out CornerRadii rrad))
+        {
+            float sw = C(width);
+            var side = new BorderSide(sw, style, color);
+            _list.DrawBorder(Id2(f, PartShapeOutline, index), rr, rrad, side, side, side, side);
             return;
         }
 

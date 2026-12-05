@@ -487,9 +487,16 @@ public sealed partial class Painter
                 }
                 else if (g.Shape != 0 && colorClip != BackgroundBoxKind.MarginBox)
                 {
-                    _shC.Clear();
-                    EdgePath(f, in g, EdgeOf(colorClip), 0, 0, 0, _shC);
-                    _list.FillPath(Id(f, 0), _shC, c);
+                    if (EdgeRoundRect(f, in g, FillEdgeOf(colorClip), 0, out RectF frr, out CornerRadii fradii))
+                    {
+                        _list.FillRoundedRect(Id(f, 0), frr, fradii, c);
+                    }
+                    else
+                    {
+                        _shC.Clear();
+                        EdgePath(f, in g, FillEdgeOf(colorClip), 0, 0, 0, _shC);
+                        _list.FillPath(Id(f, 0), _shC, c);
+                    }
                 }
                 else if (crad.IsZero)
                 {
@@ -879,7 +886,7 @@ public sealed partial class Painter
         {
             if (shapedClip)
             {
-                PushShapeClip(f, in g, EdgeOf(clipKind), Id2(f, 4, i));
+                PushShapeClip(f, in g, FillEdgeOf(clipKind), Id2(f, 4, i));
             }
             else
             {
@@ -1797,7 +1804,7 @@ public sealed partial class Painter
 
         if (shaped.Shape != 0)
         {
-            PaintShapedRing(f, in shaped, 0, grow + w, w, color);
+            PaintShapedRing(f, in shaped, 0, grow + w, w, color, MapStyle(v.OutlineStyle));
             return;
         }
 

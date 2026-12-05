@@ -2070,7 +2070,7 @@ public sealed partial class Painter
             {
                 _shC.Clear();
                 RectPath(f, in sg, EdgeKind.Padding, rect, _shC);
-                _list.PushClipPath(id, _shC);
+                _list.PushClipPath(id, _shC, sg.Shape == 1 ? FillRule.EvenOdd : FillRule.NonZero);
                 return;
             }
         }

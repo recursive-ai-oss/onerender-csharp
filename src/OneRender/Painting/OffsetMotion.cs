@@ -128,7 +128,17 @@ internal static class OffsetMotion
             case OffsetPathKind.Box:
                 {
                     CornerRadii r = ctx.Radii;
-                    AddRoundRect(buf, 0, 0, w, h, in r);
+                    if (!ctx.Ks.IsRound && !r.IsZero)
+                    {
+                        // Motion Path 1 §2.1 with Borders 4 §3.9: a coord-box path follows the corner-shape contour (a bevel's chord, a notch's two legs).
+                        CornerKs ks = ctx.Ks;
+                        CornerContour.Append(buf, 0, 0, w, h, in r, in ks, 0, 0, 0, 0, 0, 0, true);
+                    }
+                    else
+                    {
+                        AddRoundRect(buf, 0, 0, w, h, in r);
+                    }
+
                     break;
                 }
 
