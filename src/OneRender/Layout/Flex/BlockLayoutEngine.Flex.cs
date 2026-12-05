@@ -441,6 +441,8 @@ public sealed partial class BlockLayoutEngine
                 // The item's bottom margin edge, where it sat before any relative offset: the in-flow content ends there.
                 double inflow = py + h + MarginPx(_boxes.Make(it.Box).Values.MarginBottom, fx.CW);
                 p.InflowEnd = double.IsNaN(p.InflowEnd) ? inflow : Math.Max(p.InflowEnd, inflow);
+                p.InflowStartX = Math.Min(p.InflowStartX, px);
+                p.InflowStartY = Math.Min(p.InflowStartY, py);
                 if ((it.Flags & LastBaselineFlag) != 0)
                 {
                     // Walking down the last children costs the item's depth, so it is only done for items that align on it.

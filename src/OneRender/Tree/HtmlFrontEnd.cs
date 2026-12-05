@@ -865,6 +865,11 @@ public sealed partial class HtmlFrontEnd
         }
 
         int idx = _tree.NewNode(kind, ownerIdx, sid, -1);
+        if (idx >= 0)
+        {
+            _tree.SetComputedSource(idx, cs);
+        }
+
         if (idx >= 0 && kind != StyledNodeKind.Marker)
         {
             _tree.SetCustom(idx, cs.CustomProperties as Dictionary<string, string>);
@@ -981,6 +986,11 @@ public sealed partial class HtmlFrontEnd
         StyleId parentStyle = parentIdx < 0 ? default : _tree.StyleOf(parentIdx);
         StyleId sid = Resolve(cs, parentStyle, parentIdx >= 0, parentIdx < 0);
         int idx = _tree.NewNode(kind, parentIdx, sid, sourceIndex);
+        if (idx >= 0)
+        {
+            _tree.SetComputedSource(idx, cs);
+        }
+
         if (idx >= 0 && parentIdx < 0)
         {
             _tree.Styles.NoteRoot(sid);

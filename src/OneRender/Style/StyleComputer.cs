@@ -36,7 +36,7 @@ internal abstract class DeclarationSource
 }
 
 /// <summary>What styles are computed against: the viewport (for <c>vw</c> and friends), the root element's font size (for <c>rem</c>) and the host's preferred color scheme.</summary>
-internal readonly record struct ComputeEnvironment(double ViewportWidth, double ViewportHeight, double RootFontSize, double RootExRatio = 0, double RootCapRatio = 0, double RootChRatio = 0, double RootIcRatio = 0, bool PrefersDark = false, double DevicePixelRatio = 1);
+internal readonly record struct ComputeEnvironment(double ViewportWidth, double ViewportHeight, double RootFontSize, double RootExRatio = 0, double RootCapRatio = 0, double RootChRatio = 0, double RootIcRatio = 0, bool PrefersDark = false, double DevicePixelRatio = 1, double RootLineHeight = 0);
 
 /// <summary>
 /// Turns declared values into <see cref="ComputedValues"/>: parses each property against its grammar and applies the
@@ -118,7 +118,7 @@ internal sealed partial class StyleComputer
     internal ComputeEnvironment WithRootFont(ComputeEnvironment env, in ComputedValues root)
     {
         LengthContext c = WithFontRatios(LengthContext.Default, in root);
-        return env with { RootFontSize = root.FontSize, RootExRatio = c.ExRatio, RootCapRatio = c.CapRatio, RootChRatio = c.ChRatio, RootIcRatio = c.IcRatio };
+        return env with { RootFontSize = root.FontSize, RootExRatio = c.ExRatio, RootCapRatio = c.CapRatio, RootChRatio = c.ChRatio, RootIcRatio = c.IcRatio, RootLineHeight = UsedLineHeight(in root) };
     }
 
     /// <summary>Counts declarations that did not parse, in the last <see cref="Compute"/>.</summary>
@@ -154,6 +154,7 @@ internal sealed partial class StyleComputer
             RootCapRatio = env.RootCapRatio,
             RootChRatio = env.RootChRatio,
             RootIcRatio = env.RootIcRatio,
+            RootLineHeight = env.RootLineHeight,
             ViewportWidth = env.ViewportWidth,
             ViewportHeight = env.ViewportHeight,
         };
@@ -183,7 +184,8 @@ internal sealed partial class StyleComputer
         // everywhere except in line-height itself, where it is the parent's.
         _ctx = _ctx with { LineHeight = hasParent ? UsedLineHeight(in _parent) : 0 };
         Step(PropertyId.LineHeight, hasParent);
-        _ctx = _ctx with { LineHeight = UsedLineHeight(in _r) };
+        double ownLineHeight = UsedLineHeight(in _r);
+        _ctx = _ctx with { LineHeight = ownLineHeight, RootLineHeight = isRoot ? ownLineHeight : _ctx.RootLineHeight };
         for (int i = 0; i < Properties.Count; i++)
         {
             var id = (PropertyId)i;

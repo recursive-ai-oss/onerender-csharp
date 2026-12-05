@@ -4,7 +4,7 @@ namespace OneRender.Style;
 
 internal sealed partial class StyleComputer
 {
-    // The keyword order matches BreakKind. "always" is the legacy page-break-* spelling of "page" (Fragmentation 3 §3.4).
+    // The keyword order matches BreakKind. "always" is only a page-break-* spelling of "page" (Fragmentation 3 §3.4); break-* itself rejects it.
     private static readonly string[] BreakWords = ["auto", "avoid", "avoid-page", "avoid-column", "avoid-region", "page", "left", "right", "recto", "verso", "column", "region"];
     private static readonly string[] BreakInsideWords = ["auto", "avoid", "avoid-page", "avoid-column", "avoid-region"];
     private static readonly string[] BoxDecorationWords = ["slice", "clone"];
@@ -19,12 +19,6 @@ internal sealed partial class StyleComputer
             case PropertyId.BreakBefore:
             case PropertyId.BreakAfter:
             {
-                if (IsWord(v, "always"))
-                {
-                    SetBreak(id, BreakKind.Page);
-                    return true;
-                }
-
                 if (!Word(v, BreakWords, out int k))
                 {
                     return false;
@@ -57,7 +51,7 @@ internal sealed partial class StyleComputer
                     ReadOnlySpan<char> t = cv.Raw;
                     ContainParts add;
                     if (t.Equals("none", StringComparison.OrdinalIgnoreCase)) { single = true; add = ContainParts.None; }
-                    else if (t.Equals("strict", StringComparison.OrdinalIgnoreCase)) { single = true; add = ContainParts.Size | ContainParts.Layout | ContainParts.Paint; }
+                    else if (t.Equals("strict", StringComparison.OrdinalIgnoreCase)) { single = true; add = ContainParts.Size | ContainParts.Layout | ContainParts.Paint | ContainParts.Style; }
                     else if (t.Equals("content", StringComparison.OrdinalIgnoreCase)) { single = true; add = ContainParts.Layout | ContainParts.Paint | ContainParts.Style; }
                     else if (t.Equals("size", StringComparison.OrdinalIgnoreCase)) { add = ContainParts.Size; }
                     else if (t.Equals("layout", StringComparison.OrdinalIgnoreCase)) { add = ContainParts.Layout; }
@@ -127,7 +121,7 @@ internal sealed partial class StyleComputer
             case PropertyId.Widows:
             {
                 // Fragmentation 3 §3.3: only positive integers.
-                if (!SinglePart(v, out ComponentValue p) || !PartNumber(p, out double n) || n < 1 || n != Math.Floor(n))
+                if (!ListNumber(v, out double n) || n < 1 || n != Math.Floor(n))
                 {
                     return false;
                 }
@@ -154,7 +148,7 @@ internal sealed partial class StyleComputer
                 }
 
                 // Multicol 1 §3.2: <integer [1,∞]>.
-                if (!SinglePart(v, out ComponentValue p) || !PartNumber(p, out double n) || n < 1 || n != Math.Floor(n))
+                if (!ListNumber(v, out double n) || n < 1 || n != Math.Floor(n))
                 {
                     return false;
                 }
