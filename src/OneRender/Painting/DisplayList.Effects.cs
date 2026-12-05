@@ -556,6 +556,9 @@ public readonly partial struct DisplayItem
     /// <summary>Number of operations in the chain of a <see cref="ItemKind.PushFilter"/> or <see cref="ItemKind.BackdropFilter"/>; 0 otherwise.</summary>
     public int FilterOpCount => Rec.Kind == ItemKind.PushFilter ? (int)Num[1] : Rec.Kind == ItemKind.BackdropFilter ? (int)Num[12] : 0;
 
+    /// <summary>How far a <see cref="ItemKind.PushFilter"/> spreads ink beyond its content, in CSS px (blur and shadow reach); 0 for other items.</summary>
+    public float FilterOutset => Rec.Kind == ItemKind.PushFilter ? Num[0] : 0f;
+
     /// <summary>The number of layer scopes a <see cref="ItemKind.BackdropFilter"/> looks through for its backdrop; 0 for other items.</summary>
     public int BackdropThrough => Rec.Kind == ItemKind.BackdropFilter && Rec.NumN > 13 + (FilterOpCount * 8) ? (int)Num[13 + (FilterOpCount * 8)] : 0;
 

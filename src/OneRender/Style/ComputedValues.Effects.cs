@@ -16,6 +16,12 @@ public partial struct ComputedValues
         Opacity < 1.0 || AnimatesOpacity || CreatesTransformContext || TransformStyle == TransformStyleKind.Preserve3D || !Filter.IsNone || !BackdropFilter.IsNone
         || ClipPath.Kind != ClipPathKind.None || Mask.HasImages || MixBlendMode != BlendMode.Normal || Isolate || WillChangeEffects || HasHostScope;
 
+    /// <summary>
+    /// True when a filter, a backdrop filter or a will-change naming a property that does so makes the element the containing block of its
+    /// absolute and fixed descendants (Filter Effects 1 §5 and Filter Effects 2 §2); the root element is excepted by the caller.
+    /// </summary>
+    internal readonly bool CreatesFilterContainingBlock => !Filter.IsNone || !BackdropFilter.IsNone || WillChangeContainingBlock;
+
     private static void InitEffects(ref ComputedValues v)
     {
         v.Transform = TransformSpec.None;
@@ -51,6 +57,8 @@ public partial struct ComputedValues
         a.MixBlendMode == b.MixBlendMode &&
         a.Isolate == b.Isolate &&
         string.Equals(a.WillChange, b.WillChange, StringComparison.Ordinal) &&
+        a.WillChangeContainingBlock == b.WillChangeContainingBlock &&
+        a.WillChangeEffects == b.WillChangeEffects &&
         a.ImageOrientationNone == b.ImageOrientationNone &&
         Equals(a.FontVariationSettings, b.FontVariationSettings) &&
         a.FontOpticalSizingNone == b.FontOpticalSizingNone &&

@@ -745,6 +745,9 @@ public partial struct ComputedValues
     /// <summary>True when <c>will-change</c> names opacity, a filter, a mask, a clip path, blending or isolation: the element then paints as an isolated group and is a backdrop root (CSS Will Change 1 §3, Filter Effects 2 §2).</summary>
     internal bool WillChangeEffects { get; set; }
 
+    /// <summary>True when <c>will-change</c> names a transform, perspective, filter or backdrop filter: a containing block for fixed and absolute descendants.</summary>
+    internal bool WillChangeContainingBlock { get; set; }
+
     /// <summary><c>background-blend-mode</c> list; layer <i>i</i> takes entry <c>i mod Length</c>.</summary>
     internal BlendMode[] BackgroundBlendModes { get; set; }
 

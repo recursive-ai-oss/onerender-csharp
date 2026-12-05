@@ -977,6 +977,29 @@ public sealed partial class Painter
             {
                 // Filter Effects 2 §2: the element's group, filter and mask apply to the filtered backdrop, which lies below them.
                 int through = (_stack[top].Group ? 1 : 0) + ((inner & FxMask) != 0 ? 1 : 0) + ((inner & FxFilter) != 0 ? 1 : 0);
+                for (int k = top - 1; k >= 0 && through < 8; k--)
+                {
+                    // Ancestors whose group exists only to isolate blending (isolation, a blending descendant) are not backdrop roots: look through.
+                    ref Frame af = ref _stack[k];
+                    if ((af.FxInner & (FxMask | FxFilter)) != 0)
+                    {
+                        break;
+                    }
+
+                    if (!af.Group)
+                    {
+                        continue;
+                    }
+
+                    ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(af.Fragment)).Values;
+                    if (af.Fragment == 0 || av.Opacity < 1.0 || av.AnimatesOpacity || av.MixBlendMode != BlendMode.Normal || av.WillChangeEffects
+                        || av.ClipPath.Kind != ClipPathKind.None || !av.BackdropFilter.IsNone)
+                    {
+                        break;
+                    }
+
+                    through++;
+                }
                 PaintBackdropFilter(f, in v, through);
             }
         }
@@ -1497,13 +1520,20 @@ public sealed partial class Painter
     {
         for (int a = _tree.ParentOf(f); a >= 0; a = _tree.ParentOf(a))
         {
-            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(a)).Values.CreatesTransformContext)
+            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && FormsFixedBlock(a))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    // A transform, perspective or filter makes its box the containing block of fixed (and absolute) descendants; the root is excepted for filters.
+    private bool FormsFixedBlock(int a)
+    {
+        ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
+        return av.CreatesTransformContext || (av.CreatesFilterContainingBlock && a != 0);
     }
 
     private int ContainingBlockOf(int f)
@@ -1522,13 +1552,13 @@ public sealed partial class Painter
             {
                 if (p == PositionKind.Fixed)
                 {
-                    if (_boxes.Make(_tree.BoxOf(a)).Values.CreatesTransformContext)
+                    if (FormsFixedBlock(a))
                     {
                         return a;
                     }
                 }
                 else if (p != PositionKind.Absolute || _boxes.Make(_tree.BoxOf(a)).Values.Position != PositionKind.Static
-                    || _boxes.Make(_tree.BoxOf(a)).Values.CreatesTransformContext || a == 0)
+                    || FormsFixedBlock(a) || a == 0)
                 {
                     return a;
                 }

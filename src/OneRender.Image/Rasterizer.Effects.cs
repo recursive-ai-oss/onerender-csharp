@@ -131,12 +131,15 @@ internal sealed partial class Rasterizer
         dy0 -= _off.Y;
         dx1 -= _off.X;
         dy1 -= _off.Y;
-        long vx0 = (long)Math.Floor(_visible.X * _dpr) - _off.X, vy0 = (long)Math.Floor(_visible.Y * _dpr) - _off.Y;
-        long vx1 = (long)Math.Ceiling(_visible.Right * _dpr) - _off.X, vy1 = (long)Math.Ceiling(_visible.Bottom * _dpr) - _off.Y;
-        dx0 = Math.Max(Math.Max(dx0, vx0), 0);
-        dy0 = Math.Max(Math.Max(dy0, vy0), 0);
-        dx1 = Math.Min(Math.Min(dx1, vx1), _width);
-        dy1 = Math.Min(Math.Min(dy1, vy1), _height);
+        // A filter that spreads ink (blur, shadow) reads content from beyond the visible area too, so the layer reaches that far.
+        long grow = (long)Math.Ceiling(Math.Min(head.FilterOutset, 8192f) * _dpr);
+        long vx0 = (long)Math.Floor(_visible.X * _dpr) - _off.X - grow, vy0 = (long)Math.Floor(_visible.Y * _dpr) - _off.Y - grow;
+        long vx1 = (long)Math.Ceiling(_visible.Right * _dpr) - _off.X + grow, vy1 = (long)Math.Ceiling(_visible.Bottom * _dpr) - _off.Y + grow;
+        long lo = grow > 0 ? long.MinValue : 0, hiX = grow > 0 ? long.MaxValue : _width, hiY = grow > 0 ? long.MaxValue : _height;
+        dx0 = Math.Max(Math.Max(dx0, vx0), lo);
+        dy0 = Math.Max(Math.Max(dy0, vy0), lo);
+        dx1 = Math.Min(Math.Min(dx1, vx1), hiX);
+        dy1 = Math.Min(Math.Min(dy1, vy1), hiY);
         return dx1 <= dx0 || dy1 <= dy0 ? default : new RectI((int)dx0, (int)dy0, (int)(dx1 - dx0), (int)(dy1 - dy0));
     }
 
@@ -255,8 +258,11 @@ internal sealed partial class Rasterizer
             margin += op.Kind == FilterOpKind.Blur ? 3f * op.A * scale : op.Kind == FilterOpKind.DropShadow ? 3f * op.C * scale : 0f;
         }
 
+        // Filter Effects 2 §2: the input is the backdrop clipped to the border box; what a blur reaches beyond it is the mirrored edge
+        // (see BlurMirrored), not the content around the box.
+        _ = margin;
         RectF dev = it.Rect.Transform(_ctm);
-        int m = (int)Math.Ceiling(Math.Min(margin, 4096f));
+        int m = 0;
         long x0 = Math.Max((long)Math.Floor(dev.X) - m, 0), y0 = Math.Max((long)Math.Floor(dev.Y) - m, 0);
         long x1 = Math.Min((long)Math.Ceiling(dev.Right) + m, _width), y1 = Math.Min((long)Math.Ceiling(dev.Bottom) + m, _height);
         if (x1 <= x0 || y1 <= y0 || (x1 - x0) * (y1 - y0) > MaxLayerPixels)
@@ -265,52 +271,52 @@ internal sealed partial class Rasterizer
         }
 
         var region = new RectI((int)x0, (int)y0, (int)(x1 - x0), (int)(y1 - y0));
-        Rgba32[] src = new Rgba32[region.Width * region.Height];
-
-        // The backdrop is the layer below the element's own group, filter and mask scopes (Filter Effects 2 §2), which are open here
-        // so that they apply to the result.
-        Canvas source = _target;
-        (int X, int Y) sourceOff = _off;
-        int sourceW = _width, sourceH = _height;
-        for (int left = it.BackdropThrough, k = _sp - 1; left > 0 && k >= 0; k--)
+        // The backdrop is what lies below the element's own group, filter and mask scopes (Filter Effects 2 §2), which are open here so
+        // that they apply to the result: the layer below them with the layers of the ancestors that only isolate flattened over it.
+        int through = it.BackdropThrough;
+        float[] px;
+        if (through == 0)
         {
-            ref Frame fr = ref _stack[k];
-            if (fr.Kind is ItemKind.PushGroup or ItemKind.PushFilter or ItemKind.PushMask)
-            {
-                source = fr.Target;
-                sourceOff = fr.Off;
-                sourceW = fr.W;
-                sourceH = fr.H;
-                left--;
-            }
-        }
-
-        if (ReferenceEquals(source, _target))
-        {
-            _target.CopyTo<Rgba32>(src, new ImageRect(region.X, region.Y, region.Width, region.Height));
+            Rgba32[] cur = new Rgba32[region.Width * region.Height];
+            _target.CopyTo<Rgba32>(cur, new ImageRect(region.X, region.Y, region.Width, region.Height));
+            px = ToFloat(cur);
         }
         else
         {
-            // The same device pixels, in the coordinates of the outer layer; what lies outside that layer is transparent.
-            int dx = _off.X - sourceOff.X, dy = _off.Y - sourceOff.Y;
-            long sx0 = Math.Max((long)region.X + dx, 0), sy0 = Math.Max((long)region.Y + dy, 0);
-            long sx1 = Math.Min((long)region.X + dx + region.Width, sourceW), sy1 = Math.Min((long)region.Y + dy + region.Height, sourceH);
-            if (sx1 > sx0 && sy1 > sy0)
+            Span<int> frames = stackalloc int[8];
+            int found = 0;
+            for (int k = _sp - 1; k >= 0 && found < through; k--)
             {
-                var part = new Rgba32[(sx1 - sx0) * (sy1 - sy0)];
-                source.CopyTo<Rgba32>(part, new ImageRect((int)sx0, (int)sy0, (int)(sx1 - sx0), (int)(sy1 - sy0)));
-                int pw = (int)(sx1 - sx0);
-                for (int row = 0; row < sy1 - sy0; row++)
+                if (_stack[k].Kind is ItemKind.PushGroup or ItemKind.PushFilter or ItemKind.PushMask)
                 {
-                    Array.Copy(part, row * pw, src, ((int)(sy0 - dy - region.Y) + row) * region.Width + (int)(sx0 - dx - region.X), pw);
+                    frames[found++] = k;
+                }
+            }
+
+            // frames[found - 1] is the outermost layer: its parent canvas is the bottom of the backdrop.
+            Frame bottom = _stack[frames[found - 1]];
+            px = ToFloat(ReadPart(bottom.Target, bottom.Off, bottom.W, bottom.H, region));
+            for (int j = found - 1; j >= 0; j--)
+            {
+                // The canvas of the layer frames[j] is what the next frame inside it (or the current target) was saved on.
+                Canvas layer = j == 0 ? _target : _stack[frames[j - 1]].Target;
+                (int X, int Y) layerOff = j == 0 ? _off : _stack[frames[j - 1]].Off;
+                int lw = j == 0 ? _width : _stack[frames[j - 1]].W, lh = j == 0 ? _height : _stack[frames[j - 1]].H;
+                float[] over = ToFloat(ReadPart(layer, layerOff, lw, lh, region));
+                for (int i = 0; i < px.Length; i += 4)
+                {
+                    float inv = 1f - over[i + 3];
+                    px[i] = over[i] + (px[i] * inv);
+                    px[i + 1] = over[i + 1] + (px[i + 1] * inv);
+                    px[i + 2] = over[i + 2] + (px[i + 2] * inv);
+                    px[i + 3] = over[i + 3] + (px[i + 3] * inv);
                 }
             }
         }
 
-        float[] px = ToFloat(src);
         for (int i = 0; i < n; i++)
         {
-            px = ApplyOp(px, region.Width, region.Height, it.GetFilterOp(i), scale);
+            px = ApplyOp(px, region.Width, region.Height, it.GetFilterOp(i), scale, mirror: true);
         }
 
         using Canvas tmp = new(region.Width, region.Height, PixelFormat.Rgba8);
@@ -597,12 +603,12 @@ internal sealed partial class Rasterizer
 
     // ---------------------------------------------------------------- filter functions (Filter Effects 1 §5; sRGB)
 
-    private static float[] ApplyOp(float[] px, int w, int h, in FilterOp op, float scale)
+    private static float[] ApplyOp(float[] px, int w, int h, in FilterOp op, float scale, bool mirror = false)
     {
         switch (op.Kind)
         {
             case FilterOpKind.Blur:
-                return Blur(px, w, h, op.A * scale);
+                return mirror ? BlurMirrored(px, w, h, op.A * scale) : Blur(px, w, h, op.A * scale);
             case FilterOpKind.DropShadow:
                 return DropShadow(px, w, h, op, scale);
             case FilterOpKind.Brightness:
@@ -870,6 +876,88 @@ internal sealed partial class Rasterizer
         {
             Box(px, tmp, w, h, d, true);
             Box(tmp, px, w, h, d, false);
+        }
+
+        return px;
+    }
+
+    // The pixels of a device-space region of the current layer, read from another layer of the stack (whose origin is off); transparent where
+    // that layer has none.
+    private Rgba32[] ReadPart(Canvas source, (int X, int Y) off, int sourceW, int sourceH, RectI region)
+    {
+        var result = new Rgba32[region.Width * region.Height];
+        int dx = _off.X - off.X, dy = _off.Y - off.Y;
+        long sx0 = Math.Max((long)region.X + dx, 0), sy0 = Math.Max((long)region.Y + dy, 0);
+        long sx1 = Math.Min((long)region.X + dx + region.Width, sourceW), sy1 = Math.Min((long)region.Y + dy + region.Height, sourceH);
+        if (sx1 > sx0 && sy1 > sy0)
+        {
+            int pw = (int)(sx1 - sx0);
+            var part = new Rgba32[pw * (int)(sy1 - sy0)];
+            source.CopyTo<Rgba32>(part, new ImageRect((int)sx0, (int)sy0, pw, (int)(sy1 - sy0)));
+            for (int row = 0; row < sy1 - sy0; row++)
+            {
+                Array.Copy(part, row * pw, result, (((int)(sy0 - dy - region.Y) + row) * region.Width) + (int)(sx0 - dx - region.X), pw);
+            }
+        }
+
+        return result;
+    }
+
+    // A blur whose edges mirror the image (the edge mode of backdrop filters): the image is padded with its reflection (period 2n) by
+    // three deviations, blurred, and cropped. A deviation that covers the whole image averages it.
+    private static float[] BlurMirrored(float[] px, int w, int h, float sigma)
+    {
+        if (!(sigma > 0.05f) || w < 1 || h < 1)
+        {
+            return px;
+        }
+
+        if (sigma >= Math.Max(w, h))
+        {
+            float s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+            for (int i = 0; i < px.Length; i += 4)
+            {
+                s0 += px[i];
+                s1 += px[i + 1];
+                s2 += px[i + 2];
+                s3 += px[i + 3];
+            }
+
+            float n = w * (float)h;
+            for (int i = 0; i < px.Length; i += 4)
+            {
+                px[i] = s0 / n;
+                px[i + 1] = s1 / n;
+                px[i + 2] = s2 / n;
+                px[i + 3] = s3 / n;
+            }
+
+            return px;
+        }
+
+        sigma = Math.Min(sigma, MaxSigma);
+        int pad = (int)Math.Ceiling(sigma * 3f);
+        int pw = w + (2 * pad), ph = h + (2 * pad);
+        float[] big = new float[pw * ph * 4];
+        static int Reflect(int i, int n)
+        {
+            int period = 2 * n, m = ((i % period) + period) % period;
+            return m < n ? m : period - 1 - m;
+        }
+
+        for (int y = 0; y < ph; y++)
+        {
+            int sy = Reflect(y - pad, h);
+            for (int x = 0; x < pw; x++)
+            {
+                Array.Copy(px, ((sy * w) + Reflect(x - pad, w)) * 4, big, ((y * pw) + x) * 4, 4);
+            }
+        }
+
+        big = Blur(big, pw, ph, sigma);
+        for (int y = 0; y < h; y++)
+        {
+            Array.Copy(big, (((y + pad) * pw) + pad) * 4, px, y * w * 4, w * 4);
         }
 
         return px;
