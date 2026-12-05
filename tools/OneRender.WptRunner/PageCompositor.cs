@@ -19,11 +19,11 @@ public static class PageCompositor
     /// Parts outside either image are skipped.
     /// </summary>
     /// <remarks>
-    /// <paramref name="srcOnWhite"/> is the same source drawn straight onto an opaque white surface. Where the destination is still pure
-    /// white the result of drawing over it is exactly that pixel, so it is used as is: converting anti-aliased edges to straight alpha and
-    /// blending them again would round them differently from a renderer that drew onto the page directly.
+    /// <paramref name="onBackdrop"/> returns the source drawn straight onto an opaque surface of the given colour (or null for none). Where the
+    /// destination is opaque the result of drawing over it is exactly that pixel, so it is used as is: converting anti-aliased edges to
+    /// straight alpha and blending them again would round them differently from a renderer that drew onto the page directly.
     /// </remarks>
-    public static void Over(RgbaImage dst, RgbaImage src, int sx, int sy, int w, int h, int dx, int dy, RgbaImage? srcOnWhite = null)
+    public static void Over(RgbaImage dst, RgbaImage src, int sx, int sy, int w, int h, int dx, int dy, Func<uint, RgbaImage?>? onBackdrop = null)
     {
         for (int y = 0; y < h; y++)
         {
@@ -48,14 +48,18 @@ public static class PageCompositor
                     continue;
                 }
 
-                if (srcOnWhite is not null && dst.Pixels[d] == 255 && dst.Pixels[d + 1] == 255 && dst.Pixels[d + 2] == 255 && dst.Pixels[d + 3] == 255)
+                if (onBackdrop is not null && dst.Pixels[d + 3] == 255)
                 {
-                    for (int c = 0; c < 4; c++)
+                    RgbaImage? exact = onBackdrop((uint)((dst.Pixels[d] << 16) | (dst.Pixels[d + 1] << 8) | dst.Pixels[d + 2]));
+                    if (exact is not null)
                     {
-                        dst.Pixels[d + c] = srcOnWhite.Pixels[s + c];
-                    }
+                        for (int c = 0; c < 4; c++)
+                        {
+                            dst.Pixels[d + c] = exact.Pixels[s + c];
+                        }
 
-                    continue;
+                        continue;
+                    }
                 }
 
                 for (int c = 0; c < 3; c++)
