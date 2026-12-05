@@ -352,6 +352,12 @@ public sealed partial class BlockLayoutEngine
             if (ga == 0)
             {
                 ResolveInline(L, ii);
+                if (it.Child >= 0 && !L.Ctx[it.Child].Sub1 && !_lanesMeasure)
+                {
+                    // A subgrid in the grid axis only keeps its own rows (Grid 2 §9): they are sized now, so the item has a height to stack by.
+                    SizeRowsOf(L, it.Child, definiteHeight: false);
+                }
+
                 MeasureItem(L, ii, false);
                 outer = it.MT + it.MeasH + it.MB;
             }
