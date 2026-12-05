@@ -27,6 +27,9 @@ internal struct TextExt
     /// <summary><c>reading-order</c> (CSS Display 4 section 5.1): the ordinal group of an item of a reading flow container; 0 initially.</summary>
     public int ReadingOrder;
 
+    /// <summary><c>frame-sizing</c> (CSS Sizing 4 section 6): 0 is <c>auto</c>, 1 is <c>content-height</c>.</summary>
+    public byte FrameSizing;
+
     /// <summary>The initial values.</summary>
     public static TextExt Initial => new() { InsetStart = Length.Zero, InsetEnd = Length.Zero };
 
@@ -40,7 +43,7 @@ internal struct TextExt
     }
 
     public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags
-        && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder;
+        && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder && FrameSizing == o.FrameSizing;
 
     public readonly void Add(ref HashCode h)
     {
@@ -50,6 +53,7 @@ internal struct TextExt
         h.Add(TransformFlags);
         h.Add(ReadingFlow);
         h.Add(ReadingOrder);
+        h.Add(FrameSizing);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -61,6 +65,7 @@ internal struct TextExt
             case PropertyId.WordSpaceTransform: d.WordSpaceTransform = s.WordSpaceTransform; break;
             case PropertyId.ReadingFlow: d.ReadingFlow = s.ReadingFlow; break;
             case PropertyId.ReadingOrder: d.ReadingOrder = s.ReadingOrder; break;
+            case PropertyId.FrameSizing: d.FrameSizing = s.FrameSizing; break;
         }
     }
 
@@ -113,6 +118,8 @@ internal struct TextExt
                 return ReadingFlowWords[Math.Min(v.Ext.ReadingFlow, (byte)(ReadingFlowWords.Length - 1))];
             case PropertyId.ReadingOrder:
                 return v.Ext.ReadingOrder.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            case PropertyId.FrameSizing:
+                return v.Ext.FrameSizing == 0 ? "auto" : "content-height";
             default:
                 return null;
         }

@@ -144,7 +144,7 @@ public sealed partial class BlockLayoutEngine
             bfc = true;
             if (island)
             {
-                MeasureFlowRoot(c, FragmentAt(in f), in v, w, PercentBasisFor(in f, in v), ph, pv, availContent, forced && !isFloat ? _absW - ph : double.NaN, out replacedW, out replacedH, FlowCap(pi, in f));
+                MeasureFlowRoot(c, FragmentAt(in f), in v, w, f.Box >= 0 && SizeContainedAuto(f.Box) ? double.NaN : PercentBasisFor(in f, in v), ph, pv, availContent, forced && !isFloat ? _absW - ph : double.NaN, out replacedW, out replacedH, FlowCap(pi, in f), blockLevel: !shrink && !isFloat && !forced && !parentIsFlex && c.Values.Display.Outside == OuterDisplay.Block);
                 if (forced && !isFloat && !double.IsNaN(_absH))
                 {
                     // The size a grid or positioned box settled on is the root's physical height; its own size rules gave only a first guess.
@@ -404,8 +404,14 @@ public sealed partial class BlockLayoutEngine
             if (forced && !double.IsNaN(_absH))
             {
                 specH = _absH;
-                minH = 0;
-                maxH = double.PositiveInfinity;
+                if (!(v.Height.Kind == LengthKind.Auto && _boxes.IsFlowRootBox(c.Index)))
+                {
+                    // An orthogonal root forced to the size its lines settled on still bounds what is inside it by its own limits
+                    // (CSS Writing Modes 4 §7.3.1), so those stay in the frame.
+                    minH = 0;
+                    maxH = double.PositiveInfinity;
+                }
+
                 ratioH = double.NaN;
             }
         }
@@ -450,7 +456,8 @@ public sealed partial class BlockLayoutEngine
                 if (c.Index == 0 && v.OwnFrame == FlowFrame.VerticalRl)
                 {
                     // CSS Writing Modes 4 §8.1: the root of a right-to-left block flow starts at the right edge of the initial containing block.
-                    x = _icbW - borderW;
+                    // The root's own right margin is its block-start margin there, so it keeps its distance from that edge (CSS Box 3 §4).
+                    x = _icbW - borderW - MarginPx(v.MarginRight, w);
                 }
 
                 _out.SetBorderBox(rf, new Rect(x, y, borderW, bh));
@@ -514,6 +521,14 @@ public sealed partial class BlockLayoutEngine
         if (parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && !_fx[f.FlexIndex].Row && double.IsNaN(_fx[f.FlexIndex].SpecH) && (double.IsNaN(ownSpecH) || v.FlexGrow > 0) && !ratioHeightDefinite)
         {
             // Flexbox §9.8: a flexed main size is definite only when the container's main size is; an auto-height column's items stay indefinite for percentages.
+            flags |= FrameFlags.PercentHeightIndefinite;
+        }
+
+        if (forced && !double.IsNaN(_absH) && v.Height.Kind == LengthKind.Auto && _boxes.IsFlowRootBox(c.Index)
+            && !(!c.Parent.IsNull && c.Parent.Context is FormattingContext.Flex or FormattingContext.Grid))
+        {
+            // The block size an orthogonal root settled on from its content is not one its style gave it, so percentages of what is inside
+            // it still resolve as they did while it was measured (CSS Writing Modes 4 §7.3.1).
             flags |= FrameFlags.PercentHeightIndefinite;
         }
 
