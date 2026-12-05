@@ -267,6 +267,14 @@ public sealed partial class BlockLayoutEngine
         else
         {
             ResolveHeights(in v, PercentBasisH(in f), pv, mt, mb, borderW, contentW, out specH, out minH, out maxH, out ratioH);
+            if (double.IsNaN(specH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
+            {
+                // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max.
+                double ch = v.ContainIntrinsicHeight;
+                specH = Math.Max(minH, Math.Min(maxH, double.IsNaN(ch) ? 0 : ch));
+                ratioH = double.NaN;
+            }
+
             if (parentIsFlex && !double.IsNaN(forceH))
             {
                 // A negative forced height asks for the content height: height, min-height and max-height are ignored (Flexbox §4.5 content size suggestion).

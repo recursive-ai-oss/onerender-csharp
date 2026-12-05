@@ -165,6 +165,15 @@ public sealed partial class BlockLayoutEngine
     private void ComputeIntrinsic(Box root)
     {
         int baseSp = _isp;
+        if (root.Kind == BoxKind.Container && root.Values.HasSizeContainment)
+        {
+            // CSS Containment 2 §3.1 and CSS Sizing 4 §6: a box with size containment sizes as if it had no content; its width is
+            // contain-intrinsic-width, or 0 for none.
+            double cw = root.Values.ContainIntrinsicWidth;
+            _minContent[root.Index] = _maxContent[root.Index] = double.IsNaN(cw) ? 0 : cw;
+            return;
+        }
+
         if (!NeedsDescent(root))
         {
             LeafIntrinsic(root);
