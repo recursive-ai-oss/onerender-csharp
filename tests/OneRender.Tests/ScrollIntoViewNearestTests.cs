@@ -72,4 +72,16 @@ public class ScrollIntoViewNearestTests
         page.ScrollIntoView(Find(doc.Root, "r5"), new ScrollIntoViewOptions());
         Assert.Equal(125, page.Layout.ScrollTop(inner));
     }
+
+    // The Node-only overload keeps its release behavior: it reveals the element and moves nothing when it is already visible.
+    [Fact]
+    public void TheNodeOnlyOverloadIsNearest()
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><body style='margin:0'><div id=inner style='width:150px;height:100px;overflow:auto'><div style='height:100px'></div><div id=t style='height:25px'></div><div style='height:400px'></div></div></body>");
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 400, Scrollbars = ScrollbarMode.Hidden });
+        MutableNode inner = Find(doc.Root, "inner");
+        page.ScrollTo(inner, new ScrollToOptions { Top = 90 });
+        Assert.False(page.ScrollIntoView(page.NodeOf(Find(doc.Root, "t"))));
+        Assert.Equal(90, page.Layout.ScrollTop(inner));
+    }
 }
