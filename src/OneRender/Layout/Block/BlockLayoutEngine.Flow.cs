@@ -515,6 +515,8 @@ public sealed partial class BlockLayoutEngine
         double nw = node.NaturalWidth, nh = node.NaturalHeight;
         // SVG 2 §5.1: width="0" or height="0" on an svg element is a size of zero; for other replaced content a zero size means no natural size.
         bool svgZero = node.Replaced == ReplacedKind.Svg;
+        // A document of 100% by 100% (an embedded SVG without a size) takes the available width and the default height.
+        bool percentWidth = node.Replaced == ReplacedKind.Embedded && double.IsPositiveInfinity(nw) && double.IsPositiveInfinity(nh);
         if (nw < 0 || (nw == 0 && !svgZero) || double.IsInfinity(nw))
         {
             nw = double.NaN;
@@ -597,6 +599,11 @@ public sealed partial class BlockLayoutEngine
         {
             w = nw;
             h = nh;
+        }
+        else if (percentWidth && !double.IsNaN(available) && available > 0)
+        {
+            w = available;
+            h = 150;
         }
         else if (!double.IsNaN(nw))
         {

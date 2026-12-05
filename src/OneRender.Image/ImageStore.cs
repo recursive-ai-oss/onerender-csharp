@@ -99,6 +99,12 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
 
         width = info.Width;
         height = info.Height;
+        if (kind == ReplacedKind.Embedded && !(width > 0) && !(height > 0))
+        {
+            // An SVG document with no size of its own is 100% by 100% (SVG 2 §8.2): infinity tells layout to use the available width.
+            width = height = double.PositiveInfinity;
+        }
+
         return true;
     }
 

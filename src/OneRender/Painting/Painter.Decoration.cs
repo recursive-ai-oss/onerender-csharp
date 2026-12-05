@@ -392,11 +392,15 @@ public sealed partial class Painter
         return false;
     }
 
-    private static RectF MaskNoClipArea(in BoxGeometry g)
+    // Masking 1 §6.5: no-clip lets a layer paint past every box. Only the canvas can show it, and a small tile repeated over a larger area
+    // would pass the tile limit before it reached the box, so the area is the canvas around the box, at most 1024 px past it.
+    private RectF MaskNoClipArea(in BoxGeometry g)
     {
         const float Reach = 1024f;
         RectF b = g.Border;
-        return new RectF(b.X - Reach, b.Y - Reach, b.Width + (2 * Reach), b.Height + (2 * Reach));
+        var area = new RectF(b.X - Reach, b.Y - Reach, b.Width + (2 * Reach), b.Height + (2 * Reach));
+        RectF seen = RectF.Intersect(area, RectF.Union(_canvasRect, b));
+        return seen.IsEmpty ? area : seen;
     }
 
     private void ClipBoxOf(BackgroundBoxKind k, int f, in ComputedValues v, in BoxGeometry g, out RectF rect, out CornerRadii radii)
