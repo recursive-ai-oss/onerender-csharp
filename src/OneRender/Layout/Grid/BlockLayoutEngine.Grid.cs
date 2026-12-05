@@ -787,9 +787,12 @@ public sealed partial class BlockLayoutEngine
         _ = pOff;
         // The parent's names, in its own line numbers, restricted to the lines this subgrid covers.
         GridNameIndex src = ParentNames(L, parent, a);
-        int itemStartInParent = off;
+        // The parent's names are numbered in its own direction; a parent that is itself turned around against the grid that owns the
+        // tracks finds this subgrid at the mirrored offset.
+        bool parentMirrored = a == 0 && pc.Sub0 && pc.Rtl != L.Ctx[pc.Owner0].Rtl;
+        int itemStartInParent = parentMirrored ? pc.Span0 - off - span : off;
         _ = pax;
-        src.CopyRange(ax.Names, itemStartInParent, itemStartInParent + span);
+        src.CopyRange(ax.Names, itemStartInParent, itemStartInParent + span, a == 0 && pc.Rtl != L.Ctx[k].Rtl);
     }
 
     private static GridNameIndex ParentNames(GridLevel L, int parent, int a) => L.AxisOf(parent, a).Names;
@@ -874,6 +877,13 @@ public sealed partial class BlockLayoutEngine
             it.Span0 = pl.Span0;
             it.Pos1 = pl.Pos1;
             it.Span1 = pl.Span1;
+            if (cx.Sub0 && cx.Rtl != L.Ctx[cx.Owner0].Rtl)
+            {
+                // Grid 2 §9: lines of a subgrid with the opposite direction run from the far edge of the span; positions are kept in
+                // the order of the tracks they share.
+                it.Pos0 = Math.Max(0, cx.Span0 - it.Pos0 - it.Span0);
+            }
+
             it.O0 = (cx.Sub0 ? cx.Off0 : 0) + it.Pos0;
             it.O1 = (cx.Sub1 ? cx.Off1 : 0) + it.Pos1;
         }
@@ -970,8 +980,10 @@ public sealed partial class BlockLayoutEngine
             cx.BpR = iv.BorderRightWidth + Pad(iv.PaddingRight, basis);
             cx.BpT = iv.BorderTopWidth + Pad(iv.PaddingTop, basis);
             cx.BpB = iv.BorderBottomWidth + Pad(iv.PaddingBottom, basis);
-            cx.S0 = cx.Rtl ? mr + cx.BpR : ml + cx.BpL;
-            cx.E0 = cx.Rtl ? ml + cx.BpL : mr + cx.BpR;
+            // Start and end here are in the order of the shared tracks, which is the direction of the grid that owns them.
+            bool ownerRtl = s0 ? L.Ctx[parent.Owner0].Rtl : cx.Rtl;
+            cx.S0 = ownerRtl ? mr + cx.BpR : ml + cx.BpL;
+            cx.E0 = ownerRtl ? ml + cx.BpL : mr + cx.BpR;
             cx.S1 = MarginPx(iv.MarginTop, basis) + cx.BpT;
             cx.E1 = MarginPx(iv.MarginBottom, basis) + cx.BpB;
             cx.PadL = iv.BorderLeftWidth + Pad(iv.PaddingLeft, basis);

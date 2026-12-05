@@ -290,7 +290,7 @@ public sealed partial class BlockLayoutEngine
 
         double ox0 = cx.Sub0 ? cx.Org0 : 0, oy1 = cx.Sub1 ? cx.Org1 : 0;
         double lx = it.X - ox0;
-        double px = cx.Rtl ? cx.CW - lx - it.W : lx;
+        double px = (cx.Sub0 ? L.Ctx[cx.Owner0].Rtl : cx.Rtl) ? cx.CW - lx - it.W : lx;
         double localX = cx.PadL + px;
         double localY = cx.PadT + (it.Y - oy1);
         RelativeOffset(in v, aw, basisH, cx.Rtl, out double relDx, out double relDy);
@@ -543,13 +543,14 @@ public sealed partial class BlockLayoutEngine
     private static void GridAreaLines(GridLevel L, int k, ref GCtx cx, Box c, out double l0, out double l1, out double t0, out double t1, out double a, out double z, out double ta, out double tz, out double w)
     {
         GridAxis ax0 = L.AxisOf(cx.Owner0, 0), ax1 = L.AxisOf(cx.Owner1, 1);
+        bool ownerRtl = cx.Sub0 ? L.Ctx[cx.Owner0].Rtl : cx.Rtl;
         // Grid 2 section 9: in a subgrid, line numbers and names are the subgrid's own; its first line is the parent grid line at Off.
-        AbsLines(c.Values.GridColumnStart, c.Values.GridColumnEnd, ax0, cx.Sub0 ? L.AxisOf(k, 0) : ax0, cx.Sub0 ? cx.Off0 : 0, cx.Sub0 ? cx.Span0 : -1, cx.Rtl ? cx.BpR : cx.BpL, cx.Rtl ? cx.BpL : cx.BpR, cx.LaneAxis < 0, out l0, out l1);
-        AbsLines(c.Values.GridRowStart, c.Values.GridRowEnd, ax1, cx.Sub1 ? L.AxisOf(k, 1) : ax1, cx.Sub1 ? cx.Off1 : 0, cx.Sub1 ? cx.Span1 : -1, cx.BpT, cx.BpB, cx.LaneAxis < 0, out t0, out t1);
+        AbsLines(c.Values.GridColumnStart, c.Values.GridColumnEnd, ax0, cx.Sub0 ? L.AxisOf(k, 0) : ax0, cx.Sub0 ? cx.Off0 : 0, cx.Sub0 ? cx.Span0 : -1, ownerRtl ? cx.BpR : cx.BpL, ownerRtl ? cx.BpL : cx.BpR, cx.LaneAxis < 0, cx.Sub0 && cx.Rtl != ownerRtl, out l0, out l1);
+        AbsLines(c.Values.GridRowStart, c.Values.GridRowEnd, ax1, cx.Sub1 ? L.AxisOf(k, 1) : ax1, cx.Sub1 ? cx.Off1 : 0, cx.Sub1 ? cx.Span1 : -1, cx.BpT, cx.BpB, cx.LaneAxis < 0, false, out t0, out t1);
         w = double.IsNaN(cx.CW) ? 0 : cx.CW;
         a = double.IsNaN(l0) ? double.NaN : l0 - (cx.Sub0 ? cx.Org0 : 0);
         z = double.IsNaN(l1) ? double.NaN : l1 - (cx.Sub0 ? cx.Org0 : 0);
-        if (cx.Rtl)
+        if (ownerRtl)
         {
             (a, z) = (double.IsNaN(z) ? double.NaN : w - z, double.IsNaN(a) ? double.NaN : w - a);
         }
@@ -578,7 +579,7 @@ public sealed partial class BlockLayoutEngine
     private static double EdgeInset(int rel, int subSpan, double insetStart, double insetEnd) =>
         subSpan < 0 ? 0 : rel == 0 ? insetStart : rel == subSpan ? -insetEnd : 0;
 
-    private static void AbsLines(GridLine start, GridLine end, GridAxis ax, GridAxis nameAx, int offset, int subSpan, double insetStart, double insetEnd, bool countSpans, out double p0, out double p1)
+    private static void AbsLines(GridLine start, GridLine end, GridAxis ax, GridAxis nameAx, int offset, int subSpan, double insetStart, double insetEnd, bool countSpans, bool mirrored, out double p0, out double p1)
     {
         p0 = p1 = double.NaN;
         int n = ax.Count;
@@ -598,9 +599,10 @@ public sealed partial class BlockLayoutEngine
 
         if (sLine || startIsSpan)
         {
-            int rel = s + nameAx.Before;
+            int own = s + nameAx.Before;
+            int rel = mirrored && own >= 0 && own <= subSpan ? subSpan - own : own;
             int idx = rel + offset;
-            if (rel >= 0 && (subSpan < 0 || rel <= subSpan) && idx >= 0 && idx <= n)
+            if (own >= 0 && (subSpan < 0 || own <= subSpan) && idx >= 0 && idx <= n)
             {
                 p0 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1]) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
             }
@@ -608,12 +610,19 @@ public sealed partial class BlockLayoutEngine
 
         if (eLine || endIsSpan)
         {
-            int rel = e + nameAx.Before;
+            int own = e + nameAx.Before;
+            int rel = mirrored && own >= 0 && own <= subSpan ? subSpan - own : own;
             int idx = rel + offset;
-            if (rel >= 0 && (subSpan < 0 || rel <= subSpan) && idx >= 0 && idx <= n)
+            if (own >= 0 && (subSpan < 0 || own <= subSpan) && idx >= 0 && idx <= n)
             {
                 p1 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1]) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
             }
+        }
+
+        if (mirrored)
+        {
+            // The box's start line sits at the far end of the shared tracks; hand them back in track order.
+            (p0, p1) = (p1, p0);
         }
     }
 

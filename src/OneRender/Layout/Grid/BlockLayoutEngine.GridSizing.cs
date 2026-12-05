@@ -981,7 +981,8 @@ public sealed partial class BlockLayoutEngine
         double areaStart = ax.Count == 0 ? 0 : ax.Start[Math.Min(s, ax.Count - 1)];
         double areaEnd = ax.Count == 0 ? 0 : ax.End[Math.Min(Math.Max(e, 1), ax.Count) - 1];
         double areaW = Math.Max(0, areaEnd - areaStart);
-        bool rtl = cx.Rtl;
+        bool rtl = cx.Sub0 ? L.Ctx[cx.Owner0].Rtl : cx.Rtl;
+        bool mirrored = cx.Sub0 && cx.Rtl != rtl;
         double mlv = MarginPx(v.MarginLeft, areaW), mrv = MarginPx(v.MarginRight, areaW);
         bool mlAuto = v.MarginLeft.IsAuto, mrAuto = v.MarginRight.IsAuto;
         double pl = Pad(v.PaddingLeft, areaW), pr = Pad(v.PaddingRight, areaW);
@@ -1112,6 +1113,12 @@ public sealed partial class BlockLayoutEngine
                 eff = AlignKind.Start;
             }
 
+            if (mirrored)
+            {
+                // Start and end are those of the subgrid, which runs against the tracks' order.
+                eff = eff switch { AlignKind.Start or AlignKind.FlexStart => AlignKind.End, AlignKind.End or AlignKind.FlexEnd => AlignKind.Start, _ => eff };
+            }
+
             switch (eff)
             {
                 case AlignKind.End:
@@ -1170,7 +1177,7 @@ public sealed partial class BlockLayoutEngine
             child.CW = Math.Max(0, borderW - child.BpL - child.BpR);
             if (child.Sub0)
             {
-                child.Org0 = it.X + (child.Rtl ? child.BpR : child.BpL);
+                child.Org0 = it.X + (L.Ctx[child.Owner0].Rtl ? child.BpR : child.BpL);
             }
         }
     }
