@@ -1,3 +1,4 @@
+using OneRender.Text;
 using OneRender.Style;
 using OneRender.Tree;
 
@@ -487,6 +488,16 @@ public sealed partial class BlockLayoutEngine
         }
 
         double borderW = Math.Max(0, fw) + ph;
+        if (InlineWorker.CentralBaseline(in v) && !_measuredRootEmpty && v.OwnFrame != FlowFrame.VerticalLr)
+        {
+            // A vertical-rl box with mixed or upright text sits on its central baseline, but the grid's context is horizontal, so the
+            // boxes align on the alphabetic one: it lies half the difference of ascent and descent beyond the middle of the line, away
+            // from the block start (CSS Inline 3 §3.2, Box Alignment 3 §9.2). A vertical-lr box keeps its central baseline: the
+            // grid-self-baseline-changes-grid-area-size tests only line up that way.
+            FontMetricsInfo fm = _fonts.GetMetrics(in v);
+            bl += (Math.Round(fm.Ascent, MidpointRounding.AwayFromZero) - Math.Round(fm.Descent, MidpointRounding.AwayFromZero)) / 2;
+        }
+
         double fromLeft = v.OwnFrame == FlowFrame.VerticalLr ? bl : borderW - bl;
         double fromStart = rtl ? borderW - fromLeft : fromLeft;
         return it.JL ? mEnd + borderW - fromStart : mStart + fromStart;
