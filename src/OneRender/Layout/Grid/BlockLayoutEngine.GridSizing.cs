@@ -953,10 +953,23 @@ public sealed partial class BlockLayoutEngine
         return true;
     }
 
+    // Whether replaced content has a preferred aspect ratio of its own. The 300 by 150 it falls back to when it has no size is a default
+    // size, not a ratio (HTML §15.4; Sizing 4 §5.1).
+    private static bool HasRatio(Box b, in ComputedValues v)
+    {
+        StyledNode n = b.Node;
+        if (v.AspectRatio > 0 || n.NaturalRatio > 0)
+        {
+            return true;
+        }
+
+        return !n.NaturalIsDefault && n.NaturalWidth > 0 && n.NaturalHeight > 0 && double.IsFinite(n.NaturalWidth) && double.IsFinite(n.NaturalHeight);
+    }
+
     private static double NaturalRatioOf(Box b, in ComputedValues v)
     {
         ReplacedContentSize(b, in v, double.NaN, double.NaN, 0, 0, double.NaN, out double w, out double h);
-        return h > 0 && double.IsFinite(w) && w > 0 && !(b.Node.NaturalIsDefault && v.AspectRatio <= 0) ? w / h : 0;
+        return h > 0 && double.IsFinite(w) && w > 0 && HasRatio(b, in v) ? w / h : 0;
     }
 
     // The length of the rows an item stretches across once the rows have been sized (Grid 2 §12.1 step 3 re-resolves the columns with it).
@@ -1358,7 +1371,7 @@ public sealed partial class BlockLayoutEngine
             double rowBasis = (v.Height.Kind == LengthKind.Percent || v.MaxHeight.Kind == LengthKind.Percent || v.MinHeight.Kind == LengthKind.Percent) && b.Index < _gridRowLength.Length ? _gridRowLength[b.Index] : double.NaN;
             ReplacedContentSize(b, in v, areaW, rowBasis, ph, v.BorderTopWidth + v.BorderBottomWidth, availContent, out double rw, out double rh);
             // HTML 15.4: the 300 by 150 default of a replaced box with no size or ratio of its own is not an aspect ratio.
-            bool hasRatio = rh > 0 && double.IsFinite(rw) && !(b.Node.NaturalIsDefault && v.AspectRatio <= 0);
+            bool hasRatio = rh > 0 && double.IsFinite(rw) && HasRatio(b, in v);
             it.NatRatio = hasRatio && v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Auto ? rw / rh : 0;
             if (stretch && j == AlignKind.Stretch)
             {
