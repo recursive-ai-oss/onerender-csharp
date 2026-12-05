@@ -570,7 +570,8 @@ public sealed partial class HtmlFrontEnd
         {
             if ((StyledNodeKind)_tree.KindOf(c) == StyledNodeKind.Text)
             {
-                _tree.SetText(c, text);
+                // The public overload records the change, so layout runs again for the new label (the one by index is for building).
+                _tree.SetText(_tree.Make(c), text);
                 return;
             }
         }

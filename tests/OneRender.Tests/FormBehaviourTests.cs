@@ -6,6 +6,7 @@ using OneRender.Style;
 using OneRender.TestSupport;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 
 namespace OneRender.Tests;
@@ -202,5 +203,85 @@ public class FormBehaviourTests
         Assert.Equal(80, p.Layout.GetBoundingClientRect(Ix.Id(p, "c")).Width, 0.5);
         Assert.Equal(185, p.Layout.GetBoundingClientRect(Ix.Id(p, "d")).Width, 0.5);
         Assert.Equal(185, p.Layout.GetBoundingClientRect(Ix.Id(p, "e")).Width, 0.5);
+    }
+
+    private static string GlyphText(DisplayList list)
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < list.Count; i++)
+        {
+            DisplayItem it = list[i];
+            if (it.Kind == ItemKind.GlyphRun)
+            {
+                sb.Append(it.GlyphRun.Text).Append(':').Append(string.Join(",", it.GlyphRun.GlyphIds.ToArray())).Append('@').Append(it.GlyphRun.OriginX).Append(',').Append(it.GlyphRun.OriginY).Append('|');
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    [Fact]
+    public void ChangingTheSelectedIndexRepaintsTheDropDownLabel()
+    {
+        // HTML §15.5.x: a drop-down shows its selected option's text; a script's selectedIndex change must reach the retained list.
+        InteractivePage p = Page("<select id=s><option>Reader<option>Writer</select>");
+        var painter = new Painter();
+        var retained = new RetainedDisplayList();
+        var options = new PaintOptions(600, 400) { Scroll = p.Page.Scroll };
+        p.Repaint(painter, retained, in options);
+        string textBefore = GlyphText(retained.Current);
+        Assert.Contains("Reader", textBefore);
+        RgbaImage before = DisplayListRasterizer.Render(retained.Current, 600, 400);
+        retained.ClearDamage();
+        p.SetSelectedIndex(Ix.Id(p, "s"), 1);
+        p.Repaint(painter, retained, in options);
+        // The damage names the label, so a host that redraws only damage sees the new text.
+        Assert.False(retained.Damage.IsEmpty);
+        Layout.Rect box = p.Layout.GetBoundingClientRect(Ix.Id(p, "s"));
+        Assert.True(retained.Damage.Bounds.X < box.X + 20 && retained.Damage.Bounds.Y < box.Y + box.Height);
+        DisplayList fullAfter = new();
+        p.Page.Paint(fullAfter);
+        Assert.Equal(DisplayListRasterizer.Render(fullAfter, 600, 400).Pixels, DisplayListRasterizer.Render(retained.Current, 600, 400).Pixels);
+        Assert.True(!before.Pixels.AsSpan().SequenceEqual(DisplayListRasterizer.Render(fullAfter, 600, 400).Pixels), textBefore + " => " + GlyphText(fullAfter));
+        string after = GlyphText(retained.Current);
+        Assert.Contains("Writer", after);
+        Assert.DoesNotContain("Reader", after);
+        DisplayList full = new();
+        p.Page.Paint(full);
+        Assert.Equal(GlyphText(full), after);
+    }
+
+    [Fact]
+    public void ChangingTheSelectedIndexOfALiveSelectRepaintsTheDropDownLabel()
+    {
+        MutableDocument md = MutableDocument.Parse("<!DOCTYPE html><html><body style='margin:0'><select id=s><option>Reader<option>Writer</select></body></html>");
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 200 });
+        MutableNode sel = default;
+        var stack = new Stack<MutableNode>();
+        stack.Push(md.Root);
+        while (stack.Count > 0)
+        {
+            MutableNode n = stack.Pop();
+            if (n.Kind == NodeKind.Element && n.GetAttribute("id") == "s")
+            {
+                sel = n;
+                break;
+            }
+
+            for (MutableNode c = n.LastChild; !c.IsNull; c = c.PreviousSibling)
+            {
+                stack.Push(c);
+            }
+        }
+
+        var painter = new Painter();
+        var retained = new RetainedDisplayList();
+        var options = new PaintOptions(300, 200) { Scroll = p.Page.Scroll };
+        p.Repaint(painter, retained, in options);
+        Assert.Contains("Reader", GlyphText(retained.Current));
+        p.SetSelectedIndex(p.NodeOf(sel), 1);
+        p.Repaint(painter, retained, in options);
+        Assert.Contains("Writer", GlyphText(retained.Current));
+        Assert.DoesNotContain("Reader", GlyphText(retained.Current));
     }
 }
