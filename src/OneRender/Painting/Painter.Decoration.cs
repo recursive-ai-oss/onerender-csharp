@@ -495,6 +495,12 @@ public sealed partial class Painter
                 AvoidBleed(colorClip, f, in v, in g, ref cr, in crad);
             }
             PaintColor c = ToColor(v.BackgroundColor, cur);
+            bool ring = colorClip == BackgroundBoxKind.BorderArea && _scopes < MaxScopes;
+            if (ring)
+            {
+                PushBorderRingClip(Id2(f, 4, 0x7fff), in g);
+            }
+
             if (!cr.IsEmpty)
             {
                 if (PaintTableLayerColor(f, in v, in crad, c, cr))
@@ -509,6 +515,12 @@ public sealed partial class Painter
                 {
                     _list.FillRoundedRect(Id(f, 0), cr, crad, c);
                 }
+            }
+
+            if (ring)
+            {
+                _list.PopClip();
+                _scopes--;
             }
         }
 
@@ -752,6 +764,20 @@ public sealed partial class Painter
         _cellClip = RectF.Empty;
     }
 
+    // Backgrounds 4 §3.7: an even-odd clip of the border edge and the padding edge leaves the ring the borders occupy.
+    private void PushBorderRingClip(ItemId id, in BoxGeometry g)
+    {
+        _scratchPath.Clear();
+        OffsetMotion.AddRoundRect(_scratchPath, g.Border.X, g.Border.Y, g.Border.Right, g.Border.Bottom, in g.BorderRadii);
+        if (!g.Padding.IsEmpty)
+        {
+            OffsetMotion.AddRoundRect(_scratchPath, g.Padding.X, g.Padding.Y, g.Padding.Right, g.Padding.Bottom, in g.PaddingRadii);
+        }
+
+        _list.PushClipPath(id, _scratchPath, FillRule.EvenOdd);
+        _scopes++;
+    }
+
     private void PaintLayer(int f, int i, in ComputedValues v, in BoxGeometry g, ImageSpec image, PaintColor cur, bool canvas, in RectF canvasRect)
     {
         BackgroundSpec bg = v.Background;
@@ -761,10 +787,12 @@ public sealed partial class Painter
         (BackgroundRepeatKind rx, BackgroundRepeatKind ry) = bg.Repeats[i % bg.Repeats.Length];
         PositionSpec pos = new(bg.PositionsX[i % bg.PositionsX.Length], bg.PositionsY[i % bg.PositionsY.Length]);
         BackgroundSizeSpec size = bg.Sizes[i % bg.Sizes.Length];
-        if (clipKind == BackgroundBoxKind.BorderArea)
+        // Backgrounds 4 §3.7 `border-area`: the layer shows where the border is, the border box without the padding box. The painting area
+        // is the border box, and an even-odd clip of both edges cuts the padding box out. On the canvas the root has no border to clip to.
+        bool ringClip = clipKind == BackgroundBoxKind.BorderArea && !canvas;
+        if (ringClip)
         {
-            Diagnostics.Add(DiagnosticKind.Unsupported, "background-clip: border-area is not painted");
-            return;
+            clipKind = BackgroundBoxKind.BorderBox;
         }
 
         // Backgrounds 4 §3.8 `text`: the layer shows only where the element's text (and its descendants' text) is drawn; the area is the border box.
@@ -936,7 +964,12 @@ public sealed partial class Painter
             }
         }
 
-        if (roundedClip)
+        if (ringClip)
+        {
+            PushBorderRingClip(Id2(f, 4, i), in g);
+            pushedClip = true;
+        }
+        else if (roundedClip)
         {
             _list.PushClipRoundedRect(Id2(f, 4, i), clipRect, clipRadii);
             _scopes++;

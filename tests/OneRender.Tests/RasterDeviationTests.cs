@@ -88,4 +88,16 @@ public class RasterDeviationTests
         AssertColor(img, 5, 5, "0,255,0");
         AssertColor(img, 45, 45, "0,255,0");
     }
+
+    [Fact]
+    public void BorderAreaClipShowsTheLayersOnlyUnderTheBorder()
+    {
+        // Backgrounds 4 section 3.7: border-area is the border box without the padding box, for the colour and for image layers.
+        RgbaImage img = Render(
+            "<div style='box-sizing:border-box;width:100px;height:100px;border:20px solid transparent;background-clip:border-area;"
+            + "background-color:red;background-image:linear-gradient(lime,lime)'></div>");
+        AssertColor(img, 10, 50, "0,255,0");
+        AssertColor(img, 50, 50, "255,255,255");
+        AssertColor(img, 50, 90, "0,255,0");
+    }
 }
