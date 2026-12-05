@@ -44,6 +44,11 @@ internal sealed partial class StyleComputer
 
     private bool Apply(PropertyId id, ComponentValueList v)
     {
+        if (TryApplyAnchorLength(id, v, out bool anchorValid))
+        {
+            return anchorValid;
+        }
+
         switch (id)
         {
             case PropertyId.FontSize: return ParseFontSize(v);

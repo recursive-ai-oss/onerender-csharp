@@ -538,4 +538,19 @@ public class PaintPixelTests
             140, 130);
         Golden.Check("paint2-text", img);
     }
+
+    [Fact]
+    public void AGradientInterpolatesInTheSpaceItNames()
+    {
+        // CSS Images 4 §3.5 and CSS Color 4 §12.4: hsl from red (0deg) to blue (240deg) the longer way goes through lime at the midpoint;
+        // the shorter way goes through magenta (300deg); without a space the colors mix in sRGB.
+        RgbaImage longer = Render("<div style='width:64px;height:8px;background:linear-gradient(to right in hsl longer hue, red, blue)'></div>");
+        Near(Lime, longer, 32, 4, 20);
+        RgbaImage shorter = Render("<div style='width:64px;height:8px;background:linear-gradient(to right in hsl, red, blue)'></div>");
+        Near((255, 0, 255), shorter, 32, 4, 12);
+        RgbaImage plain = Render("<div style='width:64px;height:8px;background:linear-gradient(to right, red, blue)'></div>");
+        Near((128, 0, 128), plain, 32, 4, 6);
+        RgbaImage lch = Render("<div style='width:64px;height:8px;background:linear-gradient(to right in lch longer hue, red, blue)'></div>");
+        Assert.NotEqual(Px(plain, 32, 4), Px(lch, 32, 4));
+    }
 }

@@ -124,6 +124,10 @@ public sealed partial class BlockLayoutEngine
         public bool GEnd;
         public bool LastB;
 
+        // Row-axis baseline sharing: 1 when the item's group is aligned at the start of its track, 2 at the end, 0 for none (Box Alignment 3 §9.3).
+        public byte BEdge;
+        public bool Opp;
+
         // A replaced item's natural width-to-height ratio (0 for none), kept to derive its width from a stretched height.
         public double NatRatio;
         public double Shim;
@@ -171,6 +175,7 @@ public sealed partial class BlockLayoutEngine
         public int[] Group = new int[16];
         public double[] GroupBase = new double[16];
         public double[] GroupBaseLast = new double[16];
+        public double[] GroupRow = new double[16];
         public int ColLeaves;
         public bool[] Used = new bool[16];
 
@@ -321,6 +326,42 @@ public sealed partial class BlockLayoutEngine
             _gridDepth--;
             _lanesFit = outerFit;
         }
+    }
+
+    /// <summary>
+    /// CSS Grid 2 §12 with CSS Containment 2 §3.1: a grid with size containment has no item contributions, so an axis is as large as its
+    /// fixed-length tracks and gaps; keyword, flexible and percentage tracks count as zero. NaN when the box is not such a grid
+    /// or its template repeats to fill the room.
+    /// </summary>
+    private static double ContainedGridExtent(Box b, bool columns)
+    {
+        ref readonly ComputedValues v = ref b.Values;
+        if (b.Context != FormattingContext.Grid || (v.IsGridLanes && LanesGridAxis(in v) != (columns ? 0 : 1)))
+        {
+            // Grid Lanes 1: only the axis the lanes' tracks are written for is sized by them; the other one is stacked items.
+            return double.NaN;
+        }
+
+        GridTrackList list = columns ? v.GridTemplateColumns : v.GridTemplateRows;
+        if (list.IsSubgrid || list.HasAutoRepeat)
+        {
+            return double.NaN;
+        }
+
+        double sum = 0;
+        int n = 0;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            foreach (GridTrackSize t in pass == 0 ? list.Head : list.Tail)
+            {
+                double size = t.Max.Kind == GridBreadthKind.Length && t.Max.Length.Kind == LengthKind.Px ? t.Max.Length.Value
+                    : t.Min.Kind == GridBreadthKind.Length && t.Min.Length.Kind == LengthKind.Px ? t.Min.Length.Value : 0;
+                sum += Math.Max(0, size);
+                n++;
+            }
+        }
+
+        return n == 0 ? double.NaN : sum + ResolveGap(columns ? v.ColumnGap : v.RowGap, double.NaN) * (n - 1);
     }
 
     private static double ResolveGap(Length g, double basis)
@@ -912,7 +953,7 @@ public sealed partial class BlockLayoutEngine
 
     // Grid 2 §9: a grid item that establishes an independent formatting context (layout or paint containment; size containment does not) cannot
     // share its parent's tracks, so its `subgrid` computes to `none`.
-    private static bool IndependentContext(in ComputedValues v) => v.HasLayoutOrPaintContainment;
+    private static bool IndependentContext(in ComputedValues v) => v.HasLayoutOrPaintContainment || v.IsQueryContainer;
 
     private static void AutoSubgridSpan(ref GridLine start, ref GridLine end, GridTrackList list)
     {

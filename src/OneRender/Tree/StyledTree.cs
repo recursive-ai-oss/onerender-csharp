@@ -117,6 +117,9 @@ public sealed partial class StyledTree : IStyleHolder
     /// <summary>The host's resource resolver, used for the natural size of replaced content. Null means no sizes are known.</summary>
     public IResourceResolver? Resolver { get; set; }
 
+    /// <summary>The <c>@position-try</c> rules of the document, or null when it has none.</summary>
+    internal PositionTryRules? PositionTryRules { get; set; }
+
     /// <summary>The OneHtml document the tree was built from, or null for a builder tree.</summary>
     public Document? SourceDocument => _document;
 
@@ -781,6 +784,9 @@ public sealed partial class StyledTree : IStyleHolder
         _firstLine[i] = style.Index;
         HasSplitText = true;
     }
+
+    /// <summary>The counter styles the document's own <c>@counter-style</c> rules define, which the painter uses for a list marker whose type an animation changed; null when there are none.</summary>
+    internal CounterStyles.UserSet? AuthorCounterStyles { get; set; }
 
     /// <summary>True when a text node was split into pseudo-element parts while building (::first-letter), so edits to that text go through a full rebuild.</summary>
     internal bool HasSplitText { get; set; }

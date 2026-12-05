@@ -121,6 +121,42 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         return true;
     }
 
+    private readonly Dictionary<int, byte[]> _alpha = [];
+
+    /// <inheritdoc/>
+    public bool TryGetImageAlpha(ReadOnlySpan<char> address, out int width, out int height, out ReadOnlyMemory<byte> alpha)
+    {
+        width = height = 0;
+        alpha = default;
+        if (address.IsEmpty || !TryGetImage(address.ToString(), out ImageInfo info))
+        {
+            return false;
+        }
+
+        RgbaImage? image = Resolve(info.Handle);
+        if (image is null || (long)image.Width * image.Height > 16_000_000)
+        {
+            return false;
+        }
+
+        if (!_alpha.TryGetValue(info.Handle.Value, out byte[]? plane))
+        {
+            plane = new byte[image.Width * image.Height];
+            byte[] px = image.Pixels;
+            for (int i = 0; i < plane.Length; i++)
+            {
+                plane[i] = px[(i * 4) + 3];
+            }
+
+            _alpha[info.Handle.Value] = plane;
+        }
+
+        width = image.Width;
+        height = image.Height;
+        alpha = plane;
+        return true;
+    }
+
     /// <summary>Answers the engine's request for the source of a nested HTML document from the host's lookup; images and vector images are not documents.</summary>
     /// <param name="address">The absolute address.</param>
     /// <param name="html">The document source, decoded as UTF-8 (a byte order mark is dropped).</param>

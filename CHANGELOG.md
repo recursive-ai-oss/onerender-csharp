@@ -4,11 +4,24 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- Constraint validation on `InteractivePage` (HTML §4.10.20.3): `GetValidity(Node)` returns a `ValidityState` with every flag (`ValueMissing`, `TypeMismatch`, `PatternMismatch`, `TooLong`, `TooShort`, `RangeUnderflow`, `RangeOverflow`, `StepMismatch`, `BadInput`, `CustomError`, `Valid`); `CheckValidity(Node)` checks a control, form or fieldset and fires a non-bubbling, cancelable `invalid` event at each invalid control; `SetCustomValidity` and `GetCustomValidity` hold the custom message.
+- CSS Anchor Positioning 1 for absolutely positioned boxes: `anchor-name`, `anchor-scope`, `position-anchor`, `anchor-size()` in sizes and margins, `position-area`, `anchor-center`, `position-try-fallbacks` with `@position-try` and the `position-try` shorthand, `position-try-order` and `position-visibility`. Insets written with `anchor()` need OneHtml to accept them at parse time. See `docs/anchor-positioning.md`.
+
 ### Changed
 
 - Pins OneHtml and OneHtml.Accessibility 1.8.0. `::details-content` author styling is served through `PseudoElementKind.DetailsContent`; registered `light-dark()` colours resolve correctly, `color-scheme: normal` means light and a dark scheme applies the dark system palette; popover contents follow their invoker in sequential focus order; form controls take the current Chrome user-agent style (font, borders, padding, background and cursor), and `textarea`, `meter` and `progress` are `inline-block`.
 
+### Added
+
+- `InteractivePage.IsComposingIn(Node)` tells whether an IME composition is in progress in a given field.
+
 ### Fixed
+
+- `@font-face` rules of a mutable document's `adoptedStyleSheets` (document level) are in the page's font faces when the page is made, and follow later changes of the adopted list; the style sheets a document adopts also style the page from the start.
+- `Touch.Identifier` counts contacts from 0 within a touch sequence and starts again once all have lifted, as Chrome does, instead of echoing pointer ids (`PointerEvent.pointerId` is unchanged); `Touch.RotationAngle` follows the input's twist.
+- IME documentation says the field's value includes the preedit during a composition, which is what `GetValue` returns.
 
 - Enter in a single-line field fires `beforeinput` (`insertLineBreak`) first, then `change`, then the implicit submission; a canceled `beforeinput` stops both (the order was `change` first).
 - `@counter-style` rules (through OneHtml 1.8.0-preview.5) define counter styles for `list-style-type`, `counter()` and `counters()`: `system` (including `extends`, with cycles and unknown bases falling back to `decimal`), `symbols`, `additive-symbols`, `negative`, `prefix`, `suffix`, `range` lists, `pad` and `fallback`; a rule may redefine a predefined style (found under every ASCII spelling of its name), `symbols()` is a valid `list-style-type`, padding goes inside the negative sign, and the disclosure styles follow `direction` and `writing-mode`. A table cell whose child has a percentage height keeps its specified height. `getComputedStyle()` reads `content: attr(name)` back as the attribute's value as a string, and `content: "x" / "alt"` keeps its alternative text.
@@ -26,6 +39,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `InteractivePage.ElementFromPoint` retargets shadow content and slotted text to the shadow host (CSSOM View, `elementFromPoint`); a floated or absolutely positioned `legend` is not the fieldset's rendered legend (HTML §15.5.14).
 
 - `shadowRoot.elementFromPoint` (CSSOM View 1 section 6.1): `InteractivePage.ElementFromPoint(x, y, root)` and `MutableElementFromPoint(x, y, root)` retarget the hit against the root the query is made on, so a shadow root's query reports the node inside it where the document's reports the host. The two-argument forms still answer for the document.
+- A range input computes the field colour as its background and `#9d968e` as its colour (and border colour) under both schemes, as Chrome does.
 - A disabled drop-down's chevron is grey at 70% opacity, the chevron sits on a whole pixel row with 45-degree arms, `getComputedStyle` reports `caret-color: auto` as the text colour (CSS UI 4 section 5.2), and `color-scheme` is written with `only` last (`light only`).
 
 - `StyleDeclaration.SetPx` writes the plain number for properties that take one (`flex-grow`, `flex-shrink`, `opacity`, `z-index`, `order`, `column-count`, `orphans`, `widows`) instead of `1px`, which those properties ignore; a built range's track now grows and its thumb travels with the value.

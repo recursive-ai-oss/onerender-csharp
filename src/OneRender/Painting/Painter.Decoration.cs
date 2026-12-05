@@ -189,6 +189,12 @@ public sealed partial class Painter
 
         // CSS UI 4 §6.1: a form control keeps its native look while appearance is auto and its border and background are the defaults.
         NativeLook look = v.Control != ControlKind.None && v.NativeWidget && !sliced ? LookOf(in v, g.BorderRadii.IsZero) : NativeLook.None;
+        if (v.Control is ControlKind.Progress or ControlKind.Meter && !v.NativeWidget && !sliced)
+        {
+            // With appearance: none a bar still shows its value part (HTML rendering, progress and meter): a plain track and fill.
+            look = NativeLook.Overlay;
+        }
+
         if (look == NativeLook.Replace)
         {
             PaintNativeFrame(f, in v, in g);
@@ -1338,7 +1344,7 @@ public sealed partial class Painter
     }
 
     // Images 3 §3.2.1: the ending shape's radii. (cx, cy) is the center relative to the box; the box is bw by bh.
-    private static void RadialRadii(GradientSpec g, double cx, double cy, double bw, double bh, out double rx, out double ry)
+    internal static void RadialRadii(GradientSpec g, double cx, double cy, double bw, double bh, out double rx, out double ry)
     {
         double left = Math.Abs(cx), right = Math.Abs(bw - cx), top = Math.Abs(cy), bottom = Math.Abs(bh - cy);
         double nearX = Math.Min(left, right), farX = Math.Max(left, right), nearY = Math.Min(top, bottom), farY = Math.Max(top, bottom);
@@ -1531,39 +1537,59 @@ public sealed partial class Painter
             i = j;
         }
 
-        // Pass 2: write stops, expanding hints into intermediate stops (the midpoint color sits at the hint).
+        // Pass 2: write stops, expanding hints into intermediate stops (the midpoint color sits at the hint). A gradient that interpolates in
+        // another color space gets intermediate stops in every gap, each mixed in that space (CSS Images 4 §3.5).
+        byte space = g.InterpolationSpace;
+        if (space == (byte)RecursiveAI.OneHtml.Css.ColorSpace.Srgb + 1)
+        {
+            space = 0;
+        }
+
+        ColorValue curValue = new(cur.R, cur.G, cur.B, cur.A);
+        int steps = space == 0 || m < 2 ? 0 : Math.Clamp((DisplayListLimits.MaxStopsPerGradient / m) - 2, 0, 256);
         int outN = 0;
         for (int i = 0; i < m; i++)
         {
             PaintColor c = ToColor(_stopColor[i], cur);
             Put(ref outN, (float)pos[i], c);
-            if (i + 1 < m && !double.IsNaN(_hintOf[i]))
+            if (i + 1 < m)
             {
-                double a = pos[i], b = pos[i + 1], h = Math.Clamp(_hintOf[i], a, b);
+                double a = pos[i], b = pos[i + 1];
                 PaintColor c2 = ToColor(_stopColor[i + 1], cur);
-                double t = b > a ? (h - a) / (b - a) : 0.5;
-                if (b <= a)
+                bool hinted = !double.IsNaN(_hintOf[i]);
+                if (b <= a || (!hinted && steps == 0))
                 {
                     continue;
                 }
 
-                if (t <= 0.0001)
+                double h = hinted ? Math.Clamp(_hintOf[i], a, b) : (a + b) / 2;
+                double t = (h - a) / (b - a);
+                if (hinted && t <= 0.0001)
                 {
                     Put(ref outN, (float)a, c2);
                 }
-                else if (t >= 0.9999)
+                else if (hinted && t >= 0.9999)
                 {
                     Put(ref outN, (float)b, c);
                 }
                 else
                 {
-                    double exponent = Math.Log(0.5) / Math.Log(t);
-                    const int Steps = 12;
-                    for (int k = 1; k <= Steps; k++)
+                    double exponent = hinted ? Math.Log(0.5) / Math.Log(t) : 1;
+                    // In another color space the gap gets a stop at the centre of every pixel it covers along the line (a conic gradient, with
+                    // no length here, gets evenly spaced ones), so each pixel of an axis-aligned gradient reads the exact interpolated color
+                    // however the gap is split; sampling anywhere else leaves kinks of the hue curves (hsl yellow, cyan) off by a few levels.
+                    double pa = a * lineLen, pb = b * lineLen;
+                    bool atCentres = space != 0 && !conic && lineLen > 0 && pb - pa < steps;
+                    int first = atCentres ? (int)Math.Ceiling(pa - 0.5 + 1e-9) : 1;
+                    int last = atCentres ? (int)Math.Floor(pb - 0.5 - 1e-9) : space == 0 ? 12 : Math.Min(steps, 96);
+                    for (int k = first; k <= last; k++)
                     {
-                        double u = (double)k / (Steps + 1);
-                        double w = Math.Pow(u, exponent);
-                        Put(ref outN, (float)(a + ((b - a) * u)), Mix(c, c2, (float)w));
+                        double u = atCentres ? ((k + 0.5) - pa) / (pb - pa) : (double)k / (last + 1);
+                        float w = (float)Math.Pow(u, exponent);
+                        PaintColor mixed = space == 0
+                            ? Mix(c, c2, w)
+                            : GradientInterpolation.Mix(_stopColor[i].Resolve(curValue), _stopColor[i + 1].Resolve(curValue), space, g.HueMethod, w);
+                        Put(ref outN, (float)(a + ((b - a) * u)), mixed);
                     }
                 }
             }

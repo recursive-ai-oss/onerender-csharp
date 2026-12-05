@@ -674,7 +674,16 @@ public sealed partial class BlockLayoutEngine
             // CSS Containment 2 §3.1 and CSS Sizing 4 §6: a box with size containment sizes as if it had no content; its width is
             // contain-intrinsic-width, or 0 for none.
             double cw = b.Values.ContainIntrinsicWidth;
-            _minContent[b.Index] = _maxContent[b.Index] = double.IsNaN(cw) ? 0 : cw;
+            double cmin = double.IsNaN(cw) ? 0 : cw, cmax = cmin;
+            // A multi-column container with no content still has its columns and gaps (Multicol 1 §3).
+            MulticolIntrinsic(b, ref cmin, ref cmax);
+            if (b.Values.Frame == FlowFrame.HorizontalTb && double.IsNaN(cw) && ContainedGridExtent(b, columns: true) is var gw && !double.IsNaN(gw))
+            {
+                cmin = cmax = gw;
+            }
+
+            _minContent[b.Index] = cmin;
+            _maxContent[b.Index] = cmax;
             return;
         }
 
