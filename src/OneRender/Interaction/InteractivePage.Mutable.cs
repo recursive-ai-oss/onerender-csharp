@@ -729,6 +729,8 @@ public sealed partial class InteractivePage
         _lastDownNode = Re(_lastDownNode);
         _dragRange = Re(_dragRange);
         RemapPointers(Re);
+        RemapPendingScroll(Re);
+        _labelFocus = Re(_labelFocus);
         for (int i = 0; i < _downTarget.Length; i++)
         {
             _downTarget[i] = Re(_downTarget[i]);
