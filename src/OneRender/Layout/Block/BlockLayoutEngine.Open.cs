@@ -790,7 +790,7 @@ public sealed partial class BlockLayoutEngine
             int clampFrame = ClampFrameOf(ni);
             if (clampFrame >= 0)
             {
-                req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = _frames[clampFrame].ClampAuto || InFlowFollows(c, _frames[clampFrame].Box), ClampAtNextLine = _frames[clampFrame].ClampAuto };
+                req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = InFlowFollows(c, _frames[clampFrame].Box, _frames[clampFrame].ClampAuto), ClampAtNextLine = _frames[clampFrame].ClampAuto };
             }
 
             // CSS2 §10.5: the percentage height of an inline-block resolves against the height of the block container it sits in.

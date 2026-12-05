@@ -187,7 +187,7 @@ public sealed partial class BlockLayoutEngine
     }
 
     // Whether an in-flow box follows <paramref name="c"/> inside the clamp container: a clamp opportunity sits between c's last line and it.
-    private static bool InFlowFollows(Box c, int clampBox)
+    private static bool InFlowFollows(Box c, int clampBox, bool needLines = false)
     {
         Box cur = c;
         for (int steps = 0; !cur.IsNull && cur.Index != clampBox && steps < 4096; steps++)
@@ -196,7 +196,9 @@ public sealed partial class BlockLayoutEngine
             {
                 if (s.Kind is BoxKind.Container or BoxKind.Replaced && (s.Flags & BoxTraits.OutOfFlow) == 0)
                 {
-                    return true;
+                    // With max-lines: auto the clamp point is before the next block that has lines; an empty in-flow block between the
+                    // last line and the clamp point means the ellipsis does not apply (section 4.2).
+                    return !needLines || BlockHasLines(s);
                 }
             }
 
