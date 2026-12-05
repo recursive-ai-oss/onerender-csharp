@@ -395,6 +395,7 @@ public sealed partial class LayoutQueries
     private double ClientExtent(Fragment f, bool horizontal)
     {
         double extent = horizontal ? f.BorderBox.Width - f.Border.Horizontal : f.BorderBox.Height - f.Border.Vertical;
+        extent -= ClipInset(f, !horizontal, trailing: false) + ClipInset(f, !horizontal, trailing: true);
         Box box = f.Box;
         if (ScrollbarBits.Applies(in box.Values))
         {
@@ -405,13 +406,33 @@ public sealed partial class LayoutQueries
         return Math.Max(0, extent);
     }
 
+    // CSSOM View §6 (client*): a single-line text field clips its text at the content box in the inline axis, so the inline padding is
+    // outside what client* reports: it moves clientLeft/clientTop in and narrows clientWidth/clientHeight. The block axis keeps the padding box.
+    private static double ClipInset(Fragment f, bool vertical, bool trailing)
+    {
+        Box box = f.Box;
+        if (box.Values.Control is not (Forms.ControlKind.TextField or Forms.ControlKind.Password))
+        {
+            return 0;
+        }
+
+        bool verticalMode = box.Values.WritingMode is not WritingModeKind.HorizontalTb;
+        if (verticalMode != vertical)
+        {
+            return 0;
+        }
+
+        Insets p = f.Padding;
+        return vertical ? (trailing ? p.Bottom : p.Top) : (trailing ? p.Right : p.Left);
+    }
+
     /// <summary><c>clientTop</c>: the top border width, rounded; 0 for inline boxes and elements without a box.</summary>
     /// <param name="element">The element.</param>
-    public int ClientTop(Node element) => HasClientBox(StyledOf(element), out Fragment f) ? Round(f.Border.Top) : 0;
+    public int ClientTop(Node element) => HasClientBox(StyledOf(element), out Fragment f) ? Round(f.Border.Top + ClipInset(f, vertical: true, trailing: false)) : 0;
 
     /// <summary><c>clientLeft</c>: the left border width, rounded.</summary>
     /// <param name="element">The element.</param>
-    public int ClientLeft(Node element) => HasClientBox(StyledOf(element), out Fragment f) ? Round(f.Border.Left) : 0;
+    public int ClientLeft(Node element) => HasClientBox(StyledOf(element), out Fragment f) ? Round(f.Border.Left + ClipInset(f, vertical: false, trailing: false)) : 0;
 
     /// <summary>
     /// <c>clientWidth</c>: the width of the padding box (no scroll bars are drawn), rounded; the viewport width for the root element
