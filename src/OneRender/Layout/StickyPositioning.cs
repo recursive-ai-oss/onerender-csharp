@@ -63,7 +63,19 @@ public static class StickyPositioning
             }
         }
 
-        // The margin box stays inside the containing block (the "position box" of §3.4).
+        // The margin box stays inside the containing block (the "position box" of §3.4). A box that already overflows the containing block
+        // (a fixed-height scroller whose content runs past its content box) is not held to an edge it is past: the edge it overflows is
+        // taken as the box's own, so it can follow the scrollport back toward the block but not leave it by the other side.
+        if (end + marginEnd > cbEnd)
+        {
+            cbEnd = end + marginEnd;
+        }
+
+        if (start - marginStart < cbStart)
+        {
+            cbStart = start - marginStart;
+        }
+
         double lo = cbStart - (start - marginStart);
         double hi = cbEnd - (end + marginEnd);
         return Math.Min(Math.Max(d, lo), hi);

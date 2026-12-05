@@ -405,9 +405,10 @@ public sealed partial class InteractivePage
 
         _flushing = true;
         OneRender.Text.IFontResourceResolver? savedResolver = EnterFontScope();
+        InputOutcome result;
         try
         {
-            return FlushMutationCore(ct);
+            result = FlushMutationCore(ct);
         }
         finally
         {
@@ -415,6 +416,9 @@ public sealed partial class InteractivePage
             ExitFontScope(savedResolver);
             NoteFontFaces();
         }
+
+        SettleDetachedHover();
+        return result;
     }
 
     // FlatChildrenChanged is a superset: it also names the plain parents of inserted and removed nodes. A batch whose only entries are such
@@ -562,6 +566,7 @@ public sealed partial class InteractivePage
         }
 
         outcome |= ClampScrollPositions();
+        SettleDetachedHover();
         outcome |= RefreshHover();
         if (!_focused.IsNull && !FocusRules.IsFocusable(_focused, _page.Styled))
         {
@@ -603,9 +608,10 @@ public sealed partial class InteractivePage
         bool Gone(Node n) => !n.IsNull && !to.Contains(from.ToMutable(n));
         Node Survivor(Node n)
         {
-            for (Node a = n; !a.IsNull; a = a.Parent)
+            // The flat tree (a shadow root is not an element the style state can name; its host stands in for it).
+            for (Node a = n; !a.IsNull; a = a.FlatParent)
             {
-                if (to.Contains(from.ToMutable(a)))
+                if (a.IsElement && to.Contains(from.ToMutable(a)))
                 {
                     return a;
                 }
@@ -622,7 +628,9 @@ public sealed partial class InteractivePage
 
         if (Gone(_hovered))
         {
+            // RemapState and SettleDetachedHover finish the job: the pointer stands over the survivor until the boundary events are sent.
             _hovered = Survivor(_hovered);
+            _hoverDetached = !_hovered.IsNull;
             MarkDirty();
         }
 
@@ -672,7 +680,32 @@ public sealed partial class InteractivePage
         Func<int, ulong> keyOf = i => from.ToMutable(from.Document.GetNode(i)).Key;
         _page.Form.Remap(oldToNew, keyOf, _parkedForm);
         Node Re(Node n) => n.IsNull ? default : n.Index < oldToNew.Length && oldToNew[n.Index] >= 0 ? doc.GetNode(oldToNew[n.Index]) : default;
-        _hovered = Re(_hovered);
+        // Pointer Events 3 §4.2.2 / UI Events: when the element the pointer was last over leaves the document or is moved, the pointer is over the
+        // nearest ancestor that stayed; its own ancestors keep the "entered" state they had, so the next boundary run sends no second enter to them.
+        if (!_hovered.IsNull)
+        {
+            Node survivor = default;
+            bool detached = false;
+            for (Node cur = from.Document.GetNode(_hovered.Index); !cur.IsNull; cur = cur.FlatParent)
+            {
+                bool gone = cur.Index >= oldToNew.Length || oldToNew[cur.Index] < 0;
+                if (gone || WasMoved(cur, from, changes))
+                {
+                    detached = true;
+                    continue;
+                }
+
+                if (cur.IsElement)
+                {
+                    survivor = doc.GetNode(oldToNew[cur.Index]);
+                    break;
+                }
+            }
+
+            _hovered = survivor;
+            _hoverDetached |= detached && !survivor.IsNull;
+        }
+
         _active = Re(_active);
         _focused = Re(_focused);
         _appliedHover = Re(_appliedHover);
@@ -738,6 +771,61 @@ public sealed partial class InteractivePage
                 }
             }
         }
+    }
+
+    // True when the node is one of the batch's moved nodes (removed from where it was and inserted elsewhere, or at the same place again).
+    private static bool WasMoved(Node oldNode, WorkingSnapshot from, DocumentChanges changes)
+    {
+        if (changes.Moved.Count == 0)
+        {
+            return false;
+        }
+
+        ulong key = from.ToMutable(oldNode).Key;
+        foreach (MovedNode m in changes.Moved)
+        {
+            if (m.Node.Key == key)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // After a flush that took the pointer's last-over element out of the document (or moved it): the element under the pointer now gets the
+    // boundary events, as the browser's update after layout sends them. If it is the ancestor the pointer was retargeted to, that is a lone
+    // over event (the ancestors are already entered); if it is something else, the run goes on from the ancestor without an out event for the
+    // element that is gone.
+    private void SettleDetachedHover()
+    {
+        if (!_hoverDetached)
+        {
+            return;
+        }
+
+        _hoverDetached = false;
+        if (!_havePointer || _hovered.IsNull)
+        {
+            return;
+        }
+
+        Node target = _hits.HitTest(_lastX, _lastY, out HitResult hit) ? hit.Node : default;
+        var p = new PointerInput { Action = PointerAction.Move, X = _lastX, Y = _lastY, Buttons = _lastButtons, Modifiers = _lastModifiers, Time = _lastTime };
+        if (target.IsNull || target.Equals(_hovered))
+        {
+            Node over = _hovered;
+            FireBoundary(false, "over", true, true, over, in p, default);
+            over = Renode(over);
+            if (!over.IsNull)
+            {
+                FireBoundary(true, "over", true, true, over, in p, default);
+            }
+
+            return;
+        }
+
+        SetHovered(target, in p, HoverEvents.Both, suppressOut: true);
     }
 
     private void RestoreParked(WorkingSnapshot to, Node n)

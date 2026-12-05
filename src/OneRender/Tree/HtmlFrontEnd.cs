@@ -233,7 +233,7 @@ public sealed partial class HtmlFrontEnd
                     }
 
                     int childDepth = ChildDepth(top, parentIdx);
-                    if (f.Fieldset >= 0 && !IsRenderedLegend(child))
+                    if (f.Fieldset >= 0 && !IsFlowLegend(styles, child))
                     {
                         parentIdx = EnsureFieldsetContent(ref f);
                     }

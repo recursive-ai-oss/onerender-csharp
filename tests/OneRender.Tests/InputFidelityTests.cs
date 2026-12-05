@@ -268,11 +268,11 @@ public class InputFidelityTests
 
         p.HandlePointer(new PointerInput { Action = PointerAction.Down, X = 120, Y = 60, PointerId = 3, PointerType = "touch", Buttons = MouseButtons.Primary, Time = 1 });
         p.HandlePointer(new PointerInput { Action = PointerAction.Up, X = 120, Y = 60, PointerId = 3, PointerType = "touch", Button = 0, Buttons = MouseButtons.None, Time = 2 });
-        // Pointer Events §11.3 note, plus implicit capture (§9.4): the capture is announced before the next event and ends after pointerup.
+        // Pointer Events §11.3: the mouse events follow the tap and enter the element first; plus implicit capture (§9.4): the capture is announced before the next event and ends after pointerup.
         Assert.Equal(
             [
-                "mousemove", "pointerover", "pointerenter", "mouseover", "mouseenter", "pointerdown", "mousedown",
-                "gotpointercapture", "pointerup", "mouseup", "lostpointercapture", "pointerout", "pointerleave", "mouseout", "mouseleave", "click",
+                "pointerover", "pointerenter", "pointerdown", "gotpointercapture", "pointerup", "lostpointercapture", "pointerout", "pointerleave",
+                "mouseover", "mouseenter", "mousemove", "mousedown", "mouseup", "click",
             ],
             log);
     }
