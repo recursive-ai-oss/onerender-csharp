@@ -66,7 +66,7 @@ internal struct TextExt
     }
 
     public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags
-        && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder;
+        && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder
         && EmphasisShape == o.EmphasisShape && EmphasisOpen == o.EmphasisOpen && string.Equals(EmphasisString, o.EmphasisString, StringComparison.Ordinal)
         && EmphasisColor.Equals(o.EmphasisColor) && EmphasisPosition == o.EmphasisPosition;
 
