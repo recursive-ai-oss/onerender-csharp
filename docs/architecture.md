@@ -522,6 +522,24 @@ CSS Paged Media 3, CSS Generated Content 3 and GCPM 3 on top of the fragmenter. 
   boxes of an edge share the edge's length by the resolved-width rules, with `auto` widths distributed by the content's max-content
   widths (`Distribute`), and a box that has no content takes no room. A margin box is a flex column with `overflow: hidden`, and the
   `vertical-align` of the box sets its `justify-content`. Their text properties inherit from the root element, not from the page.
+- **Page box.** `border`, `outline` and `padding` of the page context sit inside the margins (Paged Media 3 §4.1) and come out of the page
+  area: `PageGeometry.MarginTop` and the others include them (the page area starts there) and `InsetTop` and the others say how much of each
+  is border and padding; the margin boxes keep to the true margins. Percentages of vertical margins and padding refer to the page height,
+  horizontal ones to its width. `width` and `height` of the page context size the page area: auto margins share the rest, and with no
+  auto margin the page box is resized to margins + insets + area (a conforming over-constrained result, and what Chrome prints). The
+  page background fills the whole sheet; the root's (or the body's) background paints the canvas of every page's page area.
+- **Margin box sizes.** A margin box's authored `width`/`height` is its content box's (border and padding come on top). A size across the
+  margin (the height of a top box) puts the box against the page area: the bottom of a top margin, the top of a bottom margin, the left of a
+  right margin, the right of a left one.
+- **Out-of-flow content and overflow.** The strip is cut by the fragmentainers; boxes that cross a cut are split into pieces (CSS Fragmentation 3
+  §5). An absolutely positioned box whose containing block is inside the fragmented container (every one in a paged document, except `fixed`) is
+  cut like an in-flow box and hangs from the nearest ancestor that has a piece in the same fragmentainer. Block boxes that overflow a
+  fixed-height parent continue in the later fragmentainers the same way, when the overflow reaches past the end of the parent's last fragmentainer
+  (an early break leaves room below it that the overflow still fills). Content past the end of the flow adds fragmentainers: pages always,
+  columns for `column-fill: auto` (overflow columns, planned when the abspos boxes are positioned, in `Fragmenter.AddOverflowColumns`). Monolithic
+  boxes and tall lines run on through the next pages: the part below the cut is drawn again at the top of each page, content included, and the
+  page clips it (CSS Break 4 §4.1). A `position: fixed` box (not under a transform) is repeated at the same place on every page
+  (CSS2 §9.6.1).
 - **Generated content.** `GeneratedContent` evaluates `content`, `counter-reset/-increment/-set` (including `reversed()`, whose
   initial value is the sum of the negated increments in its scope, found by a bounded walk), `counter()`, `counters()`, `attr()`,
   quotes, `string-set`/`string()`, `target-counter()`, `target-counters()`, `target-text()` and `leader()` while the front end builds the
