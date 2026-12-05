@@ -547,7 +547,7 @@ public sealed partial class Painter
 
         _jflags[i] = JournalFlagsOf(b, in v);
         AddAnchor(i);
-        if (v.OutlineWidth > 0 && (v.OutlineStyle != BorderStyleKind.None || v.OutlineAuto) && v.Visibility == VisibilityKind.Visible)
+        if (v.HasOutline && v.Visibility == VisibilityKind.Visible)
         {
             // CSS2 Appendix E step 10: outlines are painted over everything else of their paint unit, in tree order.
             int owner = _ownerFor[i];
