@@ -36,6 +36,10 @@ internal struct TableCell
     public double Width;
     public double Height;
     public double Baseline;
+
+    /// <summary>Set when the cell has no line box and its baseline was made up from the bottom of its content; <see cref="SynthBelow"/> is what lies under that edge in the cell.</summary>
+    public bool Synth;
+    public double SynthBelow;
     public int Frag;
     public bool Skip;
 
@@ -53,6 +57,9 @@ internal struct TableRow
     public double Spec;
     public bool SpecifiedHeight;
     public bool Collapsed;
+
+    /// <summary>The row sits in a <c>visibility: collapse</c> row group: it keeps its place and spacing but is zero high.</summary>
+    public bool ZeroHeight;
     public double Height;
     public double Y;
     public double Ascent;

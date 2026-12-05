@@ -333,6 +333,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         double specH, minH, maxH, ratioH = double.NaN, ownSpecH = double.NaN;
+        bool ratioHeightDefinite = false;
         if (replaced)
         {
             specH = replacedH;
@@ -363,6 +364,12 @@ public sealed partial class BlockLayoutEngine
             }
 
             ResolveHeights(in v, PercentBasisFor(in f, in v), pv, smt, smb, borderW, gutterInWidth ? contentW : contentW + gutL + gutR, out specH, out minH, out maxH, out ratioH);
+            if (tableCell)
+            {
+                // CSS2 §10.7 leaves min-height on a table cell undefined; browsers ignore it, the row's height decides.
+                minH = 0;
+            }
+
             if (double.IsNaN(specH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
             {
                 // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max.
@@ -372,6 +379,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             ownSpecH = specH;
+            ratioHeightDefinite = !double.IsNaN(ratioH) && v.FlexGrow == 0;
             if (parentIsFlex && !double.IsNaN(forceH))
             {
                 // A negative forced height asks for the content height: height, min-height and max-height are ignored (Flexbox §4.5 content size suggestion).
@@ -501,7 +509,7 @@ public sealed partial class BlockLayoutEngine
         Fragment frag = NewFragment(preFragment, in f, c, new Rect(x, y, borderW, 0));
         _out.SetEdges(frag, new Insets(bt, br, bb, bl), new Insets(pt, pr, pb, pl));
         FrameFlags flags = FrameFlags.None;
-        if (parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && !_fx[f.FlexIndex].Row && double.IsNaN(_fx[f.FlexIndex].SpecH) && (double.IsNaN(ownSpecH) || v.FlexGrow > 0))
+        if (parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && !_fx[f.FlexIndex].Row && double.IsNaN(_fx[f.FlexIndex].SpecH) && (double.IsNaN(ownSpecH) || v.FlexGrow > 0) && !ratioHeightDefinite)
         {
             // Flexbox §9.8: a flexed main size is definite only when the container's main size is; an auto-height column's items stay indefinite for percentages.
             flags |= FrameFlags.PercentHeightIndefinite;
@@ -1073,7 +1081,8 @@ public sealed partial class BlockLayoutEngine
     // CSS Sizing 4 00a75.1: a block size that follows from a preferred aspect ratio and a definite inline size is definite for percentages.
     private double FlowCap(int pi, in Frame f)
     {
-        double cap = double.IsPositiveInfinity(f.MaxH) ? double.NaN : f.MaxH;
+        // CSS Writing Modes 4 §7.3.1: the containing block's inner max size, floored by its inner min size.
+        double cap = double.IsPositiveInfinity(f.MaxH) ? double.NaN : Math.Max(f.MaxH, f.MinH);
         double anc = AncestorDefiniteHeight(pi);
         return double.IsNaN(cap) ? anc : double.IsNaN(anc) ? cap : Math.Min(cap, anc);
     }

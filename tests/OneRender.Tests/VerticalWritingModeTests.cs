@@ -116,6 +116,27 @@ public class VerticalWritingModeTests
         TableLayoutTests.Is(l, "b", 200, 0, 100, 0);
     }
 
+    [Fact]
+    public void APositionedBoxInAnOrthogonalParentStartsAtTheParentsBlockStartCorner()
+    {
+        // CSS2 §10.3.7 with Writing Modes 4 §7.3: the static position follows the parent's flow (here blocks start at the right edge),
+        // while the box's own logical sizes follow its mode: inline-size is the height in vertical-rl.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<div style='position:relative;width:100px;height:100px'><div style='writing-mode:vertical-rl;width:50px;height:50px'>"
+            + "<div id=a style='position:absolute;inline-size:20px;block-size:15px'></div></div></div>");
+        TableLayoutTests.Is(l, "a", 35, 0, 15, 20);
+    }
+
+    [Fact]
+    public void CombinedTextTakesOneEmAlongTheLine()
+    {
+        // CSS Writing Modes 4 §9.1: the combined text is one upright cell, an em long on the line however many characters it holds.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<div style='writing-mode:vertical-rl;font:20px/1 Ahem'><span id=t style='text-combine-upright:all'>1234</span>b</div>");
+        // The default fonts stand in for Ahem here, so only the cell itself is pinned: it starts the line and is one em square.
+        TableLayoutTests.Is(l, "t", 0, 0, 20, 20);
+    }
+
     private static OneRender.Style.ComputedValues VerticalValues()
     {
         OneRender.Style.ComputedValues v = default;

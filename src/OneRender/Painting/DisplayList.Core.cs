@@ -43,6 +43,21 @@ public sealed partial class DisplayList
             return;
         }
 
+        if (IdSalt != 0)
+        {
+            // A nested document's ids are mixed with its frame's salt; the rare clash with another id steps to the next free one.
+            id = new ItemId(id.Value ^ IdSalt);
+            while (Find(id.Value) >= 0)
+            {
+                id = new ItemId(id.Value + (1UL << 32));
+            }
+
+            if (!id.IsValid)
+            {
+                id = new ItemId(1UL << 32);
+            }
+        }
+
         if (_count >= DisplayListLimits.MaxItems)
         {
             throw new DisplayListLimitException("A list holds at most " + DisplayListLimits.MaxItems + " items.");

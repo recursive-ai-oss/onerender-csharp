@@ -617,12 +617,13 @@ public sealed partial class BlockLayoutEngine
         }
 
         double ratio = 0;
-        if (v.AspectRatio > 0 && !(v.AspectRatioAuto && ((!double.IsNaN(nw) && !double.IsNaN(nh)) || (node.NaturalRatio > 0 && !contained))))
+        if (v.AspectRatio > 0 && !(v.AspectRatioAuto && ((!double.IsNaN(nw) && !double.IsNaN(nh) && (!node.NaturalIsDefault || contained)) || (node.NaturalRatio > 0 && !contained))))
         {
             ratio = v.AspectRatio;
         }
-        else if (!double.IsNaN(nw) && !double.IsNaN(nh) && !contained)
+        else if (!double.IsNaN(nw) && !double.IsNaN(nh) && !contained && !node.NaturalIsDefault)
         {
+            // HTML Standard section 15.4: the 300 by 150 of a frame or of an embedded resource with no size of its own is a default size, not an aspect ratio.
             ratio = nw / nh;
         }
         else if (node.NaturalRatio > 0 && !contained)
