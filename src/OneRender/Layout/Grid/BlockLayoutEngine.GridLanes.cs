@@ -468,6 +468,8 @@ public sealed partial class BlockLayoutEngine
         }
 
         LayoutGridItems(L, ni);
+        double alongEnd = ga == 0 ? (double.IsNaN(cx.CH) ? extent + shift : Math.Max(extent + shift, cx.CH)) : cw;
+        RecordLanesGaps(L, first, n, tracks, ga, stackGap, shift, reverse, flipBase, alongEnd);
         ref Frame f = ref _frames[ni];
         if (ga == 0)
         {
