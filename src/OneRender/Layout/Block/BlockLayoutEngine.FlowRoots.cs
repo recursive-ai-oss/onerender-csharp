@@ -11,7 +11,12 @@ public sealed partial class BlockLayoutEngine
     private static bool IsFlowRootContext(FormattingContext c) =>
         c is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid or FormattingContext.Table or FormattingContext.TableCell or FormattingContext.TableCaption;
 
-    private double IcbBlock(FlowFrame frame) => frame == FlowFrame.HorizontalTb ? _icbH : _icbW;
+    private double IcbBlock(FlowFrame frame)
+    {
+        // A document laid out without a viewport height has no line length to fill: its lines are as long as their content.
+        double v = frame == FlowFrame.HorizontalTb ? _icbH : _icbW;
+        return double.IsNaN(v) ? double.PositiveInfinity : v;
+    }
 
     private static double ClampTo(double v, double min, double max) => Math.Max(min, Math.Min(max, v));
 
