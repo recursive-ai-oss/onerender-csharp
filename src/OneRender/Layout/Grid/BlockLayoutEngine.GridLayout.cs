@@ -196,7 +196,10 @@ public sealed partial class BlockLayoutEngine
 
         it.A = a;
         it.AO = ao;
-        bool baselineItem = a == AlignKind.Baseline && it.Baseline;
+        // Grids size the row axis's baseline groups in MeasureRowItems; grid lanes set their own shims and leave the edge unset.
+        bool firstPref = a == AlignKind.Baseline && it.Baseline, lastPref = a == AlignKind.LastBaseline && it.LastB;
+        bool baselineItem = cx.LaneAxis != 0 && (it.BEdge == 1 ? firstPref || lastPref : it.BEdge == 0 && firstPref);
+        bool endBaseline = cx.LaneAxis != 0 && (it.BEdge == 2 ? firstPref || lastPref : it.BEdge == 0 && lastPref);
         double h;
         if (sub1)
         {
@@ -276,18 +279,21 @@ public sealed partial class BlockLayoutEngine
                 case AlignKind.LastBaseline:
                     shift = free;
                     break;
+                case AlignKind.Baseline when endBaseline:
+                    shift = free;
+                    break;
                 case AlignKind.Center:
                     shift = free / 2;
                     break;
             }
 
-            if (ao == AlignOverflowKind.Safe && free < 0)
+            if (baselineItem || (ao == AlignOverflowKind.Safe && free < 0))
             {
                 shift = 0;
             }
         }
 
-        it.Y = areaTop + it.ES1 + ownT + shift + (baselineItem ? it.Shim : 0) - (a == AlignKind.LastBaseline && it.LastB ? it.Shim : 0);
+        it.Y = areaTop + it.ES1 + ownT + shift + (baselineItem ? it.Shim : 0) - (endBaseline ? it.Shim : 0);
         if (!double.IsFinite(it.Y))
         {
             it.Y = areaTop;
@@ -496,6 +502,7 @@ public sealed partial class BlockLayoutEngine
                 s.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
                 s.FracX = StaticFraction(SelfAlign(in av, in cv, true, out _), cx.Rtl, av.Direction == DirectionKind.Rtl);
                 s.FracY = StaticFraction(SelfAlign(in av, in cv, false, out _), false, false, false);
+                LanesReverseStatic(ref s, in cx, in av, in cv);
                 continue;
             }
 
@@ -520,6 +527,7 @@ public sealed partial class BlockLayoutEngine
                 e.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
                 e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl, av.Direction == DirectionKind.Rtl);
                 e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false, false, false);
+                LanesReverseStatic(ref e, in cx, in av, in gcv);
                 continue;
             }
 
@@ -527,6 +535,7 @@ public sealed partial class BlockLayoutEngine
             e.StaticInArea = av.Position != PositionKind.Fixed && true;
             e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl, av.Direction == DirectionKind.Rtl);
             e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false, false, false);
+            LanesReverseStatic(ref e, in cx, in av, in gcv);
             double padL = cx.PadL - border.Left, padT = cx.PadT - border.Top;
             _ = padding;
             if (!double.IsNaN(l0) || !double.IsNaN(l1))
@@ -541,6 +550,30 @@ public sealed partial class BlockLayoutEngine
 
             e.GridAreaT = double.IsNaN(ta) ? double.NaN : padT + ta;
             e.GridAreaB = double.IsNaN(tz) ? double.NaN : padT + tz;
+        }
+    }
+
+    /// <summary>
+    /// Grid 3 §6.4 with fill-reverse: an out-of-flow box with no alignment of its own is placed where the content starts, which is
+    /// the far end of the stacking axis.
+    /// </summary>
+    private static void LanesReverseStatic(ref AbsEntry e, in GCtx cx, in ComputedValues av, in ComputedValues cv)
+    {
+        if (cx.LaneAxis < 0 || !cv.GridLanesFillReverse)
+        {
+            return;
+        }
+
+        if (cx.LaneAxis == 0)
+        {
+            if (SelfAlign(in av, in cv, false, out _) is AlignKind.Normal or AlignKind.Auto)
+            {
+                e.FracY = 1;
+            }
+        }
+        else if (SelfAlign(in av, in cv, true, out _) is AlignKind.Normal or AlignKind.Auto)
+        {
+            e.FracX = cx.Rtl ? 0 : 1;
         }
     }
 

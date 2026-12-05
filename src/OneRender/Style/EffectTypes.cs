@@ -311,8 +311,8 @@ internal sealed class ClipPathSpec : IEquatable<ClipPathSpec>
     /// <summary>The <c>at</c> position of circle and ellipse.</summary>
     public PositionSpec Center { get; init; } = PositionSpec.Center;
 
-    /// <summary>True when the circle or ellipse was written with an <c>at</c> position, which the computed value then keeps even when it is the centre.</summary>
-    internal bool CenterWritten { get; init; }
+    /// <summary>True when the author wrote the <c>at</c> position; it is only then serialized.</summary>
+    public bool CenterGiven { get; init; }
 
     /// <summary>Circle/ellipse radius keywords: 0 length, 1 closest-side, 2 farthest-side, 3 closest-corner, 4 farthest-corner.</summary>
     public byte RadiusKeyX { get; init; }
@@ -343,7 +343,7 @@ internal sealed class ClipPathSpec : IEquatable<ClipPathSpec>
     /// <summary>The fragment id of <c>url(#id)</c>.</summary>
     public string? Url { get; init; }
 
-    public bool Equals(ClipPathSpec? other) => other is not null && CenterWritten == other.CenterWritten && string.Equals(Text, other.Text, StringComparison.Ordinal);
+    public bool Equals(ClipPathSpec? other) => other is not null && CenterGiven == other.CenterGiven && string.Equals(Text, other.Text, StringComparison.Ordinal);
 
     public override bool Equals(object? obj) => Equals(obj as ClipPathSpec);
 
