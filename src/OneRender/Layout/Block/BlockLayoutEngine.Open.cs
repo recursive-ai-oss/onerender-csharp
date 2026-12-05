@@ -319,10 +319,11 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
-            if (!clearing && bfc && HasDeferred && CollapsedTopMargin(c, w, mt) >= _pos + _neg)
+            if (!clearing && bfc && HasDeferred && !FitsBesideDeferred(c, in v, replaced, w, ph, borderW, rtl) && CollapsedTopMargin(c, w, mt) >= _pos + _neg)
             {
-                // A box that starts a formatting context is separated from the floats that adjoin it: a margin above it that
-                // would pull them down does not; they are positioned first. A margin that pulls them up still counts.
+                // A box that starts a formatting context and does not fit beside the floats that adjoin it is separated from them: a margin
+                // above it that would pull them down does not; they are positioned first. A margin that pulls them up still counts. One that
+                // fits beside them stays adjoining, so its margin moves the floats with it (CSS2 section 9.5.1 rule 4).
                 double before = ResolveStrut();
                 f = ref _frames[pi];
                 f.Cursor += before;
@@ -1079,7 +1080,31 @@ public sealed partial class BlockLayoutEngine
             y += next - by;
         }
 
-        x = fr.ContentLeft + (bandLeft - cbL) + ml;
+        // CSS2 section 9.5: only the border box keeps off a float's margin box, so a left margin may lie under a float on the start side; the border
+        // box starts at the float's edge or at the margin's own end, whichever is further.
+        x = fr.ContentLeft + (!rtl && bandLeft > cbL ? Math.Max(bandLeft - cbL, ml) : (bandLeft - cbL) + ml);
+    }
+
+    // Whether a box that starts a formatting context has room beside the floats still waiting for their position, taken side by side on one row.
+    private bool FitsBesideDeferred(Box c, in ComputedValues v, bool replaced, double containing, double ph, double borderW, bool rtl)
+    {
+        double used = 0;
+        for (int i = _bfcs[_bsp - 1].DefBase; i < _defCount; i++)
+        {
+            used += _deferred[i].Bw + _deferred[i].Ml + _deferred[i].Mr;
+        }
+
+        // The margins as written: an over-constrained width stretches the end margin (CSS2 section 10.3.3), which does not count against the room.
+        double mlw = v.MarginLeft.IsAuto ? 0 : MarginPx(v.MarginLeft, containing), mrw = v.MarginRight.IsAuto ? 0 : MarginPx(v.MarginRight, containing);
+        double margins = rtl ? mrw + Math.Min(0, mlw) : mlw + Math.Min(0, mrw);
+        double room = containing - used;
+        if (!replaced && v.Width.Kind == LengthKind.Auto)
+        {
+            GetIntrinsic(c, out double imin, out _);
+            return imin + ph + (rtl ? mrw + mlw : mlw + mrw) <= room + FitEpsilon;
+        }
+
+        return borderW + margins <= room + FitEpsilon;
     }
 
     private int SettledOf(int i) => (_frames[i].Flags & FrameFlags.TopPending) != 0 ? _frames[i].Settled : i;

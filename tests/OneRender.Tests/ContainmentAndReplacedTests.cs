@@ -55,6 +55,16 @@ public class ContainmentAndReplacedTests
     }
 
     [Fact]
+    public void AFormattingContextBoxBesideAnAdjoiningFloatCollapsesItsMarginWithTheParentsAndMovesTheFloat()
+    {
+        // CSS2 section 9.5.1 rule 4 and 8.3.1: the box fits beside the float, so the float stays adjoining and the margin collapses through.
+        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<div id=p style='margin-top:8px'><div id=f style='float:left;width:10px;height:50px'></div><div id=a style='contain:paint;margin:10px;width:50px;height:50px'></div></div>");
+        Assert.Equal("10,10,10", l["p"].Y + "," + l["f"].Y + "," + l["a"].Y);
+        // Only the border box keeps off the float: it starts at the float's right edge, the box's own margin lies under it.
+        Assert.Equal(10, l["a"].X, 6);
+    }
+
+    [Fact]
     public void LayoutContainmentIsAnIndependentFormattingContext()
     {
         // CSS Containment 2 §3.2: the child's top margin stays inside the box instead of collapsing through it.
