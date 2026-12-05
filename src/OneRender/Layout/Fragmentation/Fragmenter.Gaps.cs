@@ -196,4 +196,69 @@ internal sealed partial class Fragmenter
     private static double McGapLeft(in PlanRecord plan, int g) => plan.Rtl
         ? plan.ContentLeft + plan.ContentW - plan.ColW - ((g + 1) * plan.Stride) + plan.ColW
         : plan.ContentLeft + (g * plan.Stride) + plan.ColW;
+
+    private GapRuleRecord[] _gapSplit = new GapRuleRecord[16];
+
+    /// <summary>
+    /// CSS Gaps 1 §3 with CSS Break 3: the decorations of a grid or flex container were resolved on the unsplit box; each piece keeps the
+    /// part that lies in its fragmentainer. A segment is cut where the break falls (no rule crosses a break), and a gap decoration across
+    /// the other axis stays with the piece that holds its center line. Gap numbers are kept, so a gap lost to a break still uses up its value.
+    /// </summary>
+    private void SplitGapRules(int c, int pbase, int count, int kS, int kE, double cTop, double cBot, in AFrame p)
+    {
+        int n = _t.GapRulesOf(c, out int first);
+        if (n == 0 || count < 2)
+        {
+            return;
+        }
+
+        if (_gapSplit.Length < n)
+        {
+            _gapSplit = new GapRuleRecord[Math.Max(n, _gapSplit.Length * 2)];
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            _gapSplit[i] = _t.GapRuleAt(first + i);
+        }
+
+        for (int j = 0; j < count; j++)
+        {
+            int k = kS + j;
+            int piece = _pieces[pbase + j];
+            double lo = (j == 0 ? cTop : YsV(k, in p)) - cTop;
+            double hi = (k == kE ? cBot : YeV(k, in p)) - cTop;
+            _t.BeginGapRules(piece);
+            for (int i = 0; i < n; i++)
+            {
+                GapRuleRecord r = _gapSplit[i];
+                bool alongY = r.Axis == 0 != r.Turned;
+                if (alongY)
+                {
+                    double a = Math.Max(r.Start, lo), b = Math.Min(r.End, hi);
+                    if (!(b > a))
+                    {
+                        continue;
+                    }
+
+                    r.Start = (float)(a - lo);
+                    r.End = (float)(b - lo);
+                }
+                else
+                {
+                    bool last = j == count - 1;
+                    if (r.Cross < lo || (r.Cross >= hi && !last))
+                    {
+                        continue;
+                    }
+
+                    r.Cross = (float)(r.Cross - lo);
+                }
+
+                _t.AddGapRule(in r);
+            }
+
+            _t.EndGapRules();
+        }
+    }
 }
