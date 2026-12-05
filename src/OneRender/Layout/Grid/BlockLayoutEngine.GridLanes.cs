@@ -529,7 +529,7 @@ public sealed partial class BlockLayoutEngine
             {
                 for (int t = s; t < s + sp; t++)
                 {
-                    (occ![t] ??= new List<(double, double)>()).Add((pos, pos + outer));
+                    (occ![t] ??= new List<(double, double)>()).Add((pos, pos + Math.Max(outerRaw, -stackGap)));
                 }
             }
 
