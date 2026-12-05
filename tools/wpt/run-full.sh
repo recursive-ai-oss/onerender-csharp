@@ -63,7 +63,7 @@ case "$stage" in
     [ -f "$runner" ] || { echo "run '$0 setup' first" >&2; exit 2; }
     code=0
     dotnet "$runner" run --wpt "$wpt" --renderer onerender --out "$results" --resume --budget-min "$budget" \
-      --scrollbars "$scrollbars" --timeout "$timeout_s" --parallel "${PARALLEL:-8}" "${select_args[@]}" "${extra[@]}" || code=$?
+      --scrollbars "$scrollbars" --timeout "$timeout_s" --parallel "${PARALLEL:-8}" ${select_args[@]+"${select_args[@]}"} ${extra[@]+"${extra[@]}"} || code=$?
     exit "$code"
     ;;
   chrome)
@@ -72,7 +72,7 @@ case "$stage" in
     conf="$("$here/wpt-fontconfig.sh" "$wpt" "$home/cache/wpt-fonts.conf")"
     code=0
     dotnet "$runner" run --wpt "$wpt" --renderer chrome --chrome "$chrome" --fontconfig "$conf" --out "$results" --resume \
-      --budget-min "$budget" --scrollbars "$scrollbars" --timeout "$timeout_s" --parallel "${PARALLEL:-6}" "${select_args[@]}" "${extra[@]}" || code=$?
+      --budget-min "$budget" --scrollbars "$scrollbars" --timeout "$timeout_s" --parallel "${PARALLEL:-6}" ${select_args[@]+"${select_args[@]}"} ${extra[@]+"${extra[@]}"} || code=$?
     exit "$code"
     ;;
   rerun)
@@ -81,12 +81,12 @@ case "$stage" in
     chrome="$("$here/fetch-chrome.sh")"
     conf="$("$here/wpt-fontconfig.sh" "$wpt" "$home/cache/wpt-fonts.conf")"
     dotnet "$runner" run --wpt "$wpt" --renderer chrome --chrome "$chrome" --fontconfig "$conf" --out "$results" --rerun-failures "${RERUNS:-2}" ${ONLY:+--only "$ONLY"} \
-      --scrollbars "$scrollbars" --timeout "$timeout_s" --parallel 1 "${select_args[@]}" "${extra[@]}"
+      --scrollbars "$scrollbars" --timeout "$timeout_s" --parallel 1 ${select_args[@]+"${select_args[@]}"} ${extra[@]+"${extra[@]}"}
     ;;
   report)
     [ -f "$runner" ] || { echo "run '$0 setup' first" >&2; exit 2; }
     set_args=(); [ "$set_name" != all ] && set_args=(--set "$set_name")
-    dotnet "$runner" report --results "$results/$commit" --renderers chrome,onerender --out "$results/$commit/report" "${set_args[@]}"
+    dotnet "$runner" report --results "$results/$commit" --renderers chrome,onerender --out "$results/$commit/report" ${set_args[@]+"${set_args[@]}"}
     ;;
   *) echo "unknown stage $stage" >&2; exit 2 ;;
 esac
