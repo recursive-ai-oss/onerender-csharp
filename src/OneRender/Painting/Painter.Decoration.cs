@@ -435,7 +435,7 @@ public sealed partial class Painter
             PaintColor c = ToColor(v.BackgroundColor, cur);
             if (!cr.IsEmpty)
             {
-                if (PaintTableLayerColor(f, in v, in crad, c))
+                if (PaintTableLayerColor(f, in v, in crad, c, cr))
                 {
                     // painted cell by cell
                 }
@@ -483,34 +483,64 @@ public sealed partial class Painter
         }
     }
 
-    // CSS2 §17.5.1: with separate borders the background of a row or row group shows under its cells only; the spacing between the
-    // cells shows the table's own background. Returns false when the box is not such a layer.
-    private bool PaintTableLayerColor(int f, in ComputedValues v, in CornerRadii radii, PaintColor c)
+    // CSS2 §17.5.1: with separate borders the background of a column, column group, row or row group shows under its cells only; the spacing
+    // between the cells shows the table's own background. Returns false when the box is not such a layer.
+    private bool PaintTableLayerColor(int f, in ComputedValues v, in CornerRadii radii, PaintColor c, in RectF area)
     {
         FormattingContext ctx = _boxes.Make(_tree.BoxOf(f)).Context;
-        if (ctx is not (FormattingContext.TableRow or FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
+        bool column = ctx is FormattingContext.TableColumn or FormattingContext.TableColumnGroup;
+        if (!(column || ctx is FormattingContext.TableRow or FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
             || v.BorderCollapse != BorderCollapseKind.Separate || !radii.IsZero || !(v.BorderSpacingH > 0 || v.BorderSpacingV > 0))
         {
             return false;
         }
 
         int k = 0;
-        if (ctx == FormattingContext.TableRow)
+        if (column)
         {
-            FillCellColors(f, f, c, ref k);
+            // The cells that lie in the column's span, cut to it, in document order.
+            int table = _tree.ParentOf(f);
+            while (table >= 0 && _boxes.Make(_tree.BoxOf(table)).Context is FormattingContext.TableColumnGroup)
+            {
+                table = _tree.ParentOf(table);
+            }
+
+            if (table >= 0)
+            {
+                for (int g = _tree.FirstChildOf(table); g >= 0; g = _tree.NextSiblingOf(g))
+                {
+                    FormattingContext gc = _boxes.Make(_tree.BoxOf(g)).Context;
+                    if (gc == FormattingContext.TableRow)
+                    {
+                        FillCellColors(f, g, c, ref k, in area);
+                    }
+                    else if (gc is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
+                    {
+                        for (int row = _tree.FirstChildOf(g); row >= 0; row = _tree.NextSiblingOf(row))
+                        {
+                            FillCellColors(f, row, c, ref k, in area);
+                        }
+                    }
+                }
+            }
+        }
+        else if (ctx == FormattingContext.TableRow)
+        {
+            FillCellColors(f, f, c, ref k, RectF.Empty);
         }
         else
         {
             for (int row = _tree.FirstChildOf(f); row >= 0; row = _tree.NextSiblingOf(row))
             {
-                FillCellColors(f, row, c, ref k);
+                FillCellColors(f, row, c, ref k, RectF.Empty);
             }
         }
 
         return true;
     }
 
-    private void FillCellColors(int owner, int row, PaintColor c, ref int k)
+    // A non-empty clip cuts each cell to it (a column's span); an empty one leaves the cell whole.
+    private void FillCellColors(int owner, int row, PaintColor c, ref int k, in RectF clip)
     {
         for (int cell = _tree.FirstChildOf(row); cell >= 0; cell = _tree.NextSiblingOf(cell))
         {
@@ -521,6 +551,11 @@ public sealed partial class Painter
 
             Rect b = _tree.BorderBoxOf(cell);
             RectF r = SnapRect(_absX[cell], _absY[cell], b.Width, b.Height);
+            if (!clip.IsEmpty)
+            {
+                r = RectF.Intersect(r, clip);
+            }
+
             if (!r.IsEmpty)
             {
                 _list.FillRect(k == 0 ? Id(owner, 0) : Id2(owner, 44, k), r, c);
