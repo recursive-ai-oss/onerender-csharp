@@ -16,8 +16,6 @@ public class DetailsContentTests
 {
     private static double Height(InteractivePage p, string id) => p.Layout.GetBoundingClientRect(Ix.Id(p, id)).Height;
 
-    // Whether the pinned OneHtml serves ::details-content, which author rules for the box need.
-    private static bool Served => Enum.IsDefined((PseudoElementKind)24);
 
     [Fact]
     public void AClosedDetailsShowsOnlyItsSummaryAndAnOpenOneShowsTheContent()
@@ -61,7 +59,6 @@ public class DetailsContentTests
     [Fact]
     public void AnAuthorRuleForTheBoxCanShowTheContentsOfAClosedDetails()
     {
-        Assert.SkipUnless(Served, "the pinned OneHtml does not serve ::details-content");
         InteractivePage p = Ix.Page("<style>details::details-content{content-visibility:visible}</style><details id=d><summary id=s>Title</summary><div id=c style='height:50px'></div></details>");
         Assert.Equal(50, Height(p, "c"));
     }
@@ -69,7 +66,6 @@ public class DetailsContentTests
     [Fact]
     public void TheContentInheritsFromTheBox()
     {
-        Assert.SkipUnless(Served, "the pinned OneHtml does not serve ::details-content");
         InteractivePage p = Ix.Page("<style>details::details-content{font-size:40px;line-height:50px}</style><details open><summary>S</summary><div id=c>Body</div></details>");
         Assert.Equal(50, Height(p, "c"));
     }
