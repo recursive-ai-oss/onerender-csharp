@@ -883,7 +883,10 @@ public sealed class HitTester
         {
             Rect sb = _tree.BorderBoxOf(s);
             Insets si = _tree.BorderOf(s);
-            port = new Rect(_absX[s] + si.Left, _absY[s] + si.Top, Math.Max(0, sb.Width - si.Horizontal), Math.Max(0, sb.Height - si.Vertical));
+            // The insets are measured from the scroll container's content edges: its padding keeps a stuck box clear of the container's border
+            // edge, the way a box that is not stuck is (the interoperable reading of the scrollport in CSS Position 3 section 3.4).
+            Insets sPad = _tree.PaddingOf(s);
+            port = new Rect(_absX[s] + si.Left + sPad.Left, _absY[s] + si.Top + sPad.Top, Math.Max(0, sb.Width - si.Horizontal - sPad.Horizontal), Math.Max(0, sb.Height - si.Vertical - sPad.Vertical));
             if ((_flags[s] & FlagScrollable) != 0)
             {
                 ScrollOffset(s, out sx, out sy);

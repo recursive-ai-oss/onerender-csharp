@@ -61,4 +61,30 @@ public class StickyOffsetTests
         s.SetAttribute("style", "position:sticky");
         Assert.Equal(50, page.Layout.GetBoundingClientRect(s).Y);
     }
+
+    [Fact]
+    public void ScrollIntoViewLeavesAStuckBoxWhereItIsDespiteScrollPadding()
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><head><style>body{margin:0}:root{overflow:hidden}#container{height:300px;overflow:auto;scroll-padding-top:100px}"
+            + "#sticky{position:sticky;top:0;height:20px}#content{height:1500px}</style></head><body><div id=container><div id=sticky><span id=t>x</span></div><div id=content></div></div></body></html>");
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300, Scrollbars = ScrollbarMode.Hidden });
+        MutableNode c = Find(doc.Root, "container");
+        page.ScrollTo(c, new ScrollToOptions { Top = 100000 });
+        double top = page.Layout.ScrollTop(c);
+        Assert.NotEqual(0, top);
+        page.ScrollIntoView(Find(doc.Root, "t"), new ScrollIntoViewOptions { Block = ScrollLogicalPosition.Start });
+        Assert.Equal(top, page.Layout.ScrollTop(c));
+    }
+
+    [Fact]
+    public void ScrollIntoViewScrollsAPartiallyVisibleChildOnBothAxes()
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><head><style>body{margin:0}#scroller{width:200px;height:200px;padding-top:200px;padding-left:200px;overflow:hidden}#child{width:400px;height:400px}</style></head>"
+            + "<body><div id=scroller><div id=child></div></div></body></html>");
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 800, Scrollbars = ScrollbarMode.Hidden });
+        MutableNode s = Find(doc.Root, "scroller");
+        page.ScrollIntoView(Find(doc.Root, "child"), new ScrollIntoViewOptions { Block = ScrollLogicalPosition.Start, Inline = ScrollLogicalPosition.Nearest });
+        Assert.Equal(200, page.Layout.ScrollTop(s));
+        Assert.Equal(200, page.Layout.ScrollLeft(s));
+    }
 }

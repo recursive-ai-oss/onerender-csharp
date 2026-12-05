@@ -247,6 +247,9 @@ public sealed partial class InteractivePage
             target = new Rect(target.X - ev.ScrollMarginLeft, target.Y - ev.ScrollMarginTop, target.Width + ev.ScrollMarginLeft + ev.ScrollMarginRight, target.Height + ev.ScrollMarginTop + ev.ScrollMarginBottom);
         }
 
+        // A box that sticky positioning holds away from its laid-out place is already where the scroll container wants it: its scroll-padding
+        // is not asked to move it again (CSS Position 3 section 3.4.1).
+        _hits.StickyShiftOf(f, out double stuckX, out double stuckY);
         bool any = false;
         bool done = false;
         for (int s = _hits.ContainingOf(f); s >= 0 && !done; s = _hits.ContainingOf(s))
@@ -256,13 +259,13 @@ public sealed partial class InteractivePage
                 continue;
             }
 
-            any |= AlignInBox(viewport: false, s, ref target, block, inline, in options);
+            any |= AlignInBox(viewport: false, s, ref target, block, inline, in options, stuckX != 0, stuckY != 0);
             done = options.Container == ScrollIntoViewContainer.Nearest;
         }
 
         if (!done && _hits.ViewportRange.CanScroll)
         {
-            any |= AlignInBox(viewport: true, -1, ref target, block, inline, in options);
+            any |= AlignInBox(viewport: true, -1, ref target, block, inline, in options, stuckX != 0, stuckY != 0);
         }
 
         return any;
@@ -276,12 +279,22 @@ public sealed partial class InteractivePage
     public bool ScrollIntoView(MutableNode element, in ScrollIntoViewOptions options) => ScrollIntoView(NodeOf(element), in options);
 
     // Aligns `target` (viewport coordinates, already margin-grown) in one scrolling box and moves `target` to where it will be once the box has scrolled.
-    private bool AlignInBox(bool viewport, int fragment, ref Rect target, ScrollLogicalPosition block, ScrollLogicalPosition inline, in ScrollIntoViewOptions options)
+    private bool AlignInBox(bool viewport, int fragment, ref Rect target, ScrollLogicalPosition block, ScrollLogicalPosition inline, in ScrollIntoViewOptions options, bool stuckX, bool stuckY)
     {
         Rect port = viewport ? _queries.ViewportRect() : _queries.ScrollportOf(fragment);
         ref readonly ComputedValues v = ref ScrollBoxValues(viewport, fragment);
         double pl = PaddingOf(v.ScrollPaddingLeft, port.Width), pr = PaddingOf(v.ScrollPaddingRight, port.Width);
         double pt = PaddingOf(v.ScrollPaddingTop, port.Height), pb = PaddingOf(v.ScrollPaddingBottom, port.Height);
+        if (stuckX)
+        {
+            pl = pr = 0;
+        }
+
+        if (stuckY)
+        {
+            pt = pb = 0;
+        }
+
         var snapport = new Rect(port.X + pl, port.Y + pt, Math.Max(0, port.Width - pl - pr), Math.Max(0, port.Height - pt - pb));
         // The inline axis runs right to left in a box whose direction is rtl, so its start edge is the right one.
         ScrollLogicalPosition inlineX = v.Direction == DirectionKind.Rtl ? Flip(inline) : inline;
