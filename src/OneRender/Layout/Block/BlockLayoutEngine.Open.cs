@@ -61,7 +61,7 @@ public sealed partial class BlockLayoutEngine
         bool rtl = (f.Flags & FrameFlags.Rtl) != 0;
         bool isFloat = outOfFlow;
         // A box whose writing mode runs along other axes than its parent's is sized like a replaced box and lays its content out in its own frame.
-        bool island = c.Kind == BoxKind.Container && v.IsFlowRoot && c.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid;
+        bool island = c.Kind == BoxKind.Container && v.IsFlowRoot && IsFlowRootContext(c.Context);
 
         // CSS2 §10.3.5 and §10.3.9: a float or a shrink-to-fit box (inline-block) never has auto margins; they compute to 0.
         if (isFloat)
@@ -73,7 +73,7 @@ public sealed partial class BlockLayoutEngine
         double bl = v.BorderLeftWidth, br = v.BorderRightWidth, bt = v.BorderTopWidth, bb = v.BorderBottomWidth;
         TableLevel? tableLevel = null;
         bool tableCell = false;
-        if (c.Kind == BoxKind.Container && c.Context == FormattingContext.Table)
+        if (c.Kind == BoxKind.Container && c.Context == FormattingContext.Table && !island)
         {
             // CSS2 §17.6.2: a collapsing table's border is half the collapsed border at its edge, and it has no padding.
             tableLevel = TablePrepare(c, w);
@@ -133,7 +133,7 @@ public sealed partial class BlockLayoutEngine
             bfc = true;
             if (island)
             {
-                MeasureFlowRoot(c, FragmentAt(in f), in v, w, PercentBasisH(in f), ph, pv, availContent, out replacedW, out replacedH);
+                MeasureFlowRoot(c, FragmentAt(in f), in v, w, PercentBasisH(in f), ph, pv, availContent, forced && !isFloat ? _absW - ph : double.NaN, out replacedW, out replacedH);
                 f = ref _frames[pi];
             }
             else
@@ -350,6 +350,22 @@ public sealed partial class BlockLayoutEngine
                 rf = NewFragment(preFragment, in f, c, new Rect(x, y, borderW, bh));
             }
 
+            double ovL0 = 0, ovT0 = 0, ovR0 = borderW, ovB0 = bh;
+            if (island && !rf.IsNull)
+            {
+                // The content's overflow was found in its own frame; the parent counts it in the parent's.
+                Rect own = _out.BorderBoxOf(rf.Index);
+                Rect ov = FragmentTree.ConvertRect(rf.ScrollableOverflow, own.Width, own.Height, v.OwnFrame, v.Frame);
+                _out.SetScrollableOverflow(rf, ov);
+                if (v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible)
+                {
+                    ovL0 = Math.Min(0, ov.X);
+                    ovT0 = Math.Min(0, ov.Y);
+                    ovR0 = Math.Max(borderW, ov.Right);
+                    ovB0 = Math.Max(bh, ov.Bottom);
+                }
+            }
+
             _out.SetEdges(rf, new Insets(bt, br, bb, bl), new Insets(pt, pr, pb, pl));
             _out.SetBaseline(rf, double.NaN);
             if (isFloat)
@@ -363,7 +379,7 @@ public sealed partial class BlockLayoutEngine
                 _out.SetBorderBox(rf, new Rect(x + relDx, y + relDy, borderW, bh));
             }
 
-            double lOvL = 0, lOvT = 0, lOvR = borderW, lOvB = bh;
+            double lOvL = ovL0, lOvT = ovT0, lOvR = ovR0, lOvB = ovB0;
             TransformOverflow(in v, borderW, bh, ref lOvL, ref lOvT, ref lOvR, ref lOvB);
             Attach(pi, x, y, borderW, bh, mb, double.NaN, lOvL, lOvT, lOvR, lOvB, false, false, relDx, relDy);
             RecordTop(pi, rf, mt, mr, mb, ml);

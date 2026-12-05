@@ -8,6 +8,9 @@ namespace OneRender.Layout;
 // its content is laid out in its own frame by a nested run and then turned into the page's axes.
 public sealed partial class BlockLayoutEngine
 {
+    private static bool IsFlowRootContext(FormattingContext c) =>
+        c is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid or FormattingContext.Table or FormattingContext.TableCell;
+
     private double IcbBlock(FlowFrame frame) => frame == FlowFrame.HorizontalTb ? _icbH : _icbW;
 
     private static double ClampTo(double v, double min, double max) => Math.Max(min, Math.Min(max, v));
@@ -17,7 +20,7 @@ public sealed partial class BlockLayoutEngine
     /// of its content, taken from its own <c>height</c> or else the room the containing block's block axis (or the initial containing
     /// block) leaves, shrunk to fit the content; its physical width is the block size of that content unless it has its own.
     /// </summary>
-    private void MeasureFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double basisH, double ph, double pv, double availContent, out double width, out double height)
+    private void MeasureFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double basisH, double ph, double pv, double availContent, double forcedWidth, out double width, out double height)
     {
         if ((v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
         {
@@ -33,7 +36,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
-        double sw = ReplacedLength(v.Width, containing, ph, borderBox, availContent);
+        double sw = double.IsNaN(forcedWidth) ? ReplacedLength(v.Width, containing, ph, borderBox, availContent) : Math.Max(0, forcedWidth);
         double sh = ReplacedLengthH(v.Height, basisH, pv, borderBox);
         double minW = ReplacedLength(v.MinWidth, containing, ph, borderBox, availContent);
         double maxW = ReplacedLength(v.MaxWidth, containing, ph, borderBox, availContent);

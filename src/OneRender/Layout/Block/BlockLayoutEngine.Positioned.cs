@@ -474,7 +474,7 @@ public sealed partial class BlockLayoutEngine
         double mbv = v.MarginBottom.IsAuto ? double.NaN : MarginPx(v.MarginBottom, cbw);
         double left = InsetPx(v.Left, cbw), right = InsetPx(v.Right, cbw);
         double top = InsetPx(v.Top, cbh), bottom = InsetPx(v.Bottom, cbh);
-        bool island = c.Kind == BoxKind.Container && v.IsFlowRoot && c.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid;
+        bool island = c.Kind == BoxKind.Container && v.IsFlowRoot && IsFlowRootContext(c.Context);
         bool replaced = c.Kind == BoxKind.Replaced || island;
 
         double availContent = Math.Max(0, cbw - ph - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv));
@@ -484,7 +484,7 @@ public sealed partial class BlockLayoutEngine
             // CSS2 §10.3.8 / §10.6.5: a replaced box has its used width and height before the insets are looked at.
             if (island)
             {
-                MeasureFlowRoot(c, new Fragment(_out, a.Frag), in v, cbw, cbh, ph, pv, availContent, out sizeW, out replacedH);
+                MeasureFlowRoot(c, new Fragment(_out, a.Frag), in v, cbw, cbh, ph, pv, availContent, double.NaN, out sizeW, out replacedH);
             }
             else
             {

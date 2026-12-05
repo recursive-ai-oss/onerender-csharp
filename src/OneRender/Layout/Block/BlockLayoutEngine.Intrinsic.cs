@@ -164,6 +164,16 @@ public sealed partial class BlockLayoutEngine
     /// <summary>Post-order walk with an explicit stack, so the depth of the tree never reaches the call stack.</summary>
     private void ComputeIntrinsic(Box root)
     {
+        if (root.Kind == BoxKind.Container && root.Values.IsFlowRoot && (root.Values.Frame == FlowFrame.HorizontalTb) != (root.Values.OwnFrame == FlowFrame.HorizontalTb) && IsFlowRootContext(root.Context))
+        {
+            // An orthogonal flow root is as wide as its content is tall (CSS Writing Modes 4 §7.3.1), whatever the room it is given.
+            ref readonly ComputedValues rv = ref root.Values;
+            Fragment under = _out.Count == 0 ? default : _out.Root;
+            MeasureFlowRoot(root, under, in rv, double.NaN, double.NaN, PlainPadding(in rv), 0, double.NaN, double.NaN, out double fw, out _);
+            _minContent[root.Index] = _maxContent[root.Index] = double.IsFinite(fw) ? Math.Max(0, fw) : 0;
+            return;
+        }
+
         int baseSp = _isp;
         if (!NeedsDescent(root))
         {

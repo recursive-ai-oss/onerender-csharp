@@ -123,6 +123,29 @@ public sealed partial class FragmentTree
         _ => r,
     };
 
+    /// <summary>
+    /// A rectangle given inside a box laid out in frame <paramref name="from"/> (the box's frame size is <paramref name="w"/> by
+    /// <paramref name="h"/>), as the same rectangle in the axes of frame <paramref name="to"/>.
+    /// </summary>
+    internal static Rect ConvertRect(Rect r, double w, double h, FlowFrame from, FlowFrame to)
+    {
+        if (from == to)
+        {
+            return r;
+        }
+
+        Rect p = MapRect(r, w, h, from);
+        // The box's physical size.
+        double pw = from == FlowFrame.HorizontalTb ? w : h, ph = from == FlowFrame.HorizontalTb ? h : w;
+        return to switch
+        {
+            FlowFrame.VerticalRl => new Rect(p.Y, pw - p.X - p.Width, p.Height, p.Width),
+            FlowFrame.VerticalLr => new Rect(p.Y, p.X, p.Height, p.Width),
+            FlowFrame.SidewaysLr => new Rect(ph - p.Y - p.Height, p.X, p.Height, p.Width),
+            _ => p,
+        };
+    }
+
     /// <summary>Edge sizes given for the sides of a frame (top, right, bottom, left), as the sides of the page.</summary>
     internal static Insets MapInsets(Insets i, FlowFrame frame) => frame switch
     {
