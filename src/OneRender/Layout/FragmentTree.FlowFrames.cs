@@ -48,6 +48,12 @@ public sealed partial class FragmentTree
                 _border[c] = MapInsets(_border[c], cf);
                 _padding[c] = MapInsets(_padding[c], cf);
                 _overflow[c] = MapRect(_overflow[c], cw, ch, cf);
+                if (_oofCb[c].Width >= 0)
+                {
+                    // The containing block of an out-of-flow box lives in the parent's frame, like the box itself.
+                    _oofCb[c] = MapRect(_oofCb[c], pw, ph, cf);
+                }
+
                 bool nestedRoot = (FragmentKind)_kind[c] == FragmentKind.Box && Boxes.IsFlowRootBox(_box[c]);
                 if (!nestedRoot)
                 {
@@ -82,6 +88,7 @@ public sealed partial class FragmentTree
         _border[t] = _border[f];
         _padding[t] = _padding[f];
         _overflow[t] = _overflow[f];
+        _oofCb[t] = _oofCb[f];
         _baseline[t] = _baseline[f];
         int b = _box[f];
         if (b >= 0 && _boxLast[b] == f)
