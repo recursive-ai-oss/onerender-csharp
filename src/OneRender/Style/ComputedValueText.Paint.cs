@@ -72,8 +72,8 @@ internal static partial class ComputedValueText
     {
         string name = Properties.NameOf(id);
         string imageName = name.StartsWith("mask", StringComparison.Ordinal) ? "mask-image" : "background-image";
-        bool own = v.Source?.GetSource(name) is { } declared && declared.Declaration.NameEqualsIgnoreCase(name);
-        bool cycle = !own && v.Source?.GetSource(imageName) is { } images && !images.Declaration.NameEqualsIgnoreCase(imageName);
+        bool own = CurrentSource?.GetSource(name) is { } declared && declared.Declaration.NameEqualsIgnoreCase(name);
+        bool cycle = !own && CurrentSource?.GetSource(imageName) is { } images && !images.Declaration.NameEqualsIgnoreCase(imageName);
         if (items.Length == 0 || layers < 1 || !cycle)
         {
             return JoinEach(items, f);

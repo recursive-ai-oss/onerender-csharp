@@ -27,6 +27,10 @@ internal static partial class ComputedValueText
     [ThreadStatic]
     internal static string? UrlBase;
 
+    /// <summary>The OneHtml computed style of the node being read back, or null (builder-made or none). Set around a read, like <see cref="UrlBase"/>.</summary>
+    [ThreadStatic]
+    internal static RecursiveAI.OneHtml.Css.ComputedStyle? CurrentSource;
+
     internal static string AbsoluteUrl(string url) => UrlBase is null || url.Length == 0 || url[0] == '#' ? url : ResourceAddress.Resolve(UrlBase, url);
 
     // Rewrites every url(...) in a serialized value to a quoted absolute address.
@@ -388,7 +392,7 @@ internal static partial class ComputedValueText
         }
 
         // The engine keeps the first image only; the computed value lists every one that was written (UI 4 §6.1).
-        if (v.Source is { } source && source.GetPropertyValue("cursor") is { Length: > 0 } written && written.Contains("url(", StringComparison.Ordinal))
+        if (CurrentSource is { } source && source.GetPropertyValue("cursor") is { Length: > 0 } written && written.Contains("url(", StringComparison.Ordinal))
         {
             return AbsoluteUrls(written);
         }

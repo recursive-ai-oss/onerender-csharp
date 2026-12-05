@@ -316,7 +316,6 @@ public sealed class StyleTable
             : _rootEnv with { ViewportWidth = _viewportWidth, ViewportHeight = _viewportHeight, RootFontSize = _rootFontSize, PrefersDark = _prefersDark, DevicePixelRatio = _dpr };
         ref ComputedValues parentRow = ref _rows[hasParent ? parent.Index : 0];
         ComputedValues values = _computer.Compute(declarations, in parentRow, hasParent, in env, isRoot);
-        values.Source = key as RecursiveAI.OneHtml.Css.ComputedStyle;
         if (_computer.InvalidCount > 0)
         {
             Diagnostics.Add(DiagnosticKind.InvalidValue, _computer.InvalidCount == 1
@@ -671,7 +670,7 @@ public sealed class StyleTable
         {
             for (; row > 0; row = _sameHash[row])
             {
-                if (ComputedValues.ValueEquals(in _rows[row], in values) && ReferenceEquals(_rows[row].Source, values.Source))
+                if (ComputedValues.ValueEquals(in _rows[row], in values))
                 {
                     _used[row] = _epoch;
                     id = new StyleId(row);

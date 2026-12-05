@@ -24,19 +24,21 @@ public static class ComputedStyleSerializer
     private static string? Modeled(string property, StyledNode node)
     {
         ref readonly ComputedValues values = ref node.Values;
-        ComputedValueText.UrlBase = node.Tree!.DocumentBaseUrl;
+        RecursiveAI.OneHtml.Css.ComputedStyle? sourceStyle = node.Tree!.ComputedSourceOf(node.Index);
         // --host-scope is an ordinary custom property to a style reader (CSS Variables 1 §2): it reads as written; the engine's number is
         // only the host's scope id.
-        if (property == "--host-scope" && values.Source is { } hostSource)
+        if (property == "--host-scope" && sourceStyle is { } hostSource)
         {
             return hostSource.TryGetCustomProperty(property, out string hostText) ? hostText : string.Empty;
         }
 
         string? text;
+        ComputedValueText.UrlBase = node.Tree.DocumentBaseUrl;
+        ComputedValueText.CurrentSource = sourceStyle;
         try
         {
             text = ComputedValueText.Get(property, in values);
-            if (text is null && values.Source is { } written && property is "counter-reset" or "counter-increment" or "counter-set")
+            if (text is null && sourceStyle is { } written && property is "counter-reset" or "counter-increment" or "counter-set")
             {
                 return CounterList(written.GetPropertyValue(property), property == "counter-increment" ? 1 : 0);
             }
@@ -44,6 +46,7 @@ public static class ComputedStyleSerializer
         finally
         {
             ComputedValueText.UrlBase = null;
+            ComputedValueText.CurrentSource = null;
         }
 
         if (text is not null)
@@ -62,10 +65,10 @@ public static class ComputedStyleSerializer
                 return "normal";
             }
 
-            return values.Source is null ? text : WrittenKeyword(property, text, values.Source);
+            return sourceStyle is null ? text : WrittenKeyword(property, text, sourceStyle);
         }
 
-        RecursiveAI.OneHtml.Css.ComputedStyle? source = values.Source;
+        RecursiveAI.OneHtml.Css.ComputedStyle? source = sourceStyle;
         if (source is null)
         {
             return null;

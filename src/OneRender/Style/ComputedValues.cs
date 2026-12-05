@@ -112,13 +112,6 @@ public sealed class FontFamilyList : IEquatable<FontFamilyList>
 /// </summary>
 public partial struct ComputedValues
 {
-    /// <summary>
-    /// The OneHtml computed style these values came from, or null for a builder-made style. It answers what the engine does not model
-    /// (custom properties, properties with no layout or paint effect) when a computed value is read back. Rows are shared only between
-    /// styles with the same source.
-    /// </summary>
-    internal RecursiveAI.OneHtml.Css.ComputedStyle? Source { get; set; }
-
     /// <summary>The initial values of all properties (the style of a node with no declarations and no parent).</summary>
     /// <remarks>
     /// Returned by reference so no copy is made; copy it to keep a modifiable value. It lives in a heap object, not in a static field: on

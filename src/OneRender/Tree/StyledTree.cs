@@ -28,6 +28,7 @@ public sealed partial class StyledTree : IStyleHolder
     private int[] _depth;
     private int[] _style;
     private int[] _source;
+    private RecursiveAI.OneHtml.Css.ComputedStyle?[] _computed;
     private int[] _tsrc;
     private int[] _tag;
     private int[] _textStart;
@@ -69,6 +70,7 @@ public sealed partial class StyledTree : IStyleHolder
         _depth = new int[64];
         _style = new int[64];
         _source = new int[64];
+        _computed = new RecursiveAI.OneHtml.Css.ComputedStyle?[64];
         _tsrc = new int[64];
         _tag = new int[64];
         _textStart = new int[64];
@@ -473,6 +475,12 @@ public sealed partial class StyledTree : IStyleHolder
 
     internal int SourceIndexOf(int i) => _source[i];
 
+    // The OneHtml computed style a node came from. It is kept per node, not in the shared style row: rows are shared between nodes with
+    // equal engine values, and the written form (custom properties, properties with no layout effect) differs between those nodes.
+    internal RecursiveAI.OneHtml.Css.ComputedStyle? ComputedSourceOf(int i) => _computed[i];
+
+    internal void SetComputedSource(int i, RecursiveAI.OneHtml.Css.ComputedStyle? cs) => _computed[i] = cs;
+
     /// <summary>The address relative references in computed values resolve against: the document address, or the <c>&lt;base href&gt;</c> of its head. Null when the page has none.</summary>
     internal string? DocumentBaseUrl { get; set; }
 
@@ -603,6 +611,7 @@ public sealed partial class StyledTree : IStyleHolder
         _custom[i] = null;
         bool isText = kind == StyledNodeKind.Text;
         _source[i] = isText ? -1 : sourceIndex;
+        _computed[i] = null;
         _tsrc[i] = isText ? sourceIndex : -1;
         _tag[i] = 0;
         if (_lang.Count > 0)
@@ -960,6 +969,7 @@ public sealed partial class StyledTree : IStyleHolder
         Array.Resize(ref _depth, n);
         Array.Resize(ref _style, n);
         Array.Resize(ref _source, n);
+        Array.Resize(ref _computed, n);
         Array.Resize(ref _tsrc, n);
         Array.Resize(ref _tag, n);
         Array.Resize(ref _textStart, n);
