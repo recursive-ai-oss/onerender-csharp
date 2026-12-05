@@ -140,6 +140,7 @@ internal sealed partial class InlineWorker
             return new InlineLayoutResult(0, 0, double.NaN, double.NaN);
         }
 
+        BeginFirstLine();
         Prepare();
         return LayoutLines(in request);
     }
@@ -304,6 +305,13 @@ internal sealed partial class InlineWorker
             if (hasContent)
             {
                 lineHeight = EmitLine(in request, top, xOff, avail, indent, _endForced || ee >= _elN, out double baseline);
+                if (_flOn)
+                {
+                    // The first line is done: what follows is styled as usual (CSS2 section 5.12.1).
+                    EndFirstLine(ref ee, ref ec);
+                    strut = StrutHeight();
+                }
+
                 // Lines of vertical-lr text have their over side at the block-end side, so a baseline offered to the box around them is
                 // measured from the block-start side: the line's thickness less the distance from the over side (Writing Modes 4 §7.5).
                 double offered = _container.Values.Frame == FlowFrame.VerticalLr ? lineHeight - baseline : baseline;
@@ -373,8 +381,9 @@ internal sealed partial class InlineWorker
 
     private double StrutHeight()
     {
-        ref readonly ComputedValues cv = ref _container.Values;
-        FontBox(in cv, _container.Style, out double a, out double d, out double gap, out _);
+        Box sb = _flOn ? _boxes.Make(_flRoot) : _container;
+        ref readonly ComputedValues cv = ref sb.Values;
+        FontBox(in cv, sb.Style, out double a, out double d, out double gap, out _);
         return Math.Max(0, LineHeightOf(in cv, a, d, gap));
     }
 
@@ -526,6 +535,8 @@ internal sealed partial class InlineWorker
         _pn = 0;
         bool ink = false;
         double x = indent;
+        double tabBase = 0;
+        int tabBox = -1;
         for (int e = e0; e < _elN && (e < e1 || (e == e1 && c1 > 0)); e++)
         {
             ref Elem el = ref _el[e];
@@ -534,10 +545,21 @@ internal sealed partial class InlineWorker
                 case EK.Open:
                     AddPiece(PK.Open, e, 0, 0, el.W, el.Owner, el.Level);
                     x += el.W;
+                    if (el.OutMarker)
+                    {
+                        tabBase = x;
+                        tabBox = el.Box;
+                    }
+
                     break;
                 case EK.Close:
                     AddPiece(PK.Close, e, 0, 0, el.W, el.Owner, el.Level);
                     x += el.W;
+                    if (el.Box == tabBox)
+                    {
+                        tabBase = 0;
+                    }
+
                     break;
                 case EK.Atomic:
                     AddPiece(PK.Atomic, e, 0, 0, el.W, el.Owner, el.Level);
@@ -554,7 +576,7 @@ internal sealed partial class InlineWorker
                     break;
                 case EK.Tab:
                 {
-                    double tw = TabAdvance(in el, x);
+                    double tw = TabAdvance(in el, x - tabBase);
                     AddPiece(PK.Tab, e, 0, 0, tw, el.Owner, el.Level);
                     x += tw;
                     ink = true;

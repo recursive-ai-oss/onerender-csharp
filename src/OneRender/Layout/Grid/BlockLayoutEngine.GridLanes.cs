@@ -518,7 +518,16 @@ public sealed partial class BlockLayoutEngine
         }
 
         LayoutGridItems(L, ni);
-        double alongEnd = ga == 0 ? (double.IsNaN(cx.CH) ? extent + shift : Math.Max(extent + shift, cx.CH)) : cw;
+        // Gaps cover the stacking range itself (CSS Gaps 1 §3.1 with Grid 3 §6.3): the space the content alignment leaves outside it is not decorated.
+        double alongEnd = extent + shift;
+        _lnRangeLo = shift;
+        if (reverse != (ga == 1 && cx.Rtl) || content is AlignKind.Normal or AlignKind.Stretch or AlignKind.Auto)
+        {
+            // Without a content alignment, or with the range reversed, the gaps keep running over the whole container (css-gaps grid-lanes 021, auto-fit-visibility-items).
+            _lnRangeLo = 0;
+            alongEnd = ga == 0 ? (double.IsNaN(cx.CH) ? extent + shift : Math.Max(extent + shift, cx.CH)) : cw;
+        }
+
         RecordLanesGaps(L, first, n, tracks, ga, stackGap, shift, reverse, flipBase, alongEnd);
         ref Frame f = ref _frames[ni];
         if (ga == 0)

@@ -1,0 +1,81 @@
+using OneRender.Interaction;
+using OneRender.Painting;
+using OneRender.TestSupport;
+using Xunit;
+
+namespace OneRender.Tests;
+
+/// <summary>List item numbering and markers as text: reversed lists, value attributes, counter properties, quotes and the marker's own white space.</summary>
+public class ListMarkerTests
+{
+    private static string Texts(string body, string style = "")
+    {
+        InteractivePage p = Ix.Page(body, 400, 300, style);
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Kind == ItemKind.GlyphRun)
+            {
+                if (sb.Length > 0)
+                {
+                    sb.Append('|');
+                }
+
+                sb.Append(list[i].GlyphRun.Text);
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    [Fact]
+    public void AReversedListCountsDownFromItsItemCount()
+    {
+        Assert.Equal("3. |a|2. |b|1. |c", Texts("<ol reversed><li>a<li>b<li>c</ol>"));
+    }
+
+    [Fact]
+    public void AReversedListWithStartCountsDownFromIt()
+    {
+        Assert.Equal("5. |a|4. |b", Texts("<ol reversed start=5><li>a<li>b</ol>"));
+    }
+
+    [Fact]
+    public void AValueAttributeSetsTheNumberAndTheItemsAfterItContinue()
+    {
+        Assert.Equal("4. |a|5. |b|9. |c|10. |d", Texts("<ol><li value=4>a<li>b<li value=9>c<li>d</ol>"));
+        Assert.Equal("7. |a|6. |b|5. |c", Texts("<ol reversed><li>a<li value=6>b<li>c</ol>"));
+    }
+
+    [Fact]
+    public void ACounterIncrementOnAnotherElementMovesTheListItemCounter()
+    {
+        Assert.Equal("4. |Four", Texts("<ol start=2><div style='counter-increment: list-item 2'></div><li>Four</ol>"));
+    }
+
+    [Fact]
+    public void ACollapsibleSpaceAfterAnOutsideMarkerIsStillAtTheLineStart()
+    {
+        // The marker sits apart from the line, so the item's leading space must not be kept after it.
+        Assert.Equal("1. |One.", Texts("<ol><li> One.</li></ol>"));
+    }
+
+    [Fact]
+    public void ListStyleTypeStringsAndTheMarkerPseudoElementAreText()
+    {
+        Assert.Equal("[x] |a", Texts("<ul><li style='list-style-type:\"[x] \"'>a</ul>"));
+        Assert.Equal("(1) |a", Texts("<ol><li>a</ol>", "li::marker{content:\"(\" counter(list-item) \") \"}"));
+    }
+
+    [Fact]
+    public void QuotesFollowTheLanguageOfTheirElement()
+    {
+        string en = Texts("<p lang=en><q>a</q></p>");
+        string fr = Texts("<p lang=fr><q>a</q></p>");
+        Assert.StartsWith("\u201c", en);
+        Assert.StartsWith("\u00ab", fr);
+        Assert.Equal("<|a|>", Texts("<q style='quotes:\"<\" \">\"'>a</q>"));
+    }
+}

@@ -104,6 +104,24 @@ internal static partial class ComputedValueText
                 };
             case PropertyId.ListStyleType:
                 return v.ListStyleTypeIsString ? "\"" + v.ListStyleType.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"" : v.ListStyleType;
+            case PropertyId.FontKerning: return v.FontKerningNone ? "none" : "auto";
+            case PropertyId.FontSynthesisWeight: return (v.FontSynthesisOff & 1) != 0 ? "none" : "auto";
+            case PropertyId.FontSynthesisStyle: return (v.FontSynthesisOff & 2) != 0 ? "none" : "auto";
+            case PropertyId.Quotes:
+            {
+                if (v.Quotes is "auto" or "none")
+                {
+                    return v.Quotes;
+                }
+
+                var parts = v.Quotes.Split('\u0001');
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    parts[i] = "\"" + parts[i].Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+                }
+
+                return string.Join(' ', parts);
+            }
             case PropertyId.ListStylePosition: return v.ListStylePosition == ListStylePositionKind.Inside ? "inside" : "outside";
             case PropertyId.TextTransform: return TextExt.TransformText(in v);
             case PropertyId.WordBreak: return WordBreaks[(int)v.WordBreak];

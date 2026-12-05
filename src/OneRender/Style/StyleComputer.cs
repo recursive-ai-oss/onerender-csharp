@@ -382,6 +382,9 @@ internal sealed partial class StyleComputer
         v.ListStyleType = p.ListStyleType;
         v.ListStyleTypeIsString = p.ListStyleTypeIsString;
         v.ListStylePosition = p.ListStylePosition;
+        v.Quotes = p.Quotes;
+        v.FontSynthesisOff = p.FontSynthesisOff;
+        v.FontKerningNone = p.FontKerningNone;
         v.TextShadow = p.TextShadow;
         v.ImageRendering = p.ImageRendering;
         v.ImageOrientationNone = p.ImageOrientationNone;
@@ -502,6 +505,10 @@ internal sealed partial class StyleComputer
             case PropertyId.Content: d.Content = s.Content; d.ContentText = s.ContentText; break;
             case PropertyId.ListStyleType: d.ListStyleType = s.ListStyleType; d.ListStyleTypeIsString = s.ListStyleTypeIsString; break;
             case PropertyId.ListStylePosition: d.ListStylePosition = s.ListStylePosition; break;
+            case PropertyId.Quotes: d.Quotes = s.Quotes; break;
+            case PropertyId.FontKerning: d.FontKerningNone = s.FontKerningNone; break;
+            case PropertyId.FontSynthesisWeight: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~1) | (s.FontSynthesisOff & 1)); break;
+            case PropertyId.FontSynthesisStyle: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~2) | (s.FontSynthesisOff & 2)); break;
             case PropertyId.WordBreak: d.WordBreak = s.WordBreak; break;
             case PropertyId.TextTransform: d.TextTransform = s.TextTransform; d.Ext.TransformFlags = s.Ext.TransformFlags; break;
             case PropertyId.OverflowWrap: d.OverflowWrap = s.OverflowWrap; break;

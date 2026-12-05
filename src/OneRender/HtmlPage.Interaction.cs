@@ -46,7 +46,7 @@ public sealed partial class HtmlPage
             _sliderOnlyDynamic = DynamicPseudoRulesAreSliderOnly(styles);
         }
 
-        if (_updater is null || _front is null || NeedsRebuildForPseudoRules(styles))
+        if (_updater is null || _front is null || NeedsRebuildForPseudoRules(styles) || Styled.HasSplitText)
         {
             return false;
         }
@@ -384,7 +384,7 @@ public sealed partial class HtmlPage
     /// <returns>False when the page cannot take the change in place and must be built again with <see cref="Rebuild"/>.</returns>
     internal bool TryApplyFormChange(ReadOnlySpan<Node> controls, StyleSource styles, ReadOnlySpan<int> changed, CancellationToken cancellationToken)
     {
-        if (_updater is null || _front is null)
+        if (_updater is null || _front is null || Styled.HasSplitText)
         {
             return false;
         }
@@ -468,7 +468,7 @@ public sealed partial class HtmlPage
     /// <returns>False when the element is not of that shape (the caller builds the page again, which reads the text from the overrides).</returns>
     internal bool TryApplyText(int sourceIndex, string text, CancellationToken cancellationToken)
     {
-        if (_updater is null || _front is null || !ApplyElementText(Styled, sourceIndex, text))
+        if (_updater is null || _front is null || Styled.HasSplitText || !ApplyElementText(Styled, sourceIndex, text))
         {
             return false;
         }
@@ -564,7 +564,7 @@ public sealed partial class HtmlPage
                 }
 
                 string t = info.Sheet.Text;
-                if (t.Contains("before", StringComparison.OrdinalIgnoreCase) || t.Contains("after", StringComparison.OrdinalIgnoreCase) || t.Contains("marker", StringComparison.OrdinalIgnoreCase)
+                if (t.Contains("before", StringComparison.OrdinalIgnoreCase) || t.Contains("after", StringComparison.OrdinalIgnoreCase) || t.Contains("marker", StringComparison.OrdinalIgnoreCase) || t.Contains("first-l", StringComparison.OrdinalIgnoreCase)
                     || t.Contains("counter", StringComparison.OrdinalIgnoreCase) || t.Contains("content", StringComparison.OrdinalIgnoreCase))
                 {
                     _generatedRules = true;

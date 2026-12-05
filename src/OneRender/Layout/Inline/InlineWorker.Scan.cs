@@ -38,6 +38,11 @@ internal sealed partial class InlineWorker
     private static double ClusterAdvance(in Elem e, in GlyphCluster cl, byte flags, bool lastOfText = false)
     {
         double adv = cl.Advance + SpacingAfter(in e, lastOfText);
+        if (e.Tail != 0 && cl.TextStart + cl.TextLength >= e.Len)
+        {
+            adv += e.Tail;
+        }
+
         if ((flags & CfWordSep) != 0)
         {
             adv += (e.Flags & EF.WsPercent) != 0 ? e.Ws * cl.Advance : e.Ws;
@@ -63,6 +68,8 @@ internal sealed partial class InlineWorker
         double wTrim = indent; // w without the trailing hanging spaces
         bool ink = false;
         int placed = 0;
+        double tabBase = 0;
+        int tabBox = -1;
         int candE = -1, candC = 0, candPos = -1;
         double candW = 0;
         bool candHy = false;
@@ -92,10 +99,21 @@ internal sealed partial class InlineWorker
                     w += el.W;
                     wTrim = w;
                     trailLs = 0;
+                    if (el.OutMarker)
+                    {
+                        tabBase = w;
+                        tabBox = el.Box; // tab stops of an outside marker count from the marker's own start (CSS Text 3 section 7.3)
+                    }
+
                     e++;
                     c = 0;
                     break;
                 case EK.Close:
+                    if (el.Box == tabBox)
+                    {
+                        tabBase = 0;
+                    }
+
                     w += el.W;
                     wTrim += el.W;
                     trailLs = 0;
@@ -132,7 +150,7 @@ internal sealed partial class InlineWorker
                     c = 0;
                     break;
                 case EK.Tab:
-                    w += TabAdvance(in el, w);
+                    w += TabAdvance(in el, w - tabBase);
                     wTrim = w;
                     trailLs = 0;
                     ink = true;

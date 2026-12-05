@@ -231,7 +231,7 @@ internal sealed class ContentList
                 // attr(name type?, fallback?): the type or unit after the name is ignored; the value is read as text.
                 string a = Arg(0);
                 int sp = a.IndexOf(' ', StringComparison.Ordinal);
-                return new GeneratedItem(GeneratedItemKind.Attr, sp > 0 ? a[..sp] : a);
+                return new GeneratedItem(GeneratedItemKind.Attr, sp > 0 ? a[..sp] : a, Arg(1).Length > 0 && Arg(1)[0] is '"' or '\'' ? Unquote(Arg(1)) : string.Empty); // B: the fallback string, used when the element has no such attribute (CSS Values 5 section 5.1)
             }
 
             case "string":

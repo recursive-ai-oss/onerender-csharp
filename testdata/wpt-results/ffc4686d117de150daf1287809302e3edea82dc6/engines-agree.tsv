@@ -1,0 +1,114 @@
+test	chrome_vs_engine
+css/compositing/mix-blend-mode/mix-blend-mode-blended-with-transform-and-perspective.html	within 64 per channel
+css/compositing/mix-blend-mode/mix-blend-mode-border-image.html	within 64 per channel
+css/compositing/mix-blend-mode/mix-blend-mode-both-parent-and-blended-with-3D-transform.html	within 64 per channel
+css/compositing/mix-blend-mode/mix-blend-mode-filter.html	within 64 per channel
+css/compositing/mix-blend-mode/mix-blend-mode-paragraph-background-image.html	within 64 per channel
+css/compositing/mix-blend-mode/mix-blend-mode-paragraph.html	within 64 per channel
+css/compositing/mix-blend-mode/mix-blend-mode-parent-with-text.html	within 64 per channel
+css/compositing/mix-blend-mode/mix-blend-mode-stacking-context-001.html	within 64 per channel
+css/compositing/mix-blend-mode/mix-blend-mode-with-transform-and-preserve-3D.html	within 64 per channel
+css/CSS2/box-display/box-generation-001.xht	within 64 per channel
+css/CSS2/box-display/box-generation-002.xht	within 64 per channel
+css/CSS2/box-display/display-007.xht	within 64 per channel
+css/CSS2/box-display/root-box-003.xht	identical
+css/CSS2/colors/color-applies-to-001.xht	within 64 per channel
+css/CSS2/colors/color-applies-to-002.xht	within 64 per channel
+css/CSS2/colors/color-applies-to-003.xht	within 64 per channel
+css/CSS2/colors/color-applies-to-004.xht	within 64 per channel
+css/CSS2/colors/color-applies-to-005.xht	within 64 per channel
+css/CSS2/colors/color-applies-to-006.xht	within 64 per channel
+css/CSS2/colors/color-applies-to-013.xht	within 64 per channel
+css/CSS2/colors/color-applies-to-014.xht	within 64 per channel
+css/CSS2/colors/color-applies-to-015.xht	within 64 per channel
+css/CSS2/floats/floats-wrap-bfc-with-margin-008.tentative.html	within 64 per channel
+css/CSS2/floats/floats-wrap-bfc-with-margin-009.tentative.html	within 64 per channel
+css/CSS2/generated-content/content-175.xht	within 64 per channel
+css/CSS2/generated-content/content-counter-001.xht	within 64 per channel
+css/CSS2/linebox/inline-formatting-context-002.xht	within 64 per channel
+css/CSS2/linebox/inline-formatting-context-003.xht	within 64 per channel
+css/CSS2/linebox/inline-formatting-context-004.xht	within 64 per channel
+css/CSS2/linebox/inline-formatting-context-005.xht	within 64 per channel
+css/CSS2/linebox/inline-formatting-context-006.xht	within 64 per channel
+css/CSS2/linebox/inline-formatting-context-007.xht	within 64 per channel
+css/CSS2/linebox/vertical-align-sub-001.xht	within 64 per channel
+css/CSS2/linebox/vertical-align-super-001.xht	within 64 per channel
+css/CSS2/margin-padding-clear/margin-bottom-applies-to-012.xht	within 64 per channel
+css/CSS2/margin-padding-clear/margin-bottom-applies-to-013.xht	within 64 per channel
+css/CSS2/margin-padding-clear/margin-bottom-applies-to-014.xht	within 64 per channel
+css/CSS2/margin-padding-clear/margin-bottom-applies-to-015.xht	within 64 per channel
+css/CSS2/normal-flow/max-width-applies-to-005.xht	within 64 per channel
+css/CSS2/normal-flow/max-width-applies-to-006.xht	within 64 per channel
+css/CSS2/positioning/position-relative-035.xht	within 64 per channel
+css/CSS2/selectors/first-line-pseudo-012.xht	within 64 per channel
+css/CSS2/selectors/pseudo-007.xht	within 64 per channel
+css/CSS2/syntax/escapes-000.xht	within 64 per channel
+css/CSS2/tables/table-anonymous-objects-079.xht	within 64 per channel
+css/CSS2/tables/table-anonymous-objects-080.xht	within 64 per channel
+css/CSS2/tables/table-anonymous-objects-087.xht	within 64 per channel
+css/CSS2/tables/table-anonymous-objects-088.xht	within 64 per channel
+css/CSS2/tables/table-anonymous-objects-089.xht	within 64 per channel
+css/CSS2/tables/table-anonymous-objects-090.xht	within 64 per channel
+css/CSS2/tables/table-anonymous-objects-091.xht	within 64 per channel
+css/CSS2/tables/table-anonymous-objects-092.xht	within 64 per channel
+css/CSS2/text/white-space-bidirectionality-001.xht	within 64 per channel
+css/CSS2/values/numbers-units-009.xht	within 64 per channel
+css/CSS2/values/numbers-units-010.xht	within 64 per channel
+css/CSS2/values/numbers-units-011.xht	within 64 per channel
+css/CSS2/values/numbers-units-012.xht	within 64 per channel
+css/CSS2/values/numbers-units-021.xht	within 64 per channel
+css/CSS2/visudet/inline-block-baseline-003.xht	within 64 per channel
+css/CSS2/visudet/inline-block-baseline-004.xht	within 64 per channel
+css/css-backgrounds/background-origin/origin-border-box_with_radius.html	within 64 per channel
+css/css-backgrounds/background-origin/origin-content-box_with_radius.html	within 64 per channel
+css/css-backgrounds/background-origin/origin-padding-box_with_radius.html	within 64 per channel
+css/css-backgrounds/background-position-negative-percentage-comparison-002.html	identical
+css/css-backgrounds/background-repeat/background-repeat-round-roundup.xht	within 64 per channel
+css/css-backgrounds/background-repeat/background-repeat-round.xht	within 64 per channel
+css/css-backgrounds/background-size/background-size-contain.xht	within 64 per channel
+css/css-box/margin-trim/flex-block-end-trimmed-only.html	identical
+css/css-box/margin-trim/flex-block-start-trimmed-only.html	identical
+css/css-box/margin-trim/flex-block-trimmed-only.html	identical
+css/css-box/margin-trim/flex-column-block-multiline.html	within 64 per channel
+css/css-box/margin-trim/flex-column-grow.html	within 64 per channel
+css/css-box/margin-trim/flex-column-orthogonal-item.html	within 64 per channel
+css/css-box/margin-trim/flex-column-shrink.html	within 64 per channel
+css/css-box/margin-trim/flex-row-block-multiline.html	identical
+css/css-box/margin-trim/grid-block-end.html	identical
+css/css-box/margin-trim/grid-block.html	within 64 per channel
+css/css-box/margin-trim/grid-block-start.html	identical
+css/css-color/lch-009.html	within 64 per channel
+css/css-color/lch-010.html	within 64 per channel
+css/css-contain/content-visibility/content-visibility-on-g.html	within 64 per channel
+css/css-content/pseudo-element-image-set.html	identical
+css/css-display/display-contents-inline-002.html	within 64 per channel
+css/css-flexbox/flexbox_visibility-collapse.html	within 64 per channel
+css/css-flexbox/flexbox_visibility-collapse-line-wrapping.html	within 64 per channel
+css/css-flexbox/gap-collapse.html	identical
+css/css-grid/subgrid/subgrid-item-with-margin-left-auto.html	within 64 per channel
+css/css-inline/baseline-shift/baseline-shift-length-percentage.html	identical
+css/css-inline/text-box-trim/text-box-trim-end-002.html	within 64 per channel
+css/css-masking/clip-path/clip-path-inset-round-rendering.html	within 64 per channel
+css/css-multicol/multicol-rule-px-001.xht	within 64 per channel
+css/css-multicol/multicol-rule-shorthand-2.xht	within 64 per channel
+css/css-multicol/multicol-shorthand-001.xht	within 64 per channel
+css/css-pseudo/before-as-flex-container.html	within 64 per channel
+css/css-pseudo/first-line-opacity-001.html	within 64 per channel
+css/css-sizing/replaced-percent-min-width-max-content.html	within 64 per channel
+css/css-text/text-justify/text-justify-001.html	within 64 per channel
+css/css-text/text-justify/text-justify-word-separators.html	identical
+css/css-text/text-transform/text-transform-tailoring-001a.html	within 64 per channel
+css/css-text/text-transform/text-transform-tailoring-001.html	within 64 per channel
+css/css-text/white-space/pre-wrap-020.html	within 64 per channel
+css/css-text/white-space/tab-stop-threshold-007.html	within 64 per channel
+css/css-text/white-space/text-wrap-balance-float-003.html	within 64 per channel
+css/css-text/white-space/text-wrap-balance-float-004.html	within 64 per channel
+css/css-text/white-space/trailing-ogham-001.html	within 64 per channel
+css/css-text/white-space/trailing-ogham-002.html	within 64 per channel
+css/css-text/white-space/trailing-ogham-003.html	within 64 per channel
+css/css-text/white-space/white-space-collapse-preserve-breaks-001.xht	within 64 per channel
+css/css-text/word-break/word-break-break-all-inline-004.tentative.html	within 64 per channel
+css/css-text/word-break/word-break-break-all-inline-007.tentative.html	within 64 per channel
+css/css-transforms/perspective-svg-child-001.html	identical
+css/mediaqueries/at-custom-media-basic.html	identical
+css/motion/offset-path-ray-022.html	identical

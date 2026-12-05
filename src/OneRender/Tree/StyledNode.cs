@@ -28,6 +28,9 @@ public enum StyledNodeKind : byte
 
     /// <summary>The thumb of a range (<c>::slider-thumb</c>): the track's only child, styled from the cascade.</summary>
     SliderThumb,
+
+    /// <summary>The <c>::first-letter</c> of a block container (CSS Pseudo-Elements 4 §2.2): an inline (or floated) box holding the first letter of the container's first formatted line, with the punctuation around it. Its text is that part of the source text.</summary>
+    FirstLetter,
 }
 
 /// <summary>Size limits for building a tree from untrusted input. Checked before anything is stored.</summary>
