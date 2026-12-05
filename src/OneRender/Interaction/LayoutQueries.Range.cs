@@ -127,11 +127,12 @@ public sealed partial class LayoutQueries
         StyledNode sn = _styled.FindBySource(text.Index);
         if (!sn.IsNull)
         {
-            for (Box box = BoxOf(sn); !box.IsNull && n < rects.Length; box = box.NextPiece)
+            int tb = BoxIndex(sn);
             {
-                for (Fragment f = _fragments.FragmentOf(box); !f.IsNull && n < rects.Length; f = f.NextOfBox)
+                for (int i = 0; i < _fragments.Count && n < rects.Length; i++)
                 {
-                    if (f.Kind != FragmentKind.Text)
+                    Fragment f = new(_fragments, i);
+                    if (f.Kind != FragmentKind.Text || f.Box.Index != tb)
                     {
                         continue;
                     }
@@ -149,7 +150,7 @@ public sealed partial class LayoutQueries
                         continue;
                     }
 
-                    rects[n++] = SliceOf(f, lo, hi);
+                    rects[n++] = f.TextLength == 1 && text.Data[s] == '\u00AD' ? WholeOf(f) : SliceOf(f, lo, hi);
                 }
             }
         }
@@ -163,13 +164,14 @@ public sealed partial class LayoutQueries
             if (!ps.IsNull)
             {
                 int plen = prev.Data.Length;
-                for (Box box = BoxOf(ps); !box.IsNull && n < rects.Length; box = box.NextPiece)
+                int pb = BoxIndex(ps);
                 {
-                    for (Fragment f = _fragments.FragmentOf(box); !f.IsNull && n < rects.Length; f = f.NextOfBox)
+                    for (int i = 0; i < _fragments.Count && n < rects.Length; i++)
                     {
-                        if (f.Kind == FragmentKind.Text && f.TextStart >= plen && f.TextLength == 1)
+                        Fragment f = new(_fragments, i);
+                        if (f.Kind == FragmentKind.Text && f.Box.Index == pb && f.TextStart >= plen && f.TextLength == 1)
                         {
-                            rects[n++] = SliceOf(f, f.TextStart, f.TextStart + 1);
+                            rects[n++] = WholeOf(f);
                         }
                     }
                 }
@@ -177,6 +179,13 @@ public sealed partial class LayoutQueries
         }
 
         return n;
+    }
+
+    // Text fragments are not chained to their box, so they are found by scanning the fragment tree for the text box.
+    private int BoxIndex(StyledNode s)
+    {
+        Box b = BoxOf(s);
+        return b.IsNull ? -1 : b.Index;
     }
 
     // A zero-width rectangle at a text position: the fragment that holds the offset, else the one that ends there.
@@ -189,11 +198,12 @@ public sealed partial class LayoutQueries
         }
 
         Fragment ends = default;
-        for (Box box = BoxOf(sn); !box.IsNull; box = box.NextPiece)
+        int tb = BoxIndex(sn);
         {
-            for (Fragment f = _fragments.FragmentOf(box); !f.IsNull; f = f.NextOfBox)
+            for (int i = 0; i < _fragments.Count; i++)
             {
-                if (f.Kind != FragmentKind.Text || f.TextLength <= 0 || f.TextStart >= text.Data.Length)
+                Fragment f = new(_fragments, i);
+                if (f.Kind != FragmentKind.Text || f.Box.Index != tb || f.TextLength <= 0 || f.TextStart >= text.Data.Length)
                 {
                     continue;
                 }
@@ -220,6 +230,9 @@ public sealed partial class LayoutQueries
         rects[0] = SliceOf(ends, offset, offset);
         return 1;
     }
+
+    // The hyphen drawn at a line end stands for a soft hyphen that is not in the text, so it has no glyph offsets to cut by.
+    private Rect WholeOf(Fragment f) => _hits.ToViewport(f, _hits.AbsoluteBox(f.Index));
 
     // The viewport rectangle of the characters [lo, hi) of one text fragment, from the glyphs' source offsets: the left edge of the first glyph
     // at or after an offset (the fragment's end when there is none).
