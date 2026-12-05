@@ -1,0 +1,2 @@
+# WPT path	spec clause	reason
+css/css-anchor-position/position-visibility-anchors-visible-css-visibility.html	CSS Anchor Positioning 1 §3.6 (position-visibility: anchors-visible hides a box whose anchor is invisible)	The anchor is under visibility:hidden, so the box must be hidden too; the page and its reference (position-visibility-anchors-visible-css-visibility-ref.html, which says it passes when both are hidden) are both empty, so the correct render is blank

@@ -234,11 +234,14 @@ public class AnchorPositioningTests
     public void ADescendantThatInheritsASizeSeesTheFallbackOptionsValue()
     {
         // Cascade 5 §7.3: `height: inherit` takes the parent's value, which under a fallback option is the option's.
-        PositioningTests.Lay l = PositioningTests.Run(
-            "<div style='position:relative'><div id=a style='anchor-name:--a;width:0;height:100px'></div>" +
-            "<div style='position:absolute;position-area:left center;position-anchor:--a;position-try-fallbacks:--f;width:100px'>" +
-            "<div id=c style='height:inherit'></div></div></div>",
-            "@position-try --f{position-area:right center;height:100px}");
-        Assert.Equal(100, l["c"].Height);
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0}" +
+            "#container{position:relative}#anchor{anchor-name:--a1;width:0;height:100px}" +
+            "#anchored{position-area:left center;position:absolute;position-anchor:--a1;position-try-fallbacks:--f1;width:100px}" +
+            "#child{height:inherit}@position-try --f1{position-area:right center;height:100px}" +
+            "</style></head><body><div id=container><div id=anchor></div><div id=anchored><div id=child></div></div></div></body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("child"), out Rect r));
+        Assert.Equal(100, r.Height);
     }
 }

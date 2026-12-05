@@ -20,6 +20,8 @@ public sealed partial class FragmentTree
 {
     private byte[] _kind = new byte[64];
     private byte[] _traits = new byte[64];
+    private int[] _anchorBox = new int[64]; // 1 + the box a positioned fragment follows when that box's scroll container scrolls (default scroll shift); 0 for none
+    private byte[] _anchorAxes = new byte[64]; // bit 0: the horizontal axis compensates, bit 1: the vertical one
     private int[] _box = new int[64];
     private int[] _parent = new int[64];
     private int[] _first = new int[64];
@@ -608,6 +610,22 @@ public sealed partial class FragmentTree
 
     internal byte TraitsOf(int i) => _traits[i];
 
+    /// <summary>The box whose scrolling a positioned fragment follows (Anchor Positioning 1 §3.5, default scroll shift), or -1.</summary>
+    internal int ScrollShiftBoxOf(int i) => _anchorBox[i] - 1;
+
+    /// <summary>The axes the shift applies to: bit 0 horizontal, bit 1 vertical.</summary>
+    internal int ScrollShiftAxesOf(int i) => _anchorAxes[i];
+
+    /// <summary>True once a fragment of this tree was given a default scroll shift; it stays set (a cheap guard for the paint and hit-test walks).</summary>
+    internal bool AnyScrollShift { get; private set; }
+
+    internal void SetScrollShift(int i, int box, int axes)
+    {
+        _anchorBox[i] = box + 1;
+        _anchorAxes[i] = (byte)axes;
+        AnyScrollShift = true;
+    }
+
     /// <summary>True once a fragment of this tree was marked <see cref="FragmentTraits.Hidden"/>; it stays set (a cheap guard for the paint and hit-test walks).</summary>
     internal bool AnyHidden { get; private set; }
 
@@ -709,6 +727,8 @@ public sealed partial class FragmentTree
         _kind[i] = (byte)kind;
         _srcOf[i] = -1;
         _traits[i] = 0;
+        _anchorBox[i] = 0;
+        _anchorAxes[i] = 0;
         _box[i] = box;
         _parent[i] = p;
         _first[i] = -1;
@@ -753,6 +773,8 @@ public sealed partial class FragmentTree
         Array.Resize(ref _kind, n);
         Array.Resize(ref _srcOf, n);
         Array.Resize(ref _traits, n);
+        Array.Resize(ref _anchorBox, n);
+        Array.Resize(ref _anchorAxes, n);
         Array.Resize(ref _box, n);
         Array.Resize(ref _parent, n);
         Array.Resize(ref _first, n);

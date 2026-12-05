@@ -44,6 +44,7 @@ public sealed partial class BlockLayoutEngine
     private int _anDefault = -2; // -2 not looked up yet, -1 none
     private double _anDefL, _anDefT, _anDefR, _anDefB;
     private bool _anDefaultMissing;
+    private int _anRefAxes; // page axes an anchor() on the default anchor was evaluated in (bit 0 horizontal, bit 1 vertical)
 
     // What the resolution of one box leaves for the fallback loop and for position-visibility.
     private double _anFitL, _anFitT, _anFitR, _anFitB; // margin box, document space
@@ -766,6 +767,11 @@ public sealed partial class BlockLayoutEngine
         if (!horizontalSlot && slot is not (AnchorSlot.Top or AnchorSlot.Bottom))
         {
             return double.NaN; // anchor() is for the inset properties only
+        }
+
+        if (e.Name is null || FindAnchor(e.Name, _anQuery) == ResolveDefaultAnchor())
+        {
+            _anRefAxes |= horizontalSlot ? 1 : 2;
         }
 
         PageAxisInFrame(_anFrame, horizontalSlot ? 0 : 1, out int axisIndex, out bool minIsMin);

@@ -47,6 +47,7 @@ public sealed partial class BlockLayoutEngine
         _anSelfRtl = lv.Direction == DirectionKind.Rtl;
         _anSelfFrame = lv.OwnFrame;
         _anDefault = -2;
+        _anRefAxes = 0;
         _anDefaultMissing = false;
         _anEnv ??= new AnchorEvalEnv(this);
         Array.Clear(_anInsetSet);
@@ -800,6 +801,32 @@ public sealed partial class BlockLayoutEngine
         if (!hidden && (flags & AnchorStyle.VisAnchorVisible) != 0 && _anDefault >= 0 && AnchorIsInvisible(_anDefault, c.Index))
         {
             hidden = true;
+        }
+
+        // §3.5 default scroll shift: the box follows its default anchor's scrolling in an axis when it is aligned to that anchor in the axis
+        // (a position-area, anchor-center) or one of its insets there is an anchor() on it.
+        if (_anDefault >= 0)
+        {
+            int axes = _anRefAxes;
+            if (_anAreaActive)
+            {
+                axes |= 3;
+            }
+
+            if (_anModeX == 2)
+            {
+                axes |= 1 << PageAxisOfFrameAxis(_anFrame, 0);
+            }
+
+            if (_anModeY == 2)
+            {
+                axes |= 1 << PageAxisOfFrameAxis(_anFrame, 1);
+            }
+
+            if (axes != 0)
+            {
+                _out.SetScrollShift(_abs[e].Frag, _anDefault, axes);
+            }
         }
 
         if (hidden)
