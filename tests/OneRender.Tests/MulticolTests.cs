@@ -612,6 +612,22 @@ public class MulticolTests
     }
 
     [Fact]
+    public void ABreakBeforeASpannerOfAContainerInsideAColumnStartsTheNextColumn()
+    {
+        // Break 3 section 3.1: break-before: column on the spanner is a forced break between the pieces the outer columns cut.
+        Lay l = Run("<div style='columns:2;width:100px;height:100px;column-fill:auto;column-gap:0'><div style='columns:2;column-gap:0'><div style='height:60px'></div><div id=s style='column-span:all;break-before:column;height:30px'></div></div></div>");
+        Assert.Equal(50, l["s"].X, 2);
+        Assert.Equal(0, l["s"].Y, 2);
+    }
+
+    [Fact]
+    public void ANegativeMarginBetweenSpannersPullsTheSecondOneUp()
+    {
+        Lay l = Run("<div style='columns:2;width:100px'><div style='column-span:all;height:100px;margin-bottom:-30px'></div><div id=t style='column-span:all;height:40px'></div></div>");
+        Assert.Equal(70, l["t"].Y, 2);
+    }
+
+    [Fact]
     public void ColumnGapSeparatesTheColumns()
     {
         Lay l = Run("<div id=m style='column-count:3;column-gap:30px;width:360px'>" + Block("a", 20, "break-after:column") + Block("b", 20, "break-after:column") + Block("c", 20) + "</div>");

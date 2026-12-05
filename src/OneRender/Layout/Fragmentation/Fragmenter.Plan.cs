@@ -204,6 +204,7 @@ internal sealed partial class Fragmenter
         };
         bool placed = false;
         double stripPos = 0, cursor = 0, stripReach = 0;
+        bool prevSpanner = false;
         int colBase = 0;
         for (int r = 0; r <= spans; r++)
         {
@@ -344,6 +345,7 @@ internal sealed partial class Fragmenter
                     cursor += h;
                     stripPos = balancedLast ? inp.StripH : ce;
                     stripReach = Math.Max(stripReach, ce);
+                    prevSpanner = false;
                 }
 
                 if (!wrap && (!last || spans > 0) && !inp.Nested && h < 1 && ce - cs < 1 && !double.IsInfinity(avail) && avail >= 1)
@@ -393,12 +395,13 @@ internal sealed partial class Fragmenter
                 {
                     // The spanner follows the row above it; floats in that row reach below the spanner's own offset in the strip, so
                     // the gap is never negative (Multicol 1 section 6.1: the spanner is placed after the columns before it).
-                    cursor += Math.Max(0, sp.Top - stripPos);
+                    cursor += prevSpanner ? sp.Top - stripPos : Math.Max(0, sp.Top - stripPos);
                     sp.OutY = cursor;
                     cursor += sp.Bottom - sp.Top;
                 }
 
                 stripPos = sp.Bottom;
+                prevSpanner = true;
                 if (_spanN == _spans.Length)
                 {
                     Array.Resize(ref _spans, _spanN * 2);
