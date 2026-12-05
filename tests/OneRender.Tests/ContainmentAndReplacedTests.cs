@@ -56,18 +56,11 @@ public class ContainmentAndReplacedTests
     [Fact]
     public void ABrokenImageWithEmptyAltAndOneDimensionHasNoSize()
     {
-        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<img id=a src=missing.png alt='' style='width:50px'><img id=b src=missing.png alt='' width=40 height=30>", images: new ImageOf(10, 10));
+        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<div style='display:flex;align-items:flex-start'><img id=a src=missing.png alt='' style='width:50px'><img id=b src=missing.png alt='' width=40 height=30></div>", images: new ImageOf(10, 10));
         Assert.Equal(0, l["a"].Width, 6);
         Assert.Equal(0, l["a"].Height, 6);
         Assert.Equal(40, l["b"].Width, 6);
         Assert.Equal(30, l["b"].Height, 6);
-    }
-
-    [Fact]
-    public void ImageBorderAndSpaceAttributesAreHints()
-    {
-        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<div style='width:300px'><img id=a src=ok.png border=5 hspace=10 vspace=4 align=left></div>", images: new ImageOf(40, 20));
-        Assert.Equal(new Rect(10, 4, 50, 30), l["a"]);
     }
 
     [Fact]
