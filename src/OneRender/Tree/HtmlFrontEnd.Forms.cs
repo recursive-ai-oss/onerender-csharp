@@ -300,8 +300,15 @@ public sealed partial class HtmlFrontEnd
 
         // Content box 44 x 23 inside the border and padding; a width or height the author gave replaces it.
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
-        SetContentWidth(ref v, 44, borderBox);
-        SetContentHeight(ref v, 23, borderBox);
+        if (v.Width.IsAuto)
+        {
+            v.Width = Length.FromPx(borderBox ? 50 : 50 - FormMetrics.Extra(in v, true));
+        }
+
+        if (v.Height.IsAuto)
+        {
+            v.Height = Length.FromPx(borderBox ? 27 : 27 - FormMetrics.Extra(in v, false));
+        }
         bool author = !_current.IsNull && _current.GetStyle(element) is { } authored && AppearanceDisabling.IsDeclaredByAuthor(authored);
         v.Control = ControlKind.ButtonInput;
         v.AppearanceDisabled = author;
