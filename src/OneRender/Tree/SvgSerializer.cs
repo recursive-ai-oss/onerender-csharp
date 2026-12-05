@@ -84,8 +84,29 @@ internal static class SvgSerializer
                     styled = AppendCascadedStyle(sb, cascaded, n, n.Index == root.Index, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0");
                 }
 
+                // SVG 2 §10.4: x, y, width, height, rx, ry, cx, cy and r are CSS properties on the shapes that have them, and CSS Transforms 1
+                // §2 makes transform one for every SVG element; a declaration from the cascade or a style attribute beats the attribute of that name.
+                string? cssTransform = null;
+                bool cssTransformDeclared = false;
+                List<(string Name, string Value)>? geometry = null;
+                if (cascaded is not null && n.Index != root.Index)
+                {
+                    cssTransformDeclared = CssTransform(cascaded, out cssTransform);
+                    geometry = CssGeometry(cascaded, n.LocalName);
+                }
+
                 foreach (Attr a in n.Attributes)
                 {
+                    if (geometry is not null && IsOverridden(geometry, a.QualifiedName))
+                    {
+                        continue;
+                    }
+
+                    if (cssTransformDeclared && a.QualifiedName == "transform")
+                    {
+                        continue;
+                    }
+
                     if (offsetTransform is not null && a.QualifiedName == "transform")
                     {
                         offsetTransform += " " + a.Value.ToString();
@@ -112,6 +133,30 @@ internal static class SvgSerializer
                     sb.Append(' ').Append(a.QualifiedName).Append("=\"");
                     Escape(sb, a.Value, true);
                     sb.Append('"');
+                }
+
+                if (geometry is not null)
+                {
+                    foreach ((string name, string value) in geometry)
+                    {
+                        sb.Append(' ').Append(name).Append("=\"");
+                        Escape(sb, value, true);
+                        sb.Append('"');
+                    }
+                }
+
+                if (cssTransform is not null)
+                {
+                    if (offsetTransform is null)
+                    {
+                        sb.Append(" transform=\"");
+                        Escape(sb, cssTransform, true);
+                        sb.Append('"');
+                    }
+                    else
+                    {
+                        offsetTransform += " " + cssTransform;
+                    }
                 }
 
                 if (offsetTransform is not null)
@@ -166,6 +211,94 @@ internal static class SvgSerializer
                 }
             }
         }
+    }
+
+    private static bool IsOverridden(List<(string Name, string Value)> geometry, string name)
+    {
+        foreach ((string n, _) in geometry)
+        {
+            if (string.Equals(n, name, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The geometry properties declared for a shape (SVG 2 §10.4, which elements each applies to), as attribute values.
+    // auto and values the renderer cannot read as a length are left to the attribute.
+    private static List<(string Name, string Value)>? CssGeometry(ComputedStyle style, string tag)
+    {
+        List<(string, string)>? found = null;
+        foreach (string name in GeometryProperties)
+        {
+            bool applies = name switch
+            {
+                "x" or "y" => tag is "rect" or "image" or "foreignObject" or "svg" or "use",
+                "width" or "height" => tag is "rect" or "image" or "foreignObject" or "svg" or "use",
+                "rx" or "ry" => tag is "rect" or "ellipse",
+                "cx" or "cy" => tag is "circle" or "ellipse",
+                _ => tag == "circle", // r
+            };
+            if (!applies || !style.IsDeclared(name) || style.GetValue(name) is not { IsInitial: false } v)
+            {
+                continue;
+            }
+
+            string text = v.Text.Trim();
+            if (text.Length == 0 || text.Equals("auto", StringComparison.OrdinalIgnoreCase) || text.Contains('(', StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            (found ??= []).Add((name, text));
+        }
+
+        return found;
+    }
+
+    private static readonly string[] GeometryProperties = ["x", "y", "width", "height", "rx", "ry", "cx", "cy", "r"];
+
+    // CSS Transforms 1: the transform property as an SVG matrix. The origin is 0 0 unless transform-origin gives two lengths in px (SVG elements
+    // have no CSS box, so the reference box is the view box and its origin is the user space origin). null with true means transform: none.
+    private static bool CssTransform(ComputedStyle style, out string? matrix)
+    {
+        matrix = null;
+        if (!style.IsDeclared("transform") || style.GetValue("transform") is not { IsInitial: false } v)
+        {
+            return false;
+        }
+
+        string text = v.Text.Trim();
+        if (text.Equals("none", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        Interaction.SvgHitScene.M m = Interaction.SvgHitScene.ParseTransform(text);
+        if (style.IsDeclared("transform-origin") && style.GetValue("transform-origin") is { IsInitial: false } o)
+        {
+            string[] parts = o.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 2 && TryPx(parts[0], out double ox) && TryPx(parts[1], out double oy))
+            {
+                m = Interaction.SvgHitScene.M.Translate(ox, oy).Then(m).Then(Interaction.SvgHitScene.M.Translate(-ox, -oy));
+            }
+        }
+
+        matrix = string.Create(CultureInfo.InvariantCulture, $"matrix({m.A:R} {m.B:R} {m.C:R} {m.D:R} {m.E:R} {m.F:R})");
+        return true;
+    }
+
+    private static bool TryPx(string s, out double v)
+    {
+        v = 0;
+        if (s.EndsWith("px", StringComparison.Ordinal))
+        {
+            s = s.Substring(0, s.Length - 2);
+        }
+
+        return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && double.IsFinite(v);
     }
 
     // The value of one declaration in a style attribute (the last one wins), or null; parentheses and quotes hide a ';'.
