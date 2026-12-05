@@ -510,6 +510,16 @@ public partial struct ComputedValues
     /// </summary>
     internal bool NativeFrame { get; set; }
 
+    /// <summary>
+    /// An author declaration of one of the appearance-disabling properties (CSS UI 4 §6.1.1) won the cascade for this button, text field, text area,
+    /// list box, meter or progress element, so it is drawn as a plain box and not with its native look, as if <c>appearance</c> were <c>none</c>.
+    /// Set by the front end; not a CSS property, and <see cref="Appearance"/> keeps the declared keyword.
+    /// </summary>
+    internal bool AppearanceDisabled { get; set; }
+
+    /// <summary>True when the element is drawn with its native widget look: <c>appearance</c> is not <c>none</c> and no author declaration disabled it.</summary>
+    internal bool NativeWidget => Appearance == AppearanceKind.Auto && !AppearanceDisabled;
+
     /// <summary>The state flags of the control that its native look depends on. Set by the front end; not a CSS property.</summary>
     internal Forms.ControlStates ControlState { get; set; }
 

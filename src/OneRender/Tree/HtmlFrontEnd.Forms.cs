@@ -285,7 +285,13 @@ public sealed partial class HtmlFrontEnd
 
         Layout.IFontProvider? fonts = table.Fonts;
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
-        bool native = v.Appearance == AppearanceKind.Auto;
+        if (kind is ControlKind.TextField or ControlKind.Password or ControlKind.ButtonInput or ControlKind.Button or ControlKind.TextArea or ControlKind.SelectList or ControlKind.Progress or ControlKind.Meter
+            && !_current.IsNull && _current.GetStyle(element) is { } authored && AppearanceDisabling.IsDeclaredByAuthor(authored))
+        {
+            v.AppearanceDisabled = true;
+        }
+
+        bool native = v.NativeWidget;
         switch (kind)
         {
             case ControlKind.TextField:

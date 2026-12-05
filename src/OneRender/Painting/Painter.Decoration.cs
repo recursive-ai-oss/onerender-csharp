@@ -177,7 +177,7 @@ public sealed partial class Painter
         PaintOuterShadows(f, in v, in g, cur);
 
         // CSS UI 4 §6.1: a form control keeps its native look while appearance is auto and its border and background are the defaults.
-        NativeLook look = v.Control != ControlKind.None && v.Appearance == AppearanceKind.Auto && !sliced ? LookOf(in v, g.BorderRadii.IsZero) : NativeLook.None;
+        NativeLook look = v.Control != ControlKind.None && v.NativeWidget && !sliced ? LookOf(in v, g.BorderRadii.IsZero) : NativeLook.None;
         if (look == NativeLook.Replace)
         {
             PaintNativeFrame(f, in v, in g);
@@ -229,9 +229,10 @@ public sealed partial class Painter
         }
 
         // CSS UI 4 §6.1: an author's border and background replace the frame of a drop-down or textarea, not its arrow or resize handle.
+        // The handle belongs to `resize`, not to the native look, so a textarea drawn as a plain box keeps it.
         if (look == NativeLook.None && v.Appearance == AppearanceKind.Auto && !sliced && !g.Border.IsEmpty)
         {
-            if (v.Control == ControlKind.SelectMenu)
+            if (v.Control == ControlKind.SelectMenu && v.NativeWidget)
             {
                 PaintSelectArrow(f, in v, g.Border, cur);
             }
