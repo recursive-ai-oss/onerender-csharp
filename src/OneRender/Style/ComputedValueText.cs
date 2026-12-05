@@ -187,6 +187,7 @@ internal static partial class ComputedValueText
             case PropertyId.ScrollbarGutter: return v.ScrollbarGutter switch { ScrollbarGutterKind.Stable => "stable", ScrollbarGutterKind.StableBothEdges => "stable both-edges", _ => "auto" };
             case PropertyId.ColorScheme: return ColorSchemeText(v.ColorScheme);
             case PropertyId.ContentVisibility: return v.ContentVisibility switch { ContentVisibilityKind.Hidden => "hidden", ContentVisibilityKind.Auto => "auto", _ => "visible" };
+            case PropertyId.TouchAction: return TouchActionText(v.TouchAction);
             case PropertyId.ScrollBehavior: return v.ScrollBehavior == ScrollBehaviorKind.Smooth ? "smooth" : "auto";
             case PropertyId.ScrollSnapType: return ScrollSnapTypeText(in v);
             case PropertyId.ScrollSnapAlign: return v.ScrollSnapAlignBlock == v.ScrollSnapAlignInline ? ScrollAlignWord(v.ScrollSnapAlignBlock) : ScrollAlignWord(v.ScrollSnapAlignBlock) + " " + ScrollAlignWord(v.ScrollSnapAlignInline);
@@ -202,6 +203,44 @@ internal static partial class ComputedValueText
             case PropertyId.TextOverflow: return v.TextOverflow switch { TextOverflowKind.Ellipsis => "ellipsis", TextOverflowKind.Custom => QuoteCssString(v.TextOverflowString ?? string.Empty), _ => "clip" };
             default: return (id >= PropertyId.TransitionProperty && id <= PropertyId.AnimationPlayState ? MotionText(id, in v) : PaintText(id, in v)) ?? string.Empty;
         }
+    }
+
+    private static string TouchActionText(TouchActionKinds k)
+    {
+        if (k == TouchActionKinds.Auto)
+        {
+            return "auto";
+        }
+
+        if (k == TouchActionKinds.Manipulation)
+        {
+            return "manipulation";
+        }
+
+        if (k == TouchActionKinds.None)
+        {
+            return "none";
+        }
+
+        // Serialization follows the grammar's order: the horizontal group, the vertical group, then pinch-zoom.
+        string text = "";
+        string h = (k & (TouchActionKinds.PanLeft | TouchActionKinds.PanRight)) switch
+        {
+            TouchActionKinds.PanLeft | TouchActionKinds.PanRight => "pan-x", TouchActionKinds.PanLeft => "pan-left", TouchActionKinds.PanRight => "pan-right", _ => "",
+        };
+        string vt = (k & (TouchActionKinds.PanUp | TouchActionKinds.PanDown)) switch
+        {
+            TouchActionKinds.PanUp | TouchActionKinds.PanDown => "pan-y", TouchActionKinds.PanUp => "pan-up", TouchActionKinds.PanDown => "pan-down", _ => "",
+        };
+        foreach (string part in new[] { h, vt, (k & TouchActionKinds.PinchZoom) != 0 ? "pinch-zoom" : "" })
+        {
+            if (part.Length > 0)
+            {
+                text = text.Length == 0 ? part : text + " " + part;
+            }
+        }
+
+        return text;
     }
 
     private static string ScrollAlignWord(ScrollSnapAlignKind k) => k switch { ScrollSnapAlignKind.Start => "start", ScrollSnapAlignKind.End => "end", ScrollSnapAlignKind.Center => "center", _ => "none" };

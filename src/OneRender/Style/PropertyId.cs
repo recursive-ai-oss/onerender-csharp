@@ -259,12 +259,13 @@ internal enum PropertyId : ushort
     TextEmphasisStyle,
     TextEmphasisColor,
     TextEmphasisPosition,
+    TouchAction,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.TextEmphasisPosition + 1;
+    public const int Count = (int)PropertyId.TouchAction + 1;
 
     private static readonly string[] Names =
     [
@@ -300,7 +301,7 @@ internal static class Properties
         "flow-tolerance", "fit-tolerance", "grid-lanes-direction", "grid-lanes-pack", "column-rule-break", "row-rule-break", "rule-overlap", "column-rule-visibility-items", "row-rule-visibility-items", "row-rule-width", "row-rule-style", "row-rule-color", "column-rule-inset-cap-start", "column-rule-inset-cap-end", "column-rule-inset-junction-start", "column-rule-inset-junction-end", "row-rule-inset-cap-start", "row-rule-inset-cap-end", "row-rule-inset-junction-start", "row-rule-inset-junction-end",
         "quotes", "font-synthesis-weight", "font-synthesis-style", "font-kerning",
         "text-decoration-inset", "word-space-transform", "baseline-shift", "reading-flow", "reading-order", "frame-sizing",
-        "text-emphasis-style", "text-emphasis-color", "text-emphasis-position",
+        "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "touch-action",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();

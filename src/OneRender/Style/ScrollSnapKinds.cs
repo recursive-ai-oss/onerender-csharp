@@ -1,5 +1,37 @@
 namespace OneRender.Style;
 
+/// <summary>
+/// <c>touch-action</c> (Pointer Events 3 §touch-action; CSS Pan and Zoom): the browser's own touch gestures the element permits. A bit set
+/// means the gesture is allowed; <see cref="Auto"/> allows all, <see cref="None"/> none.
+/// </summary>
+[Flags]
+public enum TouchActionKinds : byte
+{
+    /// <summary><c>none</c>: the browser handles no touch gesture here.</summary>
+    None = 0,
+
+    /// <summary>Panning with the finger moving left: <c>pan-left</c>, and half of <c>pan-x</c>.</summary>
+    PanLeft = 1,
+
+    /// <summary><c>pan-right</c>, and half of <c>pan-x</c>.</summary>
+    PanRight = 2,
+
+    /// <summary><c>pan-up</c>, and half of <c>pan-y</c>.</summary>
+    PanUp = 4,
+
+    /// <summary><c>pan-down</c>, and half of <c>pan-y</c>.</summary>
+    PanDown = 8,
+
+    /// <summary><c>pinch-zoom</c>.</summary>
+    PinchZoom = 16,
+
+    /// <summary><c>auto</c>: every gesture.</summary>
+    Auto = 31,
+
+    /// <summary><c>manipulation</c>: panning and pinch-zoom (it differs from <see cref="Auto"/> only in the double-tap zoom the engine has no part in).</summary>
+    Manipulation = 31 | 32,
+}
+
 /// <summary><c>scroll-behavior</c> (CSSOM View §7.1): how a scroll box scrolls when a script or a fragment navigation moves it.</summary>
 public enum ScrollBehaviorKind : byte
 {
