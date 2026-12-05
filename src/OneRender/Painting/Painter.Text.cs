@@ -271,6 +271,7 @@ public sealed partial class Painter
             {
                 LengthKind.Px => dv.TextDecorationThickness.Value,
                 LengthKind.Percent => dv.TextDecorationThickness.Value / 100 * fs,
+                LengthKind.Calc => dv.TextDecorationThickness.Resolve(fs),
                 _ => 0,
             };
             if (!(thick > 0))
@@ -292,9 +293,9 @@ public sealed partial class Painter
             {
                 double top;
                 Length off = dv.TextUnderlineOffset;
-                if (off.Kind is LengthKind.Px or LengthKind.Percent)
+                if (off.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc)
                 {
-                    top = baseline + (off.Kind == LengthKind.Px ? off.Value : off.Value / 100 * fs);
+                    top = baseline + (off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Value / 100 * fs);
                 }
                 else if (dv.TextUnderlinePosition == TextUnderlinePositionKind.Under)
                 {
@@ -315,7 +316,7 @@ public sealed partial class Painter
 
             if (!under && (lines & TextDecorationLines.LineThrough) != 0)
             {
-                double st = dv.TextDecorationThickness.Kind is LengthKind.Px or LengthKind.Percent ? thick : Math.Max(stThick * scale, 1.0 / _dpr);
+                double st = dv.TextDecorationThickness.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? thick : Math.Max(stThick * scale, 1.0 / _dpr);
                 double top = baseline - (stPos * scale) - (st / 2);
                 DrawDecorationLine(f, (d * 3) + 2, lx, top, lw, st, dv.TextDecorationStyle, color);
             }
