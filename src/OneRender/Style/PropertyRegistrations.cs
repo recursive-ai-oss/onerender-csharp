@@ -26,6 +26,48 @@ internal static class PropertyRegistrations
     {
         StringBuilder? local = null;
         StringBuilder? inherited = null;
+        foreach (Registration r in Scan(styles, cancellationToken))
+        {
+            if (r.Inherits)
+            {
+                inherited ??= new StringBuilder();
+                inherited.Append(r.Name).Append(':').Append(r.Initial).Append(';');
+            }
+            else
+            {
+                local ??= new StringBuilder();
+                local.Append(r.Name).Append(':').Append(r.Initial).Append(';');
+            }
+        }
+
+        if (local is null && inherited is null)
+        {
+            return null;
+        }
+
+        var sheet = new StringBuilder();
+        if (local is not null)
+        {
+            sheet.Append("*,*::before,*::after{").Append(local).Append('}');
+        }
+
+        if (inherited is not null)
+        {
+            sheet.Append(":root{").Append(inherited).Append('}');
+        }
+
+        return sheet.ToString();
+    }
+
+    /// <summary>One valid <c>@property</c> rule.</summary>
+    internal readonly record struct Registration(string Name, string Syntax, string Initial, bool Inherits);
+
+    /// <summary>The valid <c>@property</c> rules of the document's sheets, in sheet order (a later rule of the same name comes later in the list).</summary>
+    /// <param name="styles">The cascade whose sheets are read.</param>
+    /// <param name="cancellationToken">Cancels the scan.</param>
+    internal static List<Registration> Scan(DocumentStyles styles, CancellationToken cancellationToken)
+    {
+        var found = new List<Registration>();
         int count = 0;
         var stack = new Stack<IEnumerator<CssNode>>();
         foreach (StyleSheetInfo info in styles.Sheets)
@@ -60,51 +102,26 @@ internal static class PropertyRegistrations
                 }
 
                 string name = node.PreludeText.Trim().ToString();
-                if (!IsCustomPropertyName(name) || !Read(node, out string initial, out bool inherits))
+                if (!IsCustomPropertyName(name) || !Read(node, out string initial, out bool inherits, out string syntax))
                 {
                     continue;
                 }
 
                 count++;
-                if (inherits)
-                {
-                    inherited ??= new StringBuilder();
-                    inherited.Append(name).Append(':').Append(initial).Append(';');
-                }
-                else
-                {
-                    local ??= new StringBuilder();
-                    local.Append(name).Append(':').Append(initial).Append(';');
-                }
+                found.Add(new Registration(name, syntax, initial, inherits));
             }
         }
 
-        if (local is null && inherited is null)
-        {
-            return null;
-        }
-
-        var sheet = new StringBuilder();
-        if (local is not null)
-        {
-            sheet.Append("*,*::before,*::after{").Append(local).Append('}');
-        }
-
-        if (inherited is not null)
-        {
-            sheet.Append(":root{").Append(inherited).Append('}');
-        }
-
-        return sheet.ToString();
+        return found;
     }
 
-    private static bool Read(CssNode rule, out string initial, out bool inherits)
+    private static bool Read(CssNode rule, out string initial, out bool inherits, out string syntax)
     {
         initial = string.Empty;
         inherits = false;
         bool hasInherits = false;
         bool hasInitial = false;
-        string syntax = string.Empty;
+        syntax = string.Empty;
         foreach (CssNode d in rule.Declarations)
         {
             string value = d.ValueText.Trim().ToString();

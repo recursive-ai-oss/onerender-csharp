@@ -33,6 +33,10 @@ public partial struct ComputedValues
         a.BorderRightWidth.Equals(b.BorderRightWidth) &&
         a.BorderBottomWidth.Equals(b.BorderBottomWidth) &&
         a.BorderLeftWidth.Equals(b.BorderLeftWidth) &&
+        a.SpecifiedBorderTopWidth.Equals(b.SpecifiedBorderTopWidth) &&
+        a.SpecifiedBorderRightWidth.Equals(b.SpecifiedBorderRightWidth) &&
+        a.SpecifiedBorderBottomWidth.Equals(b.SpecifiedBorderBottomWidth) &&
+        a.SpecifiedBorderLeftWidth.Equals(b.SpecifiedBorderLeftWidth) &&
         a.BorderTopStyle == b.BorderTopStyle &&
         a.BorderRightStyle == b.BorderRightStyle &&
         a.BorderBottomStyle == b.BorderBottomStyle &&
@@ -81,6 +85,7 @@ public partial struct ComputedValues
         a.BackgroundColor.Equals(b.BackgroundColor) &&
         a.Content == b.Content &&
         string.Equals(a.ContentText, b.ContentText, StringComparison.Ordinal) &&
+        string.Equals(a.ContentAlt, b.ContentAlt, StringComparison.Ordinal) &&
         a.ContentImage.Equals(b.ContentImage) &&
         string.Equals(a.ListStyleType, b.ListStyleType, StringComparison.Ordinal) &&
         a.ListStyleTypeIsString.Equals(b.ListStyleTypeIsString) &&
@@ -137,6 +142,10 @@ public partial struct ComputedValues
         h.Add(v.BorderRightWidth);
         h.Add(v.BorderBottomWidth);
         h.Add(v.BorderLeftWidth);
+        h.Add(v.SpecifiedBorderTopWidth);
+        h.Add(v.SpecifiedBorderRightWidth);
+        h.Add(v.SpecifiedBorderBottomWidth);
+        h.Add(v.SpecifiedBorderLeftWidth);
         h.Add(v.BorderTopStyle);
         h.Add(v.BorderRightStyle);
         h.Add(v.BorderBottomStyle);
@@ -185,6 +194,7 @@ public partial struct ComputedValues
         h.Add(v.BackgroundColor);
         h.Add(v.Content);
         h.Add(v.ContentText, StringComparer.Ordinal);
+        h.Add(v.ContentAlt, StringComparer.Ordinal);
         h.Add(v.ListStyleType, StringComparer.Ordinal);
         h.Add(v.ListStyleTypeIsString);
         h.Add(v.Quotes, StringComparer.Ordinal);

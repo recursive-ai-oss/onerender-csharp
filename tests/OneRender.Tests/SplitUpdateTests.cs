@@ -227,7 +227,12 @@ public class SplitUpdateTests
         Assert.True(p.MutableCaretPositionFromPoint(20, 8, out MutableNode m, out int o2));
         Assert.Equal(NodeKind.Text, m.Kind);
         Assert.InRange(o2, 1, 4);
-        Assert.False(p.CaretPositionFromPoint(290, 190, out _, out _));
+        // CSSOM View §6 (caretPositionFromPoint): a point inside the viewport but off any text snaps to the nearest text (Chrome answers the
+        // end of the only line for a point far below it); a point outside the viewport has no position.
+        Assert.True(p.CaretPositionFromPoint(290, 190, out Node below, out int ob));
+        Assert.Equal(NodeKind.Text, below.Kind);
+        Assert.Equal(5, ob);
+        Assert.False(p.CaretPositionFromPoint(-5, 5, out _, out _));
     }
 
     // ------------------------------------------------------------------ focus

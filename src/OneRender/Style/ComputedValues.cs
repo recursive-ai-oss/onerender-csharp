@@ -218,6 +218,13 @@ public partial struct ComputedValues
     /// <summary><c>border-right-width</c> in px.</summary>
     public double BorderRightWidth { get; internal set; }
 
+    /// <summary>
+    /// The four border widths as specified (top, right, bottom, left), whatever the border styles: the used widths above are 0 for a none or
+    /// hidden style. Transitions of <c>border-width</c> run between these, so a width changes smoothly when the style changes with it
+    /// (CSS Backgrounds and Borders 4 §4: the style does not change the computed width, only the used one).
+    /// </summary>
+    internal double SpecifiedBorderTopWidth, SpecifiedBorderRightWidth, SpecifiedBorderBottomWidth, SpecifiedBorderLeftWidth;
+
     /// <summary><c>border-bottom-width</c> in px.</summary>
     public double BorderBottomWidth { get; internal set; }
 
@@ -392,6 +399,9 @@ public partial struct ComputedValues
 
     /// <summary><c>content-visibility</c> (CSS Containment 2); not inherited. Only <c>Element.checkVisibility()</c> reads it; the engine does not skip hidden content.</summary>
     public ContentVisibilityKind ContentVisibility { get; internal set; }
+
+    /// <summary><c>touch-action</c>; not inherited. The gestures the element itself allows; the effective set of a touch is the intersection up the ancestors to the scroller.</summary>
+    public TouchActionKinds TouchAction { get; internal set; }
 
     /// <summary><c>scroll-behavior</c>; not inherited.</summary>
     public ScrollBehaviorKind ScrollBehavior { get; internal set; }
@@ -569,6 +579,9 @@ public partial struct ComputedValues
 
     /// <summary>The concatenated strings of <c>content</c> when <see cref="Content"/> is <see cref="ContentKind.Text"/>; the value as written when it is <see cref="ContentKind.Other"/>; otherwise empty.</summary>
     public string ContentText { get; internal set; }
+
+    /// <summary>The alternative text after the <c>/</c> of <c>content: "x" / "alt"</c> as written (CSS Generated Content 3 section 2), read back by <c>getComputedStyle()</c>; empty when there is none. Only kept for <see cref="ContentKind.Text"/>.</summary>
+    public string ContentAlt { get; internal set; }
 
     /// <summary>The image of <c>content</c> when it is a single <c>&lt;image&gt;</c> (<c>url()</c>, <c>image-set()</c>, a gradient), which replaces the element or fills an anonymous replaced box inside a pseudo-element (CSS Generated Content 3 section 2); <see cref="ImageSpec.None"/> otherwise.</summary>
     public ImageSpec ContentImage { get; internal set; }
@@ -1057,6 +1070,7 @@ public partial struct ComputedValues
         v.Opacity = 1;
         v.BackgroundColor = ColorValue.Transparent;
         v.ContentText = string.Empty;
+        v.ContentAlt = string.Empty;
         v.ContentImage = ImageSpec.None;
         v.ListStyleType = "disc";
         v.Quotes = "auto";

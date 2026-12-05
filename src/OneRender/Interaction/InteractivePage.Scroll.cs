@@ -20,7 +20,15 @@ public sealed partial class InteractivePage
     /// <param name="x">Horizontal offset in CSS px.</param>
     /// <param name="y">Vertical offset in CSS px.</param>
     /// <returns>True when the position changed. The host then patches its display list (<c>Painter.PatchScroll</c>); no relayout is needed.</returns>
-    public bool ScrollViewportTo(double x, double y) => ScrollViewportRaw(SnapScroll(x), SnapScroll(y));
+    public bool ScrollViewportTo(double x, double y)
+    {
+        // CSS Scroll Snap 1 §6.4: a scroll a script asks for ends at a snap position when the viewport snaps.
+        ScrollRange r = _hits.ViewportRange;
+        x = r.ClampX(x);
+        y = r.ClampY(y);
+        SnapDestination(true, -1, in r, true, true, ref x, ref y);
+        return ScrollViewportRaw(SnapScroll(x), SnapScroll(y));
+    }
 
     // Input (wheel, keys, scrollbars) moves by exact amounts; only a position a script asks for is snapped to device pixels.
     private bool ScrollViewportRaw(double x, double y)
@@ -73,13 +81,26 @@ public sealed partial class InteractivePage
         }
 
         int f = FragmentIndexOf(element);
-        return f >= 0 && _hits.IsScrollContainer(f) && SetContainerScroll(f, SnapScroll(x), SnapScroll(y));
+        if (f < 0 || !_hits.IsScrollContainer(f))
+        {
+            return false;
+        }
+
+        ScrollRange r = _hits.RangeOf(f);
+        x = r.ClampX(x);
+        y = r.ClampY(y);
+        SnapDestination(false, f, in r, true, true, ref x, ref y);
+        return SetContainerScroll(f, SnapScroll(x), SnapScroll(y));
     }
 
-    /// <summary>Scrolls the element into view with block and inline <c>nearest</c> alignment (CSSOM View, <c>scrollIntoView</c>), through every scroll container above it and then the viewport.</summary>
+    /// <summary>
+    /// <c>element.scrollIntoView()</c> with no argument (CSSOM View §7): aligns the element's top to the top of each scrolling box above it
+    /// (<c>block: start</c>, <c>inline: nearest</c>), then the viewport. Use <see cref="ScrollIntoView(Node, in ScrollIntoViewOptions)"/> for
+    /// another alignment, <see cref="ScrollIntoViewOptions.Block"/> <see cref="ScrollLogicalPosition.Nearest"/> to only reveal the element.
+    /// </summary>
     /// <param name="element">The element.</param>
     /// <returns>True when any position changed.</returns>
-    public bool ScrollIntoView(Node element) => !element.IsNull && ScrollIntoViewCore(element) != InputOutcome.None;
+    public bool ScrollIntoView(Node element) => !element.IsNull && ScrollIntoView(element, new ScrollIntoViewOptions());
 
     private int FragmentIndexOf(Node element)
     {
@@ -271,6 +292,11 @@ public sealed partial class InteractivePage
     public InputOutcome HandleWheel(in WheelInput input, CancellationToken cancellationToken = default)
     {
         FlushPending();
+        if (TryRouteWheelToFrame(in input, cancellationToken, out InputOutcome framed))
+        {
+            return framed;
+        }
+
         // A wheel turn anywhere but over the open drop-down's list closes it, as scrolling the page does in a browser.
         InputOutcome closed = InputOutcome.None;
         if (_page.Form.OpenIndex >= 0 && _hits.HitTest(input.X, input.Y, out HitResult over))
@@ -288,14 +314,23 @@ public sealed partial class InteractivePage
         _lastButtons = input.Buttons;
         _lastModifiers = input.Modifiers;
         _lastTime = input.Time;
-        _havePointer = true;
         _lastInputWasPointer = true;
         if (!_hits.HitTest(input.X, input.Y, out HitResult hit) || hit.Node.IsNull)
         {
             return InputOutcome.None;
         }
 
-        InputOutcome outcome = SetHovered(hit.Node, new PointerInput { Action = PointerAction.Move, X = input.X, Y = input.Y, Buttons = input.Buttons, Modifiers = input.Modifiers, Time = input.Time });
+        // The wheel moves no pointer, so no boundary events fire (UI Events: wheel is not a pointer movement).
+        InputOutcome outcome = InputOutcome.None;
+        double dx = ToPixels(input.DeltaX, input.Mode, _options.ViewportWidth);
+        double dy = ToPixels(input.DeltaY, input.Mode, _options.ViewportHeight);
+        if ((input.Modifiers & KeyModifiers.Shift) != 0 && dx == 0)
+        {
+            // The usual convention: Shift turns the vertical wheel into a horizontal one.
+            dx = dy;
+            dy = 0;
+        }
+
         WheelEvent e = _we.IsDispatching ? new WheelEvent() : _we;
         e.Reset("wheel", true, true, input.Time);
         e.Detail = 0;
@@ -314,23 +349,59 @@ public sealed partial class InteractivePage
         e.DeltaY = input.DeltaY;
         e.DeltaZ = 0;
         e.DeltaMode = input.Mode;
-        if (!_events.Dispatch(e, EventTarget.Of(hit.Node)))
+        // UI Events §3.5.2 / DOM §2.7: a wheel listener that is not passive on the event's path holds the scroll back until it has run, since
+        // only it can cancel the event. Listeners on window, document and body are passive unless they ask for passive: false. Without one the
+        // scroll happens first and the event reports the scrolled page: the target is what is under the pointer after the scroll.
+        bool blocking = _events.HasNonPassiveListeners(e, EventTarget.Of(hit.Node));
+
+        Node target = hit.Node;
+        // A notched wheel (line or page units) scrolls at once, but its scroll events wait for the next frame (CSSOM View: scroll events run at
+        // the next update the rendering); a precise (pixel) wheel reports them with the wheel event.
+        bool notched = input.Mode != WheelDeltaMode.Pixel;
+        // The wheel event of a notched wheel is sent before the scroll it causes (that animates), so it reports the page as it was.
+        blocking |= notched;
+        bool wasDeferred = DeferScrollEvents;
+        if (!blocking)
+        {
+            // The scroll events follow the wheel event (CSSOM View: scroll events run at the next update the rendering), so they wait here.
+            DeferScrollEvents = true;
+            if (ScrollChain(hit.Fragment.Index, dx, dy))
+            {
+                outcome |= InputOutcome.Scrolled | RefreshHover();
+            }
+
+            DeferScrollEvents = wasDeferred;
+
+            if (_hits.HitTest(input.X, input.Y, out HitResult after) && !after.Node.IsNull)
+            {
+                target = after.Node;
+            }
+        }
+
+        // The page coordinates are those of the page after the scroll that already happened (none yet when a listener may cancel it).
+        ViewportOffset(out vx, out vy);
+        e.PageX = input.X + vx;
+        e.PageY = input.Y + vy;
+        bool notCanceled = _events.Dispatch(e, EventTarget.Of(target));
+        if (!blocking && !wasDeferred && !notched)
+        {
+            DispatchPendingScrollEvents();
+        }
+
+        if (!notCanceled)
         {
             return outcome | InputOutcome.DefaultPrevented | FlushStates(cancellationToken);
         }
 
-        double dx = ToPixels(input.DeltaX, input.Mode, _options.ViewportWidth);
-        double dy = ToPixels(input.DeltaY, input.Mode, _options.ViewportHeight);
-        if ((input.Modifiers & KeyModifiers.Shift) != 0 && dx == 0)
+        if (blocking)
         {
-            // The usual convention: Shift turns the vertical wheel into a horizontal one.
-            dx = dy;
-            dy = 0;
-        }
-
-        if (ScrollChain(hit.Fragment.Index, dx, dy))
-        {
-            outcome |= InputOutcome.Scrolled | RefreshHover();
+            DeferScrollEvents = wasDeferred || notched;
+            bool moved = ScrollChain(hit.Fragment.Index, dx, dy);
+            DeferScrollEvents = wasDeferred;
+            if (moved)
+            {
+                outcome |= InputOutcome.Scrolled | RefreshHover();
+            }
         }
 
         return outcome | FlushStates(cancellationToken);
@@ -348,9 +419,12 @@ public sealed partial class InteractivePage
     /// (CSS Overflow 3: only <c>auto</c> and <c>scroll</c> are user-scrollable), then the viewport. A container already at its limit in
     /// the direction of a delta passes that delta on.
     /// </summary>
-    private bool ScrollChain(int start, double dx, double dy)
+    private bool ScrollChain(int start, double dx, double dy, bool pageY = false, SnapKind snap = SnapKind.EndPosition)
     {
         bool moved = false;
+        // A page step (dy of +1 or -1 with pageY) is a fraction of the scrolling box's own height, not of the window's (CSS Overflow 3 §3.2
+        // leaves the amount to the user agent; the box that scrolls is the one whose page is meant).
+        double pageSign = pageY ? dy : 0;
         for (int cur = start; cur >= 0 && (dx != 0 || dy != 0); cur = _hits.ContainingOf(cur))
         {
             if (!_hits.IsScrollContainer(cur))
@@ -359,6 +433,11 @@ public sealed partial class InteractivePage
             }
 
             ScrollRange r = _hits.RangeOf(cur);
+            if (pageY)
+            {
+                dy = pageSign * Math.Max(_io.LineScrollPixels, _queries.ScrollportLayoutOf(cur).Height * _io.PageScrollFraction);
+            }
+
             Box box = _page.Boxes.Make(_page.Fragments.Make(cur).Box.Index);
             ref readonly ComputedValues v = ref box.Values;
             (double ox, double oy) = _page.Scroll.GetOffset(_page.Fragments, box);
@@ -371,6 +450,12 @@ public sealed partial class InteractivePage
 
             double nx = takeX ? ox + dx : ox;
             double ny = takeY ? oy + dy : oy;
+            if (snap != SnapKind.None)
+            {
+                nx = r.ClampX(nx);
+                ny = r.ClampY(ny);
+                SnapDestination(false, cur, in r, takeX, takeY, ref nx, ref ny, snap == SnapKind.Directional, ox, oy);
+            }
             if (takeX)
             {
                 dx = 0;
@@ -386,6 +471,11 @@ public sealed partial class InteractivePage
 
         if ((dx != 0 || dy != 0) && _hits.ViewportRange.CanScroll)
         {
+            if (pageY)
+            {
+                dy = pageSign * Math.Max(_io.LineScrollPixels, _options.ViewportHeight * _io.PageScrollFraction);
+            }
+
             ViewportOverflow.Resolve(_page.Boxes, out OverflowKind vox, out OverflowKind voy, out _);
             ScrollRange r = _hits.ViewportRange;
             ViewportOffset(out double ox, out double oy);
@@ -393,12 +483,24 @@ public sealed partial class InteractivePage
             bool takeY = dy != 0 && voy != OverflowKind.Hidden && CanMove(oy, dy, r.MinY, r.MaxY);
             if (takeX || takeY)
             {
-                moved |= ScrollViewportRaw(takeX ? ox + dx : ox, takeY ? oy + dy : oy);
+                double nx = takeX ? ox + dx : ox, ny = takeY ? oy + dy : oy;
+                if (snap != SnapKind.None)
+                {
+                    nx = r.ClampX(nx);
+                    ny = r.ClampY(ny);
+                    SnapDestination(true, -1, in r, takeX, takeY, ref nx, ref ny, snap == SnapKind.Directional, ox, oy);
+                }
+
+                moved |= ScrollViewportRaw(nx, ny);
             }
         }
 
         return moved;
     }
+
+    // How a scroll by input meets scroll-snap (CSS Scroll Snap 1 §6): a wheel or scrollbar ends at the snap position nearest its intended end
+    // position, a key press at the nearest one ahead of where it started.
+    private enum SnapKind { None, EndPosition, Directional }
 
     private static bool CanMove(double offset, double delta, double min, double max) =>
         max > min && (delta > 0 ? offset < max : offset > min);

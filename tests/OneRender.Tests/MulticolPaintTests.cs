@@ -28,6 +28,18 @@ public class MulticolPaintTests
     private static (byte, byte, byte) White => (255, 255, 255);
 
     [Fact]
+    public void AColumnRuleRunsToTheContainersContentBottomWhenTheColumnsAreShorter()
+    {
+        // Multi-column 1 §4: the rule's endpoints lie at opposing content edges of the container; the balanced columns here are 20 px
+        // tall in a 40 px container.
+        RgbaImage img = Render("<div style='column-count:2;column-gap:20px;column-rule:4px solid green;width:60px;height:40px'>"
+            + "<div style='height:40px'></div></div>");
+        Assert.Equal(Green, Px(img, 30, 5));
+        Assert.Equal(Green, Px(img, 30, 35));
+        Assert.Equal(White, Px(img, 30, 45));
+    }
+
+    [Fact]
     public void ColumnRuleIsDrawnInTheMiddleOfTheGap()
     {
         RgbaImage img = Render("<div style='column-count:2;column-gap:20px;column-rule:4px solid green;width:60px'>"

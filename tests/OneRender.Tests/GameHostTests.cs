@@ -384,7 +384,7 @@ public class GameHostTests
         plain.FillRect(new ItemId(1), new RectF(0, 0, 5, 5), new Paint(PaintKind.Solid, new PaintColor(1, 0, 0, 1), 0));
         plain.SvgImage(new ItemId(2), new RectF(0, 0, 5, 5), "<svg/>", default);
         Assert.Equal(2, plain.RequiredMinor);
-        Assert.Equal(4, DisplayList.FormatMinor);
+        Assert.Equal(5, DisplayList.FormatMinor);
 
         var scoped = new DisplayList();
         scoped.PushHostScope(new ItemId(1), 42);
