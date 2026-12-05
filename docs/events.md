@@ -44,6 +44,15 @@ Order, presence and trust follow UI Events and Pointer Events and were compared 
 - A touch press is captured by the element it lands on, as if `SetPointerCapture` ran before the `pointerdown` listeners (§9.4); a listener can release it.
 - A captured element that left the document loses the capture at the document at the next event.
 
+### Touch events, raw updates and style before listeners
+
+- **Touch Events.** A touch contact fires `touchstart`, `touchmove`, `touchend` and `touchcancel` (`TouchEvent` with `Touches`, `TargetTouches`, `ChangedTouches`) at the element the contact started on. Each follows the pointer event of the same contact and precedes the legacy mouse events. A canceled `touchstart` or `touchend` suppresses the mouse events and the click; a canceled `touchstart` or `touchmove` stops the page from taking the contact over to scroll. Touch pointers have id 2 (the mouse is 1) and report pressure 1 while down.
+- **`touch-action`.** A contact that moves past `InteractionOptions.TouchSlop` in a direction that `touch-action` on the path to the scroll container allows, over content that can scroll that way, gets `pointercancel` (and `touchcancel`) and scrolls with the finger. Pinch-zoom and double-tap zoom are not modelled.
+- **`pointerrawupdate`** fires before each `pointermove` when a listener is on the path (it bubbles and is not cancelable).
+- **Style before listeners.** `:hover` is updated before `mouseover`, `mouseenter` and the other boundary listeners run, and `:active` before `mousedown`, so a listener that reads a computed style sees the state it fires for. A restyle that the early update caused is still reported in the `InputOutcome` of the next flush.
+- **Removed hover target.** When the element last under the pointer is removed or moved, the next boundary run fires `pointerover`/`mouseover` at the nearest surviving ancestor (Pointer Events §4.1.4).
+- **Wheel.** A pixel wheel scrolls first and the wheel event reports the scrolled page, unless a non-passive listener below the root (body, document and window listeners are passive by default) could cancel it; a line or page wheel scrolls at once and its scroll events wait for the next `Advance`. Explicit `passive: false` on window, document or body is not honoured yet: those listeners never hold the scroll back.
+
 ## Focus
 
 Focus moves through OneHtml's focus update steps (`blur`, `focusout`, `focus`, `focusin`, related targets retargeted per listener). The page decides when: pointer press, Tab, `Focus`. It sets its own state before the events run, so a `blur` listener already sees the new `FocusedElement`.
