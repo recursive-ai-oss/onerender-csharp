@@ -58,9 +58,9 @@ internal sealed partial class Rasterizer
     {
         float w = s.Width;
         BorderStyle style = s.Style;
-        if (style == BorderStyle.DoubleLine && w < 3f)
+        if (style == BorderStyle.DoubleLine && w * _dpr < 2.999f)
         {
-            // Too thin to show a gap (CSS Backgrounds 3 §4.2 asks for thirds; below 3px they cannot be told apart).
+            // Too thin to show a gap (CSS Backgrounds 3 §4.2 asks for thirds; below 3 device pixels they cannot be told apart).
             style = BorderStyle.Solid;
         }
 
@@ -76,9 +76,11 @@ internal sealed partial class Rasterizer
             case BorderStyle.DoubleLine:
                 {
                     Brush brush = Brush.Solid(ToRgba(s.Color));
-                    float t = 1f / 3f;
-                    FillRing(brush, rect, radii, 0, 0, 0, 0, wT * t, wR * t, wB * t, wL * t, wedge);
-                    FillRing(brush, rect, radii, wT * 2 * t, wR * 2 * t, wB * 2 * t, wL * 2 * t, wT, wR, wB, wL, wedge);
+                    // The two lines are whole device pixels (a third of the width, rounded as Chrome does: 3 device pixels draw 1+1+1, 4 draw 1+2+1),
+                    // so neither is blurred across pixels at a fractional ratio.
+                    float oT = Stripe(wT), oR = Stripe(wR), oB = Stripe(wB), oL = Stripe(wL);
+                    FillRing(brush, rect, radii, 0, 0, 0, 0, oT, oR, oB, oL, wedge);
+                    FillRing(brush, rect, radii, wT - oT, wR - oR, wB - oB, wL - oL, wT, wR, wB, wL, wedge);
                     break;
                 }
 
@@ -112,6 +114,18 @@ internal sealed partial class Rasterizer
             default:
                 break;
         }
+    }
+
+    // The outer line of a double border of width w (CSS px): a third of its device pixels, at least one, in whole device pixels.
+    private float Stripe(float w)
+    {
+        if (!(w > 0f))
+        {
+            return 0f;
+        }
+
+        float device = w * _dpr;
+        return Math.Max(1f, MathF.Floor(((device + 0.001f) + 1f) / 3f)) / _dpr;
     }
 
     // The darker color of groove, ridge, inset and outset: two thirds of each channel. Chrome-style special handling of black is

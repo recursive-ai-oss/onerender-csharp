@@ -15,10 +15,11 @@ namespace OneRender.Interaction;
 /// coordinates: they follow scrolling and transforms. The <c>Offset*</c>, <c>Client*</c> and <c>Scroll*</c> sizes are layout values
 /// that ignore transforms. A node that generated no box (for example <c>display: none</c>) answers zero, empty or null.
 /// </remarks>
-public sealed class LayoutQueries
+public sealed partial class LayoutQueries
 {
     private readonly HtmlPage? _html;
     private readonly LivePage? _live;
+    private readonly InteractivePage? _owner;
     private readonly StyledTree _styled;
     private readonly BoxTree _boxes;
     private readonly FragmentTree _fragments;
@@ -30,8 +31,14 @@ public sealed class LayoutQueries
     /// <param name="hits">A hit tester for the page's fragment tree, used for the scroll and transform mapping.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentException">The hit tester is for another fragment tree.</exception>
-    public LayoutQueries(HtmlPage page, HitTester hits)
+    public LayoutQueries(HtmlPage page, HitTester hits) : this(page, hits, null)
     {
+    }
+
+    // `owner` is the interactive page that follows a mutable document: the MutableNode members commit its pending edits through it.
+    internal LayoutQueries(HtmlPage page, HitTester hits, InteractivePage? owner)
+    {
+        _owner = owner;
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(hits);
         if (!ReferenceEquals(page.Fragments, hits.Tree))
@@ -264,7 +271,7 @@ public sealed class LayoutQueries
         return default;
     }
 
-    /// <summary><c>offsetLeft</c>: the distance from the padding edge of <see cref="OffsetParent"/> (or from the page origin when it is null) to the left border edge of the element's first box, rounded; 0 for the body and elements without a box.</summary>
+    /// <summary><c>offsetLeft</c>: the distance from the padding edge of <see cref="OffsetParent(Node)"/> (or from the page origin when it is null) to the left border edge of the element's first box, rounded; 0 for the body and elements without a box.</summary>
     /// <param name="element">The element.</param>
     public int OffsetLeft(Node element) => Offset(element, vertical: false);
 

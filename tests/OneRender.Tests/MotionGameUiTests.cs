@@ -102,6 +102,9 @@ public partial class MotionGameUiTests
             t += 16;
             last = p.Advance(t);
             painter.Paint(p.Page.Fragments, retained, options);
+            // A host that paints with its own painter resets the record of patched boxes after each paint, as the page's repaint does;
+            // left alone it grows by one entry per animated box per frame until it reaches its limit.
+            p.Page.Boxes.ClearTouched();
         }
 
         Frame();

@@ -10,6 +10,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [display-list.md](display-list.md) | The versioned display list format: items, ids, scopes, damage, in-place patching. What a backend or a GPU adapter consumes. |
 | [forms.md](forms.md) | Form controls, their metrics and states, text editing and IME composition. |
 | [animations.md](animations.md) | CSS Transitions and Animations on the host's clock, and where they deviate from the specifications. |
+| [motion-path.md](motion-path.md) | CSS Motion Path 1: values, the offset transform and its order, where path coordinates start, SVG shapes by `url()`, animation, known gaps. |
 | [pdf.md](pdf.md) | PDF output: pages, vector or raster islands, tags, limits, known limitations, how it is validated. |
 | [razor.md](razor.md) | Rendering a Razor component to a PDF or an image. |
 | [accessibility-facts.md](accessibility-facts.md) | The rendered page facts produced for accessibility checks. |

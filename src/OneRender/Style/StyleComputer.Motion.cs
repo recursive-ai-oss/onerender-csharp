@@ -832,6 +832,7 @@ internal static class TransitionShorthands
             ["font"] = [PropertyId.FontFamily, PropertyId.FontSize, PropertyId.FontStyle, PropertyId.FontWeight, PropertyId.FontStretch, PropertyId.LineHeight],
             ["mask"] = [PropertyId.MaskImage, PropertyId.MaskMode, PropertyId.MaskRepeat, PropertyId.MaskPosition, PropertyId.MaskSize, PropertyId.MaskOrigin, PropertyId.MaskClip, PropertyId.MaskComposite],
             ["flex-flow"] = [PropertyId.FlexDirection, PropertyId.FlexWrap],
+            ["offset"] = [PropertyId.OffsetPosition, PropertyId.OffsetPath, PropertyId.OffsetDistance, PropertyId.OffsetRotate, PropertyId.OffsetAnchor],
             ["place-content"] = [PropertyId.AlignContent, PropertyId.JustifyContent],
             ["place-items"] = [PropertyId.AlignItems, PropertyId.JustifyItems],
             ["place-self"] = [PropertyId.AlignSelf, PropertyId.JustifySelf],

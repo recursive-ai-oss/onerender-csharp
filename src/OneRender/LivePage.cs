@@ -119,6 +119,9 @@ public sealed class LivePage
         // Computed lengths embed the font metrics and the viewport, so a tree built under others is computed again.
         bool fontsChanged = !ReferenceEquals(tree.Styles.Fonts, options.Fonts);
         bool viewportChanged = tree.Styles.ViewportWidth != vw || tree.Styles.ViewportHeight != vh;
+        double ratioBefore = tree.Styles.DevicePixelRatio;
+        tree.Styles.DevicePixelRatio = options.DevicePixelRatio;
+        viewportChanged |= ratioBefore != tree.Styles.DevicePixelRatio;
         tree.Styles.Fonts = options.Fonts;
         if (fontsChanged)
         {
@@ -169,8 +172,11 @@ public sealed class LivePage
     /// <summary>The viewport height in CSS px.</summary>
     public double ViewportHeight => _updater.Height;
 
-    /// <summary>True when edits are waiting for <see cref="Flush"/>.</summary>
+    /// <summary>True when edits are waiting for <see cref="FlushLayout"/> (or <see cref="Flush"/>).</summary>
     public bool NeedsFlush => _updater.NeedsFlush;
+
+    /// <summary>True when layout has run since the display list was last painted, or edits are waiting: <see cref="Paint"/> has work to do.</summary>
+    public bool NeedsPaint => _paintPending || _updater.NeedsFlush;
 
     /// <summary>Changes the viewport. Styles with viewport units resolve again, so the next flush recomputes everything.</summary>
     /// <param name="width">At least 1.</param>
@@ -184,12 +190,34 @@ public sealed class LivePage
     }
 
     /// <summary>
-    /// Brings everything up to date with the edits made since the last flush: restyle, boxes, layout, display list.
+    /// Brings everything up to date with the edits made since the last flush: restyle, boxes, layout, display list. It is
+    /// <see cref="FlushLayout"/> followed by <see cref="Paint"/>.
     /// </summary>
     /// <param name="cancellationToken">Cancels the work. A cancelled flush leaves the edits pending, and the next flush starts over from the styled tree.</param>
     /// <returns>What ran. <see cref="FlushWork.None"/> when nothing was pending.</returns>
     /// <exception cref="OperationCanceledException">Cancelled.</exception>
     public FlushResult Flush(CancellationToken cancellationToken = default)
+    {
+        if (!NeedsFlush && !_paintPending)
+        {
+            return new FlushResult(FlushWork.None, 0);
+        }
+
+        FlushResult layout = FlushLayout(cancellationToken);
+        FlushResult painted = Paint(cancellationToken);
+        return new FlushResult(layout.Work | painted.Work, layout.ReusedSubtrees);
+    }
+
+    /// <summary>
+    /// The style and layout half of HTML's "update the rendering" (HTML §8.1.7.3): applies the pending edits (restyle, boxes, layout) and
+    /// leaves painting pending, so a runtime can deliver observer callbacks, which may edit the tree again, before it paints.
+    /// <see cref="Fragments"/> and the layout queries are current afterwards; <see cref="Display"/> is not until <see cref="Paint"/>.
+    /// </summary>
+    /// <remarks>Calling it again after more edits converges: every call lays out what is dirty at that moment, and one <see cref="Paint"/> then covers all of them. Allocates nothing when nothing is pending.</remarks>
+    /// <param name="cancellationToken">Cancels the work. The edits stay pending.</param>
+    /// <returns>What ran, never including <see cref="FlushWork.Repainted"/>; <see cref="FlushWork.None"/> when nothing was pending.</returns>
+    /// <exception cref="OperationCanceledException">Cancelled.</exception>
+    public FlushResult FlushLayout(CancellationToken cancellationToken = default)
     {
         if (!NeedsFlush)
         {
@@ -200,10 +228,67 @@ public sealed class LivePage
         _updater.Restyle();
         FlushWork work = _updater.UpdateBoxesAndLayout(cancellationToken);
         int reused = _updater.ReusedSubtrees;
-        PaintFlush(work, cancellationToken);
-        work |= FlushWork.Repainted;
+        _paintWork |= work;
+        // The layout delta describes one layout; after a second one before painting the list is painted in full.
+        if ((work & FlushWork.Relaid) != 0 && ++_layoutsSincePaint > 1)
+        {
+            _paintInFull = true;
+        }
+
+        _paintPending = true;
         _generation++;
         return new FlushResult(work, reused);
+    }
+
+    /// <summary>
+    /// The paint half of the update: brings <see cref="Display"/> and its damage up to date with everything that changed since the last paint.
+    /// Layout that is still dirty is flushed first, so the list always matches the tree.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the work; the next call paints in full.</param>
+    /// <returns>What ran, with <see cref="FlushWork.Repainted"/> when the list was painted; <see cref="FlushWork.None"/> when nothing was pending.</returns>
+    /// <exception cref="OperationCanceledException">Cancelled.</exception>
+    public FlushResult Paint(CancellationToken cancellationToken = default)
+    {
+        FlushWork work = FlushWork.None;
+        int reused = 0;
+        if (NeedsFlush)
+        {
+            FlushResult layout = FlushLayout(cancellationToken);
+            work = layout.Work;
+            reused = layout.ReusedSubtrees;
+        }
+
+        if (!_paintPending)
+        {
+            return new FlushResult(work, reused);
+        }
+
+        FlushWork pending = _paintWork;
+        try
+        {
+            PaintFlush(_paintInFull ? pending | FlushWork.BoxesRebuilt : pending, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            _paintInFull = true;
+            throw;
+        }
+
+        ClearPaintState();
+        return new FlushResult(work | pending | FlushWork.Repainted, reused);
+    }
+
+    private bool _paintPending;
+    private FlushWork _paintWork;
+    private int _layoutsSincePaint;
+    private bool _paintInFull;
+
+    private void ClearPaintState()
+    {
+        _paintPending = false;
+        _paintInFull = false;
+        _paintWork = FlushWork.None;
+        _layoutsSincePaint = 0;
     }
 
     /// <summary>
@@ -223,6 +308,7 @@ public sealed class LivePage
     public void Repaint(CancellationToken cancellationToken = default)
     {
         PaintAll(cancellationToken);
+        ClearPaintState();
         _generation++;
     }
 

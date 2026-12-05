@@ -53,4 +53,23 @@ public sealed class AllocationHelperTests
                 }
             }, "periodic allocation", warmup: 3, iterations: 10));
     }
+
+    [Fact]
+    public void RuntimeNoiseInSeveralWindowsIsForgivenWhileACodeAllocationIsNot()
+    {
+        // Runtime work (tier-up, type loads) lands in a few windows and then stops.
+        int calls = 0;
+        Allocation.AssertZero(() =>
+        {
+            if (calls++ < 40)
+            {
+                s_sink = new byte[1048];
+            }
+        }, "noise that ends", warmup: 0, iterations: 10);
+
+        // An allocation in the measured code is in every window, however many attempts are made.
+        var bytes = new System.Collections.Generic.List<long>();
+        Assert.NotEqual(0, Allocation.MeasureLeast(() => s_sink = new byte[24], warmup: 3, iterations: 10, bytes));
+        Assert.Equal(Allocation.Attempts, bytes.Count);
+    }
 }
