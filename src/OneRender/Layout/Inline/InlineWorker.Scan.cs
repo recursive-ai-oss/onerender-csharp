@@ -33,11 +33,11 @@ internal sealed partial class InlineWorker
     }
 
     // CSS Text 4 letter-spacing: the spacing goes between characters of one element, so the last character of a text has none after it.
-    private static double SpacingAfter(in Elem e, bool lastOfText) => lastOfText && (e.Flags & EF.LsEnd) != 0 ? 0 : e.Ls;
+    private static double SpacingAfter(in Elem e, bool lastOfText, byte flags = 0) => (flags & CfNoLs) != 0 || (lastOfText && (e.Flags & EF.LsEnd) != 0) ? 0 : e.Ls;
 
     private static double ClusterAdvance(in Elem e, in GlyphCluster cl, byte flags, bool lastOfText = false)
     {
-        double adv = cl.Advance + SpacingAfter(in e, lastOfText);
+        double adv = cl.Advance + SpacingAfter(in e, lastOfText, flags);
         if (e.Tail != 0 && cl.TextStart + cl.TextLength >= e.Len)
         {
             adv += e.Tail;
@@ -209,7 +209,7 @@ internal sealed partial class InlineWorker
 
                         bool lastOfText = i == k - 1;
                         double adv = ClusterAdvance(in el, in cl, fl, lastOfText);
-                        double ownLs = SpacingAfter(in el, lastOfText);
+                        double ownLs = SpacingAfter(in el, lastOfText, fl);
                         // CSS Text 4 section 4.1.3: an ideographic space hangs at the end of a wrapped line, whatever the white-space value.
                         bool hang = collapsible || ((fl & CfPreserved) != 0 && wrap && (fl & CfBreakSpace) == 0)
                             || (wrap && _t[pos] == '\u3000' && V(el.Box).WhiteSpaceCollapse != WhiteSpaceCollapseKind.BreakSpaces);

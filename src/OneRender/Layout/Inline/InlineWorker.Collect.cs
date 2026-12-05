@@ -20,6 +20,7 @@ internal sealed partial class InlineWorker
     private const byte CfShy = 4;         // a soft hyphen (U+00AD, removed from the text) follows this character
     private const byte CfWordSep = 8;     // a word-separator character, which word-spacing and justification act on (CSS Text 3 §8.1)
     private const byte CfBreakSpace = 16; // a preserved space under break-spaces: a break may follow every one
+    private const byte CfNoLs = 32;       // a letter of a cursive script: letter-spacing is not applied after it (CSS Text 3 section 8.2)
 
     // Bounds checked before the work they guard.
     private const int MaxChars = 1 << 22;     // processed characters of one paragraph; more are dropped
@@ -248,6 +249,12 @@ internal sealed partial class InlineWorker
         _ => false,
     };
 
+    // CSS Text 3 section 8.2: spacing must not break the joins of cursive scripts, so letters of Arabic, Syriac, N'Ko and Mongolian take none.
+    private static bool IsCursiveLetter(char c) =>
+        c is >= '\u0620' and <= '\u064A' or >= '\u066E' and <= '\u06D3' or >= '\u06FA' and <= '\u06FC' or >= '\u0710' and <= '\u072F'
+        or >= '\u0750' and <= '\u077F' or >= '\u07CA' and <= '\u07EA' or >= '\u08A0' and <= '\u08C9' or >= '\u1820' and <= '\u1878'
+        or >= '\uFB50' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFC';
+
     private int Put(char c, int src, byte flags)
     {
         if (_n + 1 > _t.Length)
@@ -258,7 +265,7 @@ internal sealed partial class InlineWorker
         int p = _n++;
         _t[p] = c;
         _src[p] = src;
-        _cf[p] = flags;
+        _cf[p] = IsCursiveLetter(c) ? (byte)(flags | CfNoLs) : flags;
         return p;
     }
 

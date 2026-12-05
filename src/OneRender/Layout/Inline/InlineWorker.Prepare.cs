@@ -378,11 +378,23 @@ internal sealed partial class InlineWorker
         // with no style change must lay out like one text).
         for (int i = 0; i < _elN; i++)
         {
-            if (_el[i].Kind == EK.Text && (i + 1 >= _elN || _el[i + 1].Kind != EK.Text || (_el[i + 1].Box != _el[i].Box && _el[i + 1].Ls != _el[i].Ls)))
+            if (_el[i].Kind != EK.Text)
+            {
+                continue;
+            }
+
+            int j = i + 1;
+            while (j < _elN && _el[j].Kind is EK.Open or EK.Close)
+            {
+                j++;
+            }
+
+            if (j >= _elN || _el[j].Kind != EK.Text || (_el[j].Box != _el[i].Box && _el[j].Ls != _el[i].Ls))
             {
                 _el[i].Flags |= EF.LsEnd;
             }
         }
+
         ComputeTails(0);
         ApplyOutsideMarkers();
     }
