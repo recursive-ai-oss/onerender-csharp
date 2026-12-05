@@ -71,14 +71,17 @@ public sealed partial class BlockLayoutEngine
         // Multicol 1 §6: a column-span: all box is as wide as the whole container, not one column.
         double w = f.ContentWidth;
         double spanShift = 0;
+        ClearKind clearK = v.Clear;
         if (v.ColumnSpan == ColumnSpanKind.All && !outOfFlow)
         {
             if ((f.Flags & FrameFlags.Multicol) != 0)
             {
                 w = f.McFullW;
+                clearK = ClearKind.Both;
             }
             else if (SpannerContainer(pi, out int mcIndex))
             {
+                clearK = ClearKind.Both;
                 // Multicol 1 section 6.1: a spanner deeper in the container's flow is as wide as the container's content box and starts at
                 // its edge, however the blocks around it are inset.
                 w = _frames[mcIndex].McFullW;
@@ -330,19 +333,19 @@ public sealed partial class BlockLayoutEngine
             // bottom outer edge of the floats whatever its own margin is.
             bool clearing = false;
             double clearEdge = double.NegativeInfinity;
-            if (v.Clear != ClearKind.None && !parentIsRoot && _bsp > 0)
+            if (clearK != ClearKind.None && !parentIsRoot && _bsp > 0)
             {
                 bool certain = false;
-                if (HasDeferred && DeferredClearedBy(v.Clear))
+                if (HasDeferred && DeferredClearedBy(clearK))
                 {
                     certain = true;
                     clearsFloats = true;
                 }
-                else if (ClearEdge(in _bfcs[_bsp - 1], v.Clear) > double.NegativeInfinity)
+                else if (ClearEdge(in _bfcs[_bsp - 1], clearK) > double.NegativeInfinity)
                 {
                     clearsFloats = true;
                     int j = SettledOf(pi);
-                    certain = _frames[j].BfcTop + _frames[j].Cursor + CollapsedTopMargin(c, w, mt) < ClearEdge(in _bfcs[_bsp - 1], v.Clear);
+                    certain = _frames[j].BfcTop + _frames[j].Cursor + CollapsedTopMargin(c, w, mt) < ClearEdge(in _bfcs[_bsp - 1], clearK);
                 }
 
                 if (certain)
@@ -350,7 +353,7 @@ public sealed partial class BlockLayoutEngine
                     double before = ResolveStrut();
                     f = ref _frames[pi];
                     f.Cursor += before;
-                    clearEdge = ClearEdge(in _bfcs[_bsp - 1], v.Clear);
+                    clearEdge = ClearEdge(in _bfcs[_bsp - 1], clearK);
                     clearing = true;
                 }
             }

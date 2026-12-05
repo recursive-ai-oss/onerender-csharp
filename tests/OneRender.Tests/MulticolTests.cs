@@ -547,6 +547,26 @@ public class MulticolTests
     }
 
     [Fact]
+    public void TheLastRowOfAWrappedContainerBalancesInsideTheColumnHeight()
+    {
+        // Multicol 2 section 4.2: 180px in 50px columns fills the first row of two columns and balances the rest, 40px and 40px.
+        Lay l = Run("<div id=m style='columns:2;column-gap:0;row-gap:10px;column-wrap:wrap;height:50px;width:100px'><div id=a style='height:180px'></div></div>");
+        Rect[] p = l.Pieces("a");
+        Assert.Equal(4, p.Length);
+        Assert.Equal(50, p[0].Height, 2);
+        Assert.Equal(40, p[2].Height, 2);
+        Assert.Equal(40, p[3].Height, 2);
+    }
+
+    [Fact]
+    public void APositionedBoxAfterASpannerSitsInTheRowThatFollowsIt()
+    {
+        // Position 3 section 4.1: a box with no offsets sits where it would in the flow, which is below the spanner here, not at the container's top.
+        Lay l = Run("<div id=m style='columns:2;column-gap:0;width:200px'>" + Block("a", 20) + Block("s", 10, "column-span:all") + Block("b", 20) + "<div id=x style='position:absolute;width:10px;height:10px'></div></div>");
+        Assert.True(l["x"].Y >= 30 - 0.01, "the box starts below the spanner");
+    }
+
+    [Fact]
     public void ColumnGapSeparatesTheColumns()
     {
         Lay l = Run("<div id=m style='column-count:3;column-gap:30px;width:360px'>" + Block("a", 20, "break-after:column") + Block("b", 20, "break-after:column") + Block("c", 20) + "</div>");

@@ -112,6 +112,79 @@ public sealed partial class Painter
     // The matrix of the box's transform properties, in root space, with the parent's perspective folded in. False when the box has neither.
     private bool ComputeBoxMatrix(int f, in ComputedValues v, out Matrix4x4 m)
     {
+        bool has = ComputeRawBoxMatrix(f, in v, out m);
+        if (has && m.M14 == 0f && m.M24 == 0f && InPreserve3DContext(f))
+        {
+            ComposeInContext(f, ref m);
+        }
+
+        return has;
+    }
+
+    // Transforms 2 §8 (3D rendering contexts): an element whose parent has transform-style: preserve-3d lives in the parent's 3D space, so its
+    // matrix and its ancestors' compose in 3D before the result is flattened onto the screen. The list nests scopes and flattens each one
+    // as it is pushed, so the matrix pushed for the element is the one that, applied inside its ancestors' flattened scopes, gives the
+    // flattened 3D composition: flatten(own * ancestors) * flatten(ancestors)^-1. Contexts with perspective stay flattened per element.
+    private bool InPreserve3DContext(int f)
+    {
+        int p = PerspectiveParent(f);
+        return p >= 0 && _boxes.Make(_tree.BoxOf(p)).Values.UsesPreserve3D;
+    }
+
+    private void ComposeInContext(int f, ref Matrix4x4 m)
+    {
+        Matrix4x4 a = Matrix4x4.Identity;
+        int cur = f;
+        for (int guard = 0; guard < 4096; guard++)
+        {
+            int p = PerspectiveParent(cur);
+            if (p < 0)
+            {
+                break;
+            }
+
+            ref readonly ComputedValues pv = ref _boxes.Make(_tree.BoxOf(p)).Values;
+            if (!pv.UsesPreserve3D)
+            {
+                break;
+            }
+
+            if (pv.CreatesTransformContext)
+            {
+                if (!ComputeRawBoxMatrix(p, in pv, out Matrix4x4 pm) || pm.M14 != 0f || pm.M24 != 0f)
+                {
+                    return;
+                }
+
+                a = a * pm;
+            }
+
+            cur = p;
+        }
+
+        if (a.IsIdentity)
+        {
+            return;
+        }
+
+        Matrix4x4 full = m * a;
+        if (!(a.M44 > 0f) || !(full.M44 > 0f) || full.M14 != 0f || full.M24 != 0f)
+        {
+            return;
+        }
+
+        var fa = new Matrix3x2(a.M11 / a.M44, a.M12 / a.M44, a.M21 / a.M44, a.M22 / a.M44, a.M41 / a.M44, a.M42 / a.M44);
+        var ff = new Matrix3x2(full.M11 / full.M44, full.M12 / full.M44, full.M21 / full.M44, full.M22 / full.M44, full.M41 / full.M44, full.M42 / full.M44);
+        if (!Matrix3x2.Invert(fa, out Matrix3x2 inv))
+        {
+            return;
+        }
+
+        m = new Matrix4x4(ff * inv);
+    }
+
+    private bool ComputeRawBoxMatrix(int f, in ComputedValues v, out Matrix4x4 m)
+    {
         Rect bb = _tree.BorderBoxOf(f);
         var border = new RectF(C(_absX[f]), C(_absY[f]), C(bb.Width), C(bb.Height));
         Insets bw = _tree.BorderOf(f);
