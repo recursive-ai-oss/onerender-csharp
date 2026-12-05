@@ -290,6 +290,7 @@ internal sealed partial class InlineWorker
     // ------------------------------------------------------------------ elements: bidi, split, shape
 
     private static readonly LineBreakOptions DictionaryBreaks = new() { Dictionary = true };
+    private static readonly LineBreakOptions PlainBreaks = new() { Dictionary = false };
 
     private void Prepare()
     {
@@ -300,7 +301,8 @@ internal sealed partial class InlineWorker
         if (n > 0)
         {
             // Thai, Lao, Khmer and Burmese break between dictionary words, as the reference browser does.
-            TextSegmentation.FillLineBreakOpportunities(text, _opp.AsSpan(0, n + 1), DictionaryBreaks);
+            // word-break: manual (CSS Text 4) turns the dictionary off.
+            TextSegmentation.FillLineBreakOpportunities(text, _opp.AsSpan(0, n + 1), cv.WordBreak == WordBreakKind.Manual ? PlainBreaks : DictionaryBreaks);
             _soft.AsSpan(0, n + 1).Clear();
             TextSegmentation.FillGraphemeStarts(text, _gs.AsSpan(0, n + 1));
         }

@@ -434,6 +434,9 @@ public enum WordBreakKind : byte
 
     /// <summary><c>auto-phrase</c> (CSS Text 4): in Japanese text a line breaks only between phrases.</summary>
     AutoPhrase,
+
+    /// <summary><c>manual</c> (CSS Text 4): no automatic word boundary detection in scripts written without spaces, so only the usual UAX #14 breaks apply.</summary>
+    Manual,
 }
 
 /// <summary>The <c>overflow-wrap</c> property (CSS Text 3 §5.5).</summary>

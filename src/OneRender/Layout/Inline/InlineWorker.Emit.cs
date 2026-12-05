@@ -58,7 +58,9 @@ internal sealed partial class InlineWorker
     {
         int bi = BmOf(p.Owner);
         Box owner = _boxes.Make(p.Owner == _container.Index && _flOn ? _flRoot : p.Owner);
-        if (owner.Values.LineHeight.Kind != LengthKind.Normal || CentralBaseline(in owner.Values))
+        // Vertical lines are not widened yet: sideways, mixed and upright text must size a line alike (mongolian-orientation), and the
+        // central baseline has no fallback model.
+        if (owner.Values.LineHeight.Kind != LengthKind.Normal || owner.Values.WritingMode is not WritingModeKind.HorizontalTb)
         {
             return;
         }

@@ -11,7 +11,7 @@ internal static partial class ComputedValueText
     private static readonly string[] VerticalAligns = ["baseline", "sub", "super", "text-top", "text-bottom", "middle", "top", "bottom"];
     private static readonly string[] Collapses = ["collapse", "preserve", "preserve-breaks", "preserve-spaces", "break-spaces"];
     private static readonly string[] TextTransforms = ["none", "capitalize", "uppercase", "lowercase"];
-    private static readonly string[] WordBreaks = ["normal", "break-all", "keep-all", "break-word", "auto-phrase"];
+    private static readonly string[] WordBreaks = ["normal", "break-all", "keep-all", "break-word", "auto-phrase", "manual"];
     private static readonly string[] OverflowWraps = ["normal", "break-word", "anywhere"];
     private static readonly string[] LineBreaks = ["auto", "loose", "normal", "strict", "anywhere"];
     private static readonly string[] HyphenWords = ["manual", "none", "auto"];

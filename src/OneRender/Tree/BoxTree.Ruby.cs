@@ -695,6 +695,14 @@ public sealed partial class BoxTree
 
         _childLayout[cell] = (byte)(_first[cell] >= 0 ? ChildLayout.Inline : ChildLayout.Empty);
         ComputedValues cv = st.Styles[new StyleId(_style[cell])];
+        if (cv.Display.IsRubyInternal)
+        {
+            // CSS Containment 2 sections 3.2 and 3.3: no containment applies to ruby internal boxes. The cell this box becomes would take it,
+            // so it is dropped along with the display value that said so.
+            cv.Contain = default;
+            cv.ContentVisibility = ContentVisibilityKind.Visible;
+        }
+
         cv.Display = CellDisplay;
         cv.VerticalAlign = VerticalAlignKind.Baseline;
         cv.VerticalAlignOffset = Length.Zero;
