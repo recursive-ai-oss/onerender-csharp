@@ -19,9 +19,6 @@ internal sealed partial class Fragmenter
     private int _cap = MaxFragmentainers;
     private int _maxCols = int.MaxValue;
 
-    // Set while a wrapped container's last row is sliced again from the break that began it: that break is not taken twice.
-    private bool _skipStartForced;
-
     // The size of a whole fragmentainer when the first one being sliced is only part of one (a flex item that starts part way down a column): monolithic content that fits a whole fragmentainer moves instead of being cut.
     private double _monoH;
 
@@ -171,13 +168,6 @@ internal sealed partial class Fragmenter
             double fy = 0, fT = 0, fB = 0;
             bool final = false;
             int f = p < c1 ? Math.Min(_nextForced[p], c1) : c1;
-            if (k == 0 && _skipStartForced && f < c1 && _c[f].Ye <= s + Eps && _c[f].Ys >= s - Eps)
-            {
-                // Break 3 section 3.1: a forced break where a fragmentainer starts has nothing before it to break, so it does not
-                // make an empty one; this matters when a row is sliced again from the break that began it.
-                p = f + 1;
-                f = p < c1 ? Math.Min(_nextForced[p], c1) : c1;
-            }
             bool capped = k + 1 >= cap;
             if (f < c1 && _c[f].Ye <= limit + Eps && !capped)
             {
