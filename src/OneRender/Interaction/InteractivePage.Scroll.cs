@@ -301,8 +301,8 @@ public sealed partial class InteractivePage
         e.Detail = 0;
         e.ClientX = input.X;
         e.ClientY = input.Y;
-        e.ScreenX = input.X;
-        e.ScreenY = input.Y;
+        e.ScreenX = input.X + ScreenOffsetX;
+        e.ScreenY = input.Y + ScreenOffsetY;
         ViewportOffset(out double vx, out double vy);
         e.PageX = input.X + vx;
         e.PageY = input.Y + vy;
