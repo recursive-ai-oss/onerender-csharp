@@ -106,6 +106,6 @@ public class DetailsContentTests
         Assert.True(Height(p, "d") > 0);
         InteractivePage open = Ix.Page("<details id=d open><div id=c style='height:50px'>Body</div></details>");
         Assert.Equal(50, Height(open, "c"));
-        Assert.True(p.Layout.GetBoundingClientRect(Ix.Id(open, "d")).Height > 50);
+        Assert.True(Height(open, "d") > 50);
     }
 }
