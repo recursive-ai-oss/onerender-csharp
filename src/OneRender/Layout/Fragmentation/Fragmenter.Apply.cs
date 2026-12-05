@@ -568,6 +568,15 @@ internal sealed partial class Fragmenter
         }
 
         double cTop = p.SrcTop + r.Y, cBot = cTop + r.Height;
+        if (_liftUsed && p.Src >= 0 && !box.IsNull && IsAbsolute(box))
+        {
+            // A positioned box placed after the plan is measured from the block it was laid out in; a continuation of that block that a
+            // spanner split off starts lower than the original did.
+            double lifted = LiftShiftOf(p.Src);
+            cTop -= lifted;
+            cBot -= lifted;
+        }
+
         if (!box.IsNull && (box.Flags & BoxTraits.OutOfFlow) == 0 && box.Kind != BoxKind.Marker)
         {
             _af[pi].LastFlowBottom = cBot;
