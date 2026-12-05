@@ -4,7 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Grid containers nested in grid containers took time that doubled with every level: each item was laid out once to learn its height and again to place it, so 25 levels took about 20 seconds and a few dozen never finished. An item's measured height and baseline are now kept for the layout, so the time grows with the depth, not with 2 to the power of it.
+
 ### Added
+- Presentational hints for `width` on `col` and `colgroup`, the `body` margin attributes (`marginwidth`, `leftmargin`, `marginheight`, `topmargin`), and `hspace`, `vspace`, `border` and `align` on `img`.
+- Table model fixes: the excess of a spanning cell is shared once; percentage columns over 100% are cut off in column order; captions widen a table by their min-content width and wrap inside it; a cell's `max-width` caps its column and `min-height` is ignored; only the first `thead` and `tfoot` are moved; extra table height goes to body rows; `visibility: collapse` rows, row groups and columns keep zero-size boxes; column boxes cover the rows only; row and row group backgrounds show the table background between cells; floats directly in a table get an anonymous row and cell; absolutely positioned auto-width tables shrink to fit; inline-tables sit on their first row's baseline.
 
 - `reading-flow` (`normal`, `source-order`, `flex-visual`, `flex-flow`, `grid-rows`, `grid-columns`, `grid-order`) and `reading-order` (CSS Display 4 section 5): sequential focus navigation visits the children of a reading flow container in the order the keyword asks for, through slots, shadow roots and `display: contents` elements; nothing about layout or painting changes. See `docs/reading-order.md`.
 - `::details-content`: the content of a `details` element sits in its own box, styled by author rules (when the pinned OneHtml serves the pseudo-element) and hidden while the details is closed through `content-visibility: hidden`. `content-visibility: hidden` now skips the contents of any element.

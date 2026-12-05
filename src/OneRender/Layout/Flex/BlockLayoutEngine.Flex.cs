@@ -130,6 +130,9 @@ public sealed partial class BlockLayoutEngine
         public int Gen;
         public int Box;
         public double W, H, CW, CH;
+
+        // Further inputs of a measurement made for a grid item (0 and NaN for a flex item's, which never has them).
+        public double X, Y;
         public double ResH, ResBase;
     }
 
@@ -622,7 +625,7 @@ public sealed partial class BlockLayoutEngine
     // depends on the box's subtree and on the inputs in its key, nothing else.
     private bool FlexMemoLive(in FlexMemo m) => m.Gen == _memoGen || (m.Gen >= _memoBase && !_boxes.IsDirty(m.Box) && (uint)m.Box < (uint)_memoKill.Length && m.Gen > _memoKill[m.Box]);
 
-    private bool MemoLookup(int box, double w, double h, double cw, double ch, out double resH, out double resBase)
+    private bool MemoLookup(int box, double w, double h, double cw, double ch, out double resH, out double resBase, double x = 0, double y = double.NaN)
     {
         ch = PctKey(box, ch);
         resH = 0;
@@ -637,7 +640,7 @@ public sealed partial class BlockLayoutEngine
                 return false;
             }
 
-            if (m.Box == box && Bits(m.W) == Bits(w) && Bits(m.H) == Bits(h) && Bits(m.CW) == Bits(cw) && Bits(m.CH) == Bits(ch) && FlexMemoLive(in m))
+            if (m.Box == box && Bits(m.W) == Bits(w) && Bits(m.H) == Bits(h) && Bits(m.CW) == Bits(cw) && Bits(m.CH) == Bits(ch) && Bits(m.X) == Bits(x) && Bits(m.Y) == Bits(y) && FlexMemoLive(in m))
             {
                 resH = m.ResH;
                 resBase = m.ResBase;
@@ -648,7 +651,7 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
-    private void MemoStore(int box, double w, double h, double cw, double ch, double resH, double resBase)
+    private void MemoStore(int box, double w, double h, double cw, double ch, double resH, double resBase, double x = 0, double y = double.NaN)
     {
         ch = PctKey(box, ch);
         if ((_memoUsed + 1) * 2 > _memo.Length)
@@ -668,7 +671,7 @@ public sealed partial class BlockLayoutEngine
             _memoUsed++;
         }
 
-        _memo[i] = new FlexMemo { Gen = _memoGen, Box = box, W = w, H = h, CW = cw, CH = ch, ResH = resH, ResBase = resBase };
+        _memo[i] = new FlexMemo { Gen = _memoGen, Box = box, W = w, H = h, CW = cw, CH = ch, X = x, Y = y, ResH = resH, ResBase = resBase };
     }
 
     // Rebuilds the table from its live entries, larger when they fill more than a quarter of it.
