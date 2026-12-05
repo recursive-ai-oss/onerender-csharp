@@ -311,6 +311,38 @@ public sealed partial class BlockLayoutEngine
     /// CSS Sizing 3 §5.2.1 and CSS2 §10.5: the content height of a box when it is definite without laying anything out: a length, or a
     /// percentage of a containing block whose height is definite in the same way (the initial containing block at the top).
     /// </summary>
+    /// <summary>
+    /// Quirks §3.5: for a box with a percentage height, the nearest ancestor block container that has a height other than <c>auto</c>
+    /// (or is positioned absolutely, or is not a block container), skipping the others. A null box stands for the initial containing block.
+    /// </summary>
+    private static Box QuirkPercentContainingBlock(Box start)
+    {
+        Box p = start;
+        int guard = 0;
+        while (!p.IsNull && guard++ < 4096)
+        {
+            if (p.IsAnonymous || p.Kind == BoxKind.Inline)
+            {
+                p = p.Parent;
+                continue;
+            }
+
+            ref readonly ComputedValues pv = ref p.Values;
+            bool blockContainer = p.Context is FormattingContext.Block or FormattingContext.FlowRoot;
+            if (pv.Height.Kind != LengthKind.Auto || pv.Position is PositionKind.Absolute or PositionKind.Fixed || !blockContainer)
+            {
+                return p;
+            }
+
+            p = p.Parent;
+        }
+
+        return p;
+    }
+
+    private bool QuirkAppliesTo(in ComputedValues v) =>
+        _quirks && v.Height.Kind == LengthKind.Percent && (v.Position is PositionKind.Static or PositionKind.Relative or PositionKind.Sticky);
+
     private bool DefiniteContentHeight(Box b, int depth, out double content)
     {
         content = double.NaN;
@@ -383,6 +415,11 @@ public sealed partial class BlockLayoutEngine
                 while (!p.IsNull && (p.IsAnonymous || p.Kind == BoxKind.Inline))
                 {
                     p = p.Parent;
+                }
+
+                if (QuirkAppliesTo(in v))
+                {
+                    p = QuirkPercentContainingBlock(b.Parent);
                 }
 
                 if (b.Index < _gridRowLength.Length && double.IsFinite(_gridRowLength[b.Index]))
@@ -595,6 +632,11 @@ public sealed partial class BlockLayoutEngine
             while (!cb.IsNull && (cb.IsAnonymous || cb.Kind == BoxKind.Inline))
             {
                 cb = cb.Parent;
+            }
+
+            if (QuirkAppliesTo(in v))
+            {
+                cb = QuirkPercentContainingBlock(b.Parent);
             }
 
             if (b.Index < _gridRowLength.Length && double.IsFinite(_gridRowLength[b.Index]) && v.Height.Kind == LengthKind.Percent)

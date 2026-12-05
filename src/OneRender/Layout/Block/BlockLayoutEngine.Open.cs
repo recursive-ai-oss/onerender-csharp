@@ -134,7 +134,7 @@ public sealed partial class BlockLayoutEngine
             bfc = true;
             if (island)
             {
-                MeasureFlowRoot(c, FragmentAt(in f), in v, w, PercentBasisH(in f), ph, pv, availContent, forced && !isFloat ? _absW - ph : double.NaN, out replacedW, out replacedH);
+                MeasureFlowRoot(c, FragmentAt(in f), in v, w, PercentBasisFor(in f, in v), ph, pv, availContent, forced && !isFloat ? _absW - ph : double.NaN, out replacedW, out replacedH);
                 if (forced && !isFloat && !double.IsNaN(_absH))
                 {
                     // The size a grid or positioned box settled on is the root's physical height; its own size rules gave only a first guess.
@@ -145,7 +145,7 @@ public sealed partial class BlockLayoutEngine
             }
             else
             {
-                ReplacedContentSize(c, in v, w, PercentBasisH(in f), ph, pv, availContent, out replacedW, out replacedH);
+                ReplacedContentSize(c, in v, w, PercentBasisFor(in f, in v), ph, pv, availContent, out replacedW, out replacedH);
             }
 
             if (_gridReplacedForce)
@@ -182,7 +182,7 @@ public sealed partial class BlockLayoutEngine
             double ratioW = double.NaN, tMinW = 0, tMaxW = double.PositiveInfinity;
             if (!replaced)
             {
-                RatioTransfer(in v, PercentBasisH(in f), mt, mb, ph, pv, out ratioW, out tMinW, out tMaxW);
+                RatioTransfer(in v, PercentBasisFor(in f, in v), mt, mb, ph, pv, out ratioW, out tMinW, out tMaxW);
             }
 
             // CSS Align 3 §6.2: on a block-level box justify-self other than normal, auto or stretch sizes an auto width as fit-content and
@@ -316,7 +316,7 @@ public sealed partial class BlockLayoutEngine
                     if (replaced && v.Width.Kind == LengthKind.Stretch && double.IsNaN(forceW) && !_gridReplacedForce)
                     {
                         replacedW = contentW;
-                        ReplacedContentSize(c, in v, w, PercentBasisH(in f), ph, pv, contentW, out replacedW, out replacedH);
+                        ReplacedContentSize(c, in v, w, PercentBasisFor(in f, in v), ph, pv, contentW, out replacedW, out replacedH);
                     }
                 }
             }
@@ -347,7 +347,7 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
-            ResolveHeights(in v, PercentBasisH(in f), pv, smt, smb, borderW, gutterInWidth ? contentW : contentW + gutL + gutR, out specH, out minH, out maxH, out ratioH);
+            ResolveHeights(in v, PercentBasisFor(in f, in v), pv, smt, smb, borderW, gutterInWidth ? contentW : contentW + gutL + gutR, out specH, out minH, out maxH, out ratioH);
             if (double.IsNaN(specH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
             {
                 // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max.
@@ -578,6 +578,8 @@ public sealed partial class BlockLayoutEngine
             MinH = minH,
             MaxH = maxH,
             RatioH = ratioH,
+            QuirkPass = _quirks && v.Height.Kind == LengthKind.Auto && (c.Context is FormattingContext.Block or FormattingContext.FlowRoot) && v.Position is not (PositionKind.Absolute or PositionKind.Fixed),
+            QuirkH = _quirks ? (f.QuirkPass ? f.QuirkH : PercentBasisH(in f)) : double.NaN,
             Cursor = 0,
             FirstBaseline = double.NaN,
             BfcLeft = bfcLeft,
@@ -1024,5 +1026,17 @@ public sealed partial class BlockLayoutEngine
     }
 
     // CSS Sizing 4 00a75.1: a block size that follows from a preferred aspect ratio and a definite inline size is definite for percentages.
+    private bool _quirks;
+
+    /// <summary>
+    /// Quirks §3.5, the percentage height calculation: in quirks mode a percentage height on an in-flow box resolves against the nearest
+    /// ancestor block container whose height is not <c>auto</c> (or that is positioned absolutely or is not a block container), the
+    /// initial containing block at the top, skipping the auto-height ones in between.
+    /// </summary>
+    private double PercentBasisFor(in Frame f, in ComputedValues childValues) =>
+        _quirks && f.QuirkPass && childValues.Height.Kind == LengthKind.Percent && (childValues.Position is PositionKind.Static or PositionKind.Relative or PositionKind.Sticky)
+            ? f.QuirkH
+            : PercentBasisH(in f);
+
     private static double PercentBasisH(in Frame f) => (f.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : double.IsNaN(f.SpecH) ? f.RatioH : f.SpecH;
 }

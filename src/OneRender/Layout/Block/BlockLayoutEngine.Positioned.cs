@@ -72,6 +72,7 @@ public sealed partial class BlockLayoutEngine
         ViewportOverflow.Resolve(boxes, out _, out _, out _vpSource);
         _icbW = input.AvailableWidth;
         _icbH = input.AvailableHeight;
+        _quirks = boxes.Styled.SourceDocument?.Mode == RecursiveAI.OneHtml.QuirksMode.Quirks;
     }
 
     private Fragment NewFragment(int preCreated, in Frame parent, Box c, Rect borderBox)
