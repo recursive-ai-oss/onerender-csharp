@@ -148,7 +148,7 @@ public static class HtmlPdf
         {
             PageInfo p = doc.GetPage(i);
             PageGeometry g = p.Geometry;
-            var ps = new PdfPageSetup(g.Width, g.Height, g.MarginTop, g.MarginRight, g.MarginBottom, g.MarginLeft);
+            var ps = new PdfPageSetup(g.Width, g.Height, g.MarginTop, g.MarginRight, g.MarginBottom, g.MarginLeft) { Rotation = g.Rotation };
             writer.AddPage(list, ps, p.ContentRegion, doc.GetPageLayer(i, cancellationToken), cancellationToken);
             for (; next < doc.Destinations.Count && doc.Destinations[next].PageIndex == i; next++)
             {

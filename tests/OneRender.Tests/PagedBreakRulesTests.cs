@@ -40,6 +40,19 @@ public class PagedBreakRulesTests
     }
 
     [Fact]
+    public void ATrailingMarginDoesNotShortenTheColumnsOfAFixedHeightContainer()
+    {
+        // Multicol 1 section 7.1: with column-fill: auto the columns are as tall as the container; the margin after the last box is
+        // not part of the space the content has to fit in. Boxes 1 and 2 (50 px high, 50 px margin) share the first column.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='columns:3;column-fill:auto;column-gap:50px;width:400px;height:150px'>"
+            + "<div style='margin-bottom:50px;height:50px'></div><div id='b' style='margin-bottom:50px;height:50px'></div>"
+            + "<div id='c' style='margin-bottom:50px;height:50px'></div><div style='margin-bottom:50px;height:50px'></div></div>");
+        Assert.Equal(100, l["b"].Y, 2);
+        Assert.Equal(0, l["c"].Y, 2);
+    }
+
+    [Fact]
     public void ABlockLevelAbsoluteBoxAfterTextStartsAtTheStartEdge()
     {
         // CSS2 10.3.7 with 9.7: the hypothetical box of a div is a block, so it begins at the container's left edge, not after the text.

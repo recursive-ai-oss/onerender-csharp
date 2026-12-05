@@ -160,3 +160,11 @@ Text-like inputs (text, password, email, number, search, url, tel) and `textarea
 ## Allocation
 
 Toggling a checkbox and hovering a button on a builder-made tree (`StyledTree.SetControl`, `SetStateStyle`) allocate nothing once warm (test `TogglingACheckboxAndHoveringAButtonOnABuilderTreeAllocateNothing`). On an HTML page the state change goes through OneHtml's element-state update, which allocates until its non-allocating variant is available. Typing a character allocates nothing once warm, on an HTML page, on the 1,000-node HUD page and on a builder tree (`TextEditingTests`, `GameUiIncrementalTests`); it takes about 0.7 ms on the HUD page in a release build.
+
+## State kept on the DOM node
+
+A live page (`InteractivePage.Create(MutableDocument, ...)`) follows the document's form state as well as its content. Checkedness and selectedness (`MutableNode.Checked`), the value of a text control (`MutableNode.Value`) and the host-fed flags (`MutableDocument.SetFormState` with `Valid`, `UserInteracted`, `PopoverOpen`, `Modal`, `Disabled`) are not attributes, so no change set names them. `Flush` and every layout query take them from the document's form-state feed (`TakeFormStateChanges`): checkedness and selectedness go to the page's form state, a value goes to the text control's session (the caret moves to the end), the flags go to the live cascade. Only what the state reaches is restyled and laid out; a flag that changes `display` (a popover opening) builds the page again. Nothing is pending means one empty check and no allocation.
+
+A click on a checkbox or radio button runs OneHtml's activation behaviour, which sets the node's checkedness; the page mirrors it (and its radio group) into its own form state before the click event travels, and puts it back when a listener cancels the click.
+
+Hosts without a document of their own use `SetPopoverOpen`, `SetModal`, `SetValidity` and `SetUserInteracted`. The page has no top layer: `:popover-open` only stops the user-agent rule that hides an element with a `popover` attribute, and `:modal` draws no backdrop and makes nothing inert. On a page made from markup the page's own state is the source for checkedness; the document twin used for events does not feed it.

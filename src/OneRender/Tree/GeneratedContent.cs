@@ -253,7 +253,7 @@ internal sealed class GeneratedContent
         if (!pseudo && _containN < _contain.Length && ContainsStyle(cs))
         {
             // Quotes opened or closed inside a style-contained subtree do not change the depth outside it (CSS Containment 2 section 4.5).
-            _contain[_containN++] = (depth, _quoteDepth);
+            _contain[_containN++] = (depth, _quoteDepth, _n);
         }
 
         if (_counters)
@@ -261,35 +261,6 @@ internal sealed class GeneratedContent
             string? reset = Declared(cs, "counter-reset");
             string? inc = Declared(cs, "counter-increment");
             string? set = Declared(cs, "counter-set");
-            if (!pseudo && ContainsStyle(cs))
-            {
-                // CSS Containment 2 section 4.5 (style containment): counters changed inside the subtree start afresh there and
-                // do not escape it. The fresh instances live one level deeper, so they go out of scope when the element ends.
-                for (int k = _n - 1; k >= 0; k--)
-                {
-                    string n = _stack[k].Name;
-                    bool seen = false;
-                    for (int j = _n - 1; j > k; j--)
-                    {
-                        if (_stack[j].Name == n && _stack[j].Depth > depth)
-                        {
-                            seen = true;
-                            break;
-                        }
-                    }
-
-                    if (!seen)
-                    {
-                        Push(n, 0, depth + 1, false);
-                    }
-                }
-
-                if (Find("list-item") < 0 || _stack[Find("list-item")].Depth <= depth)
-                {
-                    Push("list-item", 0, depth + 1, false);
-                }
-            }
-
             if (!pseudo)
             {
                 ImplicitListItemCounter(cs, owner, depth, reset, inc, set);
@@ -475,7 +446,7 @@ internal sealed class GeneratedContent
                     break;
                 case 1:
                 {
-                    int k = Find(name);
+                    int k = FindModifiable(name);
                     if (k < 0)
                     {
                         Push(name, 0, depth, false);
@@ -497,7 +468,7 @@ internal sealed class GeneratedContent
 
                 default:
                 {
-                    int k = Find(name);
+                    int k = FindModifiable(name);
                     if (k < 0)
                     {
                         Push(name, value, depth, false);
@@ -514,7 +485,7 @@ internal sealed class GeneratedContent
     }
 
     // Elements with style containment that are open, with the quote depth to restore when each ends.
-    private readonly (int Depth, int SavedQuoteDepth)[] _contain = new (int, int)[256];
+    private readonly (int Depth, int SavedQuoteDepth, int StackBase)[] _contain = new (int, int, int)[256];
     private int _containN;
 
     private const int MaxScanNodes = 2_000_000;
@@ -646,6 +617,13 @@ internal sealed class GeneratedContent
             return false;
         }
 
+        // Containment does not apply to an element that generates no box of its own (CSS Containment 2 section 3).
+        StyleValue? display = cs.GetValue("display");
+        if (display is not null && !display.IsInitial && display.Text.Contains("contents", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
         string t = v.Text;
         return t.Contains("style", StringComparison.OrdinalIgnoreCase) || t.Contains("content", StringComparison.OrdinalIgnoreCase) || t.Contains("strict", StringComparison.OrdinalIgnoreCase);
     }
@@ -691,6 +669,14 @@ internal sealed class GeneratedContent
         }
 
         return false;
+    }
+
+    // CSS Containment 2 section 4.5: inside a style-contained element the counters of the outside can be read but not changed; changing one
+    // makes a new counter that lives in the element.
+    private int FindModifiable(string name)
+    {
+        int k = Find(name);
+        return k >= 0 && _containN > 0 && k < _contain[_containN - 1].StackBase ? -1 : k;
     }
 
     private int Find(string name)

@@ -30,6 +30,10 @@ internal sealed partial class Fragmenter
 
         public int PvK;
         public double PvY;
+
+        /// <summary>Strip offset of the bottom of the last in-flow box placed in this frame, when <see cref="HasLast"/>: where a following absolutely positioned box's static position is.</summary>
+        public double LastFlowBottom;
+        public bool HasLast;
     }
 
     private AFrame[] _af = new AFrame[32];
@@ -258,8 +262,13 @@ internal sealed partial class Fragmenter
         }
     }
 
+    // The bottom of the last in-flow child placed directly in the container (see AFrame.LastFlowBottom), kept across top-level children.
+    private bool _topHas;
+    private double _topLast;
+
     private void StartRow(in PlanRecord plan, int row, int root)
     {
+        _topHas = false;
         RowRecord rec = _rows[plan.RowStart + row];
         _rFk = rec.FkStart;
         _rCount = rec.FkCount;
@@ -357,8 +366,10 @@ internal sealed partial class Fragmenter
     private void PlaceTop(int c, in PlanRecord plan)
     {
         _asp = 0;
-        PushFrame(new AFrame { Src = -1, Next = -1, KStart = 0, KEnd = _rCount - 1, PiecesBase = 0, SrcTop = -plan.ContentTop, XShift = -plan.ContentLeft });
+        PushFrame(new AFrame { Src = -1, Next = -1, KStart = 0, KEnd = _rCount - 1, PiecesBase = 0, SrcTop = -plan.ContentTop, XShift = -plan.ContentLeft, HasLast = _topHas, LastFlowBottom = _topLast });
         PlaceChild(0, c);
+        _topHas = _af[0].HasLast;
+        _topLast = _af[0].LastFlowBottom;
         while (_asp > 1)
         {
             int top = _asp - 1;
@@ -463,7 +474,14 @@ internal sealed partial class Fragmenter
         AFrame p = _af[pi];
         Rect r = _t.BorderBoxOf(c);
         double cTop = p.SrcTop + r.Y, cBot = cTop + r.Height;
-        if (IsLeaf(c, out Box box))
+        bool leaf = IsLeaf(c, out Box box);
+        if (!box.IsNull && (box.Flags & BoxTraits.OutOfFlow) == 0 && box.Kind != BoxKind.Marker)
+        {
+            _af[pi].LastFlowBottom = cBot;
+            _af[pi].HasLast = true;
+        }
+
+        if (leaf)
         {
             if (!box.IsNull && box.Kind == BoxKind.Marker && (box.Flags & BoxTraits.OutsideMarker) != 0 && FirstLineTop(p.Next, p.SrcTop, out double lineTop) && lineTop > cTop)
             {
@@ -482,6 +500,18 @@ internal sealed partial class Fragmenter
             int k = FindK(cTop, p.KStart, p.KEnd, in p);
             int parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
             double colY = cTop - YsV(k, in p) + TV(k, in p);
+            // CSS Position 3 §4.1 / Break 3 §5.1: an absolutely positioned box whose containing block is the fragmented container
+            // itself and whose offset is not given is positioned where it would sit in the flow: after the previous in-flow sibling,
+            // which is in the fragmentainer where that sibling ends, even when the next content was pushed to a later one.
+            bool staticAbs = _kind == FragmentationKind.Column && p.HasLast && !box.IsNull && IsAbsolute(box) && box.Values.Position == PositionKind.Absolute
+                && !ParentIsFlexOrGrid(c) && !SplitsHere(c, pi);
+            if (staticAbs && box.Values.Top.Kind == LengthKind.Auto && box.Values.Bottom.Kind == LengthKind.Auto)
+            {
+                k = FindKEnd(p.LastFlowBottom, p.KStart, p.KEnd, in p);
+                parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
+                colY = cTop - YsV(k, in p) + TV(k, in p);
+            }
+
             if (PhysicalAbsolute(box, c, pi) && _rH >= 1 && _rH < 1e29)
             {
                 // Multicol 1 section 7 / Break 3 section 5.1: a box positioned against the multicol container itself with an explicit
@@ -490,8 +520,14 @@ internal sealed partial class Fragmenter
                 double rowStart = _pYs[_rFk];
                 int pk = (int)Math.Clamp(Math.Floor((cTop - rowStart + Eps) / _rH), 0, _rCount - 1);
                 k = Math.Clamp(pk, p.KStart, p.KEnd);
-                parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
                 colY = cTop - rowStart - (k * _rH);
+                if (staticAbs && box.Values.Left.Kind == LengthKind.Auto && box.Values.Right.Kind == LengthKind.Auto)
+                {
+                    // The inline position is the static one: the column the box would have been in.
+                    k = FindKEnd(p.LastFlowBottom, p.KStart, p.KEnd, in p);
+                }
+
+                parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
             }
 
             double newY = colY - _pcTop[parentPiece];
@@ -624,6 +660,11 @@ internal sealed partial class Fragmenter
             _accB[piece] = h;
             _pieces[pbase + j] = piece;
             prev = piece;
+        }
+
+        if (count > 1 && !clone)
+        {
+            MarkBlockPieces(pbase, count);
         }
 
         SplitGapRules(c, pbase, count, kS, kE, cTop, cBot, in p);
@@ -838,6 +879,11 @@ internal sealed partial class Fragmenter
             prev = piece;
         }
 
+        if (kE > kS && !clone)
+        {
+            MarkBlockPieces(pbase, kE - kS + 1);
+        }
+
         PushFrame(new AFrame
         {
             Src = c,
@@ -906,6 +952,28 @@ internal sealed partial class Fragmenter
             _accR[piece] = r.Width;
             _accB[piece] = rect.Height;
             Contribute(parentPiece, rect, _t.OverflowOf(c));
+        }
+    }
+
+    // CSS Break 3 §5.4: with box-decoration-break: slice the box is drawn as if cut from one unfragmented box, so the corners that
+    // face a break are square.
+    private void MarkBlockPieces(int pbase, int count)
+    {
+        for (int j = 0; j < count; j++)
+        {
+            int piece = _pieces[pbase + j];
+            var t = (FragmentTraits)_t.TraitsOf(piece);
+            if (j > 0)
+            {
+                t |= FragmentTraits.BlockContinuesBefore;
+            }
+
+            if (j < count - 1)
+            {
+                t |= FragmentTraits.BlockContinuesAfter;
+            }
+
+            _t.SetKindFlag(piece, t);
         }
     }
 

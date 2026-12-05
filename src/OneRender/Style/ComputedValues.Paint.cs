@@ -15,6 +15,7 @@ public partial struct ComputedValues
         v.TextUnderlineOffset = Length.Auto;
         v.ObjectPosition = PositionSpec.Center;
         v.ListStyleImage = ImageSpec.None;
+        v.Ext = TextExt.Initial;
         InitEffects(ref v);
     }
 
@@ -38,6 +39,7 @@ public partial struct ComputedValues
         a.ObjectPosition.Equals(b.ObjectPosition) &&
         a.ImageRendering == b.ImageRendering &&
         a.ListStyleImage.Equals(b.ListStyleImage) &&
+        a.Ext.Equals(in b.Ext) &&
         EffectsEqual(in a, in b);
 
     internal static void PaintHash(ref HashCode h, in ComputedValues v)
@@ -53,6 +55,7 @@ public partial struct ComputedValues
         h.Add(v.TextDecorationStyle);
         h.Add(v.ObjectFit);
         h.Add(v.ImageRendering);
+        v.Ext.Add(ref h);
         EffectsHash(ref h, in v);
     }
 }

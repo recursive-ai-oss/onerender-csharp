@@ -201,6 +201,8 @@ internal sealed partial class Fragmenter
     private static double FixedInset(RuleInset i) => i.OverlapJoin || i.Percent ? 0 : i.Value;
 
     private GapRuleRecord[] _gapSplit = new GapRuleRecord[16];
+    private const int MaxLostGaps = 64;
+    private double[] _gapLost = new double[16];
 
     /// <summary>
     /// CSS Gaps 1 §3 with CSS Break 3: the decorations of a grid or flex container were resolved on the unsplit box; each piece keeps the
@@ -226,13 +228,72 @@ internal sealed partial class Fragmenter
         }
 
         ref readonly ComputedValues gv = ref _boxes.Make(_t.BoxOf(c)).Values;
+        double fullEnd = cBot - cTop - _t.BorderOf(_pieces[pbase + count - 1]).Bottom - _t.PaddingOf(_pieces[pbase + count - 1]).Bottom;
+        bool flex = gv.Display.Inside == InnerDisplay.Flex && !gv.Height.IsAuto;
+        bool column = gv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
+        double used = 0;
         for (int j = 0; j < count; j++)
         {
             int k = kS + j;
             int piece = _pieces[pbase + j];
             // The box-relative position that is the top of the piece: what a break trims off the top of a fragmentainer is not in it.
             double lo = j == 0 ? 0 : YsV(k, in p) - TV(k, in p) + _pcTop[piece] - cTop;
-            double hi = k == kE ? cBot - cTop : lo + _t.BorderBoxOf(piece).Height;
+            double hi = k == kE ? double.MaxValue : lo + _t.BorderBoxOf(piece).Height;
+            // A flex container with a definite height measures its segments along the break axis in the block sizes the fragments consumed, not in where their
+            // items sit: a break that trims a gap moves the items up, and a monolithic item that overflows its fragmentainer makes that
+            // fragment longer, yet the segments run on from where the previous fragment's size ended (Break 3 §5.1).
+            double loF = lo, hiF = hi;
+            if (flex)
+            {
+                double h = _t.BorderBoxOf(piece).Height;
+                for (int ch = _t.FirstChildOf(piece); ch >= 0; ch = _t.NextSiblingOf(ch))
+                {
+                    h = Math.Max(h, _t.BorderBoxOf(ch).Bottom);
+                }
+
+                loF = used;
+                hiF = k == kE ? double.MaxValue : used + h;
+                used += h;
+            }
+
+            // Where the next piece's content starts: a gap that reaches it is followed by the break, even when the piece is padded
+            // to the end of its fragmentainer.
+            double nextLo = double.MaxValue;
+            if (j + 1 < count)
+            {
+                nextLo = YsV(k + 1, in p) - TV(k + 1, in p) + _pcTop[_pieces[pbase + j + 1]] - cTop;
+            }
+
+            // The gaps across the break axis that this piece loses to a break. A segment that ended at one of them (an intersection
+            // with a gap that no longer exists here) runs on to the break instead (Gaps 1 §3.3: no gap, no intersection).
+            bool last = j == count - 1;
+            int lost = 0;
+            for (int i = 0; i < n && gv.Display.Inside == InnerDisplay.Grid; i++)
+            {
+                GapRuleRecord q = _gapSplit[i];
+                if (q.Axis == 0 != q.Turned)
+                {
+                    continue;
+                }
+
+                double g0 = q.Cross - (q.Size / 2), g1 = q.Cross + (q.Size / 2);
+                if (((j > 0 && g0 < lo + 1e-3) || (!last && (g1 > hi - 1e-3 || g1 > nextLo - 1e-3))) && g1 > lo - 1e-3 && g0 < hi + 1e-3)
+                {
+                    if (lost >= MaxLostGaps)
+                    {
+                        break; // bounded so that matching stays linear for hostile gap counts
+                    }
+
+                    if (lost + 2 > _gapLost.Length)
+                    {
+                        Array.Resize(ref _gapLost, _gapLost.Length * 2);
+                    }
+
+                    _gapLost[lost++] = g0;
+                    _gapLost[lost++] = g1;
+                }
+            }
+
             _t.BeginGapRules(piece);
             for (int i = 0; i < n; i++)
             {
@@ -240,7 +301,28 @@ internal sealed partial class Fragmenter
                 bool alongY = r.Axis == 0 != r.Turned;
                 if (alongY)
                 {
-                    double a = Math.Max(r.Start, lo), b = Math.Min(r.End, hi);
+                    // Only a segment that runs to the end of the content (a rule between the lines of a column flex container) follows the consumed sizes.
+                    bool full = flex && column && r.End >= fullEnd - 1e-3;
+                    double loA = full ? loF : lo, hiA = full ? hiF : hi;
+                    double sS = r.Start, sE = r.End;
+                    bool metS = false, metE = false;
+                    RuleInsets jins = r.Axis == 0 ? gv.ColumnRuleInsets : gv.RowRuleInsets;
+                    for (int q = 0; q < lost; q += 2)
+                    {
+                        if (Math.Abs(sE + FixedInset(jins.JunctionEnd) - _gapLost[q]) < 1e-3)
+                        {
+                            sE = Math.Min(_gapLost[q + 1], hiA);
+                            metE = true;
+                        }
+
+                        if (Math.Abs(sS - FixedInset(jins.JunctionStart) - _gapLost[q + 1]) < 1e-3)
+                        {
+                            sS = Math.Max(_gapLost[q], loA);
+                            metS = true;
+                        }
+                    }
+
+                    double a = Math.Max(sS, loA), b = Math.Min(sE, hiA);
                     if (!(b > a))
                     {
                         continue;
@@ -248,9 +330,9 @@ internal sealed partial class Fragmenter
 
                     // A cut is an end of the segment in its fragmentainer, so the cap insets apply there (Gaps 1 §3.3).
                     RuleInsets ins = r.Axis == 0 ? gv.ColumnRuleInsets : gv.RowRuleInsets;
-                    double capS = a > r.Start ? FixedInset(ins.CapStart) : 0, capE = b < r.End ? FixedInset(ins.CapEnd) : 0;
-                    r.Start = (float)(a - lo + capS);
-                    r.End = (float)(b - lo - capE);
+                    double capS = a > sS || metS ? FixedInset(ins.CapStart) : 0, capE = b < sE || metE ? FixedInset(ins.CapEnd) : 0;
+                    r.Start = (float)(a - loA + capS);
+                    r.End = (float)(b - loA - capE);
                     if (!(r.End > r.Start))
                     {
                         continue;
@@ -259,9 +341,8 @@ internal sealed partial class Fragmenter
                 else
                 {
                     // A gap cut by a break, or against one, has no decoration (Break 3 §5.1: gaps truncate like margins).
-                    bool last = j == count - 1;
                     double g0 = r.Cross - (r.Size / 2), g1 = r.Cross + (r.Size / 2);
-                    if ((j > 0 && g0 < lo + 1e-3) || (!last && g1 > hi - 1e-3) || (j == 0 && g0 < -1e-3))
+                    if ((j > 0 && g0 < lo + 1e-3) || (!last && (g1 > hi - 1e-3 || g1 > nextLo - 1e-3)) || (j == 0 && g0 < -1e-3))
                     {
                         continue;
                     }
