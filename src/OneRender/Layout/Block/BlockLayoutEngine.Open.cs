@@ -396,17 +396,13 @@ public sealed partial class BlockLayoutEngine
                 minH = 0;
             }
 
-<<<<<<< HEAD
             if (forced && _absLimits)
             {
                 minH = _absMinH;
                 maxH = _absMaxH;
             }
 
-            if (double.IsNaN(specH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
-=======
             if (double.IsNaN(specH) && double.IsNaN(ratioH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
->>>>>>> origin/main
             {
                 // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max; a preferred
                 // aspect ratio with a known width gives the height first (CSS Sizing 4 §5.1), so contain only keeps the children out of it.
