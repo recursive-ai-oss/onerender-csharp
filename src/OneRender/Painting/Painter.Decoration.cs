@@ -189,12 +189,6 @@ public sealed partial class Painter
 
         // CSS UI 4 §6.1: a form control keeps its native look while appearance is auto and its border and background are the defaults.
         NativeLook look = v.Control != ControlKind.None && v.NativeWidget && !sliced ? LookOf(in v, g.BorderRadii.IsZero) : NativeLook.None;
-        if (v.Control is ControlKind.Progress or ControlKind.Meter && !v.NativeWidget && !sliced)
-        {
-            // With appearance: none a bar still shows its value part (HTML rendering, progress and meter): a plain track and fill.
-            look = NativeLook.Overlay;
-        }
-
         if (look == NativeLook.Replace)
         {
             PaintNativeFrame(f, in v, in g);

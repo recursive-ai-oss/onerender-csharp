@@ -431,7 +431,11 @@ public sealed partial class BoxTree
     {
         ComputedValues cv = st.Styles[sid];
         cv.WritingMode = WritingModeKind.HorizontalTb;
-        cv.Direction = DirectionKind.Ltr;
+        if (cv.UnicodeBidi is not (UnicodeBidiKind.BidiOverride or UnicodeBidiKind.IsolateOverride))
+        {
+            cv.Direction = DirectionKind.Ltr;
+        }
+        // else: an override reorders the cell's characters in its own direction (css-writing-modes text-combine-upright-rtl-001).
         cv.Width = Length.FromPx(cv.FontSize);
         cv.Height = Length.FromPx(cv.FontSize);
         cv.BoxSizing = BoxSizingKind.ContentBox;

@@ -19,12 +19,13 @@ public sealed partial class Painter
         FlowFrame frame = _boxes.Make(_tree.BoxOf(f)).Values.OwnFrame;
         if (frame == FlowFrame.HorizontalTb)
         {
-            double squeeze = CombinedTextScale(f);
+            double squeeze = CombinedTextScale(f, out double cellLeft);
             if (squeeze < 1)
             {
                 // CSS Writing Modes 4 §9.1.1: text wider than the one-em cell is compressed horizontally to fit it.
+                // The text's left edge lands on the cell's content edge, so text that overflows its start side (a right-to-left override) fits too.
                 double x0 = _absX[f];
-                _list.PushTransform(Id2(f, 42, 0), new System.Numerics.Matrix3x2((float)squeeze, 0, 0, 1, C(x0 * (1 - squeeze)), 0));
+                _list.PushTransform(Id2(f, 42, 0), new System.Numerics.Matrix3x2((float)squeeze, 0, 0, 1, C(cellLeft - (x0 * squeeze)), 0));
                 _scopes++;
                 PaintTextHorizontal(f);
                 _list.PopTransform();
@@ -64,8 +65,9 @@ public sealed partial class Painter
     private int _shadowTurn; // 1 when the text is painted in a frame turned like vertical-rl, 2 like sideways-lr
 
     // The factor that fits a run into the combined-text cell around it (1 when it is not in one, or already fits).
-    private double CombinedTextScale(int f)
+    private double CombinedTextScale(int f, out double cellLeft)
     {
+        cellLeft = _absX[f];
         int a = _tree.ParentOf(f);
         for (int depth = 0; a >= 0 && depth < 8; depth++, a = _tree.ParentOf(a))
         {
@@ -89,6 +91,7 @@ public sealed partial class Painter
             Insets bd = _tree.BorderOf(a), pd = _tree.PaddingOf(a);
             double room = cell.Width - bd.Left - bd.Right - pd.Left - pd.Right;
             double w = _tree.BorderBoxOf(f).Width;
+            cellLeft = _absX[a] + bd.Left + pd.Left;
             return w > room && w > 0 && room > 0 ? room / w : 1;
         }
 
