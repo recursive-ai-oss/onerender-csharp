@@ -85,6 +85,21 @@ internal sealed partial class InlineWorker
         double dpr = _boxes.Styled.Styles.DevicePixelRatio;
         m.HL = Math.Floor((leading * dpr / 2) + 1e-9) / dpr;
         m.HB = leading - m.HL;
+        if (v.Ext.EmphasisShape != 0)
+        {
+            // CSS Text Decoration 3 §3.3: the marks sit in a lane of the mark font's content height (half the size) on the over or under
+            // side; the line grows when the half-leading on that side cannot hold it.
+            double lane = (a + d) / 2;
+            if (TextExt.EmphasisOver(in v))
+            {
+                m.HL = Math.Max(m.HL, lane);
+            }
+            else
+            {
+                m.HB = Math.Max(m.HB, lane);
+            }
+        }
+
         m.XH = xh;
         m.Size = v.FontSize;
         m.Mode = 0;
@@ -1084,7 +1099,9 @@ internal sealed partial class InlineWorker
                 _gid.AsSpan(gs, ge - gs),
                 _gx.AsSpan(gs, ge - gs),
                 _gy.AsSpan(gs, ge - gs),
-                _gc.AsSpan(gs, ge - gs));
+                _gc.AsSpan(gs, ge - gs),
+                sg.Face.SyntheticBold,
+                sg.Face.SyntheticSlant);
             double ty = ob.Base - ob.A - oy;
             Fragment tf = _out.AddText(parent, tb, tmin, tmax - tmin, new Rect(p.X + x0 - ox, ty, x1 - x0, ob.A + ob.D), run);
             if (ob.Central != 0)

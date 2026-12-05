@@ -1,0 +1,318 @@
+using OneRender.Style;
+using OneRender.Tree;
+using RecursiveAI.OneHtml.Css;
+
+namespace OneRender.Animation;
+
+// Transitions of custom properties (CSS Transitions 1 §2.1 and §3 with CSS Properties and Values API 1 §5): a registered property whose
+// syntax allows it interpolates, any other changes discretely and only with transition-behavior: allow-discrete.
+internal sealed partial class AnimationController
+{
+    private readonly record struct CustomRegistration(CustomSyntax? Syntax, bool Inherits);
+
+    private Dictionary<string, CustomRegistration>? _customRegistry;
+    private int _customRegistryStamp = -1;
+
+    // The registrations of the page, read once per recalculation: @property rules (a later rule of a name wins), then registrations the host made.
+    private Dictionary<string, CustomRegistration> Registry()
+    {
+        if (_customRegistry is not null && _customRegistryStamp == _stamp)
+        {
+            return _customRegistry;
+        }
+
+        _customRegistryStamp = _stamp;
+        var map = new Dictionary<string, CustomRegistration>(StringComparer.Ordinal);
+        _customRegistry = map;
+        if (_styles.IsNull)
+        {
+            return map;
+        }
+
+        DocumentStyles snapshot = _styles.ToSnapshot();
+        foreach (PropertyRegistrations.Registration r in PropertyRegistrations.Scan(snapshot, CancellationToken.None))
+        {
+            map[r.Name] = new CustomRegistration(CustomSyntax.Parse(Unquote(r.Syntax)), r.Inherits);
+        }
+
+        foreach (RegisteredProperty rp in snapshot.Context.RegisteredProperties)
+        {
+            map[rp.Name] = new CustomRegistration(CustomSyntax.Parse(rp.Syntax), rp.Inherits);
+        }
+
+        return map;
+    }
+
+    // The descriptor value of an @property rule is a string; the syntax inside it is what is parsed.
+    private static string Unquote(string text) =>
+        text.Length >= 2 && (text[0] == '"' || text[0] == '\'') && text[^1] == text[0] ? text.Substring(1, text.Length - 2) : text;
+
+    // Whether the computed transition-property list names this custom property (explicitly, or through all for a registered one).
+    private bool CustomTransitionListed(in ComputedValues v, string name)
+    {
+        foreach (TransitionTarget t in v.TransitionProperty)
+        {
+            if (t.Kind == TransitionTargetKind.All)
+            {
+                if (Registry().ContainsKey(name))
+                {
+                    return true;
+                }
+            }
+            else if (t.Kind == TransitionTargetKind.Unknown && string.Equals(t.Name, name, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string CustomText(TransitionInstance t, double eased)
+    {
+        if (t.CustomInterpolable)
+        {
+            return CustomPropertyValues.Interpolate(t.CustomFromValue!, t.CustomToValue!, eased);
+        }
+
+        // CSS Transitions 2 §3: a discrete transition swaps at 50% (the end value from 0.5 on).
+        return eased >= 0.5 ? t.CustomTo : t.CustomFrom;
+    }
+
+    /// <summary>The value a custom transition shows at host time <paramref name="now"/> (the start value while it waits, the end value after it).</summary>
+    private static string CustomValueAt(TransitionInstance t, double now)
+    {
+        EffectSample s = EffectTiming.Sample(t.LocalTime(now), t.Delay, t.Duration, 1, AnimationDirectionKind.Normal, AnimationFillKind.Both);
+        if (s.Phase == EffectPhase.After)
+        {
+            return t.CustomTo;
+        }
+
+        return CustomText(t, t.Easing.Evaluate(s.Phase == EffectPhase.Before ? 0 : s.Progress, s.BeforeFlag));
+    }
+
+    /// <summary>
+    /// The value of custom property <paramref name="name"/> on a node while a transition drives it. An inheriting registered property is
+    /// also seen by descendants that inherit it from the animated element.
+    /// </summary>
+    /// <param name="tree">The tree the node belongs to.</param>
+    /// <param name="node">The node.</param>
+    /// <param name="name">The custom property name, with its leading dashes.</param>
+    /// <param name="value">The transitioning value.</param>
+    /// <returns>True when a running transition supplies the value.</returns>
+    internal bool TryGetCustomValue(StyledTree tree, int node, string name, out string value)
+    {
+        value = string.Empty;
+        if (_effects.Count == 0)
+        {
+            return false;
+        }
+
+        bool inherits = false;
+        bool inheritsKnown = false;
+        for (int n = node; n >= 0;)
+        {
+            if (_effects.TryGetValue(KeyOf(tree, n), out ElementEffects? e) && e.CustomNow is { } now && now.TryGetValue(name, out string? v))
+            {
+                value = v;
+                return true;
+            }
+
+            if (!inheritsKnown)
+            {
+                inheritsKnown = true;
+                inherits = Registry().TryGetValue(name, out CustomRegistration reg) && reg.Inherits;
+            }
+
+            int parent = tree.ParentOf(n);
+            if (!inherits || parent < 0)
+            {
+                return false;
+            }
+
+            // The node got the value from its parent only when it declares none of its own.
+            IReadOnlyDictionary<string, string>? own = tree.CustomOf(n), up = tree.CustomOf(parent);
+            string? a = null, b = null;
+            bool hasA = own is not null && own.TryGetValue(name, out a);
+            bool hasB = up is not null && up.TryGetValue(name, out b);
+            if (hasA != hasB || !string.Equals(a, b, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            n = parent;
+        }
+
+        return false;
+    }
+
+    /// <summary>Starts, reverses and cancels the transitions of custom properties of one element at a style change.</summary>
+    private void UpdateCustomTransitions(StyledTree tree, ElementEffects e, int node, IReadOnlyDictionary<string, string>? beforeCustom, in ComputedValues after, double now)
+    {
+        IReadOnlyDictionary<string, string>? afterCustom = tree.CustomOf(node);
+        TransitionTarget[] targets = after.TransitionProperty;
+        bool any = false;
+        foreach (TransitionTarget t in targets)
+        {
+            if (t.Kind == TransitionTargetKind.All || (t.Kind == TransitionTargetKind.Unknown && t.Name.StartsWith("--", StringComparison.Ordinal)))
+            {
+                any = true;
+                break;
+            }
+        }
+
+        if (!any)
+        {
+            return;
+        }
+
+        // Candidate names in a defined order: the entries of both dictionaries that differ, sorted ordinally.
+        var names = new List<string>();
+        void Collect(IReadOnlyDictionary<string, string>? from, IReadOnlyDictionary<string, string>? other)
+        {
+            if (from is null)
+            {
+                return;
+            }
+
+            foreach (KeyValuePair<string, string> kv in from)
+            {
+                if (names.Contains(kv.Key))
+                {
+                    continue;
+                }
+
+                string? o = null;
+                if (other is null || !other.TryGetValue(kv.Key, out o) || !string.Equals(o, kv.Value, StringComparison.Ordinal))
+                {
+                    names.Add(kv.Key);
+                }
+            }
+        }
+
+        Collect(beforeCustom, afterCustom);
+        Collect(afterCustom, beforeCustom);
+        // A running custom transition whose target did not change this time still needs a look when its property is no longer in the list; that is CancelTransitionsNotIn.
+        names.Sort(StringComparer.Ordinal);
+        foreach (string name in names)
+        {
+            // The last entry that names the property decides its timing; all matches a registered property.
+            int ti = -1;
+            for (int k = targets.Length - 1; k >= 0 && ti < 0; k--)
+            {
+                TransitionTarget t = targets[k];
+                if ((t.Kind == TransitionTargetKind.Unknown && string.Equals(t.Name, name, StringComparison.Ordinal)) || (t.Kind == TransitionTargetKind.All && Registry().ContainsKey(name)))
+                {
+                    ti = k;
+                }
+            }
+
+            if (ti < 0)
+            {
+                continue;
+            }
+
+            string beforeText = ValueOf(beforeCustom, name);
+            TransitionInstance? running = null;
+            int runningIndex = -1;
+            for (int r = 0; r < e.Transitions.Count; r++)
+            {
+                if (string.Equals(e.Transitions[r].CustomName, name, StringComparison.Ordinal))
+                {
+                    running = e.Transitions[r];
+                    runningIndex = r;
+                    break;
+                }
+            }
+
+            if (running is not null)
+            {
+                // The before-change style shows the running transition at its current value.
+                beforeText = CustomValueAt(running, now);
+            }
+
+            string afterText = ValueOf(afterCustom, name);
+            bool allowDiscrete = Pick(after.TransitionBehavior, ti);
+            double durationMs = EffectTiming.ClampTime(Pick(after.TransitionDuration, ti) * 1000);
+            double delayMs = EffectTiming.ClampTime(Pick(after.TransitionDelay, ti) * 1000);
+            EasingFunction easing = Pick(after.TransitionTimingFunction, ti);
+            ConsiderCustom(e, name, beforeText, afterText, durationMs, delayMs, easing, allowDiscrete, running, runningIndex, now);
+        }
+    }
+
+    private static string ValueOf(IReadOnlyDictionary<string, string>? values, string name) =>
+        values is not null && values.TryGetValue(name, out string? v) ? v : string.Empty;
+
+    private void ConsiderCustom(ElementEffects e, string name, string before, string after, double durationMs, double delayMs, EasingFunction easing, bool allowDiscrete,
+        TransitionInstance? running, int runningIndex, double now)
+    {
+        if (running is not null && string.Equals(running.CustomTo, after, StringComparison.Ordinal))
+        {
+            // CSS Transitions 1 §3.2: its end value is already the after-change value.
+            return;
+        }
+
+        double combined = Math.Max(durationMs, 0) + delayMs;
+        Registry().TryGetValue(name, out CustomRegistration reg);
+        CustomValue? from = reg.Syntax is null ? null : CustomPropertyValues.Parse(reg.Syntax, before);
+        CustomValue? to = reg.Syntax is null ? null : CustomPropertyValues.Parse(reg.Syntax, after);
+        bool interpolable = CustomPropertyValues.CanInterpolate(from, to);
+        if (string.Equals(before, after, StringComparison.Ordinal) || combined <= 0 || !(interpolable || allowDiscrete))
+        {
+            if (running is not null)
+            {
+                CancelTransition(e, running, now);
+                e.Transitions.RemoveAt(runningIndex);
+                e.CustomNow?.Remove(name);
+            }
+
+            return;
+        }
+
+        double factor = 1;
+        double newDelay = delayMs, newDuration = durationMs;
+        string reverseStart = before;
+        if (running is not null)
+        {
+            if (string.Equals(running.CustomReverseStart, after, StringComparison.Ordinal))
+            {
+                // CSS Transitions 1 §3.3: reversing part-way covers only the distance already travelled.
+                double oldProgress = running.Easing.Evaluate(Math.Clamp(EffectTiming.Sample(running.LocalTime(now), running.Delay, running.Duration, 1, AnimationDirectionKind.Normal, AnimationFillKind.Both).Progress, 0, 1));
+                factor = Math.Clamp(Math.Abs((oldProgress * running.ReversingShorteningFactor) + (1 - running.ReversingShorteningFactor)), 0, 1);
+                newDelay = delayMs >= 0 ? delayMs : factor * delayMs;
+                newDuration = factor * durationMs;
+                reverseStart = running.CustomTo;
+            }
+
+            CancelTransition(e, running, now);
+            e.Transitions.RemoveAt(runningIndex);
+        }
+
+        if (e.Transitions.Count >= MaxTransitionsPerElement)
+        {
+            return;
+        }
+
+        e.Transitions.Add(new TransitionInstance
+        {
+            CustomName = name,
+            CustomSyntax = reg.Syntax,
+            CustomFrom = before,
+            CustomTo = after,
+            CustomReverseStart = reverseStart,
+            CustomFromValue = from,
+            CustomToValue = to,
+            CustomInterpolable = interpolable,
+            ReversingShorteningFactor = factor,
+            StartTime = now,
+            Owner = this,
+            Key = e.Key,
+            Duration = Math.Max(newDuration, 0),
+            Delay = newDelay,
+            Easing = easing,
+            AllowDiscrete = allowDiscrete,
+            Interpolable = interpolable,
+            Order = _order++,
+        });
+    }
+}
