@@ -209,6 +209,29 @@ public sealed partial class BlockLayoutEngine
             int ii = _laneLeaf[i];
             ref GItem it = ref L.Item[ii];
             int s = a == 0 ? it.O0 : it.O1, sp = a == 0 ? it.Span0 : it.Span1;
+            int ownerCtx = !_lanesHypothetical && !it.LaneAuto && L.CtxCount > 1 ? CtxOfItem(L, ii) : k;
+            if (ownerCtx != k && LanesAutoChain(L, k, ownerCtx))
+            {
+                // Grid 3 §3.2 (WG resolution on subgrid margins): a subgrid placed automatically must make room for its margin, border and
+                // padding at every start it could take, and so must everything nested in it.
+                int off = a == 0 ? L.Ctx[ownerCtx].Off0 : L.Ctx[ownerCtx].Off1;
+                int cs = a == 0 ? L.Ctx[ownerCtx].Span0 : L.Ctx[ownerCtx].Span1;
+                for (int start = s - off; start <= s - off + n - cs && start + sp <= n; start++)
+                {
+                    if (total >= MaxLanesSizeEntries)
+                    {
+                        GridDiagnostic("grid lanes track sizing reached its work limit; some items were ignored");
+                        break;
+                    }
+
+                    EnsureSize(L, total + 1, true);
+                    L.Size[total] = new SizeItem { Start = start, End = start + sp };
+                    L.SizeMap[total++] = ii;
+                }
+
+                continue;
+            }
+
             if (!it.LaneAuto && !_lanesHypothetical)
             {
                 EnsureSize(L, total + 1, true);
@@ -247,6 +270,28 @@ public sealed partial class BlockLayoutEngine
             else
             {
                 RowContribution(L, L.SizeMap[i], ref si, ax);
+            }
+        }
+
+        // Grid 2 §9: a subgridded item's edges that no item of the subgrid touches still reserve their margin, border and padding.
+        int placeholders = L.PlaceholderCount;
+        for (int i = 0; i < placeholders; i++)
+        {
+            SizeItem ph = L.Placeholder[i];
+            int pc = L.PlaceholderCtx[i];
+            int from = ph.Start, to = ph.Start;
+            if (!_lanesHypothetical && LanesAutoChain(L, k, pc))
+            {
+                int off = a == 0 ? L.Ctx[pc].Off0 : L.Ctx[pc].Off1;
+                int cs = a == 0 ? L.Ctx[pc].Span0 : L.Ctx[pc].Span1;
+                from = ph.Start - off;
+                to = from + n - cs;
+            }
+
+            for (int start = from; start <= to && start < n && total < MaxLanesSizeEntries; start++)
+            {
+                EnsureSize(L, total + 1, true);
+                L.Size[total++] = new SizeItem { Start = start, End = start + 1, MinContent = ph.MinContent, MaxContent = ph.MaxContent, MinContribution = ph.MinContribution };
             }
         }
 
@@ -724,6 +769,51 @@ public sealed partial class BlockLayoutEngine
         {
             _forcedReps = -1;
         }
+    }
+
+    /// <summary>The context that owns grid item <paramref name="item"/>.</summary>
+    private static int CtxOfItem(GridLevel L, int item)
+    {
+        for (int c = 0; c < L.CtxCount; c++)
+        {
+            if (item >= L.Ctx[c].FirstItem && item < L.Ctx[c].FirstItem + L.Ctx[c].ItemCount)
+            {
+                return c;
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>Whether subgrid context <paramref name="c"/> hangs below an automatically placed item of lanes container <paramref name="k"/>.</summary>
+    private static bool LanesAutoChain(GridLevel L, int k, int c)
+    {
+        int top = c;
+        for (int guard = 0; top != k && L.Ctx[top].Parent != k && guard < 4096; guard++)
+        {
+            top = L.Ctx[top].Parent;
+            if (top < 0)
+            {
+                return false;
+            }
+        }
+
+        if (top == k)
+        {
+            return false;
+        }
+
+        ref GCtx kc = ref L.Ctx[k];
+        for (int i = 0; i < kc.ItemCount; i++)
+        {
+            ref GItem it = ref L.Item[kc.FirstItem + i];
+            if (it.Child == top)
+            {
+                return it.LaneAuto;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether the context is a grid lanes container whose lanes are the columns of its parent (Grid 3 §3.5, column lanes only).</summary>
