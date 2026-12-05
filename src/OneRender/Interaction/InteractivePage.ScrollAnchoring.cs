@@ -205,7 +205,6 @@ public sealed partial class InteractivePage
     {
         areaX = areaY = -1;
         FragmentTree tree = _page.Fragments;
-        int stop = viewport ? -1 : fragment;
         int start = viewport ? 0 : fragment;
         for (int i = start; i >= 0; i = NextInSubtree(i, start))
         {
