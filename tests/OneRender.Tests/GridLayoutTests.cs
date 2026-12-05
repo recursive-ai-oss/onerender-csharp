@@ -88,7 +88,7 @@ public class GridLayoutTests
         Lay r = Run(Items.Replace("%C%", "8"), Css.Replace("%T%", "grid-template-columns:repeat(9,auto)"));
         foreach (string id in new[] { "a", "b", "c", "d", "e", "f" })
         {
-            Assert.True(t[id] == r[id], "#" + id + " " + t[id] + " vs reference " + r[id]);
+            Assert.True(t[id].Equals(r[id]), "#" + id + " " + t[id] + " vs reference " + r[id]);
         }
     }
 
