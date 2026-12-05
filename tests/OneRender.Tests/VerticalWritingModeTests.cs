@@ -59,6 +59,36 @@ public class VerticalWritingModeTests
         TableLayoutTests.Is(l, "a", 0, 0, 30, 10);
     }
 
+    [Fact]
+    public void ARightToLeftTableOrdersItsColumnsFromTheRight()
+    {
+        // CSS Tables 3 §3.1: column 0 is at the inline-start side, which is the right in a right-to-left table.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<table style='direction:rtl;border-spacing:0'><tr><td id=a style='width:30px;padding:0;height:10px'></td><td id=b style='width:50px;padding:0'></td></tr></table>");
+        TableLayoutTests.Is(l, "a", 50, 0, 30, 10);
+        TableLayoutTests.Is(l, "b", 0, 0, 50, 10);
+    }
+
+    [Fact]
+    public void WritingModeAndDirectionDoNotApplyToTableRows()
+    {
+        // CSS Writing Modes 3 §7.1: a row keeps the table's flow, so the cells still sit side by side.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<table style='border-spacing:0'><tr style='writing-mode:vertical-rl;direction:rtl'><td id=a style='width:30px;padding:0;height:10px'></td><td id=b style='width:50px;padding:0'></td></tr></table>");
+        TableLayoutTests.Is(l, "a", 0, 0, 30, 10);
+        TableLayoutTests.Is(l, "b", 30, 0, 50, 10);
+    }
+
+    [Fact]
+    public void BorderSpacingKeepsItsInlineAndBlockMeaningInAVerticalTable()
+    {
+        // The first value is the spacing along the inline axis, which is the page's vertical one in vertical-rl.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<table style='writing-mode:vertical-rl;border-spacing:10px 0'><tr><td id=a style='width:20px;height:20px;padding:0'></td><td id=b style='width:20px;height:20px;padding:0'></td></tr></table>");
+        TableLayoutTests.Is(l, "a", 0, 10, 20, 20);
+        TableLayoutTests.Is(l, "b", 0, 40, 20, 20);
+    }
+
     private static OneRender.Style.ComputedValues VerticalValues()
     {
         OneRender.Style.ComputedValues v = default;

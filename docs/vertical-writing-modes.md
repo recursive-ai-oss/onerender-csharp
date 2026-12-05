@@ -13,7 +13,7 @@ Layout always works in a frame where lines run left to right and blocks stack to
 | `vertical-lr` | frame top = page left, frame right = page bottom | blocks stack from the left, lines run down |
 | `sideways-lr` | frame top = page left, frame right = page top | blocks stack from the left, lines run up |
 
-- During a layout pass every box's style is read through a view whose physical sides, sizes, aspect ratio, overflow axes and border spacing are renamed for the frame its parent lays it out in. A box laying out its own content uses the view for its own frame. A document with no vertical box never builds views.
+- During a layout pass every box's style is read through a view whose physical sides, sizes, aspect ratio, overflow axes and border colours are renamed (border spacing is not: its first value stays the inline-axis spacing) for the frame its parent lays it out in. A box laying out its own content uses the view for its own frame. A document with no vertical box never builds views.
 - Lines of `vertical-lr` text have their over side to the right even though blocks stack to the right (Writing Modes 4 section 7.5), so inline-level boxes inside them use the `vertical-rl` frame.
 - A box whose own frame differs from its parent's frame is a flow root (an orthogonal or opposed flow, section 7.3). Its parent treats it like a replaced box. Its content is laid out by a nested run in its own frame, at a line length the containing block's block axis gives it (or the initial containing block's), then mapped to page coordinates.
 - Intrinsic sizes of a flow root are kept twice: the width it presents to its parent (the block size of its content) and the inline sizes its content sees from inside.
@@ -31,4 +31,8 @@ Layout always works in a frame where lines run left to right and blocks stack to
 ## Choices
 
 - A table's used width is never below its columns' minimum, also under `max-width`/`max-inline-size` (Tables 3 section 3.4).
+- Tables in a vertical frame are laid out like horizontal ones in the frame: columns run along the inline axis, rows stack along the block axis. `direction: rtl` puts column 0 at the inline-end side (a table's rtl mirrors its columns and the left and right collapsed-border edges). `writing-mode` and `direction` do not apply to rows, row groups, columns and column groups, so they take the table's. With `text-orientation: upright` the used direction is ltr (Writing Modes 3 section 5.1).
+- A table cell whose mode is orthogonal to the table aligns its content with `vertical-align` along the cell's own block axis (the table's inline axis): `top`, `middle` and `bottom` act only when the cell has a block size of its own, and baseline alignment behaves as `top`. Evidence: the css-writing-modes table-cell-valign and table-cell-align tests.
+- Collapsed borders: the winners are resolved in the frame the table is laid out in and turned to the page's sides when the frame is mapped. A collapsing table that is a flow root keeps the half outer borders its content recorded.
+- An inline-block among vertical text sits on the baseline of its last line box (the central baseline), like a horizontal one; replaced and flow-root boxes are centred on it.
 - Upright glyphs, `text-combine-upright`, vertical form controls and fragmentation of vertical flows are not done yet.
