@@ -27,7 +27,7 @@ internal sealed partial class AnimationController
         // Transitions come first in composite order, then CSS animations, then script animations (§5.4.1).
         foreach (TransitionInstance t in e.Transitions)
         {
-            if (!reached)
+            if (!reached && t.CustomName is null)
             {
                 ApplyTransition(table, t, now, ref row, in ctx);
             }
@@ -35,7 +35,14 @@ internal sealed partial class AnimationController
             if (ReferenceEquals(t, core))
             {
                 reached = true;
-                props.Add(t.Property);
+                if (t.CustomName is not null)
+                {
+                    into.Add(new KeyValuePair<string, string>(t.CustomName, CustomValueAt(t, now)));
+                }
+                else
+                {
+                    props.Add(t.Property);
+                }
             }
         }
 

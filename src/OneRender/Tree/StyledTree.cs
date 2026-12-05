@@ -176,6 +176,7 @@ public sealed partial class StyledTree : IStyleHolder
         _limitReported = false;
         _textLimitReported = false;
         _document = null;
+        _cleared |= _tracking; // a live page must restyle and lay out the tree that is built next
         _tracking = false;
         _chgCount = 0;
         _chgOverflow = false;
@@ -253,8 +254,13 @@ public sealed partial class StyledTree : IStyleHolder
             throw new ArgumentException("The node does not belong to this tree, or it was removed and its slot reclaimed.", nameof(node));
         }
 
-        _naturalW[node.Index] = width < 0 ? double.NaN : width;
-        _naturalH[node.Index] = height < 0 ? double.NaN : height;
+        double w = width < 0 ? double.NaN : width, h = height < 0 ? double.NaN : height;
+        if (!_naturalW[node.Index].Equals(w) || !_naturalH[node.Index].Equals(h))
+        {
+            _naturalW[node.Index] = w;
+            _naturalH[node.Index] = h;
+            NoteReplaced(node.Index);
+        }
     }
 
     /// <summary>Sets the address of replaced content of a builder element; the display list refers to it through the host's <see cref="Painting.IImageSource"/>.</summary>
@@ -267,8 +273,42 @@ public sealed partial class StyledTree : IStyleHolder
             throw new ArgumentException("The node does not belong to this tree, or it was removed and its slot reclaimed.", nameof(node));
         }
 
-        _src[node.Index] = source;
+        if (!string.Equals(_src[node.Index], source, StringComparison.Ordinal))
+        {
+            _src[node.Index] = source;
+            NoteReplaced(node.Index);
+        }
     }
+
+    private readonly Dictionary<int, Painting.ImageHandle> _canvas = [];
+
+    /// <summary>Sets the bitmap a <c>canvas</c> element shows. The host draws into the pixels behind the handle and tells the page when they change (<see cref="LivePage.InvalidateImage(Painting.ImageHandle)"/>).</summary>
+    /// <param name="node">A <c>canvas</c> element of this tree.</param>
+    /// <param name="image">The handle the display list draws; null removes the bitmap (zero is a valid handle).</param>
+    /// <exception cref="ArgumentException">The node does not belong to this tree.</exception>
+    public void SetCanvasImage(StyledNode node, Painting.ImageHandle? image)
+    {
+        if (!node.IsValid || !ReferenceEquals(node.Tree, this))
+        {
+            throw new ArgumentException("The node does not belong to this tree, or it was removed and its slot reclaimed.", nameof(node));
+        }
+
+        SetCanvasHandle(node.Index, image);
+    }
+
+    internal void SetCanvasHandle(int i, Painting.ImageHandle? image)
+    {
+        if (image is { } h)
+        {
+            _canvas[i] = h;
+        }
+        else
+        {
+            _canvas.Remove(i);
+        }
+    }
+
+    internal bool TryGetCanvasHandle(int i, out Painting.ImageHandle image) => _canvas.TryGetValue(i, out image);
 
     private void CheckParent(StyledNode parent)
     {
@@ -400,7 +440,13 @@ public sealed partial class StyledTree : IStyleHolder
     public void SetTableSpans(StyledNode node, int columns, int rows)
     {
         CheckNode(node, nameof(node));
+        int before = _span[node.Index];
         SetSpans(node.Index, columns, rows);
+        if (_span[node.Index] != before)
+        {
+            // A span changes the table's grid, which the table lays out again from its cells.
+            NoteReplaced(node.Index);
+        }
     }
 
     internal void SetSpans(int i, int columns, int rows)
@@ -551,6 +597,7 @@ public sealed partial class StyledTree : IStyleHolder
         _next[i] = -1;
         _depth[i] = depth;
         _style[i] = style.Index;
+        _custom[i] = null;
         bool isText = kind == StyledNodeKind.Text;
         _source[i] = isText ? -1 : sourceIndex;
         _tsrc[i] = isText ? sourceIndex : -1;
@@ -811,6 +858,9 @@ public sealed partial class StyledTree : IStyleHolder
     // Whether any element of this tree was an iframe, embed or object; the painter then makes room for their deferred content.
     internal bool HasEmbedded { get; private set; }
 
+    // The documents of this tree's frames, when the tree belongs to a page with markup; layout asks it for the content height of a frame.
+    internal NestedFrames? Frames { get; set; }
+
     internal void SetNatural(int idx, double w, double h)
     {
         _naturalW[idx] = w;
@@ -927,6 +977,8 @@ public sealed partial class StyledTree : IStyleHolder
 
         Array.Resize(ref _textCap, n);
         Array.Resize(ref _oldStyle, n);
+        Array.Resize(ref _custom, n);
+        Array.Resize(ref _oldCustom, n);
         Array.Resize(ref _chg, n);
         if (_focusDecl is not null)
         {

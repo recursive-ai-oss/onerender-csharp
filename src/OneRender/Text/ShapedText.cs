@@ -251,6 +251,29 @@ public sealed class ShapedText
         Width = pen;
     }
 
+    /// <summary>
+    /// Makes the run take no room: every advance and pen position becomes 0. Text of <c>font-size: 0</c> is shaped at the smallest size a
+    /// request allows, which would leave it a sliver of width, but CSS Fonts 4 §2.5 gives it none.
+    /// </summary>
+    internal void ZeroAdvances()
+    {
+        Array.Clear(_x, 0, _glyphCount);
+        Array.Clear(_advance, 0, _glyphCount);
+        for (int i = 0; i < _clusterCount; i++)
+        {
+            GlyphCluster k = _clusters[i];
+            _clusters[i] = new GlyphCluster(k.TextStart, k.TextLength, k.GlyphStart, k.GlyphCount, 0f, k.HasMissingGlyph);
+        }
+
+        for (int i = 0; i < _segmentCount; i++)
+        {
+            ShapedTextSegment g = _segments[i];
+            _segments[i] = new ShapedTextSegment(g.Face, g.GlyphStart, g.GlyphCount, g.TextStart, g.TextLength, g.ClusterStart, g.ClusterCount, 0f);
+        }
+
+        Width = 0;
+    }
+
     private static int Grow(int needed, int min)
     {
         int size = Math.Max(min, needed);

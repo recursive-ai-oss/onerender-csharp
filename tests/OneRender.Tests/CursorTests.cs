@@ -118,7 +118,7 @@ public class CursorTests
             "<input id=c type=checkbox style='position:absolute;left:0;top:160px'>");
         Assert.Equal(CursorKind.Text, p.GetCursor(50, 15).Kind);
         Assert.Equal(CursorKind.Text, p.GetCursor(50, 55).Kind);
-        Assert.Equal(CursorKind.Text, p.GetCursor(50, 95).Kind);
+        Assert.Equal(CursorKind.Default, p.GetCursor(50, 95).Kind); // a disabled field takes the arrow in the current Chrome user-agent style
         Assert.Equal(CursorKind.Default, p.GetCursor(50, 135).Kind);
         Assert.Equal(CursorKind.Default, p.GetCursor(5, 166).Kind);
     }

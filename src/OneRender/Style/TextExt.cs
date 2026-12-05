@@ -26,9 +26,33 @@ internal struct TextExt
 
     /// <summary><c>reading-order</c> (CSS Display 4 section 5.1): the ordinal group of an item of a reading flow container; 0 initially.</summary>
     public int ReadingOrder;
+    /// <summary>
+    /// <c>text-emphasis-style</c> shape (CSS Text Decoration 3 §3.1): 0 none, 1 dot, 2 circle, 3 double-circle, 4 triangle, 5 sesame,
+    /// 6 a string (<see cref="EmphasisString"/>), 7 neither shape nor string given (the shape then depends on the writing mode).
+    /// </summary>
+    public byte EmphasisShape;
+
+    /// <summary>The <c>open</c> keyword of <c>text-emphasis-style</c>; false means filled.</summary>
+    public bool EmphasisOpen;
+
+    /// <summary>The string of a string emphasis mark, or null.</summary>
+    public string? EmphasisString;
+
+    /// <summary><c>text-emphasis-color</c>; <c>currentcolor</c> unless declared.</summary>
+    public ColorValue EmphasisColor;
+
+    /// <summary><c>text-emphasis-position</c>: bit 0 under, bit 1 left, bit 2 a left or right keyword was given.</summary>
+    public byte EmphasisPosition;
+
+    public const byte EmphasisUnder = 1;
+    public const byte EmphasisLeft = 2;
+    public const byte EmphasisSideGiven = 4;
+
+    /// <summary><c>frame-sizing</c> (CSS Sizing 4 section 6): 0 is <c>auto</c>, 1 is <c>content-height</c>.</summary>
+    public byte FrameSizing;
 
     /// <summary>The initial values.</summary>
-    public static TextExt Initial => new() { InsetStart = Length.Zero, InsetEnd = Length.Zero };
+    public static TextExt Initial => new() { InsetStart = Length.Zero, InsetEnd = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true) };
 
     /// <summary>The values a child gets from its parent without declaring anything: the inherited properties only.</summary>
     public static TextExt Inherited(in TextExt parent)
@@ -36,11 +60,18 @@ internal struct TextExt
         TextExt t = Initial;
         t.WordSpaceTransform = parent.WordSpaceTransform;
         t.TransformFlags = parent.TransformFlags;
+        t.EmphasisShape = parent.EmphasisShape;
+        t.EmphasisOpen = parent.EmphasisOpen;
+        t.EmphasisString = parent.EmphasisString;
+        t.EmphasisColor = parent.EmphasisColor;
+        t.EmphasisPosition = parent.EmphasisPosition;
         return t;
     }
 
     public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags
-        && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder;
+        && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder && FrameSizing == o.FrameSizing
+        && EmphasisShape == o.EmphasisShape && EmphasisOpen == o.EmphasisOpen && string.Equals(EmphasisString, o.EmphasisString, StringComparison.Ordinal)
+        && EmphasisColor.Equals(o.EmphasisColor) && EmphasisPosition == o.EmphasisPosition;
 
     public readonly void Add(ref HashCode h)
     {
@@ -50,6 +81,12 @@ internal struct TextExt
         h.Add(TransformFlags);
         h.Add(ReadingFlow);
         h.Add(ReadingOrder);
+        h.Add(FrameSizing);
+        h.Add(EmphasisShape);
+        h.Add(EmphasisOpen);
+        h.Add(EmphasisString, StringComparer.Ordinal);
+        h.Add(EmphasisColor);
+        h.Add(EmphasisPosition);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -61,6 +98,10 @@ internal struct TextExt
             case PropertyId.WordSpaceTransform: d.WordSpaceTransform = s.WordSpaceTransform; break;
             case PropertyId.ReadingFlow: d.ReadingFlow = s.ReadingFlow; break;
             case PropertyId.ReadingOrder: d.ReadingOrder = s.ReadingOrder; break;
+            case PropertyId.FrameSizing: d.FrameSizing = s.FrameSizing; break;
+            case PropertyId.TextEmphasisStyle: d.EmphasisShape = s.EmphasisShape; d.EmphasisOpen = s.EmphasisOpen; d.EmphasisString = s.EmphasisString; break;
+            case PropertyId.TextEmphasisColor: d.EmphasisColor = s.EmphasisColor; break;
+            case PropertyId.TextEmphasisPosition: d.EmphasisPosition = s.EmphasisPosition; break;
         }
     }
 
@@ -113,6 +154,34 @@ internal struct TextExt
                 return ReadingFlowWords[Math.Min(v.Ext.ReadingFlow, (byte)(ReadingFlowWords.Length - 1))];
             case PropertyId.ReadingOrder:
                 return v.Ext.ReadingOrder.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            case PropertyId.FrameSizing:
+                return v.Ext.FrameSizing == 0 ? "auto" : "content-height";
+            case PropertyId.TextEmphasisStyle:
+            {
+                byte shape = v.Ext.EmphasisShape;
+                if (shape == 0)
+                {
+                    return "none";
+                }
+
+                if (shape == 6)
+                {
+                    return "\"" + (v.Ext.EmphasisString ?? string.Empty).Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+                }
+
+                string fill = v.Ext.EmphasisOpen ? "open" : "filled";
+                return shape == 7 ? fill : fill + " " + EmphasisShapeNames[shape - 1];
+            }
+
+            case PropertyId.TextEmphasisColor:
+                return v.Ext.EmphasisColor.ToCss();
+            case PropertyId.TextEmphasisPosition:
+            {
+                int p = v.Ext.EmphasisPosition;
+                string vert = (p & EmphasisUnder) != 0 ? "under" : "over";
+                return (p & EmphasisSideGiven) == 0 ? vert + " right" : vert + ((p & EmphasisLeft) != 0 ? " left" : " right");
+            }
+
             default:
                 return null;
         }
@@ -120,6 +189,27 @@ internal struct TextExt
 
     /// <summary>The keywords of <c>reading-flow</c>, indexed by <see cref="ReadingFlowKind"/>.</summary>
     internal static readonly string[] ReadingFlowWords = ["normal", "source-order", "flex-visual", "flex-flow", "grid-rows", "grid-columns", "grid-order"];
+
+    private static readonly string[] EmphasisShapeNames = ["dot", "circle", "double-circle", "triangle", "sesame"];
+
+    /// <summary>
+    /// Whether the marks of the style sit on the flow-frame "over" side (CSS Text Decoration 3 §3.3). Horizontal text uses over and under;
+    /// vertical text uses right and left, with <c>over</c> meaning right and <c>under</c> left when no side keyword is given. Sideways-lr
+    /// text is turned a quarter turn the other way, so its right side is the flow frame's under side.
+    /// </summary>
+    public static bool EmphasisOver(in ComputedValues v)
+    {
+        int p = v.Ext.EmphasisPosition;
+        bool under = (p & EmphasisUnder) != 0;
+        FlowFrame frame = v.OwnFrame;
+        if (frame == FlowFrame.HorizontalTb)
+        {
+            return !under;
+        }
+
+        bool left = (p & EmphasisSideGiven) != 0 ? (p & EmphasisLeft) != 0 : under;
+        return frame == FlowFrame.SidewaysLr ? left : !left;
+    }
 }
 
 /// <summary><c>reading-flow</c> keywords (CSS Display 4 section 5).</summary>

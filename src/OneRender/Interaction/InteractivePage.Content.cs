@@ -694,4 +694,24 @@ public sealed partial class InteractivePage
 
         return outcome | FlushStates(ct);
     }
+
+    /// <summary>
+    /// Tells the page that an image it could not show before is available now, or that the host chose another image or canvas bitmap for
+    /// an element (<see cref="Painting.IImageSource.TryGetElementSource"/>, <see cref="Painting.IImageSource.TryGetCanvas"/>): the host's
+    /// image source is asked again for every image and canvas, so a late image gets its natural size, a broken-image box with alt text
+    /// becomes the image (HTML §4.8.4.3, §15.4.3), and the page is laid out again from the document. It is a rebuild, so the result equals a
+    /// fresh page; scroll positions, focus and form state are kept. When only the pixels behind a handle changed, repaint instead and
+    /// use <see cref="LivePage.InvalidateImage(Painting.ImageHandle)"/> or the damage of your display list: nothing is laid out.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the relayout.</param>
+    /// <returns><see cref="InputOutcome.Relaid"/>; <see cref="Generation"/> has moved, so paint again.</returns>
+    /// <exception cref="OperationCanceledException">Cancelled.</exception>
+    public InputOutcome ImageAvailable(CancellationToken cancellationToken = default)
+    {
+        InputOutcome outcome = FlushStates(cancellationToken);
+        HtmlPage before = _page;
+        outcome |= Rebuild(cancellationToken);
+        _page.Scroll.Remap(before.Styled, _page.Styled);
+        return outcome;
+    }
 }

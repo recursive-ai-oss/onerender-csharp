@@ -119,6 +119,27 @@ public class NestedDocumentTests
     }
 
     [Fact]
+    public void FrameSizingContentHeightTakesTheHeightOfADocumentThatOptsIn()
+    {
+        var docs = new Documents(new Dictionary<string, string>
+        {
+            ["http://host/dir/yes.html"] = "<!DOCTYPE html><head><style>*{margin:0}</style><meta name='responsive-embedded-sizing'></head><div style='width:100px;height:400px'></div>",
+            ["http://host/dir/no.html"] = "<!DOCTYPE html><head><style>*{margin:0}</style></head><div style='width:100px;height:400px'></div>",
+        });
+        HtmlPage page = HtmlPage.Create("<!DOCTYPE html><body style='margin:0'><iframe id=a frameborder=0 src='yes.html' style='display:block;frame-sizing:content-height'></iframe>"
+            + "<iframe id=b frameborder=0 src='no.html' style='display:block;frame-sizing:content-height'></iframe>"
+            + "<iframe id=c frameborder=0 src='yes.html' style='display:block;frame-sizing:content-height;height:50px'></iframe>",
+            new HtmlPageOptions(FontProviders.CreateDefault()) { Replaced = docs, BaseUrl = "http://host/dir/page.html" });
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("a"), out Layout.Rect a));
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("b"), out Layout.Rect b));
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("c"), out Layout.Rect c));
+        Assert.Equal(300, a.Width);
+        Assert.Equal(400, a.Height);
+        Assert.Equal(150, b.Height);
+        Assert.Equal(50, c.Height);
+    }
+
+    [Fact]
     public void FrameborderZeroRemovesTheBorderAndTheDefaultBorderTakesTwoPixels()
     {
         HtmlPage plain = HtmlPage.Create("<!DOCTYPE html><body style='margin:0'><iframe id=a style='display:block'></iframe>", new HtmlPageOptions(FontProviders.CreateDefault()));
