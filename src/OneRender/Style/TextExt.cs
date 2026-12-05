@@ -27,6 +27,9 @@ internal struct TextExt
     /// <summary><c>reading-order</c> (CSS Display 4 section 5.1): the ordinal group of an item of a reading flow container; 0 initially.</summary>
     public int ReadingOrder;
 
+    /// <summary><c>scroll-marker-group</c> (CSS Overflow 5 section 3.2): 0 none, 1 before, 2 after; 4 is added for tabs, 0 for links.</summary>
+    public byte ScrollMarkerGroup;
+
     /// <summary>The initial values.</summary>
     public static TextExt Initial => new() { InsetStart = Length.Zero, InsetEnd = Length.Zero };
 
@@ -40,7 +43,7 @@ internal struct TextExt
     }
 
     public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags
-        && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder;
+        && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder && ScrollMarkerGroup == o.ScrollMarkerGroup;
 
     public readonly void Add(ref HashCode h)
     {
@@ -50,6 +53,7 @@ internal struct TextExt
         h.Add(TransformFlags);
         h.Add(ReadingFlow);
         h.Add(ReadingOrder);
+        h.Add(ScrollMarkerGroup);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -61,6 +65,7 @@ internal struct TextExt
             case PropertyId.WordSpaceTransform: d.WordSpaceTransform = s.WordSpaceTransform; break;
             case PropertyId.ReadingFlow: d.ReadingFlow = s.ReadingFlow; break;
             case PropertyId.ReadingOrder: d.ReadingOrder = s.ReadingOrder; break;
+            case PropertyId.ScrollMarkerGroup: d.ScrollMarkerGroup = s.ScrollMarkerGroup; break;
         }
     }
 
@@ -113,6 +118,12 @@ internal struct TextExt
                 return ReadingFlowWords[Math.Min(v.Ext.ReadingFlow, (byte)(ReadingFlowWords.Length - 1))];
             case PropertyId.ReadingOrder:
                 return v.Ext.ReadingOrder.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            case PropertyId.ScrollMarkerGroup:
+            {
+                int g = v.Ext.ScrollMarkerGroup;
+                return (g & 3) == 0 ? "none" : ((g & 3) == 1 ? "before" : "after") + ((g & 4) != 0 ? " tabs" : " links");
+            }
+
             default:
                 return null;
         }

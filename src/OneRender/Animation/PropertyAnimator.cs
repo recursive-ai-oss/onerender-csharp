@@ -86,6 +86,7 @@ internal static partial class PropertyAnimator
         k[(int)PropertyId.HostScope] = Kind.None;
         k[(int)PropertyId.UnicodeBidi] = Kind.None;
         k[(int)PropertyId.ReadingFlow] = Kind.None; // CSS Display 4 section 5: not animatable
+        k[(int)PropertyId.ScrollMarkerGroup] = Kind.None; // discrete in the spec; it only decides whether a scroller is keyboard focusable here
         k[(int)PropertyId.ReadingOrder] = Kind.None; // animatable by computed value in the spec; it only orders focus navigation, so the engine does not interpolate it
 
         void Set(Kind kind, params PropertyId[] ids)

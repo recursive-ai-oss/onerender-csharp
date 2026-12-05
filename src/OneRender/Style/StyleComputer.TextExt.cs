@@ -25,6 +25,9 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.ScrollMarkerGroup:
+                return ParseScrollMarkerGroup(v);
+
             case PropertyId.ReadingOrder:
             {
                 // CSS Display 4 section 5.1: <integer>.
@@ -41,6 +44,47 @@ internal sealed partial class StyleComputer
             default:
                 return false;
         }
+    }
+
+    // CSS Overflow 5 section 3.2: scroll-marker-group: none | [ [ before | after ] || [ links | tabs ] ].
+    private bool ParseScrollMarkerGroup(ComponentValueList v)
+    {
+        int place = 0, mode = -1, seen = 0;
+        bool none = false;
+        foreach (ComponentValue c in v)
+        {
+            if (!IsIdent(c) || ++seen > 2)
+            {
+                return false;
+            }
+
+            ReadOnlySpan<char> w = c.Raw;
+            if (w.Equals("none", StringComparison.OrdinalIgnoreCase)) { none = true; }
+            else if (w.Equals("before", StringComparison.OrdinalIgnoreCase) && place == 0) { place = 1; }
+            else if (w.Equals("after", StringComparison.OrdinalIgnoreCase) && place == 0) { place = 2; }
+            else if (w.Equals("links", StringComparison.OrdinalIgnoreCase) && mode < 0) { mode = 0; }
+            else if (w.Equals("tabs", StringComparison.OrdinalIgnoreCase) && mode < 0) { mode = 1; }
+            else { return false; }
+        }
+
+        if (none)
+        {
+            if (seen != 1)
+            {
+                return false;
+            }
+
+            _r.Ext.ScrollMarkerGroup = 0;
+            return true;
+        }
+
+        if (place == 0)
+        {
+            return false;
+        }
+
+        _r.Ext.ScrollMarkerGroup = (byte)(place | (mode == 1 ? 4 : 0));
+        return true;
     }
 
     // CSS Inline 3 §4.3: baseline-shift: <length-percentage> | sub | super | top | center | bottom. The shift is the one vertical-align gives
