@@ -159,7 +159,19 @@ public sealed partial class BlockLayoutEngine
                 double stretchH = double.NaN;
                 if (v.Height.Kind == LengthKind.Stretch || v.MinHeight.Kind == LengthKind.Stretch || v.MaxHeight.Kind == LengthKind.Stretch)
                 {
-                    double basisH = PercentBasisFor(in f, in v);
+                    // The block an anonymous box wraps content for is the one whose height is meant.
+                    int sk = pi;
+                    while (sk > 0 && _frames[sk].Box >= 0 && _boxes.Make(_frames[sk].Box).IsAnonymous)
+                    {
+                        sk--;
+                    }
+
+                    double basisH = sk == pi ? PercentBasisFor(in f, in v) : PercentBasisH(in _frames[sk]);
+                    if (double.IsNaN(basisH) && _frames[pi].Box < 0)
+                    {
+                        basisH = _atomicStretchBasis;
+                    }
+
                     stretchH = double.IsNaN(basisH) ? double.NaN : Math.Max(0, basisH - mt - mb - pv);
                 }
 
@@ -175,7 +187,11 @@ public sealed partial class BlockLayoutEngine
             }
             else if (parentIsFlex)
             {
-                ForceReplaced(forceW, forceH, ph, pv, ref replacedW, ref replacedH);
+                // The other axis follows the ratio only when it is auto and the content has a ratio; a size the style gives stays.
+                bool hasRatio = v.AspectRatio > 0 || NaturalRatioOf(c) > 0;
+                bool hFixed = v.Height.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc or LengthKind.Stretch;
+                bool wFixed = v.Width.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc or LengthKind.Stretch;
+                ForceReplaced(forceW, forceH, ph, pv, ref replacedW, ref replacedH, hasRatio && !hFixed, hasRatio && !wFixed);
             }
         }
         else
@@ -738,8 +754,16 @@ public sealed partial class BlockLayoutEngine
             ref Frame t = ref _frames[ni];
             var req = new InlineLayoutRequest(c, t.ContentWidth, t.ContentLeft, t.ContentTop, t.BfcLeft, t.BfcTop, _fonts, this);
             // CSS2 §10.5: the percentage height of an inline-block resolves against the height of the block container it sits in.
-            double savedAtomicCb = _atomicCbHeight;
+            double savedAtomicCb = _atomicCbHeight, savedAtomicStretch = _atomicStretchBasis;
             _atomicCbHeight = t.SpecH;
+            // CSS Sizing 4 section 4.2: a stretch block size looks through the anonymous block that wraps inline content to the block it belongs to.
+            int stretchFrame = ni;
+            while (stretchFrame > 0 && _frames[stretchFrame].Box >= 0 && _boxes.Make(_frames[stretchFrame].Box).IsAnonymous)
+            {
+                stretchFrame--;
+            }
+
+            _atomicStretchBasis = PercentBasisH(in _frames[stretchFrame]);
             InlineLayoutResult r;
             try
             {
@@ -748,6 +772,7 @@ public sealed partial class BlockLayoutEngine
             finally
             {
                 _atomicCbHeight = savedAtomicCb;
+                _atomicStretchBasis = savedAtomicStretch;
             }
 
             t = ref _frames[ni];
@@ -1150,7 +1175,7 @@ public sealed partial class BlockLayoutEngine
     /// initial containing block at the top, skipping the auto-height ones in between.
     /// </summary>
     private double PercentBasisFor(in Frame f, in ComputedValues childValues) =>
-        _quirks && f.QuirkPass && childValues.Height.Kind == LengthKind.Percent && (childValues.Position is PositionKind.Static or PositionKind.Relative or PositionKind.Sticky)
+        _quirks && f.QuirkPass && childValues.Height.Kind is LengthKind.Percent or LengthKind.Stretch && (childValues.Position is PositionKind.Static or PositionKind.Relative or PositionKind.Sticky)
             ? f.QuirkH
             : PercentBasisH(in f);
 
