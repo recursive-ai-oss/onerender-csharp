@@ -510,7 +510,7 @@ internal sealed partial class StyleComputer
             case PropertyId.BorderTopRightRadius: d.BorderTopRightRadius = s.BorderTopRightRadius; break;
             case PropertyId.BorderBottomRightRadius: d.BorderBottomRightRadius = s.BorderBottomRightRadius; break;
             case PropertyId.BorderBottomLeftRadius: d.BorderBottomLeftRadius = s.BorderBottomLeftRadius; break;
-            case PropertyId.OverflowX: d.OverflowX = s.OverflowX; break;
+            case PropertyId.OverflowX: d.OverflowX = s.OverflowX; d.OverflowVisibleDeclared = s.OverflowVisibleDeclared; break;
             case PropertyId.OverflowY: d.OverflowY = s.OverflowY; break;
             case PropertyId.ZIndex: d.ZIndexAuto = s.ZIndexAuto; d.ZIndex = s.ZIndex; break;
             case PropertyId.Visibility: d.Visibility = s.Visibility; break;

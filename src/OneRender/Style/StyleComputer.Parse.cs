@@ -23,7 +23,7 @@ internal sealed partial class StyleComputer
     private static readonly string[] BoxSizingWords = ["content-box", "border-box"];
     private static readonly string[] BorderStyleWords = ["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"];
     private static readonly string[] ClipMarginWords = ["padding-box", "content-box", "border-box"];
-    private static readonly string[] OverflowWords = ["visible", "hidden", "clip", "scroll", "auto"];
+    private static readonly string[] OverflowWords = ["visible", "hidden", "clip", "scroll", "auto", "overlay"];
     private static readonly string[] VisibilityWords = ["visible", "hidden", "collapse"];
     private static readonly string[] VerticalAlignWords = ["baseline", "sub", "super", "text-top", "text-bottom", "middle", "top", "bottom"];
     private static readonly string[] CollapseWords = ["collapse", "preserve", "preserve-breaks", "preserve-spaces", "break-spaces"];
@@ -174,6 +174,17 @@ internal sealed partial class StyleComputer
                 if (!Word(v, OverflowWords, out int k))
                 {
                     return false;
+                }
+
+                // CSS Overflow 4 §3.1: overlay is a legacy alias of auto.
+                if (k == 5)
+                {
+                    k = (int)OverflowKind.Auto;
+                }
+
+                if (k == (int)OverflowKind.Visible)
+                {
+                    _r.OverflowVisibleDeclared = true;
                 }
 
                 if (id == PropertyId.OverflowX)
@@ -1193,7 +1204,7 @@ internal sealed partial class StyleComputer
 
     private bool ParseOverflowClipMargin(ComponentValueList v)
     {
-        // CSS Overflow 4 §3.2: <visual-box> || <length [0,∞]>; the box defaults to padding-box.
+        // CSS Overflow 4 §3.2: <visual-box> || <length>; the box defaults to padding-box and a negative length shrinks the edge.
         int n = SplitParts(v);
         if (n < 1 || n > 2)
         {
@@ -1218,7 +1229,7 @@ internal sealed partial class StyleComputer
             }
             else
             {
-                if (haveLength || !Len(RecursiveAI.OneHtml.Css.CssTree.ParseComponentValueList(_parts[i].Raw.ToString()).Values, LengthAllow.NonNegative, out Length l) || l.Kind != LengthKind.Px)
+                if (haveLength || !Len(RecursiveAI.OneHtml.Css.CssTree.ParseComponentValueList(_parts[i].Raw.ToString()).Values, LengthAllow.Length, out Length l) || l.Kind != LengthKind.Px)
                 {
                     return false;
                 }

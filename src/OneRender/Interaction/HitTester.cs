@@ -1386,44 +1386,45 @@ public sealed class HitTester
             h = Math.Max(0, h - gutB);
         }
 
-        bool clipX = v.OverflowX == OverflowKind.Clip, clipY = v.OverflowY == OverflowKind.Clip;
-        if ((clipX || clipY) && (v.OverflowClipMarginPx > 0 || v.OverflowClipMarginBox != ClipMarginBoxKind.PaddingBox))
+        bool clipX = v.ClipMarginAppliesX, clipY = v.ClipMarginAppliesY;
+        if ((clipX || clipY) && (v.OverflowClipMarginPx != 0 || v.OverflowClipMarginBox != ClipMarginBoxKind.PaddingBox))
         {
             // Overflow 4 §3.2: overflow-clip-margin moves the clip edge outward from the chosen box.
             Insets pad = _tree.PaddingOf(a);
-            double m = v.OverflowClipMarginPx;
+            v.ClipMarginFor(v.OverflowX, out ClipMarginBoxKind bx, out double mx);
+            v.ClipMarginFor(v.OverflowY, out ClipMarginBoxKind by, out double my);
             if (clipX)
             {
-                if (v.OverflowClipMarginBox == ClipMarginBoxKind.BorderBox)
+                if (bx == ClipMarginBoxKind.BorderBox)
                 {
                     x = _absX[a];
                     w = bb.Width;
                 }
-                else if (v.OverflowClipMarginBox == ClipMarginBoxKind.ContentBox)
+                else if (bx == ClipMarginBoxKind.ContentBox)
                 {
                     x += pad.Left;
                     w = Math.Max(0, w - pad.Horizontal);
                 }
 
-                x -= m;
-                w += 2 * m;
+                x -= mx;
+                w += 2 * mx;
             }
 
             if (clipY)
             {
-                if (v.OverflowClipMarginBox == ClipMarginBoxKind.BorderBox)
+                if (by == ClipMarginBoxKind.BorderBox)
                 {
                     y = _absY[a];
                     h = bb.Height;
                 }
-                else if (v.OverflowClipMarginBox == ClipMarginBoxKind.ContentBox)
+                else if (by == ClipMarginBoxKind.ContentBox)
                 {
                     y += pad.Top;
                     h = Math.Max(0, h - pad.Vertical);
                 }
 
-                y -= m;
-                h += 2 * m;
+                y -= my;
+                h += 2 * my;
             }
 
             return InAxis(qx, v.OverflowX, x, w, v.HasPaintContainment) && InAxis(qy, v.OverflowY, y, h, v.HasPaintContainment);
