@@ -714,7 +714,12 @@ public sealed partial class InteractivePage
 
                 break;
             default:
-                if (string.Equals(m.TextContent, value, StringComparison.Ordinal))
+                // Equal characters are a no-op only when the element already holds just that text: "Hello <b>world</b>" replaced by
+                // "Hello world" still loses its <b> (DOM textContent setter replaces all children).
+                MutableNode first = m.FirstChild;
+                bool same = first.IsNull ? value!.Length == 0 : first.Kind == NodeKind.Text && first.NextSibling.IsNull
+                    && string.Equals(m.TextContent, value, StringComparison.Ordinal);
+                if (same)
                 {
                     return InputOutcome.None;
                 }

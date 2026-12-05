@@ -152,4 +152,41 @@ public class HoverRemovalTests
             return e;
         }
     }
+
+    [Fact]
+    public void SettingTheTextOfAnElementToItsOwnCharactersStillDropsItsChildElements()
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><body><p id=p>Hello <b id=b>world</b></p></body></html>");
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 200 });
+        MutableNode p = Find(doc.Root, "p");
+        Assert.Equal(InputOutcome.Relaid, page.SetTextContent(page.NodeOf(p), "Hello world", default) & InputOutcome.Relaid);
+        Assert.True(Find(doc.Root, "b").IsNull);
+        Assert.Equal(InputOutcome.None, page.SetTextContent(page.NodeOf(p), "Hello world", default));
+    }
+
+    [Fact]
+    public void RemovingTheLastOverElementOfAShadowRootDoesNotThrowAndTheHostIsOver()
+    {
+        MutableDocument doc = MutableDocument.Parse(
+            "<!DOCTYPE html><html><head><style>html,body{margin:0}div{width:40px;height:40px}</style></head><body><div id=host></div></body></html>");
+        MutableNode host = Find(doc.Root, "host");
+        MutableNode root = host.AttachShadow(new ShadowRootInit(ShadowRootMode.Open));
+        MutableNode inner = doc.CreateElement("div");
+        inner.SetAttribute("id", "inner");
+        inner.SetAttribute("style", "width:40px;height:40px");
+        root.AppendChild(inner);
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 200 });
+        Pointer(page, PointerAction.Move, 10, 10, 1);
+        var log = new List<string>();
+        page.Events.AddEventListener(EventTarget.Of(page.NodeOf(host)), "pointerover", e => log.Add("over@" + e.Target.Node.GetAttribute("id")), new EventListenerOptions { Capture = true });
+        page.Events.AddEventListener(EventTarget.Of(page.NodeOf(host)), "pointerenter", e => log.Add("enter@host"));
+        Exception? thrown = Record(() =>
+        {
+            inner.Remove();
+            page.Flush();
+            Pointer(page, PointerAction.Move, 10, 10, 2);
+        });
+        Assert.Null(thrown);
+        Assert.Equal(["over@host"], log);
+    }
 }

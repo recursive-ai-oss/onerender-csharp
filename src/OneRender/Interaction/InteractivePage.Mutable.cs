@@ -550,6 +550,7 @@ public sealed partial class InteractivePage
         }
 
         outcome |= ClampScrollPositions();
+        SettleDetachedHover();
         outcome |= RefreshHover();
         if (!_focused.IsNull && !FocusRules.IsFocusable(_focused, _page.Styled))
         {
@@ -591,9 +592,10 @@ public sealed partial class InteractivePage
         bool Gone(Node n) => !n.IsNull && !to.Contains(from.ToMutable(n));
         Node Survivor(Node n)
         {
-            for (Node a = n; !a.IsNull; a = a.Parent)
+            // The flat tree (a shadow root is not an element the style state can name; its host stands in for it).
+            for (Node a = n; !a.IsNull; a = a.FlatParent)
             {
-                if (to.Contains(from.ToMutable(a)))
+                if (a.IsElement && to.Contains(from.ToMutable(a)))
                 {
                     return a;
                 }
@@ -610,7 +612,9 @@ public sealed partial class InteractivePage
 
         if (Gone(_hovered))
         {
+            // RemapState and SettleDetachedHover finish the job: the pointer stands over the survivor until the boundary events are sent.
             _hovered = Survivor(_hovered);
+            _hoverDetached = !_hovered.IsNull;
             MarkDirty();
         }
 
@@ -683,7 +687,7 @@ public sealed partial class InteractivePage
             }
 
             _hovered = survivor;
-            _hoverDetached = detached && !survivor.IsNull;
+            _hoverDetached |= detached && !survivor.IsNull;
         }
 
         _active = Re(_active);
