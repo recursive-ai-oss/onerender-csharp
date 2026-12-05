@@ -104,4 +104,54 @@ public class ContainSizingTests
         Assert.Equal(0, svg.Width, 3);
         Assert.Equal(0, svg.Height, 3);
     }
+
+    [Fact]
+    public void TheContentsOfAHiddenBlockStayLaidOutWhileTheBlockIsEmptySized()
+    {
+        // Containment 2 section 3.2: the block is sized as if empty, yet geometry of what it holds can still be read.
+        ElementBox[] boxes = Lay("<div id=o style='content-visibility:hidden;width:100px'><div id=i style='margin:25px;width:50px;height:50px'></div></div><div id=n>z</div>");
+        Assert.Equal(0, Find(boxes, "div", 0).Height, 3);
+        ElementBox inner = Find(boxes, "div", 1);
+        Assert.Equal(50, inner.Width, 3);
+        Assert.Equal(50, inner.Height, 3);
+        Assert.Equal(25, inner.Y, 3);
+        Assert.Equal(0, Find(boxes, "div", 2).Y, 3);
+    }
+
+    [Fact]
+    public void TheContentsOfAHiddenBlockAreNotPainted()
+    {
+        RgbaImage img = HtmlRender.ToImage(
+            "<!DOCTYPE html><body style='margin:0'><div style='content-visibility:hidden;contain-intrinsic-size:40px 40px'><div style='width:40px;height:40px;background:#000;visibility:visible'>x</div></div></body>",
+            new HtmlRenderOptions { Width = 60, Height = 60 });
+        for (int i = 0; i < img.Pixels.Length; i += 4)
+        {
+            Assert.True(img.Pixels[i] > 200);
+        }
+    }
+
+    [Fact]
+    public void AQueryContainerSitsBesideAFloatThatLeavesRoomForIt()
+    {
+        // Containment 3 section 3.1: a container is an independent formatting context, so it is placed beside the float, not under it.
+        ElementBox[] boxes = Lay("<div style='width:50px;height:50px'><div style='float:left;width:25px;height:50px'></div><div style='width:25px;height:50px;container-type:inline-size'></div></div>");
+        Assert.Equal(25, Find(boxes, "div", 2).X, 3);
+    }
+
+    [Theory]
+    [InlineData("Fail")]
+    [InlineData("<span>Fail</span>")]
+    [InlineData("<div>Fail</div>")]
+    [InlineData("<div style='position:absolute;top:0;left:0;width:30px;height:30px;background:#000'></div>")]
+    [InlineData("<div style='position:fixed;top:0;left:0;width:30px;height:30px;background:#000'></div>")]
+    public void NothingInsideAHiddenBlockIsPainted(string inside)
+    {
+        RgbaImage img = HtmlRender.ToImage(
+            "<!DOCTYPE html><body style='margin:0;font:40px sans-serif'><div style='content-visibility:hidden;width:100px;height:100px'>" + inside + "</div></body>",
+            new HtmlRenderOptions { Width = 120, Height = 120 });
+        for (int i = 0; i < img.Pixels.Length; i += 4)
+        {
+            Assert.True(img.Pixels[i] > 200);
+        }
+    }
 }

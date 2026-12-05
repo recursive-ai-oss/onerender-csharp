@@ -796,6 +796,12 @@ public sealed partial class HtmlFrontEnd
     {
         StyleTable table = _tree.Styles;
         ComputedValues p = table[parentStyle];
+        if (p.SkipsContents)
+        {
+            // Containment 2 section 3.2: the legend is among the skipped contents, so the fieldset is sized and drawn as an empty one.
+            return style;
+        }
+
         ComputedValues v = table[style];
         double pad = FormMetrics.Px(p.PaddingTop);
         v.MarginTop = Length.FromPx(-(p.BorderTopWidth + pad));
