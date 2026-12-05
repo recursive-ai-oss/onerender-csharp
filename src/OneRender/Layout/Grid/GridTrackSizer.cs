@@ -519,11 +519,6 @@ internal sealed class GridTrackSizer
 
         // Up to the limits: affected tracks first, then the others.
         space = FillEqually(ax, s, e, space, phase, mode, limits, affected: true);
-        if (space > 1e-9 && affectedCount < e - s)
-        {
-            space = FillEqually(ax, s, e, space, phase, mode, limits, affected: false);
-        }
-
         if (space > 1e-9)
         {
             // Beyond the limits: tracks with the matching max function, or all affected tracks when none match.
@@ -596,7 +591,8 @@ internal sealed class GridTrackSizer
                 // Only tracks with an intrinsic max track sizing function; a fit-content() track stops at its limit.
                 return IsIntrinsicMax(ax.MaxKind[t]) && !(ax.MaxKind[t] == TrackKind.FitContent && Size(ax, t, phase) >= ax.FitPx[t]);
             default:
-                return ax.MaxKind[t] is TrackKind.MaxContent or TrackKind.Auto or TrackKind.FitContent && !(ax.MaxKind[t] == TrackKind.FitContent && Size(ax, t, phase) >= ax.FitPx[t]);
+                // A fit-content() track takes part only when no spanned track has a max-content or auto maximum to take the space instead.
+                return ax.MaxKind[t] is TrackKind.MaxContent or TrackKind.Auto || (ax.MaxKind[t] == TrackKind.FitContent && _fitOk && Size(ax, t, phase) < ax.FitPx[t]);
         }
     }
 
