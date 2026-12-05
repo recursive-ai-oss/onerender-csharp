@@ -940,19 +940,19 @@ public sealed partial class HtmlFrontEnd
             {
                 if (name.Equals("marginwidth", StringComparison.Ordinal))
                 {
-                    marginWidth = a.Value;
+                    marginWidth = a.Value.ToString();
                 }
                 else if (name.Equals("leftmargin", StringComparison.Ordinal))
                 {
-                    leftMargin = a.Value;
+                    leftMargin = a.Value.ToString();
                 }
                 else if (name.Equals("marginheight", StringComparison.Ordinal))
                 {
-                    marginHeight = a.Value;
+                    marginHeight = a.Value.ToString();
                 }
                 else if (name.Equals("topmargin", StringComparison.Ordinal))
                 {
-                    topMargin = a.Value;
+                    topMargin = a.Value.ToString();
                 }
             }
             else if (img)
