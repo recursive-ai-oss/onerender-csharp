@@ -1,0 +1,31 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "onerender",
+  "rendererVersion": "OneRender 1.6.4.0",
+  "module": "css2-cascade-import",
+  "discovered": 8,
+  "sampleStride": 1,
+  "counts": {
+    "total": 8,
+    "pass": 0,
+    "fail": 1,
+    "blank": 0,
+    "skipped": 7
+  },
+  "rate": "0.0000",
+  "pass": [],
+  "blank": [],
+  "fail": {
+    "css/CSS2/cascade-import/cascade-import-001.xht": "== character-encoding-041-ref.xht differs (max 255, 14112 px)"
+  },
+  "skipped": {
+    "css/CSS2/cascade-import/cascade-import-dynamic-001.xht": "script-dependent",
+    "css/CSS2/cascade-import/cascade-import-dynamic-002.xht": "script-dependent",
+    "css/CSS2/cascade-import/cascade-import-dynamic-003.xht": "script-dependent",
+    "css/CSS2/cascade-import/cascade-import-dynamic-004.xht": "script-dependent",
+    "css/CSS2/cascade-import/cascade-import-dynamic-005.xht": "script-dependent",
+    "css/CSS2/cascade-import/cascade-import-dynamic-006.xht": "script-dependent",
+    "css/CSS2/cascade-import/cascade-import-dynamic-control.xht": "script-dependent"
+  }
+}

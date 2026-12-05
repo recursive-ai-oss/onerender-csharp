@@ -1,0 +1,59 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "onerender",
+  "rendererVersion": "OneRender 1.6.4.0",
+  "module": "css-rhythm",
+  "discovered": 35,
+  "sampleStride": 1,
+  "counts": {
+    "total": 35,
+    "pass": 3,
+    "fail": 15,
+    "blank": 0,
+    "skipped": 17
+  },
+  "rate": "0.1667",
+  "pass": [
+    "css/css-rhythm/block-step-size-none-does-not-establish-block-formatting-context.html",
+    "css/css-rhythm/block-step-size-none-does-not-establish-indepdendent-formatting-context.html",
+    "css/css-rhythm/definite-height-same-as-step-unit.html"
+  ],
+  "blank": [],
+  "fail": {
+    "css/css-rhythm/block-step-size-establishes-block-formatting-context-list-item.html": "== ref-filled-green-100px-square-only.html differs (max 255, 5000 px)",
+    "css/css-rhythm/block-step-size-establishes-block-formatting-context.html": "== ref-filled-green-100px-square-only.html differs (max 255, 5000 px)",
+    "css/css-rhythm/block-step-size-establishes-independent-formatting-context-list-item.html": "== ref-filled-green-100px-square-only.html differs (max 255, 5000 px)",
+    "css/css-rhythm/block-step-size-establishes-independent-formatting-context.html": "== ref-filled-green-100px-square-only.html differs (max 255, 5000 px)",
+    "css/css-rhythm/content-based-height-rounds-up-to-step-unit.html": "== ref-filled-green-100px-square-only.html differs (max 255, 4600 px)",
+    "css/css-rhythm/definite-height-rounds-up-to-next-multiple-of-step-unit.html": "== ref-filled-green-100px-square-only.html differs (max 255, 4900 px)",
+    "css/css-rhythm/definite-height-rounds-up-to-step-unit.html": "== ref-filled-green-100px-square-only.html differs (max 255, 6700 px)",
+    "css/css-rhythm/replaced-elements/block-level-canvas-margins-affected-by-block-step-size.html": "== ref-filled-green-100px-square-only.html differs (max 255, 8000 px)",
+    "css/css-rhythm/replaced-elements/block-level-embed-margins-affected-by-block-step-size.html": "== ref-filled-green-100px-square-only.html differs (max 255, 8000 px)",
+    "css/css-rhythm/replaced-elements/block-level-iframe-margins-affected-by-block-step-size.html": "== ref-filled-green-100px-square-only.html differs (max 255, 7600 px)",
+    "css/css-rhythm/replaced-elements/block-level-img-margins-affected-by-block-step-size.html": "== ref-filled-green-100px-square-only.html differs (max 255, 4000 px)",
+    "css/css-rhythm/replaced-elements/block-level-object-margins-affected-by-block-step-size.html": "== ref-filled-green-100px-square-only.html differs (max 255, 8000 px)",
+    "css/css-rhythm/replaced-elements/block-level-svg-margins-affected-by-block-step-size.html": "== ref-filled-green-100px-square-only.html differs (max 255, 5000 px)",
+    "css/css-rhythm/replaced-elements/block-level-video-margins-affected-by-block-step-size.html": "== ref-filled-green-100px-square-only.html differs (max 255, 8000 px)",
+    "css/css-rhythm/zero-outer-size-rounded-up-to-block-step-size.html": "== ref-filled-green-100px-square-only.html differs (max 255, 10000 px)"
+  },
+  "skipped": {
+    "css/css-rhythm/computedstyle/block-level-replaced-elements-affected-by-block-step-size.html": "testharness.js test",
+    "css/css-rhythm/computedstyle/inline-level-replaced-elements-not-affected-by-block-step-size.html": "testharness.js test",
+    "css/css-rhythm/parsing/block-step-align-computed.html": "testharness.js test",
+    "css/css-rhythm/parsing/block-step-align-invalid.html": "testharness.js test",
+    "css/css-rhythm/parsing/block-step-align-valid.html": "testharness.js test",
+    "css/css-rhythm/parsing/block-step-computed.html": "testharness.js test",
+    "css/css-rhythm/parsing/block-step-insert-computed.html": "testharness.js test",
+    "css/css-rhythm/parsing/block-step-insert-invalid.html": "testharness.js test",
+    "css/css-rhythm/parsing/block-step-insert-valid.html": "testharness.js test",
+    "css/css-rhythm/parsing/block-step-invalid.html": "testharness.js test",
+    "css/css-rhythm/parsing/block-step-round-computed.html": "testharness.js test",
+    "css/css-rhythm/parsing/block-step-round-invalid.html": "testharness.js test",
+    "css/css-rhythm/parsing/block-step-round-valid.html": "testharness.js test",
+    "css/css-rhythm/parsing/block-step-size-computed.html": "testharness.js test",
+    "css/css-rhythm/parsing/block-step-size-invalid.html": "testharness.js test",
+    "css/css-rhythm/parsing/block-step-size-valid.html": "testharness.js test",
+    "css/css-rhythm/parsing/block-step-valid.html": "testharness.js test"
+  }
+}

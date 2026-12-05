@@ -2,18 +2,18 @@
   "formatVersion": 1,
   "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
   "renderer": "onerender",
-  "rendererVersion": "OneRender 0.0.1.0",
+  "rendererVersion": "OneRender 1.6.4.0",
   "module": "css2-generated",
   "discovered": 382,
   "sampleStride": 1,
   "counts": {
     "total": 382,
     "pass": 301,
-    "fail": 58,
+    "fail": 59,
     "blank": 0,
-    "skipped": 23
+    "skipped": 22
   },
-  "rate": "0.8384",
+  "rate": "0.8361",
   "pass": [
     "css/CSS2/generated-content/after-content-display-001.xht",
     "css/CSS2/generated-content/after-content-display-002.xht",
@@ -323,7 +323,7 @@
     "css/CSS2/generated-content/before-after-display-types-001.xht": "== before-after-display-types-001-ref.xht differs (max 255, 43554 px)",
     "css/CSS2/generated-content/before-after-floated-001.xht": "== before-after-floated-001-ref.xht differs (max 255, 29324 px)",
     "css/CSS2/generated-content/before-after-positioned-001.xht": "== before-after-positioned-001-ref.xht differs (max 255, 12378 px)",
-    "css/CSS2/generated-content/before-after-table-parts-001.xht": "== before-after-table-parts-001-ref.xht differs (max 255, 144835 px)",
+    "css/CSS2/generated-content/before-after-table-parts-001.xht": "== before-after-table-parts-001-ref.xht differs (max 255, 143926 px)",
     "css/CSS2/generated-content/before-content-display-003.xht": "== before-content-display-003-ref.xht differs (max 255, 26 px)",
     "css/CSS2/generated-content/bidi-generated-content-001.xht": "== bidi-generated-content-001-ref.html differs (max 201, 44 px)",
     "css/CSS2/generated-content/bidi-generated-content-002.xht": "== bidi-generated-content-002-ref.html differs (max 255, 77 px)",
@@ -343,10 +343,11 @@
     "css/CSS2/generated-content/content-175.xht": "== content-175-ref.xht differs (max 255, 544 px)",
     "css/CSS2/generated-content/content-177.xht": "== content-177-ref.xht differs (max 64, 5041 px)",
     "css/CSS2/generated-content/content-attr-case-002.xht": "== no-red-on-blank-page-ref.xht differs (max 255, 578 px)",
+    "css/CSS2/generated-content/content-counter-001.xht": "== about:blank differs (max 255, 480 px)",
     "css/CSS2/generated-content/content-counter-004.xht": "== content-counter-004-ref.xht differs (max 255, 288 px)",
     "css/CSS2/generated-content/content-counter-008.xht": "== content-counter-008-ref.xht differs (max 255, 5681 px)",
-    "css/CSS2/generated-content/content-counter-009.xht": "== content-counter-009-ref.xht differs (max 255, 4314 px)",
-    "css/CSS2/generated-content/content-counter-010.xht": "== content-counter-010-ref.xht differs (max 255, 4314 px)",
+    "css/CSS2/generated-content/content-counter-009.xht": "== content-counter-009-ref.xht differs (max 255, 16314 px)",
+    "css/CSS2/generated-content/content-counter-010.xht": "== content-counter-010-ref.xht differs (max 255, 16314 px)",
     "css/CSS2/generated-content/content-counter-013.xht": "== content-counter-013-ref.xht differs (max 225, 779 px)",
     "css/CSS2/generated-content/content-counter-014.xht": "== content-counter-013-ref.xht differs (max 225, 779 px)",
     "css/CSS2/generated-content/content-counter-016.xht": "== content-counter-000-ref.xht differs (max 255, 2673 px)",
@@ -400,7 +401,6 @@
     "css/CSS2/generated-content/content-121.xht": "script-dependent",
     "css/CSS2/generated-content/content-122.xht": "script-dependent",
     "css/CSS2/generated-content/content-138.xht": "script-dependent",
-    "css/CSS2/generated-content/content-counter-001.xht": "reference file missing: css/CSS2/generated-content/about:blank",
     "css/CSS2/lists/list-item-dynamic-color.html": "reftest-wait (needs script)"
   }
 }

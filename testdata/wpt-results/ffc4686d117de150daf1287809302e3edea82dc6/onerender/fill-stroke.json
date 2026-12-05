@@ -1,0 +1,28 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "onerender",
+  "rendererVersion": "OneRender 1.6.4.0",
+  "module": "fill-stroke",
+  "discovered": 5,
+  "sampleStride": 1,
+  "counts": {
+    "total": 5,
+    "pass": 0,
+    "fail": 1,
+    "blank": 0,
+    "skipped": 4
+  },
+  "rate": "0.0000",
+  "pass": [],
+  "blank": [],
+  "fail": {
+    "css/fill-stroke/paint-order-001.html": "== paint-order-001-ref.html differs (max 64, 4051 px)"
+  },
+  "skipped": {
+    "css/fill-stroke/animation/fill-interpolation.html": "testharness.js test",
+    "css/fill-stroke/animation/stroke-color-interpolation.html": "testharness.js test",
+    "css/fill-stroke/inheritance.html": "testharness.js test",
+    "css/fill-stroke/webkit-text-stroke-computed.html": "testharness.js test"
+  }
+}

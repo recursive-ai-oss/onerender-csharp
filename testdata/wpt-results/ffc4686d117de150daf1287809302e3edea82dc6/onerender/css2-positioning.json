@@ -2,18 +2,18 @@
   "formatVersion": 1,
   "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
   "renderer": "onerender",
-  "rendererVersion": "OneRender 0.0.1.0",
+  "rendererVersion": "OneRender 1.6.4.0",
   "module": "css2-positioning",
   "discovered": 654,
   "sampleStride": 1,
   "counts": {
     "total": 654,
-    "pass": 489,
-    "fail": 131,
+    "pass": 488,
+    "fail": 132,
     "blank": 0,
     "skipped": 34
   },
-  "rate": "0.7887",
+  "rate": "0.7871",
   "pass": [
     "css/CSS2/abspos/abspos-containing-block-initial-004a.xht",
     "css/CSS2/abspos/abspos-containing-block-initial-004b.xht",
@@ -23,7 +23,6 @@
     "css/CSS2/abspos/abspos-containing-block-initial-005b.xht",
     "css/CSS2/abspos/abspos-containing-block-initial-005c.xht",
     "css/CSS2/abspos/abspos-containing-block-initial-005d.xht",
-    "css/CSS2/abspos/abspos-containing-block-initial-007.xht",
     "css/CSS2/abspos/abspos-containing-block-initial-009a.xht",
     "css/CSS2/abspos/abspos-containing-block-initial-009b.xht",
     "css/CSS2/abspos/abspos-containing-block-initial-009e.xht",
@@ -509,6 +508,7 @@
   "fail": {
     "css/CSS2/abspos/abspos-containing-block-initial-004e.xht": "== abspos-containing-block-initial-004-ref.xht differs (max 255, 480000 px)",
     "css/CSS2/abspos/abspos-containing-block-initial-004f.xht": "== abspos-containing-block-initial-004-ref.xht differs (max 255, 480000 px)",
+    "css/CSS2/abspos/abspos-containing-block-initial-007.xht": "== abspos-containing-block-initial-007-ref.xht differs (max 116, 12000 px)",
     "css/CSS2/abspos/between-float-and-text.html": "== ref-filled-green-200px-square.html differs (max 255, 80000 px)",
     "css/CSS2/abspos/static-inside-inline-002.html": "== ref-filled-green-100px-square.xht differs (max 255, 15000 px)",
     "css/CSS2/positioning/absolute-replaced-height-005.xht": "== absolute-replaced-height-005-ref.xht differs (max 255, 288 px)",

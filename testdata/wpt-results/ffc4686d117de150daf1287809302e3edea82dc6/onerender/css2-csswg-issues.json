@@ -1,0 +1,25 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "onerender",
+  "rendererVersion": "OneRender 1.6.4.0",
+  "module": "css2-csswg-issues",
+  "discovered": 3,
+  "sampleStride": 1,
+  "counts": {
+    "total": 3,
+    "pass": 0,
+    "fail": 3,
+    "blank": 0,
+    "skipped": 0
+  },
+  "rate": "0.0000",
+  "pass": [],
+  "blank": [],
+  "fail": {
+    "css/CSS2/csswg-issues/submitted/css2.1/abspos-non-replaced-width-margin-000.xht": "== abspos-non-replaced-width-margin-000-ref.xht differs (max 113, 31 px)",
+    "css/CSS2/csswg-issues/submitted/css2.1/abspos-replaced-width-margin-000.xht": "== abspos-replaced-width-margin-000-ref.xht differs (max 113, 31 px)",
+    "css/CSS2/csswg-issues/submitted/css2.1/anonymous-boxes-001.xht": "== ref-green-box-100x100.xht differs (max 255, 10000 px)"
+  },
+  "skipped": {}
+}

@@ -2,16 +2,16 @@
   "formatVersion": 1,
   "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
   "renderer": "onerender",
-  "rendererVersion": "OneRender 0.0.1.0",
+  "rendererVersion": "OneRender 1.6.4.0",
   "module": "css-backgrounds",
   "discovered": 847,
   "sampleStride": 1,
   "counts": {
     "total": 847,
-    "pass": 306,
-    "fail": 305,
+    "pass": 304,
+    "fail": 303,
     "blank": 8,
-    "skipped": 228
+    "skipped": 232
   },
   "rate": "0.4943",
   "pass": [
@@ -215,9 +215,7 @@
     "css/css-backgrounds/border-image-repeat-space-10.html",
     "css/css-backgrounds/border-image-repeat-space-2.html",
     "css/css-backgrounds/border-image-repeat-space-3.html",
-    "css/css-backgrounds/border-image-repeat-space-4-ref-1.html",
     "css/css-backgrounds/border-image-repeat-space-4.html",
-    "css/css-backgrounds/border-image-repeat-space-5-ref-1.html",
     "css/css-backgrounds/border-image-repeat-space-5.html",
     "css/css-backgrounds/border-image-repeat-space-6.html",
     "css/css-backgrounds/border-image-repeat-space-8.html",
@@ -364,7 +362,7 @@
     "css/css-backgrounds/background-clip/clip-text-blend-mode.html": "== clip-text-blend-mode-ref.html differs (max 255, 90160 px)",
     "css/css-backgrounds/background-clip/clip-text-constrain-geometry.html": "== clip-text-constrain-geometry-ref.html differs (max 255, 41774 px)",
     "css/css-backgrounds/background-clip/clip-text-descendants.html": "== clip-text-descendants-ref.html differs (max 255, 1960 px)",
-    "css/css-backgrounds/background-clip/clip-text-ellipsis.html": "== clip-text-ellipsis-ref.html differs (max 255, 25932 px)",
+    "css/css-backgrounds/background-clip/clip-text-ellipsis.html": "== clip-text-ellipsis-ref.html differs (max 255, 26611 px)",
     "css/css-backgrounds/background-clip/clip-text-flex.html": "== clip-text-flex-ref.html differs (max 255, 96582 px)",
     "css/css-backgrounds/background-clip/clip-text-fragmentation.html": "== clip-text-fragmentation-ref.html differs (max 255, 14606 px)",
     "css/css-backgrounds/background-clip/clip-text-inline-block-child.html": "== clip-text-inline-block-child-ref.html differs (max 255, 14200 px)",
@@ -635,9 +633,7 @@
     "css/css-backgrounds/box-shadow/slice-inline-fragmentation-003.html": "== slice-inline-fragmentation-003-ref.html differs (max 255, 1264 px)",
     "css/css-backgrounds/css3-border-image-repeat-repeat.html": "== css3-border-image-repeat-repeat-ref.html differs (max 255, 6784 px)",
     "css/css-backgrounds/css3-border-image-repeat-stretch.html": "== css3-border-image-repeat-stretch-ref.html differs (max 255, 8320 px)",
-    "css/css-backgrounds/linear-gradient-currentcolor-first-line.html": "== linear-gradient-currentcolor-first-line-ref.html differs (max 255, 663 px)",
-    "css/css-backgrounds/table-cell-background-local-002.html": "== table-cell-background-local-002-ref.html differs (max 255, 10000 px)",
-    "css/css-backgrounds/table-cell-background-local-003.html": "== table-cell-background-local-003-ref.html differs (max 255, 10000 px)"
+    "css/css-backgrounds/linear-gradient-currentcolor-first-line.html": "== linear-gradient-currentcolor-first-line-ref.html differs (max 255, 663 px)"
   },
   "skipped": {
     "css/css-backgrounds/animations/background-color-animation-custom-property.html": "reftest-wait (needs script)",
@@ -763,6 +759,8 @@
     "css/css-backgrounds/bg-color-with-gradient.html": "script-dependent",
     "css/css-backgrounds/border-color-currentcolor.html": "testharness.js test",
     "css/css-backgrounds/border-color.html": "testharness.js test",
+    "css/css-backgrounds/border-image-repeat-space-4-ref-1.html": "WPT: reference file, not a test",
+    "css/css-backgrounds/border-image-repeat-space-5-ref-1.html": "WPT: reference file, not a test",
     "css/css-backgrounds/border-image-repeat_repeatnegx_none_50px.html": "testharness.js test",
     "css/css-backgrounds/border-image-slice-shorthand-reset.html": "testharness.js test",
     "css/css-backgrounds/border-radius-css-text.html": "testharness.js test",
@@ -867,6 +865,8 @@
     "css/css-backgrounds/parsing/box-shadow-valid.html": "testharness.js test",
     "css/css-backgrounds/parsing/webkit-border-radius-valid.html": "testharness.js test",
     "css/css-backgrounds/scroll-positioned-multiple-background-images.html": "script-dependent",
+    "css/css-backgrounds/table-cell-background-local-002.html": "script-dependent",
+    "css/css-backgrounds/table-cell-background-local-003.html": "script-dependent",
     "css/css-backgrounds/table-cell-background-local.html": "script-dependent"
   }
 }

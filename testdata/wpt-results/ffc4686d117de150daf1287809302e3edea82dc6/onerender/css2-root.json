@@ -1,0 +1,36 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "onerender",
+  "rendererVersion": "OneRender 1.6.4.0",
+  "module": "css2-root",
+  "discovered": 13,
+  "sampleStride": 1,
+  "counts": {
+    "total": 13,
+    "pass": 4,
+    "fail": 9,
+    "blank": 0,
+    "skipped": 0
+  },
+  "rate": "0.3077",
+  "pass": [
+    "css/CSS2/css-e-notation-test-1.html",
+    "css/CSS2/css-e-notation-test-2.html",
+    "css/CSS2/inline-svg-100-percent-in-body.html",
+    "css/CSS2/inline-svg-margin-padding-border.html"
+  ],
+  "blank": [],
+  "fail": {
+    "css/CSS2/bidi-005.xht": "== bidi-005-ref.xht differs (max 255, 19512 px)",
+    "css/CSS2/bidi-006.xht": "== bidi-005-ref.xht differs (max 255, 19512 px)",
+    "css/CSS2/bidi-007.xht": "== bidi-007-ref.xht differs (max 255, 21993 px)",
+    "css/CSS2/bidi-008.xht": "== bidi-007-ref.xht differs (max 255, 21993 px)",
+    "css/CSS2/bidi-009.xht": "== bidi-005-ref.xht differs (max 255, 19512 px)",
+    "css/CSS2/bidi-010.xht": "== bidi-007-ref.xht differs (max 255, 21993 px)",
+    "css/CSS2/border-seams-001.xht": "== border-seams-001.xht differs (max 64, 200 px)",
+    "css/CSS2/inline-svg-intrinsic-size-100-percent-1.html": "== 60x60-green.html differs (max 255, 1800 px)",
+    "css/CSS2/inline-svg-intrinsic-size-100-percent-2.html": "== 60x60-green.html differs (max 255, 41400 px)"
+  },
+  "skipped": {}
+}

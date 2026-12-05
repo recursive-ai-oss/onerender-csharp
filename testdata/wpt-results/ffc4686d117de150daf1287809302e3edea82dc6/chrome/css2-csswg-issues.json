@@ -1,0 +1,25 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "chrome",
+  "rendererVersion": "Chrome/156.0.8078.47",
+  "module": "css2-csswg-issues",
+  "discovered": 3,
+  "sampleStride": 1,
+  "counts": {
+    "total": 3,
+    "pass": 3,
+    "fail": 0,
+    "blank": 0,
+    "skipped": 0
+  },
+  "rate": "1.0000",
+  "pass": [
+    "css/CSS2/csswg-issues/submitted/css2.1/abspos-non-replaced-width-margin-000.xht",
+    "css/CSS2/csswg-issues/submitted/css2.1/abspos-replaced-width-margin-000.xht",
+    "css/CSS2/csswg-issues/submitted/css2.1/anonymous-boxes-001.xht"
+  ],
+  "blank": [],
+  "fail": {},
+  "skipped": {}
+}

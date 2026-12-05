@@ -1,0 +1,60 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "onerender",
+  "rendererVersion": "OneRender 1.6.4.0",
+  "module": "css-color-adjust",
+  "discovered": 36,
+  "sampleStride": 1,
+  "counts": {
+    "total": 36,
+    "pass": 4,
+    "fail": 11,
+    "blank": 0,
+    "skipped": 21
+  },
+  "rate": "0.2667",
+  "pass": [
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-background-about-blank.tentative.html",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-background-mismatch-opaque-cross-origin-003.sub.html",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-background.html",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-rule-cache.html"
+  ],
+  "blank": [],
+  "fail": {
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-background-mismatch-alpha.html": "== dark-frame-alpha.html differs (max 255, 480000 px)",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-background-mismatch-opaque-cross-origin-001.sub.html": "== dark-frame-opaque.html differs (max 255, 480000 px)",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-background-mismatch-opaque.html": "== dark-frame-opaque.html differs (max 255, 480000 px)",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-background-mismatch-used-preferred.html": "== color-scheme-iframe-background-mismatch-used-preferred-ref.html differs (max 255, 45920 px)",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-preferred-cross-origin.sub.html": "== color-scheme-iframe-preferred-ref.html differs (max 255, 20000 px)",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-preferred-page-dark-cross-origin.sub.html": "== color-scheme-iframe-preferred-page-dark-ref.html differs (max 255, 10000 px)",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-preferred-page-dark.html": "== color-scheme-iframe-preferred-page-dark-ref.html differs (max 255, 10000 px)",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-preferred-page-light-cross-origin.sub.html": "== color-scheme-iframe-preferred-page-light-ref.html differs (max 255, 10000 px)",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-preferred-page-light.html": "== color-scheme-iframe-preferred-page-light-ref.html differs (max 255, 10000 px)",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-preferred.html": "== color-scheme-iframe-preferred-ref.html differs (max 255, 20000 px)",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-visited-link-initial.html": "== color-scheme-visited-link-initial-ref.html differs (max 255, 2563 px)"
+  },
+  "skipped": {
+    "css/css-color-adjust/animation/color-scheme-no-interpolation.html": "testharness.js test",
+    "css/css-color-adjust/animation/forced-color-adjust-no-interpolation.html": "testharness.js test",
+    "css/css-color-adjust/inheritance.html": "testharness.js test",
+    "css/css-color-adjust/parsing/color-scheme-computed.html": "testharness.js test",
+    "css/css-color-adjust/parsing/color-scheme-invalid.html": "testharness.js test",
+    "css/css-color-adjust/parsing/color-scheme-valid.html": "testharness.js test",
+    "css/css-color-adjust/parsing/print-color-adjust.html": "testharness.js test",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-change-checkbox.html": "reftest-wait (needs script)",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-color-initial-affected-by-color-scheme-property.html": "testharness.js test",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-color-initial-affected-by-meta-color-scheme-dynamic.html": "testharness.js test",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-background-mismatch-dynamic-cross-origin.sub.html": "reftest-wait (needs script)",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-background-mismatch-dynamic.html": "reftest-wait (needs script)",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-background-mismatch-opaque-cross-origin-002.sub.html": "reftest-wait (needs script)",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-dynamic.html": "testharness.js test",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-preferred-change-cross-origin.sub.html": "reftest-wait (needs script)",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-preferred-change-same-origin.html": "testharness.js test",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-iframe-preferred-nested.sub.html": "testharness.js test",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-root-background.html": "testharness.js test",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-should-apply-to-root.html": "script-dependent",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-system-colors.html": "testharness.js test",
+    "css/css-color-adjust/rendering/dark-color-scheme/color-scheme-table-border-currentcolor-responsive.html": "reftest-wait (needs script)"
+  }
+}

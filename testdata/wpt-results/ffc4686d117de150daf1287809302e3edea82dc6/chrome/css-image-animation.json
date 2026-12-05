@@ -1,0 +1,46 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "chrome",
+  "rendererVersion": "Chrome/156.0.8078.47",
+  "module": "css-image-animation",
+  "discovered": 23,
+  "sampleStride": 1,
+  "counts": {
+    "total": 23,
+    "pass": 0,
+    "fail": 1,
+    "blank": 0,
+    "skipped": 22
+  },
+  "rate": "0.0000",
+  "pass": [],
+  "blank": [],
+  "fail": {
+    "css/css-image-animation/image-animation-pseudo-animated-image.html": "== image-animation-pseudo-animated-image-ref.html differs (max 255, 1800 px)"
+  },
+  "skipped": {
+    "css/css-image-animation/image-animation-background-paused-late-add.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-background-paused-rounded.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-background-paused.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-background-stopped.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-body-background-no-propagation-paused.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-body-background-root-propagation-paused.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-display-none-reset.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-img-paused-normal-mixed.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-img-paused.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-img-running-to-normal.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-img-running.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-img-stopped.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-paused-exact-frame.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-pseudo-animated-image-dynamic.html": "testharness.js test",
+    "css/css-image-animation/image-animation-repeat-background-paused.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-root-background-body-paused-no-propagation.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-root-background-paused.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-stopped-reset-frame.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-video-poster-paused-normal-mixed.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-video-poster-paused.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-video-poster-running.html": "reftest-wait (needs script)",
+    "css/css-image-animation/image-animation-video-poster-stopped.html": "reftest-wait (needs script)"
+  }
+}
