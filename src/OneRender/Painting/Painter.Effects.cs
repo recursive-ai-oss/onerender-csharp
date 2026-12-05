@@ -127,7 +127,7 @@ public sealed partial class Painter
     private bool InPreserve3DContext(int f)
     {
         int p = PerspectiveParent(f);
-        return p >= 0 && _boxes.Make(_tree.BoxOf(p)).Values.TransformStyle == TransformStyleKind.Preserve3D;
+        return p >= 0 && _boxes.Make(_tree.BoxOf(p)).Values.UsesPreserve3D;
     }
 
     private void ComposeInContext(int f, ref Matrix4x4 m)
@@ -143,7 +143,7 @@ public sealed partial class Painter
             }
 
             ref readonly ComputedValues pv = ref _boxes.Make(_tree.BoxOf(p)).Values;
-            if (pv.TransformStyle != TransformStyleKind.Preserve3D)
+            if (!pv.UsesPreserve3D)
             {
                 break;
             }
