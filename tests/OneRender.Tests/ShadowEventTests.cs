@@ -178,6 +178,30 @@ public class ShadowEventTests
     }
 
     [Fact]
+    public void EnterAndLeaveReachTheHostAndTheInnerElementsInOrderAndOutEventsCarryRetargetedRelatedTargets()
+    {
+        InteractivePage p = Ix.Page("<div id=out style='height:40px'></div><div id=host style='height:60px'><template shadowrootmode=open><div id=inner style='height:60px'></div></template></div>");
+        Node root = Root(p, "host");
+        Node inner = In(root, "inner");
+        RequireRendered(p, inner);
+        var log = new List<string>();
+        foreach (string t in new[] { "mouseenter", "mouseleave", "mouseover", "mouseout" })
+        {
+            p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "host")), t, e => log.Add("host:" + e.Type + ":" + Id(e.Target) + ":" + Id(((MouseEvent)e).RelatedTarget)));
+            p.Events.AddEventListener(EventTarget.Of(inner), t, e => log.Add("inner:" + e.Type + ":" + Id(((MouseEvent)e).RelatedTarget)));
+        }
+
+        p.HandlePointer(Ix.Move(10, 10, 1));
+        log.Clear();
+        p.HandlePointer(Ix.Move(10, 70, 2));
+        // mouseover bubbles out of the open root (composed) and is retargeted for the host's listener; mouseenter goes to each ancestor entered.
+        Assert.Equal(["inner:mouseover:out", "host:mouseover:host:out", "host:mouseenter:host:out", "inner:mouseenter:out"], log);
+        log.Clear();
+        p.HandlePointer(Ix.Move(10, 10, 3));
+        Assert.Equal(["inner:mouseout:out", "host:mouseout:host:out", "inner:mouseleave:out", "host:mouseleave:host:out"], log);
+    }
+
+    [Fact]
     public void ACanceledCheckboxClickRestoresTheStateAndFiresNoChange()
     {
         InteractivePage p = Ix.Page("<input id=c type=checkbox>");
