@@ -426,7 +426,9 @@ public sealed partial class HtmlPage
         ILayoutEngine engine = options.Layout ?? reusing ?? new BlockLayoutEngine();
         if (styled.HasEmbedded)
         {
-            styled.Frames ??= new NestedFrames(() => options, () => document, options.FrameDepth);
+            // An interactive page that is built again for a new hover or focus keeps its frames, so their scroll positions and animations stay.
+            styled.Frames ??= incremental ? previous?.Frames : null;
+            styled.Frames ??= new NestedFrames(() => options, () => document, options.FrameDepth) { Interactive = incremental };
         }
 
         engine.Layout(boxes, new LayoutInput(options.ViewportWidth, options.ViewportHeight, options.Fonts) { Reuse = reusing is not null, Scrollbars = options.EffectiveScrollbars }, fragments, cancellationToken);
