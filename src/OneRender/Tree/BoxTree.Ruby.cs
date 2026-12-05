@@ -626,6 +626,46 @@ public sealed partial class BoxTree
         {
             NoteRow(table, rubyStyle, under[i], columns, from, to, span);
         }
+
+        HoistFloats(ruby, table);
+    }
+
+    // A float inside a base or annotation floats in the line's block, not in the cell (a cell would make it a float of its own formatting
+    // context, which a ruby does not do), so floats move out to stand before the column in the ruby container's inline content.
+    private void HoistFloats(int ruby, int table)
+    {
+        for (int row = _first[table]; row >= 0; row = _next[row])
+        {
+            for (int cell = _first[row]; cell >= 0; cell = _next[cell])
+            {
+                int c = _first[cell];
+                while (c >= 0)
+                {
+                    int next = _next[c];
+                    if (IsFloat(c))
+                    {
+                        Unlink(c);
+                        int before = _prev[table];
+                        _parent[c] = ruby;
+                        _prev[c] = before;
+                        _next[c] = table;
+                        _prev[table] = c;
+                        if (before >= 0)
+                        {
+                            _next[before] = c;
+                        }
+                        else
+                        {
+                            _first[ruby] = c;
+                        }
+                    }
+
+                    c = next;
+                }
+
+                _childLayout[cell] = (byte)(_first[cell] >= 0 ? ChildLayout.Inline : ChildLayout.Empty);
+            }
+        }
     }
 
     private int NewRubyRow(int table, StyleId rubyStyle, BoxTraits extra)
