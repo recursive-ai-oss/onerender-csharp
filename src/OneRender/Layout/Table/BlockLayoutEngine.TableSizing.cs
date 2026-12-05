@@ -591,12 +591,12 @@ public sealed partial class BlockLayoutEngine
             for (int i = 0; i < L.CaptionCount; i++)
             {
                 Box cap = _boxes.Make(L.Captions[i]);
-                GetIntrinsic(cap, out double cmin, out double cmax);
-                ref readonly ComputedValues cv = ref cap.Values;
-                double extra = FixedPadding(cap.Index, in cv) + cv.MarginLeft.Resolve(0) + cv.MarginRight.Resolve(0);
-                min = Math.Max(min, cmin + extra - ph);
-                // CSS Tables 3 §4: only a caption's min-content width widens the table; a wider caption wraps inside it.
-                max = Math.Max(max, cmin + extra - ph);
+                GetIntrinsic(cap, out _, out _);
+                // CSS Tables 3 §4 and CSS Sizing 3 §5.1: a caption contributes its outer min-content size, which a definite width sets, so a
+                // 40px caption makes a 40px-wide table; a wider caption wraps inside it, so only the min-content size widens the table.
+                Contribution(cap, out double cmin, out _);
+                min = Math.Max(min, cmin - ph);
+                max = Math.Max(max, cmin - ph);
             }
 
             max = Math.Max(min, max);

@@ -35,7 +35,7 @@ public sealed class FontFamilyList : IEquatable<FontFamilyList>
         var parts = new string[_names.Length];
         for (int i = 0; i < parts.Length; i++)
         {
-            parts[i] = _generic[i] || IsPlainIdentifierRun(_names[i]) ? _names[i] : "\"" + _names[i].Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+            parts[i] = _generic[i] || (IsPlainIdentifierRun(_names[i]) && !_names[i].Contains(' ', StringComparison.Ordinal)) ? _names[i] : "\"" + _names[i].Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
         }
 
         return string.Join(", ", parts);
