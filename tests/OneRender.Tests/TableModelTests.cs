@@ -1,3 +1,5 @@
+using OneRender.Image;
+using OneRender.Painting;
 using Xunit;
 
 namespace OneRender.Tests;
@@ -119,5 +121,36 @@ public class TableModelTests
         // The table's left border is half of the widest piece (6); the hidden piece along it does not cancel the others.
         Assert.Equal(3, l["a"].X, 3);
         Assert.Equal(3, l["a"].Y, 3);
+    }
+
+    [Fact]
+    public void AnInlineTableSitsOnTheBaselineOfItsFirstRow()
+    {
+        // CSS2 §17.4 and §10.8.1: the table's baseline is its first row's, so the text beside a tall table lines up with the top row.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<div style='font:16px/20px Arial'><span id=s>x</span><table style='display:inline-table;border-spacing:0'><tr><td style='padding:0'>a<br>b<br>c</td></tr></table></div>", "");
+        Assert.True(l["s"].Y < 10, "the text sits beside the first row, not the last: y=" + l["s"].Y);
+    }
+
+    [Fact]
+    public void ARowBackgroundWithSeparateBordersLeavesTheSpacingToTheTable()
+    {
+        // CSS2 §17.5.1: the row's background shows under its cells, not in the border-spacing between them.
+        const string Html = "<!doctype html><style>body{margin:0}table{border-spacing:10px;background:#00f}td{padding:0;width:20px;height:20px}tr{background:#f00}</style><table><tr><td></td><td></td></tr></table>";
+        var page = HtmlPage.Create(Html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 200, ViewportHeight = 100 });
+        var list = new DisplayList();
+        page.Paint(list);
+        int red = 0;
+        for (int i = 0; i < list.Count; i++)
+        {
+            DisplayItem it = list[i];
+            if (it.Kind == ItemKind.FillRect && it.Paint.Color.R > 0.9f && it.Paint.Color.G < 0.1f && it.Paint.Color.B < 0.1f)
+            {
+                red++;
+                Assert.Equal(20f, it.LocalBounds.Width);
+            }
+        }
+
+        Assert.Equal(2, red);
     }
 }
