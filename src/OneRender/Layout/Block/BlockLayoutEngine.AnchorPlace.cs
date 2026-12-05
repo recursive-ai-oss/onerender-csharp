@@ -22,6 +22,7 @@ public sealed partial class BlockLayoutEngine
         public AnchorStyle An = AnchorStyle.Default;
         public byte[] Tactics = NoTactics;
         public PositionTryRules? Rules;
+        public uint Declared; // bits of TryProperties the option's @position-try rule sets
     }
 
     private readonly Dictionary<(int Style, int Option), OptionStyle?> _optionCache = new();
@@ -46,6 +47,7 @@ public sealed partial class BlockLayoutEngine
         _anSelfRtl = lv.Direction == DirectionKind.Rtl;
         _anSelfFrame = lv.OwnFrame;
         _anDefault = -2;
+        _anRefAxes = 0;
         _anDefaultMissing = false;
         _anEnv ??= new AnchorEvalEnv(this);
         Array.Clear(_anInsetSet);
@@ -57,6 +59,17 @@ public sealed partial class BlockLayoutEngine
         _anCbY = cby;
         _anCbW = cbw;
         _anCbH = cbh;
+
+        // Anchor Positioning 1 §2.4: a box with a default anchor element uses the scrollable containing block in place of a scroll
+        // container's padding box, so the whole scrollable overflow area is there to position in.
+        if (_anCbFrag >= 0 && !_anIsFixed && ResolveDefaultAnchor() >= 0)
+        {
+            ScrollableContainingBlock(_anCbFrag, cbRtl, ref cbx, ref cby, ref cbw, ref cbh);
+            _anCbX = cbx;
+            _anCbY = cby;
+            _anCbW = cbw;
+            _anCbH = cbh;
+        }
 
         bool needsDefault = an.Area.IsSet || an.JustifyAnchorCenter || an.AlignAnchorCenter;
         bool haveDefault = needsDefault && ResolveDefaultAnchor() >= 0;
@@ -138,17 +151,19 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
-            var slot = (AnchorSlot)s;
+            var written = (AnchorSlot)s;
+            // The expression belongs to the property as written; the style being changed is the frame's view of it.
+            AnchorSlot slot = MapSlot(_anFrame, written);
             double basis = slot is AnchorSlot.Top or AnchorSlot.Bottom or AnchorSlot.Height or AnchorSlot.MinHeight or AnchorSlot.MaxHeight ? cbh : cbw;
-            double val = ex.Eval(_anEnv, slot, basis);
+            double val = ex.Eval(_anEnv, written, basis);
             switch (slot)
             {
                 case AnchorSlot.Top:
                 case AnchorSlot.Right:
                 case AnchorSlot.Bottom:
                 case AnchorSlot.Left:
-                    _anInset[s] = val;
-                    _anInsetSet[s] = true;
+                    _anInset[(int)slot] = val;
+                    _anInsetSet[(int)slot] = true;
                     break;
                 case AnchorSlot.Width: lv.Width = double.IsNaN(val) ? Length.Auto : Length.FromPx(Math.Max(0, val)); break;
                 case AnchorSlot.Height: lv.Height = double.IsNaN(val) ? Length.Auto : Length.FromPx(Math.Max(0, val)); break;
@@ -482,7 +497,9 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
+            int overrides = os.Declared != 0 ? OverrideInheritingDescendants(c, os) : 0;
             ResolveCore(e, in os.V, os.An, os.Tactics);
+            RestoreOverrides(overrides);
         }
 
         _trialNesting--;
@@ -497,6 +514,203 @@ public sealed partial class BlockLayoutEngine
         _frag.DropPlansFrom(mark.Count);
         _absCount = absMark;
         return fit;
+    }
+
+    private int[] _scbStack = new int[64];
+    private double[] _scbDx = new double[64];
+    private double[] _scbDy = new double[64];
+    private const int MaxScbFragments = 100_000;
+
+    // The padding box of a scroll container grown to hold the in-flow content it overflows and the padding at the end of it (Overflow 3 §2.2),
+    // in the container's frame. Relative offsets are taken back out: the area is the one the layout made, not where a box was moved to
+    // afterwards. Boxes that are out of flow, and what a nested scroll container or clip holds, do not count.
+    private void ScrollableContainingBlock(int cb, bool rtl, ref double cbx, ref double cby, ref double cbw, ref double cbh)
+    {
+        ref readonly ComputedValues cv = ref _boxes.Make(_out.BoxOf(cb)).Values;
+        if (cv.OverflowX is OverflowKind.Visible or OverflowKind.Clip && cv.OverflowY is OverflowKind.Visible or OverflowKind.Clip)
+        {
+            return;
+        }
+
+        double x0 = cbx, y0 = cby, x1 = cbx + cbw, y1 = cby + cbh;
+        double minX = double.PositiveInfinity, minY = double.PositiveInfinity, maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+        int top = 0, visited = 0;
+        _scbStack[top] = cb;
+        _scbDx[top] = 0;
+        _scbDy[top] = 0;
+        top++;
+        while (top > 0 && visited < MaxScbFragments)
+        {
+            top--;
+            int f = _scbStack[top];
+            double dx = _scbDx[top], dy = _scbDy[top];
+            for (int c = _out.FirstChildOf(f); c >= 0 && visited < MaxScbFragments; c = _out.NextSiblingOf(c))
+            {
+                visited++;
+                int bi = _out.BoxOf(c);
+                ref readonly ComputedValues v = ref bi >= 0 ? ref _boxes.Make(bi).Values : ref cv;
+                if (bi >= 0 && v.Position is PositionKind.Absolute or PositionKind.Fixed)
+                {
+                    continue;
+                }
+
+                double cdx = dx, cdy = dy;
+                if (bi >= 0 && v.Position == PositionKind.Relative)
+                {
+                    Rect pb = _out.BorderBoxOf(f);
+                    RelativeOffset(in v, pb.Width, pb.Height, rtl, out double rx, out double ry);
+                    cdx += rx;
+                    cdy += ry;
+                }
+
+                Rect b = _out.BorderBoxOf(c);
+                double l = _ox[c] - cdx, t = _oy[c] - cdy;
+                minX = Math.Min(minX, l);
+                minY = Math.Min(minY, t);
+                maxX = Math.Max(maxX, l + b.Width);
+                maxY = Math.Max(maxY, t + b.Height);
+                bool clips = bi >= 0 && (v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible);
+                if (!clips && _out.FirstChildOf(c) >= 0)
+                {
+                    if (top == _scbStack.Length)
+                    {
+                        Array.Resize(ref _scbStack, top * 2);
+                        Array.Resize(ref _scbDx, top * 2);
+                        Array.Resize(ref _scbDy, top * 2);
+                    }
+
+                    _scbStack[top] = c;
+                    _scbDx[top] = cdx;
+                    _scbDy[top] = cdy;
+                    top++;
+                }
+            }
+        }
+
+        if (minX > maxX)
+        {
+            return;
+        }
+
+        Insets pad = _out.PaddingOf(cb);
+        if (maxX + pad.Right > x1)
+        {
+            x1 = maxX + pad.Right;
+        }
+
+        if (maxY + pad.Bottom > y1)
+        {
+            y1 = maxY + pad.Bottom;
+        }
+
+        if (minX < x0)
+        {
+            x0 = minX - pad.Left;
+        }
+
+        if (minY < y0)
+        {
+            y0 = minY - pad.Top;
+        }
+
+        cbx = x0;
+        cby = y0;
+        cbw = x1 - x0;
+        cbh = y1 - y0;
+    }
+
+    private static readonly string[] TryPropertyNames =
+    [
+        "top", "right", "bottom", "left", "margin-top", "margin-right", "margin-bottom", "margin-left",
+        "width", "height", "min-width", "min-height", "max-width", "max-height",
+        "align-self", "justify-self", "position-anchor", "position-area",
+    ];
+
+    private int[] _ovBox = new int[8];
+    private int[] _ovOld = new int[8];
+    private int _ovCount;
+    private int[] _ovWork = new int[8];
+
+    // CSS Cascade 5 §7.3: a descendant that sets a property to `inherit` takes the value of its parent, which under a fallback option is
+    // the option's value. The cascade ran before layout chose the option, so the boxes that say `inherit` for a property the option's
+    // rule sets get styles with the option's value for the duration of the trial. Returns the mark for RestoreOverrides.
+    private int OverrideInheritingDescendants(Box c, OptionStyle os)
+    {
+        int mark = _ovCount;
+        StyledTree st = _boxes.Styled;
+        int work = 0;
+        PushWork(ref work, c.Index);
+        // _ovWork holds boxes whose children are still to be visited; each carries the style (as a row) their children inherit from.
+        while (work > 0)
+        {
+            int p = _ovWork[--work];
+            ComputedValues pv = p == c.Index ? os.V : _boxes.Styled.Styles[_boxes.StyleOf(p)];
+            for (int ch = _boxes.FirstChildOf(p); ch >= 0; ch = _boxes.NextSiblingOf(ch))
+            {
+                int ni = _boxes.NodeIndexOf(ch);
+                if (ni < 0)
+                {
+                    // An anonymous box passes the parent's values on to the boxes inside it.
+                    PushWork(ref work, ch);
+                    continue;
+                }
+
+                RecursiveAI.OneHtml.Css.ComputedStyle? cs = st.ComputedSourceOf(ni);
+                if (cs is null)
+                {
+                    continue;
+                }
+
+                ComputedValues cv = _boxes.Styled.Styles[_boxes.StyleOf(ch)];
+                bool any = false;
+                for (int pi = 0; pi < TryProperties.Length; pi++)
+                {
+                    if ((os.Declared & (1u << pi)) != 0 && cs.IsExplicitInherit(TryPropertyNames[pi]))
+                    {
+                        _boxes.Styled.Styles.CopyProperty(TryProperties[pi], ref cv, in pv);
+                        any = true;
+                    }
+                }
+
+                if (!any)
+                {
+                    continue;
+                }
+
+                StyleId ns = _boxes.Styled.Styles.Derive(_boxes.StyleOf(ch), in cv);
+                if (_ovCount == _ovBox.Length)
+                {
+                    Array.Resize(ref _ovBox, _ovCount * 2);
+                    Array.Resize(ref _ovOld, _ovCount * 2);
+                }
+
+                _ovBox[_ovCount] = ch;
+                _ovOld[_ovCount++] = _boxes.StyleOf(ch).Index;
+                _boxes.SetStyleRow(ch, ns);
+                PushWork(ref work, ch);
+            }
+        }
+
+        return mark;
+    }
+
+    private void PushWork(ref int work, int box)
+    {
+        if (work == _ovWork.Length)
+        {
+            Array.Resize(ref _ovWork, work * 2);
+        }
+
+        _ovWork[work++] = box;
+    }
+
+    private void RestoreOverrides(int mark)
+    {
+        while (_ovCount > mark)
+        {
+            _ovCount--;
+            _boxes.SetStyleRow(_ovBox[_ovCount], new StyleId(_ovOld[_ovCount]));
+        }
     }
 
     private OptionStyle? OptionFor(Box c, AnchorStyle an, int index)
@@ -524,6 +738,7 @@ public sealed partial class BlockLayoutEngine
         ComputedValues v = c.Values;
         AnchorStyle an = baseAn.Clone();
         byte[] tactics = NoTactics;
+        uint declared = 0;
         if (opt.IsArea)
         {
             an.Area = opt.Area;
@@ -539,14 +754,21 @@ public sealed partial class BlockLayoutEngine
 
                 StyleDeclaration.Source src = rule.GetSource(v.Direction == DirectionKind.Rtl);
                 ComputedValues cv = _boxes.Styled.Styles.ComputeDetached(src, sid, true);
-                foreach (PropertyId id in TryProperties)
+                // The rule names physical sides, while layout reads the box through its flow frame; the rule is applied to the box's own
+                // style and the frame view is made again.
+                bool framed = _boxes.ViewsOn;
+                ComputedValues target = framed ? _boxes.Styled.Styles[_boxes.PhysicalStyleOf(c.Index)] : v;
+                for (int pi = 0; pi < TryProperties.Length; pi++)
                 {
+                    PropertyId id = TryProperties[pi];
                     if (rule.Declares(id))
                     {
-                        _boxes.Styled.Styles.CopyProperty(id, ref v, in cv);
+                        declared |= 1u << pi;
+                        _boxes.Styled.Styles.CopyProperty(id, ref target, in cv);
                     }
                 }
 
+                v = framed ? ComputedValues.ToFrame(in target, v.Frame) : target;
                 an = (v.AnchorData ?? AnchorStyle.Default).Clone();
             }
 
@@ -554,12 +776,12 @@ public sealed partial class BlockLayoutEngine
             bool cbRtl = ContainingRtl(c);
             foreach (byte t in tactics)
             {
-                ApplyTactic(ref v, an, t, cbRtl);
+                ApplyTactic(ref v, an, t, cbRtl, v.Frame);
             }
         }
 
         v.AnchorData = an;
-        return new OptionStyle { Base = c.Values, V = v, An = an, Tactics = tactics, Rules = rules };
+        return new OptionStyle { Base = c.Values, V = v, An = an, Tactics = tactics, Rules = rules, Declared = declared };
     }
 
     private static bool ContainingRtl(Box c)
@@ -591,57 +813,70 @@ public sealed partial class BlockLayoutEngine
         _ => k,
     };
 
-    private static void SwapExprs(AnchorStyle an, AnchorSlot a, AnchorSlot b, bool swapX, bool swapY, bool transpose)
+    // Swaps the expressions of two sides or sizes of the frame; they are stored under the property as written, which a vertical frame turns.
+    private static void SwapExprs(AnchorStyle an, FlowFrame frame, AnchorSlot a, AnchorSlot b, bool flipH, bool flipV, bool transpose)
     {
-        AnchorExpr? ea = an.ExprOf(a), eb = an.ExprOf(b);
-        an.SetExpr(a, eb?.Flipped(swapX, swapY, transpose));
-        an.SetExpr(b, ea?.Flipped(swapX, swapY, transpose));
+        AnchorSlot pa = MapSlot(frame, a), pb = MapSlot(frame, b);
+        AnchorExpr? ea = an.ExprOf(pa), eb = an.ExprOf(pb);
+        an.SetExpr(pa, eb?.Flipped(flipH, flipV, transpose));
+        an.SetExpr(pb, ea?.Flipped(flipH, flipV, transpose));
     }
 
-    private static void ApplyTactic(ref ComputedValues v, AnchorStyle an, byte tactic, bool containingRtl)
+    private static void ApplyTactic(ref ComputedValues v, AnchorStyle an, byte tactic, bool containingRtl, FlowFrame frame)
     {
+        bool framed = frame != FlowFrame.HorizontalTb;
         switch (tactic)
         {
             case TryOption.FlipInline:
+                SwapX(ref v, an, frame);
+                break;
             case TryOption.FlipX:
-                SwapX(ref v, an);
+                // flip-x flips the page's horizontal axis, which is the frame's vertical one in a vertical frame.
+                if (framed) { SwapY(ref v, an, frame); } else { SwapX(ref v, an, frame); }
                 break;
             case TryOption.FlipBlock:
+                SwapY(ref v, an, frame);
+                break;
             case TryOption.FlipY:
-                SwapY(ref v, an);
+                if (framed) { SwapX(ref v, an, frame); } else { SwapY(ref v, an, frame); }
                 break;
             default:
-                Transpose(ref v, an);
+                Transpose(ref v, an, frame);
                 if (containingRtl)
                 {
-                    SwapX(ref v, an);
-                    SwapY(ref v, an);
+                    SwapX(ref v, an, frame);
+                    SwapY(ref v, an, frame);
                 }
 
                 break;
         }
     }
 
-    private static void SwapX(ref ComputedValues v, AnchorStyle an)
+    private static void SwapX(ref ComputedValues v, AnchorStyle an, FlowFrame frame)
     {
+        bool h = frame == FlowFrame.HorizontalTb;
         (v.Left, v.Right) = (v.Right, v.Left);
         (v.MarginLeft, v.MarginRight) = (v.MarginRight, v.MarginLeft);
-        SwapExprs(an, AnchorSlot.Left, AnchorSlot.Right, true, false, false);
-        SwapExprs(an, AnchorSlot.MarginLeft, AnchorSlot.MarginRight, true, false, false);
+        SwapExprs(an, frame, AnchorSlot.Left, AnchorSlot.Right, h, !h, false);
+        SwapExprs(an, frame, AnchorSlot.MarginLeft, AnchorSlot.MarginRight, h, !h, false);
         v.JustifySelf = MirrorAlign(v.JustifySelf);
     }
 
-    private static void SwapY(ref ComputedValues v, AnchorStyle an)
+    private static void SwapY(ref ComputedValues v, AnchorStyle an, FlowFrame frame)
     {
+        bool h = frame == FlowFrame.HorizontalTb;
         (v.Top, v.Bottom) = (v.Bottom, v.Top);
         (v.MarginTop, v.MarginBottom) = (v.MarginBottom, v.MarginTop);
-        SwapExprs(an, AnchorSlot.Top, AnchorSlot.Bottom, false, true, false);
-        SwapExprs(an, AnchorSlot.MarginTop, AnchorSlot.MarginBottom, false, true, false);
+        SwapExprs(an, frame, AnchorSlot.Top, AnchorSlot.Bottom, !h, h, false);
+        SwapExprs(an, frame, AnchorSlot.MarginTop, AnchorSlot.MarginBottom, !h, h, false);
         v.AlignSelf = MirrorAlign(v.AlignSelf);
     }
 
-    private static void Transpose(ref ComputedValues v, AnchorStyle an)
+    private static void Transpose(ref ComputedValues v, AnchorStyle an, FlowFrame frame)
     {
+        // The keywords inside the expressions are rewritten for the page's own axes only; in a vertical frame the swap of the frame's axes
+        // is not the page's transposition, and the keywords are left as written.
+        bool t = frame == FlowFrame.HorizontalTb;
         (v.Top, v.Left) = (v.Left, v.Top);
         (v.Bottom, v.Right) = (v.Right, v.Bottom);
         (v.MarginTop, v.MarginLeft) = (v.MarginLeft, v.MarginTop);
@@ -649,13 +884,13 @@ public sealed partial class BlockLayoutEngine
         (v.Width, v.Height) = (v.Height, v.Width);
         (v.MinWidth, v.MinHeight) = (v.MinHeight, v.MinWidth);
         (v.MaxWidth, v.MaxHeight) = (v.MaxHeight, v.MaxWidth);
-        SwapExprs(an, AnchorSlot.Top, AnchorSlot.Left, false, false, true);
-        SwapExprs(an, AnchorSlot.Bottom, AnchorSlot.Right, false, false, true);
-        SwapExprs(an, AnchorSlot.MarginTop, AnchorSlot.MarginLeft, false, false, true);
-        SwapExprs(an, AnchorSlot.MarginBottom, AnchorSlot.MarginRight, false, false, true);
-        SwapExprs(an, AnchorSlot.Width, AnchorSlot.Height, false, false, true);
-        SwapExprs(an, AnchorSlot.MinWidth, AnchorSlot.MinHeight, false, false, true);
-        SwapExprs(an, AnchorSlot.MaxWidth, AnchorSlot.MaxHeight, false, false, true);
+        SwapExprs(an, frame, AnchorSlot.Top, AnchorSlot.Left, false, false, t);
+        SwapExprs(an, frame, AnchorSlot.Bottom, AnchorSlot.Right, false, false, t);
+        SwapExprs(an, frame, AnchorSlot.MarginTop, AnchorSlot.MarginLeft, false, false, t);
+        SwapExprs(an, frame, AnchorSlot.MarginBottom, AnchorSlot.MarginRight, false, false, t);
+        SwapExprs(an, frame, AnchorSlot.Width, AnchorSlot.Height, false, false, t);
+        SwapExprs(an, frame, AnchorSlot.MinWidth, AnchorSlot.MinHeight, false, false, t);
+        SwapExprs(an, frame, AnchorSlot.MaxWidth, AnchorSlot.MaxHeight, false, false, t);
         (v.JustifySelf, v.AlignSelf) = (v.AlignSelf, v.JustifySelf);
         (v.JustifySelfOverflow, v.AlignSelfOverflow) = (v.AlignSelfOverflow, v.JustifySelfOverflow);
         (an.JustifyAnchorCenter, an.AlignAnchorCenter) = (an.AlignAnchorCenter, an.JustifyAnchorCenter);
@@ -681,6 +916,32 @@ public sealed partial class BlockLayoutEngine
         if (!hidden && (flags & AnchorStyle.VisAnchorVisible) != 0 && _anDefault >= 0 && AnchorIsInvisible(_anDefault, c.Index))
         {
             hidden = true;
+        }
+
+        // §3.5 default scroll shift: the box follows its default anchor's scrolling in an axis when it is aligned to that anchor in the axis
+        // (a position-area, anchor-center) or one of its insets there is an anchor() on it.
+        if (_anDefault >= 0)
+        {
+            int axes = _anRefAxes;
+            if (_anAreaActive)
+            {
+                axes |= 3;
+            }
+
+            if (_anModeX == 2)
+            {
+                axes |= 1 << PageAxisOfFrameAxis(_anFrame, 0);
+            }
+
+            if (_anModeY == 2)
+            {
+                axes |= 1 << PageAxisOfFrameAxis(_anFrame, 1);
+            }
+
+            if (axes != 0)
+            {
+                _out.SetScrollShift(_abs[e].Frag, _anDefault, axes);
+            }
         }
 
         if (hidden)

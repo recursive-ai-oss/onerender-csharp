@@ -123,6 +123,7 @@ public sealed class HitTester
     private const ushort FlagSticky = 256;
     private const ushort FlagClipPath = 512;
     private const ushort FlagSnap = 1024;
+    private const ushort FlagAnchorShift = 2048;
 
     private readonly FragmentTree _tree;
     private readonly BoxTree _boxes;
@@ -241,7 +242,7 @@ public sealed class HitTester
             int z = (int)((_sortKeys[k] >> 32) - 0x80000000L);
             int p = _tree.ParentOf(f);
             int context = p < 0 ? f : _context[p];
-            if (IsTopLayer(f))
+            if (IsTopLayer(f) || EscapesClippedContext(f, context))
             {
                 context = 0;
             }
@@ -346,6 +347,11 @@ public sealed class HitTester
             _flags[i] |= FlagFixed;
         }
 
+        if (v.Position is PositionKind.Absolute or PositionKind.Fixed && _tree.AnyScrollShift && _tree.ScrollShiftBoxOf(i) >= 0)
+        {
+            _flags[i] |= FlagAnchorShift;
+        }
+
         if (v.Position == PositionKind.Sticky && (HasInset(v.Top) || HasInset(v.Right) || HasInset(v.Bottom) || HasInset(v.Left)))
         {
             _flags[i] |= FlagSticky;
@@ -358,8 +364,13 @@ public sealed class HitTester
             _effectParent[i] = _containing[i] < 0 ? -1 : (IsEffect(_containing[i]) ? _containing[i] : _effectParent[_containing[i]]);
         }
 
-        if (parent > 0 && v.Control == Forms.ControlKind.SelectPopup)
+        if (parent > 0 && (v.Control == Forms.ControlKind.SelectPopup || v.TopLayerOrder > 0))
         {
+            if (v.TopLayerOrder > 0)
+            {
+                _containing[i] = -1;
+            }
+
             // The top layer is outside the scrolling, clipping and transforms of the page below it, but follows the viewport.
             _effectParent[i] = IsEffect(0) ? 0 : -1;
         }
@@ -378,7 +389,7 @@ public sealed class HitTester
         bool item = parentBox >= 0 && v.Position != PositionKind.Absolute && v.Position != PositionKind.Fixed && v.Floating == FloatKind.None
             && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid;
         bool zApplies = positioned || item;
-        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || v.CreatesEffectContext;
+        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || v.CreatesEffectContext || v.TopLayerOrder > 0;
         if (stacking)
         {
             int z = zApplies && !v.ZIndexAuto ? v.ZIndex : 0;
@@ -460,11 +471,51 @@ public sealed class HitTester
         return -1;
     }
 
-    private bool IsTopLayer(int f) =>
-        (FragmentKind)_tree.KindOf(f) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(f)).Values.Control == Forms.ControlKind.SelectPopup;
+    private bool IsTopLayer(int f) => TopLayerRankOf(f) > 0;
+
+    // The ranking of a top-layer box among the others (modal dialogs, popovers, the open drop-down list); 0 for everything else.
+    private int TopLayerRankOf(int f)
+    {
+        if ((FragmentKind)_tree.KindOf(f) != FragmentKind.Box)
+        {
+            return 0;
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(f)).Values;
+        return v.Control == Forms.ControlKind.SelectPopup ? Style.TopLayerRank.Popup : v.TopLayerOrder;
+    }
+
+    // CSS Position 3 §3: the overflow clip of a scroller above the stacking context of a fixed box does not clip it (its containing block is
+    // the viewport), so it takes part in the root context, as the painter does.
+    private bool EscapesClippedContext(int f, int context)
+    {
+        if (context <= 0 || (_flags[f] & FlagFixed) == 0 || _containing[f] >= 0)
+        {
+            return false;
+        }
+
+        bool clipped = false;
+        for (int a = context, steps = 0; a > 0 && steps < 4096; a = _tree.ParentOf(a), steps++)
+        {
+            if ((FragmentKind)_tree.KindOf(a) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
+            if (av.CreatesEffectContext || av.CreatesFilterContainingBlock)
+            {
+                return false;
+            }
+
+            clipped |= (_flags[a] & (FlagClips | FlagScroller)) != 0;
+        }
+
+        return clipped;
+    }
 
     private bool IsEffect(int f) =>
-        (_flags[f] & (FlagClips | FlagScrollable | FlagTransform | FlagSticky | FlagClipPath)) != 0 || (f == 0 && _vpRange.CanScroll);
+        (_flags[f] & (FlagClips | FlagScrollable | FlagTransform | FlagSticky | FlagClipPath | FlagAnchorShift)) != 0 || (f == 0 && _vpRange.CanScroll);
 
     private void Defer(int fragment, int z)
     {
@@ -474,7 +525,16 @@ public sealed class HitTester
             Array.Resize(ref _sortFrags, _sortFrags.Length * 2);
         }
 
-        _sortKeys[_sortCount] = (((long)z + 0x80000000L) << 32) | (uint)_sortCount;
+        uint order = (uint)_sortCount;
+        int rank = TopLayerRankOf(fragment);
+        if (rank > 0)
+        {
+            // The top layer sorts after every z-index, by its own ranking and then tree order.
+            z = int.MaxValue;
+            order = ((uint)rank << 24) | Math.Min(order, 0xFFFFFFu);
+        }
+
+        _sortKeys[_sortCount] = (((long)z + 0x80000000L) << 32) | order;
         _sortFrags[_sortCount] = fragment;
         _sortCount++;
     }
@@ -847,6 +907,19 @@ public sealed class HitTester
             n = n.Parent;
         }
 
+        if (!n.IsNull && Style.TopLayerRank.IsBackdrop(box.Values.TopLayerOrder))
+        {
+            // CSS Position 4: the originating element of a ::backdrop is the element it backs, and that is its target. The backdrop box is the
+            // sibling made right after it.
+            for (StyledNode s = n.Parent.FirstChild; !s.IsNull; s = s.NextSibling)
+            {
+                if (s.NextSibling.Equals(n))
+                {
+                    return s;
+                }
+            }
+        }
+
         return n;
     }
 
@@ -952,6 +1025,14 @@ public sealed class HitTester
                 by += dy;
             }
 
+            if ((_flags[a] & FlagAnchorShift) != 0)
+            {
+                // Anchor Positioning 1 §3.5: the box follows the scrolling of its default anchor (the same shift the painter applies).
+                AnchorShift(a, out double ax, out double ay);
+                dx += ax;
+                dy += ay;
+            }
+
             _chainDx[k] = dx;
             _chainDy[k] = dy;
             if ((_flags[a] & FlagScroller) != 0)
@@ -965,6 +1046,55 @@ public sealed class HitTester
     }
 
     private double _stickyTotalX, _stickyTotalY;
+
+    private void AnchorShift(int f, out double dx, out double dy)
+    {
+        dx = dy = 0;
+        int box = _tree.ScrollShiftBoxOf(f);
+        int a = box < 0 || _scroll is null ? -1 : _tree.FirstFragmentOfBox(box);
+        if (a < 0)
+        {
+            return;
+        }
+
+        double sx = 0, sy = 0;
+        bool underFixed = false;
+        for (int s = _tree.ParentOf(a), steps = 0; s >= 0 && steps < 4096; s = _tree.ParentOf(s), steps++)
+        {
+            bool inside = false;
+            for (int p = f, n = 0; p >= 0 && n < 4096; p = _tree.ParentOf(p), n++)
+            {
+                if (p == s)
+                {
+                    inside = true;
+                    break;
+                }
+            }
+
+            if (inside)
+            {
+                break;
+            }
+
+            underFixed |= (_flags[s] & FlagFixed) != 0;
+            if ((_flags[s] & FlagScrollable) != 0)
+            {
+                ScrollOffset(s, out double ox, out double oy);
+                sx += ox;
+                sy += oy;
+            }
+        }
+
+        if ((_flags[f] & FlagFixed) != 0 && !underFixed && _vpRange.CanScroll)
+        {
+            sx += _vpRange.ClampX(_scroll!.ViewportX);
+            sy += _vpRange.ClampY(_scroll.ViewportY);
+        }
+
+        int axes = _tree.ScrollShiftAxesOf(f);
+        dx = (axes & 1) != 0 ? -sx : 0;
+        dy = (axes & 2) != 0 ? -sy : 0;
+    }
 
     /// <summary>The distance sticky positioning (CSS Position 3 §3.4) currently shifts a fragment from where layout put it, counting the sticky boxes it sits in; (0, 0) for one that is not shifted.</summary>
     internal void StickyShiftOf(int fragment, out double dx, out double dy)

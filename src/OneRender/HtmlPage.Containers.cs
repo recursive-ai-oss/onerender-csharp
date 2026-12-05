@@ -1,0 +1,124 @@
+using System.Collections.Generic;
+using System.Threading;
+using OneRender.Layout;
+using OneRender.Style;
+using OneRender.Tree;
+using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Css;
+
+namespace OneRender;
+
+// CSS Conditional 5 section 5 and CSS Containment 3: the cascade has no layout, so the page measures its query containers (the content box of
+// each element whose container-type is size or inline-size) and hands the sizes back to the cascade, which restyles what the queries reach.
+public sealed partial class HtmlPage
+{
+    // The containers as last measured, in styled-node order: the node, and its content box in px.
+    private int[] _cqNode = [];
+    private double[] _cqW = [];
+    private double[] _cqH = [];
+    private int _cqCount;
+
+    // The source-node indices of the containers whose size differed in the last measurement.
+    private readonly List<int> _cqChanged = [];
+
+    /// <summary>The document nodes of the containers the last <see cref="MeasureContainers"/> found changed (new or resized).</summary>
+    internal List<int> ChangedContainers => _cqChanged;
+
+    /// <summary>The most times the page is laid out again because a container query answered differently after a size it measured.</summary>
+    internal const int MaxContainerPasses = 4;
+
+    /// <summary>True when the page has style rows with a <c>container-type</c>, so measuring is worth doing.</summary>
+    internal bool MayHaveContainers => Styled.Styles.HasContainers;
+
+    /// <summary>
+    /// Measures every query container against the laid-out page and remembers the sizes. Returns true when they differ from the ones the
+    /// previous call remembered (a container appeared, vanished or changed size). Allocates only when the number of containers grows.
+    /// </summary>
+    internal bool MeasureContainers()
+    {
+        StyledTree st = Styled;
+        if (!st.Styles.HasContainers)
+        {
+            bool had = _cqCount != 0;
+            _cqCount = 0;
+            return had;
+        }
+
+        _cqChanged.Clear();
+        bool changed = false;
+        int n = 0;
+        for (int i = 0; i < st.Count; i++)
+        {
+            if (st.IsFreeSlot(i) || (StyledNodeKind)st.KindOf(i) != StyledNodeKind.Element || st.SourceIndexOf(i) < 0)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues v = ref st.Styles[st.StyleOf(i)];
+            if (!v.IsQueryContainer)
+            {
+                continue;
+            }
+
+            Box box = Boxes.PrincipalBox(st.Make(i));
+            Fragment f = box.IsNull ? default : Fragments.FragmentOf(box);
+            if (f.IsNull)
+            {
+                continue;
+            }
+
+            Rect bb = f.BorderBox;
+            double w = bb.Width - f.Border.Horizontal - f.Padding.Horizontal;
+            double h = bb.Height - f.Border.Vertical - f.Padding.Vertical;
+            if (ScrollbarBits.Applies(in box.Values))
+            {
+                ScrollbarBits.PhysicalGuttersOf(Boxes, box.Index, in box.Values, out double left, out double right, out double bottom);
+                w -= left + right;
+                h -= bottom;
+            }
+
+            w = Math.Max(0, w);
+            h = Math.Max(0, h);
+            if (n == _cqNode.Length)
+            {
+                int size = Math.Max(8, n * 2);
+                Array.Resize(ref _cqNode, size);
+                Array.Resize(ref _cqW, size);
+                Array.Resize(ref _cqH, size);
+            }
+
+            if (n >= _cqCount || _cqNode[n] != i || _cqW[n] != w || _cqH[n] != h)
+            {
+                changed = true;
+                _cqChanged.Add(st.SourceIndexOf(i));
+            }
+
+            _cqNode[n] = i;
+            _cqW[n] = w;
+            _cqH[n] = h;
+            n++;
+        }
+
+        changed |= n != _cqCount;
+        _cqCount = n;
+        return changed;
+    }
+
+    /// <summary>The remembered container sizes as the table the cascade takes.</summary>
+    internal ContainerSizes RememberedContainerSizes()
+    {
+        Document? doc = Styled.SourceDocument;
+        if (doc is null || _cqCount == 0)
+        {
+            return ContainerSizes.Empty;
+        }
+
+        var list = new List<KeyValuePair<Node, ContainerSize>>(_cqCount);
+        for (int k = 0; k < _cqCount; k++)
+        {
+            list.Add(new KeyValuePair<Node, ContainerSize>(doc.GetNode(Styled.SourceIndexOf(_cqNode[k])), new ContainerSize(_cqW[k], _cqH[k])));
+        }
+
+        return ContainerSizes.Create(list);
+    }
+}

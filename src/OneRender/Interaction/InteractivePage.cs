@@ -56,6 +56,7 @@ public sealed partial class InteractivePage
         _events = new EventDispatcher(_bridge) { ListenerExceptionHandler = io.ListenerExceptionHandler };
         _hits = NewHitTester(page);
         _queries = new LayoutQueries(page, _hits, this);
+        HookTopLayer();
         InitEvents();
         NoteFontFaces();
         ResnapAll(0); // CSS Scroll Snap 1 §4.1.2: the first layout snaps
@@ -73,6 +74,7 @@ public sealed partial class InteractivePage
     {
         interaction ??= new InteractionOptions();
         HtmlPage page = HtmlPage.CreateWithStyles(html, options, out DocumentStyles styles, cancellationToken, incremental: true, animate: true, startTime: interaction.AnimationStartTime);
+        styles = page.ContainerStyles ?? styles;
         var created = new InteractivePage(page, styles, options, interaction);
         created._motionNow = interaction.AnimationStartTime;
         // Events of the first frame (animationstart, transitionrun) stay queued until the first Advance, so listeners added after Create see them.
@@ -581,6 +583,7 @@ public sealed partial class InteractivePage
             _queries = new LayoutQueries(_page, _hits, this);
         }
 
+        SettleContainers(ct);
         _generation++;
         if (_page.Motion is { } motion)
         {
@@ -607,6 +610,7 @@ public sealed partial class InteractivePage
             _queries = new LayoutQueries(_page, _hits, this);
         }
 
+        SettleContainers(ct);
         _generation++;
         return InputOutcome.Relaid;
     }
@@ -653,6 +657,7 @@ public sealed partial class InteractivePage
         }
 
         _page = page;
+        HookTopLayer();
         _hits = NewHitTester(page);
         _queries = new LayoutQueries(page, _hits, this);
         _generation++;

@@ -162,4 +162,13 @@ public class ContainSizingTests
         ElementBox[] boxes = Lay("<div style='width:400px'><div style='float:right;width:200px;height:100px'></div><div style='float:left;width:250px;height:100px'></div><div style='float:right;width:300px;height:100px'></div><div style='contain:inline-size;display:flow-root;width:fit-content'><div style='height:170px'></div></div></div>");
         Assert.Equal(200, Find(boxes, "div", 4).Y, 3);
     }
+
+    [Fact]
+    public void ACenteredTableBetweenFloatsIsCenteredInTheRoomLeft()
+    {
+        // CSS2 sections 9.5 and 17.4: the table's margin box stays clear of both floats, and align=center centres it in what remains.
+        ElementBox[] boxes = Lay("<div style='width:800px'><div style='float:left;width:100px;height:100px'></div><div style='float:right;width:200px;height:100px'></div><table align=center style='width:300px'><tr><td>x</td></tr></table></div>");
+        // Room is x 100 to 600, so a 300 px table sits at 200.
+        Assert.Equal(200, Find(boxes, "table").X, 3);
+    }
 }

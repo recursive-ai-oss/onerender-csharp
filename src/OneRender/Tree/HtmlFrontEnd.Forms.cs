@@ -283,6 +283,111 @@ public sealed partial class HtmlFrontEnd
         return table.Derive(style, in v);
     }
 
+    private static bool IsColorInput(Node element) =>
+        IsHtmlTag(element, "input") && FocusRules.TryGetAttribute(element, "type", out ReadOnlySpan<char> t) && t.Equals("color", StringComparison.OrdinalIgnoreCase);
+
+    // HTML rendering §15.5 (input type=color): an inline-block button, 50 x 27 px with a 1 px border and 1 px 2 px of padding (Chrome 156 probe), that
+    // clips a swatch inside it. The native look is the push button's (#efefef face, #767676 line, 3 px corners); an author border, background or
+    // other appearance-disabling property leaves the user agent's plain box (a 1 px black border on #efefef).
+    private StyleId AdjustColorInput(Node element, StyleId style)
+    {
+        StyleTable table = _tree.Styles;
+        ComputedValues v = table[style];
+        if (v.Display.IsNone)
+        {
+            return style;
+        }
+
+        bool author = !_current.IsNull && _current.GetStyle(element) is { } authored && AppearanceDisabling.IsDeclaredByAuthor(authored);
+        if (!author && !element.Matches(DisabledSelector))
+        {
+            // Chrome's sheet gives a color input a 1 px black border on #efefef; the plain text-field look must not show through where the
+            // family sheet has not caught up.
+            v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 1;
+            v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.Solid;
+            v.BorderTopColor = v.BorderRightColor = v.BorderBottomColor = v.BorderLeftColor = new ColorValue(0, 0, 0, 1);
+            v.BackgroundColor = new ColorValue(239 / 255f, 239 / 255f, 239 / 255f, 1);
+        }
+
+        // 50 x 27 outside, whatever the box-sizing; a width or height the author gave replaces it.
+        bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
+        if (v.Width.IsAuto)
+        {
+            v.Width = Length.FromPx(borderBox ? 50 : 50 - FormMetrics.Extra(in v, true));
+            v.WidthIsIntrinsic = true;
+        }
+
+        if (v.Height.IsAuto)
+        {
+            v.Height = Length.FromPx(borderBox ? 27 : 27 - FormMetrics.Extra(in v, false));
+            v.HeightIsIntrinsic = true;
+        }
+
+        v.Control = ControlKind.ButtonInput;
+        v.AppearanceDisabled = author;
+        v.NativeFrame = v.Appearance != AppearanceKind.None && !author;
+        v.ControlState = element.Matches(DisabledSelector) ? ControlStates.Disabled : ControlStates.None;
+        return table.Derive(style, in v);
+    }
+
+    // The wrapper (4 px 2 px of padding) and the swatch in it (a 1 px #777 border around the value color), Chrome 156 probe: the swatch is 40 x 15
+    // inside the 44 x 23 content box.
+    private void AddColorInputParts(Node element, int idx)
+    {
+        StyleTable table = _tree.Styles;
+        StyleId owner = _tree.StyleOf(idx);
+        StyleId wrapStyle = table.GetAnonymous(owner, DisplayType.Block);
+        ComputedValues w = table[wrapStyle];
+        w.BoxSizing = BoxSizingKind.BorderBox;
+        w.PaddingTop = w.PaddingBottom = Length.FromPx(4);
+        w.PaddingLeft = w.PaddingRight = Length.FromPx(2);
+        w.Width = Length.FromPercent(100);
+        w.Height = Length.FromPercent(100);
+        int wrap = _tree.NewNode(StyledNodeKind.Element, idx, table.Derive(wrapStyle, in w), -1);
+        if (wrap < 0)
+        {
+            return;
+        }
+
+        StyleId swatchStyle = table.GetAnonymous(_tree.StyleOf(wrap), DisplayType.Block);
+        ComputedValues s = table[swatchStyle];
+        s.BoxSizing = BoxSizingKind.BorderBox;
+        s.Height = Length.FromPercent(100);
+        s.BorderTopWidth = s.BorderRightWidth = s.BorderBottomWidth = s.BorderLeftWidth = 1;
+        s.BorderTopStyle = s.BorderRightStyle = s.BorderBottomStyle = s.BorderLeftStyle = BorderStyleKind.Solid;
+        var line = new ColorValue(119 / 255f, 119 / 255f, 119 / 255f, 1);
+        s.BorderTopColor = s.BorderRightColor = s.BorderBottomColor = s.BorderLeftColor = line;
+        s.BackgroundColor = ColorInputValue(element);
+        _ = _tree.NewNode(StyledNodeKind.Element, wrap, table.Derive(swatchStyle, in s), -1);
+    }
+
+    // HTML §4.10.5.1.20: the value is a valid simple color (# and six hex digits, any case), or the default #000000.
+    private static ColorValue ColorInputValue(Node element)
+    {
+        ReadOnlySpan<char> t = AttributeSpan(element, "value");
+        if (t.Length == 7 && t[0] == '#')
+        {
+            Span<int> c = stackalloc int[3];
+            for (int i = 0; i < 3; i++)
+            {
+                int hi = HexDigit(t[1 + (2 * i)]), lo = HexDigit(t[2 + (2 * i)]);
+                if (hi < 0 || lo < 0)
+                {
+                    return new ColorValue(0, 0, 0, 1);
+                }
+
+                c[i] = (hi * 16) + lo;
+            }
+
+            return new ColorValue(c[0] / 255f, c[1] / 255f, c[2] / 255f, 1);
+        }
+
+        return new ColorValue(0, 0, 0, 1);
+    }
+
+    private static int HexDigit(char ch) =>
+        ch is >= '0' and <= '9' ? ch - '0' : ch is >= 'a' and <= 'f' ? ch - 'a' + 10 : ch is >= 'A' and <= 'F' ? ch - 'A' + 10 : -1;
+
     // The file-selector button and the file label inside an input type=file. The button is an anonymous inline-block with the look of a push
     // button (padding 1px 6px, a 2px outset border drawn natively, 4px of margin after it); the label follows it as plain text. Probes on
     // Chrome 156 (docs/forms.md, "File inputs").
@@ -356,7 +461,37 @@ public sealed partial class HtmlFrontEnd
     /// Returns the style of a control element with its widget size applied: the used width and height Chrome gives an auto-sized
     /// control (probe tables in <c>docs/forms.md</c>), and for a select the room its inner text needs.
     /// </summary>
-    private StyleId AdjustControlStyle(Node element, StyleId style, StyleId parentStyle)
+    private StyleId AdjustControlStyle(Node element, StyleId style, StyleId parentStyle) =>
+        ApplyTopLayer(element, AdjustWidgetStyle(element, style, parentStyle));
+
+    // HTML §6.12.1 / CSS Position 4 (top layer): a modal dialog or a showing popover paints and hit-tests above the whole page. The host's
+    // form state says which elements are in it; the style carries the place so layout, paint and hit testing read it from the box.
+    private StyleId ApplyTopLayer(Node element, StyleId style)
+    {
+        Forms.FormState? form = Form;
+        if (form is null || form.TopLayerCount == 0 || form.TopLayerOrderOf is not { } orderOf)
+        {
+            return style;
+        }
+
+        int order = orderOf(element);
+        if (order <= 0)
+        {
+            return style;
+        }
+
+        ComputedValues v = _tree.Styles[style];
+        int rank = TopLayerRank.Element(order);
+        if (v.Display.IsNone || v.TopLayerOrder == rank)
+        {
+            return style;
+        }
+
+        v.TopLayerOrder = rank;
+        return _tree.Styles.Derive(style, in v);
+    }
+
+    private StyleId AdjustWidgetStyle(Node element, StyleId style, StyleId parentStyle)
     {
         if (_tree.Styles[style].ContentVisibility == ContentVisibilityKind.Hidden && string.Equals(element.GetAttribute("hidden"), "until-found", StringComparison.OrdinalIgnoreCase))
         {
@@ -400,6 +535,11 @@ public sealed partial class HtmlFrontEnd
             if (IsFileInput(element))
             {
                 return AdjustFileInput(style);
+            }
+
+            if (IsColorInput(element))
+            {
+                return AdjustColorInput(element, style);
             }
 
             // HTML §15.3.13: a floated or absolutely positioned legend is out of flow, so it is not the rendered legend.
@@ -1006,7 +1146,9 @@ public sealed partial class HtmlFrontEnd
     private static void SetContentWidth(ref ComputedValues v, double content, bool borderBox)
     {
         v.ControlWidth = content;
-        if (v.Width.IsAuto)
+        // CSS Box Alignment 3 section 6.2: justify-self: stretch makes a block-level widget fill its containing block; the other values
+        // (normal included) leave it at its own width.
+        if (v.Width.IsAuto && v.JustifySelf != AlignKind.Stretch)
         {
             v.WidthIsIntrinsic = true;
             v.Width = Length.FromPx(content + (borderBox ? FormMetrics.Extra(in v, true) : 0));

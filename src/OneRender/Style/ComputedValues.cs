@@ -403,6 +403,18 @@ public partial struct ComputedValues
     /// <summary>True for an element, text or generated box inside the contents of a <c>content-visibility: hidden</c> element (Containment 2 §3.2): it is laid out so geometry can be read, but is never painted, hit or focused, so its visibility is forced to hidden.</summary>
     internal bool InSkippedSubtree { get; set; }
 
+    /// <summary>The content-box width in px of the nearest ancestor query container that exposes its width, which <c>cqw</c> and <c>cqi</c> resolve against; -1 when none is known. Inherited through the container chain, not through the cascade.</summary>
+    internal double ContainerW { get; set; }
+
+    /// <summary>As <see cref="ContainerW"/> for the height (<c>cqh</c>, <c>cqb</c>); -1 when none is known.</summary>
+    internal double ContainerH { get; set; }
+
+    /// <summary>The content-box width of this element when it is a query container whose size the page measured; -1 otherwise. What its descendants see as <see cref="ContainerW"/>.</summary>
+    internal double OwnContainerW { get; set; }
+
+    /// <summary>As <see cref="OwnContainerW"/> for the height.</summary>
+    internal double OwnContainerH { get; set; }
+
     /// <summary><c>touch-action</c>; not inherited. The gestures the element itself allows; the effective set of a touch is the intersection up the ancestors to the scroller.</summary>
     public TouchActionKinds TouchAction { get; internal set; }
     /// <summary><c>overflow-anchor</c> (CSS Scroll Anchoring 1 §3); not inherited.</summary>
@@ -561,6 +573,13 @@ public partial struct ComputedValues
     /// widget, not of the author's box, so a percentage width does not count it toward a minimum size. 0 for every other box.
     /// </summary>
     internal double ControlInnerPadding { get; set; }
+
+    /// <summary>
+    /// 0 for an element outside the top layer. For an element in the top layer (a modal <c>dialog</c>, a showing popover; HTML §6.12.1 and
+    /// CSS Position 4 §top layer) its place among them, 1 for the one added first: higher numbers paint and hit-test above lower ones, and all
+    /// above the page. Set by the front end from the host-fed form state; never from a style declaration.
+    /// </summary>
+    internal int TopLayerOrder { get; set; }
 
     /// <summary><c>appearance</c> (CSS UI 4 §6.1): <see cref="AppearanceKind.None"/> draws a form control as an ordinary box; every other keyword is the native look. Not inherited.</summary>
     public AppearanceKind Appearance { get; internal set; }

@@ -25,6 +25,18 @@ public sealed partial class BlockLayoutEngine
         // -webkit-legacy takes effect only on a vertical legacy box (section 5.1.1).
         && (v.Ext.Continue == 2 || (v.Ext.Continue == 3 && v.Ext.BoxOrientVertical));
 
+    // Whether the frame is a line-clamp container's, whether or not its clamp point is in effect.
+    private bool IsLineClampFrame(in Frame t)
+    {
+        if (t.Box < 0)
+        {
+            return false;
+        }
+
+        Box b = _boxes.Make(t.Box);
+        return IsLineClamp(b, in b.Values);
+    }
+
     /// <summary>The lines a line-clamp container may show before its clamp point: its integer max-lines and the lines that fit, or -1 for no limit.</summary>
     private int ClampLimit(Box c, Fragment parent, bool shrink, double containingW, double containingH, out bool fromFit)
     {
@@ -224,12 +236,87 @@ public sealed partial class BlockLayoutEngine
                 {
                     QueueAbsolute(j, b);
                 }
+                else if (b.Kind == BoxKind.Container && ((b.Flags & BoxTraits.OutOfFlow) == 0 || b.Values.Floating != FloatKind.None) && !b.FirstChild.IsNull)
+                {
+                    QueueAbsolutesInSuppressed(j, b);
+                }
 
                 n = b.NextSibling.IsNull ? -1 : b.NextSibling.Index;
             }
 
             _frames[j].NextChild = -1;
         }
+    }
+
+    // An absolutely positioned box inside a visually suppressed block is still shown when its containing block is not suppressed
+    // (section 5.3.1): the walk skips the ones whose chain up to the suppressed block holds a positioned box, which is their containing
+    // block, and does not enter an absolutely positioned box.
+    private void QueueAbsolutesInSuppressed(int frame, Box root)
+    {
+        Box b = root.FirstChild;
+        int visited = 0;
+        while (!b.IsNull && visited++ < 1 << 20)
+        {
+            bool enter = false;
+            if ((b.Flags & BoxTraits.OutOfFlow) != 0 && b.Values.Floating == FloatKind.None)
+            {
+                if (b.Values.Position is PositionKind.Absolute or PositionKind.Fixed && !PositionedBetween(b, root))
+                {
+                    QueueAbsolute(frame, b);
+                }
+            }
+            else if (b.Kind is BoxKind.Container or BoxKind.Inline)
+            {
+                enter = !b.FirstChild.IsNull;
+            }
+
+            if (enter)
+            {
+                b = b.FirstChild;
+                continue;
+            }
+
+            while (true)
+            {
+                Box n = b.NextSibling;
+                if (!n.IsNull)
+                {
+                    b = n;
+                    break;
+                }
+
+                b = b.Parent;
+                if (b.IsNull || b.Index == root.Index)
+                {
+                    return;
+                }
+            }
+        }
+    }
+
+    // Whether a box from the abspos up to and including <paramref name="root"/> is its containing block: a positioned box for an absolutely
+    // positioned one, and for either kind a box with a transform or another property that makes it the containing block of fixed ones.
+    private static bool PositionedBetween(Box abs, Box root)
+    {
+        bool fixedBox = abs.Values.Position == PositionKind.Fixed;
+        Box cur = abs.Parent;
+        for (int steps = 0; !cur.IsNull && steps < 4096; steps++)
+        {
+            ref readonly ComputedValues v = ref cur.Values;
+            if ((!fixedBox && v.Position != PositionKind.Static) || v.CreatesTransformContext || v.CreatesFilterContainingBlock)
+            {
+                return true;
+            }
+
+            if (cur.Index == root.Index)
+            {
+                return false;
+            }
+
+            cur = cur.Parent;
+        }
+
+        return false;
     }
 
     // Whether a block has anything that makes a line: text that is not collapsible white space, a replaced box or an atomic inline-level box,
@@ -252,7 +339,7 @@ public sealed partial class BlockLayoutEngine
                 {
                     return true;
                 }
-                else if (cur.Kind == BoxKind.Container && !cur.FirstChild.IsNull)
+                else if (cur.Kind is BoxKind.Container or BoxKind.Inline && !cur.FirstChild.IsNull)
                 {
                     cur = cur.FirstChild;
                     continue;

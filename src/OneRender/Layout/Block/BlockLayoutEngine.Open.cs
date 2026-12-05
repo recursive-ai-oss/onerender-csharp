@@ -71,14 +71,17 @@ public sealed partial class BlockLayoutEngine
         // Multicol 1 §6: a column-span: all box is as wide as the whole container, not one column.
         double w = f.ContentWidth;
         double spanShift = 0;
+        ClearKind clearK = v.Clear;
         if (v.ColumnSpan == ColumnSpanKind.All && !outOfFlow)
         {
             if ((f.Flags & FrameFlags.Multicol) != 0)
             {
                 w = f.McFullW;
+                clearK = ClearKind.Both;
             }
             else if (SpannerContainer(pi, out int mcIndex))
             {
+                clearK = ClearKind.Both;
                 // Multicol 1 section 6.1: a spanner deeper in the container's flow is as wide as the container's content box and starts at
                 // its edge, however the blocks around it are inset.
                 w = _frames[mcIndex].McFullW;
@@ -330,19 +333,19 @@ public sealed partial class BlockLayoutEngine
             // bottom outer edge of the floats whatever its own margin is.
             bool clearing = false;
             double clearEdge = double.NegativeInfinity;
-            if (v.Clear != ClearKind.None && !parentIsRoot && _bsp > 0)
+            if (clearK != ClearKind.None && !parentIsRoot && _bsp > 0)
             {
                 bool certain = false;
-                if (HasDeferred && DeferredClearedBy(v.Clear))
+                if (HasDeferred && DeferredClearedBy(clearK))
                 {
                     certain = true;
                     clearsFloats = true;
                 }
-                else if (ClearEdge(in _bfcs[_bsp - 1], v.Clear) > double.NegativeInfinity)
+                else if (ClearEdge(in _bfcs[_bsp - 1], clearK) > double.NegativeInfinity)
                 {
                     clearsFloats = true;
                     int j = SettledOf(pi);
-                    certain = _frames[j].BfcTop + _frames[j].Cursor + CollapsedTopMargin(c, w, mt) < ClearEdge(in _bfcs[_bsp - 1], v.Clear);
+                    certain = _frames[j].BfcTop + _frames[j].Cursor + CollapsedTopMargin(c, w, mt) < ClearEdge(in _bfcs[_bsp - 1], clearK);
                 }
 
                 if (certain)
@@ -350,7 +353,7 @@ public sealed partial class BlockLayoutEngine
                     double before = ResolveStrut();
                     f = ref _frames[pi];
                     f.Cursor += before;
-                    clearEdge = ClearEdge(in _bfcs[_bsp - 1], v.Clear);
+                    clearEdge = ClearEdge(in _bfcs[_bsp - 1], clearK);
                     clearing = true;
                 }
             }
@@ -429,6 +432,12 @@ public sealed partial class BlockLayoutEngine
             {
                 // CSS2 §10.7 leaves min-height on a table cell undefined; browsers ignore it, the row's height decides.
                 minH = 0;
+            }
+
+            if (forced && _absLimits)
+            {
+                minH = _absMinH;
+                maxH = _absMaxH;
             }
 
             if (double.IsNaN(specH) && double.IsNaN(ratioH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
@@ -1226,7 +1235,10 @@ public sealed partial class BlockLayoutEngine
 
         // CSS2 section 9.5: only the border box keeps off a float's margin box, so a left margin may lie under a float on the start side; the border
         // box starts at the float's edge or at the margin's own end, whichever is further.
-        x = fr.ContentLeft + (!rtl && bandLeft > cbL ? Math.Max(bandLeft - cbL, ml) : (bandLeft - cbL) + ml);
+        // A table wrapper box (CSS2 section 17.4) and a box whose start margin is auto (centred in the room left, section 10.3.3) keep their whole
+        // margin box clear of the floats, so their margin is laid out inside the room beside them.
+        bool marginBoxClear = mlAuto || c.Context == FormattingContext.Table;
+        x = fr.ContentLeft + (!rtl && bandLeft > cbL && !marginBoxClear ? Math.Max(bandLeft - cbL, ml) : (bandLeft - cbL) + ml);
     }
 
     // The border-box height a box that starts a formatting context gets at the given width, from a layout that is thrown away again.

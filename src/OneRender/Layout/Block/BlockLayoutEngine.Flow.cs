@@ -234,9 +234,10 @@ public sealed partial class BlockLayoutEngine
             {
                 double h = cursor + _pos + _neg;
                 _pos = _neg = 0;
-                if ((fl & FrameFlags.Bfc) != 0)
+                if ((fl & FrameFlags.Bfc) != 0 && !IsLineClampFrame(in t))
                 {
                     // CSS2 §10.6.7: the auto height of a block formatting context root reaches the bottom margin edge of its lowest float.
+                    // A line-clamp container is the exception: its floats are clipped and add no height (CSS Overflow 4 §5.3.1).
                     h = Math.Max(h, _bfcs[_bsp - 1].MaxBottom);
                 }
                 if (!double.IsNaN(t.RatioH))
@@ -274,7 +275,7 @@ public sealed partial class BlockLayoutEngine
 
         // A block formatting context root contains the bottom margin of its last child, so that margin is part of the content being aligned.
         double alignExtent = cursor;
-        if ((fl & FrameFlags.Bfc) != 0)
+        if ((fl & FrameFlags.Bfc) != 0 && !IsLineClampFrame(in t))
         {
             // ... and so are the floats it contains.
             alignExtent = Math.Max(cursor + endMargin, _bfcs[_bsp - 1].MaxBottom);
@@ -292,8 +293,8 @@ public sealed partial class BlockLayoutEngine
         {
             // Float border boxes are scrollable overflow of the box that contains them; they are tracked per formatting context.
             ref BfcState s = ref _bfcs[_bsp - 1];
-            floatEnd = t.ContentTop + s.MaxBottom;
-            if (s.OvR >= s.OvL && (fl & FrameFlags.Multicol) == 0)
+            floatEnd = IsLineClampFrame(in t) ? double.NegativeInfinity : t.ContentTop + s.MaxBottom;
+            if (s.OvR >= s.OvL && (fl & FrameFlags.Multicol) == 0 && !IsLineClampFrame(in t))
             {
                 t.OvL = Math.Min(t.OvL, s.OvL + t.ContentLeft);
                 t.OvT = Math.Min(t.OvT, s.OvT + t.ContentTop);
@@ -803,13 +804,27 @@ public sealed partial class BlockLayoutEngine
             nh = double.NaN;
         }
 
+        if (node.Replaced == ReplacedKind.Svg && !contained && node.NaturalRatio > 0)
+        {
+            // SVG 2 section 8.2: a width or height of zero cannot give a ratio, so the viewBox's does, and the zero side has no size of its own.
+            if (nh == 0 && nw > 0)
+            {
+                nh = double.NaN;
+            }
+            else if (nw == 0 && nh > 0)
+            {
+                nw = double.NaN;
+            }
+        }
+
         double ratio = 0;
         if (v.AspectRatio > 0 && (contained || !(v.AspectRatioAuto && ((!double.IsNaN(nw) && !double.IsNaN(nh) && !node.NaturalIsDefault) || node.NaturalRatio > 0))))
         {
             ratio = v.AspectRatio;
         }
-        else if (!double.IsNaN(nw) && !double.IsNaN(nh) && !contained && !node.NaturalIsDefault)
+        else if (nw > 0 && nh > 0 && !contained && !node.NaturalIsDefault)
         {
+            // A zero side is a degenerate ratio, so the one from the viewBox stands instead (SVG 2 section 8.2).
             // HTML Standard section 15.4: the 300 by 150 of a frame or of an embedded resource with no size of its own is a default size, not an aspect ratio.
             ratio = nw / nh;
         }
@@ -834,9 +849,9 @@ public sealed partial class BlockLayoutEngine
         {
             // CSS Sizing 3 §5.1: min-content, max-content and fit-content are the box's own content size on that axis; for a replaced
             // element that is the size it would have with the other dimension as specified and with no minimum or maximum.
-            double ihr = !double.IsNaN(sh) ? sh : (double.IsNaN(nh) ? 150 : nh);
             double iw = !double.IsNaN(sh) && ratio > 0 ? sh * ratio : (double.IsNaN(nw) ? (ratio > 0 && !double.IsNaN(nh) ? nh * ratio : 300) : nw);
-            double ih = !double.IsNaN(sw) && ratio > 0 ? sw / ratio : ihr;
+            // The block-axis content size never reads the block size it is limiting: with no ratio-derived size it is the natural height.
+            double ih = !double.IsNaN(sw) && ratio > 0 ? sw / ratio : (double.IsNaN(nh) ? 150 : nh);
             if (IsContentKeyword(v.MinWidth))
             {
                 minW = iw;

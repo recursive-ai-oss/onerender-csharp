@@ -349,7 +349,7 @@ internal sealed partial class InlineWorker
                     ee++;
                 }
 
-                ellipsize = limitLine && (request.InFlowFollows || MoreContent(ee, ec));
+                ellipsize = limitLine && !OnlyBoxEdgesFrom(e, c) && (request.InFlowFollows || MoreContent(ee, ec));
                 if (ellipsize && _ellShaped is not null)
                 {
                     // CSS Overflow 4 section 4.2: content is displaced from the end of the line as if wrapping, to the last soft wrap
@@ -628,6 +628,22 @@ internal sealed partial class InlineWorker
 
     // Whether anything that gives a line height follows (<paramref name="e"/>, <paramref name="c"/>): collapsible white space, boxes
     // that only open and close, and out-of-flow boxes do not.
+    // Whether nothing but the edges of inline boxes, collapsible white space and out-of-flow boxes is left and no forced break ends a line
+    // there: such a tail makes no line box, so it is not a line the clamp point can fall on (the empty piece of an inline box that a
+    // block splits, after the break that ended the last line).
+    private bool OnlyBoxEdgesFrom(int e, int c)
+    {
+        for (int k = e; k < _elN; k++)
+        {
+            if (_el[k].Kind == EK.Newline)
+            {
+                return false;
+            }
+        }
+
+        return !MoreContent(e, c);
+    }
+
     private bool MoreContent(int e, int c)
     {
         for (; e < _elN; e++, c = 0)

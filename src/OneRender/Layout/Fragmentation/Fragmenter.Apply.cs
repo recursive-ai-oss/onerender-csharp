@@ -57,6 +57,7 @@ internal sealed partial class Fragmenter
     private int _rCount;
     private int _rColBase;
     private double _rH;
+    private double _rLastH = double.NaN;
     private bool _rNest;
     private PlanRecord _rPlan;
 
@@ -149,6 +150,7 @@ internal sealed partial class Fragmenter
         _pieceBudget = MaxPieces;
         if (_kind == FragmentationKind.Column)
         {
+            _heightDefinite = plan.DefiniteH;
             ComputeOofExtent(root, -plan.ContentTop);
         }
 
@@ -279,15 +281,21 @@ internal sealed partial class Fragmenter
         _rCount = rec.FkCount;
         _rColBase = rec.ColBase;
         _rH = rec.H;
+        _rLastH = rec.LastH;
         _rNest = plan.Nested;
         _rPlan = plan;
         _plTop = 0;
+        if (_kind == FragmentationKind.Column && rec.Room >= 1 && _oofEnd > rec.RoomStart + Eps)
+        {
+            OpenRoomRow(root, plan, ref rec);
+        }
+
         if (_rCount == 0)
         {
             return;
         }
 
-        if (_kind == FragmentationKind.Column && row == plan.RowCount - 1 && !plan.Balanced && (!plan.Wrap || plan.Nested))
+        if (_kind == FragmentationKind.Column && (row == plan.RowCount - 1 && !plan.Balanced && (!plan.Wrap || plan.Nested)))
         {
             AddOverflowColumns(root, plan, rec);
         }
@@ -311,7 +319,7 @@ internal sealed partial class Fragmenter
             }
 
             double x = plan.Rtl ? plan.ContentLeft + plan.ContentW - plan.ColW - (inRow * plan.Stride) : plan.ContentLeft + (inRow * plan.Stride);
-            double colH = rec.H;
+            double colH = BalancedRowColumn(k / Math.Max(1, plan.PerRow)) ? rec.LastH : rec.H;
             if (plan.Nested)
             {
                 colH = NestedColumnHeight(in plan, sub);
@@ -336,7 +344,36 @@ internal sealed partial class Fragmenter
         subRow == plan.ContentRows - 1 ? plan.LastH : subRow == 0 ? plan.FirstH : plan.RestH;
 
     // The block size of fragmentainer k of the row being applied.
-    private double ColumnHeightOf(int k) => _rNest ? NestedColumnHeight(in _rPlan, _rPlan.Definite ? Math.Min(k / _rPlan.PerRow, _rPlan.SubRows - 1) : k / _rPlan.PerRow) : _rH;
+    private double ColumnHeightOf(int k) => _rNest ? NestedColumnHeight(in _rPlan, _rPlan.Definite ? Math.Min(k / _rPlan.PerRow, _rPlan.SubRows - 1) : k / _rPlan.PerRow) : BalancedRowColumn(k / Math.Max(1, _rPlan.PerRow)) ? _rLastH : _rH;
+
+    // Multicol 2 section 4.2: the columns of the last row of a wrapped container are balanced inside the column height, so they are shorter than the rows above.
+    private bool BalancedRowColumn(int subRow) => !double.IsNaN(_rLastH) && subRow == (_rCount - 1) / Math.Max(1, _rPlan.PerRow);
+
+    // A row with no in-flow content whose positioned boxes reach past its start gets columns as tall as the room left in the container, the
+    // first one starting at the row's own start, and then the columns that reach their end.
+    private void OpenRoomRow(int root, in PlanRecord plan, ref RowRecord rec)
+    {
+        int need = _pN + 1;
+        if (_pYs.Length < need)
+        {
+            int size = Math.Max(need, _pYs.Length * 2);
+            Array.Resize(ref _pYs, size);
+            Array.Resize(ref _pYe, size);
+            Array.Resize(ref _pT, size);
+            Array.Resize(ref _pB, size);
+        }
+
+        int at = _pN;
+        _pYs[at] = rec.RoomStart;
+        _pYe[at] = rec.RoomStart + rec.Room;
+        _pT[at] = 0;
+        _pB[at] = 0;
+        _rFk = at;
+        _rCount = 1;
+        _rH = rec.Room;
+        rec.H = rec.Room;
+        AddOverflowColumns(root, plan, rec);
+    }
 
     // Multicol 1 section 7.1: absolutely positioned content that reaches past the last column goes into further columns, which the
     // container's width does not make room for (they overflow it). Abspos boxes are only positioned after the strip was planned, so the
@@ -448,7 +485,14 @@ internal sealed partial class Fragmenter
             AFrame p = _af[_asp - 1];
             Rect r = _t.BorderBoxOf(c);
             double top = p.SrcTop + r.Y;
-            return FindKEnd(top + r.Height, p.KStart, p.KEnd, in p) <= FindK(top, p.KStart, p.KEnd, in p);
+            int kTop = FindK(top, p.KStart, p.KEnd, in p);
+            if (AvoidInside(box.Values.BreakInside) && r.Height <= ColumnHeightOf(kTop) + Eps)
+            {
+                // A float that must not break and fits a whole fragmentainer is moved to the next one as a whole (Break 3 section 5.1).
+                return true;
+            }
+
+            return FindKEnd(top + r.Height, p.KStart, p.KEnd, in p) <= kTop;
         }
 
         return (box.Flags & BoxTraits.OutOfFlow) != 0 || IsMono(c, box);
@@ -532,6 +576,15 @@ internal sealed partial class Fragmenter
         }
 
         double cTop = p.SrcTop + r.Y, cBot = cTop + r.Height;
+        if (_liftUsed && p.Src >= 0 && !box.IsNull && IsAbsolute(box))
+        {
+            // A positioned box placed after the plan is measured from the block it was laid out in; a continuation of that block that a
+            // spanner split off starts lower than the original did.
+            double lifted = LiftShiftOf(p.Src);
+            cTop -= lifted;
+            cBot -= lifted;
+        }
+
         if (!box.IsNull && (box.Flags & BoxTraits.OutOfFlow) == 0 && box.Kind != BoxKind.Marker)
         {
             _af[pi].LastFlowBottom = cBot;
@@ -556,6 +609,15 @@ internal sealed partial class Fragmenter
             }
 
             int k = FindK(cTop, p.KStart, p.KEnd, in p);
+            bool pushedFloat = _kind == FragmentationKind.Column && !box.IsNull && (box.Flags & BoxTraits.OutOfFlow) != 0 && box.Values.Floating != FloatKind.None
+                && AvoidInside(box.Values.BreakInside) && k < p.KEnd && FindKEnd(cBot, p.KStart, p.KEnd, in p) > k && cBot - cTop <= ColumnHeightOf(k) + Eps;
+            if (pushedFloat)
+            {
+                k++;
+                cTop = YsV(k, in p) + 0;
+                cBot = cTop + r.Height;
+            }
+
             int parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
             double colY = cTop - YsV(k, in p) + TV(k, in p);
             // CSS Position 3 §4.1 / Break 3 §5.1: an absolutely positioned box whose containing block is the fragmented container
@@ -579,6 +641,16 @@ internal sealed partial class Fragmenter
                 int pk = (int)Math.Clamp(Math.Floor((cTop - rowStart + Eps) / _rH), 0, _rCount - 1);
                 k = Math.Clamp(pk, p.KStart, p.KEnd);
                 colY = cTop - rowStart - (k * _rH);
+                if (_rPlan.Wrap && _rPlan.PerRow > 0)
+                {
+                    // Multicol 2 section 4.4: the rows of columns are a row gap apart, so the offset is measured against the row it falls
+                    // in (or the gap below it), and the box hangs from that row's first column.
+                    double period = _rH + _rPlan.RowGap;
+                    int row = (int)Math.Clamp(Math.Floor((cTop - rowStart + Eps) / period), 0, (_rCount - 1) / _rPlan.PerRow);
+                    k = Math.Clamp(row * _rPlan.PerRow, p.KStart, p.KEnd);
+                    colY = cTop - rowStart - (row * period);
+                }
+
                 if (staticAbs && box.Values.Left.Kind == LengthKind.Auto && box.Values.Right.Kind == LengthKind.Auto)
                 {
                     // The inline position is the static one: the column the box would have been in.

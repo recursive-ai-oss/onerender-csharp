@@ -15,6 +15,60 @@ public sealed partial class InteractivePage
     private readonly List<FormStateChange> _domForm = [];
     private FormStateChange[] _domFormApply = new FormStateChange[16];
 
+    // The elements in the top layer, the first one added first (HTML §6.12.1: a modal dialog or a showing popover is appended to its document's
+    // top layer and removed from it when it closes). Held as mutable nodes, which survive the renumbering of a commit.
+    private readonly List<MutableNode> _topLayer = [];
+
+    // The place of an element in the top layer, 1 for the first; 0 when it is not in it. The front end asks while it builds the styled tree.
+    private int TopLayerOrderOf(Node node)
+    {
+        WorkingSnapshot snap = _bridge.Snap;
+        if (_topLayer.Count == 0 || !ReferenceEquals(node.Document, snap.Document))
+        {
+            return 0;
+        }
+
+        MutableNode m = snap.ToMutable(node);
+        for (int i = 0; i < _topLayer.Count; i++)
+        {
+            if (_topLayer[i] == m)
+            {
+                return i + 1;
+            }
+        }
+
+        return 0;
+    }
+
+    private void HookTopLayer() => _page.Form.TopLayerOrderOf = TopLayerOrderOf;
+
+    // Records a modal or popover change. Returns whether the top layer's membership changed.
+    private bool NoteTopLayer(Node element, bool inLayer)
+    {
+        MutableNode m = _bridge.Snap.ToMutable(element);
+        if (m.IsNull)
+        {
+            return false;
+        }
+
+        int at = _topLayer.IndexOf(m);
+        if (inLayer == (at >= 0))
+        {
+            return false;
+        }
+
+        if (inLayer)
+        {
+            _topLayer.Add(m);
+        }
+        else
+        {
+            _topLayer.RemoveAt(at);
+        }
+
+        return true;
+    }
+
     /// <summary>
     /// Sets whether a popover is showing, as <c>showPopover()</c> and <c>hidePopover()</c> do. The page has no top layer of its own for
     /// popovers: this feeds <c>:popover-open</c>, so the user-agent rule that hides an element with a <c>popover</c> attribute stops matching.
@@ -99,6 +153,7 @@ public sealed partial class InteractivePage
         }
 
         int scratch = 0, apply = 0;
+        bool topLayerChanged = false;
         for (int i = 0; i < _domForm.Count; i++)
         {
             FormStateChange c = _domForm[i];
@@ -145,6 +200,11 @@ public sealed partial class InteractivePage
                     }
 
                     _domFormApply[apply++] = new FormStateChange(InSnapshot(page), c.Kind, c.Value);
+                    if (c.Kind is FormStateKind.PopoverOpen or FormStateKind.Modal)
+                    {
+                        topLayerChanged |= NoteTopLayer(c.Element, c.Value == true);
+                    }
+
                     break;
                 default:
                     // Indeterminate is the page's own state (the DOM property is not exposed by a script yet).
@@ -165,6 +225,13 @@ public sealed partial class InteractivePage
             return InputOutcome.None;
         }
 
+        if (topLayerChanged)
+        {
+            // The top layer adds and removes boxes (a ::backdrop) and moves elements out of their ancestors' clips, so the page is built again.
+            _page.Form.TopLayerCount = _topLayer.Count;
+            HookTopLayer();
+        }
+
         if (apply > 0)
         {
             EnsureLive().ApplyFormState(new ReadOnlySpan<FormStateChange>(_domFormApply, 0, apply));
@@ -176,6 +243,6 @@ public sealed partial class InteractivePage
             StyleFormState(scratch);
         }
 
-        return ApplyFormChangeStyled(scratch, ct);
+        return ApplyFormChangeStyled(scratch, ct, topLayerChanged);
     }
 }
