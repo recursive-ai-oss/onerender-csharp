@@ -462,8 +462,8 @@ public sealed partial class BlockLayoutEngine
                 s.AreaY = cx.PadT;
                 s.AreaW = double.IsNaN(cx.CW) ? 0 : cx.CW;
                 s.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
-                s.FracX = StaticFraction(SelfAlign(in av, in cv, true, out _), cx.Rtl);
-                s.FracY = StaticFraction(SelfAlign(in av, in cv, false, out _), false);
+                s.FracX = StaticFraction(SelfAlign(in av, in cv, true, out _), cx.Rtl, av.Direction == DirectionKind.Rtl);
+                s.FracY = StaticFraction(SelfAlign(in av, in cv, false, out _), false, false, false);
                 continue;
             }
 
@@ -486,15 +486,15 @@ public sealed partial class BlockLayoutEngine
                 e.AreaY = cx.PadT;
                 e.AreaW = w;
                 e.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
-                e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl);
-                e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false);
+                e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl, av.Direction == DirectionKind.Rtl);
+                e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false, false, false);
                 continue;
             }
 
             e.HasGridArea = true;
             e.StaticInArea = av.Position != PositionKind.Fixed && true;
-            e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl);
-            e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false);
+            e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl, av.Direction == DirectionKind.Rtl);
+            e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false, false, false);
             double padL = cx.PadL - border.Left, padT = cx.PadT - border.Top;
             _ = padding;
             if (!double.IsNaN(l0) || !double.IsNaN(l1))
@@ -530,13 +530,19 @@ public sealed partial class BlockLayoutEngine
             tz = double.IsNaN(t1) ? double.NaN : t1 - (cx.Sub1 ? cx.Org1 : 0);
     }
 
-    internal static double StaticFraction(AlignKind k, bool rtl) => k switch
+    /// <summary>
+    /// Where along the free space of the alignment container a box lands (0 start, 1 end) for a self-alignment value. <c>self-start</c> and
+    /// <c>self-end</c> follow the box's own direction, <c>right</c> and <c>left</c> are physical in the inline axis and act as <c>start</c> in the block axis.
+    /// </summary>
+    internal static double StaticFraction(AlignKind k, bool containerRtl, bool childRtl, bool inlineAxis = true) => k switch
     {
-        AlignKind.End or AlignKind.FlexEnd or AlignKind.SelfEnd or AlignKind.LastBaseline => rtl ? 0 : 1,
-        AlignKind.Right => 1,
+        AlignKind.End or AlignKind.FlexEnd or AlignKind.LastBaseline => containerRtl ? 0 : 1,
+        AlignKind.SelfEnd => childRtl ? 0 : 1,
+        AlignKind.SelfStart => childRtl ? 1 : 0,
+        AlignKind.Right => inlineAxis ? 1 : 0,
         AlignKind.Center => 0.5,
         AlignKind.Left => 0,
-        _ => rtl ? 1 : 0,
+        _ => containerRtl ? 1 : 0,
     };
 
     /// <summary>Track-space positions of an absolutely positioned child's start and end lines; NaN for <c>auto</c> or a line outside the grid (the padding edge).</summary>

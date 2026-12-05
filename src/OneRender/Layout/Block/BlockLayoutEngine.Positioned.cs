@@ -163,8 +163,8 @@ public sealed partial class BlockLayoutEngine
             AlignKind ja = kv.JustifySelf == AlignKind.Auto ? bv.JustifyItems : kv.JustifySelf;
             AlignKind aa = kv.AlignSelf == AlignKind.Auto ? AlignKind.Normal : kv.AlignSelf; // align-items does not apply to a block container
             bool brtl = bv.Direction == DirectionKind.Rtl;
-            be.FracX = StaticFraction(ja, brtl);
-            be.FracY = StaticFraction(aa, false);
+            be.FracX = StaticFraction(ja, brtl, kv.Direction == DirectionKind.Rtl);
+            be.FracY = StaticFraction(aa, false, false, false);
             // The start edge is where the box sits anyway; only a different alignment needs the content box.
             be.BlockAreaX = be.FracX != (brtl ? 1 : 0);
             be.BlockAreaY = be.FracY != 0;
@@ -630,7 +630,7 @@ public sealed partial class BlockLayoutEngine
             // inset-modified containing block by align-self / justify-self; free space the alignment leaves is not the margins'.
             if (!double.IsNaN(left) && !double.IsNaN(right) && !double.IsNaN(mlv) && !double.IsNaN(mrv))
             {
-                double fx = StaticFraction(v.JustifySelf == AlignKind.Auto ? AlignKind.Normal : v.JustifySelf, cbRtl);
+                double fx = StaticFraction(v.JustifySelf == AlignKind.Auto ? AlignKind.Normal : v.JustifySelf, cbRtl, v.Direction == DirectionKind.Rtl);
                 double free = cbw - left - right - bb.Width - mlv - mrv;
                 if (fx != (cbRtl ? 1 : 0) && !(v.JustifySelfOverflow == AlignOverflowKind.Safe && free < 0) && v.JustifySelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
                 {
@@ -640,7 +640,7 @@ public sealed partial class BlockLayoutEngine
 
             if (!double.IsNaN(top) && !double.IsNaN(bottom) && !double.IsNaN(mtv) && !double.IsNaN(mbv))
             {
-                double fy = StaticFraction(v.AlignSelf == AlignKind.Auto ? AlignKind.Normal : v.AlignSelf, false);
+                double fy = StaticFraction(v.AlignSelf == AlignKind.Auto ? AlignKind.Normal : v.AlignSelf, false, false, false);
                 double free = cbh - top - bottom - bb.Height - mtv - mbv;
                 if (fy != 0 && !(v.AlignSelfOverflow == AlignOverflowKind.Safe && free < 0) && v.AlignSelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
                 {
