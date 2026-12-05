@@ -170,7 +170,8 @@ internal sealed partial class Fragmenter
             return b.Values.IsScrollContainer || b.Values.IsMulticol;
         }
 
-        if (b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot))
+        // A table caption is a block container: its lines and children break like a block's (CSS Tables 3 §17).
+        if (b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.TableCaption))
         {
             return true;
         }
