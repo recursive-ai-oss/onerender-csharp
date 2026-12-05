@@ -174,6 +174,52 @@ internal sealed partial class StyleComputer
             case PropertyId.ScrollbarGutter:
                 return ParseScrollbarGutter(v);
 
+            case PropertyId.ContainIntrinsicWidth:
+            case PropertyId.ContainIntrinsicHeight:
+            {
+                // CSS Sizing 4 §6.1: auto? [ none | <length [0,∞]> ].
+                int n = SplitParts(v);
+                int at = 0;
+                if (n == 2 && IsIdentPart(_parts[0], out ReadOnlySpan<char> au) && au.Equals("auto", StringComparison.OrdinalIgnoreCase))
+                {
+                    at = 1;
+                }
+                else if (n != 1)
+                {
+                    return false;
+                }
+
+                double size;
+                if (IsIdentPart(_parts[at], out ReadOnlySpan<char> w))
+                {
+                    if (!w.Equals("none", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
+
+                    size = double.NaN;
+                }
+                else if (TryLengthPart(_parts[at], LengthAllow.Length, out Length cl) && cl.Kind == LengthKind.Px && cl.Value >= 0)
+                {
+                    size = cl.Value;
+                }
+                else
+                {
+                    return false;
+                }
+
+                if (id == PropertyId.ContainIntrinsicWidth)
+                {
+                    _r.ContainIntrinsicWidth = size;
+                }
+                else
+                {
+                    _r.ContainIntrinsicHeight = size;
+                }
+
+                return true;
+            }
+
             case PropertyId.ContentVisibility:
             {
                 if (!Word(v, ContentVisibilityWords, out int cv))

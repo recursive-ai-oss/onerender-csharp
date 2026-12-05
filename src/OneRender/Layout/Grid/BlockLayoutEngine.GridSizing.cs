@@ -432,11 +432,13 @@ public sealed partial class BlockLayoutEngine
                 if (ax.Collapsed[t])
                 {
                     ax.GapAfter[t] = 0;
-                    if (t == n - 1 && t > 0)
-                    {
-                        ax.GapAfter[t - 1] = 0;
-                    }
                 }
+            }
+
+            // A run of collapsed tracks at the end leaves no gutter after the last track that is left.
+            for (int t = n - 1; t > 0 && ax.Collapsed[t]; t--)
+            {
+                ax.GapAfter[t - 1] = 0;
             }
         }
     }
@@ -649,7 +651,7 @@ public sealed partial class BlockLayoutEngine
         int nonCollapsed = 0;
         for (int t = 0; t < n; t++)
         {
-            total += ax.Base[t] + (t < n - 1 ? ax.GapAfter[t] : 0);
+            total += (ax.Collapsed[t] ? 0 : ax.Base[t]) + (t < n - 1 ? ax.GapAfter[t] : 0);
             if (!ax.Collapsed[t])
             {
                 nonCollapsed++;
@@ -814,6 +816,26 @@ public sealed partial class BlockLayoutEngine
             double cwv = isSubgridInline ? availContent : v.WidthIsIntrinsic ? double.NaN : ResolveWidthLength(b, v.Width, areaW, ph, v.BoxSizing, availContent, isMin: false);
             double minW = isSubgridInline ? 0 : ResolveWidthLength(b, v.MinWidth, areaW, ph, v.BoxSizing, availContent, isMin: true);
             double maxW = isSubgridInline ? double.NaN : ResolveWidthLength(b, v.MaxWidth, areaW, ph, v.BoxSizing, availContent, isMin: false);
+            if (double.IsNaN(cwv) && !isSubgridInline && v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto)
+            {
+                // Grid 2 §6.2 and CSS Sizing 4 §5.1: a box with a preferred aspect ratio takes its inline size from a definite block size;
+                // otherwise `normal` stretches it in the inline axis, unless the block axis is explicitly stretched (then the
+                // width follows the final height, see PlaceGridItem).
+                double pvv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, areaW) + Pad(v.PaddingBottom, areaW);
+                RatioTransfer(in v, double.NaN, 0, 0, ph, pvv, out double ratioW, out double tMin, out double tMax);
+                minW = double.IsNaN(minW) ? tMin : Math.Max(minW, tMin);
+                maxW = double.IsNaN(maxW) ? (double.IsPositiveInfinity(tMax) ? double.NaN : tMax) : Math.Min(maxW, tMax);
+                if (!double.IsNaN(ratioW) && j != AlignKind.Stretch)
+                {
+                    cwv = ratioW;
+                    stretch = false;
+                }
+                else if (SelfAlign(in v, in cbox.Values, false, out _) == AlignKind.Stretch && j != AlignKind.Stretch)
+                {
+                    stretch = false;
+                }
+            }
+
             if (double.IsNaN(cwv))
             {
                 if (stretch)

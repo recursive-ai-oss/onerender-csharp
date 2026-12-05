@@ -221,12 +221,14 @@ internal enum PropertyId : byte
     ScrollPaddingBottom,
     ScrollPaddingLeft,
     ContentVisibility,
+    ContainIntrinsicWidth,
+    ContainIntrinsicHeight,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.ContentVisibility + 1;
+    public const int Count = (int)PropertyId.ContainIntrinsicHeight + 1;
 
     private static readonly string[] Names =
     [
@@ -258,7 +260,7 @@ internal static class Properties
         "animation-name", "animation-duration", "animation-timing-function", "animation-delay", "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state",
         "appearance", "accent-color", "caret-color", "contain", "--host-scope", "color-scheme", "cursor", "scrollbar-width", "scrollbar-color", "scrollbar-gutter", "text-overflow", "font-variation-settings", "font-optical-sizing", "offset-path", "offset-distance", "offset-position", "offset-anchor", "offset-rotate", "will-change",
         "scroll-behavior", "scroll-snap-type", "scroll-snap-align", "scroll-snap-stop", "scroll-margin-top", "scroll-margin-right", "scroll-margin-bottom", "scroll-margin-left", "scroll-padding-top", "scroll-padding-right", "scroll-padding-bottom", "scroll-padding-left",
-        "content-visibility",
+        "content-visibility", "contain-intrinsic-width", "contain-intrinsic-height",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
