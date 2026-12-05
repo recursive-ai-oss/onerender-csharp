@@ -61,7 +61,31 @@ internal sealed partial class Fragmenter
     /// row into columns. The tree is not changed until <see cref="Apply"/>.
     /// </summary>
     /// <returns>The container's content height when its own height is <c>auto</c>.</returns>
-    internal double Plan(FragmentTree tree, in PlanInput inp, CancellationToken ct)
+    internal double Plan(FragmentTree tree, in PlanInput input, CancellationToken ct)
+    {
+        PlanInput inp = input;
+        int planMark = _planN, rowMark = _rowN, spanMark = _spanN, pMark = _pN;
+        _ufN = 0;
+        _ufBN = 0;
+        while (true)
+        {
+            _flexCollect = true;
+            double outH = PlanOnce(tree, in inp, ct);
+            _flexCollect = false;
+            if (!TryUnfold(tree, ref inp, ct))
+            {
+                return outH;
+            }
+
+            // A flex container the plan cuts through was unfolded, so the strip changed: plan it again.
+            _planN = planMark;
+            _rowN = rowMark;
+            _spanN = spanMark;
+            _pN = pMark;
+        }
+    }
+
+    private double PlanOnce(FragmentTree tree, in PlanInput inp, CancellationToken ct)
     {
         _maxCols = inp.Columns > 0 ? inp.Columns : int.MaxValue;
         Collect(tree, inp.Frag, inp.ContentTop, FragmentationKind.Column, true, ct);

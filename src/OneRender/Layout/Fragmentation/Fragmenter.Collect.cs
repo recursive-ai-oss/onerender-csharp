@@ -125,7 +125,10 @@ internal sealed partial class Fragmenter
     /// <param name="kind">Which break values force and discourage breaks.</param>
     /// <param name="spanners">Whether top-level <c>column-span: all</c> children end a row.</param>
     /// <param name="ct">Checked every few hundred fragments.</param>
-    internal void Collect(FragmentTree tree, int root, double contentTop, FragmentationKind kind, bool spanners, CancellationToken ct)
+    internal void Collect(FragmentTree tree, int root, double contentTop, FragmentationKind kind, bool spanners, CancellationToken ct) =>
+        CollectCore(tree, root, contentTop, kind, spanners, default, false, ct);
+
+    private void CollectCore(FragmentTree tree, int root, double contentTop, FragmentationKind kind, bool spanners, ReadOnlySpan<int> only, bool sub, CancellationToken ct)
     {
         _t = tree;
         _boxes = tree.Boxes;
@@ -140,7 +143,23 @@ internal sealed partial class Fragmenter
         ResetRow(0);
         _wsp = 0;
         _foN = 0;
+        _flexN = sub ? _flexN : 0;
         PushWalk(root, -contentTop, true, default, tree.FirstChildOf(root));
+        if (only.Length > 0)
+        {
+            // Only these children of the root are the flow (the items of one flex line of a column container).
+            if (_fo.Length < only.Length)
+            {
+                Array.Resize(ref _fo, only.Length * 2);
+            }
+
+            only.CopyTo(_fo);
+            _foN = only.Length;
+            _walk[0].OrderPos = 0;
+            _walk[0].OrderEnd = only.Length;
+            _walk[0].Next = only[0];
+        }
+
         while (_wsp > 0)
         {
             int top = _wsp - 1;
@@ -169,7 +188,10 @@ internal sealed partial class Fragmenter
             Visit(top, c);
         }
 
-        ComputeOofExtent(root, -contentTop);
+        if (!sub)
+        {
+            ComputeOofExtent(root, -contentTop);
+        }
     }
 
     // §4.1 class C: the room between the last child and the end of the box's content (a fixed height, bottom padding) has no content
@@ -578,6 +600,17 @@ internal sealed partial class Fragmenter
             return;
         }
 
+        if (box.Context == FormattingContext.Flex && cBot - cTop > Eps)
+        {
+            if (FlexUnfolded(c, out int ufIndex))
+            {
+                AddUnfoldedBreaks(wi, ufIndex, cTop, cBot);
+                return;
+            }
+
+            NoteFlex(c, cTop, cBot);
+        }
+
         bool flow = false;
         for (int g = _t.FirstChildOf(c); g >= 0; g = _t.NextSiblingOf(g))
         {
@@ -694,6 +727,12 @@ internal sealed partial class Fragmenter
                 break;
             }
 
+            if (rowCells && box.Context == FormattingContext.Flex && FlexEdgeBits(x, first, out BreakBits edge))
+            {
+                bits |= edge;
+                break;
+            }
+
             int next = -1;
             for (int g = _t.FirstChildOf(x); g >= 0; g = _t.NextSiblingOf(g))
             {
@@ -755,7 +794,8 @@ internal sealed partial class Fragmenter
                 m = 0;
             }
 
-            ys = cTop - Math.Clamp(m, 0, Math.Max(0, ys - ye));
+            // A negative margin after the break is kept too: the next fragmentainer starts at the margin edge, so the border box starts above it.
+            ys = m < 0 ? cTop - m : cTop - Math.Clamp(m, 0, Math.Max(0, ys - ye));
         }
         else if ((bits & AvoidMask) != 0 || w.AvoidUp || w.RowUp || (_kind == FragmentationKind.Page && _boxes.Make(_t.BoxOf(w.PrevFrag)).Context == FormattingContext.TableHeaderGroup))
         {
