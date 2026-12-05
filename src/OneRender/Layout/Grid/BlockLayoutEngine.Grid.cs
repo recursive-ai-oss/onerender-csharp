@@ -827,7 +827,7 @@ public sealed partial class BlockLayoutEngine
             pl.ColEnd = iv.GridColumnEnd;
             pl.RowStart = iv.GridRowStart;
             pl.RowEnd = iv.GridRowEnd;
-            if (ib.Kind == BoxKind.Container && ib.Context == FormattingContext.Grid && SubgridDepth(L, k) < MaxSubgridDepth)
+            if (ib.Kind == BoxKind.Container && ib.Context == FormattingContext.Grid && SubgridDepth(L, k) < MaxSubgridDepth && !IndependentContext(in iv))
             {
                 // Grid 2 §9: a subgrid with an automatic span spans as many tracks as its line-name list names, at least one.
                 if (iv.GridTemplateColumns.IsSubgrid)
@@ -889,6 +889,10 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    // Grid 2 §9: a grid item that establishes an independent formatting context (layout or paint containment; size containment does not) cannot
+    // share its parent's tracks, so its `subgrid` computes to `none`.
+    private static bool IndependentContext(in ComputedValues v) => v.HasLayoutOrPaintContainment;
+
     private static void AutoSubgridSpan(ref GridLine start, ref GridLine end, GridTrackList list)
     {
         if (start.Kind == GridLineKind.Span || end.Kind == GridLineKind.Span || (start.Kind != GridLineKind.Auto && end.Kind != GridLineKind.Auto))
@@ -928,12 +932,12 @@ public sealed partial class BlockLayoutEngine
         {
             int ii = first + i;
             Box ib = _boxes.Make(L.Item[ii].Box);
-            if (ib.Kind != BoxKind.Container || ib.Context != FormattingContext.Grid || SubgridDepth(L, k) >= MaxSubgridDepth)
+            ref readonly ComputedValues iv = ref ib.Values;
+            if (ib.Kind != BoxKind.Container || ib.Context != FormattingContext.Grid || SubgridDepth(L, k) >= MaxSubgridDepth || IndependentContext(in iv))
             {
                 continue;
             }
 
-            ref readonly ComputedValues iv = ref ib.Values;
             bool s0 = iv.GridTemplateColumns.IsSubgrid, s1 = iv.GridTemplateRows.IsSubgrid;
             if (!s0 && !s1)
             {
