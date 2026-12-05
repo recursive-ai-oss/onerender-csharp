@@ -127,4 +127,21 @@ public class ScrollSnapVisibleAreaTests
         page.ScrollTo(s, new ScrollToOptions { Left = 10, Top = 0 });
         Assert.Equal(expected, page.Layout.ScrollLeft(s));
     }
+
+    // CSS Scroll Snap 1 section 5.2.2: while a larger area covers the snapport, the box rests wherever it is scrolled.
+    [Fact]
+    public void AnAreaLargerThanTheSnapportLetsTheBoxRestWhereItCoversIt()
+    {
+        InteractivePage page = OpenHtml("<!DOCTYPE html><html><head><style>body{margin:0}div{position:absolute;width:100%}#scroller{left:10px;height:200px;width:100px;overflow-y:scroll;overflow-x:hidden;scroll-snap-type:y mandatory}"
+            + ".snap{scroll-snap-align:start}</style></head><body><div id=scroller><div style='height:2000px'></div>"
+            + "<div class=snap style='top:0;height:40px'></div><div class=snap style='top:40px;height:40px'></div><div class=snap style='top:80px;height:1000px'></div>"
+            + "<div class=snap style='top:1080px;height:40px'></div></div></body></html>", out MutableDocument doc);
+        MutableNode s = Find(doc.Root, "scroller");
+        page.ScrollBy(s, new ScrollToOptions { Top = 10 });
+        Assert.Equal(40, page.Layout.ScrollTop(s));
+        page.ScrollBy(s, new ScrollToOptions { Top = 10 });
+        Assert.Equal(80, page.Layout.ScrollTop(s));
+        page.ScrollBy(s, new ScrollToOptions { Top = 100 });
+        Assert.Equal(180, page.Layout.ScrollTop(s));
+    }
 }

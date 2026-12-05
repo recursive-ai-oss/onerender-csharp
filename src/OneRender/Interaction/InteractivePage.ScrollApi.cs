@@ -401,7 +401,23 @@ public sealed partial class InteractivePage
                             Array.Resize(ref _snapAreas, _snapAreaCount * 2);
                         }
 
-                        _snapAreas[_snapAreaCount++] = new SnapArea { X = cx, Y = cy, Box = a };
+                        ref SnapArea sa = ref _snapAreas[_snapAreaCount++];
+                        sa = new SnapArea { X = cx, Y = cy, Box = a, AlignX = alignX, AlignY = alignY };
+                        double extX = Math.Max(0, portW - pl - pr), extY = Math.Max(0, portH - pt - pb);
+                        if (alignX && (a.Width + av.ScrollMarginLeft + av.ScrollMarginRight) > extX)
+                        {
+                            sa.CoverLoX = range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, range.MinX, ScrollSnapAlignKind.Start));
+                            sa.CoverHiX = range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, range.MinX, ScrollSnapAlignKind.End));
+                            sa.CoverX = true;
+                        }
+
+                        if (alignY && (a.Height + av.ScrollMarginTop + av.ScrollMarginBottom) > extY)
+                        {
+                            sa.CoverLoY = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, range.MinY, ScrollSnapAlignKind.Start));
+                            sa.CoverHiY = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, range.MinY, ScrollSnapAlignKind.End));
+                            sa.CoverY = true;
+                        }
+
                         if (alignX)
                         {
                             // §6.1 (directional snapping): a scroll with an intended direction only snaps to positions ahead of where it started.
@@ -459,6 +475,20 @@ public sealed partial class InteractivePage
 
                 i = tree.ParentOf(i);
             }
+        }
+
+        // CSS Scroll Snap 1 §5.2.2: where an area larger than the snapport covers it, every scroll position that keeps it covering is a snap
+        // position, provided the snap positions on either side of it are further apart than the snapport.
+        if (snapX && CoveringPosition(x, true, portW - pl - pr))
+        {
+            bestX = x;
+            distX = 0;
+        }
+
+        if (snapY && CoveringPosition(y, false, portH - pt - pb))
+        {
+            bestY = y;
+            distY = 0;
         }
 
         // Both axes snap independently, but when the nearest position of each axis leaves every area outside the snapport the pair is not a snap
@@ -545,11 +575,50 @@ public sealed partial class InteractivePage
         return any;
     }
 
+    private bool CoveringPosition(double pos, bool horizontal, double extent)
+    {
+        double prev = double.NegativeInfinity, next = double.PositiveInfinity;
+        bool covered = false;
+        for (int k = 0; k < _snapAreaCount; k++)
+        {
+            ref SnapArea a = ref _snapAreas[k];
+            if (horizontal ? !a.AlignX : !a.AlignY)
+            {
+                continue;
+            }
+
+            double c = horizontal ? a.X : a.Y;
+            if (c <= pos + 0.01)
+            {
+                prev = Math.Max(prev, c);
+            }
+            else
+            {
+                next = Math.Min(next, c);
+            }
+
+            if (horizontal ? (a.CoverX && pos >= a.CoverLoX - 0.01 && pos <= a.CoverHiX + 0.01) : (a.CoverY && pos >= a.CoverLoY - 0.01 && pos <= a.CoverHiY + 0.01))
+            {
+                covered = true;
+            }
+        }
+
+        return covered && next - prev > extent;
+    }
+
     private struct SnapArea
     {
         public double X;
         public double Y;
         public Rect Box;
+        public bool AlignX;
+        public bool AlignY;
+        public bool CoverX;
+        public bool CoverY;
+        public double CoverLoX;
+        public double CoverHiX;
+        public double CoverLoY;
+        public double CoverHiY;
     }
 
     private SnapArea[] _snapAreas = new SnapArea[16];
