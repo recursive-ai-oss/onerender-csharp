@@ -259,12 +259,16 @@ internal enum PropertyId : ushort
     TextEmphasisStyle,
     TextEmphasisColor,
     TextEmphasisPosition,
+    BlockStepSize,
+    BlockStepInsert,
+    BlockStepAlign,
+    BlockStepRound,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.TextEmphasisPosition + 1;
+    public const int Count = (int)PropertyId.BlockStepRound + 1;
 
     private static readonly string[] Names =
     [
@@ -301,6 +305,7 @@ internal static class Properties
         "quotes", "font-synthesis-weight", "font-synthesis-style", "font-kerning",
         "text-decoration-inset", "word-space-transform", "baseline-shift", "reading-flow", "reading-order", "frame-sizing",
         "text-emphasis-style", "text-emphasis-color", "text-emphasis-position",
+        "block-step-size", "block-step-insert", "block-step-align", "block-step-round",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
