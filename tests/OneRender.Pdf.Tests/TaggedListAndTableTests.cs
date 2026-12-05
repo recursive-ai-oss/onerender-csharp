@@ -46,12 +46,12 @@ public class TaggedListAndTableTests
     }
 
     [Fact]
-    public void ASymbolMarkerIsALabel()
+    public void EveryListMarkerIsALabel()
     {
-        byte[] pdf = HtmlPdf.ToPdf("<ul><li>bullet</li></ul><ul style=\"list-style:square\"><li>sq</li></ul>");
+        byte[] pdf = HtmlPdf.ToPdf("<ul><li>bullet</li></ul><ol><li>numbered</li><li>second</li></ol><ul style=\"list-style:square\"><li>sq</li></ul>");
         using PdfDocument doc = PdfDocument.Open(pdf);
         List<string> types = Elements(pdf, doc).Select(d => d.GetName("S")!).Where(s => s is "LI" or "Lbl").ToList();
-        Assert.Equal(["LI", "Lbl", "LI", "Lbl"], types);
+        Assert.Equal("LI Lbl LI Lbl LI Lbl LI Lbl", string.Join(" ", types));
     }
 
     [Fact]

@@ -98,7 +98,7 @@ public sealed partial class Painter
             }
 
             // keys[0] is the innermost; the outermost is keys[n - 1].
-            while (keep < n && keep < want && keys[n - 1 - keep] == TagKey(_wantBox[keep], _wantVirtual[keep]))
+            while (keep < n && keep < want && keys[n - 1 - keep] == TagKey(_wantBox[keep], _wantVirtual[keep], (TagRole)_wantRole[keep]))
             {
                 keep++;
             }
@@ -149,7 +149,10 @@ public sealed partial class Painter
 
     private const int PartAnchor = 0x7F10;
 
-    private static ulong TagKey(int box, bool virtualBody) => ((ulong)(uint)box << 16) | (ushort)(PartTag + (virtualBody ? 1 : 0));
+    private static ulong TagKey(int box, bool virtualBody, TagRole role) => ((ulong)(uint)box << 16) | PartOf(virtualBody, role);
+
+    // A synthetic element of a box (the list body, or a list item's label) has a part of its own, so the item's two synthetic children never share a key.
+    private static ushort PartOf(bool virtualBody, TagRole role) => (ushort)(PartTag + (virtualBody ? (role == TagRole.ListLabel ? 2 : 1) : 0));
 
     private void OpenTag(int k)
     {
@@ -161,7 +164,7 @@ public sealed partial class Painter
         }
 
         var role = (TagRole)_wantRole[k];
-        ushort part = (ushort)(PartTag + (_wantVirtual[k] ? 1 : 0));
+        ushort part = PartOf(_wantVirtual[k], role);
         ItemId id = ItemId.Of((uint)box, part, (ushort)seq);
         string? alt = null, link = null, lang = null;
         int colSpan = 1, rowSpan = 1;
@@ -286,6 +289,21 @@ public sealed partial class Painter
                 continue;
             }
 
+            if (role == TagRole.ListLabel && n > 0 && (TagRole)_wantRole[n - 1] == TagRole.ListLabel)
+            {
+                continue; // the label's own text box inside the label
+            }
+
+            if (role == TagRole.ListLabel && n > 0 && (TagRole)_wantRole[n - 1] == TagRole.ListItem)
+            {
+                // The label is one element of its item however many boxes the marker's text is laid out in.
+                _wantBox[n] = _wantBox[n - 1];
+                _wantRole[n] = (byte)TagRole.ListLabel;
+                _wantVirtual[n] = true;
+                n++;
+                continue;
+            }
+
             _wantBox[n] = b;
             _wantRole[n] = (byte)role.Value;
             _wantVirtual[n] = false;
@@ -293,7 +311,7 @@ public sealed partial class Painter
             if (role == TagRole.ListItem && n < MaxTagDepth)
             {
                 // A list item's content is its body; the marker is its label (ISO 32000-2 14.8.4.3, Table 355).
-                bool markerNext = i > 0 && _boxes.Make(_walk[i - 1]).Kind == BoxKind.Marker;
+                bool markerNext = i > 0 && IsMarkerBox(_boxes.Make(_walk[i - 1]));
                 if (!markerNext && i > 0)
                 {
                     _wantBox[n] = b;
@@ -320,10 +338,14 @@ public sealed partial class Painter
         return cached == RoleNone ? null : (TagRole)(cached - 1);
     }
 
+    // A symbol marker is a box of its own kind; a marker with text (an ordered item's "1." or a ::marker with content) is an inline box built
+    // from the ::marker pseudo-element's styled node. Both are the item's label.
+    private static bool IsMarkerBox(Box box) => box.Kind == BoxKind.Marker || (!box.Node.IsNull && box.Node.Kind == StyledNodeKind.Marker);
+
     private TagRole? ComputeRole(int boxIndex)
     {
         Box box = _boxes.Make(boxIndex);
-        if (box.Kind == BoxKind.Marker)
+        if (IsMarkerBox(box))
         {
             return TagRole.ListLabel;
         }
