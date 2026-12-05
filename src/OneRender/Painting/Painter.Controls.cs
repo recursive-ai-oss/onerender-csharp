@@ -246,7 +246,7 @@ public sealed partial class Painter
                 {
                     RectF pr = r;
                     bool turned = PushBarAxis(f, in v, ref pr);
-                    if (v.Appearance == AppearanceKind.None)
+                    if (!v.NativeWidget)
                     {
                         PaintPlainBar(f, in v, pr);
                     }
@@ -263,7 +263,7 @@ public sealed partial class Painter
                 {
                     RectF mr = r;
                     bool turned = PushBarAxis(f, in v, ref mr);
-                    if (v.Appearance == AppearanceKind.None)
+                    if (!v.NativeWidget)
                     {
                         PaintPlainBar(f, in v, mr);
                     }
