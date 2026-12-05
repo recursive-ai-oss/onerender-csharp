@@ -134,4 +134,25 @@ public sealed class RangeKeyboardTests
 
         Assert.Equal(afterClick + 5, p.GetRangeValue(r));
     }
+
+    // Chrome 156-style arrow directions, probed in headless Chrome: ltr (+ right, + up), rtl (- right, + up), vertical (+ right, - up),
+    // vertical rtl (+ right, + up). The expected values are the results of Right, Left, Up, Down from 30.
+    [Theory]
+    [InlineData("", 31, 29, 31, 29)]
+    [InlineData("direction:rtl", 29, 31, 31, 29)]
+    [InlineData("writing-mode:vertical-lr", 31, 29, 29, 31)]
+    [InlineData("writing-mode:vertical-rl", 31, 29, 29, 31)]
+    [InlineData("writing-mode:vertical-lr;direction:rtl", 31, 29, 31, 29)]
+    public void ArrowsFollowDirectionAndWritingMode(string style, double right, double left, double up, double down)
+    {
+        InteractivePage p = Ix.Page("<input id=r type=range min=0 max=100 value=30 style='" + style + "'>");
+        Node r = Ix.Id(p, "r");
+        p.Focus(r);
+        foreach ((string key, double want) in new[] { ("ArrowRight", right), ("ArrowLeft", left), ("ArrowUp", up), ("ArrowDown", down) })
+        {
+            p.SetRangeValue(r, 30);
+            p.HandleKey(Ix.Key(key));
+            Assert.Equal(want, p.GetRangeValue(r));
+        }
+    }
 }

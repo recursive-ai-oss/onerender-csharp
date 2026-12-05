@@ -962,7 +962,7 @@ public sealed partial class InteractivePage
         }
     }
 
-    // Arrow keys move by one step, Page Up and Page Down by a tenth of the range, Home and End to the ends.
+    // Arrow keys move by one step (direction as below), Page Up and Page Down by a tenth of the range, Home and End to the ends.
     private bool TryRangeKey(string key, CancellationToken ct, out InputOutcome outcome)
     {
         outcome = InputOutcome.None;
@@ -975,12 +975,31 @@ public sealed partial class InteractivePage
         FormValues.RangeSpec spec = RangeOf(input);
         double step = spec.Step > 0 ? spec.Step : Math.Max((spec.Max - spec.Min) / 100, 1e-9);
         double cur = GetRangeValue(input), next;
+        // The arrows follow the slider's direction as Chrome's do (probed): in a horizontal slider right-to-left flips Left and Right and leaves
+        // Up and Down alone; in a vertical writing mode the slider runs top to bottom, so Right and Down increase and Up decreases, and
+        // right-to-left reverses only Up and Down.
+        bool rtl = false, vertical = false;
+        StyledNode sn = _page.Styled.FindBySource(input.Index);
+        if (!sn.IsNull)
+        {
+            rtl = sn.Values.Direction == DirectionKind.Rtl;
+            vertical = sn.Values.WritingMode != WritingModeKind.HorizontalTb;
+        }
+
+        int sign = key switch
+        {
+            "ArrowRight" => vertical || !rtl ? 1 : -1,
+            "ArrowLeft" => vertical || !rtl ? -1 : 1,
+            "ArrowUp" => vertical && !rtl ? -1 : 1,
+            "ArrowDown" => vertical && !rtl ? 1 : -1,
+            _ => 0,
+        };
         switch (key)
         {
             case "ArrowRight":
-            case "ArrowUp": next = cur + step; break;
             case "ArrowLeft":
-            case "ArrowDown": next = cur - step; break;
+            case "ArrowUp":
+            case "ArrowDown": next = cur + (sign * step); break;
             case "PageUp": next = cur + Math.Max(step, (spec.Max - spec.Min) / 10); break;
             case "PageDown": next = cur - Math.Max(step, (spec.Max - spec.Min) / 10); break;
             case "Home": next = spec.Min; break;
