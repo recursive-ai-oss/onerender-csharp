@@ -207,12 +207,24 @@ internal enum PropertyId : byte
     OffsetPosition,
     OffsetAnchor,
     OffsetRotate,
+    ScrollBehavior,
+    ScrollSnapType,
+    ScrollSnapAlign,
+    ScrollSnapStop,
+    ScrollMarginTop,
+    ScrollMarginRight,
+    ScrollMarginBottom,
+    ScrollMarginLeft,
+    ScrollPaddingTop,
+    ScrollPaddingRight,
+    ScrollPaddingBottom,
+    ScrollPaddingLeft,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.OffsetRotate + 1;
+    public const int Count = (int)PropertyId.ScrollPaddingLeft + 1;
 
     private static readonly string[] Names =
     [
@@ -243,6 +255,7 @@ internal static class Properties
         "transition-property", "transition-duration", "transition-timing-function", "transition-delay", "transition-behavior",
         "animation-name", "animation-duration", "animation-timing-function", "animation-delay", "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state",
         "appearance", "accent-color", "caret-color", "contain", "--host-scope", "color-scheme", "cursor", "scrollbar-width", "scrollbar-color", "scrollbar-gutter", "text-overflow", "font-variation-settings", "font-optical-sizing", "offset-path", "offset-distance", "offset-position", "offset-anchor", "offset-rotate",
+        "scroll-behavior", "scroll-snap-type", "scroll-snap-align", "scroll-snap-stop", "scroll-margin-top", "scroll-margin-right", "scroll-margin-bottom", "scroll-margin-left", "scroll-padding-top", "scroll-padding-right", "scroll-padding-bottom", "scroll-padding-left",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();

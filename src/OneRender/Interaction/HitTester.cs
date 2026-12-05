@@ -1175,6 +1175,9 @@ public sealed class HitTester
 
     internal bool IsScrollContainer(int fragment) => (_flags[fragment] & FlagScroller) != 0;
 
+    /// <summary>Whether the fragment's box clips its content (an <c>overflow</c> other than visible, not propagated to the viewport).</summary>
+    internal bool ClipsContent(int fragment) => (_flags[fragment] & FlagClips) != 0;
+
     internal ScrollRange RangeOf(int fragment) => _range[fragment];
 
     internal ScrollRange ViewportRange => _vpRange;
