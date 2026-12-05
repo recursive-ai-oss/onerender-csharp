@@ -212,7 +212,10 @@ internal static class FocusRules
 
     private static readonly string[] NonTextInputTypes = ["button", "submit", "reset", "checkbox", "radio", "image", "hidden", "file", "color", "range"];
 
-    /// <summary>Whether the element is being rendered: it has a box, is not <c>display: none</c>, and is visible.</summary>
+    /// <summary>
+    /// Whether the element can take part in focus: it is not <c>display: none</c> and is visible. A <c>display: contents</c> element has no box
+    /// of its own and is still focusable (CSS Display 3 section 2.5: box generation does not change the element's semantics).
+    /// </summary>
     public static bool IsRendered(Node n, StyledTree styled)
     {
         StyledNode s = styled.FindBySource(n.Index);
@@ -222,7 +225,7 @@ internal static class FocusRules
         }
 
         ref readonly ComputedValues v = ref s.Values;
-        return !v.Display.IsNone && !v.Display.IsContents && v.Visibility == VisibilityKind.Visible;
+        return !v.Display.IsNone && v.Visibility == VisibilityKind.Visible;
     }
 
     /// <summary>The element can be focused by a script or a click: HTML §6.6.3's focusable areas that are rendered and not inert.</summary>

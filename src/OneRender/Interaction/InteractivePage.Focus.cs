@@ -1,3 +1,4 @@
+using OneRender.Layout;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
@@ -236,6 +237,7 @@ public sealed partial class InteractivePage
         // first in ascending order, then the rest in tree order. OneHtml builds the order; the page says what is focusable in rendering.
         // (An edited parsed page keeps its edits in a second snapshot with the same node numbering; the order reads that one.)
         H.ShadowDom.SequentialFocusOrder(Snapshot.Root, _tabScratch, _isFocusableFn ??= IsFocusableNode);
+        ApplyReadingFlow(_tabScratch);
         int count = _tabScratch.Count;
         if (_order.Length < count)
         {
@@ -263,6 +265,26 @@ public sealed partial class InteractivePage
         }
 
         _positiveCount = positive;
+    }
+
+    // CSS Display 4 section 5: the children of a reading flow container are visited in the order reading-flow and reading-order ask for.
+    // Pages without such a container keep the order HTML gives, at no cost.
+    private void ApplyReadingFlow(List<Node> order)
+    {
+        if (order.Count < 2 || !ReadingFlowOrder.AnyContainer(_page.Styled))
+        {
+            return;
+        }
+
+        var flow = new ReadingFlowOrder(_page.Styled, ReadingRectOf);
+        flow.Build(Snapshot.Root);
+        flow.Reorder(order, static n => FocusRules.TryGetTabIndex(n, out int t) ? t : 0);
+    }
+
+    private Rect? ReadingRectOf(StyledNode styled)
+    {
+        Span<Rect> one = stackalloc Rect[1];
+        return _queries.GetClientRects(styled, one) > 0 ? one[0] : null;
     }
 
     // HTML "radio button group" and sequential focus navigation: a radio button group is one tab stop. When one of its buttons is checked
