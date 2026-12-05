@@ -392,7 +392,7 @@ public sealed partial class InteractivePage
         {
             _page = _page.Rebuild(CurrentView(), ct, _motionNow);
             _hits = NewHitTester(_page);
-            _queries = new LayoutQueries(_page, _hits);
+            _queries = new LayoutQueries(_page, _hits, this);
         }
         else
         {
@@ -924,7 +924,7 @@ public sealed partial class InteractivePage
         _motionNow = Math.Max(_motionNow, _lastTime);
         _page = _page.Rebuild(CurrentView(), ct, _motionNow);
         _hits = NewHitTester(_page);
-        _queries = new LayoutQueries(_page, _hits);
+        _queries = new LayoutQueries(_page, _hits, this);
         _generation++;
         return InputOutcome.Relaid;
     }

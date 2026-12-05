@@ -709,6 +709,21 @@ public partial struct ComputedValues
     /// <summary><c>transform-box</c>.</summary>
     internal TransformBoxKind TransformBox { get; set; }
 
+    /// <summary><c>offset-path</c> (CSS Motion Path 1 §2.1).</summary>
+    internal OffsetPathSpec OffsetPath { get; set; }
+
+    /// <summary><c>offset-distance</c>: a length or a percentage of the path length (§2.2).</summary>
+    internal Length OffsetDistance { get; set; }
+
+    /// <summary><c>offset-rotate</c> (§2.5).</summary>
+    internal OffsetRotateSpec OffsetRotate { get; set; }
+
+    /// <summary><c>offset-position</c> (§2.3).</summary>
+    internal OffsetPositionSpec OffsetPosition { get; set; }
+
+    /// <summary><c>offset-anchor</c> (§2.4).</summary>
+    internal OffsetAnchorSpec OffsetAnchor { get; set; }
+
     /// <summary><c>perspective</c> in px; 0 for <c>none</c>.</summary>
     internal double Perspective { get; set; }
 

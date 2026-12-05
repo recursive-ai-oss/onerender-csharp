@@ -258,26 +258,13 @@ public class RangePartTests
         InteractivePage p = Page(StateBody + "<div id=d class=hv style='height:20px;width:50px'>x</div>", css);
         Layout.Rect a = p.Layout.GetBoundingClientRect(Ix.Id(p, "a")), c = p.Layout.GetBoundingClientRect(Ix.Id(p, "c"));
         double ax = a.X + 20, ay = a.Y + 2, cx = c.X + 20, cy = c.Y + 2;
-        long Round(int count, ref double t)
-        {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < count; i++)
-            {
-                p.HandlePointer(Ix.Move(ax, ay, t += 1));
-                p.HandlePointer(Ix.Move(cx, cy, t += 1));
-                p.HandlePointer(Ix.Move(350, 280, t += 1));
-            }
-
-            return GC.GetAllocatedBytesForCurrentThread() - before;
-        }
-
         double time = 0;
-        Round(300, ref time);
-        long best = long.MaxValue;
-        for (int pass = 0; pass < 3 && best != 0; pass++)
+        long best = TestSupport.Allocation.MeasureLeast(() =>
         {
-            best = Math.Min(best, Round(100, ref time));
-        }
+            p.HandlePointer(Ix.Move(ax, ay, time += 1));
+            p.HandlePointer(Ix.Move(cx, cy, time += 1));
+            p.HandlePointer(Ix.Move(350, 280, time += 1));
+        }, warmup: 300, iterations: 100);
 
         where = "bytes per 300 hover changes: " + best;
         return best;

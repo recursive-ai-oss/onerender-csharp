@@ -1,0 +1,1 @@
+a<div id=t></div>#t{width:20px;height:10px;background:#0a0;offset-path:circle(30px at 10px 10px) padding-box;offset-distance:75%;offset-anchor:right bottom;animation:k 1s}@keyframes k{to{offset-path:circle(10px at 0 0) padding-box;offset-distance:5px}}

@@ -290,7 +290,15 @@ public sealed partial class HtmlFrontEnd
     // Inline svg is replaced content: the subtree is serialized for the SVG renderer, and its size comes from width, height and viewBox.
     private void AddSvg(StyleSource styles, Node element, int idx)
     {
-        string? markup = SvgSerializer.Serialize(element, _svgText, styles, _tree.Styles[_tree.StyleOf(idx)].Color, _tree.Styles[_tree.StyleOf(idx)].DarkScheme);
+        SvgSerializer.ReadSize(element, out double w, out double h, out double ratio);
+        Func<Node, ComputedStyle, string?>? motion = null;
+        if (!styles.IsNull)
+        {
+            double vw = double.IsNaN(w) ? 300 : w, vh = double.IsNaN(h) ? 150 : h;
+            motion = (node, cs) => OffsetTransformOf(node, cs, _tree.StyleOf(idx), vw, vh);
+        }
+
+        string? markup = SvgSerializer.Serialize(element, _svgText, styles, _tree.Styles[_tree.StyleOf(idx)].Color, _tree.Styles[_tree.StyleOf(idx)].DarkScheme, motion);
         if (markup is null)
         {
             _tree.Diagnostics.Add(DiagnosticKind.LimitExceeded, "inline svg: more than " + SvgSerializer.MaxNodes + " nodes or " + SvgSerializer.MaxChars + " characters; it is not drawn");
@@ -299,7 +307,7 @@ public sealed partial class HtmlFrontEnd
         _tree.SetReplacedSource(idx, markup);
         SvgClipDefs.Collect(element, _tree.ClipPaths, _svgText);
         SvgFilterDefs.Collect(element, _tree.FilterDefs, _svgText, styles, _tree.Styles[_tree.StyleOf(idx)].Color, _tree.Styles[_tree.StyleOf(idx)].DarkScheme);
-        SvgSerializer.ReadSize(element, out double w, out double h, out double ratio);
+        SvgOffsetShapes.Collect(element, _tree.OffsetShapes, _svgText);
         _tree.SetNatural(idx, w, h);
         _tree.SetNaturalRatio(idx, ratio);
     }

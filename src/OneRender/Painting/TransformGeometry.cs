@@ -12,13 +12,28 @@ internal static class TransformGeometry
 {
     /// <summary>
     /// Transforms 1 §13 and Transforms 2 §9: <c>translate</c>, <c>rotate</c>, <c>scale</c>, then <c>transform</c>, around <c>transform-origin</c>.
+    /// An element with an offset path gets no offset transform here; see the overload that takes its containing block.
     /// </summary>
     /// <param name="v">The box's computed values.</param>
     /// <param name="border">The border box (x, y, width, height) in the containing space.</param>
     /// <param name="content">The content box in the same space, used for <c>transform-box: content-box</c>.</param>
     /// <param name="m">The matrix, identity when <see cref="ComputedValues.HasTransform"/> is false.</param>
     /// <returns>True when the box has a transform.</returns>
-    public static bool Compute(in ComputedValues v, in RectF border, in RectF content, out Matrix4x4 m)
+    public static bool Compute(in ComputedValues v, in RectF border, in RectF content, out Matrix4x4 m) =>
+        Compute(in v, in border, in content, default, null, out m);
+
+    /// <summary>
+    /// The matrix of the transform properties with the offset transform of Motion Path 1 §2.7 layered between the individual properties
+    /// and <c>transform</c> (Transforms 2 §6: translate, rotate, scale, offset, transform), around <c>transform-origin</c>.
+    /// </summary>
+    /// <param name="v">The box's computed values.</param>
+    /// <param name="border">The border box in the containing space.</param>
+    /// <param name="content">The content box in the same space.</param>
+    /// <param name="motion">The boxes of the containing block's element, for the offset path; an invalid context leaves the offset out.</param>
+    /// <param name="scratch">Reusable storage for the offset path; may be null.</param>
+    /// <param name="m">The matrix, identity when the box has no transform.</param>
+    /// <returns>True when the box has a transform.</returns>
+    public static bool Compute(in ComputedValues v, in RectF border, in RectF content, in MotionContext motion, MotionScratch? scratch, out Matrix4x4 m)
     {
         m = Matrix4x4.Identity;
         if (!v.HasTransform)
@@ -28,11 +43,17 @@ internal static class TransformGeometry
 
         RectF r = v.TransformBox == TransformBoxKind.ContentBox ? content : border;
         double w = r.Width, h = r.Height;
-        Matrix4x4 acc = v.Transform.ToMatrix(w, h) * v.Scale.ToMatrix(w, h) * v.Rotate.ToMatrix(w, h) * v.Translate.ToMatrix(w, h);
-        float ox = (float)(r.X + v.TransformOrigin.X.Resolve(w));
-        float oy = (float)(r.Y + v.TransformOrigin.Y.Resolve(h));
+        double ox = (float)(r.X + v.TransformOrigin.X.Resolve(w));
+        double oy = (float)(r.Y + v.TransformOrigin.Y.Resolve(h));
         float oz = (float)v.TransformOriginZ;
-        m = Matrix4x4.CreateTranslation(-ox, -oy, -oz) * acc * Matrix4x4.CreateTranslation(ox, oy, oz);
+        Matrix4x4 acc = v.Transform.ToMatrix(w, h);
+        if (v.HasOffsetPath && OffsetMotion.TryCompute(in v, in border, in r, ox, oy, in motion, scratch, out Matrix4x4 offset))
+        {
+            acc = acc * offset;
+        }
+
+        acc = acc * v.Scale.ToMatrix(w, h) * v.Rotate.ToMatrix(w, h) * v.Translate.ToMatrix(w, h);
+        m = Matrix4x4.CreateTranslation((float)-ox, (float)-oy, -oz) * acc * Matrix4x4.CreateTranslation((float)ox, (float)oy, oz);
         return true;
     }
 
