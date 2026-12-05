@@ -460,6 +460,18 @@ internal sealed partial class Fragmenter
             int k = FindK(cTop, p.KStart, p.KEnd);
             int parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
             double colY = cTop - _pYs[_rFk + k] + _pT[_rFk + k];
+            if (PhysicalAbsolute(box, c, pi) && _rH >= 1 && _rH < 1e29)
+            {
+                // Multicol 1 section 7 / Break 3 section 5.1: a box positioned against the multicol container itself with an explicit
+                // offset sits where that offset says in the container, whichever way the columns were cut, so the column is the one
+                // that physically lies at that distance from the top of the row (the columns are all _rH high).
+                double rowStart = _pYs[_rFk];
+                int pk = (int)Math.Clamp(Math.Floor((cTop - rowStart + Eps) / _rH), 0, _rCount - 1);
+                k = Math.Clamp(pk, p.KStart, p.KEnd);
+                parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
+                colY = cTop - rowStart - (k * _rH);
+            }
+
             double newY = colY - _pcTop[parentPiece];
             var nr = new Rect(r.X + p.XShift, newY, r.Width, r.Height);
             _t.SetBorderBox(new Fragment(_t, c), nr);
@@ -638,6 +650,18 @@ internal sealed partial class Fragmenter
         }
 
         return _boxes.Make(_t.BoxOf(parent)).Context is FormattingContext.Flex or FormattingContext.Grid;
+    }
+
+    // An absolutely positioned box whose containing block is the container being fragmented (or lies outside it) and whose block offset
+    // is given by `top`, not by its static position.
+    private bool PhysicalAbsolute(Box box, int c, int pi)
+    {
+        if (_kind != FragmentationKind.Column || box.IsNull || !IsAbsolute(box) || box.Values.Position != PositionKind.Absolute || ParentIsFlexOrGrid(c) || SplitsHere(c, pi))
+        {
+            return false;
+        }
+
+        return box.Values.Top.Kind != LengthKind.Auto;
     }
 
     private bool UnderTransform(int pi)
