@@ -251,7 +251,8 @@ public sealed class LayoutQueries
         }
 
         bool isStatic = s.Values.Position == PositionKind.Static;
-        for (Node a = element.Parent; a.IsElement; a = a.Parent)
+        // CSSOM View offsetParent: the ancestor is found through the flat tree, so a box inside a shadow root sees its host and slots.
+        for (Node a = element.FlatParent; a.IsElement; a = a.FlatParent)
         {
             StyledNode sa = StyledOf(a);
             if ((!sa.IsNull && sa.Values.Position != PositionKind.Static) || FocusRules.IsHtml(a, "body")

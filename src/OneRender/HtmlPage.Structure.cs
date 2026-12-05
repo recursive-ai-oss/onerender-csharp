@@ -119,6 +119,12 @@ public sealed partial class HtmlPage
             return Fail("counters");
         }
 
+        // The flat tree is not patched in place: an edit under a host or slot changes which nodes its box tree holds.
+        if (_front.HasShadowContent)
+        {
+            return Fail("shadow content");
+        }
+
         StyledNode root = st.Root;
         if (root.IsNull || doc.DocumentElement.IsNull || st.SourceIndexOf(root.Index) != doc.DocumentElement.Index)
         {
