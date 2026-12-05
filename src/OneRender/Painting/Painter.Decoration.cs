@@ -290,6 +290,11 @@ public sealed partial class Painter
 
     private void PaintOuterShadows(int f, in ComputedValues v, in BoxGeometry g, PaintColor cur)
     {
+        if (IsColumnBox(f))
+        {
+            return; // CSS2 §17.3
+        }
+
         ShadowList shadows = v.BoxShadow;
         if (shadows.Count == 0)
         {
@@ -336,6 +341,11 @@ public sealed partial class Painter
 
     private void PaintInsetShadows(int f, in ComputedValues v, in BoxGeometry g, PaintColor cur)
     {
+        if (IsColumnBox(f))
+        {
+            return; // CSS2 §17.3
+        }
+
         ShadowList shadows = v.BoxShadow;
         for (int i = shadows.Count - 1; i >= 0; i--)
         {
@@ -385,7 +395,11 @@ public sealed partial class Painter
             PaintColor c = ToColor(v.BackgroundColor, cur);
             if (!cr.IsEmpty)
             {
-                if (crad.IsZero)
+                if (PaintTableLayerColor(f, in v, in crad, c))
+                {
+                    // painted cell by cell
+                }
+                else if (crad.IsZero)
                 {
                     _list.FillRect(Id(f, 0), cr, c);
                 }
@@ -426,6 +440,52 @@ public sealed partial class Painter
         {
             _list.PopGroup();
             _scopes--;
+        }
+    }
+
+    // CSS2 §17.5.1: with separate borders the background of a row or row group shows under its cells only; the spacing between the
+    // cells shows the table's own background. Returns false when the box is not such a layer.
+    private bool PaintTableLayerColor(int f, in ComputedValues v, in CornerRadii radii, PaintColor c)
+    {
+        FormattingContext ctx = _boxes.Make(_tree.BoxOf(f)).Context;
+        if (ctx is not (FormattingContext.TableRow or FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
+            || v.BorderCollapse != BorderCollapseKind.Separate || !radii.IsZero || !(v.BorderSpacingH > 0 || v.BorderSpacingV > 0))
+        {
+            return false;
+        }
+
+        int k = 0;
+        if (ctx == FormattingContext.TableRow)
+        {
+            FillCellColors(f, f, c, ref k);
+        }
+        else
+        {
+            for (int row = _tree.FirstChildOf(f); row >= 0; row = _tree.NextSiblingOf(row))
+            {
+                FillCellColors(f, row, c, ref k);
+            }
+        }
+
+        return true;
+    }
+
+    private void FillCellColors(int owner, int row, PaintColor c, ref int k)
+    {
+        for (int cell = _tree.FirstChildOf(row); cell >= 0; cell = _tree.NextSiblingOf(cell))
+        {
+            if (_boxes.Make(_tree.BoxOf(cell)).Context != FormattingContext.TableCell)
+            {
+                continue;
+            }
+
+            Rect b = _tree.BorderBoxOf(cell);
+            RectF r = SnapRect(_absX[cell], _absY[cell], b.Width, b.Height);
+            if (!r.IsEmpty)
+            {
+                _list.FillRect(k == 0 ? Id(owner, 0) : Id2(owner, 44, k), r, c);
+                k++;
+            }
         }
     }
 
@@ -1479,10 +1539,17 @@ public sealed partial class Painter
         }
     }
 
+    private bool IsColumnBox(int f) => _boxes.Make(_tree.BoxOf(f)).Context is FormattingContext.TableColumn or FormattingContext.TableColumnGroup;
+
     private void PaintOutline(int f)
     {
         Box box = _boxes.Make(_tree.BoxOf(f));
         ref readonly ComputedValues v = ref box.Values;
+        if (box.Context is FormattingContext.TableColumn or FormattingContext.TableColumnGroup)
+        {
+            return; // CSS2 §17.3: columns take only border, background, width and visibility
+        }
+
         if (v.Visibility != VisibilityKind.Visible || !(v.OutlineWidth > 0) || (v.OutlineStyle == BorderStyleKind.None && !v.OutlineAuto))
         {
             return;

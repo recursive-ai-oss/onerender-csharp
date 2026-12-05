@@ -109,9 +109,10 @@ internal sealed partial class InlineWorker
                         {
                             case WordBreakKind.KeepAll:
                                 // CSS Text 3 §5.2: no breaks between letters of CJK text, only at spaces and punctuation.
-                                if (_opp[p] == OppAllowed && IsCjk(a) && IsCjk(b))
+                                if (_opp[p] == OppAllowed && a != '\u3000' && IsCjk(a) && IsCjk(b) && IsLetterOrNumber(a) && IsLetterOrNumber(b))
                                 {
                                     _opp[p] = OppNone;
+                                    _soft[p] = 1; // CSS Text 3 section 5.2: restored when the line has no other break
                                 }
 
                                 break;
@@ -126,7 +127,7 @@ internal sealed partial class InlineWorker
                                 break;
                         }
 
-                        if (v.LineBreak == LineBreakKind.Anywhere && _opp[p] == OppNone && a != '\u200D' && b != '\u200D')
+                        if (v.LineBreak == LineBreakKind.Anywhere && _opp[p] == OppNone)
                         {
                             _opp[p] = OppAllowed;
                         }
@@ -169,10 +170,71 @@ internal sealed partial class InlineWorker
             }
         }
 
+        TailorLineBreaks();
+
         // No break at the very start of the paragraph; the end is always a break.
         _opp[0] = OppNone;
         _opp[n] = OppMandatory;
     }
+
+    // CSS Text 3 section 5.3 line-break: the strictness of Japanese line breaking. The segmenter gives the strict rules (small kana, the
+    // prolonged sound mark, iteration marks and the like stay with the character before them); an explicit normal allows a break before the
+    // small kana, the prolonged sound mark, the wave dash and the double hyphen, and loose also before iteration marks, centered
+    // punctuation, postfixes and hyphens, after prefixes, and between inseparable characters.
+    private void TailorLineBreaks()
+    {
+        for (int r = 0; r < _rawN; r++)
+        {
+            ref Elem e = ref _raw[r];
+            if (e.Kind != EK.Text || e.Leader)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues v = ref V(e.Box);
+            if (v.TextWrapMode != TextWrapModeKind.Wrap || v.LineBreak is LineBreakKind.Strict or LineBreakKind.Anywhere or LineBreakKind.Auto)
+            {
+                continue;
+            }
+
+            bool loose = v.LineBreak == LineBreakKind.Loose;
+            int end = e.Start + e.Len;
+            for (int p = Math.Max(1, e.Start); p < end; p++)
+            {
+                if (_opp[p] != OppNone || _gs[p] == 0)
+                {
+                    continue;
+                }
+
+                char a = _t[p - 1], b = _t[p];
+                if (a is ' ' or '\u200B' or '\u2060' or '\u00A0' || b is '\u200D' or '\u2060')
+                {
+                    continue;
+                }
+
+                bool allow = IsSmallKana(b) || b is '\u30FC' or '\uFF70' or '\u301C' or '\u30A0';
+                if (!allow && loose)
+                {
+                    allow = b is '\u3005' or '\u303B' or '\u309D' or '\u309E' or '\u30FD' or '\u30FE'
+                        || b is '\u30FB' or '\uFF1A' or '\uFF1B' or '\uFF65' or '\u203C' or '\u2047' or '\u2048' or '\u2049' or '\uFF01' or '\uFF1F'
+                        || b is '\u00B0' or '\u2030' or '\u2031' or '\u2032' or '\u2033' or '\u2103' or '\uFF05' or '\uFFE0' or '\u00A2'
+                        || a is '\u20AC' or '\u2116' or '\uFF04' or '\uFFE1' or '\uFFE5' or '\u00A3' or '\u00A5'
+                        || (a == b && a is '\u2025' or '\u2026')
+                        || (b is '\u2010' or '\u2013' && IsCjk(a) && IsLetterOrNumber(a));
+                }
+
+                if (allow)
+                {
+                    _opp[p] = OppAllowed;
+                }
+            }
+        }
+    }
+
+    private static bool IsSmallKana(char c) =>
+        c is '\u3041' or '\u3043' or '\u3045' or '\u3047' or '\u3049' or '\u3063' or '\u3083' or '\u3085' or '\u3087' or '\u308E' or '\u3095' or '\u3096'
+            or '\u30A1' or '\u30A3' or '\u30A5' or '\u30A7' or '\u30A9' or '\u30C3' or '\u30E3' or '\u30E5' or '\u30E7' or '\u30EE' or '\u30F5' or '\u30F6'
+            or >= '\u31F0' and <= '\u31FF' or >= '\uFF67' and <= '\uFF6F';
 
     // ------------------------------------------------------------------ elements: bidi, split, shape
 
@@ -185,6 +247,7 @@ internal sealed partial class InlineWorker
         if (n > 0)
         {
             TextSegmentation.FillLineBreakOpportunities(text, _opp.AsSpan(0, n + 1));
+            _soft.AsSpan(0, n + 1).Clear();
             TextSegmentation.FillGraphemeStarts(text, _gs.AsSpan(0, n + 1));
         }
         else
@@ -310,6 +373,15 @@ internal sealed partial class InlineWorker
             }
         }
 
+        // CSS Text 4 letter-spacing: no spacing after the last character of an element's text; continuations of one text (split by
+        // direction or length) keep it.
+        for (int i = 0; i < _elN; i++)
+        {
+            if (_el[i].Kind == EK.Text && (i + 1 >= _elN || _el[i + 1].Kind != EK.Text || _el[i + 1].Box != _el[i].Box))
+            {
+                _el[i].Flags |= EF.LsEnd;
+            }
+        }
         ComputeTails(0);
         ApplyOutsideMarkers();
     }
@@ -639,7 +711,8 @@ internal sealed partial class InlineWorker
             // CSS2 §10.8.1: the baseline of an inline-block is that of its last line box in normal flow; with none, or with a
             // scrolling overflow, it is the bottom margin edge. overflow: clip does not scroll (CSS Overflow 3 §3.1), so the baseline stays
             // on the text; a text field depends on it (probe: the baseline of an input is its text's, not its bottom edge).
-            double last = LastLineBaseline(f);
+            // An inline-table sits on the baseline of its first row; any other inline-block on its last line box.
+            double last = b.Context == FormattingContext.Table ? LastLineBaseline(f, true) : LastLineBaseline(f);
             if (!double.IsNaN(last))
             {
                 e.Base = m.Top + last;
@@ -655,7 +728,7 @@ internal sealed partial class InlineWorker
     }
 
     /// <summary>The y of the baseline of the last in-flow line box inside a fragment, from its border-box top; NaN when there is none.</summary>
-    private double LastLineBaseline(Fragment root)
+    private double LastLineBaseline(Fragment root, bool first = false)
     {
         double best = double.NaN;
         Fragment cur = root.FirstChild;
@@ -673,12 +746,18 @@ internal sealed partial class InlineWorker
             if (cur.Kind == FragmentKind.Line)
             {
                 best = off + r.Y + cur.Baseline;
+                if (first)
+                {
+                    return best;
+                }
             }
             else if (cur.Kind == FragmentKind.Box)
             {
                 ref readonly ComputedValues v = ref cur.Box.Values;
+                // The rows and cells of a table are searched too: a table's baseline comes from its rows (CSS2 §17.4, §10.8.1).
                 descend = !v.IsOutOfFlow && v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible
-                    && cur.Box.Kind == BoxKind.Container && cur.Box.Level == BoxLevel.Block;
+                    && cur.Box.Kind == BoxKind.Container && (cur.Box.Level == BoxLevel.Block || cur.Box.Context is FormattingContext.Table or FormattingContext.TableRowGroup
+                        or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup or FormattingContext.TableRow or FormattingContext.TableCell);
             }
 
             if (descend && !cur.FirstChild.IsNull)
