@@ -677,6 +677,15 @@ internal sealed partial class InlineWorker
         e.W = m.Left + bb.Width + m.Right;
         e.H = m.Top + bb.Height + m.Bottom;
         e.Base = bv.BaselineAtBorderEdge ? m.Top + bb.Height : e.H;
+        if (bv.IsFlowRoot && bv.Frame != FlowFrame.HorizontalTb && bv.OwnFrame != FlowFrame.HorizontalTb && b.Kind == BoxKind.Container
+            && !bv.IsScrollContainer && CentralBaseline(in _container.Values) && !double.IsNaN(LastLineCentre(f, out double centreX, out bool nested)) && nested)
+        {
+            // A vertical-lr box among vertical-rl lines whose last line sits in a nested block: its last line box (the one on the right) holds the baseline, which is the
+            // middle of that line (CSS Inline 3 §3.2, central). The fragment's content is in page terms, so measure from the right edge.
+            e.Base = m.Top + (bb.Height - centreX);
+            return;
+        }
+
         if (bv.Frame != FlowFrame.HorizontalTb && CentralBaseline(in _container.Values)
             && !(b.Kind == BoxKind.Container && !bv.IsFlowRoot && !bv.IsScrollContainer && !double.IsNaN(LastLineBaseline(f))))
         {
@@ -770,5 +779,61 @@ internal sealed partial class InlineWorker
         }
 
         return best;
+    }
+
+    /// <summary>The page x of the baseline of the last in-flow line box in a flow root's mapped content, from the fragment's left edge; NaN when there is none.</summary>
+    private double LastLineCentre(Fragment root, out double centreX, out bool nested)
+    {
+        centreX = double.NaN;
+        nested = false;
+        Fragment cur = root.FirstChild;
+        double offX = 0;
+        int guard = 0;
+        while (!cur.IsNull)
+        {
+            if ((++guard & 1023) == 0)
+            {
+                _ct.ThrowIfCancellationRequested();
+            }
+
+            Rect r = cur.BorderBox;
+            bool descend = false;
+            if (cur.Kind == FragmentKind.Line)
+            {
+                centreX = offX + r.X + (r.Width / 2);
+                nested = cur.Parent.Index != root.Index;
+            }
+            else if (cur.Kind == FragmentKind.Box)
+            {
+                ref readonly ComputedValues v = ref cur.Box.Values;
+                descend = !v.IsOutOfFlow && cur.Box.Kind == BoxKind.Container && cur.Box.Level == BoxLevel.Block;
+            }
+
+            if (descend && !cur.FirstChild.IsNull)
+            {
+                offX += r.X;
+                cur = cur.FirstChild;
+                continue;
+            }
+
+            while (true)
+            {
+                if (!cur.NextSibling.IsNull)
+                {
+                    cur = cur.NextSibling;
+                    break;
+                }
+
+                cur = cur.Parent;
+                if (cur.IsNull || cur == root)
+                {
+                    return centreX;
+                }
+
+                offX -= cur.BorderBox.X;
+            }
+        }
+
+        return centreX;
     }
 }
