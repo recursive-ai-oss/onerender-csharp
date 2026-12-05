@@ -27,6 +27,8 @@ internal struct TextExt
     /// <summary><c>reading-order</c> (CSS Display 4 section 5.1): the ordinal group of an item of a reading flow container; 0 initially.</summary>
     public int ReadingOrder;
 
+    /// <summary><c>frame-sizing</c> (CSS Sizing 4 section 6): 0 is <c>auto</c>, 1 is <c>content-height</c>.</summary>
+    public byte FrameSizing;
     /// <summary><c>scroll-marker-group</c> (CSS Overflow 5 section 3.2): 0 none, 1 before, 2 after; 4 is added for tabs, 0 for links.</summary>
     public byte ScrollMarkerGroup;
 
@@ -43,7 +45,7 @@ internal struct TextExt
     }
 
     public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags
-        && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder && ScrollMarkerGroup == o.ScrollMarkerGroup;
+        && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder && FrameSizing == o.FrameSizing && ScrollMarkerGroup == o.ScrollMarkerGroup;
 
     public readonly void Add(ref HashCode h)
     {
@@ -53,6 +55,7 @@ internal struct TextExt
         h.Add(TransformFlags);
         h.Add(ReadingFlow);
         h.Add(ReadingOrder);
+        h.Add(FrameSizing);
         h.Add(ScrollMarkerGroup);
     }
 
@@ -65,6 +68,7 @@ internal struct TextExt
             case PropertyId.WordSpaceTransform: d.WordSpaceTransform = s.WordSpaceTransform; break;
             case PropertyId.ReadingFlow: d.ReadingFlow = s.ReadingFlow; break;
             case PropertyId.ReadingOrder: d.ReadingOrder = s.ReadingOrder; break;
+            case PropertyId.FrameSizing: d.FrameSizing = s.FrameSizing; break;
             case PropertyId.ScrollMarkerGroup: d.ScrollMarkerGroup = s.ScrollMarkerGroup; break;
         }
     }
@@ -118,6 +122,8 @@ internal struct TextExt
                 return ReadingFlowWords[Math.Min(v.Ext.ReadingFlow, (byte)(ReadingFlowWords.Length - 1))];
             case PropertyId.ReadingOrder:
                 return v.Ext.ReadingOrder.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            case PropertyId.FrameSizing:
+                return v.Ext.FrameSizing == 0 ? "auto" : "content-height";
             case PropertyId.ScrollMarkerGroup:
             {
                 int g = v.Ext.ScrollMarkerGroup;

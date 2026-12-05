@@ -25,6 +25,16 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.FrameSizing:
+            {
+                if (!Word(v, ["auto", "content-height"], out int fs))
+                {
+                    return false;
+                }
+
+                _r.Ext.FrameSizing = (byte)fs;
+                return true;
+            }
             case PropertyId.ScrollMarkerGroup:
                 return ParseScrollMarkerGroup(v);
 
