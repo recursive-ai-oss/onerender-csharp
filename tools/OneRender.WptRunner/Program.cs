@@ -118,7 +118,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             RectF r = p.ContentRegion;
             int w = (int)Math.Round(Math.Min(r.Width, g.ContentWidth)), h = (int)Math.Round(Math.Min(r.Height, g.ContentHeight));
             PageCompositor.Over(page, content, (int)Math.Round(r.X), (int)Math.Round(r.Y), w, h, (int)Math.Round(g.MarginLeft), (int)Math.Round(g.MarginTop), OnBackdrop);
-            pages.Add(page);
+            pages.Add(PageCompositor.Rotate(page, g.Rotation));
         }
 
         return pages;

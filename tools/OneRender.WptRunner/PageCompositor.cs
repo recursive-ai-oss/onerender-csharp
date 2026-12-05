@@ -71,4 +71,31 @@ public static class PageCompositor
             }
         }
     }
+
+    /// <summary>The image turned clockwise by 0, 90 or 270 degrees (a page with <c>page-orientation</c>).</summary>
+    public static RgbaImage Rotate(RgbaImage src, int degrees)
+    {
+        if (degrees is not (90 or 270))
+        {
+            return src;
+        }
+
+        int w = src.Width, h = src.Height;
+        byte[] px = new byte[checked(w * h * 4)];
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                // Clockwise: (x, y) goes to (h - 1 - y, x); counter-clockwise: (y, w - 1 - x). The result is h wide and w high.
+                int dx = degrees == 90 ? h - 1 - y : y, dy = degrees == 90 ? x : w - 1 - x;
+                int s = ((y * w) + x) * 4, d = ((dy * h) + dx) * 4;
+                for (int c = 0; c < 4; c++)
+                {
+                    px[d + c] = src.Pixels[s + c];
+                }
+            }
+        }
+
+        return new RgbaImage(h, w, px);
+    }
 }

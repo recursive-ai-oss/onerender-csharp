@@ -30,6 +30,13 @@ public readonly record struct PageGeometry(double Width, double Height, double M
     /// <summary>The part of <see cref="MarginLeft"/> that is the page box's border and padding. Default 0.</summary>
     public double InsetLeft { get; init; }
 
+    /// <summary>
+    /// How far the finished page is turned clockwise when it is shown or printed: 0 (<c>page-orientation: upright</c>, the default), 90
+    /// (<c>rotate-right</c>) or 270 (<c>rotate-left</c>), as CSS Page Size 4 describes. Layout is done upright; <see cref="Width"/> and
+    /// <see cref="Height"/> are the upright page's, and a backend that honours the turn swaps them.
+    /// </summary>
+    public int Rotation { get; init; }
+
     /// <summary>The width of the page area (the content area) in px.</summary>
     public double ContentWidth => Width - MarginLeft - MarginRight;
 
@@ -721,7 +728,6 @@ internal sealed class PageRuleSet
                         break;
                     case "marks":
                     case "bleed":
-                    case "page-orientation":
                         break;
                     default:
                         if (ctx.TryAdd(pn, pv))
@@ -835,6 +841,7 @@ internal sealed class PageRuleSet
     {
         switch (name)
         {
+            case "page-orientation":
             case "content":
             case "width":
             case "height":
@@ -1159,7 +1166,13 @@ internal sealed class PageRuleSet
             it = ib = 0;
         }
 
-        return new PageGeometry(w, h, mt + it, mr + ir, mb + ib, ml + il) { InsetTop = it, InsetRight = ir, InsetBottom = ib, InsetLeft = il };
+        int rotation = 0;
+        if (ctx.TryGetValue("page-orientation", out string? po))
+        {
+            rotation = po.Trim().ToLowerInvariantAscii() switch { "rotate-right" => 90, "rotate-left" => 270, _ => 0 };
+        }
+
+        return new PageGeometry(w, h, mt + it, mr + ir, mb + ib, ml + il) { InsetTop = it, InsetRight = ir, InsetBottom = ib, InsetLeft = il, Rotation = rotation };
     }
 
     // CSS Page Size 3 §3: size: auto | <length>{1,2} | [ <page-size> || [ portrait | landscape ] ]
