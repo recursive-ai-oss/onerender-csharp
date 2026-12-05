@@ -1060,6 +1060,16 @@ public sealed partial class StyledTree
         v.Control = c.Kind;
         v.ControlState = c.State;
         v.ControlFraction = c.Fraction;
+        if (c.Kind == Forms.ControlKind.RangeThumb)
+        {
+            // The thumb sits where the value is along its track (mirrored in a right-to-left range), as the HTML front end places it.
+            v.ThumbFraction = v.Direction == DirectionKind.Rtl ? 1 - c.Fraction : c.Fraction;
+        }
+
+        v.NativeFrame = c.Kind is Forms.ControlKind.TextField or Forms.ControlKind.Password or Forms.ControlKind.TextArea or Forms.ControlKind.SelectList
+            or Forms.ControlKind.SelectMenu or Forms.ControlKind.Button or Forms.ControlKind.ButtonInput
+            && v.BorderTopStyle == BorderStyleKind.None && v.BorderRightStyle == BorderStyleKind.None && v.BorderBottomStyle == BorderStyleKind.None
+            && v.BorderLeftStyle == BorderStyleKind.None && v.BackgroundColor.A == 0 && !v.Background.HasImages;
         return Styles.Derive(style, in v);
     }
 

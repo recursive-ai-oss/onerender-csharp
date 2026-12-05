@@ -182,6 +182,7 @@ internal sealed partial class AnimationController
         StyleId parent = parentNode >= 0 ? tree.StyleOf(parentNode) : default;
         bool hasParent = parentNode >= 0;
         ComponentValueList fontSize = CssTree.ParseComponentValueList(CssText.Px(after.FontSize)).Values;
+        ComponentValueList lineHeight = CssTree.ParseComponentValueList(after.LineHeight.ToCss()).Values;
         var source = new KeyframeSource();
         IReadOnlyList<ResolvedKeyframe> frames = resolved.Keyframes;
         int count = Math.Min(frames.Count, MaxKeyframes);
@@ -195,13 +196,21 @@ internal sealed partial class AnimationController
             var decl = new StyleDeclaration();
             foreach (KeyframeValue v in frame.Values)
             {
-                if (!Properties.TryGet(v.Property, out PropertyId pid))
+                // CSS Fonts 4: font-stretch is the legacy name of font-width, and the cascade may hand the keyframe over under either.
+                string name = string.Equals(v.Property, "font-width", StringComparison.Ordinal) ? "font-stretch" : v.Property;
+                if (!Properties.TryGet(name, out PropertyId pid))
                 {
+                    if (!frame.IsImplicit && !v.InvalidAtComputedValueTime && ShorthandFallbacks.IsHandled(name))
+                    {
+                        // CSS Animations 1 §4.2: a shorthand in a keyframe stands for its longhands (border-radius, flex, mask, ...).
+                        decl.TrySet(name, v.Value);
+                    }
+
                     continue;
                 }
 
                 string text = v.Value;
-                if (frame.IsImplicit || (!v.InvalidAtComputedValueTime && text.Equals(cascade.GetComputedValue(v.Property), StringComparison.Ordinal)))
+                if (frame.IsImplicit || (!v.InvalidAtComputedValueTime && text.Equals(cascade.GetComputedValue(name), StringComparison.Ordinal)))
                 {
                     // The element's own value: read from the base style when sampled.
                     if (PropertyAnimator.IsAnimatable(pid))
@@ -218,10 +227,10 @@ internal sealed partial class AnimationController
                     text = Properties.IsInherited(pid) ? "inherit" : "initial";
                 }
 
-                decl.TrySet(v.Property, text);
+                decl.TrySet(name, text);
             }
 
-            source.Reset(decl, fontSize);
+            source.Reset(decl, fontSize, lineHeight);
             values[b] = table.ComputeDetached(source, parent, hasParent);
             easings[b] = frame.TimingFunction.Equals(resolved.TimingFunction, StringComparison.Ordinal) ? null : StyleComputer.ParseEasing(frame.TimingFunction);
             for (int i = 0; i < Properties.Count; i++)
@@ -307,11 +316,13 @@ internal sealed partial class AnimationController
     {
         private StyleDeclaration? _declaration;
         private ComponentValueList _fontSize;
+        private ComponentValueList _lineHeight;
 
-        public void Reset(StyleDeclaration declaration, ComponentValueList fontSize)
+        public void Reset(StyleDeclaration declaration, ComponentValueList fontSize, ComponentValueList lineHeight)
         {
             _declaration = declaration;
             _fontSize = fontSize;
+            _lineHeight = lineHeight;
         }
 
         public override ValueOrigin Get(PropertyId id, out ComponentValueList value)
@@ -326,6 +337,13 @@ internal sealed partial class AnimationController
             if (id == PropertyId.FontSize)
             {
                 value = _fontSize;
+                return ValueOrigin.Specified;
+            }
+
+            if (id == PropertyId.LineHeight && !_lineHeight.IsEmpty)
+            {
+                // CSS Values 4 §6.1.1: lh is the element's own line-height, which a keyframe computed apart from the element must still see.
+                value = _lineHeight;
                 return ValueOrigin.Specified;
             }
 
@@ -372,8 +390,10 @@ internal sealed partial class AnimationController
     private void UpdateTransitions(StyledTree tree, ElementEffects e, in ComputedValues before, bool hasBefore, in ComputedValues after, bool configured, double now)
     {
         CancelTransitionsNotIn(e, in after, now);
-        if (!configured || !hasBefore)
+        if (!configured || !hasBefore || before.Display.IsNone)
         {
+            // CSS Transitions 1 §3: an element that was display: none at the previous style change event has no before-change style
+            // (it had no boxes), so nothing transitions when it appears.
             return;
         }
 
@@ -437,8 +457,55 @@ internal sealed partial class AnimationController
             double durationMs = EffectTiming.ClampTime(Pick(after.TransitionDuration, ti) * 1000);
             double delayMs = EffectTiming.ClampTime(Pick(after.TransitionDelay, ti) * 1000);
             EasingFunction easing = Pick(after.TransitionTimingFunction, ti);
+            if (AnimationHolds(e, id, now))
+            {
+                // CSS Transitions 1 §3: the before-change and after-change styles both include the animations, so an animation that
+                // sets the property gives the two the same value and no transition starts; one already running is cancelled.
+                for (int r = 0; r < e.Transitions.Count; r++)
+                {
+                    if (e.Transitions[r].Property == id)
+                    {
+                        CancelTransition(e, e.Transitions[r], now);
+                        e.Transitions.RemoveAt(r);
+                        break;
+                    }
+                }
+
+                continue;
+            }
+
             ConsiderTransition(table, e, id, in before, in after, durationMs, delayMs, easing, allowDiscrete, now);
         }
+    }
+
+    /// <summary>True when a CSS animation on the element sets <paramref name="id"/> at <paramref name="now"/> (active, or filling).</summary>
+    private static bool AnimationHolds(ElementEffects e, PropertyId id, double now)
+    {
+        for (int i = 0; i < e.Animations.Count; i++)
+        {
+            AnimationInstance a = e.Animations[i];
+            if (a.IsScript)
+            {
+                continue;
+            }
+
+            bool tracked = false;
+            for (int k = 0; k < a.Tracks.Length; k++)
+            {
+                if (a.Tracks[k].Property == id)
+                {
+                    tracked = true;
+                    break;
+                }
+            }
+
+            if (tracked && EffectTiming.Sample(a.CurrentTimeAt(now), a.Delay, a.Duration, a.Iterations, a.Direction, a.Fill, a.EndDelay, a.IterationStart, a.Rate < 0).InEffect)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private int[]? _entryScratch;

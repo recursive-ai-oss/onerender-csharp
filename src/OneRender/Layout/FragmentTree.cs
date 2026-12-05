@@ -39,6 +39,8 @@ public sealed partial class FragmentTree
     private Insets[] _border = new Insets[64];
     private Insets[] _padding = new Insets[64];
     private Rect[] _overflow = new Rect[64];
+    // The containing block an out-of-flow box was resolved against, relative to its parent fragment; a negative width means none was recorded.
+    private Rect[] _oofCb = new Rect[64];
     private int[] _boxFirst = [];
     private int[] _boxLast = [];
     private GlyphRun[] _runs = new GlyphRun[16];
@@ -620,6 +622,16 @@ public sealed partial class FragmentTree
 
     internal Rect OverflowOf(int i) => _overflow[i];
 
+    /// <summary>The containing block of an absolutely positioned box (its grid area, transformed ancestor or padding box), in the coordinates of the box's parent fragment; a negative width when none was recorded.</summary>
+    internal Rect ContainingRectOf(int i) => _oofCb[i];
+
+    /// <summary>Records the containing block an out-of-flow box was resolved against, relative to its parent fragment's border box origin.</summary>
+    internal void SetContainingRect(Fragment fragment, Rect rect)
+    {
+        Check(fragment);
+        _oofCb[fragment.Index] = rect;
+    }
+
     internal double BaselineOf(int i) => _baseline[i];
 
     internal int TextStartOf(int i) => _textStart[i];
@@ -685,6 +697,7 @@ public sealed partial class FragmentTree
         _border[i] = default;
         _padding[i] = default;
         _overflow[i] = new Rect(0, 0, rect.Width, rect.Height);
+        _oofCb[i] = new Rect(0, 0, -1, -1);
         if (p >= 0)
         {
             if (_last[p] >= 0)
@@ -728,6 +741,7 @@ public sealed partial class FragmentTree
         Array.Resize(ref _border, n);
         Array.Resize(ref _padding, n);
         Array.Resize(ref _overflow, n);
+        Array.Resize(ref _oofCb, n);
     }
 }
 

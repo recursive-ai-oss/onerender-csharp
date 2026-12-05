@@ -23,7 +23,7 @@ internal sealed class Pipeline
 
     public BoxTree Boxes { get; }
 
-    public static Pipeline FromHtml(string html, double viewportWidth = 800, double viewportHeight = 600, bool userAgentSheet = true, IResourceResolver? resolver = null)
+    public static Pipeline FromHtml(string html, double viewportWidth = 800, double viewportHeight = 600, bool userAgentSheet = true, IResourceResolver? resolver = null, bool scripting = true)
     {
         Document doc = Document.Parse(html);
         var context = new StyleContext { Media = new MediaFeatures { Width = viewportWidth, Height = viewportHeight } };
@@ -31,7 +31,7 @@ internal sealed class Pipeline
         var table = new OneRender.Style.StyleTable();
         table.SetViewport(viewportWidth, viewportHeight);
         var styled = new StyledTree(table) { Resolver = resolver };
-        new HtmlFrontEnd(styled).Build(styles);
+        new HtmlFrontEnd(styled) { ScriptingEnabled = scripting }.Build(styles);
         var boxes = new BoxTree(styled);
         boxes.Build();
         return new Pipeline(doc, styles, styled, boxes);

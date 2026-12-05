@@ -605,7 +605,17 @@ public sealed class StyleTable
     internal ref ComputedValues MutableRow(StyleId id) => ref _rows[id.Index];
 
     /// <summary>Copies one property from <paramref name="source"/> into <paramref name="target"/>, all the fields that make it up.</summary>
-    internal void CopyProperty(PropertyId id, ref ComputedValues target, in ComputedValues source) => _computer.CopyProperty(id, ref target, in source, false);
+    internal void CopyProperty(PropertyId id, ref ComputedValues target, in ComputedValues source)
+    {
+        if (id is PropertyId.BorderTopWidth or PropertyId.BorderRightWidth or PropertyId.BorderBottomWidth or PropertyId.BorderLeftWidth)
+        {
+            // The cascade's copy of a border width goes to a raw working value; a copy between rows moves the computed field itself.
+            CopyBorderWidth(id, ref target, in source);
+            return;
+        }
+
+        _computer.CopyProperty(id, ref target, in source, false);
+    }
 
     /// <summary>
     /// Computes a style from declarations without storing it: the values a declaration block would give an element whose parent has
@@ -614,7 +624,43 @@ public sealed class StyleTable
     internal ComputedValues ComputeDetached(DeclarationSource declarations, StyleId parent, bool hasParent)
     {
         var env = new ComputeEnvironment(_viewportWidth, _viewportHeight, _rootFontSize, PrefersDark: _prefersDark, DevicePixelRatio: _dpr);
-        return _computer.Compute(declarations, in _rows[hasParent ? parent.Index : 0], hasParent, in env, false);
+        _computer.KeepWidthsUnresolved = true;
+        try
+        {
+            return _computer.Compute(declarations, in _rows[hasParent ? parent.Index : 0], hasParent, in env, false);
+        }
+        finally
+        {
+            _computer.KeepWidthsUnresolved = false;
+        }
+    }
+
+    /// <summary>
+    /// Resolves the border and outline widths an animation wrote against the element's own styles (CSS Backgrounds 3 §4.1 and
+    /// CSS UI 4 §4.1: a none or hidden style makes the computed width 0; CSS Backgrounds 4 line width snapping: a visible border is a
+    /// whole number of device pixels, at least one), the same fix-up the cascade makes after computing a style.
+    /// </summary>
+    internal void ResolveAnimatedWidths(ref ComputedValues row)
+    {
+        row.BorderTopWidth = StyleComputer.VisibleBorder(row.BorderTopStyle) ? StyleComputer.SnapBorderWidth(row.BorderTopWidth, _dpr) : 0;
+        row.BorderRightWidth = StyleComputer.VisibleBorder(row.BorderRightStyle) ? StyleComputer.SnapBorderWidth(row.BorderRightWidth, _dpr) : 0;
+        row.BorderBottomWidth = StyleComputer.VisibleBorder(row.BorderBottomStyle) ? StyleComputer.SnapBorderWidth(row.BorderBottomWidth, _dpr) : 0;
+        row.BorderLeftWidth = StyleComputer.VisibleBorder(row.BorderLeftStyle) ? StyleComputer.SnapBorderWidth(row.BorderLeftWidth, _dpr) : 0;
+        if (row.OutlineStyle == BorderStyleKind.None && !row.OutlineAuto)
+        {
+            row.OutlineWidth = 0;
+        }
+    }
+
+    internal static void CopyBorderWidth(PropertyId id, ref ComputedValues target, in ComputedValues source)
+    {
+        switch (id)
+        {
+            case PropertyId.BorderTopWidth: target.BorderTopWidth = source.BorderTopWidth; break;
+            case PropertyId.BorderRightWidth: target.BorderRightWidth = source.BorderRightWidth; break;
+            case PropertyId.BorderBottomWidth: target.BorderBottomWidth = source.BorderBottomWidth; break;
+            case PropertyId.BorderLeftWidth: target.BorderLeftWidth = source.BorderLeftWidth; break;
+        }
     }
 
     /// <summary>Adds a row, or returns the existing row with exactly these values, so equal styles share one row however they were reached.</summary>
