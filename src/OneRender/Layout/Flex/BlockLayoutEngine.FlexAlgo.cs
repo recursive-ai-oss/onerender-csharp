@@ -364,7 +364,18 @@ public sealed partial class BlockLayoutEngine
         }
 
         double ratio = iv.AspectRatio;
+        // CSS Sizing 4 §5.1: `aspect-ratio: auto <ratio>` sizes the content box whatever box-sizing says.
+        bool ratioBorderBox = borderBox && !iv.AspectRatioAuto;
         double crossForRatio = crossS;
+        if (ratio > 0 && !replaced)
+        {
+            // The cross size the ratio transfers is held by min and max cross sizes (Flexbox §9.2 step 3 B, CSS Sizing 4 §5.1).
+            if (!double.IsNaN(crossForRatio))
+            {
+                crossForRatio = Clamp(crossForRatio, it.MinC, it.MaxC);
+            }
+        }
+
         if (double.IsNaN(crossForRatio) && ratio > 0 && !replaced && it.Align == AlignKind.Stretch && (mask & 12) == 0 && !fx.Wrap)
         {
             // Flexbox §9.8 (definite sizes): the stretched cross size of a single-line container with a definite cross size is definite.
@@ -376,15 +387,29 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        if (double.IsNaN(crossForRatio) && ratio > 0 && !replaced && it.MinC > 0)
+        {
+            // A minimum cross size transfers through the ratio even when the cross size itself is auto.
+            crossForRatio = it.MinC;
+        }
+
         double ratioMain = double.NaN;
         if (ratio > 0 && !double.IsNaN(crossForRatio))
         {
-            double cb = borderBox ? crossForRatio + it.PBCross : crossForRatio;
+            double cb = ratioBorderBox ? crossForRatio + it.PBCross : crossForRatio;
             double mb2 = row ? cb * ratio : cb / ratio;
-            ratioMain = Math.Max(0, borderBox ? mb2 - it.PBMain : mb2);
+            ratioMain = Math.Max(0, ratioBorderBox ? mb2 - it.PBMain : mb2);
         }
 
         it.RatioMain = ratioMain;
+        it.RatioMaxMain = double.PositiveInfinity;
+        if (ratio > 0 && !replaced && double.IsFinite(it.MaxC))
+        {
+            // CSS Sizing 4 §5.1: a maximum cross size reaches the main axis through the ratio and bounds the content size suggestion.
+            double mc = ratioBorderBox ? it.MaxC + it.PBCross : it.MaxC;
+            double mm = row ? mc * ratio : mc / ratio;
+            it.RatioMaxMain = Math.Max(0, ratioBorderBox ? mm - it.PBMain : mm);
+        }
         bool needBaseTrial = false;
         double baseSize;
         if (!double.IsNaN(basis))
@@ -398,14 +423,14 @@ public sealed partial class BlockLayoutEngine
         else if (ratio > 0 && !double.IsNaN(crossForRatio))
         {
             // Flexbox §9.2 step 3 B: an item with a preferred aspect ratio and a definite cross size takes its main size from the ratio.
-            double crossBox = borderBox ? crossForRatio + it.PBCross : crossForRatio;
+            double crossBox = ratioBorderBox ? crossForRatio + it.PBCross : crossForRatio;
             double mainBox = row ? crossBox * ratio : crossBox / ratio;
-            baseSize = Math.Max(0, borderBox ? mainBox - it.PBMain : mainBox);
+            baseSize = Math.Max(0, ratioBorderBox ? mainBox - it.PBMain : mainBox);
         }
         else if (row)
         {
             GetIntrinsic(k, out _, out double imax);
-            baseSize = imax;
+            baseSize = Math.Min(imax, it.RatioMaxMain);
         }
         else
         {
@@ -434,6 +459,8 @@ public sealed partial class BlockLayoutEngine
                     // Flexbox §4.5 with CSS Sizing 4 §5.1: the content size suggestion of a box with a preferred ratio and a definite cross size.
                     imin = Math.Max(imin, ratioMain);
                 }
+
+                imin = Math.Min(imin, it.RatioMaxMain);
 
                 double spec = double.IsNaN(mainS) ? double.PositiveInfinity : mainS;
                 it.MinM = Math.Min(Math.Min(spec, imin), it.MaxM);
@@ -506,7 +533,7 @@ public sealed partial class BlockLayoutEngine
                 {
                     double spec = double.IsNaN(it.MainSpec) ? double.PositiveInfinity : it.MainSpec;
                     // With a preferred ratio and a definite cross size the content size suggestion also holds the size the ratio gives.
-                    double suggestion = double.IsNaN(it.RatioMain) ? content : Math.Max(content, it.RatioMain);
+                    double suggestion = Math.Min(double.IsNaN(it.RatioMain) ? content : Math.Max(content, it.RatioMain), it.RatioMaxMain);
                     it.MinM = Math.Min(Math.Min(spec, suggestion), it.MaxM);
                 }
             }
