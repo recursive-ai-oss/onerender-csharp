@@ -1,0 +1,698 @@
+using OneRender.Style;
+using OneRender.Tree;
+
+namespace OneRender.Layout;
+
+// CSS Grid 3 (grid lanes, "masonry"): a grid container with tracks in one axis (the grid axis) whose items stack, one after another,
+// in the other (the stacking axis). The grid axis reuses the grid track sizing; the stacking axis is laid out here, item by item, and
+// handed to the grid item placement as one synthetic track per item.
+public sealed partial class BlockLayoutEngine
+{
+    /// <summary>The most (item, start position) pairs the track sizing of one grid lanes container takes; the rest are ignored.</summary>
+    private const int MaxLanesSizeEntries = 1 << 21;
+
+    private double[] _laneRun = new double[16];
+    private double[] _laneMp = new double[16];
+    private int[] _laneLeaf = new int[16];
+    private bool[] _laneUsed = new bool[16];
+
+    /// <summary>Grid 3 §2.3: the axis whose tracks the template defines: 0 for columns, 1 for rows.</summary>
+    private static int LanesGridAxis(in ComputedValues v) =>
+        v.GridLanesAxis == LanesAxis.Row ? 1
+        : v.GridLanesAxis == LanesAxis.Column ? 0
+        : v.GridTemplateColumns.IsEmpty && !v.GridTemplateRows.IsEmpty ? 1 : 0;
+
+    // ---- placement in the grid axis ----
+
+    /// <summary>
+    /// Grid 3 §4.1: resolves the grid-axis lines of every item (the lines of the stacking axis are ignored) and the number of tracks.
+    /// Items without a definite position wait for the stacking pass, which needs their sizes.
+    /// </summary>
+    private static void PlaceLanesAxis(GridLevel L, int k)
+    {
+        ref GCtx cx = ref L.Ctx[k];
+        int ga = cx.LaneAxis;
+        GridAxis ax = L.AxisOf(k, ga);
+        int expl = ax.Explicit;
+        int n = cx.ItemCount;
+        int min = 0, max = expl, maxAuto = 1;
+        for (int i = 0; i < n; i++)
+        {
+            ref GridPlaceItem pl = ref L.Place[cx.FirstItem + i];
+            GridLine s = ga == 0 ? pl.ColStart : pl.RowStart, e = ga == 0 ? pl.ColEnd : pl.RowEnd;
+            GridPlacer.ResolveAxis(s, e, expl, ax.Names, out bool def, out int pos, out int span);
+            span = Math.Min(span, GridTrackList.MaxTracks);
+            if (ga == 0)
+            {
+                pl.Def0 = def;
+                pl.Pos0 = pos;
+                pl.Span0 = span;
+            }
+            else
+            {
+                pl.Def1 = def;
+                pl.Pos1 = pos;
+                pl.Span1 = span;
+            }
+
+            if (def)
+            {
+                min = Math.Min(min, pos);
+                max = Math.Max(max, pos + span);
+            }
+            else
+            {
+                maxAuto = Math.Max(maxAuto, span);
+            }
+        }
+
+        int before = -min;
+        int count = Math.Min(Math.Max(max - min, maxAuto), GridTrackList.MaxTracks);
+        count = Math.Max(count, 1);
+        ax.Before = before;
+        for (int i = 0; i < n; i++)
+        {
+            int ii = cx.FirstItem + i;
+            ref GridPlaceItem pl = ref L.Place[ii];
+            ref GItem it = ref L.Item[ii];
+            bool def = ga == 0 ? pl.Def0 : pl.Def1;
+            int pos = ga == 0 ? pl.Pos0 : pl.Pos1;
+            int span = ga == 0 ? pl.Span0 : pl.Span1;
+            if (def)
+            {
+                pos = Math.Clamp(pos + before, 0, count - 1);
+                span = Math.Clamp(span, 1, count - pos);
+            }
+            else
+            {
+                pos = 0;
+                span = Math.Clamp(span, 1, count);
+            }
+
+            it.LaneAuto = !def;
+            if (ga == 0)
+            {
+                it.Pos0 = pos;
+                it.Span0 = span;
+                it.Pos1 = i;
+                it.Span1 = 1;
+            }
+            else
+            {
+                it.Pos1 = pos;
+                it.Span1 = span;
+                it.Pos0 = i;
+                it.Span0 = 1;
+            }
+
+            it.O0 = it.Pos0;
+            it.O1 = it.Pos1;
+        }
+
+        cx.Count0 = ga == 0 ? count : n;
+        cx.Count1 = ga == 1 ? count : n;
+        L.AxisOf(k, 1 - ga).Before = 0;
+    }
+
+    // ---- grid-axis track sizing (Grid 3 §3.4) ----
+
+    /// <summary>
+    /// Sizes the tracks of the grid axis. Items with a definite position contribute to the tracks they span; an item with an automatic
+    /// position contributes at every start line it could take, so each track is big enough for whatever ends up in it.
+    /// </summary>
+    private void SizeLanesGridAxis(GridLevel L, int k, int a, double available, int mode, double containerMin, double containerMax)
+    {
+        ref GCtx cx = ref L.Ctx[k];
+        ref readonly ComputedValues v = ref _boxes.Make(cx.Box).Values;
+        GridAxis ax = L.AxisOf(k, a);
+        int n = a == 0 ? cx.Count0 : cx.Count1;
+        ax.Count = n;
+        ax.Ensure(n + 1);
+        int leaves = GatherLeaves(L, k, a);
+        if (_laneLeaf.Length < leaves)
+        {
+            _laneLeaf = new int[Math.Max(leaves, _laneLeaf.Length * 2)];
+        }
+
+        Array.Copy(L.SizeMap, _laneLeaf, leaves);
+
+        // §3.3.1: the tracks of an auto-fit repetition that no item can occupy collapse. Explicitly placed items occupy theirs; the
+        // spans of the automatically placed ones occupy that many of the remaining tracks, in order.
+        if (_laneUsed.Length < n)
+        {
+            _laneUsed = new bool[Math.Max(n, _laneUsed.Length * 2)];
+        }
+
+        Array.Clear(_laneUsed, 0, n);
+        int autoSum = 0;
+        for (int i = 0; i < leaves; i++)
+        {
+            ref GItem it = ref L.Item[_laneLeaf[i]];
+            if (it.LaneAuto)
+            {
+                autoSum = Math.Min(autoSum + (a == 0 ? it.Span0 : it.Span1), n);
+                continue;
+            }
+
+            int s = a == 0 ? it.O0 : it.O1, sp = a == 0 ? it.Span0 : it.Span1;
+            for (int t = Math.Max(0, s); t < Math.Min(n, s + sp); t++)
+            {
+                _laneUsed[t] = true;
+            }
+        }
+
+        for (int t = 0; t < n && autoSum > 0; t++)
+        {
+            if (!_laneUsed[t])
+            {
+                _laneUsed[t] = true;
+                autoSum--;
+            }
+        }
+
+        int m = 0;
+        for (int t = 0; t < n; t++)
+        {
+            if (_laneUsed[t])
+            {
+                EnsureSize(L, m + 1, false);
+                L.Size[m++] = new SizeItem { Start = t, End = t + 1 };
+            }
+        }
+
+        BuildTracks(L, k, a, available, m);
+
+        if (a == 1)
+        {
+            for (int i = 0; i < leaves; i++)
+            {
+                ref GItem it = ref L.Item[_laneLeaf[i]];
+                it.Baseline = false;
+                MeasureItem(L, _laneLeaf[i], false);
+            }
+        }
+
+        int total = 0;
+        for (int i = 0; i < leaves; i++)
+        {
+            int ii = _laneLeaf[i];
+            ref GItem it = ref L.Item[ii];
+            int s = a == 0 ? it.O0 : it.O1, sp = a == 0 ? it.Span0 : it.Span1;
+            if (!it.LaneAuto)
+            {
+                EnsureSize(L, total + 1, true);
+                L.Size[total] = new SizeItem { Start = s, End = s + sp };
+                L.SizeMap[total++] = ii;
+                continue;
+            }
+
+            for (int start = 0; start + sp <= n; start++)
+            {
+                if (total >= MaxLanesSizeEntries)
+                {
+                    GridDiagnostic("grid lanes track sizing reached its work limit; some items were ignored");
+                    start = n;
+                    break;
+                }
+
+                EnsureSize(L, total + 1, true);
+                L.Size[total] = new SizeItem { Start = start, End = start + sp };
+                L.SizeMap[total++] = ii;
+            }
+        }
+
+        for (int i = 0; i < total; i++)
+        {
+            if ((i & 255) == 255)
+            {
+                _token.ThrowIfCancellationRequested();
+            }
+
+            ref SizeItem si = ref L.Size[i];
+            if (a == 0)
+            {
+                ColumnContribution(L, L.SizeMap[i], ref si, ax);
+            }
+            else
+            {
+                RowContribution(L, L.SizeMap[i], ref si, ax);
+            }
+        }
+
+        AlignKind jc = a == 0 ? v.JustifyContent : v.AlignContent;
+        bool stretchAuto = jc is AlignKind.Normal or AlignKind.Stretch;
+        _sizer.Size(ax, L.Size.AsSpan(0, total), available, mode == 0 && double.IsNaN(available) ? 2 : mode, containerMin, containerMax, stretchAuto);
+        AlignTracks(ax, in v, a, available, false);
+    }
+
+    private static void EnsureSize(GridLevel L, int count, bool keep)
+    {
+        if (L.Size.Length >= count && L.SizeMap.Length >= count)
+        {
+            return;
+        }
+
+        int size = Math.Max(count, Math.Max(L.Size.Length, L.SizeMap.Length) * 2);
+        if (keep)
+        {
+            Array.Resize(ref L.Size, size);
+            Array.Resize(ref L.SizeMap, size);
+        }
+        else
+        {
+            Array.Resize(ref L.Size, size);
+            if (L.SizeMap.Length < size)
+            {
+                Array.Resize(ref L.SizeMap, size);
+            }
+        }
+    }
+
+    // ---- the stacking pass (Grid 3 §4.4) ----
+
+    private void LanesLayout(GridLevel L, int ni, Box c)
+    {
+        ref GCtx cx = ref L.Ctx[0];
+        ref readonly ComputedValues v = ref c.Values;
+        int ga = cx.LaneAxis, st = 1 - ga;
+        int n = cx.ItemCount, first = cx.FirstItem;
+        int tracks = ga == 0 ? cx.Count0 : cx.Count1;
+        GridAxis axG = L.AxisOf(0, ga), axS = L.AxisOf(0, st);
+        axS.Ensure(n + 2);
+        double cw = cx.CW;
+        double stackGap = st == 1 ? cx.Eff1 : cx.Eff0;
+
+        if (ga == 0)
+        {
+            SizeAxisFor(L, 0, 0, cw, 0, double.NaN, double.NaN);
+        }
+        else
+        {
+            // The stacking axis is the inline one: every item gets its width first (the rows are sized from the heights it implies).
+            axS.Count = 1;
+            axS.Start[0] = 0;
+            axS.End[0] = cw;
+            for (int i = 0; i < n; i++)
+            {
+                ref GItem it = ref L.Item[first + i];
+                it.UseForceW = false;
+                it.O0 = 0;
+                it.Span0 = 1;
+                ResolveInline(L, first + i);
+            }
+
+            SizeRowsOf(L, 0, definiteHeight: false);
+        }
+
+        if (_laneRun.Length < tracks + 1)
+        {
+            _laneRun = new double[Math.Max(tracks + 1, _laneRun.Length * 2)];
+            _laneMp = new double[_laneRun.Length];
+        }
+
+        Array.Clear(_laneRun, 0, tracks + 1);
+        double basisAxis = ga == 0 ? cw : cx.CH;
+        double tol = LanesTolerance(in v, double.IsNaN(basisAxis) ? 0 : basisAxis);
+        bool infinite = v.FlowToleranceInfinite;
+        bool trackReverse = v.GridLanesTrackReverse;
+        int cursor = 0;
+        double extent = 0;
+        for (int i = 0; i < n; i++)
+        {
+            if ((i & 255) == 255)
+            {
+                _token.ThrowIfCancellationRequested();
+            }
+
+            int ii = first + i;
+            ref GItem it = ref L.Item[ii];
+            if (it.LaneAuto)
+            {
+                int start = LanesChooseLine(L, axG, ga == 0 ? it.Span0 : it.Span1, tracks, tol, infinite, trackReverse, ref cursor);
+                if (ga == 0)
+                {
+                    it.Pos0 = it.O0 = start;
+                }
+                else
+                {
+                    it.Pos1 = it.O1 = start;
+                }
+            }
+
+            int s = ga == 0 ? it.O0 : it.O1, sp = ga == 0 ? it.Span0 : it.Span1;
+            double outer;
+            if (ga == 0)
+            {
+                ResolveInline(L, ii);
+                MeasureItem(L, ii, false);
+                outer = it.MT + it.MeasH + it.MB;
+            }
+            else
+            {
+                outer = it.ML + it.W + it.MR;
+            }
+
+            outer = Math.Max(0, outer);
+            double pos = 0;
+            for (int t = s; t < s + sp; t++)
+            {
+                pos = Math.Max(pos, _laneRun[t]);
+            }
+
+            it.SPos = pos;
+            it.SOuter = outer;
+            for (int t = s; t < s + sp; t++)
+            {
+                _laneRun[t] = pos + outer + stackGap;
+            }
+
+            extent = Math.Max(extent, pos + outer);
+        }
+
+        // The size of the container in the stacking axis, and the room the stacking range may be aligned in.
+        double room;
+        if (ga == 0)
+        {
+            if (double.IsNaN(cx.CH))
+            {
+                double h = Math.Max(double.IsNaN(cx.MinCH) ? 0 : cx.MinCH, Math.Min(double.IsNaN(cx.MaxCH) ? double.PositiveInfinity : cx.MaxCH, extent));
+                cx.CH = h;
+                cx.SizedH = h;
+            }
+            else
+            {
+                cx.SizedH = cx.CH;
+            }
+
+            room = cx.CH;
+        }
+        else
+        {
+            room = cw;
+        }
+
+        // Alignment containers (§6.4): an item may be aligned in the space up to the next item of each track it spans, or, for the last
+        // item of a track, to the end of the container (when its size is definite) or to the end of the stacking range.
+        double endOfRange = Math.Max(extent, room);
+        LanesAlignmentContainers(L, first, n, tracks, ga, stackGap, endOfRange);
+
+        // §6.3: the stacking range moves as a block by the content alignment of the stacking axis.
+        AlignKind content = ga == 0 ? v.AlignContent : v.JustifyContent;
+        double free = room - extent;
+        double shift = 0;
+        switch (content)
+        {
+            case AlignKind.End:
+            case AlignKind.FlexEnd:
+            case AlignKind.SelfEnd:
+                shift = free;
+                break;
+            case AlignKind.Center:
+            case AlignKind.SpaceAround:
+            case AlignKind.SpaceEvenly:
+                shift = free / 2;
+                break;
+        }
+
+        if (free < 0 && (ga == 0 ? v.AlignContentOverflow : v.JustifyContentOverflow) == AlignOverflowKind.Safe)
+        {
+            shift = 0;
+        }
+
+        if (!double.IsFinite(shift))
+        {
+            shift = 0;
+        }
+
+        bool reverse = v.GridLanesFillReverse;
+        double flipBase = ga == 0 ? (double.IsNaN(cx.CH) ? extent : Math.Max(extent, cx.CH)) : cw;
+        axS.Count = n;
+        for (int i = 0; i < n; i++)
+        {
+            ref GItem it = ref L.Item[first + i];
+            double a0 = it.SPos + shift, a1 = it.SEnd + shift;
+            if (reverse)
+            {
+                (a0, a1) = (flipBase - a1, flipBase - a0);
+            }
+
+            axS.Start[i] = a0;
+            axS.End[i] = a1;
+            if (st == 0)
+            {
+                it.O0 = i;
+                it.Span0 = 1;
+                it.UseForceW = true;
+                it.ForceW = it.W;
+            }
+            else
+            {
+                it.O1 = i;
+                it.Span1 = 1;
+            }
+        }
+
+        axS.Start[n] = axS.End[n] = n == 0 ? 0 : axS.End[n - 1];
+        if (st == 0)
+        {
+            // Row lanes: the final inline position and size of each item, now that its alignment container is known.
+            for (int i = 0; i < n; i++)
+            {
+                ref GItem it = ref L.Item[first + i];
+                Box ib = _boxes.Make(it.Box);
+                bool widthAuto = ib.Values.Width.Kind is LengthKind.Auto or LengthKind.Stretch || ib.Values.WidthIsIntrinsic;
+                AlignKind j = SelfAlign(in ib.Values, in v, true, out _);
+                it.UseForceW = !(j == AlignKind.Stretch && widthAuto);
+                ResolveInline(L, first + i);
+            }
+        }
+
+        LayoutGridItems(L, ni);
+        ref Frame f = ref _frames[ni];
+        if (ga == 0)
+        {
+            f.InflowEnd = f.ContentTop + extent + shift;
+            f.FirstBaseline = LanesFirstBaseline(L, first, n, tracks);
+        }
+    }
+
+    /// <summary>Grid 3 §6.5: the first baseline set is the highest alignment baseline among the items placed first in each track.</summary>
+    private double LanesFirstBaseline(GridLevel L, int first, int n, int tracks)
+    {
+        if (_laneLeaf.Length < tracks)
+        {
+            _laneLeaf = new int[Math.Max(tracks, _laneLeaf.Length * 2)];
+        }
+
+        Array.Fill(_laneLeaf, -1, 0, tracks);
+        for (int i = 0; i < n; i++)
+        {
+            ref GItem it = ref L.Item[first + i];
+            for (int t = it.O0; t < Math.Min(tracks, it.O0 + it.Span0); t++)
+            {
+                if (_laneLeaf[t] < 0 || it.SPos < L.Item[first + _laneLeaf[t]].SPos)
+                {
+                    _laneLeaf[t] = i;
+                }
+            }
+        }
+
+        double best = double.NaN;
+        for (int t = 0; t < tracks; t++)
+        {
+            int i = _laneLeaf[t];
+            if (i < 0)
+            {
+                continue;
+            }
+
+            ref GItem it = ref L.Item[first + i];
+            if (it.Frag < 0)
+            {
+                continue;
+            }
+
+            double baseline = _out.BaselineOf(it.Frag);
+            Rect bb = _out.BorderBoxOf(it.Frag);
+            double v = bb.Y + (double.IsNaN(baseline) ? bb.Height : baseline);
+            if (double.IsNaN(best) || v < best)
+            {
+                best = v;
+            }
+        }
+
+        return best;
+    }
+
+    private static double LanesTolerance(in ComputedValues v, double basis)
+    {
+        if (v.FlowToleranceInfinite)
+        {
+            return double.PositiveInfinity;
+        }
+
+        Length t = v.FlowTolerance;
+        double px = t.Kind switch
+        {
+            LengthKind.Px => t.Value,
+            LengthKind.Percent or LengthKind.Calc => t.Resolve(basis),
+            _ => v.FontSize,
+        };
+        return double.IsNaN(px) || px < 0 ? 0 : px;
+    }
+
+    /// <summary>
+    /// Grid 3 §4.4 step 2: the start line, among those where the item fits and no collapsed track lies under it, whose highest running
+    /// position is lowest; lines within the tolerance of it tie, and of the tied ones the first at or after the cursor wins.
+    /// </summary>
+    private int LanesChooseLine(GridLevel L, GridAxis ax, int span, int tracks, double tol, bool infinite, bool reverse, ref int cursor)
+    {
+        span = Math.Clamp(span, 1, Math.Max(1, tracks));
+        int last = tracks - span;
+        double best = double.PositiveInfinity;
+        bool any = false;
+        for (int v = 0; v <= last; v++)
+        {
+            int a = reverse ? tracks - span - v : v;
+            double mp = double.NegativeInfinity;
+            bool blocked = false;
+            for (int t = a; t < a + span; t++)
+            {
+                if (ax.Collapsed[t])
+                {
+                    blocked = true;
+                    break;
+                }
+
+                mp = Math.Max(mp, _laneRun[t]);
+            }
+
+            _laneMp[v] = blocked ? double.NaN : mp;
+            if (!blocked)
+            {
+                any = true;
+                best = Math.Min(best, mp);
+            }
+        }
+
+        if (!any)
+        {
+            cursor = 0;
+            return 0;
+        }
+
+        int pick = -1;
+        for (int pass = 0; pass < 2 && pick < 0; pass++)
+        {
+            for (int v = pass == 0 ? cursor : 0; v <= last; v++)
+            {
+                double mp = _laneMp[v];
+                if (!double.IsNaN(mp) && (infinite || mp <= best + tol + 1e-9))
+                {
+                    pick = v;
+                    break;
+                }
+            }
+        }
+
+        if (pick < 0)
+        {
+            pick = 0;
+        }
+
+        cursor = pick + span;
+        return reverse ? tracks - span - pick : pick;
+    }
+
+    /// <summary>Sets <see cref="GItem.SEnd"/>: where the alignment container of each item ends in the stacking axis.</summary>
+    private static void LanesAlignmentContainers(GridLevel L, int first, int n, int tracks, int ga, double gap, double endOfRange)
+    {
+        for (int i = 0; i < n; i++)
+        {
+            L.Item[first + i].SEnd = double.PositiveInfinity;
+        }
+
+        // For every track the items it holds in order of position; an item may extend up to just before the next one.
+        long budget = 4_000_000;
+        for (int t = 0; t < tracks && budget > 0; t++)
+        {
+            int prev = -1;
+            // Items of a track in position order (insertion by position; tracks hold few items in practice).
+            int count = 0;
+            for (int i = 0; i < n; i++)
+            {
+                ref GItem it = ref L.Item[first + i];
+                int s = ga == 0 ? it.O0 : it.O1, sp = ga == 0 ? it.Span0 : it.Span1;
+                if (t >= s && t < s + sp)
+                {
+                    count++;
+                }
+            }
+
+            budget -= n;
+            if (count == 0)
+            {
+                continue;
+            }
+
+            // Selection order by (position, document index): repeatedly take the smallest not yet taken.
+            double lastPos = double.NegativeInfinity;
+            int lastIdx = -1;
+            for (int taken = 0; taken < count; taken++)
+            {
+                int pick = -1;
+                for (int i = 0; i < n; i++)
+                {
+                    ref GItem it = ref L.Item[first + i];
+                    int s = ga == 0 ? it.O0 : it.O1, sp = ga == 0 ? it.Span0 : it.Span1;
+                    if (t < s || t >= s + sp)
+                    {
+                        continue;
+                    }
+
+                    bool after = it.SPos > lastPos || (it.SPos == lastPos && i > lastIdx);
+                    if (!after)
+                    {
+                        continue;
+                    }
+
+                    if (pick < 0 || it.SPos < L.Item[first + pick].SPos)
+                    {
+                        pick = i;
+                    }
+                }
+
+                if (pick < 0)
+                {
+                    break;
+                }
+
+                if (prev >= 0)
+                {
+                    ref GItem pi = ref L.Item[first + prev];
+                    pi.SEnd = Math.Min(pi.SEnd, Math.Max(pi.SPos + pi.SOuter, L.Item[first + pick].SPos - gap));
+                }
+
+                prev = pick;
+                lastPos = L.Item[first + pick].SPos;
+                lastIdx = pick;
+                budget -= n;
+            }
+
+            if (prev >= 0)
+            {
+                ref GItem li = ref L.Item[first + prev];
+                li.SEnd = Math.Min(li.SEnd, Math.Max(li.SPos + li.SOuter, endOfRange));
+            }
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            ref GItem it = ref L.Item[first + i];
+            if (double.IsInfinity(it.SEnd))
+            {
+                it.SEnd = it.SPos + it.SOuter;
+            }
+        }
+    }
+}

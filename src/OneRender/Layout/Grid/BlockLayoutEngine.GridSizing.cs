@@ -166,6 +166,12 @@ public sealed partial class BlockLayoutEngine
     private void SizeAxisFor(GridLevel L, int k, int a, double available, int mode, double containerMin, double containerMax)
     {
         ref GCtx cx = ref L.Ctx[k];
+        if (cx.LaneAxis == a)
+        {
+            SizeLanesGridAxis(L, k, a, available, mode, containerMin, containerMax);
+            return;
+        }
+
         Box b = _boxes.Make(cx.Box);
         ref readonly ComputedValues v = ref b.Values;
         GridAxis ax = L.AxisOf(k, a);
@@ -788,6 +794,11 @@ public sealed partial class BlockLayoutEngine
             j = AlignKind.Start; // Box Alignment 3 §9.3: baseline alignment in the inline axis falls back to start.
         }
 
+        if (cx.LaneAxis == 1 && j == AlignKind.Normal)
+        {
+            j = AlignKind.Start; // Grid 3 §6.4: in the stacking axis only an explicit stretch stretches; normal behaves as the start.
+        }
+
         bool widthAuto = v.Width.Kind is LengthKind.Auto or LengthKind.Stretch || v.WidthIsIntrinsic;
         bool stretch = (isSubgridInline || IsStretchLike(j, it.Replaced) && widthAuto) && !msAuto && !meAuto;
         double availContent = Math.Max(0, areaW - ms - me - ph);
@@ -838,6 +849,11 @@ public sealed partial class BlockLayoutEngine
             }
 
             borderW = Math.Max(0, cwv) + ph;
+        }
+
+        if (it.UseForceW)
+        {
+            borderW = it.ForceW;
         }
 
         double free = areaW - (borderW + ms + me);

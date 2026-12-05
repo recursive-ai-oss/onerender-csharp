@@ -11,7 +11,6 @@ internal sealed partial class StyleComputer
     private static readonly string[] ColumnFillWords = ["balance", "auto"];
     private static readonly string[] ColumnSpanWords = ["none", "all"];
 
-    private double _rawColumnRuleWidth = 3;
 
     private bool ApplyFragmentation(PropertyId id, ComponentValueList v)
     {
@@ -198,65 +197,9 @@ internal sealed partial class StyleComputer
             }
 
             case PropertyId.ColumnRuleWidth:
-            {
-                double px;
-                if (SinglePart(v, out ComponentValue bp) && IsIdent(bp))
-                {
-                    ReadOnlySpan<char> t = bp.Raw;
-                    if (t.Equals("thin", StringComparison.OrdinalIgnoreCase))
-                    {
-                        px = 1;
-                    }
-                    else if (t.Equals("medium", StringComparison.OrdinalIgnoreCase))
-                    {
-                        px = 3;
-                    }
-                    else if (t.Equals("thick", StringComparison.OrdinalIgnoreCase))
-                    {
-                        px = 5;
-                    }
-                    else
-                    {
-                        return false;
-                    }
-                }
-                else
-                {
-                    if (!Len(v, LengthAllow.NonNegative, out Length l))
-                    {
-                        return false;
-                    }
-
-                    px = l.Value;
-                }
-
-                // Multicol 1 §4.4 / Backgrounds 3 §4.3: a rule width between 0 and 1px computes to 1px, others round down to whole px.
-                _rawColumnRuleWidth = px > 0 && px < 1 ? 1 : Math.Floor(px);
-                return true;
-            }
-
             case PropertyId.ColumnRuleStyle:
-            {
-                if (!Word(v, BorderStyleWords, out int k))
-                {
-                    return false;
-                }
-
-                _r.ColumnRuleStyle = (BorderStyleKind)k;
-                return true;
-            }
-
             case PropertyId.ColumnRuleColor:
-            {
-                if (!CssColor.TryParse(v, out CssColor c, ColorOptions))
-                {
-                    return false;
-                }
-
-                _r.ColumnRuleColor = c.IsCurrentColor ? ColorValue.CurrentColor : ToColorValue(in c);
-
-                return true;
-            }
+                return ApplyGaps(id, v);
 
             default:
                 return false;
@@ -275,7 +218,7 @@ internal sealed partial class StyleComputer
         }
     }
 
-    private void CopyFragmentationProperty(PropertyId id, ref ComputedValues d, in ComputedValues s, bool fromParent)
+    private static void CopyFragmentationProperty(PropertyId id, ref ComputedValues d, in ComputedValues s, bool fromParent)
     {
         switch (id)
         {
@@ -291,9 +234,6 @@ internal sealed partial class StyleComputer
             case PropertyId.ColumnWidth: d.ColumnWidth = s.ColumnWidth; break;
             case PropertyId.ColumnFill: d.ColumnFill = s.ColumnFill; break;
             case PropertyId.ColumnSpan: d.ColumnSpan = s.ColumnSpan; break;
-            case PropertyId.ColumnRuleWidth: _rawColumnRuleWidth = fromParent ? s.ColumnRuleWidth : 3; break;
-            case PropertyId.ColumnRuleStyle: d.ColumnRuleStyle = s.ColumnRuleStyle; break;
-            case PropertyId.ColumnRuleColor: d.ColumnRuleColor = s.ColumnRuleColor; break;
         }
     }
 }

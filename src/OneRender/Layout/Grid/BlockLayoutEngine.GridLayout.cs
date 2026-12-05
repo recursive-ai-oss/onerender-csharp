@@ -142,6 +142,12 @@ public sealed partial class BlockLayoutEngine
         double basisH = Math.Max(0, areaH - it.ES1 - it.EE1);
         double avail = Math.Max(0, basisH - mt - mb);
         AlignKind a = SelfAlign(in v, in _boxes.Make(cx.Box).Values, false, out AlignOverflowKind ao);
+        if (cx.LaneAxis == 0)
+        {
+            // Grid 3 §6.4: in the stacking axis normal behaves as start, and a baseline falls back to its fallback alignment.
+            a = a switch { AlignKind.Normal or AlignKind.Baseline => AlignKind.Start, AlignKind.LastBaseline => AlignKind.End, _ => a };
+        }
+
         it.A = a;
         it.AO = ao;
         bool baselineItem = a == AlignKind.Baseline && it.Baseline;
@@ -455,6 +461,7 @@ public sealed partial class BlockLayoutEngine
             ref GCtx rc = ref L.Ctx[root];
             rc = default;
             rc.Box = b.Index;
+            rc.LaneAxis = -1;
             rc.Frag = -1;
             rc.Parent = -1;
             rc.FirstChild = -1;

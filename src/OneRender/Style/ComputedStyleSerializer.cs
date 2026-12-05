@@ -128,7 +128,7 @@ public static class ComputedStyleSerializer
     private static bool IsFlexOrGridItem(StyledNode node)
     {
         StyledNode parent = node.Parent;
-        return !parent.IsNull && parent.Values.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid;
+        return !parent.IsNull && parent.Values.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes;
     }
 
     // The distance from the containing block's content edge to the box's margin edge, for a block-level box in normal flow whose

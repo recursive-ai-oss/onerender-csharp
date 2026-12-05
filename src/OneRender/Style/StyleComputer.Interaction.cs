@@ -28,6 +28,8 @@ internal sealed partial class StyleComputer
             case PropertyId.OffsetAnchor:
             case PropertyId.OffsetRotate:
                 return ApplyOffset(id, v);
+            case >= PropertyId.FlowTolerance:
+                return ApplyGaps(id, v);
             case PropertyId.PointerEvents:
             {
                 if (!Word(v, PointerEventsWords, out int k))

@@ -91,6 +91,7 @@ public partial struct ComputedValues
         FlexEquals(in a, in b) &&
         FragmentationEquals(in a, in b) &&
         GridEquals(in a, in b) &&
+        GapsEqual(in a, in b) &&
         PaintEquals(in a, in b) &&
         TableEquals(in a, in b) &&
         InteractionEquals(in a, in b) &&
@@ -188,6 +189,7 @@ public partial struct ComputedValues
         FragmentationHash(ref h, in v);
         TableHash(ref h, in v);
         GridHash(ref h, in v);
+        GapsHash(ref h, in v);
         PaintHash(ref h, in v);
         InteractionHash(ref h, in v);
         MotionHash(ref h, in v);
