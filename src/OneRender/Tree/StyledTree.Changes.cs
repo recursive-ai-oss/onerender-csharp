@@ -67,6 +67,13 @@ public sealed partial class StyledTree
     private byte[] _states = new byte[64];
     private int[] _textCap = new int[64];
     private int[] _oldStyle = new int[64];
+
+    // The computed custom properties of each element as the cascade last gave them (the cascade's own table, shared, never copied), and as they
+    // were before the node's first change in the current change set. Motion reads them to start transitions of custom properties.
+    private Dictionary<string, string>?[] _custom = new Dictionary<string, string>?[64];
+    private Dictionary<string, string>?[] _oldCustom = new Dictionary<string, string>?[64];
+    private bool _customDirty;
+    private Dictionary<string, string>? _customPrevious;
     private byte[] _chg = new byte[64];
     private int[] _chgList = new int[64];
     private int _chgCount;
@@ -102,7 +109,23 @@ public sealed partial class StyledTree
     public bool PendingOverflowed => _chgOverflow;
 
     /// <summary>True when something is waiting for <see cref="Restyle"/> or for the consumers of the change set.</summary>
-    public bool HasPending => _chgCount > 0 || _chgOverflow;
+    public bool HasPending => _chgCount > 0 || _chgOverflow || _cleared;
+
+    private bool _cleared;
+
+    // True once after Clear on a tree a live page was following: the tree built since is new, so the consumers start over from it, and
+    // edits are recorded again from here.
+    internal bool TakeCleared()
+    {
+        if (!_cleared)
+        {
+            return false;
+        }
+
+        _cleared = false;
+        _tracking = true;
+        return true;
+    }
 
     /// <summary>Whether edits are being recorded. Off while a tree is built; <c>LivePage</c> switches it on.</summary>
     internal bool Tracking
@@ -134,6 +157,55 @@ public sealed partial class StyledTree
 
     /// <summary>The style a node had before its first change in the current change set.</summary>
     internal StyleId OldStyleOf(int node) => new(_oldStyle[node]);
+
+    /// <summary>The custom properties of an element as the cascade computed them (name to computed value text); null for a node without any.</summary>
+    internal IReadOnlyDictionary<string, string>? CustomOf(int node) => _custom[node];
+
+    /// <summary>The custom properties a node had before its first change in the current change set (valid for a node with a pending style change).</summary>
+    internal IReadOnlyDictionary<string, string>? OldCustomOf(int node) => _oldCustom[node];
+
+    /// <summary>Records the custom properties the cascade computed when the node was built.</summary>
+    internal void SetCustom(int node, Dictionary<string, string>? values) => _custom[node] = values;
+
+    /// <summary>
+    /// Records the custom properties the cascade computes for a node being restyled. A change of content counts as a style change of the
+    /// node (a transition of a custom property starts from it), even when no property the engine computes moved.
+    /// </summary>
+    internal void RestyleCustom(int node, Dictionary<string, string>? values)
+    {
+        Dictionary<string, string>? current = _custom[node];
+        if (ReferenceEquals(current, values) || SameCustom(current, values))
+        {
+            return;
+        }
+
+        _customPrevious = current;
+        _customDirty = true;
+        _custom[node] = values;
+    }
+
+    private static bool SameCustom(Dictionary<string, string>? a, Dictionary<string, string>? b)
+    {
+        if (a is null || b is null)
+        {
+            return (a?.Count ?? 0) == (b?.Count ?? 0);
+        }
+
+        if (a.Count != b.Count)
+        {
+            return false;
+        }
+
+        foreach (KeyValuePair<string, string> kv in a)
+        {
+            if (!b.TryGetValue(kv.Key, out string? other) || !string.Equals(kv.Value, other, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     internal int PendingNode(int index) => _chgList[index];
 
@@ -387,7 +459,7 @@ public sealed partial class StyledTree
         CheckNode(node, nameof(node));
         CheckElement(node.Index);
         int i = node.Index;
-        byte now = (byte)(states & (ElementStates.Hover | ElementStates.Active | ElementStates.Focus));
+        byte now = (byte)(states & (ElementStates.Hover | ElementStates.Active | ElementStates.Focus | ElementStates.FocusVisible));
         byte before = _states[i];
         if (before == now)
         {
@@ -965,6 +1037,8 @@ public sealed partial class StyledTree
     // Returns whether the node's style id changed.
     private bool Recompute(int n)
     {
+        _customDirty = false;
+        _customPrevious = null;
         int p = _parent[n];
         StyleId parentStyle = p < 0 ? default : new StyleId(_style[p]);
         StyleId next;
@@ -990,7 +1064,9 @@ public sealed partial class StyledTree
                 break;
         }
 
-        if (next.Index == _style[n] && !_forceRestyle)
+        bool customChanged = _customDirty;
+        _customDirty = false;
+        if (next.Index == _style[n] && !_forceRestyle && !customChanged)
         {
             return false;
         }
@@ -998,6 +1074,7 @@ public sealed partial class StyledTree
         if ((_chg[n] & (byte)NodeChanges.Style) == 0)
         {
             _oldStyle[n] = _style[n];
+            _oldCustom[n] = customChanged ? _customPrevious : _custom[n];
         }
 
         _style[n] = next.Index;

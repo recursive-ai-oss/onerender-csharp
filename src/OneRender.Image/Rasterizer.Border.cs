@@ -73,7 +73,12 @@ internal sealed partial class Rasterizer
             JoinCorner(bottom, left, rect.X, rect.Bottom - wB, wL, wB);
         }
 
-        for (int side = 0; side < 4; side++)
+        // Where every side is an opaque solid line on a square box, the left and right sides are laid down as whole strips first and the top
+        // and bottom wedges go over them: the anti-aliased diagonal at a corner then blends the two border colors with each other, as
+        // Chrome's does, and not each with the page behind (which lets the page show through along the join).
+        bool strips = radii.IsZero && SolidOpaque(top) && SolidOpaque(right) && SolidOpaque(bottom) && SolidOpaque(left);
+        ReadOnlySpan<int> order = strips ? [3, 1, 0, 2] : [0, 1, 2, 3];
+        foreach (int side in order)
         {
             BorderSide s = side switch { 0 => top, 1 => right, 2 => bottom, _ => left };
             if (s.Width <= 0f || s.Style is BorderStyle.None or BorderStyle.Hidden || s.Color.IsTransparent)
@@ -81,10 +86,16 @@ internal sealed partial class Rasterizer
                 continue;
             }
 
-            Path wedge = Wedge(rect, side, wT, wR, wB, wL);
+            Path wedge = strips && side is 1 or 3
+                ? Path.Rectangle(side == 3 ? rect.X : rect.Right - wR, rect.Y, side == 3 ? wL : wR, rect.Height)
+                : Wedge(rect, side, wT, wR, wB, wL);
             PaintSide(rect, radii, side, s, wT, wR, wB, wL, wedge);
         }
     }
+
+    // A side that draws nothing counts as fine; one that draws must be solid and opaque.
+    private static bool SolidOpaque(in BorderSide s) =>
+        s.Width <= 0f || s.Style is BorderStyle.None or BorderStyle.Hidden || (s.Style == BorderStyle.Solid && s.Color.A >= 1f);
 
     private void JoinCorner(in BorderSide a, in BorderSide b, float x, float y, float w, float h)
     {

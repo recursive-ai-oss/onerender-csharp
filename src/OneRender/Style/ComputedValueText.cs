@@ -98,7 +98,7 @@ internal static partial class ComputedValueText
                 return v.Content switch
                 {
                     ContentKind.None => "none",
-                    ContentKind.Text => "\"" + v.ContentText.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal).Replace("\n", "\\a ", StringComparison.Ordinal) + "\"",
+                    ContentKind.Text => "\"" + v.ContentText.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal).Replace("\n", "\\a ", StringComparison.Ordinal) + "\"" + (v.ContentAlt.Length > 0 ? " / " + v.ContentAlt : string.Empty),
                     ContentKind.Other => v.ContentText,
                     _ => "normal",
                 };
@@ -177,7 +177,8 @@ internal static partial class ComputedValueText
             case PropertyId.Page: return v.PageName ?? "auto";
             case PropertyId.PointerEvents: return v.PointerEvents == PointerEventsKind.None ? "none" : "auto";
             case PropertyId.Appearance: return v.Appearance == AppearanceKind.None ? "none" : "auto";
-            case PropertyId.CaretColor: return v.CaretColorAuto ? "auto" : v.CaretColor.ToCss();
+            // CSS UI 4 §5.2: auto is currentColor for the caret, and that is what getComputedStyle reports.
+            case PropertyId.CaretColor: return v.CaretColorAuto ? v.Color.ToCss() : v.CaretColor.ToCss();
             case PropertyId.HostScope: return v.HasHostScope ? v.HostScope.ToString(System.Globalization.CultureInfo.InvariantCulture) : "none";
             case PropertyId.AccentColor: return v.AccentColorAuto ? "auto" : v.AccentColor.ToCss();
             case PropertyId.Cursor: return CursorText(in v);
@@ -186,6 +187,7 @@ internal static partial class ComputedValueText
             case PropertyId.ScrollbarGutter: return v.ScrollbarGutter switch { ScrollbarGutterKind.Stable => "stable", ScrollbarGutterKind.StableBothEdges => "stable both-edges", _ => "auto" };
             case PropertyId.ColorScheme: return ColorSchemeText(v.ColorScheme);
             case PropertyId.ContentVisibility: return v.ContentVisibility switch { ContentVisibilityKind.Hidden => "hidden", ContentVisibilityKind.Auto => "auto", _ => "visible" };
+            case PropertyId.TouchAction: return TouchActionText(v.TouchAction);
             case PropertyId.ScrollBehavior: return v.ScrollBehavior == ScrollBehaviorKind.Smooth ? "smooth" : "auto";
             case PropertyId.ScrollSnapType: return ScrollSnapTypeText(in v);
             case PropertyId.ScrollSnapAlign: return v.ScrollSnapAlignBlock == v.ScrollSnapAlignInline ? ScrollAlignWord(v.ScrollSnapAlignBlock) : ScrollAlignWord(v.ScrollSnapAlignBlock) + " " + ScrollAlignWord(v.ScrollSnapAlignInline);
@@ -201,6 +203,44 @@ internal static partial class ComputedValueText
             case PropertyId.TextOverflow: return v.TextOverflow switch { TextOverflowKind.Ellipsis => "ellipsis", TextOverflowKind.Custom => QuoteCssString(v.TextOverflowString ?? string.Empty), _ => "clip" };
             default: return (id >= PropertyId.TransitionProperty && id <= PropertyId.AnimationPlayState ? MotionText(id, in v) : PaintText(id, in v)) ?? string.Empty;
         }
+    }
+
+    private static string TouchActionText(TouchActionKinds k)
+    {
+        if (k == TouchActionKinds.Auto)
+        {
+            return "auto";
+        }
+
+        if (k == TouchActionKinds.Manipulation)
+        {
+            return "manipulation";
+        }
+
+        if (k == TouchActionKinds.None)
+        {
+            return "none";
+        }
+
+        // Serialization follows the grammar's order: the horizontal group, the vertical group, then pinch-zoom.
+        string text = "";
+        string h = (k & (TouchActionKinds.PanLeft | TouchActionKinds.PanRight)) switch
+        {
+            TouchActionKinds.PanLeft | TouchActionKinds.PanRight => "pan-x", TouchActionKinds.PanLeft => "pan-left", TouchActionKinds.PanRight => "pan-right", _ => "",
+        };
+        string vt = (k & (TouchActionKinds.PanUp | TouchActionKinds.PanDown)) switch
+        {
+            TouchActionKinds.PanUp | TouchActionKinds.PanDown => "pan-y", TouchActionKinds.PanUp => "pan-up", TouchActionKinds.PanDown => "pan-down", _ => "",
+        };
+        foreach (string part in new[] { h, vt, (k & TouchActionKinds.PinchZoom) != 0 ? "pinch-zoom" : "" })
+        {
+            if (part.Length > 0)
+            {
+                text = text.Length == 0 ? part : text + " " + part;
+            }
+        }
+
+        return text;
     }
 
     private static string ScrollAlignWord(ScrollSnapAlignKind k) => k switch { ScrollSnapAlignKind.Start => "start", ScrollSnapAlignKind.End => "end", ScrollSnapAlignKind.Center => "center", _ => "none" };
@@ -307,7 +347,7 @@ internal static partial class ComputedValueText
         return v.AspectRatioAuto ? "auto " + ratio : ratio;
     }
 
-    // CSS Color Adjust 1 §2.1: the computed value lists the known schemes in the order light, dark, with `only` last.
+    // CSS Color Adjust 1 §2.1: the computed value lists the known schemes in the order light, dark, with `only` last (Chrome writes `light only`).
     private static string QuoteCssString(string s) => "\"" + s.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
 
     private static string ColorSchemeText(ColorSchemes s)
@@ -315,10 +355,10 @@ internal static partial class ComputedValueText
         bool light = (s & ColorSchemes.Light) != 0, dark = (s & ColorSchemes.Dark) != 0, only = (s & ColorSchemes.Only) != 0;
         if (!light && !dark)
         {
-            return only ? "only light" : "normal";
+            return only ? "light only" : "normal";
         }
 
         string list = light && dark ? "light dark" : light ? "light" : "dark";
-        return only ? "only " + list : list;
+        return only ? list + " only" : list;
     }
 }

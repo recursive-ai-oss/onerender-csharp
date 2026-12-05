@@ -46,7 +46,8 @@ public sealed partial class InteractivePage
             }
         }
 
-        InputOutcome outcome = SetFocus(element, reason, scrollIntoView);
+        InputOutcome outcome = element.IsNull ? InputOutcome.None : LeaveFrameFocus(cancellationToken);
+        outcome |= SetFocus(element, reason, scrollIntoView);
         return outcome | FlushStates(cancellationToken);
     }
 
@@ -121,14 +122,73 @@ public sealed partial class InteractivePage
         FlushPending();
         _lastInputWasPointer = false;
         Node from = _focused.IsNull ? _navigationStart : _focused;
+        bool wasBlurred = _pageBlurred && _focused.IsNull;
         Node next = NextTabStop(from, forward);
-        InputOutcome o = SetFocus(next, FocusReason.Keyboard, scroll: true);
+        InputOutcome o;
+        if (next.IsNull && !_focused.IsNull && _orderCount > 0 && !_io.WrapTabNavigation)
+        {
+            // HTML §6.6.5 "sequential focus navigation": past the last (or before the first) stop focus leaves the document for the user
+            // agent's own interface, so the element blurs and so does the window. A page with no interface of its own (the default host) gets
+            // the focus straight back when going backwards, at the last stop; going forwards the page stays unfocused until the next Tab.
+            o = SetFocus(default, FocusReason.Keyboard, scroll: false);
+            FireWindowFocus("blur", _lastTime);
+            _pageBlurred = true;
+            if (!forward)
+            {
+                FireWindowFocus("focus", _lastTime);
+                _pageBlurred = false;
+                next = _order[_orderCount - 1];
+                o |= SetFocus(next, FocusReason.Keyboard, scroll: true);
+                _navigationStart = default;
+            }
+
+            return o | FlushStates(cancellationToken);
+        }
+
+        if (wasBlurred && !next.IsNull)
+        {
+            FireWindowFocus("focus", _lastTime);
+        }
+
+        _pageBlurred = false;
+        o = SetFocus(next, FocusReason.Keyboard, scroll: true);
         if (!next.IsNull)
         {
             _navigationStart = default;
         }
 
         return o | FlushStates(cancellationToken);
+    }
+
+    private bool _pageBlurred;
+
+    // True when some listener of the type sits on the event's path (a node up to the root, the document or the window), so nothing is built for
+    // an event nobody hears.
+    private bool IsListenedAt(Node target, string type)
+    {
+        if (_events.HasListeners(EventTarget.Window, type))
+        {
+            return true;
+        }
+
+        for (Node n = target; !n.IsNull; n = n.Parent)
+        {
+            if (_events.HasListeners(EventTarget.Of(n), type))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void FireWindowFocus(string type, double time)
+    {
+        FocusEvent e = _fe.IsDispatching ? new FocusEvent(type) : _fe;
+        e.Ctx ??= _bridge;
+        e.Reset(type, false, false, time);
+        e.RelatedTarget = default;
+        _events.Dispatch(e, EventTarget.Window);
     }
 
     /// <summary>The elements in sequential navigation order right now (copying; for tools and tests, not for frames).</summary>
@@ -209,10 +269,11 @@ public sealed partial class InteractivePage
 
         // Selectors 4 §11 / HTML §6.6.4: keyboard focus shows the ring; pointer focus only on text entry; script focus follows the
         // last kind of user input and whether the previous focus showed.
-        bool visible = _focusVisibleOverride is { } forced ? forced : reason switch
+        // HTML §6.6.4 ("focus-visible"): an element that supports keyboard text entry always matches, however it was focused.
+        bool visible = _focusVisibleOverride is { } forced ? forced : (!target.IsNull && FocusRules.IsTextEntry(target)) || reason switch
         {
             FocusReason.Keyboard => true,
-            FocusReason.PointingDevice => !target.IsNull && FocusRules.IsTextEntry(target),
+            FocusReason.PointingDevice => false,
             _ => !_lastInputWasPointer || _focusVisible,
         };
 
@@ -242,6 +303,23 @@ public sealed partial class InteractivePage
         if (token != _focusToken)
         {
             return InputOutcome.FocusChanged;
+        }
+
+        if (!target.IsNull && _edit is not null && _editElement.Equals(target))
+        {
+            // HTML §4.10.5.2 / Selection API: focusing a text control selects its text when focus came from the keyboard (a select event), and
+            // places a selection in it (selectionchange).
+            if (reason == FocusReason.Keyboard && !_edit.Editor.IsCollapsed && IsListenedAt(target, "select"))
+            {
+                FireSimple("select", true, false, target, _lastTime);
+            }
+
+            if (IsListenedAt(target, "selectionchange"))
+            {
+                FireSimple("selectionchange", true, false, target, _lastTime);
+            }
+
+            target = Renode(target);
         }
 
         InputOutcome o = InputOutcome.FocusChanged;

@@ -7,6 +7,7 @@ public partial struct ComputedValues
     private static void InitScroll(ref ComputedValues v)
     {
         v.ScrollBehavior = ScrollBehaviorKind.Auto;
+        v.TouchAction = TouchActionKinds.Auto;
         v.ContentVisibility = ContentVisibilityKind.Visible;
         v.ScrollSnapType = ScrollSnapAxis.None;
         v.ScrollSnapStrictness = ScrollSnapStrictness.Proximity;
@@ -18,7 +19,7 @@ public partial struct ComputedValues
     }
 
     internal static bool ScrollEquals(in ComputedValues a, in ComputedValues b) =>
-        a.ScrollBehavior == b.ScrollBehavior && a.ContentVisibility == b.ContentVisibility && a.ScrollSnapType == b.ScrollSnapType && a.ScrollSnapStrictness == b.ScrollSnapStrictness
+        a.ScrollBehavior == b.ScrollBehavior && a.TouchAction == b.TouchAction && a.ContentVisibility == b.ContentVisibility && a.ScrollSnapType == b.ScrollSnapType && a.ScrollSnapStrictness == b.ScrollSnapStrictness
         && a.ScrollSnapAlignBlock == b.ScrollSnapAlignBlock && a.ScrollSnapAlignInline == b.ScrollSnapAlignInline && a.ScrollSnapStop == b.ScrollSnapStop
         && a.ScrollMarginTop.Equals(b.ScrollMarginTop) && a.ScrollMarginRight.Equals(b.ScrollMarginRight) && a.ScrollMarginBottom.Equals(b.ScrollMarginBottom) && a.ScrollMarginLeft.Equals(b.ScrollMarginLeft)
         && a.ScrollPaddingTop.Equals(b.ScrollPaddingTop) && a.ScrollPaddingRight.Equals(b.ScrollPaddingRight) && a.ScrollPaddingBottom.Equals(b.ScrollPaddingBottom) && a.ScrollPaddingLeft.Equals(b.ScrollPaddingLeft);
@@ -26,6 +27,7 @@ public partial struct ComputedValues
     internal static void ScrollHash(ref HashCode h, in ComputedValues v)
     {
         h.Add(v.ScrollBehavior);
+        h.Add(v.TouchAction);
         h.Add(v.ContentVisibility);
         h.Add(v.ScrollSnapType);
         h.Add(v.ScrollSnapStrictness);

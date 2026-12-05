@@ -96,6 +96,9 @@ internal sealed class TextEditSession
     public int PreeditLength { get; private set; }
 
     private int _preeditCaret;
+
+    /// <summary>The caret inside the preedit while composing.</summary>
+    public int PreeditCaret => _preeditCaret;
     private int _targetStart, _targetEnd;
 
     /// <summary>The text the control shows: the value with the preedit in place, a password as bullets.</summary>
@@ -365,12 +368,13 @@ internal sealed class TextEditSession
 
     private bool DeleteRange(EditHost h, int s, int e, string inputType, TextEditor.EditKind kind, double time)
     {
-        if (!Editable || Composing || s >= e)
+        if (!Editable || Composing)
         {
             return false;
         }
 
-        if (!h.BeforeInput(inputType, null, false, time))
+        // Input Events 2 §5: the beforeinput of a deletion fires even when there is nothing to delete (Backspace at the start); no input follows.
+        if (!h.BeforeInput(inputType, null, false, time) || s >= e)
         {
             return true;
         }
@@ -748,8 +752,9 @@ internal sealed class TextEditSession
 
         int room = Editor.Room(ReplaceStart, ReplaceEnd, preedit);
         string data = room == preedit.Length ? preedit : preedit[..room];
-        h.BeforeInput("insertCompositionText", data, true, time);
+        // UI Events §5.7: compositionupdate comes first, then the Input Events beforeinput of the same change.
         h.Composition("compositionupdate", data, time);
+        h.BeforeInput("insertCompositionText", data, true, time);
         if (_preedit.Length < data.Length)
         {
             _preedit = new char[Math.Max(data.Length, _preedit.Length * 2)];
@@ -788,21 +793,21 @@ internal sealed class TextEditSession
         committed = Filter(committed).ToString();
         if (committed.Length == 0)
         {
-            h.BeforeInput("deleteCompositionText", null, true, time);
             h.Composition("compositionupdate", string.Empty, time);
+            h.BeforeInput("insertCompositionText", string.Empty, true, time);
             Composing = false;
             PreeditLength = 0;
             Touch(time);
             RebuildDisplay();
             UpdateView(time);
             h.Sync();
-            h.Input("deleteCompositionText", null, true, time);
+            h.Input("insertCompositionText", null, true, time);
             h.Composition("compositionend", string.Empty, time);
             return true;
         }
 
-        h.BeforeInput("insertCompositionText", committed, true, time);
         h.Composition("compositionupdate", committed, time);
+        h.BeforeInput("insertCompositionText", committed, true, time);
         int s = ReplaceStart, e = Math.Min(ReplaceEnd, Editor.Length);
         Composing = false;
         PreeditLength = 0;

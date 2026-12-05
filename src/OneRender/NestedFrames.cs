@@ -21,6 +21,11 @@ internal sealed class NestedFrames
     private Func<HtmlPageOptions> _options;
     private Func<RecursiveAI.OneHtml.Document?> _document;
     private readonly int _depth;
+
+    // Whether the embedding page is interactive: its frames then take input and run their own animations, on the clock of the embedding page.
+    internal bool Interactive { get; init; }
+
+    private double _now;
     private readonly Dictionary<int, Entry> _entries = [];
 
     // The options of the embedding page and its document (null for a page built from a styled tree, which has no markup), read when a frame is made.
@@ -49,6 +54,9 @@ internal sealed class NestedFrames
         public double Height;
         public HtmlPage? Page;
         public Interaction.HitTester? Hits;
+
+        // Set when the embedding page takes input: the document is then an interactive page of its own, and Page is read from it each time.
+        public Interaction.InteractivePage? Live;
     }
 
     /// <summary>
@@ -149,7 +157,7 @@ internal sealed class NestedFrames
         if (_entries.TryGetValue(node.Index, out Entry? e) && e.Generation == node.Generation && e.Width == width && e.Height == height
             && e.NoScroll == noScroll && e.Dark == dark && string.Equals(e.Src, src, StringComparison.Ordinal) && string.Equals(e.SrcDoc, srcDoc, StringComparison.Ordinal))
         {
-            page = e.Page;
+            page = e.Live is { } live ? live.Page : e.Page;
             return page is not null;
         }
 
@@ -171,7 +179,7 @@ internal sealed class NestedFrames
         e.Dark = dark;
         e.Width = width;
         e.Height = height;
-        e.Page = Make(src, srcDoc, noScroll, dark, width, height);
+        e.Page = Make(src, srcDoc, noScroll, dark, width, height, out e.Live);
         e.Hits = null;
         page = e.Page;
         return page is not null;
@@ -186,12 +194,67 @@ internal sealed class NestedFrames
             return false;
         }
 
-        hits = e.Hits ??= new Interaction.HitTester(page.Fragments, page.Scroll, Math.Min(width, MaxViewport), Math.Min(height, MaxViewport));
+        // An interactive frame keeps its own hit tester, which follows its restyles.
+        hits = e.Live is { } live ? live.Hits : e.Hits ??= new Interaction.HitTester(page.Fragments, page.Scroll, Math.Min(width, MaxViewport), Math.Min(height, MaxViewport));
         return true;
     }
 
-    private HtmlPage? Make(string? src, string? srcDoc, bool noScroll, bool dark, double width, double height)
+    /// <summary>The interactive page shown in the element for a content box of the given size; false when the embedding page is not interactive or the element shows no document.</summary>
+    internal bool TryGetLive(StyledNode node, double width, double height, out Interaction.InteractivePage? live)
     {
+        live = null;
+        if (!Interactive || !TryGet(node, width, height, out _) || !_entries.TryGetValue(node.Index, out Entry? e))
+        {
+            return false;
+        }
+
+        live = e.Live;
+        return live is not null;
+    }
+
+    /// <summary>The interactive page already made for the element, whatever its size; false when there is none.</summary>
+    internal bool TryFindLive(StyledNode node, out Interaction.InteractivePage? live)
+    {
+        live = _entries.TryGetValue(node.Index, out Entry? e) && e.Generation == node.Generation ? e.Live : null;
+        return live is not null;
+    }
+
+    /// <summary>True while a nested document still changes over time.</summary>
+    internal bool IsAnimating
+    {
+        get
+        {
+            foreach (KeyValuePair<int, Entry> kv in _entries)
+            {
+                if (kv.Value.Live is { IsAnimating: true })
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>Moves the animations of every nested document to the time; the outcomes are merged.</summary>
+    internal Interaction.InputOutcome Advance(double nowMs, CancellationToken cancellationToken)
+    {
+        _now = Math.Max(_now, nowMs);
+        Interaction.InputOutcome outcome = Interaction.InputOutcome.None;
+        foreach (KeyValuePair<int, Entry> kv in _entries)
+        {
+            if (kv.Value.Live is { } live)
+            {
+                outcome |= live.Advance(nowMs, cancellationToken);
+            }
+        }
+
+        return outcome;
+    }
+
+    private HtmlPage? Make(string? src, string? srcDoc, bool noScroll, bool dark, double width, double height, out Interaction.InteractivePage? live)
+    {
+        live = null;
         HtmlPageOptions parent = _options();
         string? html;
         string? fragment = null;
@@ -268,14 +331,25 @@ internal sealed class NestedFrames
         {
             // HTML Standard section 7.4.6 (scroll to the fragment): the document opens scrolled to the element the fragment names, aligned to the top
             // of the scrollport with the element's scroll-margin and the container's scroll-padding, and snapped where scroll-snap-align asks.
-            var interactive = Interaction.InteractivePage.Create(html, options);
+            var interactive = Interaction.InteractivePage.Create(html, options, new Interaction.InteractionOptions { AnimationStartTime = _now });
             RecursiveAI.OneHtml.Node target = interactive.Page.Document.GetElementById(Uri.UnescapeDataString(fragment));
             if (!target.IsNull)
             {
                 interactive.ScrollIntoView(target, new Interaction.ScrollIntoViewOptions { Behavior = Interaction.ScrollBehavior.Instant });
             }
 
+            if (Interactive)
+            {
+                live = interactive;
+            }
+
             return interactive.Page;
+        }
+
+        if (Interactive)
+        {
+            live = Interaction.InteractivePage.Create(html, options, new Interaction.InteractionOptions { AnimationStartTime = _now });
+            return live.Page;
         }
 
         return HtmlPage.Create(html, options);
@@ -329,6 +403,12 @@ internal sealed class NestedFrames
         {
             width = height = 0;
             return resolver is not null && resolver.TryGetNaturalSize(kind, ResourceAddress.Resolve(baseUrl, source.ToString()), out width, out height);
+        }
+
+        public bool TryGetNaturalRatio(ReplacedKind kind, ReadOnlySpan<char> source, out double ratio)
+        {
+            ratio = 0;
+            return resolver is not null && resolver.TryGetNaturalRatio(kind, ResourceAddress.Resolve(baseUrl, source.ToString()), out ratio);
         }
 
         public bool TryGetDocument(string address, out string? html)
