@@ -266,12 +266,13 @@ internal enum PropertyId : ushort
     BlockStepRound,
     ColumnHeight,
     ColumnWrap,
+    OverflowAnchor,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.ColumnWrap + 1;
+    public const int Count = (int)PropertyId.OverflowAnchor + 1;
 
     private static readonly string[] Names =
     [
@@ -310,6 +311,7 @@ internal static class Properties
         "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "touch-action",
         "block-step-size", "block-step-insert", "block-step-align", "block-step-round",
         "column-height", "column-wrap",
+        "overflow-anchor",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
