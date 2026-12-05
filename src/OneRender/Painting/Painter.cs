@@ -589,11 +589,16 @@ public sealed partial class Painter
         }
 
         bool positioned = v.Position != PositionKind.Static;
-        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || v.CreatesEffectContext;
+        // Flexbox §4.3 and Grid 2 §9.1: flex and grid items paint like inline blocks, and z-index applies to them although they are not positioned.
+        int parentBox = _tree.BoxOf(parent);
+        bool item = parentBox >= 0 && v.Position != PositionKind.Absolute && v.Position != PositionKind.Fixed && v.Floating == FloatKind.None
+            && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid;
+        bool zApplies = positioned || item;
+        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || v.CreatesEffectContext;
         if (stacking)
         {
             // Compositing 1 §3: opacity below 1 paints like a positioned element with z-index 0 in a stacking context of its own.
-            int z = positioned && !v.ZIndexAuto ? v.ZIndex : 0;
+            int z = zApplies && !v.ZIndexAuto ? v.ZIndex : 0;
             _flags[i] |= FlagAtomic | FlagStackingContext;
             _ownerFor[i] = i;
             _contextFor[i] = i;
@@ -634,9 +639,9 @@ public sealed partial class Painter
             return;
         }
 
-        if (box.Level == BoxLevel.Inline)
+        if (box.Level == BoxLevel.Inline || item)
         {
-            if (box.IsAtomicInline)
+            if (item || box.IsAtomicInline)
             {
                 _flags[i] |= FlagAtomic;
                 _ownerFor[i] = i;
