@@ -125,6 +125,8 @@ public sealed partial class FragmentTree
         DropGapRules(i);
         _kind[i] = _kind[source];
         _traits[i] = _traits[source];
+        _anchorBox[i] = _anchorBox[source];
+        _anchorAxes[i] = _anchorAxes[source];
         _box[i] = _box[source];
         _parent[i] = -1;
         _first[i] = -1;
@@ -199,6 +201,8 @@ public sealed partial class FragmentTree
         _srcOf[i] = -1;
         _kind[i] = _kind[source];
         _traits[i] = (byte)(_traits[source] | (byte)FragmentTraits.Repeated);
+        _anchorBox[i] = _anchorBox[source];
+        _anchorAxes[i] = _anchorAxes[source];
         _box[i] = _box[source];
         _parent[i] = -1;
         _first[i] = -1;
