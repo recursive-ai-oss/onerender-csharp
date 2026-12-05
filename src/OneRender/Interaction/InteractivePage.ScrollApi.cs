@@ -358,6 +358,7 @@ public sealed partial class InteractivePage
         // its origin; a scroll that would pass it ends there.
         bool useStops = stops || directional;
         double stopX = double.NaN, stopY = double.NaN;
+        _snapAreaCount = 0;
         FragmentTree tree = _page.Fragments;
         BoxTree boxes = _page.Boxes;
         int stop = viewport ? -1 : fragment;
@@ -372,34 +373,45 @@ public sealed partial class InteractivePage
                 if ((alignX || alignY) && NearestScrollContainer(i) == stop)
                 {
                     Rect a = _hits.AbsoluteBox(i);
-                    if (alignX)
+                    double cx = alignX ? range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, range.MinX, av.ScrollSnapAlignInline)) : x;
+                    double cy = alignY ? range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, range.MinY, av.ScrollSnapAlignBlock)) : y;
+                    // CSS Scroll Snap 1 §5.2.1: a position that would leave the snap area entirely outside the snapport is not a snap position.
+                    // The axis the area does not snap on stays where the scroll is going.
+                    if (SnapAreaVisible(in a, cx, cy, portX, portY, portW, portH, pl, pr, pt, pb, in range))
                     {
-                        double c = range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, range.MinX, av.ScrollSnapAlignInline));
-                        // CSS Scroll Snap 1 §6.1 (directional snapping): a scroll with an intended direction only snaps to positions ahead of where it started.
-                        if ((!directional || (x > fromX ? c > fromX : x < fromX && c < fromX)) && Math.Abs(c - x) < distX)
+                        if (_snapAreaCount == _snapAreas.Length)
                         {
-                            distX = Math.Abs(c - x);
-                            bestX = c;
+                            Array.Resize(ref _snapAreas, _snapAreaCount * 2);
                         }
 
-                        if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(c, fromX, x) && (double.IsNaN(stopX) || Math.Abs(c - fromX) < Math.Abs(stopX - fromX)))
+                        _snapAreas[_snapAreaCount++] = new SnapArea { X = cx, Y = cy, Box = a };
+                        if (alignX)
                         {
-                            stopX = c;
-                        }
-                    }
+                            // §6.1 (directional snapping): a scroll with an intended direction only snaps to positions ahead of where it started.
+                            if ((!directional || (x > fromX ? cx > fromX : x < fromX && cx < fromX)) && Math.Abs(cx - x) < distX)
+                            {
+                                distX = Math.Abs(cx - x);
+                                bestX = cx;
+                            }
 
-                    if (alignY)
-                    {
-                        double c = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, range.MinY, av.ScrollSnapAlignBlock));
-                        if ((!directional || (y > fromY ? c > fromY : y < fromY && c < fromY)) && Math.Abs(c - y) < distY)
-                        {
-                            distY = Math.Abs(c - y);
-                            bestY = c;
+                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cx, fromX, x) && (double.IsNaN(stopX) || Math.Abs(cx - fromX) < Math.Abs(stopX - fromX)))
+                            {
+                                stopX = cx;
+                            }
                         }
 
-                        if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(c, fromY, y) && (double.IsNaN(stopY) || Math.Abs(c - fromY) < Math.Abs(stopY - fromY)))
+                        if (alignY)
                         {
-                            stopY = c;
+                            if ((!directional || (y > fromY ? cy > fromY : y < fromY && cy < fromY)) && Math.Abs(cy - y) < distY)
+                            {
+                                distY = Math.Abs(cy - y);
+                                bestY = cy;
+                            }
+
+                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cy, fromY, y) && (double.IsNaN(stopY) || Math.Abs(cy - fromY) < Math.Abs(stopY - fromY)))
+                            {
+                                stopY = cy;
+                            }
                         }
                     }
                 }
@@ -432,6 +444,27 @@ public sealed partial class InteractivePage
             }
         }
 
+        // Both axes snap independently, but when the nearest position of each axis leaves every area outside the snapport the pair is not a snap
+        // position; the area whose own pair is nearest in two dimensions is chosen instead (§5.2.1 note).
+        if (snapX && snapY && !double.IsNaN(bestX) && !double.IsNaN(bestY) && !AnySnapAreaVisibleAt(bestX, bestY, portX, portY, portW, portH, pl, pr, pt, pb, in range))
+        {
+            double bestD = double.PositiveInfinity;
+            for (int k = 0; k < _snapAreaCount; k++)
+            {
+                double dx = _snapAreas[k].X - x, dy = _snapAreas[k].Y - y;
+                double d = (dx * dx) + (dy * dy);
+                if (d < bestD)
+                {
+                    bestD = d;
+                    bestX = _snapAreas[k].X;
+                    bestY = _snapAreas[k].Y;
+                }
+            }
+
+            distX = Math.Abs(bestX - x);
+            distY = Math.Abs(bestY - y);
+        }
+
         if (!double.IsNaN(bestX) && (mandatory || distX <= portW / 3))
         {
             x = bestX;
@@ -452,6 +485,41 @@ public sealed partial class InteractivePage
             y = stopY;
         }
     }
+
+    private struct SnapArea
+    {
+        public double X;
+        public double Y;
+        public Rect Box;
+    }
+
+    private SnapArea[] _snapAreas = new SnapArea[16];
+    private int _snapAreaCount;
+
+    private bool AnySnapAreaVisibleAt(double offX, double offY, double portX, double portY, double portW, double portH, double pl, double pr, double pt, double pb, in ScrollRange range)
+    {
+        for (int k = 0; k < _snapAreaCount; k++)
+        {
+            if (SnapAreaVisible(in _snapAreas[k].Box, offX, offY, portX, portY, portW, portH, pl, pr, pt, pb, in range))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Whether any part of the area (layout space) lies in the snapport of a box scrolled to (offX, offY). A box scrolled by `offset` shows layout
+    // positions from portStart + (offset - min) on each axis.
+    private static bool SnapAreaVisible(in Rect a, double offX, double offY, double portX, double portY, double portW, double portH, double pl, double pr, double pt, double pb, in ScrollRange range)
+    {
+        double xs = portX + (offX - range.MinX) + pl, xe = xs + Math.Max(0, portW - pl - pr);
+        double ys = portY + (offY - range.MinY) + pt, ye = ys + Math.Max(0, portH - pt - pb);
+        return Overlaps(a.X, a.Right, xs, xe) && Overlaps(a.Y, a.Bottom, ys, ye);
+    }
+
+    private static bool Overlaps(double start, double end, double winStart, double winEnd) =>
+        end > start ? end > winStart && start < winEnd : start >= winStart && start <= winEnd;
 
     // True when `position` lies strictly past `from` and no further than `to`, in the direction from `from` to `to`.
     private static bool IsBeyond(double position, double from, double to)
