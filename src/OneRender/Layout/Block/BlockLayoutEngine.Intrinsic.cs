@@ -816,7 +816,7 @@ public sealed partial class BlockLayoutEngine
 
         if (w.Kind is LengthKind.Auto or LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent)
         {
-            RatioContribution(c, in v, ph, w.Kind == LengthKind.Auto, ref a, ref b);
+            RatioContribution(c, in v, ph, w.Kind is LengthKind.Auto or LengthKind.MinContent or LengthKind.MaxContent, ref a, ref b);
         }
 
         if (v.MaxWidth.IsPx)
