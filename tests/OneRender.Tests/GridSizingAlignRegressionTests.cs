@@ -77,4 +77,29 @@ public class GridSizingAlignRegressionTests
         Assert.Equal(180, m["0/1/0"].Height, 6);
         Assert.Equal(108, m["0/1/0/2"].Y, 6);
     }
+
+    // Grid 2 §6.2 with Sizing 4 §5.1: an explicit block-axis stretch to a definite row gives a ratio box its width.
+    [Fact]
+    public void StretchedAspectRatioItemTakesItsWidthFromTheRow()
+    {
+        var m = Lay("<div style='display:grid;grid-template:100px/200px'><div style='align-self:stretch;aspect-ratio:1'></div></div>");
+        Assert.Equal(100, m["0/1/0/0"].Height, 6);
+        Assert.Equal(100, m["0/1/0/0"].Width, 6);
+    }
+
+    // Grid 2 §9: a subgrid whose direction opposes its parent's numbers its lines from the far edge of the span.
+    [Fact]
+    public void OppositeDirectionSubgridPlacesItemsFromTheFarEnd()
+    {
+        var m = Lay("<div style='display:grid;grid-template-columns:repeat(4,30px)'><div style='display:grid;direction:rtl;grid-column:1/5;grid-template-columns:subgrid'><i style='display:block;grid-column:1'></i></div></div>");
+        Assert.Equal(90, m["0/1/0/0/0"].X, 6);
+    }
+
+    // Grid 2 §8.3: an absolutely positioned box whose start and end lines are the same line has no end line.
+    [Fact]
+    public void AbsoluteBoxWithEqualLinesRunsToTheGridEdge()
+    {
+        var m = Lay("<div style='display:grid;grid-template:50px 50px/50px 50px;position:relative;width:100px'><div style='position:absolute;grid-area:2/2/2/2;top:0;left:0;right:0;bottom:0'></div></div>");
+        Assert.Equal(50, m["0/1/0/0"].Width, 6);
+    }
 }

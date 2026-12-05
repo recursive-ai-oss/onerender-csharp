@@ -32,7 +32,7 @@ Adjacent inline boxes that use the same font are shaped separately; the kerning 
 
 ## Counter styles
 
-The predefined styles are defined by the rules the specification gives for them (system, symbols or additive tuples, range, pad, fallback, suffix), parsed once from embedded text. The Chinese, Japanese and Korean longhand styles and the Ethiopic numeral follow the algorithms of sections 7.1 and 7.2; a Chinese number never starts with the zero digit. A value outside a style's range uses its fallback, and the end of the chain is `decimal`. `@counter-style` rules are not read yet.
+The predefined styles are defined by the rules the specification gives for them (system, symbols or additive tuples, range, pad, fallback, suffix), parsed once from embedded text. The Chinese, Japanese and Korean longhand styles and the Ethiopic numeral follow the algorithms of sections 7.1 and 7.2; a Chinese number never starts with the zero digit. A value outside a style's range uses its fallback, and the end of the chain is `decimal`. A document's own `@counter-style` rules (as the cascade lists them) are read per document: names are case-sensitive, except that a rule redefining a predefined name answers to every ASCII spelling of it; a `range` is a list of bounds pairs; the padding of `pad` goes after the negative sign and the sign counts toward its length; a style whose `extends` chain loops back to itself, or names no style, extends `decimal`; `symbols()` is the anonymous style of section 8 with the suffix `" "`. The disclosure styles take their symbol from the `direction` and `writing-mode` of the element the counter is formatted for (section 7.3). Not done: `calc()` in descriptors, `speak-as`, image symbols.
 
 ## Style containment and counters
 

@@ -85,6 +85,7 @@ public partial struct ComputedValues
         a.BackgroundColor.Equals(b.BackgroundColor) &&
         a.Content == b.Content &&
         string.Equals(a.ContentText, b.ContentText, StringComparison.Ordinal) &&
+        string.Equals(a.ContentAlt, b.ContentAlt, StringComparison.Ordinal) &&
         a.ContentImage.Equals(b.ContentImage) &&
         string.Equals(a.ListStyleType, b.ListStyleType, StringComparison.Ordinal) &&
         a.ListStyleTypeIsString.Equals(b.ListStyleTypeIsString) &&
@@ -193,6 +194,7 @@ public partial struct ComputedValues
         h.Add(v.BackgroundColor);
         h.Add(v.Content);
         h.Add(v.ContentText, StringComparer.Ordinal);
+        h.Add(v.ContentAlt, StringComparer.Ordinal);
         h.Add(v.ListStyleType, StringComparer.Ordinal);
         h.Add(v.ListStyleTypeIsString);
         h.Add(v.Quotes, StringComparer.Ordinal);
