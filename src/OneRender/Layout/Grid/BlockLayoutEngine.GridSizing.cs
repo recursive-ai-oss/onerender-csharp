@@ -777,9 +777,32 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        si.MinContribution = AutomaticMinimumApplies(ax, in v, 1, si.Start, si.End)
-            ? outer
-            : Math.Min(outer, verticalPb + it.MT + it.MB + it.ES1 + it.EE1 + it.Shim);
+        if (AutomaticMinimumApplies(ax, in v, 1, si.Start, si.End))
+        {
+            si.MinContribution = outer;
+            // Grid 2 §6.6: spanning only tracks with a fixed maximum, the automatic minimum is also limited to the room those tracks give.
+            bool allFixed = si.End > si.Start;
+            double room = ax.GapsBetween(si.Start, si.End);
+            for (int t = si.Start; t < si.End && t < ax.Count; t++)
+            {
+                if (ax.MaxKind[t] != TrackKind.Fixed)
+                {
+                    allFixed = false;
+                    break;
+                }
+
+                room += ax.MaxPx[t];
+            }
+
+            if (allFixed)
+            {
+                si.MinContribution = Math.Min(outer, Math.Max(room, verticalPb + it.MT + it.MB + it.ES1 + it.EE1 + it.Shim));
+            }
+
+            return;
+        }
+
+        si.MinContribution = Math.Min(outer, verticalPb + it.MT + it.MB + it.ES1 + it.EE1 + it.Shim);
     }
 
     // ---- alignment of the tracks (Box Alignment 3 §5, Grid 2 §11.5) ----
