@@ -15,7 +15,7 @@ namespace OneRender.Text;
 /// A collection and everything resolved from it belong to one thread at a time. Share fonts between threads by giving each
 /// thread its own collection (the font files are parsed per collection).
 /// </remarks>
-public sealed class FontCatalog
+public sealed partial class FontCatalog
 {
     /// <summary>The most faces a collection holds (registered, <c>@font-face</c> and installed together). Further ones are refused.</summary>
     public const int MaxFaces = 4096;
@@ -202,6 +202,7 @@ public sealed class FontCatalog
     private void Changed()
     {
         Version++;
+        StatusVersion++;
         // Lists made before the change keep working but are no longer handed out.
         foreach (ResolvedFontList l in _resolved.Values)
         {

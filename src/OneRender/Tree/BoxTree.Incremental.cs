@@ -317,9 +317,12 @@ public sealed partial class BoxTree
                 continue;
             }
 
+            // The node's current style: the same row the box held while the animation ran, or the row a script animation gave the element
+            // after the boxes were made.
+            StyleId current = Styled.StyleOf(node);
             for (int b = _nodeBox[node]; b >= 0; b = _nextPiece[b])
             {
-                PatchStyle(b, new StyleId(_style[b]), layout);
+                PatchStyle(b, current, layout);
             }
         }
     }
