@@ -377,13 +377,13 @@ public sealed partial class BlockLayoutEngine
     /// column share a group. A box in a block flow orthogonal to the grid's has a baseline running across the axis, and a parallel box has
     /// none, so it takes its start (or end) margin edge as the baseline.
     /// </summary>
-    private void MeasureColumnBaselines(GridLevel L, int k, int leaves, int tracks)
+    private void MeasureColumnBaselines(GridLevel L, int k, int leaves, int tracks, int direct = -1)
     {
         Box cbox = _boxes.Make(L.Ctx[k].Box);
         bool any = false;
         for (int i = 0; i < leaves; i++)
         {
-            ref GItem it = ref L.Item[L.SizeMap[i]];
+            ref GItem it = ref L.Item[direct >= 0 ? direct + i : L.SizeMap[i]];
             it.ShimX = 0;
             it.JB = false;
             it.JL = false;
@@ -422,7 +422,7 @@ public sealed partial class BlockLayoutEngine
         {
             for (int i = 0; i < leaves; i++)
             {
-                ref GItem it = ref L.Item[L.SizeMap[i]];
+                ref GItem it = ref L.Item[direct >= 0 ? direct + i : L.SizeMap[i]];
                 if (!(it.JB | it.JL))
                 {
                     continue;
@@ -435,7 +435,7 @@ public sealed partial class BlockLayoutEngine
                     continue;
                 }
 
-                double d = InlineBaselineOffset(L, L.SizeMap[i], ref it, out bool flowsRl);
+                double d = InlineBaselineOffset(L, direct >= 0 ? direct + i : L.SizeMap[i], ref it, out bool flowsRl);
                 key = key * 2 + (flowsRl ? 1 : 0);
                 it.GKey = key;
                 // The group is placed by the fallback alignment of its boxes, in physical terms (Box Alignment 3 §9.3): a box that flows
