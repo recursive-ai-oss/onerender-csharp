@@ -14,6 +14,15 @@ internal struct PlanInput
     public bool Balance;
     public double Height;
     public double StripH;
+
+    /// <summary>The fixed block size of every column (Multicol 2 column-height), or NaN when it follows the content or the container.</summary>
+    public double ColHeight;
+
+    /// <summary>Overflow columns start a new row below instead of continuing sideways (Multicol 2 column-wrap).</summary>
+    public bool Wrap;
+
+    /// <summary>The gap between rows of columns when <see cref="Wrap"/> is set.</summary>
+    public double RowGap;
 }
 
 internal sealed partial class Fragmenter
@@ -103,7 +112,8 @@ internal sealed partial class Fragmenter
 
     private double PlanOnce(FragmentTree tree, in PlanInput inp, CancellationToken ct)
     {
-        _maxCols = inp.Columns > 0 ? inp.Columns : int.MaxValue;
+        bool wrap = inp.Wrap && inp.Columns > 0 && !double.IsNaN(inp.ColHeight);
+        _maxCols = inp.Columns > 0 && !wrap ? inp.Columns : int.MaxValue;
         Collect(tree, inp.Frag, inp.ContentTop, FragmentationKind.Column, true, ct);
         Finish();
         int spans = SpannerCount;
@@ -126,7 +136,11 @@ internal sealed partial class Fragmenter
             SpanStart = _spanN,
             SpanCount = spans,
             Balanced = inp.Balance,
+            Wrap = wrap,
+            PerRow = inp.Columns,
+            RowGap = inp.RowGap,
         };
+        bool placed = false;
         double stripPos = 0, cursor = 0;
         int colBase = 0;
         for (int r = 0; r <= spans; r++)
@@ -136,7 +150,19 @@ internal sealed partial class Fragmenter
             if (RowHasChildren(r))
             {
                 double cs = RowFirst(r), ce = Math.Max(cs, RowLast(r));
-                cursor += cs - stripPos;
+                // The first row's columns start at the container's content edge, so the first child's leading margin is inside the first
+                // column (it is a block formatting context root: Multicol 1 section 2; the margin is not truncated at the container's
+                // top) and a later column starts at the break (Fragmentation 3 section 5.2: margins at an unforced break are truncated).
+                double rs = r == 0 ? stripPos : cs;
+                if (!wrap)
+                {
+                    cursor += rs - stripPos;
+                }
+                else if (placed)
+                {
+                    cursor += inp.RowGap;
+                }
+
                 int c0 = r == 0 ? 0 : LowerBound(SpannerAt(r - 1).Bottom - Eps);
                 int c1 = last ? CandidateCount : LowerBound(SpannerAt(r).Top - Eps);
                 if (c1 < c0)
@@ -153,34 +179,64 @@ internal sealed partial class Fragmenter
                 bool balance = inp.Balance || !last;
                 double h;
                 bool balancedLast = false;
-                if (balance)
+                int count;
+                if (wrap)
                 {
-                    h = Balance(c0, c1, cs, ce, inp.Columns, avail);
-                    // A trailing margin longer than the content itself (a monolithic float with 40px margins around 20px of box) is not
-                    // shared out among the columns; it trails them as before (evidence: the monolithic-float margin reftests).
-                    if (last && inp.Columns > 0 && inp.StripH - ce <= ce - cs)
+                    // Multicol 2 section 4.2: every column is column-height tall; the content of the last row is balanced among that
+                    // row's columns when column-fill asks for it, and the row keeps its full height with the space left empty.
+                    h = inp.ColHeight;
+                    ClearRecord();
+                    SliceResult wr = Slice(c0, c1, rs, ce, h, int.MaxValue, true);
+                    if (inp.Balance && wr.Count > 0)
                     {
-                        // Balancing starts from an equal share of everything, trailing margin included, and only grows from there; the
-                        // columns end at that height and nothing trails them (evidence: docs/layout-conventions.md, balanced columns).
-                        double ideal = Math.Ceiling((inp.StripH - cs) / inp.Columns * 64) / 64;
-                        if (h < ideal && ideal <= avail)
-                        {
-                            h = ideal;
-                        }
-
-                        balancedLast = true;
+                        int first = (wr.Count - 1) / inp.Columns * inp.Columns;
+                        double ys = first == 0 ? rs : _fkYs[first];
+                        _fkN = first;
+                        double hb = Balance(c0, c1, ys, ce, inp.Columns, h);
+                        Slice(c0, c1, ys, ce, Math.Min(hb, h), int.MaxValue, true);
                     }
+
+                    count = _fkN;
                 }
                 else
                 {
-                    h = double.IsInfinity(avail) ? 1e30 : avail;
-                }
+                    if (balance)
+                    {
+                        h = Balance(c0, c1, rs, ce, inp.Columns, avail);
+                        // A trailing margin longer than the content itself (a monolithic float with 40px margins around 20px of box) is not
+                        // shared out among the columns; it trails them as before (evidence: the monolithic-float margin reftests).
+                        if (last && inp.Columns > 0 && inp.StripH - ce <= ce - cs)
+                        {
+                            // Balancing starts from an equal share of everything, trailing margin included, and only grows from there; the
+                            // columns end at that height and nothing trails them (evidence: docs/layout-conventions.md, balanced columns).
+                            double ideal = Math.Ceiling((inp.StripH - rs) / inp.Columns * 64) / 64;
+                            if (h < ideal && ideal <= avail)
+                            {
+                                h = ideal;
+                            }
 
-                ClearRecord();
-                SliceResult sr = Slice(c0, c1, cs, ce, h, int.MaxValue, true);
-                if (h >= 1e29 || (!last && h < sr.MaxExtent))
-                {
-                    h = sr.MaxExtent;
+                            balancedLast = true;
+                        }
+                    }
+                    else
+                    {
+                        h = double.IsInfinity(avail) ? 1e30 : avail;
+                    }
+
+                    if (!double.IsNaN(inp.ColHeight) && last)
+                    {
+                        // Multicol 2 section 4.2: with column-height set the block size is not flexible.
+                        h = inp.ColHeight;
+                    }
+
+                    ClearRecord();
+                    SliceResult sr = Slice(c0, c1, rs, ce, h, int.MaxValue, true);
+                    if (h >= 1e29 || (!last && h < sr.MaxExtent))
+                    {
+                        h = sr.MaxExtent;
+                    }
+
+                    count = sr.Count;
                 }
 
                 for (int i = 0; i < _fkN; i++)
@@ -202,12 +258,22 @@ internal sealed partial class Fragmenter
                 }
 
                 ClearRecord();
-                row.FkCount = sr.Count;
+                row.FkCount = count;
                 row.H = h;
                 row.OutY = cursor;
-                colBase += sr.Count;
-                cursor += h;
-                stripPos = balancedLast ? inp.StripH : ce;
+                colBase += count;
+                if (wrap)
+                {
+                    int rowsHere = Math.Max(1, (count + inp.Columns - 1) / inp.Columns);
+                    cursor += (rowsHere * h) + ((rowsHere - 1) * inp.RowGap);
+                    placed = true;
+                    stripPos = ce;
+                }
+                else
+                {
+                    cursor += h;
+                    stripPos = balancedLast ? inp.StripH : ce;
+                }
             }
 
             if (_rowN == _rows.Length)
@@ -219,9 +285,29 @@ internal sealed partial class Fragmenter
             if (!last)
             {
                 SpannerRecord sp = SpannerAt(r);
-                cursor += sp.Top - stripPos;
-                sp.OutY = cursor;
-                cursor += sp.Bottom - sp.Top;
+                if (wrap)
+                {
+                    // Multicol 2 section 4.2: the spanner starts a row and, when taller than the columns, crosses the gap into the
+                    // rows below it; what follows starts in the next free row.
+                    if (placed)
+                    {
+                        cursor += inp.RowGap;
+                    }
+
+                    sp.OutY = cursor;
+                    double spH = sp.Bottom - sp.Top;
+                    double period = inp.ColHeight + inp.RowGap;
+                    double rowsUsed = spH <= inp.ColHeight || !(period > 0) ? 1 : 1 + Math.Ceiling((spH - inp.ColHeight) / period);
+                    cursor += spH <= inp.ColHeight || !(period > 0) ? Math.Max(spH, inp.ColHeight) : ((rowsUsed - 1) * period) + inp.ColHeight;
+                    placed = true;
+                }
+                else
+                {
+                    cursor += sp.Top - stripPos;
+                    sp.OutY = cursor;
+                    cursor += sp.Bottom - sp.Top;
+                }
+
                 stripPos = sp.Bottom;
                 if (_spanN == _spans.Length)
                 {
@@ -232,7 +318,11 @@ internal sealed partial class Fragmenter
             }
         }
 
-        cursor += inp.StripH - stripPos;
+        if (!wrap)
+        {
+            cursor += inp.StripH - stripPos;
+        }
+
         plan.OutH = cursor;
         plan.Columns = colBase;
         _plans[_planN++] = plan;

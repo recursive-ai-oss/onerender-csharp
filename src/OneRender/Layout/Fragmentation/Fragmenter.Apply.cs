@@ -283,7 +283,7 @@ internal sealed partial class Fragmenter
             return;
         }
 
-        if (_kind == FragmentationKind.Column && row == plan.RowCount - 1 && !plan.Balanced)
+        if (_kind == FragmentationKind.Column && row == plan.RowCount - 1 && !plan.Balanced && !plan.Wrap)
         {
             AddOverflowColumns(root, plan, rec);
         }
@@ -295,8 +295,11 @@ internal sealed partial class Fragmenter
 
         for (int k = 0; k < _rCount; k++)
         {
-            double x = plan.Rtl ? plan.ContentLeft + plan.ContentW - plan.ColW - (k * plan.Stride) : plan.ContentLeft + (k * plan.Stride);
-            int col = _t.AddColumnFragment(root, new Rect(x, plan.ContentTop + rec.OutY, plan.ColW, rec.H), _rColBase + k);
+            // Multicol 2 section 4.4: with column-wrap the columns beyond one row's worth start a new row below.
+            int inRow = plan.Wrap ? k % plan.PerRow : k;
+            double rowOffset = plan.Wrap ? (k / plan.PerRow) * (rec.H + plan.RowGap) : 0;
+            double x = plan.Rtl ? plan.ContentLeft + plan.ContentW - plan.ColW - (inRow * plan.Stride) : plan.ContentLeft + (inRow * plan.Stride);
+            int col = _t.AddColumnFragment(root, new Rect(x, plan.ContentTop + rec.OutY + rowOffset, plan.ColW, rec.H), _rColBase + k);
             EnsureFragments(_t.Count + 16);
             _pieces[k] = col;
             _pcTop[col] = 0;

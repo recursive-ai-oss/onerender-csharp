@@ -470,6 +470,7 @@ public sealed partial class InteractivePage
         outcome |= SettleLeavingStates(from, to, ct);
         outcome |= FlushStates(ct);
 
+        CaptureAnchors();
         DocumentStyles oldView = CurrentView();
         LiveDocumentStyles previousLive = EnsureLive();
         RestyleResult rs = oldView.Restyle(changes, from, to, ct);
@@ -565,6 +566,7 @@ public sealed partial class InteractivePage
             DispatchMotionEvents(motion);
         }
 
+        ApplyAnchors();
         outcome |= ClampScrollPositions();
         SettleDetachedHover();
         outcome |= RefreshHover();

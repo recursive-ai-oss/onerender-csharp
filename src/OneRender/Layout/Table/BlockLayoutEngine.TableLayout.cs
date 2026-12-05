@@ -731,6 +731,20 @@ public sealed partial class BlockLayoutEngine
         double alignH = h;
         double used = cell.Height;
         VerticalAlignKind va = cv.VerticalAlign;
+        // CSS Align 3 §6.3 (block containers): a table cell's `align-content` other than normal overrides `vertical-align`; `normal` maps
+        // vertical-align to a safe alignment, and an unsafe value may shift the content past the start edge.
+        bool unsafeShift = false;
+        if (cv.AlignContent != AlignKind.Normal)
+        {
+            unsafeShift = cv.AlignContentOverflow == AlignOverflowKind.Unsafe;
+            va = cv.AlignContent switch
+            {
+                AlignKind.End or AlignKind.FlexEnd or AlignKind.SelfEnd or AlignKind.LastBaseline => VerticalAlignKind.Bottom,
+                AlignKind.Center => VerticalAlignKind.Middle,
+                _ => VerticalAlignKind.Top,
+            };
+        }
+
         // The cell's own block axis in page terms when it is orthogonal to the table: the content is already in page axes here.
         int orthAxis = 0; // 0 none, 1 page y, 2 page x growing right, 3 page x growing left
         if (cv.IsFlowRoot && (cv.OwnFrame == FlowFrame.HorizontalTb) != (_boxes.Make(L.BoxIndex).Values.OwnFrame == FlowFrame.HorizontalTb))
@@ -802,7 +816,7 @@ public sealed partial class BlockLayoutEngine
                 break;
         }
 
-        if (dy > 0 && !double.IsNaN(dy))
+        if ((dy > 0 || (unsafeShift && dy < 0)) && !double.IsNaN(dy))
         {
             for (int c = _out.FirstChildOf(cell.Frag); c >= 0; c = _out.NextSiblingOf(c))
             {
@@ -826,7 +840,9 @@ public sealed partial class BlockLayoutEngine
         Rect ov = n < cell.RowSpan ? new Rect(0, 0, cell.Width, h) : _out.OverflowOf(cell.Frag);
         double top = Math.Min(0, ov.Y);
         double bottom = n < cell.RowSpan ? h : Math.Max(h, ov.Y + ov.Height);
-        if (n >= cell.RowSpan && dy > 0 && orthAxis == 0)
+        top = Math.Min(top, unsafeShift && dy < 0 && n >= cell.RowSpan ? ov.Y + dy : top);
+        bool shifted = dy > 0 || (unsafeShift && dy < 0);
+        if (n >= cell.RowSpan && shifted && orthAxis == 0)
         {
             // Content moved down by vertical-align reaches dy further than it did, not the cell's own box with it (an empty cell moves nothing).
             double moved = 0;
@@ -840,7 +856,7 @@ public sealed partial class BlockLayoutEngine
             bottom = Math.Max(h, moved);
             bottom = Math.Max(bottom, Math.Min(ov.Y + ov.Height, h));
         }
-        else if (n >= cell.RowSpan && dy > 0)
+        else if (n >= cell.RowSpan && shifted)
         {
             bottom = Math.Max(h, ov.Y + ov.Height + dy);
         }

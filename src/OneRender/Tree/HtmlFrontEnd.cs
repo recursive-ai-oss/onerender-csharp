@@ -560,6 +560,11 @@ public sealed partial class HtmlFrontEnd
             return idx;
         }
 
+        if (control == ControlKind.None && IsFileInput(element))
+        {
+            AddFileInputParts(element, idx);
+        }
+
         if (control != ControlKind.None)
         {
             AddControlContent(element, idx, control);
@@ -874,9 +879,29 @@ public sealed partial class HtmlFrontEnd
                 _gc!.Enter(cs, owner, depth, true);
             }
 
-            if (v.Content == ContentKind.Text)
+            int textTarget = idx;
+            if (v.Display.IsListItem && _gcConfigured && _gc!.CountersOn)
             {
-                _tree.SetText(idx, v.ContentText);
+                // CSS Lists 3 section 3: a pseudo-element with display: list-item is a list item, so it has a marker of its own, first in its box;
+                // its text then comes after the marker, as a child of its own.
+                if (!TryCreateRichMarker(null, idx, owner, depth + 1))
+                {
+                    _tree.AddMarker(idx, default);
+                }
+
+                if (v.Content is ContentKind.Text or ContentKind.Other && v.ContentImage.Kind == ImageSourceKind.None)
+                {
+                    textTarget = _tree.NewNode(StyledNodeKind.Text, idx, _tree.Styles.GetAnonymous(sid, DisplayType.Inline), -1);
+                }
+            }
+
+            if (textTarget < 0)
+            {
+                // out of nodes: nothing more to add
+            }
+            else if (v.Content == ContentKind.Text)
+            {
+                _tree.SetText(textTarget, v.ContentText);
             }
             else if (v.Content == ContentKind.Other && v.ContentImage.Kind != ImageSourceKind.None)
             {
@@ -891,7 +916,7 @@ public sealed partial class HtmlFrontEnd
                 }
                 else
                 {
-                    _tree.SetText(idx, generated);
+                    _tree.SetText(textTarget, generated);
                 }
             }
 
