@@ -384,6 +384,13 @@ public sealed partial class BlockLayoutEngine
                     specH = double.NaN;
                     minH = 0;
                     maxH = double.PositiveInfinity;
+                    if (!double.IsNaN(ratioH) && v.AspectRatio > 0)
+                    {
+                        // Flexbox §9.2 step 3 E: the base size ignores min and max main sizes, so the ratio's height is not held to min-height.
+                        double cw0 = gutterInWidth ? contentW : contentW + gutL + gutR;
+                        double raw = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto ? borderW / v.AspectRatio - pv : cw0 / v.AspectRatio;
+                        ratioH = Math.Max(0, raw);
+                    }
                 }
                 else
                 {
