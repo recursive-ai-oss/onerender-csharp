@@ -182,6 +182,27 @@ internal struct TextExt
 
     /// <summary>The keywords of <c>reading-flow</c>, indexed by <see cref="ReadingFlowKind"/>.</summary>
     internal static readonly string[] ReadingFlowWords = ["normal", "source-order", "flex-visual", "flex-flow", "grid-rows", "grid-columns", "grid-order"];
+
+    private static readonly string[] EmphasisShapeNames = ["dot", "circle", "double-circle", "triangle", "sesame"];
+
+    /// <summary>
+    /// Whether the marks of the style sit on the flow-frame "over" side (CSS Text Decoration 3 §3.3). Horizontal text uses over and under;
+    /// vertical text uses right and left, with <c>over</c> meaning right and <c>under</c> left when no side keyword is given. Sideways-lr
+    /// text is turned a quarter turn the other way, so its right side is the flow frame's under side.
+    /// </summary>
+    public static bool EmphasisOver(in ComputedValues v)
+    {
+        int p = v.Ext.EmphasisPosition;
+        bool under = (p & EmphasisUnder) != 0;
+        FlowFrame frame = v.OwnFrame;
+        if (frame == FlowFrame.HorizontalTb)
+        {
+            return !under;
+        }
+
+        bool left = (p & EmphasisSideGiven) != 0 ? (p & EmphasisLeft) != 0 : under;
+        return frame == FlowFrame.SidewaysLr ? left : !left;
+    }
 }
 
 /// <summary><c>reading-flow</c> keywords (CSS Display 4 section 5).</summary>
@@ -207,24 +228,4 @@ internal enum ReadingFlowKind : byte
 
     /// <summary>The <c>order</c>-modified document order.</summary>
     GridOrder,
-    private static readonly string[] EmphasisShapeNames = ["dot", "circle", "double-circle", "triangle", "sesame"];
-
-    /// <summary>
-    /// Whether the marks of the style sit on the flow-frame "over" side (CSS Text Decoration 3 §3.3). Horizontal text uses over and under;
-    /// vertical text uses right and left, with <c>over</c> meaning right and <c>under</c> left when no side keyword is given. Sideways-lr
-    /// text is turned a quarter turn the other way, so its right side is the flow frame's under side.
-    /// </summary>
-    public static bool EmphasisOver(in ComputedValues v)
-    {
-        int p = v.Ext.EmphasisPosition;
-        bool under = (p & EmphasisUnder) != 0;
-        FlowFrame frame = v.OwnFrame;
-        if (frame == FlowFrame.HorizontalTb)
-        {
-            return !under;
-        }
-
-        bool left = (p & EmphasisSideGiven) != 0 ? (p & EmphasisLeft) != 0 : under;
-        return frame == FlowFrame.SidewaysLr ? left : !left;
-    }
 }
