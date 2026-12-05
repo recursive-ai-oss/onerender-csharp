@@ -41,6 +41,9 @@ jobs:
         run: dotnet build --no-restore -c Release OneRender.slnx
       - name: Test
         run: dotnet test --no-build -c Release --solution OneRender.slnx
+      # Packing runs package validation against the last release, so a breaking public API change fails here, not at release time.
+      - name: Pack the code packages (package validation)
+        run: for p in OneRender OneRender.Image OneRender.Pdf OneRender.Accessibility OneRender.Razor; do dotnet pack --no-build -c Release "src/$p" -o "$RUNNER_TEMP/pack" || exit 1; done
 
   build-test-arm64:
     name: build and test (linux-arm64)

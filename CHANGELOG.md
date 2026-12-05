@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- CSS Anchor Positioning 1 for absolutely positioned boxes: `anchor-name`, `anchor-scope`, `position-anchor`, `anchor-size()` in sizes and margins, `position-area`, `anchor-center`, `position-try-fallbacks` with `@position-try` and the `position-try` shorthand, `position-try-order` and `position-visibility`. Insets written with `anchor()` need OneHtml to accept them at parse time. See `docs/anchor-positioning.md`.
+
 ### Changed
 
 - Pins OneHtml and OneHtml.Accessibility 1.8.0. `::details-content` author styling is served through `PseudoElementKind.DetailsContent`; registered `light-dark()` colours resolve correctly, `color-scheme: normal` means light and a dark scheme applies the dark system palette; popover contents follow their invoker in sequential focus order; form controls take the current Chrome user-agent style (font, borders, padding, background and cursor), and `textarea`, `meter` and `progress` are `inline-block`.
@@ -31,6 +35,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - `InteractivePage.ElementFromPoint` retargets shadow content and slotted text to the shadow host (CSSOM View, `elementFromPoint`); a floated or absolutely positioned `legend` is not the fieldset's rendered legend (HTML §15.5.14).
 
+- `shadowRoot.elementFromPoint` (CSSOM View 1 section 6.1): `InteractivePage.ElementFromPoint(x, y, root)` and `MutableElementFromPoint(x, y, root)` retarget the hit against the root the query is made on, so a shadow root's query reports the node inside it where the document's reports the host. The two-argument forms still answer for the document.
 - A disabled drop-down's chevron is grey at 70% opacity, the chevron sits on a whole pixel row with 45-degree arms, `getComputedStyle` reports `caret-color: auto` as the text colour (CSS UI 4 section 5.2), and `color-scheme` is written with `only` last (`light only`).
 
 - `StyleDeclaration.SetPx` writes the plain number for properties that take one (`flex-grow`, `flex-shrink`, `opacity`, `z-index`, `order`, `column-count`, `orphans`, `widows`) instead of `1px`, which those properties ignore; a built range's track now grows and its thumb travels with the value.

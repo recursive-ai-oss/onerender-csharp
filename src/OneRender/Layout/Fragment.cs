@@ -43,6 +43,9 @@ public enum FragmentTraits : byte
 
     /// <summary>The box continues in a later fragment in the block direction: the corners at its block end are square when <c>box-decoration-break</c> is <c>slice</c> (CSS Break 3 §5.4).</summary>
     BlockContinuesAfter = 16,
+
+    /// <summary>The box is hidden by <c>position-visibility</c> (CSS Anchor Positioning 1 §6.6): it keeps its place and size but neither paints nor takes hits, as if its <c>visibility</c> were hidden.</summary>
+    Hidden = 32,
 }
 
 /// <summary>Identifies a glyph run stored in a <see cref="FragmentTree"/>; the default value is "no run".</summary>

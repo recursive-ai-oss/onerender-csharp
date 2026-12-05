@@ -44,6 +44,9 @@ internal sealed partial class Fragmenter
         /// <summary>When the children are walked in block order instead of tree order (reversed flex containers): the next and the end position in the order pool.</summary>
         public int OrderPos;
         public int OrderEnd;
+
+        /// <summary>The largest bottom edge (margin edge) of floats seen since the last in-flow child: they sit before the next break, so they must end above it (CSS2 section 9.5, Fragmentation 3 section 5.1).</summary>
+        public double FloatBottom;
     }
 
     private struct Filler
@@ -308,6 +311,7 @@ internal sealed partial class Fragmenter
             ClipBottom = isRoot || _kind != FragmentationKind.Column ? double.PositiveInfinity : Math.Min(parent.ClipBottom, top + bb.Height),
             Overlapping = box.Context is FormattingContext.Flex or FormattingContext.Grid or FormattingContext.TableRow,
             LineCand = -1,
+            FloatBottom = double.NegativeInfinity,
         };
         if (w.Overlapping)
         {
@@ -509,6 +513,11 @@ internal sealed partial class Fragmenter
                 // That break exists only where the float follows an in-flow sibling and nothing else overlaps its top (Fragmentation 3
                 // section 5.1: floats move to the next fragmentainer as a whole when they do not fit).
                 ref Walk fw = ref _walk[wi];
+                if (!fw.Overlapping && cBot > fw.FloatBottom)
+                {
+                    fw.FloatBottom = cBot;
+                }
+
                 if (fw.PrevFrag >= 0 && !fw.Overlapping && cTop >= fw.PrevBottom - Eps && cBot - cTop > Eps)
                 {
                     Add(Math.Min(fw.PrevBottom, cTop), cTop, in fw, fw.AvoidUp || fw.RowUp ? 2 : 0, false, false, BreakBits.None);
@@ -602,6 +611,7 @@ internal sealed partial class Fragmenter
             }
         }
 
+        _walk[wi].FloatBottom = double.NegativeInfinity;
         _walk[wi].PrevBottom = _walk[wi].Overlapping && _walk[wi].PrevFrag >= 0 ? Math.Max(_walk[wi].PrevBottom, cBot) : cBot;
         _walk[wi].PrevFrag = c;
         if (cBot - cTop > Eps || _t.FirstChildOf(c) < 0)
@@ -801,6 +811,13 @@ internal sealed partial class Fragmenter
         }
 
         double ye = Math.Min(w.PrevBottom, cTop), ys = cTop;
+        if (w.FloatBottom > ye && w.FloatBottom <= cTop + Eps)
+        {
+            // Floats between the two siblings stay in the fragmentainer that ends here and the next sibling clears them, so that
+            // fragmentainer reaches down to the floats' bottom edge.
+            ye = w.FloatBottom;
+        }
+
         bool forced = (bits & ForcedMask) != 0;
         int level = 0;
         if (forced)
@@ -906,7 +923,7 @@ internal sealed partial class Fragmenter
             int m = 0;
             for (int i = 1; i < _flN; i++)
             {
-                if (_floats[i].Top <= _floats[m].Bottom)
+                if (_floats[i].Top < _floats[m].Bottom - Eps)
                 {
                     _floats[m].Bottom = Math.Max(_floats[m].Bottom, _floats[i].Bottom);
                 }

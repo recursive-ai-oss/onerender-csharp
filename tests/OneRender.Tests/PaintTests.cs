@@ -46,6 +46,51 @@ public class PaintTests
     // ---------------------------------------------------------------- Appendix E order
 
     [Fact]
+    public void AnAbsoluteBoxInsideASplitPositionedInlinePaintsOverEveryPieceOfIt()
+    {
+        // E.2 step 8: the inline is one z-index:auto positioned element, so the absolute box in its first line, in tree order after the
+        // element, paints over the piece of the element on the second line too.
+        RgbaImage img = Render("<div style='font:16px/16px sans-serif'>"
+            + "<span style='position:relative;background:red;color:red'>aaa"
+            + Box("position:absolute;width:40px;height:16px;background:rgb(0,128,0)")
+            + "<br>bbbbbbbb</span></div>");
+        Assert.Equal(Red, Px(img, 5, 8)); // first line: the piece of the span
+        Assert.Equal(Green, Px(img, 5, 24)); // second line, under the absolute box's static position
+    }
+
+    [Fact]
+    public void AnAbsoluteBoxInsideARelativelyPositionedInlineMovesWithIt()
+    {
+        // CSS2 §9.4.3: the inline is drawn 10px lower with its content; the box with no inset sits where its place in that content is.
+        RgbaImage img = Render("<div style='font:16px/16px sans-serif'><span style='position:relative;top:10px;left:7px;color:transparent'>a"
+            + Box("position:absolute;display:inline;width:10px;height:10px;background:rgb(0,128,0)") + "</span></div>");
+        Assert.Equal(Green, Px(img, 22, 15));
+        Assert.Equal(White, Px(img, 22, 5));
+        Assert.Equal(White, Px(img, 22, 25));
+    }
+
+    [Fact]
+    public void ABlocksUnderlineOnSidewaysTextIsDrawnBesideTheText()
+    {
+        // Writing Modes 4 §7.1: sideways text is horizontal text turned a quarter, so its underline is a line along it on its under side.
+        RgbaImage img = Render("<div style='writing-mode:sideways-lr;font:20px/1 sans-serif;color:transparent;text-decoration:underline;"
+            + "text-decoration-color:rgb(255,165,0);text-decoration-thickness:3px'>Ap Ex</div>", 100);
+        int orange = 0;
+        for (int y = 0; y < img.Height; y++)
+        {
+            for (int x = 0; x < img.Width; x++)
+            {
+                if (Px(img, x, y) == (255, 165, 0))
+                {
+                    orange++;
+                }
+            }
+        }
+
+        Assert.True(orange > 40, "orange pixels: " + orange);
+    }
+
+    [Fact]
     public void NegativeZIndexPaintsOverTheContextBackgroundButUnderInFlowBlocks()
     {
         // E.2 step 1 (context background), 3 (negative z-index children), 4 (in-flow block backgrounds).

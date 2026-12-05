@@ -104,10 +104,18 @@ internal sealed partial class StyleComputer
                 }
 
                 return false;
+            case PropertyId.TextFillColor:
+                if (TryColorList(v, out ColorValue fc))
+                {
+                    _r.Ext.FillColor = fc;
+                    return true;
+                }
+
+                return false;
             case PropertyId.TextEmphasisPosition:
                 return ParseEmphasisPosition(v);
             default:
-                return false;
+                return ApplyAnchor(id, v);
         }
     }
 
