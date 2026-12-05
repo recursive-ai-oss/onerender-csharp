@@ -1,5 +1,6 @@
 using OneRender.Image;
 using OneRender.Interaction;
+using OneRender.Layout;
 using RecursiveAI.OneHtml;
 using Xunit;
 
@@ -176,22 +177,5 @@ public class TableCollapseTests
         // CSS Display 3 section 2.7: a replaced element (a form control here) with a table-internal display is handled as inline.
         InteractivePage p = Open("<style>input{width:100px}x-table{display:table;width:400px;border-spacing:10px}</style><div><x-table><x-tr><x-td><input id=a style='display:inline'></x-td></x-tr><input id=b style='display:" + display + "'></x-table></div>");
         Assert.Equal(p.Layout.GetBoundingClientRect(Id(p, "a")).Width, p.Layout.GetBoundingClientRect(Id(p, "b")).Width, 3);
-    }
-}
-
-public class TmpProbe
-{
-    [Fact]
-    public void Probe()
-    {
-        var p = InteractivePage.Create("<!DOCTYPE html><style>html,body{margin:0}input{appearance:none;box-sizing:content-box;width:100px;height:100px;border:5px solid;padding-inline:20px;padding-block:10px;font:10px/1 Liberation Mono}#v{writing-mode:vertical-rl}</style><input id=h><input id=v>", new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 600, ViewportHeight = 600, Scrollbars = ScrollbarMode.Hidden });
-        var sb = new System.Text.StringBuilder();
-        foreach (string id in new[] { "h", "v" })
-        {
-            Node n = p.Page.Document.GetElementById(id);
-            sb.Append(id).Append(" box ").Append(p.Layout.GetBoundingClientRect(n)).Append(" cl ").Append(p.Layout.ClientLeft(n)).Append(' ').Append(p.Layout.ClientTop(n)).Append(' ').Append(p.Layout.ClientWidth(n)).Append('x').Append(p.Layout.ClientHeight(n)).Append(" sc ").Append(p.Layout.ScrollWidth(n)).Append('x').Append(p.Layout.ScrollHeight(n)).Append(" pad ").Append(p.GetResolvedValue(n, "padding-top")).Append(' ').Append(p.GetResolvedValue(n, "padding-left")).Append(" \n");
-        }
-
-        Assert.Fail(sb.ToString());
     }
 }

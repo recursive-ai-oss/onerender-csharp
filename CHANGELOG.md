@@ -35,6 +35,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 - Script-visible geometry: `clientWidth` and `clientLeft` of a single-line text field leave out its inline padding; a table's client size is its wrapper box; `scrollWidth` and `scrollHeight` count a child that a negative margin pulls into the border, a scroll container's end padding follows the in-flow margin edge (not a child's overflow), and a reversed flex container adds its start padding; a table with no rows keeps its specified height; a caption's definite width widens an absolutely positioned or shrink-to-fit table; an auto margin on the cross axis of a single-line row flex item resolves to its used value; a fixed box inside a transformed or `will-change` ancestor scrolls with the scroller that is that containing block.
 
+### Fixed
+
+- Collapsed table parts (CSS2 17.5.5, CSS Tables 3 3.6): row heights and column widths are worked out as if nothing were collapsed and the collapsed rows and columns are then taken out, so a collapsed column leaves the table height alone, a collapsed row takes its share of a specified table height with it, a cell that spans a collapsed column or row is cut to what remains, and a row group's collapse collapses its rows. A cell inside a collapsed column or row adds nothing to the scrollable overflow.
+- Tables: a row group's `height` is a minimum for its rows; a column without a width takes its column group's; a table with no row ignores its column elements; an empty row group has a box at its place; `table-layout: fixed` applies to every table width except `auto` and `max-content`.
+- A form control given a table display type or `display: inline` stays an atomic inline (or block for `table`) box; a text field in a vertical writing mode reports its inline padding outside `client*`; a layout-contained box and a flex container reach their end padding in `scrollWidth` and `scrollHeight` the way a scroll container does.
+
 ### Added
 - `ScriptingEnabled` on `HtmlPageOptions`, `HtmlRenderOptions`, `PagedOptions` and `HtmlPdfOptions` (default true): false renders a `canvas` as with scripting disabled (HTML §15.4.2), as an unknown inline element that shows its fallback content. A broken `img` with alt text still reports the missing image as a diagnostic.
 - `InteractivePage.IsCaretVisible`, `InteractivePage.IsOptionSelected` and `InteractivePage.SetOptionSelected`; `GetResolvedValue` answers for `::placeholder`, `::selection` and `::marker` (`PseudoElementTarget.Placeholder`, `Selection`, `Marker`).

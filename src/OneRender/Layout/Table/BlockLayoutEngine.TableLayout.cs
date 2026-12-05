@@ -384,7 +384,10 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        rowsTotal = rowsLeft > 0 ? rowsTotal - removedRows : 0;
+        if (R > 0)
+        {
+            rowsTotal = rowsLeft > 0 ? rowsTotal - removedRows : 0;
+        }
 
         // Positions.
         double ry = gridTop + (visibleRows > 0 ? L.SpacingV : 0);
@@ -819,9 +822,29 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        Rect ov = _out.OverflowOf(cell.Frag);
+        // CSS2 §17.5.5: a cell that covers a collapsed row is cut to the rows that remain, so its overflow past them does not count.
+        Rect ov = n < cell.RowSpan ? new Rect(0, 0, cell.Width, h) : _out.OverflowOf(cell.Frag);
         double top = Math.Min(0, ov.Y);
-        double bottom = Math.Max(h, ov.Y + ov.Height + (dy > 0 ? dy : 0));
+        double bottom = n < cell.RowSpan ? h : Math.Max(h, ov.Y + ov.Height);
+        if (n >= cell.RowSpan && dy > 0 && orthAxis == 0)
+        {
+            // Content moved down by vertical-align reaches dy further than it did, not the cell's own box with it (an empty cell moves nothing).
+            double moved = 0;
+            for (int c = _out.FirstChildOf(cell.Frag); c >= 0; c = _out.NextSiblingOf(c))
+            {
+                Rect cb = _out.BorderBoxOf(c);
+                Rect co = _out.OverflowOf(c);
+                moved = Math.Max(moved, cb.Y + Math.Max(cb.Height, co.Y + co.Height));
+            }
+
+            bottom = Math.Max(h, moved);
+            bottom = Math.Max(bottom, Math.Min(ov.Y + ov.Height, h));
+        }
+        else if (n >= cell.RowSpan && dy > 0)
+        {
+            bottom = Math.Max(h, ov.Y + ov.Height + dy);
+        }
+
         _out.SetScrollableOverflow(frag, new Rect(ov.X, top, ov.Width, bottom - top));
         _ = old;
         double ax = cx, ay = rowAbsY;
