@@ -58,6 +58,7 @@ internal sealed partial class InlineWorker
         public int Stamp;
         public int Parent;
         public byte Mode;      // 0 aligned to the baseline chain, 1 top, 2 bottom
+        public bool ExclHard;  // as Excl, but not for an outside marker
         public bool Excl;      // inside a top- or bottom-aligned subtree: does not stretch the line
         public double A;
         public double D;
@@ -651,7 +652,8 @@ internal sealed partial class InlineWorker
         while (t >= 0)
         {
             ref Piece p = ref _pc[t];
-            if (p.Kind is PK.Close or PK.Abs)
+            // A forced break ends the line, so the spaces before it are trailing too (CSS Text 3 §4.1.3: spaces at the end of a line are removed).
+            if (p.Kind is PK.Close or PK.Abs or PK.Br)
             {
                 t--;
                 continue;

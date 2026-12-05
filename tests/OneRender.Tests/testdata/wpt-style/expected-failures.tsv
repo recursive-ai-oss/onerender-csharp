@@ -326,3 +326,4 @@ css/css-display/parsing/tentative/display-computed.html	computed	display	grid-la
 css/css-display/parsing/tentative/display-computed.html	computed	display	inline grid-lanes	the computed display of this form is serialized by the style layer as a different grid-lanes spelling
 css/css-display/parsing/tentative/display-computed.html	computed	display	grid-lanes inline	the computed display of this form is serialized by the style layer as a different grid-lanes spelling
 css/css-fonts/parsing/font-family-computed.html	computed	font-family	"New Century Schoolbook", serif	Chrome 156 writes a family name with spaces as a string ("New Century Schoolbook"), which the kit measures; the test expects the identifier sequence of CSS Fonts 4 section 2.1.
+css/css-sizing/aspect-ratio/parsing/aspect-ratio-computed.html	computed	aspect-ratio	0 / 0	a degenerate ratio of 0 / 0 is stored as the initial value and serializes as auto

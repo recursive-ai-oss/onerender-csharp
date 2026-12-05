@@ -40,7 +40,7 @@ internal static partial class ComputedValueText
             case PropertyId.TextDecorationColor: return v.TextDecorationColor.ToCss();
             case PropertyId.TextDecorationThickness: return v.TextDecorationThickness.Kind == LengthKind.Normal ? "from-font" : v.TextDecorationThickness.ToCss();
             case PropertyId.TextUnderlineOffset: return v.TextUnderlineOffset.ToCss();
-            case PropertyId.TextUnderlinePosition: return v.TextUnderlinePosition switch { TextUnderlinePositionKind.FromFont => "from-font", TextUnderlinePositionKind.Under => "under", TextUnderlinePositionKind.Left => "left", TextUnderlinePositionKind.Right => "right", TextUnderlinePositionKind.UnderLeft => "under left", TextUnderlinePositionKind.UnderRight => "under right", _ => "auto" };
+            case PropertyId.TextUnderlinePosition: return (v.TextUnderlinePosition & (TextUnderlinePositionKind.FromFont | TextUnderlinePositionKind.Under)) switch { TextUnderlinePositionKind.FromFont => "from-font", TextUnderlinePositionKind.Under => "under", _ => "auto" };
             case PropertyId.ObjectFit: return ObjectFitNames[(int)v.ObjectFit];
             case PropertyId.ObjectPosition: return PositionText(v.ObjectPosition);
             case PropertyId.ImageRendering: return v.ImageRendering switch { ImageRenderingKind.CrispEdges => "crisp-edges", ImageRenderingKind.Pixelated => "pixelated", _ => "auto" };
@@ -154,7 +154,7 @@ internal static partial class ComputedValueText
         return string.Join(' ', parts);
     }
 
-    private static string ImageText(ImageSpec i) => i.Set is { } set ? SetText(set) : i.Kind switch
+    internal static string ImageText(ImageSpec i) => i.Set is { } set ? SetText(set) : i.Kind switch
     {
         ImageSourceKind.Url => "url(\"" + AbsoluteUrl(i.Url!).Replace("\"", "%22", StringComparison.Ordinal) + "\")",
         ImageSourceKind.Gradient => GradientText(i.Gradient!),

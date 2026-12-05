@@ -153,4 +153,23 @@ public class FontFaceStatusTests
         Assert.True(p.TryDequeueFontFaceChange(out FontFaceChange c));
         Assert.Equal(FontFaceStatus.Error, c.Face.Status);
     }
+
+    // CSSOM adoptedStyleSheets: @font-face rules of adopted sheets join the catalog like those of style elements (CSS Font Loading 3 §2.1).
+    [Fact]
+    public void FacesOfAnAdoptedSheetAreListedAndFollowTheAdoptedList()
+    {
+        var md = RecursiveAI.OneHtml.Mutation.MutableDocument.Parse("<!DOCTYPE html><html><head></head><body><p>Hello</p></body></html>");
+        RecursiveAI.OneHtml.Mutation.MutableNode root = md.Root;
+        root.AdoptedStyleSheets = [RecursiveAI.OneHtml.Css.ConstructedStyleSheet.Create("@font-face{font-family:A;src:url(sans.woff2)}")];
+        InteractivePage p = InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, BaseUrl = "http://host/", StylesheetBytes = Load });
+        Assert.Equal(["A"], p.GetFontFaces().Select(f => f.Family).ToArray());
+
+        root.AdoptedStyleSheets = [RecursiveAI.OneHtml.Css.ConstructedStyleSheet.Create("@font-face{font-family:A;src:url(sans.woff2)}"), RecursiveAI.OneHtml.Css.ConstructedStyleSheet.Create("@font-face{font-family:B;src:url(sans.woff2)}")];
+        p.Flush();
+        Assert.Equal(["A", "B"], p.GetFontFaces().Select(f => f.Family).ToArray());
+
+        root.AdoptedStyleSheets = [];
+        p.Flush();
+        Assert.Empty(p.GetFontFaces());
+    }
 }

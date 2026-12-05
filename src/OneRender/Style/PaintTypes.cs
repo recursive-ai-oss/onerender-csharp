@@ -105,6 +105,12 @@ public sealed class GradientSpec : IEquatable<GradientSpec>
     /// <summary>The direction, shape, position and interpolation words as written (for example <c>to right</c> or <c>circle at 10px 20px in oklch</c>), or null when none were; the computed value keeps them.</summary>
     internal string? Header { get; set; }
 
+    /// <summary>The color space stops are interpolated in (CSS Images 4 §3.5): 0 for sRGB as written by default, else a OneHtml <c>ColorSpace</c> value plus one.</summary>
+    internal byte InterpolationSpace { get; set; }
+
+    /// <summary>The hue interpolation method of a polar space: 0 shorter, 1 longer, 2 increasing, 3 decreasing (CSS Color 4 §12.4).</summary>
+    internal byte HueMethod { get; set; }
+
     /// <summary>Linear: the angle in radians clockwise from "up" (valid when <see cref="CornerKeyword"/> is false). Conic: the <c>from</c> angle.</summary>
     public double Angle { get; internal set; }
 
@@ -141,7 +147,7 @@ public sealed class GradientSpec : IEquatable<GradientSpec>
         if (other is null || Kind != other.Kind || Repeating != other.Repeating || Stops.Length != other.Stops.Length
             || !Angle.Equals(other.Angle) || CornerKeyword != other.CornerKeyword || CornerX != other.CornerX || CornerY != other.CornerY
             || Circle != other.Circle || Extent != other.Extent || !RadiusX.Equals(other.RadiusX) || !RadiusY.Equals(other.RadiusY)
-            || !CenterX.Equals(other.CenterX) || !CenterY.Equals(other.CenterY) || !string.Equals(Header, other.Header, StringComparison.Ordinal))
+            || !CenterX.Equals(other.CenterX) || !CenterY.Equals(other.CenterY) || !string.Equals(Header, other.Header, StringComparison.Ordinal) || InterpolationSpace != other.InterpolationSpace || HueMethod != other.HueMethod)
         {
             return false;
         }
@@ -609,29 +615,24 @@ public enum TextDecorationStyleKind : byte
     Wavy,
 }
 
-/// <summary><c>text-underline-position</c> keywords (Text Decoration 4 §3.2), the horizontal ones.</summary>
+/// <summary><c>text-underline-position</c> keywords (Text Decoration 4 §3.2). The vertical part (<see cref="FromFont"/>, <see cref="Under"/>) and the side (<see cref="Left"/>, <see cref="Right"/>) combine.</summary>
+[Flags]
 public enum TextUnderlinePositionKind : byte
 {
     /// <summary><c>auto</c> (initial).</summary>
-    Auto,
+    Auto = 0,
 
     /// <summary><c>from-font</c>.</summary>
-    FromFont,
+    FromFont = 1,
 
     /// <summary><c>under</c>.</summary>
-    Under,
+    Under = 2,
 
-    /// <summary><c>left</c> (vertical text: the underline goes on the left).</summary>
-    Left,
+    /// <summary><c>left</c>: in vertical text the underline is on the left of the text.</summary>
+    Left = 4,
 
-    /// <summary><c>right</c> (vertical text: the underline goes on the right).</summary>
-    Right,
-
-    /// <summary><c>under left</c>.</summary>
-    UnderLeft,
-
-    /// <summary><c>under right</c>.</summary>
-    UnderRight,
+    /// <summary><c>right</c>: in vertical text the underline is on the right of the text.</summary>
+    Right = 8,
 }
 
 /// <summary><c>object-fit</c> (Images 3 §5.5).</summary>

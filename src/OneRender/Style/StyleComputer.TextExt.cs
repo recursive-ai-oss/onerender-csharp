@@ -81,6 +81,37 @@ internal sealed partial class StyleComputer
                 _r.Ext.FrameSizing = (byte)fs;
                 return true;
             }
+            case PropertyId.ScrollMarkerGroup:
+                return ParseScrollMarkerGroup(v);
+
+            case PropertyId.ContainerType:
+            {
+                // CSS Containment 3 section 3.1: normal | [ size | inline-size ] || scroll-state. scroll-state only matters to queries.
+                int type = 0, seen = 0;
+                bool normal = false, scrollState = false;
+                foreach (ComponentValue c in v)
+                {
+                    if (!IsIdent(c) || ++seen > 2)
+                    {
+                        return false;
+                    }
+
+                    ReadOnlySpan<char> w = c.Raw;
+                    if (w.Equals("normal", StringComparison.OrdinalIgnoreCase)) { normal = true; }
+                    else if (w.Equals("size", StringComparison.OrdinalIgnoreCase) && type == 0) { type = 2; }
+                    else if (w.Equals("inline-size", StringComparison.OrdinalIgnoreCase) && type == 0) { type = 1; }
+                    else if (w.Equals("scroll-state", StringComparison.OrdinalIgnoreCase) && !scrollState) { scrollState = true; }
+                    else { return false; }
+                }
+
+                if (seen == 0 || (normal && seen != 1))
+                {
+                    return false;
+                }
+
+                _r.Ext.ContainerType = (byte)type;
+                return true;
+            }
 
             case PropertyId.BlockStepSize:
             {
@@ -127,6 +158,32 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.ShapeOutside:
+                return ParseShapeOutside(v);
+            case PropertyId.ShapeMargin:
+            {
+                // CSS Shapes 1 section 6.2: <length-percentage [0,inf]>.
+                if (!Len(v, LengthAllow.Percent | LengthAllow.NonNegative, out Length sm))
+                {
+                    return false;
+                }
+
+                _r.Ext.ShapeMargin = sm;
+                return true;
+            }
+
+            case PropertyId.ShapeImageThreshold:
+            {
+                // CSS Shapes 1 section 6.3: <opacity-value>, a number or a percentage, clamped to 0..1.
+                if (!TypedProperties.TryParseOpacity(v, out double th))
+                {
+                    return false;
+                }
+
+                _r.Ext.ShapeImageThreshold = th;
+                return true;
+            }
+
             case PropertyId.ReadingOrder:
             {
                 // CSS Display 4 section 5.1: <integer>.
@@ -160,9 +217,116 @@ internal sealed partial class StyleComputer
                 return false;
             case PropertyId.TextEmphasisPosition:
                 return ParseEmphasisPosition(v);
+            case PropertyId.FontSizeAdjust:
+                return ParseFontSizeAdjust(v);
             default:
                 return ApplyAnchor(id, v);
         }
+    }
+
+    // CSS Overflow 5 section 3.2: scroll-marker-group: none | [ [ before | after ] || [ links | tabs ] ].
+    private bool ParseScrollMarkerGroup(ComponentValueList v)
+    {
+        int place = 0, mode = -1, seen = 0;
+        bool none = false;
+        foreach (ComponentValue c in v)
+        {
+            if (!IsIdent(c) || ++seen > 2)
+            {
+                return false;
+            }
+
+            ReadOnlySpan<char> w = c.Raw;
+            if (w.Equals("none", StringComparison.OrdinalIgnoreCase)) { none = true; }
+            else if (w.Equals("before", StringComparison.OrdinalIgnoreCase) && place == 0) { place = 1; }
+            else if (w.Equals("after", StringComparison.OrdinalIgnoreCase) && place == 0) { place = 2; }
+            else if (w.Equals("links", StringComparison.OrdinalIgnoreCase) && mode < 0) { mode = 0; }
+            else if (w.Equals("tabs", StringComparison.OrdinalIgnoreCase) && mode < 0) { mode = 1; }
+            else { return false; }
+        }
+
+        if (none)
+        {
+            if (seen != 1)
+            {
+                return false;
+            }
+
+            _r.Ext.ScrollMarkerGroup = 0;
+            return true;
+        }
+
+        if (place == 0)
+        {
+            return false;
+        }
+
+        _r.Ext.ScrollMarkerGroup = (byte)(place | (mode == 1 ? 4 : 0));
+        return true;
+    }
+
+    // CSS Fonts 5 §2.5: font-size-adjust: none | [ ex-height | cap-height | ch-width | ic-width | ic-height ]? [ from-font | <number [0,∞]> ].
+    private bool ParseFontSizeAdjust(ComponentValueList v)
+    {
+        int n = SplitParts(v);
+        if (n is < 1 or > 2)
+        {
+            return false;
+        }
+
+        int metric = 0;
+        int last = n - 1;
+        if (n == 2)
+        {
+            if (!IsIdentPart(_parts[0], out ReadOnlySpan<char> m))
+            {
+                return false;
+            }
+
+            metric = -1;
+            for (int i = 0; i < TextExt.AdjustMetrics.Length; i++)
+            {
+                if (m.Equals(TextExt.AdjustMetrics[i], StringComparison.OrdinalIgnoreCase))
+                {
+                    metric = i;
+                }
+            }
+
+            if (metric < 0)
+            {
+                return false;
+            }
+        }
+
+        ComponentValue p = _parts[last];
+        if (IsIdentPart(p, out ReadOnlySpan<char> w))
+        {
+            if (n == 1 && w.Equals("none", StringComparison.OrdinalIgnoreCase))
+            {
+                _r.Ext.FontSizeAdjust = 0;
+                _r.Ext.FontSizeAdjustMetric = 0;
+                return true;
+            }
+
+            if (w.Equals("from-font", StringComparison.OrdinalIgnoreCase))
+            {
+                _r.Ext.FontSizeAdjust = -1;
+                _r.Ext.FontSizeAdjustMetric = (byte)metric;
+                return true;
+            }
+
+            return false;
+        }
+
+        if (p.Kind == ComponentValueKind.Token && p.Token.Kind == CssTokenKind.Number && p.Token.NumberValue >= 0)
+        {
+            // A zero aspect value is none in effect; it keeps the spelling "0" so a round trip is stable, but is stored as none.
+            _r.Ext.FontSizeAdjust = p.Token.NumberValue;
+            _r.Ext.FontSizeAdjustMetric = (byte)metric;
+            return true;
+        }
+
+        return false;
     }
 
     // CSS Inline 3 §4.3: baseline-shift: <length-percentage> | sub | super | top | center | bottom. The shift is the one vertical-align gives

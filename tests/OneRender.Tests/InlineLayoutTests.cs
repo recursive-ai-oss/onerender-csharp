@@ -564,6 +564,14 @@ public class InlineLayoutTests
     }
 
     [Fact]
+    public void SpacesBeforeAForcedBreakAreTrailingAndDoNotMoveRightAlignedText()
+    {
+        // CSS Text 3 §4.1.3: spaces at the end of a line are removed, and a <br> ends the line.
+        Lay l = Run("<div id=a style='width:300px;text-align:right'>hello <br>x</div>");
+        Assert.Equal(300, Extent(l, l.Lines("a")[0]).right, 2);
+    }
+
+    [Fact]
     public void MatchParentResolvesStartAndEndAgainstTheParentDirection()
     {
         Lay l = Run("<div style='direction:rtl;text-align:start'><div id=a style='direction:ltr;width:300px;text-align:match-parent'>hello</div></div>");

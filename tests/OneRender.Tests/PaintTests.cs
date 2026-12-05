@@ -91,6 +91,35 @@ public class PaintTests
     }
 
     [Fact]
+    public void AnUnderlinePositionedRightInVerticalTextIsOnTheRightOfTheText()
+    {
+        // Text Decoration 4 §3.3: in vertical text `right` aligns the underline to the right edge of the text; `left` keeps it on the left.
+        static int MeanX(RgbaImage img)
+        {
+            long sum = 0, n = 0;
+            for (int y = 0; y < img.Height; y++)
+            {
+                for (int x = 0; x < img.Width; x++)
+                {
+                    if (Px(img, x, y) == (255, 165, 0))
+                    {
+                        sum += x;
+                        n++;
+                    }
+                }
+            }
+
+            Assert.True(n > 20);
+            return (int)(sum / n);
+        }
+
+        const string style = "<div style='writing-mode:vertical-lr;font:20px/1 sans-serif;color:transparent;text-decoration:underline;text-decoration-color:rgb(255,165,0);text-decoration-thickness:3px;text-underline-position:";
+        int right = MeanX(Render(style + "right'>Ap Ex</div>", 100));
+        int left = MeanX(Render(style + "left'>Ap Ex</div>", 100));
+        Assert.True(right > left + 10, "right " + right + " left " + left);
+    }
+
+    [Fact]
     public void NegativeZIndexPaintsOverTheContextBackgroundButUnderInFlowBlocks()
     {
         // E.2 step 1 (context background), 3 (negative z-index children), 4 (in-flow block backgrounds).

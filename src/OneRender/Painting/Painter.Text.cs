@@ -414,25 +414,43 @@ public sealed partial class Painter
                 }
             }
 
+            // Text Decoration 4 §3.3: in vertical text `left` and `right` pick the side of the text the underline is on. Text is drawn in a
+            // frame turned a quarter turn, whose under side is the page's left; the other side is the frame's over
+            // side, and there the overline takes the under side.
+            bool flipSides = false;
+            if (_vertWidth >= 0 && dv.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr && dv.TextOrientation != TextOrientationKind.Sideways)
+            {
+                // Vertical typographic mode. Left and right are "treated as auto" elsewhere (sideways text is set on the alphabetic baseline). Auto
+                // is the under side, the left, except for the languages that underline vertical text on its right: Japanese, Korean and
+                // Mongolian (as the css-text-decor tests ask; Chinese and unmarked text keep the left).
+                TextUnderlinePositionKind sideWanted = dv.TextUnderlinePosition & (TextUnderlinePositionKind.Left | TextUnderlinePositionKind.Right);
+                if (sideWanted == TextUnderlinePositionKind.Auto)
+                {
+                    string lang = _boxes.Styled.LanguageOf(_boxes.Make(_tree.BoxOf(_decorators[d])).Node.Index);
+                    bool rightHanded = lang.StartsWith("ja", StringComparison.OrdinalIgnoreCase) || lang.StartsWith("ko", StringComparison.OrdinalIgnoreCase) || lang.StartsWith("mn", StringComparison.OrdinalIgnoreCase);
+                    sideWanted = rightHanded ? TextUnderlinePositionKind.Right : TextUnderlinePositionKind.Left;
+                }
+
+                flipSides = sideWanted == TextUnderlinePositionKind.Right;
+            }
+
             if (under && (lines & TextDecorationLines.Underline) != 0)
             {
                 double top;
                 // Left and right place the underline only in upright or mixed vertical text (CSS Text Decoration 4 section 2.8).
                 ref readonly ComputedValues v0 = ref _boxes.Make(_tree.BoxOf(f)).Values;
                 Length off = dv.TextUnderlineOffset;
-                bool hasOff = off.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc;
-                double offPx = !hasOff ? 0 : off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Value / 100 * fs;
-                if (_vertWidth >= 0 && InlineWorker.CentralBaseline(in v0) && UnderlineOnRight(f, dv.TextUnderlinePosition))
+                double offPx = off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Kind == LengthKind.Percent ? off.Value / 100 * fs : 0;
+                if (flipSides)
                 {
-                    // Vertical text is drawn in its flow frame, where the over side of the line is the page's right: the underline sits
-                    // outside the em box on that side, the offset moving it further out.
-                    top = baseline - (fs / 2) - thick - offPx;
+                    // Aligned as `under` but to the over edge of the text: just outside the ascent line, the offset moving it further out.
+                    top = baseline - (asc * scale) - thick - offPx;
                 }
-                else if (hasOff)
+                else if (off.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc)
                 {
                     top = baseline + offPx;
                 }
-                else if (dv.TextUnderlinePosition is TextUnderlinePositionKind.Under or TextUnderlinePositionKind.UnderLeft or TextUnderlinePositionKind.UnderRight)
+                else if ((dv.TextUnderlinePosition & TextUnderlinePositionKind.Under) != 0)
                 {
                     top = baseline + (asc > 0 ? Math.Abs(fs * 0.2) : 0);
                 }
@@ -454,7 +472,7 @@ public sealed partial class Painter
             if (under && (lines & TextDecorationLines.Overline) != 0)
             {
                 // Chrome 156 (probes at 15 and 28 px): the line sits above the ascent, its bottom edge on the ascent line.
-                DrawDecorationLine(f, (d * 3) + 1, lx, baseline - (asc * scale) - thick, lw, thick, dv.TextDecorationStyle, color);
+                DrawDecorationLine(f, (d * 3) + 1, lx, flipSides ? baseline + (asc > 0 ? Math.Abs(fs * 0.2) : 0) : baseline - (asc * scale) - thick, lw, thick, dv.TextDecorationStyle, color);
             }
 
             if (!under && (lines & TextDecorationLines.LineThrough) != 0)
@@ -467,31 +485,6 @@ public sealed partial class Painter
         }
 
         _ = textColor;
-    }
-
-    // CSS Text Decoration 4 section 2.8: in upright or mixed vertical text, auto puts the underline on the right for Japanese, Korean and
-    // Mongolian and on the left otherwise (Chinese in particular); left and right say so outright.
-    private bool UnderlineOnRight(int f, TextUnderlinePositionKind kind)
-    {
-        if (kind is TextUnderlinePositionKind.Right or TextUnderlinePositionKind.UnderRight)
-        {
-            return true;
-        }
-
-        if (kind is TextUnderlinePositionKind.Left or TextUnderlinePositionKind.UnderLeft)
-        {
-            return false;
-        }
-
-        StyledNode n = _boxes.Make(_tree.BoxOf(f)).Node;
-        if (n.IsNull)
-        {
-            return false;
-        }
-
-        string lang = n.Tree!.LanguageOf(n.Index);
-        return lang.StartsWith("ja", StringComparison.OrdinalIgnoreCase) || lang.StartsWith("ko", StringComparison.OrdinalIgnoreCase)
-            || lang.StartsWith("mn", StringComparison.OrdinalIgnoreCase);
     }
 
     private double DecoratorBaseline(int f, in GlyphRun run, int decorator)
@@ -896,6 +889,26 @@ public sealed partial class Painter
             return;
         }
 
+        // Text markers sit on the baseline of the item's first line, whose ascent and descent are whole device pixels like the inline layout's.
+        double dpr = _boxes.Styled.Styles.DevicePixelRatio;
+        double ra = Math.Round(asc * dpr, MidpointRounding.AwayFromZero) / dpr;
+        double rd = Math.Round(desc * dpr, MidpointRounding.AwayFromZero) / dpr;
+        baseline = r.Y + ra;
+        _ = rd;
+
+        CounterStyles.UserSet? author = _boxes.Styled.AuthorCounterStyles;
+        if (author is not null && author.Map.ContainsKey(type))
+        {
+            // A style the document defines (possibly under a predefined name): its own prefix, symbols and suffix (CSS Counter Styles 3 section 2).
+            author.Mode = (v.Direction == DirectionKind.Rtl ? 1 : 0) | (v.WritingMode != WritingModeKind.HorizontalTb ? 2 : 0) | (v.WritingMode == WritingModeKind.VerticalRl ? 4 : 0);
+            _markerText.Clear();
+            _markerText.Append(CounterStyles.Prefix(type, author));
+            CounterStyles.Append(_markerText, index, type, author);
+            _markerText.Append(CounterStyles.Suffix(type, author));
+            DrawMarkerText(f, in v, _markerText.ToString(), r, baseline, color);
+            return;
+        }
+
         Span<char> buf = stackalloc char[40];
         int n = FormatCounter(type, index, buf);
         buf[n++] = '.';
@@ -903,6 +916,8 @@ public sealed partial class Painter
         DrawMarkerText(f, in v, string.Empty, r, baseline, color, buf.Slice(0, n));
         _ = box;
     }
+
+    private readonly System.Text.StringBuilder _markerText = new();
 
     private void DrawMarkerText(int f, in ComputedValues v, string literal, RectF r, double baseline, PaintColor color, ReadOnlySpan<char> text = default)
     {
@@ -1066,7 +1081,12 @@ public sealed partial class Painter
         SyncTags(f, true);
         if (box.Node.Replaced == ReplacedKind.Svg)
         {
-            PaintSvg(f, box, in v, in g);
+            // CSS Containment 2 §4: content-visibility: hidden skips the contents of the root svg element as well; the svg is atomic, so it applies.
+            if (v.ContentVisibility != ContentVisibilityKind.Hidden)
+            {
+                PaintSvg(f, box, in v, in g);
+            }
+
             return;
         }
 

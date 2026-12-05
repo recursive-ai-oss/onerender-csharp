@@ -89,6 +89,8 @@ internal static partial class PropertyAnimator
         k[(int)PropertyId.FrameSizing] = Kind.None; // CSS Sizing 4 section 6: discrete, and only read by layout of a frame
         // CSS Rhythm 1 section 2: block-step-size animates by computed value in the spec; the engine treats all four as discrete.
         k[(int)PropertyId.BlockStepSize] = k[(int)PropertyId.BlockStepInsert] = k[(int)PropertyId.BlockStepAlign] = k[(int)PropertyId.BlockStepRound] = Kind.None;
+        k[(int)PropertyId.ContainerType] = Kind.None; // discrete in the spec; it only adds containment
+        k[(int)PropertyId.ScrollMarkerGroup] = Kind.None; // discrete in the spec; it only decides whether a scroller is keyboard focusable here
         k[(int)PropertyId.ReadingOrder] = Kind.None; // animatable by computed value in the spec; it only orders focus navigation, so the engine does not interpolate it
 
         void Set(Kind kind, params PropertyId[] ids)
@@ -99,7 +101,7 @@ internal static partial class PropertyAnimator
             }
         }
 
-        Set(Kind.Number, PropertyId.Opacity, PropertyId.FlexGrow, PropertyId.FlexShrink, PropertyId.FontWeight, PropertyId.FontStretch);
+        Set(Kind.Number, PropertyId.Opacity, PropertyId.FlexGrow, PropertyId.FlexShrink, PropertyId.FontWeight, PropertyId.FontStretch, PropertyId.FontSizeAdjust);
         Set(Kind.Integer, PropertyId.Order, PropertyId.ColumnCount, PropertyId.Orphans, PropertyId.Widows);
         Set(Kind.ZIndex, PropertyId.ZIndex);
         Set(Kind.Length, PropertyId.Top, PropertyId.Right, PropertyId.Bottom, PropertyId.Left, PropertyId.Width, PropertyId.Height,
@@ -266,6 +268,7 @@ internal static partial class PropertyAnimator
         PropertyId.FlexShrink => v.FlexShrink,
         PropertyId.FontWeight => v.FontWeight,
         PropertyId.FontStretch => v.FontStretch,
+        PropertyId.FontSizeAdjust => v.Ext.FontSizeAdjust,
         PropertyId.Order => v.Order,
         PropertyId.ColumnCount => v.ColumnCount,
         PropertyId.Orphans => v.Orphans,
@@ -282,6 +285,7 @@ internal static partial class PropertyAnimator
             case PropertyId.FlexShrink: v.FlexShrink = Math.Max(0, value); break;
             case PropertyId.FontWeight: v.FontWeight = Math.Clamp(value, 1, 1000); break;
             case PropertyId.FontStretch: v.FontStretch = Math.Max(0, value); break;
+            case PropertyId.FontSizeAdjust: v.Ext.FontSizeAdjust = Math.Max(0, value); break;
             case PropertyId.Order: v.Order = ToInt(value); break;
             case PropertyId.ColumnCount: v.ColumnCount = Math.Max(1, ToInt(value)); break;
             case PropertyId.Orphans: v.Orphans = Math.Max(1, ToInt(value)); break;
@@ -414,7 +418,8 @@ internal static partial class PropertyAnimator
             case Kind.Discrete:
                 return false;
             case Kind.Number:
-                return true;
+                // font-size-adjust: none and from-font are keywords.
+                return id != PropertyId.FontSizeAdjust || (a.Ext.FontSizeAdjust > 0 && b.Ext.FontSizeAdjust > 0 && a.Ext.FontSizeAdjustMetric == b.Ext.FontSizeAdjustMetric);
             case Kind.Integer:
                 // column-count: auto (0) is a keyword.
                 return id != PropertyId.ColumnCount || (a.ColumnCount > 0 && b.ColumnCount > 0);
@@ -760,6 +765,31 @@ internal static partial class PropertyAnimator
         if (a.Kind == LengthKind.Number && b.Kind == LengthKind.Number)
         {
             return new Length(LengthKind.Number, Lerp(a.Value, b.Value, t));
+        }
+
+        // A zero length beside a percentage: calc(0px * (1 - t) + p% * t) is a plain percentage, and the other way round a plain length.
+        if (a.Kind == LengthKind.Px && a.Value == 0 && b.Kind == LengthKind.Percent)
+        {
+            double v = Lerp(0, b.Value, t);
+            return Length.FromPercent(nonNegative ? Math.Max(0, v) : v);
+        }
+
+        if (a.Kind == LengthKind.Percent && a.Value == 0 && b.Kind == LengthKind.Px)
+        {
+            double v = Lerp(0, b.Value, t);
+            return Length.FromPx(nonNegative ? Math.Max(0, v) : v);
+        }
+
+        if (b.Kind == LengthKind.Px && b.Value == 0 && a.Kind == LengthKind.Percent)
+        {
+            double v = Lerp(a.Value, 0, t);
+            return Length.FromPercent(nonNegative ? Math.Max(0, v) : v);
+        }
+
+        if (b.Kind == LengthKind.Percent && b.Value == 0 && a.Kind == LengthKind.Px)
+        {
+            double v = Lerp(a.Value, 0, t);
+            return Length.FromPx(nonNegative ? Math.Max(0, v) : v);
         }
 
         string text = "calc(" + a.ToCss() + " * " + CssText.Number(1 - t) + " + " + b.ToCss() + " * " + CssText.Number(t) + ")";
