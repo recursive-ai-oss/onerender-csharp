@@ -20,7 +20,10 @@ public sealed partial class InteractivePage
     /// <param name="x">Horizontal offset in CSS px.</param>
     /// <param name="y">Vertical offset in CSS px.</param>
     /// <returns>True when the position changed. The host then patches its display list (<c>Painter.PatchScroll</c>); no relayout is needed.</returns>
-    public bool ScrollViewportTo(double x, double y)
+    public bool ScrollViewportTo(double x, double y) => ScrollViewportRaw(SnapScroll(x), SnapScroll(y));
+
+    // Input (wheel, keys, scrollbars) moves by exact amounts; only a position a script asks for is snapped to device pixels.
+    private bool ScrollViewportRaw(double x, double y)
     {
         // A new scroll of the same box ends one that is still moving smoothly (CSSOM View: "abort any ongoing smooth scroll").
         CancelSmooth(viewport: true, default);
@@ -70,7 +73,7 @@ public sealed partial class InteractivePage
         }
 
         int f = FragmentIndexOf(element);
-        return f >= 0 && _hits.IsScrollContainer(f) && SetContainerScroll(f, x, y);
+        return f >= 0 && _hits.IsScrollContainer(f) && SetContainerScroll(f, SnapScroll(x), SnapScroll(y));
     }
 
     /// <summary>Scrolls the element into view with block and inline <c>nearest</c> alignment (CSSOM View, <c>scrollIntoView</c>), through every scroll container above it and then the viewport.</summary>
@@ -88,6 +91,20 @@ public sealed partial class InteractivePage
 
         Fragment f = _page.Fragments.FragmentOf(_page.Boxes.PrincipalBox(s));
         return f.IsNull ? -1 : f.Index;
+    }
+
+    // A scroll offset a script asks for is a whole number of device pixels, half away from zero, stored as a 32-bit float like the reference browser:
+    // scrollTop = 10.5 reads 11 at a ratio of 1, 10.667 at 1.5 and 10.5 at 2 (CSSOM View leaves the rounding to the user agent;
+    // measured with Chrome 156 at --force-device-scale-factor 1, 1.5 and 2, see docs/script-runtime.md).
+    private double SnapScroll(double v)
+    {
+        double d = _options.DevicePixelRatio;
+        if (!(d > 0) || double.IsInfinity(v) || Math.Abs(v) > 1e9)
+        {
+            return v;
+        }
+
+        return (float)(Math.Round(v * d, MidpointRounding.AwayFromZero) / d);
     }
 
     private bool SetContainerScroll(int fragment, double x, double y)
@@ -206,7 +223,7 @@ public sealed partial class InteractivePage
             double vpThickness = vpBars == 0 ? 0 : ScrollbarBits.Thickness(in _page.Boxes.Root.Values);
             double dx = NearestDelta(target.X, target.Right, 0, _options.ViewportWidth - ((vpBars & ScrollbarBits.Vertical) != 0 ? vpThickness : 0));
             double dy = NearestDelta(target.Y, target.Bottom, 0, _options.ViewportHeight - ((vpBars & ScrollbarBits.Horizontal) != 0 ? vpThickness : 0));
-            if ((dx != 0 || dy != 0) && ScrollViewportTo(vx + dx, vy + dy))
+            if ((dx != 0 || dy != 0) && ScrollViewportRaw(vx + dx, vy + dy))
             {
                 any = true;
             }
@@ -376,7 +393,7 @@ public sealed partial class InteractivePage
             bool takeY = dy != 0 && voy != OverflowKind.Hidden && CanMove(oy, dy, r.MinY, r.MaxY);
             if (takeX || takeY)
             {
-                moved |= ScrollViewportTo(takeX ? ox + dx : ox, takeY ? oy + dy : oy);
+                moved |= ScrollViewportRaw(takeX ? ox + dx : ox, takeY ? oy + dy : oy);
             }
         }
 
