@@ -129,6 +129,7 @@ public sealed partial class Painter
     private BoxTree _boxes = null!;
 
     private byte[] _flags = new byte[64];
+    private byte[] _hid = new byte[64];
 
     // Block-level replaced boxes whose content is painted by a later entry (see VisitCore).
     private bool[] _contentLater = new bool[64];
@@ -408,6 +409,7 @@ public sealed partial class Painter
 
         int size = Math.Max(n, _flags.Length * 2);
         _flags = new byte[size];
+        _hid = new byte[size];
         _contentLater = new bool[size];
         _blendInside = new bool[size];
         _ownerFor = new int[size];
@@ -477,6 +479,11 @@ public sealed partial class Painter
     private void Visit(int i)
     {
         VisitCore(i, true);
+        if (_hid[i] != 0)
+        {
+            return;
+        }
+
         FragmentKind kind = (FragmentKind)_tree.KindOf(i);
         if (kind == FragmentKind.Column)
         {
@@ -581,6 +588,13 @@ public sealed partial class Painter
         _stickyAbove[i] = parent < 0 || (_flags[parent] & FlagScroller) != 0
             ? -1
             : ((_flags[parent] & FlagSticky) != 0 ? parent : _stickyAbove[parent]);
+
+        // CSS Anchor Positioning 1 §6.6: a box hidden by position-visibility, and everything in it, takes no part in painting.
+        _hid[i] = (byte)((parent >= 0 && _hid[parent] != 0) || (_tree.AnyHidden && (_tree.TraitsOf(i) & (byte)FragmentTraits.Hidden) != 0) ? 1 : 0);
+        if (_hid[i] != 0)
+        {
+            return;
+        }
 
         if (kind == FragmentKind.Line)
         {

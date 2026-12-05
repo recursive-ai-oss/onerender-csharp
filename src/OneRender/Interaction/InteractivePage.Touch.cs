@@ -10,9 +10,10 @@ public sealed partial class InteractivePage
     private readonly TouchRecord[] _touchAll = new TouchRecord[MaxPointers];
     private readonly TouchRecord[] _touchOnTarget = new TouchRecord[MaxPointers];
     private readonly TouchRecord[] _touchChanged = new TouchRecord[1];
+    private int _nextTouchId;
 
     // Remembers where a touch contact is (and, on its first input, what it started on) for the touch events of the contact.
-    private static void TrackTouch(PointerSlot? slot, Node target, in PointerInput p)
+    private void TrackTouch(PointerSlot? slot, Node target, in PointerInput p)
     {
         if (slot is null || !IsTouch(in p))
         {
@@ -24,6 +25,7 @@ public sealed partial class InteractivePage
             slot.TouchTarget = target;
             slot.PanBlocked = false;
             slot.TouchCanceled = false;
+            AssignTouchId(slot);
         }
 
         slot.TouchX = p.X;
@@ -31,6 +33,34 @@ public sealed partial class InteractivePage
         slot.Width = p.Width > 0 ? p.Width : 1;
         slot.Height = p.Height > 0 ? p.Height : 1;
         slot.Force = p.Pressure > 0 ? p.Pressure : 1;
+
+        // Touch Events §5: rotationAngle is the contact ellipse's angle in degrees, 0 up to (not including) 90 as in Chrome; a pen or touch
+        // digitizer's twist maps onto it modulo 90.
+        double twist = double.IsFinite(p.Twist) ? p.Twist % 90 : 0;
+        slot.Rotation = twist < 0 ? twist + 90 : twist;
+    }
+
+    // A touch's identifier is a small integer that stays with its contact until it lifts. Chrome counts from 0 within a touch sequence and
+    // starts again once every contact has lifted, so a host sees 0, 1, 2 and then 0 again, whatever the pointer ids are.
+    private void AssignTouchId(PointerSlot slot)
+    {
+        bool others = false;
+        for (int i = 0; i < _slotCount; i++)
+        {
+            PointerSlot s = _slots[i]!;
+            if (!ReferenceEquals(s, slot) && s.IsTouch && s.Active)
+            {
+                others = true;
+                break;
+            }
+        }
+
+        if (!others)
+        {
+            _nextTouchId = 0;
+        }
+
+        slot.TouchId = _nextTouchId++;
     }
 
     private bool HasListenerAlongPath(Node target, string type)
@@ -54,7 +84,7 @@ public sealed partial class InteractivePage
     private TouchRecord RecordOf(PointerSlot s, Node target)
     {
         ViewportOffset(out double sx, out double sy);
-        return new TouchRecord(s.Id, target, s.TouchX, s.TouchY, s.TouchX + sx, s.TouchY + sy, s.TouchX + ScreenOffsetX, s.TouchY + ScreenOffsetY, s.Width / 2, s.Height / 2, s.Force);
+        return new TouchRecord(s.TouchId, target, s.TouchX, s.TouchY, s.TouchX + sx, s.TouchY + sy, s.TouchX + ScreenOffsetX, s.TouchY + ScreenOffsetY, s.Width / 2, s.Height / 2, s.Rotation, s.Force);
     }
 
     // Fires one touch event for the contact in the slot; false when a listener canceled it.
