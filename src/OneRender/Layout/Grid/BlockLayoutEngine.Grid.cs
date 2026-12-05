@@ -427,6 +427,12 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
+        if (_boxes.Make(L.Ctx[L.Ctx[it.Ctx].Owner1].Box).Values.GridTemplateRows.IsSubgrid)
+        {
+            // A subgrid measured on its own has no rows of its own to resolve against: the basis its parent grid registered stands.
+            return false;
+        }
+
         Box b = _boxes.Make(it.Box);
         ref readonly ComputedValues v = ref b.Values;
         double want = double.NaN;

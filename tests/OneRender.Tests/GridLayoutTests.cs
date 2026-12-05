@@ -158,6 +158,53 @@ public class GridLayoutTests
     }
 
     [Fact]
+    public void AnAutoPlacedRowSubgridMeasuresItsOwnColumnsAgainstTheLaneItTook()
+    {
+        // Grid 3 section 3.2: the subgrid's rows are the lane it was placed in (100px), so its square child, 100% high, is 100px wide.
+        Lay l = Run("<div id=lanes><div id=k></div><div id=s><div id=p></div></div></div>",
+            "#lanes{display:grid-lanes;grid-template-rows:50px 100px;flow-tolerance:0}#k{grid-row:1;width:100px;height:50px}"
+            + "#s{display:grid;grid:subgrid / auto;grid-row:auto / span 1;overflow:hidden}#p{aspect-ratio:1;height:100%}");
+        Is(l, "k", 0, 0, 100, 50);
+        Is(l, "s", 0, 50, 100, 100);
+        Is(l, "p", 0, 50, 100, 100);
+    }
+
+    [Fact]
+    public void AnAutoPlacedRowSubgridMeasuresAgainstAnAutoLaneStretchedByTheContainer()
+    {
+        Lay l = Run("<div id=lanes><div id=k></div><div id=s><div id=p></div></div></div>",
+            "#lanes{display:grid-lanes;grid-template-rows:50px auto;flow-tolerance:0;height:150px}#k{grid-row:1;width:100px;height:50px}"
+            + "#s{display:grid;grid:subgrid / auto;grid-row:auto / span 1;overflow:hidden}#p{aspect-ratio:1;height:100%}");
+        Is(l, "s", 0, 50, 100, 100);
+        Is(l, "p", 0, 50, 100, 100);
+    }
+
+    [Fact]
+    public void NestedRowLanesSubgridsSizeTheirColumnsFromWhatTheyHold()
+    {
+        Lay l = Run("<div id=root><div id=outer><div id=middle><div id=inner><div id=leaf></div></div></div></div></div>",
+            "#root{display:grid-lanes;grid-template-rows:100px 200px 300px;height:600px;width:max-content}"
+            + "#outer,#middle,#inner{padding-left:10px;padding-right:10px}"
+            + "#outer{display:grid-lanes;grid-row:1 / -1;grid-template-rows:subgrid}"
+            + "#middle{display:grid-lanes;grid-row:2 / 3;grid-template-rows:subgrid}"
+            + "#inner{display:grid;grid-row:1 / -1;grid-template-columns:auto;grid-template-rows:subgrid}"
+            + "#leaf{grid-column:1;grid-row:1;width:40px}");
+        Is(l, "root", 0, 0, 100, 600);
+        Is(l, "leaf", 30, 100, 40, 200);
+    }
+
+    [Fact]
+    public void AnAutoPlacedRowSubgridNestedInASubgridMeasuresAgainstTheLaneToo()
+    {
+        Lay l = Run("<div id=lanes><div id=k></div><div id=s><div id=n><div id=p></div></div></div></div>",
+            "#lanes{display:grid-lanes;grid-template-rows:50px 100px;flow-tolerance:0}#k{grid-row:1;width:100px;height:50px}"
+            + "#s{display:grid;grid:subgrid / auto;grid-row:auto / span 1;overflow:hidden}#n{display:grid;grid:subgrid / auto;grid-row:1 / -1}"
+            + "#p{aspect-ratio:1;height:100%}");
+        Is(l, "s", 0, 50, 100, 100);
+        Is(l, "p", 0, 50, 100, 100);
+    }
+
+    [Fact]
     public void RowLanesStackAutoWidthItemsAtFitContentAndStretchThemToTheEndOfTheirAlignmentContainer()
     {
         // Grid 3 section 4.4 and 6.4: c is stacked at its own size (0 here), then stretched to the end of the container.
