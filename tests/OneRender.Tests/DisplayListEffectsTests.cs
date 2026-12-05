@@ -130,6 +130,44 @@ public class DisplayListEffectsTests
         Assert.True(d.Bounds.X < 12 && d.Bounds.Right > 38, "blurred ink reaches 3 sigma past the box: " + d.Bounds);
     }
 
+    [Fact]
+    public void AUrlFilterStepCarriesItsMarkupAndRegionAndNeedsMinorFour()
+    {
+        DisplayList plain = new();
+        plain.PushFilter(Id(1), [new FilterOp(FilterOpKind.Blur, 2f)]);
+        plain.PopFilter();
+        Assert.True(plain.RequiredMinor < 4);
+
+        DisplayList l = new();
+        var region = new RectF(-2, -3, 40, 50);
+        l.PushFilter(
+            Id(1),
+            [new FilterOp(FilterOpKind.Blur, 1f), new FilterOp(FilterOpKind.Url, 0f)],
+            [new FilterReference("<filter id='f'/>", region, 5f, 6f, 30f, 40f)]);
+        l.FillRect(Id(2), new RectF(0, 0, 10, 10), Red);
+        l.PopFilter();
+        Assert.Equal(4, l.RequiredMinor);
+        DisplayItem item = l[0];
+        Assert.Equal(2, item.FilterOpCount);
+        Assert.Null(item.GetFilterReference(0, out _, out _, out _, out _, out _));
+        string? markup = item.GetFilterReference(1, out RectF r, out float ox, out float oy, out float bw, out float bh);
+        Assert.Equal("<filter id='f'/>", markup);
+        Assert.Equal(region, r);
+        Assert.Equal((5f, 6f, 30f, 40f), (ox, oy, bw, bh));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new DisplayList().PushFilter(Id(1), [new FilterOp(FilterOpKind.Url, 3f)], []));
+    }
+
+    [Fact]
+    public void ABackdropFilterRemembersHowManyLayerScopesItLooksThrough()
+    {
+        DisplayList l = new();
+        l.BackdropFilter(Id(1), new RectF(0, 0, 10, 10), default, [new FilterOp(FilterOpKind.Blur, 3f)], 2);
+        l.BackdropFilter(Id(2), new RectF(0, 0, 10, 10), default, [new FilterOp(FilterOpKind.Blur, 3f)]);
+        Assert.Equal(2, l[0].BackdropThrough);
+        Assert.Equal(0, l[1].BackdropThrough);
+        Assert.Equal(1, l[0].FilterOpCount);
+    }
+
     private static DisplayList Groups(int n)
     {
         DisplayList l = new();

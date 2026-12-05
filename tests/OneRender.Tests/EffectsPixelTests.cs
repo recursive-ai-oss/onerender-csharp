@@ -365,4 +365,45 @@ public class EffectsPixelTests
         RgbaImage img = DisplayListRasterizer.Render(retained.Current, 100, 100);
         Assert.NotNull(img);
     }
+
+    // ------------------------------------------------------------------ filter references, isolation, root effects
+
+    [Fact]
+    public void AnSvgFilterReferenceFiltersTheBox()
+    {
+        // Filter Effects 1 §4.2: feFlood fills the whole filter region (the box grown by 10% on each side), so the red box turns blue.
+        RgbaImage img = Render(
+            "<svg width='0' height='0' style='display:block'><filter id='f'><feFlood flood-color='#00f'/></filter></svg>"
+            + "<div style='margin:10px;width:20px;height:20px;background:#f00;filter:url(#f)'></div>");
+        Near((0, 0, 255), img, 20, 20);
+        Near(White, img, 2, 2);
+    }
+
+    [Fact]
+    public void AnSvgWithZeroWidthAndHeightTakesNoSpace()
+    {
+        // SVG 2 §8.2: width="0" disables rendering and the element is 0 x 0, not the 300 x 150 default.
+        RgbaImage img = Render("<svg width='0' height='0' style='display:block'></svg><div style='height:10px;background:#f00'></div>");
+        Near(Red, img, 5, 5);
+    }
+
+    [Fact]
+    public void AStackingContextIsAnIsolatedGroupForBlendingDescendants()
+    {
+        // Compositing 1 §3.1: the group's backdrop is transparent, so multiply of green with nothing is green, not black.
+        RgbaImage img = Render(
+            "<div style='position:absolute;width:30px;height:30px;background:#f00'></div>"
+            + "<div style='position:absolute;z-index:0;width:30px;height:30px'><div style='width:30px;height:30px;background:#0f0;mix-blend-mode:multiply'></div></div>");
+        Near((0, 255, 0), img, 10, 10);
+    }
+
+    [Fact]
+    public void OpacityOnTheRootElementAppliesToTheCanvasBackground()
+    {
+        // CSS Backgrounds 3 §2.11.2 propagates the root background to the canvas; Compositing 1 §3 then applies the root's opacity to it.
+        RgbaImage img = HtmlRender.ToImage(
+            "<!DOCTYPE html><html style='background:#000;opacity:0.5'><body></body></html>",
+            new HtmlRenderOptions { Width = 16, Height = 16 });
+        Near((128, 128, 128), img, 8, 8, 4);
+    }
 }

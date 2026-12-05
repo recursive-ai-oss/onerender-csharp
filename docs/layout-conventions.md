@@ -119,6 +119,16 @@ Interactive pages get classic scrollbars by default (`HtmlPageOptions.Scrollbars
 
 **Not done.** `::-webkit-scrollbar` and its parts, `scrollbar-gutter` on the viewport, overlay scrollbars, the hover and active looks of the thumb, scroll chaining on bar presses, a bar's rounded-corner clip, and content under a bar that is not painted (a `visibility: hidden` box shows its content under the gutter).
 
+## Effects
+
+**`will-change`.** Naming `opacity`, `filter`, `backdrop-filter`, `transform`, `perspective`, `mix-blend-mode`, `clip-path`, `mask` (or their longhands) has the effects the property itself would have on stacking and containing blocks (Will Change 1 §3): a stacking context, a backdrop root, and for `transform`, `filter` and `perspective` the containing block of absolute and fixed descendants. Nothing else is promoted.
+
+**Filters and containing blocks.** A computed `filter` or `backdrop-filter` other than `none` makes the element the containing block of absolute and fixed descendants (Filter Effects 1 §4), except on the root element.
+
+**Isolation.** A stacking context is an isolated group for the blending of its descendants (Compositing 1 §3.1): a descendant's `mix-blend-mode` sees only what is painted inside that stacking context. The root element's `opacity`, `mix-blend-mode` and `filter` also apply to the canvas background.
+
+**Zero-size svg.** `width="0"` or `height="0"` on an `<svg>` is a size of 0, not the 300 × 150 default (SVG 2 §8.2).
+
 ## Known deviations kept
 
 - **Initial quote and a space.** Chrome breaks after `« ` at the start of a text run; UAX #14 (LB15a, Unicode 15.1) does not, and OneFont follows the standard. A `float` whose text starts with `«` is wider in the engine in narrow containers. Pages avoid the pattern.
