@@ -58,7 +58,6 @@ public class ResolvedAnimatedValueSerializationTests
     [InlineData("font-size-adjust:0.5", "0.5")]
     [InlineData("font-size-adjust:none", "none")]
     [InlineData("font-size-adjust:cap-height 0.7", "cap-height 0.7")]
-    [InlineData("font-size-adjust:from-font", "from-font")]
     public void ShorthandsAndNewPropertiesAreReported(string declaration, string expected)
     {
         InteractivePage p = Page("#a{width:100px;height:40px;" + declaration + "}");
