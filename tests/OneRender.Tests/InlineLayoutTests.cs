@@ -721,8 +721,8 @@ public class InlineLayoutTests
     public void IntrinsicSizesIncludeLetterSpacingAndInlineEdges()
     {
         Lay l = Run("<div id=a style='float:left;width:max-content;letter-spacing:1px'>ab<span style='padding:0 4px;border-left:2px solid'>c</span></div>");
-        // "ab" has one gap; the spacing after the last character of an element is dropped, so "c" adds none.
-        Assert.Equal(W("abc", "letter-spacing:1px") + 9, l["a"].Width, 2);
+        // Neighbouring elements with the same spacing lay out like one text: a gap after b, none after the line's last character.
+        Assert.Equal(W("abc", "letter-spacing:1px") + 10, l["a"].Width, 2);
     }
 
     // ------------------------------------------------------------------ floats and other containers
