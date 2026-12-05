@@ -97,6 +97,9 @@ internal struct PlanRecord
     public int SpanCount;
     public double OutH;
     public int Columns;
+
+    /// <summary>The container balances its columns (<c>column-fill: balance</c>); absolutely positioned content then adds no columns.</summary>
+    public bool Balanced;
 }
 
 /// <summary>

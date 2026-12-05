@@ -1,0 +1,568 @@
+using OneRender.Layout;
+using OneRender.Style;
+using OneRender.Tree;
+using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
+
+namespace OneRender.Interaction;
+
+// The scrolling APIs of CSSOM View §7 and §8 for a script runtime: scroll/scrollTo/scrollBy with options, scrollIntoView with alignment, smooth
+// scrolling on the host's clock, scroll snapping of programmatic scrolls (CSS Scroll Snap 1 §6) and scrollingElement.
+public sealed partial class InteractivePage
+{
+    private struct SmoothScroll
+    {
+        public bool Viewport;
+        public Node Target;
+        public double FromX, FromY, ToX, ToY, Start, Duration;
+    }
+
+    private SmoothScroll[] _smooth = new SmoothScroll[4];
+    private int _smoothCount;
+
+    /// <summary>True while a smooth scroll started by a script is still moving; the host keeps calling <see cref="Advance"/> every frame.</summary>
+    public bool IsScrollAnimating => _smoothCount > 0;
+
+    // ------------------------------------------------------------------ scrollingElement
+
+    /// <summary>
+    /// <c>document.scrollingElement</c> (CSSOM View §6): the root element in standards mode; in quirks mode the <c>body</c> when it is not itself a
+    /// scroll container, otherwise the null node.
+    /// </summary>
+    public Node ScrollingElement
+    {
+        get
+        {
+            FlushPending();
+            Node root = _page.Document.DocumentElement;
+            if (_page.Document.Mode != QuirksMode.Quirks)
+            {
+                return root;
+            }
+
+            for (Node c = root.IsNull ? default : root.FirstChild; !c.IsNull; c = c.NextSibling)
+            {
+                if (FocusRules.IsHtml(c, "body"))
+                {
+                    // CSSOM View: a body that is potentially scrollable (it kept its own overflow) is not the scrolling element.
+                    int f = FragmentIndexOf(c);
+                    return f >= 0 && _hits.IsScrollContainer(f) ? default : c;
+                }
+            }
+
+            return default;
+        }
+    }
+
+    /// <summary><see cref="ScrollingElement"/> as a node of the mutable document; the null node when the page follows none.</summary>
+    public MutableNode ScrollingMutableElement
+    {
+        get
+        {
+            Node n = ScrollingElement;
+            return n.IsNull || _mutable is null ? default : _snap!.ToMutable(n);
+        }
+    }
+
+    // ------------------------------------------------------------------ scroll, scrollTo, scrollBy
+
+    /// <summary><c>window.scroll(options)</c> / <c>scrollTo</c>: scrolls the viewport to an offset (CSSOM View §7).</summary>
+    /// <param name="options">The position: an axis left null stays where it is. Behavior <see cref="ScrollBehavior.Auto"/> follows the root element's <c>scroll-behavior</c>.</param>
+    /// <returns>True when the position changed or a smooth scroll started.</returns>
+    public bool ScrollViewport(in ScrollToOptions options) => ScrollCore(default, viewportOnly: true, in options, relative: false);
+
+    /// <summary><c>window.scrollBy(options)</c>: scrolls the viewport by an amount; see <see cref="ScrollViewport"/>.</summary>
+    /// <param name="options">The amounts.</param>
+    /// <returns>True when the position changed or a smooth scroll started.</returns>
+    public bool ScrollViewportBy(in ScrollToOptions options) => ScrollCore(default, viewportOnly: true, in options, relative: true);
+
+    /// <summary>
+    /// <c>element.scroll(options)</c> / <c>scrollTo</c> (CSSOM View §7): scrolls a scroll container to an offset, clamped to its scrolling area and
+    /// then snapped by its <c>scroll-snap-type</c>. The root element scrolls the viewport in standards mode; so does the <c>body</c> in quirks mode
+    /// when it is not a scroll container. Fires <c>scroll</c> for each change and <c>scrollend</c> when the scroll is over.
+    /// </summary>
+    /// <param name="element">The element.</param>
+    /// <param name="options">The position.</param>
+    /// <returns>True when the position changed or a smooth scroll started; false for an element that is not a scroll container or has no box.</returns>
+    public bool ScrollTo(Node element, in ScrollToOptions options) => ScrollCore(element, viewportOnly: false, in options, relative: false);
+
+    /// <summary><c>element.scrollBy(options)</c>: scrolls a scroll container by an amount; see <see cref="ScrollTo(Node, in ScrollToOptions)"/>.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="options">The amounts.</param>
+    /// <returns>True when the position changed or a smooth scroll started.</returns>
+    public bool ScrollBy(Node element, in ScrollToOptions options) => ScrollCore(element, viewportOnly: false, in options, relative: true);
+
+    /// <summary><see cref="ScrollTo(Node, in ScrollToOptions)"/> for a node of the mutable document; pending edits are shown first.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="options">The position.</param>
+    /// <returns>True when the position changed or a smooth scroll started.</returns>
+    /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
+    public bool ScrollTo(MutableNode element, in ScrollToOptions options) => ScrollCore(NodeOf(element), viewportOnly: false, in options, relative: false);
+
+    /// <summary><see cref="ScrollBy(Node, in ScrollToOptions)"/> for a node of the mutable document.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="options">The amounts.</param>
+    /// <returns>True when the position changed or a smooth scroll started.</returns>
+    /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
+    public bool ScrollBy(MutableNode element, in ScrollToOptions options) => ScrollCore(NodeOf(element), viewportOnly: false, in options, relative: true);
+
+    private bool ScrollCore(Node element, bool viewportOnly, in ScrollToOptions options, bool relative)
+    {
+        FlushPending();
+        bool viewport = viewportOnly;
+        int fragment = -1;
+        if (!viewportOnly && !ScrollTarget(element, out viewport, out fragment))
+        {
+            return false;
+        }
+
+        BoxScrollState(viewport, fragment, out double ox, out double oy, out _);
+        // CSSOM View §7: a missing option leaves the axis; NaN and infinities are 0 (WebIDL unrestricted double normalised by the algorithm).
+        bool useX = options.Left.HasValue, useY = options.Top.HasValue;
+        double x = useX ? Finite(options.Left!.Value) : 0, y = useY ? Finite(options.Top!.Value) : 0;
+        if (relative)
+        {
+            x += ox;
+            y += oy;
+            useX |= x != ox;
+            useY |= y != oy;
+        }
+
+        return ScrollBoxTo(viewport, fragment, x, y, useX, useY, options.Behavior, snap: true, out _, out _);
+    }
+
+    private static double Finite(double v) => double.IsFinite(v) ? v : 0;
+
+    // The scrolling box element.scroll() acts on (CSSOM View §7, "scroll an element").
+    private bool ScrollTarget(Node element, out bool viewport, out int fragment)
+    {
+        viewport = false;
+        fragment = -1;
+        if (element.IsNull || !ReferenceEquals(element.Document, _page.Document))
+        {
+            return false;
+        }
+
+        bool quirks = _page.Document.Mode == QuirksMode.Quirks;
+        if (element.Equals(_page.Document.DocumentElement))
+        {
+            viewport = !quirks;
+            return viewport;
+        }
+
+        int f = FragmentIndexOf(element);
+        if (f < 0)
+        {
+            return false;
+        }
+
+        if (!_hits.IsScrollContainer(f))
+        {
+            viewport = quirks && FocusRules.IsHtml(element, "body");
+            return viewport;
+        }
+
+        fragment = f;
+        return true;
+    }
+
+    private void BoxScrollState(bool viewport, int fragment, out double x, out double y, out ScrollRange range)
+    {
+        if (viewport)
+        {
+            range = _hits.ViewportRange;
+            ViewportOffset(out x, out y);
+            return;
+        }
+
+        range = _hits.RangeOf(fragment);
+        Box box = _page.Boxes.Make(_page.Fragments.Make(fragment).Box.Index);
+        (x, y) = _page.Scroll.GetOffset(_page.Fragments, box);
+    }
+
+    private ref readonly ComputedValues ScrollBoxValues(bool viewport, int fragment) =>
+        ref viewport ? ref _page.Boxes.Root.Values : ref _page.Boxes.Make(_page.Fragments.Make(fragment).Box.Index).Values;
+
+    // Moves one scrolling box to (x, y): clamp, snap, then jump or start a smooth scroll. destX and destY are where the box ends up.
+    private bool ScrollBoxTo(bool viewport, int fragment, double x, double y, bool useX, bool useY, ScrollBehavior behavior, bool snap, out double destX, out double destY)
+    {
+        BoxScrollState(viewport, fragment, out double ox, out double oy, out ScrollRange r);
+        double tx = useX ? r.ClampX(x) : ox, ty = useY ? r.ClampY(y) : oy;
+        if (snap)
+        {
+            SnapDestination(viewport, fragment, in r, useX, useY, ref tx, ref ty);
+        }
+
+        destX = tx;
+        destY = ty;
+        bool smooth = behavior == ScrollBehavior.Smooth || (behavior == ScrollBehavior.Auto && ScrollBoxValues(viewport, fragment).ScrollBehavior == ScrollBehaviorKind.Smooth);
+        Node node = viewport ? default : NodeOfFragment(fragment);
+        if (!smooth)
+        {
+            return viewport ? ScrollViewportTo(tx, ty) : SetContainerScroll(fragment, tx, ty);
+        }
+
+        // A smooth scroll to where the box already is does nothing, and ends one that was moving (CSSOM View §7: "abort any ongoing smooth scroll").
+        CancelSmooth(viewport, node);
+        if (tx == ox && ty == oy)
+        {
+            return false;
+        }
+
+        StartSmooth(viewport, node, ox, oy, tx, ty);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ scrollIntoView
+
+    /// <summary>
+    /// <c>element.scrollIntoView(options)</c> (CSSOM View §7): scrolls every scrolling box between the element and the viewport so that the element
+    /// is aligned as <see cref="ScrollIntoViewOptions.Block"/> and <see cref="ScrollIntoViewOptions.Inline"/> say. The element's
+    /// <c>scroll-margin</c> grows the box that is aligned and each container's <c>scroll-padding</c> shrinks the scrollport (CSS Scroll Snap 1 §3),
+    /// the result is clamped and snapped, and each box's <see cref="ScrollBehavior.Auto"/> follows its own <c>scroll-behavior</c>. Positions of the
+    /// outer boxes are computed for where the inner ones end up, so smooth and instant scrolls give the same final positions.
+    /// </summary>
+    /// <param name="element">The element.</param>
+    /// <param name="options">Alignment and behavior.</param>
+    /// <returns>True when any position changed or a smooth scroll started.</returns>
+    public bool ScrollIntoView(Node element, in ScrollIntoViewOptions options)
+    {
+        FlushPending();
+        if (element.IsNull || !ReferenceEquals(element.Document, _page.Document))
+        {
+            return false;
+        }
+
+        int f = FragmentIndexOf(element);
+        if (f < 0)
+        {
+            return false;
+        }
+
+        ScrollLogicalPosition block = options.Block ?? ScrollLogicalPosition.Start;
+        ScrollLogicalPosition inline = options.Inline ?? ScrollLogicalPosition.Nearest;
+        Rect target = _queries.ViewportRectOf(element);
+        {
+            ref readonly ComputedValues ev = ref _page.Boxes.Make(_page.Fragments.Make(f).Box.Index).Values;
+            target = new Rect(target.X - ev.ScrollMarginLeft, target.Y - ev.ScrollMarginTop, target.Width + ev.ScrollMarginLeft + ev.ScrollMarginRight, target.Height + ev.ScrollMarginTop + ev.ScrollMarginBottom);
+        }
+
+        bool any = false;
+        bool done = false;
+        for (int s = _hits.ContainingOf(f); s >= 0 && !done; s = _hits.ContainingOf(s))
+        {
+            if (!_hits.IsScrollContainer(s) || !_hits.RangeOf(s).CanScroll)
+            {
+                continue;
+            }
+
+            any |= AlignInBox(viewport: false, s, ref target, block, inline, in options);
+            done = options.Container == ScrollIntoViewContainer.Nearest;
+        }
+
+        if (!done && _hits.ViewportRange.CanScroll)
+        {
+            any |= AlignInBox(viewport: true, -1, ref target, block, inline, in options);
+        }
+
+        return any;
+    }
+
+    /// <summary><see cref="ScrollIntoView(Node, in ScrollIntoViewOptions)"/> for a node of the mutable document; pending edits are shown first.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="options">Alignment and behavior.</param>
+    /// <returns>True when any position changed or a smooth scroll started.</returns>
+    /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
+    public bool ScrollIntoView(MutableNode element, in ScrollIntoViewOptions options) => ScrollIntoView(NodeOf(element), in options);
+
+    // Aligns `target` (viewport coordinates, already margin-grown) in one scrolling box and moves `target` to where it will be once the box has scrolled.
+    private bool AlignInBox(bool viewport, int fragment, ref Rect target, ScrollLogicalPosition block, ScrollLogicalPosition inline, in ScrollIntoViewOptions options)
+    {
+        Rect port = viewport ? _queries.ViewportRect() : _queries.ScrollportOf(fragment);
+        ref readonly ComputedValues v = ref ScrollBoxValues(viewport, fragment);
+        double pl = PaddingOf(v.ScrollPaddingLeft, port.Width), pr = PaddingOf(v.ScrollPaddingRight, port.Width);
+        double pt = PaddingOf(v.ScrollPaddingTop, port.Height), pb = PaddingOf(v.ScrollPaddingBottom, port.Height);
+        var snapport = new Rect(port.X + pl, port.Y + pt, Math.Max(0, port.Width - pl - pr), Math.Max(0, port.Height - pt - pb));
+        // The inline axis runs right to left in a box whose direction is rtl, so its start edge is the right one.
+        ScrollLogicalPosition inlineX = v.Direction == DirectionKind.Rtl ? Flip(inline) : inline;
+        double dx = AlignDelta(target.X, target.Right, snapport.X, snapport.Right, inlineX);
+        double dy = AlignDelta(target.Y, target.Bottom, snapport.Y, snapport.Bottom, block);
+        BoxScrollState(viewport, fragment, out double ox, out double oy, out _);
+        bool changed = ScrollBoxTo(viewport, fragment, ox + dx, oy + dy, dx != 0, dy != 0, options.Behavior, snap: true, out double destX, out double destY);
+        target = target.Translate(-(destX - ox), -(destY - oy));
+        return changed;
+    }
+
+    private static double PaddingOf(Length l, double basis) => Math.Max(0, l.ResolveOr(basis, 0));
+
+    private static ScrollLogicalPosition Flip(ScrollLogicalPosition p) => p switch
+    {
+        ScrollLogicalPosition.Start => ScrollLogicalPosition.End,
+        ScrollLogicalPosition.End => ScrollLogicalPosition.Start,
+        _ => p,
+    };
+
+    // The scroll that lines the element's [start, end] up with the scrollport's [portStart, portEnd] on one axis (CSSOM View §7, "scroll an element into view").
+    private static double AlignDelta(double start, double end, double portStart, double portEnd, ScrollLogicalPosition position) => position switch
+    {
+        ScrollLogicalPosition.Start => start - portStart,
+        ScrollLogicalPosition.End => end - portEnd,
+        ScrollLogicalPosition.Center => ((start + end) / 2) - ((portStart + portEnd) / 2),
+        _ => NearestDelta(start, end, portStart, portEnd),
+    };
+
+    // ------------------------------------------------------------------ snapping
+
+    // CSS Scroll Snap 1 §6.1: after a programmatic scroll the box rests on the snap position nearest to where it was sent, per snapping axis.
+    // A mandatory container always moves to a snap position; a proximity one only when one is within a third of the snapport.
+    private void SnapDestination(bool viewport, int fragment, in ScrollRange range, bool useX, bool useY, ref double x, ref double y)
+    {
+        ref readonly ComputedValues cv = ref ScrollBoxValues(viewport, fragment);
+        ScrollSnapAxis type = cv.ScrollSnapType;
+        if (type == ScrollSnapAxis.None)
+        {
+            return;
+        }
+
+        bool snapX = useX && type is ScrollSnapAxis.X or ScrollSnapAxis.Inline or ScrollSnapAxis.Both;
+        bool snapY = useY && type is ScrollSnapAxis.Y or ScrollSnapAxis.Block or ScrollSnapAxis.Both;
+        if (!snapX && !snapY)
+        {
+            return;
+        }
+
+        // The snapport in layout space: the padding box without gutters, shrunk by scroll-padding (CSS Scroll Snap 1 §3.2).
+        double portX, portY, portW, portH;
+        if (viewport)
+        {
+            Rect vp = _queries.ViewportRect();
+            portX = portY = 0;
+            portW = vp.Width;
+            portH = vp.Height;
+        }
+        else
+        {
+            Rect sp = _queries.ScrollportLayoutOf(fragment);
+            portX = sp.X;
+            portY = sp.Y;
+            portW = sp.Width;
+            portH = sp.Height;
+        }
+
+        double pl = PaddingOf(cv.ScrollPaddingLeft, portW), pr = PaddingOf(cv.ScrollPaddingRight, portW);
+        double pt = PaddingOf(cv.ScrollPaddingTop, portH), pb = PaddingOf(cv.ScrollPaddingBottom, portH);
+        bool mandatory = cv.ScrollSnapStrictness == ScrollSnapStrictness.Mandatory;
+        double bestX = double.NaN, bestY = double.NaN, distX = double.PositiveInfinity, distY = double.PositiveInfinity;
+        FragmentTree tree = _page.Fragments;
+        BoxTree boxes = _page.Boxes;
+        int stop = viewport ? -1 : fragment;
+        int start = viewport ? 0 : fragment;
+        for (int i = start; i >= 0;)
+        {
+            if (i != fragment && (FragmentKind)tree.KindOf(i) == FragmentKind.Box)
+            {
+                ref readonly ComputedValues av = ref boxes.Make(tree.BoxOf(i)).Values;
+                bool alignX = snapX && av.ScrollSnapAlignInline != ScrollSnapAlignKind.None;
+                bool alignY = snapY && av.ScrollSnapAlignBlock != ScrollSnapAlignKind.None;
+                if ((alignX || alignY) && NearestScrollContainer(i) == stop)
+                {
+                    Rect a = _hits.AbsoluteBox(i);
+                    if (alignX)
+                    {
+                        double c = range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, range.MinX, av.ScrollSnapAlignInline));
+                        if (Math.Abs(c - x) < distX)
+                        {
+                            distX = Math.Abs(c - x);
+                            bestX = c;
+                        }
+                    }
+
+                    if (alignY)
+                    {
+                        double c = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, range.MinY, av.ScrollSnapAlignBlock));
+                        if (Math.Abs(c - y) < distY)
+                        {
+                            distY = Math.Abs(c - y);
+                            bestY = c;
+                        }
+                    }
+                }
+            }
+
+            // Next fragment in tree order inside the container.
+            int child = tree.FirstChildOf(i);
+            if (child >= 0)
+            {
+                i = child;
+                continue;
+            }
+
+            while (i >= 0)
+            {
+                if (i == start)
+                {
+                    i = -1;
+                    break;
+                }
+
+                int sibling = tree.NextSiblingOf(i);
+                if (sibling >= 0)
+                {
+                    i = sibling;
+                    break;
+                }
+
+                i = tree.ParentOf(i);
+            }
+        }
+
+        if (!double.IsNaN(bestX) && (mandatory || distX <= portW / 3))
+        {
+            x = bestX;
+        }
+
+        if (!double.IsNaN(bestY) && (mandatory || distY <= portH / 3))
+        {
+            y = bestY;
+        }
+    }
+
+    // The scroll offset at which a snap area [start, end] (layout space, scroll-margin included) sits at its alignment in the snapport. A box scrolled
+    // by `offset` shows layout positions from portStart + gutter + (offset - min); min is negative for a right-to-left container.
+    private static double SnapPosition(double start, double end, double portStart, double portExtent, double padStart, double padEnd, double min, ScrollSnapAlignKind align)
+    {
+        double snapStart = portStart + padStart;
+        double snapExtent = Math.Max(0, portExtent - padStart - padEnd);
+        double contentPos = align switch
+        {
+            ScrollSnapAlignKind.Start => start - snapStart,
+            ScrollSnapAlignKind.End => end - (snapStart + snapExtent),
+            _ => ((start + end) / 2) - (snapStart + (snapExtent / 2)),
+        };
+        return contentPos + min;
+    }
+
+    // The scroll container whose scrolling moves a fragment: the first one up its containing block chain, or -1 for the viewport.
+    private int NearestScrollContainer(int fragment)
+    {
+        for (int c = _hits.ContainingOf(fragment); c >= 0; c = _hits.ContainingOf(c))
+        {
+            if (_hits.IsScrollContainer(c))
+            {
+                return c;
+            }
+        }
+
+        return -1;
+    }
+
+    // ------------------------------------------------------------------ smooth scrolling
+
+    // CSSOM View §7: smooth scrolling is UA-defined. The duration grows with the square root of the distance, from 100 ms to 750 ms, and the
+    // motion eases in and out (smoothstep), so the same input gives the same positions on every host.
+    private void StartSmooth(bool viewport, Node node, double fromX, double fromY, double toX, double toY)
+    {
+        if (_smoothCount == _smooth.Length)
+        {
+            Array.Resize(ref _smooth, _smoothCount * 2);
+        }
+
+        double dx = toX - fromX, dy = toY - fromY;
+        double distance = Math.Sqrt((dx * dx) + (dy * dy));
+        _smooth[_smoothCount++] = new SmoothScroll
+        {
+            Viewport = viewport,
+            Target = node,
+            FromX = fromX,
+            FromY = fromY,
+            ToX = toX,
+            ToY = toY,
+            Start = double.NaN,
+            Duration = Math.Clamp(Math.Sqrt(distance) * 25, 100, 750),
+        };
+    }
+
+    private void CancelSmooth(bool viewport, Node node)
+    {
+        for (int i = _smoothCount - 1; i >= 0; i--)
+        {
+            if (_smooth[i].Viewport == viewport && (viewport || _smooth[i].Target.Equals(node)))
+            {
+                RemoveSmooth(i);
+            }
+        }
+    }
+
+    private void RemoveSmooth(int index)
+    {
+        _smoothCount--;
+        if (index < _smoothCount)
+        {
+            Array.Copy(_smooth, index + 1, _smooth, index, _smoothCount - index);
+        }
+
+        _smooth[_smoothCount] = default;
+    }
+
+    /// <summary>Ends every smooth scroll where it is, without a <c>scrollend</c> (the page is being shown something else, for instance).</summary>
+    public void CancelScrollAnimations()
+    {
+        Array.Clear(_smooth, 0, _smoothCount);
+        _smoothCount = 0;
+    }
+
+    // Moves the running smooth scrolls to `now`: a step fires scroll when the position changed, the last one fires scrollend.
+    private InputOutcome TickSmoothScrolls(double now)
+    {
+        InputOutcome outcome = InputOutcome.None;
+        int i = 0;
+        while (i < _smoothCount)
+        {
+            SmoothScroll s = _smooth[i];
+            if (double.IsNaN(s.Start))
+            {
+                _smooth[i].Start = now;
+                s.Start = now;
+            }
+
+            double t = s.Duration > 0 ? (now - s.Start) / s.Duration : 1;
+            bool done = t >= 1;
+            double e = done ? 1 : (t <= 0 ? 0 : t * t * (3 - (2 * t)));
+            double x = s.FromX + ((s.ToX - s.FromX) * e), y = s.FromY + ((s.ToY - s.FromY) * e);
+            if (done)
+            {
+                RemoveSmooth(i);
+            }
+            else
+            {
+                i++;
+            }
+
+            bool moved;
+            Node endTarget;
+            if (s.Viewport)
+            {
+                moved = MoveViewport(x, y);
+                endTarget = _page.Document.Root;
+            }
+            else
+            {
+                int f = FragmentIndexOf(s.Target);
+                endTarget = s.Target;
+                moved = f >= 0 && _hits.IsScrollContainer(f) && MoveContainer(f, x, y);
+            }
+
+            if (moved)
+            {
+                outcome |= InputOutcome.Scrolled;
+            }
+
+            if (done && !endTarget.IsNull)
+            {
+                FireScrollEnd(endTarget);
+            }
+        }
+
+        return outcome;
+    }
+}

@@ -23,7 +23,7 @@ public sealed partial class InteractivePage
     public double AnimationTime => _motionNow;
 
     /// <summary>True while a transition or animation still changes over time; the host should keep calling <see cref="Advance"/> every frame.</summary>
-    public bool IsAnimating => _page.Motion is { HasLiveEffects: true };
+    public bool IsAnimating => _page.Motion is { HasLiveEffects: true } || _smoothCount > 0;
 
     /// <summary>
     /// Moves CSS transitions and animations to <paramref name="nowMs"/> and brings the page up to date. The engine reads no clock: the host
@@ -61,7 +61,8 @@ public sealed partial class InteractivePage
         AnimationController? motion = _page.Motion;
         _patchCount = 0;
         _lastMotion = MotionLevel.None;
-        InputOutcome caret = TickCaret(_motionNow);
+        InputOutcome scrolled = TickSmoothScrolls(_motionNow);
+        InputOutcome caret = TickCaret(_motionNow) | scrolled;
         if (motion is null)
         {
             return caret;
@@ -91,7 +92,7 @@ public sealed partial class InteractivePage
         }
 
         DispatchMotionEvents(motion);
-        return outcome;
+        return outcome | scrolled;
     }
 
     // Rows of the animated elements (and the descendants that follow them) were rewritten under their ids. Those elements' boxes are marked

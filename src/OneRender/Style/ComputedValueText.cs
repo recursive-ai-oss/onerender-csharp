@@ -167,9 +167,30 @@ internal static partial class ComputedValueText
             case PropertyId.ScrollbarColor: return v.ScrollbarColorAuto ? "auto" : v.ScrollbarThumbColor.ToCss() + " " + v.ScrollbarTrackColor.ToCss();
             case PropertyId.ScrollbarGutter: return v.ScrollbarGutter switch { ScrollbarGutterKind.Stable => "stable", ScrollbarGutterKind.StableBothEdges => "stable both-edges", _ => "auto" };
             case PropertyId.ColorScheme: return ColorSchemeText(v.ColorScheme);
+            case PropertyId.ScrollBehavior: return v.ScrollBehavior == ScrollBehaviorKind.Smooth ? "smooth" : "auto";
+            case PropertyId.ScrollSnapType: return ScrollSnapTypeText(in v);
+            case PropertyId.ScrollSnapAlign: return v.ScrollSnapAlignBlock == v.ScrollSnapAlignInline ? ScrollAlignWord(v.ScrollSnapAlignBlock) : ScrollAlignWord(v.ScrollSnapAlignBlock) + " " + ScrollAlignWord(v.ScrollSnapAlignInline);
+            case PropertyId.ScrollSnapStop: return v.ScrollSnapStop == ScrollSnapStopKind.Always ? "always" : "normal";
+            case PropertyId.ScrollMarginTop: return CssText.Px(v.ScrollMarginTop);
+            case PropertyId.ScrollMarginRight: return CssText.Px(v.ScrollMarginRight);
+            case PropertyId.ScrollMarginBottom: return CssText.Px(v.ScrollMarginBottom);
+            case PropertyId.ScrollMarginLeft: return CssText.Px(v.ScrollMarginLeft);
+            case PropertyId.ScrollPaddingTop: return v.ScrollPaddingTop.ToCss();
+            case PropertyId.ScrollPaddingRight: return v.ScrollPaddingRight.ToCss();
+            case PropertyId.ScrollPaddingBottom: return v.ScrollPaddingBottom.ToCss();
+            case PropertyId.ScrollPaddingLeft: return v.ScrollPaddingLeft.ToCss();
             case PropertyId.TextOverflow: return v.TextOverflow switch { TextOverflowKind.Ellipsis => "ellipsis", TextOverflowKind.Custom => QuoteCssString(v.TextOverflowString ?? string.Empty), _ => "clip" };
             default: return (id >= PropertyId.TransitionProperty && id <= PropertyId.AnimationPlayState ? MotionText(id, in v) : PaintText(id, in v)) ?? string.Empty;
         }
+    }
+
+    private static string ScrollAlignWord(ScrollSnapAlignKind k) => k switch { ScrollSnapAlignKind.Start => "start", ScrollSnapAlignKind.End => "end", ScrollSnapAlignKind.Center => "center", _ => "none" };
+
+    // The shortest serialization that parses back to the same value (CSS Values 4 §9.1): proximity is the default and is left out.
+    private static string ScrollSnapTypeText(in ComputedValues v)
+    {
+        string axis = v.ScrollSnapType switch { ScrollSnapAxis.X => "x", ScrollSnapAxis.Y => "y", ScrollSnapAxis.Block => "block", ScrollSnapAxis.Inline => "inline", ScrollSnapAxis.Both => "both", _ => "none" };
+        return v.ScrollSnapType != ScrollSnapAxis.None && v.ScrollSnapStrictness == ScrollSnapStrictness.Mandatory ? axis + " mandatory" : axis;
     }
 
     private static string CursorText(in ComputedValues v)

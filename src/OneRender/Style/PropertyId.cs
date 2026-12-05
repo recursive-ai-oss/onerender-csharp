@@ -208,6 +208,18 @@ internal enum PropertyId : byte
     OffsetAnchor,
     OffsetRotate,
     WillChange,
+    ScrollBehavior,
+    ScrollSnapType,
+    ScrollSnapAlign,
+    ScrollSnapStop,
+    ScrollMarginTop,
+    ScrollMarginRight,
+    ScrollMarginBottom,
+    ScrollMarginLeft,
+    ScrollPaddingTop,
+    ScrollPaddingRight,
+    ScrollPaddingBottom,
+    ScrollPaddingLeft,
     WritingMode,
     TextOrientation,
     TextCombineUpright,
@@ -246,7 +258,8 @@ internal static class Properties
         "border-collapse", "border-spacing", "empty-cells", "caption-side", "table-layout", "pointer-events",
         "transition-property", "transition-duration", "transition-timing-function", "transition-delay", "transition-behavior",
         "animation-name", "animation-duration", "animation-timing-function", "animation-delay", "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state",
-        "appearance", "accent-color", "caret-color", "contain", "--host-scope", "color-scheme", "cursor", "scrollbar-width", "scrollbar-color", "scrollbar-gutter", "text-overflow", "font-variation-settings", "font-optical-sizing", "offset-path", "offset-distance", "offset-position", "offset-anchor", "offset-rotate", "will-change", "writing-mode", "text-orientation", "text-combine-upright",
+        "appearance", "accent-color", "caret-color", "contain", "--host-scope", "color-scheme", "cursor", "scrollbar-width", "scrollbar-color", "scrollbar-gutter", "text-overflow", "font-variation-settings", "font-optical-sizing", "offset-path", "offset-distance", "offset-position", "offset-anchor", "offset-rotate", "will-change",
+        "scroll-behavior", "scroll-snap-type", "scroll-snap-align", "scroll-snap-stop", "scroll-margin-top", "scroll-margin-right", "scroll-margin-bottom", "scroll-margin-left", "scroll-padding-top", "scroll-padding-right", "scroll-padding-bottom", "scroll-padding-left", "writing-mode", "text-orientation", "text-combine-upright",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
