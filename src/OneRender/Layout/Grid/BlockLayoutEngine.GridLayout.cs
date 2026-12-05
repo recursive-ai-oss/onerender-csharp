@@ -65,6 +65,7 @@ public sealed partial class BlockLayoutEngine
 
         PlaceGridAbsoluteDescendants(L, absLo);
         RecordGridGaps(L);
+        RecordGridTracks(L);
 
         // Scrollable overflow flows from the deepest subgrid up to the container's frame.
         for (int k = L.CtxCount - 1; k >= 1; k--)

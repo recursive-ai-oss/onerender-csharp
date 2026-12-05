@@ -332,7 +332,7 @@ public class ComputedValueTests
         Assert.Equal("Helvetica Neue", f[0]);
         Assert.False(f.IsGeneric(1));
         Assert.True(f.IsGeneric(2));
-        Assert.Equal("Helvetica Neue, Arial, sans-serif", f.ToCss());
+        Assert.Equal("\"Helvetica Neue\", Arial, sans-serif", f.ToCss()); // CSSOM §6.7.2: a family name with a space is serialized as a string
         Assert.Equal("Arial", Compute(string.Empty, "font-family:Arial").FontFamily[0]); // inherited
         v = Compute("font: italic bold 20px/30px Georgia, serif");
         Assert.Equal(FontStyleKind.Italic, v.FontStyle);

@@ -63,22 +63,22 @@ public class MotionInterpolationTests
     public void TransformFunctionsOfTheSameKindInterpolatePerArgument()
     {
         string v = At("transform", "translate(10px, 20px) scale(1)", "translate(30px, 40px) scale(3)", 0.5);
-        Assert.Contains("translate3d(20px, 30px, 0px)", v, StringComparison.Ordinal);
-        Assert.Contains("scale3d(2, 2, 1)", v, StringComparison.Ordinal);
+        // Transforms 1 §9: a 2D transform serializes as its matrix().
+        Assert.Equal("matrix(2, 0, 0, 2, 20, 30)", v);
     }
 
     [Fact]
     public void RotationsTakeTheArgumentPath()
     {
         // 0 to 360 degrees is not a no-op: matching functions interpolate their angles.
-        Assert.Contains("rotate3d(0, 0, 1, 3.14159", At("transform", "rotate(0deg)", "rotate(360deg)", 0.5), StringComparison.Ordinal);
+        Assert.Equal("matrix(-1, 0, 0, -1, 0, 0)", At("transform", "rotate(0deg)", "rotate(360deg)", 0.5));
     }
 
     [Fact]
     public void MismatchedTransformListsInterpolateThroughTheirMatrices()
     {
         string v = At("transform", "translate(100px, 0)", "rotate(90deg)", 0.5);
-        Assert.StartsWith("matrix3d(", v, StringComparison.Ordinal);
+        Assert.StartsWith("matrix(", v, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public class MotionInterpolationTests
     [Fact]
     public void ClipPathShapesOfTheSameKindInterpolate()
     {
-        Assert.Contains("inset(5px 5px 5px 5px)", At("clip-path", "inset(0px)", "inset(10px)", 0.5), StringComparison.Ordinal);
+        Assert.Contains("inset(5px)", At("clip-path", "inset(0px)", "inset(10px)", 0.5), StringComparison.Ordinal);
         Assert.Contains("circle(30px", At("clip-path", "circle(20px at 50% 50%)", "circle(40px at 50% 50%)", 0.5), StringComparison.Ordinal);
     }
 
