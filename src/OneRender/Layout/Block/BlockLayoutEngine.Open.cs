@@ -71,14 +71,17 @@ public sealed partial class BlockLayoutEngine
         // Multicol 1 §6: a column-span: all box is as wide as the whole container, not one column.
         double w = f.ContentWidth;
         double spanShift = 0;
+        ClearKind clearK = v.Clear;
         if (v.ColumnSpan == ColumnSpanKind.All && !outOfFlow)
         {
             if ((f.Flags & FrameFlags.Multicol) != 0)
             {
                 w = f.McFullW;
+                clearK = ClearKind.Both;
             }
             else if (SpannerContainer(pi, out int mcIndex))
             {
+                clearK = ClearKind.Both;
                 // Multicol 1 section 6.1: a spanner deeper in the container's flow is as wide as the container's content box and starts at
                 // its edge, however the blocks around it are inset.
                 w = _frames[mcIndex].McFullW;
@@ -330,19 +333,19 @@ public sealed partial class BlockLayoutEngine
             // bottom outer edge of the floats whatever its own margin is.
             bool clearing = false;
             double clearEdge = double.NegativeInfinity;
-            if (v.Clear != ClearKind.None && !parentIsRoot && _bsp > 0)
+            if (clearK != ClearKind.None && !parentIsRoot && _bsp > 0)
             {
                 bool certain = false;
-                if (HasDeferred && DeferredClearedBy(v.Clear))
+                if (HasDeferred && DeferredClearedBy(clearK))
                 {
                     certain = true;
                     clearsFloats = true;
                 }
-                else if (ClearEdge(in _bfcs[_bsp - 1], v.Clear) > double.NegativeInfinity)
+                else if (ClearEdge(in _bfcs[_bsp - 1], clearK) > double.NegativeInfinity)
                 {
                     clearsFloats = true;
                     int j = SettledOf(pi);
-                    certain = _frames[j].BfcTop + _frames[j].Cursor + CollapsedTopMargin(c, w, mt) < ClearEdge(in _bfcs[_bsp - 1], v.Clear);
+                    certain = _frames[j].BfcTop + _frames[j].Cursor + CollapsedTopMargin(c, w, mt) < ClearEdge(in _bfcs[_bsp - 1], clearK);
                 }
 
                 if (certain)
@@ -350,7 +353,7 @@ public sealed partial class BlockLayoutEngine
                     double before = ResolveStrut();
                     f = ref _frames[pi];
                     f.Cursor += before;
-                    clearEdge = ClearEdge(in _bfcs[_bsp - 1], v.Clear);
+                    clearEdge = ClearEdge(in _bfcs[_bsp - 1], clearK);
                     clearing = true;
                 }
             }
@@ -382,9 +385,9 @@ public sealed partial class BlockLayoutEngine
 
                 if (bfc && !parentIsRoot && _bsp > 0 && _floatCount > _bfcs[_bsp - 1].FloatBase)
                 {
-                    AvoidFloats(pi, c, in v, replaced, replacedW, ph, rtl, mlAuto, mrAuto, mlv, mrv, ref y, ref x, ref borderW, ref ml, ref mr, ref contentW);
+                    AvoidFloats(pi, c, in v, replaced, replacedW, ph, pv, PercentBasisFor(in f, in v), rtl, mlAuto, mrAuto, mlv, mrv, ref y, ref x, ref borderW, ref ml, ref mr, ref contentW);
                     f = ref _frames[pi];
-                    if (replaced && v.Width.Kind == LengthKind.Stretch && double.IsNaN(forceW) && !_gridReplacedForce)
+                    if (replaced && (v.Width.Kind == LengthKind.Stretch || v.MinWidth.Kind == LengthKind.Stretch || v.MaxWidth.Kind == LengthKind.Stretch) && double.IsNaN(forceW) && !_gridReplacedForce)
                     {
                         replacedW = contentW;
                         ReplacedContentSize(c, in v, w, PercentBasisFor(in f, in v), ph, pv, contentW, out replacedW, out replacedH);
@@ -1128,7 +1131,7 @@ public sealed partial class BlockLayoutEngine
     /// (an <c>auto</c> width shrinks to the room between them, but not below its min-content width) and otherwise moves down to
     /// the next float edge. The room is measured at the box's top edge.
     /// </summary>
-    private void AvoidFloats(int pi, Box c, in ComputedValues v, bool replaced, double replacedWidth, double ph, bool rtl, bool mlAuto, bool mrAuto, double mlv, double mrv, ref double y, ref double x, ref double borderW, ref double ml, ref double mr, ref double contentW)
+    private void AvoidFloats(int pi, Box c, in ComputedValues v, bool replaced, double replacedWidth, double ph, double pv, double basisH, bool rtl, bool mlAuto, bool mrAuto, double mlv, double mrv, ref double y, ref double x, ref double borderW, ref double ml, ref double mr, ref double contentW)
     {
         ref Frame fr = ref _frames[pi];
         double containing = fr.ContentWidth;
@@ -1170,10 +1173,18 @@ public sealed partial class BlockLayoutEngine
 
             mlFixed = mlAuto ? 0 : mlE;
             mrFixed = mrAuto ? 0 : mrE;
-            if (replaced && v.Width.Kind == LengthKind.Stretch)
+            if (replaced && (v.Width.Kind == LengthKind.Stretch || v.MinWidth.Kind == LengthKind.Stretch || v.MaxWidth.Kind == LengthKind.Stretch))
             {
-                // CSS Sizing 4 §4: a stretched replaced box fills the room beside the floats.
-                replacedWidth = Math.Max(0, fill - mlFixed - mrFixed - ph);
+                // CSS Sizing 4 §4: a stretched replaced box fills the room beside the floats, and a stretch minimum or maximum is that room too.
+                double room = Math.Max(0, fill - mlFixed - mrFixed - ph);
+                if (v.Width.Kind == LengthKind.Stretch)
+                {
+                    replacedWidth = room;
+                }
+                else
+                {
+                    ReplacedContentSize(c, in v, containing, basisH, ph, pv, room, out replacedWidth, out _);
+                }
             }
 
             ResolveBoxWidth(c, in v, replaced, replacedWidth, containing, fill, ph, 0, false, rtl, mlAuto, mrAuto, mlE, mrE, double.NaN, 0, double.PositiveInfinity, out borderW, out ml, out mr, out contentW);

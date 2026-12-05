@@ -205,22 +205,22 @@ public sealed partial class InteractivePage
     {
         areaX = areaY = -1;
         FragmentTree tree = _page.Fragments;
-        int stop = viewport ? -1 : fragment;
         int start = viewport ? 0 : fragment;
         for (int i = start; i >= 0; i = NextInSubtree(i, start))
         {
-            if (i == fragment || (FragmentKind)tree.KindOf(i) != FragmentKind.Box || NearestScrollContainer(i) != stop)
+            if (i == fragment || (FragmentKind)tree.KindOf(i) != FragmentKind.Box)
             {
                 continue;
             }
 
             AreaPositions(viewport, fragment, in range, i, out double cx, out double cy, out bool ax, out bool ay);
-            if (areaX < 0 && ax && Math.Abs(cx - x) < 0.5)
+            // CSS Scroll Snap 1 §4.1.2: of several areas the container rests on, the focused one is the one to keep.
+            if (ax && Math.Abs(cx - x) < 0.5 && (areaX < 0 || (!IsFocusedArea(areaX) && IsFocusedArea(i))))
             {
                 areaX = i;
             }
 
-            if (areaY < 0 && ay && Math.Abs(cy - y) < 0.5)
+            if (ay && Math.Abs(cy - y) < 0.5 && (areaY < 0 || (!IsFocusedArea(areaY) && IsFocusedArea(i))))
             {
                 areaY = i;
             }
@@ -235,6 +235,16 @@ public sealed partial class InteractivePage
         ref readonly ComputedValues av = ref _page.Boxes.Make(_page.Fragments.BoxOf(area)).Values;
         ax = type is ScrollSnapAxis.X or ScrollSnapAxis.Inline or ScrollSnapAxis.Both or ScrollSnapAxis.Pair && av.ScrollSnapAlignInline != ScrollSnapAlignKind.None;
         ay = type is ScrollSnapAxis.Y or ScrollSnapAxis.Block or ScrollSnapAxis.Both or ScrollSnapAxis.Pair && av.ScrollSnapAlignBlock != ScrollSnapAlignKind.None;
+        int owner = viewport ? -1 : fragment;
+        ax = ax && NearestScrollContainer(area, true) == owner;
+        ay = ay && NearestScrollContainer(area, false) == owner;
+        cx = cy = 0;
+        if (!SnapAreaBounds(area, viewport ? -1 : fragment, out Rect a))
+        {
+            ax = ay = false;
+            return;
+        }
+
         double portX, portY, portW, portH;
         if (viewport)
         {
@@ -254,7 +264,6 @@ public sealed partial class InteractivePage
 
         double pl = PaddingOf(cv.ScrollPaddingLeft, portW), pr = PaddingOf(cv.ScrollPaddingRight, portW);
         double pt = PaddingOf(cv.ScrollPaddingTop, portH), pb = PaddingOf(cv.ScrollPaddingBottom, portH);
-        Rect a = _hits.AbsoluteBox(area);
         cx = range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, range.MinX, av.ScrollSnapAlignInline));
         cy = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, range.MinY, av.ScrollSnapAlignBlock));
     }
@@ -653,8 +662,17 @@ public sealed partial class InteractivePage
 
         if (haveX && haveY && !AreaShown(r.Viewport, fragment, in range, ax, tx, ty) && !AreaShown(r.Viewport, fragment, in range, ay, tx, ty))
         {
-            haveX = false;
-            tx = ox;
+            // §4.1.2: the focused box is kept in view first; with none focused the block axis wins.
+            if (IsFocusedArea(ax) && !IsFocusedArea(ay))
+            {
+                haveY = false;
+                ty = oy;
+            }
+            else
+            {
+                haveX = false;
+                tx = ox;
+            }
         }
 
         if (!haveX || !haveY)
@@ -663,6 +681,32 @@ public sealed partial class InteractivePage
         }
 
         MoveSnapped(r.Viewport, fragment, ox, oy, tx, ty);
+    }
+
+    // True when the fragment's element is the focused element or contains it.
+    private bool IsFocusedArea(int fragment)
+    {
+        if (fragment < 0 || _focused.IsNull)
+        {
+            return false;
+        }
+
+        StyledNode n = _page.Fragments.Make(fragment).Box.Node;
+        if (n.IsNull || n.SourceIndex < 0)
+        {
+            return false;
+        }
+
+        Node area = _page.Document.GetNode(n.SourceIndex);
+        for (Node f = _focused; !f.IsNull; f = f.Parent)
+        {
+            if (f.Index == area.Index)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private int AreaFragment(MutableNode node)
@@ -701,7 +745,7 @@ public sealed partial class InteractivePage
 
         double pl = PaddingOf(cv.ScrollPaddingLeft, portW), pr = PaddingOf(cv.ScrollPaddingRight, portW);
         double pt = PaddingOf(cv.ScrollPaddingTop, portH), pb = PaddingOf(cv.ScrollPaddingBottom, portH);
-        Rect a = _hits.AbsoluteBox(area);
+        SnapAreaBounds(area, viewport ? -1 : fragment, out Rect a);
         return SnapAreaVisible(in a, offX, offY, portX, portY, portW, portH, pl, pr, pt, pb, in range);
     }
 }

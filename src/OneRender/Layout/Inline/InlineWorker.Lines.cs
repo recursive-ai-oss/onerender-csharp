@@ -755,6 +755,22 @@ internal sealed partial class InlineWorker
         return w;
     }
 
+    private bool OnlyBidiControls(int e, int a, int b)
+    {
+        ref Elem el = ref _el[e];
+        ReadOnlySpan<GlyphCluster> cls = _shaped[e]!.Clusters;
+        int k = cls.Length;
+        for (int i = a; i < b; i++)
+        {
+            if (!IsBidiControl(_t[el.Start + cls[(el.Flags & EF.Rtl) != 0 ? k - 1 - i : i].TextStart]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private byte ClusterFlags(int e, int i)
     {
         ref Elem el = ref _el[e];
@@ -873,7 +889,9 @@ internal sealed partial class InlineWorker
                     double tw = TextWidth(e, cs, ce, out int seps);
                     AddPiece(PK.Text, e, cs, ce, tw, el.Owner, el.Level);
                     _pc[_pn - 1].Seps = seps;
-                    ink = true;
+                    // The isolate and embedding controls an element brings into the paragraph (a ruby, unicode-bidi: isolate) are no
+                    // content: a line holding only them is as empty as one holding an empty inline box.
+                    ink |= !OnlyBidiControls(e, cs, ce);
                     x += tw;
                     break;
                 }

@@ -547,6 +547,59 @@ public class MulticolTests
     }
 
     [Fact]
+    public void TheLastRowOfAWrappedContainerBalancesInsideTheColumnHeight()
+    {
+        // Multicol 2 section 4.2: 180px in 50px columns fills the first row of two columns and balances the rest, 40px and 40px.
+        Lay l = Run("<div id=m style='columns:2;column-gap:0;row-gap:10px;column-wrap:wrap;height:50px;width:100px'><div id=a style='height:180px'></div></div>");
+        Rect[] p = l.Pieces("a");
+        Assert.Equal(4, p.Length);
+        Assert.Equal(50, p[0].Height, 2);
+        Assert.Equal(40, p[2].Height, 2);
+        Assert.Equal(40, p[3].Height, 2);
+    }
+
+    [Fact]
+    public void APositionedBoxAfterASpannerSitsInTheRowThatFollowsIt()
+    {
+        // Position 3 section 4.1: a box with no offsets sits where it would in the flow, which is below the spanner here, not at the container's top.
+        Lay l = Run("<div id=m style='columns:2;column-gap:0;width:200px'>" + Block("a", 20) + Block("s", 10, "column-span:all") + Block("b", 20) + "<div id=x style='position:absolute;width:10px;height:10px'></div></div>");
+        Assert.True(l["x"].Y >= 30 - 0.01, "the box starts below the spanner");
+    }
+
+    [Fact]
+    public void AFloatThatMustNotBreakMovesToTheNextColumnWhole()
+    {
+        // Break 3 section 5.1: the 100px float does not fit in the 50px left of the first column, fits a whole column, and moves.
+        Lay l = Run("<div id=m style='columns:2;column-fill:auto;column-gap:0;width:100px;height:100px'>" + Block("a", 50) + "<div style='height:100px'><div id=f style='float:left;break-inside:avoid;width:100%;height:100px'></div></div></div>");
+        Rect[] p = l.Pieces("f");
+        Assert.Single(p);
+        Assert.Equal(50, p[0].X, 2);
+        Assert.Equal(0, p[0].Y, 2);
+    }
+
+    [Fact]
+    public void ABoxThatClearsAFloatStartsTheNextColumnWhenTheFloatEndsTheFirst()
+    {
+        // Break 3 section 4.1 class C: the floats stay in the first column, the clearing box that follows them starts the second.
+        Lay l = Run("<div id=m style='columns:2;column-fill:auto;column-gap:0;width:100px;height:100px'>" + Block("a", 50) + "<div><div id=f style='float:left;width:100%;height:50px'></div><div id=c style='clear:left;height:100px'></div></div></div>");
+        Assert.Equal(0, l["f"].X, 2);
+        Assert.Equal(50, l["c"].X, 2);
+        Assert.Equal(0, l["c"].Y, 2);
+    }
+
+    [Fact]
+    public void ASpannerOfAContainerInsideAColumnIsCutWithTheOuterColumns()
+    {
+        // Multicol 1 section 6.1 with Fragmentation 3 section 4.4: the inner container's spanners are blocks that the outer 100px column cuts.
+        Lay l = Run("<div style='columns:2;width:100px;height:100px;column-fill:auto;column-gap:0'><div id=i style='columns:2;column-gap:0'><div style='height:40px'></div><div id=s style='column-span:all;height:60px'></div><div id=t style='column-span:all;height:100px'></div></div></div>");
+        Rect[] p = l.Pieces("t");
+        Assert.Equal(2, p.Length);
+        Assert.Equal(0, p[0].X, 2);
+        Assert.Equal(50, p[1].X, 2);
+        Assert.Equal(100, p[0].Height + p[1].Height, 2);
+    }
+
+    [Fact]
     public void ColumnGapSeparatesTheColumns()
     {
         Lay l = Run("<div id=m style='column-count:3;column-gap:30px;width:360px'>" + Block("a", 20, "break-after:column") + Block("b", 20, "break-after:column") + Block("c", 20) + "</div>");

@@ -19,6 +19,9 @@ public sealed partial class FragmentTree
         (_srcOf, other._srcOf) = (other._srcOf, _srcOf);
         (_copyShifted, other._copyShifted) = (other._copyShifted, _copyShifted);
         (_traits, other._traits) = (other._traits, _traits);
+        (_anchorBox, other._anchorBox) = (other._anchorBox, _anchorBox);
+        (_anchorAxes, other._anchorAxes) = (other._anchorAxes, _anchorAxes);
+        (AnyScrollShift, other.AnyScrollShift) = (other.AnyScrollShift, AnyScrollShift);
         (_box, other._box) = (other._box, _box);
         (_parent, other._parent) = (other._parent, _parent);
         (_first, other._first) = (other._first, _first);
@@ -153,6 +156,9 @@ public sealed partial class FragmentTree
         int delta = d0 - s0;
         Array.Copy(source._kind, s0, _kind, d0, n);
         Array.Copy(source._traits, s0, _traits, d0, n);
+        Array.Copy(source._anchorBox, s0, _anchorBox, d0, n);
+        Array.Copy(source._anchorAxes, s0, _anchorAxes, d0, n);
+        AnyScrollShift |= source.AnyScrollShift;
         Array.Copy(source._box, s0, _box, d0, n);
         Array.Copy(source._textStart, s0, _textStart, d0, n);
         Array.Copy(source._textLength, s0, _textLength, d0, n);
@@ -439,6 +445,9 @@ public sealed partial class FragmentTree
         _srcOf[i] = c;
         _copyShifted |= i != c;
         _traits[i] = source._traits[c];
+        _anchorBox[i] = source._anchorBox[c];
+        _anchorAxes[i] = source._anchorAxes[c];
+        AnyScrollShift |= source.AnyScrollShift;
         _textStart[i] = source._textStart[c];
         _textLength[i] = source._textLength[c];
         _fragmentainer[i] = source._fragmentainer[c];

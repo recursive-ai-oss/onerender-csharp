@@ -64,6 +64,9 @@ internal sealed partial class StyleComputer
     private ComputeEnvironment _env;
     private int _floatLogical;
     private int _clearLogical;
+    // CSS Viewport 1 §4: the element's effective zoom, and the factor its own zoom adds to the parent's (what an inherited length is rescaled by).
+    private double _zoom = 1;
+    private double _zoomRatio = 1;
 
     /// <summary>
     /// The text service that answers font metrics for <c>ex</c>, <c>ch</c> and <c>ic</c> units, or null to use the fallbacks
@@ -118,7 +121,8 @@ internal sealed partial class StyleComputer
     internal ComputeEnvironment WithRootFont(ComputeEnvironment env, in ComputedValues root)
     {
         LengthContext c = WithFontRatios(LengthContext.Default, in root);
-        return env with { RootFontSize = root.FontSize, RootExRatio = c.ExRatio, RootCapRatio = c.CapRatio, RootChRatio = c.ChRatio, RootIcRatio = c.IcRatio, RootLineHeight = UsedLineHeight(in root) };
+        double rz = root.Zoom;
+        return env with { RootFontSize = root.FontSize / rz, RootExRatio = c.ExRatio, RootCapRatio = c.CapRatio, RootChRatio = c.ChRatio, RootIcRatio = c.IcRatio, RootLineHeight = UsedLineHeight(in root) / rz };
     }
 
     /// <summary>Counts declarations that did not parse, in the last <see cref="Compute"/>.</summary>
@@ -144,10 +148,12 @@ internal sealed partial class StyleComputer
         _r = hasParent ? InheritedFrom(in parent) : ComputedValues.Initial;
         _floatLogical = 0;
         _clearLogical = 0;
-        _rawBorderWidth[0] = _rawBorderWidth[1] = _rawBorderWidth[2] = _rawBorderWidth[3] = 3;
+        ApplyZoom(hasParent);
+        _rawBorderWidth[0] = _rawBorderWidth[1] = _rawBorderWidth[2] = _rawBorderWidth[3] = 3 * _zoom;
         _parentCtx = LengthContext.Default with
         {
-            FontSize = _parent.FontSize,
+            // Lengths resolve against unzoomed font sizes and are scaled by the zoom afterwards (see Px).
+            FontSize = _parent.FontSize / _parent.Zoom,
             RootFontSize = env.RootFontSize,
             // CSS Values 4 §6.1.2: rex, rcap, rch and ric use the root element's font, not the element's.
             RootExRatio = env.RootExRatio,
@@ -187,21 +193,21 @@ internal sealed partial class StyleComputer
         Step(PropertyId.FontSize, hasParent);
         // Everything after font-size resolves em against the element's own size (CSS Values 4 §6.1.1).
         _r.FontSize = Math.Max(0, _r.FontSize);
-        _ctx = _parentCtx with { FontSize = _r.FontSize, RootFontSize = isRoot ? _r.FontSize : _parentCtx.RootFontSize };
+        _ctx = _parentCtx with { FontSize = _r.FontSize / _zoom, RootFontSize = isRoot ? _r.FontSize / _zoom : _parentCtx.RootFontSize };
         Step(PropertyId.FontWeight, hasParent);
         Step(PropertyId.FontStyle, hasParent);
         Step(PropertyId.FontStretch, hasParent);
         ApplyFontRelativeRatios();
         // line-height comes right after the font because the lh unit (CSS Values 4 §6.1.2) is the element's own computed line height
         // everywhere except in line-height itself, where it is the parent's.
-        _ctx = _ctx with { LineHeight = hasParent ? UsedLineHeight(in _parent) : 0 };
+        _ctx = _ctx with { LineHeight = hasParent ? UsedLineHeight(in _parent) / _parent.Zoom : 0 };
         Step(PropertyId.LineHeight, hasParent);
-        double ownLineHeight = UsedLineHeight(in _r);
+        double ownLineHeight = UsedLineHeight(in _r) / _zoom;
         _ctx = _ctx with { LineHeight = ownLineHeight, RootLineHeight = isRoot ? ownLineHeight : _ctx.RootLineHeight };
         for (int i = 0; i < Properties.Count; i++)
         {
             var id = (PropertyId)i;
-            if (id is PropertyId.FontFamily or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.FontStyle or PropertyId.FontStretch or PropertyId.LineHeight or PropertyId.ColorScheme)
+            if (id is PropertyId.FontFamily or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.FontStyle or PropertyId.FontStretch or PropertyId.LineHeight or PropertyId.ColorScheme or PropertyId.Zoom)
             {
                 continue;
             }
@@ -229,6 +235,8 @@ internal sealed partial class StyleComputer
         _rawBorderWidth[0] = _rawBorderWidth[1] = _rawBorderWidth[2] = _rawBorderWidth[3] = 3;
         _parentCtx = LengthContext.Default;
         _ctx = _parentCtx;
+        _zoom = 1;
+        _zoomRatio = 1;
         return Apply(id, value);
     }
 
@@ -334,7 +342,7 @@ internal sealed partial class StyleComputer
         _r.FontSizeKeyword = kw;
         if (kw != 0)
         {
-            _r.FontSize = KeywordPx[kw] * (IsMonospaceOnly(_r.FontFamily) ? MonospaceScale : 1);
+            _r.FontSize = KeywordPx[kw] * (IsMonospaceOnly(_r.FontFamily) ? MonospaceScale : 1) * _zoom;
         }
     }
 
@@ -354,6 +362,7 @@ internal sealed partial class StyleComputer
     public static ComputedValues Anonymous(in ComputedValues parent, DisplayType display)
     {
         ComputedValues v = InheritedFrom(in parent);
+        v.Ext.EffZoom = parent.Zoom;
         v.Display = display;
         if (v.TextAlign == TextAlignKind.MatchParent)
         {
@@ -447,11 +456,23 @@ internal sealed partial class StyleComputer
 
     // ---- inherit / initial ----
 
-    private void CopyFromParent(PropertyId id) => CopyProperty(id, ref _r, in _parent, true);
+    private void CopyFromParent(PropertyId id)
+    {
+        CopyProperty(id, ref _r, in _parent, true);
+        if (_zoomRatio != 1)
+        {
+            ScaleProperty(id, ref _r, _zoomRatio);
+        }
+    }
 
     private void SetFromInitial(PropertyId id)
     {
         CopyProperty(id, ref _r, in ComputedValues.Initial, false);
+        if (_zoom != 1)
+        {
+            ScaleProperty(id, ref _r, _zoom);
+        }
+
         if (id == PropertyId.Color)
         {
             // `color: initial` is CanvasText under the element's own used scheme (CSS Color Adjust 1 §2.2).
@@ -494,10 +515,10 @@ internal sealed partial class StyleComputer
             case PropertyId.PaddingRight: d.PaddingRight = s.PaddingRight; break;
             case PropertyId.PaddingBottom: d.PaddingBottom = s.PaddingBottom; break;
             case PropertyId.PaddingLeft: d.PaddingLeft = s.PaddingLeft; break;
-            case PropertyId.BorderTopWidth: _rawBorderWidth[0] = fromParent ? s.BorderTopWidth : 3; break;
-            case PropertyId.BorderRightWidth: _rawBorderWidth[1] = fromParent ? s.BorderRightWidth : 3; break;
-            case PropertyId.BorderBottomWidth: _rawBorderWidth[2] = fromParent ? s.BorderBottomWidth : 3; break;
-            case PropertyId.BorderLeftWidth: _rawBorderWidth[3] = fromParent ? s.BorderLeftWidth : 3; break;
+            case PropertyId.BorderTopWidth: _rawBorderWidth[0] = fromParent ? s.BorderTopWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderRightWidth: _rawBorderWidth[1] = fromParent ? s.BorderRightWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderBottomWidth: _rawBorderWidth[2] = fromParent ? s.BorderBottomWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderLeftWidth: _rawBorderWidth[3] = fromParent ? s.BorderLeftWidth * _zoomRatio : 3 * _zoom; break;
             case PropertyId.BorderTopStyle: d.BorderTopStyle = s.BorderTopStyle; break;
             case PropertyId.BorderRightStyle: d.BorderRightStyle = s.BorderRightStyle; break;
             case PropertyId.BorderBottomStyle: d.BorderBottomStyle = s.BorderBottomStyle; break;

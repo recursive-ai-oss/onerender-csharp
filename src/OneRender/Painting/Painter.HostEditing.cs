@@ -162,6 +162,15 @@ public sealed partial class Painter
         Box box = _boxes.Make(_hostEmptyBox);
         ref readonly ComputedValues v = ref box.Values;
         double lh = e.LineHeight > 0 ? e.LineHeight : v.FontSize * 1.15;
+        if (e.CaretEdge != 0)
+        {
+            // Between two elements with no text beside the caret: it stands at the edge of the element it touches, as tall as that element
+            // when it is inline and one line when it is a block. An inline element broken over lines is measured by its first fragment.
+            Rect eb = _tree.AbsoluteBorderBox(_tree.Make(f));
+            FillHostCaret(f, e.CaretEdge == 2 ? eb.Right : eb.X, eb.Y, v.Display.IsInlineLevel ? eb.Height : lh, in v);
+            return;
+        }
+
         var g = new TextGeometry(_tree, _hostEmptyNode, default, lh, true);
         if (g.TryContentRect(out Rect content))
         {

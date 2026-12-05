@@ -199,6 +199,8 @@ public sealed partial class Painter
     private const byte PatchThumbKind = 4;
     private const byte PatchAnimTransformKind = 5;
     private const byte PatchAnimOpacityKind = 6;
+    private const byte PatchAnchorShiftKind = 7;
+    private const int PartAnchorShift = 36;
 
     private struct PatchEntry
     {
@@ -224,6 +226,7 @@ public sealed partial class Painter
         public double Right;
         public double Bottom;
         public double Left;
+        public bool Shifts; // a fixed entry that also carries the default scroll shift of its fragment
         public double TotalX;
         public double TotalY;
 
@@ -517,7 +520,7 @@ public sealed partial class Painter
 
         _jflags[i] = JournalFlagsOf(b, in v);
         AddAnchor(i);
-        if (v.OutlineWidth > 0 && (v.OutlineStyle != BorderStyleKind.None || v.OutlineAuto) && v.Visibility == VisibilityKind.Visible)
+        if (v.HasOutline && v.Visibility == VisibilityKind.Visible)
         {
             // CSS2 Appendix E step 10: outlines are painted over everything else of their paint unit, in tree order.
             int owner = _ownerFor[i];
@@ -813,7 +816,9 @@ public sealed partial class Painter
         // where its first piece does; a positioned box inside the later lines then still paints over the pieces, as it does over the first.
         int order = _sortCount;
         int box = (FragmentKind)_tree.KindOf(fragment) == FragmentKind.Box ? _tree.BoxOf(fragment) : -1;
-        int first = box >= 0 ? _tree.FirstFragmentOfBox(box) : -1;
+        // Block-level boxes cut by a column or page break are not such pieces: each paints in its own fragmentainer, in tree order there
+        // (CSS Break 3 §5), so a positioned block's later fragment must not sort before a sibling that first appears in an earlier column.
+        int first = box >= 0 && _boxes.Make(box).Level == BoxLevel.Inline ? _tree.FirstFragmentOfBox(box) : -1;
         if (first >= 0 && first != fragment && first < _deferOrder.Length && _deferOrder[first] >= 0)
         {
             order = _deferOrder[first];
@@ -1427,6 +1432,17 @@ public sealed partial class Painter
             id = Id(f, 8);
             k = AddEntry(PatchFixedKind, _tree.BoxOf(f), id.Value);
             _patch[k].Range = _vpRange;
+            if (_tree.AnyScrollShift && _tree.ScrollShiftBoxOf(f) >= 0)
+            {
+                _patch[k].Fragment = f;
+                _patch[k].Shifts = true;
+            }
+        }
+        else if (v.Position == PositionKind.Absolute && _tree.AnyScrollShift && _tree.ScrollShiftBoxOf(f) >= 0)
+        {
+            id = Id2(f, PartAnchorShift, 0);
+            k = AddEntry(PatchAnchorShiftKind, _tree.BoxOf(f), id.Value);
+            _patch[k].Fragment = f;
         }
         else if (v.Position == PositionKind.Sticky)
         {
@@ -1546,6 +1562,80 @@ public sealed partial class Painter
         }
     }
 
+    // CSS Anchor Positioning 1 §3.5, default scroll shift: a box aligned to its default anchor follows the anchor when a scroll container
+    // that holds the anchor but not the box scrolls (and, for a fixed box, when the viewport does), as if it were transformed by the
+    // anchor's own scroll. The scroll containers are found from the fragments, so the entry needs no list of them.
+    private void AnchorShiftOf(int f, out double dx, out double dy)
+    {
+        dx = dy = 0;
+        int box = _tree.ScrollShiftBoxOf(f);
+        int a = box < 0 || _scroll is null ? -1 : _tree.FirstFragmentOfBox(box);
+        if (a < 0)
+        {
+            return;
+        }
+
+        int axes = _tree.ScrollShiftAxesOf(f);
+        double sx = 0, sy = 0;
+        bool underFixed = false;
+        for (int s = _tree.ParentOf(a), steps = 0; s >= 0 && steps < 4096; s = _tree.ParentOf(s), steps++)
+        {
+            if (IsAncestorOrSelf(s, f))
+            {
+                break;
+            }
+
+            if ((FragmentKind)_tree.KindOf(s) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            int bi = _tree.BoxOf(s);
+            Box b = _boxes.Make(bi);
+            if (b.IsAnonymous)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues sv = ref b.Values;
+            underFixed |= sv.Position == PositionKind.Fixed;
+            if (bi == _vpSource || !sv.IsScrollContainer)
+            {
+                continue;
+            }
+
+            ScrollRange range = ScrollRange.Of(_tree, s, in sv);
+            if (range.CanScroll)
+            {
+                int node = _boxes.NodeIndexOf(bi);
+                sx += range.ClampX(_scroll!.RequestedX(node, _boxes.Styled.GenerationOf(node)));
+                sy += range.ClampY(_scroll.RequestedY(node, _boxes.Styled.GenerationOf(node)));
+            }
+        }
+
+        if (_boxes.Make(_tree.BoxOf(f)).Values.Position == PositionKind.Fixed && !underFixed && _vpRange.CanScroll && !HasTransformedAncestor(f))
+        {
+            sx += _vpRange.ClampX(_scroll!.ViewportX);
+            sy += _vpRange.ClampY(_scroll.ViewportY);
+        }
+
+        dx = (axes & 1) != 0 ? -sx : 0;
+        dy = (axes & 2) != 0 ? -sy : 0;
+    }
+
+    private bool IsAncestorOrSelf(int ancestor, int f)
+    {
+        for (int p = f, steps = 0; p >= 0 && steps < 4096; p = _tree.ParentOf(p), steps++)
+        {
+            if (p == ancestor)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // The translation an entry's transform item should have for the host's current scroll positions.
     private void ComputeEntry(int k, out float tx, out float ty)
     {
@@ -1571,6 +1661,16 @@ public sealed partial class Painter
             case PatchFixedKind:
                 x = e.Range.ClampX(_scroll!.ViewportX);
                 y = e.Range.ClampY(_scroll.ViewportY);
+                if (e.Shifts)
+                {
+                    AnchorShiftOf(e.Fragment, out double fx, out double fy);
+                    x += fx;
+                    y += fy;
+                }
+
+                break;
+            case PatchAnchorShiftKind:
+                AnchorShiftOf(e.Fragment, out x, out y);
                 break;
             case PatchThumbKind:
             {
@@ -1625,10 +1725,31 @@ public sealed partial class Painter
     public int PatchScroll(DisplayList list, DamageRegion? damage = null)
     {
         ArgumentNullException.ThrowIfNull(list);
+        // Default scroll shifts read the fragment tree of the last paint, which was released when that paint ended.
+        if (_tree is null && _lastTree is not null)
+        {
+            _tree = _lastTree;
+            _boxes = _lastTree.Boxes;
+            try
+            {
+                return PatchScrollCore(list, damage);
+            }
+            finally
+            {
+                _tree = null!;
+                _boxes = null!;
+            }
+        }
+
+        return PatchScrollCore(list, damage);
+    }
+
+    private int PatchScrollCore(DisplayList list, DamageRegion? damage)
+    {
         int changed = 0;
         for (int k = 0; k < _patchCount; k++)
         {
-            if (_patch[k].Kind >= PatchAnimTransformKind)
+            if (_patch[k].Kind is PatchAnimTransformKind or PatchAnimOpacityKind)
             {
                 continue;
             }
@@ -1700,7 +1821,7 @@ public sealed partial class Painter
         for (int k = 0; k < _patchCount; k++)
         {
             ref PatchEntry e = ref _patch[k];
-            if (e.Kind < PatchAnimTransformKind || (uint)e.Box >= (uint)_animStamp.Length || _animStamp[e.Box] != _animStampValue)
+            if (e.Kind is not (PatchAnimTransformKind or PatchAnimOpacityKind) || (uint)e.Box >= (uint)_animStamp.Length || _animStamp[e.Box] != _animStampValue)
             {
                 continue;
             }

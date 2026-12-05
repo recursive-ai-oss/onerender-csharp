@@ -513,7 +513,7 @@ internal sealed partial class StyleComputer
 
     private bool Len(ComponentValueList v, LengthAllow allow, out Length result) => Len(v, allow, in _ctx, out result);
 
-    private static bool Len(ComponentValueList v, LengthAllow allow, in LengthContext ctx, out Length result)
+    private bool Len(ComponentValueList v, LengthAllow allow, in LengthContext ctx, out Length result)
     {
         result = Length.Zero;
         if (!SinglePart(v, out ComponentValue cv))
@@ -622,13 +622,15 @@ internal sealed partial class StyleComputer
         return true;
     }
 
-    private static double Px(CssQuantity q, in LengthContext ctx)
+    // CSS Viewport 1 §4: the used value of a length is pre-multiplied by the element's effective zoom. Lengths are resolved against the
+    // unzoomed font and viewport (so 1em is the unzoomed font size) and scaled once here, which is the same as resolving them zoomed.
+    private double Px(CssQuantity q, in LengthContext ctx)
     {
         double px = q.Resolve(in ctx, 0);
-        return double.IsNaN(px) ? 0 : px;
+        return double.IsNaN(px) ? 0 : px * _zoom;
     }
 
-    private static Length ToLength(CssQuantity q, in LengthContext ctx, bool nonNegative, bool numberAllowed)
+    private Length ToLength(CssQuantity q, in LengthContext ctx, bool nonNegative, bool numberAllowed)
     {
         if (q.Calc is not null)
         {
@@ -640,7 +642,7 @@ internal sealed partial class StyleComputer
 
             if (q.Calc.ContainsPercentage)
             {
-                return new Length(LengthKind.Calc, 0, new CalcValue(q, in ctx));
+                return new Length(LengthKind.Calc, 0, new CalcValue(q, in ctx, _zoom));
             }
 
             double px = Px(q, in ctx);
@@ -821,7 +823,7 @@ internal sealed partial class StyleComputer
             px = 0;
         }
 
-        _r.FontSize = px;
+        _r.FontSize = px * _zoom;
         _r.FontSizeKeyword = fs.Keyword is null ? (byte)0 : KeywordNumber(fs.Keyword);
         return true;
     }
@@ -1101,15 +1103,15 @@ internal sealed partial class StyleComputer
             ReadOnlySpan<char> t = bp.Raw;
             if (t.Equals("thin", StringComparison.OrdinalIgnoreCase))
             {
-                px = 1;
+                px = 1 * _zoom;
             }
             else if (t.Equals("medium", StringComparison.OrdinalIgnoreCase))
             {
-                px = 3;
+                px = 3 * _zoom;
             }
             else if (t.Equals("thick", StringComparison.OrdinalIgnoreCase))
             {
-                px = 5;
+                px = 5 * _zoom;
             }
             else
             {

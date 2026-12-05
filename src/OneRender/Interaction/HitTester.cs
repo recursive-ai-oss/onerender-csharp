@@ -123,6 +123,7 @@ public sealed class HitTester
     private const ushort FlagSticky = 256;
     private const ushort FlagClipPath = 512;
     private const ushort FlagSnap = 1024;
+    private const ushort FlagAnchorShift = 2048;
 
     private readonly FragmentTree _tree;
     private readonly BoxTree _boxes;
@@ -346,6 +347,11 @@ public sealed class HitTester
             _flags[i] |= FlagFixed;
         }
 
+        if (v.Position is PositionKind.Absolute or PositionKind.Fixed && _tree.AnyScrollShift && _tree.ScrollShiftBoxOf(i) >= 0)
+        {
+            _flags[i] |= FlagAnchorShift;
+        }
+
         if (v.Position == PositionKind.Sticky && (HasInset(v.Top) || HasInset(v.Right) || HasInset(v.Bottom) || HasInset(v.Left)))
         {
             _flags[i] |= FlagSticky;
@@ -509,7 +515,7 @@ public sealed class HitTester
     }
 
     private bool IsEffect(int f) =>
-        (_flags[f] & (FlagClips | FlagScrollable | FlagTransform | FlagSticky | FlagClipPath)) != 0 || (f == 0 && _vpRange.CanScroll);
+        (_flags[f] & (FlagClips | FlagScrollable | FlagTransform | FlagSticky | FlagClipPath | FlagAnchorShift)) != 0 || (f == 0 && _vpRange.CanScroll);
 
     private void Defer(int fragment, int z)
     {
@@ -1019,6 +1025,14 @@ public sealed class HitTester
                 by += dy;
             }
 
+            if ((_flags[a] & FlagAnchorShift) != 0)
+            {
+                // Anchor Positioning 1 §3.5: the box follows the scrolling of its default anchor (the same shift the painter applies).
+                AnchorShift(a, out double ax, out double ay);
+                dx += ax;
+                dy += ay;
+            }
+
             _chainDx[k] = dx;
             _chainDy[k] = dy;
             if ((_flags[a] & FlagScroller) != 0)
@@ -1032,6 +1046,55 @@ public sealed class HitTester
     }
 
     private double _stickyTotalX, _stickyTotalY;
+
+    private void AnchorShift(int f, out double dx, out double dy)
+    {
+        dx = dy = 0;
+        int box = _tree.ScrollShiftBoxOf(f);
+        int a = box < 0 || _scroll is null ? -1 : _tree.FirstFragmentOfBox(box);
+        if (a < 0)
+        {
+            return;
+        }
+
+        double sx = 0, sy = 0;
+        bool underFixed = false;
+        for (int s = _tree.ParentOf(a), steps = 0; s >= 0 && steps < 4096; s = _tree.ParentOf(s), steps++)
+        {
+            bool inside = false;
+            for (int p = f, n = 0; p >= 0 && n < 4096; p = _tree.ParentOf(p), n++)
+            {
+                if (p == s)
+                {
+                    inside = true;
+                    break;
+                }
+            }
+
+            if (inside)
+            {
+                break;
+            }
+
+            underFixed |= (_flags[s] & FlagFixed) != 0;
+            if ((_flags[s] & FlagScrollable) != 0)
+            {
+                ScrollOffset(s, out double ox, out double oy);
+                sx += ox;
+                sy += oy;
+            }
+        }
+
+        if ((_flags[f] & FlagFixed) != 0 && !underFixed && _vpRange.CanScroll)
+        {
+            sx += _vpRange.ClampX(_scroll!.ViewportX);
+            sy += _vpRange.ClampY(_scroll.ViewportY);
+        }
+
+        int axes = _tree.ScrollShiftAxesOf(f);
+        dx = (axes & 1) != 0 ? -sx : 0;
+        dy = (axes & 2) != 0 ? -sy : 0;
+    }
 
     /// <summary>The distance sticky positioning (CSS Position 3 §3.4) currently shifts a fragment from where layout put it, counting the sticky boxes it sits in; (0, 0) for one that is not shifted.</summary>
     internal void StickyShiftOf(int fragment, out double dx, out double dy)
@@ -1935,6 +1998,52 @@ public sealed class HitTester
                     x -= _vpRange.ClampX(_scroll!.ViewportX);
                     y -= _vpRange.ClampY(_scroll.ViewportY);
                 }
+            }
+
+            minX = Math.Min(minX, x);
+            maxX = Math.Max(maxX, x);
+            minY = Math.Min(minY, y);
+            maxY = Math.Max(maxY, y);
+        }
+
+        return new Rect(minX, minY, maxX - minX, maxY - minY);
+    }
+
+    /// <summary>
+    /// The border box of a fragment in the layout space of the scroll container that scrolls it (-1: the viewport), with the transforms and
+    /// sticky shifts between them applied and no scroll offset subtracted: where the box sits in the scrolled content.
+    /// </summary>
+    internal Rect BoundsWithinScroller(int fragment, int scroller)
+    {
+        EnsureBuilt();
+        Rect box = AbsoluteBox(fragment);
+        int count = GatherChain(fragment, out _);
+        if (count < 0)
+        {
+            return box;
+        }
+
+        ComputeStickyShifts(count);
+        double minX = double.PositiveInfinity, minY = double.PositiveInfinity, maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+        for (int corner = 0; corner < 4; corner++)
+        {
+            double x = (corner & 1) == 0 ? box.X : box.Right;
+            double y = (corner & 2) == 0 ? box.Y : box.Bottom;
+            for (int k = 0; k < count; k++)
+            {
+                int a = _chain[k];
+                if (a == scroller)
+                {
+                    break;
+                }
+
+                if ((_flags[a] & FlagTransform) != 0)
+                {
+                    ForwardTransform(a, ref x, ref y);
+                }
+
+                x += _chainDx[k];
+                y += _chainDy[k];
             }
 
             minX = Math.Min(minX, x);

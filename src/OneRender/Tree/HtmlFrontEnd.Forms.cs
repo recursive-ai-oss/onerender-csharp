@@ -289,13 +289,35 @@ public sealed partial class HtmlFrontEnd
     // HTML rendering §15.5 (input type=color): an inline-block button, 50 x 27 px with a 1 px border and 1 px 2 px of padding (Chrome 156 probe), that
     // clips a swatch inside it. The native look is the push button's (#efefef face, #767676 line, 3 px corners); an author border, background or
     // other appearance-disabling property leaves the user agent's plain box (a 1 px black border on #efefef).
-    private StyleId AdjustColorInput(Node element, StyleId style)
+    private StyleId AdjustColorInput(Node element, StyleId style, StyleId parentStyle)
     {
         StyleTable table = _tree.Styles;
         ComputedValues v = table[style];
         if (v.Display.IsNone)
         {
             return style;
+        }
+
+        if (v.Appearance == AppearanceKind.Base && !_current.IsNull && _current.GetStyle(element) is { } baseSource)
+        {
+            // CSS Forms 1 base appearance: a 24 px square with a 1 px currentcolor border and .5em corners, the swatch filling it.
+            ApplyBaseAppearance(ref v, ControlKind.Button, baseSource, in table[parentStyle]);
+            v.PaddingTop = v.PaddingBottom = v.PaddingLeft = v.PaddingRight = Length.Zero;
+            if (v.Width.IsAuto)
+            {
+                v.Width = Length.FromPx(24);
+            }
+
+            if (v.Height.IsAuto)
+            {
+                v.Height = Length.FromPx(24);
+            }
+
+            v.WidthIsIntrinsic = v.HeightIsIntrinsic = true;
+            v.Control = ControlKind.ButtonInput;
+            v.AppearanceDisabled = true;
+            v.NativeFrame = false;
+            return table.Derive(style, in v);
         }
 
         bool author = !_current.IsNull && _current.GetStyle(element) is { } authored && AppearanceDisabling.IsDeclaredByAuthor(authored);
@@ -330,6 +352,86 @@ public sealed partial class HtmlFrontEnd
         return table.Derive(style, in v);
     }
 
+    // CSS Forms 1, base appearance: a button, text field or text area drawn as a plain box that inherits its font and color from its parent, with
+    // a 1 px currentcolor border, a transparent background and border-box sizing. Buttons add padding (.25em .5em) and .5em corners; fields have
+    // no padding. Whatever the author declared stays (the user agent rules sit below the author origin).
+    private static void ApplyBaseAppearance(ref ComputedValues v, ControlKind kind, ComputedStyle source, in ComputedValues parent)
+    {
+        v.AppearanceDisabled = true;
+        if (!AppearanceDisabling.IsAuthorDeclared(source, "font-family"))
+        {
+            v.FontFamily = parent.FontFamily;
+        }
+
+        if (!AppearanceDisabling.IsAuthorDeclared(source, "font-size"))
+        {
+            v.FontSize = parent.FontSize;
+        }
+
+        if (!AppearanceDisabling.IsAuthorDeclared(source, "font-weight"))
+        {
+            v.FontWeight = parent.FontWeight;
+        }
+
+        if (!AppearanceDisabling.IsAuthorDeclared(source, "font-style"))
+        {
+            v.FontStyle = parent.FontStyle;
+        }
+
+        if (!AppearanceDisabling.IsAuthorDeclared(source, "color"))
+        {
+            v.Color = parent.Color;
+        }
+
+        if (!AppearanceDisabling.IsAuthorDeclared(source, "box-sizing"))
+        {
+            v.BoxSizing = BoxSizingKind.BorderBox;
+        }
+
+        if (!AppearanceDisabling.IsAuthorDeclared(source, "background-color"))
+        {
+            v.BackgroundColor = new ColorValue(0, 0, 0, 0);
+        }
+
+        if (!AppearanceDisabling.IsAuthorDeclared(source, "border-top-width"))
+        {
+            v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 1;
+        }
+
+        if (!AppearanceDisabling.IsAuthorDeclared(source, "border-top-style"))
+        {
+            v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.Solid;
+        }
+
+        if (!AppearanceDisabling.IsAuthorDeclared(source, "border-top-color"))
+        {
+            v.BorderTopColor = v.BorderRightColor = v.BorderBottomColor = v.BorderLeftColor = ColorValue.CurrentColor;
+        }
+
+        bool button = kind is ControlKind.Button or ControlKind.ButtonInput;
+        if (kind == ControlKind.TextArea && !AppearanceDisabling.IsAuthorDeclared(source, "resize"))
+        {
+            // The base text area shows no resize handle.
+            v.ResizeNone = true;
+        }
+
+        if (!AppearanceDisabling.IsAuthorDeclared(source, "padding-top") && !AppearanceDisabling.IsAuthorDeclared(source, "padding-bottom"))
+        {
+            v.PaddingTop = v.PaddingBottom = Length.FromPx(button ? v.FontSize / 4 : 0);
+        }
+
+        if (!AppearanceDisabling.IsAuthorDeclared(source, "padding-left") && !AppearanceDisabling.IsAuthorDeclared(source, "padding-right"))
+        {
+            v.PaddingLeft = v.PaddingRight = Length.FromPx(button ? v.FontSize / 2 : 0);
+        }
+
+        if (button && !AppearanceDisabling.IsAuthorDeclared(source, "border-top-left-radius"))
+        {
+            var radius = new CornerRadius(Length.FromPx(v.FontSize / 2), Length.FromPx(v.FontSize / 2));
+            v.BorderTopLeftRadius = v.BorderTopRightRadius = v.BorderBottomRightRadius = v.BorderBottomLeftRadius = radius;
+        }
+    }
+
     // The wrapper (4 px 2 px of padding) and the swatch in it (a 1 px #777 border around the value color), Chrome 156 probe: the swatch is 40 x 15
     // inside the 44 x 23 content box.
     private void AddColorInputParts(Node element, int idx)
@@ -338,9 +440,10 @@ public sealed partial class HtmlFrontEnd
         StyleId owner = _tree.StyleOf(idx);
         StyleId wrapStyle = table.GetAnonymous(owner, DisplayType.Block);
         ComputedValues w = table[wrapStyle];
+        bool plain = table[owner].Appearance == AppearanceKind.Base;
         w.BoxSizing = BoxSizingKind.BorderBox;
-        w.PaddingTop = w.PaddingBottom = Length.FromPx(4);
-        w.PaddingLeft = w.PaddingRight = Length.FromPx(2);
+        w.PaddingTop = w.PaddingBottom = Length.FromPx(plain ? 0 : 4);
+        w.PaddingLeft = w.PaddingRight = Length.FromPx(plain ? 0 : 2);
         w.Width = Length.FromPercent(100);
         w.Height = Length.FromPercent(100);
         int wrap = _tree.NewNode(StyledNodeKind.Element, idx, table.Derive(wrapStyle, in w), -1);
@@ -353,7 +456,7 @@ public sealed partial class HtmlFrontEnd
         ComputedValues s = table[swatchStyle];
         s.BoxSizing = BoxSizingKind.BorderBox;
         s.Height = Length.FromPercent(100);
-        s.BorderTopWidth = s.BorderRightWidth = s.BorderBottomWidth = s.BorderLeftWidth = 1;
+        s.BorderTopWidth = s.BorderRightWidth = s.BorderBottomWidth = s.BorderLeftWidth = plain ? 0 : 1;
         s.BorderTopStyle = s.BorderRightStyle = s.BorderBottomStyle = s.BorderLeftStyle = BorderStyleKind.Solid;
         var line = new ColorValue(119 / 255f, 119 / 255f, 119 / 255f, 1);
         s.BorderTopColor = s.BorderRightColor = s.BorderBottomColor = s.BorderLeftColor = line;
@@ -539,7 +642,7 @@ public sealed partial class HtmlFrontEnd
 
             if (IsColorInput(element))
             {
-                return AdjustColorInput(element, style);
+                return AdjustColorInput(element, style, parentStyle);
             }
 
             // HTML §15.3.13: a floated or absolutely positioned legend is out of flow, so it is not the rendered legend.
@@ -559,6 +662,32 @@ public sealed partial class HtmlFrontEnd
             && !_current.IsNull && _current.GetStyle(element) is { } authored && AppearanceDisabling.IsDeclaredByAuthor(authored))
         {
             v.AppearanceDisabled = true;
+        }
+
+        if (v.Appearance == AppearanceKind.Base && kind is ControlKind.TextField or ControlKind.Password or ControlKind.ButtonInput or ControlKind.Button or ControlKind.TextArea
+            && !_current.IsNull && _current.GetStyle(element) is { } baseSource)
+        {
+            ApplyBaseAppearance(ref v, kind, baseSource, in table[parentStyle]);
+            borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
+        }
+
+        if (v.Appearance == AppearanceKind.Base && kind is ControlKind.Progress or ControlKind.Meter)
+        {
+            // CSS Forms 1 base appearance: the bar is a track holding a fill (see AddBaseBarParts); the progress element is as wide as its container and
+            // as high as its track, the meter keeps its own size.
+            v.AppearanceDisabled = true;
+            if (!_current.IsNull && _current.GetStyle(element) is { } barSource)
+            {
+                if (!AppearanceDisabling.IsAuthorDeclared(barSource, "width") && !AppearanceDisabling.IsAuthorDeclared(barSource, "inline-size"))
+                {
+                    v.Width = Length.FromPercent(100);
+                }
+
+                if (!AppearanceDisabling.IsAuthorDeclared(barSource, "height") && !AppearanceDisabling.IsAuthorDeclared(barSource, "block-size"))
+                {
+                    v.Height = Length.Auto;
+                }
+            }
         }
 
         bool native = v.Appearance != AppearanceKind.None && (!v.AppearanceDisabled || kind == ControlKind.SelectMenu);
@@ -675,7 +804,7 @@ public sealed partial class HtmlFrontEnd
                 }
 
                 // CSS UI 4 §6.1: with resize: none the textarea has no resize handle. A textarea nobody declared resize for keeps its default handle.
-                v.ResizeNone = !_current.IsNull && _current.GetStyle(element) is { } cs && cs.IsDeclared("resize") && string.Equals(cs.GetComputedValue("resize"), "none", StringComparison.Ordinal);
+                v.ResizeNone |= !_current.IsNull && _current.GetStyle(element) is { } cs && cs.IsDeclared("resize") && string.Equals(cs.GetComputedValue("resize"), "none", StringComparison.Ordinal);
                 bool bar = v.OverflowY is OverflowKind.Auto or OverflowKind.Scroll;
                 SetContentWidth(ref v, FormMetrics.TextAreaWidth(fonts, in v, cols, bar), borderBox);
                 SetContentHeight(ref v, rows * FormMetrics.UsedLineHeight(fonts, in v), borderBox, stretchable: true);
@@ -1146,7 +1275,9 @@ public sealed partial class HtmlFrontEnd
     private static void SetContentWidth(ref ComputedValues v, double content, bool borderBox)
     {
         v.ControlWidth = content;
-        if (v.Width.IsAuto)
+        // CSS Box Alignment 3 section 6.2: justify-self: stretch makes a block-level widget fill its containing block; the other values
+        // (normal included) leave it at its own width.
+        if (v.Width.IsAuto && v.JustifySelf != AlignKind.Stretch)
         {
             v.WidthIsIntrinsic = true;
             v.Width = Length.FromPx(content + (borderBox ? FormMetrics.Extra(in v, true) : 0));
@@ -1302,6 +1433,16 @@ public sealed partial class HtmlFrontEnd
         if (kind == ControlKind.Range)
         {
             AddRangeParts(idx);
+            return;
+        }
+
+        if (kind is ControlKind.Progress or ControlKind.Meter)
+        {
+            if (_tree.Styles[_tree.StyleOf(idx)].Appearance == AppearanceKind.Base)
+            {
+                AddBaseBarParts(idx, kind);
+            }
+
             return;
         }
 

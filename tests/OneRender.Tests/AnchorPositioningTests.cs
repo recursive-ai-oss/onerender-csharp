@@ -229,4 +229,115 @@ public class AnchorPositioningTests
         PositioningTests.Lay l = PositioningTests.Run("<div style='position:absolute;left:700px;width:300px;height:10px'></div>", "body{direction:rtl}");
         Assert.True(l.F.OverflowOf(0).Right <= 800);
     }
+
+    [Fact]
+    public void ADescendantThatInheritsASizeSeesTheFallbackOptionsValue()
+    {
+        // Cascade 5 §7.3: `height: inherit` takes the parent's value, which under a fallback option is the option's.
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0}" +
+            "#container{position:relative}#anchor{anchor-name:--a1;width:0;height:100px}" +
+            "#anchored{position-area:left center;position:absolute;position-anchor:--a1;position-try-fallbacks:--f1;width:100px}" +
+            "#child{height:inherit}@position-try --f1{position-area:right center;height:100px}" +
+            "</style></head><body><div id=container><div id=anchor></div><div id=anchored><div id=child></div></div></div></body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("child"), out Rect r));
+        Assert.Equal(100, r.Height);
+    }
+
+    private static Rect BorderBoxOfElement(HtmlPage page, string id)
+    {
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById(id), out Rect r));
+        return r;
+    }
+
+    [Fact]
+    public void AnAnchorNameInAShadowTreeIsNotVisibleOutsideIt()
+    {
+        // CSS Scoping 1 §3.1: a reference does not see names of a tree below it, so the fallback length is used.
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0}#t{position:absolute;left:anchor(--n right, 37px);top:0;width:10px;height:10px}</style></head><body>" +
+            "<div style='margin-left:50px'><template shadowrootmode=open><style>div{anchor-name:--n;width:100px;height:20px}</style><div></div></template></div>" +
+            "<div id=t></div></body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        Assert.Equal(37, BorderBoxOfElement(page, "t").X);
+    }
+
+    [Fact]
+    public void AnAnchorNameFromAHigherTreeIsVisibleInAShadowTree()
+    {
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0}#h{anchor-name:--n;width:100px;height:20px;margin-left:50px}</style></head><body>" +
+            "<div id=h><template shadowrootmode=open><style>div{position:absolute;left:anchor(--n right, 37px);top:0;width:10px;height:10px}</style><div></div></template></div>" +
+            "</body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("h"), out Rect host));
+        Assert.Equal(150, host.Right);
+        RenderedLeft(page, 150);
+    }
+
+    private static void RenderedLeft(HtmlPage page, double left)
+    {
+        // The shadow tree's only box that is positioned is the one anchored to the host; find it among the fragments.
+        bool found = false;
+        for (int i = 0; i < page.Fragments.Count; i++)
+        {
+            Fragment f = new(page.Fragments, i);
+            if (f.BorderBox.Width == 10 && f.BorderBox.Height == 10)
+            {
+                Assert.Equal(left, page.Fragments.AbsoluteBorderBox(f).X);
+                found = true;
+            }
+        }
+
+        Assert.True(found);
+    }
+
+    private const string ScrollerCss =
+        ".scroller{overflow:hidden;position:relative;width:80px;height:80px;margin:10px;border:solid 3px;padding:10px}" +
+        ".filler{background:orange;min-width:180px;min-height:180px}.translate{translate:50px}.relative{position:relative;left:20px;top:40px}" +
+        ".anchor{anchor-name:--a;width:50px;height:50px;position:relative;left:60px;top:60px}" +
+        ".target{position:absolute;position-anchor:--a;place-self:stretch}";
+
+    // Checks the target's offset from the scroller's padding edge and its size.
+    private static void CheckTarget(string scrollerStyle, string fillerClass, string targetStyle, double x, double y, double w, double h)
+    {
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0}" + ScrollerCss + "</style></head><body>" +
+            "<div id=s class=scroller style='" + scrollerStyle + "'><div class='filler " + fillerClass + "'><div class=anchor></div></div>" +
+            "<div id=t class=target style='" + targetStyle + "'></div></div></body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 400 });
+        Rect s = BorderBoxOfElement(page, "s"), t = BorderBoxOfElement(page, "t");
+        Assert.Equal(new Rect(x, y, w, h), new Rect(t.X - s.X - 3, t.Y - s.Y - 3, t.Width, t.Height));
+    }
+
+    [Theory]
+    [InlineData("", "", 0, 0)]
+    [InlineData("", "relative", 0, 0)]
+    [InlineData("", "translate", 0, 0)]
+    [InlineData("display:flex", "", 0, 0)]
+    [InlineData("display:flex", "relative", 0, 0)]
+    [InlineData("display:flex", "translate", 0, 0)]
+    [InlineData("display:grid", "", 0, 0)]
+    [InlineData("display:grid", "relative", 0, 0)]
+    [InlineData("display:grid", "translate", 0, 0)]
+    [InlineData("display:flex;flex-direction:column-reverse", "", 0, -100)]
+    [InlineData("display:flex;flex-direction:row-reverse", "", -100, 0)]
+    [InlineData("direction:rtl", "", -100, 0)]
+    public void ThePaddingEdgeOfAScrollableContainingBlockIsItsScrollableOverflow(string scrollerStyle, string fillerClass, double x, double y)
+    {
+        // Anchor Positioning 1 §3.1.1 / Position 3 §3: an anchored box in a scroll container's containing block is sized against the
+        // scrollable overflow rectangle, whatever shifted the content.
+        CheckTarget(scrollerStyle, fillerClass, "inset:0", x, y, 200, 200);
+    }
+
+    [Theory]
+    [InlineData("position-area:top", 0, 0, 200, 70)]
+    [InlineData("position-area:right", 120, 0, 80, 200)]
+    [InlineData("position-area:bottom", 0, 120, 200, 80)]
+    [InlineData("position-area:left", 0, 0, 70, 200)]
+    public void APositionAreaInAScrollableContainingBlockSpansTheScrollableOverflow(string target, double x, double y, double w, double h)
+    {
+        CheckTarget("", "", target, x, y, w, h);
+    }
 }

@@ -1468,12 +1468,20 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
+        // Normal placement's own spot is an opening too: with a flow tolerance it wins over a higher one in a later lane (Grid 3 §4.4).
+        bool sOpening = bestY[s] + 1e-6 < normalPos;
+        bestY[s] = Math.Min(bestY[s], normalPos);
         for (int i = 0; i + sp <= tracks; i++)
         {
             // Under track-reverse the lanes run from the last line, so the start-most space is the one with the highest line.
             int l = reverse ? tracks - sp - i : i;
             if (bestY[l] <= minY + tol + 1e-6)
             {
+                if (l == s && !sOpening)
+                {
+                    return false;
+                }
+
                 line = l;
                 y = bestY[l];
                 return true;

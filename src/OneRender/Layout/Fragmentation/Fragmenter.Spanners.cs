@@ -17,6 +17,14 @@ internal sealed partial class Fragmenter
     private int[] _lsPiece = new int[32];
     private int _liftMoves;
 
+    // For a continuation piece a spanner cut off: how far below the original block's top the piece starts, in strip coordinates.
+    private double[]? _liftShift;
+    private bool _liftUsed;
+
+    // Entries of fragments that are not continuation pieces are never read: the trait is set only by LiftOne (and cleared with the fragment).
+    private double LiftShiftOf(int fragment) =>
+        _liftShift is { } a && fragment < a.Length && ((FragmentTraits)_t.TraitsOf(fragment) & FragmentTraits.BlockContinuesBefore) != 0 ? a[fragment] : 0;
+
     /// <summary>
     /// Whether a block is one that a <c>column-span: all</c> descendant escapes through (Multicol 1 §6.1): an in-flow block container
     /// that starts no formatting context of its own and is not itself a multi-column container, so the spanner still belongs to the
@@ -102,7 +110,8 @@ internal sealed partial class Fragmenter
     {
         Rect r = _t.BorderBoxOf(piece);
         Insets b = _t.BorderOf(piece), p = _t.PaddingOf(piece);
-        return r.Height <= Eps && b.Top + b.Bottom + p.Top + p.Bottom <= Eps;
+        // A piece that holds only a positioned box still has to stay: the box is cut into the columns of its row.
+        return r.Height <= Eps && b.Top + b.Bottom + p.Top + p.Bottom <= Eps && _t.FirstChildOf(piece) < 0;
     }
 
     // Finds the first spanner below root child cur reached through blocks a spanner passes: _lsPath[0..depth] is the chain of blocks from
@@ -261,6 +270,13 @@ internal sealed partial class Fragmenter
             var traits = (FragmentTraits)_t.TraitsOf(piece);
             _t.SetKindFlag(piece, traits | FragmentTraits.BlockContinuesBefore);
             _lsPiece[i] = piece;
+            if (_liftShift is null || _liftShift.Length < _t.Count + 16)
+            {
+                Array.Resize(ref _liftShift, Math.Max(_t.Count + 16, (_liftShift?.Length ?? 0) * 2));
+            }
+
+            _liftShift[piece] = cutBot - (_lsTop[i] - _liftShift[a]);
+            _liftUsed = true;
 
             var br = new Rect(ar.X, ar.Y, ar.Width, beforeH);
             _t.SetRaw(a, br, new Insets(border.Top, border.Right, clone ? border.Bottom : 0, border.Left), new Insets(pad.Top, pad.Right, clone ? pad.Bottom : 0, pad.Left));

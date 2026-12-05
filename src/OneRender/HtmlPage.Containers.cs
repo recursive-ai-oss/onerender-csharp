@@ -77,8 +77,10 @@ public sealed partial class HtmlPage
                 h -= bottom;
             }
 
-            w = Math.Max(0, w);
-            h = Math.Max(0, h);
+            // CSS Viewport 1 §4: container queries and container units are in CSS px, not multiplied by the container's effective zoom.
+            double zoom = v.Zoom;
+            w = Math.Max(0, w) / zoom;
+            h = Math.Max(0, h) / zoom;
             if (n == _cqNode.Length)
             {
                 int size = Math.Max(8, n * 2);

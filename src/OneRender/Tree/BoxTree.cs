@@ -112,6 +112,9 @@ public sealed partial class BoxTree : IStyleHolder
 
     internal StyleId StyleOf(int i) => new(_style[i]);
 
+    // Layout swaps a box's style for the length of a trial (an anchor fallback option) and puts it back.
+    internal void SetStyleRow(int i, StyleId row) => _style[i] = row.Index;
+
     internal StyledNode NodeOf(int i) => Styled.Make(_node[i]);
 
     internal int ParentOf(int i) => _parent[i];
