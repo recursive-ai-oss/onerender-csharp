@@ -585,11 +585,17 @@ public enum TextUnderlinePositionKind : byte
     /// <summary><c>under</c>.</summary>
     Under,
 
-    /// <summary><c>left</c> (vertical text: the underline goes on the left; a combined <c>under</c> is dropped).</summary>
+    /// <summary><c>left</c> (vertical text: the underline goes on the left).</summary>
     Left,
 
-    /// <summary><c>right</c> (vertical text: the underline goes on the right; a combined <c>under</c> is dropped).</summary>
+    /// <summary><c>right</c> (vertical text: the underline goes on the right).</summary>
     Right,
+
+    /// <summary><c>under left</c>.</summary>
+    UnderLeft,
+
+    /// <summary><c>under right</c>.</summary>
+    UnderRight,
 }
 
 /// <summary><c>object-fit</c> (Images 3 §5.5).</summary>

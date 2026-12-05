@@ -328,7 +328,7 @@ public sealed partial class Painter
                 Length off = dv.TextUnderlineOffset;
                 bool hasOff = off.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc;
                 double offPx = !hasOff ? 0 : off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Value / 100 * fs;
-                if (dv.TextUnderlinePosition == TextUnderlinePositionKind.Right && _vertWidth >= 0 && _boxes.Make(_tree.BoxOf(f)).Values.OwnFrame != FlowFrame.SidewaysLr)
+                if (dv.TextUnderlinePosition is TextUnderlinePositionKind.Right or TextUnderlinePositionKind.UnderRight && _vertWidth >= 0 && _boxes.Make(_tree.BoxOf(f)).Values.OwnFrame != FlowFrame.SidewaysLr)
                 {
                     // Vertical text is drawn in its flow frame, where the over side of the line is the page's right: the underline sits
                     // outside the em box on that side, the offset moving it further out.
@@ -338,7 +338,7 @@ public sealed partial class Painter
                 {
                     top = baseline + offPx;
                 }
-                else if (dv.TextUnderlinePosition == TextUnderlinePositionKind.Under)
+                else if (dv.TextUnderlinePosition is TextUnderlinePositionKind.Under or TextUnderlinePositionKind.UnderLeft or TextUnderlinePositionKind.UnderRight)
                 {
                     top = baseline + (asc > 0 ? Math.Abs(fs * 0.2) : 0);
                 }

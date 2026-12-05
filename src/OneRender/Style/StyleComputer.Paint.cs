@@ -1573,8 +1573,16 @@ internal sealed partial class StyleComputer
             }
         }
 
-        // CSS Text Decoration 4 section 2.8: left and right only matter in vertical text, and they take the place of under there.
-        _r.TextUnderlinePosition = side != TextUnderlinePositionKind.Auto ? side : k;
+        // CSS Text Decoration 4 section 2.8: left and right only matter in vertical text; under still counts in horizontal text.
+        if (side != TextUnderlinePositionKind.Auto)
+        {
+            bool under = k == TextUnderlinePositionKind.Under;
+            k = side == TextUnderlinePositionKind.Left
+                ? (under ? TextUnderlinePositionKind.UnderLeft : TextUnderlinePositionKind.Left)
+                : (under ? TextUnderlinePositionKind.UnderRight : TextUnderlinePositionKind.Right);
+        }
+
+        _r.TextUnderlinePosition = k;
         return true;
     }
 }

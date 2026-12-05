@@ -383,13 +383,16 @@ internal sealed partial class InlineWorker
                 continue;
             }
 
+            // A marker is spaced on its own: it is a separate box from the item's text.
+            Box tbx = _boxes.Make(_el[i].Box);
+            bool marker = tbx.Kind == BoxKind.Marker || (!tbx.Parent.IsNull && tbx.Parent.Kind == BoxKind.Marker);
             int j = i + 1;
             while (j < _elN && _el[j].Kind is EK.Open or EK.Close)
             {
                 j++;
             }
 
-            if (j >= _elN || _el[j].Kind != EK.Text || (_el[j].Box != _el[i].Box && _el[j].Ls != _el[i].Ls))
+            if (marker || j >= _elN || _el[j].Kind != EK.Text || (_el[j].Box != _el[i].Box && _el[j].Ls != _el[i].Ls))
             {
                 _el[i].Flags |= EF.LsEnd;
             }
