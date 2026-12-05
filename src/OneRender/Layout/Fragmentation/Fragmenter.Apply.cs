@@ -441,6 +441,16 @@ internal sealed partial class Fragmenter
             return false;
         }
 
+        if (_kind == FragmentationKind.Column && (box.Flags & BoxTraits.OutOfFlow) != 0 && box.Values.Floating != FloatKind.None && !IsMono(c, box) && _asp > 0)
+        {
+            // CSS Break 3 section 5.1: a float taller than its fragmentainer is fragmented like a block; it is a leaf only while it
+            // ends in the fragmentainer it starts in.
+            AFrame p = _af[_asp - 1];
+            Rect r = _t.BorderBoxOf(c);
+            double top = p.SrcTop + r.Y;
+            return FindKEnd(top + r.Height, p.KStart, p.KEnd, in p) <= FindK(top, p.KStart, p.KEnd, in p);
+        }
+
         return (box.Flags & BoxTraits.OutOfFlow) != 0 || IsMono(c, box);
     }
 
