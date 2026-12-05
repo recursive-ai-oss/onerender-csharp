@@ -18,6 +18,12 @@ public enum AppearanceKind : byte
 
     /// <summary><c>none</c>: the element is an ordinary box with its CSS border and background.</summary>
     None,
+
+    /// <summary>
+    /// <c>menulist-button</c>: native like <see cref="Auto"/>, except that a drop-down select keeps its computed background (the button face)
+    /// instead of the field colour (CSS UI 4 §6.1.2: "CSS properties such as color, background-color, and border should not be disregarded").
+    /// </summary>
+    MenulistButton,
 }
 
 public partial struct ComputedValues

@@ -518,7 +518,7 @@ public partial struct ComputedValues
     internal bool AppearanceDisabled { get; set; }
 
     /// <summary>True when the element is drawn with its native widget look: <c>appearance</c> is not <c>none</c> and no author declaration disabled it.</summary>
-    internal bool NativeWidget => Appearance == AppearanceKind.Auto && !AppearanceDisabled;
+    internal bool NativeWidget => Appearance != AppearanceKind.None && !AppearanceDisabled;
 
     /// <summary>The state flags of the control that its native look depends on. Set by the front end; not a CSS property.</summary>
     internal Forms.ControlStates ControlState { get; set; }
