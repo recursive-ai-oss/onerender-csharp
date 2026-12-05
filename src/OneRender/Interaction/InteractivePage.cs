@@ -299,6 +299,28 @@ public sealed partial class InteractivePage
     // Starts the cascade that moves in place; `_view` must be current.
     private LiveDocumentStyles EnsureLive() => _live ??= LiveDocumentStyles.Create(_view);
 
+    private void MirrorFocusState(Node n, bool focused, bool visible)
+    {
+        if (n.IsNull)
+        {
+            return;
+        }
+
+        StyledNode styled = _page.Styled.FindBySource(n.Index);
+        if (styled.IsNull)
+        {
+            return;
+        }
+
+        ElementStates states = _page.Styled.GetStates(styled) & ~(ElementStates.Focus | ElementStates.FocusVisible);
+        if (focused)
+        {
+            states |= ElementStates.Focus | (visible ? ElementStates.FocusVisible : ElementStates.None);
+        }
+
+        _page.Styled.SetStates(styled, states);
+    }
+
     private static ElementStates StatesOf(Node e, Node hover, Node active, Node focus, bool focusVisible)
     {
         ElementStates s = ElementStates.None;
@@ -388,6 +410,9 @@ public sealed partial class InteractivePage
         if (!_appliedFocus.Equals(_focused) || _appliedFocusVisible != _focusVisible)
         {
             change = change.WithFocus(InSnapshot(_focused), source);
+            // The styled tree records which element has focus and whether it shows the ring, so a reader of the tree's states sees them.
+            MirrorFocusState(_appliedFocus, false, false);
+            MirrorFocusState(_focused, true, _focusVisible);
         }
 
         _appliedHover = _hovered;

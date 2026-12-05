@@ -102,6 +102,7 @@ public sealed class HitTester
     private const ushort FlagScrollable = 32;
     private const ushort FlagTransform = 64;
     private const ushort FlagFixed = 128;
+    private const ushort FlagSticky = 256;
 
     private readonly FragmentTree _tree;
     private readonly BoxTree _boxes;
@@ -134,6 +135,8 @@ public sealed class HitTester
     private int[] _unitCur = new int[32];
 
     private readonly int[] _chain = new int[MaxEffectChain + 2];
+    private readonly double[] _chainDx = new double[MaxEffectChain + 2];
+    private readonly double[] _chainDy = new double[MaxEffectChain + 2];
     private readonly HitResult[] _one = new HitResult[1];
 
     /// <summary>Creates a hit tester for a laid-out tree.</summary>
@@ -313,6 +316,11 @@ public sealed class HitTester
             _flags[i] |= FlagFixed;
         }
 
+        if (v.Position == PositionKind.Sticky && (HasInset(v.Top) || HasInset(v.Right) || HasInset(v.Bottom) || HasInset(v.Left)))
+        {
+            _flags[i] |= FlagSticky;
+        }
+
         // Positioned boxes belong to the containing-block chain, not to the tree parent, for clips and scrolling (CSS2 §10.1).
         if (parent >= 0 && v.Position is PositionKind.Absolute or PositionKind.Fixed)
         {
@@ -412,7 +420,7 @@ public sealed class HitTester
         (FragmentKind)_tree.KindOf(f) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(f)).Values.Control == Forms.ControlKind.SelectPopup;
 
     private bool IsEffect(int f) =>
-        (_flags[f] & (FlagClips | FlagScrollable | FlagTransform)) != 0 || (f == 0 && _vpRange.CanScroll);
+        (_flags[f] & (FlagClips | FlagScrollable | FlagTransform | FlagSticky)) != 0 || (f == 0 && _vpRange.CanScroll);
 
     private void Defer(int fragment, int z)
     {
@@ -689,6 +697,7 @@ public sealed class HitTester
             return false;
         }
 
+        ComputeStickyShifts(count);
         for (int k = count - 1; k >= 0; k--)
         {
             int a = _chain[k];
@@ -698,6 +707,9 @@ public sealed class HitTester
                 qx += _vpRange.ClampX(_scroll!.ViewportX);
                 qy += _vpRange.ClampY(_scroll.ViewportY);
             }
+
+            qx -= _chainDx[k];
+            qy -= _chainDy[k];
 
             if ((_flags[a] & FlagTransform) != 0 && !InverseTransform(a, ref qx, ref qy))
             {
@@ -747,6 +759,102 @@ public sealed class HitTester
         }
 
         return count;
+    }
+
+    private static bool HasInset(Length l) => l.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc;
+
+    private static double InsetOf(Length l, double basis) => HasInset(l) ? l.Resolve(basis) : double.NaN;
+
+    // CSS Position 3 §3.4: the shift of each sticky box on the chain (outermost first, so a nested box sticks within its already shifted
+    // container); everything else shifts by 0. A scroll container ends the accumulation: the boxes inside it stick to its scrollport.
+    private void ComputeStickyShifts(int count)
+    {
+        double bx = 0, by = 0;
+        for (int k = count - 1; k >= 0; k--)
+        {
+            int a = _chain[k];
+            double dx = 0, dy = 0;
+            if ((_flags[a] & FlagSticky) != 0)
+            {
+                StickyShift(a, bx, by, out dx, out dy);
+                bx += dx;
+                by += dy;
+            }
+
+            _chainDx[k] = dx;
+            _chainDy[k] = dy;
+            if ((_flags[a] & FlagScroller) != 0)
+            {
+                bx = by = 0;
+            }
+        }
+    }
+
+    private void StickyShift(int a, double bx, double by, out double dx, out double dy)
+    {
+        dx = dy = 0;
+        int p = _tree.ParentOf(a);
+        if (p < 0 || (FragmentKind)_tree.KindOf(p) != FragmentKind.Box)
+        {
+            return;
+        }
+
+        int s = -1;
+        for (int c = _containing[a]; c >= 0; c = _containing[c])
+        {
+            if ((_flags[c] & FlagScroller) != 0)
+            {
+                s = c;
+                break;
+            }
+        }
+
+        Rect port;
+        double sx = 0, sy = 0;
+        if (s < 0)
+        {
+            if (!(_vw > 0) || !(_vh > 0))
+            {
+                return;
+            }
+
+            port = new Rect(0, 0, _vw, _vh);
+            if (_vpRange.CanScroll && _scroll is not null)
+            {
+                sx = _vpRange.ClampX(_scroll.ViewportX);
+                sy = _vpRange.ClampY(_scroll.ViewportY);
+            }
+        }
+        else
+        {
+            Rect sb = _tree.BorderBoxOf(s);
+            Insets si = _tree.BorderOf(s);
+            port = new Rect(_absX[s] + si.Left, _absY[s] + si.Top, Math.Max(0, sb.Width - si.Horizontal), Math.Max(0, sb.Height - si.Vertical));
+            if ((_flags[s] & FlagScrollable) != 0)
+            {
+                ScrollOffset(s, out sx, out sy);
+            }
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(a)).Values;
+        double top = InsetOf(v.Top, port.Height), bottom = InsetOf(v.Bottom, port.Height);
+        double left = InsetOf(v.Left, port.Width), right = InsetOf(v.Right, port.Width);
+        Rect pb = _tree.BorderBoxOf(p);
+        Insets pBorder = _tree.BorderOf(p);
+        Insets pPad = _tree.PaddingOf(p);
+        double cbW = Math.Max(0, pb.Width - pBorder.Horizontal - pPad.Horizontal);
+        var cb = new Rect(_absX[p] + pBorder.Left + pPad.Left, _absY[p] + pBorder.Top + pPad.Top, cbW, Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical));
+        Rect bb = _tree.BorderBoxOf(a);
+        var box = new Rect(_absX[a], _absY[a], bb.Width, bb.Height);
+        StickyPositioning.Offset(
+            box.Translate(bx, by), MarginOf(v.MarginTop, cbW), MarginOf(v.MarginRight, cbW), MarginOf(v.MarginBottom, cbW), MarginOf(v.MarginLeft, cbW),
+            cb.Translate(bx, by), port, sx, sy, top, right, bottom, left, out dx, out dy);
+    }
+
+    private static double MarginOf(Length l, double basis)
+    {
+        double m = HasInset(l) ? l.Resolve(basis) : 0;
+        return double.IsNaN(m) ? 0 : m;
     }
 
     private void ScrollOffset(int a, out double x, out double y)
@@ -1120,6 +1228,7 @@ public sealed class HitTester
 
         int f = fragment.Index;
         int count = GatherChain(f, out bool selfFirst);
+        ComputeStickyShifts(count);
         double minX = double.PositiveInfinity, minY = double.PositiveInfinity, maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
         for (int corner = 0; corner < 4; corner++)
         {
@@ -1140,6 +1249,9 @@ public sealed class HitTester
                 {
                     ForwardTransform(a, ref x, ref y);
                 }
+
+                x += _chainDx[k];
+                y += _chainDy[k];
 
                 if (a == 0 && _vpRange.CanScroll)
                 {

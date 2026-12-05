@@ -125,8 +125,12 @@ public sealed class InteractionOptions
     /// <summary>The fraction of the scrollport that a page-wise scroll covers. Default 0.875.</summary>
     public double PageScrollFraction { get; init; } = 0.875;
 
-    /// <summary>Whether Tab past the last (or first) focusable element wraps around to the other end. Default true; when false, focus is cleared instead so a host can move it to its own controls.</summary>
-    public bool WrapTabNavigation { get; init; } = true;
+    /// <summary>
+    /// Whether Tab past the last (or first) focusable element wraps around to the other end. Default false, as in a browser: focus leaves the
+    /// page (the element fires <c>blur</c> and <c>focusout</c>, then the window fires <c>blur</c>) so a host can move it to its own controls,
+    /// and the next Tab enters the page again at the first element (a window <c>focus</c> first). Set true to cycle inside the page.
+    /// </summary>
+    public bool WrapTabNavigation { get; init; }
 
     /// <summary>The page's animation clock at creation, in the host's milliseconds. Animations and transitions started by the first style begin at this time. Default 0.</summary>
     public double AnimationStartTime { get; init; }

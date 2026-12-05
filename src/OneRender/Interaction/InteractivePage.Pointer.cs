@@ -4,10 +4,16 @@ namespace OneRender.Interaction;
 
 public sealed partial class InteractivePage
 {
-    private PointerEvent _pe = null!;
-    private MouseEvent _me = null!;
+    // Clicks get an event object of their own: the pointerup that precedes a click keeps its state (a host reading it after the click ran
+    // must not see the click's cancellation on it).
+    private PointerEvent _pc = null!;
+    // One pooled event object per event type, so an event kept past its dispatch (a host reading defaultPrevented once the input call has
+    // returned) is not overwritten by a different type fired later in the same call.
+    private readonly MouseEvent[] _meByType = new MouseEvent[8];
+    private readonly PointerEvent[] _peByType = new PointerEvent[11];
     private WheelEvent _we = null!;
     private KeyboardEvent _ke = null!;
+    private KeyboardEvent _kp = null!;
     private FocusEvent _fe = null!;
     private DomEvent _se = null!;
 
@@ -32,10 +38,20 @@ public sealed partial class InteractivePage
 
     private void InitEvents()
     {
-        _pe = new PointerEvent("pointermove", true, true);
-        _me = new MouseEvent("mousemove", true, true);
+        _pc = new PointerEvent("click", true, true);
+        for (int i = 0; i < _meByType.Length; i++)
+        {
+            _meByType[i] = new MouseEvent("mousemove", true, true);
+        }
+
+        for (int i = 0; i < _peByType.Length; i++)
+        {
+            _peByType[i] = new PointerEvent("pointermove", true, true);
+        }
+
         _we = new WheelEvent();
         _ke = new KeyboardEvent("keydown");
+        _kp = new KeyboardEvent("keypress");
         _fe = new FocusEvent("focus");
         _se = new DomEvent("scroll");
         InitEditing();
@@ -129,15 +145,10 @@ public sealed partial class InteractivePage
             return outcome | FlushStates(cancellationToken);
         }
 
-        if (touch && input.Action == PointerAction.Down && !_hovered.Equals(target))
-        {
-            // Pointer Events §11.3: a pointer that cannot hover first moves the legacy mouse onto the element it touches.
-            FireMouseOnly("mousemove", true, true, target, in input, 0, default);
-        }
-
         if (!touch || input.Action == PointerAction.Down || input.Action == PointerAction.Move)
         {
-            outcome |= SetHovered(target, in input);
+            // A touch contact produces pointer events only while it lasts; its compatibility mouse events follow the tap (Pointer Events §11.3).
+            outcome |= SetHovered(target, in input, touch ? HoverEvents.Pointer : HoverEvents.Both);
         }
 
         Node current = Renode(target);
@@ -161,7 +172,15 @@ public sealed partial class InteractivePage
         switch (input.Action)
         {
             case PointerAction.Move:
-                FirePair("pointermove", "mousemove", true, true, target, in input, 0, default);
+                if (touch)
+                {
+                    FirePointerOnly("pointermove", true, true, target, in input, default);
+                }
+                else
+                {
+                    FirePair("pointermove", "mousemove", true, true, target, in input, 0, default);
+                }
+
                 outcome |= HighlightUnderPointer(target, cancellationToken);
                 break;
             case PointerAction.Down:
@@ -183,7 +202,8 @@ public sealed partial class InteractivePage
                 outcome |= ReleaseImplicitCapture(slot, touch ? default : realHit, in input);
                 if (touch)
                 {
-                    outcome |= SetHovered(default, in input);
+                    outcome |= SetHovered(default, in input, HoverEvents.Pointer);
+                    _touchMouse = false;
                 }
 
                 EndContact(slot, in input);
@@ -239,9 +259,19 @@ public sealed partial class InteractivePage
     // leaves or enters (not on the ones it stays inside), the document included when the pointer comes from or goes outside it. The order is
     // grouped by device: pointerout, pointerleave (innermost first), pointerover, pointerenter (outermost first), then the same four mouse
     // events (UI Events, mouse event order; checked against a Chrome 156 trace).
-    private InputOutcome SetHovered(Node next, in PointerInput p)
+    private enum HoverEvents { Both, Pointer, Mouse }
+
+    // True between the pointerdown of a touch contact and its release when the compatibility mouse events are still owed (Pointer Events §11.3).
+    private bool _touchMouse;
+
+    // The element the pointer was last over left the document or moved in a flush; its nearest remaining ancestor stands in for it until the
+    // boundary events of that change are sent.
+    private bool _hoverDetached;
+
+    private InputOutcome SetHovered(Node next, in PointerInput p, HoverEvents which = HoverEvents.Both, bool suppressOut = false)
     {
-        Node old = _hovered;
+        // The mouse-only run after a tap enters the element from nowhere: the pointer itself is no longer over anything.
+        Node old = which == HoverEvents.Mouse ? default : _hovered;
         if (old.Equals(next))
         {
             return InputOutcome.None;
@@ -259,22 +289,31 @@ public sealed partial class InteractivePage
 
         // The pointer is over the new element from the start of the run, so a layout query in a listener that re-checks what is under
         // the pointer finds nothing to change and does not start a second run. RemapState keeps _hovered current across a commit.
-        _hovered = next;
+        if (which != HoverEvents.Mouse)
+        {
+            _hovered = next;
+        }
+
         MarkDirty();
         // A listener in this run may commit edits (a tooltip opened on mouseenter), which renumbers the page. The chains and the related
         // nodes were taken from the earlier numbering, so each is looked up again before use; nodes that left the document are skipped.
         for (int pass = 0; pass < 2; pass++)
         {
             bool mouse = pass == 1;
-            if (mouse && p.NotPrimary)
+            if (mouse && (p.NotPrimary || which == HoverEvents.Pointer))
             {
                 break;
+            }
+
+            if (!mouse && which == HoverEvents.Mouse)
+            {
+                continue;
             }
 
             if (!old.IsNull)
             {
                 Node target = Renode(old);
-                if (!target.IsNull)
+                if (!target.IsNull && !suppressOut)
                 {
                     FireBoundary(mouse, "out", true, true, target, in p, Renode(next));
                 }
@@ -292,13 +331,13 @@ public sealed partial class InteractivePage
             Node over = Renode(next);
             if (!over.IsNull)
             {
-                FireBoundary(mouse, "over", true, true, over, in p, Renode(old));
+                FireBoundary(mouse, "over", true, true, over, in p, suppressOut ? default : Renode(old));
                 for (int i = b - 1; i >= 0; i--)
                 {
                     Node entering = Renode(_chainNew[i]);
                     if (!entering.IsNull)
                     {
-                        FireBoundary(mouse, "enter", false, false, entering, in p, Renode(old));
+                        FireBoundary(mouse, "enter", false, false, entering, in p, suppressOut ? default : Renode(old));
                     }
                 }
             }
@@ -400,9 +439,11 @@ public sealed partial class InteractivePage
 
         bool pointerCanceled = !FirePointerOnly("pointerdown", true, true, target, in p, default, detail: 0);
         // Pointer Events §11: a canceled pointerdown suppresses the compatibility mouse events until the buttons are released.
-        _suppressMouse = pointerCanceled;
+        bool touchDown = IsTouch(in p);
+        _suppressMouse = pointerCanceled || touchDown;
+        _touchMouse = touchDown && !pointerCanceled;
         bool mouseCanceled = false;
-        if (!pointerCanceled)
+        if (!pointerCanceled && !touchDown)
         {
             mouseCanceled = !FireMouseOnly("mousedown", true, true, target, in p, _clickCount, default);
         }
@@ -456,7 +497,7 @@ public sealed partial class InteractivePage
         outcome |= ReleaseImplicitCapture(slot, touch ? default : realHit, in p);
         if (touch)
         {
-            outcome |= SetHovered(default, in p);
+            outcome |= SetHovered(default, in p, HoverEvents.Pointer);
         }
 
         EndContact(slot, in p);
@@ -464,6 +505,26 @@ public sealed partial class InteractivePage
         // A listener of the pointer events may have committed edits, which renumbers the page's nodes.
         target = Renode(target);
         down = Renode(down);
+
+        if (touch && _touchMouse)
+        {
+            // Pointer Events §11.3: a tap that was not canceled is followed by the legacy mouse events, entering the element first.
+            _touchMouse = false;
+            if (!target.IsNull)
+            {
+                SetHovered(target, in p, HoverEvents.Mouse);
+                target = Renode(target);
+                if (!target.IsNull)
+                {
+                    FireMouseOnly("mousemove", true, true, target, in p, 0, default);
+                    FireMouseOnly("mousedown", true, true, target, in p, _clickCount, default);
+                    FireMouseOnly("mouseup", true, true, target, in p, _clickCount, default);
+                }
+
+                target = Renode(target);
+                down = Renode(down);
+            }
+        }
 
         // Click goes to the nearest common inclusive ancestor of the press and release targets (UI Events, click).
         if (!down.IsNull)
@@ -562,9 +623,41 @@ public sealed partial class InteractivePage
         return ok;
     }
 
+    private static int MouseSlot(string type) => type switch
+    {
+        "mouseover" => 0,
+        "mouseout" => 1,
+        "mouseenter" => 2,
+        "mouseleave" => 3,
+        "mousemove" => 4,
+        "mousedown" => 5,
+        "mouseup" => 6,
+        _ => 7,
+    };
+
+    private static int PointerEventSlot(string type) => type switch
+    {
+        "pointerover" => 0,
+        "pointerout" => 1,
+        "pointerenter" => 2,
+        "pointerleave" => 3,
+        "pointermove" => 4,
+        "pointerdown" => 5,
+        "pointerup" => 6,
+        "pointercancel" => 7,
+        "auxclick" => 8,
+        "contextmenu" => 9,
+        _ => 10,
+    };
+
     private bool FirePointerOnly(string type, bool bubbles, bool cancelable, Node target, in PointerInput p, Node related, int detail = 0)
     {
-        PointerEvent e = _pe.IsDispatching ? new PointerEvent("pointermove", true, true) : _pe;
+        PointerEvent e = _peByType[PointerEventSlot(type)];
+        if (e.IsDispatching)
+        {
+            e = new PointerEvent("pointermove", true, true);
+        }
+
         // The related target is stored as the bridge numbers it, which a reused event only knows after its first dispatch; an event
         // nobody listened to has had none.
         e.Ctx ??= _bridge;
@@ -576,6 +669,13 @@ public sealed partial class InteractivePage
     private void FillPointer(PointerEvent e, in PointerInput p, int detail, Node related)
     {
         FillMouse(e, in p, detail, related);
+        // Pointer Events §5.2.1 (button): -1 for every pointer event that does not follow a change of button state. Events caused by a press
+        // or release (including the boundary events fired just before the press) carry the button that changed.
+        if (p.Action is not (PointerAction.Down or PointerAction.Up))
+        {
+            e.Button = -1;
+        }
+
         e.PointerId = p.PointerId == 0 ? 1 : p.PointerId;
         e.PointerType = p.PointerType ?? "mouse";
         e.IsPrimary = !p.NotPrimary;
@@ -591,7 +691,7 @@ public sealed partial class InteractivePage
     // A click, with the default action of the control it activates.
     private bool FirePointerClick(Node target, in PointerInput p, int detail, ref InputOutcome outcome)
     {
-        PointerEvent e = _pe.IsDispatching ? new PointerEvent("pointermove", true, true) : _pe;
+        PointerEvent e = _pc.IsDispatching ? new PointerEvent("click", true, true) : _pc;
         // The related target is stored as the bridge numbers it, which a reused event only knows after its first dispatch; an event
         // nobody listened to has had none.
         e.Ctx ??= _bridge;
@@ -607,7 +707,12 @@ public sealed partial class InteractivePage
             return true;
         }
 
-        MouseEvent e = _me.IsDispatching ? new MouseEvent("mousemove", true, true) : _me;
+        MouseEvent e = _meByType[MouseSlot(type)];
+        if (e.IsDispatching)
+        {
+            e = new MouseEvent("mousemove", true, true);
+        }
+
         // The related target is stored as the bridge numbers it, which a reused event only knows after its first dispatch; an event
         // nobody listened to has had none.
         e.Ctx ??= _bridge;
@@ -619,13 +724,23 @@ public sealed partial class InteractivePage
     private void FillMouse(MouseEvent e, in PointerInput p, int detail, Node related)
     {
         e.Detail = detail;
-        e.ClientX = p.X;
-        e.ClientY = p.Y;
-        e.ScreenX = p.X + ScreenOffsetX;
-        e.ScreenY = p.Y + ScreenOffsetY;
+        // A pointer that has left the viewport reports (-1, -1), as the page-relative position of "no position" (Pointer Events §9.2, pointerleave).
+        bool left = p.Action == PointerAction.Leave;
+        double px = left ? -1 : p.X, py = left ? -1 : p.Y;
+        if (!e.Type.StartsWith("pointer", StringComparison.Ordinal))
+        {
+            // UI Events §3.4: MouseEvent coordinates are long (whole CSS px); PointerEvent keeps the fraction (Pointer Events §5.1).
+            px = Math.Truncate(px);
+            py = Math.Truncate(py);
+        }
+
+        e.ClientX = px;
+        e.ClientY = py;
+        e.ScreenX = px + ScreenOffsetX;
+        e.ScreenY = py + ScreenOffsetY;
         ViewportOffset(out double sx, out double sy);
-        e.PageX = p.X + sx;
-        e.PageY = p.Y + sy;
+        e.PageX = left ? -1 : px + sx;
+        e.PageY = left ? -1 : py + sy;
         e.Button = p.Action is PointerAction.Down or PointerAction.Up ? p.Button : 0;
         e.Buttons = p.Buttons;
         e.Modifiers = p.Modifiers;

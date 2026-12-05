@@ -312,15 +312,15 @@ public class TextEditingTests
         Assert.Equal(
             [
                 "compositionstart:",
-                "beforeinput:insertCompositionText:n:True", "compositionupdate:n", "input:insertCompositionText:n:True",
-                "beforeinput:insertCompositionText:ni:True", "compositionupdate:ni", "input:insertCompositionText:ni:True",
-                "beforeinput:insertCompositionText:\u4f60:True", "compositionupdate:\u4f60", "input:insertCompositionText:\u4f60:True", "compositionend:\u4f60",
+                "compositionupdate:n", "beforeinput:insertCompositionText:n:True", "input:insertCompositionText:n:True",
+                "compositionupdate:ni", "beforeinput:insertCompositionText:ni:True", "input:insertCompositionText:ni:True",
+                "compositionupdate:\u4f60", "beforeinput:insertCompositionText:\u4f60:True", "input:insertCompositionText:\u4f60:True", "compositionend:\u4f60",
             ],
             log);
     }
 
     [Fact]
-    public void CancellingACompositionLeavesTheValueAndFiresDeleteCompositionText()
+    public void CancellingACompositionLeavesTheValueAndFiresAnEmptyInsertCompositionText()
     {
         InteractivePage p = Focused("<input id=t value='ab'>");
         var log = new List<string>();
@@ -330,7 +330,7 @@ public class TextEditingTests
         p.CompositionEnd(string.Empty);
         Assert.Equal("ab", Shown(p));
         Assert.Equal("ab", p.GetValue(Field(p)));
-        Assert.Equal(["insertCompositionText", "deleteCompositionText"], log);
+        Assert.Equal(["insertCompositionText", "insertCompositionText"], log);
     }
 
     [Fact]

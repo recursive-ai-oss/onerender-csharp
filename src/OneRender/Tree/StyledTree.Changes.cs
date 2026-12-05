@@ -387,7 +387,7 @@ public sealed partial class StyledTree
         CheckNode(node, nameof(node));
         CheckElement(node.Index);
         int i = node.Index;
-        byte now = (byte)(states & (ElementStates.Hover | ElementStates.Active | ElementStates.Focus));
+        byte now = (byte)(states & (ElementStates.Hover | ElementStates.Active | ElementStates.Focus | ElementStates.FocusVisible));
         byte before = _states[i];
         if (before == now)
         {
