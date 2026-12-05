@@ -56,7 +56,7 @@ public sealed partial class BlockLayoutEngine
     /// of its content, taken from its own <c>height</c> or else the room the containing block's block axis (or the initial containing
     /// block) leaves, shrunk to fit the content; its physical width is the block size of that content unless it has its own.
     /// </summary>
-    private void MeasureFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double basisH, double ph, double pv, double availContent, double forcedWidth, out double width, out double height, double cap = double.NaN)
+    private void MeasureFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double basisH, double ph, double pv, double availContent, double forcedWidth, out double width, out double height, double cap = double.NaN, double pctBasis = double.NaN)
     {
         if ((v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
         {
@@ -101,7 +101,7 @@ public sealed partial class BlockLayoutEngine
         // decides the line length instead of the forced one.
         bool tableLine = fixedLine && c.Context == FormattingContext.Table;
         FragmentMark mark = parent.IsNull ? _out.MarkRoot() : _out.Mark(parent);
-        Fragment r = RunFlowRoot(c, parent, fixedLine && !tableLine ? ClampTo(sh, minH, maxH) + pv : double.NaN, double.NaN, Math.Max(0, availBlock), double.NaN, false, tableLine, containing);
+        Fragment r = RunFlowRoot(c, parent, fixedLine && !tableLine ? ClampTo(sh, minH, maxH) + pv : double.NaN, double.NaN, Math.Max(0, availBlock), double.NaN, false, tableLine, double.IsNaN(pctBasis) ? containing : pctBasis);
         double blockExtent = 0, lineExtent = 0;
         if (!r.IsNull)
         {
