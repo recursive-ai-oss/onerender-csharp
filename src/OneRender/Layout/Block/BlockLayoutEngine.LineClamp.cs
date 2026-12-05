@@ -236,12 +236,87 @@ public sealed partial class BlockLayoutEngine
                 {
                     QueueAbsolute(j, b);
                 }
+                else if (b.Kind == BoxKind.Container && ((b.Flags & BoxTraits.OutOfFlow) == 0 || b.Values.Floating != FloatKind.None) && !b.FirstChild.IsNull)
+                {
+                    QueueAbsolutesInSuppressed(j, b);
+                }
 
                 n = b.NextSibling.IsNull ? -1 : b.NextSibling.Index;
             }
 
             _frames[j].NextChild = -1;
         }
+    }
+
+    // An absolutely positioned box inside a visually suppressed block is still shown when its containing block is not suppressed
+    // (section 5.3.1): the walk skips the ones whose chain up to the suppressed block holds a positioned box, which is their containing
+    // block, and does not enter an absolutely positioned box.
+    private void QueueAbsolutesInSuppressed(int frame, Box root)
+    {
+        Box b = root.FirstChild;
+        int visited = 0;
+        while (!b.IsNull && visited++ < 1 << 20)
+        {
+            bool enter = false;
+            if ((b.Flags & BoxTraits.OutOfFlow) != 0 && b.Values.Floating == FloatKind.None)
+            {
+                if (b.Values.Position is PositionKind.Absolute or PositionKind.Fixed && !PositionedBetween(b, root))
+                {
+                    QueueAbsolute(frame, b);
+                }
+            }
+            else if (b.Kind is BoxKind.Container or BoxKind.Inline)
+            {
+                enter = !b.FirstChild.IsNull;
+            }
+
+            if (enter)
+            {
+                b = b.FirstChild;
+                continue;
+            }
+
+            while (true)
+            {
+                Box n = b.NextSibling;
+                if (!n.IsNull)
+                {
+                    b = n;
+                    break;
+                }
+
+                b = b.Parent;
+                if (b.IsNull || b.Index == root.Index)
+                {
+                    return;
+                }
+            }
+        }
+    }
+
+    // Whether a box from the abspos up to and including <paramref name="root"/> is its containing block: a positioned box for an absolutely
+    // positioned one, and for either kind a box with a transform or another property that makes it the containing block of fixed ones.
+    private static bool PositionedBetween(Box abs, Box root)
+    {
+        bool fixedBox = abs.Values.Position == PositionKind.Fixed;
+        Box cur = abs.Parent;
+        for (int steps = 0; !cur.IsNull && steps < 4096; steps++)
+        {
+            ref readonly ComputedValues v = ref cur.Values;
+            if ((!fixedBox && v.Position != PositionKind.Static) || v.CreatesTransformContext || v.CreatesFilterContainingBlock)
+            {
+                return true;
+            }
+
+            if (cur.Index == root.Index)
+            {
+                return false;
+            }
+
+            cur = cur.Parent;
+        }
+
+        return false;
     }
 
     // Whether a block has anything that makes a line: text that is not collapsible white space, a replaced box or an atomic inline-level box,
