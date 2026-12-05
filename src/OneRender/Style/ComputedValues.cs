@@ -393,6 +393,9 @@ public partial struct ComputedValues
     /// <summary><c>content-visibility</c> (CSS Containment 2); not inherited. Only <c>Element.checkVisibility()</c> reads it; the engine does not skip hidden content.</summary>
     public ContentVisibilityKind ContentVisibility { get; internal set; }
 
+    /// <summary><c>touch-action</c>; not inherited. The gestures the element itself allows; the effective set of a touch is the intersection up the ancestors to the scroller.</summary>
+    public TouchActionKinds TouchAction { get; internal set; }
+
     /// <summary><c>scroll-behavior</c>; not inherited.</summary>
     public ScrollBehaviorKind ScrollBehavior { get; internal set; }
 

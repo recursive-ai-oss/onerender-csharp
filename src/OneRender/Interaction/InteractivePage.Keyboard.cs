@@ -37,7 +37,7 @@ public sealed partial class InteractivePage
         e.Code = input.Code ?? string.Empty;
         e.Repeat = input.Repeat;
         e.IsComposing = input.IsComposing;
-        e.Location = 0;
+        e.Location = LocationOf(input.Code);
         e.KeyCode = LegacyKeys.KeyCode(key, input.Code);
         e.CharCode = 0;
         e.Modifiers = input.Modifiers;
@@ -106,18 +106,46 @@ public sealed partial class InteractivePage
 
     private bool FireKeyPress(Node target, in KeyInput input, string key, int charCode)
     {
-        KeyboardEvent e = _ke.IsDispatching ? new KeyboardEvent("keypress") : _ke;
+        KeyboardEvent e = _kp.IsDispatching ? new KeyboardEvent("keypress") : _kp;
         e.Reset("keypress", true, true, input.Time);
         e.Detail = 0;
         e.Key = key;
         e.Code = input.Code ?? string.Empty;
         e.Repeat = input.Repeat;
         e.IsComposing = false;
-        e.Location = 0;
+        e.Location = LocationOf(input.Code);
         e.KeyCode = charCode;
         e.CharCode = charCode;
         e.Modifiers = input.Modifiers;
         return _events.Dispatch(e, EventTarget.Of(Renode(target)));
+    }
+
+    // UI Events §3.7.3 (KeyboardEvent.location) and the code values table: Left and Right modifiers are 1 and 2, the numeric keypad is 3.
+    private static int LocationOf(string? code)
+    {
+        if (string.IsNullOrEmpty(code))
+        {
+            return 0;
+        }
+
+        if (code.StartsWith("Numpad", StringComparison.Ordinal))
+        {
+            return 3;
+        }
+
+        bool modifier = code.StartsWith("Shift", StringComparison.Ordinal) || code.StartsWith("Control", StringComparison.Ordinal)
+            || code.StartsWith("Alt", StringComparison.Ordinal) || code.StartsWith("Meta", StringComparison.Ordinal) || code.StartsWith("OS", StringComparison.Ordinal);
+        if (modifier && code.EndsWith("Left", StringComparison.Ordinal))
+        {
+            return 1;
+        }
+
+        if (modifier && code.EndsWith("Right", StringComparison.Ordinal))
+        {
+            return 2;
+        }
+
+        return 0;
     }
 
     private static bool IsRadioArrow(string key) => key is "ArrowDown" or "ArrowUp" or "ArrowLeft" or "ArrowRight";
@@ -193,7 +221,7 @@ public sealed partial class InteractivePage
     private InputOutcome Activate(Node target, double time)
     {
         var p = new PointerInput { Action = PointerAction.Up, X = 0, Y = 0, Button = 0, Buttons = MouseButtons.None, Time = time };
-        PointerEvent e = _pe.IsDispatching ? new PointerEvent("pointermove", true, true) : _pe;
+        PointerEvent e = _pc.IsDispatching ? new PointerEvent("click", true, true) : _pc;
         e.Reset("click", true, true, time);
         FillMouse(e, in p, 0, default);
         e.PointerId = 1;
@@ -208,17 +236,17 @@ public sealed partial class InteractivePage
     private InputOutcome ScrollByKey(string key, bool shift)
     {
         double line = _io.LineScrollPixels;
-        double pageY = Math.Max(line, _options.ViewportHeight * _io.PageScrollFraction);
         double dx = 0, dy = 0;
+        bool page = false;
         switch (key)
         {
             case "ArrowDown": dy = line; break;
             case "ArrowUp": dy = -line; break;
             case "ArrowRight": dx = line; break;
             case "ArrowLeft": dx = -line; break;
-            case "PageDown": dy = pageY; break;
-            case "PageUp": dy = -pageY; break;
-            case " ": dy = shift ? -pageY : pageY; break;
+            case "PageDown": dy = 1; page = true; break;
+            case "PageUp": dy = -1; page = true; break;
+            case " ": dy = shift ? -1 : 1; page = true; break;
             case "Home": dy = -1e9; break;
             case "End": dy = 1e9; break;
             default: return InputOutcome.None;
@@ -227,6 +255,6 @@ public sealed partial class InteractivePage
         // Start from the focused element, else from the last place the user pressed, else from the viewport.
         Node from = !_focused.IsNull ? _focused : _navigationStart;
         int start = from.IsNull ? -1 : FragmentIndexOf(from);
-        return ScrollChain(start, dx, dy) ? InputOutcome.Scrolled | RefreshHover() : InputOutcome.None;
+        return ScrollChain(start, dx, dy, page, SnapKind.Directional) ? InputOutcome.Scrolled | RefreshHover() : InputOutcome.None;
     }
 }
