@@ -175,6 +175,26 @@ public class InlineSvgHitTests
         Assert.Equal(2 * 60, g.Width, 0.5); // 20 .. 80 user units across both shapes
     }
 
+    // SVG 2 section 10.4 (geometry properties) and CSS Transforms 1 section 2: these CSS declarations drive painting and hit testing like the attributes.
+    [Theory]
+    [InlineData("<rect id=r style='width:20px;height:20px;fill:#00ff00' />")]
+    [InlineData("<rect id=r width=20 height=20 style='fill:#00ff00;transform:scaleY(-1) translate(0px,-20px)' />")]
+    [InlineData("<rect id=r style='width:10px;height:20px;fill:#00ff00;transform:translate(5px,0px) rotate(0deg)' />")]
+    [InlineData("<rect id=r class=g />")]
+    [InlineData("<circle id=r class=c />")]
+    [InlineData("<rect id=r width=3 height=3 x=30 y=30 style='x:0;y:0;width:20px;height:20px;fill:#00ff00' />")]
+    public void CssGeometryAndTransformPaintAndHit(string shape)
+    {
+        string css = ".g{width:20px;height:20px;fill:#00ff00}.c{cx:10px;cy:10px;r:10px;fill:#00ff00}";
+        string html = "<!DOCTYPE html><html><head><style>" + css + "</style></head><body style='margin:0'><svg id=s width=40 height=40 viewBox='0 0 40 40' style='display:block'>" + shape + "</svg></body></html>";
+        RgbaImage img = HtmlRender.ToImage(html, new HtmlRenderOptions { Width = 40, Height = 40 });
+        int o = ((10 * img.Width) + 10) * 4;
+        Assert.True(img.Pixels[o] == 0 && img.Pixels[o + 1] == 255, shape);
+        InteractivePage p = InteractivePage.Create(html, new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 40, ViewportHeight = 40 });
+        Assert.Equal("r", Ix.IdOf(p.ElementFromPoint(10, 10)));
+        Assert.Equal("s", Ix.IdOf(p.ElementFromPoint(35, 35)));
+    }
+
     // The number of clearly dark pixels in a box.
     private static int Ink(RgbaImage img, int x0, int y0, int x1, int y1)
     {
