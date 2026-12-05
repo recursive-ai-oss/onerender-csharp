@@ -301,10 +301,13 @@ public sealed partial class Painter
         }
 
         BoxGeometry g = GeometryOf(f, in v);
-        RectF box = g.Border;
+        RectF border = g.Border;
+        // The bounding box the region's fractions refer to is the box together with what its descendants paint outside it, including
+        // their own transforms (a filter sees the whole group it filters).
+        RectF box = def.UserSpace ? border : InkBox(f, border);
         double w = box.Width, h = box.Height;
-        double x = FilterUnit(def.X, def.UserSpace, def.FontSize, w, -0.1 * w);
-        double y = FilterUnit(def.Y, def.UserSpace, def.FontSize, h, -0.1 * h);
+        double x = box.X - border.X + FilterUnit(def.X, def.UserSpace, def.FontSize, w, -0.1 * w);
+        double y = box.Y - border.Y + FilterUnit(def.Y, def.UserSpace, def.FontSize, h, -0.1 * h);
         double rw = FilterUnit(def.Width, def.UserSpace, def.FontSize, w, 1.2 * w);
         double rh = FilterUnit(def.Height, def.UserSpace, def.FontSize, h, 1.2 * h);
         if (!(rw > 0) || !(rh > 0))
@@ -314,11 +317,82 @@ public sealed partial class Painter
         }
 
         string markup = string.Concat("<filter x=\"", F(x), "\" y=\"", F(y), "\" width=\"", F(rw), "\" height=\"", F(rh), "\" filterUnits=\"userSpaceOnUse\"", def.Markup.Substring(7));
-        var region = new RectF(C(box.X + x), C(box.Y + y), C(rw), C(rh));
+        var region = new RectF(C(border.X + x), C(border.Y + y), C(rw), C(rh));
         reference = new FilterReference(markup, region, box.X, box.Y, C(box.Width), C(box.Height));
         return true;
 
         static string F(double d) => d.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private readonly List<int> _inkFragments = [];
+    private readonly List<Matrix4x4> _inkMatrices = [];
+    private const int MaxInkNodes = 1 << 16;
+
+    // The union of a box and the boxes of its descendants, each mapped through the transforms between it and the box. Descendants of a box
+    // that clips are not looked at: what they paint outside it is not painted at all.
+    private RectF InkBox(int f, RectF border)
+    {
+        double x0 = border.X, y0 = border.Y, x1 = border.X + border.Width, y1 = border.Y + border.Height;
+        if ((_flags[f] & FlagClips) == 0)
+        {
+            _inkFragments.Clear();
+            _inkMatrices.Clear();
+            for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+            {
+                _inkFragments.Add(c);
+                _inkMatrices.Add(Matrix4x4.Identity);
+            }
+
+            int visited = 0;
+            while (_inkFragments.Count > 0 && ++visited < MaxInkNodes)
+            {
+                int last = _inkFragments.Count - 1;
+                int d = _inkFragments[last];
+                Matrix4x4 acc = _inkMatrices[last];
+                _inkFragments.RemoveAt(last);
+                _inkMatrices.RemoveAt(last);
+                if ((FragmentKind)_tree.KindOf(d) == FragmentKind.Box)
+                {
+                    Box b = _boxes.Make(_tree.BoxOf(d));
+                    ref readonly ComputedValues dv = ref b.Values;
+                    Rect bb = _tree.BorderBoxOf(d);
+                    if (dv.CreatesTransformContext && ComputeBoxMatrix(d, in dv, out Matrix4x4 m))
+                    {
+                        acc = m * acc;
+                    }
+
+                    if (bb.Width > 0 && bb.Height > 0)
+                    {
+                        float ax = C(_absX[d]), ay = C(_absY[d]), aw = C(bb.Width), ah = C(bb.Height);
+                        ReadOnlySpan<Vector2> corners = [new(ax, ay), new(ax + aw, ay), new(ax, ay + ah), new(ax + aw, ay + ah)];
+                        foreach (Vector2 c in corners)
+                        {
+                            Vector2 t = Vector2.Transform(c, acc);
+                            if (float.IsFinite(t.X) && float.IsFinite(t.Y))
+                            {
+                                x0 = Math.Min(x0, t.X);
+                                y0 = Math.Min(y0, t.Y);
+                                x1 = Math.Max(x1, t.X);
+                                y1 = Math.Max(y1, t.Y);
+                            }
+                        }
+                    }
+
+                    if ((_flags[d] & FlagClips) != 0)
+                    {
+                        continue;
+                    }
+                }
+
+                for (int c = _tree.FirstChildOf(d); c >= 0; c = _tree.NextSiblingOf(c))
+                {
+                    _inkFragments.Add(c);
+                    _inkMatrices.Add(acc);
+                }
+            }
+        }
+
+        return new RectF(C(x0), C(y0), C(x1 - x0), C(y1 - y0));
     }
 
     // One filter region component (Filter Effects 1 §15.1; CSS Values 4 §10 for calc()). A length is converted to px (em from the filter's
