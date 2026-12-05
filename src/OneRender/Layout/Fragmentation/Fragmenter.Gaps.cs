@@ -100,7 +100,13 @@ internal sealed partial class Fragmenter
     private void McGapsOfAxis(FragmentTree tree, in PlanRecord plan, in ComputedValues v, int axis, int rows, int totalRowGaps, bool colPaint, bool rowPaint)
     {
         GapJoiner s = _joiner;
+        // Overflow columns (an out-of-flow box that makes more fragmentainers than the count) carry rules between them too.
         int n = plan.Columns;
+        for (int r = 0; r < rows; r++)
+        {
+            n = Math.Max(n, _mcCols[r]);
+        }
+
         double colW = plan.ColW;
         double gapW = Math.Max(0, plan.Stride - colW);
         RuleInsets ins = axis == 0 ? v.ColumnRuleInsets : v.RowRuleInsets;
