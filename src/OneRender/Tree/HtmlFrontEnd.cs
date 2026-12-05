@@ -409,9 +409,9 @@ public sealed partial class HtmlFrontEnd
         {
             ApplyTableHints(element, idx, tag);
         }
-        if (element.Namespace == ElementNamespace.Html && tag.Equals("img", StringComparison.Ordinal))
+        if (element.Namespace == ElementNamespace.Html && tag.Length is 3 or 4 or 8 && (tag.Equals("body", StringComparison.Ordinal) || tag.Equals("img", StringComparison.Ordinal) || tag.Equals("col", StringComparison.Ordinal) || tag.Equals("colgroup", StringComparison.Ordinal)))
         {
-            ApplyImageHints(element, idx);
+            ApplyLegacyHints(element, idx, tag);
         }
 
         // CSS Generated Content 3 section 2: an element whose content is an image is replaced by it, as if it were an img.
@@ -1037,69 +1037,66 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
-    // HTML Standard §15.4.3: the border, hspace, vspace and align attributes of an img are presentational hints, below any author rule, so
-    // each applies only where the computed value is still the user agent's default.
-    private void ApplyImageHints(Node element, int idx)
+    // HTML Standard §15.3.3 (body margins), §15.3.8 (col width) and §15.4.3 (img align, hspace, vspace, border): presentational hints that
+    // apply where the computed value is still the user agent's default.
+    private void ApplyLegacyHints(Node element, int idx, string tag)
     {
         ComputedValues v = _tree.Styles[_tree.StyleOf(idx)];
         bool changed = false;
+        bool body = tag.Length == 4 && tag[0] == 'b';
+        bool img = tag.Equals("img", StringComparison.Ordinal);
+        string? marginWidth = null, leftMargin = null, marginHeight = null, topMargin = null;
         foreach (Attr a in element.Attributes)
         {
             ReadOnlySpan<char> name = a.LocalName;
-            if (name.Equals("border", StringComparison.Ordinal))
+            if (body)
             {
-                int n = ParseNonNegative(a.Value, -1);
-                if (n > 0 && v.BorderTopStyle == BorderStyleKind.None && v.BorderRightStyle == BorderStyleKind.None && v.BorderBottomStyle == BorderStyleKind.None && v.BorderLeftStyle == BorderStyleKind.None)
+                if (name.Equals("marginwidth", StringComparison.Ordinal))
                 {
-                    v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.Solid;
-                    v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = n;
+                    marginWidth = a.Value.ToString();
+                }
+                else if (name.Equals("leftmargin", StringComparison.Ordinal))
+                {
+                    leftMargin = a.Value.ToString();
+                }
+                else if (name.Equals("marginheight", StringComparison.Ordinal))
+                {
+                    marginHeight = a.Value.ToString();
+                }
+                else if (name.Equals("topmargin", StringComparison.Ordinal))
+                {
+                    topMargin = a.Value.ToString();
+                }
+            }
+            else if (img)
+            {
+                ApplyImageHint(name, a.Value, ref v, ref changed);
+            }
+            else if (name.Equals("width", StringComparison.Ordinal) && v.Width.Kind == LengthKind.Auto && TryParseHintDimension(a.Value, out Length w))
+            {
+                v.Width = w;
+                changed = true;
+            }
+        }
+
+        if (body)
+        {
+            // The first attribute that exists decides; a value that does not parse leaves the 8px default.
+            if ((marginWidth ?? leftMargin) is { } mw && v.MarginLeft.Kind == LengthKind.Px && v.MarginLeft.Value == 8 && v.MarginRight.Kind == LengthKind.Px && v.MarginRight.Value == 8)
+            {
+                if (TryParseHintDimension(mw, out Length l) && l.Kind == LengthKind.Px)
+                {
+                    v.MarginLeft = v.MarginRight = l;
                     changed = true;
                 }
             }
-            else if (name.Equals("hspace", StringComparison.Ordinal))
+
+            if ((marginHeight ?? topMargin) is { } mh && v.MarginTop.Kind == LengthKind.Px && v.MarginTop.Value == 8 && v.MarginBottom.Kind == LengthKind.Px && v.MarginBottom.Value == 8)
             {
-                int n = ParseNonNegative(a.Value, 0);
-                if (n > 0 && v.MarginLeft.Kind == LengthKind.Px && v.MarginLeft.Value == 0 && v.MarginRight.Kind == LengthKind.Px && v.MarginRight.Value == 0)
+                if (TryParseHintDimension(mh, out Length t) && t.Kind == LengthKind.Px)
                 {
-                    v.MarginLeft = v.MarginRight = Length.FromPx(n);
+                    v.MarginTop = v.MarginBottom = t;
                     changed = true;
-                }
-            }
-            else if (name.Equals("vspace", StringComparison.Ordinal))
-            {
-                int n = ParseNonNegative(a.Value, 0);
-                if (n > 0 && v.MarginTop.Kind == LengthKind.Px && v.MarginTop.Value == 0 && v.MarginBottom.Kind == LengthKind.Px && v.MarginBottom.Value == 0)
-                {
-                    v.MarginTop = v.MarginBottom = Length.FromPx(n);
-                    changed = true;
-                }
-            }
-            else if (name.Equals("align", StringComparison.Ordinal))
-            {
-                ReadOnlySpan<char> value = a.Value.Trim();
-                if (value.Equals("left", StringComparison.OrdinalIgnoreCase) && v.Floating == FloatKind.None)
-                {
-                    v.Floating = FloatKind.Left;
-                    changed = true;
-                }
-                else if (value.Equals("right", StringComparison.OrdinalIgnoreCase) && v.Floating == FloatKind.None)
-                {
-                    v.Floating = FloatKind.Right;
-                    changed = true;
-                }
-                else if (v.VerticalAlign == VerticalAlignKind.Baseline && v.VerticalAlignOffset.Value == 0)
-                {
-                    VerticalAlignKind? k = value.Equals("top", StringComparison.OrdinalIgnoreCase) ? VerticalAlignKind.Top
-                        : value.Equals("middle", StringComparison.OrdinalIgnoreCase) ? VerticalAlignKind.BaselineMiddle
-                        : value.Equals("absmiddle", StringComparison.OrdinalIgnoreCase) || value.Equals("absolutemiddle", StringComparison.OrdinalIgnoreCase) ? VerticalAlignKind.Middle
-                        : value.Equals("texttop", StringComparison.OrdinalIgnoreCase) ? VerticalAlignKind.TextTop
-                        : value.Equals("absbottom", StringComparison.OrdinalIgnoreCase) ? VerticalAlignKind.TextBottom
-                        : null;
-                    if (k is { } kind)
-                    {
-                        v.VerticalAlign = kind;
-                        changed = true;
-                    }
                 }
             }
         }
@@ -1107,6 +1104,75 @@ public sealed partial class HtmlFrontEnd
         if (changed)
         {
             _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in v));
+        }
+    }
+
+    private static void ApplyImageHint(ReadOnlySpan<char> name, ReadOnlySpan<char> value, ref ComputedValues v, ref bool changed)
+    {
+        if (name.Equals("hspace", StringComparison.Ordinal) && TryParseHintDimension(value, out Length h) && h.Kind == LengthKind.Px
+            && v.MarginLeft.Kind == LengthKind.Px && v.MarginLeft.Value == 0 && v.MarginRight.Kind == LengthKind.Px && v.MarginRight.Value == 0)
+        {
+            v.MarginLeft = v.MarginRight = h;
+            changed = true;
+        }
+        else if (name.Equals("vspace", StringComparison.Ordinal) && TryParseHintDimension(value, out Length vs) && vs.Kind == LengthKind.Px
+            && v.MarginTop.Kind == LengthKind.Px && v.MarginTop.Value == 0 && v.MarginBottom.Kind == LengthKind.Px && v.MarginBottom.Value == 0)
+        {
+            v.MarginTop = v.MarginBottom = vs;
+            changed = true;
+        }
+        else if (name.Equals("border", StringComparison.Ordinal) && TryParseHintDimension(value, out Length b) && b.Kind == LengthKind.Px && b.Value > 0
+            && v.BorderTopStyle == BorderStyleKind.None && v.BorderRightStyle == BorderStyleKind.None && v.BorderBottomStyle == BorderStyleKind.None && v.BorderLeftStyle == BorderStyleKind.None)
+        {
+            v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.Solid;
+            v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = Math.Floor(b.Value);
+            changed = true;
+        }
+        else if (name.Equals("align", StringComparison.Ordinal))
+        {
+            value = value.Trim();
+            if (value.Equals("left", StringComparison.OrdinalIgnoreCase) && v.Floating == FloatKind.None)
+            {
+                v.Floating = FloatKind.Left;
+                v.Display = v.Display.Blockified();
+                changed = true;
+            }
+            else if (value.Equals("right", StringComparison.OrdinalIgnoreCase) && v.Floating == FloatKind.None)
+            {
+                v.Floating = FloatKind.Right;
+                v.Display = v.Display.Blockified();
+                changed = true;
+            }
+            else if (v.VerticalAlign == VerticalAlignKind.Baseline && !v.VerticalAlignBaselineMiddle)
+            {
+                if (value.Equals("top", StringComparison.OrdinalIgnoreCase))
+                {
+                    v.VerticalAlign = VerticalAlignKind.Top;
+                }
+                else if (value.Equals("bottom", StringComparison.OrdinalIgnoreCase))
+                {
+                    v.VerticalAlign = VerticalAlignKind.Bottom;
+                }
+                else if (value.Equals("texttop", StringComparison.OrdinalIgnoreCase))
+                {
+                    v.VerticalAlign = VerticalAlignKind.TextTop;
+                }
+                else if (value.Equals("absmiddle", StringComparison.OrdinalIgnoreCase) || value.Equals("abscenter", StringComparison.OrdinalIgnoreCase))
+                {
+                    v.VerticalAlign = VerticalAlignKind.Middle;
+                }
+                else if (value.Equals("middle", StringComparison.OrdinalIgnoreCase) || value.Equals("center", StringComparison.OrdinalIgnoreCase))
+                {
+                    // The vertical middle of the element sits on the parent's baseline (HTML §15.4.3).
+                    v.VerticalAlignBaselineMiddle = true;
+                }
+                else
+                {
+                    return;
+                }
+
+                changed = true;
+            }
         }
     }
 

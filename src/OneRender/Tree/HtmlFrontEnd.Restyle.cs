@@ -75,7 +75,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         {
             StyleId old = tree.StyleOf(node);
             tree.ReplaceStyle(node, resolved);
-            ApplyImageHints(element, node);
+            ApplyLegacyHints(element, node, tag);
             resolved = tree.StyleOf(node);
             tree.ReplaceStyle(node, old);
         }

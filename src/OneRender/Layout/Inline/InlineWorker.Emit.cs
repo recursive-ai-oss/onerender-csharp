@@ -142,9 +142,6 @@ internal sealed partial class InlineWorker
             case VerticalAlignKind.Middle:
                 shift = -parent.XH / 2 - (d - a) / 2;
                 break;
-            case VerticalAlignKind.BaselineMiddle:
-                shift = -(d - a) / 2;
-                break;
             case VerticalAlignKind.Top:
                 mode = 1;
                 break;
@@ -158,6 +155,12 @@ internal sealed partial class InlineWorker
                 shift = -v.VerticalAlignOffset.Resolve(lineHeight);
                 break;
             default:
+                if (v.VerticalAlignBaselineMiddle)
+                {
+                    // HTML §15.4.3 align=middle: the box's vertical middle on the parent's baseline.
+                    shift = (a - d) / 2;
+                }
+
                 break;
         }
     }
