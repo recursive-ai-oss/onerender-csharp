@@ -497,6 +497,7 @@ public sealed partial class PagedDocument
                 DevicePixelRatio = 1,
                 Tags = tags,
                 BaseUrl = _options.BaseUrl,
+                Frames = Content.NestedFrames,
             },
             cancellationToken);
     }
