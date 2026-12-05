@@ -16,6 +16,11 @@ public sealed partial class InteractivePage
     public InputOutcome HandleKey(in KeyInput input, CancellationToken cancellationToken = default)
     {
         FlushPending();
+        if (TryRouteKeyToFrame(in input, cancellationToken, out InputOutcome framed))
+        {
+            return framed;
+        }
+
         _lastTime = input.Time;
         _lastInputWasPointer = false;
         Node target = _focused;
