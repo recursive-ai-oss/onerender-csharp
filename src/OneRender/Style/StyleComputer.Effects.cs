@@ -1368,6 +1368,7 @@ internal sealed partial class StyleComputer
                         RadiusKeyX = keys[0],
                         RadiusKeyY = keys[1],
                         Center = center,
+                        CenterWritten = i < items.Count,
                     };
                     return true;
                 }
