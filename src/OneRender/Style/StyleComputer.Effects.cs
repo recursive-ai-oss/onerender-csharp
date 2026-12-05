@@ -929,8 +929,8 @@ internal sealed partial class StyleComputer
             }
 
             // The properties that make a stacking context and a backdrop root when they have a non-initial value (Filter Effects 2 §2).
-            effects |= name is "opacity" or "filter" or "backdrop-filter" or "mask" or "mask-image" or "mask-border" or "clip-path" or "mix-blend-mode" or "isolation";
-            containing |= name is "transform" or "translate" or "rotate" or "scale" or "perspective" or "filter" or "backdrop-filter";
+            effects |= name is "opacity" or "filter" or "backdrop-filter" or "mask" or "mask-image" or "mask-border" or "clip-path" or "mix-blend-mode" or "isolation" or "contain";
+            containing |= name is "transform" or "translate" or "rotate" or "scale" or "perspective" or "filter" or "backdrop-filter" or "contain";
             if (i > 0)
             {
                 text.Append(", ");

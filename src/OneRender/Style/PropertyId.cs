@@ -278,12 +278,14 @@ internal enum PropertyId : ushort
     ShapeOutside,
     ShapeMargin,
     ShapeImageThreshold,
+    ScrollMarkerGroup,
+    ContainerType,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.ShapeImageThreshold + 1;
+    public const int Count = (int)PropertyId.ContainerType + 1;
 
     private static readonly string[] Names =
     [
@@ -326,6 +328,7 @@ internal static class Properties
         "-webkit-text-fill-color",
         "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility",
         "shape-outside", "shape-margin", "shape-image-threshold",
+        "scroll-marker-group", "container-type",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();

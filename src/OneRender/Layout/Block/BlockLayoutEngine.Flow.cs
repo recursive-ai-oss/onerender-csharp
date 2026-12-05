@@ -39,7 +39,7 @@ public sealed partial class BlockLayoutEngine
         || (v.IsMulticol && c.Context is FormattingContext.Block or FormattingContext.FlowRoot)
         || v.Position is PositionKind.Absolute or PositionKind.Fixed
         // CSS Containment 2 §3.2 and §3.3: layout and paint containment make the box an independent formatting context.
-        || (v.HasLayoutOrPaintContainment && c.Kind == BoxKind.Container && c.Index != _vpSource)
+        || ((v.HasLayoutOrPaintContainment || v.IsQueryContainer) && c.Kind == BoxKind.Container && c.Index != _vpSource)
         || (v.IsScrollContainer && c.Index != _vpSource)
         // CSS Box Alignment 3 §7.1: a block container whose align-content is not normal is an independent formatting context.
         || (v.AlignContent != AlignKind.Normal && c.Kind == BoxKind.Container)
@@ -238,7 +238,8 @@ public sealed partial class BlockLayoutEngine
                 {
                     // CSS Sizing 4 §5.1: the automatic minimum size of a box with a preferred aspect ratio is its content size.
                     // An explicit min-height (min-height: 0 included) replaces that automatic minimum.
-                    h = scroll || _boxes.Make(t.Box).Values.MinHeight.Kind != LengthKind.Auto ? t.RatioH : Math.Max(t.RatioH, h);
+                    // Size containment gives no content size to count (CSS Containment 2 §3.1).
+                    h = scroll || _boxes.Make(t.Box).Values.MinHeight.Kind != LengthKind.Auto || _boxes.Make(t.Box).Values.HasSizeContainment ? t.RatioH : Math.Max(t.RatioH, h);
                 }
 
                 contentH = Math.Max(t.MinH, Math.Min(t.MaxH, h));
@@ -319,7 +320,8 @@ public sealed partial class BlockLayoutEngine
 
         var frag = new Fragment(_out, t.Frag);
         _out.SetBorderBox(frag, new Rect(t.X + t.RelDx, t.Y + t.RelDy, t.W, bh));
-        _out.SetBaseline(frag, t.FirstBaseline);
+        // CSS Containment 2 §3.2: a box with layout containment has no baseline of its own, whoever asks (flex, grid and inline layout synthesize one).
+        _out.SetBaseline(frag, t.Box >= 0 && (_boxes.Make(t.Box).Values.Contain & ContainParts.Layout) != 0 && _boxes.Make(t.Box).Values.HasLayoutOrPaintContainment ? double.NaN : t.FirstBaseline);
         double ovB, ovR = t.OvR;
         if (scroll)
         {
@@ -369,8 +371,21 @@ public sealed partial class BlockLayoutEngine
 
         _out.SetScrollableOverflow(frag, new Rect(t.OvL, t.OvT, ovR - t.OvL, ovB - t.OvT));
         double x = t.X, y2 = t.Y, wd = t.W, mb = t.MarginBottom, baseline = t.FirstBaseline;
+        if (t.Box >= 0 && (_boxes.Make(t.Box).Values.Contain & ContainParts.Layout) != 0 && _boxes.Make(t.Box).Values.HasLayoutOrPaintContainment)
+        {
+            // CSS Containment 2 §3.2: a box with layout containment has no baseline, so a parent that wants it synthesizes one from the border box.
+            baseline = double.NaN;
+        }
+
         double ovL = t.OvL, ovT = t.OvT;
         bool clipX = (fl & FrameFlags.ClipX) != 0, clipY = (fl & FrameFlags.ClipY) != 0;
+        if (t.Box >= 0 && (_boxes.Make(t.Box).Values.Contain & ContainParts.Layout) != 0 && _boxes.Make(t.Box).Values.HasLayoutOrPaintContainment)
+        {
+            // CSS Containment 2 §3.2: with layout containment all overflow is ink overflow, so what spills out of the box is not scrollable
+            // overflow of its ancestors (nothing is clipped).
+            clipX = clipY = true;
+        }
+
         double rdx = t.RelDx, rdy = t.RelDy;
         if ((fl & FrameFlags.Float) != 0)
         {
@@ -778,7 +793,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         double ratio = 0;
-        if (v.AspectRatio > 0 && !(v.AspectRatioAuto && ((!double.IsNaN(nw) && !double.IsNaN(nh) && (!node.NaturalIsDefault || contained)) || (node.NaturalRatio > 0 && !contained))))
+        if (v.AspectRatio > 0 && (contained || !(v.AspectRatioAuto && ((!double.IsNaN(nw) && !double.IsNaN(nh) && !node.NaturalIsDefault) || node.NaturalRatio > 0))))
         {
             ratio = v.AspectRatio;
         }

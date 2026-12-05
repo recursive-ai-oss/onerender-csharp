@@ -1,5 +1,7 @@
+using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.Painting;
+using OneRender.Tree;
 using OneRender.TestSupport;
 using Xunit;
 
@@ -8,11 +10,20 @@ namespace OneRender.Tests;
 /// <summary>List item numbering and markers as text: reversed lists, value attributes, counter properties, quotes and the marker's own white space.</summary>
 public class ListMarkerTests
 {
-    private static string Texts(string body, string style = "")
+    private static string Texts(string body, string style = "", bool animated = false)
     {
-        InteractivePage p = Ix.Page(body, 400, 300, style);
         var list = new DisplayList();
-        p.Page.Paint(list);
+        if (animated)
+        {
+            // A page rendered once, as a reftest does: the animations are at their time-0 state.
+            HtmlPage.Create(Ix.Head.Replace("</style>", style + "</style>", StringComparison.Ordinal) + body + "</body></html>",
+                new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, AnimationTime = 0 }).Paint(list);
+        }
+        else
+        {
+            Ix.Page(body, 400, 300, style).Page.Paint(list);
+        }
+
         var sb = new System.Text.StringBuilder();
         for (int i = 0; i < list.Count; i++)
         {
@@ -120,6 +131,68 @@ public class ListMarkerTests
     {
         Assert.Equal("A|Z|Z", Texts("<div><span></span></div>",
             "div{quotes:'A' 'Z' '1' '9'} div::before{content:open-quote} div::after,span::after{content:close-quote} span{contain:style}"));
+    }
+
+    [Fact]
+    public void ACounterMadeByAStyleContainedElementItselfIsOutsideItsSubtree()
+    {
+        // CSS Containment 2 section 4.5: the descendants make counters of their own instead of changing the one the element made.
+        Assert.Equal("1|2", Texts("<div><span></span><span></span></div>",
+            "div{contain:style;counter-increment:c 123} span{counter-increment:c} span::before{content:counter(c)}"));
+    }
+
+    [Fact]
+    public void NestedStyleContainedElementsKeepCountingTheirSiblings()
+    {
+        Assert.Equal("1|2|2", Texts("<div id=a><div id=b></div><div id=c></div></div><div id=d></div>",
+            "div{contain:style;counter-increment:c} div::before{content:counter(c)} #a::before{content:none} #a{counter-increment:c} #d::before{content:counter(c)}"));
+    }
+
+    [Fact]
+    public void StyleContainedListItemsNestedLikeTheSpecExample()
+    {
+        Assert.Equal("[1] |A1|[1] |B1|[2] |B2|[2] |A2|[3] |A3", Texts("<div class=l>A1<div class=l>B1</div><div class=l>B2</div></div><div class=l>A2</div><div class=l>A3</div>",
+            ".l{contain:style;counter-increment:n} .l::before{content:'[' counter(n, decimal) '] '}"));
+    }
+
+    [Fact]
+    public void AnAnimatedListStyleTypeNamesAnAuthorCounterStyle()
+    {
+        // The animated value is a counter style the document defines itself; the marker follows it.
+        string style = "@counter-style lower-roman{system:cyclic;symbols:'X'} @counter-style upper-roman{system:cyclic;symbols:'O'} " +
+            "@keyframes k{from{list-style-type:lower-roman}to{list-style-type:upper-roman}} #a{animation:k 2s -0.9s linear paused} #b{animation:k 2s -1s linear paused}";
+        Assert.Equal("X. |a|O. |b", Texts("<ul id=a><li>a</ul><ul id=b><li>b</ul>", style, true));
+    }
+
+    [Fact]
+    public void AnAnimatedListStyleTypeChangesTheMarker()
+    {
+        string style = "@keyframes k{from{list-style-type:lower-roman}to{list-style-type:upper-roman}} #a{animation:k 2s -0.9s linear paused} #b{animation:k 2s -1s linear paused}";
+        Assert.Equal("i. |a|I. |b", Texts("<ul id=a><li>a</ul><ul id=b><li>b</ul>", style, true));
+    }
+
+    [Fact]
+    public void AnAnimatedListStyleTypeInAWholeDocument()
+    {
+        string html = "<!DOCTYPE html>\n<title>t</title>\n<style>\n/* Overrides */\n@counter-style lower-roman {\n  system: cyclic;\n  symbols: 'X';\n}\n@counter-style upper-roman {\n  system: cyclic;\n  symbols: 'O';\n}\n" +
+            "@keyframes list-style-type-anim {\n  from { list-style-type: lower-roman; }\n  to { list-style-type: upper-roman; }\n}\n#target1 {\n  animation: list-style-type-anim 2s -0.9s linear paused;\n}\n#target2 {\n  animation: list-style-type-anim 2s -1s linear paused;\n}\n</style>\n" +
+            "<ul id=\"target1\">\n  <li>List marker should be X\n</ul>\n\n<ul id=\"target2\">\n  <li>List marker should be O\n</ul>\n";
+        var list = new DisplayList();
+        HtmlPage.Create(html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, AnimationTime = 0 }).Paint(list);
+        var sb = new System.Text.StringBuilder();
+        var ys = new List<float>();
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Kind == ItemKind.GlyphRun)
+            {
+                sb.Append(list[i].GlyphRun.Text).Append('|');
+                ys.Add(list[i].GlyphRun.OriginY);
+            }
+        }
+
+        Assert.StartsWith("X. |List marker should be X", sb.ToString().Replace("\n", string.Empty));
+        // The marker sits on the baseline of the item's first line.
+        Assert.Equal(ys[1], ys[0]);
     }
 
     [Fact]

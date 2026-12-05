@@ -53,6 +53,11 @@ internal struct TextExt
 
     /// <summary><c>frame-sizing</c> (CSS Sizing 4 section 6): 0 is <c>auto</c>, 1 is <c>content-height</c>.</summary>
     public byte FrameSizing;
+    /// <summary><c>scroll-marker-group</c> (CSS Overflow 5 section 3.2): 0 none, 1 before, 2 after; 4 is added for tabs, 0 for links.</summary>
+    public byte ScrollMarkerGroup;
+
+    /// <summary><c>container-type</c> (CSS Containment 3 section 3.1): 0 normal, 1 inline-size, 2 size.</summary>
+    public byte ContainerType;
 
     /// <summary><c>block-step-size</c> (CSS Rhythm 1 section 2.1): the step unit in px; 0 is <c>none</c> (a zero length changes nothing either).</summary>
     public double BlockStepSize;
@@ -104,7 +109,7 @@ internal struct TextExt
         && BlockStepSize.Equals(o.BlockStepSize) && BlockStepInsert == o.BlockStepInsert && BlockStepAlign == o.BlockStepAlign && BlockStepRound == o.BlockStepRound
         && ShapeMargin.Equals(o.ShapeMargin) && ShapeImageThreshold.Equals(o.ShapeImageThreshold) && Equals(ShapeOutline, o.ShapeOutline) && Equals(ShapeImage, o.ShapeImage)
         && EmphasisShape == o.EmphasisShape && EmphasisOpen == o.EmphasisOpen && string.Equals(EmphasisString, o.EmphasisString, StringComparison.Ordinal)
-        && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition;
+        && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType;
 
     public readonly void Add(ref HashCode h)
     {
@@ -129,6 +134,8 @@ internal struct TextExt
         h.Add(ShapeImageThreshold);
         h.Add(ShapeOutline);
         h.Add(ShapeImage);
+        h.Add(ScrollMarkerGroup);
+        h.Add(ContainerType);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -152,6 +159,8 @@ internal struct TextExt
             case PropertyId.ShapeOutside: d.ShapeOutline = s.ShapeOutline; d.ShapeImage = s.ShapeImage; break;
             case PropertyId.ShapeMargin: d.ShapeMargin = s.ShapeMargin; break;
             case PropertyId.ShapeImageThreshold: d.ShapeImageThreshold = s.ShapeImageThreshold; break;
+            case PropertyId.ScrollMarkerGroup: d.ScrollMarkerGroup = s.ScrollMarkerGroup; break;
+            case PropertyId.ContainerType: d.ContainerType = s.ContainerType; break;
         }
     }
 
@@ -248,6 +257,14 @@ internal struct TextExt
                 return v.Ext.ShapeMargin.ToCss();
             case PropertyId.ShapeImageThreshold:
                 return v.Ext.ShapeImageThreshold.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+            case PropertyId.ContainerType:
+                return v.Ext.ContainerType == 2 ? "size" : (v.Ext.ContainerType == 1 ? "inline-size" : "normal");
+            case PropertyId.ScrollMarkerGroup:
+            {
+                int g = v.Ext.ScrollMarkerGroup;
+                return (g & 3) == 0 ? "none" : ((g & 3) == 1 ? "before" : "after") + ((g & 4) != 0 ? " tabs" : " links");
+            }
+
             default:
                 return null;
         }

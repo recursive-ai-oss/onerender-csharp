@@ -691,7 +691,8 @@ public sealed partial class Painter
         bool item = parentBox >= 0 && v.Position != PositionKind.Absolute && v.Position != PositionKind.Fixed && v.Floating == FloatKind.None
             && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid;
         bool zApplies = positioned || item;
-        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || v.CreatesEffectContext;
+        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || v.CreatesEffectContext
+            || v.HasLayoutOrPaintContainment; // Containment 2 §3.2, §3.3: layout and paint containment make a stacking context
         if (stacking)
         {
             // Compositing 1 §3: opacity below 1 paints like a positioned element with z-index 0 in a stacking context of its own.
@@ -959,6 +960,11 @@ public sealed partial class Painter
                 Box b = _boxes.Make(_tree.BoxOf(c));
                 if (!b.IsAnonymous && b.Kind == BoxKind.Container && string.Equals(b.Node.TagName, "body", StringComparison.Ordinal))
                 {
+                    if (((rv.Contain | b.Values.Contain) & ViewportOverflow.PropagationBlockers) != 0)
+                    {
+                        break;
+                    }
+
                     bgValues = b.Values;
                     bg = b.Values.BackgroundColor.Resolve(b.Values.Color);
                     _skipBackground = c;
@@ -1683,7 +1689,9 @@ public sealed partial class Painter
             Box box = _boxes.Make(_tree.BoxOf(a));
             ref readonly ComputedValues av = ref box.Values;
             ItemId id = ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(3 | (k << 4)), (ushort)_ordinal[entry]);
-            PushOverflowClip(a, in av, id);
+            // Only an in-flow box that is a stacking context because of containment is kept off the scroll bars; a transformed or positioned one has always painted over them.
+            Box entryBox = _boxes.Make(_tree.BoxOf(entry));
+            PushOverflowClip(a, in av, id, KeepsOffScrollBars(in entryBox.Values));
             _scopes++;
             int slot = pushed++;
             if ((_flags[a] & FlagScrollable) != 0 && _scopes < MaxScopes)
@@ -1778,7 +1786,10 @@ public sealed partial class Painter
         return -1;
     }
 
-    private void PushOverflowClip(int f, in ComputedValues v, ItemId id)
+    private static bool KeepsOffScrollBars(in ComputedValues e) =>
+        e.Position == PositionKind.Static && e.HasLayoutOrPaintContainment && !e.CreatesEffectContext;
+
+    private void PushOverflowClip(int f, in ComputedValues v, ItemId id, bool excludeGutters = false)
     {
         Rect bb = _tree.BorderBoxOf(f);
         Insets border = _tree.BorderOf(f);
@@ -1786,6 +1797,14 @@ public sealed partial class Painter
         double y = _absY[f] + border.Top;
         double w = Math.Max(0, bb.Width - border.Horizontal);
         double h = Math.Max(0, bb.Height - border.Vertical);
+        if (excludeGutters && ScrollbarBits.Applies(in v))
+        {
+            // A box painted after this one's own scope (a stacking context inside it) must not cover the scroll bars the box painted.
+            ScrollbarBits.PhysicalGuttersOf(_boxes, _tree.BoxOf(f), in v, out double gutL, out double gutR, out double gutB);
+            x += gutL;
+            w = Math.Max(0, w - gutL - gutR);
+            h = Math.Max(0, h - gutB);
+        }
 
         // Overflow 4 §3.2: on an axis with overflow: clip the clip edge can sit at another box edge and be pushed outward.
         bool clipX = v.OverflowX == OverflowKind.Clip, clipY = v.OverflowY == OverflowKind.Clip;

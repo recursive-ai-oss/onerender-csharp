@@ -328,6 +328,42 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    /// <summary>
+    /// CSS Grid 2 §12 with CSS Containment 2 §3.1: a grid with size containment has no item contributions, so an axis is as large as its
+    /// fixed-length tracks and gaps; keyword, flexible and percentage tracks count as zero. NaN when the box is not such a grid
+    /// or its template repeats to fill the room.
+    /// </summary>
+    private static double ContainedGridExtent(Box b, bool columns)
+    {
+        ref readonly ComputedValues v = ref b.Values;
+        if (b.Context != FormattingContext.Grid || (v.IsGridLanes && LanesGridAxis(in v) != (columns ? 0 : 1)))
+        {
+            // Grid Lanes 1: only the axis the lanes' tracks are written for is sized by them; the other one is stacked items.
+            return double.NaN;
+        }
+
+        GridTrackList list = columns ? v.GridTemplateColumns : v.GridTemplateRows;
+        if (list.IsSubgrid || list.HasAutoRepeat)
+        {
+            return double.NaN;
+        }
+
+        double sum = 0;
+        int n = 0;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            foreach (GridTrackSize t in pass == 0 ? list.Head : list.Tail)
+            {
+                double size = t.Max.Kind == GridBreadthKind.Length && t.Max.Length.Kind == LengthKind.Px ? t.Max.Length.Value
+                    : t.Min.Kind == GridBreadthKind.Length && t.Min.Length.Kind == LengthKind.Px ? t.Min.Length.Value : 0;
+                sum += Math.Max(0, size);
+                n++;
+            }
+        }
+
+        return n == 0 ? double.NaN : sum + ResolveGap(columns ? v.ColumnGap : v.RowGap, double.NaN) * (n - 1);
+    }
+
     private static double ResolveGap(Length g, double basis)
     {
         if (g.Kind is not (LengthKind.Px or LengthKind.Percent or LengthKind.Calc))
@@ -917,7 +953,7 @@ public sealed partial class BlockLayoutEngine
 
     // Grid 2 §9: a grid item that establishes an independent formatting context (layout or paint containment; size containment does not) cannot
     // share its parent's tracks, so its `subgrid` computes to `none`.
-    private static bool IndependentContext(in ComputedValues v) => v.HasLayoutOrPaintContainment;
+    private static bool IndependentContext(in ComputedValues v) => v.HasLayoutOrPaintContainment || v.IsQueryContainer;
 
     private static void AutoSubgridSpan(ref GridLine start, ref GridLine end, GridTrackList list)
     {

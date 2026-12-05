@@ -269,6 +269,13 @@ internal static class FocusRules
             return !((IsHtml(n, "button") || IsHtml(n, "input") || IsHtml(n, "select") || IsHtml(n, "textarea")) && IsDisabled(n));
         }
 
+        // CSS Overflow 5 section 3.2: a scroll container with a scroll marker group is itself a keyboard focusable area, so its markers can be used.
+        StyledNode sn = styled.FindBySource(n.Index);
+        if (!sn.IsNull && sn.Values.Ext.ScrollMarkerGroup != 0 && sn.Values.IsScrollContainer)
+        {
+            return true;
+        }
+
         return IsDefaultFocusable(n);
     }
 }
