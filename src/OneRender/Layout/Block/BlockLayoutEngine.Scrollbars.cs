@@ -98,8 +98,9 @@ public sealed partial class BlockLayoutEngine
             double t = ScrollbarBits.Thickness(in rv);
             byte used = boxes.ViewportBars;
             Rect ov = output.OverflowOf(0);
-            double clientW = input.AvailableWidth - ((used & ScrollbarBits.Vertical) != 0 ? t : 0);
-            double clientH = input.AvailableHeight - ((used & ScrollbarBits.Horizontal) != 0 ? t : 0);
+            ScrollbarBits.ViewportGutters(boxes, used, out double vgl, out double vgr, out double vgb);
+            double clientW = input.AvailableWidth - vgl - vgr;
+            double clientH = input.AvailableHeight - vgb;
             boxes.ViewportBars = ScrollbarBits.Desired(vox, voy, t, ov.Bottom > clientH + 0.001, ov.Right > clientW + 0.001);
         }
         else
@@ -120,15 +121,22 @@ public sealed partial class BlockLayoutEngine
     // The initial containing block without the viewport's scrollbars.
     private LayoutInput ViewportAdjusted(BoxTree boxes, in LayoutInput input)
     {
-        byte bars = _sbOn ? boxes.ViewportBars : (byte)0;
-        if (bars == 0)
+        boxes.ViewportGutterLeft = boxes.ViewportGutterRight = 0;
+        if (!_sbOn)
         {
             return input;
         }
 
-        double t = ScrollbarBits.Thickness(in boxes.Root.Values);
-        double w = input.AvailableWidth - ((bars & ScrollbarBits.Vertical) != 0 ? t : 0);
-        double h = input.AvailableHeight - ((bars & ScrollbarBits.Horizontal) != 0 ? t : 0);
+        ScrollbarBits.ViewportGutters(boxes, boxes.ViewportBars, out double gl, out double gr, out double gb);
+        boxes.ViewportGutterLeft = gl;
+        boxes.ViewportGutterRight = gr;
+        if (gl == 0 && gr == 0 && gb == 0)
+        {
+            return input;
+        }
+
+        double w = input.AvailableWidth - gl - gr;
+        double h = input.AvailableHeight - gb;
         return new LayoutInput(Math.Max(0, w), double.IsNaN(h) ? h : Math.Max(0, h), input.Fonts) { Reuse = input.Reuse, Scrollbars = input.Scrollbars };
     }
 

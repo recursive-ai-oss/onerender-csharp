@@ -53,6 +53,13 @@ public sealed class HtmlRenderOptions
     /// page uses. A page that does not opt in with <c>color-scheme</c> stays light. Default false.
     /// </summary>
     public bool PrefersDarkColorScheme { get; init; }
+
+    /// <summary>
+    /// Whether the document is rendered as if scripting were enabled. Default true: a <c>canvas</c> is a replaced element sized by its <c>width</c> and
+    /// <c>height</c> attributes (the engine draws no canvas content). False renders it as with scripting disabled (HTML §15.4.2): a <c>canvas</c> is an
+    /// unknown inline element and its fallback content is shown.
+    /// </summary>
+    public bool ScriptingEnabled { get; init; } = true;
 }
 
 /// <summary>
@@ -94,6 +101,7 @@ public static class HtmlRender
             AnimationTime = options.AnimationTime,
             PrefersDarkColorScheme = options.PrefersDarkColorScheme,
             Scrollbars = options.Scrollbars,
+            ScriptingEnabled = options.ScriptingEnabled,
         };
         HtmlPage page = HtmlPage.Create(html, pageOptions, cancellationToken);
         var list = new DisplayList();

@@ -273,10 +273,23 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         }
         else
         {
-            RunIndependent(boxes.Root, default, icb.AvailableWidth, icb.AvailableHeight, out _);
+            Fragment rootFrag = RunIndependent(boxes.Root, default, icb.AvailableWidth, icb.AvailableHeight, out _);
+            if (boxes.ViewportGutterLeft > 0 && !rootFrag.IsNull)
+            {
+                // scrollbar-gutter: both-edges keeps the start edge's gutter free as well (CSS Overflow 4 §3).
+                Rect rb = _out.BorderBoxOf(rootFrag.Index);
+                _out.SetBorderBox(rootFrag, new Rect(rb.X + boxes.ViewportGutterLeft, rb.Y, rb.Width, rb.Height));
+            }
         }
 
         ResolveAbsolutes();
+        if (boxes.ViewportGutterLeft > 0 && boxes.Root.Values.Position is PositionKind.Absolute or PositionKind.Fixed && _out.Count > 0)
+        {
+            // A positioned root sits in the viewport less its gutters, so the start gutter is free for it too (CSS Overflow 4 §3, CSS Position 3 §3.1).
+            Rect rb = _out.BorderBoxOf(0);
+            _out.SetBorderBox(new Fragment(_out, 0), new Rect(rb.X + boxes.ViewportGutterLeft, rb.Y, rb.Width, rb.Height));
+        }
+
         ApplyColumns();
         if (reuseRun)
         {

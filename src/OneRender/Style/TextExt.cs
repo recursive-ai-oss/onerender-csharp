@@ -21,6 +21,12 @@ internal struct TextExt
     /// <summary><c>text-transform</c> keywords beyond the case ones: 1 full-width, 2 full-size-kana.</summary>
     public byte TransformFlags;
 
+    /// <summary><c>reading-flow</c> (CSS Display 4 section 5): a <see cref="ReadingFlowKind"/>; 0 is <c>normal</c>.</summary>
+    public byte ReadingFlow;
+
+    /// <summary><c>reading-order</c> (CSS Display 4 section 5.1): the ordinal group of an item of a reading flow container; 0 initially.</summary>
+    public int ReadingOrder;
+
     /// <summary>The initial values.</summary>
     public static TextExt Initial => new() { InsetStart = Length.Zero, InsetEnd = Length.Zero };
 
@@ -33,7 +39,8 @@ internal struct TextExt
         return t;
     }
 
-    public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags;
+    public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags
+        && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder;
 
     public readonly void Add(ref HashCode h)
     {
@@ -41,6 +48,8 @@ internal struct TextExt
         h.Add(InsetEnd);
         h.Add(WordSpaceTransform);
         h.Add(TransformFlags);
+        h.Add(ReadingFlow);
+        h.Add(ReadingOrder);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -50,6 +59,8 @@ internal struct TextExt
         {
             case PropertyId.TextDecorationInset: d.InsetStart = s.InsetStart; d.InsetEnd = s.InsetEnd; break;
             case PropertyId.WordSpaceTransform: d.WordSpaceTransform = s.WordSpaceTransform; break;
+            case PropertyId.ReadingFlow: d.ReadingFlow = s.ReadingFlow; break;
+            case PropertyId.ReadingOrder: d.ReadingOrder = s.ReadingOrder; break;
         }
     }
 
@@ -98,8 +109,40 @@ internal struct TextExt
                 return k == 0 ? "none" : (k == 1 ? "space" : "ideographic-space") + ap;
             }
 
+            case PropertyId.ReadingFlow:
+                return ReadingFlowWords[Math.Min(v.Ext.ReadingFlow, (byte)(ReadingFlowWords.Length - 1))];
+            case PropertyId.ReadingOrder:
+                return v.Ext.ReadingOrder.ToString(System.Globalization.CultureInfo.InvariantCulture);
             default:
                 return null;
         }
     }
+
+    /// <summary>The keywords of <c>reading-flow</c>, indexed by <see cref="ReadingFlowKind"/>.</summary>
+    internal static readonly string[] ReadingFlowWords = ["normal", "source-order", "flex-visual", "flex-flow", "grid-rows", "grid-columns", "grid-order"];
+}
+
+/// <summary><c>reading-flow</c> keywords (CSS Display 4 section 5).</summary>
+internal enum ReadingFlowKind : byte
+{
+    /// <summary>Follow the order of elements in the DOM; the container is not a reading flow container.</summary>
+    Normal,
+
+    /// <summary>DOM order, but <c>reading-order</c> applies to the container's children.</summary>
+    SourceOrder,
+
+    /// <summary>The visual reading order of flex items.</summary>
+    FlexVisual,
+
+    /// <summary>The flex-flow direction: <c>order</c>-modified document order.</summary>
+    FlexFlow,
+
+    /// <summary>The visual order of grid items by row.</summary>
+    GridRows,
+
+    /// <summary>The visual order of grid items by column.</summary>
+    GridColumns,
+
+    /// <summary>The <c>order</c>-modified document order.</summary>
+    GridOrder,
 }

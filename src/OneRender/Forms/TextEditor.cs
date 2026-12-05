@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 namespace OneRender.Forms;
 
@@ -170,6 +171,7 @@ internal sealed class TextEditor
     {
         start = Math.Clamp(start, 0, _len);
         end = Math.Clamp(end, start, _len);
+        int offered = text.Length;
         text = text[..Room(start, end, text)];
         if (text.IsEmpty && start == end)
         {
@@ -188,7 +190,8 @@ internal sealed class TextEditor
 
         text.CopyTo(_buf.AsSpan(start));
         _len += delta;
-        Anchor = Focus = start + text.Length;
+        // Insertion cut short by maxlength: the caret still goes after all the text that was offered, as far as the value reaches.
+        Anchor = Focus = text.Length < offered ? Math.Min(start + offered, _len) : start + text.Length;
         if (_undoCount > 0)
         {
             ref UndoEntry e = ref _undo[_undoCount - 1];
@@ -359,6 +362,52 @@ internal sealed class TextEditor
         }
 
         return prev;
+    }
+
+    /// <summary>
+    /// Where Backspace starts deleting from <paramref name="offset"/>: the start of the grapheme cluster, except that a combining mark on a
+    /// letter goes alone (the base letter stays), as in Chrome. Emoji sequences (joiners, variation selectors, skin tones, keycaps, tags)
+    /// and everything else go as a whole cluster.
+    /// </summary>
+    /// <param name="offset">A caret offset.</param>
+    /// <returns>The offset to delete back to.</returns>
+    public int PreviousBackspaceStop(int offset)
+    {
+        int cluster = PreviousCluster(offset);
+        offset = Math.Clamp(offset, 0, _len);
+        if (offset - cluster < 2)
+        {
+            return cluster;
+        }
+
+        ReadOnlySpan<char> text = new(_buf, cluster, offset - cluster);
+        int last = text.Length - 1;
+        if (char.IsLowSurrogate(text[last]) && last > 0)
+        {
+            last--;
+        }
+
+        if (last == 0 || Rune.DecodeFromUtf16(text[last..], out Rune tail, out _) != System.Buffers.OperationStatus.Done)
+        {
+            return cluster;
+        }
+
+        UnicodeCategory cat = Rune.GetUnicodeCategory(tail);
+        if (cat is not (UnicodeCategory.NonSpacingMark or UnicodeCategory.EnclosingMark or UnicodeCategory.SpacingCombiningMark))
+        {
+            return cluster;
+        }
+
+        foreach (Rune r in text.EnumerateRunes())
+        {
+            int v = r.Value;
+            if (v is 0x200D or 0xFE0F or 0x20E3 or (>= 0x1F3FB and <= 0x1F3FF) or (>= 0xE0020 and <= 0xE007F) || Rune.GetUnicodeCategory(r) == UnicodeCategory.OtherSymbol)
+            {
+                return cluster;
+            }
+        }
+
+        return cluster + last;
     }
 
     /// <summary>The offset of the grapheme cluster boundary after <paramref name="offset"/>.</summary>

@@ -237,7 +237,7 @@ internal sealed class TextEditSession
         bool needs = false;
         foreach (char c in text)
         {
-            if (c == '\r' || (!Multiline && c == '\n') || (Numeric && "0123456789+-.eE".IndexOf(c, StringComparison.Ordinal) < 0))
+            if (c == '\r' || (!Multiline && c == '\n') || Numeric)
             {
                 needs = true;
                 break;
@@ -273,15 +273,50 @@ internal sealed class TextEditSession
                 c = ' ';
             }
 
-            if (Numeric && "0123456789+-.eE".IndexOf(c, StringComparison.Ordinal) < 0)
+            if (Numeric)
             {
-                continue;
+                // HTML §4.10.5.1.12: a number field takes only what can still grow into a valid floating-point number: a sign at the
+                // start or after the exponent mark, one dot before any exponent mark, one exponent mark after a digit or dot.
+                ReadOnlySpan<char> before = Editor.Text[..Math.Min(Editor.Start, Editor.Length)];
+                if (!NumberCharFits(before, _scratch.AsSpan(0, n), c))
+                {
+                    continue;
+                }
             }
 
             _scratch[n++] = c;
         }
 
         return _scratch.AsSpan(0, n);
+    }
+
+    private static bool NumberCharFits(ReadOnlySpan<char> before, ReadOnlySpan<char> accepted, char c)
+    {
+        bool dot = false, exp = false, any = false;
+        char last = '\0';
+        for (int pass = 0; pass < 2; pass++)
+        {
+            foreach (char p in pass == 0 ? before : accepted)
+            {
+                dot |= p == '.';
+                exp |= p is 'e' or 'E';
+                any = true;
+                last = p;
+            }
+        }
+
+        if (c is >= '0' and <= '9')
+        {
+            return true;
+        }
+
+        return c switch
+        {
+            '+' or '-' => !any || last is 'e' or 'E',
+            '.' => !dot && !exp,
+            'e' or 'E' => !exp && any && (last is (>= '0' and <= '9') or '.'),
+            _ => false,
+        };
     }
 
     private void AfterEdit(EditHost h, string inputType, string? data, double time)
@@ -503,7 +538,7 @@ internal sealed class TextEditSession
                     return DeleteRange(h, ed.PreviousWord(ed.Focus), ed.Focus, "deleteWordBackward", TextEditor.EditKind.Other, time) | true;
                 }
 
-                return DeleteRange(h, ed.PreviousCluster(ed.Focus), ed.Focus, "deleteContentBackward", TextEditor.EditKind.DeleteBackward, time) | true;
+                return DeleteRange(h, ed.PreviousBackspaceStop(ed.Focus), ed.Focus, "deleteContentBackward", TextEditor.EditKind.DeleteBackward, time) | true;
             case "Delete":
                 if (shift && !ctrl && !ed.IsCollapsed)
                 {

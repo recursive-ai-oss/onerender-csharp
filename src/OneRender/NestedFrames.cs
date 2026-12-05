@@ -1,0 +1,251 @@
+using OneRender.Layout;
+using OneRender.Painting;
+using OneRender.Style;
+using OneRender.Tree;
+
+namespace OneRender;
+
+/// <summary>
+/// The documents shown inside the page's <c>iframe</c>, <c>object</c> and <c>embed</c> elements (HTML Standard §4.8.5 to §4.8.7, rendering
+/// §15.4.1). Each one is a page of its own: its viewport and media-query size are the element's content box, it keeps its own scroll state
+/// and scrollbars, and it is painted into the page's display list inside that box. They are made when the page is first painted at a given
+/// size, from the document the host's resolver supplies (the engine never fetches), and kept while the element's address and size stay.
+/// </summary>
+internal sealed class NestedFrames
+{
+    // A document can contain itself through its own frame; nesting stops here, and the number of frames of one page is bounded too.
+    private const int MaxDepth = 4;
+    private const int MaxFramesPerPage = 64;
+    private const double MaxViewport = 100_000;
+
+    private readonly HtmlPage _owner;
+    private readonly int _depth;
+    private readonly Dictionary<int, Entry> _entries = [];
+
+    internal NestedFrames(HtmlPage owner, int depth)
+    {
+        _owner = owner;
+        _depth = depth;
+    }
+
+    private sealed class Entry
+    {
+        public int Generation;
+        public string? Src;
+        public string? SrcDoc;
+        public bool NoScroll;
+        public bool Dark;
+        public double Width;
+        public double Height;
+        public HtmlPage? Page;
+    }
+
+    /// <summary>The page shown in the element, laid out for the given content box; false when the element shows no HTML document.</summary>
+    internal bool TryGet(StyledNode node, double width, double height, out HtmlPage? page)
+    {
+        page = null;
+        if (_depth >= MaxDepth || !(width > 0) || !(height > 0))
+        {
+            return false;
+        }
+
+        width = Math.Min(width, MaxViewport);
+        height = Math.Min(height, MaxViewport);
+        string? src = node.ReplacedSource;
+        string? srcDoc = null;
+        bool noScroll = false;
+        int source = node.SourceIndex;
+        if (source >= 0 && _owner.Document.GetNode(source) is { IsNull: false } element)
+        {
+            if (element.LocalName.Equals("iframe", StringComparison.Ordinal))
+            {
+                srcDoc = element.GetAttribute("srcdoc");
+                // HTML Standard §15.4.1: scrolling="no" (the legacy attribute) turns the frame's scrolling mechanism off.
+                noScroll = string.Equals(element.GetAttribute("scrolling")?.Trim(), "no", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(element.GetAttribute("scrolling")?.Trim(), "noscroll", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        // CSS Color Adjust 1 section 2.2: the document inside prefers the color scheme the embedding element uses.
+        // An element whose color-scheme is normal has no preference of its own, so the embedding document's root decides.
+        StyledTree tree = node.Tree!;
+        ref readonly Style.ComputedValues cv = ref tree.Styles[tree.StyleOf(node.Index)];
+        bool dark = cv.DarkScheme;
+        if (cv.ColorScheme == ColorSchemes.Normal)
+        {
+            int root = node.Index;
+            for (int p = tree.ParentOf(root); p >= 0; p = tree.ParentOf(p))
+            {
+                root = p;
+            }
+
+            dark = tree.Styles[tree.StyleOf(root)].DarkScheme;
+        }
+
+        if (srcDoc is null && string.IsNullOrWhiteSpace(src))
+        {
+            return false;
+        }
+
+        if (_entries.TryGetValue(node.Index, out Entry? e) && e.Generation == node.Generation && e.Width == width && e.Height == height
+            && e.NoScroll == noScroll && e.Dark == dark && string.Equals(e.Src, src, StringComparison.Ordinal) && string.Equals(e.SrcDoc, srcDoc, StringComparison.Ordinal))
+        {
+            page = e.Page;
+            return page is not null;
+        }
+
+        if (e is null)
+        {
+            if (_entries.Count >= MaxFramesPerPage)
+            {
+                return false;
+            }
+
+            e = new Entry();
+            _entries[node.Index] = e;
+        }
+
+        e.Generation = node.Generation;
+        e.Src = src;
+        e.SrcDoc = srcDoc;
+        e.NoScroll = noScroll;
+        e.Dark = dark;
+        e.Width = width;
+        e.Height = height;
+        e.Page = Make(src, srcDoc, noScroll, dark, width, height);
+        page = e.Page;
+        return page is not null;
+    }
+
+    private HtmlPage? Make(string? src, string? srcDoc, bool noScroll, bool dark, double width, double height)
+    {
+        HtmlPageOptions parent = _owner.Options;
+        string? html;
+        string? baseUrl = parent.BaseUrl;
+        if (srcDoc is not null)
+        {
+            // HTML Standard §4.8.5: srcdoc is the document's source; its base URL is the embedder's.
+            html = srcDoc;
+        }
+        else
+        {
+            string address = src!.Trim();
+            int hash = address.IndexOf('#', StringComparison.Ordinal);
+            if (hash >= 0 && !address.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            {
+                address = address[..hash];
+            }
+
+            if (address.Length == 0 || address.StartsWith("about:", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            html = null;
+            if (address.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!IsHtmlDataUrl(address))
+                {
+                    return null;
+                }
+
+                byte[]? bytes = ResourceAddress.DecodeDataUrl(address, 4 << 20);
+                if (bytes is not null && LooksLikeHtml(bytes))
+                {
+                    html = System.Text.Encoding.UTF8.GetString(bytes);
+                }
+            }
+            else
+            {
+                string absolute = ResourceAddress.Resolve(parent.BaseUrl, address);
+                if (parent.Replaced is { } resolver && resolver.TryGetDocument(absolute, out string? text) && text is not null)
+                {
+                    html = text;
+                    baseUrl = absolute;
+                }
+            }
+
+            if (html is null)
+            {
+                return null;
+            }
+        }
+
+        var resources = new FrameResources(parent.Images, parent.Replaced, baseUrl);
+        var options = new HtmlPageOptions(parent.Fonts)
+        {
+            ViewportWidth = Math.Max(1, width),
+            ViewportHeight = Math.Max(1, height),
+            BaseUrl = baseUrl,
+            StylesheetBytes = parent.StylesheetBytes,
+            Replaced = parent.Replaced is null ? null : resources,
+            Images = parent.Images is null ? null : resources,
+            DevicePixelRatio = parent.DevicePixelRatio,
+            Scrollbars = noScroll ? ScrollbarMode.Hidden : parent.Scrollbars,
+            UserAgentStyles = parent.UserAgentStyles,
+            PrintMedia = parent.PrintMedia,
+            PrefersReducedMotion = parent.PrefersReducedMotion,
+            PrefersDarkColorScheme = dark,
+            AnimationTime = parent.AnimationTime,
+            FrameDepth = _depth + 1,
+        };
+        return HtmlPage.Create(html, options);
+    }
+
+    // A data: address shows a document only for an HTML media type; images (SVG included) are drawn as images.
+    private static bool IsHtmlDataUrl(string address)
+    {
+        ReadOnlySpan<char> head = address.AsSpan(5);
+        int end = head.IndexOfAny(';', ',');
+        ReadOnlySpan<char> mime = (end < 0 ? head : head[..end]).Trim();
+        return mime.Equals("text/html", StringComparison.OrdinalIgnoreCase) || mime.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // A resource that is not text a document can be: the magic numbers of the image formats the host decodes.
+    internal static bool LooksLikeHtml(ReadOnlySpan<byte> b)
+    {
+        if (b.Length >= 4 && ((b[0] == 0x89 && b[1] == 'P') || (b[0] == 0xFF && b[1] == 0xD8) || (b[0] == 'G' && b[1] == 'I' && b[2] == 'F')
+            || (b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F') || (b[0] == 'B' && b[1] == 'M')))
+        {
+            return false;
+        }
+
+        foreach (byte c in b)
+        {
+            if (c == 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // The host's lookups seen from a nested document: relative addresses resolve against the frame's own address first.
+    private sealed class FrameResources(IImageSource? images, IResourceResolver? resolver, string? baseUrl) : IImageSource, IResourceResolver
+    {
+        public bool TryGetImage(string address, out ImageInfo image)
+        {
+            image = default;
+            return images is not null && images.TryGetImage(ResourceAddress.Resolve(baseUrl, address), out image);
+        }
+
+        public bool TryGetImage(string address, bool storedOrientation, out ImageInfo image)
+        {
+            image = default;
+            return images is not null && images.TryGetImage(ResourceAddress.Resolve(baseUrl, address), storedOrientation, out image);
+        }
+
+        public bool TryGetNaturalSize(ReplacedKind kind, ReadOnlySpan<char> source, out double width, out double height)
+        {
+            width = height = 0;
+            return resolver is not null && resolver.TryGetNaturalSize(kind, ResourceAddress.Resolve(baseUrl, source.ToString()), out width, out height);
+        }
+
+        public bool TryGetDocument(string address, out string? html)
+        {
+            html = null;
+            return resolver is not null && resolver.TryGetDocument(ResourceAddress.Resolve(baseUrl, address), out html);
+        }
+    }
+}

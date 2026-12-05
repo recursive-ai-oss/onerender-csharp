@@ -290,7 +290,7 @@ public sealed class HitTester
         Box box = _boxes.Make(boxIndex);
         ref readonly ComputedValues v = ref box.Values;
         bool propagated = boxIndex == _vpSource;
-        bool clips = !propagated && (v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible);
+        bool clips = !propagated && (v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible || v.HasPaintContainment);
         if (clips)
         {
             _flags[i] |= FlagClips;
@@ -1167,10 +1167,10 @@ public sealed class HitTester
                 h += 2 * m;
             }
 
-            return InAxis(qx, v.OverflowX, x, w) && InAxis(qy, v.OverflowY, y, h);
+            return InAxis(qx, v.OverflowX, x, w, v.HasPaintContainment) && InAxis(qy, v.OverflowY, y, h, v.HasPaintContainment);
         }
 
-        if (!InAxis(qx, v.OverflowX, x, w) || !InAxis(qy, v.OverflowY, y, h))
+        if (!InAxis(qx, v.OverflowX, x, w, v.HasPaintContainment) || !InAxis(qy, v.OverflowY, y, h, v.HasPaintContainment))
         {
             return false;
         }
@@ -1193,8 +1193,8 @@ public sealed class HitTester
         return true;
     }
 
-    private static bool InAxis(double q, OverflowKind kind, double start, double length) =>
-        kind == OverflowKind.Visible || (q >= start && q < start + length);
+    private static bool InAxis(double q, OverflowKind kind, double start, double length, bool paintContained) =>
+        (kind == OverflowKind.Visible && !paintContained) || (q >= start && q < start + length);
 
     // ------------------------------------------------------------------ rounded boxes
 
