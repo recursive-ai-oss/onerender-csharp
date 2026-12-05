@@ -532,6 +532,11 @@ internal sealed partial class StyleComputer
             return TryImageSet(p, out image);
         }
 
+        if (p.IsFunctionNamed("cross-fade"))
+        {
+            return TryCrossFade(p, out image);
+        }
+
         if (p.IsFunctionNamed("filter"))
         {
             // Filter Effects 1 §6: filter(<image>, <filter-value-list>).
@@ -588,6 +593,109 @@ internal sealed partial class StyleComputer
         }
 
         image = ImageSpec.FromGradient(g!);
+        return true;
+    }
+
+    private const int MaxCrossFadeItems = 64;
+
+    // CSS Images 4 §2.6: cross-fade( [ <image> | <color> ] && <percentage [0,100]>? , ... ). Omitted percentages share what the written ones
+    // leave of 100% (floored at 0%) at computed-value time, and a directly nested cross-fade() is flattened by distributing its percentage (§2.6.3).
+    private bool TryCrossFade(ComponentValue fn, out ImageSpec image)
+    {
+        image = ImageSpec.None;
+        if (!SplitCommas(fn.Children, out List<ComponentValue[]> args) || args.Count == 0 || args.Count > MaxCrossFadeItems)
+        {
+            return false;
+        }
+
+        var items = new List<CrossFadeItem>(args.Count);
+        double sum = 0;
+        int omitted = 0;
+        foreach (ComponentValue[] arg in args)
+        {
+            if (arg.Length is < 1 or > 2)
+            {
+                return false;
+            }
+
+            double percent = -1;
+            ComponentValue? subject = null;
+            foreach (ComponentValue part in arg)
+            {
+                if (part.Kind == ComponentValueKind.Token && part.Token.Kind == CssTokenKind.Percentage)
+                {
+                    if (percent >= 0 || !(part.Token.NumberValue >= 0 && part.Token.NumberValue <= 100))
+                    {
+                        return false;
+                    }
+
+                    percent = part.Token.NumberValue;
+                }
+                else if (subject is null)
+                {
+                    subject = part;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+
+            if (subject is not { } s)
+            {
+                return false;
+            }
+
+            ImageSpec? img = null;
+            ColorValue color = default;
+            // image(<color>) is a solid-color image (Images 4 section 2.5), the same as the bare color here.
+            bool imageColor = s.IsFunctionNamed("image") && SinglePart(s.Children, out ComponentValue innerColor) && TryColorPart(innerColor, out color);
+            if (!imageColor && !TryColorPart(s, out color))
+            {
+                if (!TryImage(s, out ImageSpec parsed) || parsed.Kind == ImageSourceKind.None)
+                {
+                    return false;
+                }
+
+                img = parsed;
+            }
+
+            if (percent < 0)
+            {
+                omitted++;
+            }
+            else
+            {
+                sum += percent;
+            }
+
+            items.Add(new CrossFadeItem(img, color, percent));
+        }
+
+        double share = omitted > 0 ? Math.Max(0, 100 - sum) / omitted : 0;
+        var flat = new List<CrossFadeItem>(items.Count);
+        foreach (CrossFadeItem it in items)
+        {
+            double pct = it.Percent >= 0 ? it.Percent : share;
+            if (it.Image is { Kind: ImageSourceKind.CrossFade, FadeItems: { } inner })
+            {
+                foreach (CrossFadeItem n in inner)
+                {
+                    flat.Add(n with { Percent = n.Percent * pct / 100 });
+                }
+            }
+            else
+            {
+                flat.Add(it with { Percent = pct });
+            }
+
+            if (flat.Count > MaxCrossFadeItems * 4)
+            {
+                return false;
+            }
+        }
+
+        image = ImageSpec.FromCrossFade(flat.ToArray());
         return true;
     }
 
