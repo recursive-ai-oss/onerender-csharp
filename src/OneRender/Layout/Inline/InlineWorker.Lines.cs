@@ -651,7 +651,8 @@ internal sealed partial class InlineWorker
         while (t >= 0)
         {
             ref Piece p = ref _pc[t];
-            if (p.Kind is PK.Close or PK.Abs)
+            // A forced break ends the line, so the spaces before it are trailing too (CSS Text 3 §4.1.3: spaces at the end of a line are removed).
+            if (p.Kind is PK.Close or PK.Abs or PK.Br)
             {
                 t--;
                 continue;
