@@ -397,6 +397,7 @@ public sealed partial class HtmlFrontEnd
 
             ReadOnlySpan<char> src = contentImage.Kind != ImageSourceKind.None ? (contentImage.Kind == ImageSourceKind.Url ? contentImage.Url.AsSpan() : default) : SourceAttribute(element, replaced);
             _tree.SetDefaultNaturalSize(idx, replaced, src);
+            UseStoredOrientationSize(idx, replaced, src);
             _tree.SetReplacedSource(idx, src);
             ApplySizeAttributes(element, idx, replaced);
             return idx;
@@ -744,6 +745,16 @@ public sealed partial class HtmlFrontEnd
 
     // CSS Generated Content 3 section 2: the image of a pseudo-element's content is an anonymous inline replaced box inside it. An image with no
     // size of its own (a gradient) takes the size of the pseudo-element's content box (CSS Images 3 section 5.3, default object size).
+    // CSS Images 3 section 5.2: under image-orientation: none the image is drawn as stored, so its natural size is the stored one too.
+    private void UseStoredOrientationSize(int idx, ReplacedKind kind, ReadOnlySpan<char> src)
+    {
+        if (kind == ReplacedKind.Image && !src.IsEmpty && Images is not null && _tree.Styles[_tree.StyleOf(idx)].ImageOrientationNone
+            && Images.TryGetImage(src.ToString(), true, out Painting.ImageInfo info) && info.Width > 0 && info.Height > 0)
+        {
+            _tree.SetNatural(idx, info.Width, info.Height);
+        }
+    }
+
     private void AddContentImage(int boxIdx, ImageSpec image)
     {
         // A url the host cannot size is a missing image: it generates nothing (CSS Generated Content 3 section 2, CSS Images 3 section 4).
@@ -771,6 +782,7 @@ public sealed partial class HtmlFrontEnd
         _tree.SetElementInfo(child, "img", ReplacedKind.Image);
         ReadOnlySpan<char> src = image.Kind == ImageSourceKind.Url ? image.Url.AsSpan() : default;
         _ = _tree.SetDefaultNaturalSize(child, ReplacedKind.Image, src);
+        UseStoredOrientationSize(child, ReplacedKind.Image, src);
         _tree.SetReplacedSource(child, src);
     }
 
