@@ -60,6 +60,17 @@ public sealed partial class BlockLayoutEngine
         _anCbW = cbw;
         _anCbH = cbh;
 
+        // Anchor Positioning 1 §2.4: a box with a default anchor element uses the scrollable containing block in place of a scroll
+        // container's padding box, so the whole scrollable overflow area is there to position in.
+        if (_anCbFrag >= 0 && !_anIsFixed && ResolveDefaultAnchor() >= 0)
+        {
+            ScrollableContainingBlock(_anCbFrag, cbRtl, ref cbx, ref cby, ref cbw, ref cbh);
+            _anCbX = cbx;
+            _anCbY = cby;
+            _anCbW = cbw;
+            _anCbH = cbh;
+        }
+
         bool needsDefault = an.Area.IsSet || an.JustifyAnchorCenter || an.AlignAnchorCenter;
         bool haveDefault = needsDefault && ResolveDefaultAnchor() >= 0;
         if (needsDefault && !haveDefault)
@@ -502,6 +513,109 @@ public sealed partial class BlockLayoutEngine
         _frag.DropPlansFrom(mark.Count);
         _absCount = absMark;
         return fit;
+    }
+
+    private int[] _scbStack = new int[64];
+    private double[] _scbDx = new double[64];
+    private double[] _scbDy = new double[64];
+    private const int MaxScbFragments = 100_000;
+
+    // The padding box of a scroll container grown to hold the in-flow content it overflows and the padding at the end of it (Overflow 3 §2.2),
+    // in the container's frame. Relative offsets are taken back out: the area is the one the layout made, not where a box was moved to
+    // afterwards. Boxes that are out of flow, and what a nested scroll container or clip holds, do not count.
+    private void ScrollableContainingBlock(int cb, bool rtl, ref double cbx, ref double cby, ref double cbw, ref double cbh)
+    {
+        ref readonly ComputedValues cv = ref _boxes.Make(_out.BoxOf(cb)).Values;
+        if (cv.OverflowX is OverflowKind.Visible or OverflowKind.Clip && cv.OverflowY is OverflowKind.Visible or OverflowKind.Clip)
+        {
+            return;
+        }
+
+        double x0 = cbx, y0 = cby, x1 = cbx + cbw, y1 = cby + cbh;
+        double minX = double.PositiveInfinity, minY = double.PositiveInfinity, maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+        int top = 0, visited = 0;
+        _scbStack[top] = cb;
+        _scbDx[top] = 0;
+        _scbDy[top] = 0;
+        top++;
+        while (top > 0 && visited < MaxScbFragments)
+        {
+            top--;
+            int f = _scbStack[top];
+            double dx = _scbDx[top], dy = _scbDy[top];
+            for (int c = _out.FirstChildOf(f); c >= 0 && visited < MaxScbFragments; c = _out.NextSiblingOf(c))
+            {
+                visited++;
+                int bi = _out.BoxOf(c);
+                ref readonly ComputedValues v = ref bi >= 0 ? ref _boxes.Make(bi).Values : ref cv;
+                if (bi >= 0 && v.Position is PositionKind.Absolute or PositionKind.Fixed)
+                {
+                    continue;
+                }
+
+                double cdx = dx, cdy = dy;
+                if (bi >= 0 && v.Position == PositionKind.Relative)
+                {
+                    Rect pb = _out.BorderBoxOf(f);
+                    RelativeOffset(in v, pb.Width, pb.Height, rtl, out double rx, out double ry);
+                    cdx += rx;
+                    cdy += ry;
+                }
+
+                Rect b = _out.BorderBoxOf(c);
+                double l = _ox[c] - cdx, t = _oy[c] - cdy;
+                minX = Math.Min(minX, l);
+                minY = Math.Min(minY, t);
+                maxX = Math.Max(maxX, l + b.Width);
+                maxY = Math.Max(maxY, t + b.Height);
+                bool clips = bi >= 0 && (v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible);
+                if (!clips && _out.FirstChildOf(c) >= 0)
+                {
+                    if (top == _scbStack.Length)
+                    {
+                        Array.Resize(ref _scbStack, top * 2);
+                        Array.Resize(ref _scbDx, top * 2);
+                        Array.Resize(ref _scbDy, top * 2);
+                    }
+
+                    _scbStack[top] = c;
+                    _scbDx[top] = cdx;
+                    _scbDy[top] = cdy;
+                    top++;
+                }
+            }
+        }
+
+        if (minX > maxX)
+        {
+            return;
+        }
+
+        Insets pad = _out.PaddingOf(cb);
+        if (maxX + pad.Right > x1)
+        {
+            x1 = maxX + pad.Right;
+        }
+
+        if (maxY + pad.Bottom > y1)
+        {
+            y1 = maxY + pad.Bottom;
+        }
+
+        if (minX < x0)
+        {
+            x0 = minX - pad.Left;
+        }
+
+        if (minY < y0)
+        {
+            y0 = minY - pad.Top;
+        }
+
+        cbx = x0;
+        cby = y0;
+        cbw = x1 - x0;
+        cbh = y1 - y0;
     }
 
     private static readonly string[] TryPropertyNames =
