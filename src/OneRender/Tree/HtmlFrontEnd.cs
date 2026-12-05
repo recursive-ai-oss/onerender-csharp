@@ -592,9 +592,12 @@ public sealed partial class HtmlFrontEnd
             return true;
         }
 
-        // The marker box is the user agent's: the list item lays it out as inline text before its content whatever display the author gave
-        // (CSS Pseudo 4 section 4.1 lists the properties ::marker accepts, and display is not one of them).
-        mv.Display = DisplayType.Inline;
+        // The marker box is laid out in the item's first line: inline by default, and an author display other than none makes it an atomic
+        // inline of that kind (block becomes inline-block, grid inline-grid, CSS Lists 3 section 3.1).
+        if (marker is null || !marker.IsDeclared("display") || mv.Display.IsNone || mv.Display.IsContents)
+        {
+            mv.Display = DisplayType.Inline;
+        }
 
         // UA style of ::marker: spaces are kept, and the text does not change case unless the author says so.
         mv.WhiteSpaceCollapse = marker is not null && (marker.IsDeclared("white-space") || marker.IsDeclared("white-space-collapse")) ? mv.WhiteSpaceCollapse : WhiteSpaceCollapseKind.Preserve;

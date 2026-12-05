@@ -320,6 +320,14 @@ internal sealed partial class InlineWorker
     {
         for (int i = 0; i < _elN; i++)
         {
+            if (_el[i].Kind == EK.Atomic && _el[i].OutMarker)
+            {
+                // An atomic marker (display: grid and the like) is drawn against the start edge and leaves the line as it found it.
+                _el[i].Dx = -_el[i].W - IndentFor(in _container.Values, true, true, Edge(_container.Values.TextIndent, _layout ? _availW : 0));
+                _el[i].W = 0;
+                continue;
+            }
+
             if (_el[i].Kind != EK.Open || !_el[i].OutMarker)
             {
                 continue;
@@ -549,6 +557,17 @@ internal sealed partial class InlineWorker
 
     private void PrepareAtomic(ref Elem e)
     {
+        if (_boxes.Make(e.Box).Kind == BoxKind.Marker)
+        {
+            // The bullet and the gap after it, sized from the font like the outside marker's box (see the painter).
+            ref readonly ComputedValues mv = ref V(e.Box);
+            e.W = e.W2 = Math.Max(1.0, Math.Round(mv.FontSize * 0.3125)) + (mv.FontSize * 0.5);
+            e.H = 0;
+            e.Base = 0;
+            e.Frag = -1;
+            return;
+        }
+
         if (!_layout)
         {
             if (_host is null)
