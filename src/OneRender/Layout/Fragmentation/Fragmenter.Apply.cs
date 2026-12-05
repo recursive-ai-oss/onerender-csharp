@@ -287,7 +287,7 @@ internal sealed partial class Fragmenter
             return;
         }
 
-        if (_kind == FragmentationKind.Column && row == plan.RowCount - 1 && !plan.Balanced && !plan.Wrap)
+        if (_kind == FragmentationKind.Column && row == plan.RowCount - 1 && !plan.Balanced && (!plan.Wrap || plan.Nested))
         {
             AddOverflowColumns(root, plan, rec);
         }
@@ -326,7 +326,7 @@ internal sealed partial class Fragmenter
     }
 
     private static double NestedColumnHeight(in PlanRecord plan, int subRow) =>
-        subRow == plan.SubRows - 1 ? plan.LastH : subRow == 0 ? plan.FirstH : plan.RestH;
+        subRow == plan.ContentRows - 1 ? plan.LastH : subRow == 0 ? plan.FirstH : plan.RestH;
 
     // The block size of fragmentainer k of the row being applied.
     private double ColumnHeightOf(int k) => _rNest ? NestedColumnHeight(in _rPlan, k / _rPlan.PerRow) : _rH;
@@ -343,7 +343,7 @@ internal sealed partial class Fragmenter
         }
 
         int last = _rFk + _rCount - 1;
-        double limit = _pYs[last] + h - _pT[last];
+        double limit = _pYs[last] + (plan.Nested ? NestedColumnHeight(in plan, (_rCount - 1) / plan.PerRow) : h) - _pT[last];
         if (_oofEnd <= limit + Eps)
         {
             return;

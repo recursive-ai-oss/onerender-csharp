@@ -107,7 +107,7 @@ internal sealed partial class Fragmenter
             double cut = limit - f.CloneBottom;
             // Monolithic content that is too tall for the last column overflows it instead of making another one; on pages, and in
             // earlier columns, it is cut where the fragmentainer ends. Content that fits a fragmentainer is moved, never cut.
-            if (f.Mono && (_kind == FragmentationKind.Column && k + 1 >= _maxCols || f.Bottom - f.Top <= Math.Max(h, _monoH) + Eps))
+            if (f.Mono && (_kind == FragmentationKind.Column && (k + 1 >= _maxCols || (_nestMode && !f.Avoidable)) || f.Bottom - f.Top <= Math.Max(h, _monoH) + Eps))
             {
                 continue;
             }
@@ -231,7 +231,7 @@ internal sealed partial class Fragmenter
                     fy = limit;
                 }
 
-                if (cut < 0 && !filler && _emptyOk && k + 1 < sizes.Length && sizes[sizes.Length - 1] > h + Eps)
+                if (cut < 0 && !filler && _emptyOk && LaterSizeAbove(sizes, k, h))
                 {
                     // Fragmentation 3 section 4.4 in a nested container: nothing fits this column and the later rows are taller, so the
                     // column stays empty and the content starts the next row, in the next outer column.
@@ -338,6 +338,19 @@ internal sealed partial class Fragmenter
                 }
             }
         }
+    }
+
+    private bool LaterSizeAbove(ReadOnlySpan<double> sizes, int k, double h)
+    {
+        for (int i = k + 1; i < sizes.Length - _nestTail; i++)
+        {
+            if (sizes[i] > h + Eps)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Slices with one block size for every fragmentainer.</summary>

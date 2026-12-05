@@ -116,12 +116,20 @@ internal struct PlanRecord
     /// <summary>The columns were planned as rows that follow the outer container's columns (see <see cref="PlanInput.Nested"/>); the row heights below apply.</summary>
     public bool Nested;
 
+    /// <summary>The container starts the next outer column: a forced break precedes it, so its first row is as tall as the outer columns.</summary>
+    public bool PushBefore;
+
     /// <summary>Room the container leaves empty at its top because its columns start in the next outer column.</summary>
     public double Lead;
 
     public double FirstH;
     public double RestH;
+
+    /// <summary>The block size of the columns in the last row that holds content.</summary>
     public double LastH;
+
+    /// <summary>The rows of columns that hold content, and all the rows the container's height makes (more when the height is definite).</summary>
+    public int ContentRows;
     public int SubRows;
 }
 

@@ -128,18 +128,19 @@ public sealed partial class BlockLayoutEngine
             Wrap = wrap,
             RowGap = rowGap,
         };
-        if (double.IsNaN(t.SpecH) && double.IsNaN(colHeight) && NestedContext(ti, out double firstH, out double outerH))
+        if (double.IsNaN(colHeight) && NestedContext(ti, out double firstH, out double outerH))
         {
             input.Nested = true;
             input.NestFirstH = firstH;
             input.NestH = outerH;
             input.NestMinH = t.MinH;
+            input.NestSpecH = t.SpecH;
             input.NestAvoidBefore = v.BreakBefore is BreakKind.Avoid or BreakKind.AvoidColumn;
         }
 
         double outH = _frag.Plan(_out, in input, _token);
         PlanRecord plan = _frag.PlanAt(_frag.PlanCount - 1);
-        double contentH = !double.IsNaN(t.SpecH) ? t.SpecH : Math.Max(t.MinH, Math.Min(t.MaxH, outH));
+        double contentH = !double.IsNaN(t.SpecH) ? (plan.Nested ? outH : t.SpecH) : Math.Max(t.MinH, Math.Min(t.MaxH, outH));
 
         // The strip is as tall as all the columns together; the container's overflow is its columns, which can stick out sideways.
         t.OvT = 0;
@@ -157,6 +158,44 @@ public sealed partial class BlockLayoutEngine
         }
 
         return contentH;
+    }
+
+    // Absolutely positioned boxes are placed after the columns are planned and may reach columns the flow does not, so a container with
+    // one keeps the columns it has on its own rather than following the outer container's.
+    private static bool HasPositionedDescendant(Box root)
+    {
+        Box b = root.FirstChild;
+        int steps = 0;
+        while (!b.IsNull && ++steps <= 20_000)
+        {
+            if ((b.Flags & BoxTraits.OutOfFlow) != 0 && b.Values.Floating == FloatKind.None)
+            {
+                return true;
+            }
+
+            Box next = b.FirstChild;
+            while (next.IsNull)
+            {
+                if (b.Index == root.Index)
+                {
+                    return false;
+                }
+
+                next = b.NextSibling;
+                if (next.IsNull)
+                {
+                    b = b.Parent;
+                    if (b.IsNull || b.Index == root.Index)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            b = next;
+        }
+
+        return !b.IsNull;
     }
 
     /// <summary>
