@@ -146,4 +146,20 @@ public class BrowserMatchingLayoutTests
         Assert.True(p.ElementFromPoint(-0.5, -0.5).IsNull);
         Assert.Equal("a", Ix.IdOf(p.ElementFromPoint(0, 0)));
     }
+
+    [Fact]
+    public void AnInlineSplitByABlockHasABoxAsWideAsItsContainer()
+    {
+        // CSS2 §9.2.1.1: the pieces of the inline sit in anonymous blocks; the element's box spans them (measured: 200 wide in a 200px block).
+        InteractivePage p = Page("", "<div style='width:200px'><span>before<div style='width:50px;height:10px'></div>after</span></div>");
+        ElementBox span = Box(p, "0/1/0/0");
+        Assert.Equal(200, span.Width, 1);
+    }
+
+    [Fact]
+    public void AnInlineThatIsNotSplitKeepsItsOwnWidth()
+    {
+        InteractivePage p = Page("", "<div style='width:200px'><span>word</span></div>");
+        Assert.True(Box(p, "0/1/0/0").Width < 100);
+    }
 }
