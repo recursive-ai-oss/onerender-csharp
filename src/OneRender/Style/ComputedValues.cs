@@ -374,6 +374,51 @@ public partial struct ComputedValues
     /// <summary><c>scrollbar-gutter</c> (CSS Overflow 4 §3); not inherited.</summary>
     public ScrollbarGutterKind ScrollbarGutter { get; internal set; }
 
+    /// <summary><c>content-visibility</c> (CSS Containment 2); not inherited. Only <c>Element.checkVisibility()</c> reads it; the engine does not skip hidden content.</summary>
+    public ContentVisibilityKind ContentVisibility { get; internal set; }
+
+    /// <summary><c>scroll-behavior</c>; not inherited.</summary>
+    public ScrollBehaviorKind ScrollBehavior { get; internal set; }
+
+    /// <summary>The axis of <c>scroll-snap-type</c>; <see cref="ScrollSnapAxis.None"/> for <c>none</c>.</summary>
+    public ScrollSnapAxis ScrollSnapType { get; internal set; }
+
+    /// <summary>The strictness of <c>scroll-snap-type</c>; <see cref="ScrollSnapStrictness.Proximity"/> when not written.</summary>
+    public ScrollSnapStrictness ScrollSnapStrictness { get; internal set; }
+
+    /// <summary>The block-axis value of <c>scroll-snap-align</c>.</summary>
+    public ScrollSnapAlignKind ScrollSnapAlignBlock { get; internal set; }
+
+    /// <summary>The inline-axis value of <c>scroll-snap-align</c>; equal to the block value when one value was written.</summary>
+    public ScrollSnapAlignKind ScrollSnapAlignInline { get; internal set; }
+
+    /// <summary><c>scroll-snap-stop</c>.</summary>
+    public ScrollSnapStopKind ScrollSnapStop { get; internal set; }
+
+    /// <summary><c>scroll-margin-top</c> in px.</summary>
+    public double ScrollMarginTop { get; internal set; }
+
+    /// <summary><c>scroll-margin-right</c> in px.</summary>
+    public double ScrollMarginRight { get; internal set; }
+
+    /// <summary><c>scroll-margin-bottom</c> in px.</summary>
+    public double ScrollMarginBottom { get; internal set; }
+
+    /// <summary><c>scroll-margin-left</c> in px.</summary>
+    public double ScrollMarginLeft { get; internal set; }
+
+    /// <summary><c>scroll-padding-top</c>: <c>auto</c> or a length or percentage of the scrollport.</summary>
+    public Length ScrollPaddingTop { get; internal set; }
+
+    /// <summary><c>scroll-padding-right</c>.</summary>
+    public Length ScrollPaddingRight { get; internal set; }
+
+    /// <summary><c>scroll-padding-bottom</c>.</summary>
+    public Length ScrollPaddingBottom { get; internal set; }
+
+    /// <summary><c>scroll-padding-left</c>.</summary>
+    public Length ScrollPaddingLeft { get; internal set; }
+
     /// <summary>True when the first <c>cursor</c> image gave a hotspot (<see cref="CursorHotspotX"/>, <see cref="CursorHotspotY"/>).</summary>
     public bool CursorHasHotspot { get; internal set; }
 

@@ -101,6 +101,8 @@ public sealed partial class InteractivePage
         }
 
         InputOutcome outcome = FlushStates(cancellationToken);
+        // A relayout a cancellation cut short is finished by the next call, which reports the change from the viewport before the first attempt.
+        _viewportBefore ??= Viewport;
         _viewportPending = true;
         _motionNow = Math.Max(_motionNow, _lastTime);
 
@@ -166,10 +168,18 @@ public sealed partial class InteractivePage
             outcome |= SetFocus(default, FocusReason.Script, false);
         }
 
+        ViewportInfo viewportBefore = _viewportBefore!.Value;
+        _viewportBefore = null;
+        if (viewportBefore != Viewport)
+        {
+            RaiseViewportChanged(in viewportBefore);
+        }
+
         return outcome | FlushStates(cancellationToken);
     }
 
     private bool _viewportPending;
+    private ViewportInfo? _viewportBefore;
 
     // CSSOM View: a scroll position outside the new scrolling area moves to the nearest position inside it, and that is a scroll.
     private InputOutcome ClampScrollPositions()
@@ -183,6 +193,7 @@ public sealed partial class InteractivePage
         if (viewport)
         {
             FireScroll(_page.Document.Root);
+            FireScrollEnd(_page.Document.Root);
         }
 
         for (int i = 0; i < moved; i++)
@@ -190,7 +201,9 @@ public sealed partial class InteractivePage
             int source = _page.Styled.SourceIndexOf(_movedScroll[i]);
             if (source >= 0)
             {
-                FireScroll(_page.Document.GetNode(source));
+                Node movedNode = _page.Document.GetNode(source);
+                FireScroll(movedNode);
+                FireScrollEnd(movedNode);
             }
         }
 

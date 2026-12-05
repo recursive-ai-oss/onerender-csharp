@@ -172,6 +172,9 @@ public sealed class LivePage
     /// <summary>The viewport height in CSS px.</summary>
     public double ViewportHeight => _updater.Height;
 
+    /// <summary>Device pixels per CSS px, from <see cref="LivePageOptions.DevicePixelRatio"/>.</summary>
+    public double DevicePixelRatio => _options.DevicePixelRatio;
+
     /// <summary>True when edits are waiting for <see cref="FlushLayout"/> (or <see cref="Flush"/>).</summary>
     public bool NeedsFlush => _updater.NeedsFlush;
 
