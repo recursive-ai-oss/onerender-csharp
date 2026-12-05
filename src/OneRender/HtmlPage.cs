@@ -184,7 +184,7 @@ public sealed partial class HtmlPage
     // The documents shown in this page's iframe, object and embed elements.
     private NestedFrames? _nested;
 
-    internal NestedFrames NestedFrames => _nested ??= new NestedFrames(this, Options.FrameDepth);
+    internal NestedFrames NestedFrames => _nested ??= new NestedFrames(() => Options, () => Document, Options.FrameDepth);
 
     /// <summary>The options the page was created with; for a page owned by an <see cref="Interaction.InteractivePage"/>, the viewport size and device pixel ratio follow its resizes.</summary>
     public HtmlPageOptions Options { get; internal set; }
@@ -286,6 +286,12 @@ public sealed partial class HtmlPage
                 sheets.Add(Stylesheet.Parse(registered, null, null, cancellationToken));
             }
 
+            if (MetaColorScheme(document) is { } scheme)
+            {
+                // HTML Standard section 4.2.5 (meta name=color-scheme): the document's supported color schemes, applied to the root below author rules.
+                sheets.Add(Stylesheet.Parse(":root { color-scheme: " + scheme + " }", null, null, cancellationToken));
+            }
+
             return new StyleSourceOptions
             {
                 IncludeUserAgentSheet = options.UserAgentStyles,
@@ -310,6 +316,53 @@ public sealed partial class HtmlPage
         }
 
         return styles;
+    }
+
+    // The value of the first <meta name="color-scheme"> in the head when it is a list of the keywords normal, light, dark and only; null otherwise.
+    private static string? MetaColorScheme(Document document)
+    {
+        Node root = document.DocumentElement;
+        if (root.IsNull)
+        {
+            return null;
+        }
+
+        for (Node head = root.FirstChild; !head.IsNull; head = head.NextSibling)
+        {
+            if (!head.IsElement || !head.LocalName.Equals("head", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            int seen = 0;
+            for (Node m = head.FirstChild; !m.IsNull && seen < 4096; m = m.NextSibling, seen++)
+            {
+                if (!m.IsElement || !m.LocalName.Equals("meta", StringComparison.Ordinal)
+                    || !string.Equals(m.GetAttribute("name")?.Trim(), "color-scheme", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string? content = m.GetAttribute("content");
+                if (content is null || content.Length > 64)
+                {
+                    return null;
+                }
+
+                foreach (string token in content.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                {
+                    if (!(token.Equals("normal", StringComparison.OrdinalIgnoreCase) || token.Equals("light", StringComparison.OrdinalIgnoreCase)
+                        || token.Equals("dark", StringComparison.OrdinalIgnoreCase) || token.Equals("only", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return null;
+                    }
+                }
+
+                return content.Trim().Length == 0 ? null : content.Trim();
+            }
+        }
+
+        return null;
     }
 
     // Builds the trees of a cascaded document; the references carry targets between the passes of a paged document.
