@@ -25,6 +25,12 @@ public sealed class RasterOptions
     /// <summary>Resolves image handles. Null means every image item is skipped.</summary>
     public IImageResolver? Images { get; set; }
 
+    /// <summary>
+    /// Font files (TrueType, OpenType, collections, WOFF or WOFF2) that the text of inline SVG may use, matched by family name, weight and
+    /// slant, in addition to the default fonts of the fonts package. Null adds none. The engine never reads fonts from the machine.
+    /// </summary>
+    public IReadOnlyList<ReadOnlyMemory<byte>>? SvgFontFiles { get; set; }
+
     /// <summary>Receives a diagnostic for content the rasterizer could not draw (an inline SVG that failed to render or is too large). Null drops them.</summary>
     public DiagnosticBag? Diagnostics { get; set; }
 }

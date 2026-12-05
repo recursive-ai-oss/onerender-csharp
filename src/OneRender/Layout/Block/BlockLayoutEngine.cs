@@ -238,6 +238,8 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         _pos = _neg = 0;
         _bsp = 0;
         _floatCount = 0;
+        _shapeCount = 0;
+        _shapeRows = 0;
         _liveCount = 0;
         _defCount = 0;
         bool reuseRun = input.Reuse && !boxes.Root.IsNull;
@@ -355,9 +357,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
             Box = -1,
             Frag = parent.IsNull ? -1 : parent.Index,
             NextChild = -1,
-            // Writing Modes 4 section 8.1: the initial containing block takes the root element's direction, which decides which margin of an
-            // over-wide root is the negative one (CSS2 section 10.3.3).
-            Flags = parent.IsNull && box.Index == _boxes.Root.Index && box.Values.Direction == DirectionKind.Rtl && box.Values.WritingMode == WritingModeKind.HorizontalTb ? FrameFlags.Bfc | FrameFlags.Rtl : FrameFlags.Bfc,
+            // The initial containing block takes the root's direction (CSS Writing Modes 4 §8.1), so an over-wide root overflows to the left of an
+            // rtl viewport.
+            Flags = parent.IsNull && box.Index == 0 && box.Values.Direction == DirectionKind.Rtl && box.Values.OwnFrame == FlowFrame.HorizontalTb ? FrameFlags.Bfc | FrameFlags.Rtl : FrameFlags.Bfc,
             ContentWidth = containingWidth,
             SpecH = containingHeight,
             MinH = 0,

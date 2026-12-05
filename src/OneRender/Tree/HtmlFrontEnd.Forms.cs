@@ -545,7 +545,7 @@ public sealed partial class HtmlFrontEnd
 
                 // Probe: a row is the larger of the line and 1.2em, plus the 1 px under each option's text; an empty list's rows have no extra.
                 double row = Math.Max(FormMetrics.LineSpacing(fonts, in v, withGap: true), Math.Floor(1.2 * v.FontSize * 64) / 64);
-                SetContentHeight(ref v, rows * (row + (element.FirstChild.IsNull ? 0 : 1)), borderBox, stretchable: true);
+                SetContentHeight(ref v, rows * (row + (FirstOption(element).IsNull || v.HasSizeContainment ? 0 : 1)), borderBox, stretchable: true);
                 break;
             }
         }
@@ -890,7 +890,9 @@ public sealed partial class HtmlFrontEnd
     private static void AdjustMenulist(Node select, ref ComputedValues v, Layout.IFontProvider? fonts, bool borderBox, bool native)
     {
         double widest = 0;
-        if (fonts is not null)
+        // CSS Containment 2 §3.1: with size containment the options give no size, so the select is as wide as an empty one.
+        bool sizeContained = v.HasSizeContainment;
+        if (fonts is not null && !sizeContained)
         {
             for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o))
             {

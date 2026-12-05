@@ -13,6 +13,7 @@ public sealed partial class BlockLayoutEngine
         public int Frag; // the placeholder fragment, created in tree order so paint order sees the box where it sits in the document
         public int Cb; // containing block fragment, -1 for the initial containing block
         public bool Fixed;
+        public bool Resolved; // placed early because a later box anchors to something inside it
         public bool ParentRtl;
         public double StaticStart; // parent-relative border-box coordinates of the hypothetical box's margin edges
         public double StaticEnd;
@@ -74,6 +75,7 @@ public sealed partial class BlockLayoutEngine
         _icbW = input.AvailableWidth;
         _icbH = input.AvailableHeight;
         _quirks = boxes.Styled.SourceDocument?.Mode == RecursiveAI.OneHtml.QuirksMode.Quirks;
+        BeginAnchors(boxes.Count);
     }
 
     private Fragment NewFragment(int preCreated, in Frame parent, Box c, Rect borderBox)
@@ -379,6 +381,9 @@ public sealed partial class BlockLayoutEngine
                 _token.ThrowIfCancellationRequested();
             }
 
+            _pendFrom = 0;
+            _pendFirst = int.MinValue;
+            _pendIcb = true;
             ResolveOne(e);
         }
 
@@ -404,7 +409,15 @@ public sealed partial class BlockLayoutEngine
         {
             if (_abs[e].Cb >= firstFragment || (includeIcb && _abs[e].Cb == -1))
             {
+                int sf = _pendFrom, sx = _pendFirst;
+                bool si = _pendIcb;
+                _pendFrom = from;
+                _pendFirst = firstFragment;
+                _pendIcb = includeIcb;
                 ResolveOne(e);
+                _pendFrom = sf;
+                _pendFirst = sx;
+                _pendIcb = si;
                 _abs[e].Cb = int.MinValue;
                 any = true;
             }
@@ -460,11 +473,19 @@ public sealed partial class BlockLayoutEngine
         cbh = bottom - top;
     }
 
-    private void ResolveOne(int e)
+    private void ResolveCore(int e, in ComputedValues vIn, AnchorStyle? an, byte[] tactics)
     {
         AbsEntry a = _abs[e];
         Box c = _boxes.Make(a.Box);
-        ref readonly ComputedValues v = ref c.Values;
+        // An anchored box works on its own copy of the style: the anchor functions and the position area rewrite insets and alignment.
+        ComputedValues anchoredCopy = default;
+        if (an is not null)
+        {
+            anchoredCopy = vIn;
+            ResetFit();
+        }
+
+        ref readonly ComputedValues v = ref (an is not null ? ref anchoredCopy : ref vIn);
         double px = a.Parent < 0 ? 0 : _ox[a.Parent], py = a.Parent < 0 ? 0 : _oy[a.Parent];
 
         // The containing block is the padding box of the nearest positioned ancestor, or the initial containing block (CSS2 §10.1).
@@ -477,6 +498,8 @@ public sealed partial class BlockLayoutEngine
         }
 
         bool cbRtl = _boxes.Root.Values.Direction == DirectionKind.Rtl;
+        double gridPbX = 0, gridPbY = 0, gridPbW = 0, gridPbH = 0;
+        bool gridPb = false;
         if (a.Cb >= 0)
         {
             Rect cbb = _out.BorderBoxOf(a.Cb);
@@ -503,6 +526,8 @@ public sealed partial class BlockLayoutEngine
             if (a.HasGridArea)
             {
                 // Grid 2 §10.1: the containing block is the grid area; a missing line is the padding edge.
+                gridPb = true;
+                (gridPbX, gridPbY, gridPbW, gridPbH) = (cbx, cby, cbw, cbh);
                 double x0 = double.IsNaN(a.GridAreaL) ? 0 : a.GridAreaL, x1 = double.IsNaN(a.GridAreaR) ? cbw : a.GridAreaR;
                 double y0 = double.IsNaN(a.GridAreaT) ? 0 : a.GridAreaT, y1 = double.IsNaN(a.GridAreaB) ? cbh : a.GridAreaB;
                 cbx += x0;
@@ -538,6 +563,19 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        // CSS Anchor Positioning 1: the anchor functions, the position area and the alignment that goes with it are settled against the
+        // containing block before any size is read.
+        // The box a shifted alignment stays inside (Anchor Positioning 1 §4.1) is the containing block of the box, which for a grid child is the
+        // grid container's padding box rather than its grid area.
+        double cb0x = gridPb ? gridPbX : cbx, cb0y = gridPb ? gridPbY : cby, cb0w = gridPb ? gridPbW : cbw, cb0h = gridPb ? gridPbH : cbh;
+        bool anchored = an is not null && cbFrame == FlowFrame.HorizontalTb && v.Frame == FlowFrame.HorizontalTb;
+        if (anchored)
+        {
+            _anCbFrag = a.Cb;
+            _anIsFixed = a.Fixed;
+            AnchorBegin(a.Box, an!, tactics, ref anchoredCopy, ref cbx, ref cby, ref cbw, ref cbh, cbRtl);
+        }
+
         double pl = Pad(v.PaddingLeft, cbw), pr = Pad(v.PaddingRight, cbw), pt = Pad(v.PaddingTop, cbw), pb = Pad(v.PaddingBottom, cbw);
         double ph = pl + pr + v.BorderLeftWidth + v.BorderRightWidth;
         double pv = pt + pb + v.BorderTopWidth + v.BorderBottomWidth;
@@ -547,6 +585,11 @@ public sealed partial class BlockLayoutEngine
         double mbv = v.MarginBottom.IsAuto ? double.NaN : MarginPx(v.MarginBottom, cbw);
         double left = InsetPx(v.Left, cbw), right = InsetPx(v.Right, cbw);
         double top = InsetPx(v.Top, cbh), bottom = InsetPx(v.Bottom, cbh);
+        if (anchored)
+        {
+            AnchorAdjustInsets(ref left, ref right, ref top, ref bottom, ref mlv, ref mrv, ref mtv, ref mbv);
+        }
+
         bool island = c.Kind == BoxKind.Container && v.IsFlowRoot && IsFlowRootContext(c.Context);
         bool replaced = c.Kind == BoxKind.Replaced || island;
 
@@ -673,6 +716,12 @@ public sealed partial class BlockLayoutEngine
                     double room = cbw - left - right - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph;
                     sizeW = Math.Min(fitMax, Math.Max(fitMin, Math.Max(0, room)));
                 }
+                else if (anchored && _anShrinkX && !double.IsNaN(left) && !double.IsNaN(right))
+                {
+                    // Anchor Positioning 1 §4.1 and Position 3 §5.3: a box aligned toward the anchor does not stretch; its auto size is fit-content.
+                    sizeW = Math.Min(fitMax, Math.Max(fitMin, Math.Max(0, cbw - left - right - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph)));
+                    sizeW = Math.Min(Math.Max(sizeW, minW), maxW);
+                }
             }
         }
 
@@ -713,10 +762,11 @@ public sealed partial class BlockLayoutEngine
         double staticTop = a.StaticInArea ? 0 : py + a.StaticTop - cby;
         // A flow whose inline axis runs up the page starts at the bottom edge (see StaticBottom).
         double staticBottomDist = a.StaticInArea ? 0 : cby + cbh - (py + a.StaticTop);
-        double usedTop = 0, usedH = double.NaN, mt = 0;
+        double usedTop = 0, usedH = double.NaN, mt = 0, mb = 0;
         // CSS Sizing 3 §5.1: a min-content, max-content or fit-content height is the content height, never the room between the insets.
         bool heightKeyword = !replaced && v.Height.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent;
-        bool heightKnown = !double.IsNaN(sizeH) || (!double.IsNaN(top) && !double.IsNaN(bottom) && !heightKeyword);
+        bool shrinkH = anchored && _anShrinkY && double.IsNaN(sizeH) && !replaced;
+        bool heightKnown = !double.IsNaN(sizeH) || (!double.IsNaN(top) && !double.IsNaN(bottom) && !heightKeyword && !shrinkH);
         if (heightKnown)
         {
             SolveAbsoluteAxis(
@@ -724,7 +774,7 @@ public sealed partial class BlockLayoutEngine
                 staticTop, staticBottomDist,
                 staticFromStart: !a.StaticBottom, startWins: true, negativeCenter: true,
                 0, 0, minH, maxH,
-                out usedTop, out usedH, out mt, out _);
+                out usedTop, out usedH, out mt, out mb);
         }
 
         int before = _out.Count;
@@ -756,12 +806,23 @@ public sealed partial class BlockLayoutEngine
         if (!heightKnown)
         {
             double contentH = Math.Max(0, bb.Height - pv);
+            if (anchored)
+            {
+                // The box was laid out from its own style; a minimum or maximum height that came from anchor-size() applies here.
+                double clamped = Math.Min(Math.Max(contentH, minH), maxH);
+                if (clamped != contentH)
+                {
+                    contentH = clamped;
+                    bb = new Rect(bb.X, bb.Y, bb.Width, contentH + pv);
+                }
+            }
+
             SolveAbsoluteAxis(
-                cbh, top, bottom, heightKeyword ? contentH : double.NaN, mtv, mbv, pv,
+                cbh, top, bottom, heightKeyword || shrinkH ? contentH : double.NaN, mtv, mbv, pv,
                 staticTop, staticBottomDist,
                 staticFromStart: !a.StaticBottom, startWins: true, negativeCenter: true,
                 contentH, contentH, 0, double.PositiveInfinity,
-                out usedTop, out _, out mt, out _);
+                out usedTop, out _, out mt, out mb);
         }
 
         if (a.StaticAlign != 0 && !a.HasArea && !a.HasGridArea && double.IsNaN(left) && double.IsNaN(right))
@@ -834,6 +895,11 @@ public sealed partial class BlockLayoutEngine
                 double fracY = freeY < 0 && v.AlignSelfOverflow == AlignOverflowKind.Safe ? 0 : a.FracY;
                 y = ay + (freeY * fracY) + mt;
             }
+        }
+
+        if (anchored)
+        {
+            AnchorPlace(ref x, ref y, in bb, ml, mr, mt, mb, left, right, top, bottom, px, py, cb0x, cb0y, cb0w, cb0h, cbx, cby, cbw, cbh, cbRtl, v.JustifySelfOverflow, v.AlignSelfOverflow);
         }
 
         _out.SetBorderBox(frag, new Rect(x, y, bb.Width, bb.Height));
@@ -1115,6 +1181,10 @@ public sealed partial class BlockLayoutEngine
             double r = Math.Max(t.Right, ov.Right + dx), b = Math.Max(t.Bottom, ov.Bottom + dy);
             _out.SetScrollableOverflow(new Fragment(_out, target), new Rect(l, tp, r - l, b - tp));
             _dirty[target] = 1;
+            if (abs)
+            {
+                ObserveScrollbarsAfterAbsolutes(target);
+            }
         }
     }
 

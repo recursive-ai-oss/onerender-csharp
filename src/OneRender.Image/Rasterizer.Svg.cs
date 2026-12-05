@@ -33,11 +33,137 @@ internal sealed partial class Rasterizer
         MaxTextCharacters = 20_000,
     };
 
-    internal static readonly OneImage.LoadOptions SvgLoadOptions = new()
+    private static readonly Lock s_svgLock = new();
+    private static OneImage.LoadOptions? s_svgLoad;
+    private static int s_svgLoadVersion = -1;
+
+    /// <summary>
+    /// How inline SVG documents are loaded. Text in them is drawn with the packaged fonts and those of every opt-in fonts package
+    /// registered when the options were made (the generic families map to Liberation Sans, Serif and Mono); the machine's own fonts are never used,
+    /// so output does not depend on where it is made. The options are made again when a fonts package registers later.
+    /// </summary>
+    internal static OneImage.LoadOptions SvgLoadOptions
     {
-        Configuration = new OneImage.ImageConfiguration().Add(new SvgFormat(SvgBounds, null, new SvgFontOptions { UseSystemFonts = false })),
-        Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = 8192 },
-    };
+        get
+        {
+            lock (s_svgLock)
+            {
+                int version = OneRender.Fonts.OptionalFonts.Version;
+                if (s_svgLoad is null || s_svgLoadVersion != version)
+                {
+                    s_svgLoad = new OneImage.LoadOptions
+                    {
+                        Configuration = new OneImage.ImageConfiguration().Add(new SvgFormat(SvgBounds, null, MakeSvgFonts())),
+                        Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = 8192 },
+                    };
+                    s_svgLoadVersion = version;
+                }
+
+                return s_svgLoad;
+            }
+        }
+    }
+
+    private static SvgFontOptions MakeSvgFonts()
+    {
+        var fonts = new SvgFontOptions { UseSystemFonts = false };
+        foreach (OneRender.Fonts.FontFaceInfo info in OneRender.Fonts.DefaultFonts.Faces)
+        {
+            TryAddSvgFont(fonts, info.ReadAllBytes());
+        }
+
+        fonts.SetGenericFamily("sans-serif", "Liberation Sans");
+        fonts.SetGenericFamily("serif", "Liberation Serif");
+        fonts.SetGenericFamily("monospace", "Liberation Mono");
+        fonts.SetGenericFamily("cursive", "Liberation Serif");
+        fonts.SetGenericFamily("fantasy", "Liberation Serif");
+
+        // Opt-in packages supply characters the default fonts lack, so they come after the default faces; a collection file is read once.
+        foreach (OneRender.Fonts.OptionalFontPackage package in OneRender.Fonts.OptionalFonts.Packages)
+        {
+            string? lastFile = null;
+            foreach (OneRender.Fonts.FontFaceInfo info in package.Faces)
+            {
+                if (string.Equals(lastFile, info.FileName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                lastFile = info.FileName;
+                TryAddSvgFont(fonts, info.ReadAllBytes());
+            }
+        }
+
+        foreach (OneRender.Fonts.FontFaceInfo info in OneRender.Fonts.DefaultFonts.FallbackFaces)
+        {
+            TryAddSvgFont(fonts, info.ReadAllBytes());
+        }
+
+        return fonts;
+    }
+
+    // A face the SVG text engine cannot read is skipped: the other faces still draw.
+    private static void TryAddSvgFont(SvgFontOptions fonts, byte[] bytes)
+    {
+        try
+        {
+            fonts.AddFont(bytes);
+        }
+        catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException or NotSupportedException)
+        {
+        }
+    }
+
+    private static readonly Lazy<OneImage.LoadOptions> s_svgTextOptions = new(() => BuildSvgTextOptions(null), LazyThreadSafetyMode.ExecutionAndPublication);
+
+    private OneImage.LoadOptions? _svgTextOptions;
+
+    // Inline SVG text is drawn with the fonts package's default faces and the host's files; the document itself loads no fonts. The options
+    // (which parse every file) are built only for a document that has text, and the default set once for the process.
+    private OneImage.LoadOptions SvgOptionsFor(string markup)
+    {
+        if (!markup.Contains("<text", StringComparison.Ordinal))
+        {
+            return SvgLoadOptions;
+        }
+
+        if (_options.SvgFontFiles is not { Count: > 0 } files)
+        {
+            return s_svgTextOptions.Value;
+        }
+
+        return _svgTextOptions ??= BuildSvgTextOptions(files);
+    }
+
+    private static OneImage.LoadOptions BuildSvgTextOptions(IReadOnlyList<ReadOnlyMemory<byte>>? extra)
+    {
+        var fonts = new SvgFontOptions { UseSystemFonts = false };
+        if (extra is not null)
+        {
+            foreach (ReadOnlyMemory<byte> file in extra)
+            {
+                try
+                {
+                    fonts.AddFont(file);
+                }
+                catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException)
+                {
+                    // A file that is not a usable font is skipped; the text falls back to the default faces.
+                }
+            }
+        }
+
+        foreach (OneRender.Fonts.FontFaceInfo face in OneRender.Fonts.DefaultFonts.Faces)
+        {
+            fonts.AddFont(face.ReadAllBytes());
+        }
+
+        return new OneImage.LoadOptions
+        {
+            Configuration = new OneImage.ImageConfiguration().Add(new SvgFormat(SvgBounds, null, fonts)),
+            Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = 8192 },
+        };
+    }
 
     private void DrawSvg(in DisplayItem it)
     {
@@ -60,7 +186,7 @@ internal sealed partial class Rasterizer
         {
             string sized = SvgMarkup.WithSize(markup, dst.Width, dst.Height, it.SvgColor);
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
-            OneImage.Image image = OneImage.Image.Load(bytes, SvgLoadOptions).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
+            OneImage.Image image = OneImage.Image.Load(bytes, SvgOptionsFor(markup)).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
             Rgba32[] px = image.ToArray<Rgba32>();
             byte[] raw = new byte[px.Length * 4];
             for (int i = 0; i < px.Length; i++)

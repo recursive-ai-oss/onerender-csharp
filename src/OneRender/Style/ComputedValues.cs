@@ -408,6 +408,9 @@ public partial struct ComputedValues
     /// <summary><c>scroll-behavior</c>; not inherited.</summary>
     public ScrollBehaviorKind ScrollBehavior { get; internal set; }
 
+    /// <summary>The anchor-positioning properties of the style, or null when none is set (every property has its initial value).</summary>
+    internal AnchorStyle? AnchorData { get; set; }
+
     /// <summary>The axis of <c>scroll-snap-type</c>; <see cref="ScrollSnapAxis.None"/> for <c>none</c>.</summary>
     public ScrollSnapAxis ScrollSnapType { get; internal set; }
 
