@@ -70,4 +70,14 @@ public class ColorInputTests
         // The native look has rounded corners and a #767676 line; the plain box has neither.
         Assert.NotEqual((118, 118, 118), px(0, 13));
     }
+
+    [Fact]
+    public void AnAbsolutelyPositionedInputWithBothInsetsStretches()
+    {
+        // CSS Position 3 section 5.3: a semi-replaced element with an auto size and both insets fills them.
+        InteractivePage p = Ix.Page("<div style='position:relative;width:150px;height:100px'><input id=i type=color style='position:absolute;box-sizing:border-box;top:3px;right:3px;bottom:3px;left:3px;margin:0'></div>", 200, 150);
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "i"));
+        Assert.Equal(144, r.Width, 0.01);
+        Assert.Equal(94, r.Height, 0.01);
+    }
 }

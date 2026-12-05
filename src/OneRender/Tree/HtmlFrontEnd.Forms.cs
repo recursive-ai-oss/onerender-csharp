@@ -314,11 +314,13 @@ public sealed partial class HtmlFrontEnd
         if (v.Width.IsAuto)
         {
             v.Width = Length.FromPx(borderBox ? 50 : 50 - FormMetrics.Extra(in v, true));
+            v.WidthIsIntrinsic = true;
         }
 
         if (v.Height.IsAuto)
         {
             v.Height = Length.FromPx(borderBox ? 27 : 27 - FormMetrics.Extra(in v, false));
+            v.HeightIsIntrinsic = true;
         }
 
         v.Control = ControlKind.ButtonInput;
