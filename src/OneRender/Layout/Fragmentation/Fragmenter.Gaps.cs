@@ -110,7 +110,6 @@ internal sealed partial class Fragmenter
         RuleVisibilityKind vis = axis == 0 ? v.ColumnRuleVisibility : v.RowRuleVisibility;
         vis = vis == RuleVisibilityKind.Normal ? (axis == 0 ? RuleVisibilityKind.Between : RuleVisibilityKind.All) : vis;
         GapRuleSet other = axis == 0 ? v.RowRules : v.ColumnRules;
-        bool otherPaints = axis == 0 ? rowPaint : colPaint;
         double contentR = plan.ContentLeft + plan.ContentW;
 
         if (axis == 0)
@@ -132,9 +131,9 @@ internal sealed partial class Fragmenter
                         bool left = g < _mcCols[r], right = g + 1 < _mcCols[r];
                         double crossS = r > r0 ? _mcTop[r] - _mcBottom[r - 1] : 0;
                         double crossE = r < r1 ? _mcTop[r + 1] - _mcBottom[r] : 0;
-                        double ruleS = r > r0 && otherPaints ? other.ValueWidthOf(_mcOrd[r - 1], totalRowGaps) : 0;
-                        double ruleE = r < r1 && otherPaints ? other.ValueWidthOf(_mcOrd[r], totalRowGaps) : 0;
-                        s.Add(_mcTop[r], _mcBottom[r], r > r0 && otherPaints, r < r1 && otherPaints, crossS, crossE, ruleS, ruleE);
+                        double ruleS = r > r0 ? other.ValueWidthOf(_mcOrd[r - 1], totalRowGaps) : 0;
+                        double ruleE = r < r1 ? other.ValueWidthOf(_mcOrd[r], totalRowGaps) : 0;
+                        s.Add(_mcTop[r], _mcBottom[r], r > r0, r < r1, crossS, crossE, ruleS, ruleE);
                         s.Visible[s.N - 1] = vis switch
                         {
                             RuleVisibilityKind.All => true,
@@ -175,13 +174,13 @@ internal sealed partial class Fragmenter
 
                 double j0 = McGapLeft(in plan, g);
                 double colRule = other.ValueWidthOf(g, n - 1);
-                s.Add(at, j0, hadJ && otherPaints, otherPaints, prevW, gapW, colRule, colRule);
+                s.Add(at, j0, hadJ, true, prevW, gapW, colRule, colRule);
                 at = j0 + gapW;
                 prevW = gapW;
                 hadJ = true;
             }
 
-            s.Add(at, contentR, hadJ && otherPaints, false, prevW, 0, other.ValueWidthOf(0, n - 1), 0);
+            s.Add(at, contentR, hadJ, false, prevW, 0, other.ValueWidthOf(0, n - 1), 0);
             double cross = (_mcBottom[r] + _mcTop[r + 1]) / 2;
             s.Emit(tree, 1, _mcOrd[r], totalRowGaps, cross, brk, in ins, false, 0);
         }

@@ -129,7 +129,6 @@ public sealed partial class BlockLayoutEngine
 
         GapRuleSet mine = axis == 0 ? v.ColumnRules : v.RowRules;
         GapRuleSet other = axis == 0 ? v.RowRules : v.ColumnRules;
-        bool otherPaints = axis == 0 ? rowPaint : colPaint;
         RuleVisibilityKind crossVis = axis == 0 ? v.RowRuleVisibility : v.ColumnRuleVisibility;
         bool crossJoinsThrough = (axis == 0 ? v.RowRuleBreak : v.ColumnRuleBreak) == RuleBreakKind.None;
         RuleBreakKind brk = axis == 0 ? v.ColumnRuleBreak : v.RowRuleBreak;
@@ -148,8 +147,8 @@ public sealed partial class BlockLayoutEngine
                 double p0 = bx.Start[tt], p1 = bx.End[tt];
                 double crossS = tb > 0 ? p0 - bx.End[s.LiveB[tb - 1]] : 0;
                 double crossE = tb < lb - 1 ? bx.Start[s.LiveB[tb + 1]] - p1 : 0;
-                double ruleS = tb > 0 && otherPaints ? other.ValueWidthOf(CrossIndex(axis, rtl, tb - 1, crossGaps), crossGaps) : 0;
-                double ruleE = tb < lb - 1 && otherPaints ? other.ValueWidthOf(CrossIndex(axis, rtl, tb, crossGaps), crossGaps) : 0;
+                double ruleS = tb > 0 ? other.ValueWidthOf(CrossIndex(axis, rtl, tb - 1, crossGaps), crossGaps) : 0;
+                double ruleE = tb < lb - 1 ? other.ValueWidthOf(CrossIndex(axis, rtl, tb, crossGaps), crossGaps) : 0;
                 double along = axis == 0 ? offY : (rtl ? 0 : offX);
                 // An endpoint is a junction endpoint when a painted segment of the crossing gap touches it on either side (§3.3).
                 bool startJ = tb > 0 && (CrossSegmentPaints(occ, block, lb, g, tb - 1, crossVis, crossJoinsThrough) || CrossSegmentPaints(occ, block, lb, g + 1, tb - 1, crossVis, crossJoinsThrough));

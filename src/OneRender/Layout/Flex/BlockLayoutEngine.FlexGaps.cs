@@ -49,7 +49,6 @@ public sealed partial class BlockLayoutEngine
         bool within = axis == withinAxis;
         GapRuleSet mine = axis == 0 ? v.ColumnRules : v.RowRules;
         GapRuleSet other = axis == 0 ? v.RowRules : v.ColumnRules;
-        bool otherPaints = axis == 0 ? rowPaint : colPaint;
         RuleInsets ins = axis == 0 ? v.ColumnRuleInsets : v.RowRuleInsets;
         RuleBreakKind brk = (axis == 0 ? v.ColumnRuleBreak : v.RowRuleBreak) == RuleBreakKind.Intersection ? RuleBreakKind.Intersection : RuleBreakKind.None;
         int lines = fx.LineCount;
@@ -100,7 +99,7 @@ public sealed partial class BlockLayoutEngine
                     double physMid = fx.MainRev ? fx.MainSize - mid : mid;
                     s.Reset();
                     double along = axis == 0 ? offY : offX;
-                    s.Add(c0 + along, c1 + along, l > 0 && otherPaints, l < lines - 1 && otherPaints, crossS, crossE, ruleS, ruleE);
+                    s.Add(c0 + along, c1 + along, l > 0, l < lines - 1, crossS, crossE, ruleS, ruleE);
                     double cross = axis == 0 ? offX + physMid : offY + physMid;
                     _gaps.Emit(_out, axis, seq++, total, cross, brk, in ins, false, 0);
                 }
@@ -176,13 +175,13 @@ public sealed partial class BlockLayoutEngine
                 }
 
                 // The crossing gap's rule is the column rule value of the gap that abuts here; the first value is used for the width.
-                s.Add(at + along, j0 + along, hadJ && otherPaints, otherPaints, prevW, j1 - j0, ruleW, ruleW);
+                s.Add(at + along, j0 + along, hadJ, true, prevW, j1 - j0, ruleW, ruleW);
                 at = j1;
                 prevW = j1 - j0;
                 hadJ = true;
             }
 
-            s.Add(at + along, fx.MainSize + along, hadJ && otherPaints, false, prevW, 0, ruleW, 0);
+            s.Add(at + along, fx.MainSize + along, hadJ, false, prevW, 0, ruleW, 0);
             double cross = axis == 1 ? offY + physMid : offX + physMid;
             _gaps.Emit(_out, axis, l, lineGaps, cross, brk, in ins, false, 0);
         }
