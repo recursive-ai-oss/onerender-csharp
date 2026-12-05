@@ -168,7 +168,9 @@ public sealed partial class BlockLayoutEngine
         else if (!double.IsNaN(t.SpecH))
         {
             contentH = t.SpecH;
-            ContentKeywordClamp(in t, ref contentH, cursor + _pos + _neg);
+            // A grid container's content height is its tracks' total, not the height it was given.
+            bool gridTracks = !double.IsNaN(t.InflowEnd) && _boxes.Make(t.Box).Context == FormattingContext.Grid;
+            ContentKeywordClamp(in t, ref contentH, gridTracks ? t.InflowEnd - t.ContentTop : cursor + _pos + _neg);
             _pos = _neg = 0;
         }
         else
