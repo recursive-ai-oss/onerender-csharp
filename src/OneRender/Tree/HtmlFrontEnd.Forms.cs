@@ -671,6 +671,25 @@ public sealed partial class HtmlFrontEnd
             borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
         }
 
+        if (v.Appearance == AppearanceKind.Base && kind is ControlKind.Progress or ControlKind.Meter)
+        {
+            // CSS Forms 1 base appearance: the bar is a track holding a fill (see AddBaseBarParts); the progress element is as wide as its container and
+            // as high as its track, the meter keeps its own size.
+            v.AppearanceDisabled = true;
+            if (kind == ControlKind.Progress && !_current.IsNull && _current.GetStyle(element) is { } barSource)
+            {
+                if (!AppearanceDisabling.IsAuthorDeclared(barSource, "width") && !AppearanceDisabling.IsAuthorDeclared(barSource, "inline-size"))
+                {
+                    v.Width = Length.FromPercent(100);
+                }
+
+                if (!AppearanceDisabling.IsAuthorDeclared(barSource, "height") && !AppearanceDisabling.IsAuthorDeclared(barSource, "block-size"))
+                {
+                    v.Height = Length.Auto;
+                }
+            }
+        }
+
         bool native = v.Appearance != AppearanceKind.None && (!v.AppearanceDisabled || kind == ControlKind.SelectMenu);
         switch (kind)
         {
@@ -1414,6 +1433,16 @@ public sealed partial class HtmlFrontEnd
         if (kind == ControlKind.Range)
         {
             AddRangeParts(idx);
+            return;
+        }
+
+        if (kind is ControlKind.Progress or ControlKind.Meter)
+        {
+            if (_tree.Styles[_tree.StyleOf(idx)].Appearance == AppearanceKind.Base)
+            {
+                AddBaseBarParts(idx, kind);
+            }
+
             return;
         }
 

@@ -51,7 +51,8 @@ internal sealed partial class StyleComputer
             case PropertyId.OutlineWidth:
                 if (ParseLineWidth(v, out double ow))
                 {
-                    _r.OutlineWidth = ow;
+                    // CSS UI 4 section 4.1: like border widths, an outline width computes to whole pixels, at least one when it is above zero.
+                    _r.OutlineWidth = ow > 0 ? Math.Max(1, Math.Floor(ow)) : 0;
                     return true;
                 }
 

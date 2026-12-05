@@ -263,7 +263,7 @@ public sealed partial class Painter
         {
             PaintNativeParts(f, in v, in g);
         }
-        else if (v.Control is ControlKind.Progress or ControlKind.Meter && !v.NativeWidget && !sliced && !g.Content.IsEmpty)
+        else if (v.Control is ControlKind.Progress or ControlKind.Meter && !v.NativeWidget && v.Appearance != AppearanceKind.Base && !sliced && !g.Content.IsEmpty)
         {
             PaintFallbackBar(f, in v, g.Content);
         }
@@ -1717,7 +1717,7 @@ public sealed partial class Painter
             return; // CSS2 §17.3: columns take only border, background, width and visibility
         }
 
-        if (v.Visibility != VisibilityKind.Visible || !(v.OutlineWidth > 0) || (v.OutlineStyle == BorderStyleKind.None && !v.OutlineAuto))
+        if (v.Visibility != VisibilityKind.Visible || !v.HasOutline)
         {
             return;
         }
@@ -1741,8 +1741,9 @@ public sealed partial class Painter
             PaintColor ringColor = v.OutlineColor.IsCurrentColor ? (v.AccentColorAuto ? pal.FocusInner : AccentOf(in v, pal)) : color;
             // An inset auto outline lies wholly inside the border box (its outer 1 px ring included).
             double edge = v.OutlineOffsetInset ? -1 : grow + (bordered ? 0 : 1);
-            DrawOutlineRing(f, 1, edge, 2, ringColor, BorderStyle.Solid, radii, 2);
-            DrawOutlineRing(f, 2, edge + 1, 1, pal.FocusOuter, BorderStyle.Solid, radii, 2);
+            EnclosedExtent(f, out RectF? extent);
+            DrawOutlineRing(f, 1, edge, 2, ringColor, BorderStyle.Solid, radii, 2, null, extent);
+            DrawOutlineRing(f, 2, edge + 1, 1, pal.FocusOuter, BorderStyle.Solid, radii, 2, null, extent);
             return;
         }
 
@@ -1750,7 +1751,96 @@ public sealed partial class Painter
     }
 
     // outer: how far the ring's outer edge lies from the border box.
-    private void DrawOutlineRing(int f, int index, double outer, double width, PaintColor color, BorderStyle fallback, in CornerRadii radii, double minRadius, BorderStyle? style = null)
+    private int[] _outlineStack = new int[64];
+
+    // CSS UI 4 section 4.1 lets an auto outline follow the content: a block whose in-flow boxes overflow its border box (an inline-block wider
+    // than the block) gets a ring around the union. The union is in document coordinates; null when nothing sticks out. Boxes that clip their own
+    // overflow (scroll containers) count as themselves, and out-of-flow boxes are left out. At most 4096 fragments are visited.
+    private void EnclosedExtent(int f, out RectF? extent)
+    {
+        extent = null;
+        Rect own = _tree.BorderBoxOf(f);
+        double x0 = _absX[f], y0 = _absY[f], x1 = x0 + own.Width, y1 = y0 + own.Height;
+        bool grew = false;
+        int top = 0, visited = 0;
+        for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+        {
+            _outlineStack[top++] = c;
+            if (top == _outlineStack.Length)
+            {
+                Array.Resize(ref _outlineStack, top * 2);
+            }
+        }
+
+        while (top > 0 && visited++ < 4096)
+        {
+            int n = _outlineStack[--top];
+            FragmentKind kind = (FragmentKind)_tree.KindOf(n);
+            if (kind == FragmentKind.Box)
+            {
+                ref readonly ComputedValues nv = ref _boxes.Make(_tree.BoxOf(n)).Values;
+                if (nv.Position is PositionKind.Absolute or PositionKind.Fixed)
+                {
+                    continue;
+                }
+
+                Rect r = _tree.BorderBoxOf(n);
+                if (r.Width > 0 && r.Height > 0)
+                {
+                    double nx = _absX[n], ny = _absY[n];
+                    if (nx < x0 - 0.01 || ny < y0 - 0.01 || nx + r.Width > x1 + 0.01 || ny + r.Height > y1 + 0.01)
+                    {
+                        grew = true;
+                    }
+
+                    x0 = Math.Min(x0, nx);
+                    y0 = Math.Min(y0, ny);
+                    x1 = Math.Max(x1, nx + r.Width);
+                    y1 = Math.Max(y1, ny + r.Height);
+                }
+
+                if (nv.IsScrollContainer)
+                {
+                    continue;
+                }
+            }
+            else if (kind == FragmentKind.Text)
+            {
+                Rect tr = _tree.BorderBoxOf(n);
+                if (tr.Width > 0 && tr.Height > 0)
+                {
+                    double tx = _absX[n], ty = _absY[n];
+                    if (tx < x0 - 0.01 || ty < y0 - 0.01 || tx + tr.Width > x1 + 0.01 || ty + tr.Height > y1 + 0.01)
+                    {
+                        grew = true;
+                    }
+
+                    x0 = Math.Min(x0, tx);
+                    y0 = Math.Min(y0, ty);
+                    x1 = Math.Max(x1, tx + tr.Width);
+                    y1 = Math.Max(y1, ty + tr.Height);
+                }
+
+                continue;
+            }
+
+            for (int c = _tree.FirstChildOf(n); c >= 0; c = _tree.NextSiblingOf(c))
+            {
+                _outlineStack[top++] = c;
+                if (top == _outlineStack.Length)
+                {
+                    Array.Resize(ref _outlineStack, top * 2);
+                }
+            }
+        }
+
+        if (grew)
+        {
+            extent = new RectF(C(x0), C(y0), C(x1 - x0), C(y1 - y0));
+        }
+    }
+
+    private void DrawOutlineRing(int f, int index, double outer, double width, PaintColor color, BorderStyle fallback, in CornerRadii radii, double minRadius, BorderStyle? style = null, RectF? around = null)
     {
         if (color.IsTransparent || !(width > 0))
         {
@@ -1759,8 +1849,16 @@ public sealed partial class Painter
 
         // CSS UI 4 section 4.3: a negative offset never makes the shape's outside smaller than twice the outline width, in either direction.
         Rect obb = _tree.BorderBoxOf(f);
+        double baseX = _absX[f], baseY = _absY[f];
+        if (around is { } a)
+        {
+            baseX = a.X;
+            baseY = a.Y;
+            obb = new Rect(a.X, a.Y, a.Width, a.Height);
+        }
+
         double outerX = Math.Max(outer, width - (obb.Width / 2)), outerY = Math.Max(outer, width - (obb.Height / 2));
-        RectF r = SnapRect(_absX[f] - outerX, _absY[f] - outerY, obb.Width + (2 * outerX), obb.Height + (2 * outerY));
+        RectF r = SnapRect(baseX - outerX, baseY - outerY, obb.Width + (2 * outerX), obb.Height + (2 * outerY));
         if (r.IsEmpty)
         {
             return;
