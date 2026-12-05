@@ -270,6 +270,36 @@ public sealed partial class StyledTree : IStyleHolder
         _src[node.Index] = source;
     }
 
+    private readonly Dictionary<int, Painting.ImageHandle> _canvas = [];
+
+    /// <summary>Sets the bitmap a <c>canvas</c> element shows. The host draws into the pixels behind the handle and tells the page when they change (<see cref="LivePage.InvalidateImage(Painting.ImageHandle)"/>).</summary>
+    /// <param name="node">A <c>canvas</c> element of this tree.</param>
+    /// <param name="image">The handle the display list draws; null removes the bitmap (zero is a valid handle).</param>
+    /// <exception cref="ArgumentException">The node does not belong to this tree.</exception>
+    public void SetCanvasImage(StyledNode node, Painting.ImageHandle? image)
+    {
+        if (!node.IsValid || !ReferenceEquals(node.Tree, this))
+        {
+            throw new ArgumentException("The node does not belong to this tree, or it was removed and its slot reclaimed.", nameof(node));
+        }
+
+        SetCanvasHandle(node.Index, image);
+    }
+
+    internal void SetCanvasHandle(int i, Painting.ImageHandle? image)
+    {
+        if (image is { } h)
+        {
+            _canvas[i] = h;
+        }
+        else
+        {
+            _canvas.Remove(i);
+        }
+    }
+
+    internal bool TryGetCanvasHandle(int i, out Painting.ImageHandle image) => _canvas.TryGetValue(i, out image);
+
     private void CheckParent(StyledNode parent)
     {
         if (!parent.IsValid || !ReferenceEquals(parent.Tree, this))

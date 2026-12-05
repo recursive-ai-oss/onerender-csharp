@@ -633,7 +633,8 @@ public sealed partial class BlockLayoutEngine
             nh = double.IsNaN(v.ContainIntrinsicHeight) ? 0 : v.ContainIntrinsicHeight;
         }
         // SVG 2 §5.1: width="0" or height="0" on an svg element is a size of zero; for other replaced content a zero size means no natural size.
-        bool svgZero = node.Replaced == ReplacedKind.Svg || contained;
+        // HTML §4.12.5: a canvas whose width or height attribute is 0 is that size, too.
+        bool svgZero = node.Replaced == ReplacedKind.Svg || node.Replaced == ReplacedKind.Canvas || contained;
         // A document of 100% by 100% (an embedded SVG without a size) takes the available width and the default height.
         bool percentWidth = node.Replaced == ReplacedKind.Embedded && double.IsPositiveInfinity(nw) && double.IsPositiveInfinity(nh);
         if (nw < 0 || (nw == 0 && !svgZero) || double.IsInfinity(nw))
@@ -659,6 +660,11 @@ public sealed partial class BlockLayoutEngine
         else if (node.NaturalRatio > 0 && !contained)
         {
             ratio = turned ? 1 / node.NaturalRatio : node.NaturalRatio;
+        }
+
+        if (node.Replaced == ReplacedKind.Canvas && !(double.IsFinite(ratio) && ratio > 0))
+        {
+            ratio = 0; // a zero side leaves no ratio to keep
         }
 
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;

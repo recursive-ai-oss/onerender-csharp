@@ -1,3 +1,5 @@
+using RecursiveAI.OneHtml;
+
 namespace OneRender.Painting;
 
 /// <summary>An image the host can supply: its handle in the display list and its natural size.</summary>
@@ -25,4 +27,31 @@ public interface IImageSource
     /// <param name="image">The handle and natural size.</param>
     /// <returns>False when the host has no such image. The default implementation ignores <paramref name="storedOrientation"/>.</returns>
     bool TryGetImage(string address, bool storedOrientation, out ImageInfo image) => TryGetImage(address, out image);
+
+    /// <summary>
+    /// Names the image an <c>img</c> element shows now, when the host has chosen one (HTML §4.8.4.3, "update the image data": the current
+    /// request after <c>srcset</c>, <c>sizes</c> and <c>&lt;picture&gt;</c> selection). Asked when the page is built for each <c>img</c>.
+    /// </summary>
+    /// <param name="element">The <c>img</c> element of the document.</param>
+    /// <param name="address">The address to look up through <see cref="TryGetImage(string, out ImageInfo)"/> instead of the <c>src</c> attribute. The <see cref="ImageInfo.Width"/> and <see cref="ImageInfo.Height"/> that lookup returns are the natural size, so a host that chose a <c>2x</c> candidate returns the density-corrected size (HTML §4.8.4.3, "density-corrected natural width").</param>
+    /// <returns>False (the default) to read the <c>src</c> attribute.</returns>
+    bool TryGetElementSource(Node element, out string address)
+    {
+        address = string.Empty;
+        return false;
+    }
+
+    /// <summary>
+    /// Supplies the bitmap of a <c>canvas</c> element (HTML §4.12.5). Asked when the page is built, only while scripting is enabled. The bitmap is drawn in
+    /// the content box with <c>object-fit</c> and <c>object-position</c> like an <c>img</c> (CSS Images 3 §5.5, §5.6); its size is the
+    /// element's natural size, from the <c>width</c> and <c>height</c> attributes (300 by 150 by default), whatever <see cref="ImageInfo"/> says.
+    /// </summary>
+    /// <param name="element">The <c>canvas</c> element of the document.</param>
+    /// <param name="image">The handle the display list draws. The host changes the pixels behind it and calls <c>InvalidateImage</c> on the page; no layout or paint runs.</param>
+    /// <returns>False (the default) when the host has no bitmap: the canvas is an empty box of its natural size.</returns>
+    bool TryGetCanvas(Node element, out ImageInfo image)
+    {
+        image = default;
+        return false;
+    }
 }
