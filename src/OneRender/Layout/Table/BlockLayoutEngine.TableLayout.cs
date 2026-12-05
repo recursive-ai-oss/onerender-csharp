@@ -516,8 +516,49 @@ public sealed partial class BlockLayoutEngine
         // CSS2 §17.5.3: the cell's content moves within the cell according to vertical-align.
         ref readonly ComputedValues cv = ref _boxes.Make(cell.Box).Values;
         double dy = 0;
+        double alignH = h;
         double used = cell.Height;
-        if (cv.VerticalAlign is VerticalAlignKind.Bottom or VerticalAlignKind.Middle && !cv.Height.IsAuto)
+        VerticalAlignKind va = cv.VerticalAlign;
+        // The cell's own block axis in page terms when it is orthogonal to the table: the content is already in page axes here.
+        int orthAxis = 0; // 0 none, 1 page y, 2 page x growing right, 3 page x growing left
+        if (cv.IsFlowRoot && (cv.OwnFrame == FlowFrame.HorizontalTb) != (_boxes.Make(L.BoxIndex).Values.OwnFrame == FlowFrame.HorizontalTb))
+        {
+            orthAxis = cv.OwnFrame == FlowFrame.HorizontalTb ? 1 : cv.OwnFrame == FlowFrame.VerticalRl ? 3 : 2;
+        }
+
+        if (orthAxis != 0)
+        {
+            // Writing Modes 4 §7.3 / Tables 3: the content of an orthogonal cell has its own block axis, which runs along the table's
+            // inline axis. vertical-align moves it along that axis within the cell's extent there; baseline alignment has no baseline
+            // to use and behaves as top.
+            alignH = cell.Width;
+            used = 0;
+            double minStart = double.PositiveInfinity;
+            for (int c = _out.FirstChildOf(cell.Frag); c >= 0; c = _out.NextSiblingOf(c))
+            {
+                Rect cb = _out.BorderBoxOf(c);
+                used = Math.Max(used, orthAxis == 1 ? cb.Y + cb.Height : cb.X + cb.Width);
+                minStart = Math.Min(minStart, orthAxis == 1 ? cb.Y : cb.X);
+            }
+
+            if (orthAxis == 3)
+            {
+                used = double.IsPositiveInfinity(minStart) ? 0 : cell.Width - minStart;
+            }
+
+            // The block-end border and padding in the cell's own frame.
+            _boxes.UseInnerView(cell.Box);
+            ref readonly ComputedValues ov0 = ref _boxes.Make(cell.Box).Values;
+            used += ov0.BorderBottomWidth + Pad(ov0.PaddingBottom, cell.Width);
+            _boxes.UseOuterView(cell.Box);
+
+            if (IsBaselineAligned(va) || cv.Width.IsAuto)
+            {
+                // The content of a cell with no block size of its own already fills it.
+                va = VerticalAlignKind.Top;
+            }
+        }
+        else if (va is VerticalAlignKind.Bottom or VerticalAlignKind.Middle && !cv.Height.IsAuto)
         {
             // A cell's own height is a minimum (CSS2 §17.5.3): the content to align is what its children fill, plus the bottom padding and border.
             double inner = 0;
@@ -530,15 +571,15 @@ public sealed partial class BlockLayoutEngine
             used = Math.Min(used, inner + cell.Bb + Pad(cv.PaddingBottom, cell.Width));
         }
 
-        switch (cv.VerticalAlign)
+        switch (va)
         {
             case VerticalAlignKind.Top:
                 break;
             case VerticalAlignKind.Bottom:
-                dy = h - used;
+                dy = alignH - used;
                 break;
             case VerticalAlignKind.Middle:
-                dy = (h - used) / 2;
+                dy = (alignH - used) / 2;
                 break;
             default:
                 if (cell.RowSpan == 1)
@@ -554,7 +595,12 @@ public sealed partial class BlockLayoutEngine
             for (int c = _out.FirstChildOf(cell.Frag); c >= 0; c = _out.NextSiblingOf(c))
             {
                 Rect cb = _out.BorderBoxOf(c);
-                _out.SetBorderBox(new Fragment(_out, c), new Rect(cb.X, cb.Y + dy, cb.Width, cb.Height));
+                _out.SetBorderBox(new Fragment(_out, c), orthAxis switch
+                {
+                    2 => new Rect(cb.X + dy, cb.Y, cb.Width, cb.Height),
+                    3 => new Rect(cb.X - dy, cb.Y, cb.Width, cb.Height),
+                    _ => new Rect(cb.X, cb.Y + dy, cb.Width, cb.Height),
+                });
             }
 
             double bl = _out.BaselineOf(cell.Frag);
