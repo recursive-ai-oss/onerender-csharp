@@ -282,6 +282,10 @@ public sealed partial class InteractivePage
         if (!old.IsNull)
         {
             EndEditing(old, _lastTime);
+
+            // The field's change event ran listeners, which may have edited the document and committed (a layout query does). The page was
+            // renumbered then, so the target is looked up again; keeping the old number would focus, and scroll into view, another element.
+            target = Renode(target);
         }
 
         // The page's own state is final before the events run, so listeners that query the page see the new focus.
