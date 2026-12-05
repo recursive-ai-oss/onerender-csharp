@@ -95,7 +95,7 @@ internal static class CounterStyles
                 {
                     try
                     {
-                        Declare(st, d.Name, Tokens(d.Value.AsSpan()));
+                        Declare(st, d.Name, Tokens(WithMathResolved(d).AsSpan()));
                     }
                     catch (Exception e) when (e is FormatException or OverflowException)
                     {
@@ -204,6 +204,39 @@ internal static class CounterStyles
 
         style = new Style { Name = t, System = sys, Symbols = [.. symbols], Suffix = " " };
         return true;
+    }
+
+    // CSS Counter Styles 3 section 3: integer descriptors may be written as math functions (calc(), sign(), min() ...). Each one is
+    // resolved to its integer here (lengths against the initial font size), so that the descriptor reader sees plain numbers.
+    private static string WithMathResolved(RecursiveAI.OneHtml.Css.CounterStyleDescriptor d)
+    {
+        if (!d.Value.Contains('(', StringComparison.Ordinal) || d.Name is "symbols" or "negative" or "prefix" or "suffix" or "fallback" or "speak-as")
+        {
+            return d.Value;
+        }
+
+        var sb = new StringBuilder();
+        bool changed = false;
+        foreach (RecursiveAI.OneHtml.Css.ComponentValue part in d.Components)
+        {
+            string raw = part.Raw.ToString();
+            if (part.Kind == RecursiveAI.OneHtml.Css.ComponentValueKind.Function
+                && RecursiveAI.OneHtml.Css.CssQuantity.TryParse(RecursiveAI.OneHtml.Css.CssTree.ParseComponentValueList(raw).Values,
+                    RecursiveAI.OneHtml.Css.QuantityKinds.Number | RecursiveAI.OneHtml.Css.QuantityKinds.IntegerOnly, out RecursiveAI.OneHtml.Css.CssQuantity q)
+                )
+            {
+                RecursiveAI.OneHtml.Css.LengthContext ctx = RecursiveAI.OneHtml.Css.LengthContext.Default;
+                double n = q.Calc is not null ? q.Calc.Resolve(in ctx, 0) : q.Value;
+                sb.Append(double.IsNaN(n) ? 0 : (long)Math.Clamp(Math.Round(n), -1e15, 1e15));
+                changed = true;
+            }
+            else
+            {
+                sb.Append(raw);
+            }
+        }
+
+        return changed ? sb.ToString() : d.Value;
     }
 
     private static bool TryFind(string name, UserSet? user, out Style? s)
@@ -873,7 +906,7 @@ internal static class CounterStyles
                 s.Symbols = new string[pairs];
                 for (int k = 0; k < pairs; k++)
                 {
-                    s.Weights[k] = int.Parse(t[2 * k], CultureInfo.InvariantCulture);
+                    s.Weights[k] = Math.Max(0, int.Parse(t[2 * k], CultureInfo.InvariantCulture)); // a negative calc() clamps to 0 (css-values negative-calc test)
                     s.Symbols[k] = t[(2 * k) + 1];
                 }
 

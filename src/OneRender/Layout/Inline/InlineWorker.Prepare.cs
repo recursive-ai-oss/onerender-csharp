@@ -288,6 +288,12 @@ internal sealed partial class InlineWorker
                         first = false;
                     }
 
+                    // The break itself is not drawn: it stays with the text before it, so the box it ends keeps one level across the line.
+                    if (nl > 0)
+                    {
+                        _lv[to - 1] = _lv[to - 2];
+                    }
+
                     from = to;
                 }
             }
