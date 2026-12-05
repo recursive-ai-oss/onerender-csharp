@@ -31,6 +31,9 @@ internal sealed partial class StyleComputer
             case PropertyId.OffsetAnchor:
             case PropertyId.OffsetRotate:
                 return ApplyOffset(id, v);
+            case PropertyId.ColumnHeight:
+            case PropertyId.ColumnWrap:
+                return ApplyFragmentation(id, v);
             case >= PropertyId.FlowTolerance:
                 return ApplyGaps(id, v);
             case PropertyId.PointerEvents:

@@ -255,12 +255,14 @@ internal enum PropertyId : ushort
     BaselineShift,
     ReadingFlow,
     ReadingOrder,
+    ColumnHeight,
+    ColumnWrap,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.ReadingOrder + 1;
+    public const int Count = (int)PropertyId.ColumnWrap + 1;
 
     private static readonly string[] Names =
     [
@@ -295,7 +297,7 @@ internal static class Properties
         "content-visibility", "contain-intrinsic-width", "contain-intrinsic-height", "writing-mode", "text-orientation", "text-combine-upright",
         "flow-tolerance", "fit-tolerance", "grid-lanes-direction", "grid-lanes-pack", "column-rule-break", "row-rule-break", "rule-overlap", "column-rule-visibility-items", "row-rule-visibility-items", "row-rule-width", "row-rule-style", "row-rule-color", "column-rule-inset-cap-start", "column-rule-inset-cap-end", "column-rule-inset-junction-start", "column-rule-inset-junction-end", "row-rule-inset-cap-start", "row-rule-inset-cap-end", "row-rule-inset-junction-start", "row-rule-inset-junction-end",
         "quotes", "font-synthesis-weight", "font-synthesis-style", "font-kerning",
-        "text-decoration-inset", "word-space-transform", "baseline-shift", "reading-flow", "reading-order",
+        "text-decoration-inset", "word-space-transform", "baseline-shift", "reading-flow", "reading-order", "column-height", "column-wrap",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();

@@ -9,6 +9,7 @@ internal sealed partial class StyleComputer
     private static readonly string[] BreakInsideWords = ["auto", "avoid", "avoid-page", "avoid-column", "avoid-region"];
     private static readonly string[] BoxDecorationWords = ["slice", "clone"];
     private static readonly string[] ColumnFillWords = ["balance", "auto"];
+    private static readonly string[] ColumnWrapWords = ["auto", "nowrap", "wrap"];
     private static readonly string[] ColumnSpanWords = ["none", "all"];
 
 
@@ -174,6 +175,29 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.ColumnHeight:
+            {
+                // Multicol 2 section 4.2: auto | <length [0,inf]>.
+                if (!Len(v, LengthAllow.Auto | LengthAllow.NonNegative, out Length ch) || (ch.Kind != LengthKind.Auto && ch.Kind != LengthKind.Px))
+                {
+                    return false;
+                }
+
+                _r.ColumnHeight = ch;
+                return true;
+            }
+
+            case PropertyId.ColumnWrap:
+            {
+                if (!Word(v, ColumnWrapWords, out int wk))
+                {
+                    return false;
+                }
+
+                _r.ColumnWrap = (ColumnWrapKind)wk;
+                return true;
+            }
+
             case PropertyId.ColumnFill:
             {
                 if (!Word(v, ColumnFillWords, out int k))
@@ -233,6 +257,8 @@ internal sealed partial class StyleComputer
             case PropertyId.ColumnCount: d.ColumnCount = s.ColumnCount; break;
             case PropertyId.ColumnWidth: d.ColumnWidth = s.ColumnWidth; break;
             case PropertyId.ColumnFill: d.ColumnFill = s.ColumnFill; break;
+            case PropertyId.ColumnHeight: d.ColumnHeight = s.ColumnHeight; break;
+            case PropertyId.ColumnWrap: d.ColumnWrap = s.ColumnWrap; break;
             case PropertyId.ColumnSpan: d.ColumnSpan = s.ColumnSpan; break;
         }
     }

@@ -152,6 +152,8 @@ internal static partial class ComputedValueText
             case PropertyId.BoxDecorationBreak: return v.BoxDecorationBreak == BoxDecorationBreakKind.Clone ? "clone" : "slice";
             case PropertyId.ColumnCount: return v.ColumnCount == 0 ? "auto" : v.ColumnCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
             case PropertyId.ColumnWidth: return v.ColumnWidth.ToCss();
+            case PropertyId.ColumnHeight: return v.ColumnHeight.ToCss();
+            case PropertyId.ColumnWrap: return v.ColumnWrap == ColumnWrapKind.Auto ? "auto" : v.ColumnWrap == ColumnWrapKind.Nowrap ? "nowrap" : "wrap";
             case PropertyId.ColumnFill: return v.ColumnFill == ColumnFillKind.Auto ? "auto" : "balance";
             case PropertyId.ColumnSpan: return v.ColumnSpan == ColumnSpanKind.All ? "all" : "none";
             case PropertyId.ColumnRuleWidth: return CssText.Px(v.ColumnRuleWidth);
