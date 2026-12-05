@@ -8,12 +8,12 @@
   "sampleStride": 1,
   "counts": {
     "total": 1075,
-    "pass": 101,
-    "fail": 11,
+    "pass": 102,
+    "fail": 10,
     "blank": 0,
     "skipped": 963
   },
-  "rate": "0.9018",
+  "rate": "0.9107",
   "pass": [
     "css/css-ui/accent-color-checkbox-checked-001.html",
     "css/css-ui/accent-color-parent-currentcolor.html",
@@ -44,6 +44,7 @@
     "css/css-ui/box-sizing-011.html",
     "css/css-ui/box-sizing-012.html",
     "css/css-ui/box-sizing-013.html",
+    "css/css-ui/box-sizing-014.html",
     "css/css-ui/box-sizing-015.html",
     "css/css-ui/box-sizing-016.html",
     "css/css-ui/box-sizing-017.html",
@@ -120,7 +121,6 @@
   "blank": [],
   "fail": {
     "css/css-ui/appearance-auto-details-list-item.html": "== appearance-auto-details-list-item-ref.html differs (max 255, 25 px)",
-    "css/css-ui/box-sizing-014.html": "error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.",
     "css/css-ui/outline-color-002.html": "== outline-color-002-ref.html differs (max 128, 608 px)",
     "css/css-ui/outline-color-003.html": "== outline-color-003-ref.html differs (max 128, 2120 px)",
     "css/css-ui/outline-color-004.html": "== outline-color-004-ref.html differs (max 255, 952 px)",

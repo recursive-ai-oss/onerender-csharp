@@ -8,12 +8,12 @@
   "sampleStride": 1,
   "counts": {
     "total": 308,
-    "pass": 129,
-    "fail": 9,
+    "pass": 130,
+    "fail": 8,
     "blank": 0,
     "skipped": 170
   },
-  "rate": "0.9348",
+  "rate": "0.9420",
   "pass": [
     "css/css-tables/absolute-tables-007.html",
     "css/css-tables/absolute-tables-008.tentative.html",
@@ -110,6 +110,7 @@
     "css/css-tables/table-intrinsic-size-001.html",
     "css/css-tables/table-intrinsic-size-002.html",
     "css/css-tables/table-intrinsic-size-003.html",
+    "css/css-tables/table-intrinsic-size-004.html",
     "css/css-tables/table-row-group-color-inheritance-001.html",
     "css/css-tables/table-row-group-nested-anonymous-001.html",
     "css/css-tables/table_grid_size_col_colspan.html",
@@ -151,7 +152,6 @@
     "css/css-tables/col-definite-max-size-001.html": "== col-definite-max-size-001-ref.html differs (max 255, 3233 px)",
     "css/css-tables/col-definite-min-size-001.html": "== col-definite-size-001-ref.html differs (max 171, 525 px)",
     "css/css-tables/col-definite-size-001.html": "== col-definite-size-001-ref.html differs (max 171, 125 px)",
-    "css/css-tables/table-intrinsic-size-004.html": "error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.",
     "css/css-tables/tentative/paint/overflow-hidden-table.html": "== overflow-hidden-table-ref.html differs (max 255, 2400 px)",
     "css/css-tables/visibility-collapse-colspan-003.html": "== visibility-collapse-colspan-003-ref.html differs (max 255, 659 px)",
     "css/css-tables/visibility-collapse-rowspan-005.html": "== visibility-collapse-rowspan-005-ref.html differs (max 255, 972 px)",

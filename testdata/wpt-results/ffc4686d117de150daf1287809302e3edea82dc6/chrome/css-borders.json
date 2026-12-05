@@ -8,12 +8,12 @@
   "sampleStride": 1,
   "counts": {
     "total": 181,
-    "pass": 83,
-    "fail": 11,
+    "pass": 84,
+    "fail": 10,
     "blank": 0,
     "skipped": 87
   },
-  "rate": "0.8830",
+  "rate": "0.8936",
   "pass": [
     "css/css-borders/border-image-color-scheme.html",
     "css/css-borders/border-radius-currentcolor.html",
@@ -94,6 +94,7 @@
     "css/css-borders/corner-shape/corner-shape-superellipse-negative-inf.html",
     "css/css-borders/corner-shape/corner-shape-superellipse-scoop.html",
     "css/css-borders/corner-shape/corner-shape-superellipse-squircle.html",
+    "css/css-borders/corner-shape/corner-shape-svg-border.html",
     "css/css-borders/corner-shape/corner-shape-video-border.html",
     "css/css-borders/subpixel-border-width.tentative.html",
     "css/css-borders/subpixel-borders-with-child-border-box-sizing.html",
@@ -108,7 +109,6 @@
     "css/css-borders/corner-shape/corner-shape-outline-auto-003.html": "== corner-shape-outline-auto-003-ref.html differs (max 128, 1129 px)",
     "css/css-borders/corner-shape/corner-shape-outline-offset-bevel.html": "== corner-shape-outline-offset-bevel-ref.html differs (max 128, 434 px)",
     "css/css-borders/corner-shape/corner-shape-outline-offset-elliptical.html": "== corner-shape-outline-offset-elliptical-ref.html differs (max 132, 129 px)",
-    "css/css-borders/corner-shape/corner-shape-svg-border.html": "error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.",
     "css/css-borders/corner-shape/corner-shorthand-rendering.html": "== corner-shorthand-rendering-ref.html differs (max 255, 2259 px)",
     "css/css-borders/tentative/border-radius-side-shorthands/border-radius-side-shorthands-001.html": "== border-radius-side-shorthands-ref.html differs (max 255, 6679 px)",
     "css/css-borders/tentative/border-radius-side-shorthands/border-radius-side-shorthands-002.html": "== border-radius-side-shorthands-ref.html differs (max 255, 6679 px)"

@@ -8,12 +8,12 @@
   "sampleStride": 1,
   "counts": {
     "total": 847,
-    "pass": 497,
-    "fail": 112,
+    "pass": 499,
+    "fail": 110,
     "blank": 6,
     "skipped": 232
   },
-  "rate": "0.8081",
+  "rate": "0.8114",
   "pass": [
     "css/css-backgrounds/animations/background-color-animation-in-body.html",
     "css/css-backgrounds/animations/background-color-animation-with-images.html",
@@ -466,8 +466,10 @@
     "css/css-backgrounds/box-shadow-040.html",
     "css/css-backgrounds/box-shadow-041.html",
     "css/css-backgrounds/box-shadow-042.html",
+    "css/css-backgrounds/box-shadow-body.html",
     "css/css-backgrounds/box-shadow-border-radius-001.html",
     "css/css-backgrounds/box-shadow-calc.html",
+    "css/css-backgrounds/box-shadow-currentcolor.html",
     "css/css-backgrounds/box-shadow-inset-without-border-radius.html",
     "css/css-backgrounds/box-shadow-invalid-001.html",
     "css/css-backgrounds/box-shadow-multiple-001.html",
@@ -629,8 +631,6 @@
     "css/css-backgrounds/background-size/vector/wide--cover--percent-width-nonpercent-height-viewbox.html": "== ref-wide-lime768x256.html differs (max 255, 98304 px)",
     "css/css-backgrounds/background-size/vector/wide--cover--percent-width-omitted-height-viewbox.html": "== ref-wide-lime768x256.html differs (max 255, 98304 px)",
     "css/css-backgrounds/background-size/vector/wide--cover--percent-width-percent-height-viewbox.html": "== ref-wide-lime768x256.html differs (max 255, 98304 px)",
-    "css/css-backgrounds/box-shadow-body.html": "error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.",
-    "css/css-backgrounds/box-shadow-currentcolor.html": "error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.",
     "css/css-backgrounds/box-shadow/slice-inline-fragmentation-001.html": "== slice-inline-fragmentation-001-ref.html differs (max 59, 144 px)",
     "css/css-backgrounds/box-shadow/slice-inline-fragmentation-003.html": "== slice-inline-fragmentation-003-ref.html differs (max 59, 144 px)",
     "css/css-backgrounds/first-letter-space-not-selected.html": "== first-letter-space-not-selected-ref.html differs (max 255, 12031 px)"

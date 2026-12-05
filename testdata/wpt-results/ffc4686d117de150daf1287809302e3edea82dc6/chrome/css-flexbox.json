@@ -8,12 +8,12 @@
   "sampleStride": 1,
   "counts": {
     "total": 1398,
-    "pass": 926,
-    "fail": 13,
+    "pass": 927,
+    "fail": 12,
     "blank": 15,
     "skipped": 444
   },
-  "rate": "0.9706",
+  "rate": "0.9717",
   "pass": [
     "css/css-flexbox/abspos/abspos-autopos-htb-ltr.html",
     "css/css-flexbox/abspos/abspos-autopos-htb-rtl.html",
@@ -702,6 +702,7 @@
     "css/css-flexbox/flexbox_inline.html",
     "css/css-flexbox/flexbox_item-bottom-float.html",
     "css/css-flexbox/flexbox_item-clear.html",
+    "css/css-flexbox/flexbox_item-float.html",
     "css/css-flexbox/flexbox_item-top-float.html",
     "css/css-flexbox/flexbox_item-vertical-align.html",
     "css/css-flexbox/flexbox_justifycontent-center.html",
@@ -969,7 +970,6 @@
     "css/css-flexbox/flexbox-collapsed-item-horiz-001.html": "== flexbox-collapsed-item-horiz-001-ref.html differs (max 255, 10757 px)",
     "css/css-flexbox/flexbox-collapsed-item-horiz-002.html": "== flexbox-collapsed-item-horiz-002-ref.html differs (max 255, 7703 px)",
     "css/css-flexbox/flexbox-collapsed-item-horiz-003.html": "== flexbox-collapsed-item-horiz-003-ref.html differs (max 255, 600 px)",
-    "css/css-flexbox/flexbox_item-float.html": "error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.",
     "css/css-flexbox/flexbox_visibility-collapse-line-wrapping.html": "== flexbox_visibility-collapse-line-wrapping-ref.html differs (max 255, 41500 px)",
     "css/css-flexbox/flexbox_visibility-collapse.html": "== flexbox_visibility-collapse-ref.html differs (max 204, 1134 px)",
     "css/css-flexbox/gap-collapse.html": "== gap-collapse-ref.html differs (max 255, 20190 px)"

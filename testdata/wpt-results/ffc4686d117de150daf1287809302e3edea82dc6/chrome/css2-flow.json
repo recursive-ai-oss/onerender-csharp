@@ -8,12 +8,12 @@
   "sampleStride": 1,
   "counts": {
     "total": 2415,
-    "pass": 2098,
-    "fail": 113,
+    "pass": 2099,
+    "fail": 112,
     "blank": 0,
     "skipped": 204
   },
-  "rate": "0.9489",
+  "rate": "0.9493",
   "pass": [
     "css/CSS2/bidi-text/bidi-001.xht",
     "css/CSS2/bidi-text/bidi-005a.xht",
@@ -353,6 +353,7 @@
     "css/CSS2/linebox/vertical-align-109.xht",
     "css/CSS2/linebox/vertical-align-110.xht",
     "css/CSS2/linebox/vertical-align-111.xht",
+    "css/CSS2/linebox/vertical-align-117a.xht",
     "css/CSS2/linebox/vertical-align-118a.xht",
     "css/CSS2/linebox/vertical-align-121.xht",
     "css/CSS2/linebox/vertical-align-122.xht",
@@ -2137,7 +2138,6 @@
     "css/CSS2/linebox/inline-formatting-context-005.xht": "== inline-formatting-context-003-ref.xht differs (max 255, 167 px)",
     "css/CSS2/linebox/inline-formatting-context-006.xht": "== inline-formatting-context-002-ref.xht differs (max 255, 167 px)",
     "css/CSS2/linebox/inline-formatting-context-007.xht": "== inline-formatting-context-003-ref.xht differs (max 255, 167 px)",
-    "css/CSS2/linebox/vertical-align-117a.xht": "error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.",
     "css/CSS2/linebox/vertical-align-sub-001.xht": "== vertical-align-sub-001-ref.xht differs (max 62, 2031 px)",
     "css/CSS2/linebox/vertical-align-super-001.xht": "== vertical-align-sub-001-ref.xht differs (max 62, 2031 px)",
     "css/CSS2/margin-padding-clear/margin-bottom-applies-to-012.xht": "== margin-bottom-applies-to-009-ref.xht differs (max 255, 25520 px)",

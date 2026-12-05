@@ -20,7 +20,6 @@ css2-flow	css/CSS2/linebox/inline-formatting-context-004.xht	other	not adjudicat
 css2-flow	css/CSS2/linebox/inline-formatting-context-005.xht	other	not adjudicated: CSS2/linebox
 css2-flow	css/CSS2/linebox/inline-formatting-context-006.xht	other	not adjudicated: CSS2/linebox
 css2-flow	css/CSS2/linebox/inline-formatting-context-007.xht	other	not adjudicated: CSS2/linebox
-css2-flow	css/CSS2/linebox/vertical-align-117a.xht	other	not adjudicated: CSS2/linebox
 css2-flow	css/CSS2/linebox/vertical-align-sub-001.xht	other	not adjudicated: CSS2/linebox
 css2-flow	css/CSS2/linebox/vertical-align-super-001.xht	other	not adjudicated: CSS2/linebox
 css2-flow	css/CSS2/margin-padding-clear/margin-bottom-applies-to-012.xht	other	not adjudicated: CSS2/margin-padding-clear
@@ -172,7 +171,6 @@ css-flexbox	css/css-flexbox/flexbox-collapsed-item-baseline-001.html	other	not a
 css-flexbox	css/css-flexbox/flexbox-collapsed-item-horiz-001.html	other	not adjudicated: css-flexbox
 css-flexbox	css/css-flexbox/flexbox-collapsed-item-horiz-002.html	other	not adjudicated: css-flexbox
 css-flexbox	css/css-flexbox/flexbox-collapsed-item-horiz-003.html	other	not adjudicated: css-flexbox
-css-flexbox	css/css-flexbox/flexbox_item-float.html	other	not adjudicated: css-flexbox
 css-flexbox	css/css-flexbox/flexbox_visibility-collapse-line-wrapping.html	other	not adjudicated: css-flexbox
 css-flexbox	css/css-flexbox/flexbox_visibility-collapse.html	other	not adjudicated: css-flexbox
 css-flexbox	css/css-flexbox/gap-collapse.html	other	not adjudicated: css-flexbox
@@ -945,7 +943,6 @@ css-tables	css/css-tables/anonymous-table-ws-001.html	other	not adjudicated: css
 css-tables	css/css-tables/col-definite-max-size-001.html	other	not adjudicated: css-tables
 css-tables	css/css-tables/col-definite-min-size-001.html	other	not adjudicated: css-tables
 css-tables	css/css-tables/col-definite-size-001.html	other	not adjudicated: css-tables
-css-tables	css/css-tables/table-intrinsic-size-004.html	other	not adjudicated: css-tables
 css-tables	css/css-tables/tentative/paint/overflow-hidden-table.html	other	not adjudicated: css-tables/tentative/paint
 css-tables	css/css-tables/visibility-collapse-colspan-003.html	other	not adjudicated: css-tables
 css-tables	css/css-tables/visibility-collapse-rowspan-005.html	other	not adjudicated: css-tables
@@ -1081,8 +1078,6 @@ css-backgrounds	css/css-backgrounds/background-size/vector/wide--cover--omitted-
 css-backgrounds	css/css-backgrounds/background-size/vector/wide--cover--percent-width-nonpercent-height-viewbox.html	other	SVG background images with omitted or percentage width/height and a viewBox: Chrome 156 sizes them differently from the references; needs a spec ruling per case [CSS Images 3 5.1 (default sizing algorithm); SVG 2 intrinsic sizing]
 css-backgrounds	css/css-backgrounds/background-size/vector/wide--cover--percent-width-omitted-height-viewbox.html	other	SVG background images with omitted or percentage width/height and a viewBox: Chrome 156 sizes them differently from the references; needs a spec ruling per case [CSS Images 3 5.1 (default sizing algorithm); SVG 2 intrinsic sizing]
 css-backgrounds	css/css-backgrounds/background-size/vector/wide--cover--percent-width-percent-height-viewbox.html	other	SVG background images with omitted or percentage width/height and a viewBox: Chrome 156 sizes them differently from the references; needs a spec ruling per case [CSS Images 3 5.1 (default sizing algorithm); SVG 2 intrinsic sizing]
-css-backgrounds	css/css-backgrounds/box-shadow-body.html	other	not adjudicated: css-backgrounds
-css-backgrounds	css/css-backgrounds/box-shadow-currentcolor.html	other	not adjudicated: css-backgrounds
 css-backgrounds	css/css-backgrounds/box-shadow/slice-inline-fragmentation-001.html	other	not adjudicated: css-backgrounds/box-shadow
 css-backgrounds	css/css-backgrounds/box-shadow/slice-inline-fragmentation-003.html	other	not adjudicated: css-backgrounds/box-shadow
 css-backgrounds	css/css-backgrounds/first-letter-space-not-selected.html	other	not adjudicated: css-backgrounds
@@ -1093,7 +1088,6 @@ css-borders	css/css-borders/corner-shape/corner-shape-outline-auto-002.html	othe
 css-borders	css/css-borders/corner-shape/corner-shape-outline-auto-003.html	other	not adjudicated: css-borders/corner-shape
 css-borders	css/css-borders/corner-shape/corner-shape-outline-offset-bevel.html	other	not adjudicated: css-borders/corner-shape
 css-borders	css/css-borders/corner-shape/corner-shape-outline-offset-elliptical.html	other	not adjudicated: css-borders/corner-shape
-css-borders	css/css-borders/corner-shape/corner-shape-svg-border.html	other	not adjudicated: css-borders/corner-shape
 css-borders	css/css-borders/corner-shape/corner-shorthand-rendering.html	chrome-unshipped	the test uses `corner: 36px round / 18px bevel / 28px scoop / 20px notch`, which CSS.supports rejects in Chrome 156
 css-borders	css/css-borders/tentative/border-radius-side-shorthands/border-radius-side-shorthands-001.html	chrome-unshipped	the test uses `border-top-radius: 40px`, which CSS.supports rejects in Chrome 156
 css-borders	css/css-borders/tentative/border-radius-side-shorthands/border-radius-side-shorthands-002.html	chrome-unshipped	the test uses `border-block-start-radius: 40px`, which CSS.supports rejects in Chrome 156
@@ -1181,8 +1175,6 @@ css-images	css/css-images/object-fit-scale-down-svg-005e.html	chrome-bug	object-
 css-images	css/css-images/object-fit-scale-down-svg-005o.html	chrome-bug	object-fit and object-position are ignored for an SVG document in embed and object (the img and picture variants of the same tests pass) [CSS Images 3 5.5 (object-fit, object-position)]
 css-images	css/css-images/object-fit-scale-down-svg-006e.html	chrome-bug	object-fit and object-position are ignored for an SVG document in embed and object (the img and picture variants of the same tests pass) [CSS Images 3 5.5 (object-fit, object-position)]
 css-images	css/css-images/object-fit-scale-down-svg-006o.html	chrome-bug	object-fit and object-position are ignored for an SVG document in embed and object (the img and picture variants of the same tests pass) [CSS Images 3 5.5 (object-fit, object-position)]
-css-images	css/css-images/object-fit-scale-down-svg-006p.html	other	not adjudicated: css-images
-css-images	css/css-images/object-position-png-001o.html	other	not adjudicated: css-images
 css-images	css/css-images/object-position-svg-001e.html	chrome-bug	object-fit and object-position are ignored for an SVG document in embed and object (the img and picture variants of the same tests pass) [CSS Images 3 5.5 (object-fit, object-position)]
 css-images	css/css-images/object-position-svg-001o.html	chrome-bug	object-fit and object-position are ignored for an SVG document in embed and object (the img and picture variants of the same tests pass) [CSS Images 3 5.5 (object-fit, object-position)]
 css-images	css/css-images/object-position-svg-002e.html	chrome-bug	object-fit and object-position are ignored for an SVG document in embed and object (the img and picture variants of the same tests pass) [CSS Images 3 5.5 (object-fit, object-position)]
@@ -1766,7 +1758,6 @@ css-text	css/css-text/word-space-transform/word-space-transform-017.html	chrome-
 css-text	css/css-text/word-space-transform/word-space-transform-018.html	chrome-unshipped	the test uses `word-space-transform: space auto-phrase`, which CSS.supports rejects in Chrome 156
 css-text	css/css-text/word-space-transform/word-space-transform-019.html	chrome-unshipped	the test uses `word-space-transform: ideographic-space auto-phrase`, which CSS.supports rejects in Chrome 156
 css-text	css/css-text/word-space-transform/word-space-transform-030.html	chrome-unshipped	the test uses `word-space-transform: ideographic-space auto-phrase`, which CSS.supports rejects in Chrome 156
-css-text	css/css-text/word-spacing/word-spacing-001.html	other	not adjudicated: css-text/word-spacing
 css-text	css/css-text/word-spacing/word-spacing-combining-mark-002.html	other	not adjudicated: css-text/word-spacing
 css-text	css/css-text/writing-system/writing-system-line-break-001.html	other	not adjudicated: css-text/writing-system
 css-text	css/css-text/writing-system/writing-system-segment-break-001.html	other	not adjudicated: css-text/writing-system
@@ -2252,7 +2243,6 @@ css-multicol	css/css-multicol/spanner-fragmentation-012.html	other	not adjudicat
 css-multicol	css/css-multicol/spanner-in-opacity.html	other	not adjudicated: css-multicol
 css-multicol	css/css-multicol/with-custom-layout-on-same-element.https.html	chrome-unshipped	the test uses `display: layout(parent)`, which CSS.supports rejects in Chrome 156
 css-ui	css/css-ui/appearance-auto-details-list-item.html	other	not adjudicated: css-ui
-css-ui	css/css-ui/box-sizing-014.html	other	not adjudicated: css-ui
 css-ui	css/css-ui/outline-color-002.html	other	not adjudicated: css-ui
 css-ui	css/css-ui/outline-color-003.html	other	not adjudicated: css-ui
 css-ui	css/css-ui/outline-color-004.html	chrome-unshipped	the test uses `outline-color: auto`, which CSS.supports rejects in Chrome 156

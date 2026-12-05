@@ -20,7 +20,6 @@ css2-flow	css/CSS2/linebox/inline-formatting-context-004.xht	== inline-formattin
 css2-flow	css/CSS2/linebox/inline-formatting-context-005.xht	== inline-formatting-context-003-ref.xht differs (max 255, 167 px)
 css2-flow	css/CSS2/linebox/inline-formatting-context-006.xht	== inline-formatting-context-002-ref.xht differs (max 255, 167 px)
 css2-flow	css/CSS2/linebox/inline-formatting-context-007.xht	== inline-formatting-context-003-ref.xht differs (max 255, 167 px)
-css2-flow	css/CSS2/linebox/vertical-align-117a.xht	error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.
 css2-flow	css/CSS2/linebox/vertical-align-sub-001.xht	== vertical-align-sub-001-ref.xht differs (max 62, 2031 px)
 css2-flow	css/CSS2/linebox/vertical-align-super-001.xht	== vertical-align-sub-001-ref.xht differs (max 62, 2031 px)
 css2-flow	css/CSS2/margin-padding-clear/margin-bottom-applies-to-012.xht	== margin-bottom-applies-to-009-ref.xht differs (max 255, 25520 px)
@@ -172,7 +171,6 @@ css-flexbox	css/css-flexbox/flexbox-collapsed-item-baseline-001.html	== flexbox-
 css-flexbox	css/css-flexbox/flexbox-collapsed-item-horiz-001.html	== flexbox-collapsed-item-horiz-001-ref.html differs (max 255, 10757 px)
 css-flexbox	css/css-flexbox/flexbox-collapsed-item-horiz-002.html	== flexbox-collapsed-item-horiz-002-ref.html differs (max 255, 7703 px)
 css-flexbox	css/css-flexbox/flexbox-collapsed-item-horiz-003.html	== flexbox-collapsed-item-horiz-003-ref.html differs (max 255, 600 px)
-css-flexbox	css/css-flexbox/flexbox_item-float.html	error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.
 css-flexbox	css/css-flexbox/flexbox_visibility-collapse-line-wrapping.html	== flexbox_visibility-collapse-line-wrapping-ref.html differs (max 255, 41500 px)
 css-flexbox	css/css-flexbox/flexbox_visibility-collapse.html	== flexbox_visibility-collapse-ref.html differs (max 204, 1134 px)
 css-flexbox	css/css-flexbox/gap-collapse.html	== gap-collapse-ref.html differs (max 255, 20190 px)
@@ -945,7 +943,6 @@ css-tables	css/css-tables/anonymous-table-ws-001.html	== anonymous-table-ws-001-
 css-tables	css/css-tables/col-definite-max-size-001.html	== col-definite-max-size-001-ref.html differs (max 255, 3233 px)
 css-tables	css/css-tables/col-definite-min-size-001.html	== col-definite-size-001-ref.html differs (max 171, 525 px)
 css-tables	css/css-tables/col-definite-size-001.html	== col-definite-size-001-ref.html differs (max 171, 125 px)
-css-tables	css/css-tables/table-intrinsic-size-004.html	error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.
 css-tables	css/css-tables/tentative/paint/overflow-hidden-table.html	== overflow-hidden-table-ref.html differs (max 255, 2400 px)
 css-tables	css/css-tables/visibility-collapse-colspan-003.html	== visibility-collapse-colspan-003-ref.html differs (max 255, 659 px)
 css-tables	css/css-tables/visibility-collapse-rowspan-005.html	== visibility-collapse-rowspan-005-ref.html differs (max 255, 972 px)
@@ -1081,8 +1078,6 @@ css-backgrounds	css/css-backgrounds/background-size/vector/wide--cover--omitted-
 css-backgrounds	css/css-backgrounds/background-size/vector/wide--cover--percent-width-nonpercent-height-viewbox.html	== ref-wide-lime768x256.html differs (max 255, 98304 px)
 css-backgrounds	css/css-backgrounds/background-size/vector/wide--cover--percent-width-omitted-height-viewbox.html	== ref-wide-lime768x256.html differs (max 255, 98304 px)
 css-backgrounds	css/css-backgrounds/background-size/vector/wide--cover--percent-width-percent-height-viewbox.html	== ref-wide-lime768x256.html differs (max 255, 98304 px)
-css-backgrounds	css/css-backgrounds/box-shadow-body.html	error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.
-css-backgrounds	css/css-backgrounds/box-shadow-currentcolor.html	error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.
 css-backgrounds	css/css-backgrounds/box-shadow/slice-inline-fragmentation-001.html	== slice-inline-fragmentation-001-ref.html differs (max 59, 144 px)
 css-backgrounds	css/css-backgrounds/box-shadow/slice-inline-fragmentation-003.html	== slice-inline-fragmentation-003-ref.html differs (max 59, 144 px)
 css-backgrounds	css/css-backgrounds/first-letter-space-not-selected.html	== first-letter-space-not-selected-ref.html differs (max 255, 12031 px)
@@ -1093,7 +1088,6 @@ css-borders	css/css-borders/corner-shape/corner-shape-outline-auto-002.html	== c
 css-borders	css/css-borders/corner-shape/corner-shape-outline-auto-003.html	== corner-shape-outline-auto-003-ref.html differs (max 128, 1129 px)
 css-borders	css/css-borders/corner-shape/corner-shape-outline-offset-bevel.html	== corner-shape-outline-offset-bevel-ref.html differs (max 128, 434 px)
 css-borders	css/css-borders/corner-shape/corner-shape-outline-offset-elliptical.html	== corner-shape-outline-offset-elliptical-ref.html differs (max 132, 129 px)
-css-borders	css/css-borders/corner-shape/corner-shape-svg-border.html	error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.
 css-borders	css/css-borders/corner-shape/corner-shorthand-rendering.html	== corner-shorthand-rendering-ref.html differs (max 255, 2259 px)
 css-borders	css/css-borders/tentative/border-radius-side-shorthands/border-radius-side-shorthands-001.html	== border-radius-side-shorthands-ref.html differs (max 255, 6679 px)
 css-borders	css/css-borders/tentative/border-radius-side-shorthands/border-radius-side-shorthands-002.html	== border-radius-side-shorthands-ref.html differs (max 255, 6679 px)
@@ -1181,8 +1175,6 @@ css-images	css/css-images/object-fit-scale-down-svg-005e.html	== object-fit-scal
 css-images	css/css-images/object-fit-scale-down-svg-005o.html	== object-fit-scale-down-svg-005-ref.html differs (max 255, 12118 px)
 css-images	css/css-images/object-fit-scale-down-svg-006e.html	== object-fit-scale-down-svg-006-ref.html differs (max 255, 12040 px)
 css-images	css/css-images/object-fit-scale-down-svg-006o.html	== object-fit-scale-down-svg-006-ref.html differs (max 255, 12040 px)
-css-images	css/css-images/object-fit-scale-down-svg-006p.html	error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.
-css-images	css/css-images/object-position-png-001o.html	error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.
 css-images	css/css-images/object-position-svg-001e.html	== object-position-svg-001-ref.html differs (max 255, 1940 px)
 css-images	css/css-images/object-position-svg-001o.html	== object-position-svg-001-ref.html differs (max 255, 1940 px)
 css-images	css/css-images/object-position-svg-002e.html	== object-position-svg-002-ref.html differs (max 255, 1940 px)
@@ -1766,7 +1758,6 @@ css-text	css/css-text/word-space-transform/word-space-transform-017.html	== word
 css-text	css/css-text/word-space-transform/word-space-transform-018.html	== word-space-transform-018-ref.html differs (max 255, 1446 px)
 css-text	css/css-text/word-space-transform/word-space-transform-019.html	== word-space-transform-019-b-ref.html differs (max 255, 5511 px)
 css-text	css/css-text/word-space-transform/word-space-transform-030.html	== word-space-transform-030-ref.html differs (max 255, 5382 px)
-css-text	css/css-text/word-spacing/word-spacing-001.html	error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.
 css-text	css/css-text/word-spacing/word-spacing-combining-mark-002.html	== word-spacing-combining-mark-002-ref.html differs (max 255, 4000 px)
 css-text	css/css-text/writing-system/writing-system-line-break-001.html	== writing-system-line-break-001-ref.html differs (max 255, 1086 px)
 css-text	css/css-text/writing-system/writing-system-segment-break-001.html	== writing-system-segment-break-001-ref.html differs (max 253, 52 px)
@@ -2252,7 +2243,6 @@ css-multicol	css/css-multicol/spanner-fragmentation-012.html	== ref-filled-green
 css-multicol	css/css-multicol/spanner-in-opacity.html	== spanner-in-opacity-ref.html differs (max 127, 10000 px)
 css-multicol	css/css-multicol/with-custom-layout-on-same-element.https.html	== ref-filled-green-100px-square.xht differs (max 255, 5800 px)
 css-ui	css/css-ui/appearance-auto-details-list-item.html	== appearance-auto-details-list-item-ref.html differs (max 255, 25 px)
-css-ui	css/css-ui/box-sizing-014.html	error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.
 css-ui	css/css-ui/outline-color-002.html	== outline-color-002-ref.html differs (max 128, 608 px)
 css-ui	css/css-ui/outline-color-003.html	== outline-color-003-ref.html differs (max 128, 2120 px)
 css-ui	css/css-ui/outline-color-004.html	== outline-color-004-ref.html differs (max 255, 952 px)

@@ -8,12 +8,12 @@
   "sampleStride": 1,
   "counts": {
     "total": 1877,
-    "pass": 1112,
-    "fail": 269,
+    "pass": 1113,
+    "fail": 268,
     "blank": 3,
     "skipped": 493
   },
-  "rate": "0.8035",
+  "rate": "0.8042",
   "pass": [
     "css/css-text/bidi/bidi-lines-001.html",
     "css/css-text/bidi/bidi-tab-001.html",
@@ -1120,6 +1120,7 @@
     "css/css-text/word-space-transform/word-space-transform-027.html",
     "css/css-text/word-space-transform/word-space-transform-028.html",
     "css/css-text/word-space-transform/word-space-transform-029.html",
+    "css/css-text/word-spacing/word-spacing-001.html",
     "css/css-text/word-spacing/word-spacing-002.html",
     "css/css-text/word-spacing/word-spacing-003.html",
     "css/css-text/word-spacing/word-spacing-combining-mark-001.html",
@@ -1398,7 +1399,6 @@
     "css/css-text/word-space-transform/word-space-transform-018.html": "== word-space-transform-018-ref.html differs (max 255, 1446 px)",
     "css/css-text/word-space-transform/word-space-transform-019.html": "== word-space-transform-019-b-ref.html differs (max 255, 5511 px)",
     "css/css-text/word-space-transform/word-space-transform-030.html": "== word-space-transform-030-ref.html differs (max 255, 5382 px)",
-    "css/css-text/word-spacing/word-spacing-001.html": "error: TimeoutException: DevTools command Page.captureScreenshot timed out after 30s.",
     "css/css-text/word-spacing/word-spacing-combining-mark-002.html": "== word-spacing-combining-mark-002-ref.html differs (max 255, 4000 px)",
     "css/css-text/writing-system/writing-system-line-break-001.html": "== writing-system-line-break-001-ref.html differs (max 255, 1086 px)",
     "css/css-text/writing-system/writing-system-segment-break-001.html": "== writing-system-segment-break-001-ref.html differs (max 253, 52 px)",
