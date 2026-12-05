@@ -523,6 +523,15 @@ public sealed partial class BlockLayoutEngine
                 int span = a == 0 ? cx.Span0 : cx.Span1;
                 ax.Explicit = span;
                 AddSubgridNames(L, k, a, ax, list, span);
+                // Grid 2 §9: a subgrid's own grid-template-areas still name implicit lines (-start/-end); an area reaching past the
+                // spanned tracks is clamped to the subgrid's last line, since the subgrid has no tracks beyond its span.
+                for (int ar = 0; ar < areas.Names.Length; ar++)
+                {
+                    int s = Math.Min(Math.Max(0, (a == 0 ? areas.ColumnStart[ar] : areas.RowStart[ar]) - 1), span);
+                    int e = Math.Min(Math.Max(0, (a == 0 ? areas.ColumnEnd[ar] : areas.RowEnd[ar]) - 1), span);
+                    ax.Names.AddArea(areas.Names[ar], s, e);
+                }
+
                 continue;
             }
 
