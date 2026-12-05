@@ -832,7 +832,14 @@ public sealed partial class StyledTree : IStyleHolder
     {
         _tag[idx] = InternTag(tag);
         _replaced[idx] = (byte)replaced;
+        if (replaced == ReplacedKind.Embedded)
+        {
+            HasEmbedded = true;
+        }
     }
+
+    // Whether any element of this tree was an iframe, embed or object; the painter then makes room for their deferred content.
+    internal bool HasEmbedded { get; private set; }
 
     internal void SetNatural(int idx, double w, double h)
     {
