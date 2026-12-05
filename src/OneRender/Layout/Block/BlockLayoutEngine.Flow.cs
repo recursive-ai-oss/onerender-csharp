@@ -188,6 +188,9 @@ public sealed partial class BlockLayoutEngine
         double endMargin = _pos + _neg;
         double floatEnd = double.NegativeInfinity;
         bool scroll = (fl & FrameFlags.ScrollContainer) != 0;
+        // CSS Containment 2 §3.2: a layout-contained box takes its descendants' overflow in as a scroll container does, so its scrollable overflow
+        // reaches the end padding too whether or not it scrolls.
+        bool padEnd = scroll || (t.Box >= 0 && _boxes.Make(t.Box).Values.HasLayoutOrPaintContainment);
         if ((fl & FrameFlags.Multicol) != 0)
         {
             contentH = MulticolClose(ti);
@@ -313,7 +316,7 @@ public sealed partial class BlockLayoutEngine
         _out.SetBorderBox(frag, new Rect(t.X + t.RelDx, t.Y + t.RelDy, t.W, bh));
         _out.SetBaseline(frag, t.FirstBaseline);
         double ovB, ovR = t.OvR;
-        if (scroll)
+        if (padEnd)
         {
             // Overflow 3 §2.2: a scroll container's scrollable overflow is its padding box plus its content, and when the content
             // reaches past the end edge the end padding is added after the in-flow content's bottom margin edge (floats count as
@@ -322,7 +325,7 @@ public sealed partial class BlockLayoutEngine
             Insets border = _out.BorderOf(t.Frag);
             Insets padding = _out.PaddingOf(t.Frag);
             // The scrollport is the padding box without the scrollbars' gutters (Overflow 3 §3), so the area never reaches into them.
-            if (_sbOn)
+            if (_sbOn && scroll)
             {
                 ObserveScrollbars(in t, bh);
             }

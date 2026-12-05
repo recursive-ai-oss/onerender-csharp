@@ -58,8 +58,8 @@ internal struct TableRow
     public bool SpecifiedHeight;
     public bool Collapsed;
 
-    /// <summary>The row sits in a <c>visibility: collapse</c> row group: it keeps its place and spacing but is zero high.</summary>
-    public bool ZeroHeight;
+    /// <summary>The row's collapsed state while heights are worked out as if no row were collapsed.</summary>
+    public bool WasCollapsed;
     public double Height;
     public double Y;
     public double Ascent;
@@ -73,6 +73,9 @@ internal struct TableGroup
     public int RowCount;
     public int Frag;
     public bool Collapsed;
+
+    /// <summary>The group's specified <c>height</c> in px (NaN when it has none): a minimum for the rows it holds.</summary>
+    public double Spec;
 }
 
 internal struct TableColumn
@@ -84,6 +87,9 @@ internal struct TableColumn
     public double Min;
     public double Max;
     public double Width;
+
+    /// <summary>The column's max-content width worked out as if it were not collapsed, which is what a cell wholly inside collapsed columns is measured at (CSS2 §17.5.5).</summary>
+    public double NatMax;
     public double X;
     public bool Collapsed;
     public bool HasFixed;
