@@ -84,6 +84,9 @@ public sealed partial class BlockLayoutEngine
     /// <summary>The first baseline, in the root's own frame, of the box the last <see cref="MeasureFlowRoot"/> laid out (NaN when it has none).</summary>
     private double _measuredRootBaseline = double.NaN;
 
+    /// <summary>Whether that box had no content at all (so its baseline is synthesized, not read from a line).</summary>
+    private bool _measuredRootEmpty;
+
     private void MeasureFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double basisH, double ph, double pv, double availContent, double forcedWidth, out double width, out double height, double cap = double.NaN, double pctBasis = double.NaN, bool blockLevel = false)
     {
         if ((v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
@@ -132,10 +135,12 @@ public sealed partial class BlockLayoutEngine
         Fragment r = RunFlowRoot(c, parent, fixedLine && !tableLine ? ClampTo(sh, minH, maxH) + pv : double.NaN, double.NaN, Math.Max(0, availBlock), double.NaN, false, tableLine, double.IsNaN(pctBasis) ? containing : pctBasis);
         double blockExtent = 0, lineExtent = 0;
         _measuredRootBaseline = double.NaN;
+        _measuredRootEmpty = true;
         if (!r.IsNull)
         {
             Rect rb = r.BorderBox;
             _measuredRootBaseline = r.Baseline;
+            _measuredRootEmpty = r.FirstChild.IsNull;
             lineExtent = rb.Width;
             blockExtent = rb.Height;
         }
