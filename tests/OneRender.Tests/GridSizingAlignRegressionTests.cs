@@ -60,4 +60,21 @@ public class GridSizingAlignRegressionTests
         var m = Lay("<div style='height:100px;align-content:center'><div style='height:20px'></div></div>");
         Assert.Equal(40, m["0/1/0/0"].Y, 6);
     }
+
+    // CSS Sizing 3 §5.1: a fit-content(L) width contributes min(max-content, max(min-content, L)) to a min-content parent.
+    [Fact]
+    public void FitContentWidthContributesItsClamp()
+    {
+        var m = Lay("<div style='width:min-content'><div style='width:fit-content(100px)'><div style='display:inline-block;width:60px'></div> <div style='display:inline-block;width:60px'></div></div></div>");
+        Assert.Equal(100, m["0/1/0"].Width, 6);
+    }
+
+    // Box Alignment 3 §8.1: a percentage row gap counts as zero for the height of an auto-height grid, then resolves against it.
+    [Fact]
+    public void PercentRowGapDoesNotGrowTheContainer()
+    {
+        var m = Lay("<div style='display:grid;width:200px;gap:10%;grid-template-columns:90px 90px;grid-template-rows:90px 90px'><div></div><div></div><div></div><div></div></div>");
+        Assert.Equal(180, m["0/1/0"].Height, 6);
+        Assert.Equal(108, m["0/1/0/2"].Y, 6);
+    }
 }
