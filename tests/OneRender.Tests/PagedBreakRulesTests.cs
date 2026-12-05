@@ -27,6 +27,19 @@ public class PagedBreakRulesTests
     }
 
     [Fact]
+    public void OverflowOfAFixedHeightBoxDoesNotMoveTheBreakAndContinuesInTheNextColumn()
+    {
+        // Break 3 5.1: the 150 px child overflows its 70 px parent, so the break goes between the parent and the next box (at 70),
+        // not at the column end. The overflow then fills the rest of column 0 and carries on at the top of column 1.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='columns:2;column-fill:auto;column-gap:0;height:100px;width:100px;position:relative'>"
+            + "<div style='height:70px'><div id='o' style='height:150px'></div></div>"
+            + "<div><div style='margin-top:60px'><div style='height:50px'></div><div id='g' style='height:50px'></div></div></div></div>");
+        Assert.Equal(50, l["g"].Y, 2);
+        Assert.Equal(50, l["g"].X, 2);
+    }
+
+    [Fact]
     public void ABlockLevelAbsoluteBoxAfterTextStartsAtTheStartEdge()
     {
         // CSS2 10.3.7 with 9.7: the hypothetical box of a div is a block, so it begins at the container's left edge, not after the text.

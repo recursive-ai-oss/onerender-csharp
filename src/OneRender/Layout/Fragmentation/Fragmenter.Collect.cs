@@ -26,6 +26,9 @@ internal sealed partial class Fragmenter
         public double ContentW;
         public bool IsRoot;
 
+        /// <summary>The strip offset below which in-flow content of this box overflows it (the border-box bottom of the nearest ancestor that has one; infinity at the root): overflow is not part of the flow that breaks are chosen in.</summary>
+        public double ClipBottom;
+
         /// <summary>A flex container: its children may sit side by side, so a break needs every earlier child to end above it.</summary>
         public bool Overlapping;
 
@@ -59,6 +62,9 @@ internal sealed partial class Fragmenter
 
         /// <summary>The box is inside a table row: it is cut only when no break between rows is available (CSS Tables 3 §17).</summary>
         public bool InRow;
+
+        /// <summary>Border-box bottom of the nearest ancestor with a fixed size (infinity when none; 0 for fillers that do not record one): below it the box is overflow, which is cut only when no break between boxes is available (CSS Break 3 section 5.1: overflow is not part of the flow that breaks are chosen in).</summary>
+        public double Clip;
 
         /// <summary>For a filler inside a table row: the strip offset of the row's bottom.</summary>
         public double RowBottom;
@@ -277,6 +283,7 @@ internal sealed partial class Fragmenter
             Widows = v.Widows,
             ContentW = Math.Max(0, bb.Width - border.Horizontal - pad.Horizontal),
             IsRoot = isRoot,
+            ClipBottom = isRoot || _kind != FragmentationKind.Column ? double.PositiveInfinity : Math.Min(parent.ClipBottom, top + bb.Height),
             Overlapping = box.Context is FormattingContext.Flex or FormattingContext.Grid or FormattingContext.TableRow,
             LineCand = -1,
         };
@@ -596,6 +603,7 @@ internal sealed partial class Fragmenter
                 {
                     Top = cTop,
                     Bottom = cBot,
+                    Clip = w.ClipBottom,
                     CloneTop = w.CloneTop + (clone ? border.Top + pad.Top : 0),
                     CloneBottom = w.CloneBottom + (clone ? border.Bottom + pad.Bottom : 0),
                     Mono = v.HasSizeContainment,
