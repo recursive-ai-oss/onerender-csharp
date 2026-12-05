@@ -6,9 +6,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- The default direction of a linear gradient is `to bottom`; text of `font-size: 0` takes no width; emoji are downscaled with a box filter; nearest-neighbour sampling breaks ties toward the earlier texel.
 - Grid containers nested in grid containers took time that doubled with every level: each item was laid out once to learn its height and again to place it, so 25 levels took about 20 seconds and a few dozen never finished. An item's measured height and baseline are now kept for the layout, so the time grows with the depth, not with 2 to the power of it.
 
 ### Added
+- `text-emphasis-style`, `text-emphasis-color` and `text-emphasis-position` (CSS Text Decoration 3 section 3): marks (dot, circle, double-circle, triangle, sesame or a string) over or under each character except spaces, controls and punctuation, drawn as outlines in the emphasis color, in a lane of half the font's content height that grows the line when the half-leading cannot hold it.
+- Display list 1.5: a glyph run can carry `SyntheticBold` (with `BoldExtra`); `.Image` draws the outline twice offset by it and `.Pdf` strokes it in text render mode 2, so a synthetic bold run is one run with its text once. `RequiredMinor` is 5 only for a list that uses it.
+- `image-set()` in image properties, a base element for relative addresses, `background-clip: text`, `background-attachment: local`, overline and line-through placement and wavy underline geometry measured against Chrome, device-pixel snapping of boxes, and edits of builder trees (clear, table spans, natural size, replaced source) that restyle and relayout.
 - Presentational hints for `width` on `col` and `colgroup`, the `body` margin attributes (`marginwidth`, `leftmargin`, `marginheight`, `topmargin`), and `hspace`, `vspace`, `border` and `align` on `img`.
 - Table model fixes: the excess of a spanning cell is shared once; percentage columns over 100% are cut off in column order; captions widen a table by their min-content width and wrap inside it; a cell's `max-width` caps its column and `min-height` is ignored; only the first `thead` and `tfoot` are moved; extra table height goes to body rows; `visibility: collapse` rows, row groups and columns keep zero-size boxes; column boxes cover the rows only; row and row group backgrounds show the table background between cells; floats directly in a table get an anonymous row and cell; absolutely positioned auto-width tables shrink to fit; inline-tables sit on their first row's baseline.
 
