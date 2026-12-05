@@ -16,6 +16,12 @@ public sealed partial class BlockLayoutEngine
     private int[] _laneLeaf = new int[16];
     private bool[] _laneUsed = new bool[16];
 
+    /// <summary>When not negative, the number of repetitions an auto repeat expands to, in place of counting what fits.</summary>
+    private int _forcedReps = -1;
+
+    /// <summary>Set while the hypothetical track sizes of an intrinsic auto repeat are found: every item is automatically placed and no track collapses.</summary>
+    private bool _lanesHypothetical;
+
     /// <summary>Grid 3 §2.3: the axis whose tracks the template defines: 0 for columns, 1 for rows.</summary>
     private static int LanesGridAxis(in ComputedValues v) =>
         v.GridLanesAxis == LanesAxis.Row ? 1
@@ -148,7 +154,7 @@ public sealed partial class BlockLayoutEngine
         for (int i = 0; i < leaves; i++)
         {
             ref GItem it = ref L.Item[_laneLeaf[i]];
-            if (it.LaneAuto)
+            if (it.LaneAuto || _lanesHypothetical)
             {
                 autoSum = Math.Min(autoSum + (a == 0 ? it.Span0 : it.Span1), n);
                 continue;
@@ -180,6 +186,11 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        if (_lanesHypothetical)
+        {
+            ax.AutoFit = false;
+        }
+
         BuildTracks(L, k, a, available, m);
 
         if (a == 1)
@@ -198,7 +209,7 @@ public sealed partial class BlockLayoutEngine
             int ii = _laneLeaf[i];
             ref GItem it = ref L.Item[ii];
             int s = a == 0 ? it.O0 : it.O1, sp = a == 0 ? it.Span0 : it.Span1;
-            if (!it.LaneAuto)
+            if (!it.LaneAuto && !_lanesHypothetical)
             {
                 EnsureSize(L, total + 1, true);
                 L.Size[total] = new SizeItem { Start = s, End = s + sp };
@@ -288,6 +299,8 @@ public sealed partial class BlockLayoutEngine
 
         if (ga == 0)
         {
+            LanesIntrinsicRepeat(L, 0);
+            tracks = cx.Count0;
             SizeAxisFor(L, 0, 0, cw, 0, double.NaN, double.NaN);
             // Grid children and lanes children that share the columns are sized here; other lanes children keep the plain path.
             if (L.CtxCount > 1)
@@ -364,6 +377,8 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
+            LanesIntrinsicRepeat(L, 0);
+            tracks = cx.Count1;
             SizeRowsOf(L, 0, definiteHeight: false);
         }
 
@@ -595,6 +610,119 @@ public sealed partial class BlockLayoutEngine
         {
             f.InflowEnd = f.ContentTop + extent + shift;
             f.FirstBaseline = LanesFirstBaseline(L, first, n, tracks);
+        }
+    }
+
+    /// <summary>
+    /// Grid 3 §3.1.1: an auto repeat whose tracks have no definite size gets its repetition count from hypothetical track sizes: the
+    /// tracks are sized with every item automatically placed, no track collapsed and the listing repeated enough times for the widest
+    /// span; each entry of the listing is as large as its largest copy, and that many fit the container.
+    /// </summary>
+    private void LanesIntrinsicRepeat(GridLevel L, int k)
+    {
+        ref GCtx cx = ref L.Ctx[k];
+        ref readonly ComputedValues v = ref _boxes.Make(cx.Box).Values;
+        int ga = cx.LaneAxis;
+        GridTrackList list = ga == 0 ? v.GridTemplateColumns : v.GridTemplateRows;
+        int kk = list.Auto.Length;
+        if (!list.HasAutoRepeat || kk == 0 || list.IsSubgrid)
+        {
+            return;
+        }
+
+        bool intrinsic = false;
+        for (int m = 0; m < kk; m++)
+        {
+            intrinsic |= list.Auto[m].Min.Kind != GridBreadthKind.Length && list.Auto[m].Max.Kind != GridBreadthKind.Length;
+        }
+
+        double size = ga == 0 ? cx.CW : cx.CH;
+        if (ga == 1 && double.IsNaN(size) && !double.IsInfinity(cx.MaxCH) && !double.IsNaN(cx.MaxCH))
+        {
+            size = cx.MaxCH;
+        }
+
+        double avail = double.IsNaN(size) && ga == 1 && cx.MinCH > 0 ? cx.MinCH : size;
+        if (!intrinsic || double.IsNaN(avail))
+        {
+            return;
+        }
+
+        int span = 1;
+        for (int i = 0; i < cx.ItemCount; i++)
+        {
+            ref GItem it = ref L.Item[cx.FirstItem + i];
+            span = Math.Max(span, ga == 0 ? it.Span0 : it.Span1);
+        }
+
+        int h = list.Head.Length, t = list.Tail.Length;
+        int copies = Math.Max(2, 2 + (span - 2) / kk);
+        copies = Math.Min(copies, Math.Max(1, (GridTrackList.MaxTracks - h - t) / kk));
+        double gap = ga == 0 ? cx.Eff0 : cx.Eff1;
+        _forcedReps = copies;
+        _lanesHypothetical = true;
+        double[] entry = new double[kk];
+        double fixedSum = 0;
+        try
+        {
+            ExpandTemplates(L, k);
+            PlaceItems(L, k);
+            SizeAxisFor(L, k, ga, double.NaN, 2, double.NaN, double.NaN);
+            GridAxis ax = L.AxisOf(k, ga);
+            int before = ax.Before;
+            for (int i = 0; i < h; i++)
+            {
+                fixedSum += ax.End[before + i] - ax.Start[before + i];
+            }
+
+            for (int c = 0; c < copies; c++)
+            {
+                for (int m = 0; m < kk; m++)
+                {
+                    int idx = before + ax.AutoFrom + c * kk + m;
+                    if (idx < ax.Count)
+                    {
+                        entry[m] = Math.Max(entry[m], ax.End[idx] - ax.Start[idx]);
+                    }
+                }
+            }
+
+            for (int i = 0; i < t; i++)
+            {
+                int idx = before + ax.AutoTo + i;
+                if (idx < ax.Count)
+                {
+                    fixedSum += ax.End[idx] - ax.Start[idx];
+                }
+            }
+        }
+        finally
+        {
+            _lanesHypothetical = false;
+            _forcedReps = -1;
+        }
+
+        double per = kk * gap;
+        for (int m = 0; m < kk; m++)
+        {
+            per += entry[m];
+        }
+
+        per = Math.Max(1, per);
+
+        double rest = avail - fixedSum - (h + t - 1) * gap;
+        double r = Math.Floor(rest / per);
+        int reps = double.IsNaN(r) || r < 1 ? 1 : (int)Math.Min(r, GridTrackList.MaxTracks);
+        reps = Math.Min(reps, Math.Max(1, (GridTrackList.MaxTracks - h - t) / kk));
+        _forcedReps = reps;
+        try
+        {
+            ExpandTemplates(L, k);
+            PlaceItems(L, k);
+        }
+        finally
+        {
+            _forcedReps = -1;
         }
     }
 

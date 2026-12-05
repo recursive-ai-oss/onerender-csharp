@@ -412,14 +412,28 @@ public sealed class HitTester
     // are contained by the viewport, which neither clips nor scrolls them.
     private int ContainingBlockOf(int f, PositionKind position)
     {
-        if (position == PositionKind.Fixed)
-        {
-            return -1;
-        }
-
         for (int a = _tree.ParentOf(f); a >= 0; a = _tree.ParentOf(a))
         {
-            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && (a == 0 || _boxes.Make(_tree.BoxOf(a)).Values.Position != PositionKind.Static))
+            if ((FragmentKind)_tree.KindOf(a) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
+            // Transforms 1 §2 and Filter Effects 1 §5: a transform, perspective, filter or will-change that implies one makes its box the
+            // containing block of fixed boxes as well as absolute ones, so a fixed box scrolls with the scroll container that is that block.
+            bool formsBlock = av.CreatesTransformContext || (av.CreatesFilterContainingBlock && a != 0);
+            if (position == PositionKind.Fixed)
+            {
+                if (formsBlock)
+                {
+                    return a;
+                }
+
+                continue;
+            }
+
+            if (a == 0 || av.Position != PositionKind.Static || formsBlock)
             {
                 return a;
             }

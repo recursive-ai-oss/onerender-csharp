@@ -43,7 +43,7 @@ internal sealed partial class StyleComputer
             case PropertyId.FlexGrow:
             case PropertyId.FlexShrink:
             {
-                if (!SinglePart(v, out ComponentValue p) || !PartNumber(p, out double n) || n < 0)
+                if (!ListNumber(v, out double n) || n < 0)
                 {
                     return false;
                 }
@@ -91,7 +91,7 @@ internal sealed partial class StyleComputer
             }
 
             case PropertyId.JustifyContent:
-                return ParseAlign(v, content: true, self: false, out AlignKind jc, out AlignOverflowKind jo) && SetAlign(ref _r, id, jc, jo);
+                return ParseAlign(v, content: true, self: false, out AlignKind jc, out AlignOverflowKind jo) && jc is not (AlignKind.Baseline or AlignKind.LastBaseline) && SetAlign(ref _r, id, jc, jo); // Align 3 §5.1: justify-content takes no baseline position
             case PropertyId.AlignContent:
                 return ParseAlign(v, content: true, self: false, out AlignKind ac, out AlignOverflowKind ao) && SetAlign(ref _r, id, ac, ao);
             case PropertyId.AlignItems:
