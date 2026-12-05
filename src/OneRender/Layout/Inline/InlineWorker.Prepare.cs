@@ -279,7 +279,8 @@ internal sealed partial class InlineWorker
                 bool first = true;
                 while (from < n)
                 {
-                    int nl = text.Slice(from).IndexOf('\n');
+                    // The end-of-text newline closes the last paragraph anyway: leave it to the one resolution so it keeps the level of its run.
+                    int nl = text.Slice(from, n - 1 - from).IndexOf('\n');
                     int to = nl < 0 ? n : from + nl + 1;
                     TextShaping.GetBidiLevels(text.Slice(from, to - from), dir, _lv.AsSpan(from, to - from), out int level);
                     if (first)
