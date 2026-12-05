@@ -1254,6 +1254,11 @@ public sealed partial class BlockLayoutEngine
             j = AlignKind.Start; // Grid 3 §6.4: in the stacking axis only an explicit stretch stretches; normal behaves as the start.
         }
 
+        if (cx.LaneAxis == 1 && cbox.Values.GridLanesFillReverse)
+        {
+            j = j switch { AlignKind.FlexStart => AlignKind.End, AlignKind.FlexEnd => AlignKind.Start, _ => j };
+        }
+
         bool widthAuto = v.Width.Kind is LengthKind.Auto or LengthKind.Stretch || v.WidthIsIntrinsic;
         bool stretch = (isSubgridInline || IsStretchLike(j, it.Replaced) && widthAuto) && !msAuto && !meAuto;
         if (_lanesFit && !isSubgridInline)
