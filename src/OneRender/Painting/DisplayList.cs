@@ -214,7 +214,7 @@ public sealed partial class DisplayList
             throw new DisplayListLimitException("A gradient needs 1 to " + DisplayListLimits.MaxStopsPerGradient + " stops.");
         }
 
-        if (_gradientCount >= DisplayListLimits.MaxGradients || _stopCount + stops.Length > DisplayListLimits.MaxGradients * 4)
+        if (_gradientCount >= DisplayListLimits.MaxGradients || _stopCount + (stops.Length * 5) > DisplayListLimits.MaxGradients * 20)
         {
             throw new DisplayListLimitException("Too many gradients in one list.");
         }

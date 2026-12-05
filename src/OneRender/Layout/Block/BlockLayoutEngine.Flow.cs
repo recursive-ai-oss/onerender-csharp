@@ -35,6 +35,8 @@ public sealed partial class BlockLayoutEngine
         || v.Floating != FloatKind.None
         || (v.IsMulticol && c.Context is FormattingContext.Block or FormattingContext.FlowRoot)
         || v.Position is PositionKind.Absolute or PositionKind.Fixed
+        // CSS Containment 2 §3.2 and §3.3: layout and paint containment make the box an independent formatting context.
+        || (v.HasLayoutOrPaintContainment && c.Kind == BoxKind.Container && c.Index != _vpSource)
         || (v.IsScrollContainer && c.Index != _vpSource)
         // CSS Box Alignment 3 §7.1: a block container whose align-content is not normal is an independent formatting context.
         || (v.AlignContent != AlignKind.Normal && c.Kind == BoxKind.Container);
@@ -274,6 +276,25 @@ public sealed partial class BlockLayoutEngine
 
             PopBfc();
         }
+        else if (_bsp > 0 && _bfcs[_bsp - 1].OvR >= _bfcs[_bsp - 1].OvL && !t.MemoRec)
+        {
+            // Overflow 3 §2.2: the scrollable overflow of a box includes the border boxes of the boxes it is the containing block of. A float
+            // belongs to the nearest block ancestor, which may not be the root of the formatting context that tracks it.
+            for (int c = _out.FirstChildOf(t.Frag); c >= 0; c = _out.NextSiblingOf(c))
+            {
+                int cb = _out.BoxOf(c);
+                if (cb < 0 || _boxes.Make(cb).Values.Floating == FloatKind.None)
+                {
+                    continue;
+                }
+
+                Rect fb = _out.BorderBoxOf(c);
+                t.OvL = Math.Min(t.OvL, fb.X);
+                t.OvT = Math.Min(t.OvT, fb.Y);
+                t.OvR = Math.Max(t.OvR, fb.Right);
+                t.OvB = Math.Max(t.OvB, fb.Bottom);
+            }
+        }
 
         var frag = new Fragment(_out, t.Frag);
         _out.SetBorderBox(frag, new Rect(t.X + t.RelDx, t.Y + t.RelDy, t.W, bh));
@@ -346,6 +367,17 @@ public sealed partial class BlockLayoutEngine
 
             TransformOverflow(in tv, wd, bh, ref ovL, ref ovT, ref ovR, ref ovB);
             clipX = clipY = false;
+        }
+
+        if (!clipX && tv.MarginLeft.Kind == LengthKind.Px && tv.MarginLeft.Value > 0 && pi >= 0 && _frames[pi].Box >= 0 && x + ovL < _frames[pi].ContentLeft)
+        {
+            // A right-to-left scroll container's scrollable area extends to the left margin edge of an in-flow box that overflows its start edge
+            // (the margin on the overflow side counts, as for the bottom edge; observed in Chrome 156, see docs/layout-conventions.md).
+            ref readonly ComputedValues pv = ref _boxes.Make(_frames[pi].Box).Values;
+            if (pv.Direction == DirectionKind.Rtl && pv.IsScrollContainer)
+            {
+                ovL -= tv.MarginLeft.Value;
+            }
         }
 
         Attach(pi, x, y2, wd, bh, mb, baseline, ovL, ovT, ovR, ovB, clipX, clipY, rdx, rdy);

@@ -494,6 +494,12 @@ public partial struct ComputedValues
     /// <summary>Which form control the element is, for painting it natively; <see cref="Forms.ControlKind.None"/> for everything else. Set by the front end.</summary>
     internal Forms.ControlKind Control { get; set; }
 
+    /// <summary>
+    /// A control made with the tree builder whose border and background are unset: it is drawn with the native frame of its kind, as the
+    /// user agent style sheet would give an HTML control (see <see cref="Forms.ControlKind"/>). Not a CSS property.
+    /// </summary>
+    internal bool NativeFrame { get; set; }
+
     /// <summary>The state flags of the control that its native look depends on. Set by the front end; not a CSS property.</summary>
     internal Forms.ControlStates ControlState { get; set; }
 
@@ -503,6 +509,9 @@ public partial struct ComputedValues
     /// It lives apart from <see cref="ControlFraction"/> because it moves the box, where that one only changes what is painted.
     /// </summary>
     internal double ThumbFraction { get; set; }
+
+    /// <summary>A textarea whose <c>resize</c> is <c>none</c> draws no resize handle (CSS UI 4 §6.1).</summary>
+    internal bool ResizeNone { get; set; }
 
     /// <summary>For a range, progress or meter: how far along the track the value is, 0 to 1 (NaN for a progress bar without a value). Set by the front end.</summary>
     internal double ControlFraction { get; set; }

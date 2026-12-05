@@ -50,6 +50,9 @@ public sealed partial class HtmlFrontEnd
         return _gc;
     }
 
+    /// <summary>False renders a <c>canvas</c> as an unknown inline element showing its fallback content (HTML §15.4.2). Default true.</summary>
+    public bool ScriptingEnabled { get; init; } = true;
+
     /// <summary>Creates a front end that writes into <paramref name="tree"/>.</summary>
     /// <param name="tree">The tree to fill; <see cref="Build"/> clears it first.</param>
     public HtmlFrontEnd(StyledTree tree)
@@ -301,6 +304,7 @@ public sealed partial class HtmlFrontEnd
     private void AddSvg(StyleSource styles, Node element, int idx)
     {
         SvgSerializer.ReadSize(element, out double w, out double h, out double ratio);
+        ApplySvgPercentSize(element, idx);
         Func<Node, ComputedStyle, string?>? motion = null;
         if (!styles.IsNull)
         {
@@ -320,6 +324,36 @@ public sealed partial class HtmlFrontEnd
         SvgOffsetShapes.Collect(element, _tree.OffsetShapes, _svgText);
         _tree.SetNatural(idx, w, h);
         _tree.SetNaturalRatio(idx, ratio);
+    }
+
+    // SVG 2 §8.2 (the width and height attributes are presentational hints): a percentage width or height on the outermost svg is a CSS
+    // percentage size, resolved against the containing block, wherever the style leaves the property auto.
+    private void ApplySvgPercentSize(Node element, int idx)
+    {
+        ComputedValues v = _tree.Styles[_tree.StyleOf(idx)];
+        bool changed = false;
+        foreach (Attr a in element.Attributes)
+        {
+            bool isW = a.LocalName.Equals("width", StringComparison.Ordinal);
+            if ((isW || a.LocalName.Equals("height", StringComparison.Ordinal)) && TryParseHintDimension(a.Value, out Length l) && l.Kind == LengthKind.Percent)
+            {
+                if (isW && v.Width.Kind == LengthKind.Auto)
+                {
+                    v.Width = l;
+                    changed = true;
+                }
+                else if (!isW && v.Height.Kind == LengthKind.Auto)
+                {
+                    v.Height = l;
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed)
+        {
+            _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in v));
+        }
     }
 
     private bool ShouldDescend(int idx) =>
@@ -400,6 +434,34 @@ public sealed partial class HtmlFrontEnd
             contentImage = ImageSpec.None;
         }
 
+        if (element.Namespace == ElementNamespace.Html && tag.Equals("audio", StringComparison.Ordinal) && element.GetAttribute("controls") is not null
+            && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone)
+        {
+            // HTML §15.4.? (audio): with controls the element is a 300 by 54 box (Chrome's control strip); without them it is not rendered.
+            replaced = ReplacedKind.Video;
+            _tree.SetElementInfo(idx, tag, replaced);
+        }
+
+        if (replaced == ReplacedKind.Canvas && !ScriptingEnabled)
+        {
+            // HTML §15.4.2: where scripting is disabled a canvas is an unknown inline element and its fallback content shows.
+            replaced = ReplacedKind.None;
+            _tree.SetElementInfo(idx, tag, replaced);
+        }
+
+        if (replaced == ReplacedKind.Image && contentImage.Kind == ImageSourceKind.None && IsBrokenImage(element, _tree.StyleOf(idx), out bool brokenAlt) && brokenAlt)
+        {
+            // The broken image is a box holding its alt text (see AdjustBrokenImage), not replaced content.
+            _tree.Diagnostics.Add(DiagnosticKind.MissingResource, "an image was not supplied by the host");
+            replaced = ReplacedKind.None;
+            _tree.SetElementInfo(idx, tag, replaced);
+            int at = _tree.NewNode(StyledNodeKind.Text, idx, _tree.Styles.GetAnonymous(_tree.StyleOf(idx), DisplayType.Inline), -1);
+            if (at >= 0)
+            {
+                _tree.SetText(at, element.GetAttribute("alt") ?? string.Empty);
+            }
+        }
+
         if (replaced != ReplacedKind.None)
         {
             if (_tree.Styles[_tree.StyleOf(idx)].Display.IsListItem)
@@ -418,6 +480,11 @@ public sealed partial class HtmlFrontEnd
             UseStoredOrientationSize(idx, replaced, src);
             _tree.SetReplacedSource(idx, src);
             ApplySizeAttributes(element, idx, replaced);
+            if (tag.Equals("audio", StringComparison.Ordinal))
+            {
+                _tree.SetNatural(idx, 300, 54);
+            }
+
             return idx;
         }
 
@@ -454,8 +521,37 @@ public sealed partial class HtmlFrontEnd
             }
         }
 
+        if (element.Namespace == ElementNamespace.Html && tag.Equals("details", StringComparison.Ordinal))
+        {
+            AddDefaultSummary(element, idx);
+        }
+
         AddPseudo(styles, element, idx, PseudoElementKind.Before, depth + 1);
         return idx;
+    }
+
+    // HTML Standard §15.5.4: a details element without a summary child shows a user agent summary whose text is "Details".
+    private void AddDefaultSummary(Node element, int idx)
+    {
+        for (Node c = element.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.Namespace == ElementNamespace.Html && c.LocalName.Equals("summary", StringComparison.Ordinal))
+            {
+                return;
+            }
+        }
+
+        StyleTable table = _tree.Styles;
+        if (table[_tree.StyleOf(idx)].Display.IsNone)
+        {
+            return;
+        }
+
+        int t = _tree.NewNode(StyledNodeKind.Text, idx, table.GetAnonymous(_tree.StyleOf(idx), DisplayType.Inline), -1);
+        if (t >= 0)
+        {
+            _tree.SetText(t, "Details");
+        }
     }
 
     // The ordinal of a list item among its parent's items: the start attribute of an ol gives the first, an li's value attribute sets its own

@@ -213,6 +213,59 @@ public sealed partial class InteractivePage
         return _edit;
     }
 
+    // HTML §15.5.1: a single-line field scrolls horizontally so the caret stays inside its content box. The window is kept on the view, and
+    // brought up to date here as well as at paint time, so a layout query made before the next paint sees the scroll the user sees.
+    private void SyncFieldScroll(TextEditSession s)
+    {
+        if (s.Multiline)
+        {
+            return;
+        }
+
+        StyledNode control = _page.Styled.FindBySource(_editElement.Index);
+        if (control.IsNull)
+        {
+            return;
+        }
+
+        TextGeometry g = EditGeometry();
+        if (!g.IsValid || !g.TryContentRect(out Rect content))
+        {
+            return;
+        }
+
+        if (!g.TryCaret(s.View.CaretOffset, out double cx, out _, out _) || !g.TryCaret(s.Display.Length, out double endX, out _, out _))
+        {
+            return;
+        }
+
+        double local = cx - content.X, total = endX - content.X, w = content.Width, sx = s.View.ScrollX;
+        if (local - sx > w + 1)
+        {
+            sx = Math.Ceiling(local - w - 1);
+        }
+
+        if (local < sx)
+        {
+            sx = local;
+        }
+
+        s.View.ScrollX = Math.Clamp(sx, 0, Math.Max(0, Math.Ceiling(total - w - 1)));
+    }
+
+    // The scroll offset of the field being edited, for <c>scrollLeft</c>; negative when the node is not the field being edited.
+    internal double EditScrollLeft(Node element)
+    {
+        TextEditSession? s = Active();
+        if (s is null || s.Multiline || !_editElement.Equals(element))
+        {
+            return -1;
+        }
+
+        SyncFieldScroll(s);
+        return s.View.ScrollX;
+    }
+
     private void BeginEditing(Node target, FocusReason reason, double time)
     {
         TextEditSession? s = SessionFor(target, create: true);
@@ -321,6 +374,12 @@ public sealed partial class InteractivePage
             s.Editor.SetValue(s.Editor.Text[..s.Editor.MaxLength]);
         }
 
+        if (s.Numeric && s.Editor.Length > 0 && !Forms.FormValues.TryParseNumber(s.Editor.Text.ToString(), out _))
+        {
+            // HTML §4.10.5.1.12: the value sanitization algorithm empties text that is not a valid floating-point number.
+            s.Editor.SetValue(string.Empty);
+        }
+
         s.RebuildDisplay();
         _editHost!.Sync();
         s.UpdateView(_lastTime);
@@ -398,6 +457,7 @@ public sealed partial class InteractivePage
             return false;
         }
 
+        SyncFieldScroll(s);
         double sx = s.Multiline ? 0 : s.View.ScrollX, sy = 0;
         if (s.Multiline)
         {
@@ -546,6 +606,13 @@ public sealed partial class InteractivePage
     /// <returns>The time of the next blink phase change.</returns>
     public double NextCaretBlinkTime(double now) => Active() is { } s ? s.NextBlinkTime(now) : double.PositiveInfinity;
 
+    /// <summary>
+    /// Whether the caret of the focused text control is drawn right now: it is on after focus, a caret move or an edit and then blinks with
+    /// a 500 ms half period as <see cref="Advance"/> moves host time. False when no text control has focus, when a selection is
+    /// not collapsed, and during the off phase. Allocates nothing.
+    /// </summary>
+    public bool IsCaretVisible => Active() is { } s && s.View.CaretVisible;
+
     // ------------------------------------------------------------------ keys and pointer
 
     private bool TryEditKey(in KeyInput input, CancellationToken ct, out InputOutcome outcome)
@@ -565,7 +632,13 @@ public sealed partial class InteractivePage
         {
             handled = true;
             FireChangeIfNeeded(s, input.Time);
-            outcome |= ImplicitSubmit(input.Time, ct);
+
+            // Input Events 2 §5: Enter in a single-line field is an insertLineBreak request, which the field does not act on; a listener that
+            // cancels it also stops the implicit submission (HTML §4.10.21.2).
+            if (_editHost!.BeforeInput("insertLineBreak", null, false, input.Time))
+            {
+                outcome |= ImplicitSubmit(input.Time, ct);
+            }
         }
 
         if (handled)

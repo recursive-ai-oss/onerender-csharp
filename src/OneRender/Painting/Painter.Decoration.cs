@@ -185,6 +185,19 @@ public sealed partial class Painter
             }
         }
 
+        // CSS UI 4 §6.1: an author's border and background replace the frame of a drop-down or textarea, not its arrow or resize handle.
+        if (look == NativeLook.None && v.Appearance == AppearanceKind.Auto && !sliceStart && !sliceEnd && !g.Border.IsEmpty)
+        {
+            if (v.Control == ControlKind.SelectMenu)
+            {
+                PaintSelectArrow(f, in v, g.Border, cur);
+            }
+            else if (v.Control == ControlKind.TextArea && !v.ResizeNone && v.OverflowX is OverflowKind.Visible or OverflowKind.Auto or OverflowKind.Scroll or OverflowKind.Clip)
+            {
+                PaintResizer(f, g.Border, FormPalette.For(v.DarkScheme));
+            }
+        }
+
         // A box that opens a scope (clip, scroll, effects) draws its gap decorations from Enter, inside them; others draw them here.
         if (_tree.HasGapRules && (_flags[f] & FlagAtomic) == 0)
         {

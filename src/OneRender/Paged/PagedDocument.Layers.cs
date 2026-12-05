@@ -249,6 +249,7 @@ public sealed partial class PagedDocument
         Images = _options.Images,
         DevicePixelRatio = 1,
         Layout = _options.Layout,
+        ScriptingEnabled = _options.ScriptingEnabled,
         PrintMedia = true,
     };
 
