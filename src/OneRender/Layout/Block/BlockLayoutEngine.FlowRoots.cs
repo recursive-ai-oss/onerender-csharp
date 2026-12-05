@@ -172,6 +172,7 @@ public sealed partial class BlockLayoutEngine
     private Fragment PlaceFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double borderW, double borderH, double contentW, double contentH)
     {
         bool swap = (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb);
+        int absBefore = _absCount;
         Fragment r = RunFlowRoot(c, parent, swap ? borderH : borderW, swap ? contentW : contentH, containing, double.NaN, true, c.Context == FormattingContext.Table && swap);
         if (r.IsNull)
         {
@@ -182,6 +183,26 @@ public sealed partial class BlockLayoutEngine
         {
             // The box's lines measured their baseline from the block-start side of its own frame; its parent's blocks stack the other way.
             _out.SetBaseline(r, _out.BorderBoxOf(r.Index).Height - _out.BaselineOf(r.Index));
+        }
+
+        for (int e = absBefore; v.OwnFrame != FlowFrame.HorizontalTb && e < _absCount; e++)
+        {
+            // A positioned box waiting for a containing block outside this root keeps the static position it had in the root's frame.
+            ref AbsEntry a = ref _abs[e];
+            if (a.Parent < 0 || a.StaticInArea || a.HasArea || a.HasGridArea)
+            {
+                continue;
+            }
+
+            double sx = a.ParentRtl ? a.StaticEnd : a.StaticStart, sy = a.StaticTop;
+            bool right = a.ParentRtl, bottom = a.StaticBottom;
+            if (_out.MapStaticPoint(r, a.Parent, v.OwnFrame, ref sx, ref sy, ref right, ref bottom))
+            {
+                a.StaticStart = a.StaticEnd = sx;
+                a.StaticTop = sy;
+                a.ParentRtl = right;
+                a.StaticBottom = bottom;
+            }
         }
 
         _out.MapFlowRoot(r, v.OwnFrame);

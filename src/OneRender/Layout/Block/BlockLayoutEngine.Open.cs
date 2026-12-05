@@ -1076,7 +1076,8 @@ public sealed partial class BlockLayoutEngine
     // CSS Sizing 4 00a75.1: a block size that follows from a preferred aspect ratio and a definite inline size is definite for percentages.
     private double FlowCap(int pi, in Frame f)
     {
-        double cap = double.IsPositiveInfinity(f.MaxH) ? double.NaN : f.MaxH;
+        // CSS Writing Modes 4 §7.3.1: the containing block's inner max size, floored by its inner min size.
+        double cap = double.IsPositiveInfinity(f.MaxH) ? double.NaN : Math.Max(f.MaxH, f.MinH);
         double anc = AncestorDefiniteHeight(pi);
         return double.IsNaN(cap) ? anc : double.IsNaN(anc) ? cap : Math.Min(cap, anc);
     }
