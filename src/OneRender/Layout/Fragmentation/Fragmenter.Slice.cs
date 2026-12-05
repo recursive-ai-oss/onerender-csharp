@@ -8,6 +8,7 @@ internal sealed partial class Fragmenter
     private double[] _fkT = new double[16];
     private double[] _fkB = new double[16];
     private bool[] _fkBlank = new bool[16];
+    private bool[] _fkForced = new bool[16];
     private int _fkN;
 
     // Page planning: the block sizes of the first fragmentainers repeat their last two entries alternately when set, so a left/right
@@ -35,6 +36,7 @@ internal sealed partial class Fragmenter
             Array.Resize(ref _fkT, n);
             Array.Resize(ref _fkB, n);
             Array.Resize(ref _fkBlank, n);
+            Array.Resize(ref _fkForced, n);
         }
 
         _fkYs[_fkN] = ys;
@@ -42,6 +44,7 @@ internal sealed partial class Fragmenter
         _fkT[_fkN] = t;
         _fkB[_fkN] = b;
         _fkBlank[_fkN] = false;
+        _fkForced[_fkN] = false;
         _fkN++;
     }
 
@@ -306,6 +309,7 @@ internal sealed partial class Fragmenter
             if (record)
             {
                 Record(s, ye, t, nb);
+                _fkForced[_fkN - 1] = !filler && _c[cut].Forced;
             }
 
             if (res.Count > stopAbove)

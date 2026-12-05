@@ -384,6 +384,7 @@ internal sealed partial class Fragmenter
         _nestSizes[cols] = rest;
         ClearRecord();
         _emptyOk = true;
+        _monoH = rest; // content that fits a whole outer column is moved to one, not cut
         SliceResult res = Slice(0, CandidateCount, 0, ce, new ReadOnlySpan<double>(_nestSizes, 0, cols + 1), int.MaxValue, true);
         _emptyOk = false;
         balancedH = double.NaN;
@@ -402,6 +403,7 @@ internal sealed partial class Fragmenter
             }
         }
 
+        _monoH = 0;
         cost = res.Overflow ? 3 : res.MaxLevel;
     }
 
@@ -447,10 +449,14 @@ internal sealed partial class Fragmenter
 
         int count = _fkN;
         int subRows = Math.Max(1, (count + cols - 1) / cols);
+        // A column cut because the room ran out reaches the bottom of the outer column; only the column that ends the content, and columns
+        // cut by a forced break, are as tall as their content.
         double lastExt = 0;
+        double lastCap = subRows == 1 ? first : rest;
         for (int i = (subRows - 1) * cols; i < count; i++)
         {
-            lastExt = Math.Max(lastExt, _fkYe[i] - _fkYs[i] + _fkT[i] + _fkB[i]);
+            bool open = i < count - 1 && !_fkForced[i];
+            lastExt = Math.Max(lastExt, open && double.IsNaN(balancedH) ? lastCap : _fkYe[i] - _fkYs[i] + _fkT[i] + _fkB[i]);
         }
 
         double lastH = Math.Min(subRows == 1 ? first : rest, double.IsNaN(balancedH) ? lastExt : Math.Max(balancedH, lastExt));
