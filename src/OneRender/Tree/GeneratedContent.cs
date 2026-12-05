@@ -81,6 +81,7 @@ internal sealed class GeneratedContent
     private int _n;
     private int _quoteDepth;
     private string _quotes = "auto"; // the quotes property of the box being evaluated
+    private string _quoteLang = string.Empty; // the language `quotes: auto` takes its marks from
 
     /// <summary>Creates an evaluator; <see cref="Configure"/> readies it for a build.</summary>
     public GeneratedContent()
@@ -609,6 +610,7 @@ internal sealed class GeneratedContent
     public string Evaluate(string raw, Node owner, bool forStringSet = false, string quotes = "auto")
     {
         _quotes = quotes;
+        _quoteLang = quotes == "auto" ? LanguageOfContext(owner) : string.Empty;
         if (!_parsed.TryGetValue(raw, out ContentList? cv))
         {
             cv = ContentList.Parse(raw);
@@ -634,6 +636,22 @@ internal sealed class GeneratedContent
         return _sb.ToString();
     }
 
+    // The marks of a quote come from the language of the element the quote sits in, so a quote with its own lang inside another quote
+    // still uses the surrounding language's pair for its level (css-content quotes-030).
+    private static string LanguageOfContext(Node owner)
+    {
+        for (Node n = owner.IsNull ? owner : owner.Parent; !n.IsNull && n.IsElement; n = n.Parent)
+        {
+            string? lang = n.GetAttribute("lang");
+            if (lang is not null)
+            {
+                return lang;
+            }
+        }
+
+        return string.Empty;
+    }
+
     // CSS Generated Content 3 section 3.1: the pair for the nesting level, the last pair for deeper levels; none gives no mark.
     private void AppendQuote(int depth, bool close)
     {
@@ -644,7 +662,7 @@ internal sealed class GeneratedContent
 
         if (_quotes == "auto")
         {
-            _sb.Append(close ? (depth % 2 == 0 ? '\u201D' : '\u2019') : (depth % 2 == 0 ? '\u201C' : '\u2018'));
+            _sb.Append(QuoteMarks.Get(_quoteLang, depth, close));
             return;
         }
 

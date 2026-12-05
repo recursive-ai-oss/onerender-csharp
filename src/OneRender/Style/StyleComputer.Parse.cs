@@ -1253,6 +1253,11 @@ internal sealed partial class StyleComputer
         int count = 0;
         foreach (ComponentValue p in v)
         {
+            if (p.IsWhitespace)
+            {
+                continue;
+            }
+
             if (p.Kind != ComponentValueKind.Token || p.Token.Kind != CssTokenKind.QuotedString || ++count > 64)
             {
                 return false;

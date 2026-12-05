@@ -893,12 +893,8 @@ internal sealed partial class InlineWorker
                 _gc[j] = srcOff;
             }
 
-            if (el.Tail != 0 && !hyphen && cl.TextStart + cl.TextLength >= el.Len)
-            {
-                ex += el.Tail;
-            }
-
-            cx += cl.Advance + ex;
+            // Kerning with the text of the next inline box narrows or widens the box after the glyph, which stays at the box's start edge.
+            cx += cl.Advance + ex + (el.Tail != 0 && !hyphen && cl.TextStart + cl.TextLength >= el.Len ? el.Tail : 0);
             pen += cl.Advance;
         }
 

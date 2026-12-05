@@ -321,7 +321,7 @@ internal sealed partial class InlineWorker
     // CSS Text 3 section 4.4 / CSS Fonts 4 section 6.4: text in adjacent inline boxes that use the same font is shaped as one run, so a
     // kerning pair across the boundary (the T and o of <b>T</b>omato) still applies. Each box is shaped on its own here; the pair's kerning
     // is the width of the two characters shaped together minus shaped apart, added to the first box's last advance. Only where no break
-    // can fall between the two, and for left-to-right runs.
+    // can fall between the two.
     private void ComputeTails(int from)
     {
         Span<char> pair = stackalloc char[40];
@@ -339,12 +339,12 @@ internal sealed partial class InlineWorker
                 continue;
             }
 
-            if (e.Kind == EK.Text && e.Len > 0 && !e.Leader && (e.Flags & EF.Rtl) == 0)
+            if (e.Kind == EK.Text && e.Len > 0 && !e.Leader)
             {
                 if (prev >= 0)
                 {
                     ref Elem p = ref _el[prev];
-                    if (p.Start + p.Len == e.Start && _opp[e.Start] == OppNone && e.Box != p.Box)
+                    if (p.Start + p.Len == e.Start && _opp[e.Start] == OppNone && e.Box != p.Box && ((p.Flags ^ e.Flags) & EF.Rtl) == 0)
                     {
                         ref readonly ComputedValues pv = ref V(p.Box);
                         ref readonly ComputedValues ev = ref V(e.Box);
@@ -367,8 +367,9 @@ internal sealed partial class InlineWorker
                             {
                                 _t.AsSpan(a, la).CopyTo(pair);
                                 _t.AsSpan(e.Start, lb).CopyTo(pair[la..]);
-                                double joined = _fonts.Shape(pair[..(la + lb)], in pv).Width;
-                                double apart = _fonts.Shape(_t.AsSpan(a, la), in pv).Width + _fonts.Shape(_t.AsSpan(e.Start, lb), in pv).Width;
+                                bool rtl = (e.Flags & EF.Rtl) != 0;
+                                double joined = _fonts.Shape(pair[..(la + lb)], in pv, rtl).Width;
+                                double apart = _fonts.Shape(_t.AsSpan(a, la), in pv, rtl).Width + _fonts.Shape(_t.AsSpan(e.Start, lb), in pv, rtl).Width;
                                 double d = joined - apart;
                                 if (Math.Abs(d) > 1e-4 && Math.Abs(d) < pv.FontSize)
                                 {
