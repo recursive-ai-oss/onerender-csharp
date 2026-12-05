@@ -35,9 +35,11 @@ public sealed partial class HtmlFrontEnd
     }
 
     // Walks down the chain of containers whose first line is the same line (a block whose first in-flow child is a block, and so on), giving
-    // each the first-line style and its inline content the variants.
-    private void AssignFirstLine(DocumentStyles styles, int container, StyleId parentFirstLine)
+    // each the first-line style and its inline content the variants. The ::first-line rules of the outer block apply to the line wherever it
+    // is, but the line's content inherits from the innermost block, not from the outer one (CSS Pseudo-Elements 4 section 2.1).
+    private void AssignFirstLine(DocumentStyles styles, int container, StyleId unused)
     {
+        ComputedStyle? pathRules = null;
         while (container >= 0)
         {
             Node node = styles.Document.GetNode(_tree.SourceIndexOf(container));
@@ -47,28 +49,29 @@ public sealed partial class HtmlFrontEnd
                 return;
             }
 
-            ComputedStyle? own = styles.GetPseudoStyle(node, PseudoElementKind.FirstLine);
-            if (own is null && parentFirstLine.IsNone)
+            ComputedStyle? rules = styles.GetPseudoStyle(node, PseudoElementKind.FirstLine) ?? pathRules;
+            if (rules is null)
             {
                 return;
             }
 
+            pathRules = rules;
             StyleId owner = _tree.StyleOf(container);
-            StyleId resolved = Resolve(own ?? styles.GetStyle(node), parentFirstLine.IsNone ? owner : parentFirstLine, true, false);
-            StyleId first = FirstLineOnly(owner, resolved);
+            StyleId resolved = Resolve(rules, owner, true, false);
+            StyleId first = FirstLineOnly(owner, resolved, rules);
             _tree.SetFirstLine(container, first);
             ref readonly ComputedValues fv = ref _tree.Styles[first];
             if (fv.BackgroundColor.A > 0 || !fv.Background.Equals(ComputedValues.Initial.Background))
             {
                 // The background of the line goes behind its content, on an anonymous inline box that carries nothing else of the container.
-                ComputedValues bg = _tree.Styles[_tree.Styles.GetAnonymous(first, DisplayType.Inline)];
+                StyleId anon = _tree.Styles.GetAnonymous(first, DisplayType.Inline);
+                ComputedValues bg = _tree.Styles[anon];
                 bg.BackgroundColor = fv.BackgroundColor;
                 bg.Background = fv.Background;
-                _tree.SetFirstLineBackground(container, _tree.Styles.Derive(_tree.Styles.GetAnonymous(first, DisplayType.Inline), in bg));
+                _tree.SetFirstLineBackground(container, _tree.Styles.Derive(anon, in bg));
             }
 
             container = AssignInlineVariants(styles, container, first);
-            parentFirstLine = container >= 0 ? first : default;
         }
     }
 
@@ -107,34 +110,44 @@ public sealed partial class HtmlFrontEnd
 
     // CSS Pseudo-Elements 4 section 2.1: font properties, color, opacity, background, word and letter spacing, text decoration and shadow,
     // text-transform, line-height and vertical-align apply to ::first-line; everything else stays the element's own.
-    private StyleId FirstLineOnly(StyleId owner, StyleId resolved)
+    private StyleId FirstLineOnly(StyleId owner, StyleId resolved, ComputedStyle rules)
     {
         StyleTable table = _tree.Styles;
         ComputedValues v = table[owner];
         ref readonly ComputedValues r = ref table[resolved];
-        v.FontFamily = r.FontFamily;
-        v.FontSize = r.FontSize;
-        v.FontWeight = r.FontWeight;
-        v.FontStyle = r.FontStyle;
-        v.FontStretch = r.FontStretch;
-        v.FontVariationSettings = r.FontVariationSettings;
-        v.FontOpticalSizingNone = r.FontOpticalSizingNone;
-        v.LineHeight = r.LineHeight;
-        v.VerticalAlign = r.VerticalAlign;
-        v.LetterSpacing = r.LetterSpacing;
-        v.WordSpacing = r.WordSpacing;
-        v.Color = r.Color;
-        v.Opacity = r.Opacity;
-        v.BackgroundColor = r.BackgroundColor;
-        v.Background = r.Background;
-        v.TextTransform = r.TextTransform;
-        v.TextShadow = r.TextShadow;
-        v.TextDecorationLine = r.TextDecorationLine;
-        v.TextDecorationStyle = r.TextDecorationStyle;
-        v.TextDecorationColor = r.TextDecorationColor;
-        v.TextDecorationThickness = r.TextDecorationThickness;
-        v.TextUnderlineOffset = r.TextUnderlineOffset;
-        v.TextUnderlinePosition = r.TextUnderlinePosition;
+        bool font = rules.IsDeclared("font");
+        if (font || rules.IsDeclared("font-family")) { v.FontFamily = r.FontFamily; }
+        if (font || rules.IsDeclared("font-size")) { v.FontSize = r.FontSize; }
+        if (font || rules.IsDeclared("font-weight")) { v.FontWeight = r.FontWeight; }
+        if (font || rules.IsDeclared("font-style")) { v.FontStyle = r.FontStyle; }
+        if (font || rules.IsDeclared("font-stretch")) { v.FontStretch = r.FontStretch; }
+        if (font || rules.IsDeclared("line-height")) { v.LineHeight = r.LineHeight; }
+        if (rules.IsDeclared("font-variation-settings")) { v.FontVariationSettings = r.FontVariationSettings; }
+        if (rules.IsDeclared("font-optical-sizing")) { v.FontOpticalSizingNone = r.FontOpticalSizingNone; }
+        if (rules.IsDeclared("vertical-align")) { v.VerticalAlign = r.VerticalAlign; }
+        if (rules.IsDeclared("letter-spacing")) { v.LetterSpacing = r.LetterSpacing; }
+        if (rules.IsDeclared("word-spacing")) { v.WordSpacing = r.WordSpacing; }
+        if (rules.IsDeclared("color")) { v.Color = r.Color; }
+        if (rules.IsDeclared("opacity")) { v.Opacity = r.Opacity; }
+        if (rules.IsDeclared("background") || rules.IsDeclared("background-color")) { v.BackgroundColor = r.BackgroundColor; }
+        if (rules.IsDeclared("background") || rules.IsDeclared("background-image") || rules.IsDeclared("background-repeat") || rules.IsDeclared("background-position-x")
+            || rules.IsDeclared("background-size") || rules.IsDeclared("background-origin") || rules.IsDeclared("background-clip") || rules.IsDeclared("background-attachment"))
+        {
+            v.Background = r.Background;
+        }
+
+        if (rules.IsDeclared("text-transform")) { v.TextTransform = r.TextTransform; }
+        if (rules.IsDeclared("text-shadow")) { v.TextShadow = r.TextShadow; }
+        if (rules.IsDeclared("text-decoration") || rules.IsDeclared("text-decoration-line"))
+        {
+            v.TextDecorationLine = r.TextDecorationLine;
+            v.TextDecorationStyle = r.TextDecorationStyle;
+            v.TextDecorationColor = r.TextDecorationColor;
+            v.TextDecorationThickness = r.TextDecorationThickness;
+        }
+
+        if (rules.IsDeclared("text-underline-offset")) { v.TextUnderlineOffset = r.TextUnderlineOffset; }
+        if (rules.IsDeclared("text-underline-position")) { v.TextUnderlinePosition = r.TextUnderlinePosition; }
         return table.Derive(owner, in v);
     }
 
