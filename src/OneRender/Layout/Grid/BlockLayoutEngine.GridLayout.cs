@@ -402,6 +402,12 @@ public sealed partial class BlockLayoutEngine
             {
                 // Grid 2 §10.2: a box whose containing block is elsewhere has the static position of a sole grid item in an area that
                 // coincides with the container's content box, whatever grid lines it names.
+                if (av.Position == PositionKind.Fixed)
+                {
+                    // The static position of a fixed box is measured in the viewport; it keeps the content-box start.
+                    continue;
+                }
+
                 e.HasArea = true;
                 e.AreaX = cx.PadL;
                 e.AreaY = cx.PadT;
@@ -413,6 +419,8 @@ public sealed partial class BlockLayoutEngine
             }
 
             e.HasGridArea = true;
+            e.StaticInArea = av.Position != PositionKind.Fixed && (av.GridColumnStart.Kind != GridLineKind.Auto || av.GridColumnEnd.Kind != GridLineKind.Auto)
+                && (av.GridRowStart.Kind != GridLineKind.Auto || av.GridRowEnd.Kind != GridLineKind.Auto);
             e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl);
             e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false);
             double padL = cx.PadL - border.Left, padT = cx.PadT - border.Top;

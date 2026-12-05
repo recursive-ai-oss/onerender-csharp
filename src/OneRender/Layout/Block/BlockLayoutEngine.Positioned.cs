@@ -30,6 +30,7 @@ public sealed partial class BlockLayoutEngine
 
         // Grid 2 §10: the grid area that is the containing block, relative to the padding box (NaN: the padding edge).
         public bool HasGridArea;
+        public bool StaticInArea; // grid placement on both axes: the static position is that of a sole item in the grid area
         public double GridAreaL;
         public double GridAreaT;
         public double GridAreaR;
@@ -496,7 +497,7 @@ public sealed partial class BlockLayoutEngine
 
         SolveAbsoluteAxis(
             cbw, left, right, sizeW, mlv, mrv, ph,
-            a.HasGridArea ? 0 : px + a.StaticStart - cbx, a.HasGridArea ? 0 : (cbx + cbw) - (px + a.StaticEnd),
+            a.StaticInArea ? 0 : px + a.StaticStart - cbx, a.StaticInArea ? 0 : (cbx + cbw) - (px + a.StaticEnd),
             staticFromStart: !a.ParentRtl, startWins: !cbRtl, negativeCenter: false,
             fitMin, fitMax, minW, maxW,
             out double usedLeft, out double usedW, out double ml, out double mr);
@@ -515,7 +516,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         // Grid 2 §10.2: with auto insets the static position rectangle of a box with a grid placement is its grid area.
-        double staticTop = a.HasGridArea ? 0 : py + a.StaticTop - cby;
+        double staticTop = a.StaticInArea ? 0 : py + a.StaticTop - cby;
         double usedTop = 0, usedH = double.NaN, mt = 0;
         bool heightKnown = !double.IsNaN(sizeH) || (!double.IsNaN(top) && !double.IsNaN(bottom));
         if (heightKnown)
@@ -565,12 +566,12 @@ public sealed partial class BlockLayoutEngine
 
         double x = cbx + usedLeft + ml - px;
         double y = cby + usedTop + mt - py;
-        if (a.HasArea || a.HasGridArea)
+        if (a.HasArea || a.StaticInArea)
         {
             // Flexbox §4.1: with auto insets the box is aligned in the container's content box as the only flex item;
             // Grid 2 §10.2 does the same in the grid area.
-            double ax = a.HasGridArea ? cbx - px : a.AreaX, ay = a.HasGridArea ? cby - py : a.AreaY;
-            double aw = a.HasGridArea ? cbw : a.AreaW, ah = a.HasGridArea ? cbh : a.AreaH;
+            double ax = a.StaticInArea ? cbx - px : a.AreaX, ay = a.StaticInArea ? cby - py : a.AreaY;
+            double aw = a.StaticInArea ? cbw : a.AreaW, ah = a.StaticInArea ? cbh : a.AreaH;
             if (double.IsNaN(left) && double.IsNaN(right))
             {
                 x = ax + ((aw - bb.Width - ml - mr) * a.FracX) + ml;
