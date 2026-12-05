@@ -148,4 +148,14 @@ public class GridSizingAlignRegressionTests
         double gap = (m["0/1/0/1"].Y + m["0/1/0/1"].Height) - (m["0/1/0/0"].Y + m["0/1/0/0"].Height);
         Assert.InRange(gap, 0.5, 4);
     }
+
+    // Box Alignment 3 §9.1, §9.3: a box that stacks its blocks against the grid's shares no baseline group with the others and falls
+    // back to the end of its track, so in a vertical-lr grid a vertical-rl item sits at the right.
+    [Fact]
+    public void OppositeBlockFlowItemsAlignAtTheEndOfTheTrack()
+    {
+        var m = Lay("<div style='display:grid;writing-mode:vertical-lr;grid-template:200px/100px 100px;align-items:baseline;font:20px/1 Ahem'><div>x</div><div style='writing-mode:vertical-rl'>x</div></div>");
+        Assert.Equal(0, m["0/1/0/0"].X, 6);
+        Assert.Equal(200, m["0/1/0/1"].X + m["0/1/0/1"].Width, 6);
+    }
 }

@@ -518,8 +518,8 @@ public sealed partial class InteractivePage
     public InputOutcome CompositionStart(double time = 0) => RunEdit(s => { s.CompositionBegin(_editHost!, time); return true; }, time, default);
 
     /// <summary>
-    /// Replaces the preedit text of the composition in progress. It is shown in place, underlined; the committed value does not change until
-    /// <see cref="CompositionEnd"/>. Events: <c>beforeinput</c>, <c>compositionupdate</c>, <c>input</c> (all <c>insertCompositionText</c>).
+    /// Replaces the preedit text of the composition in progress. It is shown in place, underlined, and <see cref="GetValue"/> includes it while
+    /// the composition lasts (UI Events §5.7, as in Chrome); <see cref="CompositionEnd"/> replaces it with the committed text. Events: <c>beforeinput</c>, <c>compositionupdate</c>, <c>input</c> (all <c>insertCompositionText</c>).
     /// </summary>
     /// <param name="preedit">The preedit text (cut to the control's <c>maxlength</c>).</param>
     /// <param name="caret">The caret inside the preedit, or -1 for its end.</param>
@@ -547,6 +547,11 @@ public sealed partial class InteractivePage
 
     /// <summary>True while an IME composition is in progress in the focused control.</summary>
     public bool IsComposing => Active()?.Composing ?? false;
+
+    /// <summary>True while an IME composition is in progress in <paramref name="control"/>, focused or not.</summary>
+    /// <param name="control">A text field or textarea.</param>
+    /// <returns>False for any other node.</returns>
+    public bool IsComposingIn(Node control) => SessionFor(control, create: false)?.Composing ?? false;
 
     private InputOutcome RunEdit(Func<TextEditSession, bool> action, double time, CancellationToken ct)
     {
