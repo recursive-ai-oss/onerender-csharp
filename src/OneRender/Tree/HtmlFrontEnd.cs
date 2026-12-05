@@ -493,6 +493,21 @@ public sealed partial class HtmlFrontEnd
             _tree.SetElementInfo(idx, tag, replaced);
         }
 
+        if (replaced == ReplacedKind.Embedded && tag.Equals("object", StringComparison.Ordinal) && element.Namespace == ElementNamespace.Html
+            && element.GetAttribute("data") is not { Length: > 0 })
+        {
+            // HTML Standard section 4.8.7: an object with no resource shows its fallback content, as an element of its own.
+            replaced = ReplacedKind.None;
+            _tree.SetElementInfo(idx, tag, replaced);
+            if (_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
+            {
+                // CSS Display 3 section 2.5 (unbox-html): an object with display: contents computes to none, as every element of its kind does.
+                ComputedValues ov = _tree.Styles[_tree.StyleOf(idx)];
+                ov.Display = DisplayType.None;
+                _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in ov));
+            }
+        }
+
         if (replaced == ReplacedKind.Image && contentImage.Kind == ImageSourceKind.None && IsBrokenImage(element, _tree.StyleOf(idx), out bool brokenAlt) && brokenAlt)
         {
             // The broken image is a box holding its alt text (see AdjustBrokenImage), not replaced content.
@@ -656,10 +671,10 @@ public sealed partial class HtmlFrontEnd
         return count;
     }
 
-    private static string OrdinalText(int ordinal, string type)
+    private string OrdinalText(int ordinal, string type)
     {
         var sb = new System.Text.StringBuilder(16);
-        CounterStyles.Append(sb, ordinal, type);
+        CounterStyles.Append(sb, ordinal, type, _gcConfigured ? _gc!.User : null);
         return sb.ToString();
     }
 
@@ -769,6 +784,11 @@ public sealed partial class HtmlFrontEnd
                 return true;
             }
 
+            if (_gcConfigured && _gc!.User is { } modes)
+            {
+                modes.Mode = (li.Direction == DirectionKind.Rtl ? 1 : 0) | (li.WritingMode != WritingModeKind.HorizontalTb ? 2 : 0) | (li.WritingMode == WritingModeKind.VerticalRl ? 4 : 0);
+            }
+
             // With counters tracked, the list-item counter gives the number (it carries counter-* properties, value and reversed lists).
             bool counted = _gcConfigured && _gc!.CountersOn;
             // The marker of a symbolic style is the symbol and a space; of a counting style, the number and its suffix (Counter Styles 3).
@@ -777,7 +797,7 @@ public sealed partial class HtmlFrontEnd
                 "disc" => "• ",
                 "circle" => "◦ ",
                 "square" => "▪ ",
-                _ => CounterStyles.Prefix(type) + (counted ? Generated().Evaluate("counter(list-item, " + type + ")", element, false, "auto") : OrdinalText(_listOrdinal, type)) + CounterStyles.Suffix(type),
+                _ => CounterStyles.Prefix(type, _gcConfigured ? _gc!.User : null) + (counted ? Generated().Evaluate("counter(list-item, " + type + ")", element, false, "auto") : OrdinalText(_listOrdinal, type)) + CounterStyles.Suffix(type, _gcConfigured ? _gc!.User : null),
             };
         }
 

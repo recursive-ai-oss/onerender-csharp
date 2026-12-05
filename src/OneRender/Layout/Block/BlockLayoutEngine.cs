@@ -91,6 +91,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         public int NextChild;
         public FrameFlags Flags;
 
+        // A table cell one of whose children resolved a percentage height against the cell's specified height.
+        public bool PercentChild;
+
         // Border-box geometry relative to the parent fragment's border box. Y is final once TopPending is clear.
         public double X;
         public double Y;
