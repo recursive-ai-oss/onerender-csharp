@@ -206,6 +206,14 @@ public class ListMarkerTests
     }
 
     [Fact]
+    public void AListWhoseAuthorResetNamesAnotherCounterContinuesTheCounterOfTheListBeforeIt()
+    {
+        // CSS Lists 3 section 4.4.1: the list-item counter is reset by the user agent's counter-reset on ol; an author counter-reset
+        // replaces it, so the items of the second list count on in the scope of the first list's counter.
+        Assert.Equal("1. |a|2. |b", Texts("<ol><li>a</ol><ol class=n><li>b</ol>", "ol.n{counter-reset:blah}"));
+    }
+
+    [Fact]
     public void ACounterStyleRuleDefinesTheMarkerText()
     {
         // CSS Counter Styles 3 section 3: the rule's system, symbols and suffix give the marker.

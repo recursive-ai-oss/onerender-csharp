@@ -344,7 +344,7 @@ internal sealed class GeneratedContent
     private void ImplicitListItemCounter(ComputedStyle cs, Node owner, int depth, string? reset, string? inc, string? set)
     {
         string tag = owner.LocalName;
-        if ((tag is "ol" or "ul" or "menu") && !NamesListItem(reset))
+        if ((tag is "ol" or "ul" or "menu") && reset is null)
         {
             string? start = tag == "ol" ? owner.GetAttribute("start") : null;
             bool hasStart = start is not null && int.TryParse(start.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int s0);
@@ -530,6 +530,7 @@ internal sealed class GeneratedContent
             return 0;
         }
 
+        bool listOwner = owner.LocalName is "ol" or "ul" or "menu";
         long num = 0, lastNonZero = 0;
         var stack = new Stack<(Node N, bool After)>();
 
@@ -552,7 +553,6 @@ internal sealed class GeneratedContent
             num -= pv;
         }
 
-        bool listOwner = owner.LocalName is "ol" or "ul" or "menu";
         for (Node sib = owner; !sib.IsNull && _scanBudget > 0; sib = sib.NextSibling)
         {
             if (sib.Kind != NodeKind.Element)
@@ -560,9 +560,9 @@ internal sealed class GeneratedContent
                 continue;
             }
 
-            if (listOwner && sib.Index != owner.Index)
+            if (listOwner && sib.Index != owner.Index && sib.LocalName is not ("ol" or "ul" or "menu"))
             {
-                break; // the items of a list are its own; the siblings after a list belong to the list around it
+                continue; // the items after a nested list belong to the list around it; only a following list can share this list's counter scope
             }
 
             stack.Push((sib, false));
@@ -584,6 +584,8 @@ internal sealed class GeneratedContent
                 if (e.Index != owner.Index)
                 {
                     string? r = Declared(cs, "counter-reset");
+                    // A following sibling list whose author reset names another counter does not start a list-item counter of its own, so its
+                    // items are in the scope of this one (CSS Lists 3 section 4.4.1, sibling scopes).
                     if (r is not null && MentionsCounter(r, name, 0, out _))
                     {
                         if (e.Parent.Index == owner.Parent.Index)
