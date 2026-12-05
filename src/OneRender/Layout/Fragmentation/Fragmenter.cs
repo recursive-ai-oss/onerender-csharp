@@ -101,6 +101,9 @@ internal struct PlanRecord
     public double OutH;
     public int Columns;
 
+    /// <summary>The most columns any one row of the container has (rows are separated by <c>column-span: all</c> boxes).</summary>
+    public int MaxRowColumns;
+
     /// <summary>The container balances its columns (<c>column-fill: balance</c>); absolutely positioned content then adds no columns.</summary>
     public bool Balanced;
 

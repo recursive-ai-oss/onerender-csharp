@@ -316,6 +316,7 @@ internal sealed partial class Fragmenter
                 row.H = h;
                 row.OutY = cursor;
                 colBase += count;
+                plan.MaxRowColumns = Math.Max(plan.MaxRowColumns, count);
                 if (wrap)
                 {
                     int rowsHere = Math.Max(1, (count + inp.Columns - 1) / inp.Columns);
@@ -601,6 +602,7 @@ internal sealed partial class Fragmenter
             SubRows = subRows,
             OutH = total,
             Columns = count,
+            MaxRowColumns = count,
         };
         _rows[_rowN++] = row;
         if (_nm.Length <= inp.Frag)

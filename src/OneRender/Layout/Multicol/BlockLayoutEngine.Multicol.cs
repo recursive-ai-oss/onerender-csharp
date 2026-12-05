@@ -147,7 +147,7 @@ public sealed partial class BlockLayoutEngine
         t.OvB = 0;
         t.OvL = 0;
         t.OvR = t.W;
-        int cols = Math.Max(plan.Wrap ? Math.Min(plan.Columns, t.McCount) : plan.Columns, 1);
+        int cols = Math.Max(plan.Wrap ? Math.Min(plan.Columns, t.McCount) : plan.MaxRowColumns, 1);
         if (rtl)
         {
             t.OvL = Math.Min(0, t.ContentLeft + t.McFullW - t.McColW - ((cols - 1) * (t.McColW + t.McGap)));
