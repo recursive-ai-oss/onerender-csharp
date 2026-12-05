@@ -28,6 +28,7 @@ public sealed partial class BlockLayoutEngine
 
     private int _atomicMeasureDepth;
     private double _atomicCbHeight = double.NaN;
+    private double _atomicStretchBasis = double.NaN;
 
     /// <inheritdoc />
     Fragment IAtomicInlineHost.LayoutAtomic(Box box, Fragment parent, double containingWidth, out Insets margins) =>
