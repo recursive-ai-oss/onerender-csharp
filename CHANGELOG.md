@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- Editing hosts: elements with `contenteditable` (true, `plaintext-only`, `false` islands) and `InteractivePage.DesignMode`. A host takes the caret by click, the arrow, Home and End keys, typing, Enter, Backspace and Delete, paste and cut, and IME composition, all as DOM edits on the mutable document wrapped in `beforeinput` (cancelable) and `input`. `GetEditingHost`, `IsContentEditable`, the caret view `HostEditView` (`PaintOptions.HostEditing`) and the existing caret, composition and clipboard calls cover hosts. See `docs/editing-hosts.md`.
 - Constraint validation on `InteractivePage` (HTML §4.10.20.3): `GetValidity(Node)` returns a `ValidityState` with every flag (`ValueMissing`, `TypeMismatch`, `PatternMismatch`, `TooLong`, `TooShort`, `RangeUnderflow`, `RangeOverflow`, `StepMismatch`, `BadInput`, `CustomError`, `Valid`); `CheckValidity(Node)` checks a control, form or fieldset and fires a non-bubbling, cancelable `invalid` event at each invalid control; `SetCustomValidity` and `GetCustomValidity` hold the custom message.
 - CSS Anchor Positioning 1 for absolutely positioned boxes: `anchor-name`, `anchor-scope`, `position-anchor`, `anchor-size()` in sizes and margins, `position-area`, `anchor-center`, `position-try-fallbacks` with `@position-try` and the `position-try` shorthand, `position-try-order` and `position-visibility`. Insets written with `anchor()` need OneHtml to accept them at parse time. See `docs/anchor-positioning.md`.
 
