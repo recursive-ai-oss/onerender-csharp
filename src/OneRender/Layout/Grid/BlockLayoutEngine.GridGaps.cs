@@ -34,38 +34,76 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private void RecordGridGaps(GridLevel L)
     {
-        ref GCtx cx = ref L.Ctx[0];
-        if (cx.LaneAxis >= 0)
+        for (int k = 0; k < L.CtxCount; k++)
         {
-            return;
-        }
-
-        ref readonly ComputedValues v = ref _boxes.Make(cx.Box).Values;
-        bool colPaint = !v.ColumnRules.NeverPaints, rowPaint = !v.RowRules.NeverPaints;
-        if (!colPaint && !rowPaint)
-        {
-            return;
-        }
-
-        _out.BeginGapRules(cx.Frag);
-        for (int pass = 0; pass < 2; pass++)
-        {
-            // The overlap order: the decorations painted later are on top (§3.5), and the painter draws records in order.
-            int axis = (pass == 0) == v.RuleColumnOverRow ? 1 : 0;
-            if (axis == 0 ? colPaint : rowPaint)
+            ref GCtx cx = ref L.Ctx[k];
+            if (cx.LaneAxis >= 0 || (k > 0 && cx.Frag < 0))
             {
-                GridGapsOfAxis(L, in v, axis, colPaint, rowPaint);
+                continue;
             }
-        }
 
-        _out.EndGapRules();
+            ref readonly ComputedValues v = ref _boxes.Make(cx.Box).Values;
+            bool colPaint = !v.ColumnRules.NeverPaints, rowPaint = !v.RowRules.NeverPaints;
+            if (!colPaint && !rowPaint)
+            {
+                continue;
+            }
+
+            _out.BeginGapRules(cx.Frag);
+            for (int pass = 0; pass < 2; pass++)
+            {
+                // The overlap order: the decorations painted later are on top (§3.5), and the painter draws records in order.
+                int axis = (pass == 0) == v.RuleColumnOverRow ? 1 : 0;
+                if (axis == 0 ? colPaint : rowPaint)
+                {
+                    GridGapsOfAxis(L, k, in v, axis, colPaint, rowPaint);
+                }
+            }
+
+            _out.EndGapRules();
+        }
     }
 
-    private void GridGapsOfAxis(GridLevel L, in ComputedValues v, int axis, bool colPaint, bool rowPaint)
+    private readonly GridAxis _gapViewA = new(), _gapViewB = new();
+
+    // A subgrid's tracks are a slice of the tracks of the grid that owns them (Grid 2 §9); the view re-bases them on the subgrid's content box.
+    private static GridAxis GapAxisView(GridLevel L, int k, int axis, GridAxis view, out double org)
     {
-        ref GCtx cx = ref L.Ctx[0];
+        ref GCtx cx = ref L.Ctx[k];
+        bool sub = axis == 0 ? cx.Sub0 : cx.Sub1;
+        if (!sub)
+        {
+            org = 0;
+            return L.AxisOf(k, axis);
+        }
+
+        GridAxis own = L.AxisOf(axis == 0 ? cx.Owner0 : cx.Owner1, axis);
+        int off = axis == 0 ? cx.Off0 : cx.Off1, count = axis == 0 ? cx.Span0 : cx.Span1;
+        count = Math.Clamp(count, 0, Math.Max(0, own.Count - off));
+        view.Ensure(count + 1);
+        if (view.Start.Length < count + 1)
+        {
+            view.Start = new double[count + 1];
+            view.End = new double[count + 1];
+        }
+
+        view.Count = count;
+        for (int i = 0; i < count; i++)
+        {
+            view.Start[i] = own.Start[off + i];
+            view.End[i] = own.End[off + i];
+            view.Collapsed[i] = own.Collapsed[off + i];
+        }
+
+        org = axis == 0 ? cx.Org0 : cx.Org1;
+        return view;
+    }
+
+    private void GridGapsOfAxis(GridLevel L, int k, in ComputedValues v, int axis, bool colPaint, bool rowPaint)
+    {
+        ref GCtx cx = ref L.Ctx[k];
         GapJoiner s = _gaps;
-        GridAxis ax = L.AxisOf(0, axis), bx = L.AxisOf(0, 1 - axis);
+        GridAxis ax = GapAxisView(L, k, axis, _gapViewA, out double orgA), bx = GapAxisView(L, k, 1 - axis, _gapViewB, out double orgB);
         int la = CompactTracks(ax, ref s.Live, ref s.Ord);
         int lb = CompactTracks(bx, ref s.LiveB, ref s.OrdB);
         if (la < 2 || lb < 1)
@@ -87,7 +125,7 @@ public sealed partial class BlockLayoutEngine
         for (int ii = 0; ii < L.ItemCount; ii++)
         {
             ref GItem it = ref L.Item[ii];
-            if (it.Ctx != 0 || it.Frag < 0)
+            if (it.Ctx != k || it.Frag < 0)
             {
                 continue;
             }
@@ -144,7 +182,7 @@ public sealed partial class BlockLayoutEngine
             for (int tb = 0; tb < lb; tb++)
             {
                 int tt = s.LiveB[tb];
-                double p0 = bx.Start[tt], p1 = bx.End[tt];
+                double p0 = bx.Start[tt] - orgB, p1 = bx.End[tt] - orgB;
                 double crossS = tb > 0 ? p0 - bx.End[s.LiveB[tb - 1]] : 0;
                 double crossE = tb < lb - 1 ? bx.Start[s.LiveB[tb + 1]] - p1 : 0;
                 double ruleS = tb > 0 ? other.ValueWidthOf(CrossIndex(axis, rtl, tb - 1, crossGaps), crossGaps) : 0;
@@ -154,20 +192,20 @@ public sealed partial class BlockLayoutEngine
                 bool startJ = tb > 0 && (CrossSegmentPaints(occ, block, lb, g, tb - 1, crossVis, crossJoinsThrough) || CrossSegmentPaints(occ, block, lb, g + 1, tb - 1, crossVis, crossJoinsThrough));
                 bool endJ = tb < lb - 1 && (CrossSegmentPaints(occ, block, lb, g, tb, crossVis, crossJoinsThrough) || CrossSegmentPaints(occ, block, lb, g + 1, tb, crossVis, crossJoinsThrough));
                 s.Add(p0 + along, p1 + along, startJ, endJ, crossS, crossE, ruleS, ruleE);
-                int k = s.N - 1;
-                s.Discontiguous[k] = spanGap[(g * lb) + tb] != 0;
+                int sk = s.N - 1;
+                s.Discontiguous[sk] = spanGap[(g * lb) + tb] != 0;
                 bool left = occ[(g * lb) + tb] != 0, right = occ[((g + 1) * lb) + tb] != 0;
-                s.Visible[k] = vis switch
+                s.Visible[sk] = vis switch
                 {
                     RuleVisibilityKind.Around => left || right,
                     RuleVisibilityKind.Between => left && right,
                     _ => true,
                 };
-                s.FlankedAfter[k] = tb < lb - 1 && block[(g * lb) + tb] != 0 && block[((g + 1) * lb) + tb] != 0;
+                s.FlankedAfter[sk] = tb < lb - 1 && block[(g * lb) + tb] != 0 && block[((g + 1) * lb) + tb] != 0;
             }
 
             int ta = s.Live[g], tn = s.Live[g + 1];
-            double center = (ax.End[ta] + ax.Start[tn]) / 2;
+            double center = ((ax.End[ta] + ax.Start[tn]) / 2) - orgA;
             int idx = axis == 0 && rtl ? la - 2 - g : g;
             double cross = axis == 0 ? offX + (rtl ? cw - center : center) : offY + center;
             bool flip = axis == 1 && rtl;
