@@ -23,6 +23,11 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         StyleSource styles = _current;
         Document? doc = tree.SourceDocument;
         int source = tree.SourceIndexOf(node);
+        if (source < 0 && !styles.IsNull && _detailsWrap.TryGetValue(node, out int detailsIdx))
+        {
+            return DetailsContentStyle(parentStyle, detailsIdx);
+        }
+
         if (styles.IsNull || doc is null || source < 0)
         {
             return _wrapperOf.TryGetValue(node, out int owner) ? FieldsetContentStyle(tree.StyleOf(owner), owner) : new StyleId(tree.StyleOf(node).Index);
@@ -70,6 +75,24 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             tree.ReplaceStyle(node, old);
         }
 
+        if (tree.ReplacedOf(node) == ReplacedKind.Svg && element.Namespace == ElementNamespace.Svg)
+        {
+            StyleId prior = tree.StyleOf(node);
+            tree.ReplaceStyle(node, resolved);
+            ApplySvgPercentSize(element, node);
+            resolved = tree.StyleOf(node);
+            tree.ReplaceStyle(node, prior);
+        }
+
+        if (element.Namespace == ElementNamespace.Html && tag.Equals("img", StringComparison.Ordinal))
+        {
+            StyleId old = tree.StyleOf(node);
+            tree.ReplaceStyle(node, resolved);
+            ApplyLegacyHints(element, node, tag);
+            resolved = tree.StyleOf(node);
+            tree.ReplaceStyle(node, old);
+        }
+
         return resolved;
     }
 
@@ -111,6 +134,11 @@ public sealed partial class HtmlFrontEnd : INodeStyler
                 // The placeholder of a text control: the control's style with the placeholder colour.
                 StyleTable table = tree.Styles;
                 StyleId ts = table.GetAnonymous(parentStyle, DisplayType.Inline);
+                if (IsHtmlTag(element, "details") || IsHtmlTag(element, "img"))
+                {
+                    return ts; // the user agent summary text of a details element without a summary
+                }
+
                 ComputedValues tv = table[ts];
                 tv.Color = PlaceholderColor(element, parentStyle);
                 return table.Derive(ts, in tv);

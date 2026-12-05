@@ -121,6 +121,12 @@ internal readonly struct TextGeometry
             {
                 return CaretIn(i, offset, out x, out y, out height);
             }
+
+            // A line that ends in a preserved line feed: the feed is not part of the fragment, and the caret before it sits at the line's end.
+            if (offset == end && TextCharAt(i, end) == '\n')
+            {
+                return CaretIn(i, offset, out x, out y, out height);
+            }
         }
 
         if (last >= 0)

@@ -65,7 +65,12 @@ public sealed partial class InteractivePage
         {
             if (IsOptionSelected(o))
             {
-                chosen = index;
+                // HTML §4.10.7: selectedIndex is the index of the first selected option.
+                if (chosen < 0)
+                {
+                    chosen = index;
+                }
+
                 if (!FocusRules.HasAttribute(select, "multiple"))
                 {
                     last = index;
@@ -297,8 +302,51 @@ public sealed partial class InteractivePage
         return changed;
     }
 
-    private bool IsOptionSelected(Node option) =>
+    /// <summary>The selectedness of an option (HTML §4.10.10 <c>option.selected</c>): what the user chose, else the <c>selected</c> attribute.</summary>
+    /// <param name="option">An <c>option</c> element.</param>
+    /// <returns>True when the option is selected; false for anything else.</returns>
+    public bool IsOptionSelected(Node option) =>
         _page.Form.TryGetSelected(option, out bool on) ? on : FocusRules.HasAttribute(option, "selected");
+
+    /// <summary>Sets one option's selectedness as <c>option.selected = value</c> does (no events): in a drop-down choosing an option deselects the others.</summary>
+    /// <param name="option">An <c>option</c> element of a <c>select</c>.</param>
+    /// <param name="selected">The new selectedness. Deselecting the only selected option of a drop-down leaves it as it is, as HTML §4.10.7 reselects the first.</param>
+    /// <param name="cancellationToken">Cancels the restyle.</param>
+    /// <returns>What changed on the page; <see cref="InputOutcome.None"/> when nothing did or the node is not an option of a select.</returns>
+    public InputOutcome SetOptionSelected(Node option, bool selected, CancellationToken cancellationToken = default)
+    {
+        if (!FocusRules.IsHtml(option, "option"))
+        {
+            return InputOutcome.None;
+        }
+
+        Node select = option.Parent;
+        if (!select.IsNull && FocusRules.IsHtml(select, "optgroup"))
+        {
+            select = select.Parent;
+        }
+
+        if (select.IsNull || !FocusRules.IsHtml(select, "select"))
+        {
+            return InputOutcome.None;
+        }
+
+        FlushPending();
+        if (!IsMultipleOrList(select))
+        {
+            return selected ? SetSelectedIndex(select, IndexOfOption(select, option), cancellationToken) : InputOutcome.None;
+        }
+
+        if (IsOptionSelected(option) == selected)
+        {
+            return InputOutcome.None;
+        }
+
+        _page.Form.SetSelected(option, selected);
+        int n = 0;
+        AddScratch(ref n, option);
+        return ApplyFormChange(n, cancellationToken);
+    }
 
     private static bool IsMultipleOrList(Node select) =>
         FocusRules.HasAttribute(select, "multiple") || (int.TryParse(DocumentSnapshots.Attr(select, "size"), out int s) && s > 1);
@@ -493,7 +541,6 @@ public sealed partial class InteractivePage
         bool submitter = !label && IsSubmitter(activation);
         if (submitter)
         {
-            EnsureSubmitValidator();
             _submitRequested = false;
             _submitInvalid = false;
         }
@@ -531,7 +578,6 @@ public sealed partial class InteractivePage
     private Node _labelFocus;
     private bool _submitRequested;
     private bool _submitInvalid;
-    private bool _submitValidatorAdded;
     private bool _clickGuardAdded;
     private MutableNode _clickBlocked;
     private FormActivation? _formActivation;
@@ -654,52 +700,49 @@ public sealed partial class InteractivePage
         }, new RecursiveAI.OneHtml.Events.ListenerOptions { Capture = true });
     }
 
-    // HTML §4.10.21.3: constraint validation comes before the submit event. OneHtml fires the event; a capturing listener on the window,
-    // which runs first, fires `invalid` at the invalid controls and cancels the submission, so no other listener sees a submit event.
-    private void EnsureSubmitValidator()
+    // HTML §4.10.21.3 "submit": interactively validate the constraints before the submit event. Each invalid control gets a cancelable
+    // `invalid` event, in tree order; the first one whose event was not canceled is focused ("report the problems"); no submit event follows.
+    internal bool ValidateBeforeSubmit(MutableNode formNode, MutableNode submitterNode)
     {
-        if (_submitValidatorAdded)
+        Node form = _bridge.ToNode(formNode);
+        Node submitter = _bridge.ToNode(submitterNode);
+        if (form.IsNull || submitter.IsNull || FocusRules.HasAttribute(form, "novalidate") || FocusRules.HasAttribute(submitter, "formnovalidate"))
         {
-            return;
+            return true;
         }
 
-        _submitValidatorAdded = true;
-        _bridge.Window.AddEventListener("submit", e =>
+        var invalid = new List<Node>();
+        foreach (Node n in form.Descendants)
         {
-            if (e is not RecursiveAI.OneHtml.Events.SubmitEvent { Submitter.IsNull: false } se || e.Target.Node.IsNull)
+            if (n.IsElement && !_page.IsRemoved(n) && DocumentSnapshots.Current(n).Matches(InvalidSelector) && !FocusRules.IsHtml(n, "fieldset") && !FocusRules.IsHtml(n, "form"))
             {
-                return;
+                invalid.Add(n);
             }
+        }
 
-            Node form = _bridge.ToNode(e.Target.Node);
-            Node submitter = _bridge.ToNode(se.Submitter);
-            if (form.IsNull || submitter.IsNull)
-            {
-                return;
-            }
+        if (invalid.Count == 0)
+        {
+            return true;
+        }
 
-            if (FocusRules.HasAttribute(form, "novalidate") || FocusRules.HasAttribute(submitter, "formnovalidate"))
+        Node first = default;
+        foreach (Node n in invalid)
+        {
+            var e = new DomEvent("invalid", false, true);
+            e.Reset("invalid", false, true, _lastTime);
+            if (_events.Dispatch(e, EventTarget.Of(n)) && first.IsNull && IsFocusableNode(n))
             {
-                return;
+                first = n;
             }
+        }
 
-            bool invalid = false;
-            foreach (Node n in form.Descendants)
-            {
-                if (n.IsElement && !_page.IsRemoved(n) && DocumentSnapshots.Current(n).Matches(InvalidSelector) && !FocusRules.IsHtml(n, "fieldset") && !FocusRules.IsHtml(n, "form"))
-                {
-                    invalid = true;
-                    FireSimple("invalid", false, true, n, _lastTime);
-                }
-            }
+        _submitInvalid = true;
+        if (!first.IsNull)
+        {
+            _dcOutcome |= SetFocus(first, FocusReason.Script, true);
+        }
 
-            if (invalid)
-            {
-                _submitInvalid = true;
-                e.StopImmediatePropagation();
-                e.PreventDefault();
-            }
-        }, new RecursiveAI.OneHtml.Events.ListenerOptions { Capture = true });
+        return false;
     }
 
     // The submit and reset requests of OneHtml's form buttons (EventBridge calls these when the events were not canceled).
@@ -1048,7 +1091,31 @@ public sealed partial class InteractivePage
         _page.Form.SetOpen(select, true);
         int sel = GetSelectedIndex(select);
         _page.Form.SetHighlight(sel >= 0 ? OptionAt(select, sel) : default);
-        return Rebuild(ct);
+        InputOutcome opened = Rebuild(ct);
+        if (ListNeedsFlip(select))
+        {
+            _page.Form.PopupAbove = true;
+            opened |= Rebuild(ct);
+        }
+
+        return opened;
+    }
+
+    // The list opens below its select; when that runs past the bottom of the viewport and there is more room above, it opens above.
+    private bool ListNeedsFlip(Node select)
+    {
+        int count = OptionCount(select);
+        if (count == 0)
+        {
+            return false;
+        }
+
+        Layout.Rect box = _queries.GetBoundingClientRect(select);
+        Layout.Rect first = _queries.GetBoundingClientRect(OptionAt(select, 0));
+        Layout.Rect last = _queries.GetBoundingClientRect(OptionAt(select, count - 1));
+        double height = Math.Min(300, (last.Y + last.Height) - first.Y + 2);
+        double below = ViewportHeight - (box.Y + box.Height) - 1, above = box.Y - 1;
+        return height > below && above > below;
     }
 
     private InputOutcome CloseDropdown(CancellationToken ct)
@@ -1224,6 +1291,11 @@ public sealed partial class InteractivePage
         return true;
     }
 
+    // In the open list the arrow keys, Home and End select the option they land on as well as highlight it (Chrome on Linux), so Escape
+    // closes with that option still selected.
+    private InputOutcome MoveInOpenList(Node select, int index, CancellationToken ct) =>
+        ChooseOption(select, index, ct) | Highlight(select, OptionAt(select, index), ct);
+
     // Selects an option as the user does: the selection changes, then `input` and `change` fire when it did.
     private InputOutcome ChooseOption(Node select, int index, CancellationToken ct)
     {
@@ -1336,7 +1408,7 @@ public sealed partial class InteractivePage
                 case "ArrowRight":
                 {
                     int next = NextEnabledOption(select, hi, 1);
-                    outcome = next >= 0 ? Highlight(select, OptionAt(select, next), ct) : InputOutcome.None;
+                    outcome = next >= 0 ? MoveInOpenList(select, next, ct) : InputOutcome.None;
                     return true;
                 }
 
@@ -1344,21 +1416,21 @@ public sealed partial class InteractivePage
                 case "ArrowLeft":
                 {
                     int next = NextEnabledOption(select, hi, -1);
-                    outcome = next >= 0 ? Highlight(select, OptionAt(select, next), ct) : InputOutcome.None;
+                    outcome = next >= 0 ? MoveInOpenList(select, next, ct) : InputOutcome.None;
                     return true;
                 }
 
                 case "Home":
                 {
                     int next = NextEnabledOption(select, -1, 1);
-                    outcome = next >= 0 ? Highlight(select, OptionAt(select, next), ct) : InputOutcome.None;
+                    outcome = next >= 0 ? MoveInOpenList(select, next, ct) : InputOutcome.None;
                     return true;
                 }
 
                 case "End":
                 {
                     int next = NextEnabledOption(select, count, -1);
-                    outcome = next >= 0 ? Highlight(select, OptionAt(select, next), ct) : InputOutcome.None;
+                    outcome = next >= 0 ? MoveInOpenList(select, next, ct) : InputOutcome.None;
                     return true;
                 }
 

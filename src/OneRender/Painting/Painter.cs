@@ -96,6 +96,24 @@ public sealed partial class Painter
     public IPaintObserver? Observer { get; set; }
 
     private const int MaxScopes = 240;
+    private bool _scopeLimitReported;
+
+    // Room for `reserve` more scopes; running out is reported once per paint, since the box then paints without its group, clip or transform.
+    private bool ScopeRoom(int reserve = 0)
+    {
+        if (_scopes < MaxScopes - reserve)
+        {
+            return true;
+        }
+
+        if (!_scopeLimitReported)
+        {
+            _scopeLimitReported = true;
+            Diagnostics.Add(DiagnosticKind.LimitExceeded, "nesting deeper than " + MaxScopes + " clips, groups and transforms; the inner ones are not applied");
+        }
+
+        return false;
+    }
     private const int MaxClipSteps = 4096;
     private const int MaxDeferredClips = 64;
 
@@ -336,6 +354,7 @@ public sealed partial class Painter
         _embedderDark = options.EmbedderDarkScheme;
         _dpr = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1;
         Diagnostics.Clear();
+        _scopeLimitReported = false;
         _vw = options.ViewportWidth;
         _vh = options.ViewportHeight;
         _patchCount = 0;
@@ -594,7 +613,7 @@ public sealed partial class Painter
         ref readonly ComputedValues v = ref box.Values;
         // CSS Overflow 3 §3.3: the box whose overflow went to the viewport neither clips nor scrolls.
         bool propagated = boxIndex == _vpSource;
-        bool clips = !propagated && (v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible);
+        bool clips = !propagated && (v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible || v.HasPaintContainment);
         if (clips)
         {
             _flags[i] |= FlagClips;
@@ -1028,7 +1047,7 @@ public sealed partial class Painter
             _stack[top].FxOuter = EnterTransform(f, in v);
         }
 
-        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeEffects || _blendInside[f]) && (_flags[f] & FlagStackingContext) != 0 && _scopes < MaxScopes)
+        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeEffects || _blendInside[f]) && (_flags[f] & FlagStackingContext) != 0 && ScopeRoom())
         {
             ItemId gid = Id(f, 4);
             _list.PushGroup(gid, (float)Math.Clamp(v.Opacity, 0.0, 1.0), v.MixBlendMode);
@@ -1102,7 +1121,7 @@ public sealed partial class Painter
         // The root's background went to the canvas (Backgrounds 3 §2.11.2); its border is its own.
         PaintBoxDecoration(f);
 
-        if ((_flags[f] & FlagClips) != 0 && _scopes < MaxScopes)
+        if ((_flags[f] & FlagClips) != 0 && ScopeRoom())
         {
             PushOverflowClip(f, in v, Id(f, 5));
             _scopes++;
@@ -1743,13 +1762,13 @@ public sealed partial class Painter
         }
 
         // Only the axes that clip are bounded; a visible axis stays open (Overflow 3 §3.1, overflow: clip with a visible other axis).
-        if (v.OverflowX == OverflowKind.Visible)
+        if (v.OverflowX == OverflowKind.Visible && !v.HasPaintContainment)
         {
             x = -1e6;
             w = 2e6;
         }
 
-        if (v.OverflowY == OverflowKind.Visible)
+        if (v.OverflowY == OverflowKind.Visible && !v.HasPaintContainment)
         {
             y = -1e6;
             h = 2e6;

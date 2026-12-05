@@ -52,7 +52,7 @@ public sealed partial class Painter
                 return FxHidden;
             }
 
-            if (has && _scopes < MaxScopes - 1)
+            if (has && ScopeRoom(1))
             {
                 if (m.M14 != 0f || m.M24 != 0f)
                 {
@@ -200,7 +200,7 @@ public sealed partial class Painter
             }
         }
 
-        if (!v.Filter.IsNone && _scopes < MaxScopes - 1)
+        if (!v.Filter.IsNone && ScopeRoom(1))
         {
             int n = FillOps(in v, v.Filter, out PaintColor _, f);
             if (n > 0)
