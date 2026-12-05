@@ -259,12 +259,12 @@ internal sealed partial class Fragmenter
             EnsureFragments(_t.Count + 16);
             _t.SetRaw(piece, pr, new Insets(clone ? border.Top : 0, border.Right, border.Bottom, border.Left), new Insets(clone ? pad.Top : 0, pad.Right, pad.Bottom, pad.Left));
             var traits = (FragmentTraits)_t.TraitsOf(piece);
-            _t.SetKindFlag(piece, traits | FragmentTraits.ContinuesBefore | FragmentTraits.BlockContinuesBefore);
+            _t.SetKindFlag(piece, traits | FragmentTraits.BlockContinuesBefore);
             _lsPiece[i] = piece;
 
             var br = new Rect(ar.X, ar.Y, ar.Width, beforeH);
             _t.SetRaw(a, br, new Insets(border.Top, border.Right, clone ? border.Bottom : 0, border.Left), new Insets(pad.Top, pad.Right, clone ? pad.Bottom : 0, pad.Left));
-            _t.SetKindFlag(a, (FragmentTraits)_t.TraitsOf(a) | FragmentTraits.ContinuesAfter | FragmentTraits.BlockContinuesAfter);
+            _t.SetKindFlag(a, (FragmentTraits)_t.TraitsOf(a) | FragmentTraits.BlockContinuesAfter);
             _t.SetOverflowRaw(a, new Rect(0, 0, br.Width, br.Height));
         }
 
