@@ -338,10 +338,11 @@ internal static class OffsetMotion
         return double.IsFinite(d);
     }
 
-    // The distance along the ray to where it leaves the box; zero when it starts on the edge or outside.
+    // The distance along the ray to where it leaves the box. A start outside the box gives zero; a start on an edge measures to where the ray
+    // leaves, so it is zero only when the ray points out (Motion Path 1 §2.1.1 "sides").
     private static double SidesLength(double sx, double sy, double ux, double uy, in RectF box)
     {
-        if (sx <= box.X || sx >= box.Right || sy <= box.Y || sy >= box.Bottom)
+        if (sx < box.X || sx > box.Right || sy < box.Y || sy > box.Bottom)
         {
             return 0;
         }
