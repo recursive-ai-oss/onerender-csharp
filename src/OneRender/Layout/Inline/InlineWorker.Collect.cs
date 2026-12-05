@@ -104,6 +104,7 @@ internal sealed partial class InlineWorker
     private byte[] _gs = new byte[257];
     private int _n;
     private bool _prevSpace;
+    private int _segPos = -1; // index of the space a collapsed segment break put in the text, while it is the last character
     private int _paraLevel;
 
     private Elem[] _raw = new Elem[32];
@@ -153,6 +154,96 @@ internal sealed partial class InlineWorker
         _opp = new byte[size + 1];
         _gs = new byte[size + 1];
     }
+
+    // CSS Text 3 section 4.1.2: a collapsed segment break is removed when the character before or after it is a zero width space, or when
+    // both neighbours are East Asian fullwidth, wide or halfwidth and neither is Hangul. Default-ignorable characters (variation
+    // selectors, directional marks, joiners) are looked through.
+    private bool SegmentBreakRemoved(ReadOnlySpan<char> s, int i)
+    {
+        int before = _n - 2; // the character before the break's space
+        while (before >= 0)
+        {
+            if (IsDefaultIgnorable(_t[before]))
+            {
+                before--;
+            }
+            else if (char.IsLowSurrogate(_t[before]) && before > 0 && _t[before - 1] == '\uDB40')
+            {
+                before -= 2; // a variation selector of the supplement (U+E0100..U+E01EF)
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        int after = i;
+        while (after < s.Length)
+        {
+            if (IsDefaultIgnorable(s[after]))
+            {
+                after++;
+            }
+            else if (s[after] == '\uDB40' && after + 1 < s.Length)
+            {
+                after += 2;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        if ((before >= 0 && _t[before] == '\u200B') || (after < s.Length && s[after] == '\u200B'))
+        {
+            return true;
+        }
+
+        if (before < 0 || after >= s.Length)
+        {
+            return false;
+        }
+
+        int a = _t[before];
+        if (char.IsLowSurrogate(_t[before]) && before > 0 && char.IsHighSurrogate(_t[before - 1]))
+        {
+            a = char.ConvertToUtf32(_t[before - 1], _t[before]);
+        }
+
+        int b = char.IsHighSurrogate(s[after]) && after + 1 < s.Length ? char.ConvertToUtf32(s[after], s[after + 1]) : s[after];
+        return IsEastAsianFwh(a) && IsEastAsianFwh(b) && !IsHangul(a) && !IsHangul(b);
+    }
+
+    private static bool IsDefaultIgnorable(char c) =>
+        c is '\u200C' or '\u200D' or '\u200E' or '\u200F' or '\u2060' or '\u00AD' or '\u034F'
+        || c is >= '\uFE00' and <= '\uFE0F' || c is >= '\u202A' and <= '\u202E' || c is >= '\u2066' and <= '\u2069';
+
+    private static bool IsHangul(int cp) =>
+        cp is >= 0x1100 and <= 0x11FF or >= 0x3130 and <= 0x318F or >= 0xA960 and <= 0xA97F or >= 0xAC00 and <= 0xD7FF or >= 0xFFA0 and <= 0xFFDC;
+
+    // East Asian Width F, W or H (UAX #11): the common ranges.
+    private static bool IsEastAsianFwh(int cp) => cp switch
+    {
+        >= 0x1100 and <= 0x115F => true,
+        0x2329 or 0x232A => true,
+        >= 0x2E80 and <= 0x303E => true,
+        >= 0x3041 and <= 0x33FF => true,
+        >= 0x3400 and <= 0x4DBF => true,
+        >= 0x4E00 and <= 0xA4CF => true,
+        >= 0xA960 and <= 0xA97F => true,
+        >= 0xAC00 and <= 0xD7A3 => true,
+        >= 0xF900 and <= 0xFAFF => true,
+        >= 0xFE10 and <= 0xFE19 => true,
+        >= 0xFE30 and <= 0xFE6F => true,
+        >= 0xFF01 and <= 0xFF60 => true,
+        >= 0xFF61 and <= 0xFFDC => true,
+        >= 0xFFE0 and <= 0xFFEE => true,
+        >= 0x16FE0 and <= 0x18CFF => true,
+        >= 0x1B000 and <= 0x1B2FF => true,
+        >= 0x1F200 and <= 0x1F2FF => true,
+        >= 0x20000 and <= 0x3FFFD => true,
+        _ => false,
+    };
 
     private int Put(char c, int src, byte flags)
     {
@@ -477,7 +568,8 @@ internal sealed partial class InlineWorker
                     // across element boundaries.
                     if (!_prevSpace)
                     {
-                        Put(' ', i, (byte)(collapse ? CfCollapsible | CfWordSep : keepFlag));
+                        int sp = Put(' ', i, (byte)(collapse ? CfCollapsible | CfWordSep : keepFlag));
+                        _segPos = segmentBreak && collapse ? sp : -1;
                         _prevSpace = collapse;
                     }
 
@@ -508,6 +600,12 @@ internal sealed partial class InlineWorker
                 continue;
             }
 
+            if (_segPos >= 0 && _segPos == _n - 1 && _prevSpace && SegmentBreakRemoved(s, i))
+            {
+                _n--;
+            }
+
+            _segPos = -1;
             _prevSpace = false;
             if (c == '\u00AD')
             {
