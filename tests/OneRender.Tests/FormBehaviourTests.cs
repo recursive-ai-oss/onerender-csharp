@@ -84,7 +84,8 @@ public class FormBehaviourTests
     {
         InteractivePage p = Page("<input id=t value=hello>");
         Node t = Ix.Id(p, "t");
-        p.Focus(t, FocusReason.Keyboard);
+        p.Focus(t);
+        p.SetSelection(t, 5, 5);
         p.Advance(0);
         Assert.True(p.IsCaretVisible);
         p.Advance(600);
@@ -106,7 +107,9 @@ public class FormBehaviourTests
         tree.SetControl(thumb, ControlKind.RangeThumb, ControlStates.None, 0.25);
         var page = new LivePage(tree, new LivePageOptions(FontProviders.CreateDefault()) { ViewportWidth = 220, ViewportHeight = 80 });
         page.Flush();
-        Layout.Rect r = page.Layout.GetBoundingClientRect(thumb);
+        var hits = new HitTester(page.Fragments, page.Scroll, 220, 80);
+        hits.Rebuild();
+        Layout.Rect r = new LayoutQueries(page, hits).GetBoundingClientRect(thumb);
         Assert.Equal(0.25 * (160 - 16), r.X, 3);
     }
 
@@ -145,17 +148,14 @@ public class FormBehaviourTests
         StyledNode root = tree.AddRoot("div", GameUiScene.Declaration("display:block;width:300px;height:120px"));
         StyledNode field = tree.AddElement(root, "textarea", GameUiScene.Declaration("display:inline-block;box-sizing:border-box;width:160px;height:80px;padding:2px;border:1px solid #666;font:16px/20px Arial;overflow:hidden;white-space:pre-wrap"));
         tree.SetControl(field, ControlKind.TextArea);
-        tree.AddText(field, "line one
-line two");
+        tree.AddText(field, "line one\nline two");
         var page = new LivePage(tree, new LivePageOptions(FontProviders.CreateDefault()) { ViewportWidth = 320, ViewportHeight = 140 });
         var editor = new LiveTextEditor(page, field, multiline: true);
         editor.Focus(0);
         editor.Select(8, 8);
         editor.HandleKey(Ix.Key("Enter"));
         editor.InsertText("new");
-        Assert.Equal("line one
-new
-line two", editor.Value);
+        Assert.Equal("line one\nnew\nline two", editor.Value);
         editor.HandleKey(Ix.Key("ArrowUp"));
         Assert.Equal(5, editor.SelectionStart);
         editor.HandleKey(Ix.Key("End"));
