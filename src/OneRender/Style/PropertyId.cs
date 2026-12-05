@@ -267,12 +267,13 @@ internal enum PropertyId : ushort
     ColumnHeight,
     ColumnWrap,
     OverflowAnchor,
+    TextFillColor,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.OverflowAnchor + 1;
+    public const int Count = (int)PropertyId.TextFillColor + 1;
 
     private static readonly string[] Names =
     [
@@ -312,6 +313,7 @@ internal static class Properties
         "block-step-size", "block-step-insert", "block-step-align", "block-step-round",
         "column-height", "column-wrap",
         "overflow-anchor",
+        "-webkit-text-fill-color",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
@@ -331,7 +333,7 @@ internal static class Properties
             or PropertyId.Direction or PropertyId.Color or PropertyId.ListStyleType or PropertyId.ListStylePosition or PropertyId.Orphans or PropertyId.Widows
             or PropertyId.TextShadow or PropertyId.ImageRendering or PropertyId.ListStyleImage or PropertyId.ImageOrientation
             or PropertyId.TextUnderlineOffset or PropertyId.TextUnderlinePosition or PropertyId.WordSpaceTransform
-            or PropertyId.TextEmphasisStyle or PropertyId.TextEmphasisColor or PropertyId.TextEmphasisPosition
+            or PropertyId.TextFillColor or PropertyId.TextEmphasisStyle or PropertyId.TextEmphasisColor or PropertyId.TextEmphasisPosition
             or PropertyId.WordBreak or PropertyId.OverflowWrap or PropertyId.LineBreak or PropertyId.Hyphens or PropertyId.TabSize
             or PropertyId.TextAlignLast or PropertyId.TextJustify or PropertyId.TextTransform
             or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing or PropertyId.Quotes or PropertyId.FontSynthesisWeight or PropertyId.FontSynthesisStyle or PropertyId.FontKerning or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.TextCombineUpright => true,
