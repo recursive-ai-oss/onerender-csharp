@@ -765,6 +765,26 @@ public sealed partial class Painter
             return;
         }
 
+        // Text markers sit on the baseline of the item's first line, whose ascent and descent are whole device pixels like the inline layout's.
+        double dpr = _boxes.Styled.Styles.DevicePixelRatio;
+        double ra = Math.Round(asc * dpr, MidpointRounding.AwayFromZero) / dpr;
+        double rd = Math.Round(desc * dpr, MidpointRounding.AwayFromZero) / dpr;
+        baseline = r.Y + ra;
+        _ = rd;
+
+        CounterStyles.UserSet? author = _boxes.Styled.AuthorCounterStyles;
+        if (author is not null && author.Map.ContainsKey(type))
+        {
+            // A style the document defines (possibly under a predefined name): its own prefix, symbols and suffix (CSS Counter Styles 3 section 2).
+            author.Mode = (v.Direction == DirectionKind.Rtl ? 1 : 0) | (v.WritingMode != WritingModeKind.HorizontalTb ? 2 : 0) | (v.WritingMode == WritingModeKind.VerticalRl ? 4 : 0);
+            _markerText.Clear();
+            _markerText.Append(CounterStyles.Prefix(type, author));
+            CounterStyles.Append(_markerText, index, type, author);
+            _markerText.Append(CounterStyles.Suffix(type, author));
+            DrawMarkerText(f, in v, _markerText.ToString(), r, baseline, color);
+            return;
+        }
+
         Span<char> buf = stackalloc char[40];
         int n = FormatCounter(type, index, buf);
         buf[n++] = '.';
@@ -772,6 +792,8 @@ public sealed partial class Painter
         DrawMarkerText(f, in v, string.Empty, r, baseline, color, buf.Slice(0, n));
         _ = box;
     }
+
+    private readonly System.Text.StringBuilder _markerText = new();
 
     private void DrawMarkerText(int f, in ComputedValues v, string literal, RectF r, double baseline, PaintColor color, ReadOnlySpan<char> text = default)
     {

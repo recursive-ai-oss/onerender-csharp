@@ -99,6 +99,7 @@ public sealed partial class HtmlFrontEnd
             Generated();
         }
 
+        _tree.AuthorCounterStyles = _gcConfigured ? _gc!.User : null;
         _tree.SetDocument(identity, doc.NodeCount);
         _current = styles;
         _tree.Styler = this;
