@@ -215,7 +215,21 @@ public sealed partial class BlockLayoutEngine
             // An orthogonal flow root is as wide as its content is tall (CSS Writing Modes 4 §7.3.1), whatever the room it is given.
             ref readonly ComputedValues rv = ref root.Values;
             Fragment under = _out.Count == 0 ? default : _out.Root;
-            MeasureFlowRoot(root, under, in rv, double.NaN, double.NaN, PlainPadding(in rv), PlainPaddingV(in rv), double.NaN, double.NaN, out double fw, out _);
+            // Its line length is the block size of the box it sits in when that is a length (§7.3.1: the available space in the orthogonal
+            // flow is the containing block's block size), so text in a fixed-width vertical parent wraps at that width.
+            double lineBasis = double.NaN;
+            Box lineCb = root.Parent;
+            while (!lineCb.IsNull && (lineCb.IsAnonymous || lineCb.Kind == BoxKind.Inline))
+            {
+                lineCb = lineCb.Parent;
+            }
+
+            if (!lineCb.IsNull && !lineCb.Values.HasSizeContainment && DefiniteContentHeight(lineCb, 0, out double lineDh))
+            {
+                lineBasis = lineDh;
+            }
+
+            MeasureFlowRoot(root, under, in rv, double.NaN, lineBasis, PlainPadding(in rv), PlainPaddingV(in rv), double.NaN, double.NaN, out double fw, out _);
             _minContent[root.Index] = _maxContent[root.Index] = double.IsFinite(fw) ? Math.Max(0, fw) : 0;
             return;
         }
