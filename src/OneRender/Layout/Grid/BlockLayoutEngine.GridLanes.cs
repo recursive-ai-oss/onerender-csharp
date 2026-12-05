@@ -589,6 +589,21 @@ public sealed partial class BlockLayoutEngine
                 LanesSubgridAreas(L, ii, ga);
             }
 
+            if (ga == 1 && !_lanesMeasure && RegisterItemArea(L, ii, true))
+            {
+                // Grid 2 section 12.1 step 3: a percentage block size, or a stretched one, resolves against the lane once the lanes are sized,
+                // and an inline size that follows from it (an image's ratio) with it.
+                _lanesFit = true;
+                try
+                {
+                    ResolveInline(L, ii);
+                }
+                finally
+                {
+                    _lanesFit = false;
+                }
+            }
+
             int s = ga == 0 ? it.O0 : it.O1, sp = ga == 0 ? it.Span0 : it.Span1;
             double outer;
             if (ga == 0)
