@@ -1226,7 +1226,10 @@ public sealed partial class BlockLayoutEngine
 
         // CSS2 section 9.5: only the border box keeps off a float's margin box, so a left margin may lie under a float on the start side; the border
         // box starts at the float's edge or at the margin's own end, whichever is further.
-        x = fr.ContentLeft + (!rtl && bandLeft > cbL ? Math.Max(bandLeft - cbL, ml) : (bandLeft - cbL) + ml);
+        // A table wrapper box (CSS2 section 17.4) and a box whose start margin is auto (centred in the room left, section 10.3.3) keep their whole
+        // margin box clear of the floats, so their margin is laid out inside the room beside them.
+        bool marginBoxClear = mlAuto || c.Context == FormattingContext.Table;
+        x = fr.ContentLeft + (!rtl && bandLeft > cbL && !marginBoxClear ? Math.Max(bandLeft - cbL, ml) : (bandLeft - cbL) + ml);
     }
 
     // The border-box height a box that starts a formatting context gets at the given width, from a layout that is thrown away again.
