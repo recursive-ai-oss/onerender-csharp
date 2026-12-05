@@ -589,6 +589,21 @@ public sealed partial class BlockLayoutEngine
                 LanesSubgridAreas(L, ii, ga);
             }
 
+            if (ga == 1 && !_lanesMeasure && RegisterItemArea(L, ii, true))
+            {
+                // Grid 2 section 12.1 step 3: a percentage block size, or a stretched one, resolves against the lane once the lanes are sized,
+                // and an inline size that follows from it (an image's ratio) with it.
+                _lanesFit = true;
+                try
+                {
+                    ResolveInline(L, ii);
+                }
+                finally
+                {
+                    _lanesFit = false;
+                }
+            }
+
             int s = ga == 0 ? it.O0 : it.O1, sp = ga == 0 ? it.Span0 : it.Span1;
             double outer;
             if (ga == 0)
@@ -1309,6 +1324,7 @@ public sealed partial class BlockLayoutEngine
         {
             ref GItem it = ref L.Item[first + i];
             it.Shim = 0;
+            it.BFall = false;
             any |= (it.Baseline | it.LastB) && it.Child < 0;
         }
 
@@ -1339,6 +1355,47 @@ public sealed partial class BlockLayoutEngine
                 {
                     double d = L.GroupRow[slot] - m;
                     it.Shim = double.IsFinite(d) ? d : 0;
+                }
+            }
+        }
+
+        // The group of boxes aligned at the end of their lane falls back to the start as a whole once any member overflows the lane.
+        if (L.GroupOver.Length < 4 * stride)
+        {
+            L.GroupOver = new bool[L.GroupRow.Length];
+            L.GroupExt = new double[L.GroupRow.Length];
+        }
+
+        Array.Clear(L.GroupOver, 0, 4 * stride);
+        Array.Clear(L.GroupExt, 0, 4 * stride);
+        GridAxis lanes = L.AxisOf(0, 1);
+        for (int pass = 0; pass < 2; pass++)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                ref GItem it = ref L.Item[first + i];
+                int track = it.Baseline ? it.O1 : it.LastB ? LastTrack(in it, tracks) : -1;
+                if (it.Child >= 0 || track < 0 || track >= tracks || it.BEdge != 2)
+                {
+                    continue;
+                }
+
+                int slot = (((it.Baseline ? 0 : 1) + (it.Opp ? 2 : 0)) * stride) + track;
+                int e1 = Math.Min(it.O1 + Math.Max(it.Span1, 1), lanes.Count) - 1;
+                double area = lanes.End[e1] - lanes.Start[it.O1];
+                if (pass == 0)
+                {
+                    double ext = it.ES1 + it.MT + it.MeasH + it.MB + it.EE1;
+                    L.GroupOver[slot] |= ext > area + 1e-6;
+                    L.GroupExt[slot] = Math.Max(L.GroupExt[slot], ext);
+                }
+                else if (L.GroupOver[slot])
+                {
+                    // Chrome-matching: the group sits at the end of the lane as a whole, its widest member flush with it, and the members
+                    // share their start edge.
+                    it.BFall = true;
+                    it.BFallOff = area - L.GroupExt[slot];
+                    it.Shim = 0;
                 }
             }
         }
@@ -1529,7 +1586,12 @@ public sealed partial class BlockLayoutEngine
 
             double baseline = _out.BaselineOf(it.Frag);
             Rect bb = _out.BorderBoxOf(it.Frag);
-            double v = bb.Y + (double.IsNaN(baseline) ? bb.Height : baseline);
+            if (double.IsNaN(baseline))
+            {
+                continue;
+            }
+
+            double v = bb.Y + baseline;
             if (double.IsNaN(best) || v < best)
             {
                 best = v;
