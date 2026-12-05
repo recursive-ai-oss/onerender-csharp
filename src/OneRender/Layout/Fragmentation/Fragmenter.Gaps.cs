@@ -197,6 +197,9 @@ internal sealed partial class Fragmenter
         ? plan.ContentLeft + plan.ContentW - plan.ColW - ((g + 1) * plan.Stride) + plan.ColW
         : plan.ContentLeft + (g * plan.Stride) + plan.ColW;
 
+    // Percentage insets resolve against a gap that a break cuts off; they count as none here.
+    private static double FixedInset(RuleInset i) => i.OverlapJoin || i.Percent ? 0 : i.Value;
+
     private GapRuleRecord[] _gapSplit = new GapRuleRecord[16];
 
     /// <summary>
@@ -222,6 +225,7 @@ internal sealed partial class Fragmenter
             _gapSplit[i] = _t.GapRuleAt(first + i);
         }
 
+        ref readonly ComputedValues gv = ref _boxes.Make(_t.BoxOf(c)).Values;
         for (int j = 0; j < count; j++)
         {
             int k = kS + j;
@@ -241,8 +245,15 @@ internal sealed partial class Fragmenter
                         continue;
                     }
 
-                    r.Start = (float)(a - lo);
-                    r.End = (float)(b - lo);
+                    // A cut is an end of the segment in its fragmentainer, so the cap insets apply there (Gaps 1 §3.3).
+                    RuleInsets ins = r.Axis == 0 ? gv.ColumnRuleInsets : gv.RowRuleInsets;
+                    double capS = a > r.Start ? FixedInset(ins.CapStart) : 0, capE = b < r.End ? FixedInset(ins.CapEnd) : 0;
+                    r.Start = (float)(a - lo + capS);
+                    r.End = (float)(b - lo - capE);
+                    if (!(r.End > r.Start))
+                    {
+                        continue;
+                    }
                 }
                 else
                 {
