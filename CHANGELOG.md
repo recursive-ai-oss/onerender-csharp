@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- `InteractivePage.GetCommittedValue(Node)` (the value without an IME preedit) and `TryGetPreeditRange(Node, out start, out length)` (where the preedit sits in `GetValue`). `SetValue` with exactly the displayed value during a composition changes nothing, so a host that reads and writes back the displayed value never commits the preedit.
 - Constraint validation on `InteractivePage` (HTML §4.10.20.3): `GetValidity(Node)` returns a `ValidityState` with every flag (`ValueMissing`, `TypeMismatch`, `PatternMismatch`, `TooLong`, `TooShort`, `RangeUnderflow`, `RangeOverflow`, `StepMismatch`, `BadInput`, `CustomError`, `Valid`); `CheckValidity(Node)` checks a control, form or fieldset and fires a non-bubbling, cancelable `invalid` event at each invalid control; `SetCustomValidity` and `GetCustomValidity` hold the custom message.
 - CSS Anchor Positioning 1 for absolutely positioned boxes: `anchor-name`, `anchor-scope`, `position-anchor`, `anchor-size()` in sizes and margins, `position-area`, `anchor-center`, `position-try-fallbacks` with `@position-try` and the `position-try` shorthand, `position-try-order` and `position-visibility`. Insets written with `anchor()` need OneHtml to accept them at parse time. See `docs/anchor-positioning.md`.
 
@@ -20,6 +21,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Pending `scroll` and `scrollend` events follow their element through commits, and are dropped when it left the document, instead of throwing "The target belongs to another document" from `DispatchPendingScrollEvents`.
 - `@font-face` rules of a mutable document's `adoptedStyleSheets` (document level) are in the page's font faces when the page is made, and follow later changes of the adopted list; the style sheets a document adopts also style the page from the start.
 - `Touch.Identifier` counts contacts from 0 within a touch sequence and starts again once all have lifted, as Chrome does, instead of echoing pointer ids (`PointerEvent.pointerId` is unchanged); `Touch.RotationAngle` follows the input's twist.
 - IME documentation says the field's value includes the preedit during a composition, which is what `GetValue` returns.
