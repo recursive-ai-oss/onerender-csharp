@@ -33,7 +33,7 @@ public static class StyleValidation
         public bool Validate(string property, TokenRange value, StyleOrigin origin)
         {
             bool isLonghand = Properties.TryGet(property, out PropertyId id);
-            if (!isLonghand && !ShorthandFallbacks.IsHandled(property))
+            if (!isLonghand && !ShorthandFallbacks.IsHandledForCascade(property))
             {
                 return true;
             }
