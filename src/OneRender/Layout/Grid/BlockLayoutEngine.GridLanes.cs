@@ -204,6 +204,8 @@ public sealed partial class BlockLayoutEngine
                 it.AO = ao;
                 it.Baseline = al == AlignKind.Baseline;
                 it.LastB = al == AlignKind.LastBaseline;
+                it.BEdge = 0;
+                it.Opp = OppositeBlockFlow(ib.Values.Frame, ib.Values.OwnFrame);
                 MeasureItem(L, _laneLeaf[i], it.Baseline, it.LastB);
             }
         }
@@ -991,10 +993,36 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>
+    /// The distance from the margin edge a row-lane item's baseline group is measured from to its baseline (Box Alignment 3 section 9.1:
+    /// boxes stacking their blocks against the lane's share no group with the others and use the opposite edge), and the group slot.
+    /// </summary>
+    private double LanesBaselineMetric(ref GItem it, int track, int stride, out int slot)
+    {
+        bool first = it.Baseline, opp = it.Opp;
+        bool atStart = first != opp;
+        it.BEdge = (byte)(atStart ? 1 : 2);
+        slot = (((first ? 0 : 1) + (opp ? 2 : 0)) * stride) + track;
+        double synth = SynthesizedBaseline(_boxes.Make(it.Box).Values.Frame, it.MeasH);
+        double bl = first ? (double.IsNaN(it.MeasBase) ? synth : it.MeasBase) : (double.IsNaN(it.MeasLastBase) ? synth : it.MeasLastBase);
+        return atStart ? it.ES1 + it.MT + bl : it.MeasH - bl + it.MB + it.EE1;
+    }
+
+    private static void LanesGroupRows(GridLevel L, int tracks)
+    {
+        int stride = tracks + 1;
+        if (L.GroupRow.Length < 4 * stride)
+        {
+            L.GroupRow = new double[Math.Max(4 * stride, L.GroupRow.Length * 2)];
+        }
+
+        Array.Fill(L.GroupRow, double.NegativeInfinity, 0, 4 * stride);
+    }
+
+    /// <summary>
     /// Box Alignment 3 section 9.3 in row lanes: items that start in the same lane and align on their first baseline share a group, and so do
     /// those that end in the same lane on their last baseline. The lane an automatically placed item takes is known only now.
     /// </summary>
-    private static void LanesRowBaselines(GridLevel L, int first, int n, int tracks)
+    private void LanesRowBaselines(GridLevel L, int first, int n, int tracks)
     {
         bool any = false;
         for (int i = 0; i < n; i++)
@@ -1009,112 +1037,64 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        if (L.GroupBase.Length < tracks + 1)
-        {
-            L.GroupBase = new double[Math.Max(tracks + 1, L.GroupBase.Length * 2)];
-        }
-
-        if (L.GroupBaseLast.Length < tracks + 1)
-        {
-            L.GroupBaseLast = new double[L.GroupBase.Length];
-        }
-
-        Array.Fill(L.GroupBase, double.NegativeInfinity, 0, tracks + 1);
-        Array.Fill(L.GroupBaseLast, double.NegativeInfinity, 0, tracks + 1);
+        LanesGroupRows(L, tracks);
+        int stride = tracks + 1;
         for (int pass = 0; pass < 2; pass++)
         {
             for (int i = 0; i < n; i++)
             {
                 ref GItem it = ref L.Item[first + i];
-                if (it.Child >= 0 || !(it.Baseline | it.LastB) || it.O1 < 0 || it.O1 >= tracks)
+                int track = it.Baseline ? it.O1 : it.LastB ? LastTrack(in it, tracks) : -1;
+                if (it.Child >= 0 || track < 0 || track >= tracks)
                 {
                     continue;
                 }
 
-                if (it.Baseline)
+                double m = LanesBaselineMetric(ref it, track, stride, out int slot);
+                if (pass == 0)
                 {
-                    double bl = it.ES1 + it.MT + (double.IsNaN(it.MeasBase) ? it.MeasH : it.MeasBase);
-                    if (pass == 0)
-                    {
-                        L.GroupBase[it.O1] = Math.Max(L.GroupBase[it.O1], bl);
-                    }
-                    else
-                    {
-                        it.Shim = double.IsFinite(L.GroupBase[it.O1] - bl) ? L.GroupBase[it.O1] - bl : 0;
-                    }
+                    L.GroupRow[slot] = Math.Max(L.GroupRow[slot], m);
                 }
-                else if (LastTrack(in it, tracks) is int lt and >= 0)
+                else
                 {
-                    if (pass == 0)
-                    {
-                        L.GroupBaseLast[lt] = Math.Max(L.GroupBaseLast[lt], LastBelow(in it));
-                    }
-                    else
-                    {
-                        double d = L.GroupBaseLast[lt] - LastBelow(in it);
-                        it.Shim = double.IsFinite(d) ? d : 0;
-                    }
+                    double d = L.GroupRow[slot] - m;
+                    it.Shim = double.IsFinite(d) ? d : 0;
                 }
             }
         }
     }
 
     /// <summary>Row lanes: groups the baseline-aligned entries of the sizing list by the lane they start (or end) in, assuming each lane an item could take.</summary>
-    private static void LanesHypotheticalGroups(GridLevel L, int total, int tracks)
+    private void LanesHypotheticalGroups(GridLevel L, int total, int tracks)
     {
-        if (L.GroupBase.Length < tracks + 1)
-        {
-            L.GroupBase = new double[Math.Max(tracks + 1, L.GroupBase.Length * 2)];
-        }
-
-        if (L.GroupBaseLast.Length < tracks + 1)
-        {
-            L.GroupBaseLast = new double[L.GroupBase.Length];
-        }
-
-        Array.Fill(L.GroupBase, double.NegativeInfinity, 0, tracks + 1);
-        Array.Fill(L.GroupBaseLast, double.NegativeInfinity, 0, tracks + 1);
+        LanesGroupRows(L, tracks);
+        int stride = tracks + 1;
         for (int i = 0; i < total; i++)
         {
             ref GItem it = ref L.Item[L.SizeMap[i]];
             SizeItem si = L.Size[i];
-            if (it.Child >= 0 || si.Start < 0 || si.End > tracks || si.End <= si.Start)
+            if (it.Child >= 0 || !(it.Baseline | it.LastB) || si.Start < 0 || si.End > tracks || si.End <= si.Start)
             {
                 continue;
             }
 
-            if (it.Baseline)
-            {
-                double bl = it.ES1 + it.MT + (double.IsNaN(it.MeasBase) ? it.MeasH : it.MeasBase);
-                L.GroupBase[si.Start] = Math.Max(L.GroupBase[si.Start], bl);
-            }
-            else if (it.LastB)
-            {
-                L.GroupBaseLast[si.End - 1] = Math.Max(L.GroupBaseLast[si.End - 1], LastBelow(in it));
-            }
+            double m = LanesBaselineMetric(ref it, it.Baseline ? si.Start : si.End - 1, stride, out int slot);
+            L.GroupRow[slot] = Math.Max(L.GroupRow[slot], m);
         }
     }
 
-    private static void SetEntryShim(GridLevel L, int i, int tracks)
+    private void SetEntryShim(GridLevel L, int i, int tracks)
     {
         ref GItem it = ref L.Item[L.SizeMap[i]];
         SizeItem si = L.Size[i];
         it.Shim = 0;
-        if (it.Child >= 0 || si.Start < 0 || si.End > tracks || si.End <= si.Start)
+        if (it.Child >= 0 || !(it.Baseline | it.LastB) || si.Start < 0 || si.End > tracks || si.End <= si.Start)
         {
             return;
         }
 
-        double d = 0;
-        if (it.Baseline)
-        {
-            d = L.GroupBase[si.Start] - (it.ES1 + it.MT + (double.IsNaN(it.MeasBase) ? it.MeasH : it.MeasBase));
-        }
-        else if (it.LastB)
-        {
-            d = L.GroupBaseLast[si.End - 1] - LastBelow(in it);
-        }
-
+        double m = LanesBaselineMetric(ref it, it.Baseline ? si.Start : si.End - 1, tracks + 1, out int slot);
+        double d = L.GroupRow[slot] - m;
         it.Shim = double.IsFinite(d) ? d : 0;
     }
 
