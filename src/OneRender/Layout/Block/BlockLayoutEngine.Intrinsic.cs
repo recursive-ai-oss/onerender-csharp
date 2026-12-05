@@ -217,6 +217,8 @@ public sealed partial class BlockLayoutEngine
             Fragment under = _out.Count == 0 ? default : _out.Root;
             // Its line length is the block size of the box it sits in when that is a length (§7.3.1: the available space in the orthogonal
             // flow is the containing block's block size), so text in a fixed-width vertical parent wraps at that width.
+            // CSS Sizing 3 §5.2.1: a percentage padding or margin counts as zero in an intrinsic contribution, so it is resolved against 0, not
+            // against the line length the nested run happens to use.
             double lineBasis = double.NaN;
             Box lineCb = root.Parent;
             while (!lineCb.IsNull && (lineCb.IsAnonymous || lineCb.Kind == BoxKind.Inline))
@@ -229,7 +231,7 @@ public sealed partial class BlockLayoutEngine
                 lineBasis = lineDh;
             }
 
-            MeasureFlowRoot(root, under, in rv, double.NaN, lineBasis, PlainPadding(in rv), PlainPaddingV(in rv), double.NaN, double.NaN, out double fw, out _);
+            MeasureFlowRoot(root, under, in rv, double.NaN, lineBasis, PlainPadding(in rv), PlainPaddingV(in rv), double.NaN, double.NaN, out double fw, out _, double.NaN, 0);
             _minContent[root.Index] = _maxContent[root.Index] = double.IsFinite(fw) ? Math.Max(0, fw) : 0;
             return;
         }
