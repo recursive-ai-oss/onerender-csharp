@@ -461,7 +461,7 @@ public sealed partial class Painter
 
                 if (dv.Ext.SkipInk != 1 && _vertWidth < 0 && !_decoOverride && dv.TextDecorationStyle == TextDecorationStyleKind.Solid)
                 {
-                    DrawSkippingInk(f, d * 3, in run, lx, top, lw, thick, baseline, scale, color);
+                    DrawSkippingInk(f, d * 3, in run, lx, top, lw, thick, baseline, scale, color, dv.Ext.SkipInk == 2);
                 }
                 else
                 {
@@ -638,15 +638,18 @@ public sealed partial class Painter
     private double[] _inkGaps = new double[32];
 
     // Text Decoration 4 section 3.2 (text-decoration-skip-ink: auto): an underline stops where it would cross a glyph's ink, with a margin of
-    // one line thickness on each side. The glyph outlines come from the face (intercepts of the line's band); the line is drawn in the
+    // one line thickness (capped) on each side. The glyph outlines come from the face (intercepts of the line's band); the line is drawn in the
     // pieces between the gaps.
-    private void DrawSkippingInk(int f, int index, in GlyphRun run, double x, double top, double w, double thick, double baseline, double scale, PaintColor color)
+    private void DrawSkippingInk(int f, int index, in GlyphRun run, double x, double top, double w, double thick, double baseline, double scale, PaintColor color, bool all)
     {
         ReadOnlySpan<double> xs = _tree.GlyphX(in run);
         ReadOnlySpan<int> ids = _tree.GlyphIds(in run);
         double ox = _absX[f];
         float bandBottom = (float)((baseline - (top + thick)) / scale);
         float bandTop = (float)((baseline - top) / scale);
+        // The gap extends only a small distance from the ink (Text Decoration 4 section 3.2): one line thickness, but never more than
+        // a twelfth of the font size, so a very thick line does not erase itself.
+        double margin = Math.Min(thick, run.FontSize / 12);
         int n = 0;
         Span<float> iv = stackalloc float[32];
         for (int g = 0; g < ids.Length; g++)
@@ -664,8 +667,8 @@ public sealed partial class Painter
                     Array.Resize(ref _inkGaps, _inkGaps.Length * 2);
                 }
 
-                _inkGaps[n++] = ox + xs[g] + (iv[k] * scale) - thick;
-                _inkGaps[n++] = ox + xs[g] + (iv[k + 1] * scale) + thick;
+                _inkGaps[n++] = ox + xs[g] + (iv[k] * scale) - margin;
+                _inkGaps[n++] = ox + xs[g] + (iv[k + 1] * scale) + margin;
             }
         }
 
@@ -689,6 +692,22 @@ public sealed partial class Painter
 
             _inkGaps[j + 2] = a;
             _inkGaps[j + 3] = b;
+        }
+
+        // auto only "may" interrupt the line (Text Decoration 4 section 3.2): when the ink would leave nothing of a line as thick as a
+        // quarter of the font size (a bar, not an underline), it is drawn whole.
+        double reach = x;
+        bool any = false;
+        for (int i = 0; i < n && reach < x + w; i += 2)
+        {
+            any |= _inkGaps[i] > reach + 0.01;
+            reach = Math.Max(reach, _inkGaps[i + 1]);
+        }
+
+        if (!all && thick >= run.FontSize / 4 && !any && reach >= x + w - 0.01)
+        {
+            DrawDecorationLine(f, index, x, top, w, thick, TextDecorationStyleKind.Solid, color);
+            return;
         }
 
         double pos = x, end = x + w;

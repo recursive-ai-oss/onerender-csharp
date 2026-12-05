@@ -30,7 +30,7 @@ internal sealed partial class StyleComputer
     private static readonly string[] WrapModeWords = ["wrap", "nowrap"];
     private static readonly string[] TextAlignWords = ["start", "end", "left", "right", "center", "justify", "match-parent", "justify-all"];
     private static readonly string[] TextTransformWords = ["none", "capitalize", "uppercase", "lowercase"];
-    private static readonly string[] WordBreakWords = ["normal", "break-all", "keep-all", "break-word", "auto-phrase"];
+    private static readonly string[] WordBreakWords = ["normal", "break-all", "keep-all", "break-word", "auto-phrase", "manual"];
     private static readonly string[] OverflowWrapWords = ["normal", "break-word", "anywhere"];
     private static readonly string[] LineBreakWords = ["auto", "loose", "normal", "strict", "anywhere"];
     private static readonly string[] HyphensWords = ["manual", "none", "auto"];
