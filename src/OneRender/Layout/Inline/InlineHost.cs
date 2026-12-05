@@ -36,6 +36,20 @@ public interface IAtomicInlineHost
     /// <param name="staticEnd">The end margin edge it would stretch to in the same coordinates.</param>
     /// <param name="staticTop">The top margin edge, in the same coordinates.</param>
     void QueueAbsolute(Box box, int containingFragment, double staticStart, double staticEnd, double staticTop);
+
+    /// <summary>
+    /// As <see cref="QueueAbsolute(Box, int, double, double, double)"/>, for a box in the middle of a line: <paramref name="startAligned"/> says the
+    /// hypothetical box's left edge is at <paramref name="staticStart"/> even though the container's direction is right to left, because the
+    /// box sits in a left-to-right run of the line. The default ignores it.
+    /// </summary>
+    /// <param name="box">The positioned box.</param>
+    /// <param name="containingFragment">The fragment of the nearest positioned inline box that contains it, or -1.</param>
+    /// <param name="staticStart">The hypothetical box's start margin edge.</param>
+    /// <param name="staticEnd">The end margin edge it would stretch to.</param>
+    /// <param name="staticTop">The top margin edge.</param>
+    /// <param name="startAligned">True when the static position is the box's left edge in a right-to-left container.</param>
+    void QueueAbsolute(Box box, int containingFragment, double staticStart, double staticEnd, double staticTop, bool startAligned) =>
+        QueueAbsolute(box, containingFragment, staticStart, staticEnd, staticTop);
 }
 
 /// <summary>An <see cref="IInlineLayout"/> that wants the block layout's atomic-inline services.</summary>

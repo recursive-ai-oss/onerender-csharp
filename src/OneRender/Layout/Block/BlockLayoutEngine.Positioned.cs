@@ -345,6 +345,38 @@ public sealed partial class BlockLayoutEngine
         PropagateAbsoluteOverflow();
     }
 
+    /// <summary>
+    /// CSS2 §10.1 item 4: the containing block of a box inside an inline box that was split over lines takes its top and left padding
+    /// edges from the first fragment and its bottom and right ones from the last (top and right from the first, bottom and left from the
+    /// last when the box's direction is right to left). A last fragment that ends before the first begins gives a block of no width.
+    /// </summary>
+    private void SplitInlineContainingBlock(int cb, bool rtl, ref double cbx, ref double cby, ref double cbw, ref double cbh)
+    {
+        int box = _out.BoxOf(cb);
+        int first = _out.FragmentOf(_boxes.Make(box)).Index;
+        int last = _out.LastOfBox(box);
+        if (first < 0 || last < 0 || first == last)
+        {
+            return;
+        }
+
+        Rect fb = _out.BorderBoxOf(first), lb = _out.BorderBoxOf(last);
+        Insets fi = _out.BorderOf(first), li = _out.BorderOf(last);
+        double top = _oy[first] + fi.Top;
+        double bottom = _oy[last] + lb.Height - li.Bottom;
+        if (bottom < top)
+        {
+            return;
+        }
+
+        double left = rtl ? _ox[last] + li.Left : _ox[first] + fi.Left;
+        double right = rtl ? _ox[first] + fb.Width - fi.Right : _ox[last] + lb.Width - li.Right;
+        cbx = left;
+        cbw = Math.Max(0, right - left);
+        cby = top;
+        cbh = bottom - top;
+    }
+
     private void ResolveOne(int e)
     {
         AbsEntry a = _abs[e];
@@ -364,6 +396,10 @@ public sealed partial class BlockLayoutEngine
             cbw = Math.Max(0, cbb.Width - cbBorder.Horizontal);
             cbh = Math.Max(0, cbb.Height - cbBorder.Vertical);
             cbRtl = _boxes.Make(_out.BoxOf(a.Cb)).Values.Direction == DirectionKind.Rtl;
+            if (_boxes.Make(_out.BoxOf(a.Cb)).Kind == BoxKind.Inline)
+            {
+                SplitInlineContainingBlock(a.Cb, cbRtl, ref cbx, ref cby, ref cbw, ref cbh);
+            }
             if (_sbOn)
             {
                 // Overflow 3 §3: the scrollbars' gutters are not part of the area a scroll container's positioned children size against.
