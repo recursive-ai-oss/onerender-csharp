@@ -366,6 +366,45 @@ public class MulticolTests
         Assert.Equal(25, l["b"].Y, 2);
     }
 
+    [Fact]
+    public void BalancingStartsFromHalfTheContentIncludingMarginsAndTruncatesTheMarginAtTheBreak()
+    {
+        // Multicol 1 section 7.1 leaves the balanced height to the UA; the height that holds half of the content (margins included) is kept
+        // when it fits, and the margin between the two blocks is dropped at the top of the second column (Fragmentation 3 section 5.2).
+        Lay l = Run("<div id=m style='column-count:2;column-gap:0;width:200px'><p id=a>x</p><p id=b>x</p></div>", "p{margin:16px 0;line-height:18px}");
+        Assert.Equal(16, l["a"].Y, 2);
+        Assert.Equal(100, l["b"].X, 2);
+        Assert.Equal(0, l["b"].Y, 2);
+        Assert.Equal(42, l["m"].Height, 2);
+    }
+
+    [Fact]
+    public void ColumnHeightWithWrapMakesRowsOfColumnsBelow()
+    {
+        // Multicol 2 sections 4.2 and 4.4: 200px of content in two columns of 50px takes two rows, separated by the row gap.
+        Lay l = Run("<div id=m style='columns:2;column-fill:auto;width:100px;column-gap:0;row-gap:10px;column-height:50px'><p id=a style='margin:0;line-height:25px;orphans:1;widows:1'>xxxxxxxx</p></div>");
+        Assert.Equal(50, l.BoxOf("m").Values.ColumnHeight.Value, 2);
+        Rect[] pieces = l.Pieces("a");
+        Assert.Equal(4, pieces.Length);
+        Assert.Equal(0, pieces[0].X, 2);
+        Assert.Equal(0, pieces[0].Y, 2);
+        Assert.Equal(50, pieces[1].X, 2);
+        Assert.Equal(0, pieces[2].X, 2);
+        Assert.Equal(60, pieces[2].Y, 2);
+        Assert.Equal(110, l["m"].Height, 2);
+    }
+
+    [Fact]
+    public void ColumnWrapNowrapKeepsOneRowAndOverflowsSideways()
+    {
+        Lay l = Run("<div id=m style='columns:2;column-fill:auto;width:100px;column-gap:0;column-height:50px;column-wrap:nowrap'><p id=a style='margin:0;line-height:25px;orphans:1;widows:1'>xxxxxxxx</p></div>");
+        Rect[] pieces = l.Pieces("a");
+        Assert.Equal(4, pieces.Length);
+        Assert.Equal(150, pieces[3].X, 2);
+        Assert.Equal(0, pieces[3].Y, 2);
+        Assert.Equal(50, l["m"].Height, 2);
+    }
+
     // ---------------------------------------------------------------- slice and clone
 
     [Fact]

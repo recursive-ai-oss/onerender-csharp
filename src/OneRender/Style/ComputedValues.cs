@@ -964,6 +964,12 @@ public partial struct ComputedValues
     /// <summary><c>column-width</c>: <c>auto</c> or a length in px.</summary>
     public Length ColumnWidth { get; internal set; }
 
+    /// <summary><c>column-height</c> (Multicol 2 §4.2): <c>auto</c> or a length in px.</summary>
+    public Length ColumnHeight { get; internal set; }
+
+    /// <summary><c>column-wrap</c> (Multicol 2 §4.4).</summary>
+    public ColumnWrapKind ColumnWrap { get; internal set; }
+
     /// <summary><c>column-fill</c>.</summary>
     public ColumnFillKind ColumnFill { get; internal set; }
 
