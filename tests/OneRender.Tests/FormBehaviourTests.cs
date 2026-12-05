@@ -239,6 +239,24 @@ public class FormBehaviourTests
     }
 
     [Fact]
+    public void EnterInAnEditedFieldFiresBeforeInputThenChangeAndACanceledBeforeInputSuppressesChange()
+    {
+        // Input Events 2 §5 and HTML §4.10.21.2 (order probed in Chrome): beforeinput, then change, then submit; canceling beforeinput stops the rest.
+        foreach (bool cancel in new[] { false, true })
+        {
+            InteractivePage p = Page("<input id=a>");
+            var log = new List<string>();
+            Node a = Ix.Id(p, "a");
+            p.Events.AddEventListener(EventTarget.Of(a), "beforeinput", e => { if (((InputEvent)e).InputType == "insertLineBreak") { log.Add("beforeinput"); if (cancel) { e.PreventDefault(); } } });
+            p.Events.AddEventListener(EventTarget.Of(a), "change", e => log.Add("change"));
+            p.Focus(a);
+            p.InsertText("x");
+            p.HandleKey(Ix.Key("Enter"));
+            Assert.Equal(cancel ? ["beforeinput"] : ["beforeinput", "change"], log);
+        }
+    }
+
+    [Fact]
     public void ANumberInputWithARangeIsAsWideAsItsWidestBoundPlusTheSpinButton()
     {
         // Widths measured from Chrome (Liberation Sans 13.33 px): 8 px per character, 40 px of padding, border and spin button.
