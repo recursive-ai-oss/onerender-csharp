@@ -183,7 +183,7 @@ internal sealed partial class StyleComputer
                 return false;
             }
 
-            int w = WordIndex(second, AlignWords);
+            int w = AlignWordIndex(second);
             if (w < 0 || !IsPosition((AlignKind)w))
             {
                 return false;
@@ -200,7 +200,7 @@ internal sealed partial class StyleComputer
             return true;
         }
 
-        int k = WordIndex(first, AlignWords);
+        int k = AlignWordIndex(first);
         if (k < 0)
         {
             return false;
@@ -236,6 +236,18 @@ internal sealed partial class StyleComputer
 
         kind = a;
         return true;
+    }
+
+    // Box Alignment 3 section 4.1: flow-start and flow-end name the flow-relative start and end; where the flow is the ordinary one they
+    // are the flex-start and flex-end positions, and grid lanes reads them through the same positions.
+    private static int AlignWordIndex(ReadOnlySpan<char> text)
+    {
+        if (text.Equals("flow-start", StringComparison.OrdinalIgnoreCase))
+        {
+            return (int)AlignKind.FlexStart;
+        }
+
+        return text.Equals("flow-end", StringComparison.OrdinalIgnoreCase) ? (int)AlignKind.FlexEnd : WordIndex(text, AlignWords);
     }
 
     private static bool IsPosition(AlignKind k) =>
