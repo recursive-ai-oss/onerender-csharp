@@ -81,7 +81,7 @@ internal static partial class ComputedValueText
                 };
             case PropertyId.FontStretch: return CssText.Number(v.FontStretch) + "%";
             case PropertyId.LineHeight: return v.LineHeight.ToCss();
-            case PropertyId.VerticalAlign: return v.VerticalAlign == VerticalAlignKind.Length ? v.VerticalAlignOffset.ToCss() : VerticalAligns[(int)v.VerticalAlign];
+            case PropertyId.VerticalAlign: return v.VerticalAlign == VerticalAlignKind.Length ? v.VerticalAlignOffset.ToCss() : v.VerticalAlign == VerticalAlignKind.Center ? "center" : VerticalAligns[(int)v.VerticalAlign];
             case PropertyId.WhiteSpaceCollapse: return Collapses[(int)v.WhiteSpaceCollapse];
             case PropertyId.TextWrapMode: return v.TextWrapMode == TextWrapModeKind.NoWrap ? "nowrap" : "wrap";
             case PropertyId.TextAlign: return Aligns[(int)v.TextAlign];

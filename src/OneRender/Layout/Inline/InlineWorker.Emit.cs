@@ -130,6 +130,9 @@ internal sealed partial class InlineWorker
             case VerticalAlignKind.Bottom:
                 mode = 2;
                 break;
+            case VerticalAlignKind.Center:
+                mode = 3;
+                break;
             case VerticalAlignKind.Length:
                 shift = -v.VerticalAlignOffset.Resolve(lineHeight);
                 break;
@@ -371,6 +374,7 @@ internal sealed partial class InlineWorker
                 {
                     1 => m.A + m.HL - rb,
                     2 => lineH - rb - (m.D + m.HB),
+                    3 => (lineH / 2) - ((m.A + m.D + m.HL + m.HB) / 2) + m.A + m.HL - rb,
                     _ => par.Abs + m.Shift,
                 };
             }
@@ -392,6 +396,7 @@ internal sealed partial class InlineWorker
             {
                 1 => el.Base,
                 2 => lineH - d,
+                3 => (lineH / 2) - (el.H / 2) + el.Base,
                 _ => _bm[p.Owner].Base + p.Shift,
             };
         }

@@ -244,6 +244,9 @@ public enum VerticalAlignKind : byte
 
     /// <summary>A length or percentage, in <see cref="ComputedValues.VerticalAlignOffset"/>.</summary>
     Length,
+
+    /// <summary><c>baseline-shift: center</c> (CSS Inline 3 §4.3): the box is centered in the line box.</summary>
+    Center,
 }
 
 /// <summary>The <c>white-space-collapse</c> property (CSS Text 4 §4.1).</summary>

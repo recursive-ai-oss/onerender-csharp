@@ -485,7 +485,8 @@ internal sealed partial class StyleComputer
             case PropertyId.FontStyle: d.FontStyle = s.FontStyle; d.ObliqueAngle = s.ObliqueAngle; break;
             case PropertyId.FontStretch: d.FontStretch = s.FontStretch; break;
             case PropertyId.LineHeight: d.LineHeight = s.LineHeight; break;
-            case PropertyId.VerticalAlign: d.VerticalAlign = s.VerticalAlign; d.VerticalAlignOffset = s.VerticalAlignOffset; break;
+            case PropertyId.VerticalAlign:
+            case PropertyId.BaselineShift: d.VerticalAlign = s.VerticalAlign; d.VerticalAlignOffset = s.VerticalAlignOffset; break;
             case PropertyId.WhiteSpaceCollapse: d.WhiteSpaceCollapse = s.WhiteSpaceCollapse; break;
             case PropertyId.TextWrapMode: d.TextWrapMode = s.TextWrapMode; break;
             case PropertyId.TextAlign: d.TextAlign = s.TextAlign; break;

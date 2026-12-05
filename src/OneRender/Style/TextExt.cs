@@ -80,6 +80,17 @@ internal struct TextExt
         {
             case PropertyId.TextDecorationInset:
                 return v.Ext.InsetStart.Equals(v.Ext.InsetEnd) ? v.Ext.InsetStart.ToCss() : v.Ext.InsetStart.ToCss() + " " + v.Ext.InsetEnd.ToCss();
+            case PropertyId.BaselineShift:
+                return v.VerticalAlign switch
+                {
+                    VerticalAlignKind.Length => v.VerticalAlignOffset.ToCss(),
+                    VerticalAlignKind.Sub => "sub",
+                    VerticalAlignKind.Super => "super",
+                    VerticalAlignKind.Top => "top",
+                    VerticalAlignKind.Bottom => "bottom",
+                    VerticalAlignKind.Center => "center",
+                    _ => "0px",
+                };
             case PropertyId.WordSpaceTransform:
             {
                 int k = v.Ext.WordSpaceTransform & 3;

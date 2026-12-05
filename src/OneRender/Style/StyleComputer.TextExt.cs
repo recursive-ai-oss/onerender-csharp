@@ -12,9 +12,39 @@ internal sealed partial class StyleComputer
                 return ParseDecorationInset(v);
             case PropertyId.WordSpaceTransform:
                 return ParseWordSpaceTransform(v);
+            case PropertyId.BaselineShift:
+                return ParseBaselineShift(v);
             default:
                 return false;
         }
+    }
+
+    // CSS Inline 3 §4.3: baseline-shift: <length-percentage> | sub | super | top | center | bottom. The shift is the one vertical-align gives
+    // an inline box (the two share the computed fields), the percentage being of the line height.
+    private bool ParseBaselineShift(ComponentValueList v)
+    {
+        if (IsWord(v, "center"))
+        {
+            _r.VerticalAlign = VerticalAlignKind.Center;
+            _r.VerticalAlignOffset = Length.Zero;
+            return true;
+        }
+
+        if (Word(v, VerticalAlignWords, out int k) && k is 1 or 2 or 6 or 7)
+        {
+            _r.VerticalAlign = (VerticalAlignKind)k;
+            _r.VerticalAlignOffset = Length.Zero;
+            return true;
+        }
+
+        if (!Len(v, LengthAllow.Percent, out Length l))
+        {
+            return false;
+        }
+
+        _r.VerticalAlign = VerticalAlignKind.Length;
+        _r.VerticalAlignOffset = l;
+        return true;
     }
 
     // Text 4 text-transform: none | [capitalize | uppercase | lowercase] || full-width || full-size-kana
