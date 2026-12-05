@@ -209,7 +209,7 @@ public sealed partial class BlockLayoutEngine
             int idx = g;
             double cross = axis == 0 ? offX + (rtl ? cw - center : center) : offY + center;
             bool flip = axis == 1 && rtl;
-            _gaps.Emit(_out, axis, idx, la - 1, cross, brk, in ins, flip, offX + cw);
+            _gaps.Emit(_out, axis, idx, la - 1, cross, brk, in ins, flip, offX + cw, ax.Start[tn] - ax.End[ta]);
         }
     }
 

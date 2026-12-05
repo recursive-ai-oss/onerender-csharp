@@ -149,7 +149,7 @@ internal sealed partial class Fragmenter
                     }
 
                     double cx = McGapLeft(in plan, g) + (gapW / 2);
-                    s.Emit(tree, 0, plan.Rtl ? n - 2 - g : g, n - 1, cx, brk, in ins, false, 0);
+                    s.Emit(tree, 0, plan.Rtl ? n - 2 - g : g, n - 1, cx, brk, in ins, false, 0, gapW);
                 }
 
                 r0 = r1 + 1;
@@ -188,7 +188,7 @@ internal sealed partial class Fragmenter
 
             s.Add(at, contentR, hadJ, false, prevW, 0, other.ValueWidthOf(0, n - 1), 0);
             double cross = (_mcBottom[r] + _mcTop[r + 1]) / 2;
-            s.Emit(tree, 1, _mcOrd[r], totalRowGaps, cross, brk, in ins, false, 0);
+            s.Emit(tree, 1, _mcOrd[r], totalRowGaps, cross, brk, in ins, false, 0, _mcTop[r + 1] - _mcBottom[r]);
         }
     }
 
@@ -257,8 +257,10 @@ internal sealed partial class Fragmenter
                 }
                 else
                 {
+                    // A gap cut by a break, or against one, has no decoration (Break 3 §5.1: gaps truncate like margins).
                     bool last = j == count - 1;
-                    if (r.Cross < lo || (r.Cross >= hi && !last))
+                    double g0 = r.Cross - (r.Size / 2), g1 = r.Cross + (r.Size / 2);
+                    if ((j > 0 && g0 < lo + 1e-3) || (!last && g1 > hi - 1e-3) || (j == 0 && g0 < -1e-3))
                     {
                         continue;
                     }

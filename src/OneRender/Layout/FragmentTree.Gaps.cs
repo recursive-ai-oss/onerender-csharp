@@ -26,6 +26,9 @@ internal struct GapRuleRecord
     /// <summary>The center line of the gap across its axis, and the extent of the segment along the gap.</summary>
     public float Cross;
 
+    /// <summary>The width of the gap the segment lies in, across its axis: a break can cut the gap off (Break 3 §5.1).</summary>
+    public float Size;
+
     public float Start;
     public float End;
 }

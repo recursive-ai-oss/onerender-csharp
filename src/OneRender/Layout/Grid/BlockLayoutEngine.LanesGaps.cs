@@ -177,7 +177,7 @@ public sealed partial class BlockLayoutEngine
                         s2.Add(axG.Start[t] + offGrid, axG.End[t] + offGrid, sj, ej, sj ? axG.Start[t] - axG.End[pt] : 0, ej ? axG.Start[nt] - axG.End[t] : 0, crossRuleOfStack, crossRuleOfStack);
                         int at = _lnTrackStart[t] + g;
                         double cross = ((sLo[at] + sHi[at]) / 2) + offStack;
-                        s2.Emit(_out, stackAxisId, g, cnt, cross, RuleBreakKind.None, in stackIns, false, 0);
+                        s2.Emit(_out, stackAxisId, g, cnt, cross, RuleBreakKind.None, in stackIns, false, 0, sHi[at] - sLo[at]);
                     }
                 }
 
@@ -349,7 +349,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         double center = ((axG.End[t] + axG.Start[u]) / 2) + offGrid;
-        s.Emit(_out, ga, gapNo, gapCount, center, brk, in ins, false, 0);
+        s.Emit(_out, ga, gapNo, gapCount, center, brk, in ins, false, 0, axG.Start[u] - axG.End[t]);
         _ = frag;
     }
 

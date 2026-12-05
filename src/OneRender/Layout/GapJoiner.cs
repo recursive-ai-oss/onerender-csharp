@@ -76,7 +76,7 @@ internal sealed class GapJoiner
         /// Joins the gap segments added since <c>Reset</c> into gap decoration segments by the break rule (CSS Gaps 1 §3.1.3), keeps the visible
         /// runs, applies the insets (§3.3) and appends the records. Coordinates are along the gap; <paramref name="flip"/> mirrors them inside <paramref name="flipBase"/> for right-to-left rows.
         /// </summary>
-        public void Emit(FragmentTree tree, int axis, int gapIndex, int gapCount, double cross, RuleBreakKind brk, in RuleInsets ins, bool flip, double flipBase)
+        public void Emit(FragmentTree tree, int axis, int gapIndex, int gapCount, double cross, RuleBreakKind brk, in RuleInsets ins, bool flip, double flipBase, double gapSize = 0)
         {
             GapJoiner g = this;
             int n = g.N;
@@ -161,6 +161,7 @@ internal sealed class GapJoiner
                         Gap = gapIndex,
                         Count = gapCount,
                         Cross = (float)cross,
+                        Size = (float)gapSize,
                         Start = (float)p0,
                         End = (float)p1,
                     };
