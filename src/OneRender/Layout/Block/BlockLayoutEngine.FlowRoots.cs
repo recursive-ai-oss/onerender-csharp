@@ -123,6 +123,8 @@ public sealed partial class BlockLayoutEngine
         Fragment savedParent = _rootParent;
         Fragment savedLast = _lastFragment;
         Insets savedMargins = _lastMargins;
+        // The size an outer grid or positioned box settled on is still being read by the caller after this nested run.
+        double savedAbsW = _absW, savedAbsH = _absH, savedAbsMl = _absMl, savedAbsMr = _absMr;
         _boxes.UseInnerView(c.Index);
         if (ordinary)
         {
@@ -159,6 +161,10 @@ public sealed partial class BlockLayoutEngine
         _rootParent = savedParent;
         _lastFragment = savedLast;
         _lastMargins = savedMargins;
+        _absW = savedAbsW;
+        _absH = savedAbsH;
+        _absMl = savedAbsMl;
+        _absMr = savedAbsMr;
         return r;
     }
 

@@ -59,6 +59,7 @@ internal static partial class PropertyAnimator
         ZIndex,
         VerticalAlign,
         Offset,
+        Inset,
     }
 
     private static readonly Kind[] Kinds = BuildKinds();
@@ -113,6 +114,8 @@ internal static partial class PropertyAnimator
         Set(Kind.Visibility, PropertyId.Visibility);
         Set(Kind.LineHeight, PropertyId.LineHeight);
         Set(Kind.VerticalAlign, PropertyId.VerticalAlign);
+        k[(int)PropertyId.BaselineShift] = Kind.None; // shares vertical-align's computed fields, which animate through vertical-align
+        Set(Kind.Inset, PropertyId.TextDecorationInset);
 
         // Row and column gap are keywords or lengths; `normal` is not interpolable, so the pair rule below decides.
         Set(Kind.Length, PropertyId.RowGap, PropertyId.ColumnGap);
@@ -419,6 +422,9 @@ internal static partial class PropertyAnimator
 
             case Kind.LineHeight:
                 return (a.LineHeight.Kind == LengthKind.Number && b.LineHeight.Kind == LengthKind.Number) || (LengthLike(a.LineHeight, false) && LengthLike(b.LineHeight, false));
+            case Kind.Inset:
+                // Text Decoration 4: text-decoration-inset animates by computed value, as a pair of lengths; `auto` is not interpolable.
+                return LengthLike(a.Ext.InsetStart, false) && LengthLike(a.Ext.InsetEnd, false) && LengthLike(b.Ext.InsetStart, false) && LengthLike(b.Ext.InsetEnd, false);
             case Kind.VerticalAlign:
                 // `baseline` is the zero offset for interpolation (CSS Inline 3: vertical-align animates as a length-percentage).
                 return VerticalOffset(in a, out Length va) && VerticalOffset(in b, out Length vb) && LengthLike(va, false) && LengthLike(vb, false);
@@ -526,6 +532,10 @@ internal static partial class PropertyAnimator
                 result.LineHeight = from.LineHeight.Kind == LengthKind.Number
                     ? new Length(LengthKind.Number, Math.Max(0, Lerp(from.LineHeight.Value, to.LineHeight.Value, progress)))
                     : LerpLength(from.LineHeight, to.LineHeight, progress, true);
+                return true;
+            case Kind.Inset:
+                result.Ext.InsetStart = LerpLength(from.Ext.InsetStart, to.Ext.InsetStart, progress, false);
+                result.Ext.InsetEnd = LerpLength(from.Ext.InsetEnd, to.Ext.InsetEnd, progress, false);
                 return true;
             case Kind.VerticalAlign:
                 result.VerticalAlign = VerticalAlignKind.Length;

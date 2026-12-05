@@ -37,7 +37,7 @@ internal sealed partial class InlineWorker
     }
 
     [Flags]
-    private enum EF : byte
+    private enum EF : ushort
     {
         None = 0,
         Wrap = 1,
@@ -48,6 +48,9 @@ internal sealed partial class InlineWorker
         WsPercent = 32,
         NoEdge = 64,
         Abs = 128,
+
+        /// <summary>The last character of this text has no letter-spacing after it: spacing goes between characters of one element only (CSS Text 4 letter-spacing).</summary>
+        LsEnd = 256,
     }
 
     private struct Elem
@@ -99,9 +102,11 @@ internal sealed partial class InlineWorker
     private byte[] _cf = new byte[256];
     private byte[] _lv = new byte[256];
     private byte[] _opp = new byte[257];
+    private byte[] _soft = new byte[257]; // 1 where keep-all suppressed a break that may still be used when a line has no other
     private byte[] _gs = new byte[257];
     private int _n;
     private bool _prevSpace;
+    private int _segPos = -1; // index of the space a collapsed segment break put in the text, while it is the last character
     private int _paraLevel;
 
     private Elem[] _raw = new Elem[32];
@@ -149,8 +154,99 @@ internal sealed partial class InlineWorker
         Array.Resize(ref _cf, size);
         Array.Resize(ref _lv, size);
         _opp = new byte[size + 1];
+        _soft = new byte[size + 1];
         _gs = new byte[size + 1];
     }
+
+    // CSS Text 3 section 4.1.2: a collapsed segment break is removed when the character before or after it is a zero width space, or when
+    // both neighbours are East Asian fullwidth, wide or halfwidth and neither is Hangul. Default-ignorable characters (variation
+    // selectors, directional marks, joiners) are looked through.
+    private bool SegmentBreakRemoved(ReadOnlySpan<char> s, int i)
+    {
+        int before = _n - 2; // the character before the break's space
+        while (before >= 0)
+        {
+            if (IsDefaultIgnorable(_t[before]))
+            {
+                before--;
+            }
+            else if (char.IsLowSurrogate(_t[before]) && before > 0 && _t[before - 1] == '\uDB40')
+            {
+                before -= 2; // a variation selector of the supplement (U+E0100..U+E01EF)
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        int after = i;
+        while (after < s.Length)
+        {
+            if (IsDefaultIgnorable(s[after]))
+            {
+                after++;
+            }
+            else if (s[after] == '\uDB40' && after + 1 < s.Length)
+            {
+                after += 2;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        if ((before >= 0 && _t[before] == '\u200B') || (after < s.Length && s[after] == '\u200B'))
+        {
+            return true;
+        }
+
+        if (before < 0 || after >= s.Length)
+        {
+            return false;
+        }
+
+        int a = _t[before];
+        if (char.IsLowSurrogate(_t[before]) && before > 0 && char.IsHighSurrogate(_t[before - 1]))
+        {
+            a = char.ConvertToUtf32(_t[before - 1], _t[before]);
+        }
+
+        int b = char.IsHighSurrogate(s[after]) && after + 1 < s.Length ? char.ConvertToUtf32(s[after], s[after + 1]) : s[after];
+        return IsEastAsianFwh(a) && IsEastAsianFwh(b) && !IsHangul(a) && !IsHangul(b);
+    }
+
+    private static bool IsDefaultIgnorable(char c) =>
+        c is '\u200C' or '\u200D' or '\u200E' or '\u200F' or '\u2060' or '\u00AD' or '\u034F'
+        || c is >= '\uFE00' and <= '\uFE0F' || c is >= '\u202A' and <= '\u202E' || c is >= '\u2066' and <= '\u2069';
+
+    private static bool IsHangul(int cp) =>
+        cp is >= 0x1100 and <= 0x11FF or >= 0x3130 and <= 0x318F or >= 0xA960 and <= 0xA97F or >= 0xAC00 and <= 0xD7FF or >= 0xFFA0 and <= 0xFFDC;
+
+    // East Asian Width F, W or H (UAX #11): the common ranges.
+    private static bool IsEastAsianFwh(int cp) => cp switch
+    {
+        >= 0x1100 and <= 0x115F => true,
+        0x2329 or 0x232A => true,
+        >= 0x2E80 and <= 0x303E => true,
+        >= 0x3041 and <= 0x33FF => true,
+        >= 0x3400 and <= 0x4DBF => true,
+        >= 0x4E00 and <= 0xA4CF => true,
+        >= 0xA960 and <= 0xA97F => true,
+        >= 0xAC00 and <= 0xD7A3 => true,
+        >= 0xF900 and <= 0xFAFF => true,
+        >= 0xFE10 and <= 0xFE19 => true,
+        >= 0xFE30 and <= 0xFE6F => true,
+        >= 0xFF01 and <= 0xFF60 => true,
+        >= 0xFF61 and <= 0xFFDC => true,
+        >= 0xFFE0 and <= 0xFFEE => true,
+        >= 0x16FE0 and <= 0x18CFF => true,
+        >= 0x1B000 and <= 0x1B2FF => true,
+        >= 0x1F200 and <= 0x1F2FF => true,
+        >= 0x20000 and <= 0x3FFFD => true,
+        _ => false,
+    };
 
     private int Put(char c, int src, byte flags)
     {
@@ -240,6 +336,11 @@ internal sealed partial class InlineWorker
                     break;
                 case BoxKind.Inline:
                     EmitOpen(ch, fb);
+                    if ((flags & BoxTraits.Wbr) != 0)
+                    {
+                        AddWordBreak(ch);
+                    }
+
                     _bdepth[ch.Index] = _sp;
                     PushFrame(ch.Index, ch.FirstChild.IsNull ? -1 : ch.FirstChild.Index);
                     break;
@@ -433,6 +534,9 @@ internal sealed partial class InlineWorker
         bool keepBreaks = mode is WhiteSpaceCollapseKind.Preserve or WhiteSpaceCollapseKind.PreserveBreaks or WhiteSpaceCollapseKind.BreakSpaces;
         byte keepFlag = (byte)(CfPreserved | CfWordSep | (mode == WhiteSpaceCollapseKind.BreakSpaces ? CfBreakSpace : 0));
         int runStart = _n;
+        CaseMapping.Tailoring? tailoring = null;
+        _greekDialytika = false;
+        _dutchJ = false;
         for (int i = 0; i < s.Length && _n < MaxChars; i++)
         {
             char c = s[i];
@@ -481,8 +585,13 @@ internal sealed partial class InlineWorker
                     // across element boundaries.
                     if (!_prevSpace)
                     {
-                        Put(' ', i, (byte)(collapse ? CfCollapsible | CfWordSep : keepFlag));
+                        int sp = Put(' ', i, (byte)(collapse ? CfCollapsible | CfWordSep : keepFlag));
+                        _segPos = segmentBreak && collapse ? sp : -1;
                         _prevSpace = collapse;
+                    }
+                    else if (segmentBreak && collapse && _n > 0 && _t[_n - 1] == ' ')
+                    {
+                        _segPos = _n - 1; // white space around a segment break is removed first, so the break takes its place
                     }
 
                     continue;
@@ -505,6 +614,19 @@ internal sealed partial class InlineWorker
                 continue;
             }
 
+            if (c == '\u200B' && (v.Ext.WordSpaceTransform & 3) != 0 && !(_n > 0 && _t[_n - 1] == '\n') && !(keepBreaks && i + 1 < s.Length && s[i + 1] == '\n'))
+            {
+                // Text 4 word-space-transform: an expandable separator becomes a space; not next to a forced line break.
+                PutSeparator(in v, i, collapse, keepFlag);
+                continue;
+            }
+
+            if (_segPos >= 0 && _segPos == _n - 1 && _prevSpace && SegmentBreakRemoved(s, i))
+            {
+                _n--;
+            }
+
+            _segPos = -1;
             _prevSpace = false;
             if (c == '\u00AD')
             {
@@ -519,51 +641,23 @@ internal sealed partial class InlineWorker
             }
 
             byte flags = c == '\u00A0' ? CfWordSep : (byte)0;
-            if (v.TextTransform == TextTransformKind.None)
+            if (c == '\u3000' && mode == WhiteSpaceCollapseKind.BreakSpaces)
+            {
+                flags |= CfBreakSpace; // CSS Text 4 section 4.1.3: under break-spaces a break may follow every ideographic space too
+            }
+
+            if (v.TextTransform == TextTransformKind.None && v.Ext.TransformFlags == 0)
             {
                 Put(c, i, flags);
             }
             else
             {
-                PutTransformed(c, i, flags, v.TextTransform);
+                tailoring ??= TailoringOf(tb);
+                PutMapped(s, ref i, flags, in v, tailoring.Value);
             }
         }
 
         FlushRun(tb, owner, ref runStart);
-    }
-
-    /// <summary>
-    /// CSS Text 3 §2.1: <c>text-transform</c> by simple (one-to-one) case mapping, plus the one-to-many mapping of the German sharp s
-    /// to <c>SS</c> for <c>uppercase</c>. Every output character keeps the source index of the character it came from. Mapping is
-    /// per UTF-16 unit with the invariant culture, so it does not depend on the host's locale. <c>capitalize</c> puts the first
-    /// letter of each word in upper case, where a word continues over letters, digits and an apostrophe between them.
-    /// </summary>
-    private void PutTransformed(char c, int src, byte flags, TextTransformKind kind)
-    {
-        switch (kind)
-        {
-            case TextTransformKind.Uppercase:
-                if (c == '\u00DF')
-                {
-                    Put('S', src, flags);
-                    Put('S', src, flags);
-                }
-                else
-                {
-                    Put(char.ToUpperInvariant(c), src, flags);
-                }
-
-                break;
-            case TextTransformKind.Lowercase:
-                Put(char.ToLowerInvariant(c), src, flags);
-                break;
-            case TextTransformKind.Capitalize:
-                Put(char.IsLetter(c) && !InWord() ? char.ToUpperInvariant(c) : c, src, flags);
-                break;
-            default:
-                Put(c, src, flags);
-                break;
-        }
     }
 
     /// <summary>Whether the paragraph text so far ends inside a word: a letter or digit, or an apostrophe that follows one.</summary>
@@ -575,7 +669,7 @@ internal sealed partial class InlineWorker
         }
 
         char last = _t[_n - 1];
-        if (char.IsLetterOrDigit(last))
+        if (char.IsLetterOrDigit(last) || char.GetUnicodeCategory(last) == System.Globalization.UnicodeCategory.LetterNumber)
         {
             return true;
         }
@@ -589,6 +683,56 @@ internal sealed partial class InlineWorker
         }
 
         return last is '\'' or '\u2019' && _n > 1 && char.IsLetterOrDigit(_t[_n - 2]);
+    }
+
+    // Writes the separator that word-space-transform makes of a U+200B (or of a wbr element): U+0020 or U+3000.
+    private void PutSeparator(in ComputedValues v, int src, bool collapse, byte keepFlag)
+    {
+        if ((v.Ext.WordSpaceTransform & 3) == 2)
+        {
+            Put('\u3000', src, CfWordSep);
+            _prevSpace = false;
+        }
+        else if (!collapse)
+        {
+            Put(' ', src, keepFlag);
+            _prevSpace = false;
+        }
+        else if (!_prevSpace)
+        {
+            Put(' ', src, CfCollapsible | CfWordSep);
+            _prevSpace = true;
+        }
+    }
+
+    // HTML rendering: wbr is a word break opportunity, a zero width space that no text holds. With word-space-transform it is a space.
+    private void AddWordBreak(Box wbr)
+    {
+        ref readonly ComputedValues v = ref wbr.Values;
+        int at = _n;
+        int src = _n > 0 ? _src[_n - 1] : 0;
+        if ((v.Ext.WordSpaceTransform & 3) == 0)
+        {
+            Put('\u200B', src, 0);
+            _prevSpace = false;
+        }
+        else
+        {
+            WhiteSpaceCollapseKind mode = v.WhiteSpaceCollapse;
+            bool collapse = mode is WhiteSpaceCollapseKind.Collapse or WhiteSpaceCollapseKind.PreserveBreaks;
+            PutSeparator(in v, src, collapse, (byte)(CfPreserved | CfWordSep | (mode == WhiteSpaceCollapseKind.BreakSpaces ? CfBreakSpace : 0)));
+        }
+
+        if (_n > at)
+        {
+            AddRaw(EK.Text, wbr.Index, wbr.Index, at, _n - at);
+        }
+    }
+
+    private static CaseMapping.Tailoring TailoringOf(Box tb)
+    {
+        StyledNode n = tb.Node;
+        return n.IsNull ? CaseMapping.Tailoring.None : CaseMapping.TailoringOf(n.Tree!.LanguageOf(n.Index));
     }
 
     private void FlushRun(Box tb, int owner, ref int runStart)
