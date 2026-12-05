@@ -374,10 +374,11 @@ internal sealed partial class InlineWorker
         }
 
         // CSS Text 4 letter-spacing: no spacing after the last character of an element's text; continuations of one text (split by
-        // direction or length) keep it.
+        // direction or length) keep it, and so do neighbouring elements that carry the same spacing (a text split by an inline box
+        // with no style change must lay out like one text).
         for (int i = 0; i < _elN; i++)
         {
-            if (_el[i].Kind == EK.Text && (i + 1 >= _elN || _el[i + 1].Kind != EK.Text || _el[i + 1].Box != _el[i].Box))
+            if (_el[i].Kind == EK.Text && (i + 1 >= _elN || _el[i + 1].Kind != EK.Text || (_el[i + 1].Box != _el[i].Box && _el[i + 1].Ls != _el[i].Ls)))
             {
                 _el[i].Flags |= EF.LsEnd;
             }
