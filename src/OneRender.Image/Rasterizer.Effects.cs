@@ -22,7 +22,7 @@ internal sealed partial class Rasterizer
     private const long MaxProjectedPixels = 1L << 24;
 
     // Fills in the layer part of the saved frame and swaps in a fresh canvas. Returns false when the content has no pixels to show.
-    private bool BeginLayer(int index, in DisplayItem it, ItemKind kind, bool projection, out int skipTo)
+    private bool BeginLayer(int index, in DisplayItem it, ItemKind kind, bool projection, out int skipTo, float planeDpr = 0f, in Matrix3x2 toPlane = default)
     {
         skipTo = it.MatchIndex;
         if (_clip.IsEmpty || _groups >= MaxOpenGroups)
@@ -35,7 +35,14 @@ internal sealed partial class Rasterizer
             return false;
         }
 
-        RectI region = RegionOf(index, it.MatchIndex, projection);
+        float outerDpr = _dpr;
+        if (planeDpr > 0f)
+        {
+            _dpr = planeDpr;
+        }
+
+        RectI region = RegionOf(index, it.MatchIndex, projection, planeDpr > 0f, toPlane);
+        _dpr = outerDpr;
         if (region.IsEmpty)
         {
             return false;
@@ -57,6 +64,13 @@ internal sealed partial class Rasterizer
         {
             // The content is drawn flat in its own plane at device scale, then warped.
             _off = (region.X, region.Y);
+            if (planeDpr > 0f)
+            {
+                _dpr = planeDpr;
+                _plane = true;
+                _planeInv = toPlane;
+            }
+
             _ctm = Matrix3x2.CreateScale(_dpr) * Matrix3x2.CreateTranslation(-region.X, -region.Y);
             _in3D = true;
         }
@@ -77,7 +91,7 @@ internal sealed partial class Rasterizer
     }
 
     // The pixels (in the current target) that the items of [index + 1, match) can touch.
-    private RectI RegionOf(int index, int match, bool projection)
+    private RectI RegionOf(int index, int match, bool projection, bool newPlane = false, in Matrix3x2 toPlane = default)
     {
         float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
 
@@ -89,6 +103,7 @@ internal sealed partial class Rasterizer
             {
                 if (head.GetFilterReference(k, out RectF fr, out _, out _, out _, out _) is not null && !fr.IsEmpty)
                 {
+                    fr = InPlane(fr, newPlane, in toPlane);
                     x0 = Math.Min(x0, fr.X);
                     y0 = Math.Min(y0, fr.Y);
                     x1 = Math.Max(x1, fr.Right);
@@ -99,7 +114,7 @@ internal sealed partial class Rasterizer
 
         for (int j = index + 1; j < match; j++)
         {
-            RectF b = _list[j].LayerBounds;
+            RectF b = InPlane(_list[j].LayerBounds, newPlane, in toPlane);
             if (b.IsEmpty)
             {
                 continue;
@@ -143,6 +158,10 @@ internal sealed partial class Rasterizer
         return dx1 <= dx0 || dy1 <= dy0 ? default : new RectI((int)dx0, (int)dy0, (int)(dx1 - dx0), (int)(dy1 - dy0));
     }
 
+    // Bounds are recorded in root space; inside a local plane they are mapped into the plane's own CSS px (a conservative box).
+    private RectF InPlane(in RectF r, bool newPlane, in Matrix3x2 toPlane) =>
+        newPlane ? r.Transform(toPlane) : _plane ? r.Transform(_planeInv) : r;
+
     // Closes the innermost layer frame and returns it with its canvas; the target is the parent's again.
     private Frame EndLayer(out Canvas layer)
     {
@@ -156,6 +175,9 @@ internal sealed partial class Rasterizer
         _height = f.H;
         _visible = f.Visible;
         _in3D = f.In3D;
+        _dpr = f.Dpr;
+        _plane = f.Plane;
+        _planeInv = f.PlaneInv;
         _groups--;
         _layerPixels -= (long)f.Region.Width * f.Region.Height;
         return f;
@@ -431,6 +453,77 @@ internal sealed partial class Rasterizer
 
     // ---------------------------------------------------------------- perspective
 
+    // ---------------------------------------------------------------- local planes
+
+    // CSS Transforms 1 §6 with Compositing 1 §3: a transformed element is a stacking context, so everything in it, a blending group
+    // included, is composited in the element's own plane and the finished surface is then transformed. Done at pixel level inside a
+    // rotated clip, the antialiased edge of the element's own background is blended with the backdrop at its coverage and leaves a
+    // fringe of c(1 - c) of the source; in the plane those edges are straight and the fringe cannot occur.
+    private bool NeedsLocalPlane(int index, in DisplayItem it)
+    {
+        if (_in3D || _plane || _clip.IsEmpty)
+        {
+            return false;
+        }
+
+        Matrix3x2 m = it.Matrix;
+        if ((Math.Abs(m.M12) < 1e-5f && Math.Abs(m.M21) < 1e-5f) || (Math.Abs(m.M11) < 1e-5f && Math.Abs(m.M22) < 1e-5f))
+        {
+            // Axis-aligned (a scale, a translation or a quarter turn): edges stay on the pixel grid the painter chose.
+            return false;
+        }
+
+        if (_blendPrefix is null)
+        {
+            int[] prefix = new int[_list.Count + 1];
+            for (int k = 0; k < _list.Count; k++)
+            {
+                DisplayItem d = _list[k];
+                prefix[k + 1] = prefix[k] + (d.Kind == ItemKind.PushGroup && d.Blend != BlendMode.Normal ? 1 : 0);
+            }
+
+            _blendPrefix = prefix;
+        }
+
+        return it.MatchIndex > index && _blendPrefix[it.MatchIndex] - _blendPrefix[index + 1] > 0;
+    }
+
+    private void PushLocalPlane(int index, in DisplayItem it)
+    {
+        // Plane CSS px -> device pixels of the current target, and the scale the plane is drawn at so the warp does not magnify it.
+        Matrix3x2 device = it.Matrix * _ctm;
+        if (!Matrix3x2.Invert(it.Matrix, out _) || IsFlattening(device))
+        {
+            Save(ItemKind.PushTransform);
+            _ctm = device;
+            _clip = EmptyClip;
+            return;
+        }
+
+        float sx = MathF.Sqrt((device.M11 * device.M11) + (device.M12 * device.M12));
+        float sy = MathF.Sqrt((device.M21 * device.M21) + (device.M22 * device.M22));
+        float planeDpr = Math.Clamp(Math.Max(sx, sy), 0.25f, 8f);
+
+        // Root space -> plane space: back out the push's matrix and every enclosing one. The device matrix with the surface offset
+        // and scale taken off is the map from plane to root CSS px.
+        Matrix3x2 toRoot = device * Matrix3x2.CreateTranslation(_off.X, _off.Y) * Matrix3x2.CreateScale(1f / _dpr);
+        if (!Matrix3x2.Invert(toRoot, out Matrix3x2 toPlane))
+        {
+            Save(ItemKind.PushTransform);
+            _ctm = device;
+            _clip = EmptyClip;
+            return;
+        }
+
+        if (!BeginLayer(index, it, ItemKind.PushTransform3D, true, out _skip, planeDpr, in toPlane))
+        {
+            _next = _skip;
+            return;
+        }
+
+        _stack[_sp - 1].Proj = it.Matrix4;
+    }
+
     private void PushProjection(int index, in DisplayItem it)
     {
         if (!BeginLayer(index, it, ItemKind.PushTransform3D, true, out _skip))
@@ -444,6 +537,8 @@ internal sealed partial class Rasterizer
 
     private void PopProjection()
     {
+        // The plane was drawn at the scale recorded in its frame, which is the one it is mapped back with.
+        float planeDpr = _dpr;
         Frame f = EndLayer(out Canvas layer);
         try
         {
@@ -460,7 +555,7 @@ internal sealed partial class Rasterizer
             }
 
             // Destination bounds: the layer's corners through the projection and the parent's matrix.
-            float lx0 = f.Region.X / _dpr, ly0 = f.Region.Y / _dpr, lx1 = f.Region.Right / _dpr, ly1 = f.Region.Bottom / _dpr;
+            float lx0 = f.Region.X / planeDpr, ly0 = f.Region.Y / planeDpr, lx1 = f.Region.Right / planeDpr, ly1 = f.Region.Bottom / planeDpr;
             float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
             bool unbounded = false;
             for (int i = 0; i < 4; i++)
@@ -509,7 +604,7 @@ internal sealed partial class Rasterizer
                         continue;
                     }
 
-                    dst[(y * w) + x] = Sample(src, f.Region.Width, f.Region.Height, (u * _dpr) - f.Region.X, (v * _dpr) - f.Region.Y);
+                    dst[(y * w) + x] = Sample(src, f.Region.Width, f.Region.Height, (u * planeDpr) - f.Region.X, (v * planeDpr) - f.Region.Y);
                 }
             }
 
