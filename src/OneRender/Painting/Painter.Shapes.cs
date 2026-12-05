@@ -21,7 +21,7 @@ public sealed partial class Painter
 
     // CSS Shapes 1 §3.1: the radial-size keywords. `axis` is 0 for the horizontal radius of an ellipse, 1 for the vertical, 2 for a circle.
     // dl..db are the distances from the center to the left, right, top and bottom edges of the reference box.
-    private static double RadialKeyword(byte key, double dl, double dr, double dt, double db, int axis)
+    internal static double RadialKeyword(byte key, double dl, double dr, double dt, double db, int axis)
     {
         double l = Math.Abs(dl), r = Math.Abs(dr), t = Math.Abs(dt), b = Math.Abs(db);
         double nearX = Math.Min(l, r), farX = Math.Max(l, r), nearY = Math.Min(t, b), farY = Math.Max(t, b);
@@ -131,7 +131,7 @@ public sealed partial class Painter
     }
 
     // shape(): drawn by the geometry offset-path uses, in the reference box's space, then moved to the box (CSS Shapes 2 §3.2).
-    private static void BuildShapeFunction(ClipPathSpec cp, RectF r, PathBuffer scratch, PathBuffer dst)
+    internal static void BuildShapeFunction(ClipPathSpec cp, RectF r, PathBuffer scratch, PathBuffer dst)
     {
         scratch.Clear();
         ShapeEnds startEnds = (cp.From.X.FromEnd ? ShapeEnds.X : ShapeEnds.None) | (cp.From.Y.FromEnd ? ShapeEnds.Y : ShapeEnds.None);
