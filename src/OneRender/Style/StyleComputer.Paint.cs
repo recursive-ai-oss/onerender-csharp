@@ -355,10 +355,10 @@ internal sealed partial class StyleComputer
             return new ColorValue((float)r, (float)g, (float)b, (float)a, (byte)((int)c.Space + 1), (float)c.C1, (float)c.C2, (float)c.C3, c.MissingMask);
         }
 
-        // A `none` component written in a legacy function still serializes as the legacy form but the color is no longer a legacy color for
+        // A `none` component written in rgb(), hsl() or hwb() still serializes as the legacy form but the color is no longer a legacy color for
         // interpolation (CSS Color 4 §12.1), so the mask stays with it.
         return c.MissingMask == 0 ? new ColorValue((float)r, (float)g, (float)b, (float)a)
-            : new ColorValue((float)r, (float)g, (float)b, (float)a, 0, 0, 0, 0, c.MissingMask);
+            : new ColorValue((float)r, (float)g, (float)b, (float)a, 0, 0, 0, 0, (byte)(c.MissingMask | (_legacyFunction ? 0 : ColorValue.FromHslMask)));
     }
 
     // CSS Color 4 §15.1: rgb() with a none component still serializes as the legacy rgb(), as hsl() and hwb() always do.

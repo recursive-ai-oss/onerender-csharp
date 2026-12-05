@@ -428,10 +428,20 @@ public sealed partial class BlockLayoutEngine
             if (col.GroupBox >= 0)
             {
                 ref readonly ComputedValues gv = ref _boxes.Make(col.GroupBox).Values;
+                // CSS2 section 17.6.2.1: a column group's side borders lie on the outer edges of its columns, not between them.
+                bool groupStart = c == 0 || L.Columns[c - 1].GroupBox != col.GroupBox;
+                bool groupEnd = c == C - 1 || L.Columns[c + 1].GroupBox != col.GroupBox;
                 for (int r = 0; r < R; r++)
                 {
-                    OfferEdge(ref L.Vertical[(r * V) + LineLeft(L, c, 1)], in gv, 3, 2, col.GroupBox);
-                    OfferEdge(ref L.Vertical[(r * V) + LineRight(L, c, 1)], in gv, 1, 2, col.GroupBox);
+                    if (L.Rtl ? groupEnd : groupStart)
+                    {
+                        OfferEdge(ref L.Vertical[(r * V) + LineLeft(L, c, 1)], in gv, 3, 2, col.GroupBox);
+                    }
+
+                    if (L.Rtl ? groupStart : groupEnd)
+                    {
+                        OfferEdge(ref L.Vertical[(r * V) + LineRight(L, c, 1)], in gv, 1, 2, col.GroupBox);
+                    }
                 }
 
                 // The top and bottom borders of a column group border the cells at the ends of the column (Tables 3, collapsed borders:

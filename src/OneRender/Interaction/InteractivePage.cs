@@ -56,6 +56,7 @@ public sealed partial class InteractivePage
         _events = new EventDispatcher(_bridge) { ListenerExceptionHandler = io.ListenerExceptionHandler };
         _hits = NewHitTester(page);
         _queries = new LayoutQueries(page, _hits, this);
+        HookTopLayer();
         InitEvents();
         NoteFontFaces();
         ResnapAll(0); // CSS Scroll Snap 1 §4.1.2: the first layout snaps
@@ -656,6 +657,7 @@ public sealed partial class InteractivePage
         }
 
         _page = page;
+        HookTopLayer();
         _hits = NewHitTester(page);
         _queries = new LayoutQueries(page, _hits, this);
         _generation++;

@@ -459,7 +459,37 @@ public sealed partial class HtmlFrontEnd
     /// Returns the style of a control element with its widget size applied: the used width and height Chrome gives an auto-sized
     /// control (probe tables in <c>docs/forms.md</c>), and for a select the room its inner text needs.
     /// </summary>
-    private StyleId AdjustControlStyle(Node element, StyleId style, StyleId parentStyle)
+    private StyleId AdjustControlStyle(Node element, StyleId style, StyleId parentStyle) =>
+        ApplyTopLayer(element, AdjustWidgetStyle(element, style, parentStyle));
+
+    // HTML §6.12.1 / CSS Position 4 (top layer): a modal dialog or a showing popover paints and hit-tests above the whole page. The host's
+    // form state says which elements are in it; the style carries the place so layout, paint and hit testing read it from the box.
+    private StyleId ApplyTopLayer(Node element, StyleId style)
+    {
+        Forms.FormState? form = Form;
+        if (form is null || form.TopLayerCount == 0 || form.TopLayerOrderOf is not { } orderOf)
+        {
+            return style;
+        }
+
+        int order = orderOf(element);
+        if (order <= 0)
+        {
+            return style;
+        }
+
+        ComputedValues v = _tree.Styles[style];
+        int rank = TopLayerRank.Element(order);
+        if (v.Display.IsNone || v.TopLayerOrder == rank)
+        {
+            return style;
+        }
+
+        v.TopLayerOrder = rank;
+        return _tree.Styles.Derive(style, in v);
+    }
+
+    private StyleId AdjustWidgetStyle(Node element, StyleId style, StyleId parentStyle)
     {
         if (_tree.Styles[style].ContentVisibility == ContentVisibilityKind.Hidden && string.Equals(element.GetAttribute("hidden"), "until-found", StringComparison.OrdinalIgnoreCase))
         {
