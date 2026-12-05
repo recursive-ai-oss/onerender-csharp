@@ -36,7 +36,7 @@ internal abstract class DeclarationSource
 }
 
 /// <summary>What styles are computed against: the viewport (for <c>vw</c> and friends), the root element's font size (for <c>rem</c>) and the host's preferred color scheme.</summary>
-internal readonly record struct ComputeEnvironment(double ViewportWidth, double ViewportHeight, double RootFontSize, double RootExRatio = 0, double RootCapRatio = 0, double RootChRatio = 0, double RootIcRatio = 0, bool PrefersDark = false, double DevicePixelRatio = 1);
+internal readonly record struct ComputeEnvironment(double ViewportWidth, double ViewportHeight, double RootFontSize, double RootExRatio = 0, double RootCapRatio = 0, double RootChRatio = 0, double RootIcRatio = 0, bool PrefersDark = false, double DevicePixelRatio = 1, double RootLineHeight = 0);
 
 /// <summary>
 /// Turns declared values into <see cref="ComputedValues"/>: parses each property against its grammar and applies the
@@ -118,7 +118,7 @@ internal sealed partial class StyleComputer
     internal ComputeEnvironment WithRootFont(ComputeEnvironment env, in ComputedValues root)
     {
         LengthContext c = WithFontRatios(LengthContext.Default, in root);
-        return env with { RootFontSize = root.FontSize, RootExRatio = c.ExRatio, RootCapRatio = c.CapRatio, RootChRatio = c.ChRatio, RootIcRatio = c.IcRatio };
+        return env with { RootFontSize = root.FontSize, RootExRatio = c.ExRatio, RootCapRatio = c.CapRatio, RootChRatio = c.ChRatio, RootIcRatio = c.IcRatio, RootLineHeight = UsedLineHeight(in root) };
     }
 
     /// <summary>Counts declarations that did not parse, in the last <see cref="Compute"/>.</summary>
@@ -154,6 +154,7 @@ internal sealed partial class StyleComputer
             RootCapRatio = env.RootCapRatio,
             RootChRatio = env.RootChRatio,
             RootIcRatio = env.RootIcRatio,
+            RootLineHeight = env.RootLineHeight,
             ViewportWidth = env.ViewportWidth,
             ViewportHeight = env.ViewportHeight,
         };
@@ -183,7 +184,8 @@ internal sealed partial class StyleComputer
         // everywhere except in line-height itself, where it is the parent's.
         _ctx = _ctx with { LineHeight = hasParent ? UsedLineHeight(in _parent) : 0 };
         Step(PropertyId.LineHeight, hasParent);
-        _ctx = _ctx with { LineHeight = UsedLineHeight(in _r) };
+        double ownLineHeight = UsedLineHeight(in _r);
+        _ctx = _ctx with { LineHeight = ownLineHeight, RootLineHeight = isRoot ? ownLineHeight : _ctx.RootLineHeight };
         for (int i = 0; i < Properties.Count; i++)
         {
             var id = (PropertyId)i;
@@ -444,6 +446,7 @@ internal sealed partial class StyleComputer
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/> to <paramref name="d"/>.</summary>
     internal void CopyProperty(PropertyId id, ref ComputedValues d, in ComputedValues s, bool fromParent)
     {
+        CopyAnchorProperty(id, ref d, in s);
         switch (id)
         {
             case PropertyId.FontSize: d.FontSize = s.FontSize; break;
@@ -509,7 +512,7 @@ internal sealed partial class StyleComputer
             case PropertyId.Color: d.Color = s.Color; break;
             case PropertyId.Opacity: d.Opacity = s.Opacity; break;
             case PropertyId.BackgroundColor: d.BackgroundColor = s.BackgroundColor; break;
-            case PropertyId.Content: d.Content = s.Content; d.ContentText = s.ContentText; d.ContentImage = s.ContentImage; break;
+            case PropertyId.Content: d.Content = s.Content; d.ContentText = s.ContentText; d.ContentAlt = s.ContentAlt; d.ContentImage = s.ContentImage; break;
             case PropertyId.ListStyleType: d.ListStyleType = s.ListStyleType; d.ListStyleTypeIsString = s.ListStyleTypeIsString; break;
             case PropertyId.ListStylePosition: d.ListStylePosition = s.ListStylePosition; break;
             case PropertyId.Quotes: d.Quotes = s.Quotes; break;
@@ -558,6 +561,10 @@ internal sealed partial class StyleComputer
         // CSS Backgrounds 4 §4.2 (line width snapping): a border width is a whole number of device pixels, rounded down, and a visible
         // border is at least one device pixel wide. It is part of the computed value, so layout sees the snapped width.
         double dpr = _env.DevicePixelRatio;
+        _r.SpecifiedBorderTopWidth = SnapBorderWidth(_rawBorderWidth[0], dpr);
+        _r.SpecifiedBorderRightWidth = SnapBorderWidth(_rawBorderWidth[1], dpr);
+        _r.SpecifiedBorderBottomWidth = SnapBorderWidth(_rawBorderWidth[2], dpr);
+        _r.SpecifiedBorderLeftWidth = SnapBorderWidth(_rawBorderWidth[3], dpr);
         if (KeepWidthsUnresolved)
         {
             _r.BorderTopWidth = _rawBorderWidth[0];

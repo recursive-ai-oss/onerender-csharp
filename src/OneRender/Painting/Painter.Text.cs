@@ -191,6 +191,12 @@ public sealed partial class Painter
 
         PaintColor color = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         float ox = C(_absX[f]), oy = C(_baseY[f]);
+        if (_maskText)
+        {
+            DrawRun(Id2(f, PartTextMask, _maskLayer), in run, ox, oy, new PaintColor(0, 0, 0, 1), kept, text, 0f, first);
+            return;
+        }
+
         if (_recolor)
         {
             // Editing: the selected glyphs again in the ::selection color, clipped to the highlight by the caller.
@@ -224,8 +230,13 @@ public sealed partial class Painter
             PaintDecorations(f, in run, decorators, color, true);
         }
 
-        DrawRun(Id(f, 2), in run, ox, oy, color, kept, text, 0f, first);
+        DrawRun(Id(f, 2), in run, ox, oy, ToColor(v.Ext.FillColor, color), kept, text, 0f, first);
         PaintControlCharacters(f, v.FontSize, in run, text, kept, first, xs, ox, oy, color);
+        if (v.Ext.EmphasisShape != 0)
+        {
+            PaintEmphasis(f, in v, in run, kept, first, xs, ox, oy, text, color);
+        }
+
         if (decorators > 0)
         {
             PaintDecorations(f, in run, decorators, color, false);
@@ -273,6 +284,12 @@ public sealed partial class Painter
     {
         // The list refuses a blur beyond its coordinate range; a blur that wide paints nothing visible anyway, so it is cut to the limit.
         blur = Math.Min(blur, 1e6f);
+        if ((run.SyntheticSlant > 0f) && blur <= 0f && _scopes + 2 < MaxScopes)
+        {
+            DrawSyntheticRun(id, in run, ox, oy, color, count, text, firstGlyph);
+            return;
+        }
+
         _list.DrawGlyphRun(
             id,
             run.Face,
@@ -286,7 +303,31 @@ public sealed partial class Painter
             _gc.AsSpan(0, count),
             text,
             run.RightToLeft,
-            blur);
+            blur,
+            run.SyntheticBold);
+    }
+
+    private int[] _zeroClusters = new int[64];
+
+    // CSS Fonts 4 §5.2 synthesis, as Chrome 156 does it: an oblique shear of tan(14 degrees) about the baseline, and bold by
+    // emboldening the outline by 1/24 of the size at 9 px and below down to 1/32 at 36 px and above. Bold is a flag on the run; the
+    // backend draws it, so the text is in the list once and extraction sees it exactly once.
+    private void DrawSyntheticRun(ItemId id, in GlyphRun run, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, int firstGlyph)
+    {
+        bool slant = run.SyntheticSlant > 0f;
+        if (slant)
+        {
+            float k = (float)Math.Tan(run.SyntheticSlant * Math.PI / 180);
+            _list.PushTransform(new ItemId(id.Value ^ 0x5300000000000000UL), new System.Numerics.Matrix3x2(1, 0, -k, 1, k * oy, 0));
+            _scopes++;
+        }
+
+        _list.DrawGlyphRun(id, run.Face, (float)run.FontSize, ox, oy, color, _tree.GlyphIds(in run).Slice(firstGlyph, count), _gx.AsSpan(0, count), _gy.AsSpan(0, count), _gc.AsSpan(0, count), text, run.RightToLeft, 0f, run.SyntheticBold);
+        if (slant)
+        {
+            _list.PopTransform();
+            _scopes--;
+        }
     }
 
     // Text Decoration 4 §2.1: a decoration is drawn by the box that declares it across all of its in-flow inline text, and by no
@@ -323,7 +364,7 @@ public sealed partial class Painter
 
     private void PaintDecorations(int f, in GlyphRun run, int decorators, PaintColor textColor, bool under)
     {
-        FontFaceMetrics(run, out double upem, out double asc, out double ulPos, out double ulThick, out double stPos, out double stThick);
+        FontFaceMetrics(run, out double upem, out double asc, out double ulPos, out double ulThick, out _, out _);
         double fsRun = run.FontSize;
         double x = _decoOverride ? _decoX : _absX[f];
         double w = _decoOverride ? _decoW : _tree.BorderBoxOf(f).Width;
@@ -395,14 +436,16 @@ public sealed partial class Painter
 
             if (under && (lines & TextDecorationLines.Overline) != 0)
             {
-                DrawDecorationLine(f, (d * 3) + 1, lx, baseline - (asc * scale), lw, thick, dv.TextDecorationStyle, color);
+                // Chrome 156 (probes at 15 and 28 px): the line sits above the ascent, its bottom edge on the ascent line.
+                DrawDecorationLine(f, (d * 3) + 1, lx, baseline - (asc * scale) - thick, lw, thick, dv.TextDecorationStyle, color);
             }
 
             if (!under && (lines & TextDecorationLines.LineThrough) != 0)
             {
-                double st = dv.TextDecorationThickness.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? thick : Math.Max(stThick * scale, 1.0 / _dpr);
-                double top = baseline - (stPos * scale) - (st / 2);
-                DrawDecorationLine(f, (d * 3) + 2, lx, top, lw, st, dv.TextDecorationStyle, color);
+                // Chrome 156 measured at 15 and 28 px with Liberation Sans: a line-through has the underline's thickness and its center
+                // lies about 0.36 of the ascent above the baseline; the font's strikeout record is not used.
+                double top = baseline - (asc * scale * 0.36) - (thick / 2);
+                DrawDecorationLine(f, (d * 3) + 2, lx, top, lw, thick, dv.TextDecorationStyle, color);
             }
         }
 
@@ -415,6 +458,12 @@ public sealed partial class Painter
         // lowered by a descendant's vertical-align.
         if (_boxes.Make(_tree.BoxOf(decorator)).Kind != BoxKind.Inline)
         {
+            if (_vertWidth >= 0)
+            {
+                // Vertical text is drawn in its own turned frame, where the line's page-space baseline means nothing; the run's is set.
+                return _baseY[f];
+            }
+
             for (int p = _tree.ParentOf(f), steps = 0; p >= 0 && steps < 4096; p = _tree.ParentOf(p), steps++)
             {
                 if ((FragmentKind)_tree.KindOf(p) == FragmentKind.Line)
@@ -595,12 +644,15 @@ public sealed partial class Painter
         }
     }
 
-    // A zigzag band of the line's thickness: the wave amplitude and half-period follow the thickness (a design choice; Text
-    // Decoration 4 §2.4 does not fix the wave's shape).
+    // A smooth wave band. Text Decoration 4 §2.4 does not fix its shape; Chrome 156 draws a stroke of the line's thickness whose
+    // centerline rises and falls by about 3.2 thicknesses with a period of about 8 thicknesses (measured at 15 and 28 px), the top of
+    // the wave on the row an underline would occupy.
     private void DrawWave(int f, int index, double x, double top, double w, double thick, PaintColor color)
     {
-        double step = Math.Max(2.0, 2 * thick);
-        int n = (int)Math.Min(1024, Math.Ceiling(w / step) + 1);
+        double period = 8 * thick;
+        double amp = 3.2 * thick;
+        double step = Math.Max(period / 6, w / 1000);
+        int n = (int)Math.Min(1000, Math.Ceiling(w / step));
         if (n < 1)
         {
             return;
@@ -613,12 +665,11 @@ public sealed partial class Painter
             _wavCoords = new float[(points + 1) * 2];
         }
 
-        double amp = Math.Max(thick, 1.0);
         int c = 0;
         for (int i = 0; i <= n; i++)
         {
             double px = Math.Min(x + w, x + (i * step));
-            double py = top + ((i & 1) == 0 ? 0 : amp);
+            WaveEdge(px - x, period, amp, thick, top, true, out double py);
             _wavVerbs[c / 2] = (byte)(i == 0 ? PathVerb.Move : PathVerb.Line);
             _wavCoords[c++] = C(px);
             _wavCoords[c++] = C(py);
@@ -628,7 +679,7 @@ public sealed partial class Painter
         for (int i = n; i >= 0; i--)
         {
             double px = Math.Min(x + w, x + (i * step));
-            double py = top + ((i & 1) == 0 ? 0 : amp) + thick;
+            WaveEdge(px - x, period, amp, thick, top, false, out double py);
             _wavVerbs[v++] = (byte)PathVerb.Line;
             _wavCoords[c++] = C(px);
             _wavCoords[c++] = C(py);
@@ -636,6 +687,17 @@ public sealed partial class Painter
 
         _wavVerbs[v++] = (byte)PathVerb.Close;
         _list.FillPath(Id2(f, 8, index * 4), _wavVerbs.AsSpan(0, v), _wavCoords.AsSpan(0, c), color);
+    }
+
+    // The upper or lower edge of the wave at distance d along it: the centerline plus or minus half the stroke measured across the
+    // curve, which is half the thickness over the cosine of the slope vertically.
+    private static void WaveEdge(double d, double period, double amp, double thick, double top, bool upper, out double y)
+    {
+        double phase = 2 * Math.PI * d / period;
+        double center = top + (thick / 2) + (amp * (1 - Math.Cos(phase)) / 2);
+        double slope = amp * Math.PI / period * Math.Sin(phase);
+        double half = (thick / 2) * Math.Sqrt(1 + (slope * slope));
+        y = upper ? center - half : center + half;
     }
 
     // ------------------------------------------------------------------ list markers
@@ -657,13 +719,14 @@ public sealed partial class Painter
         }
 
         double baseline = r.Y + ((r.Height - (asc + desc)) / 2) + asc;
-        PaintColor color = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
+        PaintColor color = ToColor(v.Ext.FillColor, new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A));
 
         ImageSpec li = v.ListStyleImage;
         if (li.Kind == ImageSourceKind.Url && TryImage(li.Url!, out ImageInfo info, v.ImageOrientationNone) && info.Width > 0 && info.Height > 0)
         {
             double iw = info.Width, ih = info.Height;
-            double ix = v.ListStylePosition == ListStylePositionKind.Outside ? r.Right - iw - (fs * 0.25) : r.X;
+            // Chrome 156 leaves 7 px between an outside image marker and the item (measured with a 20 px font and a 4 px image).
+            double ix = v.ListStylePosition == ListStylePositionKind.Outside ? r.Right - iw - 7 : r.X;
             _list.DrawImage(Id2(f, 9, 0), info.Handle, default, new RectF(C(ix), C(baseline - ih), C(iw), C(ih)), SamplingOf(in v));
             return;
         }
@@ -675,10 +738,19 @@ public sealed partial class Painter
         }
 
         string type = v.ListStyleType;
-        // Chrome draws the three symbols as shapes sized from the font: a disc of about a third of the ascent.
-        double d = Math.Max(1.0, Math.Round(fs * 0.3125));
+        if (type.Equals("none", StringComparison.OrdinalIgnoreCase))
+        {
+            return; // an image that did not load leaves a style of none with no marker
+        }
+
+        // Chrome 156 draws the three symbols as shapes sized from the font's ascent (measured at 10 to 64 px in Liberation Sans): a disc or
+        // square of a third of the ascent rounded to whole pixels, whose right edge lies floor(ascent / 3 + 7) px before the item, and a
+        // circle as a 1 px ring centred on the same box and one pixel larger. CSS Lists 3 §5 leaves the shapes to the user agent.
+        double third = asc / 3;
+        double d = Math.Max(1.0, Math.Round(third, MidpointRounding.AwayFromZero));
         double cy = baseline - (fs * 0.3);
-        double cx = v.ListStylePosition == ListStylePositionKind.Outside ? r.Right - (fs * 0.5) - (d / 2) : r.X + (d / 2);
+        double gap = Math.Floor(third + 7);
+        double cx = v.ListStylePosition == ListStylePositionKind.Outside ? r.Right - gap - (d / 2) : r.X + (d / 2);
         if (type.Equals("disc", StringComparison.OrdinalIgnoreCase))
         {
             _list.FillRoundedRect(Id2(f, 9, 0), new RectF(C(cx - (d / 2)), C(cy - (d / 2)), C(d), C(d)), CornerRadii.Uniform(C(d / 2)), color);
@@ -687,9 +759,9 @@ public sealed partial class Painter
 
         if (type.Equals("circle", StringComparison.OrdinalIgnoreCase))
         {
-            float bw = (float)Math.Max(1.0, Math.Round(d / 8));
-            var side = new BorderSide(bw, BorderStyle.Solid, color);
-            _list.DrawBorder(Id2(f, 9, 0), new RectF(C(cx - (d / 2)), C(cy - (d / 2)), C(d), C(d)), CornerRadii.Uniform(C(d / 2)), side, side, side, side);
+            var side = new BorderSide(1f, BorderStyle.Solid, color);
+            double od = d + 1;
+            _list.DrawBorder(Id2(f, 9, 0), new RectF(C(cx - (od / 2)), C(cy - (od / 2)), C(od), C(od)), CornerRadii.Uniform(C(od / 2)), side, side, side, side);
             return;
         }
 

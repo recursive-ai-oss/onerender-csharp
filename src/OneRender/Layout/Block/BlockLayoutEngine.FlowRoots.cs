@@ -81,6 +81,12 @@ public sealed partial class BlockLayoutEngine
     /// of its content, taken from its own <c>height</c> or else the room the containing block's block axis (or the initial containing
     /// block) leaves, shrunk to fit the content; its physical width is the block size of that content unless it has its own.
     /// </summary>
+    /// <summary>The first baseline, in the root's own frame, of the box the last <see cref="MeasureFlowRoot"/> laid out (NaN when it has none).</summary>
+    private double _measuredRootBaseline = double.NaN;
+
+    /// <summary>Whether that box had no content at all (so its baseline is synthesized, not read from a line).</summary>
+    private bool _measuredRootEmpty;
+
     private void MeasureFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double basisH, double ph, double pv, double availContent, double forcedWidth, out double width, out double height, double cap = double.NaN, double pctBasis = double.NaN, bool blockLevel = false)
     {
         if ((v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
@@ -128,9 +134,13 @@ public sealed partial class BlockLayoutEngine
         FragmentMark mark = parent.IsNull ? _out.MarkRoot() : _out.Mark(parent);
         Fragment r = RunFlowRoot(c, parent, fixedLine && !tableLine ? ClampTo(sh, minH, maxH) + pv : double.NaN, double.NaN, Math.Max(0, availBlock), double.NaN, false, tableLine, double.IsNaN(pctBasis) ? containing : pctBasis);
         double blockExtent = 0, lineExtent = 0;
+        _measuredRootBaseline = double.NaN;
+        _measuredRootEmpty = true;
         if (!r.IsNull)
         {
             Rect rb = r.BorderBox;
+            _measuredRootBaseline = r.Baseline;
+            _measuredRootEmpty = r.FirstChild.IsNull;
             lineExtent = rb.Width;
             blockExtent = rb.Height;
         }
@@ -207,7 +217,7 @@ public sealed partial class BlockLayoutEngine
             return _out.AddBox(parent, c, default);
         }
 
-        if (v.Frame == FlowFrame.VerticalRl && v.OwnFrame == FlowFrame.VerticalLr && !double.IsNaN(_out.BaselineOf(r.Index)))
+        if (OppositeBlockFlow(v.Frame, v.OwnFrame) && !double.IsNaN(_out.BaselineOf(r.Index)))
         {
             // The box's lines measured their baseline from the block-start side of its own frame; its parent's blocks stack the other way.
             _out.SetBaseline(r, _out.BorderBoxOf(r.Index).Height - _out.BaselineOf(r.Index));
@@ -248,4 +258,8 @@ public sealed partial class BlockLayoutEngine
         _out.MapFlowRoot(r, v.OwnFrame);
         return r;
     }
+
+    /// <summary>Whether two vertical frames stack their blocks in opposite directions (right to left against left to right).</summary>
+    internal static bool OppositeBlockFlow(FlowFrame a, FlowFrame b) =>
+        a != FlowFrame.HorizontalTb && b != FlowFrame.HorizontalTb && (a == FlowFrame.VerticalRl) != (b == FlowFrame.VerticalRl);
 }

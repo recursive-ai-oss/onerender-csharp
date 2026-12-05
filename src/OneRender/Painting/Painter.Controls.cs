@@ -30,7 +30,9 @@ public sealed partial class Painter
     private static bool Near(ColorValue c, int r, int g, int b) =>
         Math.Abs((c.R * 255f) - r) < 1.5f && Math.Abs((c.G * 255f) - g) < 1.5f && Math.Abs((c.B * 255f) - b) < 1.5f;
 
-    private static bool IsDefaultBorderColor(ColorValue c, bool dark) =>
+    private static bool IsDefaultBorderColor(ColorValue c, bool dark) => c.IsButtonBorder || IsDefaultBorderShade(c, dark);
+
+    private static bool IsDefaultBorderShade(ColorValue c, bool dark) =>
         dark
             ? c.A > 0.99f && (Near(c, 133, 133, 133) || Near(c, 107, 107, 107) || Near(c, 97, 97, 97) || Near(c, 98, 98, 98) || Near(c, 54, 54, 54) || Near(c, 74, 74, 74) || Near(c, 59, 59, 59))
             : (c.A > 0.99f && (Near(c, 118, 118, 118) || Near(c, 79, 79, 79) || Near(c, 70, 70, 70) || Near(c, 141, 141, 141) || Near(c, 226, 226, 226)))
@@ -56,7 +58,7 @@ public sealed partial class Painter
         {
             case ControlKind.Range:
                 // With appearance: none the input draws no native track; its thumb part still may (see PaintRange).
-                return v.Appearance == AppearanceKind.Auto ? NativeLook.Bare : NativeLook.None;
+                return v.Appearance != AppearanceKind.None ? NativeLook.Bare : NativeLook.None;
             case ControlKind.RangeThumb:
             case ControlKind.Checkbox:
             case ControlKind.Radio:
@@ -132,13 +134,19 @@ public sealed partial class Painter
         PaintColor cur = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         PaintColor fill = ToColor(v.BackgroundColor, cur);
         PaintColor frameLine = ToColor(v.BorderTopColor, cur);
+        if (v.BorderTopColor.IsButtonBorder)
+        {
+            // Chrome computes a button's border color as ButtonBorder but paints its native look with the probe colors (#767676, #6b6b6b dark).
+            frameLine = v.DarkScheme ? Rgb(107, 107, 107) : Rgb(118, 118, 118);
+        }
+
         if (v.NativeFrame)
         {
             NativeFrameColors(in v, out fill, out frameLine);
         }
 
         // Probe: an enabled drop-down's face is the field color (white, #3b3b3b dark) whatever its computed background (#efefef, #6b6b6b) says.
-        if (v.Control == ControlKind.SelectMenu && v.BackgroundColor.A > 0.99f && (v.ControlState & ControlStates.Disabled) == 0)
+        if (v.Control == ControlKind.SelectMenu && !v.MenulistFace && v.BackgroundColor.A > 0.99f && (v.ControlState & ControlStates.Disabled) == 0)
         {
             fill = FormPalette.For(v.DarkScheme).Face;
         }
@@ -199,9 +207,19 @@ public sealed partial class Painter
     // Probe: the chevron is 8 px wide and 4.5 px tall with 2 px strokes, its tip 9 px in from the right edge.
     private void PaintSelectArrow(int f, in ComputedValues v, in RectF r, PaintColor cur)
     {
-        float right = r.X + r.Width, cy = r.Y + (r.Height / 2);
+        // Probe: the chevron sits on a whole pixel row, the one at or above the box's middle (a 19 px box at y 20 and a 26 px box at y 20 give rows 26-32 and 30-36).
+        float right = r.X + r.Width, cy = MathF.Floor(r.Y + (r.Height / 2));
         PaintColor c = ToColor(v.Color, cur);
-        FillPolyline3(ControlId(f, 2), right - 13f, cy - 3.2f, right - 9f, cy + 1.6f, right - 5f, cy - 3.2f, 2f, c);
+        if ((v.ControlState & ControlStates.Disabled) != 0)
+        {
+            // Probe (Chrome 156, 26 px tall drop-down): a disabled drop-down's chevron is its grey text colour (rgb 128 for a builder control, whose
+            // own colour is the page's) at 70% opacity, so on the 250 face it reads 165 where it is fully covered.
+            PaintColor gray = v.NativeFrame && !v.DarkScheme ? Rgb(128, 128, 128) : c;
+            c = new PaintColor(gray.R, gray.G, gray.B, gray.A * 0.7f);
+        }
+
+        // Probe: the chevron's arms run at 45 degrees, 4 px across each, and its outer tip is 5.6 px below the top of the strokes.
+        FillPolyline3(ControlId(f, 2), right - 13f, cy - 2.4f, right - 9f, cy + 1.6f, right - 5f, cy - 2.4f, 2f, c);
     }
 
     // Probe: two diagonal 1 px strokes in the bottom right corner, 7 px and 3 px long, 3.5 px in from the edges (#666 light, #171717 dark),
@@ -246,7 +264,7 @@ public sealed partial class Painter
                 {
                     RectF pr = r;
                     bool turned = PushBarAxis(f, in v, ref pr);
-                    if (v.Appearance == AppearanceKind.None)
+                    if (!v.NativeWidget)
                     {
                         PaintPlainBar(f, in v, pr);
                     }
@@ -263,7 +281,7 @@ public sealed partial class Painter
                 {
                     RectF mr = r;
                     bool turned = PushBarAxis(f, in v, ref mr);
-                    if (v.Appearance == AppearanceKind.None)
+                    if (!v.NativeWidget)
                     {
                         PaintPlainBar(f, in v, mr);
                     }

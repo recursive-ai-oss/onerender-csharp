@@ -115,6 +115,51 @@ public class FormBehaviourTests
     }
 
     [Fact]
+    public void ABuiltRangeThumbInAnAbsolutelyPositionedRangeSitsWhereItsFractionIs()
+    {
+        // Several out-of-flow ranges in one page: each thumb is drawn where its own value puts it, the box's own offset adding to the thumb's.
+        var tree = new StyledTree();
+        StyledNode root = tree.AddRoot("html", GameUiScene.Declaration("display:block"));
+        StyledNode body = tree.AddElement(root, "body", GameUiScene.Declaration("display:block;margin:0"));
+        double[] fractions = [0, 0.25, 0.5, 1];
+        var thumbs = new StyledNode[fractions.Length];
+        for (int k = 0; k < fractions.Length; k++)
+        {
+            // The control is set as each node is made, before its children exist.
+            StyledNode input = tree.AddElement(body, "input", GameUiScene.Declaration($"display:flex;position:absolute;left:20px;top:{20 + (40 * k)}px;width:160px;height:16px;margin:0;box-sizing:border-box"));
+            tree.SetControl(input, ControlKind.Range, ControlStates.None, fractions[k]);
+            // A builder writes the grow factor as a number through SetPx; it must grow the track like "flex-grow: 1".
+            StyleDeclaration trackStyle = new StyleDeclaration().Set("display", "block").SetPx("flex-grow", 1).SetPx("flex-shrink", 1).Set("flex-basis", "0%").Set("align-self", "center").SetPx("height", 16).Set("box-sizing", "border-box");
+            StyledNode track = tree.AddElement(input, "div", trackStyle);
+            thumbs[k] = tree.AddElement(track, "div", GameUiScene.Declaration("display:block;width:16px;height:16px"));
+            tree.SetControl(thumbs[k], ControlKind.RangeThumb, ControlStates.None, fractions[k]);
+        }
+
+        var page = new LivePage(tree, new LivePageOptions(FontProviders.CreateDefault()) { ViewportWidth = 200, ViewportHeight = 180 });
+        page.Flush();
+        var hits = new HitTester(page.Fragments, page.Scroll, 200, 180);
+        hits.Rebuild();
+        var queries = new LayoutQueries(page, hits);
+        DisplayList list = page.Display.Current;
+        for (int k = 0; k < fractions.Length; k++)
+        {
+            Layout.Rect r = queries.GetBoundingClientRect(thumbs[k]);
+            Assert.Equal(20 + (fractions[k] * (160 - 16)), r.X, 3);
+            bool drawn = false;
+            for (int i = 0; i < list.Count; i++)
+            {
+                DisplayItem it = list[i];
+                if (it.Kind == ItemKind.FillRoundedRect && it.Paint.Kind == PaintKind.Solid && it.Paint.Color.A > 0.99f && it.Paint.Color.B > 0.9f && it.Paint.Color.R < 0.1f)
+                {
+                    drawn |= Math.Abs(it.Rect.X - r.X) < 0.01 && Math.Abs(it.Rect.Width - 16) < 0.01;
+                }
+            }
+
+            Assert.True(drawn, $"the thumb circle of range {k} is drawn where its box is");
+        }
+    }
+
+    [Fact]
     public void ABuiltDisabledFieldAndAPressedButtonGetTheNativeFace()
     {
         var tree = new StyledTree();
@@ -191,6 +236,24 @@ public class FormBehaviourTests
         p.Focus(Ix.Id(p, "a"));
         p.HandleKey(Ix.Key("Enter"));
         Assert.Equal(["insertLineBreak", "submit"], log);
+    }
+
+    [Fact]
+    public void EnterInAnEditedFieldFiresBeforeInputThenChangeAndACanceledBeforeInputSuppressesChange()
+    {
+        // Input Events 2 §5 and HTML §4.10.21.2 (order probed in Chrome): beforeinput, then change, then submit; canceling beforeinput stops the rest.
+        foreach (bool cancel in new[] { false, true })
+        {
+            InteractivePage p = Page("<input id=a>");
+            var log = new List<string>();
+            Node a = Ix.Id(p, "a");
+            p.Events.AddEventListener(EventTarget.Of(a), "beforeinput", e => { if (((InputEvent)e).InputType == "insertLineBreak") { log.Add("beforeinput"); if (cancel) { e.PreventDefault(); } } });
+            p.Events.AddEventListener(EventTarget.Of(a), "change", e => log.Add("change"));
+            p.Focus(a);
+            p.InsertText("x");
+            p.HandleKey(Ix.Key("Enter"));
+            Assert.Equal(cancel ? ["beforeinput"] : ["beforeinput", "change"], log);
+        }
     }
 
     [Fact]

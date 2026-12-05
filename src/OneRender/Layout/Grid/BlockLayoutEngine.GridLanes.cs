@@ -16,6 +16,12 @@ public sealed partial class BlockLayoutEngine
     private int[] _laneLeaf = new int[16];
     private bool[] _laneUsed = new bool[16];
 
+    /// <summary>When not negative, the number of repetitions an auto repeat expands to, in place of counting what fits.</summary>
+    private int _forcedReps = -1;
+
+    /// <summary>Set while the hypothetical track sizes of an intrinsic auto repeat are found: every item is automatically placed and no track collapses.</summary>
+    private bool _lanesHypothetical;
+
     /// <summary>Grid 3 §2.3: the axis whose tracks the template defines: 0 for columns, 1 for rows.</summary>
     private static int LanesGridAxis(in ComputedValues v) =>
         v.GridLanesAxis == LanesAxis.Row ? 1
@@ -148,7 +154,7 @@ public sealed partial class BlockLayoutEngine
         for (int i = 0; i < leaves; i++)
         {
             ref GItem it = ref L.Item[_laneLeaf[i]];
-            if (it.LaneAuto)
+            if (it.LaneAuto || _lanesHypothetical)
             {
                 autoSum = Math.Min(autoSum + (a == 0 ? it.Span0 : it.Span1), n);
                 continue;
@@ -180,6 +186,11 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        if (_lanesHypothetical)
+        {
+            ax.AutoFit = false;
+        }
+
         BuildTracks(L, k, a, available, m);
 
         if (a == 1)
@@ -198,7 +209,30 @@ public sealed partial class BlockLayoutEngine
             int ii = _laneLeaf[i];
             ref GItem it = ref L.Item[ii];
             int s = a == 0 ? it.O0 : it.O1, sp = a == 0 ? it.Span0 : it.Span1;
-            if (!it.LaneAuto)
+            int ownerCtx = !_lanesHypothetical && !it.LaneAuto && L.CtxCount > 1 ? CtxOfItem(L, ii) : k;
+            if (ownerCtx != k && LanesAutoChain(L, k, ownerCtx))
+            {
+                // Grid 3 §3.2 (WG resolution on subgrid margins): a subgrid placed automatically must make room for its margin, border and
+                // padding at every start it could take, and so must everything nested in it.
+                int off = a == 0 ? L.Ctx[ownerCtx].Off0 : L.Ctx[ownerCtx].Off1;
+                int cs = a == 0 ? L.Ctx[ownerCtx].Span0 : L.Ctx[ownerCtx].Span1;
+                for (int start = s - off; start <= s - off + n - cs && start + sp <= n; start++)
+                {
+                    if (total >= MaxLanesSizeEntries)
+                    {
+                        GridDiagnostic("grid lanes track sizing reached its work limit; some items were ignored");
+                        break;
+                    }
+
+                    EnsureSize(L, total + 1, true);
+                    L.Size[total] = new SizeItem { Start = start, End = start + sp };
+                    L.SizeMap[total++] = ii;
+                }
+
+                continue;
+            }
+
+            if (!it.LaneAuto && !_lanesHypothetical)
             {
                 EnsureSize(L, total + 1, true);
                 L.Size[total] = new SizeItem { Start = s, End = s + sp };
@@ -221,6 +255,12 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        if (a == 0)
+        {
+            MeasureColumnBaselines(L, k, total, n);
+            L.ColLeaves = total;
+        }
+
         for (int i = 0; i < total; i++)
         {
             if ((i & 255) == 255)
@@ -236,6 +276,27 @@ public sealed partial class BlockLayoutEngine
             else
             {
                 RowContribution(L, L.SizeMap[i], ref si, ax);
+            }
+        }
+
+        // Grid 2 §9: a subgridded item's edges that no item of the subgrid touches still reserve their margin, border and padding.
+        int placeholders = L.PlaceholderCount;
+        for (int i = 0; i < placeholders; i++)
+        {
+            SizeItem ph = L.Placeholder[i];
+            int pc = L.PlaceholderCtx[i];
+            int from = ph.Start, to = ph.Start;
+            if (!_lanesHypothetical && LanesAutoChain(L, k, pc))
+            {
+                // An empty edge of an automatically placed subgrid is sized into every track (WG resolution on subgrid margins).
+                from = 0;
+                to = n - 1;
+            }
+
+            for (int start = from; start <= to && start < n && total < MaxLanesSizeEntries; start++)
+            {
+                EnsureSize(L, total + 1, true);
+                L.Size[total++] = new SizeItem { Start = start, End = start + 1, MinContent = ph.MinContent, MaxContent = ph.MaxContent, MinContribution = ph.MinContribution };
             }
         }
 
@@ -271,6 +332,7 @@ public sealed partial class BlockLayoutEngine
     // ---- the stacking pass (Grid 3 §4.4) ----
 
     private bool _lanesMeasure;
+    private bool _lanesFit;
     private double _lanesExtent;
     private double _lanesWidest;
 
@@ -288,6 +350,8 @@ public sealed partial class BlockLayoutEngine
 
         if (ga == 0)
         {
+            LanesIntrinsicRepeat(L, 0);
+            tracks = cx.Count0;
             SizeAxisFor(L, 0, 0, cw, 0, double.NaN, double.NaN);
             // Grid children and lanes children that share the columns are sized here; other lanes children keep the plain path.
             if (L.CtxCount > 1)
@@ -340,13 +404,21 @@ public sealed partial class BlockLayoutEngine
             axS.Count = 1;
             axS.Start[0] = 0;
             axS.End[0] = cw;
-            for (int i = 0; i < n; i++)
+            _lanesFit = true;
+            try
             {
-                ref GItem it = ref L.Item[first + i];
-                it.UseForceW = false;
-                it.O0 = 0;
-                it.Span0 = 1;
-                ResolveInline(L, first + i);
+                for (int i = 0; i < n; i++)
+                {
+                    ref GItem it = ref L.Item[first + i];
+                    it.UseForceW = false;
+                    it.O0 = 0;
+                    it.Span0 = 1;
+                    ResolveInline(L, first + i);
+                }
+            }
+            finally
+            {
+                _lanesFit = false;
             }
 
             // Subgrids of the items: their own columns are sized against the width their item resolved to.
@@ -364,6 +436,8 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
+            LanesIntrinsicRepeat(L, 0);
+            tracks = cx.Count1;
             SizeRowsOf(L, 0, definiteHeight: false);
         }
 
@@ -419,6 +493,9 @@ public sealed partial class BlockLayoutEngine
                 outer = it.ML + it.W + it.MR;
             }
 
+            // The running position never decreases, but a negative margin box still pulls the next item up by its size
+            // (the outer size is floored only for the extent and the alignment container).
+            double outerRaw = outer;
             outer = Math.Max(0, outer);
             double pos = 0;
             for (int t = s; t < s + sp; t++)
@@ -429,7 +506,7 @@ public sealed partial class BlockLayoutEngine
             bool filled = false;
             if (dense && !_lanesMeasure)
             {
-                filled = LanesBackfill(axG, occ!, tracks, s, sp, !it.LaneAuto, outer, pos, stackGap, tol, ref budgetDense, out int fillLine, out double fillPos);
+                filled = LanesBackfill(axG, occ!, tracks, s, sp, !it.LaneAuto, outer, pos, stackGap, tol, trackReverse, ref budgetDense, out int fillLine, out double fillPos);
                 if (filled)
                 {
                     // Grid 3 section 4.3: the item goes into the highest empty slot of tracks of the same total size; the cursor and
@@ -453,11 +530,12 @@ public sealed partial class BlockLayoutEngine
 
             it.SPos = pos;
             it.SOuter = outer;
+            it.SRaw = outerRaw;
             if (dense && !_lanesMeasure)
             {
                 for (int t = s; t < s + sp; t++)
                 {
-                    (occ![t] ??= new List<(double, double)>()).Add((pos, pos + outer));
+                    (occ![t] ??= new List<(double, double)>()).Add((pos, pos + Math.Max(outerRaw, -stackGap)));
                 }
             }
 
@@ -465,7 +543,7 @@ public sealed partial class BlockLayoutEngine
             {
                 for (int t = s; t < s + sp; t++)
                 {
-                    _laneRun[t] = pos + outer + stackGap;
+                    _laneRun[t] = Math.Max(pos, pos + outerRaw + stackGap);
                 }
             }
 
@@ -536,7 +614,20 @@ public sealed partial class BlockLayoutEngine
         }
 
         bool reverse = v.GridLanesFillReverse;
-        double flipBase = ga == 0 ? (double.IsNaN(cx.CH) ? extent : Math.Max(extent, cx.CH)) : cw;
+        double shiftFwd = shift;
+        // fill-reverse stacks from the far end of the range; the range itself is placed by the physical content alignment, and with
+        // no alignment it hangs from the flow start, which is the far end of the container.
+        double flipBase = extent;
+        if (reverse)
+        {
+            // flex-start and flex-end follow the flow, so they swap under fill-reverse; start and end stay physical.
+            // A safe alignment that would overflow falls back to the flow start.
+            bool safeOverflow = free < 0 && (ga == 0 ? v.AlignContentOverflow : v.JustifyContentOverflow) == AlignOverflowKind.Safe;
+            bool unaligned = safeOverflow || content is AlignKind.Normal or AlignKind.Stretch or AlignKind.Auto or AlignKind.FlexStart;
+            flipBase = extent + (unaligned ? free : content == AlignKind.FlexEnd ? 0 : shift);
+            shift = 0;
+        }
+
         axS.Count = n;
         for (int i = 0; i < n; i++)
         {
@@ -544,7 +635,21 @@ public sealed partial class BlockLayoutEngine
             double a0 = it.SPos + shift, a1 = it.SEnd + shift;
             if (reverse)
             {
-                (a0, a1) = (flipBase - a1, flipBase - a0);
+                double edge = flipBase - it.SPos;
+                (a0, a1) = (flipBase - a1, edge);
+                AlignKind sa = SelfAlign(in _boxes.Make(it.Box).Values, in v, ga == 1, out _);
+                if (sa is AlignKind.Normal or AlignKind.Auto && it.SRaw >= 0)
+                {
+                    // Without an alignment the item sits at the flow start, which fill-reverse puts at the far end of its container.
+                    a0 = Math.Max(a0, a1 - it.SOuter);
+                }
+
+                if (it.SRaw < 0)
+                {
+                    // A margin box of negative size hangs from the edge it was stacked against: the border box ends where the
+                    // bottom margin edge says, not where the floored box would.
+                    a0 = a1 = edge - it.SRaw;
+                }
             }
 
             axS.Start[i] = a0;
@@ -580,22 +685,180 @@ public sealed partial class BlockLayoutEngine
 
         LayoutGridItems(L, ni);
         // Gaps cover the stacking range itself (CSS Gaps 1 §3.1 with Grid 3 §6.3): the space the content alignment leaves outside it is not decorated.
-        double alongEnd = extent + shift;
-        _lnRangeLo = shift;
+        double alongEnd = extent + shiftFwd;
+        _lnRangeLo = shiftFwd;
         if (reverse != (ga == 1 && cx.Rtl) || content is AlignKind.Normal or AlignKind.Stretch or AlignKind.Auto)
         {
             // Without a content alignment, or with the range reversed, the gaps keep running over the whole container (css-gaps grid-lanes 021, auto-fit-visibility-items).
             _lnRangeLo = 0;
-            alongEnd = ga == 0 ? (double.IsNaN(cx.CH) ? extent + shift : Math.Max(extent + shift, cx.CH)) : cw;
+            alongEnd = ga == 0 ? (double.IsNaN(cx.CH) ? extent + shiftFwd : Math.Max(extent + shiftFwd, cx.CH)) : cw;
         }
 
         RecordLanesGaps(L, first, n, tracks, ga, stackGap, shift, reverse, flipBase, alongEnd);
         ref Frame f = ref _frames[ni];
         if (ga == 0)
         {
-            f.InflowEnd = f.ContentTop + extent + shift;
+            f.InflowEnd = f.ContentTop + extent + shiftFwd;
             f.FirstBaseline = LanesFirstBaseline(L, first, n, tracks);
         }
+    }
+
+    /// <summary>
+    /// Grid 3 §3.1.1: an auto repeat whose tracks have no definite size gets its repetition count from hypothetical track sizes: the
+    /// tracks are sized with every item automatically placed, no track collapsed and the listing repeated enough times for the widest
+    /// span; each entry of the listing is as large as its largest copy, and that many fit the container.
+    /// </summary>
+    private void LanesIntrinsicRepeat(GridLevel L, int k)
+    {
+        ref GCtx cx = ref L.Ctx[k];
+        ref readonly ComputedValues v = ref _boxes.Make(cx.Box).Values;
+        int ga = cx.LaneAxis;
+        GridTrackList list = ga == 0 ? v.GridTemplateColumns : v.GridTemplateRows;
+        int kk = list.Auto.Length;
+        if (!list.HasAutoRepeat || kk == 0 || list.IsSubgrid)
+        {
+            return;
+        }
+
+        bool intrinsic = false;
+        for (int m = 0; m < kk; m++)
+        {
+            intrinsic |= list.Auto[m].Min.Kind != GridBreadthKind.Length && list.Auto[m].Max.Kind != GridBreadthKind.Length;
+        }
+
+        double size = ga == 0 ? cx.CW : cx.CH;
+        if (ga == 1 && double.IsNaN(size) && !double.IsInfinity(cx.MaxCH) && !double.IsNaN(cx.MaxCH))
+        {
+            size = cx.MaxCH;
+        }
+
+        double avail = double.IsNaN(size) && ga == 1 && cx.MinCH > 0 ? cx.MinCH : size;
+        if (!intrinsic || double.IsNaN(avail))
+        {
+            return;
+        }
+
+        int span = 1;
+        for (int i = 0; i < cx.ItemCount; i++)
+        {
+            ref GItem it = ref L.Item[cx.FirstItem + i];
+            span = Math.Max(span, ga == 0 ? it.Span0 : it.Span1);
+        }
+
+        int h = list.Head.Length, t = list.Tail.Length;
+        int copies = Math.Max(2, 2 + (span - 2) / kk);
+        copies = Math.Min(copies, Math.Max(1, (GridTrackList.MaxTracks - h - t) / kk));
+        double gap = ga == 0 ? cx.Eff0 : cx.Eff1;
+        _forcedReps = copies;
+        _lanesHypothetical = true;
+        double[] entry = new double[kk];
+        double fixedSum = 0;
+        try
+        {
+            ExpandTemplates(L, k);
+            PlaceItems(L, k);
+            SizeAxisFor(L, k, ga, double.NaN, 2, double.NaN, double.NaN);
+            GridAxis ax = L.AxisOf(k, ga);
+            int before = ax.Before;
+            for (int i = 0; i < h; i++)
+            {
+                fixedSum += ax.End[before + i] - ax.Start[before + i];
+            }
+
+            for (int c = 0; c < copies; c++)
+            {
+                for (int m = 0; m < kk; m++)
+                {
+                    int idx = before + ax.AutoFrom + c * kk + m;
+                    if (idx < ax.Count)
+                    {
+                        entry[m] = Math.Max(entry[m], ax.End[idx] - ax.Start[idx]);
+                    }
+                }
+            }
+
+            for (int i = 0; i < t; i++)
+            {
+                int idx = before + ax.AutoTo + i;
+                if (idx < ax.Count)
+                {
+                    fixedSum += ax.End[idx] - ax.Start[idx];
+                }
+            }
+        }
+        finally
+        {
+            _lanesHypothetical = false;
+            _forcedReps = -1;
+        }
+
+        double per = kk * gap;
+        for (int m = 0; m < kk; m++)
+        {
+            per += entry[m];
+        }
+
+        per = Math.Max(1, per);
+
+        double rest = avail - fixedSum - (h + t - 1) * gap;
+        double r = Math.Floor(rest / per);
+        int reps = double.IsNaN(r) || r < 1 ? 1 : (int)Math.Min(r, GridTrackList.MaxTracks);
+        reps = Math.Min(reps, Math.Max(1, (GridTrackList.MaxTracks - h - t) / kk));
+        _forcedReps = reps;
+        try
+        {
+            ExpandTemplates(L, k);
+            PlaceItems(L, k);
+        }
+        finally
+        {
+            _forcedReps = -1;
+        }
+    }
+
+    /// <summary>The context that owns grid item <paramref name="item"/>.</summary>
+    private static int CtxOfItem(GridLevel L, int item)
+    {
+        for (int c = 0; c < L.CtxCount; c++)
+        {
+            if (item >= L.Ctx[c].FirstItem && item < L.Ctx[c].FirstItem + L.Ctx[c].ItemCount)
+            {
+                return c;
+            }
+        }
+
+        return 0;
+    }
+
+    /// <summary>Whether subgrid context <paramref name="c"/> hangs below an automatically placed item of lanes container <paramref name="k"/>.</summary>
+    private static bool LanesAutoChain(GridLevel L, int k, int c)
+    {
+        int top = c;
+        for (int guard = 0; top != k && L.Ctx[top].Parent != k && guard < 4096; guard++)
+        {
+            top = L.Ctx[top].Parent;
+            if (top < 0)
+            {
+                return false;
+            }
+        }
+
+        if (top == k)
+        {
+            return false;
+        }
+
+        ref GCtx kc = ref L.Ctx[k];
+        for (int i = 0; i < kc.ItemCount; i++)
+        {
+            ref GItem it = ref L.Item[kc.FirstItem + i];
+            if (it.Child == top)
+            {
+                return it.LaneAuto;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether the context is a grid lanes container whose lanes are the columns of its parent (Grid 3 §3.5, column lanes only).</summary>
@@ -681,7 +944,7 @@ public sealed partial class BlockLayoutEngine
 
     // The highest position, over every line where the spanned tracks have the same total size as the item's, at which the item fits
     // between the items already placed (with the gap on both sides) and above where normal placement would put it.
-    private static bool LanesBackfill(GridAxis ax, List<(double Lo, double Hi)>[] occ, int tracks, int s, int sp, bool fixedLine, double outer, double normalPos, double gap, double tol, ref long budget, out int line, out double y)
+    private static bool LanesBackfill(GridAxis ax, List<(double Lo, double Hi)>[] occ, int tracks, int s, int sp, bool fixedLine, double outer, double normalPos, double gap, double tol, bool reverse, ref long budget, out int line, out double y)
     {
         line = -1;
         y = normalPos;
@@ -731,7 +994,7 @@ public sealed partial class BlockLayoutEngine
                 }
 
                 // A space as high as the normal position still wins when its lane comes first: "the start-most of them" (Grid 3 section 4.4).
-                if (cand + 1e-6 >= bestY[l] || cand > normalPos + 1e-6 || (cand + 1e-6 >= normalPos && l >= s))
+                if (cand + 1e-6 >= bestY[l] || cand > normalPos + 1e-6 || (cand + 1e-6 >= normalPos && (reverse ? l <= s : l >= s)))
                 {
                     continue;
                 }
@@ -769,8 +1032,10 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
-        for (int l = 0; l + sp <= tracks; l++)
+        for (int i = 0; i + sp <= tracks; i++)
         {
+            // Under track-reverse the lanes run from the last line, so the start-most space is the one with the highest line.
+            int l = reverse ? tracks - sp - i : i;
             if (bestY[l] <= minY + tol + 1e-6)
             {
                 line = l;

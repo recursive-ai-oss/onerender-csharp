@@ -10,7 +10,7 @@ namespace OneRender.Tree;
 /// </summary>
 internal static class CounterStyles
 {
-    private enum CounterSystem : byte
+    internal enum CounterSystem : byte
     {
         Cyclic,
         Numeric,
@@ -22,7 +22,7 @@ internal static class CounterStyles
         Special,
     }
 
-    private sealed class Style
+    internal sealed class Style
     {
         public string Name = string.Empty;
         public CounterSystem System = CounterSystem.Symbolic;
@@ -37,6 +37,7 @@ internal static class CounterStyles
         public bool HasRange;
         public long Lower;
         public long Upper;
+        public long[]? MoreRanges;     // further lower/upper pairs of a range list, after the first
         public int PadLength = -1;
         public string? PadSymbol;
         public string? Fallback;
@@ -51,24 +52,217 @@ internal static class CounterStyles
     /// Appends <paramref name="value"/> in <paramref name="style"/> without the style's prefix and suffix (CSS Counter Styles 3 section 3.2: range check,
     /// system, negative sign, padding, fallback). An unknown style falls back to decimal, as the spec says for a name that is not a counter style.
     /// </summary>
-    public static void Append(StringBuilder sb, long value, string style)
+    public static void Append(StringBuilder sb, long value, string style, UserSet? user = null)
     {
-        string lowered = style.ToLowerInvariantAscii();
-        if (lowered == "none")
+        if (style.Equals("none", StringComparison.OrdinalIgnoreCase) && (user is null || !user.Map.ContainsKey(style)))
         {
             return;
         }
 
-        Format(sb, value, lowered, 0);
+        Format(sb, value, style, 0, user);
+    }
+
+    /// <summary>
+    /// The counter styles a document's own <c>@counter-style</c> rules define (CSS Counter Styles 3 section 2). Names are case-sensitive and a
+    /// rule with a predefined name (other than <c>decimal</c> and the symbolic markers, which the cascade refuses) replaces the predefined style.
+    /// </summary>
+    internal sealed class UserSet
+    {
+        internal readonly Dictionary<string, Style> Map = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// The direction and writing mode of the element whose counter is being formatted: bit 0 <c>rtl</c>, bit 1 vertical, bit 2 <c>vertical-rl</c>.
+        /// The disclosure styles point toward where text goes or blocks stack (section 7.3), so their symbol depends on it.
+        /// </summary>
+        public int Mode;
+
+        /// <summary>True when a rule extends a disclosure style, so that every evaluation must read the mode.</summary>
+        public bool NeedsMode;
+
+        /// <summary>Reads the effective rules of <paramref name="styles"/>; null when the document has none.</summary>
+        public static UserSet? From(RecursiveAI.OneHtml.Css.DocumentStyles? styles)
+        {
+            if (styles is null)
+            {
+                return null;
+            }
+
+            var set = new UserSet();
+            foreach (RecursiveAI.OneHtml.Css.CounterStyleRule rule in styles.GetCounterStyleRules())
+            {
+                var st = new Style { Name = rule.Name };
+                foreach (RecursiveAI.OneHtml.Css.CounterStyleDescriptor d in rule.Descriptors)
+                {
+                    try
+                    {
+                        Declare(st, d.Name, Tokens(WithMathResolved(d).AsSpan()));
+                    }
+                    catch (Exception e) when (e is FormatException or OverflowException)
+                    {
+                        // A descriptor whose numbers don't fit is ignored like any other invalid descriptor (section 3).
+                    }
+                }
+
+                set.Map[rule.Name] = st;
+                set.NeedsMode |= st.System == CounterSystem.Extends && st.Base is not null && st.Base.StartsWith("disclosure-", StringComparison.OrdinalIgnoreCase);
+            }
+
+            return set;
+        }
+    }
+
+    /// <summary>
+    /// Reads <c>symbols( &lt;type&gt;? &lt;string&gt;+ )</c> (CSS Counter Styles 3 section 8): the anonymous style it stands for, with the suffix
+    /// <c>" "</c>; false when the text is not a valid symbols() function (an identifier or number as a symbol, a system that needs more symbols, additive).
+    /// </summary>
+    internal static bool TryParseSymbols(string text, out Style? style)
+    {
+        style = null;
+        string t = text.Trim();
+        if (t.Length < 9 || !t.StartsWith("symbols(", StringComparison.OrdinalIgnoreCase) || t[^1] != ')')
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> v = t.AsSpan(8, t.Length - 9);
+        var symbols = new List<string>();
+        var sb = new StringBuilder();
+        CounterSystem sys = CounterSystem.Symbolic;
+        bool first = true;
+        int i = 0;
+        while (i < v.Length)
+        {
+            char c = v[i];
+            if (char.IsWhiteSpace(c))
+            {
+                i++;
+                continue;
+            }
+
+            if (symbols.Count > 4096)
+            {
+                return false;
+            }
+
+            sb.Clear();
+            if (c is '"' or '\'')
+            {
+                i++;
+                while (i < v.Length && v[i] != c)
+                {
+                    if (v[i] == '\\')
+                    {
+                        i = Escape(v, i, sb);
+                    }
+                    else
+                    {
+                        sb.Append(v[i++]);
+                    }
+                }
+
+                if (i >= v.Length)
+                {
+                    return false;
+                }
+
+                i++;
+                symbols.Add(sb.ToString());
+            }
+            else
+            {
+                int from = i;
+                while (i < v.Length && !char.IsWhiteSpace(v[i]))
+                {
+                    i++;
+                }
+
+                string word = v.Slice(from, i - from).ToString().ToLowerInvariantAscii();
+                if (!first)
+                {
+                    return false;
+                }
+
+                switch (word)
+                {
+                    case "cyclic": sys = CounterSystem.Cyclic; break;
+                    case "numeric": sys = CounterSystem.Numeric; break;
+                    case "alphabetic": sys = CounterSystem.Alphabetic; break;
+                    case "symbolic": sys = CounterSystem.Symbolic; break;
+                    case "fixed": sys = CounterSystem.Fixed; break;
+                    default: return false;
+                }
+            }
+
+            first = false;
+        }
+
+        int need = sys is CounterSystem.Numeric or CounterSystem.Alphabetic ? 2 : 1;
+        if (symbols.Count < need)
+        {
+            return false;
+        }
+
+        style = new Style { Name = t, System = sys, Symbols = [.. symbols], Suffix = " " };
+        return true;
+    }
+
+    // CSS Counter Styles 3 section 3: integer descriptors may be written as math functions (calc(), sign(), min() ...). Each one is
+    // resolved to its integer here (lengths against the initial font size), so that the descriptor reader sees plain numbers.
+    private static string WithMathResolved(RecursiveAI.OneHtml.Css.CounterStyleDescriptor d)
+    {
+        if (!d.Value.Contains('(', StringComparison.Ordinal) || d.Name is "symbols" or "negative" or "prefix" or "suffix" or "fallback" or "speak-as")
+        {
+            return d.Value;
+        }
+
+        var sb = new StringBuilder();
+        bool changed = false;
+        foreach (RecursiveAI.OneHtml.Css.ComponentValue part in d.Components)
+        {
+            string raw = part.Raw.ToString();
+            if (part.Kind == RecursiveAI.OneHtml.Css.ComponentValueKind.Function
+                && RecursiveAI.OneHtml.Css.CssQuantity.TryParse(RecursiveAI.OneHtml.Css.CssTree.ParseComponentValueList(raw).Values,
+                    RecursiveAI.OneHtml.Css.QuantityKinds.Number | RecursiveAI.OneHtml.Css.QuantityKinds.IntegerOnly, out RecursiveAI.OneHtml.Css.CssQuantity q)
+                )
+            {
+                RecursiveAI.OneHtml.Css.LengthContext ctx = RecursiveAI.OneHtml.Css.LengthContext.Default;
+                double n = q.Calc is not null ? q.Calc.Resolve(in ctx, 0) : q.Value;
+                sb.Append(double.IsNaN(n) ? 0 : (long)Math.Clamp(Math.Round(n), -1e15, 1e15));
+                changed = true;
+            }
+            else
+            {
+                sb.Append(raw);
+            }
+        }
+
+        return changed ? sb.ToString() : d.Value;
+    }
+
+    private static bool TryFind(string name, UserSet? user, out Style? s)
+    {
+        if (name.Length > 8 && name[7] == '(' && name.StartsWith("symbols(", StringComparison.OrdinalIgnoreCase))
+        {
+            return TryParseSymbols(name, out s);
+        }
+
+        if (user is not null && user.Map.TryGetValue(name, out s))
+        {
+            return true;
+        }
+
+        // Predefined names are ASCII case-insensitive (section 2), so a rule that redefines one answers to every spelling of it.
+        string lowered = name.ToLowerInvariantAscii();
+        return user is not null && user.Map.TryGetValue(lowered, out s) && Styles.ContainsKey(lowered) || Styles.TryGetValue(lowered, out s);
     }
 
     /// <summary>The prefix the style puts before a marker's representation; empty for every predefined style.</summary>
-    public static string Prefix(string style) => Lookup(style)?.Prefix ?? string.Empty;
+    public static string Prefix(string style, UserSet? user = null) => (TryFind(style, user, out Style? p) ? p : null)?.Prefix ?? string.Empty;
 
     /// <summary>The suffix the style puts after a marker's representation (section 3.1.4); <c>". "</c> where the style gives none, and for an unknown name.</summary>
-    public static string Suffix(string style)
+    public static string Suffix(string style, UserSet? user = null)
     {
-        Style? s = Lookup(style);
+        Style? s = TryFind(style, user, out Style? first) ? first : null;
         for (int guard = 0; s is not null && guard < 8; guard++)
         {
             if (s.Suffix is not null)
@@ -76,17 +270,15 @@ internal static class CounterStyles
                 return s.Suffix;
             }
 
-            s = s.System == CounterSystem.Extends && s.Base is not null ? Lookup(s.Base) : null;
+            s = s.System == CounterSystem.Extends ? ParentOf(s, user) : null;
         }
 
         return ". ";
     }
 
-    private static Style? Lookup(string name) => Styles.TryGetValue(name.ToLowerInvariantAscii(), out Style? s) ? s : null;
-
-    private static void Format(StringBuilder sb, long value, string name, int depth)
+    private static void Format(StringBuilder sb, long value, string name, int depth, UserSet? user)
     {
-        if (!Styles.TryGetValue(name, out Style? s) || depth > 8)
+        if (!TryFind(name, user, out Style? s) || s is null || depth > 8)
         {
             sb.Append(value.ToString(CultureInfo.InvariantCulture));
             return;
@@ -95,32 +287,34 @@ internal static class CounterStyles
         // Descriptors the style leaves out come from the style it extends (section 3.1.7).
         Style eff = s;
         CounterSystem sys = s.System;
-        for (int guard = 0; sys == CounterSystem.Extends && guard < 8; guard++)
+        for (int guard = 0; sys == CounterSystem.Extends && guard < 64; guard++)
         {
-            if (s.Base is null || !Styles.TryGetValue(s.Base, out Style? b))
-            {
-                break;
-            }
-
-            s = b;
+            s = ParentOf(s, user);
             sys = s.System;
         }
 
         // `s` is now the style that holds the algorithm; `eff` the one asked for.
-        (long lo, long hi) = RangeOf(eff, s, sys);
-        if (value < lo || value > hi)
+        if (s.Name.StartsWith("disclosure-", StringComparison.Ordinal))
         {
-            Fallback(sb, value, eff, s, depth);
+            s = Disclosure(s.Name == "disclosure-open", user?.Mode ?? 0, s);
+            sys = s.System;
+        }
+
+        (long lo, long hi) = RangeOf(eff, s, sys);
+        if ((value < lo || value > hi) && !InMoreRanges(eff.HasRange ? eff : s, value))
+        {
+            Fallback(sb, value, eff, s, depth, user);
             return;
         }
 
         int start = sb.Length;
+        int padAt = start;
         bool negative = value < 0 && sys is CounterSystem.Symbolic or CounterSystem.Alphabetic or CounterSystem.Numeric or CounterSystem.Additive or CounterSystem.Special;
         long n = negative ? -value : value;
         if (!Represent(sb, n, value, s, sys, s.Name))
         {
             sb.Length = start;
-            Fallback(sb, value, eff, s, depth);
+            Fallback(sb, value, eff, s, depth, user);
             return;
         }
 
@@ -130,6 +324,7 @@ internal static class CounterStyles
             string ns = eff.NegativeSuffix ?? s.NegativeSuffix ?? string.Empty;
             sb.Insert(start, np);
             sb.Append(ns);
+            padAt = start + np.Length;
         }
 
         int padLen = eff.PadLength >= 0 ? eff.PadLength : s.PadLength;
@@ -142,13 +337,13 @@ internal static class CounterStyles
             {
                 for (int i = 0; i < need; i++)
                 {
-                    sb.Insert(start, pad);
+                    sb.Insert(padAt, pad);
                 }
             }
         }
     }
 
-    private static void Fallback(StringBuilder sb, long value, Style eff, Style s, int depth)
+    private static void Fallback(StringBuilder sb, long value, Style eff, Style s, int depth, UserSet? user)
     {
         string fb = eff.Fallback ?? s.Fallback ?? "decimal";
         if (fb.Equals(eff.Name, StringComparison.Ordinal))
@@ -156,10 +351,64 @@ internal static class CounterStyles
             fb = "decimal";
         }
 
-        Format(sb, value, fb, depth + 1);
+        Format(sb, value, fb, depth + 1, user);
     }
 
     // Section 3.1.5: the range a style covers when it gives none depends on its system.
+    /// <summary>
+    /// The style <paramref name="x"/> extends (section 3.1.7): decimal when the name is unknown or <paramref name="x"/> is part of a cycle of
+    /// styles that extend each other, so that a style outside the cycle that extends into it still ends at decimal.
+    /// </summary>
+    private static Style ParentOf(Style x, UserSet? user)
+    {
+        Style decimalStyle = Styles["decimal"];
+        if (x.Base is null || !TryFind(x.Base, user, out Style? b) || b is null)
+        {
+            return decimalStyle;
+        }
+
+        Style cur = b;
+        for (int i = 0; i < 64; i++)
+        {
+            if (ReferenceEquals(cur, x))
+            {
+                return decimalStyle;
+            }
+
+            if (cur.System != CounterSystem.Extends || cur.Base is null || !TryFind(cur.Base, user, out Style? nxt) || nxt is null)
+            {
+                break;
+            }
+
+            cur = nxt;
+        }
+
+        return b;
+    }
+
+    // CSS Counter Styles 3 section 7.3: disclosure-closed points toward the inline end (the block end in a vertical mode, where text reads
+    // downward: down for ltr, up for rtl); disclosure-open points down in a horizontal mode and toward the block end in a vertical one.
+    private static Style Disclosure(bool open, int mode, Style basis)
+    {
+        bool rtl = (mode & 1) != 0, vertical = (mode & 2) != 0, verticalRl = (mode & 4) != 0;
+        char c = open ? (!vertical ? '\u25BE' : verticalRl ? '\u25C2' : '\u25B8') : (!vertical ? (rtl ? '\u25C2' : '\u25B8') : (rtl ? '\u25B4' : '\u25BE'));
+        return new Style { Name = basis.Name, System = CounterSystem.Cyclic, Symbols = [c.ToString()], Suffix = " " };
+    }
+
+    private static bool InMoreRanges(Style st, long value)
+    {
+        long[]? more = st.MoreRanges;
+        for (int i = 0; more is not null && i + 1 < more.Length; i += 2)
+        {
+            if (value >= more[i] && value <= more[i + 1])
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static (long Lower, long Upper) RangeOf(Style eff, Style s, CounterSystem sys)
     {
         if (eff.HasRange)
@@ -657,7 +906,7 @@ internal static class CounterStyles
                 s.Symbols = new string[pairs];
                 for (int k = 0; k < pairs; k++)
                 {
-                    s.Weights[k] = int.Parse(t[2 * k], CultureInfo.InvariantCulture);
+                    s.Weights[k] = Math.Max(0, int.Parse(t[2 * k], CultureInfo.InvariantCulture)); // a negative calc() clamps to 0 (css-values negative-calc test)
                     s.Symbols[k] = t[(2 * k) + 1];
                 }
 
@@ -680,6 +929,18 @@ internal static class CounterStyles
                     s.HasRange = true;
                     s.Lower = t[0] == "infinite" ? long.MinValue : long.Parse(t[0], CultureInfo.InvariantCulture);
                     s.Upper = t[1] == "infinite" ? long.MaxValue : long.Parse(t[1], CultureInfo.InvariantCulture);
+                    s.MoreRanges = null;
+                    if (t.Count > 3)
+                    {
+                        // CSS Counter Styles 3 section 3.1.6: a range is a list of bounds pairs; a value in any of them is in range.
+                        int extra = Math.Min(t.Count / 2 - 1, 32) * 2;
+                        s.MoreRanges = new long[extra];
+                        for (int k = 0; k < extra; k++)
+                        {
+                            string bound = t[2 + k];
+                            s.MoreRanges[k] = bound == "infinite" ? ((k & 1) == 0 ? long.MinValue : long.MaxValue) : long.Parse(bound, CultureInfo.InvariantCulture);
+                        }
+                    }
                 }
 
                 break;

@@ -85,6 +85,21 @@ internal sealed partial class InlineWorker
         double dpr = _boxes.Styled.Styles.DevicePixelRatio;
         m.HL = Math.Floor((leading * dpr / 2) + 1e-9) / dpr;
         m.HB = leading - m.HL;
+        if (v.Ext.EmphasisShape != 0)
+        {
+            // CSS Text Decoration 3 §3.3: the marks sit in a lane of the mark font's content height (half the size) on the over or under
+            // side; the line grows when the half-leading on that side cannot hold it.
+            double lane = (a + d) / 2;
+            if (TextExt.EmphasisOver(in v))
+            {
+                m.HL = Math.Max(m.HL, lane);
+            }
+            else
+            {
+                m.HB = Math.Max(m.HB, lane);
+            }
+        }
+
         m.XH = xh;
         m.Size = v.FontSize;
         m.Mode = 0;
@@ -815,7 +830,21 @@ internal sealed partial class InlineWorker
                         }
                     }
 
-                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, p.InkBefore, (p.Level & 1) == 0);
+                    // CSS2 §9.4.3: a relatively positioned inline box is drawn shifted with what it holds, and a box that has no position yet
+                    // sits where its place in that content would be drawn: the static position moves by the shift of every such box around it.
+                    double sdx = 0, sdy = 0;
+                    for (int sIdx = p.Seg; sIdx >= 0; sIdx = _sg[sIdx].Parent)
+                    {
+                        ref readonly ComputedValues sv = ref V(_sg[sIdx].Box);
+                        if (sv.Position == PositionKind.Relative)
+                        {
+                            BlockLayoutEngine.RelativeOffset(in sv, _availW, ContainerDefiniteHeight(), _container.Values.Direction == DirectionKind.Rtl, out double rdx, out double rdy);
+                            sdx += rdx;
+                            sdy += rdy;
+                        }
+                    }
+
+                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, p.InkBefore, (p.Level & 1) == 0, sdx, _container.Values.OwnFrame == FlowFrame.HorizontalTb ? sdy : 0);
                     break;
                 }
 
@@ -925,7 +954,13 @@ internal sealed partial class InlineWorker
         double maxX = double.IsInfinity(s.MaxX) ? minX : s.MaxX;
         s.OriginX = minX;
         s.OriginY = top;
-        AddOverflow(minX, top, maxX - minX, h);
+        if ((bx.Flags & BoxTraits.OutsideRichMarker) == 0)
+        {
+            // An outside marker hangs beyond the item's start edge in a box of no inline size (CSS Lists 3 section 3.1): what it
+            // draws there is ink, not scrollable overflow.
+            AddOverflow(minX, top, maxX - minX, h);
+        }
+
         // CSS2 §9.4.3: a relatively positioned inline box is drawn shifted; its content moves with it and the line does not change.
         BlockLayoutEngine.RelativeOffset(in v, bw, ContainerDefiniteHeight(), _container.Values.Direction == DirectionKind.Rtl, out double relDx, out double relDy);
         Fragment f = _out.AddBox(parentFrag, bx, new Rect(minX - px + relDx, top - py + relDy, maxX - minX, h));
@@ -1084,7 +1119,9 @@ internal sealed partial class InlineWorker
                 _gid.AsSpan(gs, ge - gs),
                 _gx.AsSpan(gs, ge - gs),
                 _gy.AsSpan(gs, ge - gs),
-                _gc.AsSpan(gs, ge - gs));
+                _gc.AsSpan(gs, ge - gs),
+                sg.Face.SyntheticBold,
+                sg.Face.SyntheticSlant);
             double ty = ob.Base - ob.A - oy;
             Fragment tf = _out.AddText(parent, tb, tmin, tmax - tmin, new Rect(p.X + x0 - ox, ty, x1 - x0, ob.A + ob.D), run);
             if (ob.Central != 0)

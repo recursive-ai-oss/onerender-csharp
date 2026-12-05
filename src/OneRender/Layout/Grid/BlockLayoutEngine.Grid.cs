@@ -116,6 +116,20 @@ public sealed partial class BlockLayoutEngine
         public double MB;
         public double MeasH;
         public double MeasBase;
+        public double MeasLastBase;
+        public double ShimX;
+        public bool JB;
+        public bool JL;
+        public int GKey;
+        public bool GEnd;
+        public bool LastB;
+
+        // Row-axis baseline sharing: 1 when the item's group is aligned at the start of its track, 2 at the end, 0 for none (Box Alignment 3 §9.3).
+        public byte BEdge;
+        public bool Opp;
+
+        // A replaced item's natural width-to-height ratio (0 for none), kept to derive its width from a stretched height.
+        public double NatRatio;
         public double Shim;
         public AlignKind J;
         public AlignKind A;
@@ -132,6 +146,7 @@ public sealed partial class BlockLayoutEngine
         // and whether it has an automatic position in the grid axis.
         public double SPos;
         public double SOuter;
+        public double SRaw;
         public double SEnd;
         public bool LaneAuto;
 
@@ -150,6 +165,7 @@ public sealed partial class BlockLayoutEngine
         public GridAxis[] Axis = new GridAxis[8];
         public SizeItem[] Size = new SizeItem[16];
         public SizeItem[] Placeholder = new SizeItem[8]; // Grid 2 §9: the zero-size items standing in for an empty edge of a subgrid
+        public int[] PlaceholderCtx = new int[8];
         public int PlaceholderCount;
         public int[] SizeMap = new int[16];
         public int[] Stack = new int[16];
@@ -158,6 +174,9 @@ public sealed partial class BlockLayoutEngine
         public long[] OrderKeys = new long[16];
         public int[] Group = new int[16];
         public double[] GroupBase = new double[16];
+        public double[] GroupBaseLast = new double[16];
+        public double[] GroupRow = new double[16];
+        public int ColLeaves;
         public bool[] Used = new bool[16];
 
         public void Reset()
@@ -239,6 +258,8 @@ public sealed partial class BlockLayoutEngine
 
         GridLevel L = LevelAt(_gridDepth);
         _gridDepth++;
+        bool outerFit = _lanesFit;
+        _lanesFit = false;
         try
         {
             L.Reset();
@@ -257,6 +278,21 @@ public sealed partial class BlockLayoutEngine
             rc.CH = specH;
             rc.MinCH = _frames[ni].MinH;
             rc.MaxCH = _frames[ni].MaxH;
+            double ratioH = _frames[ni].RatioH;
+            if (double.IsNaN(specH) && !double.IsNaN(ratioH))
+            {
+                // CSS Sizing 4 §5.1: an auto height with a definite width follows the preferred aspect ratio, and the content size is
+                // its automatic minimum unless the box scrolls or has a min-height. The rows are sized inside that height, so the
+                // ratio height acts as a minimum (a clamp when the content may not push it).
+                bool contentMin = (_frames[ni].Flags & FrameFlags.ScrollContainer) == 0 && c.Values.MinHeight.Kind == LengthKind.Auto;
+                double clamped = Math.Max(rc.MinCH, Math.Min(rc.MaxCH, ratioH));
+                rc.MinCH = contentMin ? Math.Max(rc.MinCH, Math.Min(rc.MaxCH, ratioH)) : clamped;
+                if (!contentMin)
+                {
+                    rc.MaxCH = clamped;
+                }
+            }
+
             rc.Rtl = c.Values.Direction == DirectionKind.Rtl;
             rc.PadL = _frames[ni].ContentLeft;
             rc.PadT = _frames[ni].ContentTop;
@@ -288,6 +324,7 @@ public sealed partial class BlockLayoutEngine
         finally
         {
             _gridDepth--;
+            _lanesFit = outerFit;
         }
     }
 
@@ -549,8 +586,19 @@ public sealed partial class BlockLayoutEngine
                 size = max;
             }
 
+            if (a == 0 && double.IsNaN(size) && list.HasAutoRepeat)
+            {
+                // Grid 2 §7.2.3.2: with an indefinite inline size, a definite max-width gives the space to fill, else a definite
+                // min-width (also one carried over from min-height by a preferred aspect ratio) the least space to cover.
+                ColumnRepeatBounds(in _boxes.Make(cx.Box).Values, cx.Box, out min, out max);
+                if (!double.IsNaN(max))
+                {
+                    size = max;
+                }
+            }
+
             double gap = a == 0 ? cx.Eff0 : cx.Eff1;
-            ExpandExplicit(list, ax, size, gap, a == 1 ? min : double.NaN);
+            ExpandExplicit(list, ax, size, gap, min);
             ax.Explicit = Math.Max(ax.ExpCount, Math.Min(areaCount, GridTrackList.MaxTracks));
             for (int ar = 0; ar < areas.Names.Length; ar++)
             {
@@ -561,14 +609,30 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    private void ColumnRepeatBounds(in ComputedValues v, int boxIndex, out double min, out double max)
+    {
+        double ph = FixedPadding(boxIndex, in v);
+        double pv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+        min = v.MinWidth.Kind == LengthKind.Px ? Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MinWidth.Value - ph : v.MinWidth.Value) : double.NaN;
+        max = v.MaxWidth.Kind == LengthKind.Px ? Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value) : double.NaN;
+        if (v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto)
+        {
+            RatioTransfer(in v, double.NaN, 0, 0, ph, pv, out _, out double tMin, out _);
+            if (tMin > 0)
+            {
+                min = double.IsNaN(min) ? tMin : Math.Max(min, tMin);
+            }
+        }
+    }
+
     /// <summary>Expands <c>repeat()</c> of a track list into the explicit tracks and line names of an axis (Grid 2 §7.2.3).</summary>
-    private static void ExpandExplicit(GridTrackList list, GridAxis ax, double size, double gap, double minSize)
+    private void ExpandExplicit(GridTrackList list, GridAxis ax, double size, double gap, double minSize)
     {
         int h = list.Head.Length, kk = list.Auto.Length, t = list.Tail.Length;
         int reps = 0;
         if (kk > 0)
         {
-            reps = AutoRepetitions(list, size, gap, minSize);
+            reps = _forcedReps >= 0 ? _forcedReps : AutoRepetitions(list, size, gap, minSize);
             reps = Math.Min(reps, Math.Max(1, (GridTrackList.MaxTracks - h - t) / kk));
         }
 
@@ -642,6 +706,13 @@ public sealed partial class BlockLayoutEngine
         double autoSum = 0;
         for (int i = 0; i < kk; i++)
         {
+            if (list.Auto[i].Min.Kind != GridBreadthKind.Length && list.Auto[i].Max.Kind != GridBreadthKind.Length)
+            {
+                // Grid 3 §3.1.1: an intrinsic track has no size to count with; lanes containers find the count from hypothetical sizes
+                // before this runs, and everything else falls back to one repetition.
+                return 1;
+            }
+
             autoSum += Math.Max(1, RepeatTrackSize(in list.Auto[i], size));
         }
 
@@ -742,9 +813,12 @@ public sealed partial class BlockLayoutEngine
         _ = pOff;
         // The parent's names, in its own line numbers, restricted to the lines this subgrid covers.
         GridNameIndex src = ParentNames(L, parent, a);
-        int itemStartInParent = off;
+        // The parent's names are numbered in its own direction; a parent that is itself turned around against the grid that owns the
+        // tracks finds this subgrid at the mirrored offset.
+        bool parentMirrored = a == 0 && pc.Sub0 && pc.Rtl != L.Ctx[pc.Owner0].Rtl;
+        int itemStartInParent = parentMirrored ? pc.Span0 - off - span : off;
         _ = pax;
-        src.CopyRange(ax.Names, itemStartInParent, itemStartInParent + span);
+        src.CopyRange(ax.Names, itemStartInParent, itemStartInParent + span, a == 0 && pc.Rtl != L.Ctx[k].Rtl);
     }
 
     private static GridNameIndex ParentNames(GridLevel L, int parent, int a) => L.AxisOf(parent, a).Names;
@@ -779,7 +853,7 @@ public sealed partial class BlockLayoutEngine
             pl.ColEnd = iv.GridColumnEnd;
             pl.RowStart = iv.GridRowStart;
             pl.RowEnd = iv.GridRowEnd;
-            if (ib.Kind == BoxKind.Container && ib.Context == FormattingContext.Grid && SubgridDepth(L, k) < MaxSubgridDepth)
+            if (ib.Kind == BoxKind.Container && ib.Context == FormattingContext.Grid && SubgridDepth(L, k) < MaxSubgridDepth && !IndependentContext(in iv))
             {
                 // Grid 2 §9: a subgrid with an automatic span spans as many tracks as its line-name list names, at least one.
                 if (iv.GridTemplateColumns.IsSubgrid)
@@ -829,10 +903,21 @@ public sealed partial class BlockLayoutEngine
             it.Span0 = pl.Span0;
             it.Pos1 = pl.Pos1;
             it.Span1 = pl.Span1;
+            if (cx.Sub0 && cx.Rtl != L.Ctx[cx.Owner0].Rtl)
+            {
+                // Grid 2 §9: lines of a subgrid with the opposite direction run from the far edge of the span; positions are kept in
+                // the order of the tracks they share.
+                it.Pos0 = Math.Max(0, cx.Span0 - it.Pos0 - it.Span0);
+            }
+
             it.O0 = (cx.Sub0 ? cx.Off0 : 0) + it.Pos0;
             it.O1 = (cx.Sub1 ? cx.Off1 : 0) + it.Pos1;
         }
     }
+
+    // Grid 2 §9: a grid item that establishes an independent formatting context (layout or paint containment; size containment does not) cannot
+    // share its parent's tracks, so its `subgrid` computes to `none`.
+    private static bool IndependentContext(in ComputedValues v) => v.HasLayoutOrPaintContainment;
 
     private static void AutoSubgridSpan(ref GridLine start, ref GridLine end, GridTrackList list)
     {
@@ -873,12 +958,12 @@ public sealed partial class BlockLayoutEngine
         {
             int ii = first + i;
             Box ib = _boxes.Make(L.Item[ii].Box);
-            if (ib.Kind != BoxKind.Container || ib.Context != FormattingContext.Grid || SubgridDepth(L, k) >= MaxSubgridDepth)
+            ref readonly ComputedValues iv = ref ib.Values;
+            if (ib.Kind != BoxKind.Container || ib.Context != FormattingContext.Grid || SubgridDepth(L, k) >= MaxSubgridDepth || IndependentContext(in iv))
             {
                 continue;
             }
 
-            ref readonly ComputedValues iv = ref ib.Values;
             bool s0 = iv.GridTemplateColumns.IsSubgrid, s1 = iv.GridTemplateRows.IsSubgrid;
             if (pc.LaneAxis >= 0)
             {
@@ -938,8 +1023,10 @@ public sealed partial class BlockLayoutEngine
             cx.BpR = iv.BorderRightWidth + Pad(iv.PaddingRight, basis);
             cx.BpT = iv.BorderTopWidth + Pad(iv.PaddingTop, basis);
             cx.BpB = iv.BorderBottomWidth + Pad(iv.PaddingBottom, basis);
-            cx.S0 = cx.Rtl ? mr + cx.BpR : ml + cx.BpL;
-            cx.E0 = cx.Rtl ? ml + cx.BpL : mr + cx.BpR;
+            // Start and end here are in the order of the shared tracks, which is the direction of the grid that owns them.
+            bool ownerRtl = s0 ? L.Ctx[parent.Owner0].Rtl : cx.Rtl;
+            cx.S0 = ownerRtl ? mr + cx.BpR : ml + cx.BpL;
+            cx.E0 = ownerRtl ? ml + cx.BpL : mr + cx.BpR;
             cx.S1 = MarginPx(iv.MarginTop, basis) + cx.BpT;
             cx.E1 = MarginPx(iv.MarginBottom, basis) + cx.BpB;
             cx.PadL = iv.BorderLeftWidth + Pad(iv.PaddingLeft, basis);

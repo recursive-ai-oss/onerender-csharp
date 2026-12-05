@@ -18,6 +18,12 @@ public enum AppearanceKind : byte
 
     /// <summary><c>none</c>: the element is an ordinary box with its CSS border and background.</summary>
     None,
+
+    /// <summary>
+    /// <c>menulist-button</c>: native like <see cref="Auto"/>, except that a drop-down select keeps its computed background (the button face)
+    /// instead of the field colour (CSS UI 4 §6.1.2: "CSS properties such as color, background-color, and border should not be disregarded").
+    /// </summary>
+    MenulistButton,
 }
 
 public partial struct ComputedValues
@@ -29,6 +35,7 @@ public partial struct ComputedValues
         v.ControlState = Forms.ControlStates.None;
         v.ControlFraction = 0;
         v.NativeFrame = false;
+        v.AppearanceDisabled = false;
         v.ThumbFraction = 0;
         v.ResizeNone = false;
         v.InnerBaseline = double.NaN;
@@ -64,7 +71,7 @@ public partial struct ComputedValues
     }
 
     internal static bool InteractionEquals(in ComputedValues a, in ComputedValues b) =>
-        a.PointerEvents == b.PointerEvents && a.Control == b.Control && a.ControlState == b.ControlState && a.NativeFrame == b.NativeFrame && a.ControlFraction.Equals(b.ControlFraction) && a.ThumbFraction.Equals(b.ThumbFraction) && a.ResizeNone == b.ResizeNone && a.DisplayWasInlineLevel == b.DisplayWasInlineLevel
+        a.PointerEvents == b.PointerEvents && a.Control == b.Control && a.ControlState == b.ControlState && a.NativeFrame == b.NativeFrame && a.AppearanceDisabled == b.AppearanceDisabled && a.ControlFraction.Equals(b.ControlFraction) && a.ThumbFraction.Equals(b.ThumbFraction) && a.ResizeNone == b.ResizeNone && a.DisplayWasInlineLevel == b.DisplayWasInlineLevel
         && a.BaselineAtBorderEdge == b.BaselineAtBorderEdge && a.InnerBaseline.Equals(b.InnerBaseline) && a.ControlWidth.Equals(b.ControlWidth) && a.ContainIntrinsicWidth.Equals(b.ContainIntrinsicWidth) && a.ContainIntrinsicHeight.Equals(b.ContainIntrinsicHeight) && a.WidthIsIntrinsic == b.WidthIsIntrinsic && a.HeightIsIntrinsic == b.HeightIsIntrinsic && a.VerticalAlignBaselineMiddle == b.VerticalAlignBaselineMiddle && a.ContentCenteredByPadding == b.ContentCenteredByPadding && a.LegendGap.Equals(b.LegendGap) && a.ControlInnerPadding.Equals(b.ControlInnerPadding) && a.Appearance == b.Appearance && a.AccentColorAuto == b.AccentColorAuto && a.AccentColor.Equals(b.AccentColor) && a.CaretColorAuto == b.CaretColorAuto && a.CaretColor.Equals(b.CaretColor) && a.ColorScheme == b.ColorScheme && a.DarkScheme == b.DarkScheme && a.HostScope == b.HostScope && a.HasHostScope == b.HasHostScope
         && a.Cursor == b.Cursor && a.CursorUrl == b.CursorUrl && a.CursorHasHotspot == b.CursorHasHotspot && a.CursorHotspotX.Equals(b.CursorHotspotX) && a.CursorHotspotY.Equals(b.CursorHotspotY)
         && a.ScrollbarWidth == b.ScrollbarWidth && a.ScrollbarColorAuto == b.ScrollbarColorAuto && a.ScrollbarThumbColor.Equals(b.ScrollbarThumbColor) && a.ScrollbarTrackColor.Equals(b.ScrollbarTrackColor) && a.ScrollbarGutter == b.ScrollbarGutter
@@ -78,6 +85,7 @@ public partial struct ComputedValues
         h.Add(v.ControlState);
         h.Add(v.ControlFraction);
         h.Add(v.NativeFrame);
+        h.Add(v.AppearanceDisabled);
         h.Add(v.ThumbFraction);
         h.Add(v.ResizeNone);
         h.Add(v.DisplayWasInlineLevel);

@@ -63,6 +63,7 @@ public partial struct ComputedValues
         a.Perspective.Equals(b.Perspective) &&
         a.PerspectiveOrigin.Equals(b.PerspectiveOrigin) &&
         a.TransformStyle == b.TransformStyle &&
+        Equals(a.AnchorData, b.AnchorData) &&
         a.BackfaceHidden == b.BackfaceHidden &&
         a.Filter.Equals(b.Filter) &&
         a.BackdropFilter.Equals(b.BackdropFilter) &&
@@ -88,6 +89,7 @@ public partial struct ComputedValues
         h.Add(v.OffsetPath);
         h.Add(v.OffsetDistance);
         h.Add(v.Perspective);
+        h.Add(v.AnchorData);
         h.Add(v.Filter);
         h.Add(v.BackdropFilter);
         h.Add(v.ClipPath);

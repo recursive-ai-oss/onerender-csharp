@@ -58,6 +58,7 @@ public sealed partial class InteractivePage
         _queries = new LayoutQueries(page, _hits, this);
         InitEvents();
         NoteFontFaces();
+        ResnapAll(0); // CSS Scroll Snap 1 §4.1.2: the first layout snaps
     }
 
     /// <summary>Parses, styles and lays out <paramref name="html"/> and makes it interactive.</summary>
@@ -188,10 +189,60 @@ public sealed partial class InteractivePage
     /// <param name="x">Viewport x in CSS px.</param>
     /// <param name="y">Viewport y in CSS px.</param>
     /// <returns>The element, or the null node when the point is outside the viewport.</returns>
-    public Node ElementFromPoint(double x, double y)
+    public Node ElementFromPoint(double x, double y) => ElementFromPoint(x, y, default);
+
+    /// <summary>
+    /// <c>shadowRoot.elementFromPoint</c> and <c>document.elementFromPoint</c> (CSSOM View 1 section 6.1): the topmost element at a viewport
+    /// point, retargeted against the root the query is made on, so content of a shadow tree that contains <paramref name="root"/> is
+    /// reported as it is and content of any other shadow tree as its host in the document or in the nearest enclosing tree that sees it.
+    /// </summary>
+    /// <param name="x">Viewport x in CSS px.</param>
+    /// <param name="y">Viewport y in CSS px.</param>
+    /// <param name="root">The shadow root the query is made on; the null node means the document.</param>
+    /// <returns>The element, or the null node when the point is outside the viewport.</returns>
+    public Node ElementFromPoint(double x, double y, Node root)
     {
         FlushPending();
-        return _hits.HitTest(x, y, out HitResult r) ? r.Node : default;
+        return _hits.HitTest(x, y, out HitResult r) ? Retarget(r.Node, root) : default;
+    }
+
+    // DOM 4.2.2 "retarget": while A's root is a shadow root that is not a shadow-including inclusive ancestor of B, A becomes that root's host.
+    // B is the shadow root the query was made on, or the document when none was given.
+    internal static Node Retarget(Node a, Node b)
+    {
+        while (!a.IsNull)
+        {
+            Node root = a;
+            while (!root.Parent.IsNull)
+            {
+                root = root.Parent;
+            }
+
+            if (!root.IsShadowRoot || root.Host.IsNull || ContainsShadowIncluding(root, b))
+            {
+                break;
+            }
+
+            a = root.Host;
+        }
+
+        return a;
+    }
+
+    // Whether <paramref name="ancestor"/> is a shadow-including inclusive ancestor of <paramref name="node"/>: its parent chain, jumping from a shadow root to its host.
+    private static bool ContainsShadowIncluding(Node ancestor, Node node)
+    {
+        for (int guard = 0; !node.IsNull && guard < 4096; guard++)
+        {
+            if (node.Equals(ancestor))
+            {
+                return true;
+            }
+
+            node = !node.Parent.IsNull ? node.Parent : node.IsShadowRoot ? node.Host : default;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -202,7 +253,7 @@ public sealed partial class InteractivePage
     /// <param name="y">Viewport y in CSS px.</param>
     /// <param name="page">Receives the nested page the element belongs to.</param>
     /// <param name="element">Receives the element in <paramref name="page"/>'s document; the document element when the point is on the page's canvas.</param>
-    /// <returns>False when the point is outside every nested document (<see cref="ElementFromPoint"/> answers it).</returns>
+    /// <returns>False when the point is outside every nested document (<see cref="ElementFromPoint(double, double)"/> answers it).</returns>
     public bool TryElementFromPointInFrame(double x, double y, out HtmlPage? page, out Node element)
     {
         FlushPending();
@@ -248,7 +299,7 @@ public sealed partial class InteractivePage
 
     /// <summary>
     /// All elements at a viewport point, topmost first (<c>document.elementsFromPoint</c>, CSSOM View §5): the deepest element of each hit box in
-    /// paint order, honouring <c>visibility</c>, <c>pointer-events</c>, clips and transforms like <see cref="ElementFromPoint"/>. Elements inside
+    /// paint order, honouring <c>visibility</c>, <c>pointer-events</c>, clips and transforms like <see cref="ElementFromPoint(double, double)"/>. Elements inside
     /// shadow trees are reported as they are: the caller retargets for the tree it reads from.
     /// </summary>
     /// <param name="x">Viewport x in CSS px.</param>
@@ -271,7 +322,7 @@ public sealed partial class InteractivePage
 
     /// <summary>
     /// The text position under a viewport point (<c>document.caretPositionFromPoint</c>, CSSOM View §5): the text node and the UTF-16 offset where
-    /// a caret placed at the point would sit, from the same hit test as <see cref="ElementFromPoint"/>.
+    /// a caret placed at the point would sit, from the same hit test as <see cref="ElementFromPoint(double, double)"/>.
     /// </summary>
     /// <param name="x">Viewport x in CSS px.</param>
     /// <param name="y">Viewport y in CSS px.</param>
@@ -283,7 +334,7 @@ public sealed partial class InteractivePage
         FlushPending();
         node = default;
         offset = 0;
-        if (!_hits.HitTest(x, y, out HitResult r) || !r.IsText || r.TextNode.IsNull)
+        if (!_hits.CaretHit(x, y, out HitResult r) || !r.IsText || r.TextNode.IsNull)
         {
             return false;
         }
@@ -351,6 +402,28 @@ public sealed partial class InteractivePage
     // Starts the cascade that moves in place; `_view` must be current.
     private LiveDocumentStyles EnsureLive() => _live ??= LiveDocumentStyles.Create(_view);
 
+    private void MirrorFocusState(Node n, bool focused, bool visible)
+    {
+        if (n.IsNull)
+        {
+            return;
+        }
+
+        StyledNode styled = _page.Styled.FindBySource(n.Index);
+        if (styled.IsNull)
+        {
+            return;
+        }
+
+        ElementStates states = _page.Styled.GetStates(styled) & ~(ElementStates.Focus | ElementStates.FocusVisible);
+        if (focused)
+        {
+            states |= ElementStates.Focus | (visible ? ElementStates.FocusVisible : ElementStates.None);
+        }
+
+        _page.Styled.SetStates(styled, states);
+    }
+
     private static ElementStates StatesOf(Node e, Node hover, Node active, Node focus, bool focusVisible)
     {
         ElementStates s = ElementStates.None;
@@ -398,6 +471,16 @@ public sealed partial class InteractivePage
     // Brings the document up to date with the hover, active and focus the inputs left behind. Returns what changed on the page.
     private InputOutcome FlushStates(CancellationToken ct = default)
     {
+        // What an earlier flush inside a boundary run reported goes to whoever flushes next.
+        InputOutcome carried = _carriedStates;
+        _carriedStates = InputOutcome.None;
+        return carried | FlushStatesCore(ct);
+    }
+
+    private InputOutcome _carriedStates;
+
+    private InputOutcome FlushStatesCore(CancellationToken ct)
+    {
         if (!_statesDirty)
         {
             return InputOutcome.None;
@@ -440,6 +523,9 @@ public sealed partial class InteractivePage
         if (!_appliedFocus.Equals(_focused) || _appliedFocusVisible != _focusVisible)
         {
             change = change.WithFocus(InSnapshot(_focused), source);
+            // The styled tree records which element has focus and whether it shows the ring, so a reader of the tree's states sees them.
+            MirrorFocusState(_appliedFocus, false, false);
+            MirrorFocusState(_focused, true, _focusVisible);
         }
 
         _appliedHover = _hovered;

@@ -44,6 +44,11 @@ internal sealed partial class StyleComputer
 
     private bool Apply(PropertyId id, ComponentValueList v)
     {
+        if (TryApplyAnchorLength(id, v, out bool anchorValid))
+        {
+            return anchorValid;
+        }
+
         switch (id)
         {
             case PropertyId.FontSize: return ParseFontSize(v);
@@ -226,6 +231,20 @@ internal sealed partial class StyleComputer
 
             case PropertyId.TextAlign:
             {
+                // The -webkit- spellings align the line contents like their plain keywords; the written keyword is kept for the computed value.
+                if (IsWord(v, "-webkit-center") || IsWord(v, "-webkit-left") || IsWord(v, "-webkit-right"))
+                {
+                    _r.TextAlign = IsWord(v, "-webkit-center") ? TextAlignKind.Center : IsWord(v, "-webkit-left") ? TextAlignKind.Left : TextAlignKind.Right;
+                    return true;
+                }
+
+                // HTML 15.3.8 (th): the user agent keyword -internal-center centres unless the parent already set an alignment, which it keeps.
+                if (IsWord(v, "-internal-center"))
+                {
+                    _r.TextAlign = _hasParent && _parent.TextAlign != TextAlignKind.Start ? _parent.TextAlign : TextAlignKind.Center;
+                    return true;
+                }
+
                 if (!Word(v, TextAlignWords, out int k))
                 {
                     return false;
@@ -1029,6 +1048,24 @@ internal sealed partial class StyleComputer
         return true;
     }
 
+    // A <number> that may be a calc() of numbers (CSS Values 4 §10): flex factors, orphans, widows and column-count take one.
+    private bool ListNumber(ComponentValueList v, out double value)
+    {
+        value = 0;
+        if (SinglePart(v, out ComponentValue p) && PartNumber(p, out value))
+        {
+            return true;
+        }
+
+        if (!CssQuantity.TryParse(v, QuantityKinds.Number, out CssQuantity q))
+        {
+            return false;
+        }
+
+        value = q.Calc is not null ? q.Calc.Resolve(in _ctx, 0) : q.Value;
+        return value >= 0 && double.IsFinite(value);
+    }
+
     private static bool PartNumber(ComponentValue part, out double value)
     {
         value = 0;
@@ -1101,7 +1138,9 @@ internal sealed partial class StyleComputer
         }
         else
         {
+            _legacyFunction = SinglePart(v, out ComponentValue only) && IsLegacyFunction(only);
             value = ToColorValue(in c);
+            _legacyFunction = false;
         }
 
         switch (id)
@@ -1219,6 +1258,7 @@ internal sealed partial class StyleComputer
     private bool ParseContent(ComponentValueList v)
     {
         _r.ContentImage = ImageSpec.None;
+        _r.ContentAlt = string.Empty;
         if (IsWord(v, "normal"))
         {
             _r.Content = ContentKind.Normal;
@@ -1267,6 +1307,28 @@ internal sealed partial class StyleComputer
         {
             _r.Content = ContentKind.Text;
             _r.ContentText = text;
+            for (int i = 0; i < n; i++)
+            {
+                if (IsSlash(_parts[i]))
+                {
+                    var alt = new System.Text.StringBuilder();
+                    for (int k = i + 1; k < n; k++)
+                    {
+                        alt.Append(alt.Length > 0 ? " " : string.Empty);
+                        if (_parts[k].Kind == ComponentValueKind.Token && _parts[k].Token.Kind == CssTokenKind.QuotedString)
+                        {
+                            alt.Append('"').Append(_parts[k].Token.Value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)).Append('"');
+                        }
+                        else
+                        {
+                            alt.Append(_parts[k].Raw);
+                        }
+                    }
+
+                    _r.ContentAlt = alt.ToString();
+                    break;
+                }
+            }
         }
         else
         {
@@ -1391,8 +1453,15 @@ internal sealed partial class StyleComputer
 
         if (p.Kind == ComponentValueKind.Function)
         {
-            // symbols() and friends: kept as written until the marker support understands them.
-            _r.ListStyleType = p.Raw.ToString();
+            // CSS Counter Styles 3 section 8: symbols() is the one function a counter style may be written as; the marker
+            // code reads it from the text, and an invalid one makes the declaration invalid.
+            string raw = p.Raw.ToString();
+            if (!OneRender.Tree.CounterStyles.TryParseSymbols(raw, out _))
+            {
+                return false;
+            }
+
+            _r.ListStyleType = raw;
             _r.ListStyleTypeIsString = false;
             return true;
         }

@@ -42,7 +42,9 @@ public sealed partial class BlockLayoutEngine
         || (v.HasLayoutOrPaintContainment && c.Kind == BoxKind.Container && c.Index != _vpSource)
         || (v.IsScrollContainer && c.Index != _vpSource)
         // CSS Box Alignment 3 §7.1: a block container whose align-content is not normal is an independent formatting context.
-        || (v.AlignContent != AlignKind.Normal && c.Kind == BoxKind.Container);
+        || (v.AlignContent != AlignKind.Normal && c.Kind == BoxKind.Container)
+        // CSS Rhythm 1 section 2.1: a block-level box with a block-step-size other than none is an independent formatting context.
+        || (v.Ext.BlockStepSize > 0 && v.Display.IsBlockLevel && c.Kind == BoxKind.Container);
 
     private Fragment FragmentAt(in Frame f) => f.Frag < 0 ? _rootParent : new Fragment(_out, f.Frag);
 
@@ -152,7 +154,8 @@ public sealed partial class BlockLayoutEngine
             // ("collapsing through"), so they join the margin run and the box sits where a zero-height box with a bottom border would.
             // Not when the box has a `clear` that names floats of its formatting context: see the empty-clearing-box rule after Attach below.
             bool eligible = (double.IsNaN(t.SpecH) || (t.SpecH == 0 && (fl & FrameFlags.AnyChild) == 0))
-                && (fl & (FrameFlags.Cleared | FrameFlags.ClearsFloats)) == 0 && t.BottomEdge == 0 && t.MinH == 0 && double.IsNaN(t.RatioH);
+                && (fl & (FrameFlags.Cleared | FrameFlags.ClearsFloats)) == 0 && t.BottomEdge == 0 && t.MinH == 0 && double.IsNaN(t.RatioH)
+                && !(_boxes.Make(t.Box).Values.Ext.BlockStepSize > 0 && _boxes.Make(t.Box).Values.Display.IsBlockLevel);
             if (eligible)
             {
                 ref Frame pp = ref _frames[pi];
@@ -194,9 +197,11 @@ public sealed partial class BlockLayoutEngine
         else if (!double.IsNaN(t.SpecH))
         {
             contentH = t.SpecH;
-            if (t.Box >= 0 && _boxes.Make(t.Box).Context == FormattingContext.TableCell)
+            if (!t.PercentChild && t.Box >= 0 && _boxes.Make(t.Box).Context == FormattingContext.TableCell)
             {
                 // CSS2 section 17.5.3: the height of a cell is the least its content needs; a specified height can only make it taller.
+                // CSS Tables 3 (cyclic percentages): a percentage height resolved against the cell's own height is not content
+                // that can grow the cell, so such a cell keeps its specified height.
                 contentH = Math.Max(contentH, cursor + _pos + _neg);
             }
 
@@ -264,6 +269,11 @@ public sealed partial class BlockLayoutEngine
         ShiftForBlockAlignContent(ref t, contentH, alignExtent, fl);
 
         double bh = t.ContentTop + contentH + t.BottomEdge;
+        if ((fl & FrameFlags.Float) == 0 && _boxes.Make(t.Box).Values.Ext.BlockStepSize > 0)
+        {
+            ApplyBlockStep(ref t, pi, ref bh);
+        }
+
         if ((fl & FrameFlags.Bfc) != 0)
         {
             // Float border boxes are scrollable overflow of the box that contains them; they are tracked per formatting context.
@@ -319,7 +329,9 @@ public sealed partial class BlockLayoutEngine
 
             if (ovR > t.W - border.Right - padding.Right - t.GutR && (fl & FrameFlags.EndPaddingInOverflow) == 0)
             {
-                ovR += padding.Right;
+                // The end padding follows the in-flow content's margin edge; overflow beyond that edge (a negative margin pulling a box out
+                // past it) keeps its own extent without the padding.
+                ovR = double.IsNegativeInfinity(t.InflowEndX) || ovR <= t.InflowEndX ? ovR + padding.Right : Math.Max(ovR, t.InflowEndX + padding.Right);
             }
 
             ovR = Math.Max(t.W - border.Right - t.GutR, ovR);
@@ -327,6 +339,20 @@ public sealed partial class BlockLayoutEngine
             ovB = Math.Max(t.OvB, Math.Max(inflowEnd, floatEnd) + padding.Bottom);
 
             ovB = Math.Max(bh - border.Bottom - t.GutB, ovB);
+            Box sb = _boxes.Make(t.Box);
+            if (sb.Context == FormattingContext.Flex && sb.Values.WritingMode == WritingModeKind.HorizontalTb)
+            {
+                // Overflow 3 §2.2 with Flexbox 1 §5.1: in a reversed flex container the start edge is the end of the main axis, so items that
+                // overflow past the content box's start edge get that side's padding added too, as items overflowing the end edge do elsewhere.
+                if (sb.Values.FlexDirection == FlexDirectionKind.ColumnReverse && t.InflowStartY < t.ContentTop)
+                {
+                    t.OvT = Math.Min(t.OvT, t.InflowStartY - padding.Top);
+                }
+                else if (sb.Values.FlexDirection == FlexDirectionKind.RowReverse && sb.Values.Direction == DirectionKind.Ltr && t.InflowStartX < t.ContentLeft)
+                {
+                    t.OvL = Math.Min(t.OvL, t.InflowStartX - padding.Left);
+                }
+            }
         }
         else
         {
@@ -383,6 +409,11 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        if (pi >= 0)
+        {
+            _frames[pi].InflowEndX = Math.Max(_frames[pi].InflowEndX, x + rdx + wd + (tv.MarginRight.Kind == LengthKind.Px ? tv.MarginRight.Value : 0));
+        }
+
         Attach(pi, x, y2, wd, bh, mb, baseline, ovL, ovT, ovR, ovB, clipX, clipY, rdx, rdy);
         if (tv.LegendGap > 0)
         {
@@ -404,6 +435,82 @@ public sealed partial class BlockLayoutEngine
         }
 
         _sp--;
+    }
+
+    /// <summary>
+    /// The space block-step-size adds to a box whose border box is <paramref name="bh"/> tall between the margins <paramref name="mt"/> and
+    /// <paramref name="mb"/> (negative when rounding down), and how much of it goes before the box (block-step-align: auto is center, start puts
+    /// the extra on the end side and end on the start side).
+    /// </summary>
+    private static bool BlockStepExtra(in ComputedValues v, double bh, double mt, double mb, out double extra, out double before)
+    {
+        double step = v.Ext.BlockStepSize;
+        double outer = mt + bh + mb;
+        double down = Math.Floor(outer / step + 1e-6) * step;
+        bool exact = Math.Abs(outer - down) < 1e-6 * Math.Max(1, step);
+        double target;
+        switch (v.Ext.BlockStepRound)
+        {
+            case 1:
+                target = down;
+                break;
+            case 2:
+                // The nearer multiple; a tie goes up.
+                target = exact ? down : (outer - down < down + step - outer ? down : down + step);
+                break;
+            default:
+                // An outer size of zero is rounded up to one step; any other size to the next multiple.
+                target = exact ? (Math.Abs(outer) < 1e-6 ? step : down) : down + step;
+                break;
+        }
+
+        extra = target - outer;
+        before = v.Ext.BlockStepAlign switch { 2 => 0, 3 => extra, _ => extra / 2 };
+        return extra != 0;
+    }
+
+    /// <summary>
+    /// CSS Rhythm 1 section 2: rounds the outer height of a block-level box (its own margins and border box; margins that collapse count
+    /// only as the box's own) to a multiple of <c>block-step-size</c> by inserting the difference as margin, padding or content height,
+    /// split by <c>block-step-align</c>. A box that is not in a block flow (a flex or grid item, a positioned box) is left alone.
+    /// </summary>
+    private void ApplyBlockStep(ref Frame t, int pi, ref double bh)
+    {
+        ref readonly ComputedValues v = ref _boxes.Make(t.Box).Values;
+        if (!v.Display.IsBlockLevel || v.Position is PositionKind.Absolute or PositionKind.Fixed || pi < 0 || (_frames[pi].Flags & FrameFlags.Flex) != 0
+            || (_frames[pi].Box >= 0 && _boxes.Make(_frames[pi].Box).Context == FormattingContext.Grid))
+        {
+            return;
+        }
+
+        bool margin = v.Ext.BlockStepInsert == 0;
+        if (!BlockStepExtra(in v, bh, margin ? t.MarginTop : 0, margin ? t.MarginBottom : 0, out double extra, out double before))
+        {
+            return;
+        }
+
+        if (margin)
+        {
+            t.Y += before;
+            t.MarginBottom += extra - before;
+            return;
+        }
+
+        // padding-box and content-box: the extra is inside the border, so the box itself grows (or shrinks, to no less than its border and padding).
+        double minimum = t.ContentTop + t.BottomEdge;
+        extra = Math.Max(extra, minimum - bh);
+        before = Math.Min(before, extra);
+        bh += extra;
+        if (before != 0)
+        {
+            for (int c = t.MemoHit ? -1 : _out.FirstChildOf(t.Frag); c >= 0; c = _out.NextSiblingOf(c))
+            {
+                Rect cb = _out.BorderBoxOf(c);
+                _out.SetBorderBox(new Fragment(_out, c), new Rect(cb.X, cb.Y + before, cb.Width, cb.Height));
+            }
+
+            t.OvB += before;
+        }
     }
 
     /// <summary>
@@ -442,11 +549,9 @@ public sealed partial class BlockLayoutEngine
                 val = definite ? hl.Resolve(basis) : double.NaN;
                 break;
             case LengthKind.Stretch:
-                val = definite ? basis - mt - mb : double.NaN;
-                if (!double.IsNaN(val) && !borderBox)
-                {
-                    val -= pv;
-                }
+                // CSS Sizing 4 section 4.2: the margin box fills the containing block, so the content box is what is left after margins, borders and
+                // padding whatever box-sizing says (the result here is a content height).
+                val = definite ? basis - mt - mb - pv : double.NaN;
 
                 break;
         }
@@ -465,7 +570,7 @@ public sealed partial class BlockLayoutEngine
         Length mnl = v.MinHeight;
         if (mnl.Kind == LengthKind.Stretch)
         {
-            minH = definite ? Math.Max(0, basis - mt - mb - (borderBox ? 0 : pv)) : 0;
+            minH = definite ? Math.Max(0, basis - mt - mb - pv) : 0;
         }
         else if (mnl.Kind is LengthKind.Px || (mnl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
         {
@@ -476,7 +581,7 @@ public sealed partial class BlockLayoutEngine
         Length mxl = v.MaxHeight;
         if (mxl.Kind == LengthKind.Stretch)
         {
-            maxH = definite ? Math.Max(0, basis - mt - mb - (borderBox ? 0 : pv)) : double.PositiveInfinity;
+            maxH = definite ? Math.Max(0, basis - mt - mb - pv) : double.PositiveInfinity;
         }
         else if (mxl.Kind is LengthKind.Px || (mxl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
         {
@@ -784,8 +889,9 @@ public sealed partial class BlockLayoutEngine
         }
         else if (percentWidth && !double.IsNaN(available) && available > 0)
         {
+            // CSS2 §10.3.2: a ratio and no size takes the width of a block-level non-replaced box, and the height follows from the ratio.
             w = available;
-            h = turned ? 300 : 150;
+            h = ratio > 0 ? w / ratio : (turned ? 300 : 150);
         }
         else if (!double.IsNaN(nw))
         {
@@ -810,6 +916,15 @@ public sealed partial class BlockLayoutEngine
 
         // CSS2 §10.4: the nine cases of the constraint table. The table works with the proportion w/h. A box with no width to take
         // a share of (a ratio and an indefinite available width gives w = h = 0) would make that 0/0, so the ratio stands in for it.
+        if (!(ratio > 0))
+        {
+            // CSS2 §10.4: the table keeps the proportion of a box that has an intrinsic ratio; a default size or a size contained away is not
+            // one, so each dimension is clamped on its own.
+            width = Math.Max(minW, Math.Min(maxW, w));
+            height = Math.Max(minH, Math.Min(maxH, h));
+            return;
+        }
+
         double wh = h > 0 && w > 0 ? w / h : (ratio > 0 ? ratio : 1);
         if (w > maxW && h > maxH)
         {

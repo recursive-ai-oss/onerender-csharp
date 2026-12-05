@@ -31,6 +31,22 @@ internal sealed partial class StyleComputer
             case PropertyId.OffsetAnchor:
             case PropertyId.OffsetRotate:
                 return ApplyOffset(id, v);
+            case PropertyId.ColumnHeight:
+            case PropertyId.ColumnWrap:
+                return ApplyFragmentation(id, v);
+            case PropertyId.TouchAction:
+                return ParseTouchAction(v);
+            case PropertyId.OverflowAnchor: // appended after the gap and text-extension properties, so it must be matched before their range
+            {
+                if (!Word(v, OverflowAnchorWords, out int oa))
+                {
+                    return false;
+                }
+
+                _r.OverflowAnchor = (OverflowAnchorKind)oa;
+                return true;
+            }
+
             case >= PropertyId.FlowTolerance:
                 return ApplyGaps(id, v);
             case PropertyId.PointerEvents:
@@ -53,12 +69,12 @@ internal sealed partial class StyleComputer
                     return true;
                 }
 
-                if (!Word(v, AppearanceWords, out _))
+                if (!Word(v, AppearanceWords, out int kw))
                 {
                     return false;
                 }
 
-                _r.Appearance = AppearanceKind.Auto;
+                _r.Appearance = AppearanceWords[kw] == "menulist-button" ? AppearanceKind.MenulistButton : AppearanceKind.Auto;
                 return true;
             }
 
@@ -314,12 +330,81 @@ internal sealed partial class StyleComputer
 
     private static readonly string[] ContentVisibilityWords = ["visible", "auto", "hidden"];
 
+    private static readonly string[] OverflowAnchorWords = ["auto", "none"];
     private static readonly string[] ScrollBehaviorWords = ["auto", "smooth"];
     private static readonly string[] ScrollSnapStopWords = ["normal", "always"];
-    private static readonly string[] ScrollSnapAxisWords = ["none", "x", "y", "block", "inline", "both"];
+    private static readonly string[] ScrollSnapAxisWords = ["none", "x", "y", "block", "inline", "both", "pair"];
     private static readonly string[] ScrollSnapAlignWords = ["none", "start", "end", "center"];
 
     // CSS Scroll Snap 1 §4.1: none | [ x | y | block | inline | both ] [ mandatory | proximity ]?
+    // Pointer Events 3 / CSS Pan and Zoom: auto | none | manipulation | [ pan-x | pan-left | pan-right ] || [ pan-y | pan-up | pan-down ] || pinch-zoom.
+    private bool ParseTouchAction(ComponentValueList v)
+    {
+        if (Word(v, ["auto", "none", "manipulation"], out int single))
+        {
+            _r.TouchAction = single switch { 0 => TouchActionKinds.Auto, 1 => TouchActionKinds.None, _ => TouchActionKinds.Manipulation };
+            return true;
+        }
+
+        TouchActionKinds x = TouchActionKinds.None, y = TouchActionKinds.None, pinch = TouchActionKinds.None;
+        int parts = 0;
+        foreach (ComponentValue cv in v)
+        {
+            if (cv.IsWhitespace)
+            {
+                continue;
+            }
+
+            if (++parts > 3 || !IsIdent(cv))
+            {
+                return false;
+            }
+
+            ReadOnlySpan<char> w = cv.Raw;
+            if (w.Equals("pan-x", StringComparison.OrdinalIgnoreCase) || w.Equals("pan-left", StringComparison.OrdinalIgnoreCase) || w.Equals("pan-right", StringComparison.OrdinalIgnoreCase))
+            {
+                if (x != TouchActionKinds.None)
+                {
+                    return false;
+                }
+
+                x = w.Equals("pan-left", StringComparison.OrdinalIgnoreCase) ? TouchActionKinds.PanLeft
+                    : w.Equals("pan-right", StringComparison.OrdinalIgnoreCase) ? TouchActionKinds.PanRight : TouchActionKinds.PanLeft | TouchActionKinds.PanRight;
+            }
+            else if (w.Equals("pan-y", StringComparison.OrdinalIgnoreCase) || w.Equals("pan-up", StringComparison.OrdinalIgnoreCase) || w.Equals("pan-down", StringComparison.OrdinalIgnoreCase))
+            {
+                if (y != TouchActionKinds.None)
+                {
+                    return false;
+                }
+
+                y = w.Equals("pan-up", StringComparison.OrdinalIgnoreCase) ? TouchActionKinds.PanUp
+                    : w.Equals("pan-down", StringComparison.OrdinalIgnoreCase) ? TouchActionKinds.PanDown : TouchActionKinds.PanUp | TouchActionKinds.PanDown;
+            }
+            else if (w.Equals("pinch-zoom", StringComparison.OrdinalIgnoreCase))
+            {
+                if (pinch != TouchActionKinds.None)
+                {
+                    return false;
+                }
+
+                pinch = TouchActionKinds.PinchZoom;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        if (parts == 0)
+        {
+            return false;
+        }
+
+        _r.TouchAction = x | y | pinch;
+        return true;
+    }
+
     private bool ParseScrollSnapType(ComponentValueList v)
     {
         if (IsWord(v, "none"))
@@ -708,6 +793,8 @@ internal sealed partial class StyleComputer
             case PropertyId.ScrollbarGutter: d.ScrollbarGutter = s.ScrollbarGutter; break;
             case PropertyId.ContentVisibility: d.ContentVisibility = s.ContentVisibility; break;
             case PropertyId.ScrollBehavior: d.ScrollBehavior = s.ScrollBehavior; break;
+            case PropertyId.TouchAction: d.TouchAction = s.TouchAction; break;
+            case PropertyId.OverflowAnchor: d.OverflowAnchor = s.OverflowAnchor; break;
             case PropertyId.ScrollSnapType: d.ScrollSnapType = s.ScrollSnapType; d.ScrollSnapStrictness = s.ScrollSnapStrictness; break;
             case PropertyId.ScrollSnapAlign: d.ScrollSnapAlignBlock = s.ScrollSnapAlignBlock; d.ScrollSnapAlignInline = s.ScrollSnapAlignInline; break;
             case PropertyId.ScrollSnapStop: d.ScrollSnapStop = s.ScrollSnapStop; break;

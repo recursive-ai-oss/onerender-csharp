@@ -215,6 +215,79 @@ public sealed partial class HtmlFrontEnd
         return true;
     }
 
+    private static bool IsFileInput(Node element) =>
+        IsHtmlTag(element, "input") && FocusRules.TryGetAttribute(element, "type", out ReadOnlySpan<char> t) && t.Equals("file", StringComparison.OrdinalIgnoreCase);
+
+    // HTML §15.5.5 (input type=file): an inline-block that clips its content, as wide as its file-selector button and its "No file chosen" label
+    // are together. Chrome 156 gives it a content width of 18.96 em (253 px at 13.333 px; 379 at 20 px; 190 at 10 px; the padding and border
+    // add to it), whatever the label's own width.
+    private StyleId AdjustFileInput(StyleId style)
+    {
+        StyleTable table = _tree.Styles;
+        ComputedValues v = table[style];
+        if (v.Display.IsNone)
+        {
+            return style;
+        }
+
+        // A stand-in for auto: an absolutely positioned input with both insets still stretches (CSS Position 3 §5.3, semi-replaced elements).
+        SetContentWidth(ref v, Math.Round(v.FontSize * 18.96, MidpointRounding.AwayFromZero), borderBox: false);
+
+        if (v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible)
+        {
+            v.OverflowX = v.OverflowY = OverflowKind.Clip;
+        }
+
+        return table.Derive(style, in v);
+    }
+
+    // The file-selector button and the file label inside an input type=file. The button is an anonymous inline-block with the look of a push
+    // button (padding 1px 6px, a 2px outset border drawn natively, 4px of margin after it); the label follows it as plain text. Probes on
+    // Chrome 156 (docs/forms.md, "File inputs").
+    private void AddFileInputParts(Node element, int idx)
+    {
+        StyleTable table = _tree.Styles;
+        StyleId owner = _tree.StyleOf(idx);
+        bool disabled = element.Matches(DisabledSelector);
+        StyleId anon = table.GetAnonymous(owner, new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot));
+        ComputedValues v = table[anon];
+        bool dark = v.DarkScheme;
+        v.BoxSizing = BoxSizingKind.BorderBox;
+        v.PaddingTop = v.PaddingBottom = Length.FromPx(1);
+        v.PaddingLeft = v.PaddingRight = Length.FromPx(6);
+        v.MarginRight = Length.FromPx(4);
+        v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 2;
+        v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.Outset;
+        var line = dark ? new ColorValue(107 / 255f, 107 / 255f, 107 / 255f, 1) : new ColorValue(118 / 255f, 118 / 255f, 118 / 255f, 1);
+        v.BorderTopColor = v.BorderRightColor = v.BorderBottomColor = v.BorderLeftColor = line;
+        v.BackgroundColor = dark ? new ColorValue(107 / 255f, 107 / 255f, 107 / 255f, 1) : new ColorValue(239 / 255f, 239 / 255f, 239 / 255f, 1);
+        v.TextAlign = TextAlignKind.Center;
+        v.Color = dark ? new ColorValue(1, 1, 1, 1) : new ColorValue(0, 0, 0, 1);
+        if (disabled)
+        {
+            v.Color = dark ? new ColorValue(1, 1, 1, 0.3f) : new ColorValue(16 / 255f, 16 / 255f, 16 / 255f, 0.3f);
+        }
+
+        v.Control = ControlKind.ButtonInput;
+        v.ControlState = disabled ? ControlStates.Disabled : ControlStates.None;
+        v.NativeFrame = true;
+        int button = _tree.NewNode(StyledNodeKind.Element, idx, table.Derive(anon, in v), -1);
+        if (button >= 0)
+        {
+            int t = _tree.NewNode(StyledNodeKind.Text, button, table.GetAnonymous(_tree.StyleOf(button), DisplayType.Inline), -1);
+            if (t >= 0)
+            {
+                _tree.SetText(t, element.HasAttribute("multiple") ? "Choose Files" : "Choose File");
+            }
+        }
+
+        int label = _tree.NewNode(StyledNodeKind.Text, idx, table.GetAnonymous(owner, DisplayType.Inline), -1);
+        if (label >= 0)
+        {
+            _tree.SetText(label, element.HasAttribute("multiple") ? "No files chosen" : "No file chosen");
+        }
+    }
+
     // HTML §15.5.4 (input type=image): a replaced element whose width and height attributes are presentational hints for its size, also
     // while there is no image to show.
     private StyleId AdjustImageInput(Node element, StyleId style)
@@ -256,9 +329,9 @@ public sealed partial class HtmlFrontEnd
                 return AdjustBrokenImage(element, style);
             }
 
-            if ((IsHtmlTag(element, "audio") && element.GetAttribute("controls") is null) || (IsHtmlTag(element, "embed") && element.GetAttribute("src") is not { Length: > 0 }))
+            if ((IsHtmlTag(element, "audio") && element.GetAttribute("controls") is null) || (IsHtmlTag(element, "embed") && element.GetAttribute("src") is not { Length: > 0 } && element.GetAttribute("type") is not { Length: > 0 }))
             {
-                // HTML §15.4: audio without controls and embed without an address render nothing.
+                // HTML §15.4: audio without controls and embed without an address or a type render nothing; an embed that names a type keeps its box.
                 ComputedValues hv = _tree.Styles[style];
                 if (!hv.Display.IsNone)
                 {
@@ -272,7 +345,13 @@ public sealed partial class HtmlFrontEnd
                 return AdjustImageInput(element, style);
             }
 
-            return IsRenderedLegend(element) ? AdjustLegend(style, parentStyle) : style;
+            if (IsFileInput(element))
+            {
+                return AdjustFileInput(style);
+            }
+
+            // HTML §15.3.13: a floated or absolutely positioned legend is out of flow, so it is not the rendered legend.
+            return IsRenderedLegend(element) && !_tree.Styles[style].IsOutOfFlow ? AdjustLegend(style, parentStyle) : style;
         }
 
         StyleTable table = _tree.Styles;
@@ -284,7 +363,13 @@ public sealed partial class HtmlFrontEnd
 
         Layout.IFontProvider? fonts = table.Fonts;
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
-        bool native = v.Appearance == AppearanceKind.Auto;
+        if (kind is ControlKind.TextField or ControlKind.Password or ControlKind.ButtonInput or ControlKind.Button or ControlKind.TextArea or ControlKind.SelectList or ControlKind.SelectMenu or ControlKind.Progress or ControlKind.Meter
+            && !_current.IsNull && _current.GetStyle(element) is { } authored && AppearanceDisabling.IsDeclaredByAuthor(authored))
+        {
+            v.AppearanceDisabled = true;
+        }
+
+        bool native = v.Appearance != AppearanceKind.None && (!v.AppearanceDisabled || kind == ControlKind.SelectMenu);
         switch (kind)
         {
             case ControlKind.TextField:
@@ -707,6 +792,29 @@ public sealed partial class HtmlFrontEnd
         v.LegendGap = pad;
         v.Control = ControlKind.Legend;
         return table.Derive(style, in v);
+    }
+
+    // HTML §15.3.13: the rendered legend must be in flow; a floated or absolutely positioned legend is laid out as any other box.
+    private static bool IsFlowLegend(DocumentStyles styles, Node element)
+    {
+        if (!IsRenderedLegend(element))
+        {
+            return false;
+        }
+
+        ComputedStyle cs = styles.GetStyle(element);
+        return !(Declared(cs, "float", "none") || Declared(cs, "position", "absolute", "fixed"));
+    }
+
+    private static bool Declared(ComputedStyle cs, string property, string none, string? other = null)
+    {
+        if (!cs.IsDeclared(property))
+        {
+            return false;
+        }
+
+        string value = cs.GetComputedValue(property);
+        return other is null ? !string.Equals(value, none, StringComparison.Ordinal) : string.Equals(value, none, StringComparison.Ordinal) || string.Equals(value, other, StringComparison.Ordinal);
     }
 
     private static bool IsRenderedLegend(Node element)

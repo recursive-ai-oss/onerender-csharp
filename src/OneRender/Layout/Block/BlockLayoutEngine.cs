@@ -91,6 +91,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         public int NextChild;
         public FrameFlags Flags;
 
+        // A table cell one of whose children resolved a percentage height against the cell's specified height.
+        public bool PercentChild;
+
         // Border-box geometry relative to the parent fragment's border box. Y is final once TopPending is clear.
         public double X;
         public double Y;
@@ -128,6 +131,14 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         // they place items), in this box's border-box coordinates; NaN until a flex or grid container sets it, when the block
         // flow's cursor says. A scroll container adds its end padding after this edge (Overflow 3 §2.2).
         public double InflowEnd;
+
+        // The far inline edge of the last in-flow block children's margin boxes, in this box's border-box coordinates (-infinity when none): a
+        // scroll container's end padding follows it, not a child's overflow (Overflow 3 §2.2).
+        public double InflowEndX;
+
+        // The nearest start edges of a flex container's items (border-box coordinates; +infinity when none).
+        public double InflowStartX;
+        public double InflowStartY;
 
         // Scrollable overflow so far, in this box's border-box coordinates.
         public double OvL;

@@ -36,6 +36,51 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.BlockStepSize:
+            {
+                // CSS Rhythm 1 section 2.1: none | <length [0,inf]>.
+                if (!Len(v, LengthAllow.None | LengthAllow.NonNegative, out Length bs) || bs.Kind is not (LengthKind.None or LengthKind.Px))
+                {
+                    return false;
+                }
+
+                _r.Ext.BlockStepSize = bs.Kind == LengthKind.Px ? bs.Value : 0;
+                return true;
+            }
+
+            case PropertyId.BlockStepInsert:
+            {
+                if (!Word(v, TextExt.BlockStepInsertWords, out int bi))
+                {
+                    return false;
+                }
+
+                _r.Ext.BlockStepInsert = (byte)bi;
+                return true;
+            }
+
+            case PropertyId.BlockStepAlign:
+            {
+                if (!Word(v, TextExt.BlockStepAlignWords, out int ba))
+                {
+                    return false;
+                }
+
+                _r.Ext.BlockStepAlign = (byte)ba;
+                return true;
+            }
+
+            case PropertyId.BlockStepRound:
+            {
+                if (!Word(v, TextExt.BlockStepRoundWords, out int br))
+                {
+                    return false;
+                }
+
+                _r.Ext.BlockStepRound = (byte)br;
+                return true;
+            }
+
             case PropertyId.ReadingOrder:
             {
                 // CSS Display 4 section 5.1: <integer>.
@@ -49,8 +94,28 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
-            default:
+            case PropertyId.TextEmphasisStyle:
+                return ParseEmphasisStyle(v);
+            case PropertyId.TextEmphasisColor:
+                if (TryColorList(v, out ColorValue ec))
+                {
+                    _r.Ext.EmphasisColor = ec;
+                    return true;
+                }
+
                 return false;
+            case PropertyId.TextFillColor:
+                if (TryColorList(v, out ColorValue fc))
+                {
+                    _r.Ext.FillColor = fc;
+                    return true;
+                }
+
+                return false;
+            case PropertyId.TextEmphasisPosition:
+                return ParseEmphasisPosition(v);
+            default:
+                return ApplyAnchor(id, v);
         }
     }
 
@@ -128,6 +193,132 @@ internal sealed partial class StyleComputer
         _ = none;
         _r.TextTransform = (TextTransformKind)Math.Max(kase, 0);
         _r.Ext.TransformFlags = flags;
+        return true;
+    }
+
+    // Text Decoration 3 §3.1: none | [ [ filled | open ] || [ dot | circle | double-circle | triangle | sesame ] ] | <string>.
+    private bool ParseEmphasisStyle(ComponentValueList v)
+    {
+        int n = SplitParts(v);
+        if (n is < 1 or > 2)
+        {
+            return false;
+        }
+
+        if (n == 1 && _parts[0].Kind == ComponentValueKind.Token && _parts[0].Token.Kind == CssTokenKind.QuotedString)
+        {
+            // A string mark uses its first typographic character; an empty string draws nothing, as none does.
+            string text = _parts[0].Token.Value ?? string.Empty;
+            _r.Ext.EmphasisOpen = false;
+            _r.Ext.EmphasisString = text.Length == 0 ? null : text;
+            _r.Ext.EmphasisShape = text.Length == 0 ? (byte)0 : (byte)6;
+            return true;
+        }
+
+        byte shape = 0;
+        int fill = -1; // 0 filled, 1 open
+        for (int i = 0; i < n; i++)
+        {
+            if (!IsIdentPart(_parts[i], out ReadOnlySpan<char> t))
+            {
+                return false;
+            }
+
+            if (t.Equals("none", StringComparison.OrdinalIgnoreCase) && n == 1)
+            {
+                _r.Ext.EmphasisShape = 0;
+                _r.Ext.EmphasisOpen = false;
+                _r.Ext.EmphasisString = null;
+                return true;
+            }
+
+            if (fill < 0 && t.Equals("filled", StringComparison.OrdinalIgnoreCase))
+            {
+                fill = 0;
+            }
+            else if (fill < 0 && t.Equals("open", StringComparison.OrdinalIgnoreCase))
+            {
+                fill = 1;
+            }
+            else if (shape == 0 && t.Equals("dot", StringComparison.OrdinalIgnoreCase))
+            {
+                shape = 1;
+            }
+            else if (shape == 0 && t.Equals("circle", StringComparison.OrdinalIgnoreCase))
+            {
+                shape = 2;
+            }
+            else if (shape == 0 && t.Equals("double-circle", StringComparison.OrdinalIgnoreCase))
+            {
+                shape = 3;
+            }
+            else if (shape == 0 && t.Equals("triangle", StringComparison.OrdinalIgnoreCase))
+            {
+                shape = 4;
+            }
+            else if (shape == 0 && t.Equals("sesame", StringComparison.OrdinalIgnoreCase))
+            {
+                shape = 5;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        _r.Ext.EmphasisShape = shape == 0 ? (byte)7 : shape;
+        _r.Ext.EmphasisOpen = fill == 1;
+        _r.Ext.EmphasisString = null;
+        return true;
+    }
+
+    // Text Decoration 3 §3.3: [ over | under ] && [ right | left ]?; at least over or under is needed in the grammar of the level 3 draft,
+    // but Chrome also takes a side alone, which keeps the default over.
+    private bool ParseEmphasisPosition(ComponentValueList v)
+    {
+        int n = SplitParts(v);
+        if (n is < 1 or > 2)
+        {
+            return false;
+        }
+
+        int vert = -1, side = -1; // vert 0 over 1 under; side 0 right 1 left
+        for (int i = 0; i < n; i++)
+        {
+            if (!IsIdentPart(_parts[i], out ReadOnlySpan<char> t))
+            {
+                return false;
+            }
+
+            if (vert < 0 && t.Equals("over", StringComparison.OrdinalIgnoreCase))
+            {
+                vert = 0;
+            }
+            else if (vert < 0 && t.Equals("under", StringComparison.OrdinalIgnoreCase))
+            {
+                vert = 1;
+            }
+            else if (side < 0 && t.Equals("right", StringComparison.OrdinalIgnoreCase))
+            {
+                side = 0;
+            }
+            else if (side < 0 && t.Equals("left", StringComparison.OrdinalIgnoreCase))
+            {
+                side = 1;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        int p = vert == 1 ? TextExt.EmphasisUnder : 0;
+        if (side >= 0)
+        {
+            p |= TextExt.EmphasisSideGiven | (side == 1 ? TextExt.EmphasisLeft : 0);
+        }
+
+        _r.Ext.EmphasisPosition = (byte)p;
         return true;
     }
 

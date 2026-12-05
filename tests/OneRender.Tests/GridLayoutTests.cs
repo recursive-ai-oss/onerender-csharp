@@ -111,6 +111,31 @@ public class GridLayoutTests
     }
 
     [Fact]
+    public void AnIntrinsicAutoRepeatOfLanesCountsRepetitionsFromHypotheticalTrackSizes()
+    {
+        // Grid 3 section 3.1.1: five 100px items and one that spans two tracks size three auto tracks of 100px in a 300px container.
+        Lay l = Run("<div id=g><i id=a></i><i id=b></i><i id=c></i><i id=d></i><i id=e></i><i id=f style='grid-column:span 2;width:200px'></i></div>",
+            "#g{display:grid-lanes;grid-template-columns:repeat(auto-fill,auto);width:300px;height:300px;flow-tolerance:0}i{display:block;width:100px;height:100px}");
+        Is(l, "a", 0, 0, 100, 100);
+        Is(l, "b", 100, 0, 100, 100);
+        Is(l, "c", 200, 0, 100, 100);
+        Is(l, "d", 0, 100, 100, 100);
+        Is(l, "e", 100, 100, 100, 100);
+        Is(l, "f", 0, 200, 200, 100);
+    }
+
+    [Fact]
+    public void RowLanesStackAutoWidthItemsAtFitContentAndStretchThemToTheEndOfTheirAlignmentContainer()
+    {
+        // Grid 3 section 4.4 and 6.4: c is stacked at its own size (0 here), then stretched to the end of the container.
+        Lay l = Run("<div id=g><i id=a style='width:70px'></i><i id=b style='width:40px'></i><i id=c></i></div>",
+            "#g{display:grid-lanes;grid-lanes-direction:row;grid-template-rows:repeat(2,20px);width:190px;flow-tolerance:0;justify-items:stretch}i{display:block}");
+        Is(l, "a", 0, 0, 70, 20);
+        Is(l, "b", 0, 20, 40, 20);
+        Is(l, "c", 40, 20, 150, 20);
+    }
+
+    [Fact]
     public void ExplicitTracksAndFr()
     {
         Lay l = Run("<div id=g><div id=a></div><div id=b></div><div id=c></div></div>",

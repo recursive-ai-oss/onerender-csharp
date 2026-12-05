@@ -66,10 +66,14 @@ internal sealed partial class Fragmenter
     // A filler (an empty box with a height) that the fragmentainer's end falls inside: the cut position, or NaN.
     private bool _fillerOverflows;
 
+    // The filler found was monolithic content taller than a fragmentainer, which is cut only as overflow: balancing may not count it as fitting.
+    private bool _fillerMonoCut;
+
     private bool FindFiller(double limit, double start, double h, int k, out double y, out double cloneTop, out double cloneBottom, out bool inRow, out double rowBottom)
     {
         y = 0;
         _fillerOverflows = false;
+        _fillerMonoCut = false;
         inRow = false;
         rowBottom = 0;
         cloneTop = cloneBottom = 0;
@@ -104,6 +108,8 @@ internal sealed partial class Fragmenter
             {
                 continue;
             }
+
+            _fillerMonoCut = f.Mono;
 
             if (cut > f.Top + f.EdgeTop + Eps && cut < f.Bottom - f.EdgeBottom - Eps && cut > start + Eps)
             {
@@ -207,6 +213,11 @@ internal sealed partial class Fragmenter
                     && (cut < 0 || (!_fillerOverflows && (_c[cut].Level > 0 || (inRow ? rowBottom - _c[cut].Ys > h + Eps : fy > _c[cut].Ye)))))
                 {
                     filler = true;
+                    if (_fillerMonoCut && _kind == FragmentationKind.Column)
+                    {
+                        // Multicol 1 section 7.1: a monolithic box cannot be shortened by balancing, so the columns cannot be that short.
+                        res.Overflow = true;
+                    }
                 }
 
                 if (cut < 0 && !filler && _inEnd <= limit + Eps)
