@@ -702,6 +702,12 @@ public sealed partial class HtmlFrontEnd
     // size of its own (a gradient) takes the size of the pseudo-element's content box (CSS Images 3 section 5.3, default object size).
     private void AddContentImage(int boxIdx, ImageSpec image)
     {
+        // A url the host cannot size is a missing image: it generates nothing (CSS Generated Content 3 section 2, CSS Images 3 section 4).
+        if (image.Kind == ImageSourceKind.Url && _tree.Resolver is not null && !_tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, image.Url.AsSpan(), out _, out _))
+        {
+            return;
+        }
+
         StyleTable table = _tree.Styles;
         StyleId anon = table.GetAnonymous(_tree.StyleOf(boxIdx), DisplayType.Inline);
         ComputedValues cv = table[anon];
@@ -720,12 +726,7 @@ public sealed partial class HtmlFrontEnd
 
         _tree.SetElementInfo(child, "img", ReplacedKind.Image);
         ReadOnlySpan<char> src = image.Kind == ImageSourceKind.Url ? image.Url.AsSpan() : default;
-        // A url the host cannot size is a missing image: it generates an empty box with no size (CSS Generated Content 3 section 2).
-        if (!_tree.SetDefaultNaturalSize(child, ReplacedKind.Image, src) && image.Kind == ImageSourceKind.Url && _tree.Resolver is not null)
-        {
-            _tree.SetNatural(child, 0, 0);
-        }
-
+        _ = _tree.SetDefaultNaturalSize(child, ReplacedKind.Image, src);
         _tree.SetReplacedSource(child, src);
     }
 

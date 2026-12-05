@@ -29,3 +29,15 @@ The marks come from a table of languages (the Unicode CLDR quotation marks) keye
 ## Kerning across inline boxes
 
 Adjacent inline boxes that use the same font are shaped separately; the kerning pair across the boundary is the difference between the two characters shaped together and apart, added to the first box's last advance, and only where no break can fall between the two.
+
+## Counter styles
+
+The predefined styles are defined by the rules the specification gives for them (system, symbols or additive tuples, range, pad, fallback, suffix), parsed once from embedded text. The Chinese, Japanese and Korean longhand styles and the Ethiopic numeral follow the algorithms of sections 7.1 and 7.2; a Chinese number never starts with the zero digit. A value outside a style's range uses its fallback, and the end of the chain is `decimal`. `@counter-style` rules are not read yet.
+
+## Style containment and counters
+
+An element with `contain: style` (also `content` and `strict`) starts afresh for every counter in its subtree, including `list-item`: the counters made there go out of scope when the element ends, and a reversed list counting its items does not count the items inside the contained element (CSS Containment 2 section 4.5).
+
+## Content images
+
+A single `<image>` as `content` replaces an element (as if it were an `img`), or fills an anonymous inline replaced box inside `::before`, `::after` and `::marker`. A `url()` the host's resolver cannot size is a missing image and generates nothing; an image with no size of its own (a gradient) takes the size of the pseudo-element's content box.

@@ -50,6 +50,34 @@ public class ListMarkerTests
     }
 
     [Fact]
+    public void StyleContainmentScopesTheListItemCounterOfItsSubtree()
+    {
+        // CSS Containment 2 section 4.5: items inside a contained subtree count on their own and do not move the outer list.
+        Assert.Equal("4. |A|3. |B|1. |X|2. |Y|2. |C|1. |D",
+            Texts("<ol reversed><li>A<li>B<div style='contain:style'><li>X<li>Y</div><li>C<li>D</ol>"));
+    }
+
+    [Theory]
+    [InlineData(10, "simp-chinese-formal", "壹拾")]
+    [InlineData(101, "simp-chinese-formal", "壹佰零壹")]
+    [InlineData(10, "simp-chinese-informal", "十")]
+    [InlineData(1000, "trad-chinese-informal", "一千")]
+    [InlineData(0, "simp-chinese-informal", "零")]
+    public void ChineseLonghandHasNoLeadingZeroDigit(int n, string style, string expected)
+    {
+        var sb = new System.Text.StringBuilder();
+        OneRender.Tree.CounterStyles.Append(sb, n, style);
+        Assert.Equal(expected, sb.ToString());
+    }
+
+    [Fact]
+    public void AContentImageTheHostCannotSizeGeneratesNothing()
+    {
+        string with = Texts("<p>x</p>", "p::before{content:url(missing.png)}");
+        Assert.Equal(Texts("<p>x</p>"), with);
+    }
+
+    [Fact]
     public void ACounterIncrementOnAnotherElementMovesTheListItemCounter()
     {
         Assert.Equal("4. |Four", Texts("<ol start=2><div style='counter-increment: list-item 2'></div><li>Four</ol>"));

@@ -420,7 +420,7 @@ internal static class CounterStyles
                 int dv = (gv / (pos == 3 ? 1000 : pos == 2 ? 100 : pos == 1 ? 10 : 1)) % 10;
                 if (dv == 0)
                 {
-                    if (chinese)
+                    if (chinese && tokens.Count > 0)
                     {
                         tokens.Add(zero);
                     }
