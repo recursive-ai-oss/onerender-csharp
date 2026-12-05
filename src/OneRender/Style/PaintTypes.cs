@@ -615,17 +615,24 @@ public enum TextDecorationStyleKind : byte
     Wavy,
 }
 
-/// <summary><c>text-underline-position</c> keywords (Text Decoration 4 §3.2), the horizontal ones.</summary>
+/// <summary><c>text-underline-position</c> keywords (Text Decoration 4 §3.2). The vertical part (<see cref="FromFont"/>, <see cref="Under"/>) and the side (<see cref="Left"/>, <see cref="Right"/>) combine.</summary>
+[Flags]
 public enum TextUnderlinePositionKind : byte
 {
     /// <summary><c>auto</c> (initial).</summary>
-    Auto,
+    Auto = 0,
 
     /// <summary><c>from-font</c>.</summary>
-    FromFont,
+    FromFont = 1,
 
     /// <summary><c>under</c>.</summary>
-    Under,
+    Under = 2,
+
+    /// <summary><c>left</c>: in vertical text the underline is on the left of the text.</summary>
+    Left = 4,
+
+    /// <summary><c>right</c>: in vertical text the underline is on the right of the text.</summary>
+    Right = 8,
 }
 
 /// <summary><c>object-fit</c> (Images 3 §5.5).</summary>

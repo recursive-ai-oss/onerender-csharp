@@ -194,7 +194,8 @@ internal sealed partial class StyleComputer
             }
 
             int w = AlignWordIndex(second);
-            if (w < 0 || !IsPosition((AlignKind)w))
+            // Box Alignment 3 §6.2: the self and items properties take `<overflow-position>? [ normal | <self-position> ]`.
+            if (w < 0 || !(IsPosition((AlignKind)w) || (!content && (AlignKind)w == AlignKind.Normal)))
             {
                 return false;
             }

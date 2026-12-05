@@ -349,7 +349,42 @@ public sealed partial class InteractivePage
         return IsEditableText(control) ? HtmlFrontEnd.InitialValue(control, HtmlFrontEnd.Classify(control)) : string.Empty;
     }
 
-    /// <summary>Sets the value of a text control as a script does: no events, the undo history is dropped, the caret goes to the end.</summary>
+    /// <summary>
+    /// The value of a text field or textarea without the preedit of an IME composition in progress: the text that is committed. Outside a
+    /// composition it equals <see cref="GetValue"/>.
+    /// </summary>
+    /// <param name="control">A text field or textarea.</param>
+    /// <returns>The committed value; empty for anything else. A password field gives its text, not bullets.</returns>
+    public string GetCommittedValue(Node control)
+    {
+        TextEditSession? s = SessionFor(control, create: false);
+        return s is not null ? s.Editor.Text.ToString() : GetValue(control);
+    }
+
+    /// <summary>Where the preedit of an IME composition sits inside the string <see cref="GetValue"/> returns.</summary>
+    /// <param name="control">A text field or textarea.</param>
+    /// <param name="start">The UTF-16 offset of the preedit's first character in the displayed value.</param>
+    /// <param name="length">The preedit's length in UTF-16 units; 0 for an empty preedit.</param>
+    /// <returns>False, with both 0, when no composition is in progress in the control.</returns>
+    public bool TryGetPreeditRange(Node control, out int start, out int length)
+    {
+        TextEditSession? s = SessionFor(control, create: false);
+        if (s is { Composing: true })
+        {
+            start = s.ReplaceStart;
+            length = s.PreeditLength;
+            return true;
+        }
+
+        start = length = 0;
+        return false;
+    }
+
+    /// <summary>
+    /// Sets the value of a text control as a script does: no events, the undo history is dropped, the caret goes to the end. A composition in
+    /// progress is canceled, since the text it was editing is replaced, unless <paramref name="value"/> is exactly the displayed value
+    /// <see cref="GetValue"/> returns during it: a host that writes back what it read changes nothing, so the preedit never becomes committed text.
+    /// </summary>
     /// <param name="control">A text field or textarea.</param>
     /// <param name="value">The new value (cut at the control's <c>maxlength</c>).</param>
     /// <param name="cancellationToken">Cancels the relayout.</param>
@@ -359,6 +394,11 @@ public sealed partial class InteractivePage
         ArgumentNullException.ThrowIfNull(value);
         TextEditSession? s = SessionFor(control, create: true);
         if (s is null)
+        {
+            return InputOutcome.None;
+        }
+
+        if (s.Composing && s.Display.SequenceEqual(value))
         {
             return InputOutcome.None;
         }
@@ -453,7 +493,12 @@ public sealed partial class InteractivePage
     {
         rect = default;
         TextEditSession? s = Active();
-        if (s is null || !s.TryGetCompositionRect(_editHost!, out double x, out double y, out double w, out double h))
+        if (s is null)
+        {
+            return TryHostCaretRect(composition, out rect);
+        }
+
+        if (!s.TryGetCompositionRect(_editHost!, out double x, out double y, out double w, out double h))
         {
             return false;
         }
@@ -485,20 +530,25 @@ public sealed partial class InteractivePage
     public InputOutcome InsertText(string text, double time = 0, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
+        if (Active() is null && TryHostContext(out _))
+        {
+            return HostInsertText(text, "insertText", time, cancellationToken);
+        }
+
         return RunEdit(s => s.Insert(_editHost!, text, "insertText", text, TextEditor.EditKind.Typing, time), time, cancellationToken);
     }
 
     /// <summary>Copies the selection of the focused control to <see cref="Clipboard"/> (fires <c>copy</c>).</summary>
     /// <returns>What changed on the page.</returns>
-    public InputOutcome Copy() => RunEdit(s => { s.Copy(_editHost!, false, _lastTime); return true; }, _lastTime, default);
+    public InputOutcome Copy() => Active() is null && TryHostContext(out _) ? HostCopy(false, _lastTime, default) : RunEdit(s => { s.Copy(_editHost!, false, _lastTime); return true; }, _lastTime, default);
 
     /// <summary>Moves the selection of the focused control to <see cref="Clipboard"/> (fires <c>cut</c>, then edits).</summary>
     /// <returns>What changed on the page.</returns>
-    public InputOutcome Cut() => RunEdit(s => { s.Copy(_editHost!, true, _lastTime); return true; }, _lastTime, default);
+    public InputOutcome Cut() => Active() is null && TryHostContext(out _) ? HostCopy(true, _lastTime, default) : RunEdit(s => { s.Copy(_editHost!, true, _lastTime); return true; }, _lastTime, default);
 
     /// <summary>Inserts the text of <see cref="Clipboard"/> at the selection of the focused control (fires <c>paste</c>, then edits).</summary>
     /// <returns>What changed on the page.</returns>
-    public InputOutcome Paste() => RunEdit(s => { s.Paste(_editHost!, _lastTime); return true; }, _lastTime, default);
+    public InputOutcome Paste() => Active() is null && TryHostContext(out _) ? HostPaste(_lastTime, default) : RunEdit(s => { s.Paste(_editHost!, _lastTime); return true; }, _lastTime, default);
 
     /// <summary>Undoes the last edit of the focused control.</summary>
     /// <returns>What changed on the page.</returns>
@@ -510,12 +560,12 @@ public sealed partial class InteractivePage
 
     /// <summary>Selects all the text of the focused control.</summary>
     /// <returns>What changed on the page.</returns>
-    public InputOutcome SelectAll() => RunEdit(s => { s.SetSelection(_editHost!, 0, s.Editor.Length, true, _lastTime); return true; }, _lastTime, default);
+    public InputOutcome SelectAll() => Active() is null && TryHostContext(out HostCtx hc) ? SelectAllInHost(hc) : RunEdit(s => { s.SetSelection(_editHost!, 0, s.Editor.Length, true, _lastTime); return true; }, _lastTime, default);
 
     /// <summary>Starts an IME composition at the selection of the focused control (fires <c>compositionstart</c>). <see cref="CompositionUpdate"/> starts one by itself when needed.</summary>
     /// <param name="time">The host's time in milliseconds.</param>
     /// <returns>What changed on the page.</returns>
-    public InputOutcome CompositionStart(double time = 0) => RunEdit(s => { s.CompositionBegin(_editHost!, time); return true; }, time, default);
+    public InputOutcome CompositionStart(double time = 0) => Active() is null && TryHostContext(out _) ? HostCompositionStart(time) : RunEdit(s => { s.CompositionBegin(_editHost!, time); return true; }, time, default);
 
     /// <summary>
     /// Replaces the preedit text of the composition in progress. It is shown in place, underlined, and <see cref="GetValue"/> includes it while
@@ -531,6 +581,11 @@ public sealed partial class InteractivePage
     public InputOutcome CompositionUpdate(string preedit, int caret = -1, int targetStart = -1, int targetEnd = -1, double time = 0, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(preedit);
+        if (Active() is null && (_hostComposing || TryHostContext(out _)))
+        {
+            return HostCompositionUpdate(preedit, caret, time, cancellationToken);
+        }
+
         return RunEdit(s => s.CompositionUpdate(_editHost!, preedit, caret, targetStart, targetEnd, time), time, cancellationToken);
     }
 
@@ -542,11 +597,16 @@ public sealed partial class InteractivePage
     public InputOutcome CompositionEnd(string committed, double time = 0, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(committed);
+        if (Active() is null && _hostComposing)
+        {
+            return HostCompositionEnd(committed, time, cancellationToken);
+        }
+
         return RunEdit(s => s.CompositionFinish(_editHost!, committed, time), time, cancellationToken);
     }
 
     /// <summary>True while an IME composition is in progress in the focused control.</summary>
-    public bool IsComposing => Active()?.Composing ?? false;
+    public bool IsComposing => Active()?.Composing ?? _hostComposing;
 
     /// <summary>True while an IME composition is in progress in <paramref name="control"/>, focused or not.</summary>
     /// <param name="control">A text field or textarea.</param>
@@ -611,20 +671,25 @@ public sealed partial class InteractivePage
     private InputOutcome TickCaret(double now)
     {
         TextEditSession? s = Active();
-        return s is not null && s.UpdateBlink(now) ? InputOutcome.EditChanged : InputOutcome.None;
+        if (s is null)
+        {
+            return TickHostCaret(now);
+        }
+
+        return s.UpdateBlink(now) ? InputOutcome.EditChanged : InputOutcome.None;
     }
 
     /// <summary>The host time at which the caret next turns on or off, or +infinity when no text control has focus. A host that redraws only on demand can sleep until then, then call <see cref="Advance"/>.</summary>
     /// <param name="now">The host's current time in milliseconds.</param>
     /// <returns>The time of the next blink phase change.</returns>
-    public double NextCaretBlinkTime(double now) => Active() is { } s ? s.NextBlinkTime(now) : double.PositiveInfinity;
+    public double NextCaretBlinkTime(double now) => Active() is { } s ? s.NextBlinkTime(now) : HostCaretActive ? NextHostBlinkTime(now) : double.PositiveInfinity;
 
     /// <summary>
     /// Whether the caret of the focused text control is drawn right now: it is on after focus, a caret move or an edit and then blinks with
     /// a 500 ms half period as <see cref="Advance"/> moves host time. False when no text control has focus, when a selection is
     /// not collapsed, and during the off phase. Allocates nothing.
     /// </summary>
-    public bool IsCaretVisible => Active() is { } s && s.View.CaretVisible;
+    public bool IsCaretVisible => Active() is { } s ? s.View.CaretVisible : HostCaretActive && _hostVisible;
 
     // ------------------------------------------------------------------ keys and pointer
 

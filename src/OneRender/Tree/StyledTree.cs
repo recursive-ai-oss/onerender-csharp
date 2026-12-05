@@ -785,6 +785,9 @@ public sealed partial class StyledTree : IStyleHolder
         HasSplitText = true;
     }
 
+    /// <summary>The counter styles the document's own <c>@counter-style</c> rules define, which the painter uses for a list marker whose type an animation changed; null when there are none.</summary>
+    internal CounterStyles.UserSet? AuthorCounterStyles { get; set; }
+
     /// <summary>True when a text node was split into pseudo-element parts while building (::first-letter), so edits to that text go through a full rebuild.</summary>
     internal bool HasSplitText { get; set; }
 

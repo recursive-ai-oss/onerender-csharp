@@ -315,8 +315,10 @@ public sealed partial class Painter
         // their own transforms (a filter sees the whole group it filters).
         RectF box = def.UserSpace ? border : InkBox(f, border);
         double w = box.Width, h = box.Height;
-        double x = box.X - border.X + FilterUnit(def.X, def.UserSpace, def.FontSize, w, -0.1 * w);
-        double y = box.Y - border.Y + FilterUnit(def.Y, def.UserSpace, def.FontSize, h, -0.1 * h);
+        // The region's offset is relative to the origin handed to the rasterizer, which is the corner of the bounding box (the box
+        // itself for userSpaceOnUse), so the markup keeps the plain offset and only the page-space rectangle adds the corner.
+        double x = FilterUnit(def.X, def.UserSpace, def.FontSize, w, -0.1 * w);
+        double y = FilterUnit(def.Y, def.UserSpace, def.FontSize, h, -0.1 * h);
         double rw = FilterUnit(def.Width, def.UserSpace, def.FontSize, w, 1.2 * w);
         double rh = FilterUnit(def.Height, def.UserSpace, def.FontSize, h, 1.2 * h);
         if (!(rw > 0) || !(rh > 0))
@@ -326,7 +328,7 @@ public sealed partial class Painter
         }
 
         string markup = string.Concat("<filter x=\"", F(x), "\" y=\"", F(y), "\" width=\"", F(rw), "\" height=\"", F(rh), "\" filterUnits=\"userSpaceOnUse\"", def.Markup.Substring(7));
-        var region = new RectF(C(border.X + x), C(border.Y + y), C(rw), C(rh));
+        var region = new RectF(C(box.X + x), C(box.Y + y), C(rw), C(rh));
         reference = new FilterReference(markup, region, box.X, box.Y, C(box.Width), C(box.Height));
         return true;
 

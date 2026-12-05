@@ -33,8 +33,8 @@ internal static class ViewportOverflow
             return;
         }
 
-        // CSS Contain 1 §3.2, §3.3: a root with layout or paint containment keeps the body's overflow on the body.
-        if ((rv.Contain & (ContainParts.Layout | ContainParts.Paint)) != 0)
+        // CSS Containment 2 §3: containment on the root keeps the body's overflow (and background) on the body.
+        if ((rv.Contain & PropagationBlockers) != 0)
         {
             return;
         }
@@ -49,6 +49,11 @@ internal static class ViewportOverflow
                 }
 
                 ref readonly ComputedValues bv = ref c.Values;
+                if ((bv.Contain & PropagationBlockers) != 0)
+                {
+                    return;
+                }
+
                 if (bv.OverflowX != OverflowKind.Visible || bv.OverflowY != OverflowKind.Visible)
                 {
                     source = c.Index;
@@ -60,6 +65,9 @@ internal static class ViewportOverflow
             }
         }
     }
+
+    /// <summary>The <c>contain</c> values that stop the body's overflow and background from reaching the viewport and canvas.</summary>
+    internal const ContainParts PropagationBlockers = ContainParts.Size | ContainParts.Layout | ContainParts.Paint | ContainParts.Style;
 
     private static OverflowKind Map(OverflowKind k) => k switch
     {

@@ -144,6 +144,8 @@ public static class ComputedStyleSerializer
         {
             "font-feature-settings" => FeatureSettings(other),
             "font-size-adjust" => FontSizeAdjustText(other, node, in values),
+            // The property is an absolute length: the initial 0 serializes with its unit (CSSOM 6.7.2).
+            "-webkit-text-stroke-width" => other == "0" ? "0px" : other,
             _ => other,
         };
     }

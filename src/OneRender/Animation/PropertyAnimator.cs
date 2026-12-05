@@ -89,6 +89,8 @@ internal static partial class PropertyAnimator
         k[(int)PropertyId.FrameSizing] = Kind.None; // CSS Sizing 4 section 6: discrete, and only read by layout of a frame
         // CSS Rhythm 1 section 2: block-step-size animates by computed value in the spec; the engine treats all four as discrete.
         k[(int)PropertyId.BlockStepSize] = k[(int)PropertyId.BlockStepInsert] = k[(int)PropertyId.BlockStepAlign] = k[(int)PropertyId.BlockStepRound] = Kind.None;
+        k[(int)PropertyId.ContainerType] = Kind.None; // discrete in the spec; it only adds containment
+        k[(int)PropertyId.ScrollMarkerGroup] = Kind.None; // discrete in the spec; it only decides whether a scroller is keyboard focusable here
         k[(int)PropertyId.ReadingOrder] = Kind.None; // animatable by computed value in the spec; it only orders focus navigation, so the engine does not interpolate it
 
         void Set(Kind kind, params PropertyId[] ids)

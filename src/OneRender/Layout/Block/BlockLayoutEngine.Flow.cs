@@ -39,7 +39,7 @@ public sealed partial class BlockLayoutEngine
         || (v.IsMulticol && c.Context is FormattingContext.Block or FormattingContext.FlowRoot)
         || v.Position is PositionKind.Absolute or PositionKind.Fixed
         // CSS Containment 2 §3.2 and §3.3: layout and paint containment make the box an independent formatting context.
-        || (v.HasLayoutOrPaintContainment && c.Kind == BoxKind.Container && c.Index != _vpSource)
+        || ((v.HasLayoutOrPaintContainment || v.IsQueryContainer) && c.Kind == BoxKind.Container && c.Index != _vpSource)
         || (v.IsScrollContainer && c.Index != _vpSource)
         // CSS Box Alignment 3 §7.1: a block container whose align-content is not normal is an independent formatting context.
         || (v.AlignContent != AlignKind.Normal && c.Kind == BoxKind.Container)
@@ -89,7 +89,15 @@ public sealed partial class BlockLayoutEngine
 
         ref readonly ComputedValues v = ref marker.Values;
         double size = v.FontSize;
-        Fragment mf = _out.AddBox(new Fragment(_out, f.Frag), marker, new Rect(-size, f.ContentTop, size, PlaceholderInlineLayout.LineHeight(in v)));
+        // CSS Lists 3 section 3.1: the marker sits against the start of the item's first line, which a float beside the item shortens (CSS2 9.4.2).
+        double lineStart = 0;
+        if (_bsp > 0)
+        {
+            ((IExclusionSpace)this).Query(f.BfcTop, PlaceholderInlineLayout.LineHeight(in v), f.BfcLeft, f.BfcLeft + f.ContentWidth, out double rs, out _, out _);
+            lineStart = Math.Max(0, rs - f.BfcLeft);
+        }
+
+        Fragment mf = _out.AddBox(new Fragment(_out, f.Frag), marker, new Rect(lineStart - size, f.ContentTop, size, PlaceholderInlineLayout.LineHeight(in v)));
         _ = mf;
     }
 
@@ -188,6 +196,9 @@ public sealed partial class BlockLayoutEngine
         double endMargin = _pos + _neg;
         double floatEnd = double.NegativeInfinity;
         bool scroll = (fl & FrameFlags.ScrollContainer) != 0;
+        // CSS Containment 2 §3.2: a layout-contained box takes its descendants' overflow in as a scroll container does, so its scrollable overflow
+        // reaches the end padding too whether or not it scrolls.
+        bool padEnd = scroll || (t.Box >= 0 && _boxes.Make(t.Box).Values.HasLayoutOrPaintContainment);
         if ((fl & FrameFlags.Multicol) != 0)
         {
             contentH = MulticolClose(ti);
@@ -230,7 +241,8 @@ public sealed partial class BlockLayoutEngine
                 {
                     // CSS Sizing 4 §5.1: the automatic minimum size of a box with a preferred aspect ratio is its content size.
                     // An explicit min-height (min-height: 0 included) replaces that automatic minimum.
-                    h = scroll || _boxes.Make(t.Box).Values.MinHeight.Kind != LengthKind.Auto ? t.RatioH : Math.Max(t.RatioH, h);
+                    // Size containment gives no content size to count (CSS Containment 2 §3.1).
+                    h = scroll || _boxes.Make(t.Box).Values.MinHeight.Kind != LengthKind.Auto || _boxes.Make(t.Box).Values.HasSizeContainment ? t.RatioH : Math.Max(t.RatioH, h);
                 }
 
                 contentH = Math.Max(t.MinH, Math.Min(t.MaxH, h));
@@ -311,9 +323,10 @@ public sealed partial class BlockLayoutEngine
 
         var frag = new Fragment(_out, t.Frag);
         _out.SetBorderBox(frag, new Rect(t.X + t.RelDx, t.Y + t.RelDy, t.W, bh));
-        _out.SetBaseline(frag, t.FirstBaseline);
+        // CSS Containment 2 §3.2: a box with layout containment has no baseline of its own, whoever asks (flex, grid and inline layout synthesize one).
+        _out.SetBaseline(frag, t.Box >= 0 && (_boxes.Make(t.Box).Values.Contain & ContainParts.Layout) != 0 && _boxes.Make(t.Box).Values.HasLayoutOrPaintContainment ? double.NaN : t.FirstBaseline);
         double ovB, ovR = t.OvR;
-        if (scroll)
+        if (padEnd)
         {
             // Overflow 3 §2.2: a scroll container's scrollable overflow is its padding box plus its content, and when the content
             // reaches past the end edge the end padding is added after the in-flow content's bottom margin edge (floats count as
@@ -322,7 +335,7 @@ public sealed partial class BlockLayoutEngine
             Insets border = _out.BorderOf(t.Frag);
             Insets padding = _out.PaddingOf(t.Frag);
             // The scrollport is the padding box without the scrollbars' gutters (Overflow 3 §3), so the area never reaches into them.
-            if (_sbOn)
+            if (_sbOn && scroll)
             {
                 ObserveScrollbars(in t, bh);
             }
@@ -335,6 +348,10 @@ public sealed partial class BlockLayoutEngine
             }
 
             ovR = Math.Max(t.W - border.Right - t.GutR, ovR);
+            if (!scroll)
+            {
+                ovR = Math.Max(ovR, t.W);
+            }
             double inflowEnd = double.IsNaN(t.InflowEnd) ? t.ContentTop + cursor + endMargin : t.InflowEnd;
             ovB = Math.Max(t.OvB, Math.Max(inflowEnd, floatEnd) + padding.Bottom);
 
@@ -361,8 +378,21 @@ public sealed partial class BlockLayoutEngine
 
         _out.SetScrollableOverflow(frag, new Rect(t.OvL, t.OvT, ovR - t.OvL, ovB - t.OvT));
         double x = t.X, y2 = t.Y, wd = t.W, mb = t.MarginBottom, baseline = t.FirstBaseline;
+        if (t.Box >= 0 && (_boxes.Make(t.Box).Values.Contain & ContainParts.Layout) != 0 && _boxes.Make(t.Box).Values.HasLayoutOrPaintContainment)
+        {
+            // CSS Containment 2 §3.2: a box with layout containment has no baseline, so a parent that wants it synthesizes one from the border box.
+            baseline = double.NaN;
+        }
+
         double ovL = t.OvL, ovT = t.OvT;
         bool clipX = (fl & FrameFlags.ClipX) != 0, clipY = (fl & FrameFlags.ClipY) != 0;
+        if (t.Box >= 0 && (_boxes.Make(t.Box).Values.Contain & ContainParts.Layout) != 0 && _boxes.Make(t.Box).Values.HasLayoutOrPaintContainment)
+        {
+            // CSS Containment 2 §3.2: with layout containment all overflow is ink overflow, so what spills out of the box is not scrollable
+            // overflow of its ancestors (nothing is clipped).
+            clipX = clipY = true;
+        }
+
         double rdx = t.RelDx, rdy = t.RelDy;
         if ((fl & FrameFlags.Float) != 0)
         {
@@ -747,7 +777,9 @@ public sealed partial class BlockLayoutEngine
             (nw, nh) = (nh, nw);
         }
 
-        bool contained = v.HasSizeContainment;
+        // CSS Containment 2 §4: content-visibility: hidden skips the contents of a replaced element such as the root svg, which then has
+        // no natural size either. (A block's own size stays what its styles give: it is the contents that are skipped.)
+        bool contained = v.HasSizeContainment || (v.ContentVisibility == ContentVisibilityKind.Hidden && c.Node.Replaced == ReplacedKind.Svg);
         if (contained)
         {
             // CSS Sizing 4 §6: size containment replaces the natural size by contain-intrinsic-size (0 for none) and drops the natural ratio.
@@ -770,7 +802,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         double ratio = 0;
-        if (v.AspectRatio > 0 && !(v.AspectRatioAuto && ((!double.IsNaN(nw) && !double.IsNaN(nh) && (!node.NaturalIsDefault || contained)) || (node.NaturalRatio > 0 && !contained))))
+        if (v.AspectRatio > 0 && (contained || !(v.AspectRatioAuto && ((!double.IsNaN(nw) && !double.IsNaN(nh) && !node.NaturalIsDefault) || node.NaturalRatio > 0))))
         {
             ratio = v.AspectRatio;
         }

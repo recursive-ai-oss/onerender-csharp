@@ -310,9 +310,10 @@ public sealed partial class HtmlPage
     public static HtmlPage Create(Document document, HtmlPageOptions options, CancellationToken cancellationToken = default) =>
         CreateWithStyles(document, options, out _, cancellationToken);
 
-    internal static HtmlPage CreateWithStyles(Document document, HtmlPageOptions options, out DocumentStyles styles, CancellationToken cancellationToken, bool incremental = false, bool animate = false, double startTime = 0)
+    // styleSources lets a mutable document add what only it knows (the style sheets its nodes adopted) to the cascade's options.
+    internal static HtmlPage CreateWithStyles(Document document, HtmlPageOptions options, out DocumentStyles styles, CancellationToken cancellationToken, bool incremental = false, bool animate = false, double startTime = 0, Func<StyleSourceOptions, StyleSourceOptions>? styleSources = null)
     {
-        styles = CreateStyles(document, options, cancellationToken);
+        styles = CreateStyles(document, options, cancellationToken, styleSources);
         return BuildFromStyles(document, styles, options, null, cancellationToken, incremental, animate, startTime);
     }
 
@@ -375,6 +376,13 @@ public sealed partial class HtmlPage
             return replaced.TryGetNaturalSize(kind, source.IsEmpty ? source : ResourceAddress.Resolve(baseUrl, source.ToString()).AsSpan(), out width, out height);
         }
 
+        public bool TryGetImageAlpha(ReadOnlySpan<char> address, out int width, out int height, out ReadOnlyMemory<byte> alpha)
+        {
+            width = height = 0;
+            alpha = default;
+            return replaced is not null && replaced.TryGetImageAlpha(address.IsEmpty ? address : ResourceAddress.Resolve(baseUrl, address.ToString()).AsSpan(), out width, out height, out alpha);
+        }
+
         private static bool Fail(out ImageInfo image)
         {
             image = default;
@@ -383,7 +391,7 @@ public sealed partial class HtmlPage
     }
 
     // The cascade of a document for the given viewport and media; @property initial values are fed back as a user sheet.
-    internal static DocumentStyles CreateStyles(Document document, HtmlPageOptions options, CancellationToken cancellationToken)
+    internal static DocumentStyles CreateStyles(Document document, HtmlPageOptions options, CancellationToken cancellationToken, Func<StyleSourceOptions, StyleSourceOptions>? styleSources = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(options);
@@ -412,7 +420,7 @@ public sealed partial class HtmlPage
                 sheets.Add(Stylesheet.Parse(":root { color-scheme: " + scheme + " }", null, null, cancellationToken));
             }
 
-            return new StyleSourceOptions
+            var made = new StyleSourceOptions
             {
                 IncludeUserAgentSheet = options.UserAgentStyles,
                 UserSheets = sheets.Count > 0 ? sheets : null,
@@ -424,6 +432,7 @@ public sealed partial class HtmlPage
                     return b is null ? null : new StylesheetResource(b);
                 },
             };
+            return styleSources is null ? made : styleSources(made);
         }
 
         DocumentStyles styles = DocumentStyles.Create(document, context, MakeOptions(null), cancellationToken);
@@ -646,7 +655,7 @@ public sealed partial class HtmlPage
     public void Paint(DisplayList list, Painter? painter = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(list);
-        (painter ?? new Painter()).Paint(Fragments, list, new PaintOptions(Options.ViewportWidth, Options.ViewportHeight) { Scroll = Scroll, Images = Options.Images, Fonts = Options.Fonts, DevicePixelRatio = Options.DevicePixelRatio, Editing = Form.ActiveView, Frames = NestedFrames }, cancellationToken);
+        (painter ?? new Painter()).Paint(Fragments, list, new PaintOptions(Options.ViewportWidth, Options.ViewportHeight) { Scroll = Scroll, Images = Options.Images, Fonts = Options.Fonts, DevicePixelRatio = Options.DevicePixelRatio, Editing = Form.ActiveView, HostEditing = Form.HostView, Frames = NestedFrames }, cancellationToken);
     }
 
     /// <summary>
