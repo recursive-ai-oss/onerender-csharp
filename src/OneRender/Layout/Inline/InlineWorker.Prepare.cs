@@ -270,7 +270,23 @@ internal sealed partial class InlineWorker
             }
             else
             {
-                TextShaping.GetBidiLevels(text, dir, _lv.AsSpan(0, n), out _paraLevel);
+                // A forced line break (<br>, a preserved newline) ends a bidi paragraph, so the text after it starts afresh at the
+                // base direction (UAX #9 rule P1: a paragraph separator closes the paragraph; CSS Writing Modes 3 section 2.4).
+                int from = 0;
+                bool first = true;
+                while (from < n)
+                {
+                    int nl = text.Slice(from).IndexOf('\n');
+                    int to = nl < 0 ? n : from + nl + 1;
+                    TextShaping.GetBidiLevels(text.Slice(from, to - from), dir, _lv.AsSpan(from, to - from), out int level);
+                    if (first)
+                    {
+                        _paraLevel = level;
+                        first = false;
+                    }
+
+                    from = to;
+                }
             }
         }
 
