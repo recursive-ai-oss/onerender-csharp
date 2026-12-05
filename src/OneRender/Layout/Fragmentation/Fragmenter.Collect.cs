@@ -527,7 +527,7 @@ internal sealed partial class Fragmenter
                     _c[_cn - 1].FloatTop = true;
                 }
 
-                AddMonoFiller(wi, cTop, cBot, in v);
+                AddMonoFiller(wi, cTop, cBot, in v, true);
                 if (_flN == _floats.Length)
                 {
                     Array.Resize(ref _floats, _floats.Length * 2);
@@ -710,10 +710,10 @@ internal sealed partial class Fragmenter
 
     // Monolithic content (and a float) taller than a page overflows it, and on pages the overflow carries on in the pages after it:
     // the box is a filler that only the page planner may cut, and only when it does not fit a page whole (CSS Break 4 §4.1).
-    private void AddMonoFiller(int wi, double top, double bottom, in ComputedValues v)
+    private void AddMonoFiller(int wi, double top, double bottom, in ComputedValues v, bool floatBox = false)
     {
         ref Walk w = ref _walk[wi];
-        if (_kind != FragmentationKind.Page || bottom - top <= Eps || w.AvoidUp || AvoidInside(v.BreakInside))
+        if ((_kind != FragmentationKind.Page && !(floatBox && _kind == FragmentationKind.Column)) || bottom - top <= Eps || w.AvoidUp || AvoidInside(v.BreakInside))
         {
             return;
         }

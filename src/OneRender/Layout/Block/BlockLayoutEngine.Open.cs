@@ -69,7 +69,22 @@ public sealed partial class BlockLayoutEngine
         ref readonly ComputedValues v = ref c.Values;
         ref Frame f = ref _frames[pi];
         // Multicol 1 §6: a column-span: all box is as wide as the whole container, not one column.
-        double w = (f.Flags & FrameFlags.Multicol) != 0 && v.ColumnSpan == ColumnSpanKind.All && !outOfFlow ? f.McFullW : f.ContentWidth;
+        double w = f.ContentWidth;
+        double spanShift = 0;
+        if (v.ColumnSpan == ColumnSpanKind.All && !outOfFlow)
+        {
+            if ((f.Flags & FrameFlags.Multicol) != 0)
+            {
+                w = f.McFullW;
+            }
+            else if (SpannerContainer(pi, out int mcIndex))
+            {
+                // Multicol 1 section 6.1: a spanner deeper in the container's flow is as wide as the container's content box and starts at
+                // its edge, however the blocks around it are inset.
+                w = _frames[mcIndex].McFullW;
+                spanShift = f.BfcLeft;
+            }
+        }
         // CSS Overflow 4 section 5.3.1: a line-clamp container shows the lines up to its clamp point (BlockLayoutEngine.LineClamp.cs).
         bool clampBox = IsLineClamp(c, in v);
         int clampLimit = -1;
@@ -354,7 +369,7 @@ public sealed partial class BlockLayoutEngine
             pending = !bfc && bt == 0 && pt == 0;
             clearedPending = clearing && pending;
             clearedEdge = clearEdge;
-            x = f.ContentLeft + ml;
+            x = f.ContentLeft + ml - spanShift;
             if (!pending)
             {
                 double off = ResolveStrut();
@@ -414,6 +429,12 @@ public sealed partial class BlockLayoutEngine
             {
                 // CSS2 §10.7 leaves min-height on a table cell undefined; browsers ignore it, the row's height decides.
                 minH = 0;
+            }
+
+            if (forced && _absLimits)
+            {
+                minH = _absMinH;
+                maxH = _absMaxH;
             }
 
             if (double.IsNaN(specH) && double.IsNaN(ratioH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
@@ -1211,7 +1232,10 @@ public sealed partial class BlockLayoutEngine
 
         // CSS2 section 9.5: only the border box keeps off a float's margin box, so a left margin may lie under a float on the start side; the border
         // box starts at the float's edge or at the margin's own end, whichever is further.
-        x = fr.ContentLeft + (!rtl && bandLeft > cbL ? Math.Max(bandLeft - cbL, ml) : (bandLeft - cbL) + ml);
+        // A table wrapper box (CSS2 section 17.4) and a box whose start margin is auto (centred in the room left, section 10.3.3) keep their whole
+        // margin box clear of the floats, so their margin is laid out inside the room beside them.
+        bool marginBoxClear = mlAuto || c.Context == FormattingContext.Table;
+        x = fr.ContentLeft + (!rtl && bandLeft > cbL && !marginBoxClear ? Math.Max(bandLeft - cbL, ml) : (bandLeft - cbL) + ml);
     }
 
     // The border-box height a box that starts a formatting context gets at the given width, from a layout that is thrown away again.

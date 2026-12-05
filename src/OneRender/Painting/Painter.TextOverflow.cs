@@ -502,6 +502,7 @@ public sealed partial class Painter
         {
             var run = new GlyphRun(face, st.Size, 0, 0, 0, 0, _elRtl);
             _decorators[0] = _elBlock;
+            _decoratorBoxes[0] = _tree.BoxOf(_elBlock);
             _decoOverride = true;
             _decoX = originX;
             _decoW = st.Width;

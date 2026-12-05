@@ -421,10 +421,14 @@ public sealed partial class BlockLayoutEngine
         }
 
         double borderLeft = x + r.Ml, borderTop = y + r.Mt;
-        s.OvL = Math.Min(s.OvL, borderLeft + r.Dx);
-        s.OvT = Math.Min(s.OvT, borderTop + r.Dy);
-        s.OvR = Math.Max(s.OvR, borderLeft + r.Dx + r.Bw);
-        s.OvB = Math.Max(s.OvB, borderTop + r.Dy + r.Bh);
+        // CSS Overflow 3 section 2.2: a float adds what it overflows, not only its border box (a clipping float's own is its border box).
+        Rect fo = new Fragment(_out, r.Frag).ScrollableOverflow;
+        double fx = Math.Min(0, fo.X), fy = Math.Min(0, fo.Y);
+        double fr = Math.Max(r.Bw, fo.X + fo.Width), fb = Math.Max(r.Bh, fo.Y + fo.Height);
+        s.OvL = Math.Min(s.OvL, borderLeft + r.Dx + fx);
+        s.OvT = Math.Min(s.OvT, borderTop + r.Dy + fy);
+        s.OvR = Math.Max(s.OvR, borderLeft + r.Dx + fr);
+        s.OvB = Math.Max(s.OvB, borderTop + r.Dy + fb);
         _out.SetBorderBox(new Fragment(_out, r.Frag), new Rect(r.OwnerContentLeft + (borderLeft - r.OwnerBfcLeft) + r.Dx, r.OwnerContentTop + (borderTop - ownerBfcTop) + r.Dy, r.Bw, r.Bh));
         return new Rect(x, y, w, h);
     }

@@ -441,6 +441,16 @@ internal sealed partial class Fragmenter
             return false;
         }
 
+        if (_kind == FragmentationKind.Column && (box.Flags & BoxTraits.OutOfFlow) != 0 && box.Values.Floating != FloatKind.None && !IsMono(c, box) && _asp > 0)
+        {
+            // CSS Break 3 section 5.1: a float taller than its fragmentainer is fragmented like a block; it is a leaf only while it
+            // ends in the fragmentainer it starts in.
+            AFrame p = _af[_asp - 1];
+            Rect r = _t.BorderBoxOf(c);
+            double top = p.SrcTop + r.Y;
+            return FindKEnd(top + r.Height, p.KStart, p.KEnd, in p) <= FindK(top, p.KStart, p.KEnd, in p);
+        }
+
         return (box.Flags & BoxTraits.OutOfFlow) != 0 || IsMono(c, box);
     }
 
@@ -569,6 +579,16 @@ internal sealed partial class Fragmenter
                 int pk = (int)Math.Clamp(Math.Floor((cTop - rowStart + Eps) / _rH), 0, _rCount - 1);
                 k = Math.Clamp(pk, p.KStart, p.KEnd);
                 colY = cTop - rowStart - (k * _rH);
+                if (_rPlan.Wrap && _rPlan.PerRow > 0)
+                {
+                    // Multicol 2 section 4.4: the rows of columns are a row gap apart, so the offset is measured against the row it falls
+                    // in (or the gap below it), and the box hangs from that row's first column.
+                    double period = _rH + _rPlan.RowGap;
+                    int row = (int)Math.Clamp(Math.Floor((cTop - rowStart + Eps) / period), 0, (_rCount - 1) / _rPlan.PerRow);
+                    k = Math.Clamp(row * _rPlan.PerRow, p.KStart, p.KEnd);
+                    colY = cTop - rowStart - (row * period);
+                }
+
                 if (staticAbs && box.Values.Left.Kind == LengthKind.Auto && box.Values.Right.Kind == LengthKind.Auto)
                 {
                     // The inline position is the static one: the column the box would have been in.

@@ -138,6 +138,18 @@ public enum BoxTraits : ushort
 
     /// <summary>The box of a <c>wbr</c> element: a word break opportunity (HTML rendering section, <c>wbr</c>).</summary>
     Wbr = 1024,
+
+    /// <summary>A box made or reshaped by ruby layout (CSS Ruby 1): the ruby container, its anonymous tables, rows and cells, and the bases and annotations turned into cells.</summary>
+    RubyPart = 4096,
+
+    /// <summary>The anonymous inline-table that holds one ruby column or one group of columns joined by a spanning annotation.</summary>
+    RubyColumn = 8192,
+
+    /// <summary>The row of a <see cref="RubyColumn"/> table that holds the bases; the rows above and below it hold annotations.</summary>
+    RubyBaseRow = 16384,
+
+    /// <summary>A box with a child that is a ruby part outside any ruby container; the parts are wrapped in an anonymous ruby container when the box is finished (CSS Ruby 1 section 2.2).</summary>
+    RubyOrphans = 32768,
 }
 
 /// <summary>A handle to a box of a <see cref="BoxTree"/>. Cheap to copy; valid until the tree is rebuilt.</summary>

@@ -279,6 +279,11 @@ internal enum PropertyId : ushort
     PositionTryFallbacks,
     PositionTryOrder,
     PositionVisibility,
+    TextDecorationSkipInk,
+    RubyAlign,
+    RubyPosition,
+    RubyOverhang,
+    RubyMerge,
     ShapeOutside,
     ShapeMargin,
     ShapeImageThreshold,
@@ -331,6 +336,7 @@ internal static class Properties
         "column-height", "column-wrap", "overflow-anchor", "-webkit-text-fill-color",
         "max-lines", "block-ellipsis", "continue", "-webkit-box-orient",
         "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility",
+        "text-decoration-skip-ink", "ruby-align", "ruby-position", "ruby-overhang", "ruby-merge",
         "shape-outside", "shape-margin", "shape-image-threshold", "scroll-marker-group", "container-type", "font-size-adjust",
     ];
 
@@ -352,9 +358,10 @@ internal static class Properties
             or PropertyId.TextShadow or PropertyId.ImageRendering or PropertyId.ListStyleImage or PropertyId.ImageOrientation
             or PropertyId.TextUnderlineOffset or PropertyId.TextUnderlinePosition or PropertyId.WordSpaceTransform
             or PropertyId.TextFillColor or PropertyId.TextEmphasisStyle or PropertyId.TextEmphasisColor or PropertyId.TextEmphasisPosition
+            or PropertyId.TextDecorationSkipInk or PropertyId.RubyAlign or PropertyId.RubyPosition or PropertyId.RubyOverhang or PropertyId.RubyMerge
             or PropertyId.WordBreak or PropertyId.OverflowWrap or PropertyId.LineBreak or PropertyId.Hyphens or PropertyId.TabSize
             or PropertyId.TextAlignLast or PropertyId.TextJustify or PropertyId.TextTransform
-            or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing or PropertyId.Quotes or PropertyId.FontSynthesisWeight or PropertyId.FontSynthesisStyle or PropertyId.FontKerning or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.TextCombineUpright or PropertyId.BlockEllipsis or PropertyId.BlockEllipsis => true,
+            or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing or PropertyId.Quotes or PropertyId.FontSynthesisWeight or PropertyId.FontSynthesisStyle or PropertyId.FontKerning or PropertyId.FontSizeAdjust or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.TextCombineUpright or PropertyId.BlockEllipsis => true,
         _ => false,
     };
 

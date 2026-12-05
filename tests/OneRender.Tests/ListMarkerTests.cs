@@ -327,4 +327,10 @@ public class ListMarkerTests
     {
         Assert.Equal("2100000000|2100000000", Texts("<div style='counter-reset:c 2050000000'><i></i><i></i><i></i></div>", "i{counter-increment:c 50000000}i:nth-child(n+2)::before{content:counter(c)}"));
     }
+
+    [Fact]
+    public void TheMarkerOfAListItemPseudoElementTakesItsOwnContent()
+    {
+        Assert.Equal("B|x|A|y", Texts("<div></div>", "div::before{content:'x';display:list-item;list-style-position:inside}div::after{content:'y';display:list-item;list-style-position:inside}div::before::marker{content:'B'}div::after::marker{content:'A'}"));
+    }
 }

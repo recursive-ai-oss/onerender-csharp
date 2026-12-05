@@ -810,6 +810,7 @@ public sealed partial class BlockLayoutEngine
                 lc.BpL = lc.BpR = lc.BpT = lc.BpB = 0;
                 // Item heights are measured in trial layouts, which need some fragment to hang from; they are cut off again.
                 lc.Frag = _out.Count > 0 ? 0 : -1;
+                bool outerMeasure = _lanesMeasure;
                 _lanesMeasure = true;
                 try
                 {
@@ -822,7 +823,8 @@ public sealed partial class BlockLayoutEngine
                 }
                 finally
                 {
-                    _lanesMeasure = false;
+                    // Measuring may nest: a lanes container inside the one being measured is measured by this same path.
+                    _lanesMeasure = outerMeasure;
                 }
 
                 max = Math.Max(min, max);

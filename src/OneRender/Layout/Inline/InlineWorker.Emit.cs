@@ -20,6 +20,16 @@ internal sealed partial class InlineWorker
         }
 
         FontMetricsInfo m = _fonts.GetMetrics(in v);
+        RoundMetrics(m, out a, out d, out gap);
+        xh = m.XHeight > 0 ? m.XHeight : v.FontSize * 0.5;
+        _mcStyle[slot] = style.Index;
+        _mcVersion[slot] = version;
+        _mcReset[slot] = StyleTable.ResetGeneration;
+        _mcA[slot] = a; _mcD[slot] = d; _mcGap[slot] = gap; _mcXh[slot] = xh;
+    }
+
+    private void RoundMetrics(FontMetricsInfo m, out double a, out double d, out double gap)
+    {
         // The reference browser works with whole-pixel ascent, descent and line gap; matching it keeps line boxes on its pixel grid
         // (evidence: the inline lab differential). Its pixels are device pixels: it lays out at the scaled font size, so at a ratio of 1.5
         // the ascent of a 14px font is rounded as a 21px one and is a multiple of 1/1.5 px.
@@ -37,11 +47,59 @@ internal sealed partial class InlineWorker
         a = da / dpr;
         d = dd / dpr;
         gap = Math.Round(m.LineGap * dpr, MidpointRounding.AwayFromZero) / dpr;
-        xh = m.XHeight > 0 ? m.XHeight : v.FontSize * 0.5;
-        _mcStyle[slot] = style.Index;
-        _mcVersion[slot] = version;
-        _mcReset[slot] = StyleTable.ResetGeneration;
-        _mcA[slot] = a; _mcD[slot] = d; _mcGap[slot] = gap; _mcXh[slot] = xh;
+    }
+
+    /// <summary>
+    /// CSS Inline 3 §4.2 (<c>line-height: normal</c>): the inline box takes the ascent and descent of every font used for its text on
+    /// the line, so a fallback font taller than the primary face grows the line. Applies to the owner of a text piece whose own
+    /// line-height is normal.
+    /// </summary>
+    private void WidenForFallback(in Piece p)
+    {
+        int bi = BmOf(p.Owner);
+        Box owner = _boxes.Make(p.Owner == _container.Index && _flOn ? _flRoot : p.Owner);
+        // Vertical lines are not widened yet: sideways, mixed and upright text must size a line alike (mongolian-orientation), and the
+        // central baseline has no fallback model.
+        if (owner.Values.LineHeight.Kind != LengthKind.Normal || owner.Values.WritingMode is not WritingModeKind.HorizontalTb)
+        {
+            return;
+        }
+
+        ShapedText? st = _shaped[p.Elem];
+        if (st is null)
+        {
+            return;
+        }
+
+        ReadOnlySpan<ShapedTextSegment> segs = st.Segments;
+        if (segs.Length == 0)
+        {
+            return;
+        }
+
+        // The content area (backgrounds, borders) stays that of the first available font (CSS2 section 10.6.1); only the line box grows,
+        // so the extra goes into the half-leading above and below.
+        ref BM m = ref _bm[bi];
+        double top = m.A + m.HL, bottom = m.D + m.HB;
+        bool rtl = (_el[p.Elem].Flags & EF.Rtl) != 0;
+        int k = st.Clusters.Length;
+        int va = rtl ? k - p.Cb : p.Ca;
+        int vb = rtl ? k - p.Ca : p.Cb;
+        for (int i = 0; i < segs.Length; i++)
+        {
+            if (segs[i].ClusterStart >= vb || segs[i].ClusterStart + segs[i].ClusterCount <= va)
+            {
+                continue;
+            }
+
+            RoundMetrics(segs[i].Face.GetMetrics(st.Size), out double fa, out double fd, out double fg);
+            double fl = Math.Floor((fg * _boxes.Styled.Styles.DevicePixelRatio / 2) + 1e-9) / _boxes.Styled.Styles.DevicePixelRatio;
+            top = Math.Max(top, fa + fl);
+            bottom = Math.Max(bottom, fd + fg - fl);
+        }
+
+        m.HL = top - m.A;
+        m.HB = bottom - m.D;
     }
 
     private static double LineHeightOf(in ComputedValues v, double a, double d, double gap)
@@ -430,6 +488,11 @@ internal sealed partial class InlineWorker
         {
             ref Piece p = ref _pc[i];
             EnsureBox(p.Owner);
+            if (p.Kind == PK.Text)
+            {
+                WidenForFallback(in p);
+            }
+
             if (p.Kind != PK.Atomic)
             {
                 continue;
@@ -439,7 +502,15 @@ internal sealed partial class InlineWorker
             Box ab = _boxes.Make(el.Box);
             ref readonly ComputedValues av = ref ab.Values;
             ref BM ob = ref _bm[BmOf(p.Owner)];
-            double a = el.Base, d = el.H - el.Base;
+            double a = el.Base - el.Over, d = el.H - el.Base - el.Under;
+            if (el.NoLine)
+            {
+                // A ruby column with nothing in its base row takes the height of an empty line of the ruby container around it.
+                a = ob.A + ob.HL;
+                d = ob.D + ob.HL;
+                el.Base = el.Over + a;
+            }
+
             double l = LineHeightOf(in av, a, d, 0);
             AlignShift(in av, l, a, d, 0, 0, ref ob, out byte mode, out double shift);
             p.VMode = mode;
@@ -818,7 +889,16 @@ internal sealed partial class InlineWorker
                         // CSS2 §9.4.3: an inline-block or replaced box that is relatively positioned is drawn shifted; the line keeps its place.
                         BlockLayoutEngine.RelativeOffset(in _boxes.Make(el.Box).Values, _availW, ContainerDefiniteHeight(), _container.Values.Direction == DirectionKind.Rtl, out double adx, out double ady);
                         _out.SetBorderBox(af, new Rect(p.X + el.Dx + el.Ml - ox + adx, p.Base - el.Base + el.Mt - oy + ady, bb.Width, bb.Height));
-                        AddOverflow(p.X + el.Dx + el.Ml + adx, p.Base - el.Base + el.Mt + ady, bb.Width, bb.Height);
+                        double ax = p.X + el.Dx + el.Ml + adx, ay = p.Base - el.Base + el.Mt + ady;
+                        AddOverflow(ax, ay, bb.Width, bb.Height);
+                        // CSS Overflow 3 section 2.2: what an inline-block overflows (text of a zero-width box, say) is scrollable overflow of its container too.
+                        Rect aov = af.ScrollableOverflow;
+                        ref readonly ComputedValues atv = ref _boxes.Make(el.Box).Values;
+                        if (atv.OverflowX == OverflowKind.Visible && atv.OverflowY == OverflowKind.Visible && !atv.HasPaintContainment && _boxes.Make(el.Box).Kind == BoxKind.Container && (_boxes.Make(el.Box).Flags & BoxTraits.CombinedText) == 0
+                            && (aov.X < 0 || aov.Y < 0 || aov.X + aov.Width > bb.Width || aov.Y + aov.Height > bb.Height))
+                        {
+                            AddOverflow(ax + aov.X, ay + aov.Y, aov.Width, aov.Height);
+                        }
                     }
 
                     break;
@@ -963,9 +1043,14 @@ internal sealed partial class InlineWorker
         s.OriginY = top;
         if ((bx.Flags & BoxTraits.OutsideRichMarker) == 0)
         {
-            // An outside marker hangs beyond the item's start edge in a box of no inline size (CSS Lists 3 section 3.1): what it
-            // draws there is ink, not scrollable overflow.
             AddOverflow(minX, top, maxX - minX, h);
+        }
+        else if (maxX > 0)
+        {
+            // An outside marker hangs beyond the item's start edge (CSS Lists 3 section 3.1). Where that is before the start of the
+            // scrollable area (left of the item in a left-to-right list) it is ink only; where it runs past the item's far side
+            // (right-to-left) it scrolls like any other overflow (CSS Overflow 3 section 2.2).
+            AddOverflow(0, top, maxX, h);
         }
 
         // CSS2 §9.4.3: a relatively positioned inline box is drawn shifted; its content moves with it and the line does not change.
@@ -1139,7 +1224,7 @@ internal sealed partial class InlineWorker
         {
             GlyphCluster cl = cls[v];
             byte fl = hyphen ? (byte)0 : _cf[el.Start + cl.TextStart];
-            double ex = hyphen ? el.Ls : SpacingAfter(in el, (rtl ? k - 1 - v : v) == k - 1);
+            double ex = hyphen ? el.Ls : SpacingAfter(in el, (rtl ? k - 1 - v : v) == k - 1, fl);
             if ((fl & CfWordSep) != 0)
             {
                 ex += (el.Flags & EF.WsPercent) != 0 ? el.Ws * cl.Advance : el.Ws;

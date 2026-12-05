@@ -51,6 +51,26 @@ public class MotionInterpolationTests
     }
 
     [Fact]
+    public void ColorsOfAModernSpaceInterpolateInOklabAndKeepThatSpace()
+    {
+        // CSS Color 4 §12: only two legacy colors mix in sRGB; a color() on either side moves the mix to Oklab, whose result serializes
+        // as oklab() with the lightness limited to 0..1 (§9.3).
+        Assert.Equal("oklab(0.3 0 0)", At("color", "color(srgb 0 0 0)", "color(srgb 1 1 1)", 0.3));
+        Assert.Equal("oklab(0.6 0 0)", At("color", "rgb(0 0 0)", "color(srgb 1 1 1)", 0.6));
+        Assert.Equal("oklab(1 0 0)", At("color", "color(srgb 0 0 0)", "rgb(255 255 255)", 1));
+        Assert.Equal("rgb(102, 179, 0)", At("color", "yellow", "green", 0.6));
+    }
+
+    [Fact]
+    public void ANoneComponentTakesTheOtherColorsValueInOklab()
+    {
+        // CSS Color 4 §12.2: the missing lightness of the first color is the second's, so only a and b move.
+        Assert.Equal("oklab(0.5 0.1 0.1)", At("color", "oklab(none 0 0)", "oklab(0.5 0.2 0.2)", 0.5));
+        // Both missing: the component stays none.
+        Assert.Equal("oklab(none 0.1 0.1)", At("color", "oklab(none 0 0)", "oklab(none 0.2 0.2)", 0.5));
+    }
+
+    [Fact]
     public void ColorsInterpolateInPremultipliedSrgb()
     {
         Assert.Equal("rgb(128, 0, 128)", At("color", "rgb(255 0 0)", "rgb(0 0 255)", 0.5));

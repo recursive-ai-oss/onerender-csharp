@@ -14,6 +14,52 @@ internal sealed partial class StyleComputer
                 return ParseWordSpaceTransform(v);
             case PropertyId.BaselineShift:
                 return ParseBaselineShift(v);
+            case PropertyId.TextDecorationSkipInk:
+            {
+                if (!Word(v, TextExt.SkipInkWords, out int si))
+                {
+                    return false;
+                }
+
+                _r.Ext.SkipInk = (byte)si;
+                return true;
+            }
+
+            case PropertyId.RubyAlign:
+            {
+                if (!Word(v, TextExt.RubyAlignWords, out int ra))
+                {
+                    return false;
+                }
+
+                _r.Ext.RubyAlign = (byte)ra;
+                return true;
+            }
+
+            case PropertyId.RubyOverhang:
+            {
+                if (!Word(v, TextExt.RubyOverhangWords, out int ro))
+                {
+                    return false;
+                }
+
+                _r.Ext.RubyOverhang = (byte)ro;
+                return true;
+            }
+
+            case PropertyId.RubyMerge:
+            {
+                if (!Word(v, TextExt.RubyMergeWords, out int rm))
+                {
+                    return false;
+                }
+
+                _r.Ext.RubyMerge = (byte)rm;
+                return true;
+            }
+
+            case PropertyId.RubyPosition:
+                return ParseRubyPosition(v);
             case PropertyId.ReadingFlow:
             {
                 if (!Word(v, TextExt.ReadingFlowWords, out int rf))
@@ -586,6 +632,49 @@ internal sealed partial class StyleComputer
     }
 
     // Text 4 word-space-transform: none | [ space | ideographic-space ] && auto-phrase?
+    // CSS Ruby 1 section 4.1: [ alternate || [ over | under ] ] | inter-character.
+    private bool ParseRubyPosition(ComponentValueList v)
+    {
+        int n = SplitParts(v);
+        if (n is < 1 or > 2)
+        {
+            return false;
+        }
+
+        bool alternate = false, over = false, under = false, inter = false;
+        for (int i = 0; i < n; i++)
+        {
+            if (!IsIdentPart(_parts[i], out ReadOnlySpan<char> t))
+            {
+                return false;
+            }
+
+            if (t.Equals("alternate", StringComparison.OrdinalIgnoreCase) && !alternate)
+            {
+                alternate = true;
+            }
+            else if (t.Equals("over", StringComparison.OrdinalIgnoreCase) && !over && !under)
+            {
+                over = true;
+            }
+            else if (t.Equals("under", StringComparison.OrdinalIgnoreCase) && !over && !under)
+            {
+                under = true;
+            }
+            else if (t.Equals("inter-character", StringComparison.OrdinalIgnoreCase) && n == 1)
+            {
+                inter = true;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        _r.Ext.RubyPosition = inter ? (byte)4 : alternate ? (under ? (byte)1 : (byte)0) : under ? (byte)3 : over ? (byte)2 : (byte)0;
+        return true;
+    }
+
     private bool ParseWordSpaceTransform(ComponentValueList v)
     {
         int n = SplitParts(v);
