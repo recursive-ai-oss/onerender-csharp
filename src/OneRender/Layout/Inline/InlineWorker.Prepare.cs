@@ -133,7 +133,9 @@ internal sealed partial class InlineWorker
                                 // language there is no segmentation and the text breaks as normal.
                                 if (_opp[p] == OppAllowed && phrases is not null && IsCjk(a) && IsCjk(b) && phrases[p - e.Start] == 0)
                                 {
+                                    // CSS Text 4 word-phrase-detection: the suppressed break is given back when the line would otherwise overflow.
                                     _opp[p] = OppNone;
+                                    _soft[p] = 1;
                                 }
 
                                 break;

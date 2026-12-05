@@ -358,7 +358,7 @@ public class PaintPixelTests
     [Fact]
     public void DecorationStylesAndThickness()
     {
-        RgbaImage thick = Render("<p style='margin:10px 0;font:16px Liberation Sans;color:#000;text-decoration:underline #f00 4px'>Hello world</p>", 120, 40);
+        RgbaImage thick = Render("<p style='margin:10px 0;font:16px Liberation Sans;color:#000;text-decoration:underline #f00 4px;text-decoration-skip-ink:none'>Hello world</p>", 120, 40);
         int rows = 0;
         for (int y = 0; y < thick.Height; y++)
         {
