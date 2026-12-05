@@ -473,8 +473,13 @@ internal sealed partial class Fragmenter
     {
         AFrame p = _af[pi];
         Rect r = _t.BorderBoxOf(c);
-        double cTop = p.SrcTop + r.Y, cBot = cTop + r.Height;
         bool leaf = IsLeaf(c, out Box box);
+        if (_fgN > 0 && !box.IsNull && IsAbsolute(box) && box.Values.Position == PositionKind.Absolute)
+        {
+            r = FollowGrowth(_t.ParentOf(c), box, r);
+        }
+
+        double cTop = p.SrcTop + r.Y, cBot = cTop + r.Height;
         if (!box.IsNull && (box.Flags & BoxTraits.OutOfFlow) == 0 && box.Kind != BoxKind.Marker)
         {
             _af[pi].LastFlowBottom = cBot;

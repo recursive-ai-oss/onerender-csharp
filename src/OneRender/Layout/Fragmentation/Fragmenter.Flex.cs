@@ -517,6 +517,11 @@ internal sealed partial class Fragmenter
             return 2;
         }
 
+        if (grow > Eps)
+        {
+            NoteGrowth(fFrag, grow, fbd.Top + fpd.Top, fr.Height - fbd.Bottom - fpd.Bottom);
+        }
+
         Propagate(tree, fFrag, rootFrag, 0, grow, out rootDelta);
         double bottom = fs + fr.Height + grow;
         if (f.Bottom >= rowLast - Eps)
@@ -541,6 +546,62 @@ internal sealed partial class Fragmenter
         }
 
         return 1;
+    }
+
+    private struct FlexGrowth
+    {
+        public int Frag;
+        public double Grow;
+        public double ContentTop;
+        public double ContentBottom;
+    }
+
+    private FlexGrowth[] _fg = new FlexGrowth[4];
+    private int _fgN;
+
+    private void NoteGrowth(int frag, double grow, double contentTop, double contentBottom)
+    {
+        if (_fgN == _fg.Length)
+        {
+            Array.Resize(ref _fg, _fgN * 2);
+        }
+
+        _fg[_fgN++] = new FlexGrowth { Frag = frag, Grow = grow, ContentTop = contentTop, ContentBottom = contentBottom };
+    }
+
+    // The container grew when its items were unfolded, so an absolutely positioned child that was placed against its end follows it:
+    // CSS Position 3 section 4 measures insets from the containing block's padding edges, and the static position of a flex child's
+    // box follows the container's alignment (Flexbox section 4.1), which puts it at the end or the middle of the new content box.
+    // The abs box gets its final rectangle after the plan, so this runs when the fragments are placed.
+    private Rect FollowGrowth(int parent, Box ab, Rect r)
+    {
+        for (int i = 0; i < _fgN; i++)
+        {
+            if (_fg[i].Frag != parent)
+            {
+                continue;
+            }
+
+            FlexGrowth g = _fg[i];
+            // Insets are resolved against the container's rectangle after the plan, which already includes the growth; only a
+            // static position was fixed during the flex layout.
+            double shift = 0;
+            if (ab.Values.Top.Kind == LengthKind.Auto && ab.Values.Bottom.Kind == LengthKind.Auto)
+            {
+                if (Math.Abs(r.Bottom - g.ContentBottom) <= Eps)
+                {
+                    shift = g.Grow;
+                }
+                else if (Math.Abs((r.Y + r.Bottom) - (g.ContentTop + g.ContentBottom)) <= Eps)
+                {
+                    shift = g.Grow / 2;
+                }
+            }
+
+            return shift == 0 ? r : new Rect(r.X, r.Y + shift, r.Width, r.Height);
+        }
+
+        return r;
     }
 
     private void SortItems(int n, bool byLeft)

@@ -41,11 +41,17 @@ internal sealed partial class Fragmenter
         _rowN = 0;
         _spanN = 0;
         _pN = 0;
+        _fgN = 0;
     }
 
     /// <summary>Drops the plans of containers whose fragments were discarded by a trial layout (index at or after <paramref name="fragmentCount"/>).</summary>
     internal void DropPlansFrom(int fragmentCount)
     {
+        while (_fgN > 0 && _fg[_fgN - 1].Frag >= fragmentCount)
+        {
+            _fgN--;
+        }
+
         while (_planN > 0 && _plans[_planN - 1].Frag >= fragmentCount)
         {
             _planN--;
