@@ -116,6 +116,7 @@ public sealed partial class HtmlFrontEnd
 
         _eff[0] = 0;
         RunFrames(styles, 0, cancellationToken);
+        ApplyFirstLines(styles);
     }
 
     // Runs the work stack from frame `top` until it is empty: every child of the frames on it becomes a styled node.

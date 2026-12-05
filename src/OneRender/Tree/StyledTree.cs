@@ -141,6 +141,7 @@ public sealed partial class StyledTree : IStyleHolder
     /// <summary>Removes every node and diagnostic; keeps all storage and cached styles.</summary>
     public void Clear()
     {
+        _firstLine.Clear();
         // Handles from before the call stop being valid.
         for (int i = 0; i < _count; i++)
         {
@@ -664,6 +665,19 @@ public sealed partial class StyledTree : IStyleHolder
         }
 
         SetText(t, whole.AsSpan(start + length));
+        HasSplitText = true;
+    }
+
+    private readonly Dictionary<int, int> _firstLine = [];
+
+    internal bool HasFirstLine(int i) => _firstLine.ContainsKey(i);
+
+    /// <summary>The style the node has on the first line of its block container (CSS2 section 5.12.1), or the default value when it has none.</summary>
+    internal StyleId FirstLineOf(int i) => _firstLine.TryGetValue(i, out int s) ? new StyleId(s) : default;
+
+    internal void SetFirstLine(int i, StyleId style)
+    {
+        _firstLine[i] = style.Index;
         HasSplitText = true;
     }
 

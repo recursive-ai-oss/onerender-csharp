@@ -311,10 +311,10 @@ internal sealed partial class InlineWorker
         }
     }
 
-    private void BuildText(in Elem raw)
+    // The flags and spacing of the text of one box, which come from its style.
+    private static void TextStyleFlags(in ComputedValues v, out EF baseFlags, out double ls, out double ws)
     {
-        ref readonly ComputedValues v = ref V(raw.Box);
-        EF baseFlags = EF.None;
+        baseFlags = EF.None;
         if (v.TextWrapMode == TextWrapModeKind.Wrap)
         {
             baseFlags |= EF.Wrap;
@@ -331,8 +331,8 @@ internal sealed partial class InlineWorker
             }
         }
 
-        double ls = v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : 0;
-        double ws = 0;
+        ls = v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : 0;
+        ws = 0;
         if (v.WordSpacing.Kind == LengthKind.Px)
         {
             ws = v.WordSpacing.Value;
@@ -342,7 +342,12 @@ internal sealed partial class InlineWorker
             ws = v.WordSpacing.Value / 100;
             baseFlags |= EF.WsPercent;
         }
+    }
 
+    private void BuildText(in Elem raw)
+    {
+        ref readonly ComputedValues v = ref V(raw.Box);
+        TextStyleFlags(in v, out EF baseFlags, out double ls, out double ws);
         int pos = raw.Start;
         int end = raw.Start + raw.Len;
         while (pos < end)

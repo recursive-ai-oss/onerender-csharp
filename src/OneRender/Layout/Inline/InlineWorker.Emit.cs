@@ -59,7 +59,7 @@ internal sealed partial class InlineWorker
 
     private void InitBoxMetrics(int b, bool isRoot)
     {
-        Box bx = _boxes.Make(b);
+        Box bx = _boxes.Make(isRoot && _flOn ? _flRoot : b);
         ref readonly ComputedValues v = ref bx.Values;
         FontBox(in v, bx.Style, out double a, out double d, out double gap, out double xh);
         double l = LineHeightOf(in v, a, d, gap);

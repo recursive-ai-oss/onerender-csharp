@@ -137,6 +137,7 @@ internal sealed partial class InlineWorker
             return new InlineLayoutResult(0, 0, double.NaN, double.NaN);
         }
 
+        BeginFirstLine();
         Prepare();
         return LayoutLines(in request);
     }
@@ -301,6 +302,13 @@ internal sealed partial class InlineWorker
             if (hasContent)
             {
                 lineHeight = EmitLine(in request, top, xOff, avail, indent, _endForced || ee >= _elN, out double baseline);
+                if (_flOn)
+                {
+                    // The first line is done: what follows is styled as usual (CSS2 section 5.12.1).
+                    EndFirstLine(ref ee, ref ec);
+                    strut = StrutHeight();
+                }
+
                 if (lines == 0)
                 {
                     _firstBaseline = top + baseline;
@@ -367,8 +375,9 @@ internal sealed partial class InlineWorker
 
     private double StrutHeight()
     {
-        ref readonly ComputedValues cv = ref _container.Values;
-        FontBox(in cv, _container.Style, out double a, out double d, out double gap, out _);
+        Box sb = _flOn ? _boxes.Make(_flRoot) : _container;
+        ref readonly ComputedValues cv = ref sb.Values;
+        FontBox(in cv, sb.Style, out double a, out double d, out double gap, out _);
         return Math.Max(0, LineHeightOf(in cv, a, d, gap));
     }
 

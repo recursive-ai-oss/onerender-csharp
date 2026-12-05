@@ -27,6 +27,8 @@ public sealed partial class BoxTree
         _structMode = false;
         _regenBox = -1;
         _freeBoxCount = 0;
+        _twin.Clear();
+        _twinOrigin.Clear();
         if (_nodeBox.Length < st.Count)
         {
             _nodeBox = new int[Math.Max(st.Count, _nodeBox.Length * 2)];
@@ -90,6 +92,7 @@ public sealed partial class BoxTree
                     if (t >= 0)
                     {
                         _nodeBox[s] = t;
+                        MakeFirstLineTwin(t, st.FirstLineOf(st.ParentOf(s)), s);
                     }
                 }
 
@@ -200,6 +203,7 @@ public sealed partial class BoxTree
         }
 
         _nodeBox[s] = b;
+        MakeFirstLineTwin(b, st.FirstLineOf(s), s);
         if (bk is BoxKind.Container or BoxKind.Inline)
         {
             bool hasChildren = kind is StyledNodeKind.Element or StyledNodeKind.SliderContainer or StyledNodeKind.SliderTrack or StyledNodeKind.SliderThumb || st.FirstChildOf(s) >= 0;
@@ -207,10 +211,45 @@ public sealed partial class BoxTree
             if (!hasChildren && !st.TextOf(s).IsEmpty)
             {
                 // The generated string of ::before / ::after is the box's only child.
-                NewBox(BoxKind.Text, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, sid, s, b);
+                int gt = NewBox(BoxKind.Text, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, sid, s, b);
+                if (gt >= 0)
+                {
+                    MakeFirstLineTwin(gt, st.FirstLineOf(s), s);
+                }
             }
         }
     }
+
+    // Boxes on a block container's first line: a copy of the box carrying the first-line style (CSS2 section 5.12.1). It is in no child list;
+    // inline layout uses it for the part of the box that lands on the first line, so the fragments there are the copy's.
+    private readonly Dictionary<int, int> _twin = [];
+    private readonly Dictionary<int, int> _twinOrigin = [];
+
+    private void MakeFirstLineTwin(int box, StyleId firstLine, int node)
+    {
+        if (firstLine.IsNone)
+        {
+            return;
+        }
+
+        int p = _parent[box];
+        int tp = p >= 0 && (BoxKind)_kind[p] != BoxKind.Container && _twin.TryGetValue(p, out int pt) ? pt : p;
+        int t = NewBox((BoxKind)_kind[box], (BoxLevel)_level[box], (FormattingContext)_ctx[box], (BoxTraits)_flags[box], firstLine, node, -1);
+        if (t < 0)
+        {
+            return;
+        }
+
+        _parent[t] = tp;
+        _twin[box] = t;
+        _twinOrigin[t] = box;
+    }
+
+    /// <summary>The first-line twin of a box (see <see cref="Build"/>), or -1.</summary>
+    internal int TwinOf(int box) => _twin.Count > 0 && _twin.TryGetValue(box, out int t) ? t : -1;
+
+    /// <summary>The box a first-line twin copies; any other box is its own.</summary>
+    internal int CanonicalOf(int box) => _twinOrigin.Count > 0 && _twinOrigin.TryGetValue(box, out int o) ? o : box;
 
     private static void Classify(DisplayType d, out BoxKind kind, out BoxLevel level, out FormattingContext ctx)
     {
