@@ -136,7 +136,11 @@ internal sealed partial class Fragmenter
             if (RowHasChildren(r))
             {
                 double cs = RowFirst(r), ce = Math.Max(cs, RowLast(r));
-                cursor += cs - stripPos;
+                // The first row's columns start at the container's content edge, so the first child's leading margin is inside the first
+                // column (it is a block formatting context root: Multicol 1 section 2; the margin is not truncated at the container's
+                // top) and a later column starts at the break (Fragmentation 3 section 5.2: margins at an unforced break are truncated).
+                double rs = r == 0 ? stripPos : cs;
+                cursor += rs - stripPos;
                 int c0 = r == 0 ? 0 : LowerBound(SpannerAt(r - 1).Bottom - Eps);
                 int c1 = last ? CandidateCount : LowerBound(SpannerAt(r).Top - Eps);
                 if (c1 < c0)
@@ -155,14 +159,14 @@ internal sealed partial class Fragmenter
                 bool balancedLast = false;
                 if (balance)
                 {
-                    h = Balance(c0, c1, cs, ce, inp.Columns, avail);
+                    h = Balance(c0, c1, rs, ce, inp.Columns, avail);
                     // A trailing margin longer than the content itself (a monolithic float with 40px margins around 20px of box) is not
                     // shared out among the columns; it trails them as before (evidence: the monolithic-float margin reftests).
                     if (last && inp.Columns > 0 && inp.StripH - ce <= ce - cs)
                     {
                         // Balancing starts from an equal share of everything, trailing margin included, and only grows from there; the
                         // columns end at that height and nothing trails them (evidence: docs/layout-conventions.md, balanced columns).
-                        double ideal = Math.Ceiling((inp.StripH - cs) / inp.Columns * 64) / 64;
+                        double ideal = Math.Ceiling((inp.StripH - rs) / inp.Columns * 64) / 64;
                         if (h < ideal && ideal <= avail)
                         {
                             h = ideal;
@@ -177,7 +181,7 @@ internal sealed partial class Fragmenter
                 }
 
                 ClearRecord();
-                SliceResult sr = Slice(c0, c1, cs, ce, h, int.MaxValue, true);
+                SliceResult sr = Slice(c0, c1, rs, ce, h, int.MaxValue, true);
                 if (h >= 1e29 || (!last && h < sr.MaxExtent))
                 {
                     h = sr.MaxExtent;

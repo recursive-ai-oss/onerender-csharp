@@ -366,6 +366,18 @@ public class MulticolTests
         Assert.Equal(25, l["b"].Y, 2);
     }
 
+    [Fact]
+    public void BalancingStartsFromHalfTheContentIncludingMarginsAndTruncatesTheMarginAtTheBreak()
+    {
+        // Multicol 1 section 7.1 leaves the balanced height to the UA; the height that holds half of the content (margins included) is kept
+        // when it fits, and the margin between the two blocks is dropped at the top of the second column (Fragmentation 3 section 5.2).
+        Lay l = Run("<div id=m style='column-count:2;column-gap:0;width:200px'><p id=a>x</p><p id=b>x</p></div>", "p{margin:16px 0;line-height:18px}");
+        Assert.Equal(16, l["a"].Y, 2);
+        Assert.Equal(100, l["b"].X, 2);
+        Assert.Equal(0, l["b"].Y, 2);
+        Assert.Equal(42, l["m"].Height, 2);
+    }
+
     // ---------------------------------------------------------------- slice and clone
 
     [Fact]
