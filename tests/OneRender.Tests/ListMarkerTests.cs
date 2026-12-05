@@ -54,7 +54,7 @@ public class ListMarkerTests
     {
         // CSS Containment 2 section 4.5: items inside a contained subtree count on their own and do not move the outer list.
         Assert.Equal("4. |A|3. |B|1. |X|2. |Y|2. |C|1. |D",
-            Texts("<ol reversed><li>A<li>B<div style='contain:style'><li>X<li>Y</div><li>C<li>D</ol>"));
+            Texts("<ol reversed><li>A</li><li>B</li><div style='contain:style'><li>X</li><li>Y</li></div><li>C</li><li>D</li></ol>"));
     }
 
     [Theory]
