@@ -26,6 +26,7 @@ public sealed partial class Painter
     private const int PartSvg = 27;
     private const int PartHostScope = 32;
     private const int PartClipProperty = 35;
+    private const int PartClampClip = 47;
 
     private FilterOp[] _ops = new FilterOp[DisplayList.MaxFilterOps];
     private readonly List<FilterReference> _filterRefs = [];

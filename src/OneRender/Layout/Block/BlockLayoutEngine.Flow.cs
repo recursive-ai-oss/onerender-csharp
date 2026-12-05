@@ -231,9 +231,10 @@ public sealed partial class BlockLayoutEngine
             {
                 double h = cursor + _pos + _neg;
                 _pos = _neg = 0;
-                if ((fl & FrameFlags.Bfc) != 0)
+                if ((fl & FrameFlags.Bfc) != 0 && !IsLineClampFrame(in t))
                 {
                     // CSS2 §10.6.7: the auto height of a block formatting context root reaches the bottom margin edge of its lowest float.
+                    // A line-clamp container is the exception: its floats are clipped and add no height (CSS Overflow 4 §5.3.1).
                     h = Math.Max(h, _bfcs[_bsp - 1].MaxBottom);
                 }
                 if (!double.IsNaN(t.RatioH))
@@ -271,7 +272,7 @@ public sealed partial class BlockLayoutEngine
 
         // A block formatting context root contains the bottom margin of its last child, so that margin is part of the content being aligned.
         double alignExtent = cursor;
-        if ((fl & FrameFlags.Bfc) != 0)
+        if ((fl & FrameFlags.Bfc) != 0 && !IsLineClampFrame(in t))
         {
             // ... and so are the floats it contains.
             alignExtent = Math.Max(cursor + endMargin, _bfcs[_bsp - 1].MaxBottom);
@@ -289,8 +290,8 @@ public sealed partial class BlockLayoutEngine
         {
             // Float border boxes are scrollable overflow of the box that contains them; they are tracked per formatting context.
             ref BfcState s = ref _bfcs[_bsp - 1];
-            floatEnd = t.ContentTop + s.MaxBottom;
-            if (s.OvR >= s.OvL && (fl & FrameFlags.Multicol) == 0)
+            floatEnd = IsLineClampFrame(in t) ? double.NegativeInfinity : t.ContentTop + s.MaxBottom;
+            if (s.OvR >= s.OvL && (fl & FrameFlags.Multicol) == 0 && !IsLineClampFrame(in t))
             {
                 t.OvL = Math.Min(t.OvL, s.OvL + t.ContentLeft);
                 t.OvT = Math.Min(t.OvT, s.OvT + t.ContentTop);

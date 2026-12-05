@@ -244,6 +244,7 @@ public sealed partial class Painter
         public bool Bars;
         public bool Host;
         public bool ClipProp;
+        public bool ClampClip;
         public byte FxOuter;
         public byte FxInner;
         public ulong PreMask;
@@ -1113,6 +1114,15 @@ public sealed partial class Painter
             observer.EnterUnit(_tree.Make(f), stackingContext || v.Position != PositionKind.Static || (_flags[f] & FlagClips) != 0, stackingContext, _list.Count);
         }
 
+        // CSS Overflow 4 section 5.3.1: a float in a line-clamp container is clipped to the container's block-end content edge. The clip
+        // is in the container's space, so it goes on before the float's own transform.
+        if (v.Floating != FloatKind.None && _scopes < MaxScopes && ClampContainerBottom(f, out double clampBottom))
+        {
+            _list.PushClipRect(Id2(f, PartClampClip, 0), new RectF(C(-1e6), C(-1e6), C(2e6), C(Snap(clampBottom) + 1e6)));
+            _scopes++;
+            _stack[top].ClampClip = true;
+        }
+
         if (_scroll is not null && PushOuterTransform(f, in v))
         {
             _stack[top].Outer = true;
@@ -1267,6 +1277,12 @@ public sealed partial class Painter
         if (_stack[top].Outer)
         {
             _list.PopTransform();
+            _scopes--;
+        }
+
+        if (_stack[top].ClampClip)
+        {
+            _list.PopClip();
             _scopes--;
         }
 

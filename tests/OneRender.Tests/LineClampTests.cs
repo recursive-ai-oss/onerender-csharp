@@ -74,4 +74,35 @@ public class LineClampTests
     {
         Assert.Equal(40, Height(Page($"<div id=c style='continue:collapse;max-lines:2'>{Five}</div>"), "c"));
     }
+
+    [Fact]
+    public void AFloatAddsNoHeightToTheContainer()
+    {
+        // CSS Overflow 4 section 5.3.1: floats are clipped to the content edge and add no clearance.
+        Assert.Equal(60, Height(Page($"<div id=c style='line-clamp:3'><div style='float:left;width:10px;height:300px'></div>{Five}</div>"), "c"));
+    }
+
+    [Fact]
+    public void ARelativelyPositionedFloatKeepsItsOffsetInAClampContainer()
+    {
+        InteractivePage p = Page("<div style='line-clamp:2;margin:18px;padding:18px'><div id=f style='float:left;width:100px;height:300px;position:relative;top:-36px;left:-36px'></div>" + Five + "</div>");
+        var r = p.Layout.GetBoundingClientRect(Ix.Id(p, "f"));
+        Assert.Equal(0, r.X);
+        Assert.Equal(0, r.Y);
+    }
+
+    [Fact]
+    public void ARelativelyPositionedFloatBesideTextIsMovedByItsOffsets()
+    {
+        string o = "";
+        foreach (string st in new[] { "width:100px;height:30px;position:relative;left:-5px;top:-7px", "float:left;width:100px;height:30px;position:relative;left:5px", "float:left;width:100px;height:30px;position:relative;top:5px", "float:left;width:100px;height:30px;position:relative;left:-5px;top:-7px" })
+        {
+            InteractivePage p = Page("<div style='display:flow-root;margin:18px;padding:18px'><div id=f style='" + st + "'></div>" + Five + "</div>");
+            var r = p.Layout.GetBoundingClientRect(Ix.Id(p, "f"));
+            o += r.X + "," + r.Y + ";";
+        }
+
+        // The block is the container's first child at (36,36); the floats sit beside the text there and are then shifted.
+        Assert.Equal("31,29;41,36;36,41;31,29;", o);
+    }
 }

@@ -538,6 +538,9 @@ public sealed partial class BlockLayoutEngine
         }
 
         Rect bb = frag.BorderBox;
+        // CSS2 section 9.4.3: a relatively positioned float is moved after it is placed; the space it took stays where it was.
+        bool containerRtl = !floatBox.Parent.IsNull && floatBox.Parent.Values.Direction == DirectionKind.Rtl;
+        RelativeOffset(in floatBox.Values, request.AvailableWidth, double.NaN, containerRtl, out double relDx, out double relDy, bb.Width);
         var rec = new PendingFloat
         {
             Frag = frag.Index,
@@ -553,6 +556,8 @@ public sealed partial class BlockLayoutEngine
             OwnerWidth = request.AvailableWidth,
             OwnerContentLeft = request.ContentLeft,
             OwnerContentTop = request.ContentTop,
+            Dx = relDx,
+            Dy = relDy,
             Shape = MakeShape(in floatBox.Values, frag.Index, bb.Width, bb.Height, m.Top, m.Right, m.Bottom, m.Left, request.AvailableWidth),
         };
         marginBox = PlaceFloatRecord(in rec, request.BfcTop, minBfcTop);

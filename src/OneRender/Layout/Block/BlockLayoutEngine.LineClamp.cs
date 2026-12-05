@@ -25,6 +25,18 @@ public sealed partial class BlockLayoutEngine
         // -webkit-legacy takes effect only on a vertical legacy box (section 5.1.1).
         && (v.Ext.Continue == 2 || (v.Ext.Continue == 3 && v.Ext.BoxOrientVertical));
 
+    // Whether the frame is a line-clamp container's, whether or not its clamp point is in effect.
+    private bool IsLineClampFrame(in Frame t)
+    {
+        if (t.Box < 0)
+        {
+            return false;
+        }
+
+        Box b = _boxes.Make(t.Box);
+        return IsLineClamp(b, in b.Values);
+    }
+
     /// <summary>The lines a line-clamp container may show before its clamp point: its integer max-lines and the lines that fit, or -1 for no limit.</summary>
     private int ClampLimit(Box c, Fragment parent, bool shrink, double containingW, double containingH, out bool fromFit)
     {
