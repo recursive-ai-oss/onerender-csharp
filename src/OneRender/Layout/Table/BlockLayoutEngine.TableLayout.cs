@@ -287,6 +287,11 @@ public sealed partial class BlockLayoutEngine
 
             rowsTotal = target;
         }
+        else if (target > rowsTotal)
+        {
+            // CSS2 §17.5.3: a table with no rows still honours its specified height.
+            rowsTotal = target;
+        }
 
         // An orthogonal cell's lines are as long as the row is tall (Writing Modes 4 §7.3.1), which is known only now: lay such cells
         // out again at the height they will have so that text-align and the like see the real line length.
