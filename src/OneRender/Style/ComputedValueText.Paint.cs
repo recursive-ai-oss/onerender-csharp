@@ -34,7 +34,7 @@ internal static partial class ComputedValueText
             case PropertyId.OutlineWidth: return CssText.Px(v.OutlineWidth);
             case PropertyId.OutlineStyle: return v.OutlineAuto ? "auto" : BorderStyles[(int)v.OutlineStyle];
             case PropertyId.OutlineColor: return v.OutlineColor.ToCss();
-            case PropertyId.OutlineOffset: return CssText.Px(v.OutlineOffset);
+            case PropertyId.OutlineOffset: return v.OutlineOffsetInset ? "inset" : CssText.Px(v.OutlineOffset);
             case PropertyId.TextDecorationLine: return LineText(v.TextDecorationLine);
             case PropertyId.TextDecorationStyle: return DecorationStyleNames[(int)v.TextDecorationStyle];
             case PropertyId.TextDecorationColor: return v.TextDecorationColor.ToCss();

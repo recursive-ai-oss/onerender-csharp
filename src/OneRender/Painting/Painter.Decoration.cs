@@ -1726,7 +1726,8 @@ public sealed partial class Painter
         PaintColor cur = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         PaintColor color = ToColor(v.OutlineColor, cur);
         double w = v.OutlineWidth;
-        double grow = v.OutlineOffset;
+        // CSS UI 4 section 4.3: inset puts the outline as far inside the border edge as its width.
+        double grow = v.OutlineOffsetInset ? -w : v.OutlineOffset;
         CornerRadii radii = ResolveRadii(in v, bb.Width, bb.Height, 0);
         if (v.OutlineAuto)
         {
@@ -1736,8 +1737,10 @@ public sealed partial class Painter
             // button and rounded div; docs/forms.md), and a 1 px ring just outside it (white light, #101010 dark).
             bool bordered = v.BorderTopWidth > 0 || v.BorderRightWidth > 0 || v.BorderBottomWidth > 0 || v.BorderLeftWidth > 0;
             FormPalette pal = FormPalette.For(v.DarkScheme);
-            PaintColor ringColor = v.OutlineColor.IsCurrentColor ? pal.FocusInner : color;
-            double edge = grow + (bordered ? 0 : 1);
+            // CSS UI 4 section 4.2: an auto outline color is the accent color when the author set one (accent-color: auto leaves the user agent's ring).
+            PaintColor ringColor = v.OutlineColor.IsCurrentColor ? (v.AccentColorAuto ? pal.FocusInner : AccentOf(in v, pal)) : color;
+            // An inset auto outline lies wholly inside the border box (its outer 1 px ring included).
+            double edge = v.OutlineOffsetInset ? -1 : grow + (bordered ? 0 : 1);
             DrawOutlineRing(f, 1, edge, 2, ringColor, BorderStyle.Solid, radii, 2);
             DrawOutlineRing(f, 2, edge + 1, 1, pal.FocusOuter, BorderStyle.Solid, radii, 2);
             return;
@@ -1754,7 +1757,10 @@ public sealed partial class Painter
             return;
         }
 
-        RectF r = SnapRect(_absX[f] - outer, _absY[f] - outer, _tree.BorderBoxOf(f).Width + (2 * outer), _tree.BorderBoxOf(f).Height + (2 * outer));
+        // CSS UI 4 section 4.3: a negative offset never makes the shape's outside smaller than twice the outline width, in either direction.
+        Rect obb = _tree.BorderBoxOf(f);
+        double outerX = Math.Max(outer, width - (obb.Width / 2)), outerY = Math.Max(outer, width - (obb.Height / 2));
+        RectF r = SnapRect(_absX[f] - outerX, _absY[f] - outerY, obb.Width + (2 * outerX), obb.Height + (2 * outerY));
         if (r.IsEmpty)
         {
             return;
