@@ -524,6 +524,49 @@ public class MulticolTests
     }
 
     [Fact]
+    public void ASpannerInsideABlockSpansTheContainerAndSplitsTheBlock()
+    {
+        // Multicol 1 section 6.1: the spanner is as wide as the container whatever padding the blocks around it have, and the block is
+        // cut in two pieces, one in each row of columns.
+        Lay l = Run("<div id=m style='column-count:2;column-gap:0;width:200px'><div id=w style='padding:0 10px'>" + Block("a", 40) + Block("s", 30, "column-span:all") + Block("b", 40) + "</div></div>");
+        Assert.Equal(new Rect(0, 40, 200, 30), l["s"]);
+        Assert.Equal(2, l.Pieces("w").Length);
+        Assert.Equal(40, l["a"].Y + l["a"].Height, 2);
+        Assert.Equal(70, l["b"].Y, 2);
+    }
+
+    [Fact]
+    public void ABlockOfAGivenHeightKeepsItAcrossASpanner()
+    {
+        // The spanner takes none of the block's 100px: 40px before it, 60px after it, and what follows the block moves down by the spanner.
+        Lay l = Run("<div id=m style='column-count:1;width:200px'><div id=w style='height:100px'>" + Block("a", 40) + Block("s", 30, "column-span:all") + Block("b", 60) + "</div>" + Block("z", 10) + "</div>");
+        Assert.Equal(40, l["a"].Height, 2);
+        Assert.Equal(40, l["s"].Y, 2);
+        Assert.Equal(70, l["b"].Y, 2);
+        Assert.Equal(130, l["z"].Y, 2);
+    }
+
+    [Fact]
+    public void TheLastRowOfAWrappedContainerBalancesInsideTheColumnHeight()
+    {
+        // Multicol 2 section 4.2: 180px in 50px columns fills the first row of two columns and balances the rest, 40px and 40px.
+        Lay l = Run("<div id=m style='columns:2;column-gap:0;row-gap:10px;column-wrap:wrap;height:50px;width:100px'><div id=a style='height:180px'></div></div>");
+        Rect[] p = l.Pieces("a");
+        Assert.Equal(4, p.Length);
+        Assert.Equal(50, p[0].Height, 2);
+        Assert.Equal(40, p[2].Height, 2);
+        Assert.Equal(40, p[3].Height, 2);
+    }
+
+    [Fact]
+    public void APositionedBoxAfterASpannerSitsInTheRowThatFollowsIt()
+    {
+        // Position 3 section 4.1: a box with no offsets sits where it would in the flow, which is below the spanner here, not at the container's top.
+        Lay l = Run("<div id=m style='columns:2;column-gap:0;width:200px'>" + Block("a", 20) + Block("s", 10, "column-span:all") + Block("b", 20) + "<div id=x style='position:absolute;width:10px;height:10px'></div></div>");
+        Assert.True(l["x"].Y >= 30 - 0.01, "the box starts below the spanner");
+    }
+
+    [Fact]
     public void ColumnGapSeparatesTheColumns()
     {
         Lay l = Run("<div id=m style='column-count:3;column-gap:30px;width:360px'>" + Block("a", 20, "break-after:column") + Block("b", 20, "break-after:column") + Block("c", 20) + "</div>");

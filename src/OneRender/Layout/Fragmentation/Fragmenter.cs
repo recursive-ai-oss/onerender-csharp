@@ -75,6 +75,15 @@ internal struct RowRecord
     public double H;
     public double OutY;
     public int ColBase;
+
+    /// <summary>The block size of the columns of a wrapped container's last row when they were balanced inside the column height; NaN otherwise.</summary>
+    public double LastH;
+
+    /// <summary>The block size left in the container for a row that holds no in-flow content (NaN when it does or the container's height is not definite); positioned boxes that reach on are cut into columns this tall.</summary>
+    public double Room;
+
+    /// <summary>The strip offset where such a row's columns start.</summary>
+    public double RoomStart;
 }
 
 internal struct SpannerRecord
@@ -100,6 +109,9 @@ internal struct PlanRecord
     public int SpanCount;
     public double OutH;
     public int Columns;
+
+    /// <summary>The most columns any one row of the container has (rows are separated by <c>column-span: all</c> boxes).</summary>
+    public int MaxRowColumns;
 
     /// <summary>The container balances its columns (<c>column-fill: balance</c>); absolutely positioned content then adds no columns.</summary>
     public bool Balanced;

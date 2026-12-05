@@ -538,6 +538,12 @@ public sealed partial class HtmlFrontEnd
 
             ReadOnlySpan<char> src = contentImage.Kind != ImageSourceKind.None ? (contentImage.Kind == ImageSourceKind.Url ? contentImage.Url.AsSpan() : default) : ImageSourceOf(element, replaced);
             _tree.SetDefaultNaturalSize(idx, replaced, src);
+            if (replaced == ReplacedKind.Image && _tree.Styles[_tree.StyleOf(idx)].BrokenImage == 2)
+            {
+                // HTML rendering §15.4.1: a broken image with no alt attribute is as large as its icon.
+                _tree.SetNatural(idx, 16, 16);
+            }
+
             UseStoredOrientationSize(idx, replaced, src);
             _tree.SetReplacedSource(idx, src);
             ApplySizeAttributes(element, idx, replaced);
@@ -567,6 +573,11 @@ public sealed partial class HtmlFrontEnd
         if (control == ControlKind.None && IsFileInput(element))
         {
             AddFileInputParts(element, idx);
+        }
+
+        if (control == ControlKind.None && IsColorInput(element))
+        {
+            AddColorInputParts(element, idx);
         }
 
         if (control != ControlKind.None)
@@ -881,11 +892,11 @@ public sealed partial class HtmlFrontEnd
         ComputedStyle? ps = styles.GetPseudoStyle(owner, kind);
         if (ps is not null)
         {
-            CreatePseudoNode(kind == PseudoElementKind.Before ? StyledNodeKind.Before : StyledNodeKind.After, ps, ownerIdx, owner, depth);
+            CreatePseudoNode(kind == PseudoElementKind.Before ? StyledNodeKind.Before : StyledNodeKind.After, ps, ownerIdx, owner, depth, styles, kind);
         }
     }
 
-    private void CreatePseudoNode(StyledNodeKind kind, ComputedStyle cs, int ownerIdx, Node owner, int depth)
+    private void CreatePseudoNode(StyledNodeKind kind, ComputedStyle cs, int ownerIdx, Node owner, int depth, DocumentStyles? styles = null, PseudoElementKind pseudo = PseudoElementKind.Before)
     {
         StyleId sid = Resolve(cs, _tree.StyleOf(ownerIdx), true, false);
         ref readonly ComputedValues v = ref _tree.Styles[sid];
@@ -914,9 +925,18 @@ public sealed partial class HtmlFrontEnd
             {
                 // CSS Lists 3 section 3: a pseudo-element with display: list-item is a list item, so it has a marker of its own, first in its box;
                 // its text then comes after the marker, as a child of its own.
-                if (!TryCreateRichMarker(null, idx, owner, depth + 1))
+                // ::before::marker and ::after::marker style it (CSS Pseudo 4 section 4.1: the marker of a pseudo-element that is a list item).
+                ComputedStyle? mk = styles?.GetPseudoStyle(owner, pseudo == PseudoElementKind.Before ? PseudoElementKind.BeforeMarker : PseudoElementKind.AfterMarker);
+                if (!TryCreateRichMarker(mk, idx, owner, depth + 1))
                 {
-                    _tree.AddMarker(idx, default);
+                    if (mk is null)
+                    {
+                        _tree.AddMarker(idx, default);
+                    }
+                    else
+                    {
+                        CreatePseudoNode(StyledNodeKind.Marker, mk, idx, owner, depth + 1);
+                    }
                 }
 
                 if (v.Content is ContentKind.Text or ContentKind.Other && v.ContentImage.Kind == ImageSourceKind.None)
@@ -1043,6 +1063,11 @@ public sealed partial class HtmlFrontEnd
     {
         StyleId parentStyle = parentIdx < 0 ? default : _tree.StyleOf(parentIdx);
         StyleId sid = Resolve(cs, parentStyle, parentIdx >= 0, parentIdx < 0);
+        if (kind == StyledNodeKind.Element)
+        {
+            sid = WithOwnContainer(sid, sourceIndex);
+        }
+
         int idx = _tree.NewNode(kind, parentIdx, sid, sourceIndex);
         if (idx >= 0)
         {

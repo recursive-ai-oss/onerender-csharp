@@ -262,7 +262,12 @@ public sealed partial class BlockLayoutEngine
                 break;
             }
 
-            int cs = ch.Node.IsNull ? 1 : _boxes.Styled.ColumnSpanOf(ch.Node.Index);
+            int cs = _boxes.SpanOverrideOf(ch.Index);
+            if (cs == 0)
+            {
+                cs = ch.Node.IsNull ? 1 : _boxes.Styled.ColumnSpanOf(ch.Node.Index);
+            }
+
             int rs = ch.Node.IsNull ? 1 : _boxes.Styled.RowSpanOf(ch.Node.Index);
             if (col + cs > MaxTableColumns)
             {

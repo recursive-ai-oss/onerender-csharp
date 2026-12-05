@@ -2,6 +2,8 @@ using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.Painting;
 using OneRender.TestSupport;
+using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 
 namespace OneRender.Tests;
@@ -106,5 +108,92 @@ public class AppearanceDisablingTests
         byte[] button = Pixels(Select, "appearance:none;appearance:menulist-button");
         Assert.False(auto.AsSpan().SequenceEqual(button));
         Assert.True(auto.AsSpan().SequenceEqual(Pixels(Select, "appearance:menulist")));
+    }
+
+    private static MutableNode FindById(MutableDocument md, string id)
+    {
+        var stack = new Stack<MutableNode>();
+        stack.Push(md.Root);
+        while (stack.Count > 0)
+        {
+            MutableNode n = stack.Pop();
+            if (n.Kind == NodeKind.Element && n.GetAttribute("id") == id)
+            {
+                return n;
+            }
+
+            for (MutableNode c = n.LastChild; !c.IsNull; c = c.PreviousSibling)
+            {
+                stack.Push(c);
+            }
+        }
+
+        return default;
+    }
+
+    /// <summary>A script sets the declaration on a live page (CSSOM setProperty): the control switches to the plain box just as when the style came with the markup.</summary>
+    [Theory]
+    [MemberData(nameof(LiveSwitching))]
+    public void AnEditedDeclarationOnALivePageSwitchesTheControlToo(string control, string property, string value)
+    {
+        MutableDocument md = MutableDocument.Parse("<body><div style='padding:10px'>" + control.Insert(control.IndexOf('>'), " id=x") + "</div></body>");
+        InteractivePage p = LivePage(md);
+        FindById(md, "x").SetStyleProperty(property, value);
+        p.Flush();
+        string plain = control.Insert(control.IndexOf('>'), " id=x style='" + property + ":" + value + ";appearance:none'");
+        InteractivePage expected = LivePage(MutableDocument.Parse("<body><div style='padding:10px'>" + plain + "</div></body>"));
+        Assert.True(Raster(p).AsSpan().SequenceEqual(Raster(expected)), control + " " + property);
+    }
+
+    private static InteractivePage LivePage(MutableDocument md) =>
+        InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 120 });
+
+    private static byte[] Raster(InteractivePage p)
+    {
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        return DisplayListRasterizer.Render(list, 300, 120).Pixels;
+    }
+
+    public static TheoryData<string, string, string> LiveSwitching()
+    {
+        var d = new TheoryData<string, string, string>();
+        foreach (string c in new[] { "<meter value=0.5></meter>", "<progress value=0.5></progress>", "<button>button</button>", "<input type=text value=text>", "<textarea>text</textarea>", "<input type=submit>" })
+        {
+            d.Add(c, "background-color", "rgba(0, 0, 0, 0)");
+            d.Add(c, "border-top-width", "2px");
+            d.Add(c, "border-top-style", "solid");
+        }
+
+        return d;
+    }
+
+    private static (int R, int G, int B) PixelAt(string html, string id, double dx, double dy)
+    {
+        InteractivePage p = Ix.Page("<body style='margin:0'>" + html + "</body>", 300, 120);
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, id));
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        byte[] px = DisplayListRasterizer.Render(list, 300, 120).Pixels;
+        int o = ((((int)(r.Y + dy)) * 300) + (int)(r.X + dx)) * 4;
+        return (px[o], px[o + 1], px[o + 2]);
+    }
+
+    /// <summary>
+    /// With appearance none a progress bar is the user agent's gray track with a green part for the value, and a meter a half-height bar with
+    /// a vertical gradient (rows read from Chrome 156: the optimum part is #78ab35 at its middle, the track #cccccc, even-less-good #de4646).
+    /// </summary>
+    [Fact]
+    public void AMeterAndAProgressBarWithAppearanceNoneDrawTheFallbackBar()
+    {
+        static void Close((int R, int G, int B) got, int r, int g, int b) => Assert.True(Math.Abs(got.R - r) + Math.Abs(got.G - g) + Math.Abs(got.B - b) <= 12, $"got {got} want ({r}, {g}, {b})");
+        Close(PixelAt("<progress id=p value=0.5 style='appearance:none'></progress>", "p", 20, 8), 0, 128, 0);
+        Close(PixelAt("<progress id=p value=0.5 style='appearance:none'></progress>", "p", 120, 8), 128, 128, 128);
+        Close(PixelAt("<progress id=p style='appearance:none'></progress>", "p", 20, 8), 128, 128, 128);
+        Close(PixelAt("<meter id=m value=0.5 style='appearance:none'></meter>", "m", 20, 8), 0x78, 0xab, 0x35);
+        Close(PixelAt("<meter id=m value=0.5 style='appearance:none'></meter>", "m", 60, 8), 0xcc, 0xcc, 0xcc);
+        Close(PixelAt("<meter id=m value=0.5 style='appearance:none'></meter>", "m", 20, 1), 255, 255, 255);
+        Close(PixelAt("<meter id=m value=0.9 low=0.3 high=0.6 optimum=0.1 style='appearance:none'></meter>", "m", 20, 8), 0xde, 0x46, 0x46);
+        Close(PixelAt("<meter id=m value=0.45 low=0.3 high=0.6 optimum=0.1 style='appearance:none'></meter>", "m", 20, 8), 0xde, 0xbc, 0x35);
     }
 }

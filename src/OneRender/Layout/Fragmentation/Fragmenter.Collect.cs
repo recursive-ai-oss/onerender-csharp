@@ -101,6 +101,9 @@ internal sealed partial class Fragmenter
     private double[] _rowFirst = new double[8];
     private double[] _rowLast = new double[8];
     private bool[] _rowHas = new bool[8];
+
+    // The row so far holds only positioned boxes, whose block offset is not final until they are placed after the plan: real content replaces them.
+    private bool[] _rowSoft = new bool[8];
     private SpannerRecord[] _spanTmp = new SpannerRecord[4];
     private int _spanTmpN;
     private bool _spannersOn;
@@ -248,6 +251,8 @@ internal sealed partial class Fragmenter
         _rowFirst = Grown(_rowFirst, r + 1);
         _rowLast = Grown(_rowLast, r + 1);
         _rowHas = Grown(_rowHas, r + 1);
+        _rowSoft = Grown(_rowSoft, r + 1);
+        _rowSoft[r] = false;
         _rowFirst[r] = 0;
         _rowLast[r] = 0;
         _rowHas[r] = false;
@@ -263,9 +268,28 @@ internal sealed partial class Fragmenter
 
     internal SpannerRecord SpannerAt(int i) => _spanTmp[i];
 
-    private void NoteRowChild(double top, double bottom)
+    private void NoteRowChild(double top, double bottom, bool soft = false)
     {
         int r = _spanTmpN;
+        if (soft)
+        {
+            if (!_rowHas[r])
+            {
+                _rowHas[r] = true;
+                _rowSoft[r] = true;
+                _rowFirst[r] = top;
+                _rowLast[r] = Math.Max(top, bottom);
+            }
+
+            return;
+        }
+
+        if (_rowSoft[r])
+        {
+            _rowSoft[r] = false;
+            _rowHas[r] = false;
+        }
+
         if (!_rowHas[r])
         {
             _rowHas[r] = true;
@@ -507,7 +531,7 @@ internal sealed partial class Fragmenter
                     floatMargin = double.IsNaN(floatMargin) ? 0 : Math.Max(0, floatMargin);
                 }
 
-                NoteRowChild(cTop, isFloat ? cBot + floatMargin : cTop);
+                NoteRowChild(cTop, isFloat ? cBot + floatMargin : cTop, !isFloat);
             }
 
             if (isFloat)
@@ -527,7 +551,7 @@ internal sealed partial class Fragmenter
                     _c[_cn - 1].FloatTop = true;
                 }
 
-                AddMonoFiller(wi, cTop, cBot, in v);
+                AddMonoFiller(wi, cTop, cBot, in v, true);
                 if (_flN == _floats.Length)
                 {
                     Array.Resize(ref _floats, _floats.Length * 2);
@@ -710,10 +734,10 @@ internal sealed partial class Fragmenter
 
     // Monolithic content (and a float) taller than a page overflows it, and on pages the overflow carries on in the pages after it:
     // the box is a filler that only the page planner may cut, and only when it does not fit a page whole (CSS Break 4 §4.1).
-    private void AddMonoFiller(int wi, double top, double bottom, in ComputedValues v)
+    private void AddMonoFiller(int wi, double top, double bottom, in ComputedValues v, bool floatBox = false)
     {
         ref Walk w = ref _walk[wi];
-        if (_kind != FragmentationKind.Page || bottom - top <= Eps || w.AvoidUp || AvoidInside(v.BreakInside))
+        if ((_kind != FragmentationKind.Page && !(floatBox && _kind == FragmentationKind.Column)) || bottom - top <= Eps || w.AvoidUp || AvoidInside(v.BreakInside))
         {
             return;
         }

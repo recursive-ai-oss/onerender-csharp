@@ -64,6 +64,18 @@ public readonly struct InlineLayoutRequest
 
     /// <summary>The floats of the block formatting context the container is in: where lines may go beside them, and the place to put floats met in inline content.</summary>
     public IExclusionSpace Exclusions { get; }
+
+    /// <summary>Whether the container is in a line-clamp container's formatting context that has a limit; <see cref="LineLimit"/> then says how many lines it may still show (CSS Overflow 4 section 5.3.1).</summary>
+    public bool HasLineLimit { get; init; }
+
+    /// <summary>The number of lines left before the clamp point when <see cref="HasLineLimit"/> is true. Lines after them are not laid out.</summary>
+    public int LineLimit { get; init; }
+
+    /// <summary>True when an in-flow box follows the container inside the line-clamp container, so that a clamp opportunity exists after the container's last line.</summary>
+    public bool InFlowFollows { get; init; }
+
+    /// <summary>True when the limit came from the lines that fit (max-lines: auto): the clamp point is just before the first line past the limit, so boxes that have no lines and follow this container are still laid out.</summary>
+    public bool ClampAtNextLine { get; init; }
 }
 
 /// <summary>What an inline layout reports back about the lines it produced.</summary>
@@ -123,6 +135,9 @@ public readonly struct InlineLayoutResult
 
     /// <summary>Bottom edge of the extent of the lines' content; valid when <see cref="HasOverflow"/>.</summary>
     public double OverflowBottom { get; }
+
+    /// <summary>True when the container's content was cut at the clamp point of a line-clamp container: lines after it were not laid out, and nothing after the container is to be shown.</summary>
+    public bool ClampReached { get; init; }
 
     /// <summary>Total height of the line boxes in px.</summary>
     public double Height { get; }
