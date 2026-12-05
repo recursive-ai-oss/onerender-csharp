@@ -368,6 +368,47 @@ public sealed partial class BlockLayoutEngine
     private bool QuirkAppliesTo(in ComputedValues v) =>
         _quirks && v.Height.Kind == LengthKind.Percent && (v.Position is PositionKind.Static or PositionKind.Relative or PositionKind.Sticky);
 
+    // The width a percentage block size of an orthogonal flow root resolves against: that of its containing block, when that is a length.
+    private bool OrthogonalPercentBasis(Box b, int depth, out double basis)
+    {
+        basis = double.NaN;
+        if (b.Values.Position == PositionKind.Fixed)
+        {
+            basis = _icbW;
+            return double.IsFinite(basis);
+        }
+
+        Box p = b.Parent;
+        if (b.Values.Position == PositionKind.Absolute)
+        {
+            while (!p.IsNull && p.Values.Position == PositionKind.Static)
+            {
+                p = p.Parent;
+            }
+        }
+        else
+        {
+            while (!p.IsNull && (p.IsAnonymous || p.Kind == BoxKind.Inline))
+            {
+                p = p.Parent;
+            }
+        }
+
+        if (p.IsNull)
+        {
+            basis = _icbW;
+            return double.IsFinite(basis);
+        }
+
+        if (!DefiniteContentWidth(p, depth + 1, out double cw))
+        {
+            return false;
+        }
+
+        basis = b.Values.Position == PositionKind.Absolute ? cw + PlainPaddingH(in p.Values) : cw;
+        return double.IsFinite(basis);
+    }
+
     private bool DefiniteContentHeight(Box b, int depth, out double content)
     {
         content = double.NaN;
@@ -399,6 +440,12 @@ public sealed partial class BlockLayoutEngine
         if (v.Height.Kind == LengthKind.Px)
         {
             h = v.Height.Value;
+        }
+        else if (v.Height.Kind == LengthKind.Percent && _boxes.IsFlowRootBox(b.Index) && OrthogonalPercentBasis(b, depth, out double orthoBasis))
+        {
+            // CSS Writing Modes 4 §7.3.1: the block size of an orthogonal root is its physical width, so a percentage on it resolves against
+            // the containing block's width, not its height.
+            h = v.Height.Resolve(orthoBasis);
         }
         else if (v.Height.Kind == LengthKind.Percent || StretchedByInsets(in v))
         {

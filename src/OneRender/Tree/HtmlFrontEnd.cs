@@ -671,10 +671,10 @@ public sealed partial class HtmlFrontEnd
         return count;
     }
 
-    private static string OrdinalText(int ordinal, string type)
+    private string OrdinalText(int ordinal, string type)
     {
         var sb = new System.Text.StringBuilder(16);
-        CounterStyles.Append(sb, ordinal, type);
+        CounterStyles.Append(sb, ordinal, type, _gcConfigured ? _gc!.User : null);
         return sb.ToString();
     }
 
@@ -784,6 +784,11 @@ public sealed partial class HtmlFrontEnd
                 return true;
             }
 
+            if (_gcConfigured && _gc!.User is { } modes)
+            {
+                modes.Mode = (li.Direction == DirectionKind.Rtl ? 1 : 0) | (li.WritingMode != WritingModeKind.HorizontalTb ? 2 : 0) | (li.WritingMode == WritingModeKind.VerticalRl ? 4 : 0);
+            }
+
             // With counters tracked, the list-item counter gives the number (it carries counter-* properties, value and reversed lists).
             bool counted = _gcConfigured && _gc!.CountersOn;
             // The marker of a symbolic style is the symbol and a space; of a counting style, the number and its suffix (Counter Styles 3).
@@ -792,7 +797,7 @@ public sealed partial class HtmlFrontEnd
                 "disc" => "• ",
                 "circle" => "◦ ",
                 "square" => "▪ ",
-                _ => CounterStyles.Prefix(type) + (counted ? Generated().Evaluate("counter(list-item, " + type + ")", element, false, "auto") : OrdinalText(_listOrdinal, type)) + CounterStyles.Suffix(type),
+                _ => CounterStyles.Prefix(type, _gcConfigured ? _gc!.User : null) + (counted ? Generated().Evaluate("counter(list-item, " + type + ")", element, false, "auto") : OrdinalText(_listOrdinal, type)) + CounterStyles.Suffix(type, _gcConfigured ? _gc!.User : null),
             };
         }
 
