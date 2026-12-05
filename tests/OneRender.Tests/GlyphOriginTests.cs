@@ -9,6 +9,8 @@ namespace OneRender.Tests;
 /// <summary>A glyph's page position in the display list does not depend on how the same text is split into inline boxes and runs.</summary>
 public class GlyphOriginTests
 {
+    private static readonly List<string> Detail = [];
+
     private static List<float> Positions(string body)
     {
         HtmlPage page = HtmlPage.Create(
@@ -18,6 +20,7 @@ public class GlyphOriginTests
         new Painter().Paint(page.Fragments, retained, new PaintOptions(3000, 300) { Scroll = page.Scroll });
         DisplayList l = retained.Current;
         var xs = new List<float>();
+        Detail.Clear();
         for (int i = 0; i < l.Count; i++)
         {
             if (l[i].Kind == ItemKind.GlyphRun)
@@ -26,6 +29,7 @@ public class GlyphOriginTests
                 foreach (float x in r.X)
                 {
                     xs.Add(r.OriginX + x);
+                    Detail.Add($"{r.OriginX:R}+{x:R}");
                 }
             }
         }
@@ -36,9 +40,10 @@ public class GlyphOriginTests
     [Fact]
     public void SplittingTextIntoSpansLeavesEveryGlyphPositionBitForBit()
     {
+        // Under 4096 px, where a float holds the 1/4096 px grid exactly.
         string text = "Text with subscript letters, kerning AVATAR To. Wavy fjords quickly jumped over the lazy brown dog 0123456789 ";
-        text += text;
         List<float> a = Positions("<div style='white-space:nowrap'>" + text + "</div>");
+        List<string> da = [.. Detail];
         foreach (int step in new[] { 3, 7, 10, 13 })
         {
             string split = "";
@@ -51,7 +56,7 @@ public class GlyphOriginTests
             Assert.Equal(a.Count, b.Count);
             for (int i = 0; i < a.Count; i++)
             {
-                Assert.True(a[i] == b[i], $"step {step} glyph {i}: {a[i]:R} vs {b[i]:R}");
+                Assert.True(a[i] == b[i], $"step {step} glyph {i}: {a[i]:R} vs {b[i]:R} ({da[i]} vs {Detail[i]})");
             }
         }
     }

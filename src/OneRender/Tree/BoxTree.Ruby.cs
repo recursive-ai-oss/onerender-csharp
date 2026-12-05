@@ -65,6 +65,29 @@ public sealed partial class BoxTree
     }
 
     private int _rubyBoxes;
+    private readonly Dictionary<int, int> _rubyHome = [];
+
+    /// <summary>The positioned ruby base container a column table's bases came from, or -1.</summary>
+    internal int RubyPositionedContainerOf(int table)
+    {
+        if (_rubyHome.Count == 0)
+        {
+            return -1;
+        }
+
+        for (int row = _first[table]; row >= 0; row = _next[row])
+        {
+            for (int cell = _first[row]; cell >= 0; cell = _next[cell])
+            {
+                if (_rubyHome.TryGetValue(cell, out int home))
+                {
+                    return home;
+                }
+            }
+        }
+
+        return -1;
+    }
 
     /// <summary>True when the tree holds a box built by ruby layout; edits to such boxes generate the tree again.</summary>
     private bool HasRuby => _rubyBoxes > 0;
@@ -181,6 +204,53 @@ public sealed partial class BoxTree
         return role;
     }
 
+    // Whether a base or annotation holds nothing but one space, bare or inside a chain of single inline boxes.
+    private bool IsLoneSpace(int box)
+    {
+        int c = box;
+        for (int depth = 0; depth < 8; depth++)
+        {
+            int kid = _first[c];
+            if (kid < 0 || _next[kid] >= 0)
+            {
+                return false;
+            }
+
+            if ((BoxKind)_kind[kid] == BoxKind.Text)
+            {
+                ReadOnlySpan<char> t = Styled.TextOf(_node[kid]);
+                return t.Length == 1 && t[0] == ' ';
+            }
+
+            if ((BoxKind)_kind[kid] != BoxKind.Inline)
+            {
+                return false;
+            }
+
+            c = kid;
+        }
+
+        return false;
+    }
+
+    // A lone space in a base or annotation keeps its width instead of collapsing away at the start of the cell's line (section 2.2).
+    private void KeepSpace(int cell)
+    {
+        var stack = new Stack<int>();
+        stack.Push(cell);
+        while (stack.Count > 0)
+        {
+            int b = stack.Pop();
+            ComputedValues v = Styled.Styles[new StyleId(_style[b])];
+            v.WhiteSpaceCollapse = WhiteSpaceCollapseKind.BreakSpaces; // as white-space: break-spaces: the space keeps its width at the end of its line
+            _style[b] = Styled.Styles.Derive(new StyleId(_style[b]), in v).Index;
+            for (int t = _first[b]; t >= 0; t = _next[t])
+            {
+                stack.Push(t);
+            }
+        }
+    }
+
     // Text of nothing but white space, collapsible or preserved: it joins the run of ruby parts around it (section 2.2).
     private bool IsWhiteSpaceOnlyText(int c)
     {
@@ -278,10 +348,20 @@ public sealed partial class BoxTree
                     break;
                 case RubyRole.Base:
                     entries.Add(new RubyEntry { Type = RubyEntryType.Base, Box = c });
+                    if (IsLoneSpace(c))
+                    {
+                        KeepSpace(c);
+                    }
+
                     i++;
                     break;
                 case RubyRole.Text:
                     entries.Add(new RubyEntry { Type = RubyEntryType.Annotation, Box = c });
+                    if (IsLoneSpace(c))
+                    {
+                        KeepSpace(c);
+                    }
+
                     i++;
                     break;
                 case RubyRole.BaseContainer:
@@ -385,20 +465,19 @@ public sealed partial class BoxTree
             if (pt == RubyEntryType.Base && nt == RubyEntryType.Base)
             {
                 e.Type = RubyEntryType.Base;
-                // The white space between two bases is a base of its own and keeps its width (section 2.2).
-                ComputedValues cv = Styled.Styles[new StyleId(_style[cell])];
-                cv.WhiteSpaceCollapse = WhiteSpaceCollapseKind.Preserve;
-                _style[cell] = Styled.Styles.Derive(new StyleId(_style[cell]), in cv).Index;
-                for (int t = _first[cell]; t >= 0; t = _next[t])
+                // A single space between two bases is a base of its own and keeps its width (section 2.2); longer runs collapse away as before.
+                if (IsLoneSpace(cell))
                 {
-                    ComputedValues tv = Styled.Styles[new StyleId(_style[t])];
-                    tv.WhiteSpaceCollapse = WhiteSpaceCollapseKind.Preserve;
-                    _style[t] = Styled.Styles.Derive(new StyleId(_style[t]), in tv).Index;
+                    KeepSpace(cell);
                 }
             }
             else if (pt == RubyEntryType.Annotation && nt == RubyEntryType.Annotation)
             {
                 e.Type = RubyEntryType.Annotation;
+                if (IsLoneSpace(cell))
+                {
+                    KeepSpace(cell);
+                }
             }
             else
             {
@@ -428,6 +507,15 @@ public sealed partial class BoxTree
 
         _childLayout[container] = (byte)ChildLayout.Empty;
         StripBoxModel(container);
+        if (Styled.Styles[new StyleId(_style[container])].Position != PositionKind.Static)
+        {
+            // The bases leave their container for the column tables, but what is positioned inside them is still contained by it.
+            foreach (RubyEntry u in units)
+            {
+                _rubyHome[u.Box] = container;
+            }
+        }
+
         return units;
     }
 

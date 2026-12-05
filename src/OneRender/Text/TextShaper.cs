@@ -427,7 +427,8 @@ public sealed class TextShaper
             ResolvedFace face = _segFace[s]!.At(size);
             int start = _segStart[s];
             int length = _segLength[s];
-            float scale = size * face.SizeAdjust / face.Face.UnitsPerEm;
+            float adjust = list.AdjustFactor(face, size);
+            float scale = size * adjust * face.SizeAdjust / face.Face.UnitsPerEm;
             int glyphStart = run.GlyphCount;
             int clusterStart = run.ClusterCountInternal;
             float advance = 0;
@@ -440,7 +441,7 @@ public sealed class TextShaper
                 // Damaged glyph data: the segment draws nothing, and the cluster map still covers the text.
                 _fonts.Diagnostics.Report(new TextDiagnostic(TextDiagnosticKind.FontLoadFailed, Subject: face.FamilyName, Detail: "The font data is damaged."));
                 run.AddCluster(start, length, glyphStart, 0, 0, false);
-                run.AddSegment(face, glyphStart, 0, start, length, clusterStart, 1, 0);
+                run.AddSegment(face, glyphStart, 0, start, length, clusterStart, 1, 0, adjust);
                 continue;
             }
 
@@ -466,7 +467,7 @@ public sealed class TextShaper
                 }
             }
 
-            run.AddSegment(face, glyphStart, run.GlyphCount - glyphStart, start, length, clusterStart, run.ClusterCountInternal - clusterStart, advance);
+            run.AddSegment(face, glyphStart, run.GlyphCount - glyphStart, start, length, clusterStart, run.ClusterCountInternal - clusterStart, advance, adjust);
         }
 
         run.Finish(rtl);

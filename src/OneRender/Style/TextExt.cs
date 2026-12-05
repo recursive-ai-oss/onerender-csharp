@@ -136,6 +136,15 @@ internal struct TextExt
     /// <summary><c>font-synthesis-position: none</c> (CSS Fonts 4 section 2.5): no synthesized sub- or superscript glyphs. Inherited.</summary>
     public bool NoPositionSynthesis;
 
+    /// <summary><c>text-wrap-style</c> (CSS Text 4 section 5.2): 0 auto, 1 balance, 2 stable, 3 pretty. Inherited.</summary>
+    public byte TextWrapStyle;
+
+    /// <summary><c>font-language-override</c> (CSS Fonts 4 section 6.12): the OpenType language system tag, or null for <c>normal</c>. Inherited.</summary>
+    public string? LanguageOverride;
+
+    /// <summary>The keywords of <see cref="TextWrapStyle"/>, in order.</summary>
+    public static readonly string[] TextWrapStyleWords = ["auto", "balance", "stable", "pretty"];
+
     /// <summary>The metric keywords of <see cref="FontSizeAdjustMetric"/>, in order.</summary>
     public static readonly string[] AdjustMetrics = ["ex-height", "cap-height", "ch-width", "ic-width", "ic-height"];
 
@@ -165,6 +174,8 @@ internal struct TextExt
         t.FontSizeAdjustMetric = parent.FontSizeAdjustMetric;
         t.Features = parent.Features;
         t.NoPositionSynthesis = parent.NoPositionSynthesis;
+        t.TextWrapStyle = parent.TextWrapStyle;
+        t.LanguageOverride = parent.LanguageOverride;
         return t;
     }
 
@@ -176,7 +187,7 @@ internal struct TextExt
         && MaxLines == o.MaxLines && MaxLinesAuto == o.MaxLinesAuto && BlockEllipsisKind == o.BlockEllipsisKind && string.Equals(BlockEllipsisString, o.BlockEllipsisString, StringComparison.Ordinal)
         && Continue == o.Continue && BoxOrientVertical == o.BoxOrientVertical
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
-        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis;
+        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal);
 
     public readonly void Add(ref HashCode h)
     {
@@ -218,6 +229,8 @@ internal struct TextExt
         h.Add(FontSizeAdjustMetric);
         h.Add(Features);
         h.Add(NoPositionSynthesis);
+        h.Add(TextWrapStyle);
+        h.Add(LanguageOverride, StringComparer.Ordinal);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -259,6 +272,8 @@ internal struct TextExt
             case PropertyId.FontVariantEastAsian: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.EastAsian, s.Features?.Get(FontFeatureSet.EastAsian)); break;
             case PropertyId.FontVariantPosition: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Position, s.Features?.Get(FontFeatureSet.Position)); break;
             case PropertyId.FontSynthesisPosition: d.NoPositionSynthesis = s.NoPositionSynthesis; break;
+            case PropertyId.TextWrapStyle: d.TextWrapStyle = s.TextWrapStyle; break;
+            case PropertyId.FontLanguageOverride: d.LanguageOverride = s.LanguageOverride; break;
             case PropertyId.FontFeatureSettings: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Settings, s.Features?.Get(FontFeatureSet.Settings)); break;
         }
     }
@@ -388,6 +403,10 @@ internal struct TextExt
                 string value = a == 0 ? "none" : a < 0 ? "from-font" : CssText.Number(a);
                 return a != 0 && v.Ext.FontSizeAdjustMetric != 0 ? AdjustMetrics[Math.Min((int)v.Ext.FontSizeAdjustMetric, AdjustMetrics.Length - 1)] + " " + value : value;
             }
+            case PropertyId.FontLanguageOverride:
+                return v.Ext.LanguageOverride is null ? "normal" : "\"" + v.Ext.LanguageOverride + "\"";
+            case PropertyId.TextWrapStyle:
+                return TextWrapStyleWords[Math.Min(v.Ext.TextWrapStyle, (byte)3)];
             default:
                 return null;
         }

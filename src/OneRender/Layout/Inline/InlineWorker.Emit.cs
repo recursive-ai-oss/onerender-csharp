@@ -1140,7 +1140,7 @@ internal sealed partial class InlineWorker
 
             GlyphRunId run = _out.AddGlyphRun(
                 sg.Face.Face,
-                st.Size,
+                st.Size * sg.SizeScale,
                 0,
                 0,
                 rtl,
@@ -1168,8 +1168,9 @@ internal sealed partial class InlineWorker
         ReadOnlySpan<GlyphCluster> cls = st.Clusters;
         ReadOnlySpan<ShapedTextSegment> segs = st.Segments;
         ReadOnlySpan<int> ids = st.GlyphIds;
-        ReadOnlySpan<float> gxs = st.X;
         ReadOnlySpan<float> gys = st.Y;
+        ReadOnlySpan<float> offs = st.Offsets;
+        ReadOnlySpan<float> advs = st.Advances;
         int k = cls.Length;
         bool rtl = (el.Flags & EF.Rtl) != 0;
         int ca = hyphen ? 0 : p.Ca;
@@ -1189,12 +1190,6 @@ internal sealed partial class InlineWorker
             sepExtra = (p.W - natural) / p.Seps;
         }
 
-        double pen0 = 0;
-        for (int v = 0; v < va; v++)
-        {
-            pen0 += cls[v].Advance;
-        }
-
         int g0 = cls[va].GlyphStart;
         int g1 = cls[vb - 1].GlyphStart + cls[vb - 1].GlyphCount;
         int gn = g1 - g0;
@@ -1204,7 +1199,6 @@ internal sealed partial class InlineWorker
         Ensure(ref _gc, gn);
         Ensure(ref _clx, vb - va + 1);
         double cx = 0;
-        double pen = pen0;
         double yShift = ob.Abs;
         for (int v = va; v < vb; v++)
         {
@@ -1220,28 +1214,22 @@ internal sealed partial class InlineWorker
             _clx[v - va] = cx;
             double shiftRtl = rtl ? ex : 0;
             int srcOff = hyphen ? 0 : _src[el.Start + cl.TextStart];
-            // The shaper's positions are floats counted from the start of the shaped text, so their rounding error grows with the
-            // distance and differs between two markups that split the same text into different runs. Every glyph is placed from its
-            // cluster's exactly accumulated pen instead: the cluster's first glyph at the pen unless it carries a real offset (kerning
-            // adjustments are in the advance; anything below float noise is none), later glyphs relative to the first.
-            double firstOff = cl.GlyphCount > 0 ? gxs[cl.GlyphStart] - pen : 0;
-            if (Math.Abs(firstOff) < 2e-4)
-            {
-                firstOff = 0;
-            }
-
+            // The shaper's positions are floats counted from the start of the shaped text, so their rounding error grows with the distance and
+            // differs between two markups that split the same text into different runs. Every glyph is placed from its cluster's exactly
+            // accumulated pen instead, plus the offset the font gave it and the advances of the glyphs before it in the cluster.
+            double inCluster = 0;
             for (int g = cl.GlyphStart; g < cl.GlyphStart + cl.GlyphCount; g++)
             {
                 int j = g - g0;
                 _gid[j] = ids[g];
-                _gx[j] = cx + shiftRtl + firstOff + (g == cl.GlyphStart ? 0 : gxs[g] - gxs[cl.GlyphStart]);
+                _gx[j] = cx + shiftRtl + inCluster + offs[g];
+                inCluster += advs[g];
                 _gy[j] = gys[g] + yShift;
                 _gc[j] = srcOff;
             }
 
             // Kerning with the text of the next inline box narrows or widens the box after the glyph, which stays at the box's start edge.
             cx += cl.Advance + ex + (el.Tail != 0 && !hyphen && cl.TextStart + cl.TextLength >= el.Len ? el.Tail : 0);
-            pen += cl.Advance;
         }
 
         _clx[vb - va] = cx;
@@ -1292,7 +1280,7 @@ internal sealed partial class InlineWorker
 
             GlyphRunId run = _out.AddGlyphRun(
                 sg.Face.Face,
-                st.Size,
+                st.Size * sg.SizeScale,
                 tmin,
                 tmax - tmin,
                 rtl,

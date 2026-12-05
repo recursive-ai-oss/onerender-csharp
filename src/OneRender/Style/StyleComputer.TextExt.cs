@@ -256,6 +256,41 @@ internal sealed partial class StyleComputer
                 return ParseFontFeatureText(FontFeatureSet.EastAsian, v);
             case PropertyId.FontVariantPosition:
                 return ParseFontFeatureText(FontFeatureSet.Position, v);
+            case PropertyId.FontLanguageOverride:
+            {
+                if (IsWord(v, "normal"))
+                {
+                    _r.Ext.LanguageOverride = null;
+                    return true;
+                }
+
+                int count = SplitParts(v);
+                if (count != 1 || _parts[0].Kind != ComponentValueKind.Token || _parts[0].Token.Kind != CssTokenKind.QuotedString)
+                {
+                    return false;
+                }
+
+                string tag = _parts[0].Token.Value.Trim();
+                if (tag.Length is < 1 or > 4)
+                {
+                    return false;
+                }
+
+                _r.Ext.LanguageOverride = tag; // language system tags are case-sensitive: "trk" names no system
+                return true;
+            }
+
+            case PropertyId.TextWrapStyle:
+            {
+                if (!Word(v, TextExt.TextWrapStyleWords, out int tw))
+                {
+                    return false;
+                }
+
+                _r.Ext.TextWrapStyle = (byte)tw;
+                return true;
+            }
+
             case PropertyId.FontSynthesisPosition:
             {
                 bool none = IsWord(v, "none");
