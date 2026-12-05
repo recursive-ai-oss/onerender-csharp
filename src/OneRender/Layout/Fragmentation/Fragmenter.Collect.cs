@@ -675,7 +675,7 @@ internal sealed partial class Fragmenter
             // container does not leak out to the container's neighbours.
             nameFrozen |= box.Context is FormattingContext.Flex or FormattingContext.Grid;
             // CSS Containment 2 §3.2: layout containment keeps forced breaks inside the box from reaching its edges.
-            if (Monolithic(box) || (x != frag && (box.Values.Contain & ContainParts.Layout) != 0 && box.Values.HasLayoutOrPaintContainment))
+            if (Monolithic(box) || ((box.Values.Contain & ContainParts.Layout) != 0 && box.Values.HasLayoutOrPaintContainment))
             {
                 break;
             }
