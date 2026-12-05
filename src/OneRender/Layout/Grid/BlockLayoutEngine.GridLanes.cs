@@ -273,6 +273,11 @@ public sealed partial class BlockLayoutEngine
             L.ColLeaves = total;
         }
 
+        if (a == 1)
+        {
+            LanesHypotheticalGroups(L, total, n);
+        }
+
         for (int i = 0; i < total; i++)
         {
             if ((i & 255) == 255)
@@ -281,6 +286,11 @@ public sealed partial class BlockLayoutEngine
             }
 
             ref SizeItem si = ref L.Size[i];
+            if (a == 1)
+            {
+                SetEntryShim(L, i, n);
+            }
+
             if (a == 0)
             {
                 ColumnContribution(L, L.SizeMap[i], ref si, ax);
@@ -1047,6 +1057,65 @@ public sealed partial class BlockLayoutEngine
                 }
             }
         }
+    }
+
+    /// <summary>Row lanes: groups the baseline-aligned entries of the sizing list by the lane they start (or end) in, assuming each lane an item could take.</summary>
+    private static void LanesHypotheticalGroups(GridLevel L, int total, int tracks)
+    {
+        if (L.GroupBase.Length < tracks + 1)
+        {
+            L.GroupBase = new double[Math.Max(tracks + 1, L.GroupBase.Length * 2)];
+        }
+
+        if (L.GroupBaseLast.Length < tracks + 1)
+        {
+            L.GroupBaseLast = new double[L.GroupBase.Length];
+        }
+
+        Array.Fill(L.GroupBase, double.NegativeInfinity, 0, tracks + 1);
+        Array.Fill(L.GroupBaseLast, double.NegativeInfinity, 0, tracks + 1);
+        for (int i = 0; i < total; i++)
+        {
+            ref GItem it = ref L.Item[L.SizeMap[i]];
+            SizeItem si = L.Size[i];
+            if (it.Child >= 0 || si.Start < 0 || si.End > tracks || si.End <= si.Start)
+            {
+                continue;
+            }
+
+            if (it.Baseline)
+            {
+                double bl = it.ES1 + it.MT + (double.IsNaN(it.MeasBase) ? it.MeasH : it.MeasBase);
+                L.GroupBase[si.Start] = Math.Max(L.GroupBase[si.Start], bl);
+            }
+            else if (it.LastB)
+            {
+                L.GroupBaseLast[si.End - 1] = Math.Max(L.GroupBaseLast[si.End - 1], LastBelow(in it));
+            }
+        }
+    }
+
+    private static void SetEntryShim(GridLevel L, int i, int tracks)
+    {
+        ref GItem it = ref L.Item[L.SizeMap[i]];
+        SizeItem si = L.Size[i];
+        it.Shim = 0;
+        if (it.Child >= 0 || si.Start < 0 || si.End > tracks || si.End <= si.Start)
+        {
+            return;
+        }
+
+        double d = 0;
+        if (it.Baseline)
+        {
+            d = L.GroupBase[si.Start] - (it.ES1 + it.MT + (double.IsNaN(it.MeasBase) ? it.MeasH : it.MeasBase));
+        }
+        else if (it.LastB)
+        {
+            d = L.GroupBaseLast[si.End - 1] - LastBelow(in it);
+        }
+
+        it.Shim = double.IsFinite(d) ? d : 0;
     }
 
     // The highest position, over every line where the spanned tracks have the same total size as the item's, at which the item fits
