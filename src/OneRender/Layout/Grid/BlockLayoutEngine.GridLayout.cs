@@ -366,6 +366,9 @@ public sealed partial class BlockLayoutEngine
 
             ref AbsEntry e = ref _abs[_absCount - 1];
             e.HasGridArea = true;
+            ref readonly ComputedValues gcv = ref _boxes.Make(cx.Box).Values;
+            e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl);
+            e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false);
             GridAxis ax0 = L.AxisOf(cx.Owner0, 0), ax1 = L.AxisOf(cx.Owner1, 1);
             AbsLines(c.Values.GridColumnStart, c.Values.GridColumnEnd, ax0, cx.Owner0 == k ? cx : L.Ctx[cx.Owner0], 0, out double l0, out double l1);
             AbsLines(c.Values.GridRowStart, c.Values.GridRowEnd, ax1, cx.Owner1 == k ? cx : L.Ctx[cx.Owner1], 1, out double t0, out double t1);

@@ -161,7 +161,13 @@ public sealed partial class BlockLayoutEngine
         {
             // A shrink-to-fit box is as wide as its content plus its gutters; any other box keeps the width it was given.
             gutterInWidth = shrink && v.Width.IsAuto && gutL + gutR > 0 && !forced;
-            ResolveBoxWidth(c, in v, replaced, replacedW, w, w, gutterInWidth ? ph + gutL + gutR : ph, shrink, rtl, mlAuto, mrAuto, mlv, mrv, out borderW, out ml, out mr, out contentW);
+            double ratioW = double.NaN, tMinW = 0, tMaxW = double.PositiveInfinity;
+            if (!replaced)
+            {
+                RatioTransfer(in v, PercentBasisH(in f), mt, mb, ph, pv, out ratioW, out tMinW, out tMaxW);
+            }
+
+            ResolveBoxWidth(c, in v, replaced, replacedW, w, w, gutterInWidth ? ph + gutL + gutR : ph, shrink, rtl, mlAuto, mrAuto, mlv, mrv, ratioW, tMinW, tMaxW, out borderW, out ml, out mr, out contentW);
         }
 
         if (forced && !isFloat)
@@ -647,6 +653,43 @@ public sealed partial class BlockLayoutEngine
         return d.NextSibling;
     }
 
+    /// <summary>
+    /// CSS Sizing 4 §5.1 and §5.2: what a preferred aspect ratio makes of the block-size properties for the inline axis of a
+    /// non-replaced box with <c>width: auto</c>. <paramref name="ratioW"/> is the content width a definite specified height gives;
+    /// <paramref name="tMin"/> and <paramref name="tMax"/> are the min-height and max-height transferred to widths. NaN or 0 and
+    /// infinity mean nothing transfers.
+    /// </summary>
+    private static void RatioTransfer(in ComputedValues v, double basisH, double mt, double mb, double ph, double pv, out double ratioW, out double tMin, out double tMax)
+    {
+        ratioW = double.NaN;
+        tMin = 0;
+        tMax = double.PositiveInfinity;
+        double ratio = v.AspectRatio;
+        if (ratio <= 0 || v.Width.Kind != LengthKind.Auto)
+        {
+            return;
+        }
+
+        ResolveHeights(in v, basisH, pv, mt, mb, 0, 0, out double specH, out double minH, out double maxH, out _);
+        // `auto <ratio>` always relates the content boxes (WPT block-aspect-ratio-004/-006), a plain ratio the box-sizing box.
+        bool box = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
+        double ToW(double h) => box ? Math.Max(0, (h + pv) * ratio - ph) : h * ratio;
+        if (!double.IsNaN(specH))
+        {
+            ratioW = ToW(specH);
+        }
+
+        if (minH > 0)
+        {
+            tMin = ToW(minH);
+        }
+
+        if (!double.IsPositiveInfinity(maxH))
+        {
+            tMax = ToW(maxH);
+        }
+    }
+
     private static bool ZeroInlineAxisEdges(in ComputedValues v) =>
         v.MarginLeft.Kind == LengthKind.Px && v.MarginLeft.Value == 0 && v.MarginRight.Kind == LengthKind.Px && v.MarginRight.Value == 0
         && v.PaddingLeft.Kind == LengthKind.Px && v.PaddingLeft.Value == 0 && v.PaddingRight.Kind == LengthKind.Px && v.PaddingRight.Value == 0
@@ -658,7 +701,7 @@ public sealed partial class BlockLayoutEngine
     /// percentages; <paramref name="fill"/> is the room an <c>auto</c> width fills, which is narrower than the containing block
     /// beside floats (CSS2 §9.5).
     /// </summary>
-    private void ResolveBoxWidth(Box c, in ComputedValues v, bool replaced, double replacedWidth, double containing, double fill, double ph, bool shrink, bool rtl, bool mlAuto, bool mrAuto, double mlv, double mrv, out double borderW, out double ml, out double mr, out double contentW)
+    private void ResolveBoxWidth(Box c, in ComputedValues v, bool replaced, double replacedWidth, double containing, double fill, double ph, bool shrink, bool rtl, bool mlAuto, bool mrAuto, double mlv, double mrv, double ratioW, double tMinW, double tMaxW, out double borderW, out double ml, out double mr, out double contentW)
     {
         if (replaced)
         {
@@ -682,7 +725,14 @@ public sealed partial class BlockLayoutEngine
             maxW = double.PositiveInfinity;
         }
 
-        if (double.IsNaN(cw) && (shrink || c.Context == FormattingContext.Table) && v.Width.Kind is LengthKind.Auto)
+        minW = Math.Max(minW, tMinW);
+        maxW = Math.Min(maxW, tMaxW);
+        if (double.IsNaN(cw) && !double.IsNaN(ratioW) && v.Width.Kind is LengthKind.Auto && c.Context != FormattingContext.Table)
+        {
+            // CSS Sizing 4 §5.1: an auto inline size follows from a definite block size through the preferred aspect ratio.
+            cw = ratioW;
+        }
+        else if (double.IsNaN(cw) && (shrink || c.Context == FormattingContext.Table) && v.Width.Kind is LengthKind.Auto)
         {
             // CSS2 §10.3.5: shrink-to-fit is min(max(preferred minimum, available), preferred). An auto-width table always does this (CSS2 §17.5.2.2).
             GetIntrinsic(c, out double imin, out double imax);
@@ -730,7 +780,7 @@ public sealed partial class BlockLayoutEngine
             BandAll(ref s, by, 0, cbL, cbR, out bandLeft, out double bandRight, out double next);
             bool intrudes = bandLeft != cbL || bandRight != cbR;
             double fill = intrudes ? Math.Max(0, bandRight - bandLeft) : containing;
-            ResolveBoxWidth(c, in v, replaced, replacedWidth, containing, fill, ph, false, rtl, mlAuto, mrAuto, mlv, mrv, out borderW, out ml, out mr, out contentW);
+            ResolveBoxWidth(c, in v, replaced, replacedWidth, containing, fill, ph, false, rtl, mlAuto, mrAuto, mlv, mrv, double.NaN, 0, double.PositiveInfinity, out borderW, out ml, out mr, out contentW);
             if (!intrudes || s.Capped)
             {
                 break;

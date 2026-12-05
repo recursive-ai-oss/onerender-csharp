@@ -384,7 +384,7 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(specH) && ratio > 0)
         {
             // CSS Sizing 4 §5: with a definite inline size, an auto block size follows from the preferred aspect ratio of the box-sizing box.
-            double r = borderBox ? borderW / ratio - pv : contentW / ratio;
+            double r = borderBox && !v.AspectRatioAuto ? borderW / ratio - pv : contentW / ratio;
             ratioH = Math.Max(minH, Math.Min(maxH, Math.Max(0, r)));
         }
     }
