@@ -125,7 +125,7 @@ public sealed partial class BlockLayoutEngine
 
     private void GetIntrinsic(Box box, out double min, out double max)
     {
-        if (box.Values.OwnFrame == box.Values.Frame && box.Values.Frame != FlowFrame.HorizontalTb && _boxes.IsFlowRootBox(box.Index))
+        if (box.Values.OwnFrame == box.Values.Frame && _boxes.IsFlowRootBox(box.Index))
         {
             // Sized from inside (the nested run of a flow root): its content's own inline sizes, not the width it presents outside.
             if (_minInner.Length < _minContent.Length)
@@ -239,13 +239,20 @@ public sealed partial class BlockLayoutEngine
 
                 if (double.IsNaN(_minContent[ci]))
                 {
-                    if (NeedsDescent(c))
+                    if (c.Kind == BoxKind.Container && c.Values.IsFlowRoot && (c.Values.Frame == FlowFrame.HorizontalTb) != (c.Values.OwnFrame == FlowFrame.HorizontalTb) && IsFlowRootContext(c.Context))
+                    {
+                        // An orthogonal child is measured by a nested run of its own, not walked as part of this box's content.
+                        ComputeIntrinsic(c);
+                    }
+                    else if (NeedsDescent(c))
                     {
                         PushIntrinsic(c);
                         continue;
                     }
-
-                    LeafIntrinsic(c);
+                    else
+                    {
+                        LeafIntrinsic(c);
+                    }
                 }
 
                 Contribution(c, out double a, out double b);

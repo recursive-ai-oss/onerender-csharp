@@ -303,12 +303,15 @@ internal sealed partial class InlineWorker
             if (hasContent)
             {
                 lineHeight = EmitLine(in request, top, xOff, avail, indent, _endForced || ee >= _elN, out double baseline);
+                // Lines of vertical-lr text have their over side at the block-end side, so a baseline offered to the box around them is
+                // measured from the block-start side: the line's thickness less the distance from the over side (Writing Modes 4 §7.5).
+                double offered = _container.Values.Frame == FlowFrame.VerticalLr ? lineHeight - baseline : baseline;
                 if (lines == 0)
                 {
-                    _firstBaseline = top + baseline;
+                    _firstBaseline = top + offered;
                 }
 
-                _lastBaseline = top + baseline;
+                _lastBaseline = top + offered;
                 lines++;
                 first = false;
             }
