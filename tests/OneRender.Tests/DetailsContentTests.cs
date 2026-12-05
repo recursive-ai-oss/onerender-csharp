@@ -108,4 +108,12 @@ public class DetailsContentTests
         Assert.Equal(50, Height(open, "c"));
         Assert.True(Height(open, "d") > 50);
     }
+
+    [Fact]
+    public void ContentVisibilityAutoImpliesPaintContainment()
+    {
+        InteractivePage p = Ix.Page("<div id=a style='content-visibility:auto;width:100px;height:100px'><div id=b style='width:300px;height:100px'></div></div>");
+        Assert.Equal("b", Ix.IdOf(p.ElementFromPoint(50, 50)));
+        Assert.NotEqual("b", Ix.IdOf(p.ElementFromPoint(200, 50)));
+    }
 }
