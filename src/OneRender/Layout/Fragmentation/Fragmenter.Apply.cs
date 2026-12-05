@@ -584,7 +584,7 @@ internal sealed partial class Fragmenter
         int rs = oof ? _af[0].KStart : p.KStart, re = oof ? _af[0].KEnd : p.KEnd;
         AFrame rangeFrame = oof ? default : p;
         int kS = FindK(cTop, rs, re, in rangeFrame);
-        bool moved = false;
+        bool staticMoved = false;
         if (oof && p.HasLast && box.Values.Position == PositionKind.Absolute && box.Values.Top.Kind == LengthKind.Auto && box.Values.Bottom.Kind == LengthKind.Auto
             && !ParentIsFlexOrGrid(c) && cTop >= p.LastFlowBottom - Eps)
         {
@@ -595,19 +595,20 @@ internal sealed partial class Fragmenter
             {
                 kS = kStatic;
                 // The box lies in the fragmentainer it is placed in, as far as that one reaches; only a forced break cuts the flow there.
-                moved = true;
+                staticMoved = true;
             }
         }
 
         int kE = Math.Max(kS, FindKEnd(cBot, rs, re, in rangeFrame));
-        if (moved && _rH >= 1 && _rH < 1e29 && cBot - YsV(kS, in rangeFrame) <= _rH + Eps)
+        bool staticFits = staticMoved && _rH >= 1 && _rH < 1e29 && cBot - YsV(kS, in rangeFrame) <= _rH + Eps;
+        if (staticFits)
         {
             kE = kS;
         }
         if (oof)
         {
             int kOv = kE;
-            if (box.Values.OverflowY == OverflowKind.Visible)
+            if (box.Values.OverflowY == OverflowKind.Visible && !staticFits)
             {
                 kOv = Math.Max(kE, FindKEnd(cTop + Math.Max(r.Height, _t.OverflowOf(c).Bottom), rs, re));
             }
