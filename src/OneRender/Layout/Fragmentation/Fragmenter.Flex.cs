@@ -40,6 +40,9 @@ internal sealed partial class Fragmenter
         public double MTop;
         public double MBottom;
         public bool AutoHeight;
+
+        /// <summary>Where the item's own content ends, from its border-box top, with its bottom padding and border; 0 when not measured.</summary>
+        public double ContentEnd;
         public int CutStart;
         public int CutCount;
         public bool Over;
@@ -755,7 +758,13 @@ internal sealed partial class Fragmenter
                     changed = true;
                 }
 
-                double hn = (_ui[k].Bottom - _ui[k].Top) + (_ui[k].AutoHeight ? cs : 0);
+                double hn = _ui[k].Bottom - _ui[k].Top;
+                if (_ui[k].AutoHeight && cs != 0)
+                {
+                    // A stretched item is taller than its content; only content that now reaches past it makes it taller.
+                    hn = _ui[k].ContentEnd > 0 ? Math.Max(hn, _ui[k].ContentEnd + cs) : hn + cs;
+                }
+
                 _ui[k].Bottom = _ui[k].Top + hn;
                 lineEnd = Math.Max(lineEnd, yi + hn + _ui[k].MBottom);
             }
@@ -945,6 +954,7 @@ internal sealed partial class Fragmenter
         it.CutStart = _ucN;
         it.CutCount = 0;
         it.Over = false;
+        it.ContentEnd = 0;
         double lim = Limit(yi);
         double avail0 = lim - yi;
         double hgt = it.Bottom - it.Top;
@@ -988,6 +998,8 @@ internal sealed partial class Fragmenter
         }
 
         double rs = RowFirst(0), re = Math.Max(rs, RowLast(0));
+        Insets ib = _t.BorderOf(it.Frag), ip = _t.PaddingOf(it.Frag);
+        it.ContentEnd = re + ib.Bottom + ip.Bottom;
         _sz[0] = Math.Max(1, avail0 - rs);
         _sz[1] = Math.Max(1, _uH);
         ClearRecord();
