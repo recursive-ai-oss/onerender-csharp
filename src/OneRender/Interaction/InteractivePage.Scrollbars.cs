@@ -185,7 +185,7 @@ public sealed partial class InteractivePage
     private InputOutcome ScrollBarTo(int fragment, bool vertical, double offset, double ox, double oy)
     {
         double nx = vertical ? ox : offset, ny = vertical ? offset : oy;
-        bool moved = fragment < 0 ? ScrollViewportTo(nx, ny) : SetContainerScroll(fragment, nx, ny);
+        bool moved = fragment < 0 ? ScrollViewportRaw(nx, ny) : SetContainerScroll(fragment, nx, ny);
         return moved ? InputOutcome.Scrolled : InputOutcome.None;
     }
 

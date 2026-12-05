@@ -57,7 +57,7 @@ internal static class ScriptTarget
             Node a = elements[b % elements.Count];
             Node c = elements[(b >> 3) % elements.Count];
             double amount = ((b * 37) % 400) - 100;
-            switch (b % 11)
+            switch (b % 14)
             {
                 case 0:
                     page.ScrollTo(a, new ScrollToOptions { Top = amount * 3, Left = i % 2 == 0 ? amount : null, Behavior = (ScrollBehavior)(b % 3) });
@@ -96,8 +96,26 @@ internal static class ScriptTarget
                 case 9:
                     page.Resize(40 + (b * 3), 60 + (b % 90));
                     break;
-                default:
+                case 10:
                     page.CollapseSelection(a, b % 5);
+                    break;
+                case 11:
+                    if (page.Layout.GetClipRect(a, out ElementClip clip))
+                    {
+                        Check(double.IsFinite(clip.Rect.X) && double.IsFinite(clip.Rect.Width) && clip.Rect.Width >= 0 && clip.Rect.Height >= 0, "bad clip rectangle");
+                        page.Layout.ComputeIntersection(a, default, default, default, out IntersectionResult ir);
+                        Check(clip.IsEmpty ? !ir.IsIntersecting : true, "observer intersects a box the clip query calls empty");
+                    }
+
+                    break;
+                case 12:
+                    _ = page.Layout.CheckVisibility(a, new CheckVisibilityOptions { CheckOpacity = (b & 1) != 0, CheckVisibilityCss = (b & 2) != 0, ContentVisibilityAuto = (b & 4) != 0 });
+                    break;
+                default:
+                    // Events from input and from the API wait in a list the host drains.
+                    page.DeferScrollEvents = (b & 1) != 0;
+                    page.HandleWheel(new WheelInput { X = i % 200, Y = (b * 3) % 200, DeltaY = amount });
+                    page.DispatchPendingScrollEvents();
                     break;
             }
 

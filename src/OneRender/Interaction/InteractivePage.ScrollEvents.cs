@@ -32,6 +32,25 @@ public sealed partial class InteractivePage
     /// <summary>How many scroll events are waiting. At most 1,024; an event beyond that is dispatched at once.</summary>
     public int PendingScrollEventCount => _pendingScroll.Count;
 
+    /// <summary>Reads one waiting scroll event without dispatching it, so a runtime can see which scroll positions moved during an input call.</summary>
+    /// <param name="index">0 to <see cref="PendingScrollEventCount"/> - 1, in queue order.</param>
+    /// <param name="target">The document node for the viewport, or the scrolled element.</param>
+    /// <param name="end">True for <c>scrollend</c>, false for <c>scroll</c>.</param>
+    /// <returns>False when <paramref name="index"/> is out of range.</returns>
+    public bool TryGetPendingScrollEvent(int index, out Node target, out bool end)
+    {
+        if ((uint)index >= (uint)_pendingScroll.Count)
+        {
+            target = default;
+            end = false;
+            return false;
+        }
+
+        target = _pendingScroll[index].Target;
+        end = _pendingScroll[index].End;
+        return true;
+    }
+
     /// <summary>
     /// Dispatches the waiting <c>scroll</c> and <c>scrollend</c> events in the order they were queued, through the shared dispatcher.
     /// Events queued by listeners during the drain wait for the next call. Returns how many were dispatched. Allocates nothing once

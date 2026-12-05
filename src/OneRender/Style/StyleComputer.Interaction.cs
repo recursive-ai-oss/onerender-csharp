@@ -220,6 +220,17 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.ContentVisibility:
+            {
+                if (!Word(v, ContentVisibilityWords, out int cv))
+                {
+                    return false;
+                }
+
+                _r.ContentVisibility = (ContentVisibilityKind)cv;
+                return true;
+            }
+
             case PropertyId.ScrollBehavior:
             {
                 if (!Word(v, ScrollBehaviorWords, out int k))
@@ -295,6 +306,8 @@ internal sealed partial class StyleComputer
     }
 
     private static readonly string[] ScrollbarWidthWords = ["auto", "thin", "none"];
+
+    private static readonly string[] ContentVisibilityWords = ["visible", "auto", "hidden"];
 
     private static readonly string[] ScrollBehaviorWords = ["auto", "smooth"];
     private static readonly string[] ScrollSnapStopWords = ["normal", "always"];
@@ -688,6 +701,7 @@ internal sealed partial class StyleComputer
             case PropertyId.ScrollbarWidth: d.ScrollbarWidth = s.ScrollbarWidth; break;
             case PropertyId.ScrollbarColor: d.ScrollbarColorAuto = s.ScrollbarColorAuto; d.ScrollbarThumbColor = s.ScrollbarThumbColor; d.ScrollbarTrackColor = s.ScrollbarTrackColor; break;
             case PropertyId.ScrollbarGutter: d.ScrollbarGutter = s.ScrollbarGutter; break;
+            case PropertyId.ContentVisibility: d.ContentVisibility = s.ContentVisibility; break;
             case PropertyId.ScrollBehavior: d.ScrollBehavior = s.ScrollBehavior; break;
             case PropertyId.ScrollSnapType: d.ScrollSnapType = s.ScrollSnapType; d.ScrollSnapStrictness = s.ScrollSnapStrictness; break;
             case PropertyId.ScrollSnapAlign: d.ScrollSnapAlignBlock = s.ScrollSnapAlignBlock; d.ScrollSnapAlignInline = s.ScrollSnapAlignInline; break;

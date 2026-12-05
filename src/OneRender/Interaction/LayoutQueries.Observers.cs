@@ -208,29 +208,8 @@ public sealed partial class LayoutQueries
 
         Rect targetRect = GetBoundingClientRect(target);
         Rect rect = targetRect;
-        bool empty = false;
-        bool reachedRoot = !hasRoot;
-        for (int c = _hits.ContainingOf(tf.Index); c >= 0; c = _hits.ContainingOf(c))
-        {
-            if (hasRoot && c == rootFragment)
-            {
-                reachedRoot = true;
-                break;
-            }
-
-            if (empty || !_hits.ClipsContent(c))
-            {
-                continue;
-            }
-
-            Rect clip = ScrollportOf(c);
-            if (_hits.IsScrollContainer(c))
-            {
-                clip = scrollMargin.Expand(clip);
-            }
-
-            empty = !IntersectRects(rect, clip, out rect);
-        }
+        // The same chain of clipping ancestors answers GetClipRect, so an observer and a script agree on what is cut off.
+        bool empty = !ApplyClips(tf.Index, hasRoot ? rootFragment : -1, in scrollMargin, ref rect, out bool reachedRoot);
 
         if (!reachedRoot)
         {

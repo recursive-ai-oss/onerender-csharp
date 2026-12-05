@@ -528,6 +528,10 @@ public sealed partial class InteractivePage
         {
             _page.Scroll.SetOffset(box, ox, Math.Max(0, ny));
             _editOutcome |= InputOutcome.Scrolled | InputOutcome.EditChanged;
+
+            // A caret kept in view scrolls the control, which is a scroll like any other (CSSOM View: scroll events at the element).
+            FireScroll(_editElement);
+            FireScrollEnd(_editElement);
         }
     }
 
