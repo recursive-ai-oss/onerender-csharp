@@ -117,7 +117,8 @@ public sealed partial class Painter
             C(_absY[f] + bw.Top + pd.Top),
             C(Math.Max(0, bb.Width - bw.Left - bw.Right - pd.Left - pd.Right)),
             C(Math.Max(0, bb.Height - bw.Top - bw.Bottom - pd.Top - pd.Bottom)));
-        bool has = TransformGeometry.Compute(in v, in border, in content, out m);
+        MotionContext motion = v.HasOffsetPath ? MotionContextOf(f, in v) : default;
+        bool has = TransformGeometry.Compute(in v, in border, in content, in motion, _motionScratch, out m);
         if (TryParentPerspective(f, out Matrix4x4 pm))
         {
             m = m * pm;

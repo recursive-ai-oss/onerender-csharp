@@ -759,7 +759,69 @@ public sealed class HitTester
         var border = new RectF((float)_absX[a], (float)_absY[a], (float)bb.Width, (float)bb.Height);
         var content = new RectF((float)(_absX[a] + bd.Left + pd.Left), (float)(_absY[a] + bd.Top + pd.Top),
             (float)Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal), (float)Math.Max(0, bb.Height - bd.Vertical - pd.Vertical));
-        return TransformGeometry.Compute(in v, in border, in content, out m);
+        MotionContext motion = v.HasOffsetPath ? MotionContextOf(a, in v) : default;
+        return TransformGeometry.Compute(in v, in border, in content, in motion, _motionScratch, out m);
+    }
+
+    private readonly MotionScratch _motionScratch = new();
+
+    // The boxes of the element that establishes a's containing block for its offset path (the same choice the painter makes): the nearest
+    // non-anonymous ancestor box, or for an absolute box the nearest positioned or transformed one; the viewport for the initial
+    // containing block and for a fixed box outside any transformed ancestor.
+    private MotionContext MotionContextOf(int a, in ComputedValues v)
+    {
+        int cb = -1;
+        bool fixedOutside = v.Position == PositionKind.Fixed;
+        for (int p = _tree.ParentOf(a); p >= 0; p = _tree.ParentOf(p))
+        {
+            if ((FragmentKind)_tree.KindOf(p) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            Box pb = _boxes.Make(_tree.BoxOf(p));
+            if (pb.IsAnonymous)
+            {
+                continue;
+            }
+
+            if (v.Position == PositionKind.Fixed)
+            {
+                if (pb.Values.CreatesTransformContext)
+                {
+                    cb = p;
+                    fixedOutside = false;
+                    break;
+                }
+
+                continue;
+            }
+
+            if (v.Position != PositionKind.Absolute || pb.Values.Position != PositionKind.Static || pb.Values.CreatesTransformContext || p == 0)
+            {
+                cb = p;
+                break;
+            }
+        }
+
+        bool icb = (cb < 0 && (fixedOutside || v.Position == PositionKind.Absolute))
+            || (cb == 0 && v.Position == PositionKind.Absolute && _boxes.Make(_tree.BoxOf(0)).Values.Position == PositionKind.Static && !_boxes.Make(_tree.BoxOf(0)).Values.CreatesTransformContext);
+        if (icb || cb < 0)
+        {
+            var vp = new RectF(0, 0, (float)_vw, (float)_vh);
+            return new MotionContext(in vp, in vp, in vp, default);
+        }
+
+        ref readonly ComputedValues cv = ref _boxes.Make(_tree.BoxOf(cb)).Values;
+        Rect bb = _tree.BorderBoxOf(cb);
+        Insets bd = _tree.BorderOf(cb);
+        Insets pd = _tree.PaddingOf(cb);
+        double ax = _absX[cb], ay = _absY[cb];
+        var border = new RectF((float)ax, (float)ay, (float)bb.Width, (float)bb.Height);
+        var padding = new RectF((float)(ax + bd.Left), (float)(ay + bd.Top), (float)Math.Max(0, bb.Width - bd.Horizontal), (float)Math.Max(0, bb.Height - bd.Vertical));
+        var content = new RectF((float)(ax + bd.Left + pd.Left), (float)(ay + bd.Top + pd.Top),
+            (float)Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal), (float)Math.Max(0, bb.Height - bd.Vertical - pd.Vertical));
+        return new MotionContext(in border, in padding, in content, Painter.ResolveBorderRadii(in cv, bb.Width, bb.Height));
     }
 
     private bool InverseTransform(int a, ref double qx, ref double qy)

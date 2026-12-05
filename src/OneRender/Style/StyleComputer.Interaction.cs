@@ -21,6 +21,12 @@ internal sealed partial class StyleComputer
             case PropertyId.FontVariationSettings:
             case PropertyId.FontOpticalSizing:
                 return ApplyEffects(id, v);
+            case PropertyId.OffsetPath:
+            case PropertyId.OffsetDistance:
+            case PropertyId.OffsetPosition:
+            case PropertyId.OffsetAnchor:
+            case PropertyId.OffsetRotate:
+                return ApplyOffset(id, v);
             case PropertyId.PointerEvents:
             {
                 if (!Word(v, PointerEventsWords, out int k))
