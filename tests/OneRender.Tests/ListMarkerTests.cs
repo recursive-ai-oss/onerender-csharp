@@ -198,6 +198,14 @@ public class ListMarkerTests
     }
 
     [Fact]
+    public void APseudoElementThatIsAListItemCountsAndHasAMarkerBeforeItsText()
+    {
+        // CSS Lists 3 section 3: display: list-item on ::before makes a list item; it takes the next number and a marker of its own.
+        string texts = Texts("<ol><li>x</ol>", "li::before{display:list-item;content:'b'}");
+        Assert.Contains("2. |b", texts);
+    }
+
+    [Fact]
     public void ACounterStyleRuleDefinesTheMarkerText()
     {
         // CSS Counter Styles 3 section 3: the rule's system, symbols and suffix give the marker.

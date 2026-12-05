@@ -203,7 +203,7 @@ internal sealed class GeneratedContent
             if (info.Origin == StyleOrigin.Author)
             {
                 string text = info.Sheet.Text;
-                if (text.Contains("counter", StringComparison.OrdinalIgnoreCase) || text.Contains("string-set", StringComparison.OrdinalIgnoreCase) || text.Contains("target-", StringComparison.OrdinalIgnoreCase))
+                if (text.Contains("counter", StringComparison.OrdinalIgnoreCase) || text.Contains("list-item", StringComparison.OrdinalIgnoreCase) || text.Contains("string-set", StringComparison.OrdinalIgnoreCase) || text.Contains("target-", StringComparison.OrdinalIgnoreCase))
                 {
                     return true;
                 }
@@ -230,7 +230,8 @@ internal sealed class GeneratedContent
             }
 
             string text = info.Sheet.Text;
-            counters |= text.Contains("counter", StringComparison.OrdinalIgnoreCase);
+            // An author sheet that makes something a list item (display: list-item) needs the counters too: a generated box that is one counts and numbers.
+            counters |= text.Contains("counter", StringComparison.OrdinalIgnoreCase) || text.Contains("list-item", StringComparison.OrdinalIgnoreCase);
             strings |= text.Contains("string-set", StringComparison.OrdinalIgnoreCase);
             targets |= text.Contains("target-", StringComparison.OrdinalIgnoreCase);
         }
@@ -301,9 +302,9 @@ internal sealed class GeneratedContent
                 ForEachCounter(reset, 0, depth, 0, owner);
             }
 
-            if (!pseudo && !noBox)
+            if (!noBox)
             {
-                ImplicitListItemIncrement(cs, owner, depth, inc, set);
+                ImplicitListItemIncrement(cs, owner, depth, inc, set, pseudo);
             }
 
             if (inc is not null)
@@ -364,9 +365,9 @@ internal sealed class GeneratedContent
 
     // The list item's own increment of list-item. It comes after the element's counter-reset (CSS Lists 3 section 4.4.1: reset, increment, set),
     // so an item that also resets the counter counts itself.
-    private void ImplicitListItemIncrement(ComputedStyle cs, Node owner, int depth, string? inc, string? set)
+    private void ImplicitListItemIncrement(ComputedStyle cs, Node owner, int depth, string? inc, string? set, bool pseudo)
     {
-        if (IsListItem(cs) && !HasValueAttribute(owner.LocalName, owner, out _) && !NamesListItem(inc) && !NamesListItem(set))
+        if (IsListItem(cs) && (pseudo || !HasValueAttribute(owner.LocalName, owner, out _)) && !NamesListItem(inc) && !NamesListItem(set))
         {
             ForEachCounter("list-item", 1, depth, 1, owner);
         }
