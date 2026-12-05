@@ -509,10 +509,12 @@ public sealed partial class BlockLayoutEngine
         }
 
         double borderW = Math.Max(0, fw) + ph;
-        if (!inVertical && !it.JL && v.OwnFrame == FlowFrame.VerticalRl && InlineWorker.CentralBaseline(in v) && L.Ctx[it.Ctx].LaneAxis >= 0)
+        if (!inVertical && !it.JL && v.OwnFrame == FlowFrame.VerticalRl && InlineWorker.CentralBaseline(in v) && L.Ctx[it.Ctx].LaneAxis >= 0
+            && fw > 1.5 * PlaceholderInlineLayout.LineHeight(in v))
         {
-            // In lanes, a vertical-rl box with mixed text shares no first baseline with the horizontal axis it is aligned in: the lanes
-            // tests expect it where a flex container puts such a box with a synthesized baseline, flush with the start edge.
+            // In lanes, a vertical-rl box of several lines of mixed text shares no first baseline with the horizontal axis it is aligned
+            // in: the lanes tests expect it where a flex container puts such a box with a synthesized baseline, flush with the start
+            // edge. A single line keeps its alphabetic baseline, as in a plain grid.
             return mStart;
         }
 

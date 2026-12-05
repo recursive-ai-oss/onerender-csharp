@@ -208,4 +208,14 @@ public class GridSizingAlignRegressionTests
         Assert.True(m["0/1/0/0"].Height <= 40 + 1e-6);
         Assert.True(m["0/1/0/0"].Width > 14);
     }
+
+    // Grid 3 lanes, Box Alignment 3 §9.3: single-line vertical-rl boxes keep their alphabetic baseline in a column lane (as in a plain grid),
+    // so the 20px box and the 28px box in one lane differ by the difference of their descents.
+    [Fact]
+    public void SingleLineSidewaysBoxesInALaneShareTheirAlphabeticBaseline()
+    {
+        var m = Lay("<div style='display:grid-lanes;grid-template-columns:60px;justify-items:baseline;width:60px;font:20px/1 Ahem'><i style='font-size:20px'>X</i><i style='font-size:28px'>X</i></div>", "i{display:block;font-style:normal;writing-mode:vertical-rl}");
+        double a = m["0/1/0/0"].X, f = m["0/1/0/1"].X;
+        Assert.InRange(a - f, 1, 2);
+    }
 }
