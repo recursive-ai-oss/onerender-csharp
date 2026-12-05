@@ -584,8 +584,8 @@ public sealed partial class BlockLayoutEngine
         bool sLine = start.Kind == GridLineKind.Line, eLine = end.Kind == GridLineKind.Line;
         int s = sLine ? GridPlacer.LineIndex(start, nameAx.Explicit, nameAx.Names, false) : 0;
         int e = eLine ? GridPlacer.LineIndex(end, nameAx.Explicit, nameAx.Names, true) : 0;
-        // Grid 2 §8.3.1 (not in a grid-lanes container, whose abspos boxes keep the padding edge): a span next to a definite line is counted from that line, as for an in-flow item.
-        bool endIsSpan = countSpans && end.Kind == GridLineKind.Span && sLine, startIsSpan = countSpans && start.Kind == GridLineKind.Span && eLine;
+        // Grid 2 §8.3.1 (only a span that counts a named line, and not in a grid-lanes container: other spans leave the padding edge): a span next to a definite line is counted from that line, as for an in-flow item.
+        bool endIsSpan = countSpans && end.Kind == GridLineKind.Span && end.Name is not null && sLine, startIsSpan = countSpans && start.Kind == GridLineKind.Span && start.Name is not null && eLine;
         if (endIsSpan)
         {
             e = GridPlacer.EndForSpan(s, end, nameAx.Explicit, nameAx.Names);
