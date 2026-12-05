@@ -598,6 +598,24 @@ public sealed class ShadowList : IEquatable<ShadowList>
     /// <summary>The shadows, first on top.</summary>
     public ShadowSpec[] Items { get; }
 
+    /// <summary>The list with every offset, blur and spread multiplied by <paramref name="factor"/> (an inherited text shadow under a different zoom).</summary>
+    internal ShadowList Scaled(double factor)
+    {
+        if (Items.Length == 0)
+        {
+            return this;
+        }
+
+        var scaled = new ShadowSpec[Items.Length];
+        for (int i = 0; i < scaled.Length; i++)
+        {
+            ShadowSpec s = Items[i];
+            scaled[i] = s with { OffsetX = s.OffsetX * factor, OffsetY = s.OffsetY * factor, Blur = s.Blur * factor, Spread = s.Spread * factor };
+        }
+
+        return new ShadowList(scaled);
+    }
+
     /// <summary>The number of shadows.</summary>
     public int Count => Items.Length;
 

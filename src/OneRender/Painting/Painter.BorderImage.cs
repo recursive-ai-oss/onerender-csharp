@@ -17,7 +17,7 @@ public sealed partial class Painter
 
         ImageInfo info = default;
         bool isUrl = image.Kind == ImageSourceKind.Url;
-        if (isUrl && !TryImage(image.Url!, out info, v.ImageOrientationNone))
+        if (isUrl && !TryImage(image.Url!, out info, v.ImageOrientationNone, v.Zoom))
         {
             return false;
         }
