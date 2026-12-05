@@ -800,6 +800,9 @@ internal sealed partial class InlineWorker
                 case PK.Leader:
                     EmitText(in p, curFrag, ox, oy, false);
                     break;
+                case PK.Ellipsis:
+                    EmitEllipsis(in p, curFrag, ox, oy);
+                    break;
                 case PK.Atomic:
                 {
                     ref Elem el = ref _el[p.Elem];
@@ -969,6 +972,98 @@ internal sealed partial class InlineWorker
     /// Adds the text fragments of one piece: one per font face the piece's clusters use. Glyph positions are the shaper's, plus
     /// letter-spacing, word-spacing and justification, and the piece's baseline shift. Everything is in the fragment's own space.
     /// </summary>
+    // The block overflow ellipsis (CSS Overflow 4 section 4.2) as a text fragment of the container: generated content that has no source
+    // text, so its glyphs map to nothing. It is styled by the container and sits on the container's baseline.
+    private void EmitEllipsis(in Piece p, Fragment parent, double ox, double oy)
+    {
+        ShapedText? st = _ellShaped;
+        if (st is null)
+        {
+            return;
+        }
+
+        ref BM ob = ref _bm[BmOf(p.Owner)];
+        ReadOnlySpan<GlyphCluster> cls = st.Clusters;
+        ReadOnlySpan<ShapedTextSegment> segs = st.Segments;
+        ReadOnlySpan<int> ids = st.GlyphIds;
+        ReadOnlySpan<float> gxs = st.X;
+        ReadOnlySpan<float> gys = st.Y;
+        int k = cls.Length;
+        if (k == 0)
+        {
+            return;
+        }
+
+        bool rtl = (_paraLevel & 1) != 0;
+        int g0 = cls[0].GlyphStart;
+        int g1 = cls[k - 1].GlyphStart + cls[k - 1].GlyphCount;
+        int gn = g1 - g0;
+        Ensure(ref _gid, gn);
+        Ensure(ref _gx, gn);
+        Ensure(ref _gy, gn);
+        Ensure(ref _gc, gn);
+        Ensure(ref _clx, k + 1);
+        double cx = 0;
+        double pen = 0;
+        for (int v = 0; v < k; v++)
+        {
+            GlyphCluster cl = cls[v];
+            _clx[v] = cx;
+            for (int g = cl.GlyphStart; g < cl.GlyphStart + cl.GlyphCount; g++)
+            {
+                int j = g - g0;
+                _gid[j] = ids[g];
+                _gx[j] = cx + (gxs[g] - pen);
+                _gy[j] = gys[g] + ob.Abs;
+                _gc[j] = 0;
+            }
+
+            cx += cl.Advance;
+            pen += cl.Advance;
+        }
+
+        _clx[k] = cx;
+        Box tb = _boxes.Make(p.Owner);
+        for (int s = 0; s < segs.Length; s++)
+        {
+            ShapedTextSegment sg = segs[s];
+            int lo = Math.Max(0, sg.ClusterStart);
+            int hi = Math.Min(k, sg.ClusterStart + sg.ClusterCount);
+            if (lo >= hi)
+            {
+                continue;
+            }
+
+            int gs = cls[lo].GlyphStart - g0;
+            int ge = cls[hi - 1].GlyphStart + cls[hi - 1].GlyphCount - g0;
+            double x0 = _clx[lo];
+            double x1 = _clx[hi];
+            for (int j = gs; j < ge; j++)
+            {
+                _gx[j] -= x0;
+            }
+
+            GlyphRunId run = _out.AddGlyphRun(
+                sg.Face.Face,
+                st.Size,
+                0,
+                0,
+                rtl,
+                _gid.AsSpan(gs, ge - gs),
+                _gx.AsSpan(gs, ge - gs),
+                _gy.AsSpan(gs, ge - gs),
+                _gc.AsSpan(gs, ge - gs),
+                sg.Face.SyntheticBold,
+                sg.Face.SyntheticSlant);
+            double ty = ob.Base - ob.A - oy;
+            Fragment tf = _out.AddText(parent, tb, 0, 0, new Rect(p.X + x0 - ox, ty, x1 - x0, ob.A + ob.D), run);
+            if (ob.Central != 0)
+            {
+                _out.SetBaseline(tf, ob.Central);
+            }
+        }
+    }
+
     private void EmitText(in Piece p, Fragment parent, double ox, double oy, bool hyphen)
     {
         ref Elem el = ref _el[p.Elem];

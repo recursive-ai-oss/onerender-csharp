@@ -19,6 +19,7 @@ internal sealed partial class InlineWorker
         Abs,
         Dead,
         Leader,
+        Ellipsis,
     }
 
     private struct Piece
@@ -234,9 +235,20 @@ internal sealed partial class InlineWorker
         Ensure(ref _bm, _boxes.Count + 1);
         double strut = StrutHeight();
         _quirks = _boxes.Styled.SourceDocument?.Mode is RecursiveAI.OneHtml.QuirksMode.Quirks or RecursiveAI.OneHtml.QuirksMode.LimitedQuirks;
+        PrepareBlockEllipsis(in request, in cv);
+        bool clamped = false;
+        if (request.HasLineLimit && request.LineLimit <= 0)
+        {
+            // The clamp point is before the first line: all of this container's lines are visually suppressed.
+            return new InlineLayoutResult(0, 0, double.NaN, double.NaN) { ClampReached = _elN > 0 };
+        }
+
         while (e < _elN)
         {
             _ct.ThrowIfCancellationRequested();
+            // CSS Overflow 4 section 4.2 and 5.3.1: the last line before the clamp point makes room for the block overflow ellipsis.
+            bool limitLine = request.HasLineLimit && lines + 1 >= request.LineLimit;
+            bool ellipsize = false;
             double indent = IndentFor(in cv, first, afterForced, indentBase);
             double top = y;
             double xOff = 0, avail = _availW;
@@ -255,6 +267,8 @@ internal sealed partial class InlineWorker
                     continue;
                 }
 
+                _ellW = 0;
+                _ellAnywhere = false;
                 ScanLine(e, c, avail, indent);
                 ee = _endE;
                 ec = _endC;
@@ -262,6 +276,22 @@ internal sealed partial class InlineWorker
                 while (ec == 0 && !_endForced && ee < _elN && _el[ee].Kind == EK.Float && (_el[ee].Flags & EF.Abs) != 0)
                 {
                     ee++;
+                }
+
+                ellipsize = limitLine && (request.InFlowFollows || MoreContent(ee, ec));
+                if (ellipsize && _ellShaped is not null)
+                {
+                    _ellW = _ellShaped.Width;
+                    ScanLine(e, c, Math.Max(0, avail - _ellW), indent);
+                    if (_lineW + _ellW > avail + Eps)
+                    {
+                        // Even the first unbreakable piece leaves no room: break between any two characters instead (section 4.2).
+                        _ellAnywhere = true;
+                        ScanLine(e, c, Math.Max(0, avail - _ellW), indent);
+                    }
+
+                    ee = _endE;
+                    ec = _endC;
                 }
 
                 if (PlaceLineFloats(in request, ex, e, c, ee, ec, avail, top))
@@ -357,9 +387,90 @@ internal sealed partial class InlineWorker
             afterForced = _endForced;
             e = ee;
             c = ec;
+            _ellW = 0;
+            if (ellipsize)
+            {
+                // The clamp point follows this line: what is left of the content is visually suppressed.
+                clamped = true;
+                break;
+            }
         }
 
-        return new InlineLayoutResult(y, lines, _firstBaseline, _lastBaseline, _ovL, _ovT, _ovR, _ovB, _host is not null);
+        _ellShaped = null;
+        return new InlineLayoutResult(y, lines, _firstBaseline, _lastBaseline, _ovL, _ovT, _ovR, _ovB, _host is not null) { ClampReached = clamped };
+    }
+
+    // The block overflow ellipsis of the container, shaped in its style (CSS Overflow 4 section 4.2), or null when there is none to place.
+    private ShapedText? _ellShaped;
+    private double _ellW;
+    private bool _ellAnywhere;
+
+    private void PrepareBlockEllipsis(in InlineLayoutRequest request, in ComputedValues cv)
+    {
+        _ellShaped = null;
+        _ellW = 0;
+        _ellAnywhere = false;
+        if (!request.HasLineLimit || cv.Ext.BlockEllipsisKind == 0)
+        {
+            return;
+        }
+
+        bool rtl = (_paraLevel & 1) != 0;
+        string text = "\u2026";
+        if (cv.Ext.BlockEllipsisKind == 2)
+        {
+            // Forced breaks inside the string collapse to spaces (CSS Text 3 section 4.1.3).
+            text = (cv.Ext.BlockEllipsisString ?? string.Empty).Replace('\n', ' ').Replace('\r', ' ').Replace('\f', ' ');
+        }
+
+        ShapedText st = _fonts.Shape(text, in cv, rtl);
+        if (cv.Ext.BlockEllipsisKind == 1 && st.MissingGlyphCount > 0)
+        {
+            st = _fonts.Shape("...", in cv, rtl);
+        }
+
+        _ellShaped = st;
+    }
+
+    // Whether anything that gives a line height follows (<paramref name="e"/>, <paramref name="c"/>): collapsible white space, boxes
+    // that only open and close, and out-of-flow boxes do not.
+    private bool MoreContent(int e, int c)
+    {
+        for (; e < _elN; e++, c = 0)
+        {
+            ref Elem el = ref _el[e];
+            switch (el.Kind)
+            {
+                case EK.Open:
+                case EK.Close:
+                case EK.Float:
+                case EK.Newline:
+                    break;
+                case EK.Atomic:
+                case EK.Tab:
+                    return true;
+                default:
+                {
+                    if (el.Leader)
+                    {
+                        return true;
+                    }
+
+                    int k = _shaped[e]!.Clusters.Length;
+                    for (int i = c; i < k; i++)
+                    {
+                        if ((ClusterFlags(e, i) & CfCollapsible) == 0)
+                        {
+                            return true;
+                        }
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        return false;
     }
 
     private const int MaxLineAttempts = 1 << 16;
@@ -683,6 +794,12 @@ internal sealed partial class InlineWorker
             }
 
             break;
+        }
+
+        if (_ellW > 0 && _ellShaped is not null)
+        {
+            // The block overflow ellipsis ends the line, as an isolate at the paragraph's own level (CSS Overflow 4 section 4.2).
+            AddPiece(PK.Ellipsis, 0, 0, 0, _ellW, _container.Index, (byte)_paraLevel);
         }
 
         bool content = false;

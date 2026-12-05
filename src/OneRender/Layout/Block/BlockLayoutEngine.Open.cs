@@ -59,6 +59,14 @@ public sealed partial class BlockLayoutEngine
         ref Frame f = ref _frames[pi];
         // Multicol 1 §6: a column-span: all box is as wide as the whole container, not one column.
         double w = (f.Flags & FrameFlags.Multicol) != 0 && v.ColumnSpan == ColumnSpanKind.All && !outOfFlow ? f.McFullW : f.ContentWidth;
+        // CSS Overflow 4 section 5.3.1: a line-clamp container shows the lines up to its clamp point (BlockLayoutEngine.LineClamp.cs).
+        bool clampBox = IsLineClamp(c, in v);
+        int clampLimit = -1;
+        if (clampBox)
+        {
+            clampLimit = ClampLimit(c, FragmentAt(in f), shrink || outOfFlow, w, PercentBasisFor(in f, in v));
+            f = ref _frames[pi];
+        }
         bool rtl = (f.Flags & FrameFlags.Rtl) != 0;
         bool isFloat = outOfFlow;
         // A box whose writing mode runs along other axes than its parent's is sized like a replaced box and lays its content out in its own frame.
@@ -641,9 +649,17 @@ public sealed partial class BlockLayoutEngine
             _pos = _neg = 0;
         }
 
+        if (_probeBox == c.Index)
+        {
+            // The block size the box would have if its automatic block size were unbounded (CSS Overflow 4 section 5.2, max-lines: auto).
+            _probeH = Math.Max(minH, Math.Min(double.IsNaN(specH) ? double.PositiveInfinity : specH, maxH));
+        }
+
         // Percentage heights of children resolve against this box's height when it is specified (CSS2 §10.5).
         var nf = new Frame
         {
+            Clamp = clampBox && _probeBox != c.Index && clampLimit >= 0,
+            ClampLeft = clampLimit,
             Box = c.Index,
             Frag = frag.Index,
             NextChild = c.FirstChild.IsNull ? -1 : c.FirstChild.Index,
@@ -694,6 +710,12 @@ public sealed partial class BlockLayoutEngine
 
         PushFrame(in nf);
         int ni = _sp - 1;
+        if (nf.Clamp && nf.ClampLeft == 0 && c.ChildLayout != ChildLayout.Inline)
+        {
+            // The clamp point is the start of the container: all its content is visually suppressed.
+            _frames[ni].NextChild = -1;
+        }
+
         if (bfc)
         {
             PushBfc();
@@ -752,6 +774,12 @@ public sealed partial class BlockLayoutEngine
             ResolveStrut();
             ref Frame t = ref _frames[ni];
             var req = new InlineLayoutRequest(c, t.ContentWidth, t.ContentLeft, t.ContentTop, t.BfcLeft, t.BfcTop, _fonts, this);
+            int clampFrame = ClampFrameOf(ni);
+            if (clampFrame >= 0)
+            {
+                req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = InFlowFollows(c, _frames[clampFrame].Box) };
+            }
+
             // CSS2 §10.5: the percentage height of an inline-block resolves against the height of the block container it sits in.
             double savedAtomicCb = _atomicCbHeight, savedAtomicStretch = _atomicStretchBasis;
             _atomicCbHeight = t.SpecH;
@@ -775,6 +803,15 @@ public sealed partial class BlockLayoutEngine
             }
 
             t = ref _frames[ni];
+            if (clampFrame >= 0)
+            {
+                _frames[clampFrame].ClampLeft -= r.LineCount;
+                if (r.ClampReached)
+                {
+                    ClampReached(clampFrame, ni);
+                }
+            }
+
             t.Cursor = r.Height;
             if (r.LineCount > 0)
             {
