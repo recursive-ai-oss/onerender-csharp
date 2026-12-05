@@ -150,6 +150,7 @@ internal sealed partial class Fragmenter
         _pieceBudget = MaxPieces;
         if (_kind == FragmentationKind.Column)
         {
+            _heightDefinite = plan.DefiniteH;
             ComputeOofExtent(root, -plan.ContentTop);
         }
 

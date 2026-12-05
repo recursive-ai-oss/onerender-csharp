@@ -96,6 +96,9 @@ internal struct SpannerRecord
 
 internal struct PlanRecord
 {
+    /// <summary>The container's block size, or its column height, is definite: only then do in-flow boxes that overflow a fixed-height parent continue in further columns.</summary>
+    public bool DefiniteH;
+
     public int Frag;
     public double ContentLeft;
     public double ContentTop;

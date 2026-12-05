@@ -163,12 +163,14 @@ internal sealed partial class Fragmenter
     private double PlanOnce(FragmentTree tree, in PlanInput inp, CancellationToken ct)
     {
         bool wrap = inp.Wrap && inp.Columns > 0 && !double.IsNaN(inp.ColHeight);
+        bool definite = (!double.IsNaN(inp.Height) && !double.IsInfinity(inp.Height)) || !double.IsNaN(inp.ColHeight) || inp.Nested;
         _maxCols = inp.Columns > 0 && !wrap && !inp.Nested ? inp.Columns : int.MaxValue;
         if (inp.Frag < _nm.Length)
         {
             _nm[inp.Frag] = 0;
         }
 
+        _heightDefinite = definite;
         Collect(tree, inp.Frag, inp.ContentTop, FragmentationKind.Column, true, ct);
         Finish();
         int spans = SpannerCount;
@@ -198,6 +200,7 @@ internal sealed partial class Fragmenter
             Wrap = wrap,
             PerRow = inp.Columns,
             RowGap = inp.RowGap,
+            DefiniteH = definite,
         };
         bool placed = false;
         double stripPos = 0, cursor = 0, stripReach = 0;
