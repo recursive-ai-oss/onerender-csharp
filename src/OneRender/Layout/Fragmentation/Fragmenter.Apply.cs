@@ -117,6 +117,11 @@ internal sealed partial class Fragmenter
         int root = plan.Frag;
         EnsureFragments(tree.Count + 16);
         _pieceBudget = MaxPieces;
+        if (_kind == FragmentationKind.Column)
+        {
+            ComputeOofExtent(root, -plan.ContentTop);
+        }
+
         int child = tree.DetachChildren(root);
         int row = 0;
         int spanNo = 0;
@@ -244,6 +249,11 @@ internal sealed partial class Fragmenter
             return;
         }
 
+        if (_kind == FragmentationKind.Column && row == plan.RowCount - 1 && !plan.Balanced)
+        {
+            AddOverflowColumns(root, plan, rec);
+        }
+
         if (_pieces.Length < _rCount)
         {
             Array.Resize(ref _pieces, Math.Max(_rCount, _pieces.Length * 2));
@@ -264,6 +274,62 @@ internal sealed partial class Fragmenter
         }
 
         _plTop = _rCount;
+    }
+
+    // Multicol 1 section 7.1: absolutely positioned content that reaches past the last column goes into further columns, which the
+    // container's width does not make room for (they overflow it). Abspos boxes are only positioned after the strip was planned, so the
+    // extra columns are added here: the row's fragmentainer records are copied to the end of the pool with the new ones appended.
+    private void AddOverflowColumns(int root, in PlanRecord plan, RowRecord rec)
+    {
+        double h = rec.H;
+        if (!(h >= 1) || h >= 1e29 || !(_oofEnd > double.NegativeInfinity))
+        {
+            return;
+        }
+
+        int last = _rFk + _rCount - 1;
+        double limit = _pYs[last] + h - _pT[last];
+        if (_oofEnd <= limit + Eps)
+        {
+            return;
+        }
+
+        int extra = (int)Math.Min(1000, Math.Ceiling((_oofEnd - limit - Eps) / h));
+        int n = _rCount + extra;
+        int baseIdx = Math.Max(_pN, _pYs.Length - 0);
+        int need = _pN + n;
+        if (_pYs.Length < need)
+        {
+            int size = Math.Max(need, _pYs.Length * 2);
+            Array.Resize(ref _pYs, size);
+            Array.Resize(ref _pYe, size);
+            Array.Resize(ref _pT, size);
+            Array.Resize(ref _pB, size);
+        }
+
+        baseIdx = _pN;
+        for (int i = 0; i < _rCount; i++)
+        {
+            _pYs[baseIdx + i] = _pYs[_rFk + i];
+            _pYe[baseIdx + i] = _pYe[_rFk + i];
+            _pT[baseIdx + i] = _pT[_rFk + i];
+            _pB[baseIdx + i] = _pB[_rFk + i];
+        }
+
+        _pYe[baseIdx + _rCount - 1] = limit;
+        double ys = limit;
+        for (int i = 0; i < extra; i++)
+        {
+            int at = baseIdx + _rCount + i;
+            _pYs[at] = ys;
+            _pYe[at] = ys + h;
+            _pT[at] = 0;
+            _pB[at] = 0;
+            ys += h;
+        }
+
+        _rFk = baseIdx;
+        _rCount = n;
     }
 
     private void PlaceTop(int c, in PlanRecord plan)

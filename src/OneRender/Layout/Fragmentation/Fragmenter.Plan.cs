@@ -85,6 +85,7 @@ internal sealed partial class Fragmenter
             RowCount = spans + 1,
             SpanStart = _spanN,
             SpanCount = spans,
+            Balanced = inp.Balance,
         };
         double stripPos = 0, cursor = 0;
         int colBase = 0;
