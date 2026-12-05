@@ -552,11 +552,9 @@ public sealed partial class BlockLayoutEngine
                 val = definite ? hl.Resolve(basis) : double.NaN;
                 break;
             case LengthKind.Stretch:
-                val = definite ? basis - mt - mb : double.NaN;
-                if (!double.IsNaN(val) && !borderBox)
-                {
-                    val -= pv;
-                }
+                // CSS Sizing 4 section 4.2: the margin box fills the containing block, so the content box is what is left after margins, borders and
+                // padding whatever box-sizing says (the result here is a content height).
+                val = definite ? basis - mt - mb - pv : double.NaN;
 
                 break;
         }
@@ -575,7 +573,7 @@ public sealed partial class BlockLayoutEngine
         Length mnl = v.MinHeight;
         if (mnl.Kind == LengthKind.Stretch)
         {
-            minH = definite ? Math.Max(0, basis - mt - mb - (borderBox ? 0 : pv)) : 0;
+            minH = definite ? Math.Max(0, basis - mt - mb - pv) : 0;
         }
         else if (mnl.Kind is LengthKind.Px || (mnl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
         {
@@ -586,7 +584,7 @@ public sealed partial class BlockLayoutEngine
         Length mxl = v.MaxHeight;
         if (mxl.Kind == LengthKind.Stretch)
         {
-            maxH = definite ? Math.Max(0, basis - mt - mb - (borderBox ? 0 : pv)) : double.PositiveInfinity;
+            maxH = definite ? Math.Max(0, basis - mt - mb - pv) : double.PositiveInfinity;
         }
         else if (mxl.Kind is LengthKind.Px || (mxl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
         {

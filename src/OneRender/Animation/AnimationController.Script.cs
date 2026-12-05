@@ -554,7 +554,8 @@ internal sealed partial class AnimationController
             if (t.Key >= 0 || AnimationKeys.IsPseudo(t.Key))
             {
                 int n = AnimationKeys.Remap(t.Key, oldToNew);
-                if (n < 0)
+                // A generated box's key is itself negative; only -1 means the element is gone.
+                if (n == -1)
                 {
                     if (t is AnimationInstance { IsScript: true } a)
                     {
