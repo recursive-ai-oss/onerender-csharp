@@ -121,6 +121,11 @@ public sealed partial class BoxTree
         }
 
         _fresh[b] = 0;
+        if (_spanOverride.Count > 0)
+        {
+            _spanOverride.Remove(b);
+        }
+
         _parent[b] = -1;
         _first[b] = -1;
         _last[b] = -1;

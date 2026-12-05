@@ -749,9 +749,17 @@ internal sealed partial class InlineWorker
                 return;
             }
 
-            _host.GetAtomicContribution(_boxes.Make(e.Box), out double min, out double max);
+            Box mb = _boxes.Make(e.Box);
+            _host.GetAtomicContribution(mb, out double min, out double max);
             e.W = min;
             e.W2 = max;
+            if ((mb.Flags & BoxTraits.RubyColumn) != 0)
+            {
+                RubyOverhang(in e, mb, max, out double ohl, out double ohr);
+                e.W -= ohl + ohr;
+                e.W2 -= ohl + ohr;
+            }
+
             return;
         }
 
@@ -779,6 +787,21 @@ internal sealed partial class InlineWorker
         e.W = m.Left + bb.Width + m.Right;
         e.H = m.Top + bb.Height + m.Bottom;
         e.Base = bv.BaselineAtBorderEdge ? m.Top + bb.Height : e.H;
+        e.Over = e.Under = 0;
+        e.NoLine = false;
+        if ((b.Flags & BoxTraits.RubyColumn) != 0 && bv.Frame == FlowFrame.HorizontalTb && RubyBaseRow(f, out double rowTop, out double rowHeight, out double rowBase))
+        {
+            // CSS Ruby 1 section 3.6: a ruby column sits on its bases' baseline, and the annotation rows above and below it hang outside the
+            // line's own height.
+            e.Base = m.Top + rowTop + (double.IsNaN(rowBase) ? 0 : rowBase);
+            e.NoLine = double.IsNaN(rowBase);
+            e.Over = m.Top + rowTop;
+            e.Under = Math.Max(0, bb.Height - rowTop - rowHeight) + m.Bottom;
+            RubyOverhang(in e, b, bb.Width, out double ohLeft, out double ohRight);
+            e.Ml -= ohLeft;
+            e.W -= ohLeft + ohRight;
+            return;
+        }
         if (bv.IsFlowRoot && bv.Frame != FlowFrame.HorizontalTb && bv.OwnFrame != FlowFrame.HorizontalTb && b.Kind == BoxKind.Container
             && b.Context is FormattingContext.Block or FormattingContext.FlowRoot && !bv.IsScrollContainer && CentralBaseline(in _container.Values) && !double.IsNaN(LastLineCentre(f, out double centreX, out bool nested, out _)) && nested)
         {
@@ -858,6 +881,230 @@ internal sealed partial class InlineWorker
                 e.Base = m.Top + bor.Top + pad.Top + bv.InnerBaseline;
             }
         }
+    }
+
+    // CSS Ruby 1 section 4.4 (ruby-overhang): where an annotation reaches past its base, the ruby may overlap the text next to it. The
+    // column keeps its width for painting, and its margins shrink by the overlap so that the neighbours sit closer. `spaces` allows only
+    // what the neighbour leaves blank (spaces and the empty half of fullwidth punctuation, summed outward); `auto` allows half an
+    // annotation em over any plain text. The part of the column the base does not fill is split by ruby-align: start leaves it all on
+    // the end side, anything else halves it.
+    private void RubyOverhang(in Elem e, Box table, double tableWidth, out double left, out double right)
+    {
+        left = right = 0;
+        double baseWidth = 0, noteSize = table.Values.FontSize;
+        byte align = 0;
+        bool haveBase = false;
+        for (Box row = table.FirstChild; !row.IsNull; row = row.NextSibling)
+        {
+            bool isBase = (row.Flags & BoxTraits.RubyBaseRow) != 0;
+            if (!isBase)
+            {
+                if (!row.FirstChild.IsNull)
+                {
+                    noteSize = row.FirstChild.Values.FontSize;
+                }
+
+                continue;
+            }
+
+            for (Box cell = row.FirstChild; !cell.IsNull; cell = cell.NextSibling)
+            {
+                _host!.GetAtomicContribution(cell, out _, out double cellMax);
+                baseWidth += cellMax;
+                if (!haveBase)
+                {
+                    align = cell.Values.Ext.RubyAlign;
+                    haveBase = true;
+                }
+            }
+        }
+
+        double excess = tableWidth - baseWidth;
+        if (!haveBase || excess <= 0.01)
+        {
+            return;
+        }
+
+        double leftExcess = align == 1 ? 0 : excess / 2, rightExcess = excess - leftExcess;
+        byte mode = table.Values.Ext.RubyOverhang;
+        left = Math.Min(leftExcess, OverhangAllowance(mode, e.Start - 1, -1, noteSize, leftExcess));
+        right = Math.Min(rightExcess, OverhangAllowance(mode, e.Start + 1, 1, noteSize, rightExcess));
+    }
+
+    // How far a ruby may reach over the text starting at paragraph index `at` and going in direction `step`, at most `limit`.
+    private double OverhangAllowance(byte mode, int at, int step, double noteSize, double limit)
+    {
+        if (at < 0 || at >= _n)
+        {
+            return 0;
+        }
+
+        // The bidi controls an isolated ruby box brings into the paragraph text are not content.
+        while (at >= 0 && at < _n && _t[at] is >= '\u2066' and <= '\u2069' or >= '\u202A' and <= '\u202E' or '\u200E' or '\u200F' or '\u061C')
+        {
+            at += step;
+        }
+
+        if (at < 0 || at >= _n)
+        {
+            return 0;
+        }
+
+        if (mode == 0)
+        {
+            char c0 = _t[at];
+            return char.IsLetterOrDigit(c0) || char.IsPunctuation(c0) || char.IsSymbol(c0) ? Math.Min(limit, noteSize / 2) : 0;
+        }
+
+        double sum = 0;
+        for (int i = at; i >= 0 && i < _n && sum < limit; i += step)
+        {
+            char c = _t[i];
+            if (c is >= '\u2066' and <= '\u2069' or >= '\u202A' and <= '\u202E' or '\u200E' or '\u200F' or '\u061C')
+            {
+                continue;
+            }
+
+            double w;
+            int owner = -1;
+            for (int r = 0; r < _rawN; r++)
+            {
+                if (_raw[r].Kind == EK.Text && i >= _raw[r].Start && i < _raw[r].Start + _raw[r].Len)
+                {
+                    owner = _raw[r].Box;
+                    break;
+                }
+            }
+
+            if (owner < 0)
+            {
+                break;
+            }
+
+            ref readonly ComputedValues tv = ref V(owner);
+            bool space = c == '\u00A0' || c == '\u3000' || (c == ' ' && (_cf[i] & CfPreserved) != 0)
+                || (char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.SpaceSeparator && c != ' ');
+            if (space)
+            {
+                w = c == '\u3000' ? tv.FontSize : _fonts.Shape(c.ToString(), in tv).Width;
+                sum += w;
+                continue;
+            }
+
+            bool wide = c >= '\u3000' && c <= '\u30FF' || c >= '\uFF00' && c <= '\uFFEF';
+            if (wide)
+            {
+                var cat = char.GetUnicodeCategory(c);
+                // The blank half of a fullwidth bracket lies away from its text: the opening one on its start side, the closing one on its end side.
+                // A ruby before the character meets its start side, a ruby after meets its end side.
+                if (step > 0 && cat == System.Globalization.UnicodeCategory.OpenPunctuation || step < 0 && cat == System.Globalization.UnicodeCategory.ClosePunctuation)
+                {
+                    sum += tv.FontSize / 2;
+                }
+                else if (c == '\u30FB')
+                {
+                    sum += tv.FontSize / 4;
+                }
+            }
+
+            break;
+        }
+
+        return Math.Min(limit, sum);
+    }
+
+    // The base row of a ruby column's table: its top, height and first baseline, measured from the table's border edge.
+    private static bool RubyBaseRow(Fragment table, out double top, out double height, out double baseline)
+    {
+        baseline = 0;
+        if (!FindRubyBaseRow(table, out Fragment row, out _, out top, out height))
+        {
+            return false;
+        }
+
+        baseline = FirstLineIn(row);
+        return true;
+    }
+
+    private static bool FindRubyBaseRow(Fragment table, out Fragment row, out double x, out double top, out double height)
+    {
+        row = default;
+        x = top = height = 0;
+        double offX = 0, offY = 0;
+        Fragment cur = table.FirstChild;
+        for (int guard = 0; !cur.IsNull && guard < 64; guard++)
+        {
+            if (cur.Kind != FragmentKind.Box)
+            {
+                cur = cur.NextSibling;
+                continue;
+            }
+
+            Rect r = cur.BorderBox;
+            FormattingContext c = cur.Box.Context;
+            if (c == FormattingContext.TableRow && (cur.Box.Flags & BoxTraits.RubyBaseRow) != 0)
+            {
+                row = cur;
+                x = offX + r.X;
+                top = offY + r.Y;
+                height = r.Height;
+                return true;
+            }
+
+            if (c is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
+            {
+                offX += r.X;
+                offY += r.Y;
+                cur = cur.FirstChild;
+                continue;
+            }
+
+            cur = cur.NextSibling;
+        }
+
+        return false;
+    }
+
+    // The baseline of the first line box under a fragment, from the fragment's top edge; NaN when it holds no line.
+    private static double FirstLineIn(Fragment root)
+    {
+        double off = 0;
+        Fragment cur = root.FirstChild;
+        for (int guard = 0; !cur.IsNull && guard < 100000;)
+        {
+            guard++;
+            Rect r = cur.BorderBox;
+            if (cur.Kind == FragmentKind.Line)
+            {
+                return off + r.Y + cur.Baseline;
+            }
+
+            if (cur.Kind == FragmentKind.Box && !cur.FirstChild.IsNull)
+            {
+                off += r.Y;
+                cur = cur.FirstChild;
+                continue;
+            }
+
+            while (true)
+            {
+                if (!cur.NextSibling.IsNull)
+                {
+                    cur = cur.NextSibling;
+                    break;
+                }
+
+                cur = cur.Parent;
+                if (cur.IsNull || cur == root)
+                {
+                    return double.NaN;
+                }
+
+                off -= cur.BorderBox.Y;
+            }
+        }
+
+        return double.NaN;
     }
 
     // The middle of the first table row inside a table fragment, measured on the block axis from the table's border edge; NaN when it has none.

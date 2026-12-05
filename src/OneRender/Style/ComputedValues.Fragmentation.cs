@@ -23,7 +23,7 @@ public partial struct ComputedValues
     // CSS Containment 2 §3.2 and §3.3: layout and paint containment do not apply to non-atomic inline boxes, ruby internal boxes or internal table boxes
     // other than cells. content-visibility, which implies them, does not apply there either.
     private readonly bool ContainmentApplies =>
-        !(Display.Outside == OuterDisplay.Inline && Display.Inside is InnerDisplay.Flow or InnerDisplay.Ruby)
+        !(Display.Outside == OuterDisplay.Inline && Display.Inside is InnerDisplay.Flow or InnerDisplay.Ruby || Display.IsRubyInternal)
         && !(Display.Outside == OuterDisplay.TableInternal && Display.Inside != InnerDisplay.TableCell);
 
     internal readonly bool HasLayoutOrPaintContainment => (Contain & (ContainParts.Layout | ContainParts.Paint)) != 0 && ContainmentApplies;

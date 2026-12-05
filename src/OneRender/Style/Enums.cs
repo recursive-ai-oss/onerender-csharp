@@ -66,6 +66,18 @@ public enum InnerDisplay : byte
 
     /// <summary><c>grid-lanes</c>: a grid container whose items stack in one axis (CSS Grid 3).</summary>
     GridLanes,
+
+    /// <summary><c>ruby-base</c> (CSS Ruby 1 §2.1).</summary>
+    RubyBase,
+
+    /// <summary><c>ruby-text</c>, a ruby annotation.</summary>
+    RubyText,
+
+    /// <summary><c>ruby-base-container</c>.</summary>
+    RubyBaseContainer,
+
+    /// <summary><c>ruby-text-container</c>.</summary>
+    RubyTextContainer,
 }
 
 /// <summary>The <c>position</c> property (CSS Positioned Layout 3 §2).</summary>

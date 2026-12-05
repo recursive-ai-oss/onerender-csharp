@@ -497,7 +497,15 @@ internal sealed partial class InlineWorker
             Box ab = _boxes.Make(el.Box);
             ref readonly ComputedValues av = ref ab.Values;
             ref BM ob = ref _bm[BmOf(p.Owner)];
-            double a = el.Base, d = el.H - el.Base;
+            double a = el.Base - el.Over, d = el.H - el.Base - el.Under;
+            if (el.NoLine)
+            {
+                // A ruby column with nothing in its base row takes the height of an empty line of the ruby container around it.
+                a = ob.A + ob.HL;
+                d = ob.D + ob.HL;
+                el.Base = el.Over + a;
+            }
+
             double l = LineHeightOf(in av, a, d, 0);
             AlignShift(in av, l, a, d, 0, 0, ref ob, out byte mode, out double shift);
             p.VMode = mode;

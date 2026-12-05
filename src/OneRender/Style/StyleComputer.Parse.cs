@@ -742,8 +742,11 @@ internal sealed partial class StyleComputer
                     case "table-column-group": inner = InnerDisplay.TableColumnGroup; break;
                     case "table-column": inner = InnerDisplay.TableColumn; break;
                     case "table-caption": inner = InnerDisplay.TableCaption; break;
+                    case "ruby-base": _r.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.RubyBase); return true;
+                    case "ruby-text": _r.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.RubyText); return true;
+                    case "ruby-base-container": _r.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.RubyBaseContainer); return true;
+                    case "ruby-text-container": _r.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.RubyTextContainer); return true;
                     default:
-                        // ruby-base, ruby-text and friends: boxes are generated like inline ruby; ruby layout is a later feature.
                         _r.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.Ruby);
                         return true;
                 }

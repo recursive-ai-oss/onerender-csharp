@@ -263,7 +263,14 @@ public sealed partial class HtmlPage
     /// </summary>
     // sub and sup keep the line-height they inherit: the reference browser's default sheet has no `line-height: normal` for them, so a
     // fixed line height on the paragraph also sizes the line around raised and lowered text.
-    internal const string UserAgentSupplement = "body { margin: 8px; } sub, sup { line-height: inherit; } " + OneRender.Forms.FormDefaults.Css;
+    internal const string UserAgentSupplement = "body { margin: 8px; } sub, sup { line-height: inherit; } " + RubyDefaults + OneRender.Forms.FormDefaults.Css;
+
+    // CSS Ruby 1 appendix A.1 (the default style sheet for HTML ruby markup), with the annotation font size and the white-space rule the
+    // reference browser applies; rp is hidden as the HTML rendering section asks.
+    private const string RubyDefaults = "rp { display: none; } rbc { display: ruby-base-container; } rtc { display: ruby-text-container; } rb { display: ruby-base; white-space: nowrap; } "
+        + "ruby, rb, rt, rbc, rtc { unicode-bidi: isolate; } "
+        + "rtc, rt { font-variant-east-asian: ruby; text-emphasis: none; white-space: nowrap; line-height: 1; } "
+        + "rtc, :not(rtc) > rt { font-size: 50%; } ";
 
     /// <summary>Parses <paramref name="html"/>, cascades, builds the box tree and lays it out.</summary>
     /// <param name="html">The document source, decoded to text.</param>
