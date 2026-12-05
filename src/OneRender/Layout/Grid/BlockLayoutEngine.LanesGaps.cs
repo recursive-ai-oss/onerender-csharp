@@ -15,6 +15,7 @@ public sealed partial class BlockLayoutEngine
     private double[] _lnGHi = new double[16];
     private int[] _lnGTrack = new int[16];
     private double[] _lnPts = new double[16];
+    private double _lnRangeLo;
 
     private static void GrowD(ref double[] a, int n)
     {
@@ -274,7 +275,7 @@ public sealed partial class BlockLayoutEngine
         Array.Sort(ord, Comparer<int>.Create((a, b) => lo0[a].CompareTo(lo0[b])));
         int segCount = 0;
         s.Reset();
-        double at = 0;
+        double at = _lnRangeLo;
         double prevW = 0;
         bool prevJunction = false;
         int idx = 0;
@@ -290,7 +291,7 @@ public sealed partial class BlockLayoutEngine
                 idx++;
             }
 
-            mlo = Math.Max(mlo, 0);
+            mlo = Math.Max(mlo, _lnRangeLo);
             mhi = Math.Min(mhi, alongEnd);
             if (mhi <= mlo)
             {
