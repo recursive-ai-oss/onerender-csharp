@@ -21,6 +21,15 @@ internal sealed partial class Fragmenter
 
         /// <summary>True for an absolutely positioned box whose pieces hang from whichever ancestor has a piece in their fragmentainer (CSS Break 3 §5.1: out-of-flow boxes fragment in their containing block's fragmentation context).</summary>
         public bool Oof;
+
+        /// <summary>
+        /// True when the box overflows a fixed-height parent past a break chosen early: fragmentainers after <see cref="PvK"/> then start
+        /// where that one physically ends (<see cref="PvY"/>, strip coordinates), not where the strip cut the next one.
+        /// </summary>
+        public bool PvOn;
+
+        public int PvK;
+        public double PvY;
     }
 
     private AFrame[] _af = new AFrame[32];
@@ -63,14 +72,24 @@ internal sealed partial class Fragmenter
         Array.Resize(ref _accB, size);
     }
 
+    // Strip coordinates of fragmentainer k as seen from a frame: past the frame's pivot the fragmentainers are the physical ones that
+    // follow the pivot's own physical end (constant height _rH), not the strip's.
+    private double YsV(int k, in AFrame f) => f.PvOn && k > f.PvK ? f.PvY + ((k - f.PvK - 1) * _rH) : _pYs[_rFk + k];
+
+    private double YeV(int k, in AFrame f) => f.PvOn && k >= f.PvK ? f.PvY + ((k - f.PvK) * _rH) : _pYe[_rFk + k];
+
+    private double TV(int k, in AFrame f) => f.PvOn && k > f.PvK ? 0 : _pT[_rFk + k];
+
     // The first fragmentainer of the row whose content ends after y; the last one takes everything beyond.
-    private int FindK(double y, int lo, int hi)
+    private int FindK(double y, int lo, int hi) => FindK(y, lo, hi, default);
+
+    private int FindK(double y, int lo, int hi, in AFrame f)
     {
         int a = lo, b = hi;
         while (a < b)
         {
             int mid = (a + b) >> 1;
-            if (y < _pYe[_rFk + mid])
+            if (y < YeV(mid, in f))
             {
                 b = mid;
             }
@@ -84,13 +103,15 @@ internal sealed partial class Fragmenter
     }
 
     // The fragmentainer where a box that ends at y ends.
-    private int FindKEnd(double y, int lo, int hi)
+    private int FindKEnd(double y, int lo, int hi) => FindKEnd(y, lo, hi, default);
+
+    private int FindKEnd(double y, int lo, int hi, in AFrame f)
     {
         int a = lo, b = hi;
         while (a < b)
         {
             int mid = (a + b) >> 1;
-            if (y <= _pYe[_rFk + mid] + Eps)
+            if (y <= YeV(mid, in f) + Eps)
             {
                 b = mid;
             }
@@ -458,9 +479,21 @@ internal sealed partial class Fragmenter
                 return;
             }
 
-            int k = FindK(cTop, p.KStart, p.KEnd);
+            int k = FindK(cTop, p.KStart, p.KEnd, in p);
             int parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
-            double colY = cTop - _pYs[_rFk + k] + _pT[_rFk + k];
+            double colY = cTop - YsV(k, in p) + TV(k, in p);
+            if (PhysicalAbsolute(box, c, pi) && _rH >= 1 && _rH < 1e29)
+            {
+                // Multicol 1 section 7 / Break 3 section 5.1: a box positioned against the multicol container itself with an explicit
+                // offset sits where that offset says in the container, whichever way the columns were cut, so the column is the one
+                // that physically lies at that distance from the top of the row (the columns are all _rH high).
+                double rowStart = _pYs[_rFk];
+                int pk = (int)Math.Clamp(Math.Floor((cTop - rowStart + Eps) / _rH), 0, _rCount - 1);
+                k = Math.Clamp(pk, p.KStart, p.KEnd);
+                parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
+                colY = cTop - rowStart - (k * _rH);
+            }
+
             double newY = colY - _pcTop[parentPiece];
             var nr = new Rect(r.X + p.XShift, newY, r.Width, r.Height);
             _t.SetBorderBox(new Fragment(_t, c), nr);
@@ -493,8 +526,9 @@ internal sealed partial class Fragmenter
 
         bool oof = IsAbsolute(box) && SplitsHere(c, pi);
         int rs = oof ? _af[0].KStart : p.KStart, re = oof ? _af[0].KEnd : p.KEnd;
-        int kS = FindK(cTop, rs, re);
-        int kE = Math.Max(kS, FindKEnd(cBot, rs, re));
+        AFrame rangeFrame = oof ? default : p;
+        int kS = FindK(cTop, rs, re, in rangeFrame);
+        int kE = Math.Max(kS, FindKEnd(cBot, rs, re, in rangeFrame));
         if (oof)
         {
             int kOv = kE;
@@ -503,7 +537,7 @@ internal sealed partial class Fragmenter
                 kOv = Math.Max(kE, FindKEnd(cTop + Math.Max(r.Height, _t.OverflowOf(c).Bottom), rs, re));
             }
 
-            PlaceOutOfFlow(pi, c, in box, r, cTop, cBot, kS, kE, kOv);
+            PlaceOutOfFlow(pi, c, in box, r, cTop, cBot, kS, kE, kOv, default);
             return;
         }
 
@@ -512,15 +546,26 @@ internal sealed partial class Fragmenter
             // A box that overflows a fixed-height parent is cut by the pages it reaches, which the parent has no piece on: its pieces
             // hang from the nearest ancestor that has one (CSS Break 3 §5.1, overflow after a fixed-height box continues on the next page).
             int a0 = _af[0].KStart, a1 = _af[0].KEnd;
-            int kS2 = FindK(cTop, a0, a1);
-            int kE2 = Math.Max(kS2, FindKEnd(cBot, a0, a1));
+            int kS2 = FindK(cTop, a0, a1, in p);
+            int kE2 = Math.Max(kS2, FindKEnd(cBot, a0, a1, in p));
             // Where the parent's last fragmentainer physically ends: a break chosen early (before a box that must not split) leaves
             // room below it that overflowing content still occupies there.
-            int pk = _rFk + p.KEnd;
-            double physicalEnd = _pYs[pk] + _rH - _pT[pk];
+            double physicalEnd = YsV(p.KEnd, in p) + _rH - TV(p.KEnd, in p);
             if (kE2 > p.KEnd && (cBot > physicalEnd + Eps || kS2 > p.KEnd))
             {
-                PlaceOutOfFlow(pi, c, in box, r, cTop, cBot, kS2, kE2, kE2);
+                var pv = default(AFrame);
+                if (_kind == FragmentationKind.Column && _rH >= 1 && _rH < 1e29 && physicalEnd > YeV(p.KEnd, in p) + Eps)
+                {
+                    // Break 3 section 5.1 and Multicol 1 section 5: when a break was taken early (before a box that must not split), what
+                    // overflows the parent continues in the column's own physical space, and then in the columns that follow it.
+                    pv.PvOn = true;
+                    pv.PvK = p.KEnd;
+                    pv.PvY = physicalEnd;
+                    kS2 = FindK(cTop, a0, a1, in pv);
+                    kE2 = Math.Max(kS2, FindKEnd(cBot, a0, a1, in pv));
+                }
+
+                PlaceOutOfFlow(pi, c, in box, r, cTop, cBot, kS2, kE2, kE2, in pv);
                 return;
             }
         }
@@ -550,8 +595,8 @@ internal sealed partial class Fragmenter
         {
             int k = kS + j;
             int parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
-            double topCol = j == 0 ? cTop - _pYs[_rFk + k] + _pT[_rFk + k] : _pcContent[parentPiece];
-            double botCol = k == kE ? cBot - _pYs[_rFk + k] + _pT[_rFk + k] : _rH - p.AccBottom;
+            double topCol = j == 0 ? cTop - YsV(k, in p) + TV(k, in p) : _pcContent[parentPiece];
+            double botCol = k == kE ? cBot - YsV(k, in p) + TV(k, in p) : _rH - p.AccBottom;
             double h = Math.Max(0, botCol - topCol);
             bool first = j == 0, lastPiece = j == count - 1;
             var b2 = new Insets(first || clone ? border.Top : 0, border.Right, lastPiece || clone ? border.Bottom : 0, border.Left);
@@ -592,6 +637,9 @@ internal sealed partial class Fragmenter
             XShift = 0,
             AccBottom = p.AccBottom + (clone ? border.Bottom + pad.Bottom : 0),
             BoxX = r.X,
+            PvOn = p.PvOn,
+            PvK = p.PvK,
+            PvY = p.PvY,
         });
     }
 
@@ -639,6 +687,18 @@ internal sealed partial class Fragmenter
         }
 
         return _boxes.Make(_t.BoxOf(parent)).Context is FormattingContext.Flex or FormattingContext.Grid;
+    }
+
+    // An absolutely positioned box whose containing block is the container being fragmented (or lies outside it) and whose block offset
+    // is given by `top`, not by its static position.
+    private bool PhysicalAbsolute(Box box, int c, int pi)
+    {
+        if (_kind != FragmentationKind.Column || box.IsNull || !IsAbsolute(box) || box.Values.Position != PositionKind.Absolute || ParentIsFlexOrGrid(c) || SplitsHere(c, pi))
+        {
+            return false;
+        }
+
+        return box.Values.Top.Kind != LengthKind.Auto;
     }
 
     private bool UnderTransform(int pi)
@@ -718,7 +778,7 @@ internal sealed partial class Fragmenter
 
     // CSS Break 3 §5.1: an absolutely positioned box is fragmented by the fragmentainers it spans, whichever of its ancestors have pieces
     // there. Each piece hangs from the nearest ancestor piece in the same fragmentainer; the continuation pieces start at the top of it.
-    private void PlaceOutOfFlow(int pi, int c, in Box box, Rect r, double cTop, double cBot, int kS, int kE, int kOv)
+    private void PlaceOutOfFlow(int pi, int c, in Box box, Rect r, double cTop, double cBot, int kS, int kE, int kOv, in AFrame pv)
     {
         // Pieces past kE (the box's own end) have no height; they hold the descendants that overflow the box.
         int count = kOv - kS + 1;
@@ -745,8 +805,8 @@ internal sealed partial class Fragmenter
         {
             int k = kS + j;
             int parentPiece = AncestorPiece(pi, k, out double xOff);
-            double topCol = j == 0 ? cTop - _pYs[_rFk + k] + _pT[_rFk + k] : _pT[_rFk + k];
-            double botCol = k == kE ? cBot - _pYs[_rFk + k] + _pT[_rFk + k] : _pYe[_rFk + k] - _pYs[_rFk + k] + _pT[_rFk + k];
+            double topCol = j == 0 ? cTop - YsV(k, in pv) + TV(k, in pv) : TV(k, in pv);
+            double botCol = k == kE ? cBot - YsV(k, in pv) + TV(k, in pv) : YeV(k, in pv) - YsV(k, in pv) + TV(k, in pv);
             double h = k > kE ? 0 : Math.Max(0, botCol - topCol);
             bool first = j == 0, lastPiece = k == kE || (kE == kOv && j == count - 1);
             var b2 = new Insets(first || clone ? border.Top : 0, border.Right, lastPiece || clone ? border.Bottom : 0, border.Left);
@@ -788,6 +848,9 @@ internal sealed partial class Fragmenter
             AccBottom = clone ? border.Bottom + pad.Bottom : 0,
             BoxX = r.X,
             Oof = true,
+            PvOn = pv.PvOn,
+            PvK = pv.PvK,
+            PvY = pv.PvY,
         });
     }
 
