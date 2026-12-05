@@ -257,8 +257,10 @@ internal sealed partial class Fragmenter
                         int first = (wr.Count - 1) / inp.Columns * inp.Columns;
                         double ys = first == 0 ? rs : _fkYs[first];
                         _fkN = first;
+                        _skipStartForced = first > 0;
                         double hb = Balance(c0, c1, ys, ce, inp.Columns, h);
                         Slice(c0, c1, ys, ce, Math.Min(hb, h), int.MaxValue, true);
+                        _skipStartForced = false;
                         balancedRowH = last ? Math.Min(hb, h) : double.NaN;
                     }
 
@@ -381,7 +383,9 @@ internal sealed partial class Fragmenter
                     sp.OutY = cursor;
                     double spH = sp.Bottom - sp.Top;
                     double period = inp.ColHeight + inp.RowGap;
-                    double rowsUsed = spH <= inp.ColHeight || !(period > 0) ? 1 : 1 + Math.Ceiling((spH - inp.ColHeight) / period);
+                    // The spanner uses every row it reaches into, and what follows starts in the next row of the grid, so a spanner
+                    // that ends in a row gap leaves the row below it as the next free one (Multicol 2 section 4.2).
+                    double rowsUsed = spH <= inp.ColHeight || !(period > 0) ? 1 : Math.Ceiling(spH / period);
                     cursor += spH <= inp.ColHeight || !(period > 0) ? Math.Max(spH, inp.ColHeight) : ((rowsUsed - 1) * period) + inp.ColHeight;
                     placed = true;
                 }
