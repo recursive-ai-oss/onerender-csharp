@@ -639,12 +639,12 @@ public sealed partial class InteractivePage
         if (!handled && input.Key == "Enter" && !s.Multiline && (input.Modifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) == 0)
         {
             handled = true;
-            FireChangeIfNeeded(s, input.Time);
 
             // Input Events 2 §5: Enter in a single-line field is an insertLineBreak request, which the field does not act on; a listener that
-            // cancels it also stops the implicit submission (HTML §4.10.21.2).
+            // cancels it also stops the change event and the implicit submission (HTML §4.10.21.2). Chrome's order, probed: beforeinput, change, submit.
             if (_editHost!.BeforeInput("insertLineBreak", null, false, input.Time))
             {
+                FireChangeIfNeeded(s, input.Time);
                 outcome |= ImplicitSubmit(input.Time, ct);
             }
         }
