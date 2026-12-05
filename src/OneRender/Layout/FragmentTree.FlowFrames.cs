@@ -20,6 +20,7 @@ public sealed partial class FragmentTree
     {
         int r = root.Index;
         double rw = _w[r], rh = _h[r];
+        MapGapRules(r, rw, rh, frame);
         int sp = 0;
         PushMap(ref sp, r, rw, rh, frame);
         while (sp > 0)
@@ -33,6 +34,11 @@ public sealed partial class FragmentTree
             for (int c = _first[p]; c >= 0; c = _next[c])
             {
                 double cw = _w[c], ch = _h[c];
+                if (!((FragmentKind)_kind[c] == FragmentKind.Box && Boxes.IsFlowRootBox(_box[c])))
+                {
+                    MapGapRules(c, cw, ch, cf);
+                }
+
                 Rect m = MapRect(new Rect(_x[c], _y[c], cw, ch), pw, ph, cf);
                 _x[c] = m.X;
                 _y[c] = m.Y;
