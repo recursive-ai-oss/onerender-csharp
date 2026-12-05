@@ -11,6 +11,29 @@ internal static partial class ShorthandFallbacks
     /// <summary>The shorthands this class expands, for callers that look at the cascade's declarations.</summary>
     public static readonly string[] Names = ["border-radius", "overflow", "flex", "flex-flow", "place-items", "place-content", "place-self", "columns", "column-rule", "row-rule", "rule", "rule-width", "rule-style", "rule-color", "rule-break", "rule-visibility-items", "column-rule-inset", "row-rule-inset", "rule-inset", "column-rule-inset-cap", "column-rule-inset-junction", "column-rule-inset-start", "column-rule-inset-end", "row-rule-inset-cap", "row-rule-inset-junction", "row-rule-inset-start", "row-rule-inset-end", "rule-inset-cap", "rule-inset-junction", "rule-inset-start", "rule-inset-end", "page-break-before", "page-break-after", "page-break-inside", "grid-area", "grid-row", "grid-column", "grid-template", "grid", "border-image", "mask", "offset"];
 
+    /// <summary>
+    /// The shorthands the OneHtml cascade expands to longhands itself. The cascade front end reads their longhands and never these names; the
+    /// builder front end has no cascade, so it still expands them here.
+    /// </summary>
+    private static readonly string[] CascadeExpanded = ["flex", "flex-flow", "place-items", "place-content", "place-self", "columns", "grid-area", "grid-row", "grid-column", "border-image"];
+
+    /// <summary>Whether the OneHtml cascade expands the shorthand to longhands (see <see cref="CascadeExpanded"/>).</summary>
+    public static bool IsExpandedByCascade(string name)
+    {
+        foreach (string n in CascadeExpanded)
+        {
+            if (name.Equals(n, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether the cascade keeps the shorthand whole, so the engine expands it for the cascade front end.</summary>
+    public static bool IsHandledForCascade(string name) => IsHandled(name) && !IsExpandedByCascade(name);
+
     public static bool IsHandled(string name)
     {
         foreach (string n in Names)
