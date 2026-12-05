@@ -128,6 +128,11 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             {
                 var kind = (StyledNodeKind)tree.KindOf(node) == StyledNodeKind.Before ? PseudoElementKind.Before : PseudoElementKind.After;
                 ComputedStyle? ps = styles.GetPseudoStyle(element, kind);
+                if (ps is not null)
+                {
+                    tree.RestyleCustom(node, ps.CustomProperties as Dictionary<string, string>);
+                }
+
                 return ps is null ? tree.StyleOf(node) : Resolve(ps, parentStyle, true, false);
             }
 

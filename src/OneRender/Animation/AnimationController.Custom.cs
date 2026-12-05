@@ -316,3 +316,116 @@ internal sealed partial class AnimationController
         });
     }
 }
+
+// CSS animations of custom properties (CSS Animations 1 §3 with CSS Properties and Values API 1 §5.2).
+internal sealed partial class AnimationController
+{
+    private void ResolveCustomKeyframes(AnimationInstance inst, ResolvedKeyframes resolved)
+    {
+        if (_styles.IsNull)
+        {
+            return;
+        }
+
+        List<KeyframeCustomProperties.Block> blocks = KeyframeCustomProperties.Find(_styles.ToSnapshot(), inst.Name);
+        if (blocks.Count == 0)
+        {
+            return;
+        }
+
+        var names = new List<string>();
+        foreach (KeyframeCustomProperties.Block block in blocks)
+        {
+            foreach (KeyValuePair<string, string> kv in block.Values)
+            {
+                if (!names.Contains(kv.Key))
+                {
+                    names.Add(kv.Key);
+                }
+            }
+        }
+
+        names.Sort(StringComparer.Ordinal);
+        var tracks = new CustomTrack[names.Count];
+        var offsets = new List<double>();
+        var values = new List<string?>();
+        var easings = new List<EasingFunction?>();
+        for (int n = 0; n < names.Count; n++)
+        {
+            offsets.Clear();
+            values.Clear();
+            easings.Clear();
+            foreach (KeyframeCustomProperties.Block block in blocks)
+            {
+                string? text = null;
+                foreach (KeyValuePair<string, string> kv in block.Values)
+                {
+                    if (string.Equals(kv.Key, names[n], StringComparison.Ordinal))
+                    {
+                        text = kv.Value;
+                    }
+                }
+
+                if (text is null)
+                {
+                    continue;
+                }
+
+                offsets.Add(block.Offset);
+                values.Add(text);
+                easings.Add(block.Timing is null ? null : StyleComputer.ParseEasing(block.Timing));
+            }
+
+            if (offsets[0] != 0)
+            {
+                offsets.Insert(0, 0);
+                values.Insert(0, null);
+                easings.Insert(0, null);
+            }
+
+            if (offsets[^1] != 1)
+            {
+                offsets.Add(1);
+                values.Add(null);
+                easings.Add(null);
+            }
+
+            Registry().TryGetValue(names[n], out CustomRegistration reg);
+            tracks[n] = new CustomTrack { Name = names[n], Offsets = offsets.ToArray(), Values = values.ToArray(), Easings = easings.ToArray(), Syntax = reg.Syntax };
+        }
+
+        inst.CustomTracks = tracks;
+    }
+
+    private void SampleCustomTrack(ElementEffects e, AnimationInstance a, CustomTrack track, in EffectSample s)
+    {
+        double[] offsets = track.Offsets;
+        int last = offsets.Length - 1;
+        double p = s.Progress;
+        int i = 0;
+        while (i < last - 1 && offsets[i + 1] <= p)
+        {
+            i++;
+        }
+
+        double o0 = offsets[i], o1 = offsets[i + 1];
+        double local = o1 > o0 ? (p - o0) / (o1 - o0) : 1;
+        double eased = (track.Easings[i] ?? a.Easing).Evaluate(local, s.BeforeFlag);
+        string own = _tree is { } tree && e.NodeIndex >= 0 ? ValueOf(tree.CustomOf(e.NodeIndex), track.Name) : string.Empty;
+        string from = track.Values[i] ?? own, to = track.Values[i + 1] ?? own;
+        string result;
+        CustomValue? fv = track.Syntax is null ? null : CustomPropertyValues.Parse(track.Syntax, from);
+        CustomValue? tv = track.Syntax is null ? null : CustomPropertyValues.Parse(track.Syntax, to);
+        if (CustomPropertyValues.CanInterpolate(fv, tv))
+        {
+            result = CustomPropertyValues.Interpolate(fv!, tv!, eased);
+        }
+        else
+        {
+            // Not interpolable: the values swap at 50% (CSS Values 4 §4.4 discrete animation type).
+            result = eased < 0.5 ? from : to;
+        }
+
+        (e.CustomNow ??= new Dictionary<string, string>(StringComparer.Ordinal))[track.Name] = result;
+    }
+}

@@ -146,7 +146,7 @@ public sealed partial class InteractivePage
             s = c;
         }
 
-        if (!s.IsNull && pseudo == PseudoElementTarget.None && property.StartsWith("--", StringComparison.Ordinal)
+        if (!s.IsNull && pseudo is PseudoElementTarget.None or PseudoElementTarget.Before or PseudoElementTarget.After && property.StartsWith("--", StringComparison.Ordinal)
             && _page.Motion is { } motion && motion.TryGetCustomValue(_page.Styled, s.Index, property, out string animated))
         {
             // CSS Transitions 1 §3: a running transition of a custom property shows its current value.
