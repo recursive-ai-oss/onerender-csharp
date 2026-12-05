@@ -156,7 +156,20 @@ public sealed partial class BlockLayoutEngine
                     for (int g = 0; g < cnt; g++)
                     {
                         s2.Reset();
-                        s2.Add(axG.Start[t] + offGrid, axG.End[t] + offGrid, false, false, 0, 0, 0, 0);
+                        // A neighbouring live track means a grid-axis gap crosses the ends of this gap (CSS Gaps 1 §3.3: junction insets).
+                        int pt = t - 1, nt = t + 1;
+                        while (pt >= 0 && axG.Collapsed[pt])
+                        {
+                            pt--;
+                        }
+
+                        while (nt < tracks && axG.Collapsed[nt])
+                        {
+                            nt++;
+                        }
+
+                        bool sj = pt >= 0, ej = nt < tracks;
+                        s2.Add(axG.Start[t] + offGrid, axG.End[t] + offGrid, sj, ej, sj ? axG.Start[t] - axG.End[pt] : 0, ej ? axG.Start[nt] - axG.End[t] : 0, crossRuleOfStack, crossRuleOfStack);
                         int at = _lnTrackStart[t] + g;
                         double cross = ((sLo[at] + sHi[at]) / 2) + offStack;
                         s2.Emit(_out, stackAxisId, g, cnt, cross, RuleBreakKind.None, in stackIns, false, 0);
@@ -204,7 +217,6 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        _ = crossRuleOfStack;
         _out.EndGapRules();
     }
 
