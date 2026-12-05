@@ -275,7 +275,7 @@ public sealed partial class Painter
         {
             PaintNativeParts(f, in v, in g);
         }
-        else if (v.Control is ControlKind.Progress or ControlKind.Meter && !v.NativeWidget && !sliced && !g.Content.IsEmpty)
+        else if (v.Control is ControlKind.Progress or ControlKind.Meter && !v.NativeWidget && v.Appearance != AppearanceKind.Base && !sliced && !g.Content.IsEmpty)
         {
             PaintFallbackBar(f, in v, g.Content);
         }
@@ -514,6 +514,9 @@ public sealed partial class Painter
             return;
         }
 
+        // A row, row group or column of a separated-borders table shows its images under its cells only, like its color; each image is
+        // still positioned against the whole box, so a gradient runs on through the spacing (CSS2 §17.5.1, CSS Tables 3 §17).
+        int cells = canvas ? -1 : CollectTableLayerCells(f, in v, in g.BorderRadii, in g.Border);
         for (int i = layers - 1; i >= 0; i--)
         {
             ImageSpec image = bg.Images[i];
@@ -524,13 +527,13 @@ public sealed partial class Painter
                 {
                     _list.PushGroup(Id2(f, 29, i), 1f, mode);
                     _scopes++;
-                    PaintLayer(f, i, in v, in g, image, cur, canvas, in canvasRect);
+                    PaintLayerInCells(f, i, in v, in g, image, cur, canvas, in canvasRect, cells);
                     _list.PopGroup();
                     _scopes--;
                 }
                 else
                 {
-                    PaintLayer(f, i, in v, in g, image, cur, canvas, in canvasRect);
+                    PaintLayerInCells(f, i, in v, in g, image, cur, canvas, in canvasRect, cells);
                 }
             }
         }
@@ -543,15 +546,16 @@ public sealed partial class Painter
     }
 
     // CSS2 §17.5.1: with separate borders the background of a column, column group, row or row group shows under its cells only; the spacing
-    // between the cells shows the table's own background. Returns false when the box is not such a layer.
-    private bool PaintTableLayerColor(int f, in ComputedValues v, in CornerRadii radii, PaintColor c, in RectF area)
+    // between the cells shows the table's own background. Fills `_cellRects` with the cells of such a layer (a column's cut to its span)
+    // and returns their count, or -1 when the box is not such a layer.
+    private int CollectTableLayerCells(int f, in ComputedValues v, in CornerRadii radii, in RectF area)
     {
         FormattingContext ctx = _boxes.Make(_tree.BoxOf(f)).Context;
         bool column = ctx is FormattingContext.TableColumn or FormattingContext.TableColumnGroup;
         if (!(column || ctx is FormattingContext.TableRow or FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
             || v.BorderCollapse != BorderCollapseKind.Separate || !radii.IsZero || !(v.BorderSpacingH > 0 || v.BorderSpacingV > 0))
         {
-            return false;
+            return -1;
         }
 
         int k = 0;
@@ -571,13 +575,13 @@ public sealed partial class Painter
                     FormattingContext gc = _boxes.Make(_tree.BoxOf(g)).Context;
                     if (gc == FormattingContext.TableRow)
                     {
-                        FillCellColors(f, g, c, ref k, in area);
+                        CollectCells(g, ref k, in area);
                     }
                     else if (gc is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
                     {
                         for (int row = _tree.FirstChildOf(g); row >= 0; row = _tree.NextSiblingOf(row))
                         {
-                            FillCellColors(f, row, c, ref k, in area);
+                            CollectCells(row, ref k, in area);
                         }
                     }
                 }
@@ -585,21 +589,23 @@ public sealed partial class Painter
         }
         else if (ctx == FormattingContext.TableRow)
         {
-            FillCellColors(f, f, c, ref k, RectF.Empty);
+            CollectCells(f, ref k, RectF.Empty);
         }
         else
         {
             for (int row = _tree.FirstChildOf(f); row >= 0; row = _tree.NextSiblingOf(row))
             {
-                FillCellColors(f, row, c, ref k, RectF.Empty);
+                CollectCells(row, ref k, RectF.Empty);
             }
         }
 
-        return true;
+        return k;
     }
 
+    private RectF[] _cellRects = new RectF[16];
+
     // A non-empty clip cuts each cell to it (a column's span); an empty one leaves the cell whole.
-    private void FillCellColors(int owner, int row, PaintColor c, ref int k, in RectF clip)
+    private void CollectCells(int row, ref int k, in RectF clip)
     {
         for (int cell = _tree.FirstChildOf(row); cell >= 0; cell = _tree.NextSiblingOf(cell))
         {
@@ -617,10 +623,26 @@ public sealed partial class Painter
 
             if (!r.IsEmpty)
             {
-                _list.FillRect(k == 0 ? Id(owner, 0) : Id2(owner, 44, k), r, c);
-                k++;
+                if (k == _cellRects.Length)
+                {
+                    Array.Resize(ref _cellRects, k * 2);
+                }
+
+                _cellRects[k++] = r;
             }
         }
+    }
+
+    // Fills the layer color cell by cell; false when the box is not a table layer.
+    private bool PaintTableLayerColor(int f, in ComputedValues v, in CornerRadii radii, PaintColor c, in RectF area)
+    {
+        int n = CollectTableLayerCells(f, in v, in radii, in area);
+        for (int k = 0; k < n; k++)
+        {
+            _list.FillRect(k == 0 ? Id(f, 0) : Id2(f, 44, k), _cellRects[k], c);
+        }
+
+        return n >= 0;
     }
 
     private static bool AnyBlend(BlendMode[] modes)
@@ -702,6 +724,26 @@ public sealed partial class Painter
         }
     }
 
+    private RectF _cellClip = RectF.Empty;
+
+    // Paints one layer once, or once per cell of a table layer (cells: the count from CollectTableLayerCells, -1 for an ordinary box).
+    private void PaintLayerInCells(int f, int i, in ComputedValues v, in BoxGeometry g, ImageSpec image, PaintColor cur, bool canvas, in RectF canvasRect, int cells)
+    {
+        if (cells < 0)
+        {
+            PaintLayer(f, i, in v, in g, image, cur, canvas, in canvasRect);
+            return;
+        }
+
+        for (int k = 0; k < cells; k++)
+        {
+            _cellClip = _cellRects[k];
+            PaintLayer(f, i, in v, in g, image, cur, canvas, in canvasRect);
+        }
+
+        _cellClip = RectF.Empty;
+    }
+
     private void PaintLayer(int f, int i, in ComputedValues v, in BoxGeometry g, ImageSpec image, PaintColor cur, bool canvas, in RectF canvasRect)
     {
         BackgroundSpec bg = v.Background;
@@ -741,6 +783,11 @@ public sealed partial class Painter
         {
             ClipBoxOf(clipKind, f, in v, in g, out clipRect, out clipRadii);
             AvoidBleed(clipKind, f, in v, in g, ref clipRect, in clipRadii);
+        }
+
+        if (!_cellClip.IsEmpty)
+        {
+            clipRect = RectF.Intersect(clipRect, _cellClip);
         }
 
         if (clipRect.IsEmpty)
@@ -788,7 +835,7 @@ public sealed partial class Painter
         bool natural = false;
         if (image.Kind == ImageSourceKind.Url)
         {
-            if (!TryImage(image.Url!, out info, v.ImageOrientationNone))
+            if (!TryImage(image.Url!, out info, v.ImageOrientationNone, v.Zoom))
             {
                 return;
             }
@@ -1242,11 +1289,17 @@ public sealed partial class Painter
     private static ImageSampling SamplingOf(in ComputedValues v) =>
         v.ImageRendering is ImageRenderingKind.Pixelated or ImageRenderingKind.CrispEdges ? ImageSampling.Pixelated : ImageSampling.Smooth;
 
-    private bool TryImage(string address, out ImageInfo info, bool storedOrientation = false)
+    // CSS Viewport 1 §4: the natural size of an image is multiplied by the used zoom of the element that draws it.
+    private bool TryImage(string address, out ImageInfo info, bool storedOrientation = false, double zoom = 1)
     {
         info = default;
         if (_images is not null && _images.TryGetImage(address, storedOrientation, out info))
         {
+            if (zoom != 1)
+            {
+                info = info with { Width = info.Width * zoom, Height = info.Height * zoom };
+            }
+
             return true;
         }
 
@@ -1763,7 +1816,7 @@ public sealed partial class Painter
             return; // CSS2 §17.3: columns take only border, background, width and visibility
         }
 
-        if (v.Visibility != VisibilityKind.Visible || !(v.OutlineWidth > 0) || (v.OutlineStyle == BorderStyleKind.None && !v.OutlineAuto))
+        if (v.Visibility != VisibilityKind.Visible || !v.HasOutline)
         {
             return;
         }
@@ -1772,7 +1825,8 @@ public sealed partial class Painter
         PaintColor cur = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         PaintColor color = ToColor(v.OutlineColor, cur);
         double w = v.OutlineWidth;
-        double grow = v.OutlineOffset;
+        // CSS UI 4 section 4.3: inset puts the outline as far inside the border edge as its width.
+        double grow = v.OutlineOffsetInset ? -w : v.OutlineOffset;
         CornerRadii radii = ResolveRadii(in v, bb.Width, bb.Height, 0);
         BoxGeometry shaped = default;
         if (v.Ext.BorderShapeOuter is not null || v.Ext.HasCornerShape)
@@ -1788,8 +1842,10 @@ public sealed partial class Painter
             // button and rounded div; docs/forms.md), and a 1 px ring just outside it (white light, #101010 dark).
             bool bordered = v.BorderTopWidth > 0 || v.BorderRightWidth > 0 || v.BorderBottomWidth > 0 || v.BorderLeftWidth > 0;
             FormPalette pal = FormPalette.For(v.DarkScheme);
-            PaintColor ringColor = v.OutlineColor.IsCurrentColor ? pal.FocusInner : color;
-            double edge = grow + (bordered ? 0 : 1);
+            // CSS UI 4 section 4.2: an auto outline color is the accent color when the author set one (accent-color: auto leaves the user agent's ring).
+            PaintColor ringColor = v.OutlineColor.IsCurrentColor ? (v.AccentColorAuto ? pal.FocusInner : AccentOf(in v, pal)) : color;
+            // An inset auto outline lies wholly inside the border box (its outer 1 px ring included).
+            double edge = v.OutlineOffsetInset ? -1 : grow + (bordered ? 0 : 1);
             if (shaped.Shape != 0)
             {
                 PaintShapedRing(f, in shaped, 1, edge, 2, ringColor);
@@ -1797,8 +1853,9 @@ public sealed partial class Painter
                 return;
             }
 
-            DrawOutlineRing(f, 1, edge, 2, ringColor, BorderStyle.Solid, radii, 2);
-            DrawOutlineRing(f, 2, edge + 1, 1, pal.FocusOuter, BorderStyle.Solid, radii, 2);
+            EnclosedExtent(f, out RectF? extent);
+            DrawOutlineRing(f, 1, edge, 2, ringColor, BorderStyle.Solid, radii, 2, null, extent);
+            DrawOutlineRing(f, 2, edge + 1, 1, pal.FocusOuter, BorderStyle.Solid, radii, 2, null, extent);
             return;
         }
 
@@ -1812,14 +1869,114 @@ public sealed partial class Painter
     }
 
     // outer: how far the ring's outer edge lies from the border box.
-    private void DrawOutlineRing(int f, int index, double outer, double width, PaintColor color, BorderStyle fallback, in CornerRadii radii, double minRadius, BorderStyle? style = null)
+    private int[] _outlineStack = new int[64];
+
+    // CSS UI 4 section 4.1 lets an auto outline follow the content: a block whose in-flow boxes overflow its border box (an inline-block wider
+    // than the block) gets a ring around the union. The union is in document coordinates; null when nothing sticks out. Boxes that clip their own
+    // overflow (scroll containers) count as themselves, and out-of-flow boxes are left out. At most 4096 fragments are visited.
+    private void EnclosedExtent(int f, out RectF? extent)
+    {
+        extent = null;
+        Rect own = _tree.BorderBoxOf(f);
+        double x0 = _absX[f], y0 = _absY[f], x1 = x0 + own.Width, y1 = y0 + own.Height;
+        bool grew = false;
+        int top = 0, visited = 0;
+        for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+        {
+            _outlineStack[top++] = c;
+            if (top == _outlineStack.Length)
+            {
+                Array.Resize(ref _outlineStack, top * 2);
+            }
+        }
+
+        while (top > 0 && visited++ < 4096)
+        {
+            int n = _outlineStack[--top];
+            FragmentKind kind = (FragmentKind)_tree.KindOf(n);
+            if (kind == FragmentKind.Box)
+            {
+                ref readonly ComputedValues nv = ref _boxes.Make(_tree.BoxOf(n)).Values;
+                if (nv.Position is PositionKind.Absolute or PositionKind.Fixed)
+                {
+                    continue;
+                }
+
+                Rect r = _tree.BorderBoxOf(n);
+                if (r.Width > 0 && r.Height > 0)
+                {
+                    double nx = _absX[n], ny = _absY[n];
+                    if (nx < x0 - 0.01 || ny < y0 - 0.01 || nx + r.Width > x1 + 0.01 || ny + r.Height > y1 + 0.01)
+                    {
+                        grew = true;
+                    }
+
+                    x0 = Math.Min(x0, nx);
+                    y0 = Math.Min(y0, ny);
+                    x1 = Math.Max(x1, nx + r.Width);
+                    y1 = Math.Max(y1, ny + r.Height);
+                }
+
+                if (nv.IsScrollContainer)
+                {
+                    continue;
+                }
+            }
+            else if (kind == FragmentKind.Text)
+            {
+                Rect tr = _tree.BorderBoxOf(n);
+                if (tr.Width > 0 && tr.Height > 0)
+                {
+                    double tx = _absX[n], ty = _absY[n];
+                    if (tx < x0 - 0.01 || ty < y0 - 0.01 || tx + tr.Width > x1 + 0.01 || ty + tr.Height > y1 + 0.01)
+                    {
+                        grew = true;
+                    }
+
+                    x0 = Math.Min(x0, tx);
+                    y0 = Math.Min(y0, ty);
+                    x1 = Math.Max(x1, tx + tr.Width);
+                    y1 = Math.Max(y1, ty + tr.Height);
+                }
+
+                continue;
+            }
+
+            for (int c = _tree.FirstChildOf(n); c >= 0; c = _tree.NextSiblingOf(c))
+            {
+                _outlineStack[top++] = c;
+                if (top == _outlineStack.Length)
+                {
+                    Array.Resize(ref _outlineStack, top * 2);
+                }
+            }
+        }
+
+        if (grew)
+        {
+            extent = new RectF(C(x0), C(y0), C(x1 - x0), C(y1 - y0));
+        }
+    }
+
+    private void DrawOutlineRing(int f, int index, double outer, double width, PaintColor color, BorderStyle fallback, in CornerRadii radii, double minRadius, BorderStyle? style = null, RectF? around = null)
     {
         if (color.IsTransparent || !(width > 0))
         {
             return;
         }
 
-        RectF r = SnapRect(_absX[f] - outer, _absY[f] - outer, _tree.BorderBoxOf(f).Width + (2 * outer), _tree.BorderBoxOf(f).Height + (2 * outer));
+        // CSS UI 4 section 4.3: a negative offset never makes the shape's outside smaller than twice the outline width, in either direction.
+        Rect obb = _tree.BorderBoxOf(f);
+        double baseX = _absX[f], baseY = _absY[f];
+        if (around is { } a)
+        {
+            baseX = a.X;
+            baseY = a.Y;
+            obb = new Rect(a.X, a.Y, a.Width, a.Height);
+        }
+
+        double outerX = Math.Max(outer, width - (obb.Width / 2)), outerY = Math.Max(outer, width - (obb.Height / 2));
+        RectF r = SnapRect(baseX - outerX, baseY - outerY, obb.Width + (2 * outerX), obb.Height + (2 * outerY));
         if (r.IsEmpty)
         {
             return;

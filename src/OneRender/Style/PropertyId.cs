@@ -290,6 +290,7 @@ internal enum PropertyId : ushort
     ScrollMarkerGroup,
     ContainerType,
     FontSizeAdjust,
+    Zoom,
     CornerTopLeftShape,
     CornerTopRightShape,
     CornerBottomRightShape,
@@ -342,7 +343,7 @@ internal static class Properties
         "max-lines", "block-ellipsis", "continue", "-webkit-box-orient",
         "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility",
         "text-decoration-skip-ink", "ruby-align", "ruby-position", "ruby-overhang", "ruby-merge",
-        "shape-outside", "shape-margin", "shape-image-threshold", "scroll-marker-group", "container-type", "font-size-adjust",
+        "shape-outside", "shape-margin", "shape-image-threshold", "scroll-marker-group", "container-type", "font-size-adjust", "zoom",
         "corner-top-left-shape", "corner-top-right-shape", "corner-bottom-right-shape", "corner-bottom-left-shape", "border-shape",
     ];
 

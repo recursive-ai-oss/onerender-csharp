@@ -400,6 +400,22 @@ public class BlockLayoutTests
         Assert.True(m.ScrollableOverflow.Width >= 400, m.ScrollableOverflow.Width.ToString());
     }
 
+    [Fact]
+    public void TheSpaceAfterAnInsideMarkerInARightToLeftItemHangsPastTheLineEnd()
+    {
+        // CSS Text 3 section 4.1.3: with the marker's trailing space hanging, the the marker's box ends at the item's right content edge.
+        Lay l = Run("<ol dir=rtl style='margin:0;padding:0;list-style-position:inside;font:10px monospace'><li id=a style='margin:0'>x</li></ol>");
+        Fragment li = l.F.FragmentOf(l.P.Boxes.PrincipalBox(l.P.Styled.FindBySource(l.P.Document.GetElementById("a").Index)));
+        Fragment line = li.FirstChild;
+        double right = 0;
+        for (Fragment c = line.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            right = Math.Max(right, c.BorderBox.X + c.BorderBox.Width);
+        }
+
+        Assert.True(right <= li.BorderBox.Width + 0.01, right + " > " + li.BorderBox.Width);
+    }
+
     // ---- dumps are stable and deterministic ----
 
     [Fact]

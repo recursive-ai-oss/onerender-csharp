@@ -72,7 +72,7 @@ public sealed partial class Painter
             f |= JDecoration;
         }
 
-        if (v.OutlineWidth > 0 && (v.OutlineStyle != BorderStyleKind.None || v.OutlineAuto))
+        if (v.HasOutline)
         {
             f |= JOutline;
         }

@@ -520,7 +520,7 @@ public sealed partial class Painter
 
         _jflags[i] = JournalFlagsOf(b, in v);
         AddAnchor(i);
-        if (v.OutlineWidth > 0 && (v.OutlineStyle != BorderStyleKind.None || v.OutlineAuto) && v.Visibility == VisibilityKind.Visible)
+        if (v.HasOutline && v.Visibility == VisibilityKind.Visible)
         {
             // CSS2 Appendix E step 10: outlines are painted over everything else of their paint unit, in tree order.
             int owner = _ownerFor[i];
@@ -816,7 +816,9 @@ public sealed partial class Painter
         // where its first piece does; a positioned box inside the later lines then still paints over the pieces, as it does over the first.
         int order = _sortCount;
         int box = (FragmentKind)_tree.KindOf(fragment) == FragmentKind.Box ? _tree.BoxOf(fragment) : -1;
-        int first = box >= 0 ? _tree.FirstFragmentOfBox(box) : -1;
+        // Block-level boxes cut by a column or page break are not such pieces: each paints in its own fragmentainer, in tree order there
+        // (CSS Break 3 §5), so a positioned block's later fragment must not sort before a sibling that first appears in an earlier column.
+        int first = box >= 0 && _boxes.Make(box).Level == BoxLevel.Inline ? _tree.FirstFragmentOfBox(box) : -1;
         if (first >= 0 && first != fragment && first < _deferOrder.Length && _deferOrder[first] >= 0)
         {
             order = _deferOrder[first];

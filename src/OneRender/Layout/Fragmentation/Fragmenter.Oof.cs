@@ -10,6 +10,9 @@ internal sealed partial class Fragmenter
     // (CSS Break 3 §5.1, Multicol 1 §7.1: overflow columns).
     private double _oofEnd = double.NegativeInfinity;
     private int _oofRoot;
+
+    // Whether the container being fragmented has a definite block size (see PlanRecord.DefiniteH); an auto-height multicol container grows to hold what overflows its blocks.
+    private bool _heightDefinite = true;
     private int[] _oofNode = new int[32];
     private double[] _oofTop = new double[32];
     private bool[] _oofCb = new bool[32];
@@ -68,7 +71,7 @@ internal sealed partial class Fragmenter
                 Box b = _boxes.Make(_t.BoxOf(node));
                 ref readonly ComputedValues v = ref b.Values;
                 bool abs = IsAbsolute(b);
-                if (!clip && v.Position != PositionKind.Relative && v.Position != PositionKind.Sticky && ((!abs && b.Level == BoxLevel.Block && (_kind == FragmentationKind.Page || OverflowsParent(node, top, nodeTop + r.Height) && !IsMono(node, b))) || (abs && cb && v.Position != PositionKind.Fixed && !IsMono(node, b) && !ParentIsFlexOrGrid(node))))
+                if (!clip && v.Position != PositionKind.Relative && v.Position != PositionKind.Sticky && ((!abs && b.Level == BoxLevel.Block && (_kind == FragmentationKind.Page || (_heightDefinite && OverflowsParent(node, top, nodeTop + r.Height) && !IsMono(node, b)))) || (abs && cb && v.Position != PositionKind.Fixed && !IsMono(node, b) && !ParentIsFlexOrGrid(node))))
                 {
                     // In-flow boxes that overflow a fixed-height parent are printed on the pages after it, like abspos boxes (Break 3 §5.1).
                     double h = r.Height;

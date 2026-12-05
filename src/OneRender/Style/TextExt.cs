@@ -148,8 +148,14 @@ internal struct TextExt
     /// <summary>The metric keywords of <see cref="FontSizeAdjustMetric"/>, in order.</summary>
     public static readonly string[] AdjustMetrics = ["ex-height", "cap-height", "ch-width", "ic-width", "ic-height"];
 
+    /// <summary><c>zoom</c> as computed (CSS Viewport 1 §4): a factor, 1 for <c>normal</c> and for 0. Not inherited, so it reads 1 on an element that sets none.</summary>
+    public double OwnZoom;
+
+    /// <summary>The element's effective zoom: the product of its own zoom and its flat-tree ancestors' (CSS Viewport 1 §4), clamped to a sane range. Every length in the element's computed values already includes it.</summary>
+    public double EffZoom;
+
     /// <summary>The initial values.</summary>
-    public static TextExt Initial => new() { MaxLinesAuto = true, InsetStart = Length.Zero, InsetEnd = Length.Zero, ShapeMargin = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true), FillColor = new ColorValue(0, 0, 0, 1, true) };
+    public static TextExt Initial => new() { MaxLinesAuto = true, OwnZoom = 1, EffZoom = 1, InsetStart = Length.Zero, InsetEnd = Length.Zero, ShapeMargin = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true), FillColor = new ColorValue(0, 0, 0, 1, true) };
 
     /// <summary>The values a child gets from its parent without declaring anything: the inherited properties only.</summary>
     public static TextExt Inherited(in TextExt parent)
@@ -184,6 +190,7 @@ internal struct TextExt
         && Continue == o.Continue && BoxOrientVertical == o.BoxOrientVertical
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
         && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric
+        && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom)
         && CornerTopLeftK1.Equals(o.CornerTopLeftK1) && CornerTopRightK1.Equals(o.CornerTopRightK1) && CornerBottomRightK1.Equals(o.CornerBottomRightK1) && CornerBottomLeftK1.Equals(o.CornerBottomLeftK1)
         && Equals(BorderShapeOuter, o.BorderShapeOuter) && Equals(BorderShapeInner, o.BorderShapeInner);
 
@@ -225,6 +232,7 @@ internal struct TextExt
         h.Add(ContainerType);
         h.Add(FontSizeAdjust);
         h.Add(FontSizeAdjustMetric);
+        h.Add(EffZoom);
         h.Add(CornerTopLeftK1);
         h.Add(CornerTopRightK1);
         h.Add(CornerBottomRightK1);
@@ -266,6 +274,7 @@ internal struct TextExt
             case PropertyId.ScrollMarkerGroup: d.ScrollMarkerGroup = s.ScrollMarkerGroup; break;
             case PropertyId.ContainerType: d.ContainerType = s.ContainerType; break;
             case PropertyId.FontSizeAdjust: d.FontSizeAdjust = s.FontSizeAdjust; d.FontSizeAdjustMetric = s.FontSizeAdjustMetric; break;
+            case PropertyId.Zoom: d.OwnZoom = s.OwnZoom; break;
             case PropertyId.CornerTopLeftShape: d.CornerTopLeftK1 = s.CornerTopLeftK1; break;
             case PropertyId.CornerTopRightShape: d.CornerTopRightK1 = s.CornerTopRightK1; break;
             case PropertyId.CornerBottomRightShape: d.CornerBottomRightK1 = s.CornerBottomRightK1; break;
@@ -399,6 +408,8 @@ internal struct TextExt
                 string value = a == 0 ? "none" : a < 0 ? "from-font" : CssText.Number(a);
                 return a != 0 && v.Ext.FontSizeAdjustMetric != 0 ? AdjustMetrics[Math.Min((int)v.Ext.FontSizeAdjustMetric, AdjustMetrics.Length - 1)] + " " + value : value;
             }
+            case PropertyId.Zoom:
+                return CssText.Number(v.Ext.OwnZoom);
             case PropertyId.CornerTopLeftShape: return CornerText(v.Ext.CornerTopLeftK1);
             case PropertyId.CornerTopRightShape: return CornerText(v.Ext.CornerTopRightK1);
             case PropertyId.CornerBottomRightShape: return CornerText(v.Ext.CornerBottomRightK1);

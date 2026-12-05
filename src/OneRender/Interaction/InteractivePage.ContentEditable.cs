@@ -27,6 +27,7 @@ public sealed partial class InteractivePage
     private int _hostDragUnit;
     private int _hostDragUnitStart, _hostDragUnitEnd;
     private double _goalX = double.NaN;
+    private InputOutcome _hostMoveScrolled;
 
     private bool _hostComposing;
     private MutableNode _compHost, _compNode;
@@ -300,6 +301,7 @@ public sealed partial class InteractivePage
             return Flush(ct);
         }
 
+        HostHistoryEntry? history = BeginHostHistory(host, inputType);
         DomPoint caret = edit(c.Dom, c.Start, c.End);
         InputOutcome outcome = InputOutcome.EditChanged;
         if (!caret.Node.IsNull && caret.Node.Parent is { IsNull: false })
@@ -309,13 +311,14 @@ public sealed partial class InteractivePage
 
         _hostActivity = time;
         outcome |= Flush(ct);
+        EndHostHistory(history);
         if (TryNodeOf(host, out Node hostNode) && !hostNode.IsNull)
         {
             FireHostInput("input", false, inputType, data, false, hostNode, time);
         }
 
         RefreshHostView(time, restart: true);
-        return outcome | InputOutcome.Relaid | FlushStates(ct);
+        return outcome | InputOutcome.Relaid | RevealHostCaret() | FlushStates(ct);
     }
 
     private static DomPoint ReplaceSelection(HostDom d, DomPoint s, DomPoint e) => s.Node.Equals(e.Node) && s.Offset == e.Offset ? s : d.DeleteRange(s, e);
@@ -398,6 +401,12 @@ public sealed partial class InteractivePage
                     return true;
                 case "v":
                     outcome = HostPaste(t, ct);
+                    return true;
+                case "z":
+                    outcome = HostHistoryStep(shift, t, ct);
+                    return true;
+                case "y" when !shift:
+                    outcome = HostHistoryStep(true, t, ct);
                     return true;
                 case "backspace":
                     outcome = HostDelete(false, true, t, ct);
@@ -533,6 +542,7 @@ public sealed partial class InteractivePage
         }
 
         DomPoint target = c.Focus;
+        _hostMoveScrolled = InputOutcome.None;
         bool keepGoal = false;
         switch (key)
         {
@@ -580,7 +590,7 @@ public sealed partial class InteractivePage
         }
 
         RefreshHostView(time, restart: true);
-        return InputOutcome.EditChanged | FlushStates(ct);
+        return InputOutcome.EditChanged | _hostMoveScrolled | RevealHostCaret() | FlushStates(ct);
     }
 
     private bool TryCaretViewportRect(DomPoint p, out Rect rect)
@@ -604,10 +614,66 @@ public sealed partial class InteractivePage
             return false;
         }
 
+        if (TryCaretReference(p, out Node refElement, out bool after))
+        {
+            Rect b = _queries.GetBoundingClientRect(refElement);
+            StyledNode rs = _page.Styled.FindBySource(refElement.Index);
+            double h = !rs.IsNull && rs.Values.Display.IsInlineLevel ? b.Height : LineHeightOf(n);
+            rect = new Rect(after ? b.Right : b.X, b.Y, 0, h);
+            return h > 0;
+        }
+
         MutableNode child = HostDom.ChildAt(p.Node, p.Offset);
         Node cn = child.IsNull ? default : SnapNode(child);
         rect = _queries.GetBoundingClientRect(cn.IsNull || !cn.IsElement ? n : cn);
         return rect.Height > 0;
+    }
+
+    private double LineHeightOf(Node element)
+    {
+        StyledNode s = element.IsNull ? default : _page.Styled.FindBySource(element.Index);
+        return s.IsNull ? 0 : FormMetrics.LineSpacing(_page.Options.Fonts, in s.Values, withGap: false);
+    }
+
+    // A caret at an element position with no text beside it touches an element: the one that follows it (any element with a box but a line
+    // break) or, at the end of the content, the inline element that precedes it. False for an empty line, where the caret opens the container.
+    private bool TryCaretReference(DomPoint p, out Node element, out bool after)
+    {
+        element = default;
+        after = false;
+        MutableNode next = HostDom.ChildAt(p.Node, p.Offset);
+        if (UsableCaretReference(next, requireInline: false, out element))
+        {
+            return true;
+        }
+
+        MutableNode prev = p.Offset > 0 ? HostDom.ChildAt(p.Node, p.Offset - 1) : default;
+        if (UsableCaretReference(prev, requireInline: true, out element))
+        {
+            after = true;
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool UsableCaretReference(MutableNode m, bool requireInline, out Node element)
+    {
+        element = default;
+        if (m.IsNull || m.Kind != NodeKind.Element || m.LocalName == "br")
+        {
+            return false;
+        }
+
+        Node n = SnapNode(m);
+        StyledNode s = n.IsNull ? default : _page.Styled.FindBySource(n.Index);
+        if (s.IsNull || s.Values.Display.IsNone || s.Values.Display.IsContents || (requireInline && !s.Values.Display.IsInlineLevel))
+        {
+            return false;
+        }
+
+        element = n;
+        return true;
     }
 
     private DomPoint MoveByLine(HostCtx c, bool down)
@@ -620,6 +686,19 @@ public sealed partial class InteractivePage
         double x = double.IsNaN(_goalX) ? r.X : _goalX;
         _goalX = x;
         double h = Math.Max(r.Height, 1);
+        // The next line may lie outside the scrollport (or the viewport), where nothing can be hit: show it first, then aim at it.
+        InputOutcome moved = ScrollIntoViewCore(c.HostNode, new Rect(x, down ? r.Bottom : r.Y - h, 1, h));
+        if (moved != InputOutcome.None)
+        {
+            _hostMoveScrolled |= moved;
+            if (!TryCaretViewportRect(c.Focus, out r))
+            {
+                return down ? c.Dom.End() : c.Dom.Start();
+            }
+
+            h = Math.Max(r.Height, 1);
+        }
+
         double y = down ? r.Bottom + (h / 2) : r.Y - (h / 2);
         if (PointInHost(c, x, y, out DomPoint p))
         {
@@ -790,6 +869,7 @@ public sealed partial class InteractivePage
         _compHost = c.Host;
         _compNode = default;
         _compStart = _compLen = 0;
+        _compEntry = BeginHostHistory(c.Host, "insertCompositionText");
         _lastTime = Math.Max(_lastTime, time);
         FireHostComposition("compositionstart", GetDocumentSelectionText(), c.HostNode, time);
         return InputOutcome.EditChanged;
@@ -905,6 +985,8 @@ public sealed partial class InteractivePage
         _compLen = 0;
         _hostActivity = time;
         InputOutcome outcome = InputOutcome.EditChanged | Flush(ct);
+        EndHostHistory(_compEntry);
+        _compEntry = null;
         if (TryNodeOf(_compHost, out hostNode) && !hostNode.IsNull)
         {
             FireHostInput("input", false, "insertCompositionText", committed.Length == 0 ? null : committed, true, hostNode, time);
@@ -978,6 +1060,12 @@ public sealed partial class InteractivePage
             else if (!pn.IsNull)
             {
                 v.CaretElementSource = pn.Index;
+                if (TryCaretReference(p, out Node refElement, out bool afterRef))
+                {
+                    v.CaretElementSource = refElement.Index;
+                    v.CaretEdge = afterRef ? 2 : 1;
+                }
+
                 ReadCaretStyle(pn, v);
             }
         }

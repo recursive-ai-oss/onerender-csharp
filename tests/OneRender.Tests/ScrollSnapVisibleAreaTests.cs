@@ -95,4 +95,85 @@ public class ScrollSnapVisibleAreaTests
         Assert.Equal(400, page.Layout.ScrollLeft(s));
         Assert.Equal(400, page.Layout.ScrollTop(s));
     }
+
+    private static InteractivePage OpenHtml(string html, out MutableDocument doc)
+    {
+        doc = MutableDocument.Parse(html);
+        return InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 900, ViewportHeight = 900, Scrollbars = ScrollbarMode.Hidden });
+    }
+
+    // CSS Scroll Snap 1 section 5: the snap area of a box cut by columns is the union of its fragments.
+    [Theory]
+    [InlineData("start", 240)]
+    [InlineData("end", 120)]
+    [InlineData("center", 180)]
+    public void ABoxCutByColumnsIsOneSnapArea(string align, int expected)
+    {
+        InteractivePage page = OpenHtml("<!DOCTYPE html><html><head><style>body{margin:0}</style></head><body><div id=scroller style='overflow:hidden;scroll-snap-type:x mandatory;columns:3;width:340px;column-gap:20px;column-fill:auto;height:100px'>"
+            + "<div style='height:200px'></div><div id=target style='scroll-snap-align:" + align + ";height:120px'></div><div style='height:200px'></div></div></body></html>", out MutableDocument doc);
+        Assert.Equal(expected, page.Layout.ScrollLeft(Find(doc.Root, "scroller")));
+    }
+
+    // CSS Scroll Snap 1 section 5: a transformed snap area is measured where it is drawn.
+    [Theory]
+    [InlineData("start", "translateX(300px)", 350)]
+    [InlineData("end", "translateX(300px)", 50)]
+    [InlineData("start", "translateX(-100px)", 0)]
+    public void ATransformedSnapAreaSnapsWhereItIsDrawn(string align, string transform, int expected)
+    {
+        InteractivePage page = OpenHtml("<!DOCTYPE html><html><head><style>body{margin:0}div{position:absolute}#scroller{overflow:hidden;scroll-snap-type:x mandatory;width:500px;height:500px}.space{width:2000px;height:2000px}"
+            + "#target{height:200px;width:200px;left:50px}</style></head><body><div id=scroller><div class=space></div><div id=target style='scroll-snap-align:" + align + ";transform:" + transform + "'></div></div></body></html>", out MutableDocument doc);
+        MutableNode s = Find(doc.Root, "scroller");
+        page.ScrollTo(s, new ScrollToOptions { Left = 10, Top = 0 });
+        Assert.Equal(expected, page.Layout.ScrollLeft(s));
+    }
+
+    // CSS Scroll Snap 1 section 5.2.2: while a larger area covers the snapport, the box rests wherever it is scrolled.
+    [Fact]
+    public void AnAreaLargerThanTheSnapportLetsTheBoxRestWhereItCoversIt()
+    {
+        InteractivePage page = OpenHtml("<!DOCTYPE html><html><head><style>body{margin:0}div{position:absolute;width:100%}#scroller{left:10px;height:200px;width:100px;overflow-y:scroll;overflow-x:hidden;scroll-snap-type:y mandatory}"
+            + ".snap{scroll-snap-align:start}</style></head><body><div id=scroller><div style='height:2000px'></div>"
+            + "<div class=snap style='top:0;height:40px'></div><div class=snap style='top:40px;height:40px'></div><div class=snap style='top:80px;height:1000px'></div>"
+            + "<div class=snap style='top:1080px;height:40px'></div></div></body></html>", out MutableDocument doc);
+        MutableNode s = Find(doc.Root, "scroller");
+        page.ScrollBy(s, new ScrollToOptions { Top = 10 });
+        Assert.Equal(40, page.Layout.ScrollTop(s));
+        page.ScrollBy(s, new ScrollToOptions { Top = 10 });
+        Assert.Equal(80, page.Layout.ScrollTop(s));
+        page.ScrollBy(s, new ScrollToOptions { Top = 100 });
+        Assert.Equal(180, page.Layout.ScrollTop(s));
+    }
+    // CSS Scroll Snap 1 section 4.1.2: of several areas the container rests on, a layout change keeps the focused one.
+    [Theory]
+    [InlineData("f1", 200)]
+    [InlineData("f2", 300)]
+    public void AResnapKeepsTheFocusedAreaAmongSeveralAlignedOnes(string focus, int expected)
+    {
+        InteractivePage page = OpenHtml("<!DOCTYPE html><html><head><style>body{margin:0}#snapper{width:200px;height:100px;overflow:hidden;scroll-snap-type:block mandatory}"
+            + ".c{width:100px;height:100px;float:left}.f{scroll-snap-align:center}</style></head><body><div id=snapper><div class=c tabindex=-1></div><div class=c></div>"
+            + "<div id=f1 class='c f' tabindex=-1></div><div id=f2 class='c f' tabindex=-1></div><div class=c></div><div class=c></div></div></body></html>", out MutableDocument doc);
+        MutableNode snapper = Find(doc.Root, "snapper");
+        Assert.Equal(100, page.Layout.ScrollTop(snapper));
+        page.Focus(Find(doc.Root, focus), FocusReason.Script, scrollIntoView: false);
+        snapper.SetAttribute("style", "width:100px");
+        page.Flush();
+        Assert.Equal(expected, page.Layout.ScrollTop(snapper));
+    }
+    // CSS Scroll Snap 1 section 3.1: an outer box aligns the part of the element an inner scroller shows, with the element's scroll-margin around it.
+    [Theory]
+    [InlineData("top:0", 0, 960)]
+    [InlineData("top:400px", 360, 1000)]
+    [InlineData("top:20px", 0, 980)]
+    [InlineData("top:-20px", 0, 960)]
+    public void AnElementHangingOutOfAnInnerScrollerGetsItsMarginFromTheScrollersEdge(string offset, int inner, int outer)
+    {
+        InteractivePage page = OpenHtml("<!DOCTYPE html><html><head><style>body{margin:0}.s{overflow:auto;position:relative;height:200px;width:100px;border:1px solid black}.s::after{content:'';display:block;height:2000px}"
+            + "#o>#i{position:relative;top:999px;height:150px;width:90px;margin:0 auto;overflow:auto}"
+            + "#t{height:40px;width:40px;margin:0 auto;position:relative;scroll-margin-top:40px;" + offset + "}</style></head>"
+            + "<body><div id=o class=s><div id=i class=s><div id=t></div></div></div></body></html>", out MutableDocument doc);
+        Assert.True(page.ScrollIntoView(Find(doc.Root, "t"), new ScrollIntoViewOptions { Block = ScrollLogicalPosition.Start }));
+        Assert.Equal(inner, page.Layout.ScrollTop(Find(doc.Root, "i")));
+        Assert.Equal(outer, page.Layout.ScrollTop(Find(doc.Root, "o")));
+    }
 }

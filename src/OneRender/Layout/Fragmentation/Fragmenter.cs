@@ -96,6 +96,9 @@ internal struct SpannerRecord
 
 internal struct PlanRecord
 {
+    /// <summary>The container's block size, or its column height, is definite: only then do in-flow boxes that overflow a fixed-height parent continue in further columns.</summary>
+    public bool DefiniteH;
+
     public int Frag;
     public double ContentLeft;
     public double ContentTop;
@@ -190,7 +193,8 @@ internal sealed partial class Fragmenter
 
         // CSS Tables 3 §17: a row taller than the fragmentainer breaks inside its cells, which fragment side by side. The walk offers
         // the places inside a row only as a last resort (see Walk.RowUp), so rows still move whole when they fit on the next page.
-        if (b.Context is FormattingContext.Table or FormattingContext.TableRowGroup or FormattingContext.TableRow or FormattingContext.TableCell)
+        if (b.Context is FormattingContext.Table or FormattingContext.TableRowGroup or FormattingContext.TableRow or FormattingContext.TableCell
+            or FormattingContext.TableColumn or FormattingContext.TableColumnGroup)
         {
             return b.Values.IsScrollContainer || b.Values.IsMulticol;
         }
@@ -203,7 +207,8 @@ internal sealed partial class Fragmenter
             return b.Values.IsScrollContainer || b.Values.IsMulticol;
         }
 
-        if (b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot))
+        // A table caption is a block container: its lines and children break like a block's (CSS Tables 3 §17).
+        if (b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.TableCaption))
         {
             return true;
         }
@@ -216,7 +221,7 @@ internal sealed partial class Fragmenter
     // fragmentainer ("monolithic overflow", CSS Break 4 §4.1): it is walked like an empty box, with a filler that is only used when
     // the box is taller than a fragmentainer. Everything else that is monolithic stays whole.
     private bool IsMono(int frag, Box b) =>
-        Monolithic(b) && !IsNested(frag) && !(b.Kind == BoxKind.Container && b.Values.HasSizeContainment && !b.Values.IsScrollContainer && !b.Values.IsMulticol
+        Monolithic(b) && !IsNested(frag) && !IsSpanNested(frag) && !(b.Kind == BoxKind.Container && b.Values.HasSizeContainment && !b.Values.IsScrollContainer && !b.Values.IsMulticol
             && (b.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid) && _t.FirstChildOf(frag) < 0);
 
     private static BreakBits Map(BreakKind k) => k switch
