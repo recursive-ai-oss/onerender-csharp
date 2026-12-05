@@ -127,7 +127,7 @@ internal sealed partial class InlineWorker
                                 break;
                         }
 
-                        if (v.LineBreak == LineBreakKind.Anywhere && _opp[p] == OppNone && a != '\u200D' && b != '\u200D')
+                        if (v.LineBreak == LineBreakKind.Anywhere && _opp[p] == OppNone)
                         {
                             _opp[p] = OppAllowed;
                         }
