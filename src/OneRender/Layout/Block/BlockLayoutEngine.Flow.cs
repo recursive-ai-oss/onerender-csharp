@@ -823,9 +823,9 @@ public sealed partial class BlockLayoutEngine
         {
             // CSS Sizing 3 §5.1: min-content, max-content and fit-content are the box's own content size on that axis; for a replaced
             // element that is the size it would have with the other dimension as specified and with no minimum or maximum.
-            double ihr = !double.IsNaN(sh) ? sh : (double.IsNaN(nh) ? 150 : nh);
             double iw = !double.IsNaN(sh) && ratio > 0 ? sh * ratio : (double.IsNaN(nw) ? (ratio > 0 && !double.IsNaN(nh) ? nh * ratio : 300) : nw);
-            double ih = !double.IsNaN(sw) && ratio > 0 ? sw / ratio : ihr;
+            // The block-axis content size never reads the block size it is limiting: with no ratio-derived size it is the natural height.
+            double ih = !double.IsNaN(sw) && ratio > 0 ? sw / ratio : (double.IsNaN(nh) ? 150 : nh);
             if (IsContentKeyword(v.MinWidth))
             {
                 minW = iw;
