@@ -376,7 +376,7 @@ public sealed class Touch
         Force = force;
     }
 
-    /// <summary>Identifies the contact for as long as it lasts; the id of the pointer that carries it.</summary>
+    /// <summary>Identifies the contact for as long as it lasts: a small integer counted from 0 within a touch sequence and reused once every contact has lifted, as Chrome numbers them. It is not the pointer id (<c>PointerEvent.pointerId</c> is unchanged).</summary>
     public int Identifier { get; }
 
     /// <summary>The element the contact started on, retargeted for the listener that is running.</summary>
@@ -406,7 +406,7 @@ public sealed class Touch
     /// <summary>Half the height of the contact area.</summary>
     public double RadiusY { get; }
 
-    /// <summary>Rotation of the contact ellipse in degrees; 0.</summary>
+    /// <summary>Rotation of the contact ellipse in degrees, from 0 up to 90; the input's twist modulo 90, 0 when the host gives none.</summary>
     public double RotationAngle { get; }
 
     /// <summary>Pressure from 0 to 1.</summary>
@@ -485,7 +485,7 @@ public sealed class TouchEvent : UIEvent
                 extra[k + 3] = r.ScreenY;
                 extra[k + 4] = r.RadiusX;
                 extra[k + 5] = r.RadiusY;
-                extra[k + 6] = 0;
+                extra[k + 6] = r.Rotation;
                 extra[k + 7] = r.Force;
                 n++;
             }
@@ -500,7 +500,7 @@ public sealed class TouchEvent : UIEvent
 }
 
 /// <summary>What the page keeps of one touch contact for the touch events it fires.</summary>
-internal readonly record struct TouchRecord(int Id, Node Target, double X, double Y, double PageX, double PageY, double ScreenX, double ScreenY, double RadiusX, double RadiusY, double Force);
+internal readonly record struct TouchRecord(int Id, Node Target, double X, double Y, double PageX, double PageY, double ScreenX, double ScreenY, double RadiusX, double RadiusY, double Rotation, double Force);
 
 /// <summary>A UI Events <c>FocusEvent</c> (UI Events §3.3).</summary>
 public sealed class FocusEvent : UIEvent
