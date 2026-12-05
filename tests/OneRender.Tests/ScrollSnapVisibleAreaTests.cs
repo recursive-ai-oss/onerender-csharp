@@ -57,4 +57,26 @@ public class ScrollSnapVisibleAreaTests
     {
         Assert.Equal((0d, 800d), ScrollTo("both", 500, 600, "m"));
     }
+
+    private const string ResnapPage = "<!DOCTYPE html><html><head><style>html,body{margin:0}div{position:relative;margin:0}#block{height:100px;width:100px}"
+        + "#scroller{height:500px;width:500px;overflow:hidden;scroll-snap-type:both mandatory}#target{width:300px;height:300px;left:100px;top:0;scroll-snap-align:start}"
+        + ".area{width:2000px;height:2000px}</style></head><body><div id=scroller><div id=block></div><div id=target></div><div class=area></div></div></body></html>";
+
+    // CSS Scroll Snap 1 section 4.1.2: the first layout snaps, and a layout change re-snaps to the same snap area.
+    [Fact]
+    public void TheFirstLayoutSnapsAndALayoutChangeResnapsToTheSameArea()
+    {
+        MutableDocument doc = MutableDocument.Parse(ResnapPage);
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 800, Scrollbars = ScrollbarMode.Hidden });
+        MutableNode scroller = Find(doc.Root, "scroller");
+        Assert.Equal(100, page.Layout.ScrollTop(scroller));
+        Assert.Equal(100, page.Layout.ScrollLeft(scroller));
+        Find(doc.Root, "block").SetAttribute("style", "height:200px");
+        page.Flush();
+        Assert.Equal(200, page.Layout.ScrollTop(scroller));
+        Find(doc.Root, "target").SetAttribute("style", "top:300px");
+        page.Flush();
+        Assert.Equal(500, page.Layout.ScrollTop(scroller));
+        Assert.Equal(100, page.Layout.ScrollLeft(scroller));
+    }
 }
