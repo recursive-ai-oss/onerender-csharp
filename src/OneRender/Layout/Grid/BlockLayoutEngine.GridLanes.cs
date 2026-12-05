@@ -370,7 +370,7 @@ public sealed partial class BlockLayoutEngine
             bool filled = false;
             if (dense && !_lanesMeasure)
             {
-                filled = LanesBackfill(axG, occ!, tracks, s, sp, outer, pos, stackGap, tol, ref budgetDense, out int fillLine, out double fillPos);
+                filled = LanesBackfill(axG, occ!, tracks, s, sp, !it.LaneAuto, outer, pos, stackGap, tol, ref budgetDense, out int fillLine, out double fillPos);
                 if (filled)
                 {
                     // Grid 3 section 4.3: the item goes into the highest empty slot of tracks of the same total size; the cursor and
@@ -539,7 +539,7 @@ public sealed partial class BlockLayoutEngine
 
     // The highest position, over every line where the spanned tracks have the same total size as the item's, at which the item fits
     // between the items already placed (with the gap on both sides) and above where normal placement would put it.
-    private static bool LanesBackfill(GridAxis ax, List<(double Lo, double Hi)>[] occ, int tracks, int s, int sp, double outer, double normalPos, double gap, double tol, ref long budget, out int line, out double y)
+    private static bool LanesBackfill(GridAxis ax, List<(double Lo, double Hi)>[] occ, int tracks, int s, int sp, bool fixedLine, double outer, double normalPos, double gap, double tol, ref long budget, out int line, out double y)
     {
         line = -1;
         y = normalPos;
@@ -549,7 +549,8 @@ public sealed partial class BlockLayoutEngine
         for (int l = 0; l + sp <= tracks; l++)
         {
             bestY[l] = double.PositiveInfinity;
-            if (Math.Abs((ax.End[l + sp - 1] - ax.Start[l]) - size) > 1e-6)
+            // An item with a definite line keeps it; it can only move up within its own lanes (Grid 3 §4.3).
+            if ((fixedLine && l != s) || Math.Abs((ax.End[l + sp - 1] - ax.Start[l]) - size) > 1e-6)
             {
                 continue;
             }
