@@ -268,12 +268,19 @@ internal enum PropertyId : ushort
     ColumnWrap,
     OverflowAnchor,
     TextFillColor,
+    AnchorName,
+    AnchorScope,
+    PositionAnchor,
+    PositionArea,
+    PositionTryFallbacks,
+    PositionTryOrder,
+    PositionVisibility,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.TextFillColor + 1;
+    public const int Count = (int)PropertyId.PositionVisibility + 1;
 
     private static readonly string[] Names =
     [
@@ -314,6 +321,7 @@ internal static class Properties
         "column-height", "column-wrap",
         "overflow-anchor",
         "-webkit-text-fill-color",
+        "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
