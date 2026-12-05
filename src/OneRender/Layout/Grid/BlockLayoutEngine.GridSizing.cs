@@ -925,13 +925,13 @@ public sealed partial class BlockLayoutEngine
     {
         length = 0;
         ref GItem it = ref L.Item[ii];
-        GridTrackList rows = _boxes.Make(L.Ctx[it.Ctx].Box).Values.GridTemplateRows;
-        if (rows.IsSubgrid || rows.HasAutoRepeat || it.Span1 <= 0 || it.Pos1 < 0 || it.Pos1 + it.Span1 > rows.Head.Length)
+        GridTrackList rows = _boxes.Make(L.Ctx[L.Ctx[it.Ctx].Owner1].Box).Values.GridTemplateRows;
+        if (rows.IsSubgrid || rows.HasAutoRepeat || it.Span1 <= 0 || it.O1 < 0 || it.O1 + it.Span1 > rows.Head.Length)
         {
             return false;
         }
 
-        for (int r = it.Pos1; r < it.Pos1 + it.Span1; r++)
+        for (int r = it.O1; r < it.O1 + it.Span1; r++)
         {
             GridTrackSize t = rows.Head[r];
             if (t.Min.Kind != GridBreadthKind.Length || t.Max.Kind != GridBreadthKind.Length || !t.Max.Length.IsPx)
@@ -943,6 +943,99 @@ public sealed partial class BlockLayoutEngine
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// The summed size of the rows an item spans when the grid's height is definite and its rows are lengths and flexible lengths only:
+    /// Grid 2 §12.1 sizes the rows against that height before the item is measured across them. A subgrid without a height of its own
+    /// takes the area its parent gave it.
+    /// </summary>
+    private bool FlexRowsOf(GridLevel L, int ii, int depth, out double length)
+    {
+        length = 0;
+        ref GItem it = ref L.Item[ii];
+        int o = L.Ctx[it.Ctx].Owner1;
+        ref GCtx oc = ref L.Ctx[o];
+        GridTrackList rows = _boxes.Make(oc.Box).Values.GridTemplateRows;
+        if (rows.IsSubgrid || rows.HasAutoRepeat || it.Span1 <= 0 || it.O1 < 0 || it.O1 + it.Span1 > rows.Head.Length)
+        {
+            return false;
+        }
+
+        double h = oc.CH;
+        if (!double.IsFinite(h) && o > 0)
+        {
+            // A nested grid's own height, as SizeRowsOf will resolve it.
+            ResolveHeights(in _boxes.Make(oc.Box).Values, double.NaN, oc.BpT + oc.BpB, 0, 0, oc.CW + oc.BpL + oc.BpR, oc.CW, out double specH, out _, out _, out _);
+            h = specH;
+        }
+
+        if (!double.IsFinite(h) && o > 0 && depth < 8)
+        {
+            int parent = oc.Parent;
+            for (int i = 0; i < L.Ctx[parent].ItemCount; i++)
+            {
+                int pi = L.Ctx[parent].FirstItem + i;
+                if (L.Item[pi].Child == o)
+                {
+                    ref readonly ComputedValues ov = ref _boxes.Make(oc.Box).Values;
+                    if (ov.Height.Kind == LengthKind.Auto && (FixedRowsOf(L, pi, out double area) || FlexRowsOf(L, pi, depth + 1, out area)))
+                    {
+                        h = Math.Max(0, area - oc.BpT - oc.BpB);
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        if (!double.IsFinite(h))
+        {
+            return false;
+        }
+
+        double gap = double.IsFinite(oc.Eff1) ? oc.Eff1 : 0;
+        double fixedSum = 0, flexSum = 0;
+        for (int r = 0; r < rows.Head.Length; r++)
+        {
+            GridTrackSize t = rows.Head[r];
+            if (t.Max.Kind == GridBreadthKind.Length && t.Min.Kind == GridBreadthKind.Length && t.Max.Length.IsPx)
+            {
+                fixedSum += t.Max.Length.Value;
+            }
+            else if (t.Max.Kind == GridBreadthKind.Flex && t.Min.Kind is GridBreadthKind.Auto)
+            {
+                flexSum += t.Max.Flex;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        double free = Math.Max(0, h - fixedSum - gap * (rows.Head.Length - 1));
+        double per = free / Math.Max(flexSum, 1);
+        for (int r = it.O1; r < it.O1 + it.Span1; r++)
+        {
+            GridTrackSize t = rows.Head[r];
+            length += t.Max.Kind == GridBreadthKind.Flex ? per * t.Max.Flex : t.Max.Length.Value;
+        }
+
+        length += gap * (it.Span1 - 1);
+        return true;
+    }
+
+    /// <summary>The length a percentage block size of an item resolves against: fixed rows, or the area registered once the rows were sized (Grid 2 §6.2).</summary>
+    private bool AreaRowsOf(GridLevel L, int ii, out double length)
+    {
+        if (FixedRowsOf(L, ii, out length) || FlexRowsOf(L, ii, 0, out length))
+        {
+            return true;
+        }
+
+        int box = L.Item[ii].Box;
+        length = box < _gridRowLength.Length ? _gridRowLength[box] : double.NaN;
+        return double.IsFinite(length);
     }
 
     private static double NaturalRatioOf(Box b, in ComputedValues v)
@@ -964,7 +1057,7 @@ public sealed partial class BlockLayoutEngine
 
         GetIntrinsic(b, out double imin, out double imax);
         Contribution(b, out double minC, out double maxC);
-        if (v.IsFlowRoot && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && FixedRowsOf(L, ii, out double lineLength))
+        if (v.IsFlowRoot && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && AreaRowsOf(L, ii, out double lineLength))
         {
             // An orthogonal item's width is its content's block size, which depends on the line length it gets: the rows it spans
             // when those are fixed (CSS Writing Modes 4 §7.3.1; Grid 2 §6.2).
@@ -974,7 +1067,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         if (v.AspectRatio > 0 && b.Kind == BoxKind.Container && v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Percent
-            && FixedRowsOf(L, ii, out double areaLength))
+            && AreaRowsOf(L, ii, out double areaLength))
         {
             // Grid 2 §6.2 and Sizing 4 §5.1: a percentage block size resolves against the grid area when its rows are fixed, and the
             // preferred aspect ratio carries it into the inline axis.
@@ -1356,7 +1449,7 @@ public sealed partial class BlockLayoutEngine
                 // width follows the final height, see PlaceGridItem).
                 double pvv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, areaW) + Pad(v.PaddingBottom, areaW);
                 // A percentage block size resolves against the grid area when its rows are fixed (Grid 2 §6.2).
-                double ratioBasis = v.Height.Kind == LengthKind.Percent && FixedRowsOf(L, ii, out double rowsLength) ? rowsLength : double.NaN;
+                double ratioBasis = v.Height.Kind == LengthKind.Percent && AreaRowsOf(L, ii, out double rowsLength) ? rowsLength : double.NaN;
                 RatioTransfer(in v, ratioBasis, it.MT, it.MB, ph, pvv, out double ratioW, out double tMin, out double tMax);
                 minW = double.IsNaN(minW) ? tMin : Math.Max(minW, tMin);
                 maxW = double.IsNaN(maxW) ? (double.IsPositiveInfinity(tMax) ? double.NaN : tMax) : Math.Min(maxW, tMax);

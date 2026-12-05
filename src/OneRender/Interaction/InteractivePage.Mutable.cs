@@ -570,6 +570,7 @@ public sealed partial class InteractivePage
             _queries = new LayoutQueries(_page, _hits, this);
         }
 
+        SettleContainers(ct);
         _generation++;
         outcome |= InputOutcome.Relaid;
         if (_page.Motion is { } motion)

@@ -19,6 +19,7 @@ internal sealed partial class InlineWorker
         Abs,
         Dead,
         Leader,
+        Ellipsis,
     }
 
     private struct Piece
@@ -235,9 +236,20 @@ internal sealed partial class InlineWorker
         Ensure(ref _bm, _boxes.Count + 1);
         double strut = StrutHeight();
         _quirks = _boxes.Styled.SourceDocument?.Mode is RecursiveAI.OneHtml.QuirksMode.Quirks or RecursiveAI.OneHtml.QuirksMode.LimitedQuirks;
+        PrepareBlockEllipsis(in request, in cv);
+        bool clamped = false;
+        if (request.HasLineLimit && request.LineLimit <= 0)
+        {
+            // The clamp point is before the first line: all of this container's lines are visually suppressed.
+            return new InlineLayoutResult(0, 0, double.NaN, double.NaN) { ClampReached = _elN > 0 };
+        }
+
         while (e < _elN)
         {
             _ct.ThrowIfCancellationRequested();
+            // CSS Overflow 4 section 4.2 and 5.3.1: the last line before the clamp point makes room for the block overflow ellipsis.
+            bool limitLine = request.HasLineLimit && lines + 1 >= request.LineLimit;
+            bool ellipsize = false;
             double indent = IndentFor(in cv, first, afterForced, indentBase);
             double top = y;
             double xOff = 0, avail = _availW;
@@ -256,6 +268,9 @@ internal sealed partial class InlineWorker
                     continue;
                 }
 
+                _ellW = 0;
+                _ellAnywhere = false;
+                _ellAll = false;
                 ScanLine(e, c, avail, indent);
                 ee = _endE;
                 ec = _endC;
@@ -263,6 +278,36 @@ internal sealed partial class InlineWorker
                 while (ec == 0 && !_endForced && ee < _elN && _el[ee].Kind == EK.Float && (_el[ee].Flags & EF.Abs) != 0)
                 {
                     ee++;
+                }
+
+                ellipsize = limitLine && !OnlyBoxEdgesFrom(e, c) && (request.InFlowFollows || MoreContent(ee, ec));
+                if (ellipsize && _ellShaped is not null)
+                {
+                    // CSS Overflow 4 section 4.2: content is displaced from the end of the line as if wrapping, to the last soft wrap
+                    // opportunity that leaves room for the ellipsis. Opportunities that overflow-wrap adds are ignored.
+                    _ellW = _ellShaped.Width;
+                    _ellNarrow = true;
+                    ScanLine(e, c, Math.Max(0, avail - _ellW), indent);
+                    _ellNarrow = false;
+                    if (_lineW + _ellW > avail + Eps)
+                    {
+                        if (HasInteriorOpportunity(e, c, _endE, _endC))
+                        {
+                            // Even the first chunk leaves no room: break between any two characters instead.
+                            _ellAnywhere = true;
+                            ScanLine(e, c, Math.Max(0, avail - _ellW), indent);
+                            _ellAnywhere = false;
+                        }
+                        else
+                        {
+                            // No opportunity to break at: the whole content of the line is displaced by the ellipsis.
+                            SetEnd(e, c, false, false, 0);
+                            _ellAll = true;
+                        }
+                    }
+
+                    ee = _endE;
+                    ec = _endC;
                 }
 
                 if (PlaceLineFloats(in request, ex, e, c, ee, ec, avail, top))
@@ -277,7 +322,7 @@ internal sealed partial class InlineWorker
                     continue;
                 }
 
-                if (ee == e && ec == c)
+                if (ee == e && ec == c && !_ellAll)
                 {
                     // A line always consumes something; this only guards against a bug turning into an endless loop.
                     ee = e + 1;
@@ -358,9 +403,215 @@ internal sealed partial class InlineWorker
             afterForced = _endForced;
             e = ee;
             c = ec;
+            _ellW = 0;
+            if (ellipsize)
+            {
+                // The clamp point follows this line: what is left of the content is visually suppressed. When the limit is where the next
+                // line would not fit and nothing of this container's content is left, later boxes without lines are still before the clamp point.
+                clamped = !request.ClampAtNextLine || MoreContent(e, c);
+                break;
+            }
         }
 
-        return new InlineLayoutResult(y, lines, _firstBaseline, _lastBaseline, _ovL, _ovT, _ovR, _ovB, _host is not null);
+        _ellShaped = null;
+        if (clamped)
+        {
+            DiscardAfterClamp(in request, e, y);
+        }
+
+        return new InlineLayoutResult(y, lines, _firstBaseline, _lastBaseline, _ovL, _ovT, _ovR, _ovB, _host is not null) { ClampReached = clamped };
+    }
+
+    // The block overflow ellipsis of the container, shaped in its style (CSS Overflow 4 section 4.2), or null when there is none to place.
+    private ShapedText? _ellShaped;
+    private double _ellW;
+    private bool _ellAnywhere;
+    private bool _ellNarrow;
+    private bool _ellAll;
+
+    private void PrepareBlockEllipsis(in InlineLayoutRequest request, in ComputedValues cv)
+    {
+        _ellShaped = null;
+        _ellW = 0;
+        _ellAnywhere = false;
+        if (!request.HasLineLimit || cv.Ext.BlockEllipsisKind == 0)
+        {
+            return;
+        }
+
+        bool rtl = (_paraLevel & 1) != 0;
+        string text = "\u2026";
+        if (cv.Ext.BlockEllipsisKind == 2)
+        {
+            // Forced breaks inside the string collapse to spaces (CSS Text 3 section 4.1.3).
+            text = (cv.Ext.BlockEllipsisString ?? string.Empty).Replace('\n', ' ').Replace('\r', ' ').Replace('\f', ' ');
+        }
+
+        ShapedText st = _fonts.Shape(text, in cv, rtl);
+        if (cv.Ext.BlockEllipsisKind == 1 && st.MissingGlyphCount > 0)
+        {
+            st = _fonts.Shape("...", in cv, rtl);
+        }
+
+        _ellShaped = st;
+    }
+
+    // Atomic inline-level boxes are laid out before the lines are known; those from element <paramref name="from"/> on are visually
+    // suppressed (CSS Overflow 4 section 5.3.1) and leave the tree.
+    private void DiscardAfterClamp(in InlineLayoutRequest request, int from, double y)
+    {
+        for (int k = from; k < _elN; k++)
+        {
+            ref Elem el = ref _el[k];
+            if (el.Kind == EK.Atomic && el.Frag >= 0 && el.Frag != int.MaxValue)
+            {
+                _out.Discard(_out.Make(el.Frag));
+                el.Frag = -1;
+            }
+            else if (el.Kind == EK.Float && (el.Flags & EF.Abs) != 0 && _host is not null)
+            {
+                // An absolutely positioned box is still shown when the inline boxes around it were laid out (they began before the clamp point).
+                bool visible = true;
+                for (Box b = _boxes.Make(el.Box).Parent; !b.IsNull && b.Index != _container.Index; b = b.Parent)
+                {
+                    if (b.Kind == BoxKind.Inline && _out.FragmentOf(b).IsNull)
+                    {
+                        visible = false;
+                        break;
+                    }
+                }
+
+                int cbBox = PositionedInlineAncestor(el.Box);
+                int cbFrag = -1;
+                if (visible && cbBox >= 0)
+                {
+                    Fragment cf = _out.FragmentOf(_boxes.Make(cbBox));
+                    visible = !cf.IsNull;
+                    cbFrag = cf.IsNull ? -1 : cf.Index;
+                }
+
+                if (visible)
+                {
+                    QueueAbs(in request, k, request.ContentLeft, request.ContentTop + y, cbFrag);
+                }
+            }
+        }
+    }
+
+    // Whether the line [(e0, c0), (e1, c1)) has a soft wrap opportunity between two of its characters (the ones nowrap inhibits do not count).
+    private bool HasInteriorOpportunity(int e0, int c0, int e1, int c1)
+    {
+        bool ink = false;
+        for (int e = e0; e < _elN && (e < e1 || (e == e1 && c1 > 0)); e++)
+        {
+            ref Elem el = ref _el[e];
+            switch (el.Kind)
+            {
+                case EK.Open:
+                case EK.Close:
+                case EK.Float:
+                case EK.Newline:
+                    break;
+                case EK.Atomic:
+                case EK.Tab:
+                    if (ink && _opp[el.Start] != OppNone)
+                    {
+                        return true;
+                    }
+
+                    ink = true;
+                    break;
+                default:
+                {
+                    if (el.Leader)
+                    {
+                        ink = true;
+                        break;
+                    }
+
+                    ReadOnlySpan<GlyphCluster> cls = _shaped[e]!.Clusters;
+                    int k = cls.Length;
+                    bool rtl = (el.Flags & EF.Rtl) != 0;
+                    bool wrap = (el.Flags & EF.Wrap) != 0;
+                    int a = e == e0 ? c0 : 0;
+                    int b = e == e1 ? c1 : k;
+                    for (int i = a; i < b; i++)
+                    {
+                        int pos = el.Start + cls[rtl ? k - 1 - i : i].TextStart;
+                        if (ink && wrap && _opp[pos] != OppNone)
+                        {
+                            return true;
+                        }
+
+                        if ((_cf[pos] & CfCollapsible) == 0)
+                        {
+                            ink = true;
+                        }
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // Whether anything that gives a line height follows (<paramref name="e"/>, <paramref name="c"/>): collapsible white space, boxes
+    // that only open and close, and out-of-flow boxes do not.
+    // Whether nothing but the edges of inline boxes, collapsible white space and out-of-flow boxes is left and no forced break ends a line
+    // there: such a tail makes no line box, so it is not a line the clamp point can fall on (the empty piece of an inline box that a
+    // block splits, after the break that ended the last line).
+    private bool OnlyBoxEdgesFrom(int e, int c)
+    {
+        for (int k = e; k < _elN; k++)
+        {
+            if (_el[k].Kind == EK.Newline)
+            {
+                return false;
+            }
+        }
+
+        return !MoreContent(e, c);
+    }
+
+    private bool MoreContent(int e, int c)
+    {
+        for (; e < _elN; e++, c = 0)
+        {
+            ref Elem el = ref _el[e];
+            switch (el.Kind)
+            {
+                case EK.Open:
+                case EK.Close:
+                case EK.Float:
+                case EK.Newline:
+                    break;
+                case EK.Atomic:
+                case EK.Tab:
+                    return true;
+                default:
+                {
+                    if (el.Leader)
+                    {
+                        return true;
+                    }
+
+                    int k = _shaped[e]!.Clusters.Length;
+                    for (int i = c; i < k; i++)
+                    {
+                        if ((ClusterFlags(e, i) & CfCollapsible) == 0)
+                        {
+                            return true;
+                        }
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        return false;
     }
 
     private const int MaxLineAttempts = 1 << 16;
@@ -676,7 +927,7 @@ internal sealed partial class InlineWorker
 
                 p.W = TextWidth(p.Elem, p.Ca, p.Cb, out p.Seps);
                 ref Elem le = ref _el[p.Elem];
-                if (p.Cb < _shaped[p.Elem]!.Clusters.Length || (le.Flags & EF.LsEnd) == 0)
+                if ((ClusterFlags(p.Elem, p.Cb - 1) & CfNoLs) == 0 && (p.Cb < _shaped[p.Elem]!.Clusters.Length || (le.Flags & EF.LsEnd) == 0))
                 {
                     // The line ends inside this text: no letter-spacing after its last character (CSS Text 4).
                     p.W -= le.Ls;
@@ -685,6 +936,12 @@ internal sealed partial class InlineWorker
             }
 
             break;
+        }
+
+        if (_ellW > 0 && _ellShaped is not null)
+        {
+            // The block overflow ellipsis ends the line, as an isolate at the paragraph's own level (CSS Overflow 4 section 4.2).
+            AddPiece(PK.Ellipsis, 0, 0, 0, _ellW, _container.Index, (byte)_paraLevel);
         }
 
         bool content = false;
@@ -702,7 +959,7 @@ internal sealed partial class InlineWorker
             }
 
             PK kind = _pc[m].Kind;
-            if (kind is PK.Text or PK.Atomic or PK.Tab or PK.Br or PK.Hyphen or PK.Leader || (kind is PK.Open or PK.Close && _pc[m].W > 0))
+            if (kind is PK.Text or PK.Atomic or PK.Tab or PK.Br or PK.Hyphen or PK.Leader or PK.Ellipsis || (kind is PK.Open or PK.Close && _pc[m].W > 0))
             {
                 content = true;
             }

@@ -138,17 +138,19 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
-            var slot = (AnchorSlot)s;
+            var written = (AnchorSlot)s;
+            // The expression belongs to the property as written; the style being changed is the frame's view of it.
+            AnchorSlot slot = MapSlot(_anFrame, written);
             double basis = slot is AnchorSlot.Top or AnchorSlot.Bottom or AnchorSlot.Height or AnchorSlot.MinHeight or AnchorSlot.MaxHeight ? cbh : cbw;
-            double val = ex.Eval(_anEnv, slot, basis);
+            double val = ex.Eval(_anEnv, written, basis);
             switch (slot)
             {
                 case AnchorSlot.Top:
                 case AnchorSlot.Right:
                 case AnchorSlot.Bottom:
                 case AnchorSlot.Left:
-                    _anInset[s] = val;
-                    _anInsetSet[s] = true;
+                    _anInset[(int)slot] = val;
+                    _anInsetSet[(int)slot] = true;
                     break;
                 case AnchorSlot.Width: lv.Width = double.IsNaN(val) ? Length.Auto : Length.FromPx(Math.Max(0, val)); break;
                 case AnchorSlot.Height: lv.Height = double.IsNaN(val) ? Length.Auto : Length.FromPx(Math.Max(0, val)); break;
@@ -538,14 +540,19 @@ public sealed partial class BlockLayoutEngine
 
                 StyleDeclaration.Source src = rule.GetSource(v.Direction == DirectionKind.Rtl);
                 ComputedValues cv = _boxes.Styled.Styles.ComputeDetached(src, sid, true);
+                // The rule names physical sides, while layout reads the box through its flow frame; the rule is applied to the box's own
+                // style and the frame view is made again.
+                bool framed = _boxes.ViewsOn;
+                ComputedValues target = framed ? _boxes.Styled.Styles[_boxes.PhysicalStyleOf(c.Index)] : v;
                 foreach (PropertyId id in TryProperties)
                 {
                     if (rule.Declares(id))
                     {
-                        _boxes.Styled.Styles.CopyProperty(id, ref v, in cv);
+                        _boxes.Styled.Styles.CopyProperty(id, ref target, in cv);
                     }
                 }
 
+                v = framed ? ComputedValues.ToFrame(in target, v.Frame) : target;
                 an = (v.AnchorData ?? AnchorStyle.Default).Clone();
             }
 
@@ -553,7 +560,7 @@ public sealed partial class BlockLayoutEngine
             bool cbRtl = ContainingRtl(c);
             foreach (byte t in tactics)
             {
-                ApplyTactic(ref v, an, t, cbRtl);
+                ApplyTactic(ref v, an, t, cbRtl, v.Frame);
             }
         }
 
@@ -590,57 +597,70 @@ public sealed partial class BlockLayoutEngine
         _ => k,
     };
 
-    private static void SwapExprs(AnchorStyle an, AnchorSlot a, AnchorSlot b, bool swapX, bool swapY, bool transpose)
+    // Swaps the expressions of two sides or sizes of the frame; they are stored under the property as written, which a vertical frame turns.
+    private static void SwapExprs(AnchorStyle an, FlowFrame frame, AnchorSlot a, AnchorSlot b, bool flipH, bool flipV, bool transpose)
     {
-        AnchorExpr? ea = an.ExprOf(a), eb = an.ExprOf(b);
-        an.SetExpr(a, eb?.Flipped(swapX, swapY, transpose));
-        an.SetExpr(b, ea?.Flipped(swapX, swapY, transpose));
+        AnchorSlot pa = MapSlot(frame, a), pb = MapSlot(frame, b);
+        AnchorExpr? ea = an.ExprOf(pa), eb = an.ExprOf(pb);
+        an.SetExpr(pa, eb?.Flipped(flipH, flipV, transpose));
+        an.SetExpr(pb, ea?.Flipped(flipH, flipV, transpose));
     }
 
-    private static void ApplyTactic(ref ComputedValues v, AnchorStyle an, byte tactic, bool containingRtl)
+    private static void ApplyTactic(ref ComputedValues v, AnchorStyle an, byte tactic, bool containingRtl, FlowFrame frame)
     {
+        bool framed = frame != FlowFrame.HorizontalTb;
         switch (tactic)
         {
             case TryOption.FlipInline:
+                SwapX(ref v, an, frame);
+                break;
             case TryOption.FlipX:
-                SwapX(ref v, an);
+                // flip-x flips the page's horizontal axis, which is the frame's vertical one in a vertical frame.
+                if (framed) { SwapY(ref v, an, frame); } else { SwapX(ref v, an, frame); }
                 break;
             case TryOption.FlipBlock:
+                SwapY(ref v, an, frame);
+                break;
             case TryOption.FlipY:
-                SwapY(ref v, an);
+                if (framed) { SwapX(ref v, an, frame); } else { SwapY(ref v, an, frame); }
                 break;
             default:
-                Transpose(ref v, an);
+                Transpose(ref v, an, frame);
                 if (containingRtl)
                 {
-                    SwapX(ref v, an);
-                    SwapY(ref v, an);
+                    SwapX(ref v, an, frame);
+                    SwapY(ref v, an, frame);
                 }
 
                 break;
         }
     }
 
-    private static void SwapX(ref ComputedValues v, AnchorStyle an)
+    private static void SwapX(ref ComputedValues v, AnchorStyle an, FlowFrame frame)
     {
+        bool h = frame == FlowFrame.HorizontalTb;
         (v.Left, v.Right) = (v.Right, v.Left);
         (v.MarginLeft, v.MarginRight) = (v.MarginRight, v.MarginLeft);
-        SwapExprs(an, AnchorSlot.Left, AnchorSlot.Right, true, false, false);
-        SwapExprs(an, AnchorSlot.MarginLeft, AnchorSlot.MarginRight, true, false, false);
+        SwapExprs(an, frame, AnchorSlot.Left, AnchorSlot.Right, h, !h, false);
+        SwapExprs(an, frame, AnchorSlot.MarginLeft, AnchorSlot.MarginRight, h, !h, false);
         v.JustifySelf = MirrorAlign(v.JustifySelf);
     }
 
-    private static void SwapY(ref ComputedValues v, AnchorStyle an)
+    private static void SwapY(ref ComputedValues v, AnchorStyle an, FlowFrame frame)
     {
+        bool h = frame == FlowFrame.HorizontalTb;
         (v.Top, v.Bottom) = (v.Bottom, v.Top);
         (v.MarginTop, v.MarginBottom) = (v.MarginBottom, v.MarginTop);
-        SwapExprs(an, AnchorSlot.Top, AnchorSlot.Bottom, false, true, false);
-        SwapExprs(an, AnchorSlot.MarginTop, AnchorSlot.MarginBottom, false, true, false);
+        SwapExprs(an, frame, AnchorSlot.Top, AnchorSlot.Bottom, !h, h, false);
+        SwapExprs(an, frame, AnchorSlot.MarginTop, AnchorSlot.MarginBottom, !h, h, false);
         v.AlignSelf = MirrorAlign(v.AlignSelf);
     }
 
-    private static void Transpose(ref ComputedValues v, AnchorStyle an)
+    private static void Transpose(ref ComputedValues v, AnchorStyle an, FlowFrame frame)
     {
+        // The keywords inside the expressions are rewritten for the page's own axes only; in a vertical frame the swap of the frame's axes
+        // is not the page's transposition, and the keywords are left as written.
+        bool t = frame == FlowFrame.HorizontalTb;
         (v.Top, v.Left) = (v.Left, v.Top);
         (v.Bottom, v.Right) = (v.Right, v.Bottom);
         (v.MarginTop, v.MarginLeft) = (v.MarginLeft, v.MarginTop);
@@ -648,13 +668,13 @@ public sealed partial class BlockLayoutEngine
         (v.Width, v.Height) = (v.Height, v.Width);
         (v.MinWidth, v.MinHeight) = (v.MinHeight, v.MinWidth);
         (v.MaxWidth, v.MaxHeight) = (v.MaxHeight, v.MaxWidth);
-        SwapExprs(an, AnchorSlot.Top, AnchorSlot.Left, false, false, true);
-        SwapExprs(an, AnchorSlot.Bottom, AnchorSlot.Right, false, false, true);
-        SwapExprs(an, AnchorSlot.MarginTop, AnchorSlot.MarginLeft, false, false, true);
-        SwapExprs(an, AnchorSlot.MarginBottom, AnchorSlot.MarginRight, false, false, true);
-        SwapExprs(an, AnchorSlot.Width, AnchorSlot.Height, false, false, true);
-        SwapExprs(an, AnchorSlot.MinWidth, AnchorSlot.MinHeight, false, false, true);
-        SwapExprs(an, AnchorSlot.MaxWidth, AnchorSlot.MaxHeight, false, false, true);
+        SwapExprs(an, frame, AnchorSlot.Top, AnchorSlot.Left, false, false, t);
+        SwapExprs(an, frame, AnchorSlot.Bottom, AnchorSlot.Right, false, false, t);
+        SwapExprs(an, frame, AnchorSlot.MarginTop, AnchorSlot.MarginLeft, false, false, t);
+        SwapExprs(an, frame, AnchorSlot.MarginBottom, AnchorSlot.MarginRight, false, false, t);
+        SwapExprs(an, frame, AnchorSlot.Width, AnchorSlot.Height, false, false, t);
+        SwapExprs(an, frame, AnchorSlot.MinWidth, AnchorSlot.MinHeight, false, false, t);
+        SwapExprs(an, frame, AnchorSlot.MaxWidth, AnchorSlot.MaxHeight, false, false, t);
         (v.JustifySelf, v.AlignSelf) = (v.AlignSelf, v.JustifySelf);
         (v.JustifySelfOverflow, v.AlignSelfOverflow) = (v.AlignSelfOverflow, v.JustifySelfOverflow);
         (an.JustifyAnchorCenter, an.AlignAnchorCenter) = (an.AlignAnchorCenter, an.JustifyAnchorCenter);

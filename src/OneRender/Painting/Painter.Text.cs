@@ -11,6 +11,7 @@ public sealed partial class Painter
     private const int MaxDecorators = 16;
     private static readonly string[] RomanSymbols = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"];
     private readonly int[] _decorators = new int[MaxDecorators];
+    private readonly int[] _decoratorBoxes = new int[MaxDecorators]; // the box whose style declares decorator d; its fragment is not always an ancestor of the text
     private byte[] _wavVerbs = new byte[64];
     private float[] _wavCoords = new float[256];
 
@@ -348,7 +349,31 @@ public sealed partial class Painter
             Box b = _boxes.Make(_tree.BoxOf(p));
             if (b.Values.TextDecorationLine != TextDecorationLines.None)
             {
+                _decoratorBoxes[n] = b.Index;
                 _decorators[n++] = p;
+            }
+
+            // A block inside an inline box splits the inline around it; the inline's fragments are not ancestors of the block's, but its
+            // decoration still reaches the block's text (Text Decoration 3 section 2: every in-flow child of the decorating box).
+            if (b.Kind == BoxKind.Container && !b.IsAtomicInline && b.Values.Floating == FloatKind.None && b.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))
+            {
+                // Walk the styled parents: the inline elements the block sits in, whose pieces are in sibling anonymous blocks.
+                StyledNode boxParent = b.Parent.IsNull ? default : b.Parent.Node;
+                StyledNode sn = b.Node.IsNull ? default : b.Node.Parent;
+                for (int up = 0; !sn.IsNull && (boxParent.IsNull || sn.Index != boxParent.Index) && up < 256 && n < MaxDecorators; up++, sn = sn.Parent)
+                {
+                    Box a = _boxes.PrincipalBox(sn);
+                    if (a.IsNull || a.Kind != BoxKind.Inline)
+                    {
+                        break;
+                    }
+
+                    if (a.Values.TextDecorationLine != TextDecorationLines.None)
+                    {
+                        _decoratorBoxes[n] = a.Index;
+                        _decorators[n++] = p;
+                    }
+                }
             }
 
             // Text Decoration 3 §2: a decoration propagates to every in-flow descendant box, block-level ones included, but not into
@@ -375,7 +400,7 @@ public sealed partial class Painter
 
         for (int d = 0; d < decorators; d++)
         {
-            Box b = _boxes.Make(_tree.BoxOf(_decorators[d]));
+            Box b = _boxes.Make(_decoratorBoxes[d]);
             ref readonly ComputedValues dv = ref b.Values;
 
             // Text Decoration 3 §2.2: the decorations of one decorating box share one thickness and position on a line, those of its own
@@ -426,7 +451,7 @@ public sealed partial class Painter
                 TextUnderlinePositionKind sideWanted = dv.TextUnderlinePosition & (TextUnderlinePositionKind.Left | TextUnderlinePositionKind.Right);
                 if (sideWanted == TextUnderlinePositionKind.Auto)
                 {
-                    string lang = _boxes.Styled.LanguageOf(_boxes.Make(_tree.BoxOf(_decorators[d])).Node.Index);
+                    string lang = _boxes.Styled.LanguageOf(_boxes.Make(_decoratorBoxes[d]).Node.Index);
                     bool rightHanded = lang.StartsWith("ja", StringComparison.OrdinalIgnoreCase) || lang.StartsWith("ko", StringComparison.OrdinalIgnoreCase) || lang.StartsWith("mn", StringComparison.OrdinalIgnoreCase);
                     sideWanted = rightHanded ? TextUnderlinePositionKind.Right : TextUnderlinePositionKind.Left;
                 }
@@ -437,6 +462,8 @@ public sealed partial class Painter
             if (under && (lines & TextDecorationLines.Underline) != 0)
             {
                 double top;
+                // Left and right place the underline only in upright or mixed vertical text (CSS Text Decoration 4 section 2.8).
+                ref readonly ComputedValues v0 = ref _boxes.Make(_tree.BoxOf(f)).Values;
                 Length off = dv.TextUnderlineOffset;
                 double offPx = off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Kind == LengthKind.Percent ? off.Value / 100 * fs : 0;
                 if (flipSides)
@@ -457,7 +484,14 @@ public sealed partial class Painter
                     top = baseline - (ulPos * scale) - (thick / 2);
                 }
 
-                DrawDecorationLine(f, d * 3, lx, top, lw, thick, dv.TextDecorationStyle, color);
+                if (dv.Ext.SkipInk != 1 && _vertWidth < 0 && !_decoOverride && dv.TextDecorationStyle == TextDecorationStyleKind.Solid)
+                {
+                    DrawSkippingInk(f, d * 3, in run, lx, top, lw, thick, baseline, scale, color, dv.Ext.SkipInk == 2);
+                }
+                else
+                {
+                    DrawDecorationLine(f, d * 3, lx, top, lw, thick, dv.TextDecorationStyle, color);
+                }
             }
 
             if (under && (lines & TextDecorationLines.Overline) != 0)
@@ -624,6 +658,108 @@ public sealed partial class Painter
         ulThick = m.UnderlineThickness > 0 ? m.UnderlineThickness : upem / 14;
         stPos = m.StrikeoutPosition > 0 ? m.StrikeoutPosition - (m.StrikeoutSize / 2.0) : upem * 0.3;
         stThick = m.StrikeoutSize > 0 ? m.StrikeoutSize : ulThick;
+    }
+
+    private double[] _inkGaps = new double[32];
+
+    // Text Decoration 4 section 3.2 (text-decoration-skip-ink: auto): an underline stops where it would cross a glyph's ink, with a margin of
+    // one line thickness (capped) on each side. The glyph outlines come from the face (intercepts of the line's band); the line is drawn in the
+    // pieces between the gaps.
+    private void DrawSkippingInk(int f, int index, in GlyphRun run, double x, double top, double w, double thick, double baseline, double scale, PaintColor color, bool all)
+    {
+        ReadOnlySpan<double> xs = _tree.GlyphX(in run);
+        ReadOnlySpan<int> ids = _tree.GlyphIds(in run);
+        double ox = _absX[f];
+        float bandBottom = (float)((baseline - (top + thick)) / scale);
+        float bandTop = (float)((baseline - top) / scale);
+        // The gap extends only a small distance from the ink (Text Decoration 4 section 3.2): one line thickness, but never more than
+        // a twelfth of the font size, so a very thick line does not erase itself.
+        double margin = Math.Min(thick, run.FontSize / 12);
+        int n = 0;
+        Span<float> iv = stackalloc float[32];
+        for (int g = 0; g < ids.Length; g++)
+        {
+            int need = run.Face.GetGlyphIntercepts(ids[g], bandBottom, bandTop, iv);
+            if (need == 0 || need > iv.Length)
+            {
+                continue;
+            }
+
+            for (int k = 0; k + 1 < need; k += 2)
+            {
+                if (n + 2 > _inkGaps.Length)
+                {
+                    Array.Resize(ref _inkGaps, _inkGaps.Length * 2);
+                }
+
+                _inkGaps[n++] = ox + xs[g] + (iv[k] * scale) - margin;
+                _inkGaps[n++] = ox + xs[g] + (iv[k + 1] * scale) + margin;
+            }
+        }
+
+        if (n == 0)
+        {
+            DrawDecorationLine(f, index, x, top, w, thick, TextDecorationStyleKind.Solid, color);
+            return;
+        }
+
+        // Sort the gaps by start (insertion sort: the count is small), then draw what lies between them.
+        for (int i = 2; i < n; i += 2)
+        {
+            double a = _inkGaps[i], b = _inkGaps[i + 1];
+            int j = i - 2;
+            while (j >= 0 && _inkGaps[j] > a)
+            {
+                _inkGaps[j + 2] = _inkGaps[j];
+                _inkGaps[j + 3] = _inkGaps[j + 1];
+                j -= 2;
+            }
+
+            _inkGaps[j + 2] = a;
+            _inkGaps[j + 3] = b;
+        }
+
+        // auto only "may" interrupt the line (Text Decoration 4 section 3.2): when the ink would leave nothing of a line as thick as a
+        // quarter of the font size (a bar, not an underline), it is drawn whole.
+        double reach = x;
+        bool any = false;
+        for (int i = 0; i < n && reach < x + w; i += 2)
+        {
+            any |= _inkGaps[i] > reach + 0.01;
+            reach = Math.Max(reach, _inkGaps[i + 1]);
+        }
+
+        if (!all && thick >= run.FontSize / 4 && !any && reach >= x + w - 0.01)
+        {
+            DrawDecorationLine(f, index, x, top, w, thick, TextDecorationStyleKind.Solid, color);
+            return;
+        }
+
+        double pos = x, end = x + w;
+        int piece = 0;
+        for (int i = 0; i < n && pos < end; i += 2)
+        {
+            if (_inkGaps[i] > pos)
+            {
+                FillInkPiece(f, index, piece++, pos, Math.Min(_inkGaps[i], end) - pos, top, thick, color);
+            }
+
+            pos = Math.Max(pos, _inkGaps[i + 1]);
+        }
+
+        if (pos < end)
+        {
+            FillInkPiece(f, index, piece, pos, end - pos, top, thick, color);
+        }
+    }
+
+    private void FillInkPiece(int f, int index, int piece, double x, double w, double top, double thick, PaintColor color)
+    {
+        RectF r = SnapRect(x, top, w, thick);
+        if (!r.IsEmpty)
+        {
+            _list.FillRect(Id2(f, 8, (index * 4) + (piece * 64)), r, color);
+        }
     }
 
     private void DrawDecorationLine(int f, int index, double x, double top, double w, double thick, TextDecorationStyleKind style, PaintColor color)
@@ -1040,6 +1176,11 @@ public sealed partial class Painter
         }
         else if (string.IsNullOrEmpty(src) || cr.IsEmpty || !TryImage(src, out info, v.ImageOrientationNone && box.Node.Replaced == ReplacedKind.Image))
         {
+            if (v.BrokenImage is 1 or 2 && !cr.IsEmpty)
+            {
+                PaintBrokenImage(f, in v, cr);
+            }
+
             return;
         }
 

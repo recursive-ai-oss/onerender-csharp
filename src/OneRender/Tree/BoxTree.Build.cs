@@ -29,6 +29,8 @@ public sealed partial class BoxTree
         _freeBoxCount = 0;
         _twin.Clear();
         _twinOrigin.Clear();
+        _spanOverride.Clear();
+        _rubyBoxes = 0;
         _firstLineBackground.Clear();
         if (_nodeBox.Length < st.Count)
         {
@@ -171,6 +173,16 @@ public sealed partial class BoxTree
         if (d.IsNone)
         {
             return;
+        }
+
+        if (d.Outside == OuterDisplay.Block && parentBox >= 0 && !v.IsOutOfFlow && kind == StyledNodeKind.Element)
+        {
+            // CSS Ruby 1 section 2.2: boxes directly inside a ruby container or one of its parts are inlinified (CSS Display 3 section 2.7).
+            DisplayType pd = st.Styles[new StyleId(_style[parentBox])].Display;
+            if (pd.IsRubyInternal || pd is { Outside: OuterDisplay.Inline, Inside: InnerDisplay.Ruby })
+            {
+                d = new DisplayType(OuterDisplay.Inline, d.Inside == InnerDisplay.Flow ? InnerDisplay.FlowRoot : d.Inside, d.IsListItem);
+            }
         }
 
         if (d.IsContents && s == 0)
@@ -327,6 +339,11 @@ public sealed partial class BoxTree
         }
 
         _nodeBox[s] = b;
+        if (d.IsRubyInternal && placeParent >= 0 && !InRubyContext(placeParent))
+        {
+            _flags[placeParent] |= (ushort)BoxTraits.RubyOrphans;
+        }
+
         MakeFirstLineTwin(b, st.FirstLineOf(s), s);
         if (bk == BoxKind.Container && !st.FirstLineBackgroundOf(s).IsNone)
         {
@@ -428,7 +445,7 @@ public sealed partial class BoxTree
                 return;
             default:
                 level = BoxLevel.Inline;
-                if (d.Inside is InnerDisplay.Flow or InnerDisplay.Ruby)
+                if (d.Inside is InnerDisplay.Flow or InnerDisplay.Ruby || d.IsRubyInternal)
                 {
                     kind = BoxKind.Inline;
                     ctx = FormattingContext.None;
@@ -567,6 +584,11 @@ public sealed partial class BoxTree
         BFrame f = _frames[_top];
         if (f.Box >= 0)
         {
+            if (((BoxTraits)_flags[f.Box] & BoxTraits.RubyOrphans) != 0)
+            {
+                WrapOrphanRuby(f.Box);
+            }
+
             if ((BoxKind)_kind[f.Box] == BoxKind.Container)
             {
                 FinishContainer(f.Box);
@@ -574,6 +596,11 @@ public sealed partial class BoxTree
             else
             {
                 _childLayout[f.Box] = (byte)(_first[f.Box] >= 0 ? ChildLayout.Inline : ChildLayout.Empty);
+                if ((BoxKind)_kind[f.Box] == BoxKind.Inline && (BoxTraits)_flags[f.Box] is var tr && (tr & BoxTraits.Continuation) == 0
+                    && Styled.Styles[new StyleId(_style[f.Box])].Display is { Outside: OuterDisplay.Inline, Inside: InnerDisplay.Ruby })
+                {
+                    FixupRuby(f.Box);
+                }
             }
         }
 

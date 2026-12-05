@@ -126,9 +126,9 @@ public class TableModelTests
     [Fact]
     public void AnInlineTableSitsOnTheBaselineOfItsFirstRow()
     {
-        // CSS2 §17.4 and §10.8.1: the table's baseline is its first row's, so the text beside a tall table lines up with the top row.
+        // CSS2 §17.4 and §10.8.1: a row with a cell on the baseline gives the table that baseline, so the text beside a tall table lines up with the top row.
         TableLayoutTests.Lay l = TableLayoutTests.Run(
-            "<div style='font:16px/20px Arial'><span id=s>x</span><table style='display:inline-table;border-spacing:0'><tr><td style='padding:0'>a<br>b<br>c</td></tr></table></div>", "");
+            "<div style='font:16px/20px Arial'><span id=s>x</span><table style='display:inline-table;border-spacing:0'><tr><td style='padding:0;vertical-align:baseline'>a<br>b<br>c</td></tr></table></div>", "");
         Assert.True(l["s"].Y < 10, "the text sits beside the first row, not the last: y=" + l["s"].Y);
     }
 

@@ -226,7 +226,8 @@ public class BoxTreeTests
         Assert.Equal(64, a.NaturalWidth);
         Assert.Equal(48, a.NaturalHeight);
         StyledNode b = p.Styled.FindBySource(p.Document.GetElementById("b").Index);
-        Assert.True(double.IsNaN(b.NaturalWidth));
+        // A broken image with no alt attribute is as large as its icon (HTML rendering 15.4.1).
+        Assert.Equal((16, 16), (b.NaturalWidth, b.NaturalHeight));
         StyledNode c = p.Styled.FindBySource(p.Document.GetElementById("c").Index);
         Assert.Equal((40, 20), (c.NaturalWidth, c.NaturalHeight));
         StyledNode d = p.Styled.FindBySource(p.Document.GetElementById("d").Index);

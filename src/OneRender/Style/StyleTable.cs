@@ -94,6 +94,9 @@ public sealed class StyleTable
     /// <summary>True once any row has a <c>writing-mode</c> other than <c>horizontal-tb</c>; layout skips the frame views while it is false.</summary>
     internal bool HasVertical { get; private set; }
 
+    /// <summary>True once a style with a <c>container-type</c> other than normal has been added: only then does a page look for query containers to measure.</summary>
+    internal bool HasContainers { get; private set; }
+
     /// <summary>True for a row that belongs to one node and changes in place (see <see cref="TryAllocatePrivate"/>).</summary>
     internal bool IsPrivateRow(StyleId id) => id.Index > 0 && id.Index < _count && _private[id.Index];
 
@@ -207,10 +210,6 @@ public sealed class StyleTable
 
     /// <summary>The root font facts that <c>rem</c>, <c>rex</c>, <c>rcap</c>, <c>rch</c> and <c>ric</c> resolve against; it changes with the root's font size, family, weight or style.</summary>
     internal ComputeEnvironment RootEnvironment => _rootEnv;
-
-    // The content-box size of the nearest query containers while a styled tree is built (NaN: none for that axis). It is part of every style
-    // key, so two elements that read cq units in different containers do not share a computed style.
-    internal void SetContainerContext(double width, double height) => _rootEnv = _rootEnv with { ContainerWidth = width, ContainerHeight = height };
 
     internal void NoteRoot(StyleId root)
     {
@@ -544,6 +543,7 @@ public sealed class StyleTable
 
         _rows[row] = values;
         HasVertical |= values.WritingMode != WritingModeKind.HorizontalTb;
+        HasContainers |= values.Ext.ContainerType != 0;
         _sameHash[row] = 0;
         _private[row] = true;
         id = new StyleId(row);
@@ -691,6 +691,7 @@ public sealed class StyleTable
         }
 
         _rows[slot] = values;
+        HasContainers |= values.Ext.ContainerType != 0;
         if (values.WritingMode != WritingModeKind.HorizontalTb)
         {
             HasVertical = true;

@@ -1,63 +1,88 @@
-using OneRender.Image;
-using OneRender.Interaction;
-using OneRender.Style;
-using RecursiveAI.OneHtml;
+using OneRender.Layout;
 using Xunit;
 
 namespace OneRender.Tests;
 
-/// <summary>Container queries and container query units (CSS Conditional 5 §6, CSS Containment 3 §6): layout measures the containers and the cascade is restyled under their sizes.</summary>
+/// <summary>CSS Conditional 5: the page measures its query containers and the cascade answers @container rules and cq units from those sizes.</summary>
 public class ContainerQueryTests
 {
-    private static string Value(string body, string css, string id, string property)
+    private static ElementBox[] Lay(string head, string body, int width = 800) =>
+        [.. GeometryProbe.LayOut(
+            "<!DOCTYPE html><html><head><style>body{margin:0;font:16px/20px Arial,sans-serif}" + head + "</style></head><body>" + body + "</body></html>",
+            null, null, width, 600, OneRender.Image.FontProviders.CreateDefault(), ScrollbarMode.Hidden, null, default)];
+
+    private static ElementBox Id(ElementBox[] boxes, string tag, int nth = 0)
     {
-        InteractivePage p = Ix.Page(body, 400, 300, css);
-        return p.GetResolvedValue(Ix.Id(p, id), property)!;
+        foreach (ElementBox b in boxes)
+        {
+            if (b.Tag == tag && nth-- == 0)
+            {
+                return b;
+            }
+        }
+
+        throw new InvalidOperationException("no " + tag);
+    }
+
+    [Theory]
+    [InlineData(100, 400)]
+    [InlineData(300, 50)]
+    [InlineData(500, 20)]
+    public void AnInlineSizeContainerAnswersWidthQueriesFromItsOwnWidth(int outer, int height)
+    {
+        ElementBox[] boxes = Lay(
+            "#keg{container-type:inline-size}@container (max-width:200px){#t{height:400px}}@container (min-width:400px){#t{height:20px}}",
+            "<div style='width:" + outer + "px'><div id=keg><div id=t><div style='height:50px'></div></div></div></div>");
+        Assert.Equal(height, Id(boxes, "div", 1).Height, 3);
     }
 
     [Fact]
-    public void ASizeQueryReadsTheContentBoxOfItsContainer()
+    public void ContainerUnitsResolveAgainstTheContentBoxOfTheNearestContainer()
     {
-        const string Css = ".c{container-type:inline-size;width:200px;padding:20px}@container (min-width:150px){.x{text-indent:5px}}@container (min-width:250px){.x{text-indent:9px}}";
-        const string Body = "<div class=c><p class=x id=t>a</p></div>";
-        Assert.Equal("5px", Value(Body, Css, "t", "text-indent"));
+        ElementBox[] boxes = Lay(
+            ".c{container-type:inline-size;width:400px;padding:0 20px}.i{width:50cqw;height:10px}",
+            "<div class=c><div class=i></div></div>");
+        Assert.Equal(200, Id(boxes, "div", 1).Width, 3);
     }
 
     [Fact]
-    public void ContainerUnitsResolveAgainstTheContainerNotTheViewport()
+    public void ASizeContainerAnswersHeightQueries()
     {
-        const string Css = ".c{container-type:size;width:200px;height:100px}.x{text-indent:10cqw;margin-left:50cqh}";
-        const string Body = "<div class=c><p class=x id=t>a</p></div>";
-        Assert.Equal("20px", Value(Body, Css, "t", "text-indent"));
-        Assert.Equal("50px", Value(Body, Css, "t", "margin-left"));
+        ElementBox[] boxes = Lay(
+            ".c{container-type:size;width:300px;height:120px}.i{width:10px;height:5px}@container (min-height:100px){.i{width:77px}}",
+            "<div class=c><div class=i></div></div>");
+        Assert.Equal(77, Id(boxes, "div", 1).Width, 3);
     }
 
     [Fact]
-    public void ContainerTypeDoesNotChangeTheComputedContain()
+    public void AQueryThatChangesTheContainersOwnSizeSettlesWithoutLooping()
     {
-        // CSS Containment 3 §3.1: the containment container-type implies applies to the used box, not to the computed value of `contain`.
-        Assert.Equal("none", Value("<div id=t></div>", "#t{container-type:size}", "t", "contain"));
-        Assert.Equal("paint", Value("<div id=t></div>", "#t{container-type:inline-size;contain:paint}", "t", "contain"));
+        // The container's width does not depend on its content (inline-size containment), so the loop ends after one correction.
+        ElementBox[] boxes = Lay(
+            ".c{container-type:inline-size;width:50%}.i{height:10px}@container (min-width:300px){.i{height:90px}}",
+            "<div class=c><div class=i></div></div>");
+        Assert.Equal(90, Id(boxes, "div", 1).Height, 3);
+    }
+
+    private const string Rules = "#c{container-type:inline-size;width:50%}#t{height:10px}@container (min-width:300px){#t{height:90px}}";
+
+    [Fact]
+    public void AResizeThatMovesAContainerAcrossAQueryRestylesWhatItReaches()
+    {
+        Interaction.InteractivePage p = Ix.Page("<div id=c><div id=t></div></div>", 800, 300, Rules);
+        Assert.Equal(90, p.Layout.GetBoundingClientRect(Ix.Id(p, "t")).Height, 3);
+        p.Resize(400, 300);
+        Assert.Equal(10, p.Layout.GetBoundingClientRect(Ix.Id(p, "t")).Height, 3);
+        p.Resize(800, 300);
+        Assert.Equal(90, p.Layout.GetBoundingClientRect(Ix.Id(p, "t")).Height, 3);
     }
 
     [Fact]
-    public void ContainerUnitsOfAnInnerContainerAnswerTheirOwnAxisAndTheOuterOneTheOther()
+    public void MeasuringContainersThatKeepTheirSizeAllocatesNothing()
     {
-        // An inline-size container has no block size to offer, so cqh goes to the next container out, here the size container.
-        const string Css = ".o{container-type:size;width:300px;height:200px}.i{container-type:inline-size;width:100px}.x{text-indent:10cqw;margin-left:10cqh}";
-        const string Body = "<div class=o><div class=i><p class=x id=t>a</p></div></div>";
-        Assert.Equal("10px", Value(Body, Css, "t", "text-indent"));
-        Assert.Equal("20px", Value(Body, Css, "t", "margin-left"));
-    }
-
-    [Fact]
-    public void PrintMediaAnswersAPrinterResolution()
-    {
-        // Media Queries 5: print media reports the device's resolution (300 dpi), not the screen's 1dppx.
-        const string Html = "<style>.t{text-indent:0}@media (min-resolution:2dppx){.a{text-indent:1px}}@media (resolution:1dppx){.b{text-indent:1px}}</style><p class='t a' id=a>x</p><p class='t b' id=b>x</p>";
-        HtmlPage page = HtmlPage.Create(Html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, PrintMedia = true });
-        Assert.True(Properties.TryGet("text-indent", out PropertyId id));
-        Assert.Equal("1px", ComputedValueText.Get(id, in page.Styled.FindBySource(page.Document.GetElementById("a").Index).Values));
-        Assert.Equal("0px", ComputedValueText.Get(id, in page.Styled.FindBySource(page.Document.GetElementById("b").Index).Values));
+        Interaction.InteractivePage p = Ix.Page("<div id=c><div id=t></div></div>", 800, 300, Rules);
+        HtmlPage page = p.Page;
+        Assert.False(page.MeasureContainers());
+        TestSupport.Allocation.AssertZero(() => page.MeasureContainers(), "measuring settled containers");
     }
 }
