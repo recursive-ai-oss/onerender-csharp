@@ -1539,7 +1539,7 @@ public sealed partial class Painter
         }
 
         ColorValue curValue = new(cur.R, cur.G, cur.B, cur.A);
-        int steps = space == 0 || m < 2 ? 0 : Math.Clamp((DisplayListLimits.MaxStopsPerGradient / m) - 2, 0, 24);
+        int steps = space == 0 || m < 2 ? 0 : Math.Clamp((DisplayListLimits.MaxStopsPerGradient / m) - 2, 0, 256);
         int outN = 0;
         for (int i = 0; i < m; i++)
         {
@@ -1568,11 +1568,16 @@ public sealed partial class Painter
                 else
                 {
                     double exponent = hinted ? Math.Log(0.5) / Math.Log(t) : 1;
-                    int n2 = space != 0 ? steps : 12;
-
-                    for (int k = 1; k <= n2; k++)
+                    // In another color space the gap gets a stop at the centre of every pixel it covers along the line (a conic gradient, with
+                    // no length here, gets evenly spaced ones), so each pixel of an axis-aligned gradient reads the exact interpolated color
+                    // however the gap is split; sampling anywhere else leaves kinks of the hue curves (hsl yellow, cyan) off by a few levels.
+                    double pa = a * lineLen, pb = b * lineLen;
+                    bool atCentres = space != 0 && !conic && lineLen > 0 && pb - pa < steps;
+                    int first = atCentres ? (int)Math.Ceiling(pa - 0.5 + 1e-9) : 1;
+                    int last = atCentres ? (int)Math.Floor(pb - 0.5 - 1e-9) : space == 0 ? 12 : Math.Min(steps, 96);
+                    for (int k = first; k <= last; k++)
                     {
-                        double u = (double)k / (n2 + 1);
+                        double u = atCentres ? ((k + 0.5) - pa) / (pb - pa) : (double)k / (last + 1);
                         float w = (float)Math.Pow(u, exponent);
                         PaintColor mixed = space == 0
                             ? Mix(c, c2, w)

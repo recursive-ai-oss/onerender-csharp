@@ -40,8 +40,12 @@ internal static class GradientInterpolation
 
         CssColor mixed = CssColor.Create(target, o[0], o[1], o[2], alpha);
         (double r, double g, double bl, double al) = mixed.ConvertTo(ColorSpace.Srgb).ToSrgb();
-        return new PaintColor((float)Math.Clamp(r, 0, 1), (float)Math.Clamp(g, 0, 1), (float)Math.Clamp(bl, 0, 1), (float)Math.Clamp(al, 0, 1));
+        // Channels are held on a grid of sixteenths of an 8-bit step, so the last bits of floating-point noise cannot decide which way a
+        // value that is exactly halfway between two 8-bit levels rounds: the same color mixed from different stops comes out identical.
+        return new PaintColor(Q(r), Q(g), Q(bl), Q(al));
     }
+
+    private static float Q(double v) => (float)(Math.Round(Math.Clamp(v, 0, 1) * 4080) / 4080);
 
     private static CssColor In(ColorValue c, ColorSpace target)
     {
