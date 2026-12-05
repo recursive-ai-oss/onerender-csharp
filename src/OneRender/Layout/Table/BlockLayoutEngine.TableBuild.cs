@@ -393,8 +393,8 @@ public sealed partial class BlockLayoutEngine
 
         for (int r = 0; r < R; r++)
         {
-            OfferEdge(ref L.Vertical[r * V], in tv, 3, 1, table.Index);
-            OfferEdge(ref L.Vertical[(r * V) + C], in tv, 1, 1, table.Index);
+            OfferEdge(ref L.Vertical[(r * V) + LineLeft(L, 0, C)], in tv, 3, 1, table.Index);
+            OfferEdge(ref L.Vertical[(r * V) + LineRight(L, 0, C)], in tv, 1, 1, table.Index);
         }
 
         for (int c = 0; c < C; c++)
@@ -405,8 +405,8 @@ public sealed partial class BlockLayoutEngine
                 ref readonly ComputedValues gv = ref _boxes.Make(col.GroupBox).Values;
                 for (int r = 0; r < R; r++)
                 {
-                    OfferEdge(ref L.Vertical[(r * V) + c], in gv, 3, 2, col.GroupBox);
-                    OfferEdge(ref L.Vertical[(r * V) + c + 1], in gv, 1, 2, col.GroupBox);
+                    OfferEdge(ref L.Vertical[(r * V) + LineLeft(L, c, 1)], in gv, 3, 2, col.GroupBox);
+                    OfferEdge(ref L.Vertical[(r * V) + LineRight(L, c, 1)], in gv, 1, 2, col.GroupBox);
                 }
             }
 
@@ -415,8 +415,8 @@ public sealed partial class BlockLayoutEngine
                 ref readonly ComputedValues cv = ref _boxes.Make(col.Box).Values;
                 for (int r = 0; r < R; r++)
                 {
-                    OfferEdge(ref L.Vertical[(r * V) + c], in cv, 3, 3, col.Box);
-                    OfferEdge(ref L.Vertical[(r * V) + c + 1], in cv, 1, 3, col.Box);
+                    OfferEdge(ref L.Vertical[(r * V) + LineLeft(L, c, 1)], in cv, 3, 3, col.Box);
+                    OfferEdge(ref L.Vertical[(r * V) + LineRight(L, c, 1)], in cv, 1, 3, col.Box);
                 }
             }
         }
@@ -438,8 +438,8 @@ public sealed partial class BlockLayoutEngine
 
             for (int r = grp.FirstRow; r < grp.FirstRow + grp.RowCount; r++)
             {
-                OfferEdge(ref L.Vertical[r * V], in gv, 3, 4, grp.Box);
-                OfferEdge(ref L.Vertical[(r * V) + C], in gv, 1, 4, grp.Box);
+                OfferEdge(ref L.Vertical[(r * V) + LineLeft(L, 0, C)], in gv, 3, 4, grp.Box);
+                OfferEdge(ref L.Vertical[(r * V) + LineRight(L, 0, C)], in gv, 1, 4, grp.Box);
             }
         }
 
@@ -452,8 +452,8 @@ public sealed partial class BlockLayoutEngine
                 OfferEdge(ref L.Horizontal[((r + 1) * C) + c], in rv, 2, 5, L.Rows[r].Box);
             }
 
-            OfferEdge(ref L.Vertical[r * V], in rv, 3, 5, L.Rows[r].Box);
-            OfferEdge(ref L.Vertical[(r * V) + C], in rv, 1, 5, L.Rows[r].Box);
+            OfferEdge(ref L.Vertical[(r * V) + LineLeft(L, 0, C)], in rv, 3, 5, L.Rows[r].Box);
+            OfferEdge(ref L.Vertical[(r * V) + LineRight(L, 0, C)], in rv, 1, 5, L.Rows[r].Box);
         }
 
         for (int i = 0; i < L.CellCount; i++)
@@ -468,8 +468,8 @@ public sealed partial class BlockLayoutEngine
 
             for (int r = cell.Row; r < cell.Row + cell.RowSpan; r++)
             {
-                OfferEdge(ref L.Vertical[(r * V) + cell.Col], in cv, 3, 6, cell.Box);
-                OfferEdge(ref L.Vertical[(r * V) + cell.Col + cell.ColSpan], in cv, 1, 6, cell.Box);
+                OfferEdge(ref L.Vertical[(r * V) + LineLeft(L, cell.Col, cell.ColSpan)], in cv, 3, 6, cell.Box);
+                OfferEdge(ref L.Vertical[(r * V) + LineRight(L, cell.Col, cell.ColSpan)], in cv, 1, 6, cell.Box);
             }
         }
 
@@ -479,8 +479,8 @@ public sealed partial class BlockLayoutEngine
             ref TableCell cell = ref L.Cells[i];
             cell.Et = StrongestH(L, cell.Row, cell.Col, cell.ColSpan);
             cell.Eb = StrongestH(L, cell.Row + cell.RowSpan, cell.Col, cell.ColSpan);
-            cell.El = StrongestV(L, cell.Row, cell.RowSpan, cell.Col);
-            cell.Er = StrongestV(L, cell.Row, cell.RowSpan, cell.Col + cell.ColSpan);
+            cell.El = StrongestV(L, cell.Row, cell.RowSpan, LineLeft(L, cell.Col, cell.ColSpan));
+            cell.Er = StrongestV(L, cell.Row, cell.RowSpan, LineRight(L, cell.Col, cell.ColSpan));
             cell.Bt = cell.Et.Width - HalfBefore(cell.Et.Width);
             cell.Bb = HalfBefore(cell.Eb.Width);
             cell.Bl = cell.El.Width - HalfBefore(cell.El.Width);
@@ -489,14 +489,19 @@ public sealed partial class BlockLayoutEngine
 
         L.Tt = StrongestH(L, 0, 0, C);
         L.Tb = StrongestH(L, R, 0, C);
-        L.Tl = StrongestV(L, 0, R, 0);
-        L.Tr = StrongestV(L, 0, R, C);
+        L.Tl = StrongestV(L, 0, R, LineLeft(L, 0, C));
+        L.Tr = StrongestV(L, 0, R, LineRight(L, 0, C));
         L.Bt = HalfBefore(L.Tt.Width);
         L.Bb = L.Tb.Width - HalfBefore(L.Tb.Width);
         L.Bl = HalfBefore(L.Tl.Width);
         L.Br = L.Tr.Width - HalfBefore(L.Tr.Width);
         L.Pt = L.Pr = L.Pb = L.Pl = 0;
     }
+
+    // In a right-to-left table column 0 is the rightmost, so a box's left edge lies on the grid line after its last column.
+    private static int LineLeft(TableLevel L, int col, int span) => L.Rtl ? col + span : col;
+
+    private static int LineRight(TableLevel L, int col, int span) => L.Rtl ? col : col + span;
 
     private static TableEdge StrongestH(TableLevel L, int line, int col, int span)
     {
