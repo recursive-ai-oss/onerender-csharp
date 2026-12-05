@@ -689,6 +689,20 @@ internal sealed partial class InlineWorker
             return;
         }
 
+        if (bv.Frame != FlowFrame.HorizontalTb && b.Kind == BoxKind.Container && b.Context == FormattingContext.Table && !bv.IsScrollContainer
+            && CentralBaseline(in _container.Values))
+        {
+            // An inline-table among central-baseline text sits on the middle of its first row (CSS Tables 3 §2.5, CSS Inline 3 §3.2): the table's
+            // baseline is its first row's, which in vertical text is the central one. A table of another block direction was turned into the
+            // page's axes, so its first row is measured from the right edge.
+            double centre = FirstRowCentre(f, bv.IsFlowRoot);
+            if (!double.IsNaN(centre))
+            {
+                e.Base = m.Top + (bv.IsFlowRoot ? bb.Height - centre : centre);
+                return;
+            }
+        }
+
         if (bv.Frame != FlowFrame.HorizontalTb && CentralBaseline(in _container.Values)
             && !(b.Kind == BoxKind.Container && !bv.IsFlowRoot && !bv.IsScrollContainer && !double.IsNaN(LastLineBaseline(f))))
         {
@@ -745,6 +759,39 @@ internal sealed partial class InlineWorker
                 e.Base = m.Top + bor.Top + pad.Top + bv.InnerBaseline;
             }
         }
+    }
+
+    // The middle of the first table row inside a table fragment, measured on the block axis from the table's border edge; NaN when it has none.
+    private static double FirstRowCentre(Fragment table, bool pageTerms)
+    {
+        double off = 0;
+        Fragment cur = table.FirstChild;
+        for (int guard = 0; !cur.IsNull && guard < 64; guard++)
+        {
+            Rect r = cur.BorderBox;
+            if (cur.Kind != FragmentKind.Box)
+            {
+                cur = cur.NextSibling;
+                continue;
+            }
+
+            FormattingContext c = cur.Box.Context;
+            if (c == FormattingContext.TableRow)
+            {
+                return pageTerms ? off + r.X + (r.Width / 2) : off + r.Y + (r.Height / 2);
+            }
+
+            if (c is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
+            {
+                off += pageTerms ? r.X : r.Y;
+                cur = cur.FirstChild;
+                continue;
+            }
+
+            cur = cur.NextSibling;
+        }
+
+        return double.NaN;
     }
 
     /// <summary>The y of the baseline of the last in-flow line box inside a fragment, from its border-box top; NaN when there is none.</summary>
