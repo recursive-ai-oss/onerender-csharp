@@ -205,11 +205,10 @@ public sealed partial class InteractivePage
     {
         areaX = areaY = -1;
         FragmentTree tree = _page.Fragments;
-        int stop = viewport ? -1 : fragment;
         int start = viewport ? 0 : fragment;
         for (int i = start; i >= 0; i = NextInSubtree(i, start))
         {
-            if (i == fragment || (FragmentKind)tree.KindOf(i) != FragmentKind.Box || NearestScrollContainer(i) != stop)
+            if (i == fragment || (FragmentKind)tree.KindOf(i) != FragmentKind.Box)
             {
                 continue;
             }
@@ -235,6 +234,16 @@ public sealed partial class InteractivePage
         ref readonly ComputedValues av = ref _page.Boxes.Make(_page.Fragments.BoxOf(area)).Values;
         ax = type is ScrollSnapAxis.X or ScrollSnapAxis.Inline or ScrollSnapAxis.Both or ScrollSnapAxis.Pair && av.ScrollSnapAlignInline != ScrollSnapAlignKind.None;
         ay = type is ScrollSnapAxis.Y or ScrollSnapAxis.Block or ScrollSnapAxis.Both or ScrollSnapAxis.Pair && av.ScrollSnapAlignBlock != ScrollSnapAlignKind.None;
+        int owner = viewport ? -1 : fragment;
+        ax = ax && NearestScrollContainer(area, true) == owner;
+        ay = ay && NearestScrollContainer(area, false) == owner;
+        cx = cy = 0;
+        if (!SnapAreaBounds(area, viewport ? -1 : fragment, out Rect a))
+        {
+            ax = ay = false;
+            return;
+        }
+
         double portX, portY, portW, portH;
         if (viewport)
         {
@@ -254,7 +263,6 @@ public sealed partial class InteractivePage
 
         double pl = PaddingOf(cv.ScrollPaddingLeft, portW), pr = PaddingOf(cv.ScrollPaddingRight, portW);
         double pt = PaddingOf(cv.ScrollPaddingTop, portH), pb = PaddingOf(cv.ScrollPaddingBottom, portH);
-        Rect a = _hits.AbsoluteBox(area);
         cx = range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, range.MinX, av.ScrollSnapAlignInline));
         cy = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, range.MinY, av.ScrollSnapAlignBlock));
     }
@@ -701,7 +709,7 @@ public sealed partial class InteractivePage
 
         double pl = PaddingOf(cv.ScrollPaddingLeft, portW), pr = PaddingOf(cv.ScrollPaddingRight, portW);
         double pt = PaddingOf(cv.ScrollPaddingTop, portH), pb = PaddingOf(cv.ScrollPaddingBottom, portH);
-        Rect a = _hits.AbsoluteBox(area);
+        SnapAreaBounds(area, viewport ? -1 : fragment, out Rect a);
         return SnapAreaVisible(in a, offX, offY, portX, portY, portW, portH, pl, pr, pt, pb, in range);
     }
 }
