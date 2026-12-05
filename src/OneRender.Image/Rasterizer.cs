@@ -700,9 +700,10 @@ internal sealed partial class Rasterizer : IDisposable
         public void SetZones(float baseline, float ascent, float descent)
         {
             _fit = false;
-            if (MathF.Abs(baseline - MathF.Round(baseline)) > 0.01f)
+            if (MathF.Abs(baseline - MathF.Round(baseline)) > 0.25f)
             {
-                // A baseline between pixel rows (a central baseline in vertical text, say) has no grid to fit the glyph to.
+                // A baseline half way between pixel rows (a central baseline in vertical text, say) has no grid to fit the glyph to; one
+                // that lies a little off a row (a line box at a fractional offset) is fitted like any other.
                 return;
             }
 
