@@ -343,6 +343,16 @@ public sealed partial class BlockLayoutEngine
             ReplacedContentSize(k, in iv, cw, fx.SpecH, ph, pv, availInner, out rw, out rh);
         }
 
+        if (replaced && !row && !fx.Wrap && double.IsNaN(crossS) && it.Align == AlignKind.Stretch && (mask & 12) == 0 && iv.AspectRatio > 0)
+        {
+            // Flexbox §9.8: a stretched item of a single-line container has a definite cross size, so its ratio gives the height from the width.
+            bool rbb = borderBox && !iv.AspectRatioAuto;
+            double stretchedW = Clamp(availInner, it.MinC, it.MaxC);
+            rw = stretchedW;
+            double hb = rbb ? (stretchedW + it.PBCross) / iv.AspectRatio - it.PBMain : stretchedW / iv.AspectRatio;
+            rh = Math.Max(0, hb);
+        }
+
         // Flexbox §9.2 step 3: the flex base size.
         double basis = double.NaN;
         bool contentBasis = iv.FlexBasisContent;
