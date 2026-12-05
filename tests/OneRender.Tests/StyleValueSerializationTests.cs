@@ -118,4 +118,12 @@ public class StyleValueSerializationTests
         Assert.Equal("\\31 x", Value("<div id=t style='grid-row-start:\\31 x'></div>", "grid-row-start"));
         Assert.Equal("A", Value("<div id=t style='grid-row-start:A'></div>", "grid-row-start"));
     }
+
+    [Fact]
+    public void ABackgroundShorthandGivesEveryLonghandOneValuePerLayerAndALonghandKeepsItsList()
+    {
+        // Backgrounds 3 §2.1: the shorthand fills every layer; a longhand's own list is not cut or stretched to the number of images.
+        Assert.Equal("repeat, repeat, repeat", Value("<div id=t style='background:url(a.png),url(b.png),url(c.png)'></div>", "background-repeat"));
+        Assert.Equal("no-repeat", Value("<div id=t style='background-image:url(a.png),url(b.png);background-repeat:no-repeat'></div>", "background-repeat"));
+    }
 }

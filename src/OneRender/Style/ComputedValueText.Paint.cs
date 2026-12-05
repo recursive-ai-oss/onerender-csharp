@@ -17,13 +17,13 @@ internal static partial class ComputedValueText
         switch (id)
         {
             case PropertyId.BackgroundImage: return JoinEach(v.Background.Images, ImageText);
-            case PropertyId.BackgroundRepeat: return JoinLayers(v.Background.Repeats, v.Background.Images.Length, RepeatText);
-            case PropertyId.BackgroundPositionX: return JoinLayers(v.Background.PositionsX, v.Background.Images.Length, AxisText);
-            case PropertyId.BackgroundPositionY: return JoinLayers(v.Background.PositionsY, v.Background.Images.Length, AxisText);
-            case PropertyId.BackgroundSize: return JoinLayers(v.Background.Sizes, v.Background.Images.Length, SizeText);
-            case PropertyId.BackgroundOrigin: return JoinLayers(v.Background.Origins, v.Background.Images.Length, b => BoxNames[(int)b]);
-            case PropertyId.BackgroundClip: return JoinLayers(v.Background.Clips, v.Background.Images.Length, b => BoxNames[(int)b]);
-            case PropertyId.BackgroundAttachment: return JoinLayers(v.Background.Attachments, v.Background.Images.Length, a => AttachmentNames[(int)a]);
+            case PropertyId.BackgroundRepeat: return JoinLayers(v.Background.Repeats, v.Background.Images.Length, RepeatText, id, in v);
+            case PropertyId.BackgroundPositionX: return JoinLayers(v.Background.PositionsX, v.Background.Images.Length, AxisText, id, in v);
+            case PropertyId.BackgroundPositionY: return JoinLayers(v.Background.PositionsY, v.Background.Images.Length, AxisText, id, in v);
+            case PropertyId.BackgroundSize: return JoinLayers(v.Background.Sizes, v.Background.Images.Length, SizeText, id, in v);
+            case PropertyId.BackgroundOrigin: return JoinLayers(v.Background.Origins, v.Background.Images.Length, b => BoxNames[(int)b], id, in v);
+            case PropertyId.BackgroundClip: return JoinLayers(v.Background.Clips, v.Background.Images.Length, b => BoxNames[(int)b], id, in v);
+            case PropertyId.BackgroundAttachment: return JoinLayers(v.Background.Attachments, v.Background.Images.Length, a => AttachmentNames[(int)a], id, in v);
             case PropertyId.BorderImageSource: return ImageText(v.BorderImage.Source);
             case PropertyId.BorderImageSlice: return Sides(v.BorderImage.Slice) + (v.BorderImage.Fill ? " fill" : string.Empty);
             case PropertyId.BorderImageWidth: return Sides(v.BorderImage.Width);
@@ -65,10 +65,16 @@ internal static partial class ComputedValueText
         return sb.ToString();
     }
 
-    // CSS Backgrounds 3 §2.1: the layer count comes from background-image; every other list repeats to that length or is cut to it.
-    private static string JoinLayers<T>(T[] items, int layers, Func<T, string> f)
+    // CSS Backgrounds 3 §2.1: a shorthand gives every longhand one value per layer, so the lists it leaves short repeat to the layer count;
+    // a longhand written on its own keeps the list it was given, whatever the number of images (the layer count of a property is not
+    // influenced by background-image in the computed value).
+    private static string JoinLayers<T>(T[] items, int layers, Func<T, string> f, PropertyId id, in ComputedValues v)
     {
-        if (items.Length == 0 || layers < 1)
+        string name = Properties.NameOf(id);
+        string imageName = name.StartsWith("mask", StringComparison.Ordinal) ? "mask-image" : "background-image";
+        bool own = v.Source?.GetSource(name) is { } declared && declared.Declaration.NameEqualsIgnoreCase(name);
+        bool cycle = !own && v.Source?.GetSource(imageName) is { } images && !images.Declaration.NameEqualsIgnoreCase(imageName);
+        if (items.Length == 0 || layers < 1 || !cycle)
         {
             return JoinEach(items, f);
         }

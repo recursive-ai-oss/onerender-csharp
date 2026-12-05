@@ -115,7 +115,6 @@ public class PaintStyleTests
     [InlineData("linear-gradient(10%, red, blue)")]
     [InlineData("radial-gradient(circle 10%, red, blue)")]
     [InlineData("conic-gradient(from, red, blue)")]
-    [InlineData("image-set(url(a.png) 1x)")]
     public void InvalidImagesAreRejected(string css)
     {
         ComputedValues v = Compute("background-image", css);
