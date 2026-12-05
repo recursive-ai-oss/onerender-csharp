@@ -137,15 +137,7 @@ internal sealed partial class Fragmenter
                 }
 
                 ClearRecord();
-                double sliceEnd = ce;
-                if (last && h < 1e29 && _oofEnd > ce)
-                {
-                    sliceEnd = _oofEnd;
-                    _inEnd = ce;
-                }
-
-                SliceResult sr = Slice(c0, c1, cs, sliceEnd, h, int.MaxValue, true);
-                _inEnd = double.PositiveInfinity;
+                SliceResult sr = Slice(c0, c1, cs, ce, h, int.MaxValue, true);
                 if (h >= 1e29 || (!last && h < sr.MaxExtent))
                 {
                     h = sr.MaxExtent;
