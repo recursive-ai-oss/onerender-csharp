@@ -120,6 +120,27 @@ public sealed partial class BlockLayoutEngine
 
     private bool IsAbsolutelyPositioned(int box) => _boxes.Make(box).Values.Position is PositionKind.Absolute or PositionKind.Fixed;
 
+    // Like IsDescendantOrSelf on the element tree rather than the box tree: a block inside an inline box is placed beside that inline's box
+    // by the block-in-inline split, but its element is still inside the inline's element.
+    private bool IsStyledDescendantOrSelf(int box, int ancestor)
+    {
+        StyledNode target = _boxes.NodeOf(ancestor);
+        if (target.IsNull)
+        {
+            return false;
+        }
+
+        for (StyledNode n = _boxes.NodeOf(box); !n.IsNull; n = n.Parent)
+        {
+            if (n == target)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private bool IsDescendantOrSelf(int box, int ancestor)
     {
         for (int b = box; b >= 0; b = _boxes.ParentOf(b))
@@ -265,6 +286,13 @@ public sealed partial class BlockLayoutEngine
                 return true;
             }
 
+            // An inline box is the containing block of the positioned box, but the blocks inside it that a block-in-inline split gave their own
+            // block container still belong to that inline: what is laid out in it before the positioned box counts as in the same block.
+            if (qcb >= 0 && _boxes.Make(qcb).Kind == BoxKind.Inline && IsStyledDescendantOrSelf(a, qcb))
+            {
+                return true;
+            }
+
             if (acb < 0)
             {
                 return false;
@@ -355,6 +383,44 @@ public sealed partial class BlockLayoutEngine
         return -1;
     }
 
+    // Anchor Positioning 1 §2.4.2, match-parent: the same default anchor element as the parent (the originating element of a pseudo-element),
+    // when the parent is one `position-anchor` applies to (an absolutely positioned box) and the element is acceptable for this box too.
+    private int MatchParentAnchor(int query)
+    {
+        int up = _boxes.ParentOf(query);
+        int element = up >= 0 ? DefaultAnchorElementOf(up, 0) : -1;
+        return element >= 0 && AcceptableAnchor(element, query, null) ? element : -1;
+    }
+
+    private int DefaultAnchorElementOf(int box, int hops)
+    {
+        if (hops > 64 || !IsAbsolutelyPositioned(box))
+        {
+            return -1; // position-anchor applies only to absolutely positioned boxes
+        }
+
+        AnchorStyle? an = _boxes.Make(box).Values.AnchorData;
+        int kind = an?.AnchorKind ?? 0;
+        if (kind == 0)
+        {
+            kind = an is not null && an.Area.IsSet ? 2 : 1;
+        }
+
+        switch (kind)
+        {
+            case 2: return ImplicitAnchorOf(box);
+            case 3: return FindAnchor(an!.AnchorName!, box);
+            case 4:
+            {
+                int up = _boxes.ParentOf(box);
+                int element = up >= 0 ? DefaultAnchorElementOf(up, hops + 1) : -1;
+                return element >= 0 && AcceptableAnchor(element, box, null) ? element : -1;
+            }
+
+            default: return -1;
+        }
+    }
+
     private int ResolveDefaultAnchor()
     {
         if (_anDefault != -2)
@@ -364,21 +430,7 @@ public sealed partial class BlockLayoutEngine
 
         AnchorStyle a = _anStyle!;
         int kind = a.AnchorKind;
-        string? anchorName = a.AnchorName;
-        // Anchor Positioning 1 §2.4.2: match-parent takes the parent's computed position-anchor (and so on up through parents that say it too).
-        for (int hops = 0, up = _anQuery; kind == 4 && hops < 64; hops++)
-        {
-            up = _boxes.ParentOf(up);
-            AnchorStyle? pa = up >= 0 ? _boxes.Make(up).Values.AnchorData : null;
-            kind = pa?.AnchorKind ?? 0;
-            anchorName = pa?.AnchorName;
-            if (up < 0)
-            {
-                break;
-            }
-        }
-
-        if (kind == 0 || kind == 4)
+        if (kind == 0)
         {
             kind = a.Area.IsSet ? 2 : 1;
         }
@@ -386,7 +438,8 @@ public sealed partial class BlockLayoutEngine
         int found = kind switch
         {
             2 => ImplicitAnchorOf(_anQuery),
-            3 => FindAnchor(anchorName!, _anQuery),
+            3 => FindAnchor(a.AnchorName!, _anQuery),
+            4 => MatchParentAnchor(_anQuery),
             _ => -1,
         };
         _anDefault = found;

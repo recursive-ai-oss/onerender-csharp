@@ -54,6 +54,9 @@ public sealed partial class BlockLayoutEngine
     private double _absMl;
     private double _absMr;
     private double _absH;
+    private bool _absLimits; // the used min-height and max-height below are those of the position option in force, not the box's own style
+    private double _absMinH;
+    private double _absMaxH;
     private int _vpSource = -1;
     private double _icbW;
     private double _icbH;
@@ -786,6 +789,14 @@ public sealed partial class BlockLayoutEngine
         int before = _out.Count;
         Fragment parent = a.Parent < 0 ? default : new Fragment(_out, a.Parent);
         _absPre = a.Frag;
+        // A position-try option may change min-height and max-height; the box's own layout reads its own style, so it is told the option's.
+        _absLimits = anchored && !replaced && (!v.MinHeight.Equals(c.Values.MinHeight) || !v.MaxHeight.Equals(c.Values.MaxHeight));
+        if (_absLimits)
+        {
+            _absMinH = minH;
+            _absMaxH = maxH;
+        }
+
         if (!replaced || island)
         {
             _absForce = true;
@@ -805,6 +816,7 @@ public sealed partial class BlockLayoutEngine
         RunIndependent(c, parent, cbw, stretchIndefinite ? double.NaN : cbh, out _);
         _absPre = -1;
         _absForce = false;
+        _absLimits = false;
         _gridReplacedForce = false;
 
         var frag = new Fragment(_out, a.Frag);
