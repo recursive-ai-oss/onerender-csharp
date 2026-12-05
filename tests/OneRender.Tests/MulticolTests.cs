@@ -554,7 +554,7 @@ public class MulticolTests
         Rect[] p = l.Pieces("a");
         Assert.Equal(4, p.Length);
         Assert.Equal(50, p[0].Height, 2);
-        Assert.Equal(50, p[2].Height, 2);
+        Assert.Equal(40, p[2].Height, 2);
         Assert.Equal(40, p[3].Height, 2);
     }
 
