@@ -250,4 +250,17 @@ public class PaintAndBuilderEditTests
         Assert.Equal(20, a);
         Assert.True(b > a + 8, "the mark lane adds to the line");
     }
+
+    // CSS Fonts 4 §2.5 and CSS Sizing 3 §5: text of font-size 0 contributes no width, so a shrink-to-fit box around it is empty and paints nothing.
+    [Fact]
+    public void TextOfFontSizeZeroTakesNoWidth()
+    {
+        var tree = new StyledTree();
+        StyledNode root = tree.AddRoot("div", D("display:block;width:400px;"));
+        StyledNode fl = tree.AddElement(root, "div", D("display:block;float:left;height:20px;font-size:0;background:#f00;"));
+        tree.AddText(fl, "Lorem ipsum dolor sit amet consectetur adipisicing elit sed do eiusmod tempor incididunt");
+        var page = new LivePage(tree, new LivePageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 100 });
+        page.Flush();
+        Assert.Equal(0, page.Fragments.FragmentOf(page.Boxes.PrincipalBox(fl)).BorderBox.Width);
+    }
 }
