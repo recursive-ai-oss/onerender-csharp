@@ -412,6 +412,11 @@ internal sealed partial class InlineWorker
         }
 
         _ellShaped = null;
+        if (clamped)
+        {
+            DiscardAfterClamp(e);
+        }
+
         return new InlineLayoutResult(y, lines, _firstBaseline, _lastBaseline, _ovL, _ovT, _ovR, _ovB, _host is not null) { ClampReached = clamped };
     }
 
@@ -447,6 +452,21 @@ internal sealed partial class InlineWorker
         }
 
         _ellShaped = st;
+    }
+
+    // Atomic inline-level boxes are laid out before the lines are known; those from element <paramref name="from"/> on are visually
+    // suppressed (CSS Overflow 4 section 5.3.1) and leave the tree.
+    private void DiscardAfterClamp(int from)
+    {
+        for (int k = from; k < _elN; k++)
+        {
+            ref Elem el = ref _el[k];
+            if (el.Kind == EK.Atomic && el.Frag >= 0 && el.Frag != int.MaxValue)
+            {
+                _out.Discard(_out.Make(el.Frag));
+                el.Frag = -1;
+            }
+        }
     }
 
     // Whether the line [(e0, c0), (e1, c1)) has a soft wrap opportunity between two of its characters (the ones nowrap inhibits do not count).

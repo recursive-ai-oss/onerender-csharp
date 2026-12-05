@@ -320,6 +320,109 @@ public sealed partial class FragmentTree
         _last[p] = i;
     }
 
+    /// <summary>
+    /// Takes a fragment and its subtree out of the tree, as if their boxes had produced none (the boxes' fragment lists forget them). Inline
+    /// layout lays atomic inline-level boxes out before it knows where the lines end; those after a line-clamp container's clamp point
+    /// (CSS Overflow 4 section 5.3.1) are dropped this way. The storage stays allocated until the tree is cleared.
+    /// </summary>
+    internal void Discard(Fragment fragment)
+    {
+        Check(fragment);
+        int i = fragment.Index;
+        int old = _parent[i];
+        if (old < 0)
+        {
+            return;
+        }
+
+        int prev = _prev[i];
+        int next = _next[i];
+        if (prev >= 0)
+        {
+            _next[prev] = next;
+        }
+        else
+        {
+            _first[old] = next;
+        }
+
+        if (next >= 0)
+        {
+            _prev[next] = prev;
+        }
+        else
+        {
+            _last[old] = prev;
+        }
+
+        _srcOf[i] = -1;
+        _parent[i] = -1;
+        _next[i] = -1;
+        _prev[i] = -1;
+        // Forget the box fragments of the subtree: walk it without a stack, going down by first child and up by parent.
+        int cur = i;
+        while (true)
+        {
+            if ((FragmentKind)_kind[cur] == FragmentKind.Box)
+            {
+                ForgetBoxFragment(cur);
+            }
+
+            if (_first[cur] >= 0)
+            {
+                cur = _first[cur];
+                continue;
+            }
+
+            while (cur != i && _next[cur] < 0)
+            {
+                cur = _parent[cur];
+            }
+
+            if (cur == i)
+            {
+                break;
+            }
+
+            cur = _next[cur];
+        }
+    }
+
+    private void ForgetBoxFragment(int j)
+    {
+        int b = _box[j];
+        if ((uint)b >= (uint)_boxFirst.Length || _boxFirst[b] < 0)
+        {
+            return;
+        }
+
+        if (_boxFirst[b] == j)
+        {
+            _boxFirst[b] = _nextOfBox[j];
+            if (_boxLast[b] == j)
+            {
+                _boxLast[b] = -1;
+            }
+
+            return;
+        }
+
+        int c = _boxFirst[b];
+        while (_nextOfBox[c] >= 0 && _nextOfBox[c] != j)
+        {
+            c = _nextOfBox[c];
+        }
+
+        if (_nextOfBox[c] == j)
+        {
+            _nextOfBox[c] = _nextOfBox[j];
+            if (_boxLast[b] == j)
+            {
+                _boxLast[b] = c;
+            }
+        }
+    }
+
     /// <summary>Marks how a fragment continues into or from its box's other fragments.</summary>
     /// <param name="fragment">A fragment of this tree.</param>
     /// <param name="traits">The flags.</param>
