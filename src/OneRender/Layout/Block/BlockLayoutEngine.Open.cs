@@ -738,7 +738,9 @@ public sealed partial class BlockLayoutEngine
             InflowStartY = double.PositiveInfinity,
             OvL = scrollC ? bl + gutL : 0,
             OvT = scrollC ? bt : 0,
-            OvR = scrollC ? double.NegativeInfinity : borderW,
+            // A contained box adds its end padding to the content's far edge as a scroller does (Containment 2 section 3.2), so the border box
+            // must not seed that edge; it is put back after the padding is added.
+            OvR = scrollC || v.HasLayoutOrPaintContainment ? double.NegativeInfinity : borderW,
             OvB = scrollC ? double.NegativeInfinity : 0,
             CbFrag = v.Position != PositionKind.Static || v.CreatesTransformContext || (v.CreatesFilterContainingBlock && frag.Index != 0) ? frag.Index : f.CbFrag,
             TfFrag = v.CreatesTransformContext || (v.CreatesFilterContainingBlock && frag.Index != 0) ? frag.Index : f.TfFrag,

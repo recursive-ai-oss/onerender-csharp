@@ -46,7 +46,7 @@ public sealed partial class BlockLayoutEngine
     }
 
     private static bool IsFixedLayout(in ComputedValues v) =>
-        v.TableLayout == TableLayoutKind.Fixed && v.Width.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc or LengthKind.Stretch;
+        v.TableLayout == TableLayoutKind.Fixed && v.Width.Kind is not (LengthKind.Auto or LengthKind.MaxContent);
 
     /// <summary>
     /// Computes the min-content and max-content width of every column (CSS Tables 3 §3.6 / CSS2 §17.5.2.2) and the table grid's own
@@ -66,6 +66,20 @@ public sealed partial class BlockLayoutEngine
             col.Width = 0;
         }
 
+        if (L.RowCount == 0)
+        {
+            // CSS Tables 3 §6 (grid computation): a table with no row is empty and has no columns, whatever its column elements say.
+            for (int j = 0; j < C; j++)
+            {
+                L.Columns[j].HasFixed = false;
+                L.Columns[j].Fixed = double.NaN;
+                L.Columns[j].Percent = double.NaN;
+            }
+
+            L.GridMin = L.GridMax = 0;
+            return;
+        }
+
         for (int i = 0; i < L.CellCount; i++)
         {
             if ((i & 255) == 255)
@@ -75,34 +89,14 @@ public sealed partial class BlockLayoutEngine
 
             ref TableCell cell = ref L.Cells[i];
             ref readonly ComputedValues cv = ref _boxes.Make(cell.Box).Values;
-            // CSS2 §17.5.5: a collapsed row still counts when the column widths are worked out.
+            // CSS2 §17.5.5 and CSS Tables 3 §3.6: collapsed rows and columns still count while the column widths are worked out;
+            // the collapsed columns are taken out afterwards, so a cell that spans one is not forced to its full width.
             cell.Skip = false;
-            if (!cell.Skip)
-            {
-                bool all = true;
-                for (int j = cell.Col; j < cell.Col + cell.ColSpan; j++)
-                {
-                    if (!L.Columns[j].Collapsed)
-                    {
-                        all = false;
-                        break;
-                    }
-                }
-
-                cell.Skip = all;
-            }
-
             cell.Fixed = double.NaN;
             cell.Percent = double.NaN;
             // A percentage padding adds nothing to the column's min and max contribution: it needs the table's width, which is not known yet.
             double ph = Pad(cv.PaddingLeft, double.NaN) + Pad(cv.PaddingRight, double.NaN) + cell.Bl + cell.Br;
             cell.Extra = ph;
-            if (cell.Skip)
-            {
-                cell.Min = cell.Max = 0;
-                continue;
-            }
-
             double imin = 0, imax = 0;
             if (!fixedLayout)
             {
@@ -215,6 +209,7 @@ public sealed partial class BlockLayoutEngine
             ref TableColumn col = ref L.Columns[j];
             if (col.Collapsed)
             {
+                col.NatMax = Math.Max(col.Max, col.Min);
                 col.Min = col.Max = 0;
                 continue;
             }
@@ -260,6 +255,7 @@ public sealed partial class BlockLayoutEngine
         for (int j = 0; j < L.ColumnCount; j++)
         {
             ref TableColumn col = ref L.Columns[j];
+            col.NatMax = col.HasFixed ? col.Fixed : 0;
             if (col.Collapsed)
             {
                 continue;
@@ -290,11 +286,6 @@ public sealed partial class BlockLayoutEngine
         for (int j = c0; j < c1; j++)
         {
             ref TableColumn col = ref L.Columns[j];
-            if (col.Collapsed)
-            {
-                continue;
-            }
-
             n++;
             sumMin += col.Min;
             sumMax += col.Max;
@@ -323,10 +314,7 @@ public sealed partial class BlockLayoutEngine
             double s2 = 0;
             for (int j = c0; j < c1; j++)
             {
-                if (!L.Columns[j].Collapsed)
-                {
-                    s2 += Math.Max(L.Columns[j].Max, L.Columns[j].Min);
-                }
+                s2 += Math.Max(L.Columns[j].Max, L.Columns[j].Min);
             }
 
             exMax = cell.Max - (s2 + inner);
@@ -344,7 +332,7 @@ public sealed partial class BlockLayoutEngine
         for (int j = c0; j < c1; j++)
         {
             ref TableColumn col = ref L.Columns[j];
-            if (!col.Collapsed && (!flexibleOnly || (!col.HasFixed && double.IsNaN(col.Percent))))
+            if (!flexibleOnly || (!col.HasFixed && double.IsNaN(col.Percent)))
             {
                 count++;
                 weight += L.Columns[j].Max;
@@ -359,7 +347,7 @@ public sealed partial class BlockLayoutEngine
         for (int j = c0; j < c1; j++)
         {
             ref TableColumn col = ref L.Columns[j];
-            if (col.Collapsed || (flexibleOnly && (col.HasFixed || !double.IsNaN(col.Percent))))
+            if (flexibleOnly && (col.HasFixed || !double.IsNaN(col.Percent)))
             {
                 continue;
             }

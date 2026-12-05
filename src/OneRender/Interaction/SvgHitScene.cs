@@ -1,5 +1,8 @@
 using System.Globalization;
+using OneRender.Layout;
 using OneRender.Painting;
+using OneRender.Style;
+using OneRender.Text;
 using RecursiveAI.OneHtml;
 
 namespace OneRender.Interaction;
@@ -28,7 +31,10 @@ internal sealed class SvgHitScene
     private readonly XNode[] _nodes;
     private readonly int _count;
     private readonly Dictionary<string, int> _ids = new(StringComparer.Ordinal);
-    private readonly List<Item> _items = [];
+    private List<Item> _items = [];
+    private readonly List<ClipRef> _clipRefs = [];
+    private readonly Dictionary<int, ClipDef> _clipDefs = [];
+    private IFontProvider? _fonts;
     private readonly List<double> _pts = [];
     private readonly List<Sub> _subs = [];
     private int _frames;
@@ -60,11 +66,12 @@ internal sealed class SvgHitScene
     }
 
     /// <summary>Builds the scene of <paramref name="root"/>, which is drawn into a content box of the given size.</summary>
-    public static SvgHitScene Build(string markup, Node root, double width, double height)
+    public static SvgHitScene Build(string markup, Node root, double width, double height, IFontProvider? fonts = null)
     {
         var s = new SvgHitScene(markup, root.IsNull ? null : root.Document, root.IsNull ? -1 : root.Index);
         s.Width = width;
         s.Height = height;
+        s._fonts = fonts;
         if (s._count > 0 && !root.IsNull && s.MapDom(root))
         {
             s.IsValid = true;
@@ -77,9 +84,16 @@ internal sealed class SvgHitScene
     // ---------------------------------------------------------------- queries
 
     /// <summary>The topmost element at a point of the content box (CSS px from its top-left), or false when no shape is there.</summary>
-    public bool TryHit(double x, double y, out Node target)
+    public bool TryHit(double x, double y, out Node target) => TryHit(x, y, out target, out _);
+
+    /// <summary>As above; <paramref name="cursor"/> is the <c>cursor</c> value of the element hit (null when none was declared).</summary>
+    public bool TryHit(double x, double y, out Node target, out string? cursor) => TryHit(x, y, out target, out cursor, out _);
+
+    internal bool TryHit(double x, double y, out Node target, out string? cursor, out bool isText)
     {
         target = default;
+        cursor = null;
+        isText = false;
         if (!IsValid)
         {
             return false;
@@ -94,9 +108,11 @@ internal sealed class SvgHitScene
             }
 
             it.Inverse.Apply(x, y, out double lx, out double ly);
-            if (Hits(in it, lx, ly))
+            if (Hits(in it, lx, ly) && ClipsAllow(it.Clip, x, y))
             {
                 target = it.Target;
+                cursor = it.Cursor;
+                isText = it.Shape == ShapeText;
                 return true;
             }
         }
@@ -531,7 +547,7 @@ internal sealed class SvgHitScene
 
         for (int i = 0; i < _count; i++)
         {
-            if (_nodes[i].Name != "#text" && !_nodes[i].Dom.IsNull && Attr(i, "id") is { Length: > 0 } id)
+            if (_nodes[i].Name != "#text" && Attr(i, "id") is { Length: > 0 } id)
             {
                 _ids.TryAdd(id, i);
             }
@@ -624,8 +640,11 @@ internal sealed class SvgHitScene
         public Pe Events;
         public bool Visible, FillPainted, StrokePainted, EvenOdd;
         public byte Cap;
-        public double StrokeWidth, FontSize;
+        public double StrokeWidth, FontSize, FontWeight;
         public byte Anchor; // 0 start, 1 middle, 2 end
+        public bool Italic;
+        public string? Cursor, FontFamily;
+        public int Clip;    // the innermost clip-path reference in effect, -1 for none
     }
 
     private struct Sub
@@ -642,6 +661,8 @@ internal sealed class SvgHitScene
         public bool Visible, FillPainted, StrokePainted, EvenOdd;
         public byte Cap;
         public double StrokeWidth;
+        public string? Cursor;
+        public int Clip;
         public int SubStart, SubCount;
         public double MinX, MinY, MaxX, MaxY;
         public M Forward, Inverse;
@@ -697,7 +718,7 @@ internal sealed class SvgHitScene
             return;
         }
 
-        var props = new Props { Events = Pe.VisiblePainted, Visible = true, FillPainted = true, StrokePainted = false, StrokeWidth = 1, FontSize = 16 };
+        var props = new Props { Events = Pe.VisiblePainted, Visible = true, FillPainted = true, StrokePainted = false, StrokeWidth = 1, FontSize = 16, FontWeight = 400, Clip = -1 };
         var stack = new List<Frame>();
         stack.Add(new Frame { El = root, Ctm = M.Identity, Parent = props, VpW = width, VpH = height });
         // The root's own box is the content box (CSS sizes it); width and height attributes only supply the viewBox when none is given.
@@ -751,6 +772,8 @@ internal sealed class SvgHitScene
         {
             ctm = ctm.Then(Transform(el)).Then(M.Translate(Len(Attr(el, "x"), f.VpW, 0), Len(Attr(el, "y"), f.VpH, 0)));
         }
+
+        p.Clip = ClipOf(el, in ctm, p.Clip);
 
         Node target = f.UseTarget.IsNull ? _nodes[el].Dom : f.UseTarget;
         switch (name)
@@ -920,6 +943,47 @@ internal sealed class SvgHitScene
             p.FontSize = fsz;
         }
 
+        if (Prop(el, "cursor") is { } cur && cur.Trim().Length > 0)
+        {
+            p.Cursor = cur.Trim();
+        }
+
+        if (Prop(el, "font-family") is { } ff && ff.Trim().Length > 0)
+        {
+            p.FontFamily = ff;
+        }
+
+        if (Prop(el, "font-weight") is { } fw)
+        {
+            string wt = fw.Trim().ToLowerInvariantAscii();
+            if (wt == "normal")
+            {
+                p.FontWeight = 400;
+            }
+            else if (wt == "bold")
+            {
+                p.FontWeight = 700;
+            }
+            else if (wt == "bolder")
+            {
+                p.FontWeight = p.FontWeight < 400 ? 400 : p.FontWeight < 600 ? 700 : 900;
+            }
+            else if (wt == "lighter")
+            {
+                p.FontWeight = p.FontWeight > 700 ? 700 : p.FontWeight > 500 ? 400 : 100;
+            }
+            else if (double.TryParse(wt, NumberStyles.Float, CultureInfo.InvariantCulture, out double wn) && wn >= 1 && wn <= 1000)
+            {
+                p.FontWeight = wn;
+            }
+        }
+
+        if (Prop(el, "font-style") is { } fst)
+        {
+            string st = fst.Trim().ToLowerInvariantAscii();
+            p.Italic = st.StartsWith("italic", StringComparison.Ordinal) || st.StartsWith("oblique", StringComparison.Ordinal) ? true : st == "normal" ? false : p.Italic;
+        }
+
         if (Prop(el, "text-anchor") is { } ta)
         {
             string a = ta.Trim().ToLowerInvariantAscii();
@@ -931,7 +995,8 @@ internal sealed class SvgHitScene
 
     private M Transform(int el)
     {
-        string? t = Prop(el, "transform");
+        // The serializer writes a CSS transform as the attribute, so the attribute is the resolved one.
+        string? t = Attr(el, "transform") ?? Prop(el, "transform");
         return t is null ? M.Identity : ParseTransform(t);
     }
 
@@ -1009,6 +1074,272 @@ internal sealed class SvgHitScene
         return new M(s, 0, 0, s, ox - (vx * s), oy - (vy * s));
     }
 
+    // ---------------------------------------------------------------- clip-path
+
+    // CSS Masking 1 §3 ("Clipping does affect hit testing"): a point outside the clip path hits nothing of the clipped element. Masks do
+    // not (§3, "Masking does not affect hit testing"), so mask is not read at all.
+    private struct ClipRef
+    {
+        public int Parent;      // the clip reference of an ancestor that also clips, or -1
+        public int ClipEl;      // the clipPath element, or -1 when the reference is to nothing (an element that clips everything)
+        public int RefEl;       // the referencing element, whose bounding box objectBoundingBox units use
+        public M Ctm;           // the user space of the referencing element
+        public bool BoxDone, BoxValid;
+        public double Bx, By, Bw, Bh;
+    }
+
+    private sealed class ClipDef
+    {
+        public List<Item> Shapes = [];
+        public bool BoundingBox;
+        public M Own;
+        public int Own2 = -1;   // a clip-path on the clipPath itself, as a reference index
+    }
+
+    // Returns the clip reference in effect for an element: its own clip-path if it has one, else what its parent had.
+    private int ClipOf(int el, in M ctm, int inherited)
+    {
+        string? cp = Prop(el, "clip-path");
+        if (cp is null || _clipRefs.Count > 4096)
+        {
+            return inherited;
+        }
+
+        string v = cp.Trim();
+        if (v.Length == 0 || v.Equals("none", StringComparison.OrdinalIgnoreCase))
+        {
+            return inherited;
+        }
+
+        if (!TryUrlRef(v, out int target))
+        {
+            return inherited;       // a basic shape the serializer could not lower, or an unknown form: not applied
+        }
+
+        _clipRefs.Add(new ClipRef { Parent = inherited, ClipEl = target >= 0 && _nodes[target].Name == "clipPath" ? target : -1, RefEl = _nodes[el].Dom.IsNull ? -1 : _nodes[el].Dom.Index, Ctm = ctm });
+        return _clipRefs.Count - 1;
+    }
+
+    private bool TryUrlRef(string v, out int target)
+    {
+        target = -1;
+        if (!v.StartsWith("url(", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        int close = v.IndexOf(')', StringComparison.Ordinal);
+        if (close < 0)
+        {
+            return false;
+        }
+
+        string inner = v.Substring(4, close - 4).Trim().Trim('"', '\'');
+        if (inner.Length > 1 && inner[0] == '#' && _ids.TryGetValue(inner.Substring(1), out int t))
+        {
+            target = t;
+        }
+
+        return true;    // a reference to nothing clips everything (Masking 1 §3: an invalid reference is an error, the element is not rendered)
+    }
+
+    private bool ClipsAllow(int clip, double x, double y)
+    {
+        int guard = 0;
+        while (clip >= 0 && guard++ < 64)
+        {
+            ClipRef r = _clipRefs[clip];
+            if (!InClip(ref r, clip, x, y, 0))
+            {
+                return false;
+            }
+
+            clip = r.Parent;
+        }
+
+        return true;
+    }
+
+    private bool InClip(ref ClipRef r, int index, double x, double y, int depth)
+    {
+        if (r.ClipEl < 0 || depth > 8 || !r.Ctm.TryInvert(out M inv))
+        {
+            return false;
+        }
+
+        ClipDef def = DefOf(r.ClipEl);
+        inv.Apply(x, y, out double ux, out double uy);
+        if (def.BoundingBox)
+        {
+            if (!r.BoxDone)
+            {
+                r.BoxValid = LocalBounds(r.RefEl, in r.Ctm, out r.Bx, out r.By, out r.Bw, out r.Bh) && r.Bw > 0 && r.Bh > 0;
+                r.BoxDone = true;
+                _clipRefs[index] = r;
+            }
+
+            if (!r.BoxValid)
+            {
+                return false;
+            }
+
+            ux = (ux - r.Bx) / r.Bw;
+            uy = (uy - r.By) / r.Bh;
+        }
+
+        bool inside = false;
+        foreach (Item shape in def.Shapes)
+        {
+            shape.Inverse.Apply(ux, uy, out double lx, out double ly);
+            if (!shape.Inverse.IsSingular && InFill(in shape, lx, ly))
+            {
+                inside = true;
+                break;
+            }
+        }
+
+        if (!inside)
+        {
+            return false;
+        }
+
+        // A clip-path on the clipPath element intersects with it, in the user space of the element that references it.
+        if (def.Own2 >= 0 && def.Own2 != index)
+        {
+            ClipRef own = _clipRefs[def.Own2];
+            own.Ctm = r.Ctm;
+            own.RefEl = r.RefEl;
+            return InClip(ref own, def.Own2, x, y, depth + 1);
+        }
+
+        return true;
+    }
+
+    // The bounding box of everything an element draws, in the user space given by <paramref name="space"/>.
+    private bool LocalBounds(int refDom, in M space, out double x, out double y, out double w, out double h)
+    {
+        x = y = w = h = 0;
+        if (refDom < 0 || !space.TryInvert(out M inv))
+        {
+            return false;
+        }
+
+        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+        foreach (Item it in _items)
+        {
+            if (!it.Owners.Contains(refDom))
+            {
+                continue;
+            }
+
+            for (int k = 0; k < 4; k++)
+            {
+                it.Forward.Apply((k & 1) == 0 ? it.MinX : it.MaxX, (k & 2) == 0 ? it.MinY : it.MaxY, out double px, out double py);
+                inv.Apply(px, py, out double qx, out double qy);
+                minX = Math.Min(minX, qx);
+                minY = Math.Min(minY, qy);
+                maxX = Math.Max(maxX, qx);
+                maxY = Math.Max(maxY, qy);
+            }
+        }
+
+        if (minX > maxX)
+        {
+            return false;
+        }
+
+        x = minX;
+        y = minY;
+        w = maxX - minX;
+        h = maxY - minY;
+        return true;
+    }
+
+    // The shapes of a clipPath element in its own user space: its transform, then each child's. Built once, when first used.
+    private ClipDef DefOf(int clipEl)
+    {
+        if (_clipDefs.TryGetValue(clipEl, out ClipDef? done))
+        {
+            return done;
+        }
+
+        var def = new ClipDef { BoundingBox = string.Equals(Attr(clipEl, "clipPathUnits"), "objectBoundingBox", StringComparison.Ordinal) };
+        _clipDefs[clipEl] = def;
+        def.Own = Transform(clipEl);
+        string? own = Prop(clipEl, "clip-path");
+        if (own is not null && TryUrlRef(own.Trim(), out int ot))
+        {
+            _clipRefs.Add(new ClipRef { Parent = -1, ClipEl = ot >= 0 && _nodes[ot].Name == "clipPath" && ot != clipEl ? ot : -1, RefEl = -1, Ctm = M.Identity });
+            def.Own2 = _clipRefs.Count - 1;
+        }
+
+        List<Item> saved = _items;
+        _items = def.Shapes;
+        try
+        {
+            var props = new Props { Events = Pe.All, Visible = true, FillPainted = true, StrokeWidth = 0, FontSize = 16, FontWeight = 400, Clip = -1 };
+            for (int c = _nodes[clipEl].FirstChild; c >= 0 && _frames++ < MaxFrames; c = _nodes[c].NextSibling)
+            {
+                AddClipChild(c, in def.Own, in props, 0);
+            }
+        }
+        finally
+        {
+            _items = saved;
+        }
+
+        return def;
+    }
+
+    private void AddClipChild(int c, in M parent, in Props inherited, int depth)
+    {
+        string name = _nodes[c].Name;
+        if (name == "#text" || depth > 2 || (Prop(c, "display") is { } d && d.Trim().Equals("none", StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        Props p = ReadProps(c, inherited);
+        p.Clip = -1;
+        if (!p.Visible)
+        {
+            return;
+        }
+
+        M ctm = parent.Then(Transform(c));
+        var f = new Frame { El = c, Ctm = ctm, VpW = Width, VpH = Height };
+        // A clip's shapes count by their fill whatever the paint is (Masking 1 §3.1), the rule is clip-rule.
+        p.FillPainted = true;
+        p.EvenOdd = Prop(c, "clip-rule") is { } cr ? cr.Trim().Equals("evenodd", StringComparison.OrdinalIgnoreCase) : inherited.EvenOdd;
+        switch (name)
+        {
+            case "rect":
+                AddRect(c, _nodes[c].Dom, in ctm, in p, Width, Height, f);
+                break;
+            case "circle":
+            case "ellipse":
+                AddEllipse(c, _nodes[c].Dom, in ctm, in p, Width, Height, f);
+                break;
+            case "line":
+            case "polyline":
+            case "polygon":
+            case "path":
+                AddFlat(c, name, _nodes[c].Dom, in ctm, in p, Width, Height, f);
+                break;
+            case "text":
+                AddText(c, _nodes[c].Dom, in ctm, in p, Width, Height, f);
+                break;
+            case "use":
+                if (ResolveHref(c) is int t && t >= 0 && _nodes[t].Name != "g" && !IsAncestorOrSelf(t, c))
+                {
+                    M um = ctm.Then(M.Translate(Len(Attr(c, "x"), Width, 0), Len(Attr(c, "y"), Height, 0)));
+                    AddClipChild(t, in um, in p, depth + 1);
+                }
+
+                break;
+        }
+    }
+
     // ---------------------------------------------------------------- shapes
 
     private Item NewItem(Node target, byte shape, in M ctm, in Props p, in Frame f, int el)
@@ -1046,6 +1377,8 @@ internal sealed class SvgHitScene
             EvenOdd = p.EvenOdd,
             Cap = p.Cap,
             StrokeWidth = p.StrokeWidth,
+            Cursor = p.Cursor,
+            Clip = p.Clip,
             Forward = ctm,
             Inverse = ctm.TryInvert(out _) ? inv : M.Singular,
             SubStart = _subs.Count,
@@ -1348,7 +1681,7 @@ internal sealed class SvgHitScene
     // tall around the baseline), anchored by text-anchor. Each piece targets the nearest element, text or tspan.
     private void AddText(int el, Node target, in M ctm, in Props p, double vpW, double vpH, in Frame f)
     {
-        var pieces = new List<(int El, Node Target, double Fs, double Width, byte Anchor, double X, double Y, bool NewChunk, Props P)>();
+        var pieces = new List<(int El, Node Target, double Ascent, double Descent, double Width, byte Anchor, double X, double Y, bool NewChunk, Props P)>();
         double cx = FirstOf(Attr(el, "x"), vpW, 0), cy = FirstOf(Attr(el, "y"), vpH, 0);
         double dx0 = FirstOf(Attr(el, "dx"), vpW, 0, p.FontSize), dy0 = FirstOf(Attr(el, "dy"), vpH, 0, p.FontSize);
         cx += dx0;
@@ -1396,8 +1729,8 @@ internal sealed class SvgHitScene
 
                 int owner = _nodes[e].Parent;
                 Node tn = f.UseTarget.IsNull ? _nodes[owner].Dom : f.UseTarget;
-                double w = t.Length * pp.FontSize * 0.5;
-                pieces.Add((owner, tn, pp.FontSize, w, pp.Anchor, cx, cy, chunk, pp));
+                double w = Measure(t, in pp, out double asc, out double desc);
+                pieces.Add((owner, tn, asc, desc, w, pp.Anchor, cx, cy, chunk, pp));
                 cx += w;
                 chunk = false;
                 continue;
@@ -1438,13 +1771,13 @@ internal sealed class SvgHitScene
             for (int k = i; k < j; k++)
             {
                 var pc = pieces[k];
-                (int e, Node tn, double fs, double w, double x, double y, Props pp) = (pc.El, pc.Target, pc.Fs, pc.Width, pc.X, pc.Y, pc.P);
+                (int e, Node tn, double asc, double desc, double w, double x, double y, Props pp) = (pc.El, pc.Target, pc.Ascent, pc.Descent, pc.Width, pc.X, pc.Y, pc.P);
                 Item it = NewItem(tn, ShapeText, in ctm, in pp, in f, e);
                 it.FillPainted = pp.FillPainted;
                 it.MinX = x + shift;
                 it.MaxX = x + shift + w;
-                it.MinY = y - (fs * 0.95);
-                it.MaxY = y + (fs * 0.3);
+                it.MinY = y - asc;
+                it.MaxY = y + desc;
                 it.SubCount = 0;
                 if (!it.Inverse.IsSingular && w > 0)
                 {
@@ -1454,6 +1787,55 @@ internal sealed class SvgHitScene
 
             i = j;
         }
+    }
+
+    // The advance of a run of text and the ascent and descent of its font. With the page's font provider the run is shaped like the page's
+    // own text (CSS Fonts 4 matching, the generic families, fallback); without one it is estimated from the font size.
+    private double Measure(string text, in Props p, out double ascent, out double descent)
+    {
+        if (_fonts is not null)
+        {
+            ComputedValues cv = ComputedValues.Initial;
+            cv.FontFamily = FamilyList(p.FontFamily);
+            cv.FontSize = p.FontSize;
+            cv.FontWeight = p.FontWeight;
+            cv.FontStyle = p.Italic ? FontStyleKind.Italic : FontStyleKind.Normal;
+            ShapedText shaped = _fonts.Shape(text, in cv);
+            FontMetricsInfo m = _fonts.GetMetrics(in cv);
+            ascent = m.Ascent;
+            descent = m.Descent;
+            return shaped.Width;
+        }
+
+        ascent = p.FontSize * 0.95;
+        descent = p.FontSize * 0.3;
+        return text.Length * p.FontSize * 0.5;
+    }
+
+    // A font-family list as the cascade stores it: names split at top-level commas, quotes removed, generic keywords marked.
+    private static FontFamilyList FamilyList(string? css)
+    {
+        if (string.IsNullOrWhiteSpace(css))
+        {
+            return FontFamilyList.Default;
+        }
+
+        var names = new List<string>();
+        var generic = new List<bool>();
+        foreach (string part in css.Split(','))
+        {
+            string n = part.Trim().Trim('"', '\'').Trim();
+            if (n.Length == 0 || names.Count >= 16)
+            {
+                continue;
+            }
+
+            bool quoted = part.Trim().Length > 0 && part.Trim()[0] is '"' or '\'';
+            names.Add(n);
+            generic.Add(!quoted && FontFamilyName.GenericFromKeyword(n) != GenericFamily.None);
+        }
+
+        return names.Count == 0 ? FontFamilyList.Default : new FontFamilyList([.. names], [.. generic]);
     }
 
     private static string Collapse(string s)
@@ -1619,8 +2001,11 @@ internal sealed class SvgHitScene
         }
     }
 
-    // SVG 2 §8.5 / CSS Transforms 1 §6: a list of matrix, translate, scale, rotate, skewX, skewY. A syntax error makes the whole list identity.
-    internal static M ParseTransform(string s)
+    // SVG 2 §8.5 / CSS Transforms 1 §6: a list of matrix, translate, scale, rotate, skew and their 3D forms flattened to the plane
+    // (translate3d, scale3d, rotateZ, matrix3d; perspective and rotation about x or y have no 2D effect here and read as no transform).
+    // A percentage is a fraction of the reference box in a translate and a scale factor in a scale (CSS Transforms 1 §12-13).
+    // A syntax error makes the whole list identity.
+    internal static M ParseTransform(string s, double refW = 0, double refH = 0)
     {
         M m = M.Identity;
         int i = 0, guard = 0;
@@ -1633,7 +2018,7 @@ internal sealed class SvgHitScene
             }
 
             int ns = i;
-            while (i < s.Length && char.IsAsciiLetter(s[i]))
+            while (i < s.Length && (char.IsAsciiLetterOrDigit(s[i]) || s[i] == '-'))
             {
                 i++;
             }
@@ -1662,9 +2047,12 @@ internal sealed class SvgHitScene
 
             args.Clear();
             string body = s.Substring(i + 1, close - i - 1);
+            bool isTranslate = fn.StartsWith("translate", StringComparison.Ordinal), isScale = fn.StartsWith("scale", StringComparison.Ordinal);
             foreach (string part in body.Split([',', ' ', '\t', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries))
             {
-                if (!TryAngleOrLength(part, fn, out double v))
+                // translateY and the second argument of translate and translate3d are heights; the others widths.
+                bool vertical = fn is "translatey" || (isTranslate && args.Count == 1);
+                if (!TryArg(part, isTranslate, isScale, vertical ? refH : refW, out double v))
                 {
                     return M.Identity;
                 }
@@ -1679,8 +2067,14 @@ internal sealed class SvgHitScene
                 case "matrix" when args.Count == 6:
                     t = new M(args[0], args[1], args[2], args[3], args[4], args[5]);
                     break;
+                case "matrix3d" when args.Count == 16:
+                    t = new M(args[0], args[1], args[4], args[5], args[12], args[13]);
+                    break;
                 case "translate" when args.Count is 1 or 2:
                     t = M.Translate(args[0], args.Count > 1 ? args[1] : 0);
+                    break;
+                case "translate3d" when args.Count == 3:
+                    t = M.Translate(args[0], args[1]);
                     break;
                 case "translatex" when args.Count == 1:
                     t = M.Translate(args[0], 0);
@@ -1688,8 +2082,17 @@ internal sealed class SvgHitScene
                 case "translatey" when args.Count == 1:
                     t = M.Translate(0, args[0]);
                     break;
+                case "translatez" when args.Count == 1:
+                case "perspective" when args.Count == 1:
+                case "rotatex" when args.Count == 1:
+                case "rotatey" when args.Count == 1:
+                    t = M.Identity;
+                    break;
                 case "scale" when args.Count is 1 or 2:
                     t = new M(args[0], 0, 0, args.Count > 1 ? args[1] : args[0], 0, 0);
+                    break;
+                case "scale3d" when args.Count == 3:
+                    t = new M(args[0], 0, 0, args[1], 0, 0);
                     break;
                 case "scalex" when args.Count == 1:
                     t = new M(args[0], 0, 0, 1, 0, 0);
@@ -1697,7 +2100,11 @@ internal sealed class SvgHitScene
                 case "scaley" when args.Count == 1:
                     t = new M(1, 0, 0, args[0], 0, 0);
                     break;
+                case "scalez" when args.Count == 1:
+                    t = M.Identity;
+                    break;
                 case "rotate" when args.Count is 1 or 3:
+                case "rotatez" when args.Count == 1:
                     {
                         double a = args[0] * Math.PI / 180, cs = Math.Cos(a), sn = Math.Sin(a);
                         t = new M(cs, sn, -sn, cs, 0, 0);
@@ -1715,6 +2122,9 @@ internal sealed class SvgHitScene
                 case "skewy" when args.Count == 1:
                     t = new M(1, Math.Tan(args[0] * Math.PI / 180), 0, 1, 0, 0);
                     break;
+                case "skew" when args.Count is 1 or 2:
+                    t = new M(1, args.Count > 1 ? Math.Tan(args[1] * Math.PI / 180) : 0, Math.Tan(args[0] * Math.PI / 180), 1, 0, 0);
+                    break;
                 default:
                     return M.Identity;
             }
@@ -1725,12 +2135,13 @@ internal sealed class SvgHitScene
         return m;
     }
 
-    // Angles in degrees (deg, rad, grad, turn) for the rotate and skew functions; lengths drop a px unit.
-    private static bool TryAngleOrLength(string part, string fn, out double v)
+    // One argument: a number or length (px) as is; an angle in degrees (deg, rad, grad, turn); a percentage as a fraction of the reference
+    // length in a translate or as a factor in a scale. Anything else is a syntax error.
+    private static bool TryArg(string part, bool isTranslate, bool isScale, double reference, out double v)
     {
         v = 0;
         int e = part.Length;
-        while (e > 0 && char.IsAsciiLetter(part[e - 1]))
+        while (e > 0 && (char.IsAsciiLetter(part[e - 1]) || part[e - 1] == '%'))
         {
             e--;
         }
@@ -1747,6 +2158,20 @@ internal sealed class SvgHitScene
             case "px":
             case "deg":
                 return true;
+            case "%":
+                if (isTranslate)
+                {
+                    v = v * reference / 100;
+                    return true;
+                }
+
+                if (isScale)
+                {
+                    v /= 100;
+                    return true;
+                }
+
+                return false;
             case "rad":
                 v *= 180 / Math.PI;
                 return true;
