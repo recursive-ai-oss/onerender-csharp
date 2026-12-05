@@ -19,6 +19,7 @@
 #   PARALLEL        tests judged at once                                     (8 for onerender, 6 for chrome)
 #   SCROLLBARS      classic or hidden, for both renderers                    (classic)
 #   TIMEOUT         seconds before one test is recorded as a timeout         (90)
+#   ONLY            rerun stage: a file of test ids to judge again (default: every failure)
 #   EXTRA           more runner arguments, for example "--include-manual"
 # Results: $ONERENDER_HOME/wpt-results/$TAG/<commit>/<renderer>/<module>.json and the report beside them.
 set -euo pipefail
@@ -79,7 +80,7 @@ case "$stage" in
     [ -f "$runner" ] || { echo "run '$0 setup' first" >&2; exit 2; }
     chrome="$("$here/fetch-chrome.sh")"
     conf="$("$here/wpt-fontconfig.sh" "$wpt" "$home/cache/wpt-fonts.conf")"
-    dotnet "$runner" run --wpt "$wpt" --renderer chrome --chrome "$chrome" --fontconfig "$conf" --out "$results" --rerun-failures "${RERUNS:-2}" \
+    dotnet "$runner" run --wpt "$wpt" --renderer chrome --chrome "$chrome" --fontconfig "$conf" --out "$results" --rerun-failures "${RERUNS:-2}" ${ONLY:+--only "$ONLY"} \
       --scrollbars "$scrollbars" --timeout "$timeout_s" --parallel 1 "${select_args[@]}" "${extra[@]}"
     ;;
   report)

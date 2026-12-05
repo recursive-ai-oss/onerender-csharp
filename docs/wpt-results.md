@@ -1,6 +1,25 @@
 # WPT reftest runner and results
 
-`tools/OneRender.WptRunner` runs the [web-platform-tests](https://github.com/web-platform-tests/wpt) reftests of the modules listed in `tools/wpt/modules.json` and records per-module pass rates. Layout and paint work is gated on those rates. The runner talks to the engine through one seam, `OneRender.Image.HtmlRenderSeam.Render(html, uri, width, height, resources)`, which returns an RGBA image. The seam runs the whole pipeline: parse, cascade, box tree, layout, paint, rasterize.
+`tools/OneRender.WptRunner` runs the [web-platform-tests](https://github.com/web-platform-tests/wpt) reftests of the modules listed in `tools/wpt/modules.json` and records per-module pass rates. Layout and paint work is gated on those rates. The runner renders through `OneRender.Image.HtmlRender.ToImage` (the call `HtmlRenderSeam.Render(html, uri, width, height, resources)` wraps, which stays for other harnesses), which runs the whole pipeline: parse, cascade, box tree, layout, paint, rasterize.
+
+## The environment both renderers are judged in
+
+WPT's own assumptions (its "Test Assumptions" and "Reftests" pages) are reproduced for the engine and for the pinned Chrome alike:
+
+- **Window:** 800 by 600 CSS px, device scale factor 1, scrollbars shown ("a window ... *including* scroll-bars if present"; "the device is interactive and uses scroll bars"). The engine runs `ScrollbarMode.Classic`; Chrome is told `Emulation.setScrollbarsHidden(false)`, because headless Chrome hides them by default. `--scrollbars hidden` gives the old behaviour for both.
+- **Page:** opaque white canvas, initial `color` black, no user style sheet, no minimum font size, medium text 16 px.
+- **Fonts:** WPT expects `fonts/Ahem.ttf` installed as a system font, so tests may write `font-family: Ahem` without an `@font-face`. The engine gets it through the public `ISystemFontProvider` (`tools/OneRender.WptRunner/WptSystemFonts.cs`: the package fonts plus Ahem, Ahem never a fallback); Chrome gets it through a private fontconfig file (`tools/wpt/wpt-fontconfig.sh`) listing exactly the package font files and Ahem, with the same generic-family mapping as the fonts package (`tools/geomdiff/scripts/fontconfig.sh`). Both therefore resolve every family from identical bytes. No other WPT font is an installed font: the rest of `fonts/` is loaded by tests as web fonts.
+- **Chrome flags:** `--headless=new --no-sandbox --disable-gpu --force-device-scale-factor=1 --font-render-hinting=none --disable-lcd-text --disable-extensions`, no experimental web platform features (the stable behaviour is what is judged). The screenshot waits for `load`, for web fonts, and for two identical consecutive frames. A failure is judged again one at a time (`run-full.sh rerun`), since a loaded machine now and then draws before a late font or image arrives; a pass on the rerun counts.
+- **Not used by any CSS test** and therefore not implemented: the `viewport-size` and `device-pixel-ratio` metas (WPT supports them; no file under `css/` carries them).
+
+## Which files are tests
+
+Taken from WPT's own manifest rules (`tools/manifest/sourcefile.py` at the pinned commit), so the denominator is what WPT itself runs:
+
+- Under `resources`, `support`, `tools`, `css/common` and `css/CSS2/archive`: never a test.
+- A name with a `ref` or `notref` segment (`x-ref.html`, `ref-1.html`, `x_notref.xht`) or a `reference` directory marks a reference file, not a test, even when it links references of its own. A `-manual` or `-visual` type flag is not an automated test. A test whose `<meta name=flags>` contains `animated`, `font`, `history`, `interact`, `paged`, `speech` or `userstyle` is a CSS manual test. These are listed as skipped with a `WPT: ...` reason; `--include-manual` runs the flagged ones anyway.
+- A reference may be `about:blank`, rendered as the empty white page; an `href` is stripped of surrounding whitespace first.
+- **Script:** a test needs scripting, and is skipped, when it or any reference has a script element of a JavaScript type (data blocks such as `type=application/json` do not count), an inline event handler attribute (`onload=`), or the `reftest-wait` class on the root. `testharness.js` files are not reftests. The engine has no JavaScript, so a test whose scripts do not affect its rendering is still skipped. The skip buckets of the current run are in `testdata/wpt-results/<commit>/report/rates.md`.
 
 ## Reftest rules implemented
 
@@ -46,13 +65,13 @@ dotnet run --project tools/OneRender.WptRunner -- run --wpt <checkout> --rendere
 | `blank` | The comparison holds but the test image is a single flat colour of nothing: fully transparent or opaque white throughout. A renderer that draws nothing therefore never passes. Some real tests ("passes if nothing red is visible") also land here, for every renderer, Chrome included. |
 | `skipped` | The runner cannot run the test; the reason is recorded. |
 
-Skip reasons: `testharness.js test`, `script-dependent` (script in the test or any reference), `reftest-wait (needs script)`, `print reftest (paged output)` (only for a renderer that cannot paginate; both renderers here can), `reference file missing: <path>`.
+Skip reasons: `testharness.js test`, `script-dependent` (script in the test or any reference), `reftest-wait (needs script)`, `WPT: reference file, not a test`, `WPT: manual test (flag <f>)`, `WPT: manual|visual test`, `print reftest (paged output)` (only for a renderer that cannot paginate; both renderers here can), `reference file missing: <path>`.
 
-Rate = pass / (total - skipped), or 0 when nothing was runnable.
+Rate = pass / (total - skipped), or 0 when nothing was runnable. The module files and `summary.md` keep `blank` apart (as above). The `report` below counts a blank as a pass when the reference renderer (Chrome) is blank on that test too: WPT passes a test whose correct rendering is empty, and a renderer that draws nothing still cannot pass a test Chrome paints. Floors and the rates in this document are the `report` rates.
 
 ## Module list
 
-`tools/wpt/modules.json` maps each module id to WPT directories. Module ids are the `css/` directory names, except CSS 2 which is split:
+`tools/wpt/modules.json` maps each module id to WPT directories, in two sets. **core** is the original thirty modules (their ids and directories never change, so old numbers stay comparable); **css** is every other directory under `css/` that holds a reftest, one module each (`css-writing-modes`, `css-sizing`, `motion`, `selectors`, `css2-fonts`, ...; `css/motion` and `css/css-motion-path` are both there: `motion` and `css-motion-path` is absent because the latter has no reftest at this commit), plus `css2-root` for the files directly in `css/CSS2` (a directory written `<dir>/.` means its own files only). `tools/wpt/gen-modules.py <checkout>` regenerates the css set. The core modules: module ids are the `css/` directory names, except CSS 2 which is split:
 
 | Module | Directories under `css/` |
 |---|---|
@@ -63,9 +82,25 @@ Rate = pass / (total - skipped), or 0 when nothing was runnable.
 | css2-generated | CSS2/generate, generated-content, lists |
 | css-flexbox, css-grid, css-tables, css-position, css-backgrounds, css-borders, css-values, css-color, css-fonts, css-text, css-inline, css-overflow, css-transforms, css-transitions, css-animations, css-break, css-page, css-multicol, css-ui, css-lists, css-images, css-text-decor | the directory of the same name |
 
-A test is a `.html`, `.htm`, `.xht`, `.xhtml` or `.svg` file under those directories that links a reference or loads testharness.js. Files in directories named `support`, `resources`, `reference`, `references`, `tools` are never tests.
+A test is a `.html`, `.htm`, `.xht`, `.xhtml` or `.svg` file under those directories that links a reference or loads testharness.js, subject to the rules above.
 
-## Fetching and running
+## Running everything: `tools/wpt/run-full.sh`
+
+One resumable script, run from a node job (the paths below are on the worker, under `$ONERENDER_HOME`, default `~/onerender`):
+
+```
+tools/wpt/run-full.sh setup        # fetch the pinned WPT and Chrome, build the runner
+SET=core tools/wpt/run-full.sh onerender   # the engine over a set (core | css | all); stops starting modules after BUDGET_MIN (18) and exits 3
+SET=core tools/wpt/run-full.sh chrome      # the same through Chrome (rarely rerun); exits 3 the same way
+SET=core tools/wpt/run-full.sh rerun       # judge Chrome's failures again, one at a time (ONLY=<file of test ids> to narrow)
+tools/wpt/run-full.sh report               # rates.md/.tsv and fail-<renderer>.tsv under <results>/<commit>/report/
+```
+
+A stage that exits 3 has modules left: run the same command again; finished modules are kept (a module's file is written only when it is complete). The engine over all 95 modules takes about two minutes on 8 cores; Chrome over the 30 core modules about 17 minutes, over the css set about 20 (`--parallel 6`). `TAG` names the results directory, `MODULES` picks modules, `EXTRA` passes more runner arguments.
+
+Failure classification (`tools/wpt/classify.py`, `tools/wpt/chrome-rules.tsv`): the failures of the report are classed `harness`, `chrome-unshipped`, `wpt-bug`, `chrome-bug`, `rasterization noise` or `other`. `OneRender.WptRunner probe --decl-file <file>` asks the pinned Chrome `CSS.supports` for every declaration the failing tests use; a test whose own style uses a declaration Chrome rejects is `chrome-unshipped`, with that declaration as the evidence. Small anti-aliasing differences (largest channel difference 64 or less over at most 100 pixels, or a faint print edge) are noise. The rules file decides everything else it names, each with a spec clause; what no rule covers is `other` with the directory as the note.
+
+## Fetching and running by hand
 
 ```
 tools/wpt/fetch-wpt.sh            # pinned commit in tools/wpt/WPT_COMMIT -> $ONERENDER_CACHE/wpt/<commit>/ (default ~/onerender/cache)

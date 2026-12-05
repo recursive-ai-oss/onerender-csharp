@@ -1,0 +1,38 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "chrome",
+  "rendererVersion": "Chrome/156.0.8078.47",
+  "module": "css-style-attr",
+  "discovered": 16,
+  "sampleStride": 1,
+  "counts": {
+    "total": 16,
+    "pass": 16,
+    "fail": 0,
+    "blank": 0,
+    "skipped": 0
+  },
+  "rate": "1.0000",
+  "pass": [
+    "css/css-style-attr/style-attr-braces-001.xht",
+    "css/css-style-attr/style-attr-braces-002-quirks.htm",
+    "css/css-style-attr/style-attr-braces-002.xht",
+    "css/css-style-attr/style-attr-braces-003.xht",
+    "css/css-style-attr/style-attr-cascade-001.xht",
+    "css/css-style-attr/style-attr-cascade-002.xht",
+    "css/css-style-attr/style-attr-cascade-003.xht",
+    "css/css-style-attr/style-attr-cascade-004.xht",
+    "css/css-style-attr/style-attr-cascade-005.xht",
+    "css/css-style-attr/style-attr-cascade-006.xht",
+    "css/css-style-attr/style-attr-cascade-007.xht",
+    "css/css-style-attr/style-attr-specificity-001.xht",
+    "css/css-style-attr/style-attr-specificity-002.xht",
+    "css/css-style-attr/style-attr-urls-001.xht",
+    "css/css-style-attr/style-attr-urls-002.xht",
+    "css/css-style-attr/style-attr-urls-003.xht"
+  ],
+  "blank": [],
+  "fail": {},
+  "skipped": {}
+}
