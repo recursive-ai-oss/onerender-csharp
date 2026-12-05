@@ -89,6 +89,33 @@ public class VerticalWritingModeTests
         TableLayoutTests.Is(l, "b", 0, 40, 20, 20);
     }
 
+    [Fact]
+    public void ASecondFloatOnALineMustFitBesideTheFirstAndTheContent()
+    {
+        // CSS2 §9.5.1 rule 6: with "A" already on the line, the left float fits beside it but the right one then has no room.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<div style='width:100px;font:50px/1 Ahem'>A <div id=l style='float:left;width:50px;height:50px'></div> <div id=r style='float:right;width:50px;height:50px'></div></div>");
+        TableLayoutTests.Is(l, "l", 0, 0, 50, 50);
+        TableLayoutTests.Is(l, "r", 50, 50, 50, 50);
+    }
+
+    [Fact]
+    public void AnInlineBoxWithAnotherBlockFlowDirectionIsAnInlineBlock()
+    {
+        // CSS Writing Modes 3 §3.1: its width and height are not ignored.
+        TableLayoutTests.Lay l = TableLayoutTests.Run("<span id=s style='writing-mode:vertical-rl;width:40px;height:30px'>x</span>");
+        TableLayoutTests.Is(l, "s", 0, 0, 40, 30);
+    }
+
+    [Fact]
+    public void TheWidthAttributeOfAColumnSizesIt()
+    {
+        // HTML §15.3.8: col width is a presentational hint.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<table style='border-spacing:0;table-layout:fixed;width:300px'><col><col width=100><tr><td id=a style='padding:0'></td><td id=b style='padding:0'></td></tr></table>");
+        TableLayoutTests.Is(l, "b", 200, 0, 100, 0);
+    }
+
     private static OneRender.Style.ComputedValues VerticalValues()
     {
         OneRender.Style.ComputedValues v = default;
