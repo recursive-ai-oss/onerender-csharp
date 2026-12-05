@@ -478,6 +478,9 @@ public sealed partial class BlockLayoutEngine
                 outer = it.ML + it.W + it.MR;
             }
 
+            // The running position never decreases, but a negative margin box still pulls the next item up by its size
+            // (the outer size is floored only for the extent and the alignment container).
+            double outerRaw = outer;
             outer = Math.Max(0, outer);
             double pos = 0;
             for (int t = s; t < s + sp; t++)
@@ -512,6 +515,7 @@ public sealed partial class BlockLayoutEngine
 
             it.SPos = pos;
             it.SOuter = outer;
+            it.SRaw = outerRaw;
             if (dense && !_lanesMeasure)
             {
                 for (int t = s; t < s + sp; t++)
@@ -524,7 +528,7 @@ public sealed partial class BlockLayoutEngine
             {
                 for (int t = s; t < s + sp; t++)
                 {
-                    _laneRun[t] = pos + outer + stackGap;
+                    _laneRun[t] = Math.Max(pos, pos + outerRaw + stackGap);
                 }
             }
 
@@ -603,7 +607,21 @@ public sealed partial class BlockLayoutEngine
             double a0 = it.SPos + shift, a1 = it.SEnd + shift;
             if (reverse)
             {
-                (a0, a1) = (flipBase - a1, flipBase - a0);
+                double edge = flipBase - (it.SPos + shift);
+                (a0, a1) = (flipBase - a1, edge);
+                AlignKind sa = SelfAlign(in _boxes.Make(it.Box).Values, in v, ga == 1, out _);
+                if (sa is AlignKind.Normal or AlignKind.Auto && it.SRaw >= 0)
+                {
+                    // Without an alignment the item sits at the flow start, which fill-reverse puts at the far end of its container.
+                    a0 = Math.Max(a0, a1 - it.SOuter);
+                }
+
+                if (it.SRaw < 0)
+                {
+                    // A margin box of negative size hangs from the edge it was stacked against: the border box ends where the
+                    // bottom margin edge says, not where the floored box would.
+                    a0 = a1 = edge - it.SRaw;
+                }
             }
 
             axS.Start[i] = a0;

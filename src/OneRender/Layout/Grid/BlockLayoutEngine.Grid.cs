@@ -132,6 +132,7 @@ public sealed partial class BlockLayoutEngine
         // and whether it has an automatic position in the grid axis.
         public double SPos;
         public double SOuter;
+        public double SRaw;
         public double SEnd;
         public bool LaneAuto;
 
