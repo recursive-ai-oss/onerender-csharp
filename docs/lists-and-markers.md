@@ -41,3 +41,7 @@ An element with `contain: style` (also `content` and `strict`) starts afresh for
 ## Content images
 
 A single `<image>` as `content` replaces an element (as if it were an `img`), or fills an anonymous inline replaced box inside `::before`, `::after` and `::marker`. A `url()` the host's resolver cannot size is a missing image and generates nothing; an image with no size of its own (a gradient) takes the size of the pseudo-element's content box.
+
+## Counters made over an inherited counter
+
+A `counter-reset` on an element that already inherits a counter of that name from an ancestor makes a second counter beside it. The new counter is in scope for the element, its descendants and its own `::before` and `::after`; the following siblings go on with the ancestor's counter. A reset on an element whose counter of that name came from an earlier sibling or from the element itself replaces it, so a run of `h2 { counter-reset: sub }` siblings restarts each time. A pseudo-element's counter ends with the pseudo-element. This follows the css-lists reftests; the CSS 2 `content-counter-006` to `-008` tests expect the older rule (the new counter is inherited by following siblings) and conflict with them.

@@ -703,6 +703,11 @@ public sealed partial class HtmlFrontEnd
                     _tree.SetText(idx, generated);
                 }
             }
+
+            if (_gcConfigured)
+            {
+                _gc!.Exit(depth); // a counter the pseudo-element made on top of its owner's lives only for the pseudo-element
+            }
         }
     }
 

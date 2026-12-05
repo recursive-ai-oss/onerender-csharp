@@ -67,6 +67,7 @@ internal sealed class GeneratedContent
         public string Name;
         public long Value;
         public int Depth;
+        public int CreatorDepth; // the depth of the element that made it (its scope may reach one level deeper)
         public bool Reversed; // a reversed(name) counter: its default increment is -1 (CSS Lists 3 section 4.4.2)
     }
 
@@ -712,10 +713,18 @@ internal sealed class GeneratedContent
         if (replaceSibling)
         {
             int k = Find(name);
-            if (k >= 0 && _stack[k].Depth == depth)
+            if (k >= 0 && _stack[k].Depth == depth && _stack[k].CreatorDepth == depth)
             {
                 _stack[k].Value = value;
                 _stack[k].Reversed = reversed;
+                return;
+            }
+
+            if (k >= 0)
+            {
+                // CSS Lists 3 section 4.4.1: a counter of this name is already inherited from an ancestor, so the new one is added beside it and
+                // the following siblings still inherit the ancestor's. Its scope is this element and its descendants.
+                PushScoped(name, value, depth, depth + 1, reversed);
                 return;
             }
         }
@@ -730,7 +739,22 @@ internal sealed class GeneratedContent
             Array.Resize(ref _stack, _n * 2);
         }
 
-        _stack[_n++] = new Counter { Name = name, Value = value, Depth = depth, Reversed = reversed };
+        _stack[_n++] = new Counter { Name = name, Value = value, Depth = depth, CreatorDepth = depth, Reversed = reversed };
+    }
+
+    private void PushScoped(string name, long value, int creatorDepth, int scopeDepth, bool reversed)
+    {
+        if (_n >= MaxCounters)
+        {
+            return;
+        }
+
+        if (_n == _stack.Length)
+        {
+            Array.Resize(ref _stack, _n * 2);
+        }
+
+        _stack[_n++] = new Counter { Name = name, Value = value, Depth = scopeDepth, CreatorDepth = creatorDepth, Reversed = reversed };
     }
 
     private void RecordTarget(Node element)

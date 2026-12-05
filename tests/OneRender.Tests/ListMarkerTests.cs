@@ -105,6 +105,14 @@ public class ListMarkerTests
     }
 
     [Fact]
+    public void AResetOverAnInheritedCounterIsScopedToItsElementAndDescendants()
+    {
+        // CSS Lists 3 section 4.4: the counter made beside the ancestor's is not inherited by the following siblings.
+        Assert.Equal("1|2|99|3", Texts("<div id=t><span></span><span></span><span style='counter-reset:c 98'></span><span></span></div>",
+            "#t{counter-reset:c} #t span{counter-increment:c} span::before{content:counter(c)}"));
+    }
+
+    [Fact]
     public void ACounterIncrementOnAnotherElementMovesTheListItemCounter()
     {
         Assert.Equal("4. |Four", Texts("<ol start=2><div style='counter-increment: list-item 2'></div><li>Four</ol>"));
