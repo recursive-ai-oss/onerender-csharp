@@ -19,7 +19,6 @@ public sealed partial class InteractivePage
     // The latest document version the page has looked at. It runs ahead of the shown snapshot when a commit changed nothing in net.
     private long _seenVersion;
     private readonly Dictionary<ulong, FormState.Parked> _parkedForm = [];
-    private readonly Dictionary<ulong, object> _parkedListeners = [];
 
     /// <summary>
     /// Makes a laid-out interactive page that follows a mutable document. The host edits <paramref name="document"/> (insert, remove and move
@@ -62,7 +61,7 @@ public sealed partial class InteractivePage
         document.Commit();
         WorkingSnapshot snap = document.Snapshot(cancellationToken);
         HtmlPage page = HtmlPage.CreateWithStyles(snap.Document, options, out DocumentStyles styles, cancellationToken, incremental: true, animate: true, startTime: interaction.AnimationStartTime);
-        var created = new InteractivePage(page, styles, options, interaction) { _mutable = document, _snap = snap, _seenVersion = snap.Version };
+        var created = new InteractivePage(page, styles, options, interaction, document, snap) { _mutable = document, _snap = snap, _seenVersion = snap.Version };
         created._motionNow = interaction.AnimationStartTime;
         return created;
     }
@@ -146,7 +145,7 @@ public sealed partial class InteractivePage
         throw new ArgumentException("The node is from a snapshot older than the last flush.", nameof(node));
     }
 
-    /// <summary>Forgets what the page keeps for a node that was removed from the document and will not be inserted again: its listeners and form state.</summary>
+    /// <summary>Forgets what the page keeps for a node that was removed from the document and will not be inserted again: its form state. Listeners belong to the mutable node and go with it.</summary>
     /// <param name="node">A node of the mutable document.</param>
     public void ReleaseState(MutableNode node)
     {
@@ -156,7 +155,6 @@ public sealed partial class InteractivePage
         }
 
         _parkedForm.Remove(node.Key);
-        _parkedListeners.Remove(node.Key);
     }
 
     /// <summary>The border box of an element in viewport coordinates (<c>getBoundingClientRect</c>), after showing the document's pending edits.</summary>
@@ -354,6 +352,33 @@ public sealed partial class InteractivePage
         return node;
     }
 
+    // The mutable node of a node of a snapshot a flush replaced during a dispatch (see Renode), for the event bridge.
+    internal bool TryMutableOfOlder(Node node, out MutableNode result)
+    {
+        result = default;
+        if (_mutable is null || node.IsNull)
+        {
+            return false;
+        }
+
+        if (_prevSnap is not null && ReferenceEquals(node.Document, _prevSnap.Document))
+        {
+            result = _prevSnap.ToMutable(node);
+            return true;
+        }
+
+        foreach (WorkingSnapshot old in _replacedInDispatch)
+        {
+            if (ReferenceEquals(old.Document, node.Document))
+            {
+                result = old.ToMutable(node);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private InputOutcome FlushMutation(CancellationToken ct)
     {
         // A listener that runs during the flush (blur at a removed element) and asks for layout sees the page as it was until the flush ends.
@@ -421,6 +446,7 @@ public sealed partial class InteractivePage
 
         _prevSnap = from;
         _snap = to;
+        _bridge.Follow(to);
         _seenVersion = to.Version;
         RemapState(from, to, oldToNew, changes);
 
@@ -601,7 +627,6 @@ public sealed partial class InteractivePage
     {
         Document doc = to.Document;
         Func<int, ulong> keyOf = i => from.ToMutable(from.Document.GetNode(i)).Key;
-        _events.Rebind(doc, oldToNew, keyOf, _parkedListeners);
         _page.Form.Remap(oldToNew, keyOf, _parkedForm);
         Node Re(Node n) => n.IsNull ? default : n.Index < oldToNew.Length && oldToNew[n.Index] >= 0 ? doc.GetNode(oldToNew[n.Index]) : default;
         _hovered = Re(_hovered);
@@ -629,7 +654,7 @@ public sealed partial class InteractivePage
             _mark = new int[Math.Max(doc.NodeCount, _mark.Length * 2)];
         }
 
-        if (_parkedForm.Count > 0 || _parkedListeners.Count > 0)
+        if (_parkedForm.Count > 0)
         {
             foreach (InsertedNode ins in changes.Inserted)
             {
@@ -654,11 +679,6 @@ public sealed partial class InteractivePage
         if (_parkedForm.Remove(key, out FormState.Parked? form))
         {
             _page.Form.Restore(n.Index, form);
-        }
-
-        if (_parkedListeners.Remove(key, out object? listeners))
-        {
-            _events.Restore(n.Index, listeners);
         }
     }
 }

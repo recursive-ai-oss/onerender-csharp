@@ -208,11 +208,12 @@ public sealed partial class InteractivePage
         return InputOutcome.None;
     }
 
-    // Elements from the node up to the root element, innermost first, capped at the event path length.
+    // Elements from the node up to the root element, innermost first, capped at the boundary-event path length.
     private static int Chain(Node start, ref Node[] buffer)
     {
         int n = 0;
-        for (Node e = start; e.IsElement; e = e.Parent)
+        // The flat tree (CSS Scoping §2.2): through a slot or a shadow host the pointer is inside every ancestor the page shows.
+        for (Node e = start; e.IsElement; e = e.FlatParent)
         {
             if (n == EventDispatcher.MaxPathLength)
             {
@@ -366,25 +367,27 @@ public sealed partial class InteractivePage
         return InputOutcome.None;
     }
 
+    // The nearest common inclusive ancestor in the flat tree (a click after a press and a release in different shadow trees lands on the
+    // host or the slot they share).
     private static Node CommonAncestor(Node a, Node b)
     {
         int da = Depth(a), db = Depth(b);
         while (da > db)
         {
-            a = a.Parent;
+            a = a.FlatParent;
             da--;
         }
 
         while (db > da)
         {
-            b = b.Parent;
+            b = b.FlatParent;
             db--;
         }
 
         while (!a.IsNull && !a.Equals(b))
         {
-            a = a.Parent;
-            b = b.Parent;
+            a = a.FlatParent;
+            b = b.FlatParent;
         }
 
         return a.IsElement ? a : default;
@@ -393,7 +396,7 @@ public sealed partial class InteractivePage
     private static int Depth(Node n)
     {
         int d = 0;
-        for (Node p = n; !p.IsNull; p = p.Parent)
+        for (Node p = n; !p.IsNull; p = p.FlatParent)
         {
             d++;
         }

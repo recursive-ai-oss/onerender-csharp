@@ -2,6 +2,7 @@ using OneRender.Layout;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
 using RecursiveAI.OneHtml.Css;
 using HtmlStateChange = RecursiveAI.OneHtml.Css.ElementStateChange;
 
@@ -28,6 +29,7 @@ public sealed partial class InteractivePage
     private HtmlPageOptions _options;
     private readonly InteractionOptions _io;
     private readonly EventDispatcher _events;
+    private readonly EventBridge _bridge;
     private HtmlPage _page;
     private HitTester _hits;
     private LayoutQueries _queries;
@@ -43,13 +45,15 @@ public sealed partial class InteractivePage
     // Tests set it to compare the in-place restyle with building the page again.
     internal bool DisableInPlaceRestyle { get; set; }
 
-    private InteractivePage(HtmlPage page, DocumentStyles styles, HtmlPageOptions options, InteractionOptions io)
+    private InteractivePage(HtmlPage page, DocumentStyles styles, HtmlPageOptions options, InteractionOptions io, MutableDocument? mutable = null, WorkingSnapshot? snapshot = null)
     {
         _page = page;
         _view = styles;
         _options = options;
         _io = io;
-        _events = new EventDispatcher(page.Document) { ListenerExceptionHandler = io.ListenerExceptionHandler };
+        _bridge = mutable is not null ? new EventBridge(mutable, snapshot!) : new EventBridge(page.Document);
+        _bridge.Page = this;
+        _events = new EventDispatcher(_bridge) { ListenerExceptionHandler = io.ListenerExceptionHandler };
         _hits = NewHitTester(page);
         _queries = new LayoutQueries(page, _hits, this);
         InitEvents();
@@ -88,6 +92,33 @@ public sealed partial class InteractivePage
 
     /// <summary>The listener registry; its dispatcher is the one that delivers the engine's own input events.</summary>
     public EventDispatcher Events => _events;
+
+    /// <summary>
+    /// The mutable document OneHtml's event system dispatches in: the page's own document for a page made from a <see cref="MutableDocument"/>,
+    /// otherwise a twin of the parsed document made the first time it is asked for (about a millisecond for 7,000 nodes). Listeners added to its
+    /// nodes with OneHtml's <c>AddEventListener</c> see this page's events, and events dispatched at its nodes run the page's activation and
+    /// focus hooks. A script runtime attaches here; C# code can use <see cref="Events"/> instead.
+    /// </summary>
+    public MutableDocument EventDocument
+    {
+        get
+        {
+            MutableDocument d = _bridge.Doc;
+            d.EventHooks ??= _bridge;
+            return d;
+        }
+    }
+
+    /// <summary>The node of <see cref="EventDocument"/> for a node of the current page.</summary>
+    /// <param name="node">A node of the current <see cref="Page"/> document, or of the snapshot a flush just replaced.</param>
+    /// <returns>The event document's node; the null node for the null node.</returns>
+    /// <exception cref="ArgumentException">The node is from another document.</exception>
+    public MutableNode EventNodeOf(Node node) => _bridge.ToMutable(node);
+
+    /// <summary>The node of the current page for a node of <see cref="EventDocument"/>.</summary>
+    /// <param name="node">A node of the event document.</param>
+    /// <returns>The page's node; the null node when it is not part of the page (removed, or not yet flushed).</returns>
+    public Node NodeOfEventNode(MutableNode node) => _bridge.ToNode(node);
 
     /// <summary>The hit tester for the current page.</summary>
     public HitTester Hits
@@ -299,7 +330,8 @@ public sealed partial class InteractivePage
 
     private static bool IsInclusiveAncestor(Node ancestor, Node node)
     {
-        for (Node n = node; !n.IsNull; n = n.Parent)
+        // Flat tree ancestors: :hover and :focus-within reach a shadow host through the slot or root the node is in.
+        for (Node n = node; !n.IsNull; n = n.FlatParent)
         {
             if (n.Equals(ancestor))
             {
@@ -442,7 +474,7 @@ public sealed partial class InteractivePage
 
     private void CollectChanges(Node start)
     {
-        for (Node e = start; e.IsElement; e = e.Parent)
+        for (Node e = start; e.IsElement; e = e.FlatParent)
         {
             int idx = e.Index;
             if (_mark[idx] == _markStamp)

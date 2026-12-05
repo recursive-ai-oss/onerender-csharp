@@ -1,4 +1,5 @@
 using RecursiveAI.OneHtml;
+using H = RecursiveAI.OneHtml.Events;
 
 namespace OneRender.Interaction;
 
@@ -121,23 +122,23 @@ public readonly struct EventTarget : IEquatable<EventTarget>
     public override string ToString() => _window ? "window" : _node.IsNull ? "(null)" : _node.ToString();
 }
 
+
 /// <summary>
 /// A DOM <c>Event</c> (named <c>DomEvent</c> because <c>Event</c> is a reserved word in some .NET languages) (DOM Standard §2.2). The engine dispatches events of its own kind (<see cref="MouseEvent"/>, <see cref="KeyboardEvent"/>
 /// and so on) and a host, or a later script runtime, can create and dispatch any other with <see cref="EventDispatcher.Dispatch"/>.
 /// </summary>
 /// <remarks>
 /// To keep input handling free of allocations the engine reuses its event objects: an event the engine dispatched is valid only
-/// inside the listener call. A listener that wants to keep data copies it.
+/// inside the listener call. A listener that wants to keep data copies it. The event is a view of the DOM event OneHtml dispatches,
+/// so listeners added here and listeners added to the mutable document see the same dispatch.
 /// </remarks>
 public class DomEvent
 {
-    private string _type;
-    private bool _canceled;
-    private bool _stopPropagation;
-    private bool _stopImmediate;
-    private bool _passive;
-    private EventTarget[] _path = [];
-    private int _pathLength;
+    // The event OneHtml dispatches; this object is its host-side view (its HostData points back here).
+    internal readonly H.DomEvent Inner;
+    internal EventBridge? Ctx;
+    private EventTarget[] _pathBuffer = [];
+    private H.EventTargetRef[] _refBuffer = [];
 
     /// <summary>Creates an event that is not yet dispatched.</summary>
     /// <param name="type">The event type, such as <c>click</c>. Compared ordinally and case-sensitively.</param>
@@ -145,144 +146,214 @@ public class DomEvent
     /// <param name="cancelable">Whether <see cref="PreventDefault"/> has an effect. Default false.</param>
     /// <exception cref="ArgumentNullException"><paramref name="type"/> is null.</exception>
     public DomEvent(string type, bool bubbles = false, bool cancelable = false)
+        : this(new H.DomEvent(), type, bubbles, cancelable)
+    {
+    }
+
+    private protected DomEvent(H.DomEvent inner, string type, bool bubbles, bool cancelable)
     {
         ArgumentNullException.ThrowIfNull(type);
-        _type = type;
-        Bubbles = bubbles;
-        Cancelable = cancelable;
+        Inner = inner;
+        inner.Reset(type, bubbles, cancelable, false);
+        inner.HostData = this;
+    }
+
+    // The view of an event OneHtml made itself (a forwarded label click, a focus event, input and change after a toggle).
+    private protected DomEvent(H.DomEvent inner, EventBridge ctx)
+    {
+        Inner = inner;
+        Ctx = ctx;
+        inner.HostData = this;
     }
 
     /// <summary>The event type.</summary>
-    public string Type => _type;
+    public string Type => Inner.Type;
 
     /// <summary>Whether the event goes through the bubbling phase.</summary>
-    public bool Bubbles { get; private protected set; }
+    public bool Bubbles => Inner.Bubbles;
 
     /// <summary>Whether <see cref="PreventDefault"/> can cancel the event.</summary>
-    public bool Cancelable { get; private protected set; }
+    public bool Cancelable => Inner.Cancelable;
 
-    /// <summary>Whether the event would cross a shadow boundary. Always true for events the engine creates; there are no shadow trees.</summary>
-    public bool Composed { get; init; }
+    /// <summary>
+    /// Whether the event crosses shadow root boundaries (DOM Standard §2.2). False by default for events a caller creates; the engine sets
+    /// it as UI Events says for each type it dispatches (true for pointer, mouse, wheel, key, focus, composition and input events, except
+    /// <c>mouseenter</c>, <c>mouseleave</c>, <c>pointerenter</c> and <c>pointerleave</c>).
+    /// </summary>
+    public bool Composed
+    {
+        get => Inner.Composed;
+        init => Inner.Reset(Inner.Type, Inner.Bubbles, Inner.Cancelable, value);
+    }
 
     /// <summary>True for events the engine made from host input, false for events created by a caller.</summary>
-    public bool IsTrusted { get; internal set; }
+    public bool IsTrusted
+    {
+        get => Inner.IsTrusted;
+        internal set => Inner.IsTrusted = value;
+    }
 
     /// <summary>The time the event was created, in the host's clock (milliseconds); 0 when the host gave none.</summary>
-    public double TimeStamp { get; internal set; }
+    public double TimeStamp
+    {
+        get => Inner.TimeStamp;
+        internal set => Inner.TimeStamp = value;
+    }
 
-    /// <summary>The target the event was dispatched at; null before and after dispatch the way DOM leaves <c>target</c> set afterwards is kept: it stays after dispatch.</summary>
-    public EventTarget Target { get; internal set; }
+    /// <summary>
+    /// The target the event was dispatched at, as the listener that is running sees it: retargeted to the shadow host when the listener
+    /// is outside a shadow tree that holds the real target (DOM Standard §2.9). After dispatch it keeps the last value, except that it is
+    /// null when that was inside a shadow tree.
+    /// </summary>
+    public EventTarget Target => Ctx is null ? default : Ctx.ToTarget(Inner.Target);
 
     /// <summary>The target whose listeners are running; null outside dispatch.</summary>
-    public EventTarget CurrentTarget { get; internal set; }
+    public EventTarget CurrentTarget => Ctx is null ? default : Ctx.ToTarget(Inner.CurrentTarget);
 
     /// <summary>The current phase.</summary>
-    public EventPhase Phase { get; internal set; }
+    public EventPhase Phase => (EventPhase)(byte)Inner.EventPhase;
 
     /// <summary>True when a cancelable event had <see cref="PreventDefault"/> called by a non-passive listener.</summary>
-    public bool DefaultPrevented => _canceled;
+    public bool DefaultPrevented => Inner.DefaultPrevented;
 
     /// <summary>True while the event is being dispatched.</summary>
-    public bool IsDispatching { get; internal set; }
+    public bool IsDispatching => Inner.IsDispatching;
 
     /// <summary>The legacy alias of <see cref="StopPropagation"/>: reading it tells whether propagation was stopped; setting it true stops it.</summary>
     public bool CancelBubble
     {
-        get => _stopPropagation;
+        get => Inner.CancelBubble;
         set
         {
             if (value)
             {
-                _stopPropagation = true;
+                Inner.StopPropagation();
             }
         }
     }
 
-    /// <summary>The targets of the event path from the target outward, valid during dispatch; empty otherwise (DOM Standard §2.9, <c>composedPath()</c>).</summary>
+    /// <summary>
+    /// The targets of the event path from the target outward, valid during dispatch; empty otherwise (DOM Standard §2.9,
+    /// <c>composedPath()</c>). Nodes inside a closed shadow tree are left out for listeners outside it.
+    /// </summary>
     /// <returns>The path. The span is only valid until the event dispatch ends.</returns>
-    public ReadOnlySpan<EventTarget> ComposedPath() => IsDispatching ? new ReadOnlySpan<EventTarget>(_path, 0, _pathLength) : default;
+    public ReadOnlySpan<EventTarget> ComposedPath()
+    {
+        if (!Inner.IsDispatching || Ctx is null)
+        {
+            return default;
+        }
+
+        int n = Inner.ComposedPath(_refBuffer);
+        if (n > _refBuffer.Length)
+        {
+            _refBuffer = new H.EventTargetRef[n];
+            _pathBuffer = new EventTarget[n];
+            n = Inner.ComposedPath(_refBuffer);
+        }
+
+        if (_pathBuffer.Length < n)
+        {
+            _pathBuffer = new EventTarget[Math.Max(n, 8)];
+            _refBuffer = new H.EventTargetRef[_pathBuffer.Length];
+            n = Inner.ComposedPath(_refBuffer);
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            _pathBuffer[i] = Ctx.ToTarget(_refBuffer[i]);
+        }
+
+        return new ReadOnlySpan<EventTarget>(_pathBuffer, 0, n);
+    }
 
     /// <summary>Cancels the event's default action when it is cancelable and the current listener is not passive.</summary>
-    public void PreventDefault()
-    {
-        if (Cancelable && !_passive)
-        {
-            _canceled = true;
-        }
-    }
+    public void PreventDefault() => Inner.PreventDefault();
 
     /// <summary>Stops the event from reaching the listeners of later targets on the path. Listeners of the current target still run.</summary>
-    public void StopPropagation() => _stopPropagation = true;
+    public void StopPropagation() => Inner.StopPropagation();
 
     /// <summary>Stops the event from reaching any further listener, including later ones on the current target.</summary>
-    public void StopImmediatePropagation()
-    {
-        _stopPropagation = true;
-        _stopImmediate = true;
-    }
+    public void StopImmediatePropagation() => Inner.StopImmediatePropagation();
 
-    internal bool StopPropagationFlag => _stopPropagation;
-
-    internal bool StopImmediateFlag => _stopImmediate;
-
-    internal bool Passive
-    {
-        set => _passive = value;
-    }
-
-    internal EventTarget[] PathBuffer => _path;
-
-    internal void SetPath(EventTarget[] buffer, int length)
-    {
-        _path = buffer;
-        _pathLength = length;
-    }
-
-    internal void ClearPath()
-    {
-        _path = [];
-        _pathLength = 0;
-    }
-
-    // Prepares a reused event for its next dispatch (DOM Standard §2.9 step "unset the flags" is done after dispatch; this is the engine's pooling).
+    // Prepares a reused event for its next dispatch. The engine's events are user agent events, so they are trusted.
     internal void Reset(string type, bool bubbles, bool cancelable, double timeStamp)
     {
-        _type = type;
-        Bubbles = bubbles;
-        Cancelable = cancelable;
-        _canceled = false;
-        _stopPropagation = false;
-        _stopImmediate = false;
-        _passive = false;
-        Target = default;
-        CurrentTarget = default;
-        Phase = EventPhase.None;
-        TimeStamp = timeStamp;
-        IsTrusted = true;
+        Inner.Reset(type, bubbles, cancelable, ComposedFor(type));
+        Inner.IsTrusted = true;
+        Inner.TimeStamp = timeStamp;
     }
 
-    internal void ClearFlagsAfterDispatch()
+    // Finishes what needs the page's node numbering, just before the dispatch.
+    internal virtual void Prepare()
     {
-        _stopPropagation = false;
-        _stopImmediate = false;
-        _passive = false;
     }
+
+    // UI Events: which of the types the engine fires cross shadow boundaries. mouseenter and the like are fired at each element and do not.
+    internal static bool ComposedFor(string type)
+    {
+        if (type.EndsWith("enter", StringComparison.Ordinal) || type.EndsWith("leave", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return type.StartsWith("mouse", StringComparison.Ordinal) || type.StartsWith("pointer", StringComparison.Ordinal)
+            || type.StartsWith("key", StringComparison.Ordinal) || type.StartsWith("composition", StringComparison.Ordinal)
+            || type.StartsWith("focus", StringComparison.Ordinal)
+            || type is "click" or "dblclick" or "auxclick" or "contextmenu" or "wheel" or "focus" or "blur" or "input" or "beforeinput"
+                or "copy" or "cut" or "paste";
+    }
+
+    internal static KeyModifiers FromHtml(H.EventModifiers m) =>
+        ((m & H.EventModifiers.Alt) != 0 ? KeyModifiers.Alt : 0) | ((m & H.EventModifiers.Control) != 0 ? KeyModifiers.Control : 0)
+        | ((m & H.EventModifiers.Meta) != 0 ? KeyModifiers.Meta : 0) | ((m & H.EventModifiers.Shift) != 0 ? KeyModifiers.Shift : 0);
+
+    internal static H.EventModifiers ToHtml(KeyModifiers m) =>
+        ((m & KeyModifiers.Alt) != 0 ? H.EventModifiers.Alt : 0) | ((m & KeyModifiers.Control) != 0 ? H.EventModifiers.Control : 0)
+        | ((m & KeyModifiers.Meta) != 0 ? H.EventModifiers.Meta : 0) | ((m & KeyModifiers.Shift) != 0 ? H.EventModifiers.Shift : 0);
+
+    // The view of an event that OneHtml made: the most specific public type.
+    internal static DomEvent Wrap(H.DomEvent h, EventBridge ctx) => h switch
+    {
+        H.PointerEvent p => new PointerEvent(p, ctx),
+        H.WheelEvent w => new WheelEvent(w, ctx),
+        H.MouseEvent m => new MouseEvent(m, ctx),
+        H.KeyboardEvent k => new KeyboardEvent(k, ctx),
+        H.FocusEvent f => new FocusEvent(f, ctx),
+        H.InputEvent i => new InputEvent(i, ctx),
+        H.CompositionEvent c => new CompositionEvent(c, ctx),
+        H.SubmitEvent s => new SubmitEvent(s, ctx),
+        H.UiEvent u => new UIEvent(u, ctx),
+        _ => new DomEvent(h, ctx),
+    };
 }
 
 /// <summary>A UI Events <c>UIEvent</c>: an event with a <see cref="Detail"/> (UI Events §3.2).</summary>
 public class UIEvent : DomEvent
 {
+    private readonly H.UiEvent _ui;
+
     /// <summary>Creates a UI event.</summary>
     /// <param name="type">The type.</param>
     /// <param name="bubbles">Whether it bubbles.</param>
     /// <param name="cancelable">Whether it is cancelable.</param>
     public UIEvent(string type, bool bubbles = false, bool cancelable = false)
-        : base(type, bubbles, cancelable)
+        : this(new H.UiEvent(), type, bubbles, cancelable)
     {
     }
 
+    private protected UIEvent(H.UiEvent inner, string type, bool bubbles, bool cancelable)
+        : base(inner, type, bubbles, cancelable) => _ui = inner;
+
+    internal UIEvent(H.UiEvent inner, EventBridge ctx)
+        : base(inner, ctx) => _ui = inner;
+
     /// <summary>The click count for mouse events, and 0 for events that carry no detail.</summary>
-    public int Detail { get; internal set; }
+    public int Detail
+    {
+        get => _ui.Detail;
+        internal set => _ui.Detail = value;
+    }
 }
 
 /// <summary>A UI Events <c>FocusEvent</c> (UI Events §3.3).</summary>
@@ -292,31 +363,61 @@ public sealed class FocusEvent : UIEvent
     /// <param name="type">The type: <c>focus</c>, <c>blur</c>, <c>focusin</c> or <c>focusout</c>.</param>
     /// <param name="bubbles">Whether it bubbles.</param>
     public FocusEvent(string type, bool bubbles = false)
-        : base(type, bubbles, false)
+        : base(new H.FocusEvent(), type, bubbles, false)
     {
     }
 
-    /// <summary>The element losing focus (for <c>focus</c>/<c>focusin</c>) or gaining it (for <c>blur</c>/<c>focusout</c>), or null.</summary>
-    public EventTarget RelatedTarget { get; internal set; }
+    internal FocusEvent(H.FocusEvent inner, EventBridge ctx)
+        : base(inner, ctx)
+    {
+    }
+
+    /// <summary>The element losing focus (for <c>focus</c>/<c>focusin</c>) or gaining it (for <c>blur</c>/<c>focusout</c>), or null; retargeted for the listener that is running.</summary>
+    public EventTarget RelatedTarget
+    {
+        get => Ctx is null ? default : Ctx.ToTarget(Inner.RelatedTarget);
+        internal set => Inner.RelatedTarget = Ctx is null ? default : Ctx.ToRef(value);
+    }
 }
 
 /// <summary>A UI Events <c>MouseEvent</c> (UI Events §3.4). Coordinates are CSS px.</summary>
 public class MouseEvent : UIEvent
 {
+    private readonly H.MouseEvent _m;
+
     /// <summary>Creates a mouse event.</summary>
     /// <param name="type">The type.</param>
     /// <param name="bubbles">Whether it bubbles.</param>
     /// <param name="cancelable">Whether it is cancelable.</param>
     public MouseEvent(string type, bool bubbles = false, bool cancelable = false)
-        : base(type, bubbles, cancelable)
+        : this(new H.MouseEvent(), type, bubbles, cancelable)
     {
     }
 
+    private protected MouseEvent(H.MouseEvent inner, string type, bool bubbles, bool cancelable)
+        : base(inner, type, bubbles, cancelable) => _m = inner;
+
+    internal MouseEvent(H.MouseEvent inner, EventBridge ctx)
+        : base(inner, ctx)
+    {
+        _m = inner;
+        PageX = inner.ClientX;
+        PageY = inner.ClientY;
+    }
+
     /// <summary>The pointer's x in the viewport.</summary>
-    public double ClientX { get; internal set; }
+    public double ClientX
+    {
+        get => _m.ClientX;
+        internal set => _m.ClientX = value;
+    }
 
     /// <summary>The pointer's y in the viewport.</summary>
-    public double ClientY { get; internal set; }
+    public double ClientY
+    {
+        get => _m.ClientY;
+        internal set => _m.ClientY = value;
+    }
 
     /// <summary>The pointer's x in the document: <see cref="ClientX"/> plus the viewport's scroll offset.</summary>
     public double PageX { get; internal set; }
@@ -325,22 +426,46 @@ public class MouseEvent : UIEvent
     public double PageY { get; internal set; }
 
     /// <summary>The pointer's x on the screen; the engine has no screen, so this equals <see cref="ClientX"/> unless the host supplies an origin.</summary>
-    public double ScreenX { get; internal set; }
+    public double ScreenX
+    {
+        get => _m.ScreenX;
+        internal set => _m.ScreenX = value;
+    }
 
     /// <summary>The pointer's y on the screen.</summary>
-    public double ScreenY { get; internal set; }
+    public double ScreenY
+    {
+        get => _m.ScreenY;
+        internal set => _m.ScreenY = value;
+    }
 
     /// <summary>The button that changed state: 0 primary, 1 auxiliary, 2 secondary, 3 back, 4 forward; 0 for events that change no button (UI Events §3.4.1).</summary>
-    public int Button { get; internal set; }
+    public int Button
+    {
+        get => _m.Button;
+        internal set => _m.Button = (short)value;
+    }
 
     /// <summary>The buttons down after the event.</summary>
-    public MouseButtons Buttons { get; internal set; }
+    public MouseButtons Buttons
+    {
+        get => (MouseButtons)_m.Buttons;
+        internal set => _m.Buttons = (ushort)value;
+    }
 
     /// <summary>The modifier keys held.</summary>
-    public KeyModifiers Modifiers { get; internal set; }
+    public KeyModifiers Modifiers
+    {
+        get => FromHtml(_m.Modifiers);
+        internal set => _m.Modifiers = ToHtml(value);
+    }
 
-    /// <summary>The other element involved: the one left (<c>mouseover</c>, <c>mouseenter</c>) or entered (<c>mouseout</c>, <c>mouseleave</c>); null otherwise.</summary>
-    public EventTarget RelatedTarget { get; internal set; }
+    /// <summary>The other element involved: the one left (<c>mouseover</c>, <c>mouseenter</c>) or entered (<c>mouseout</c>, <c>mouseleave</c>); null otherwise. Retargeted for the listener that is running.</summary>
+    public EventTarget RelatedTarget
+    {
+        get => Ctx is null ? default : Ctx.ToTarget(Inner.RelatedTarget);
+        internal set => Inner.RelatedTarget = Ctx is null ? default : Ctx.ToRef(value);
+    }
 
     /// <summary>True when Alt was held.</summary>
     public bool AltKey => (Modifiers & KeyModifiers.Alt) != 0;
@@ -358,32 +483,68 @@ public class MouseEvent : UIEvent
 /// <summary>A Pointer Events <c>PointerEvent</c> (Pointer Events §4.1).</summary>
 public sealed class PointerEvent : MouseEvent
 {
+    private readonly H.PointerEvent _p;
+
     /// <summary>Creates a pointer event.</summary>
     /// <param name="type">The type.</param>
     /// <param name="bubbles">Whether it bubbles.</param>
     /// <param name="cancelable">Whether it is cancelable.</param>
     public PointerEvent(string type, bool bubbles = false, bool cancelable = false)
-        : base(type, bubbles, cancelable)
+        : this(new H.PointerEvent(), type, bubbles, cancelable)
     {
     }
 
+    private PointerEvent(H.PointerEvent inner, string type, bool bubbles, bool cancelable)
+        : base(inner, type, bubbles, cancelable)
+    {
+        _p = inner;
+        inner.PointerType = "mouse";
+    }
+
+    internal PointerEvent(H.PointerEvent inner, EventBridge ctx)
+        : base(inner, ctx) => _p = inner;
+
     /// <summary>The pointer's identifier; 1 for the mouse.</summary>
-    public int PointerId { get; internal set; }
+    public int PointerId
+    {
+        get => _p.PointerId;
+        internal set => _p.PointerId = value;
+    }
 
     /// <summary><c>mouse</c>, <c>pen</c> or <c>touch</c>.</summary>
-    public string PointerType { get; internal set; } = "mouse";
+    public string PointerType
+    {
+        get => _p.PointerType;
+        internal set => _p.PointerType = value;
+    }
 
     /// <summary>True for the primary pointer of its type.</summary>
-    public bool IsPrimary { get; internal set; }
+    public bool IsPrimary
+    {
+        get => _p.IsPrimary;
+        internal set => _p.IsPrimary = value;
+    }
 
     /// <summary>Normalised pressure, 0 to 1.</summary>
-    public double Pressure { get; internal set; }
+    public double Pressure
+    {
+        get => _p.Pressure;
+        internal set => _p.Pressure = (float)value;
+    }
 
     /// <summary>The contact width in CSS px; 1 for a mouse.</summary>
-    public double Width { get; internal set; } = 1;
+    public double Width
+    {
+        get => _p.Width;
+        internal set => _p.Width = value;
+    }
 
     /// <summary>The contact height in CSS px; 1 for a mouse.</summary>
-    public double Height { get; internal set; } = 1;
+    public double Height
+    {
+        get => _p.Height;
+        internal set => _p.Height = value;
+    }
 }
 
 /// <summary>The unit of the deltas of a <see cref="WheelEvent"/> (UI Events §3.4.4, <c>deltaMode</c>).</summary>
@@ -402,68 +563,139 @@ public enum WheelDeltaMode : byte
 /// <summary>The <c>submit</c> event of a form (HTML §4.10.21.3): it bubbles and can be canceled; no navigation happens whatever the listeners do.</summary>
 public sealed class SubmitEvent : DomEvent
 {
+    private readonly H.SubmitEvent _s;
+    private readonly EventTarget _submitter;
+
     /// <summary>Creates the event.</summary>
     /// <param name="submitter">The button that submitted the form.</param>
     public SubmitEvent(EventTarget submitter)
-        : base("submit", true, true)
+        : base(new H.SubmitEvent("submit", true, true), "submit", true, true)
     {
-        Submitter = submitter;
+        _s = (H.SubmitEvent)Inner;
+        _submitter = submitter;
     }
 
+    internal SubmitEvent(H.SubmitEvent inner, EventBridge ctx)
+        : base(inner, ctx) => _s = inner;
+
     /// <summary>The button whose activation submitted the form.</summary>
-    public EventTarget Submitter { get; }
+    public EventTarget Submitter => Ctx is not null && !_s.Submitter.IsNull ? Ctx.ToTarget(_s.Submitter) : _submitter;
+
+    internal override void Prepare()
+    {
+        if (!_submitter.IsNull && Ctx is not null)
+        {
+            _s.Submitter = Ctx.ToMutable(_submitter.Node);
+        }
+    }
 }
 
 /// <summary>A UI Events <c>WheelEvent</c> (UI Events §3.4.4). Positive deltas scroll content toward the start (the page moves down for a positive <see cref="DeltaY"/>).</summary>
 public sealed class WheelEvent : MouseEvent
 {
+    private readonly H.WheelEvent _w;
+
     /// <summary>Creates a wheel event.</summary>
     /// <param name="type">The type, <c>wheel</c>.</param>
     public WheelEvent(string type = "wheel")
-        : base(type, true, true)
+        : this(new H.WheelEvent(), type)
     {
     }
 
+    private WheelEvent(H.WheelEvent inner, string type)
+        : base(inner, type, true, true) => _w = inner;
+
+    internal WheelEvent(H.WheelEvent inner, EventBridge ctx)
+        : base(inner, ctx) => _w = inner;
+
     /// <summary>The horizontal delta in <see cref="DeltaMode"/> units.</summary>
-    public double DeltaX { get; internal set; }
+    public double DeltaX
+    {
+        get => _w.DeltaX;
+        internal set => _w.DeltaX = value;
+    }
 
     /// <summary>The vertical delta in <see cref="DeltaMode"/> units.</summary>
-    public double DeltaY { get; internal set; }
+    public double DeltaY
+    {
+        get => _w.DeltaY;
+        internal set => _w.DeltaY = value;
+    }
 
     /// <summary>The z delta in <see cref="DeltaMode"/> units.</summary>
-    public double DeltaZ { get; internal set; }
+    public double DeltaZ
+    {
+        get => _w.DeltaZ;
+        internal set => _w.DeltaZ = value;
+    }
 
     /// <summary>The unit of the deltas.</summary>
-    public WheelDeltaMode DeltaMode { get; internal set; }
+    public WheelDeltaMode DeltaMode
+    {
+        get => (WheelDeltaMode)_w.DeltaMode;
+        internal set => _w.DeltaMode = (int)value;
+    }
 }
 
 /// <summary>A UI Events <c>KeyboardEvent</c> (UI Events §3.7).</summary>
 public sealed class KeyboardEvent : UIEvent
 {
+    private readonly H.KeyboardEvent _k;
+
     /// <summary>Creates a keyboard event.</summary>
     /// <param name="type">The type: <c>keydown</c> or <c>keyup</c>.</param>
     public KeyboardEvent(string type)
-        : base(type, true, true)
+        : this(new H.KeyboardEvent(), type)
     {
     }
 
+    private KeyboardEvent(H.KeyboardEvent inner, string type)
+        : base(inner, type, true, true) => _k = inner;
+
+    internal KeyboardEvent(H.KeyboardEvent inner, EventBridge ctx)
+        : base(inner, ctx) => _k = inner;
+
     /// <summary>The key value (UI Events Key Values), such as <c>a</c>, <c>Enter</c>, <c>ArrowDown</c>.</summary>
-    public string Key { get; internal set; } = string.Empty;
+    public string Key
+    {
+        get => _k.Key;
+        internal set => _k.Key = value;
+    }
 
     /// <summary>The physical key code (UI Events Code Values), such as <c>KeyA</c>.</summary>
-    public string Code { get; internal set; } = string.Empty;
+    public string Code
+    {
+        get => _k.Code;
+        internal set => _k.Code = value;
+    }
 
     /// <summary>True when the key is held down and repeating.</summary>
-    public bool Repeat { get; internal set; }
+    public bool Repeat
+    {
+        get => _k.Repeat;
+        internal set => _k.Repeat = value;
+    }
 
     /// <summary>True during IME composition.</summary>
-    public bool IsComposing { get; internal set; }
+    public bool IsComposing
+    {
+        get => _k.IsComposing;
+        internal set => _k.IsComposing = value;
+    }
 
     /// <summary>0 standard, 1 left, 2 right, 3 numpad.</summary>
-    public int Location { get; internal set; }
+    public int Location
+    {
+        get => _k.Location;
+        internal set => _k.Location = value;
+    }
 
     /// <summary>The modifier keys held.</summary>
-    public KeyModifiers Modifiers { get; internal set; }
+    public KeyModifiers Modifiers
+    {
+        get => FromHtml(_k.Modifiers);
+        internal set => _k.Modifiers = ToHtml(value);
+    }
 
     /// <summary>True when Alt was held.</summary>
     public bool AltKey => (Modifiers & KeyModifiers.Alt) != 0;
