@@ -72,6 +72,13 @@ public sealed partial class DisplayList
 
     private int _requiredMinor;
     private int _top = -1;
+
+    // While a nested document is painted into this list, its painter's ids are mixed with a per-frame salt so they cannot meet the ids of
+    // the page around it. Zero outside nested documents. The mix is a bijection, so ids stay unique within one frame.
+    internal ulong IdSalt { get; set; }
+
+    // How many nested documents were painted since the last Clear; each takes the next salt.
+    internal int FrameSerial { get; set; }
     private int _depth;
     private ulong _hash;
 
@@ -117,6 +124,8 @@ public sealed partial class DisplayList
         _top = -1;
         _depth = 0;
         _requiredMinor = 0;
+        IdSalt = 0;
+        FrameSerial = 0;
     }
 
     /// <summary>Throws <see cref="DisplayListException"/> unless every push has been closed.</summary>
@@ -137,6 +146,9 @@ public sealed partial class DisplayList
         index = Find(id.Value);
         return index >= 0;
     }
+
+    // Whether an id the painter is about to use (before the frame's salt is applied) is already taken.
+    internal bool IsTaken(ItemId candidate) => Find(candidate.Value ^ IdSalt) >= 0;
 
     /// <summary>The font face a glyph run refers to.</summary>
     /// <param name="faceIndex">The index a run reports.</param>
@@ -202,7 +214,7 @@ public sealed partial class DisplayList
             throw new DisplayListLimitException("A gradient needs 1 to " + DisplayListLimits.MaxStopsPerGradient + " stops.");
         }
 
-        if (_gradientCount >= DisplayListLimits.MaxGradients || _stopCount + stops.Length > DisplayListLimits.MaxGradients * 4)
+        if (_gradientCount >= DisplayListLimits.MaxGradients || _stopCount + (stops.Length * 5) > DisplayListLimits.MaxGradients * 20)
         {
             throw new DisplayListLimitException("Too many gradients in one list.");
         }

@@ -19,6 +19,19 @@ public sealed partial class Painter
         FlowFrame frame = _boxes.Make(_tree.BoxOf(f)).Values.OwnFrame;
         if (frame == FlowFrame.HorizontalTb)
         {
+            double squeeze = CombinedTextScale(f);
+            if (squeeze < 1)
+            {
+                // CSS Writing Modes 4 §9.1.1: text wider than the one-em cell is compressed horizontally to fit it.
+                double x0 = _absX[f];
+                _list.PushTransform(Id2(f, 42, 0), new System.Numerics.Matrix3x2((float)squeeze, 0, 0, 1, C(x0 * (1 - squeeze)), 0));
+                _scopes++;
+                PaintTextHorizontal(f);
+                _list.PopTransform();
+                _scopes--;
+                return;
+            }
+
             PaintTextHorizontal(f);
             return;
         }
@@ -37,7 +50,9 @@ public sealed partial class Painter
         _list.PushTransform(Id2(f, 40, 0), m);
         _scopes++;
         _vertWidth = bb.Height;
+        _shadowTurn = frame == FlowFrame.SidewaysLr ? 2 : 1;
         PaintTextHorizontal(f);
+        _shadowTurn = 0;
         _vertWidth = -1;
         _list.PopTransform();
         _scopes--;
@@ -46,6 +61,39 @@ public sealed partial class Painter
     }
 
     private double _vertWidth = -1;
+    private int _shadowTurn; // 1 when the text is painted in a frame turned like vertical-rl, 2 like sideways-lr
+
+    // The factor that fits a run into the combined-text cell around it (1 when it is not in one, or already fits).
+    private double CombinedTextScale(int f)
+    {
+        int a = _tree.ParentOf(f);
+        for (int depth = 0; a >= 0 && depth < 8; depth++, a = _tree.ParentOf(a))
+        {
+            if (_tree.KindOf(a) != (byte)FragmentKind.Box)
+            {
+                continue;
+            }
+
+            Box b = _boxes.Make(_tree.BoxOf(a));
+            if (b.Kind != BoxKind.Container)
+            {
+                continue;
+            }
+
+            if ((b.Flags & BoxTraits.CombinedText) == 0)
+            {
+                return 1;
+            }
+
+            Rect cell = _tree.BorderBoxOf(a);
+            Insets bd = _tree.BorderOf(a), pd = _tree.PaddingOf(a);
+            double room = cell.Width - bd.Left - bd.Right - pd.Left - pd.Right;
+            double w = _tree.BorderBoxOf(f).Width;
+            return w > room && w > 0 && room > 0 ? room / w : 1;
+        }
+
+        return 1;
+    }
 
     private void PaintTextHorizontal(int f)
     {
@@ -161,7 +209,10 @@ public sealed partial class Painter
                 continue;
             }
 
-            DrawRun(Id2(f, 7, s), in run, ox + C(sh.OffsetX), oy + C(sh.OffsetY), sc, kept, text, C(Math.Max(0, sh.Blur)), first);
+            // A shadow's offset is in the page's axes (CSS Text Decoration 4 §4), so inside the turned frame of vertical text it is turned back.
+            double sx = _shadowTurn == 1 ? sh.OffsetY : _shadowTurn == 2 ? -sh.OffsetY : sh.OffsetX;
+            double sy = _shadowTurn == 1 ? -sh.OffsetX : _shadowTurn == 2 ? sh.OffsetX : sh.OffsetY;
+            DrawRun(Id2(f, 7, s), in run, ox + C(sx), oy + C(sy), sc, kept, text, C(Math.Max(0, sh.Blur)), first);
         }
 
         int decorators = CollectDecorators(f);
@@ -866,6 +917,11 @@ public sealed partial class Painter
         // HTML Standard §4.8.6-§4.8.7: an embed or object whose resource is an image document shows it like an img; a video with no
         // frame yet shows its poster the same way (§4.8.9, §15.4.2).
         if (box.Node.Replaced != ReplacedKind.Image && box.Node.Replaced != ReplacedKind.Embedded && box.Node.Replaced != ReplacedKind.Video)
+        {
+            return;
+        }
+
+        if (box.Node.Replaced == ReplacedKind.Embedded && PaintNestedFrame(f, box, in v, in g))
         {
             return;
         }

@@ -54,6 +54,12 @@ public readonly struct PaintOptions
 
     /// <summary>The editing state of the focused text control (selection, caret, preedit), or null when nothing is being edited. See <see cref="OneRender.Forms.TextEditView"/>.</summary>
     public OneRender.Forms.TextEditView? Editing { get; init; }
+
+    // The nested documents (iframe, object, embed with an HTML resource) of the page being painted; null when the page has none.
+    internal NestedFrames? Frames { get; init; }
+
+    // For a nested document: whether the element it is shown in uses a dark color scheme; null for a top-level page.
+    internal bool? EmbedderDarkScheme { get; init; }
 }
 
 /// <summary>
@@ -90,6 +96,24 @@ public sealed partial class Painter
     public IPaintObserver? Observer { get; set; }
 
     private const int MaxScopes = 240;
+    private bool _scopeLimitReported;
+
+    // Room for `reserve` more scopes; running out is reported once per paint, since the box then paints without its group, clip or transform.
+    private bool ScopeRoom(int reserve = 0)
+    {
+        if (_scopes < MaxScopes - reserve)
+        {
+            return true;
+        }
+
+        if (!_scopeLimitReported)
+        {
+            _scopeLimitReported = true;
+            Diagnostics.Add(DiagnosticKind.LimitExceeded, "nesting deeper than " + MaxScopes + " clips, groups and transforms; the inner ones are not applied");
+        }
+
+        return false;
+    }
     private const int MaxClipSteps = 4096;
     private const int MaxDeferredClips = 64;
 
@@ -233,11 +257,15 @@ public sealed partial class Painter
         PaintCore(fragments, list, in options, cancellationToken);
     }
 
-    private void PaintCore(FragmentTree fragments, DisplayList list, in PaintOptions options, CancellationToken cancellationToken)
+    private void PaintCore(FragmentTree fragments, DisplayList list, in PaintOptions options, CancellationToken cancellationToken, bool clear = true)
     {
         ArgumentNullException.ThrowIfNull(fragments);
         ArgumentNullException.ThrowIfNull(list);
-        list.Clear();
+        if (clear)
+        {
+            list.Clear();
+        }
+
         if (fragments.Count == 0)
         {
             return;
@@ -256,6 +284,23 @@ public sealed partial class Painter
             _tree = null!;
             _list = null!;
             _boxes = null!;
+        }
+    }
+
+    // Paints a nested document's page into a list that already holds the page around it, between the caller's clip and translation.
+    // The frame's ids carry the salt, so they cannot clash with the outer page's.
+    internal void PaintNested(FragmentTree fragments, DisplayList list, in PaintOptions options, ulong salt, CancellationToken cancellationToken)
+    {
+        _journalValid = false;
+        ulong saved = list.IdSalt;
+        list.IdSalt = salt;
+        try
+        {
+            PaintCore(fragments, list, in options, cancellationToken, clear: false);
+        }
+        finally
+        {
+            list.IdSalt = saved;
         }
     }
 
@@ -305,8 +350,11 @@ public sealed partial class Painter
         _scroll = options.Scroll;
         _images = options.Images;
         _fonts = options.Fonts;
+        _frames = options.Frames;
+        _embedderDark = options.EmbedderDarkScheme;
         _dpr = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1;
         Diagnostics.Clear();
+        _scopeLimitReported = false;
         _vw = options.ViewportWidth;
         _vh = options.ViewportHeight;
         _patchCount = 0;
@@ -859,9 +907,11 @@ public sealed partial class Painter
         {
             // CSS Color Adjust 1 §2.3 (and Backgrounds 3 §2.11.2): a canvas with no background of its own takes the user agent's canvas color, which
             // follows the root's used color scheme. The light canvas is the surface the host draws on, so nothing is painted for it.
-            if (rv.DarkScheme)
+            // CSS Color Adjust 1 section 2.2: a document shown in an element of the same used color scheme has a transparent canvas; with
+            // another scheme its canvas is opaque in its own scheme.
+            if (_embedderDark is bool embedderDark ? embedderDark != rv.DarkScheme : rv.DarkScheme)
             {
-                _list.FillRect(ItemId.Of(0, 5, 0), _canvasRect, ToColor(Style.SystemColors.Canvas(true), rv.Color));
+                _list.FillRect(ItemId.Of(0, 5, 0), _canvasRect, ToColor(Style.SystemColors.Canvas(rv.DarkScheme), rv.Color));
             }
 
             return;
@@ -997,7 +1047,7 @@ public sealed partial class Painter
             _stack[top].FxOuter = EnterTransform(f, in v);
         }
 
-        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeEffects || _blendInside[f]) && (_flags[f] & FlagStackingContext) != 0 && _scopes < MaxScopes)
+        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeEffects || _blendInside[f]) && (_flags[f] & FlagStackingContext) != 0 && ScopeRoom())
         {
             ItemId gid = Id(f, 4);
             _list.PushGroup(gid, (float)Math.Clamp(v.Opacity, 0.0, 1.0), v.MixBlendMode);
@@ -1071,7 +1121,7 @@ public sealed partial class Painter
         // The root's background went to the canvas (Backgrounds 3 §2.11.2); its border is its own.
         PaintBoxDecoration(f);
 
-        if ((_flags[f] & FlagClips) != 0 && _scopes < MaxScopes)
+        if ((_flags[f] & FlagClips) != 0 && ScopeRoom())
         {
             PushOverflowClip(f, in v, Id(f, 5));
             _scopes++;

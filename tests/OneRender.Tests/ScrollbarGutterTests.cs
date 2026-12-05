@@ -409,4 +409,16 @@ public class ScrollbarGutterTests
 
         Assert.Equal("client 513 offset 528 row 513", ListFacts(p, md, "A"));
     }
+
+    [Fact]
+    public void ARootWithStableBothEdgesGutterLeavesBothViewportEdgesFreeAlsoWhenItIsPositioned()
+    {
+        // CSS Overflow 4 §3: the root's scrollbar-gutter applies to the viewport, so the page starts after the start gutter and ends before the bar.
+        foreach (string pos in new[] { "", "position:fixed;top:0;bottom:0;left:0;right:0;" })
+        {
+            HtmlPage page = HtmlPage.Create(Head + "html{scrollbar-gutter:stable both-edges;" + pos + "}</style></head><body><div id=d style='height:10px'></div></body></html>", Options());
+            Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("d"), out Rect r));
+            Assert.Equal(15, r.X, 6);
+        }
+    }
 }

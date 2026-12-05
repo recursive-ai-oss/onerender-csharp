@@ -162,16 +162,19 @@ internal sealed partial class InlineWorker
                     bool wrap = V(e.Owner).TextWrapMode == TextWrapModeKind.Wrap;
                     int p = e.Start;
                     // CSS Text 3 §5.1: a break is allowed before and after an atomic inline, unless a glue or joiner character is adjacent.
+                    // CSS Writing Modes 4 §9.1.2: before and after combined text, breaking follows its actual contents, so a letter beside it
+                    // stays attached the way two letters would.
+                    bool combined = (_boxes.Make(e.Box).Flags & BoxTraits.CombinedText) != 0;
                     if (wrap)
                     {
                         if (p > 0 && !NoBreakNeighbour(_t[p - 1]))
                         {
-                            _opp[p] = OppAllowed;
+                            _opp[p] = combined && IsLetterOrNumber(_t[p - 1]) && !IsCjk(_t[p - 1]) ? OppNone : OppAllowed;
                         }
 
                         if (p + 1 < n && !NoBreakNeighbour(_t[p + 1]))
                         {
-                            _opp[p + 1] = OppAllowed;
+                            _opp[p + 1] = combined && IsLetterOrNumber(_t[p + 1]) && !IsCjk(_t[p + 1]) ? OppNone : OppAllowed;
                         }
                     }
                     else
@@ -721,7 +724,7 @@ internal sealed partial class InlineWorker
         e.H = m.Top + bb.Height + m.Bottom;
         e.Base = bv.BaselineAtBorderEdge ? m.Top + bb.Height : e.H;
         if (bv.IsFlowRoot && bv.Frame != FlowFrame.HorizontalTb && bv.OwnFrame != FlowFrame.HorizontalTb && b.Kind == BoxKind.Container
-            && !bv.IsScrollContainer && CentralBaseline(in _container.Values) && !double.IsNaN(LastLineCentre(f, out double centreX, out bool nested)) && nested)
+            && b.Context is FormattingContext.Block or FormattingContext.FlowRoot && !bv.IsScrollContainer && CentralBaseline(in _container.Values) && !double.IsNaN(LastLineCentre(f, out double centreX, out bool nested, out _)) && nested)
         {
             // A vertical-lr box among vertical-rl lines whose last line sits in a nested block: its last line box (the one on the right) holds the baseline, which is the
             // middle of that line (CSS Inline 3 §3.2, central). The fragment's content is in page terms, so measure from the right edge.
@@ -734,6 +737,16 @@ internal sealed partial class InlineWorker
         {
             // A replaced or flow-root box among central-baseline text is centred on the line's central baseline (CSS Inline 3 §3.2).
             e.Base = e.H / 2;
+            return;
+        }
+
+        if (bv.IsFlowRoot && bv.Frame == FlowFrame.VerticalRl && bv.OwnFrame == FlowFrame.VerticalLr && b.Kind == BoxKind.Container
+            && b.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Grid && !bv.IsScrollContainer && !CentralBaseline(in _container.Values)
+            && !double.IsNaN(LastLineCentre(f, out _, out _, out double baseX)))
+        {
+            // Sideways text in vertical-lr lines sits on the alphabetic baseline: the inline-block's is that of its last line box, whose
+            // content was turned into the page's axes, so it is measured from the right edge.
+            e.Base = m.Top + (bb.Height - baseX);
             return;
         }
 
@@ -798,9 +811,11 @@ internal sealed partial class InlineWorker
             {
                 ref readonly ComputedValues v = ref cur.Box.Values;
                 // The rows and cells of a table are searched too: a table's baseline comes from its rows (CSS2 §17.4, §10.8.1).
+                // CSS Align 3 §9.1: an orthogonal flow contributes no baseline to its parent, so the walk skips over it.
                 descend = !v.IsOutOfFlow && v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible
                     && cur.Box.Kind == BoxKind.Container && (cur.Box.Level == BoxLevel.Block || cur.Box.Context is FormattingContext.Table or FormattingContext.TableRowGroup
-                        or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup or FormattingContext.TableRow or FormattingContext.TableCell);
+                        or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup or FormattingContext.TableRow or FormattingContext.TableCell)
+                    && !(_boxes.IsFlowRootBox(cur.Box.Index) && cur.Box.Context is not (FormattingContext.TableCell));
             }
 
             if (descend && !cur.FirstChild.IsNull)
@@ -832,9 +847,10 @@ internal sealed partial class InlineWorker
     }
 
     /// <summary>The page x of the baseline of the last in-flow line box in a flow root's mapped content, from the fragment's left edge; NaN when there is none.</summary>
-    private double LastLineCentre(Fragment root, out double centreX, out bool nested)
+    private double LastLineCentre(Fragment root, out double centreX, out bool nested, out double baselineX)
     {
         centreX = double.NaN;
+        baselineX = double.NaN;
         nested = false;
         Fragment cur = root.FirstChild;
         double offX = 0;
@@ -851,6 +867,8 @@ internal sealed partial class InlineWorker
             if (cur.Kind == FragmentKind.Line)
             {
                 centreX = offX + r.X + (r.Width / 2);
+                // The line's over side is its right edge in vertical-lr (Writing Modes 4 §7.5), and its baseline is measured from there.
+                baselineX = offX + r.X + r.Width - cur.Baseline;
                 nested = cur.Parent.Index != root.Index;
             }
             else if (cur.Kind == FragmentKind.Box)

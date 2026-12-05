@@ -213,14 +213,14 @@ public sealed partial class LayoutQueries
         return LayoutBox(element, out Rect r) ? Round(r.Height) : 0;
     }
 
-    /// <summary><see cref="ClientWidth(Node)"/> for a styled node (the viewport width for the root).</summary>
+    /// <summary><see cref="ClientWidth(Node)"/> for a styled node (the viewport width less a classic scrollbar for the root).</summary>
     /// <param name="element">The styled element.</param>
     public int ClientWidth(StyledNode element)
     {
         Sync();
         if (!element.IsNull && IsRoot(element))
         {
-            return Round(ViewportWidth);
+            return Round(ViewportRect().Width);
         }
 
         return HasClientBox(element, out Fragment f) ? Round(ClientExtent(f, horizontal: true)) : 0;
@@ -233,7 +233,7 @@ public sealed partial class LayoutQueries
         Sync();
         if (!element.IsNull && IsRoot(element))
         {
-            return Round(ViewportHeight);
+            return Round(ViewportRect().Height);
         }
 
         return HasClientBox(element, out Fragment f) ? Round(ClientExtent(f, horizontal: false)) : 0;
@@ -354,7 +354,7 @@ public sealed partial class LayoutQueries
         StyledNode s = StyledOf(element);
         if (IsViewportElement(element, s))
         {
-            return Round(ViewportWidth);
+            return Round(ViewportRect().Width);
         }
 
         return HasClientBox(s, out Fragment f) ? Round(ClientExtent(f, horizontal: true)) : 0;
@@ -367,7 +367,7 @@ public sealed partial class LayoutQueries
         StyledNode s = StyledOf(element);
         if (IsViewportElement(element, s))
         {
-            return Round(ViewportHeight);
+            return Round(ViewportRect().Height);
         }
 
         return HasClientBox(s, out Fragment f) ? Round(ClientExtent(f, horizontal: false)) : 0;
@@ -399,7 +399,15 @@ public sealed partial class LayoutQueries
         }
 
         // The overflow rect always includes the border box; only content past it extends the padding-edge-based scroll area.
-        return f.ScrollableOverflow.Right > f.BorderBox.Width ? Math.Max(client, Round(f.ScrollableOverflow.Right - f.Border.Left)) : client;
+        int width = f.ScrollableOverflow.Right > f.BorderBox.Width ? Math.Max(client, Round(f.ScrollableOverflow.Right - f.Border.Left)) : client;
+        if (s.Values.Direction == DirectionKind.Rtl && f.ScrollableOverflow.X < f.Border.Left)
+        {
+            // CSS Overflow 3 §2.2 and CSSOM View: in a right-to-left scroll container the overflow reaches the start (left) edge, and the
+            // scrollable area extends that far (the negative scroll offsets).
+            width += Round(f.Border.Left - f.ScrollableOverflow.X);
+        }
+
+        return width;
     }
 
     /// <summary><c>scrollHeight</c>: see <see cref="ScrollWidth(Node)"/>.</summary>
