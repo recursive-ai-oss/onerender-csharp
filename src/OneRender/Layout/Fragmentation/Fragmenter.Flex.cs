@@ -798,7 +798,7 @@ internal sealed partial class Fragmenter
         }
 
         bool changed = false;
-        double newEnd = double.NegativeInfinity;
+        double newEnd = double.NegativeInfinity, oldEnd = double.NegativeInfinity;
         int i0 = 0;
         while (i0 < n)
         {
@@ -879,6 +879,7 @@ internal sealed partial class Fragmenter
                 }
 
                 newEnd = Math.Max(newEnd, fs + re + cs);
+                oldEnd = Math.Max(oldEnd, fs + re);
                 _uReach = Math.Max(_uReach, fs + re + cs);
             }
 
@@ -892,8 +893,8 @@ internal sealed partial class Fragmenter
 
         if (autoHeight)
         {
-            double newH = Math.Max(fr.Height, newEnd - fs + fbd.Bottom + fpd.Bottom);
-            grow = newH - fr.Height;
+            // The container ends where its last track ends, which is higher than before when a gap was cut off at a break.
+            grow = newEnd - oldEnd;
         }
 
         return 1;
