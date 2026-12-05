@@ -166,7 +166,7 @@ public sealed partial class BlockLayoutEngine
                         sk--;
                     }
 
-                    double basisH = PercentBasisH(in _frames[sk]);
+                    double basisH = sk == pi ? PercentBasisFor(in f, in v) : PercentBasisH(in _frames[sk]);
                     if (double.IsNaN(basisH) && _frames[pi].Box < 0)
                     {
                         basisH = _atomicStretchBasis;
@@ -1169,7 +1169,7 @@ public sealed partial class BlockLayoutEngine
     /// initial containing block at the top, skipping the auto-height ones in between.
     /// </summary>
     private double PercentBasisFor(in Frame f, in ComputedValues childValues) =>
-        _quirks && f.QuirkPass && childValues.Height.Kind == LengthKind.Percent && (childValues.Position is PositionKind.Static or PositionKind.Relative or PositionKind.Sticky)
+        _quirks && f.QuirkPass && childValues.Height.Kind is LengthKind.Percent or LengthKind.Stretch && (childValues.Position is PositionKind.Static or PositionKind.Relative or PositionKind.Sticky)
             ? f.QuirkH
             : PercentBasisH(in f);
 
