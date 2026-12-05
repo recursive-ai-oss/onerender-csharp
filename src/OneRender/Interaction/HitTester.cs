@@ -801,6 +801,27 @@ public sealed class HitTester
                 bx = by = 0;
             }
         }
+
+        _stickyTotalX = bx;
+        _stickyTotalY = by;
+    }
+
+    private double _stickyTotalX, _stickyTotalY;
+
+    /// <summary>The distance sticky positioning (CSS Position 3 §3.4) currently shifts a fragment from where layout put it, counting the sticky boxes it sits in; (0, 0) for one that is not shifted.</summary>
+    internal void StickyShiftOf(int fragment, out double dx, out double dy)
+    {
+        EnsureBuilt();
+        dx = dy = 0;
+        int count = GatherChain(fragment, out _);
+        if (count < 0)
+        {
+            return;
+        }
+
+        ComputeStickyShifts(count);
+        dx = _stickyTotalX;
+        dy = _stickyTotalY;
     }
 
     private void StickyShift(int a, double bx, double by, out double dx, out double dy)
