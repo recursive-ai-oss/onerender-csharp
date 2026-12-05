@@ -303,10 +303,10 @@ public sealed partial class Painter
         BoxGeometry g = GeometryOf(f, in v);
         RectF box = g.Border;
         double w = box.Width, h = box.Height;
-        double x = FilterUnit(def.X, def.UserSpace, w, -0.1 * w);
-        double y = FilterUnit(def.Y, def.UserSpace, h, -0.1 * h);
-        double rw = FilterUnit(def.Width, def.UserSpace, w, 1.2 * w);
-        double rh = FilterUnit(def.Height, def.UserSpace, h, 1.2 * h);
+        double x = FilterUnit(def.X, def.UserSpace, def.FontSize, w, -0.1 * w);
+        double y = FilterUnit(def.Y, def.UserSpace, def.FontSize, h, -0.1 * h);
+        double rw = FilterUnit(def.Width, def.UserSpace, def.FontSize, w, 1.2 * w);
+        double rh = FilterUnit(def.Height, def.UserSpace, def.FontSize, h, 1.2 * h);
         if (!(rw > 0) || !(rh > 0))
         {
             // Filter Effects 1 §15.1: a zero-sized region disables the element's rendering; modelled as an empty region.
@@ -321,9 +321,12 @@ public sealed partial class Painter
         static string F(double d) => d.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    // One filter region component: bounding-box units take a number as a fraction and a percentage of the box; user-space units
-    // take a length, and a percentage of the box (the viewport the spec uses is not known to the painter).
-    private static double FilterUnit(string? text, bool userSpace, double extent, double fallback)
+    // One filter region component (Filter Effects 1 §15.1; CSS Values 4 §10 for calc()). A length is converted to px (em from the filter's
+    // font size) and a number or px length is a fraction of the box in bounding-box units, a user-space length otherwise. A percentage is
+    // a fraction of the box in bounding-box units, and of the box extent in user-space units (the viewport the spec names is not known
+    // to the painter). A calc() of sums and differences of such terms, with products and quotients by numbers, is evaluated; anything
+    // else is invalid and the default applies.
+    private static double FilterUnit(string? text, bool userSpace, double fontSize, double extent, double fallback)
     {
         if (text is null)
         {
@@ -331,27 +334,114 @@ public sealed partial class Painter
         }
 
         ReadOnlySpan<char> t = text.AsSpan().Trim();
-        bool percent = t.EndsWith("%", StringComparison.Ordinal);
-        if (percent)
+        if (t.Length > 7 && t[..5].Equals("calc(", StringComparison.OrdinalIgnoreCase) && t[^1] == ')')
         {
-            t = t[..^1];
-        }
-        else if (t.EndsWith("px", StringComparison.Ordinal))
-        {
-            t = t[..^2];
+            t = t[5..^1];
         }
 
-        if (!double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) || !double.IsFinite(d))
+        double total = 0, term = 0;
+        int sign = 1, pos = 0;
+        bool haveTerm = false;
+        char op = '+';
+        while (true)
+        {
+            while (pos < t.Length && t[pos] == ' ')
+            {
+                pos++;
+            }
+
+            if (pos >= t.Length)
+            {
+                break;
+            }
+
+            // A number with an optional unit.
+            int start = pos;
+            if (t[pos] is '+' or '-')
+            {
+                pos++;
+            }
+
+            while (pos < t.Length && (char.IsAsciiDigit(t[pos]) || t[pos] == '.' || t[pos] is 'e' or 'E' && pos + 1 < t.Length && (char.IsAsciiDigit(t[pos + 1]) || t[pos + 1] is '-' or '+')))
+            {
+                pos += t[pos] is 'e' or 'E' ? 2 : 1;
+            }
+
+            if (!double.TryParse(t[start..pos], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) || !double.IsFinite(d))
+            {
+                return fallback;
+            }
+
+            int us = pos;
+            while (pos < t.Length && char.IsAsciiLetter(t[pos]))
+            {
+                pos++;
+            }
+
+            bool percent = false;
+            if (pos < t.Length && t[pos] == '%')
+            {
+                percent = true;
+                pos++;
+            }
+
+            ReadOnlySpan<char> unit = t[us..pos];
+            if (percent)
+            {
+                d = userSpace ? d / 100.0 * extent : d / 100.0;
+            }
+            else if (unit.Length == 0 || unit.Equals("px", StringComparison.OrdinalIgnoreCase))
+            {
+            }
+            else if (unit.Equals("em", StringComparison.OrdinalIgnoreCase) || unit.Equals("rem", StringComparison.OrdinalIgnoreCase))
+            {
+                d *= fontSize;
+            }
+            else
+            {
+                return fallback;
+            }
+
+            if (haveTerm && (op is '*' or '/'))
+            {
+                term = op == '*' ? term * d : (d == 0 ? double.NaN : term / d);
+                haveTerm = true;
+            }
+            else
+            {
+                total += sign * term;
+                term = d;
+                haveTerm = true;
+                sign = op == '-' ? -1 : 1;
+            }
+
+            while (pos < t.Length && t[pos] == ' ')
+            {
+                pos++;
+            }
+
+            if (pos >= t.Length)
+            {
+                break;
+            }
+
+            op = t[pos];
+            if (op is not ('+' or '-' or '*' or '/'))
+            {
+                return fallback;
+            }
+
+            pos++;
+        }
+
+        total += sign * term;
+        if (!double.IsFinite(total) || !haveTerm)
         {
             return fallback;
         }
 
-        if (percent)
-        {
-            return d / 100.0 * extent;
-        }
-
-        return userSpace ? d : d * extent;
+        // Number and px terms were summed without a unit; in bounding-box units they are fractions of the box.
+        return userSpace ? total : total * extent;
     }
 
     // Filter Effects 2 §2: the filtered backdrop is painted before the element, under its border-box shape.

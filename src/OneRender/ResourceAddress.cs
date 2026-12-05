@@ -22,4 +22,14 @@ public static class ResourceAddress
 
         return reference;
     }
+
+    /// <summary>Decodes an RFC 2397 <c>data:</c> URL into its bytes (base64 or percent-encoded). Nothing is fetched.</summary>
+    /// <param name="url">The URL; it must start with <c>data:</c>.</param>
+    /// <param name="maxBytes">The most decoded bytes accepted; checked before the buffer is allocated. Default 64 MiB.</param>
+    /// <returns>The payload, or null when the URL is malformed or larger than <paramref name="maxBytes"/>.</returns>
+    public static byte[]? DecodeDataUrl(string url, int maxBytes = 1 << 26)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        return url.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? Text.FontCatalog.DecodeDataUrl(url, maxBytes) : null;
+    }
 }

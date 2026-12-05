@@ -5,7 +5,7 @@ using RecursiveAI.OneHtml;
 namespace OneRender.Tree;
 
 /// <summary>A <c>&lt;filter&gt;</c> of an inline svg: its serialization without the region attributes, and those attributes as written.</summary>
-internal sealed class FilterDef(string markup, string? x, string? y, string? width, string? height, bool userSpace)
+internal sealed class FilterDef(string markup, string? x, string? y, string? width, string? height, bool userSpace, double fontSize = 16)
 {
     /// <summary>The element and its children as XML, without <c>x</c>, <c>y</c>, <c>width</c>, <c>height</c> and <c>filterUnits</c> on the root.</summary>
     public string Markup { get; } = markup;
@@ -21,6 +21,9 @@ internal sealed class FilterDef(string markup, string? x, string? y, string? wid
 
     /// <summary>True for <c>filterUnits="userSpaceOnUse"</c>; the default is <c>objectBoundingBox</c> (Filter Effects 1 §15.1).</summary>
     public bool UserSpace { get; } = userSpace;
+
+    /// <summary>The element's font size in px, for <c>em</c> in region attributes; 16 when it names none.</summary>
+    public double FontSize { get; } = fontSize;
 }
 
 /// <summary>
@@ -53,7 +56,7 @@ internal static class SvgFilterDefs
                     if (markup is not null)
                     {
                         defs[id] = new FilterDef(markup, Attribute(n, "x"), Attribute(n, "y"), Attribute(n, "width"), Attribute(n, "height"),
-                            string.Equals(Attribute(n, "filterUnits"), "userSpaceOnUse", StringComparison.Ordinal));
+                            string.Equals(Attribute(n, "filterUnits"), "userSpaceOnUse", StringComparison.Ordinal), FontSizeOf(n));
                     }
                 }
             }
@@ -86,6 +89,37 @@ internal static class SvgFilterDefs
                 }
             }
         }
+    }
+
+    // The font-size presentation attribute (or declaration in style) in px; em and rem in a region attribute resolve against it.
+    private static double FontSizeOf(Node e)
+    {
+        string? v = Attribute(e, "font-size");
+        if (v is null && Attribute(e, "style") is { } style)
+        {
+            int at = style.IndexOf("font-size:", StringComparison.Ordinal);
+            if (at >= 0)
+            {
+                int end = style.IndexOf(';', at);
+                v = style.Substring(at + 10, (end < 0 ? style.Length : end) - at - 10);
+            }
+        }
+
+        if (v is not null)
+        {
+            ReadOnlySpan<char> t = v.AsSpan().Trim();
+            if (t.EndsWith("px", StringComparison.Ordinal))
+            {
+                t = t[..^2];
+            }
+
+            if (double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) && double.IsFinite(d) && d > 0)
+            {
+                return d;
+            }
+        }
+
+        return 16;
     }
 
     private static string? Attribute(Node e, string name)

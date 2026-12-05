@@ -406,4 +406,31 @@ public class EffectsPixelTests
             new HtmlRenderOptions { Width = 16, Height = 16 });
         Near((128, 128, 128), img, 8, 8, 4);
     }
+
+    [Fact]
+    public void ARootFilterInvertsTheCanvasBackgroundColorAndImage()
+    {
+        // Filter Effects 1 §4: a filter on the root element applies to everything it paints, which includes the propagated canvas background.
+        RgbaImage color = HtmlRender.ToImage(
+            "<!DOCTYPE html><html style='filter:invert(100%)'><body style='background:#fff'></body></html>", new HtmlRenderOptions { Width = 16, Height = 16 });
+        Near((0, 0, 0), color, 8, 8);
+        RgbaImage gradient = HtmlRender.ToImage(
+            "<!DOCTYPE html><html style='filter:invert(100%);height:100%'><body style='margin:0;height:100%;background:linear-gradient(#fff,#fff)'></body></html>", new HtmlRenderOptions { Width = 16, Height = 16 });
+        Near((0, 0, 0), gradient, 8, 8);
+        RgbaImage fixedLayer = HtmlRender.ToImage(
+            "<!DOCTYPE html><html style='filter:invert(100%);height:100%'><body style='margin:0;height:100%;background:linear-gradient(#fff,#fff) repeat fixed'></body></html>", new HtmlRenderOptions { Width = 16, Height = 16 });
+        Near((0, 0, 0), fixedLayer, 8, 8);
+    }
+
+    [Fact]
+    public void ADataUrlImageIsDecodedWithoutAResolver()
+    {
+        // RFC 2397: the URL carries the bytes, so no host lookup is needed.
+        RgbaImage img = Render("<div style='width:20px;height:20px;background:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC)'></div>");
+        Near(Red, img, 10, 10);
+        RgbaImage inverted = HtmlRender.ToImage(
+            "<!DOCTYPE html><html style='filter:invert(100%);height:100%'><body style='margin:0;height:100%;background:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC) repeat fixed'></body></html>",
+            new HtmlRenderOptions { Width = 16, Height = 16 });
+        Near((0, 0, 0), inverted, 8, 8);
+    }
 }

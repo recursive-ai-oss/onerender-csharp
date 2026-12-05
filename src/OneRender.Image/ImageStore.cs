@@ -88,7 +88,9 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         }
 
         RgbaImage? decoded = null;
-        byte[]? bytes = _resources(ResourceAddress.Resolve(_baseUrl, address));
+        string resolved = ResourceAddress.Resolve(_baseUrl, address);
+        // A data: URL carries its own bytes (RFC 2397); the host's lookup is tried first so it can still override.
+        byte[]? bytes = _resources(resolved) ?? ResourceAddress.DecodeDataUrl(resolved);
         if (bytes is null && storedOrientation && _byAddress.TryGetValue(address, out int upright))
         {
             return upright; // pixels the host registered itself have no orientation to ignore
