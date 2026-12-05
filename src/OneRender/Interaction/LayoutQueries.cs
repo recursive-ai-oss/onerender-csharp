@@ -444,6 +444,16 @@ public sealed partial class LayoutQueries
             return (r.ClampX(_scroll.ViewportX), r.ClampY(_scroll.ViewportY));
         }
 
+        if (_owner is not null && !element.IsNull)
+        {
+            // A single-line field being edited scrolls its text inside itself (HTML §15.5.1); that offset is its scrollLeft.
+            double editing = _owner.EditScrollLeft(element);
+            if (editing >= 0)
+            {
+                return (editing, 0);
+            }
+        }
+
         Box box = BoxOf(s);
         Fragment f = FirstFragment(s);
         if (f.IsNull)

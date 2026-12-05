@@ -1,0 +1,140 @@
+using OneRender.Forms;
+using OneRender.Image;
+using OneRender.Interaction;
+using OneRender.Painting;
+using OneRender.Style;
+using OneRender.TestSupport;
+using OneRender.Tree;
+using RecursiveAI.OneHtml;
+using Xunit;
+
+namespace OneRender.Tests;
+
+/// <summary>Form behaviour that follows the HTML Standard: autofocus, selectedness, number sanitization, caret state, builder controls.</summary>
+public class FormBehaviourTests
+{
+    private static InteractivePage Page(string body, int w = 600, int h = 400) => Ix.Page(body, w, h, "");
+
+    [Fact]
+    public void AutofocusFocusesTheFirstFocusableCandidateAtTheFirstFlush()
+    {
+        // HTML §6.6.4 (autofocus): the first element in tree order with the attribute that can take focus.
+        InteractivePage p = Page("<input id=a disabled autofocus><input id=b autofocus><input id=c autofocus>");
+        p.Flush();
+        Assert.Equal("b", p.FocusedElement.GetAttribute("id"));
+    }
+
+    [Fact]
+    public void SelectedIndexOfAMultipleSelectIsTheFirstSelectedOption()
+    {
+        // HTML §4.10.7: selectedIndex is the index of the first option whose selectedness is true.
+        InteractivePage p = Page("<select id=s multiple><option>a<option selected>b<option>c<option selected>d</select>");
+        Assert.Equal(1, p.GetSelectedIndex(Ix.Id(p, "s")));
+    }
+
+    [Fact]
+    public void ANumberFieldDropsTextThatIsNotAFloatingPointNumber()
+    {
+        // HTML §4.10.5.1.12: value sanitization empties a value that is not a valid floating-point number.
+        InteractivePage p = Page("<input id=a type=number value=abc><input id=b type=number value='5.'><input id=c type=number value='+5'><input id=d type=number value='1.5e3'>");
+        Assert.Equal(string.Empty, p.GetValue(Ix.Id(p, "a")));
+        Assert.Equal(string.Empty, p.GetValue(Ix.Id(p, "b")));
+        Assert.Equal(string.Empty, p.GetValue(Ix.Id(p, "c")));
+        Assert.Equal("1.5e3", p.GetValue(Ix.Id(p, "d")));
+    }
+
+    [Fact]
+    public void ATypedNumberKeepsOnlyWhatCanStillBecomeANumber()
+    {
+        InteractivePage p = Page("<input id=n type=number>");
+        Node n = Ix.Id(p, "n");
+        p.Focus(n);
+        foreach (char c in "12ab.5e-3+")
+        {
+            p.InsertText(c.ToString());
+        }
+
+        Assert.Equal("12.5e-3", p.GetValue(n));
+    }
+
+    [Fact]
+    public void ProgressPositionClampsAndAcceptsALeadingPlus()
+    {
+        // HTML §4.10.13: a specified value that does not parse counts as 0; the rules for parsing floating-point numbers read a leading plus.
+        Assert.Equal(0, FormValues.ProgressFraction("abc", null));
+        Assert.Equal(0, FormValues.ProgressFraction("-1", null));
+        Assert.Equal(0.5, FormValues.ProgressFraction("+1", "2"));
+        Assert.Equal(0, FormValues.ProgressFraction(string.Empty, null));
+        Assert.True(double.IsNaN(FormValues.ProgressFraction(null, null)));
+    }
+
+    [Fact]
+    public void BackspaceRemovesACombiningMarkAndKeepsItsLetter()
+    {
+        InteractivePage p = Page("<input id=t value='abce\u0301'>");
+        Node t = Ix.Id(p, "t");
+        p.Focus(t);
+        p.SetSelection(t, 5, 5);
+        p.HandleKey(Ix.Key("Backspace"));
+        Assert.Equal("abce", p.GetValue(t));
+    }
+
+    [Fact]
+    public void TheCaretIsVisibleAfterFocusAndBlinksOnHostTime()
+    {
+        InteractivePage p = Page("<input id=t value=hello>");
+        Node t = Ix.Id(p, "t");
+        p.Focus(t, FocusReason.Keyboard);
+        p.Advance(0);
+        Assert.True(p.IsCaretVisible);
+        p.Advance(600);
+        Assert.False(p.IsCaretVisible);
+        p.Blur();
+        Assert.False(p.IsCaretVisible);
+    }
+
+    [Fact]
+    public void ABuiltRangeThumbSitsWhereItsFractionIs()
+    {
+        // The thumb's centre travels from 8 px inside the track's start edge to 8 px inside its end edge.
+        var tree = new StyledTree();
+        StyledNode root = tree.AddRoot("div", GameUiScene.Declaration("display:block;width:200px;height:60px"));
+        StyledNode input = tree.AddElement(root, "input", GameUiScene.Declaration("display:flex;width:160px;height:16px;margin:0;box-sizing:border-box"));
+        StyledNode track = tree.AddElement(input, "div", GameUiScene.Declaration("display:block;flex:1 1 0%;align-self:center;height:16px;box-sizing:border-box"));
+        StyledNode thumb = tree.AddElement(track, "div", GameUiScene.Declaration("display:block;width:16px;height:16px"));
+        tree.SetControl(input, ControlKind.Range, ControlStates.None, 0.25);
+        tree.SetControl(thumb, ControlKind.RangeThumb, ControlStates.None, 0.25);
+        var page = new LivePage(tree, new LivePageOptions(FontProviders.CreateDefault()) { ViewportWidth = 220, ViewportHeight = 80 });
+        page.Flush();
+        Layout.Rect r = page.Layout.GetBoundingClientRect(thumb);
+        Assert.Equal(0.25 * (160 - 16), r.X, 3);
+    }
+
+    [Fact]
+    public void ABuiltDisabledFieldAndAPressedButtonGetTheNativeFace()
+    {
+        var tree = new StyledTree();
+        StyledNode root = tree.AddRoot("div", GameUiScene.Declaration("display:block;width:200px;height:100px"));
+        StyledNode field = tree.AddElement(root, "input", GameUiScene.Declaration("display:block;width:100px;height:24px"));
+        StyledNode button = tree.AddElement(root, "button", GameUiScene.Declaration("display:block;width:100px;height:24px"));
+        tree.SetControl(field, ControlKind.TextField, ControlStates.Disabled);
+        tree.SetControl(button, ControlKind.Button, ControlStates.Pressed);
+        var page = new LivePage(tree, new LivePageOptions(FontProviders.CreateDefault()) { ViewportWidth = 220, ViewportHeight = 120 });
+        page.Flush();
+        DisplayList list = page.Display.Current;
+        bool pressedFace = false;
+        bool disabledFace = false;
+        for (int i = 0; i < list.Count; i++)
+        {
+            DisplayItem it = list[i];
+            if (it.Kind == ItemKind.FillRoundedRect && it.Paint.Kind == PaintKind.Solid)
+            {
+                pressedFace |= Math.Abs(it.Paint.Color.R - 245 / 255f) < 0.01f && it.Paint.Color.A > 0.99f;
+                disabledFace |= Math.Abs(it.Paint.Color.R - 239 / 255f) < 0.01f && it.Paint.Color.A < 0.5f;
+            }
+        }
+
+        Assert.True(pressedFace);
+        Assert.True(disabledFace);
+    }
+}

@@ -46,6 +46,12 @@ public sealed partial class Painter
     // Whether a control's own border and background are the ones its native look replaces.
     private static NativeLook LookOf(in ComputedValues v, bool square)
     {
+        // A builder control with no frame of its own gets the native one the user agent style sheet would give an HTML control.
+        if (v.NativeFrame)
+        {
+            return NativeLook.Replace;
+        }
+
         switch (v.Control)
         {
             case ControlKind.Range:
@@ -125,6 +131,12 @@ public sealed partial class Painter
         var radii = CornerRadii.Uniform(radius);
         PaintColor cur = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         PaintColor fill = ToColor(v.BackgroundColor, cur);
+        PaintColor frameLine = ToColor(v.BorderTopColor, cur);
+        if (v.NativeFrame)
+        {
+            NativeFrameColors(in v, out fill, out frameLine);
+        }
+
         // Probe: an enabled drop-down's face is the field color (white, #3b3b3b dark) whatever its computed background (#efefef, #6b6b6b) says.
         if (v.Control == ControlKind.SelectMenu && v.BackgroundColor.A > 0.99f && (v.ControlState & ControlStates.Disabled) == 0)
         {
@@ -136,7 +148,7 @@ public sealed partial class Painter
             _list.FillRoundedRect(ControlId(f, 0), r, radii, fill);
         }
 
-        PaintColor line = ToColor(v.BorderTopColor, cur);
+        PaintColor line = frameLine;
         float w = SnapWidth(1);
         var side = new BorderSide(w, BorderStyle.Solid, line);
         _list.DrawBorder(ControlId(f, 1), r, radii, side, side, side, side);
@@ -147,6 +159,40 @@ public sealed partial class Painter
         else if (v.Control == ControlKind.TextArea && v.OverflowX is OverflowKind.Visible or OverflowKind.Auto or OverflowKind.Scroll or OverflowKind.Clip)
         {
             PaintResizer(f, r, FormPalette.For(v.DarkScheme));
+        }
+    }
+
+    // The face and line of a builder control's native frame, read from Chrome 156: fields are white (a washed-out grey when disabled), buttons
+    // #efefef (#f5f5f5 pressed, a translucent grey when disabled), a drop-down's disabled face is rgba(239,239,239,.3).
+    private static void NativeFrameColors(in ComputedValues v, out PaintColor fill, out PaintColor line)
+    {
+        FormPalette pal = FormPalette.For(v.DarkScheme);
+        bool disabled = (v.ControlState & ControlStates.Disabled) != 0;
+        bool dark = v.DarkScheme;
+        switch (v.Control)
+        {
+            case ControlKind.Button:
+            case ControlKind.ButtonInput:
+                if (disabled)
+                {
+                    fill = dark ? Rgb(54, 54, 54) : Rgb(215, 215, 215, 0.43f);
+                    line = dark ? Rgb(54, 54, 54) : Rgb(118, 118, 118, 0.3f);
+                }
+                else
+                {
+                    fill = (v.ControlState & ControlStates.Pressed) != 0 ? (dark ? Rgb(97, 97, 97) : Rgb(245, 245, 245)) : (dark ? Rgb(107, 107, 107) : Rgb(239, 239, 239));
+                    line = dark ? Rgb(107, 107, 107) : Rgb(118, 118, 118);
+                }
+
+                break;
+            case ControlKind.SelectMenu:
+                fill = disabled ? (dark ? Rgb(46, 46, 46) : Rgb(239, 239, 239, 0.3f)) : pal.Face;
+                line = disabled ? (dark ? Rgb(74, 74, 74) : Rgb(118, 118, 118, 0.3f)) : pal.Border;
+                break;
+            default:
+                fill = disabled ? (dark ? pal.DisabledFace : Rgb(239, 239, 239, 0.4375f)) : pal.Face;
+                line = disabled ? pal.DisabledBorder : pal.Border;
+                break;
         }
     }
 
@@ -274,6 +320,44 @@ public sealed partial class Painter
         // The thumb is a box in the content box, so the filled part ends at its center.
         float cx = content.X + 8f + (travel * (rtl ? 1f - t : t));
         PaintRangeTrack(f, in v, new RectF(r.X + 1f, cy - 4f, Math.Max(0, r.Width - 2f), 8f), accent, cx, disabled, pal, rtl);
+        if (!HasThumbPart(f))
+        {
+            // A range built without a thumb part still shows the native thumb, a 16 px circle centered on the value.
+            PaintRangeThumb(f, new RectF(cx - 8f, cy - 8f, 16f, 16f), accent);
+        }
+    }
+
+    // The thumb is a part box inside the range (a container and a track hold it); HTML ranges always have one, a built range may not.
+    private bool HasThumbPart(int range)
+    {
+        for (int c = _tree.FirstChildOf(range); c >= 0; c = _tree.NextSiblingOf(c))
+        {
+            int bx = _tree.BoxOf(c);
+            if (bx >= 0 && _boxes.Make(bx).Values.Control == ControlKind.RangeThumb)
+            {
+                return true;
+            }
+
+            for (int d = _tree.FirstChildOf(c); d >= 0; d = _tree.NextSiblingOf(d))
+            {
+                int bd = _tree.BoxOf(d);
+                if (bd >= 0 && _boxes.Make(bd).Values.Control == ControlKind.RangeThumb)
+                {
+                    return true;
+                }
+
+                for (int e = _tree.FirstChildOf(d); e >= 0; e = _tree.NextSiblingOf(e))
+                {
+                    int be = _tree.BoxOf(e);
+                    if (be >= 0 && _boxes.Make(be).Values.Control == ControlKind.RangeThumb)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     private void PaintRangeTrack(int f, in ComputedValues v, in RectF track, PaintColor accent, float thumbCenterX, bool disabled, FormPalette pal, bool rtl)

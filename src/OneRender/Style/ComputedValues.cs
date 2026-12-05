@@ -491,6 +491,12 @@ public partial struct ComputedValues
     /// <summary>Which form control the element is, for painting it natively; <see cref="Forms.ControlKind.None"/> for everything else. Set by the front end.</summary>
     internal Forms.ControlKind Control { get; set; }
 
+    /// <summary>
+    /// A control made with the tree builder whose border and background are unset: it is drawn with the native frame of its kind, as the
+    /// user agent style sheet would give an HTML control (see <see cref="Forms.ControlKind"/>). Not a CSS property.
+    /// </summary>
+    internal bool NativeFrame { get; set; }
+
     /// <summary>The state flags of the control that its native look depends on. Set by the front end; not a CSS property.</summary>
     internal Forms.ControlStates ControlState { get; set; }
 

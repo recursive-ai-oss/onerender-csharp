@@ -65,7 +65,12 @@ public sealed partial class InteractivePage
         {
             if (IsOptionSelected(o))
             {
-                chosen = index;
+                // HTML §4.10.7: selectedIndex is the index of the first selected option.
+                if (chosen < 0)
+                {
+                    chosen = index;
+                }
+
                 if (!FocusRules.HasAttribute(select, "multiple"))
                 {
                     last = index;
@@ -297,7 +302,10 @@ public sealed partial class InteractivePage
         return changed;
     }
 
-    private bool IsOptionSelected(Node option) =>
+    /// <summary>The selectedness of an option (HTML §4.10.10 <c>option.selected</c>): what the user chose, else the <c>selected</c> attribute.</summary>
+    /// <param name="option">An <c>option</c> element.</param>
+    /// <returns>True when the option is selected; false for anything else.</returns>
+    public bool IsOptionSelected(Node option) =>
         _page.Form.TryGetSelected(option, out bool on) ? on : FocusRules.HasAttribute(option, "selected");
 
     private static bool IsMultipleOrList(Node select) =>
@@ -1048,7 +1056,31 @@ public sealed partial class InteractivePage
         _page.Form.SetOpen(select, true);
         int sel = GetSelectedIndex(select);
         _page.Form.SetHighlight(sel >= 0 ? OptionAt(select, sel) : default);
-        return Rebuild(ct);
+        InputOutcome opened = Rebuild(ct);
+        if (ListNeedsFlip(select))
+        {
+            _page.Form.PopupAbove = true;
+            opened |= Rebuild(ct);
+        }
+
+        return opened;
+    }
+
+    // The list opens below its select; when that runs past the bottom of the viewport and there is more room above, it opens above.
+    private bool ListNeedsFlip(Node select)
+    {
+        int count = OptionCount(select);
+        if (count == 0)
+        {
+            return false;
+        }
+
+        Layout.Rect box = _queries.GetBoundingClientRect(select);
+        Layout.Rect first = _queries.GetBoundingClientRect(OptionAt(select, 0));
+        Layout.Rect last = _queries.GetBoundingClientRect(OptionAt(select, count - 1));
+        double height = Math.Min(300, (last.Y + last.Height) - first.Y + 2);
+        double below = ViewportHeight - (box.Y + box.Height) - 1, above = box.Y - 1;
+        return height > below && above > below;
     }
 
     private InputOutcome CloseDropdown(CancellationToken ct)
@@ -1224,6 +1256,11 @@ public sealed partial class InteractivePage
         return true;
     }
 
+    // In the open list the arrow keys, Home and End select the option they land on as well as highlight it (Chrome on Linux), so Escape
+    // closes with that option still selected.
+    private InputOutcome MoveInOpenList(Node select, int index, CancellationToken ct) =>
+        ChooseOption(select, index, ct) | Highlight(select, OptionAt(select, index), ct);
+
     // Selects an option as the user does: the selection changes, then `input` and `change` fire when it did.
     private InputOutcome ChooseOption(Node select, int index, CancellationToken ct)
     {
@@ -1336,7 +1373,7 @@ public sealed partial class InteractivePage
                 case "ArrowRight":
                 {
                     int next = NextEnabledOption(select, hi, 1);
-                    outcome = next >= 0 ? Highlight(select, OptionAt(select, next), ct) : InputOutcome.None;
+                    outcome = next >= 0 ? MoveInOpenList(select, next, ct) : InputOutcome.None;
                     return true;
                 }
 
@@ -1344,21 +1381,21 @@ public sealed partial class InteractivePage
                 case "ArrowLeft":
                 {
                     int next = NextEnabledOption(select, hi, -1);
-                    outcome = next >= 0 ? Highlight(select, OptionAt(select, next), ct) : InputOutcome.None;
+                    outcome = next >= 0 ? MoveInOpenList(select, next, ct) : InputOutcome.None;
                     return true;
                 }
 
                 case "Home":
                 {
                     int next = NextEnabledOption(select, -1, 1);
-                    outcome = next >= 0 ? Highlight(select, OptionAt(select, next), ct) : InputOutcome.None;
+                    outcome = next >= 0 ? MoveInOpenList(select, next, ct) : InputOutcome.None;
                     return true;
                 }
 
                 case "End":
                 {
                     int next = NextEnabledOption(select, count, -1);
-                    outcome = next >= 0 ? Highlight(select, OptionAt(select, next), ct) : InputOutcome.None;
+                    outcome = next >= 0 ? MoveInOpenList(select, next, ct) : InputOutcome.None;
                     return true;
                 }
 

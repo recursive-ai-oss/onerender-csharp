@@ -134,9 +134,10 @@ public sealed partial class Painter
             if (g.TryCaret(e.CaretOffset, out double cx, out _, out _) && g.TryCaret(_editTextNode.Text.Length, out double endX, out _, out _))
             {
                 double local = cx - content.X, total = endX - content.X, w = content.Width;
-                if (local - sx > w - 1)
+                // Chrome 156 lets the caret sit 1 px past the content edge, in the padding (probe: scrollLeft 284 for a caret at the end).
+                if (local - sx > w + 1)
                 {
-                    sx = local - w + 1;
+                    sx = Math.Ceiling(local - w - 1);
                 }
 
                 if (local < sx)
@@ -144,7 +145,7 @@ public sealed partial class Painter
                     sx = local;
                 }
 
-                sx = Math.Clamp(sx, 0, Math.Max(0, total - w + 1));
+                sx = Math.Clamp(sx, 0, Math.Max(0, Math.Ceiling(total - w - 1)));
                 e.ScrollX = sx;
             }
 

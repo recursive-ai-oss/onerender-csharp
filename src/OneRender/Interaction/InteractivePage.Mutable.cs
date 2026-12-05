@@ -92,7 +92,9 @@ public sealed partial class InteractivePage
     public InputOutcome Flush(CancellationToken cancellationToken = default)
     {
         InputOutcome outcome = HasPendingChanges ? FlushMutation(cancellationToken) : InputOutcome.None;
-        return outcome | DrainDomFormState(cancellationToken);
+        outcome |= DrainDomFormState(cancellationToken);
+        RunAutofocus();
+        return outcome;
     }
 
     // Called at the start of everything that reads or changes the page.
@@ -104,6 +106,7 @@ public sealed partial class InteractivePage
         }
 
         DrainDomFormState(default);
+        RunAutofocus();
     }
 
     /// <summary>
