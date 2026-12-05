@@ -80,4 +80,48 @@ public class ContainmentAndReplacedTests
         Assert.Equal(l["b"].Width, l["a"].Width, 6);
         Assert.Equal(l["b"].Height, l["a"].Height, 6);
     }
+
+    [Fact]
+    public void AudioWithControlsIsA300By54BoxAndWithoutControlsOrEmbedWithoutSrcRendersNothing()
+    {
+        // HTML §15.4: audio with controls is a control strip; audio without controls and embed without an address are not rendered.
+        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<audio id=a controls></audio><div id=b><audio></audio><embed></div>");
+        Assert.Equal(300, l["a"].Width, 6);
+        Assert.Equal(54, l["a"].Height, 6);
+        Assert.Equal(0, l["b"].Height, 6);
+    }
+
+    [Fact]
+    public void DetailsWithoutASummaryShowsADefaultSummaryBox()
+    {
+        // HTML §15.5.4: a details element with no summary child renders a user agent summary.
+        Pipeline p = Pipeline.FromHtml("<details id=d></details>");
+        StyledNode d = p.Styled.FindBySource(p.Document.GetElementById("d").Index);
+        Assert.True(d.FirstChild.Index >= 0);
+    }
+
+    [Fact]
+    public void ContainmentDoesNotApplyToNonAtomicInlinesOrInlineSizeToTables()
+    {
+        // CSS Containment 2 §3.2, §3.3: layout and paint containment are ignored by non-atomic inlines, so they stay no containing block for absolute boxes.
+        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<div id=o style='position:relative;width:100px;height:100px'><span style='contain:paint'><div id=b style='position:absolute;right:0;bottom:0;width:10px;height:10px'></div></span></div>");
+        Assert.Equal(90, l["b"].X, 6);
+        Assert.Equal(90, l["b"].Y, 6);
+        // CSS Containment 3 §4: inline-size containment does not apply to a table, which keeps its content width.
+        l = FlexLayoutTests.Run("<div style='width:200px'><div id=t style='display:table;contain:inline-size'><div style='width:100px;height:10px'></div></div></div>");
+        Assert.Equal(100, l["t"].Width, 6);
+    }
+
+    [Fact]
+    public void ACanvasIsReplacedUnlessScriptingIsDisabledWhenItsFallbackContentShows()
+    {
+        const string Html = "<canvas id=c width=80 height=40><i id=f style='display:block;width:10px;height:10px'></i></canvas>";
+        FlexLayoutTests.Lay on = FlexLayoutTests.Run(Html);
+        Assert.Equal(80, on["c"].Width, 6);
+        Assert.Equal(40, on["c"].Height, 6);
+        // HTML §15.4.2: with scripting disabled a canvas is an unknown inline element and its content is shown.
+        FlexLayoutTests.Lay off = FlexLayoutTests.Run(Html, scripting: false);
+        Assert.Equal(10, off["f"].Width, 6);
+        Assert.Equal(10, off["f"].Height, 6);
+    }
 }

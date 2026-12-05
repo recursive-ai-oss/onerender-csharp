@@ -52,6 +52,9 @@ public sealed partial class HtmlFrontEnd
 
     /// <summary>Creates a front end that writes into <paramref name="tree"/>.</summary>
     /// <param name="tree">The tree to fill; <see cref="Build"/> clears it first.</param>
+    /// <summary>False renders a <c>canvas</c> as an unknown inline element showing its fallback content (HTML §15.4.2). Default true.</summary>
+    public bool ScriptingEnabled { get; init; } = true;
+
     public HtmlFrontEnd(StyledTree tree)
     {
         ArgumentNullException.ThrowIfNull(tree);
@@ -435,9 +438,17 @@ public sealed partial class HtmlFrontEnd
             _tree.SetElementInfo(idx, tag, replaced);
         }
 
+        if (replaced == ReplacedKind.Canvas && !ScriptingEnabled)
+        {
+            // HTML §15.4.2: where scripting is disabled a canvas is an unknown inline element and its fallback content shows.
+            replaced = ReplacedKind.None;
+            _tree.SetElementInfo(idx, tag, replaced);
+        }
+
         if (replaced == ReplacedKind.Image && contentImage.Kind == ImageSourceKind.None && IsBrokenImage(element, _tree.StyleOf(idx), out bool brokenAlt) && brokenAlt)
         {
             // The broken image is a box holding its alt text (see AdjustBrokenImage), not replaced content.
+            _tree.Diagnostics.Add(DiagnosticKind.MissingResource, "an image was not supplied by the host");
             replaced = ReplacedKind.None;
             _tree.SetElementInfo(idx, tag, replaced);
             int at = _tree.NewNode(StyledNodeKind.Text, idx, _tree.Styles.GetAnonymous(_tree.StyleOf(idx), DisplayType.Inline), -1);
