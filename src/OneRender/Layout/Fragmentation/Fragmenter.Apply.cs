@@ -485,7 +485,14 @@ internal sealed partial class Fragmenter
             AFrame p = _af[_asp - 1];
             Rect r = _t.BorderBoxOf(c);
             double top = p.SrcTop + r.Y;
-            return FindKEnd(top + r.Height, p.KStart, p.KEnd, in p) <= FindK(top, p.KStart, p.KEnd, in p);
+            int kTop = FindK(top, p.KStart, p.KEnd, in p);
+            if (AvoidInside(box.Values.BreakInside) && r.Height <= ColumnHeightOf(kTop) + Eps)
+            {
+                // A float that must not break and fits a whole fragmentainer is moved to the next one as a whole (Break 3 section 5.1).
+                return true;
+            }
+
+            return FindKEnd(top + r.Height, p.KStart, p.KEnd, in p) <= kTop;
         }
 
         return (box.Flags & BoxTraits.OutOfFlow) != 0 || IsMono(c, box);
@@ -602,6 +609,15 @@ internal sealed partial class Fragmenter
             }
 
             int k = FindK(cTop, p.KStart, p.KEnd, in p);
+            bool pushedFloat = _kind == FragmentationKind.Column && !box.IsNull && (box.Flags & BoxTraits.OutOfFlow) != 0 && box.Values.Floating != FloatKind.None
+                && AvoidInside(box.Values.BreakInside) && k < p.KEnd && FindKEnd(cBot, p.KStart, p.KEnd, in p) > k && cBot - cTop <= ColumnHeightOf(k) + Eps;
+            if (pushedFloat)
+            {
+                k++;
+                cTop = YsV(k, in p) + 0;
+                cBot = cTop + r.Height;
+            }
+
             int parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
             double colY = cTop - YsV(k, in p) + TV(k, in p);
             // CSS Position 3 §4.1 / Break 3 §5.1: an absolutely positioned box whose containing block is the fragmented container
