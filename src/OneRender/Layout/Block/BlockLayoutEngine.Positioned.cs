@@ -504,6 +504,16 @@ public sealed partial class BlockLayoutEngine
             if (island)
             {
                 MeasureFlowRoot(c, new Fragment(_out, a.Frag), in v, cbw, cbh, ph, pv, availContent, double.NaN, out sizeW, out replacedH);
+                // CSS Position 3 §5.3: an auto size with both insets given fills what they leave, whichever way the content flows.
+                if (v.Width.Kind == LengthKind.Auto && !double.IsNaN(left) && !double.IsNaN(right))
+                {
+                    sizeW = Math.Max(0, cbw - left - right - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph);
+                }
+
+                if (v.Height.Kind == LengthKind.Auto && !double.IsNaN(top) && !double.IsNaN(bottom))
+                {
+                    replacedH = Math.Max(0, cbh - top - bottom - (double.IsNaN(mtv) ? 0 : mtv) - (double.IsNaN(mbv) ? 0 : mbv) - pv);
+                }
             }
             else
             {
@@ -617,7 +627,7 @@ public sealed partial class BlockLayoutEngine
         int before = _out.Count;
         Fragment parent = a.Parent < 0 ? default : new Fragment(_out, a.Parent);
         _absPre = a.Frag;
-        if (!replaced)
+        if (!replaced || island)
         {
             _absForce = true;
             _absW = usedW + ph;
