@@ -49,15 +49,23 @@ internal sealed partial class Fragmenter
     /// strip is rewritten so that each such spanner becomes a child of the container, between two pieces of every block around it (the
     /// part before it, and a continuation that starts after it), which is the shape top-level spanners already have.
     /// </summary>
-    private void LiftSpanners(FragmentTree tree, int root)
+    private double LiftSpanners(FragmentTree tree, int root)
     {
         _t = tree;
         _boxes = tree.Boxes;
         _liftMoves = 0;
+        _liftPending = 0;
+        double total = 0;
         int child = tree.FirstChildOf(root), prev = -1;
         while (child >= 0)
         {
             int next = tree.NextSiblingOf(child);
+            if (_liftPending != 0)
+            {
+                Rect sr = tree.BorderBoxOf(child);
+                tree.SetRaw(child, new Rect(sr.X, sr.Y + _liftPending, sr.Width, sr.Height), tree.BorderOf(child), tree.PaddingOf(child));
+            }
+
             int cur = child;
             bool lifted = false;
             while (_liftMoves < MaxLiftMoves && FindNestedSpanner(cur, out int depth, out int spanner))
@@ -85,6 +93,9 @@ internal sealed partial class Fragmenter
 
             child = next;
         }
+
+        total = _liftPending;
+        return total;
     }
 
     private bool IsEmptyPiece(int piece)
@@ -175,6 +186,9 @@ internal sealed partial class Fragmenter
         return double.IsNaN(v) || double.IsInfinity(v) ? 0 : v;
     }
 
+    private bool[] _lsGiven = new bool[32];
+    private double _liftPending;
+
     // Splits the blocks _lsPath[0..depth] around the spanner and moves it to the root; returns the continuation of the outermost block,
     // which may hold more spanners.
     private int LiftOne(int root, int depth, int spanner)
@@ -187,6 +201,11 @@ internal sealed partial class Fragmenter
             Array.Resize(ref _lsPiece, n * 2);
         }
 
+        if (_lsGiven.Length < n)
+        {
+            Array.Resize(ref _lsGiven, n * 2);
+        }
+
         double top = 0, left = 0;
         for (int i = 0; i < n; i++)
         {
@@ -195,6 +214,7 @@ internal sealed partial class Fragmenter
             left += r.X;
             _lsTop[i] = top;
             _lsLeft[i] = left;
+            _lsGiven[i] = _boxes.Make(_t.BoxOf(_lsPath[i])).Values.Height.Kind != LengthKind.Auto;
         }
 
         Rect sr = _t.BorderBoxOf(spanner);
@@ -206,6 +226,17 @@ internal sealed partial class Fragmenter
         double cutBot = botS + Math.Max(0, MarginPxOf(in marginBottom, basis));
         double spanX = _lsLeft[depth] + sr.X;
 
+        // A block of a given height shares it among its pieces and the spanner takes none of it (Multicol 1 section 6.1), so what
+        // follows the block moves down by the spanner's room; an auto block is as tall as the content it holds, which the strip
+        // already counted around the spanner.
+        bool anyGiven = false;
+        for (int i = 0; i < n; i++)
+        {
+            anyGiven |= _lsGiven[i];
+        }
+
+        double extra = anyGiven ? cutBot - cutTop : 0;
+        bool givenBelow = false;
         // The part of each block before the spanner ends at its top margin edge; the continuation starts below its bottom margin edge.
         for (int i = n - 1; i >= 0; i--)
         {
@@ -215,16 +246,14 @@ internal sealed partial class Fragmenter
             Rect ar = _t.BorderBoxOf(a);
             double origBot = _lsTop[i] + ar.Height;
             Insets border = _t.BorderOf(a), pad = _t.PaddingOf(a);
-            // A block of a given height shares it among its pieces and the spanner takes none of it (Multicol 1 section 6.1); an auto
-            // block is as tall as the content it holds, which the strip counted around the spanner.
             double beforeH = Math.Max(0, cutTop - _lsTop[i]);
-            bool givenH = ab.Values.Height.Kind != LengthKind.Auto;
-            if (givenH)
+            if (_lsGiven[i])
             {
                 beforeH = Math.Min(beforeH, ar.Height);
             }
 
-            double afterH = givenH ? Math.Max(0, ar.Height - beforeH) : Math.Max(0, origBot - cutBot);
+            double afterH = _lsGiven[i] ? Math.Max(0, ar.Height - beforeH) : Math.Max(0, origBot + (givenBelow ? extra : 0) - cutBot);
+            givenBelow |= _lsGiven[i];
             var pr = new Rect(ar.X, i == 0 ? cutBot : 0, ar.Width, afterH);
             int piece = _t.NewPiece(a, a, pr);
             EnsureFragments(_t.Count + 16);
@@ -241,6 +270,7 @@ internal sealed partial class Fragmenter
 
         // What follows the spanner in its parent, and what follows each block in its own parent, moves to the continuation.
         int upper = spanner;
+        givenBelow = false;
         for (int i = n - 1; i >= 0; i--)
         {
             int a = _lsPath[i];
@@ -254,7 +284,7 @@ internal sealed partial class Fragmenter
                 _t.AppendChild(_lsPiece[i], _lsPiece[i + 1]);
             }
 
-            double shift = cutBot - _lsTop[i];
+            double shift = cutBot - _lsTop[i] - (givenBelow ? extra : 0);
             while (tail >= 0)
             {
                 int next = _t.NextSiblingOf(tail);
@@ -265,9 +295,11 @@ internal sealed partial class Fragmenter
                 tail = next;
             }
 
+            givenBelow |= _lsGiven[i];
             upper = a;
         }
 
+        _liftPending += extra;
         _t.SetRaw(spanner, new Rect(spanX, topS, sr.Width, sr.Height), _t.BorderOf(spanner), _t.PaddingOf(spanner));
         _t.InsertAfter(_lsPath[0], spanner);
         _t.InsertAfter(spanner, _lsPiece[0]);

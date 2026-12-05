@@ -134,7 +134,7 @@ internal sealed partial class Fragmenter
     internal double Plan(FragmentTree tree, in PlanInput input, CancellationToken ct)
     {
         PlanInput inp = input;
-        LiftSpanners(tree, inp.Frag);
+        inp.StripH += LiftSpanners(tree, inp.Frag);
         int planMark = _planN, rowMark = _rowN, spanMark = _spanN, pMark = _pN;
         _ufN = 0;
         _ufBN = 0;
