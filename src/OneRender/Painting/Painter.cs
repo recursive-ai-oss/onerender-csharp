@@ -207,6 +207,7 @@ public sealed partial class Painter
         public bool Scroll;
         public bool Bars;
         public bool Host;
+        public bool ClipProp;
         public byte FxOuter;
         public byte FxInner;
         public ulong PreMask;
@@ -899,6 +900,15 @@ public sealed partial class Painter
             _stack[top].Group = true;
         }
 
+        // Masking 1 Appendix A: the clip property clips an absolutely positioned box and what it contains; it sits outside the filter
+        // (Filter Effects 1 §3: filter, then clip) and inside the element's transform.
+        if (v.ClipRect is { } clipRect && v.Position is PositionKind.Absolute or PositionKind.Fixed && _scopes < MaxScopes)
+        {
+            _list.PushClipRect(Id2(f, PartClipProperty, 0), ClipPropertyRect(f, clipRect));
+            _scopes++;
+            _stack[top].ClipProp = true;
+        }
+
         if (v.CreatesEffectContext && (_flags[f] & FlagStackingContext) != 0)
         {
             _stack[top].FxInner = EnterFx(f, in v, 0);
@@ -962,6 +972,12 @@ public sealed partial class Painter
         }
 
         ExitFx(_stack[top].FxInner);
+        if (_stack[top].ClipProp)
+        {
+            _list.PopClip();
+            _scopes--;
+        }
+
         if (_stack[top].Group)
         {
             _list.PopGroup();

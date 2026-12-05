@@ -730,6 +730,9 @@ public partial struct ComputedValues
     /// <summary><c>clip-path</c>.</summary>
     internal ClipPathSpec ClipPath { get; set; }
 
+    /// <summary><c>clip</c>: null for <c>auto</c>.</summary>
+    internal ClipRectSpec? ClipRect { get; set; }
+
     /// <summary>The <c>mask-*</c> layer longhands.</summary>
     internal MaskSpec Mask { get; set; }
 
