@@ -267,7 +267,15 @@ internal sealed class GeneratedContent
             string? reset = Declared(cs, "counter-reset");
             string? inc = Declared(cs, "counter-increment");
             string? set = Declared(cs, "counter-set");
-            if (!pseudo)
+
+            // CSS Lists 3 section 4: counter properties act on elements that generate a box; display: contents generates none.
+            bool noBox = !pseudo && IsDisplayContents(cs);
+            if (noBox)
+            {
+                reset = inc = set = null;
+            }
+
+            if (!pseudo && !noBox)
             {
                 ImplicitListItemCounter(cs, owner, depth, reset, inc, set);
             }
@@ -293,7 +301,7 @@ internal sealed class GeneratedContent
                 ForEachCounter(reset, 0, depth, 0, owner);
             }
 
-            if (!pseudo)
+            if (!pseudo && !noBox)
             {
                 ImplicitListItemIncrement(cs, owner, depth, inc, set);
             }
@@ -466,7 +474,17 @@ internal sealed class GeneratedContent
                             value = -value;
                         }
 
-                        _stack[k].Value = Math.Clamp(_stack[k].Value + value, -MaxCounter, MaxCounter);
+                        // CSS Lists 3 section 4.2: a counter is a 32-bit integer in the reference browser; an increment that would leave that
+                        // range is not applied (css-lists counter-reset-increment-overflow-underflow).
+                        long sum = _stack[k].Value + value;
+                        if (sum >= int.MinValue && sum <= int.MaxValue)
+                        {
+                            _stack[k].Value = sum;
+                        }
+                        else if (Math.Abs(_stack[k].Value) > int.MaxValue)
+                        {
+                            _stack[k].Value = Math.Clamp(sum, -MaxCounter, MaxCounter);
+                        }
                     }
 
                     break;
@@ -632,6 +650,12 @@ internal sealed class GeneratedContent
 
         string t = v.Text;
         return t.Contains("style", StringComparison.OrdinalIgnoreCase) || t.Contains("content", StringComparison.OrdinalIgnoreCase) || t.Contains("strict", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsDisplayContents(ComputedStyle cs)
+    {
+        StyleValue? v = cs.GetValue("display");
+        return v is not null && !v.IsInitial && v.Text.Contains("contents", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsDisplayNone(ComputedStyle cs)
