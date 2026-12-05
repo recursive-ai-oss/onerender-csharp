@@ -1326,7 +1326,7 @@ public sealed partial class Painter
     }
 
     // Images 3 §3.2.1: the ending shape's radii. (cx, cy) is the center relative to the box; the box is bw by bh.
-    private static void RadialRadii(GradientSpec g, double cx, double cy, double bw, double bh, out double rx, out double ry)
+    internal static void RadialRadii(GradientSpec g, double cx, double cy, double bw, double bh, out double rx, out double ry)
     {
         double left = Math.Abs(cx), right = Math.Abs(bw - cx), top = Math.Abs(cy), bottom = Math.Abs(bh - cy);
         double nearX = Math.Min(left, right), farX = Math.Max(left, right), nearY = Math.Min(top, bottom), farY = Math.Max(top, bottom);

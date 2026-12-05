@@ -230,6 +230,8 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         _pos = _neg = 0;
         _bsp = 0;
         _floatCount = 0;
+        _shapeCount = 0;
+        _shapeRows = 0;
         _liveCount = 0;
         _defCount = 0;
         bool reuseRun = input.Reuse && !boxes.Root.IsNull;

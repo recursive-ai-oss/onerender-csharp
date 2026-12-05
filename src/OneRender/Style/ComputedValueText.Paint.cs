@@ -120,7 +120,7 @@ internal static partial class ComputedValueText
         return string.Join(' ', parts);
     }
 
-    private static string ImageText(ImageSpec i) => i.Kind switch
+    internal static string ImageText(ImageSpec i) => i.Kind switch
     {
         ImageSourceKind.Url => "url(\"" + i.Url + "\")",
         ImageSourceKind.Gradient => GradientText(i.Gradient!),

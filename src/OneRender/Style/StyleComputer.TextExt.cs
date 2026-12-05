@@ -81,6 +81,32 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.ShapeOutside:
+                return ParseShapeOutside(v);
+            case PropertyId.ShapeMargin:
+            {
+                // CSS Shapes 1 section 6.2: <length-percentage [0,inf]>.
+                if (!Len(v, LengthAllow.Percent | LengthAllow.NonNegative, out Length sm))
+                {
+                    return false;
+                }
+
+                _r.Ext.ShapeMargin = sm;
+                return true;
+            }
+
+            case PropertyId.ShapeImageThreshold:
+            {
+                // CSS Shapes 1 section 6.3: <opacity-value>, a number or a percentage, clamped to 0..1.
+                if (!TypedProperties.TryParseOpacity(v, out double th))
+                {
+                    return false;
+                }
+
+                _r.Ext.ShapeImageThreshold = th;
+                return true;
+            }
+
             case PropertyId.ReadingOrder:
             {
                 // CSS Display 4 section 5.1: <integer>.
