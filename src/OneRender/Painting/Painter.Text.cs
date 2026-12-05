@@ -957,7 +957,12 @@ public sealed partial class Painter
         SyncTags(f, true);
         if (box.Node.Replaced == ReplacedKind.Svg)
         {
-            PaintSvg(f, box, in v, in g);
+            // CSS Containment 2 §4: content-visibility: hidden skips the contents of the root svg element as well; the svg is atomic, so it applies.
+            if (v.ContentVisibility != ContentVisibilityKind.Hidden)
+            {
+                PaintSvg(f, box, in v, in g);
+            }
+
             return;
         }
 
