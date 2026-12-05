@@ -181,6 +181,11 @@ public sealed partial class Painter
 
         DrawRun(Id(f, 2), in run, ox, oy, color, kept, text, 0f, first);
         PaintControlCharacters(f, v.FontSize, in run, text, kept, first, xs, ox, oy, color);
+        if (v.Ext.EmphasisShape != 0)
+        {
+            PaintEmphasis(f, in v, in run, kept, first, xs, ox, oy, text, color);
+        }
+
         if (decorators > 0)
         {
             PaintDecorations(f, in run, decorators, color, false);
