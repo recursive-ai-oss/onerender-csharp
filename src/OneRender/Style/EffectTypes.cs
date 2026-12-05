@@ -250,6 +250,9 @@ internal enum GeometryBox : byte
     FillBox,
     StrokeBox,
     ViewBox,
+
+    /// <summary>Halfway between the border box and the padding box (CSS Shapes 1 section 5); only <c>shape-outside</c> takes it.</summary>
+    HalfBorderBox,
 }
 
 /// <summary>A computed <c>clip: rect(...)</c> (Masking 1 Appendix A); <c>auto</c> is a null reference. Immutable.</summary>
@@ -342,6 +345,26 @@ internal sealed class ClipPathSpec : IEquatable<ClipPathSpec>
 
     /// <summary>The fragment id of <c>url(#id)</c>.</summary>
     public string? Url { get; init; }
+
+    /// <summary>A copy with another reference box and computed text.</summary>
+    internal ClipPathSpec Rebox(GeometryBox box, string text) => new(Kind, text)
+    {
+        Box = box,
+        CenterWritten = CenterWritten,
+        Shape = Shape,
+        Lengths = Lengths,
+        Center = Center,
+        RadiusKeyX = RadiusKeyX,
+        RadiusKeyY = RadiusKeyY,
+        Radii = Radii,
+        Points = Points,
+        EvenOdd = EvenOdd,
+        PolygonRound = PolygonRound,
+        From = From,
+        Commands = Commands,
+        PathData = PathData,
+        Url = Url,
+    };
 
     public bool Equals(ClipPathSpec? other) => other is not null && CenterWritten == other.CenterWritten && string.Equals(Text, other.Text, StringComparison.Ordinal);
 

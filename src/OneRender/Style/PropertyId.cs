@@ -275,12 +275,15 @@ internal enum PropertyId : ushort
     PositionTryFallbacks,
     PositionTryOrder,
     PositionVisibility,
+    ShapeOutside,
+    ShapeMargin,
+    ShapeImageThreshold,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.PositionVisibility + 1;
+    public const int Count = (int)PropertyId.ShapeImageThreshold + 1;
 
     private static readonly string[] Names =
     [
@@ -322,6 +325,7 @@ internal static class Properties
         "overflow-anchor",
         "-webkit-text-fill-color",
         "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility",
+        "shape-outside", "shape-margin", "shape-image-threshold",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();

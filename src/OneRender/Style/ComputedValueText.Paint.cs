@@ -154,7 +154,7 @@ internal static partial class ComputedValueText
         return string.Join(' ', parts);
     }
 
-    private static string ImageText(ImageSpec i) => i.Set is { } set ? SetText(set) : i.Kind switch
+    internal static string ImageText(ImageSpec i) => i.Set is { } set ? SetText(set) : i.Kind switch
     {
         ImageSourceKind.Url => "url(\"" + AbsoluteUrl(i.Url!).Replace("\"", "%22", StringComparison.Ordinal) + "\")",
         ImageSourceKind.Gradient => GradientText(i.Gradient!),

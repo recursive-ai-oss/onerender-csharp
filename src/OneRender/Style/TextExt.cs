@@ -66,8 +66,23 @@ internal struct TextExt
     /// <summary><c>block-step-round</c> (section 2.4): 0 up, 1 down, 2 nearest.</summary>
     public byte BlockStepRound;
 
+    /// <summary>
+    /// <c>shape-outside</c> when it names a basic shape or a box (CSS Shapes 1 §6.1): the shape or box with its reference box, or null. The reference box
+    /// is <see cref="GeometryBox.MarginBox"/> unless one was written.
+    /// </summary>
+    public ClipPathSpec? ShapeOutline;
+
+    /// <summary><c>shape-outside</c> when it names an image: the image, or null.</summary>
+    public ImageSpec? ShapeImage;
+
+    /// <summary><c>shape-margin</c> (CSS Shapes 1 §6.2): a length or percentage of the containing block's inline size; zero initially.</summary>
+    public Length ShapeMargin;
+
+    /// <summary><c>shape-image-threshold</c> (CSS Shapes 1 §6.3): the least alpha, 0 to 1, that counts as inside the shape; zero initially.</summary>
+    public double ShapeImageThreshold;
+
     /// <summary>The initial values.</summary>
-    public static TextExt Initial => new() { InsetStart = Length.Zero, InsetEnd = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true), FillColor = new ColorValue(0, 0, 0, 1, true) };
+    public static TextExt Initial => new() { InsetStart = Length.Zero, InsetEnd = Length.Zero, ShapeMargin = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true), FillColor = new ColorValue(0, 0, 0, 1, true) };
 
     /// <summary>The values a child gets from its parent without declaring anything: the inherited properties only.</summary>
     public static TextExt Inherited(in TextExt parent)
@@ -87,6 +102,7 @@ internal struct TextExt
     public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags
         && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder && FrameSizing == o.FrameSizing
         && BlockStepSize.Equals(o.BlockStepSize) && BlockStepInsert == o.BlockStepInsert && BlockStepAlign == o.BlockStepAlign && BlockStepRound == o.BlockStepRound
+        && ShapeMargin.Equals(o.ShapeMargin) && ShapeImageThreshold.Equals(o.ShapeImageThreshold) && Equals(ShapeOutline, o.ShapeOutline) && Equals(ShapeImage, o.ShapeImage)
         && EmphasisShape == o.EmphasisShape && EmphasisOpen == o.EmphasisOpen && string.Equals(EmphasisString, o.EmphasisString, StringComparison.Ordinal)
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition;
 
@@ -109,6 +125,10 @@ internal struct TextExt
         h.Add(BlockStepInsert);
         h.Add(BlockStepAlign);
         h.Add(BlockStepRound);
+        h.Add(ShapeMargin);
+        h.Add(ShapeImageThreshold);
+        h.Add(ShapeOutline);
+        h.Add(ShapeImage);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -129,6 +149,9 @@ internal struct TextExt
             case PropertyId.BlockStepInsert: d.BlockStepInsert = s.BlockStepInsert; break;
             case PropertyId.BlockStepAlign: d.BlockStepAlign = s.BlockStepAlign; break;
             case PropertyId.BlockStepRound: d.BlockStepRound = s.BlockStepRound; break;
+            case PropertyId.ShapeOutside: d.ShapeOutline = s.ShapeOutline; d.ShapeImage = s.ShapeImage; break;
+            case PropertyId.ShapeMargin: d.ShapeMargin = s.ShapeMargin; break;
+            case PropertyId.ShapeImageThreshold: d.ShapeImageThreshold = s.ShapeImageThreshold; break;
         }
     }
 
@@ -219,6 +242,12 @@ internal struct TextExt
                 return BlockStepAlignWords[Math.Min(v.Ext.BlockStepAlign, (byte)3)];
             case PropertyId.BlockStepRound:
                 return BlockStepRoundWords[Math.Min(v.Ext.BlockStepRound, (byte)2)];
+            case PropertyId.ShapeOutside:
+                return v.Ext.ShapeOutline is { } outline ? outline.Text : v.Ext.ShapeImage is { } image ? ComputedValueText.ImageText(image) : "none";
+            case PropertyId.ShapeMargin:
+                return v.Ext.ShapeMargin.ToCss();
+            case PropertyId.ShapeImageThreshold:
+                return v.Ext.ShapeImageThreshold.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
             default:
                 return null;
         }
