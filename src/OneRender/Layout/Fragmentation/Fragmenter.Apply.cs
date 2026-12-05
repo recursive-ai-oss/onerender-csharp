@@ -505,7 +505,7 @@ internal sealed partial class Fragmenter
             // which is in the fragmentainer where that sibling ends, even when the next content was pushed to a later one.
             bool staticAbs = _kind == FragmentationKind.Column && p.HasLast && !box.IsNull && IsAbsolute(box) && box.Values.Position == PositionKind.Absolute
                 && !ParentIsFlexOrGrid(c) && !SplitsHere(c, pi);
-            if (staticAbs && box.Values.Top.Kind == LengthKind.Auto)
+            if (staticAbs && box.Values.Top.Kind == LengthKind.Auto && box.Values.Bottom.Kind == LengthKind.Auto)
             {
                 k = FindKEnd(p.LastFlowBottom, p.KStart, p.KEnd, in p);
                 parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];

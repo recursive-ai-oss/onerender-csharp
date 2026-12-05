@@ -599,10 +599,8 @@ internal sealed partial class Fragmenter
             // §4.4, applied only when the box is the thing that does not fit).
             ref Walk w = ref _walk[wi];
             bool clone = v.BoxDecorationBreak == BoxDecorationBreakKind.Clone;
+            if (!w.AvoidUp && !AvoidInside(v.BreakInside))
             {
-                // CSS Break 3 §4.4 / §3.3: break-inside: avoid is a preference. An empty box taller than the fragmentainer cannot
-                // honour it, so it is cut like a monolithic box (only when it does not fit a fragmentainer whole).
-                bool avoided = w.AvoidUp || AvoidInside(v.BreakInside);
                 if (_fn == _fillers.Length)
                 {
                     Array.Resize(ref _fillers, _fillers.Length * 2);
@@ -616,7 +614,7 @@ internal sealed partial class Fragmenter
                     Clip = w.ClipBottom,
                     CloneTop = w.CloneTop + (clone ? border.Top + pad.Top : 0),
                     CloneBottom = w.CloneBottom + (clone ? border.Bottom + pad.Bottom : 0),
-                    Mono = v.HasSizeContainment || avoided,
+                    Mono = v.HasSizeContainment,
                     InRow = w.RowUp,
                     RowBottom = w.RowBottom,
                     EdgeTop = border.Top + pad.Top,
