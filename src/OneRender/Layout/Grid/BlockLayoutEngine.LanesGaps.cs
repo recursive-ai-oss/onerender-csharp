@@ -283,11 +283,18 @@ public sealed partial class BlockLayoutEngine
         {
             double mlo = lo0[ord[idx]], mhi = hi0[ord[idx]];
             byte kinds = _lnKind[ord[idx]];
+            double gLo = (kinds & 1) != 0 ? lo0[ord[idx]] : double.PositiveInfinity, gHi = (kinds & 1) != 0 ? hi0[ord[idx]] : double.NegativeInfinity;
             idx++;
             while (idx < cap && lo0[ord[idx]] <= mhi + 1e-6)
             {
                 mhi = Math.Max(mhi, hi0[ord[idx]]);
                 kinds |= _lnKind[ord[idx]];
+                if ((_lnKind[ord[idx]] & 1) != 0)
+                {
+                    gLo = Math.Min(gLo, lo0[ord[idx]]);
+                    gHi = Math.Max(gHi, hi0[ord[idx]]);
+                }
+
                 idx++;
             }
 
@@ -299,7 +306,8 @@ public sealed partial class BlockLayoutEngine
             }
 
             bool junction = (kinds & 1) != 0;
-            double w = junction ? mhi - mlo : 0;
+            // The crossing gap is the stacking gutters themselves, not a spanner that may be merged with them.
+            double w = junction ? Math.Min(gHi, mhi) - Math.Max(gLo, mlo) : 0;
             if (mlo > at + 1e-6)
             {
                 AddLanesSegment(L, first, n, ga, t, u, at, mlo, vis, prevJunction, junction, prevW, w, crossRule, offStack, false);
