@@ -147,7 +147,7 @@ public class TouchAndWheelTests
                 {
                     e.PreventDefault();
                 }
-            }, new EventListenerOptions { Passive = false });
+            }, new EventListenerOptions { NonPassive = true });
         }
 
         p.HandlePointer(Touch(PointerAction.Down, 10, 10, 0));
@@ -177,7 +177,7 @@ public class TouchAndWheelTests
         Assert.Contains("pointercancel", log);
         p.ScrollViewportTo(0, 0);
         var seen = new List<string>();
-        p.Events.AddEventListener(EventTarget.Window, "touchstart", e => e.PreventDefault(), new EventListenerOptions { Passive = false });
+        p.Events.AddEventListener(EventTarget.Window, "touchstart", e => e.PreventDefault(), new EventListenerOptions { NonPassive = true });
         p.Events.AddEventListener(EventTarget.Window, "pointercancel", e => seen.Add("cancel"));
         p.HandlePointer(Touch(PointerAction.Down, 50, 50, 100));
         p.HandlePointer(Touch(PointerAction.Move, 50, -20, 108));

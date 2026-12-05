@@ -46,6 +46,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- A `touchstart`, `touchmove` or `wheel` listener on a window, document, document element or body is passive unless added with `EventListenerOptions.NonPassive`, so its `PreventDefault` is ignored (DOM Standard §2.7); it used to be cancelable.
 - `InteractionOptions.WrapTabNavigation` now defaults to false: Tab past the last (or first) focusable element leaves the page (blur and `focusout` at the element, a window `blur`, and a window `focus` when Tab comes back), as in a browser. Set `WrapTabNavigation = true` for the old cycling.
 - `InteractivePage.ScrollIntoView(Node)` is `element.scrollIntoView()`: it aligns the element's top to the top of the scrollport (block `start`). Use `ScrollIntoView(Node, in ScrollIntoViewOptions)` with `Block = Nearest` for the old "just reveal it" movement.
 - The `scroll` events of a notched wheel (line or page units) wait for the next `Advance` frame instead of running with the wheel event, as in a browser; the position changes at once. A precise (pixel) wheel still reports them with the wheel event.
