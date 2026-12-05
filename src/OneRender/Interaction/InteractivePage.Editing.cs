@@ -632,7 +632,13 @@ public sealed partial class InteractivePage
         {
             handled = true;
             FireChangeIfNeeded(s, input.Time);
-            outcome |= ImplicitSubmit(input.Time, ct);
+
+            // Input Events 2 §5: Enter in a single-line field is an insertLineBreak request, which the field does not act on; a listener that
+            // cancels it also stops the implicit submission (HTML §4.10.21.2).
+            if (_editHost!.BeforeInput("insertLineBreak", null, false, input.Time))
+            {
+                outcome |= ImplicitSubmit(input.Time, ct);
+            }
         }
 
         if (handled)

@@ -162,4 +162,33 @@ public class FormBehaviourTests
         editor.HandleKey(Ix.Key("ArrowDown"));
         Assert.Equal(12, editor.SelectionStart);
     }
+
+    [Fact]
+    public void ConstraintValidationRunsBeforeTheSubmitEventAndFocusesTheFirstInvalidControl()
+    {
+        // HTML §4.10.21.3 "submit": invalid events first (no submit event follows), then the first invalid control takes focus.
+        InteractivePage p = Page("<form id=f><input id=a><input id=b required><button id=s>Go</button></form>");
+        var log = new List<string>();
+        p.Events.AddEventListener(p.DocumentTarget, "submit", e => log.Add("submit"), new EventListenerOptions { Capture = true });
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "b")), "invalid", e => log.Add("invalid"));
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "s"));
+        p.HandlePointer(Ix.Move(r.X + 2, r.Y + 2, 1));
+        p.HandlePointer(Ix.Down(r.X + 2, r.Y + 2, 2));
+        p.HandlePointer(Ix.Up(r.X + 2, r.Y + 2, 3));
+        Assert.Equal(["invalid"], log);
+        Assert.Equal("b", p.FocusedElement.GetAttribute("id"));
+    }
+
+    [Fact]
+    public void EnterInASingleLineFieldAsksForALineBreakBeforeSubmitting()
+    {
+        // Input Events 2 §5: the beforeinput of insertLineBreak comes first; HTML §4.10.21.2: canceling it stops the implicit submission.
+        InteractivePage p = Page("<form id=f><input id=a><button id=s>Go</button></form>");
+        var log = new List<string>();
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "f")), "submit", e => { log.Add("submit"); e.PreventDefault(); });
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "a")), "beforeinput", e => log.Add(((InputEvent)e).InputType));
+        p.Focus(Ix.Id(p, "a"));
+        p.HandleKey(Ix.Key("Enter"));
+        Assert.Equal(["insertLineBreak", "submit"], log);
+    }
 }

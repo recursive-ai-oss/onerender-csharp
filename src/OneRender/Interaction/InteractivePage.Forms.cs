@@ -501,7 +501,6 @@ public sealed partial class InteractivePage
         bool submitter = !label && IsSubmitter(activation);
         if (submitter)
         {
-            EnsureSubmitValidator();
             _submitRequested = false;
             _submitInvalid = false;
         }
@@ -539,7 +538,6 @@ public sealed partial class InteractivePage
     private Node _labelFocus;
     private bool _submitRequested;
     private bool _submitInvalid;
-    private bool _submitValidatorAdded;
     private bool _clickGuardAdded;
     private MutableNode _clickBlocked;
     private FormActivation? _formActivation;
@@ -662,52 +660,49 @@ public sealed partial class InteractivePage
         }, new RecursiveAI.OneHtml.Events.ListenerOptions { Capture = true });
     }
 
-    // HTML §4.10.21.3: constraint validation comes before the submit event. OneHtml fires the event; a capturing listener on the window,
-    // which runs first, fires `invalid` at the invalid controls and cancels the submission, so no other listener sees a submit event.
-    private void EnsureSubmitValidator()
+    // HTML §4.10.21.3 "submit": interactively validate the constraints before the submit event. Each invalid control gets a cancelable
+    // `invalid` event, in tree order; the first one whose event was not canceled is focused ("report the problems"); no submit event follows.
+    internal bool ValidateBeforeSubmit(MutableNode formNode, MutableNode submitterNode)
     {
-        if (_submitValidatorAdded)
+        Node form = _bridge.ToNode(formNode);
+        Node submitter = _bridge.ToNode(submitterNode);
+        if (form.IsNull || submitter.IsNull || FocusRules.HasAttribute(form, "novalidate") || FocusRules.HasAttribute(submitter, "formnovalidate"))
         {
-            return;
+            return true;
         }
 
-        _submitValidatorAdded = true;
-        _bridge.Window.AddEventListener("submit", e =>
+        var invalid = new List<Node>();
+        foreach (Node n in form.Descendants)
         {
-            if (e is not RecursiveAI.OneHtml.Events.SubmitEvent { Submitter.IsNull: false } se || e.Target.Node.IsNull)
+            if (n.IsElement && !_page.IsRemoved(n) && DocumentSnapshots.Current(n).Matches(InvalidSelector) && !FocusRules.IsHtml(n, "fieldset") && !FocusRules.IsHtml(n, "form"))
             {
-                return;
+                invalid.Add(n);
             }
+        }
 
-            Node form = _bridge.ToNode(e.Target.Node);
-            Node submitter = _bridge.ToNode(se.Submitter);
-            if (form.IsNull || submitter.IsNull)
-            {
-                return;
-            }
+        if (invalid.Count == 0)
+        {
+            return true;
+        }
 
-            if (FocusRules.HasAttribute(form, "novalidate") || FocusRules.HasAttribute(submitter, "formnovalidate"))
+        Node first = default;
+        foreach (Node n in invalid)
+        {
+            var e = new DomEvent("invalid", false, true);
+            e.Reset("invalid", false, true, _lastTime);
+            if (_events.Dispatch(e, EventTarget.Of(n)) && first.IsNull && IsFocusableNode(n))
             {
-                return;
+                first = n;
             }
+        }
 
-            bool invalid = false;
-            foreach (Node n in form.Descendants)
-            {
-                if (n.IsElement && !_page.IsRemoved(n) && DocumentSnapshots.Current(n).Matches(InvalidSelector) && !FocusRules.IsHtml(n, "fieldset") && !FocusRules.IsHtml(n, "form"))
-                {
-                    invalid = true;
-                    FireSimple("invalid", false, true, n, _lastTime);
-                }
-            }
+        _submitInvalid = true;
+        if (!first.IsNull)
+        {
+            _dcOutcome |= SetFocus(first, FocusReason.Script, true);
+        }
 
-            if (invalid)
-            {
-                _submitInvalid = true;
-                e.StopImmediatePropagation();
-                e.PreventDefault();
-            }
-        }, new RecursiveAI.OneHtml.Events.ListenerOptions { Capture = true });
+        return false;
     }
 
     // The submit and reset requests of OneHtml's form buttons (EventBridge calls these when the events were not canceled).
