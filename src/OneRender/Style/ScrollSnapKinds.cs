@@ -42,6 +42,16 @@ public enum ScrollBehaviorKind : byte
     Smooth,
 }
 
+/// <summary><c>overflow-anchor</c> (CSS Scroll Anchoring 1 §3).</summary>
+public enum OverflowAnchorKind : byte
+{
+    /// <summary><c>auto</c>: the element may be chosen as a scroll anchor.</summary>
+    Auto,
+
+    /// <summary><c>none</c>: the element and its descendants are not eligible, and a scroll container with it is not anchored.</summary>
+    None,
+}
+
 /// <summary>The axis of <c>scroll-snap-type</c> (CSS Scroll Snap 1 §4.1).</summary>
 public enum ScrollSnapAxis : byte
 {
@@ -62,6 +72,9 @@ public enum ScrollSnapAxis : byte
 
     /// <summary><c>both</c>: snaps on both axes.</summary>
     Both,
+
+    /// <summary><c>pair</c>: snaps on both axes together, to one snap area that aligns on both.</summary>
+    Pair,
 }
 
 /// <summary>The strictness of <c>scroll-snap-type</c> (CSS Scroll Snap 1 §4.1).</summary>

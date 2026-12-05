@@ -19,8 +19,9 @@ internal sealed partial class InlineWorker
     private const byte CfPreserved = 2;   // a preserved U+0020; hangs at the end of a wrapping line unless break-spaces
     private const byte CfShy = 4;         // a soft hyphen (U+00AD, removed from the text) follows this character
     private const byte CfWordSep = 8;     // a word-separator character, which word-spacing and justification act on (CSS Text 3 §8.1)
+    private const byte CfMarkerEnd = 32;  // the last character of an inside marker: no break may follow it (CSS Lists 3 section 3.1)
     private const byte CfBreakSpace = 16; // a preserved space under break-spaces: a break may follow every one
-    private const byte CfNoLs = 32;       // a letter of a cursive script: letter-spacing is not applied after it (CSS Text 3 section 8.2)
+    private const byte CfNoLs = 64;       // a letter of a cursive script: letter-spacing is not applied after it (CSS Text 3 section 8.2)
 
     // Bounds checked before the work they guard.
     private const int MaxChars = 1 << 22;     // processed characters of one paragraph; more are dropped
@@ -136,6 +137,7 @@ internal sealed partial class InlineWorker
         _ct = ct;
         _layout = layout;
         _n = 0;
+        _hasMarkerEnd = false;
         _rawN = 0;
         _elN = 0;
         _prevSpace = false;
@@ -258,6 +260,7 @@ internal sealed partial class InlineWorker
         c is >= '\u0620' and <= '\u064A' or >= '\u066E' and <= '\u06D3' or >= '\u06FA' and <= '\u06FC' or >= '\u0710' and <= '\u072F'
         or >= '\u0750' and <= '\u077F' or >= '\u07CA' and <= '\u07EA' or >= '\u08A0' and <= '\u08C9' or >= '\u1820' and <= '\u1878'
         or >= '\uFB50' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFC';
+    private bool _hasMarkerEnd;
 
     private int Put(char c, int src, byte flags)
     {
@@ -417,7 +420,8 @@ internal sealed partial class InlineWorker
                         // after it, so its font and line-height count like any inline box's (CSS Lists 3 section 3.1).
                         EmitOpen(ch, fb);
                         _bdepth[ch.Index] = _sp;
-                        int mp = Put('\uFFFC', -1, 0);
+                        int mp = Put('\uFFFC', -1, CfMarkerEnd);
+                        _hasMarkerEnd = true;
                         AddRaw(EK.Atomic, ch.Index, ch.Index, mp, 1);
                         EmitClose(ch);
                         _prevSpace = false;
@@ -531,6 +535,12 @@ internal sealed partial class InlineWorker
     private void EmitClose(Box b)
     {
         ref readonly ComputedValues v = ref b.Values;
+        if ((b.Flags & (BoxTraits.RichMarker | BoxTraits.OutsideRichMarker)) == BoxTraits.RichMarker && _n > 0)
+        {
+            _cf[_n - 1] |= CfMarkerEnd;
+            _hasMarkerEnd = true;
+        }
+
         PutBidiClose(in v);
         bool rtl = v.Direction == DirectionKind.Rtl;
         double bw = _layout ? _availW : 0;

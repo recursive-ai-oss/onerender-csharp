@@ -230,7 +230,7 @@ public sealed partial class Painter
             PaintDecorations(f, in run, decorators, color, true);
         }
 
-        DrawRun(Id(f, 2), in run, ox, oy, color, kept, text, 0f, first);
+        DrawRun(Id(f, 2), in run, ox, oy, ToColor(v.Ext.FillColor, color), kept, text, 0f, first);
         PaintControlCharacters(f, v.FontSize, in run, text, kept, first, xs, ox, oy, color);
         if (v.Ext.EmphasisShape != 0)
         {
@@ -500,9 +500,9 @@ public sealed partial class Painter
         // lowered by a descendant's vertical-align.
         if (_boxes.Make(_tree.BoxOf(decorator)).Kind != BoxKind.Inline)
         {
-            // Vertical text is painted in its flow frame, where a line's baseline is the text's own; the line fragment's value is a page x.
-            if (_boxes.Make(_tree.BoxOf(f)).Values.OwnFrame != FlowFrame.HorizontalTb)
+            if (_vertWidth >= 0)
             {
+                // Vertical text is drawn in its own turned frame, where the line's page-space baseline means nothing; the run's is set.
                 return _baseY[f];
             }
 
@@ -844,7 +844,7 @@ public sealed partial class Painter
         }
 
         double baseline = r.Y + ((r.Height - (asc + desc)) / 2) + asc;
-        PaintColor color = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
+        PaintColor color = ToColor(v.Ext.FillColor, new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A));
 
         ImageSpec li = v.ListStyleImage;
         if (li.Kind == ImageSourceKind.Url && TryImage(li.Url!, out ImageInfo info, v.ImageOrientationNone) && info.Width > 0 && info.Height > 0)

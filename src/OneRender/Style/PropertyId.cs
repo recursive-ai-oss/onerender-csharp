@@ -264,6 +264,17 @@ internal enum PropertyId : ushort
     BlockStepInsert,
     BlockStepAlign,
     BlockStepRound,
+    ColumnHeight,
+    ColumnWrap,
+    OverflowAnchor,
+    TextFillColor,
+    AnchorName,
+    AnchorScope,
+    PositionAnchor,
+    PositionArea,
+    PositionTryFallbacks,
+    PositionTryOrder,
+    PositionVisibility,
     TextDecorationSkipInk,
     RubyAlign,
     RubyPosition,
@@ -312,6 +323,10 @@ internal static class Properties
         "text-decoration-inset", "word-space-transform", "baseline-shift", "reading-flow", "reading-order", "frame-sizing",
         "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "touch-action",
         "block-step-size", "block-step-insert", "block-step-align", "block-step-round",
+        "column-height", "column-wrap",
+        "overflow-anchor",
+        "-webkit-text-fill-color",
+        "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility",
         "text-decoration-skip-ink", "ruby-align", "ruby-position", "ruby-overhang", "ruby-merge",
     ];
 
@@ -332,7 +347,7 @@ internal static class Properties
             or PropertyId.Direction or PropertyId.Color or PropertyId.ListStyleType or PropertyId.ListStylePosition or PropertyId.Orphans or PropertyId.Widows
             or PropertyId.TextShadow or PropertyId.ImageRendering or PropertyId.ListStyleImage or PropertyId.ImageOrientation
             or PropertyId.TextUnderlineOffset or PropertyId.TextUnderlinePosition or PropertyId.WordSpaceTransform
-            or PropertyId.TextEmphasisStyle or PropertyId.TextEmphasisColor or PropertyId.TextEmphasisPosition
+            or PropertyId.TextFillColor or PropertyId.TextEmphasisStyle or PropertyId.TextEmphasisColor or PropertyId.TextEmphasisPosition
             or PropertyId.TextDecorationSkipInk or PropertyId.RubyAlign or PropertyId.RubyPosition or PropertyId.RubyOverhang or PropertyId.RubyMerge
             or PropertyId.WordBreak or PropertyId.OverflowWrap or PropertyId.LineBreak or PropertyId.Hyphens or PropertyId.TabSize
             or PropertyId.TextAlignLast or PropertyId.TextJustify or PropertyId.TextTransform

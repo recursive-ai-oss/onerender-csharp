@@ -211,6 +211,17 @@ public sealed partial class InteractivePage
         return n.IsNull || _mutable is null ? default : _snap!.ToMutable(n);
     }
 
+    /// <summary>The topmost element at a viewport point as a mutable node, retargeted against the shadow root the query is made on (<c>shadowRoot.elementFromPoint</c>); see <see cref="ElementFromPoint(double, double, Node)"/>.</summary>
+    /// <param name="x">Viewport x in CSS px.</param>
+    /// <param name="y">Viewport y in CSS px.</param>
+    /// <param name="root">The shadow root (a mutable node) the query is made on; the null node means the document.</param>
+    /// <returns>The element, or the null node when the point is outside the viewport.</returns>
+    public MutableNode MutableElementFromPoint(double x, double y, MutableNode root)
+    {
+        Node n = ElementFromPoint(x, y, root.IsNull ? default : NodeOf(root));
+        return n.IsNull || _mutable is null ? default : _snap!.ToMutable(n);
+    }
+
     /// <summary>The elements at a viewport point as mutable nodes, topmost first (<c>document.elementsFromPoint</c>), after showing pending edits; see <see cref="ElementsFromPoint"/>.</summary>
     /// <param name="x">Viewport x in CSS px.</param>
     /// <param name="y">Viewport y in CSS px.</param>
@@ -470,6 +481,7 @@ public sealed partial class InteractivePage
         outcome |= SettleLeavingStates(from, to, ct);
         outcome |= FlushStates(ct);
 
+        CaptureAnchors();
         DocumentStyles oldView = CurrentView();
         LiveDocumentStyles previousLive = EnsureLive();
         RestyleResult rs = oldView.Restyle(changes, from, to, ct);
@@ -565,6 +577,7 @@ public sealed partial class InteractivePage
             DispatchMotionEvents(motion);
         }
 
+        ApplyAnchors();
         outcome |= ClampScrollPositions();
         SettleDetachedHover();
         outcome |= RefreshHover();

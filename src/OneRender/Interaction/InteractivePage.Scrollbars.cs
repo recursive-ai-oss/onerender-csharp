@@ -46,7 +46,7 @@ public sealed partial class InteractivePage
             ref readonly ComputedValues rv = ref boxes.Root.Values;
             double t = ScrollbarBits.Thickness(in rv);
             range = _hits.ViewportRange;
-            ScrollbarGeometry.Place(vpBars, rv.Direction == DirectionKind.Rtl, t, 0, 0, vw, vh, 0, 0, (vpBars & ScrollbarBits.Horizontal) != 0 ? t : 0, in range, out ScrollbarAxis vv, out ScrollbarAxis vh2);
+            ScrollbarGeometry.Place(vpBars, rv.Direction == DirectionKind.Rtl, t, 0, 0, vw, vh, (vpBars & ScrollbarBits.Vertical) != 0 && rv.Direction == DirectionKind.Rtl ? t : 0, (vpBars & ScrollbarBits.Vertical) != 0 && rv.Direction != DirectionKind.Rtl ? t : 0, (vpBars & ScrollbarBits.Horizontal) != 0 ? t : 0, in range, out ScrollbarAxis vv, out ScrollbarAxis vh2);
             ViewportOffset(out double ox, out double oy);
             if ((vpBars & ScrollbarBits.Vertical) != 0 && PartAt(in vv, px, py, range.MinY, range.MaxY, oy, out part))
             {

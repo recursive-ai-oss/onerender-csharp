@@ -38,6 +38,9 @@ internal struct TextExt
     /// <summary>The string of a string emphasis mark, or null.</summary>
     public string? EmphasisString;
 
+    /// <summary><c>-webkit-text-fill-color</c> (the compatibility standard, WHATWG Compat section 2): the fill of the glyphs; <c>currentcolor</c> unless declared.</summary>
+    public ColorValue FillColor;
+
     /// <summary><c>text-emphasis-color</c>; <c>currentcolor</c> unless declared.</summary>
     public ColorValue EmphasisColor;
 
@@ -79,7 +82,7 @@ internal struct TextExt
     public byte RubyMerge;
 
     /// <summary>The initial values.</summary>
-    public static TextExt Initial => new() { InsetStart = Length.Zero, InsetEnd = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true) };
+    public static TextExt Initial => new() { InsetStart = Length.Zero, InsetEnd = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true), FillColor = new ColorValue(0, 0, 0, 1, true) };
 
     /// <summary>The values a child gets from its parent without declaring anything: the inherited properties only.</summary>
     public static TextExt Inherited(in TextExt parent)
@@ -91,6 +94,7 @@ internal struct TextExt
         t.EmphasisOpen = parent.EmphasisOpen;
         t.EmphasisString = parent.EmphasisString;
         t.EmphasisColor = parent.EmphasisColor;
+        t.FillColor = parent.FillColor;
         t.EmphasisPosition = parent.EmphasisPosition;
         t.SkipInk = parent.SkipInk;
         t.RubyAlign = parent.RubyAlign;
@@ -104,7 +108,7 @@ internal struct TextExt
         && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder && FrameSizing == o.FrameSizing
         && BlockStepSize.Equals(o.BlockStepSize) && BlockStepInsert == o.BlockStepInsert && BlockStepAlign == o.BlockStepAlign && BlockStepRound == o.BlockStepRound
         && EmphasisShape == o.EmphasisShape && EmphasisOpen == o.EmphasisOpen && string.Equals(EmphasisString, o.EmphasisString, StringComparison.Ordinal)
-        && EmphasisColor.Equals(o.EmphasisColor) && EmphasisPosition == o.EmphasisPosition;
+        && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition;
 
     public readonly void Add(ref HashCode h)
     {
@@ -124,6 +128,7 @@ internal struct TextExt
         h.Add(EmphasisOpen);
         h.Add(EmphasisString, StringComparer.Ordinal);
         h.Add(EmphasisColor);
+        h.Add(FillColor);
         h.Add(EmphasisPosition);
         h.Add(BlockStepSize);
         h.Add(BlockStepInsert);
@@ -148,6 +153,7 @@ internal struct TextExt
             case PropertyId.FrameSizing: d.FrameSizing = s.FrameSizing; break;
             case PropertyId.TextEmphasisStyle: d.EmphasisShape = s.EmphasisShape; d.EmphasisOpen = s.EmphasisOpen; d.EmphasisString = s.EmphasisString; break;
             case PropertyId.TextEmphasisColor: d.EmphasisColor = s.EmphasisColor; break;
+            case PropertyId.TextFillColor: d.FillColor = s.FillColor; break;
             case PropertyId.TextEmphasisPosition: d.EmphasisPosition = s.EmphasisPosition; break;
             case PropertyId.BlockStepSize: d.BlockStepSize = s.BlockStepSize; break;
             case PropertyId.BlockStepInsert: d.BlockStepInsert = s.BlockStepInsert; break;
@@ -236,6 +242,8 @@ internal struct TextExt
 
             case PropertyId.TextEmphasisColor:
                 return v.Ext.EmphasisColor.ToCss();
+            case PropertyId.TextFillColor:
+                return v.Ext.FillColor.ToCss();
             case PropertyId.TextEmphasisPosition:
             {
                 int p = v.Ext.EmphasisPosition;

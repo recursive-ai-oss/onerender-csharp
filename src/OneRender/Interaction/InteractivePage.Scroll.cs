@@ -228,8 +228,15 @@ public sealed partial class InteractivePage
             ScrollbarBits.PhysicalGuttersOf(_page.Boxes, box.Index, in box.Values, out double gutL, out double gutR, out double gutB);
             Rect port = _hits.ToViewport(sf, new Rect(abs.X + b.Left + gutL, abs.Y + b.Top, Math.Max(0, abs.Width - b.Horizontal - gutL - gutR), Math.Max(0, abs.Height - b.Vertical - gutB)));
             (double ox, double oy) = _page.Scroll.GetOffset(_page.Fragments, box);
-            double dx = NearestDelta(target.X, target.Right, port.X, port.Right);
-            double dy = NearestDelta(target.Y, target.Bottom, port.Y, port.Bottom);
+            // CSS Scroll Snap 1 §3: scroll-margin grows the target and scroll-padding shrinks the port. A target wholly outside the port is centred,
+            // one partly inside moves the least that shows it.
+            ref readonly ComputedValues ev = ref _page.Boxes.Make(_page.Fragments.Make(f).Box.Index).Values;
+            Rect grown = new Rect(target.X - ev.ScrollMarginLeft, target.Y - ev.ScrollMarginTop, target.Width + ev.ScrollMarginLeft + ev.ScrollMarginRight, target.Height + ev.ScrollMarginTop + ev.ScrollMarginBottom);
+            double pl = PaddingOf(box.Values.ScrollPaddingLeft, port.Width), pr = PaddingOf(box.Values.ScrollPaddingRight, port.Width);
+            double pt = PaddingOf(box.Values.ScrollPaddingTop, port.Height), pb = PaddingOf(box.Values.ScrollPaddingBottom, port.Height);
+            var snapport = new Rect(port.X + pl, port.Y + pt, Math.Max(0, port.Width - pl - pr), Math.Max(0, port.Height - pt - pb));
+            double dx = RevealDelta(grown.X, grown.Right, snapport.X, snapport.Right);
+            double dy = RevealDelta(grown.Y, grown.Bottom, snapport.Y, snapport.Bottom);
             if ((dx != 0 || dy != 0) && SetContainerScroll(s, ox + dx, oy + dy))
             {
                 any = true;
@@ -253,6 +260,18 @@ public sealed partial class InteractivePage
         return any ? InputOutcome.Scrolled : InputOutcome.None;
     }
 
+    // The scroll that shows [start, end] in [portStart, portEnd]: none when it is inside, the nearest edge alignment when it is partly inside,
+    // and centring when it is wholly outside.
+    private static double RevealDelta(double start, double end, double portStart, double portEnd)
+    {
+        if (end <= portStart || start >= portEnd)
+        {
+            return ((start + end) / 2) - ((portStart + portEnd) / 2);
+        }
+
+        return NearestDelta(start, end, portStart, portEnd);
+    }
+
     // CSSOM View, "scroll an element into view", behavior nearest: edge A is the start edge and edge B the end edge.
     private static double NearestDelta(double start, double end, double portStart, double portEnd)
     {
@@ -265,7 +284,8 @@ public sealed partial class InteractivePage
             return 0;
         }
 
-        if ((aOut && elementSize < portSize) || (bOut && elementSize > portSize))
+        // An element exactly as large as the scrolling box has both edges to align; its start edge is the one used.
+        if ((aOut && elementSize <= portSize) || (bOut && elementSize >= portSize))
         {
             return start - portStart;
         }
