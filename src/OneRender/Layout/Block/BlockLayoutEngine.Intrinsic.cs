@@ -807,6 +807,11 @@ public sealed partial class BlockLayoutEngine
             case LengthKind.MaxContent:
                 a = b;
                 break;
+            case LengthKind.FitContentPx:
+                // CSS Sizing 3 §5.1: fit-content(L) is min(max-content, max(min-content, L)) for both contributions; a percentage argument
+                // is cyclic here, so the width counts as auto (the default branch).
+                a = b = Math.Min(b, Math.Max(a, Math.Max(0, borderBox ? w.Value - ph : w.Value)));
+                break;
         }
 
         if (w.Kind is LengthKind.Auto or LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent)
@@ -841,14 +846,14 @@ public sealed partial class BlockLayoutEngine
             RatioContribution(c, in v, ph, true, ref ia, ref ib);
             if (v.MaxWidth.IsIntrinsicKeyword && v.MaxWidth.Kind != LengthKind.Stretch)
             {
-                KeywordBounds(v.MaxWidth, ia, ib, out double lo, out double hi);
+                KeywordBounds(v.MaxWidth, ia, ib, true, out double lo, out double hi);
                 a = Math.Min(a, lo);
                 b = Math.Min(b, hi);
             }
 
             if (v.MinWidth.IsIntrinsicKeyword && v.MinWidth.Kind != LengthKind.Stretch)
             {
-                KeywordBounds(v.MinWidth, ia, ib, out double lo, out double hi);
+                KeywordBounds(v.MinWidth, ia, ib, false, out double lo, out double hi);
                 a = Math.Max(a, lo);
                 b = Math.Max(b, hi);
             }
@@ -860,7 +865,7 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>The size an intrinsic sizing keyword gives for a min-content contribution (<paramref name="low"/>) and a max-content contribution (<paramref name="high"/>).</summary>
-    private static void KeywordBounds(Length l, double minContent, double maxContent, out double low, out double high)
+    private static void KeywordBounds(Length l, double minContent, double maxContent, bool isMaximum, out double low, out double high)
     {
         switch (l.Kind)
         {
@@ -875,7 +880,8 @@ public sealed partial class BlockLayoutEngine
                 low = high = Math.Min(maxContent, Math.Max(minContent, l.Value));
                 break;
             case LengthKind.FitContentPercent:
-                low = high = minContent;
+                // A cyclic percentage acts as the initial value: none for max-width (the clamp leaves the max-content size), 0 for min-width.
+                low = high = isMaximum ? maxContent : minContent;
                 break;
             default:
                 low = minContent;
