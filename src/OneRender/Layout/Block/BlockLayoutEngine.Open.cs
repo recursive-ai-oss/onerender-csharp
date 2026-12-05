@@ -124,6 +124,7 @@ public sealed partial class BlockLayoutEngine
         double availContent = Math.Max(0, w - mlFixed - mrFixed - ph);
 
         bool replaced = c.Kind == BoxKind.Replaced;
+        bool topAdjoinsParent = (f.Flags & (FrameFlags.AnyChild | FrameFlags.TopPending)) == FrameFlags.TopPending;
         double replacedH = double.NaN, replacedW = 0;
         bool bfc;
         if (replaced)
@@ -266,7 +267,23 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            ResolveHeights(in v, PercentBasisH(in f), pv, mt, mb, borderW, contentW, out specH, out minH, out maxH, out ratioH);
+            // CSS Sizing 4 §4.2 (stretch-fit): a margin that adjoins the containing block's edge, the top one of a first child whose parent's
+            // top margin is still collapsing and the bottom one of a last child with nothing below it, is treated as 0 for the size.
+            double smt = mt, smb = mb;
+            if (v.Height.Kind == LengthKind.Stretch || v.MinHeight.Kind == LengthKind.Stretch || v.MaxHeight.Kind == LengthKind.Stretch)
+            {
+                if (topAdjoinsParent)
+                {
+                    smt = 0;
+                }
+
+                if (f.BottomEdge == 0 && IsLastInFlow(c))
+                {
+                    smb = 0;
+                }
+            }
+
+            ResolveHeights(in v, PercentBasisH(in f), pv, smt, smb, borderW, contentW, out specH, out minH, out maxH, out ratioH);
             if (double.IsNaN(specH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
             {
                 // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max.
@@ -873,5 +890,18 @@ public sealed partial class BlockLayoutEngine
     private const int MaxMarginChain = 64;
 
     /// <summary>The height children's percentages resolve against (CSS2 §10.5): the specified height, or NaN when the box's height is indefinite.</summary>
+    private static bool IsLastInFlow(Box c)
+    {
+        for (Box n = c.NextSibling; !n.IsNull; n = n.NextSibling)
+        {
+            if ((n.Flags & BoxTraits.OutOfFlow) == 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static double PercentBasisH(in Frame f) => (f.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : f.SpecH;
 }

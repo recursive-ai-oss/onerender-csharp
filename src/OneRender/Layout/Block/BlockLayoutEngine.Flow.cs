@@ -366,14 +366,22 @@ public sealed partial class BlockLayoutEngine
 
         minH = 0;
         Length mnl = v.MinHeight;
-        if (mnl.Kind is LengthKind.Px || (mnl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
+        if (mnl.Kind == LengthKind.Stretch)
+        {
+            minH = definite ? Math.Max(0, basis - mt - mb - (borderBox ? 0 : pv)) : 0;
+        }
+        else if (mnl.Kind is LengthKind.Px || (mnl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
         {
             minH = Math.Max(0, mnl.Resolve(basis) - (borderBox ? pv : 0));
         }
 
         maxH = double.PositiveInfinity;
         Length mxl = v.MaxHeight;
-        if (mxl.Kind is LengthKind.Px || (mxl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
+        if (mxl.Kind == LengthKind.Stretch)
+        {
+            maxH = definite ? Math.Max(0, basis - mt - mb - (borderBox ? 0 : pv)) : double.PositiveInfinity;
+        }
+        else if (mxl.Kind is LengthKind.Px || (mxl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
         {
             maxH = Math.Max(0, mxl.Resolve(basis) - (borderBox ? pv : 0));
         }
@@ -509,7 +517,7 @@ public sealed partial class BlockLayoutEngine
     /// CSS2 §10.3.2 and §10.6.2 with the constraint table of §10.4, and CSS Sizing 4 §5 for the preferred aspect ratio: the used
     /// content size of a replaced box. <paramref name="containing"/> may be NaN when only intrinsic sizes are wanted.
     /// </summary>
-    private static void ReplacedContentSize(Box c, in ComputedValues v, double containing, double basisH, double ph, double pv, double available, out double width, out double height)
+    private static void ReplacedContentSize(Box c, in ComputedValues v, double containing, double basisH, double ph, double pv, double available, out double width, out double height, double availableH = double.NaN)
     {
         StyledNode node = c.Node;
         double nw = node.NaturalWidth, nh = node.NaturalHeight;
@@ -550,11 +558,11 @@ public sealed partial class BlockLayoutEngine
 
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
         double sw = ReplacedLength(v.Width, containing, ph, borderBox, available);
-        double sh = ReplacedLengthH(v.Height, basisH, pv, borderBox);
+        double sh = ReplacedLengthH(v.Height, basisH, pv, borderBox, availableH);
         double minW = ReplacedLength(v.MinWidth, containing, ph, borderBox, available);
         double maxW = ReplacedLength(v.MaxWidth, containing, ph, borderBox, available);
-        double minH = ReplacedLengthH(v.MinHeight, basisH, pv, borderBox);
-        double maxH = ReplacedLengthH(v.MaxHeight, basisH, pv, borderBox);
+        double minH = ReplacedLengthH(v.MinHeight, basisH, pv, borderBox, availableH);
+        double maxH = ReplacedLengthH(v.MaxHeight, basisH, pv, borderBox, availableH);
         if (double.IsNaN(minW))
         {
             minW = 0;
@@ -715,8 +723,13 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
-    private static double ReplacedLengthH(Length l, double basis, double pv, bool borderBox)
+    private static double ReplacedLengthH(Length l, double basis, double pv, bool borderBox, double availableH = double.NaN)
     {
+        if (l.Kind == LengthKind.Stretch)
+        {
+            return availableH;
+        }
+
         if (l.Kind == LengthKind.Px || (l.Kind is LengthKind.Percent or LengthKind.Calc && !double.IsNaN(basis)))
         {
             double v = l.Resolve(basis);
