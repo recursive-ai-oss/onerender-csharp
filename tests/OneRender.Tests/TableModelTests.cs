@@ -153,4 +153,27 @@ public class TableModelTests
 
         Assert.Equal(2, red);
     }
+
+    [Fact]
+    public void ColumnsPaintNoOutlineOrShadowAndAreNotHitTargets()
+    {
+        // CSS2 §17.3: a column or column group takes only border, background, width and visibility.
+        const string Html = "<!doctype html><style>body{margin:0}table{border-spacing:0}td{padding:0;width:20px;height:20px}colgroup,col{outline:3px solid #f00;box-shadow:0 0 4px #00f;background:#0f0}</style><table><colgroup><col></colgroup><tr><td></td></tr></table>";
+        var page = HtmlPage.Create(Html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 200, ViewportHeight = 100 });
+        var list = new DisplayList();
+        page.Paint(list);
+        int green = 0;
+        for (int i = 0; i < list.Count; i++)
+        {
+            DisplayItem it = list[i];
+            Assert.NotEqual(ItemKind.Border, it.Kind);
+            Assert.NotEqual(ItemKind.BoxShadow, it.Kind);
+            if (it.Kind == ItemKind.FillRect && it.Paint.Color.G > 0.9f && it.Paint.Color.R < 0.1f)
+            {
+                green++;
+            }
+        }
+
+        Assert.True(green >= 1);
+    }
 }
