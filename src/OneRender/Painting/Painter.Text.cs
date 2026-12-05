@@ -732,6 +732,11 @@ public sealed partial class Painter
         }
 
         string type = v.ListStyleType;
+        if (type.Equals("none", StringComparison.OrdinalIgnoreCase))
+        {
+            return; // an image that did not load leaves a style of none with no marker
+        }
+
         // Chrome 156 draws the three symbols as shapes sized from the font's ascent (measured at 10 to 64 px in Liberation Sans): a disc or
         // square of a third of the ascent rounded to whole pixels, whose right edge lies floor(ascent / 3 + 7) px before the item, and a
         // circle as a 1 px ring centred on the same box and one pixel larger. CSS Lists 3 §5 leaves the shapes to the user agent.

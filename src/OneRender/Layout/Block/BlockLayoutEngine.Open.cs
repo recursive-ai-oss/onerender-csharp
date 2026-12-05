@@ -370,6 +370,11 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
+            if (v.Height.Kind == LengthKind.Percent && !double.IsNaN(f.SpecH))
+            {
+                f.PercentChild = true;
+            }
+
             ResolveHeights(in v, PercentBasisFor(in f, in v), pv, smt, smb, borderW, gutterInWidth ? contentW : contentW + gutL + gutR, out specH, out minH, out maxH, out ratioH);
             if (tableCell)
             {
@@ -452,6 +457,14 @@ public sealed partial class BlockLayoutEngine
         if (replaced)
         {
             double bh = replacedH + pv;
+            if (v.Ext.BlockStepSize > 0 && v.Display.IsBlockLevel && !isFloat && !parentIsFlex && v.Position is not (PositionKind.Absolute or PositionKind.Fixed)
+                && v.Ext.BlockStepInsert == 0 && BlockStepExtra(in v, bh, mt, mb, out double stepExtra, out double stepBefore))
+            {
+                // CSS Rhythm 1 section 2: the replaced box's outer height is rounded to the step; the extra goes into its margins.
+                y += stepBefore;
+                mb += stepExtra - stepBefore;
+            }
+
             Fragment rf;
             if (island)
             {
