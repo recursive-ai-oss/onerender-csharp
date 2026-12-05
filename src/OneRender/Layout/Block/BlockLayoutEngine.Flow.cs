@@ -819,7 +819,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         ref readonly ComputedValues v = ref _boxes.Make(t.Box).Values;
-        if (v.AlignContent == AlignKind.Normal || v.Control != Forms.ControlKind.None || v.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid || _boxes.Make(t.Box).Context != FormattingContext.Block)
+        if (v.AlignContent == AlignKind.Normal || v.Control != Forms.ControlKind.None || v.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid || _boxes.Make(t.Box).Context is not (FormattingContext.Block or FormattingContext.FlowRoot))
         {
             return;
         }
@@ -853,6 +853,15 @@ public sealed partial class BlockLayoutEngine
         {
             Rect cb = _out.BorderBoxOf(c);
             _out.SetBorderBox(new Fragment(_out, c), new Rect(cb.X, cb.Y + dy, cb.Width, cb.Height));
+        }
+
+        for (int i = _absCount - 1; i >= 0; i--)
+        {
+            // The static position of a positioned child moves with the in-flow content, which may be nothing at all (Align 3 §7.1).
+            if (_abs[i].Parent == t.Frag)
+            {
+                _abs[i].StaticTop += dy;
+            }
         }
 
         if (!double.IsNaN(t.FirstBaseline))
