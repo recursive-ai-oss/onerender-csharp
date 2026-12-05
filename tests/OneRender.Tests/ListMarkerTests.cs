@@ -98,6 +98,14 @@ public class ListMarkerTests
     }
 
     [Fact]
+    public void ACounterMadeByAStyleContainedElementItselfIsOutsideItsSubtree()
+    {
+        // CSS Containment 2 section 4.5: the descendants make counters of their own instead of changing the one the element made.
+        Assert.Equal("1|2", Texts("<div><span></span><span></span></div>",
+            "div{contain:style;counter-increment:c 123} span{counter-increment:c} span::before{content:counter(c)}"));
+    }
+
+    [Fact]
     public void AnItemThatResetsTheListItemCounterCountsItself()
     {
         Assert.Equal("2|1", Texts("<div style='counter-reset: reversed(list-item)'><span style='display:list-item;counter-reset:reversed(list-item)'></span><span style='display:list-item'></span></div>",

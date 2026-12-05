@@ -308,6 +308,13 @@ internal sealed class GeneratedContent
             }
         }
 
+        if (!pseudo && _containN > 0 && _contain[_containN - 1].Depth == depth && _contain[_containN - 1].StackBase <= _n)
+        {
+            // CSS Containment 2 section 4.5: the counters the contained element itself makes belong to its outside, so its descendants
+            // cannot change them and make counters of their own instead.
+            _contain[_containN - 1].StackBase = _n;
+        }
+
         if (_targets && !pseudo)
         {
             RecordTarget(owner);
