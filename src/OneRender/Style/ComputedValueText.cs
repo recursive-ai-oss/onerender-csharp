@@ -177,7 +177,8 @@ internal static partial class ComputedValueText
             case PropertyId.Page: return v.PageName ?? "auto";
             case PropertyId.PointerEvents: return v.PointerEvents == PointerEventsKind.None ? "none" : "auto";
             case PropertyId.Appearance: return v.Appearance == AppearanceKind.None ? "none" : "auto";
-            case PropertyId.CaretColor: return v.CaretColorAuto ? "auto" : v.CaretColor.ToCss();
+            // CSS UI 4 §5.2: auto is currentColor for the caret, and that is what getComputedStyle reports.
+            case PropertyId.CaretColor: return v.CaretColorAuto ? v.Color.ToCss() : v.CaretColor.ToCss();
             case PropertyId.HostScope: return v.HasHostScope ? v.HostScope.ToString(System.Globalization.CultureInfo.InvariantCulture) : "none";
             case PropertyId.AccentColor: return v.AccentColorAuto ? "auto" : v.AccentColor.ToCss();
             case PropertyId.Cursor: return CursorText(in v);
@@ -307,7 +308,7 @@ internal static partial class ComputedValueText
         return v.AspectRatioAuto ? "auto " + ratio : ratio;
     }
 
-    // CSS Color Adjust 1 §2.1: the computed value lists the known schemes in the order light, dark, with `only` last.
+    // CSS Color Adjust 1 §2.1: the computed value lists the known schemes in the order light, dark, with `only` last (Chrome writes `light only`).
     private static string QuoteCssString(string s) => "\"" + s.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
 
     private static string ColorSchemeText(ColorSchemes s)
@@ -315,10 +316,10 @@ internal static partial class ComputedValueText
         bool light = (s & ColorSchemes.Light) != 0, dark = (s & ColorSchemes.Dark) != 0, only = (s & ColorSchemes.Only) != 0;
         if (!light && !dark)
         {
-            return only ? "only light" : "normal";
+            return only ? "light only" : "normal";
         }
 
         string list = light && dark ? "light dark" : light ? "light" : "dark";
-        return only ? "only " + list : list;
+        return only ? list + " only" : list;
     }
 }
