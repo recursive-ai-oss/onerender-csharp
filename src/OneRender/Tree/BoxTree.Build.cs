@@ -229,7 +229,7 @@ public sealed partial class BoxTree
                     InnerDisplay.FlowRoot => FormattingContext.FlowRoot,
                     InnerDisplay.Table => FormattingContext.Table,
                     InnerDisplay.Flex => FormattingContext.Flex,
-                    InnerDisplay.Grid => FormattingContext.Grid,
+                    InnerDisplay.Grid or InnerDisplay.GridLanes => FormattingContext.Grid,
                     _ => FormattingContext.Block,
                 };
                 return;
@@ -262,7 +262,7 @@ public sealed partial class BoxTree
                 {
                     InnerDisplay.Table => FormattingContext.Table,
                     InnerDisplay.Flex => FormattingContext.Flex,
-                    InnerDisplay.Grid => FormattingContext.Grid,
+                    InnerDisplay.Grid or InnerDisplay.GridLanes => FormattingContext.Grid,
                     _ => FormattingContext.FlowRoot,
                 };
                 return;

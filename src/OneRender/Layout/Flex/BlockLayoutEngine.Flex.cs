@@ -484,6 +484,7 @@ public sealed partial class BlockLayoutEngine
         ref FlexFrame fx = ref _fx[fi];
         FlexComputeBaseline(fi);
         FlexPatchAbsolute(fi);
+        RecordFlexGaps(top, fi);
         double contentH = fx.Row ? fx.CrossSize : fx.MainSize;
         if (double.IsNaN(contentH))
         {

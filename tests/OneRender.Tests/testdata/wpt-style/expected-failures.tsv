@@ -368,12 +368,6 @@ css/css-display/parsing/display-valid.html	valid	display	flow-root list-item run
 css/css-display/parsing/display-valid.html	valid	display	run-in list-item flow-root	run-in and ruby-base/ruby-text display types are not modelled
 css/css-display/parsing/display-valid.html	valid	display	list-item run-in flow-root	run-in and ruby-base/ruby-text display types are not modelled
 css/css-display/parsing/display-valid.html	valid	display	list-item flow-root run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/tentative/display-computed.html	computed	display	grid-lanes	grid-lanes is a tentative display type and is not modelled
-css/css-display/parsing/tentative/display-computed.html	computed	display	block grid-lanes	grid-lanes is a tentative display type and is not modelled
-css/css-display/parsing/tentative/display-computed.html	computed	display	grid-lanes block	grid-lanes is a tentative display type and is not modelled
-css/css-display/parsing/tentative/display-computed.html	computed	display	inline-grid-lanes	grid-lanes is a tentative display type and is not modelled
-css/css-display/parsing/tentative/display-computed.html	computed	display	inline grid-lanes	grid-lanes is a tentative display type and is not modelled
-css/css-display/parsing/tentative/display-computed.html	computed	display	grid-lanes inline	grid-lanes is a tentative display type and is not modelled
 css/css-fonts/parsing/font-family-computed.html	computed	font-family	"inherit", "serif"	font-family serialization does not keep quotes around generic-looking names, and cursive/serif pairs are not rejected
 css/css-fonts/parsing/font-family-invalid.html	invalid	font-family	cursive serif	font-family serialization does not keep quotes around generic-looking names, and cursive/serif pairs are not rejected
 css/css-fonts/parsing/font-invalid.html	invalid	font	100% larger / 2 fantasy	the font shorthand is expanded by OneHtml, which accepts this combination
@@ -507,3 +501,6 @@ css/css-values/random-item-computed.html	computed	color	random-item(element-scop
 css/css-values/random-item-computed.html	computed	color	random-item(--, rgb(1, 0, 0), rgb(0, 1, 0))	random() and random-item() are not supported
 css/css-backgrounds/parsing/background-computed.html	computed	background-clip	border-area text	the two-keyword border-area text clip is not modelled
 css/css-backgrounds/parsing/background-computed.html	computed	background-clip	border-area text, content-box	the two-keyword border-area text clip is not modelled
+css/css-display/parsing/tentative/display-computed.html	computed	display	grid-lanes block	the computed display of this form is serialized by the style layer as a different grid-lanes spelling
+css/css-display/parsing/tentative/display-computed.html	computed	display	inline grid-lanes	the computed display of this form is serialized by the style layer as a different grid-lanes spelling
+css/css-display/parsing/tentative/display-computed.html	computed	display	grid-lanes inline	the computed display of this form is serialized by the style layer as a different grid-lanes spelling

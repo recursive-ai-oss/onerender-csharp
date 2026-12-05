@@ -51,6 +51,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         PlaceGridAbsoluteDescendants(L, absLo);
+        RecordGridGaps(L);
 
         // Scrollable overflow flows from the deepest subgrid up to the container's frame.
         for (int k = L.CtxCount - 1; k >= 1; k--)
@@ -169,6 +170,12 @@ public sealed partial class BlockLayoutEngine
         double basisH = Math.Max(0, areaH - it.ES1 - it.EE1);
         double avail = Math.Max(0, basisH - mt - mb);
         AlignKind a = SelfAlign(in v, in _boxes.Make(cx.Box).Values, false, out AlignOverflowKind ao);
+        if (cx.LaneAxis == 0)
+        {
+            // Grid 3 §6.4: in the stacking axis normal behaves as start, and a baseline falls back to its fallback alignment.
+            a = a switch { AlignKind.Normal or AlignKind.Baseline => AlignKind.Start, AlignKind.LastBaseline => AlignKind.End, _ => a };
+        }
+
         it.A = a;
         it.AO = ao;
         bool baselineItem = a == AlignKind.Baseline && it.Baseline;
@@ -615,6 +622,7 @@ public sealed partial class BlockLayoutEngine
             ref GCtx rc = ref L.Ctx[root];
             rc = default;
             rc.Box = b.Index;
+            rc.LaneAxis = b.Values.IsGridLanes ? LanesGridAxis(in b.Values) : -1;
             rc.Frag = -1;
             rc.Parent = -1;
             rc.FirstChild = -1;
@@ -637,6 +645,33 @@ public sealed partial class BlockLayoutEngine
             rc.Eff0 = ResolveGap(b.Values.ColumnGap, double.NaN);
             rc.Eff1 = ResolveGap(b.Values.RowGap, double.NaN);
             BuildGrid(L);
+            if (rc.LaneAxis == 1)
+            {
+                // Grid 3 §5: with the lanes running along the rows the stacking axis is the inline one. Its min-content size is the widest
+                // item; its max-content size is the longest run of items packed into the rows at their max-content widths.
+                ref GCtx lc = ref L.Ctx[0];
+                lc.BpL = lc.BpR = lc.BpT = lc.BpB = 0;
+                // Item heights are measured in trial layouts, which need some fragment to hang from; they are cut off again.
+                lc.Frag = _out.Count > 0 ? 0 : -1;
+                _lanesMeasure = true;
+                try
+                {
+                    lc.CW = 1e7;
+                    LanesLayout(L, -1, b);
+                    max = _lanesExtent;
+                    lc.CW = 0;
+                    LanesLayout(L, -1, b);
+                    min = _lanesWidest;
+                }
+                finally
+                {
+                    _lanesMeasure = false;
+                }
+
+                max = Math.Max(min, max);
+                return true;
+            }
+
             GridAxis ax = L.AxisOf(0, 0);
             _gridIntrinsicMode = 1;
             SizeAllColumns(L);
