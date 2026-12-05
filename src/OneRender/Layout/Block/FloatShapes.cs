@@ -605,15 +605,18 @@ internal sealed class FloatShapeBuilder
     // ------------------------------------------------------------------ rows
 
     // Chooses the row height: as fine as the bounds allow, never below a quarter pixel. `work` estimates the visits of the later passes.
-    private bool PrepareGrid(double mh, double margin, long edgeSpan)
+    private bool PrepareGrid(double mh, double margin, long edgeSpan, bool capsules = false)
     {
         double rh = MinRow;
         while (true)
         {
             int rows = (int)Math.Min(int.MaxValue / 4, Math.Ceiling(mh / rh));
-            long k0 = margin > 0 ? (long)Math.Ceiling(margin / rh) : 0;
+            // With capsules every edge visits the rows its grown outline reaches; without them the grid also holds margin rows on both sides.
+            long k0 = margin > 0 && !capsules ? (long)Math.Ceiling(margin / rh) : 0;
             long total = rows + (2 * k0);
-            long cost = total + (rows * ((2 * k0) + 3)) + (edgeSpan == 0 ? 0 : (long)(edgeSpan / rh) + (2 * _edges));
+            long cost = capsules
+                ? rows + (long)((edgeSpan + (2 * margin * _edges)) / rh) + (2 * _edges)
+                : total + (rows * ((2 * k0) + 3)) + (edgeSpan == 0 ? 0 : (long)(edgeSpan / rh) + (2 * _edges));
             if (total <= MaxGridRows && cost <= MaxWork)
             {
                 _gridRows = rows;
@@ -656,9 +659,15 @@ internal sealed class FloatShapeBuilder
             }
         }
 
-        if (!PrepareGrid(mh, margin, (long)Math.Min(span, 1e12)))
+        if (!PrepareGrid(mh, margin, (long)Math.Min(span, 1e12), margin > 0))
         {
             return false;
+        }
+
+        if (margin > 0)
+        {
+            Grow(dst, margin);
+            return true;
         }
 
         int total = _gridTotal, k0 = _gridK0;
@@ -713,6 +722,113 @@ internal sealed class FloatShapeBuilder
 
         Finish(dst, margin);
         return true;
+    }
+
+    // shape-margin on an outline (§6.2): each edge grows into a capsule, the set of points within the margin of it, and every row takes the
+    // extremes of the capsules that reach it. Touching a row without entering it is not reaching it, so a margin grown to tangency changes nothing.
+    private void Grow(FloatShape dst, double margin)
+    {
+        int rows = _gridRows;
+        double rh = _gridRow;
+        dst.Rows = rows;
+        dst.RowHeight = rh;
+        dst.Size(rows);
+        for (int j = 0; j < rows; j++)
+        {
+            dst.Min[j] = double.PositiveInfinity;
+            dst.Max[j] = double.NegativeInfinity;
+        }
+
+        double mh = rows * rh;
+        for (int e = 0; e < _edges; e++)
+        {
+            double x0 = _ex0[e], y0 = _ey0[e], x1 = _ex1[e], y1 = _ey1[e];
+            double lo = Math.Min(y0, y1) - margin, hi = Math.Max(y0, y1) + margin;
+            if (hi <= 0 || lo >= mh)
+            {
+                continue;
+            }
+
+            int j0 = Math.Max(0, (int)Math.Floor(lo / rh)), j1 = Math.Min(rows - 1, (int)Math.Ceiling(hi / rh) - 1);
+            for (int j = j0; j <= j1; j++)
+            {
+                double ya = j * rh, yb = ya + rh;
+                double right = CapsuleMax(x0, y0, x1, y1, margin, ya, yb);
+                if (right > dst.Max[j])
+                {
+                    dst.Max[j] = right;
+                }
+
+                double left = -CapsuleMax(-x0, y0, -x1, y1, margin, ya, yb);
+                if (left < dst.Min[j])
+                {
+                    dst.Min[j] = left;
+                }
+            }
+        }
+    }
+
+    // The greatest x of the points within `m` of the segment that lie in the strip ya < y < yb (negative infinity when none do). Along the
+    // segment the reach x + sqrt(m² − d²), d being the vertical distance from the strip, is concave, so its maximum is at an end of the
+    // segment, where the segment enters or leaves the strip, or where its slope cancels the disc's.
+    private static double CapsuleMax(double x0, double y0, double x1, double y1, double m, double ya, double yb)
+    {
+        double best = double.NegativeInfinity;
+        double dys = y1 - y0, dxs = x1 - x0;
+        Span<double> ts = stackalloc double[6];
+        int n = 0;
+        ts[n++] = 0;
+        ts[n++] = 1;
+        if (dys != 0)
+        {
+            double ta = (ya - y0) / dys, tb = (yb - y0) / dys;
+            if (ta > 0 && ta < 1)
+            {
+                ts[n++] = ta;
+            }
+
+            if (tb > 0 && tb < 1)
+            {
+                ts[n++] = tb;
+            }
+
+            // Above the strip the distance is ya − y; below it, y − yb. In each the best point sits where the disc's edge is as steep as the segment.
+            double c1 = dxs / -dys;
+            if (c1 > 0)
+            {
+                double t = (ya - (m * c1 / Math.Sqrt(1 + (c1 * c1))) - y0) / dys;
+                if (t > 0 && t < 1)
+                {
+                    ts[n++] = t;
+                }
+            }
+
+            double c2 = dxs / dys;
+            if (c2 > 0)
+            {
+                double t = (yb + (m * c2 / Math.Sqrt(1 + (c2 * c2))) - y0) / dys;
+                if (t > 0 && t < 1)
+                {
+                    ts[n++] = t;
+                }
+            }
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            double y = y0 + (ts[i] * dys);
+            double d = y < ya ? ya - y : y > yb ? y - yb : 0;
+            if (d < m)
+            {
+                double v = x0 + (ts[i] * dxs) + Math.Sqrt((m * m) - (d * d));
+                if (v > best)
+                {
+                    best = v;
+                }
+            }
+        }
+
+        return best;
     }
 
     private void EnsureSource(int total)
