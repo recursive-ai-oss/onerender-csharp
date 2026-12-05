@@ -120,4 +120,14 @@ public class NestedDocumentTests
         Assert.Equal(304, p.Width);
         Assert.Equal(300, q.Width);
     }
+
+    [Fact]
+    public void TheDefaultFrameSizeIsNotAnAspectRatio()
+    {
+        // CSS2 section 10.3.2 with HTML Standard section 15.4: 300 by 150 is a default size, so a height alone leaves the width at 300.
+        HtmlPage page = HtmlPage.Create("<!DOCTYPE html><body style='margin:0'><iframe id=a style='display:block;border:0;height:96px'></iframe>", new HtmlPageOptions(FontProviders.CreateDefault()));
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("a"), out Layout.Rect r));
+        Assert.Equal(300, r.Width);
+        Assert.Equal(96, r.Height);
+    }
 }

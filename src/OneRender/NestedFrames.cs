@@ -67,7 +67,21 @@ internal sealed class NestedFrames
         }
 
         // CSS Color Adjust 1 section 2.2: the document inside prefers the color scheme the embedding element uses.
-        bool dark = node.Tree!.Styles[node.Tree.StyleOf(node.Index)].DarkScheme;
+        // An element whose color-scheme is normal has no preference of its own, so the embedding document's root decides.
+        StyledTree tree = node.Tree!;
+        ref readonly Style.ComputedValues cv = ref tree.Styles[tree.StyleOf(node.Index)];
+        bool dark = cv.DarkScheme;
+        if (cv.ColorScheme == ColorSchemes.Normal)
+        {
+            int root = node.Index;
+            for (int p = tree.ParentOf(root); p >= 0; p = tree.ParentOf(p))
+            {
+                root = p;
+            }
+
+            dark = tree.Styles[tree.StyleOf(root)].DarkScheme;
+        }
+
         if (srcDoc is null && string.IsNullOrWhiteSpace(src))
         {
             return false;
