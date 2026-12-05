@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
+- A rendering update a script runtime can drive in HTML's order (HTML section 8.1.7.3): `LivePage.FlushLayout()` brings style and layout up to date without painting, `LivePage.Paint()` paints once for everything since the last paint, and `NeedsPaint` says whether one is due; `Flush()` still does both. Every `LayoutQueries` query also takes a `MutableNode`, committing pending edits and laying out first, so a read mid-task sees current geometry (CSSOM View sections 6 and 7); a node with no box, or a document with no page, gets the CSSOM View answers for no box. `InteractivePage` adds `CaretPositionFromPoint`, `MutableElementsFromPoint`, `MutableCaretPositionFromPoint` and `Focus(node, preventScroll, focusVisible)`. See "Frame order for a script runtime" in `docs/architecture.md`.
 - CSS Motion Path 1: `offset-path` (`ray()`, `path()`, basic shapes, coord-boxes, `url(#id)` to inline SVG shapes), `offset-distance`, `offset-position`, `offset-anchor`, `offset-rotate` and the `offset` shorthand, applied in the Transforms 2 order, interpolated by computed value and patched into the display list without relayout. SVG children with an offset path are moved too. See `docs/motion-path.md`.
 
 ### Fixed
