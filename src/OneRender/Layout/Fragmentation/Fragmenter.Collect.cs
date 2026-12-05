@@ -646,7 +646,9 @@ internal sealed partial class Fragmenter
     }
 
     // §3.1.1: a break-before on the first in-flow child counts for its parent, a break-after on the last for its parent, all the way up.
-    private BreakBits ChainBits(int frag, bool first, out string? pageName)
+    private BreakBits ChainBits(int frag, bool first, out string? pageName) => ChainBits(frag, first, out pageName, true);
+
+    private BreakBits ChainBits(int frag, bool first, out string? pageName, bool rowCells)
     {
         BreakBits bits = BreakBits.None;
         pageName = null;
@@ -666,6 +668,21 @@ internal sealed partial class Fragmenter
             nameFrozen |= box.Context is FormattingContext.Flex or FormattingContext.Grid;
             if (Monolithic(box))
             {
+                break;
+            }
+
+            if (rowCells && box.Context == FormattingContext.TableRow)
+            {
+                // CSS Break 3 section 3.1: a forced break between cells of a row is a forced break of the row, so it propagates to
+                // the row's own edge: every cell's break values count there, not only the first or last cell's.
+                for (int g = _t.FirstChildOf(x); g >= 0; g = _t.NextSiblingOf(g))
+                {
+                    if ((FragmentKind)_t.KindOf(g) == FragmentKind.Box && InFlowBox(g))
+                    {
+                        bits |= ChainBits(g, first, out _, false);
+                    }
+                }
+
                 break;
             }
 
