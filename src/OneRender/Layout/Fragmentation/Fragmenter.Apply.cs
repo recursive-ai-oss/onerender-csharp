@@ -481,7 +481,8 @@ internal sealed partial class Fragmenter
             }
 
             Contribute(parentPiece, nr, ov);
-            if (_kind == FragmentationKind.Page && !box.IsNull && box.Kind != BoxKind.Marker && ((box.Flags & BoxTraits.OutOfFlow) == 0 || box.Values.Floating != FloatKind.None) && cBot > cTop + Eps)
+            bool tallLine = _kind == FragmentationKind.Page && (FragmentKind)_t.KindOf(c) == FragmentKind.Line && cBot > cTop + Eps;
+            if (tallLine || (_kind == FragmentationKind.Page && !box.IsNull && box.Kind != BoxKind.Marker && ((box.Flags & BoxTraits.OutOfFlow) == 0 || box.Values.Floating != FloatKind.None) && cBot > cTop + Eps))
             {
                 ContinueMonolithic(pi, c, in box, r, cBot, k);
             }
