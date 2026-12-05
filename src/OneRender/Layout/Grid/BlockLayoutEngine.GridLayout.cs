@@ -80,10 +80,19 @@ public sealed partial class BlockLayoutEngine
             {
                 double cwid = double.IsNaN(root.CW) ? 0 : root.CW;
                 double x0 = root.Rtl ? root.PadL + cwid - tw : root.PadL;
+                // The padding at the end of the tracks joins them when they, not an item, reach furthest (Overflow 3 §2.2); layout then
+                // does not add it a second time.
+                Insets rp = _out.PaddingOf(root.Frag);
+                bool tracksEndX = !(root.OvR > x0 + tw + 0.001) || root.OvR < root.OvL;
                 root.OvL = Math.Min(root.OvL, x0);
                 root.OvT = Math.Min(root.OvT, root.PadT);
                 root.OvR = Math.Max(root.OvR, x0 + tw);
                 root.OvB = Math.Max(root.OvB, root.PadT + th);
+                if (tracksEndX && !root.Rtl)
+                {
+                    root.OvR += rp.Right;
+                    f.Flags |= FrameFlags.EndPaddingInOverflow;
+                }
             }
         }
 

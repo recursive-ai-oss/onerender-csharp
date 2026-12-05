@@ -250,7 +250,7 @@ public sealed partial class BlockLayoutEngine
                 ObserveScrollbars(in t, bh);
             }
 
-            if (ovR > t.W - border.Right - padding.Right - t.GutR)
+            if (ovR > t.W - border.Right - padding.Right - t.GutR && (fl & FrameFlags.EndPaddingInOverflow) == 0)
             {
                 ovR += padding.Right;
             }
