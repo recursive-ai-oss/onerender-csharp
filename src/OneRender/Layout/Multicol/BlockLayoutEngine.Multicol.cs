@@ -133,6 +133,7 @@ public sealed partial class BlockLayoutEngine
             input.Nested = true;
             input.NestFirstH = firstH;
             input.NestH = outerH;
+            input.NestMinH = t.MinH;
             input.NestAvoidBefore = v.BreakBefore is BreakKind.Avoid or BreakKind.AvoidColumn;
         }
 

@@ -39,6 +39,9 @@ internal struct PlanInput
 
     /// <summary>The container may not start a new row of columns by itself: a <c>break-before: avoid</c> on it makes breaking before it a rule violation.</summary>
     public bool NestAvoidBefore;
+
+    /// <summary>The container's content-box <c>min-height</c>, which its last row of columns makes up.</summary>
+    public double NestMinH;
 }
 
 internal sealed partial class Fragmenter
@@ -448,6 +451,26 @@ internal sealed partial class Fragmenter
         }
 
         int count = _fkN;
+        if (_oofEnd > ce + Eps && count > 0 && count < MaxFragmentainers)
+        {
+            // Overflow of a fixed-height box inside the flow continues in the columns that follow the last one (CSS Break 3 section 5.1).
+            int last = count - 1;
+            double lastSize = !double.IsNaN(balancedH) ? balancedH : (last < cols ? first : rest);
+            double limit = _fkYs[last] + lastSize - _fkT[last];
+            if (_oofEnd > limit + Eps)
+            {
+                _fkYe[last] = limit;
+                while (limit < _oofEnd - Eps && _fkN < MaxFragmentainers)
+                {
+                    double ye = Math.Min(limit + rest, _oofEnd);
+                    Record(limit, ye, 0, 0);
+                    limit += rest;
+                }
+
+                count = _fkN;
+            }
+        }
+
         int subRows = Math.Max(1, (count + cols - 1) / cols);
         // A column cut because the room ran out reaches the bottom of the outer column; only the column that ends the content, and columns
         // cut by a forced break, are as tall as their content.
@@ -480,6 +503,9 @@ internal sealed partial class Fragmenter
         }
 
         ClearRecord();
+        // min-height makes the container taller than its content; the extra room is in its last row of columns.
+        double before = lead + (subRows == 1 ? 0 : first + ((subRows - 2) * rest));
+        lastH = Math.Min(subRows == 1 ? first : rest, Math.Max(lastH, inp.NestMinH - before));
         double total = lead + (subRows == 1 ? lastH : first + ((subRows - 2) * rest) + lastH) + Math.Max(0, inp.StripH - ce);
         if (_planN == _plans.Length)
         {
