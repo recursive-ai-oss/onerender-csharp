@@ -155,6 +155,8 @@ internal sealed partial class Fragmenter
 
             Visit(top, c);
         }
+
+        ComputeOofExtent(root, -contentTop);
     }
 
     // §4.1 class C: the room between the last child and the end of the box's content (a fixed height, bottom padding) has no content

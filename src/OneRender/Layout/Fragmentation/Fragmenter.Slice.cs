@@ -17,6 +17,9 @@ internal sealed partial class Fragmenter
     private bool _firstRight = true;
     private int _cap = MaxFragmentainers;
     private int _maxCols = int.MaxValue;
+
+    // Where the in-flow content of the row being sliced ends; the row's end may lie beyond it when absolutely positioned boxes reach further.
+    private double _inEnd = double.PositiveInfinity;
     private readonly double[] _one = new double[1];
 
     private void Record(double ys, double ye, double t, double b)
@@ -197,6 +200,14 @@ internal sealed partial class Fragmenter
                     && (cut < 0 || _c[cut].Level > 0 || (inRow ? rowBottom - _c[cut].Ys > h + Eps : fy > _c[cut].Ye)))
                 {
                     filler = true;
+                }
+
+                if (cut < 0 && !filler && _inEnd <= limit + Eps)
+                {
+                    // The flow's own content ends in this fragmentainer; what follows is overflow or absolutely positioned content that
+                    // reaches further (CSS Break 3 §5.1), so the next fragmentainer starts where this one ends.
+                    filler = true;
+                    fy = limit;
                 }
 
                 if (cut < 0 && !filler)
