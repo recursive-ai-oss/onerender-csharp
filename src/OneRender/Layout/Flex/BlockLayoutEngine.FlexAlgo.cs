@@ -43,8 +43,14 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
-    private static double HeightLen(Length l, double basis, double pb, bool borderBox)
+    private static double HeightLen(Length l, double basis, double pb, bool borderBox, double marginsV = 0)
     {
+        if (l.Kind == LengthKind.Stretch)
+        {
+            // CSS Sizing 4 §4.2: against a definite container height the box fills it, margins excluded; otherwise it behaves as auto.
+            return double.IsNaN(basis) ? double.NaN : Math.Max(0, basis - marginsV - pb);
+        }
+
         if (l.Kind == LengthKind.Px || (l.Kind is LengthKind.Percent or LengthKind.Calc && !double.IsNaN(basis)))
         {
             double v = l.Resolve(basis);
@@ -340,9 +346,10 @@ public sealed partial class BlockLayoutEngine
         double wS = ResolveWidthLength(k, iv.Width, cw, ph, iv.BoxSizing, availInner, false);
         double wMin = ResolveWidthLength(k, iv.MinWidth, cw, ph, iv.BoxSizing, availInner, true);
         double wMax = ResolveWidthLength(k, iv.MaxWidth, cw, ph, iv.BoxSizing, availInner, false);
-        double hS = HeightLen(iv.Height, fx.SpecH, pv, borderBox);
-        double hMin = HeightLen(iv.MinHeight, fx.SpecH, pv, borderBox);
-        double hMax = HeightLen(iv.MaxHeight, fx.SpecH, pv, borderBox);
+        double marginsV = (double.IsNaN(mT) ? 0 : mT) + (double.IsNaN(mB) ? 0 : mB);
+        double hS = HeightLen(iv.Height, fx.SpecH, pv, borderBox, marginsV);
+        double hMin = HeightLen(iv.MinHeight, fx.SpecH, pv, borderBox, marginsV);
+        double hMax = HeightLen(iv.MaxHeight, fx.SpecH, pv, borderBox, marginsV);
         double mainS = row ? wS : hS;
         double crossS = row ? (iv.HeightIsIntrinsic ? double.NaN : hS) : iv.WidthIsIntrinsic ? double.NaN : wS;
         double minMain = row ? wMin : hMin, maxMain = row ? wMax : hMax;
@@ -358,7 +365,8 @@ public sealed partial class BlockLayoutEngine
         double rw = 0, rh = 0;
         if (replaced)
         {
-            ReplacedContentSize(k, in iv, cw, fx.SpecH, ph, pv, availInner, out rw, out rh);
+            double stretchH = row && !double.IsNaN(fx.SpecH) ? Math.Max(0, fx.SpecH - marginsV - pv) : double.NaN;
+            ReplacedContentSize(k, in iv, cw, fx.SpecH, ph, pv, availInner, out rw, out rh, stretchH);
         }
 
         if (replaced && !row && !fx.Wrap && double.IsNaN(crossS) && it.Align == AlignKind.Stretch && (mask & 12) == 0 && iv.AspectRatio > 0)

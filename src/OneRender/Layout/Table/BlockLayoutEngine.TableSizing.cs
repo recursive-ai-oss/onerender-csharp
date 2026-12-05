@@ -46,7 +46,7 @@ public sealed partial class BlockLayoutEngine
     }
 
     private static bool IsFixedLayout(in ComputedValues v) =>
-        v.TableLayout == TableLayoutKind.Fixed && v.Width.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc;
+        v.TableLayout == TableLayoutKind.Fixed && v.Width.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc or LengthKind.Stretch;
 
     /// <summary>
     /// Computes the min-content and max-content width of every column (CSS Tables 3 §3.6 / CSS2 §17.5.2.2) and the table grid's own

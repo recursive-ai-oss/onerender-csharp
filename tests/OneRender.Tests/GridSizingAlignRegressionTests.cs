@@ -102,4 +102,21 @@ public class GridSizingAlignRegressionTests
         var m = Lay("<div style='display:grid;grid-template:50px 50px/50px 50px;position:relative;width:100px'><div style='position:absolute;grid-area:2/2/2/2;top:0;left:0;right:0;bottom:0'></div></div>");
         Assert.Equal(50, m["0/1/0/0"].Width, 6);
     }
+
+    // CSS Sizing 4 §4.2: a flex item's `height: stretch` fills the container's definite height, and a ratio carries it to the width.
+    [Fact]
+    public void FlexItemWithStretchedHeightTakesItsWidthFromTheRatio()
+    {
+        var m = Lay("<div style='display:flex;height:200px;width:200px'><canvas width=100 height=100 style='height:stretch;align-self:start'></canvas></div>");
+        Assert.Equal(200, m["0/1/0/0"].Height, 6);
+        Assert.Equal(200, m["0/1/0/0"].Width, 6);
+    }
+
+    // CSS Sizing 4 §4.2 and CSS Tables 3: `width: stretch` is a definite width, so a fixed-layout table ignores its cells' content.
+    [Fact]
+    public void FixedLayoutTableWithStretchWidthIgnoresCellContent()
+    {
+        var m = Lay("<div style='width:100px'><div style='display:table;table-layout:fixed;width:stretch'><div style='display:table-cell;width:100px'><div style='width:200px;height:10px'></div></div></div></div>");
+        Assert.Equal(100, m["0/1/0/0"].Width, 6);
+    }
 }
