@@ -579,6 +579,16 @@ internal sealed partial class Fragmenter
                 int pk = (int)Math.Clamp(Math.Floor((cTop - rowStart + Eps) / _rH), 0, _rCount - 1);
                 k = Math.Clamp(pk, p.KStart, p.KEnd);
                 colY = cTop - rowStart - (k * _rH);
+                if (_rPlan.Wrap && _rPlan.PerRow > 0)
+                {
+                    // Multicol 2 section 4.4: the rows of columns are a row gap apart, so the offset is measured against the row it falls
+                    // in (or the gap below it), and the box hangs from that row's first column.
+                    double period = _rH + _rPlan.RowGap;
+                    int row = (int)Math.Clamp(Math.Floor((cTop - rowStart + Eps) / period), 0, (_rCount - 1) / _rPlan.PerRow);
+                    k = Math.Clamp(row * _rPlan.PerRow, p.KStart, p.KEnd);
+                    colY = cTop - rowStart - (row * period);
+                }
+
                 if (staticAbs && box.Values.Left.Kind == LengthKind.Auto && box.Values.Right.Kind == LengthKind.Auto)
                 {
                     // The inline position is the static one: the column the box would have been in.
