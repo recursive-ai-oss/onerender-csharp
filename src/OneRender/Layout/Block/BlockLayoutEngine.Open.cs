@@ -155,7 +155,8 @@ public sealed partial class BlockLayoutEngine
             }
             else
             {
-                // CSS Sizing 4 section 4.2 (stretch-fit): a replaced box with a stretch block size fills the containing block's height, less its margins.
+                // CSS Sizing 4 §4.2: a stretched block size fills the containing block's definite height less the box's margins; with no
+                // definite height it behaves as auto.
                 double stretchH = double.NaN;
                 if (v.Height.Kind == LengthKind.Stretch || v.MinHeight.Kind == LengthKind.Stretch || v.MaxHeight.Kind == LengthKind.Stretch)
                 {
@@ -172,7 +173,7 @@ public sealed partial class BlockLayoutEngine
                         basisH = _atomicStretchBasis;
                     }
 
-                    stretchH = double.IsNaN(basisH) ? double.NaN : Math.Max(0, basisH - mt - mb - pv);
+                    stretchH = double.IsNaN(basisH) ? double.NaN : Math.Max(0, basisH - (topAdjoinsParent ? 0 : mt) - (f.BottomEdge == 0 && IsLastInFlow(c) ? 0 : mb) - pv);
                 }
 
                 ReplacedContentSize(c, in v, w, PercentBasisFor(in f, in v), ph, pv, availContent, out replacedW, out replacedH, stretchH);
@@ -673,6 +674,9 @@ public sealed partial class BlockLayoutEngine
             BfcLeft = bfcLeft,
             BfcTop = bfcTop,
             InflowEnd = double.NaN,
+            InflowEndX = double.NegativeInfinity,
+            InflowStartX = double.PositiveInfinity,
+            InflowStartY = double.PositiveInfinity,
             OvL = scrollC ? bl + gutL : 0,
             OvT = scrollC ? bt : 0,
             OvR = scrollC ? double.NegativeInfinity : borderW,
@@ -754,7 +758,7 @@ public sealed partial class BlockLayoutEngine
             var req = new InlineLayoutRequest(c, t.ContentWidth, t.ContentLeft, t.ContentTop, t.BfcLeft, t.BfcTop, _fonts, this);
             // CSS2 §10.5: the percentage height of an inline-block resolves against the height of the block container it sits in.
             double savedAtomicCb = _atomicCbHeight, savedAtomicStretch = _atomicStretchBasis;
-            _atomicCbHeight = t.SpecH;
+            _atomicCbHeight = double.IsNaN(t.SpecH) && t.Box >= 0 && _boxes.Make(t.Box).IsAnonymous ? PercentBasisThroughAnonymous(in t) : t.SpecH;
             // CSS Sizing 4 section 4.2: a stretch block size looks through the anonymous block that wraps inline content to the block it belongs to.
             int stretchFrame = ni;
             while (stretchFrame > 0 && _frames[stretchFrame].Box >= 0 && _boxes.Make(_frames[stretchFrame].Box).IsAnonymous)
@@ -1027,21 +1031,43 @@ public sealed partial class BlockLayoutEngine
         double cbL = fr.BfcLeft, cbR = cbL + containing;
         double mlFixed = mlAuto ? 0 : mlv, mrFixed = mrAuto ? 0 : mrv;
         double bandLeft = cbL;
+        // CSS2 §9.5: the border box may not overlap a float anywhere along its height, so a definite height widens the band that is checked.
+        double bandH = 0;
+        if (v.Height.Kind == LengthKind.Px && v.Height.Value > 0)
+        {
+            bandH = v.Height.Value + (v.BoxSizing == BoxSizingKind.BorderBox ? 0 : v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, containing) + Pad(v.PaddingBottom, containing));
+        }
+
         int limit = _floatCount + 2;
         for (int guard = 0; guard < limit; guard++)
         {
             ref BfcState s = ref _bfcs[_bsp - 1];
             double by = fr.BfcTop + (y - fr.ContentTop);
-            BandAll(ref s, by, 0, cbL, cbR, out bandLeft, out double bandRight, out double next);
+            BandAll(ref s, by, bandH, cbL, cbR, out bandLeft, out double bandRight, out double next);
             bool intrudes = bandLeft != cbL || bandRight != cbR;
             double fill = intrudes ? Math.Max(0, bandRight - bandLeft) : containing;
+            // CSS2 §9.5: only the border box of a box that establishes a block formatting context must stay clear of a float's margin
+            // box; its own margin may overlap the float, so just the part of a margin reaching beyond the float counts.
+            double mlE = mlv, mrE = mrv;
+            if (bandLeft > cbL && !mlAuto)
+            {
+                mlE = Math.Max(0, mlv - (bandLeft - cbL));
+            }
+
+            if (bandRight < cbR && !mrAuto)
+            {
+                mrE = Math.Max(0, mrv - (cbR - bandRight));
+            }
+
+            mlFixed = mlAuto ? 0 : mlE;
+            mrFixed = mrAuto ? 0 : mrE;
             if (replaced && v.Width.Kind == LengthKind.Stretch)
             {
                 // CSS Sizing 4 §4: a stretched replaced box fills the room beside the floats.
                 replacedWidth = Math.Max(0, fill - mlFixed - mrFixed - ph);
             }
 
-            ResolveBoxWidth(c, in v, replaced, replacedWidth, containing, fill, ph, false, rtl, mlAuto, mrAuto, mlv, mrv, double.NaN, 0, double.PositiveInfinity, out borderW, out ml, out mr, out contentW);
+            ResolveBoxWidth(c, in v, replaced, replacedWidth, containing, fill, ph, false, rtl, mlAuto, mrAuto, mlE, mrE, double.NaN, 0, double.PositiveInfinity, out borderW, out ml, out mr, out contentW);
             if (!intrudes || s.Capped)
             {
                 break;
@@ -1176,7 +1202,31 @@ public sealed partial class BlockLayoutEngine
     private double PercentBasisFor(in Frame f, in ComputedValues childValues) =>
         _quirks && f.QuirkPass && childValues.Height.Kind is LengthKind.Percent or LengthKind.Stretch && (childValues.Position is PositionKind.Static or PositionKind.Relative or PositionKind.Sticky)
             ? f.QuirkH
-            : PercentBasisH(in f);
+            : PercentBasisThroughAnonymous(in f);
+
+    // CSS2 §10.5 leaves anonymous block boxes out of the percentage chain in practice: the box around inline-level siblings of a block child
+    // passes its parent's definite height on, so `height: stretch` or a percentage resolves as if the wrapper were not there.
+    private double PercentBasisThroughAnonymous(in Frame f)
+    {
+        double basis = PercentBasisH(in f);
+        if (!double.IsNaN(basis) || f.Box < 0 || !_boxes.Make(f.Box).IsAnonymous)
+        {
+            return basis;
+        }
+
+        for (int i = _sp - 1; i > 0; i--)
+        {
+            if (_frames[i].Box != f.Box)
+            {
+                continue;
+            }
+
+            ref Frame up = ref _frames[i - 1];
+            return up.Box >= 0 && _boxes.Make(up.Box).IsAnonymous ? PercentBasisThroughAnonymous(in up) : PercentBasisH(in up);
+        }
+
+        return basis;
+    }
 
     /// <summary>The height children's percentages resolve against (CSS2 §10.5): the specified height, or the one a preferred aspect ratio gives (CSS Sizing 4 §5.1), or NaN when the box's height is indefinite.</summary>
     private static double PercentBasisH(in Frame f) => (f.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : double.IsNaN(f.SpecH) ? f.RatioH : f.SpecH;

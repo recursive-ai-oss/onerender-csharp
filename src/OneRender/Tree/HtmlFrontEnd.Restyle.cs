@@ -37,6 +37,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         Node element = styles.Document.GetNode(source);
         int parent = tree.ParentOf(node);
         ComputedStyle cascaded = styles.GetStyle(element);
+        tree.SetComputedSource(node, cascaded);
         tree.RestyleCustom(node, cascaded.CustomProperties as Dictionary<string, string>);
         StyleId resolved = Resolve(cascaded, parentStyle, parent >= 0, parent < 0);
         resolved = AdjustControlStyle(element, SplitFieldset(element, node, resolved), parent < 0 ? default : tree.StyleOf(parent));

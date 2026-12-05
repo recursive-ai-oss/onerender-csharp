@@ -236,6 +236,29 @@ public sealed class ScrollState
         return count;
     }
 
+    // The styled node indices of containers whose stored position is not zero (scroll anchoring and re-snapping look only at those).
+    internal int CollectScrolled(StyledTree styled, ref int[] nodes)
+    {
+        int count = 0;
+        int limit = Math.Min(_gen.Length, styled.Capacity);
+        for (int i = 0; i < limit; i++)
+        {
+            if (_gen[i] == 0 || (_x[i] == 0 && _y[i] == 0) || styled.IsFreeSlot(i) || styled.GenerationOf(i) + 1 != _gen[i])
+            {
+                continue;
+            }
+
+            if (count == nodes.Length)
+            {
+                Array.Resize(ref nodes, Math.Max(8, nodes.Length * 2));
+            }
+
+            nodes[count++] = i;
+        }
+
+        return count;
+    }
+
     /// <summary>Forgets every position, including the viewport's.</summary>
     public void Clear()
     {

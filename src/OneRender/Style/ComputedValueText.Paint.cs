@@ -6,7 +6,7 @@ namespace OneRender.Style;
 internal static partial class ComputedValueText
 {
     private static readonly string[] RepeatNames = ["repeat", "no-repeat", "space", "round"];
-    private static readonly string[] BoxNames = ["border-box", "padding-box", "content-box", "text", "border-area"];
+    private static readonly string[] BoxNames = ["border-box", "padding-box", "content-box", "text", "border-area", "margin-box", "no-clip"];
     private static readonly string[] AttachmentNames = ["scroll", "fixed", "local"];
     private static readonly string[] DecorationStyleNames = ["solid", "double", "dotted", "dashed", "wavy"];
     private static readonly string[] ObjectFitNames = ["fill", "contain", "cover", "none", "scale-down"];
@@ -17,20 +17,20 @@ internal static partial class ComputedValueText
         switch (id)
         {
             case PropertyId.BackgroundImage: return JoinEach(v.Background.Images, ImageText);
-            case PropertyId.BackgroundRepeat: return JoinEach(v.Background.Repeats, r => r.X == r.Y ? RepeatNames[(int)r.X] : r is (BackgroundRepeatKind.Repeat, BackgroundRepeatKind.NoRepeat) ? "repeat-x" : r is (BackgroundRepeatKind.NoRepeat, BackgroundRepeatKind.Repeat) ? "repeat-y" : RepeatNames[(int)r.X] + " " + RepeatNames[(int)r.Y]);
-            case PropertyId.BackgroundPositionX: return JoinEach(v.Background.PositionsX, AxisText);
-            case PropertyId.BackgroundPositionY: return JoinEach(v.Background.PositionsY, AxisText);
-            case PropertyId.BackgroundSize: return JoinEach(v.Background.Sizes, s => s.Kind == BackgroundSizeKind.Cover ? "cover" : s.Kind == BackgroundSizeKind.Contain ? "contain" : s.Height.IsAuto ? s.Width.ToCss() : s.Width.ToCss() + " " + s.Height.ToCss());
-            case PropertyId.BackgroundOrigin: return JoinEach(v.Background.Origins, b => BoxNames[(int)b]);
-            case PropertyId.BackgroundClip: return JoinEach(v.Background.Clips, b => BoxNames[(int)b]);
-            case PropertyId.BackgroundAttachment: return JoinEach(v.Background.Attachments, a => AttachmentNames[(int)a]);
+            case PropertyId.BackgroundRepeat: return JoinLayers(v.Background.Repeats, v.Background.Images.Length, RepeatText, id, in v);
+            case PropertyId.BackgroundPositionX: return JoinLayers(v.Background.PositionsX, v.Background.Images.Length, AxisText, id, in v);
+            case PropertyId.BackgroundPositionY: return JoinLayers(v.Background.PositionsY, v.Background.Images.Length, AxisText, id, in v);
+            case PropertyId.BackgroundSize: return JoinLayers(v.Background.Sizes, v.Background.Images.Length, SizeText, id, in v);
+            case PropertyId.BackgroundOrigin: return JoinLayers(v.Background.Origins, v.Background.Images.Length, b => BoxNames[(int)b], id, in v);
+            case PropertyId.BackgroundClip: return JoinLayers(v.Background.Clips, v.Background.Images.Length, b => BoxNames[(int)b], id, in v);
+            case PropertyId.BackgroundAttachment: return JoinLayers(v.Background.Attachments, v.Background.Images.Length, a => AttachmentNames[(int)a], id, in v);
             case PropertyId.BorderImageSource: return ImageText(v.BorderImage.Source);
             case PropertyId.BorderImageSlice: return Sides(v.BorderImage.Slice) + (v.BorderImage.Fill ? " fill" : string.Empty);
             case PropertyId.BorderImageWidth: return Sides(v.BorderImage.Width);
             case PropertyId.BorderImageOutset: return Sides(v.BorderImage.Outset);
             case PropertyId.BorderImageRepeat: return v.BorderImage.RepeatX == v.BorderImage.RepeatY ? BorderRepeatNames[(int)v.BorderImage.RepeatX] : BorderRepeatNames[(int)v.BorderImage.RepeatX] + " " + BorderRepeatNames[(int)v.BorderImage.RepeatY];
-            case PropertyId.BoxShadow: return ShadowsText(v.BoxShadow, true);
-            case PropertyId.TextShadow: return ShadowsText(v.TextShadow, false);
+            case PropertyId.BoxShadow: return ShadowsText(v.BoxShadow, true, v.Color);
+            case PropertyId.TextShadow: return ShadowsText(v.TextShadow, false, v.Color);
             case PropertyId.OutlineWidth: return CssText.Px(v.OutlineWidth);
             case PropertyId.OutlineStyle: return v.OutlineAuto ? "auto" : BorderStyles[(int)v.OutlineStyle];
             case PropertyId.OutlineColor: return v.OutlineColor.ToCss();
@@ -43,7 +43,7 @@ internal static partial class ComputedValueText
             case PropertyId.TextUnderlinePosition: return v.TextUnderlinePosition switch { TextUnderlinePositionKind.FromFont => "from-font", TextUnderlinePositionKind.Under => "under", _ => "auto" };
             case PropertyId.ObjectFit: return ObjectFitNames[(int)v.ObjectFit];
             case PropertyId.ObjectPosition: return PositionText(v.ObjectPosition);
-            case PropertyId.ImageRendering: return v.ImageRendering switch { ImageRenderingKind.Smooth => "smooth", ImageRenderingKind.CrispEdges => "crisp-edges", ImageRenderingKind.Pixelated => "pixelated", _ => "auto" };
+            case PropertyId.ImageRendering: return v.ImageRendering switch { ImageRenderingKind.CrispEdges => "crisp-edges", ImageRenderingKind.Pixelated => "pixelated", _ => "auto" };
             case PropertyId.ListStyleImage: return ImageText(v.ListStyleImage);
             default: return EffectsText(id, in v);
         }
@@ -64,6 +64,40 @@ internal static partial class ComputedValueText
 
         return sb.ToString();
     }
+
+    // CSS Backgrounds 3 §2.1: a shorthand gives every longhand one value per layer, so the lists it leaves short repeat to the layer count;
+    // a longhand written on its own keeps the list it was given, whatever the number of images (the layer count of a property is not
+    // influenced by background-image in the computed value).
+    private static string JoinLayers<T>(T[] items, int layers, Func<T, string> f, PropertyId id, in ComputedValues v)
+    {
+        string name = Properties.NameOf(id);
+        string imageName = name.StartsWith("mask", StringComparison.Ordinal) ? "mask-image" : "background-image";
+        bool own = CurrentSource?.GetSource(name) is { } declared && declared.Declaration.NameEqualsIgnoreCase(name);
+        bool cycle = !own && CurrentSource?.GetSource(imageName) is { } images && !images.Declaration.NameEqualsIgnoreCase(imageName);
+        if (items.Length == 0 || layers < 1 || !cycle)
+        {
+            return JoinEach(items, f);
+        }
+
+        var sb = new StringBuilder();
+        for (int i = 0; i < layers; i++)
+        {
+            if (i > 0)
+            {
+                sb.Append(", ");
+            }
+
+            sb.Append(f(items[i % items.Length]));
+        }
+
+        return sb.ToString();
+    }
+
+    private static string RepeatText((BackgroundRepeatKind X, BackgroundRepeatKind Y) r) =>
+        r.X == r.Y ? RepeatNames[(int)r.X] : r is (BackgroundRepeatKind.Repeat, BackgroundRepeatKind.NoRepeat) ? "repeat-x" : r is (BackgroundRepeatKind.NoRepeat, BackgroundRepeatKind.Repeat) ? "repeat-y" : RepeatNames[(int)r.X] + " " + RepeatNames[(int)r.Y];
+
+    private static string SizeText(BackgroundSizeSpec s) =>
+        s.Kind == BackgroundSizeKind.Cover ? "cover" : s.Kind == BackgroundSizeKind.Contain ? "contain" : s.Width.IsAuto && s.Height.IsAuto ? "auto" : s.Width.ToCss() + " " + s.Height.ToCss();
 
     private static string Sides(Length[] four)
     {
@@ -120,13 +154,29 @@ internal static partial class ComputedValueText
         return string.Join(' ', parts);
     }
 
-    internal static string ImageText(ImageSpec i) => i.Kind switch
+    internal static string ImageText(ImageSpec i) => i.Set is { } set ? SetText(set) : i.Kind switch
     {
-        ImageSourceKind.Url => "url(\"" + i.Url + "\")",
+        ImageSourceKind.Url => "url(\"" + AbsoluteUrl(i.Url!).Replace("\"", "%22", StringComparison.Ordinal) + "\")",
         ImageSourceKind.Gradient => GradientText(i.Gradient!),
         ImageSourceKind.Filter => "filter(" + ImageText(i.FilterInner!) + ", " + i.FilterOps!.Text + ")",
         _ => "none",
     };
+
+    // CSS Images 4 §2.4: each candidate with its resolution in dppx (a candidate written without one is 1dppx).
+    private static string SetText(ImageSetItem[] set)
+    {
+        var sb = new StringBuilder("image-set(");
+        for (int i = 0; i < set.Length; i++)
+        {
+            sb.Append(i > 0 ? ", " : string.Empty).Append(ImageText(set[i].Image)).Append(' ').Append(CssText.Number(set[i].Resolution)).Append("dppx");
+            if (set[i].Type is { } type)
+            {
+                sb.Append(" type(\"").Append(type).Append("\")");
+            }
+        }
+
+        return sb.Append(')').ToString();
+    }
 
     private static string GradientText(GradientSpec g)
     {
@@ -134,6 +184,12 @@ internal static partial class ComputedValueText
         sb.Append(g.Repeating ? "repeating-" : string.Empty);
         sb.Append(g.Kind switch { GradientKind.Linear => "linear-gradient(", GradientKind.Radial => "radial-gradient(", _ => "conic-gradient(" });
         bool first = true;
+        if (g.Header is not null)
+        {
+            sb.Append(g.Header);
+            first = false;
+        }
+
         foreach (GradientStopSpec s in g.Stops)
         {
             if (!first)
@@ -160,7 +216,8 @@ internal static partial class ComputedValueText
         return sb.Append(')').ToString();
     }
 
-    private static string ShadowsText(ShadowList list, bool box)
+    // CSS Color 4 §4.5: a shadow without a color takes currentcolor, which resolves to the element's color in the resolved value.
+    private static string ShadowsText(ShadowList list, bool box, ColorValue current)
     {
         if (list.Count == 0)
         {
@@ -168,7 +225,7 @@ internal static partial class ComputedValueText
         }
 
         return JoinEach(list.Items, s =>
-            s.Color.ToCss() + " " + CssText.Px(s.OffsetX) + " " + CssText.Px(s.OffsetY) + " " + CssText.Px(s.Blur)
+            s.Color.Resolve(current).ToCss() + " " + CssText.Px(s.OffsetX) + " " + CssText.Px(s.OffsetY) + " " + CssText.Px(s.Blur)
             + (box ? " " + CssText.Px(s.Spread) : string.Empty) + (s.Inset ? " inset" : string.Empty));
     }
 }

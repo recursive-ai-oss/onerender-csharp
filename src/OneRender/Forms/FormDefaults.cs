@@ -9,6 +9,9 @@ internal static class FormDefaults
 {
     public const string Css =
         "input,textarea,select,button{font:13.3333px Arial;margin:0;}" +
+        // Chrome 156 user agent sheet: text fields show the text cursor, labels the arrow, and a text area can be resized both ways.
+        "input,textarea{cursor:text;}input:disabled,textarea:disabled,label{cursor:default;}textarea{resize:both;}" +
+        "center,caption{text-align:-webkit-center;}th{text-align:-internal-center;}" +
         // HTML 15.5.2: the user agent sheet's align-content: center centres a button's content only while the button is not a flex or
         // grid container; the engine centres block content itself, so a flex or grid button keeps the initial value and aligns its
         // children by align-items, as a div does.
@@ -26,7 +29,7 @@ internal static class FormDefaults
         // Chrome 156 under the dark scheme: a range computes the field color for its background and #9d968e for its color (so its border-color).
         "input[type=range i]{padding:0;border:0 none;background-color:light-dark(transparent,#3b3b3b);color:light-dark(FieldText,#9d968e);margin:2px;}" +
         "input:is([type=image i],[type=file i]){padding:0;border:0 none;background-color:transparent;}" +
-        "input:is([type=button i],[type=submit i],[type=reset i]),button{padding-block:1px;padding-inline:6px;border:2px outset;border-color:light-dark(#767676,#6b6b6b);background-color:ButtonFace;text-align:center;}" +
+        "input:is([type=button i],[type=submit i],[type=reset i]),button{padding-block:1px;padding-inline:6px;border:2px outset;border-color:ButtonBorder;background-color:ButtonFace;text-align:center;}" +
         "textarea{padding:2px;border:1px solid;border-color:light-dark(#767676,#858585);background-color:Field;overflow:auto;white-space:pre-wrap;}" +
         "select{padding:0;border:1px solid;border-color:light-dark(#767676,#858585);background-color:ButtonFace;white-space:pre;text-align:start;overflow:clip;}" +
         "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])){background-color:Field;vertical-align:text-bottom;white-space:nowrap;overflow:hidden;}" +
