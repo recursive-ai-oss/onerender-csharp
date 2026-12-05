@@ -102,6 +102,9 @@ public sealed class GradientSpec : IEquatable<GradientSpec>
     /// <summary>The stops and hints in order.</summary>
     public GradientStopSpec[] Stops { get; }
 
+    /// <summary>The direction, shape, position and interpolation words as written (for example <c>to right</c> or <c>circle at 10px 20px in oklch</c>), or null when none were; the computed value keeps them.</summary>
+    internal string? Header { get; set; }
+
     /// <summary>Linear: the angle in radians clockwise from "up" (valid when <see cref="CornerKeyword"/> is false). Conic: the <c>from</c> angle.</summary>
     public double Angle { get; internal set; }
 
@@ -138,7 +141,7 @@ public sealed class GradientSpec : IEquatable<GradientSpec>
         if (other is null || Kind != other.Kind || Repeating != other.Repeating || Stops.Length != other.Stops.Length
             || !Angle.Equals(other.Angle) || CornerKeyword != other.CornerKeyword || CornerX != other.CornerX || CornerY != other.CornerY
             || Circle != other.Circle || Extent != other.Extent || !RadiusX.Equals(other.RadiusX) || !RadiusY.Equals(other.RadiusY)
-            || !CenterX.Equals(other.CenterX) || !CenterY.Equals(other.CenterY))
+            || !CenterX.Equals(other.CenterX) || !CenterY.Equals(other.CenterY) || !string.Equals(Header, other.Header, StringComparison.Ordinal))
         {
             return false;
         }
@@ -164,8 +167,9 @@ public sealed class GradientSpec : IEquatable<GradientSpec>
 /// <summary>A computed <c>&lt;image&gt;</c>: nothing, a host-resolved address or a gradient. Immutable.</summary>
 public sealed class ImageSpec : IEquatable<ImageSpec>
 {
-    private ImageSpec(ImageSourceKind kind, string? url, GradientSpec? gradient, ImageSpec? inner = null, FilterSpec? filter = null, double resolution = 1)
+    private ImageSpec(ImageSourceKind kind, string? url, GradientSpec? gradient, ImageSpec? inner = null, FilterSpec? filter = null, double resolution = 1, ImageSetItem[]? set = null)
     {
+        Set = set;
         Resolution = resolution;
         Kind = kind;
         Url = url;
@@ -192,6 +196,11 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
     /// <summary>The filter list of a <see cref="ImageSourceKind.Filter"/> image, or null.</summary>
     internal FilterSpec? FilterOps { get; }
 
+    /// <summary>The candidates of an <c>image-set()</c> this image was chosen from (CSS Images 4 §2.4), or null; the image itself is the chosen candidate.</summary>
+    internal ImageSetItem[]? Set { get; }
+
+    internal static ImageSpec FromSet(ImageSpec chosen, double resolution, ImageSetItem[] set) => new(chosen.Kind, chosen.Url, chosen.Gradient, chosen.FilterInner, chosen.FilterOps, chosen.Kind == ImageSourceKind.Url ? resolution : 1, set);
+
     internal static ImageSpec FromFilter(ImageSpec inner, FilterSpec filter) => new(ImageSourceKind.Filter, null, null, inner, filter);
 
     /// <summary>The resolution in image pixels per CSS px an <c>image-set()</c> candidate was chosen with (Images 4 §2.4); 1 otherwise. The natural size is the image's size divided by it.</summary>
@@ -204,7 +213,30 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
     /// <inheritdoc/>
     public bool Equals(ImageSpec? other) =>
         other is not null && Kind == other.Kind && string.Equals(Url, other.Url, StringComparison.Ordinal) && Resolution == other.Resolution && Equals(Gradient, other.Gradient)
-        && Equals(FilterInner, other.FilterInner) && Equals(FilterOps, other.FilterOps);
+        && Equals(FilterInner, other.FilterInner) && Equals(FilterOps, other.FilterOps) && SameSet(Set, other.Set);
+
+    private static bool SameSet(ImageSetItem[]? a, ImageSetItem[]? b)
+    {
+        if (a is null || b is null)
+        {
+            return a is null && b is null;
+        }
+
+        if (a.Length != b.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < a.Length; i++)
+        {
+            if (!a[i].Equals(b[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <inheritdoc/>
     public override bool Equals(object? obj) => Equals(obj as ImageSpec);
@@ -636,3 +668,6 @@ public enum ImageRenderingKind : byte
     /// <summary><c>pixelated</c>.</summary>
     Pixelated,
 }
+
+/// <summary>One candidate of an <c>image-set()</c>: the image, its resolution in image pixels per CSS px, and the <c>type()</c> text if one was written.</summary>
+internal readonly record struct ImageSetItem(ImageSpec Image, double Resolution, string? Type);
