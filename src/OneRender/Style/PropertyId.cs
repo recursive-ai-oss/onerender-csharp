@@ -330,8 +330,8 @@ internal static class Properties
         "block-step-size", "block-step-insert", "block-step-align", "block-step-round",
         "column-height", "column-wrap", "overflow-anchor", "-webkit-text-fill-color",
         "max-lines", "block-ellipsis", "continue", "-webkit-box-orient",
-        "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility", "font-size-adjust",
-        "shape-outside", "shape-margin", "shape-image-threshold", "scroll-marker-group", "container-type",
+        "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility",
+        "shape-outside", "shape-margin", "shape-image-threshold", "scroll-marker-group", "container-type", "font-size-adjust",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
