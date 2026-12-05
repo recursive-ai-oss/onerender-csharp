@@ -85,6 +85,21 @@ public class GridLayoutTests
     }
 
     [Fact]
+    public void AutoFitRepeatOfAutoTracksPlacesLikeTheEquivalentExplicitTracks()
+    {
+        const string Items = "<div id=g><div id=a style='grid-column:span 4;width:200px'></div><div id=b style='grid-column:4 / span 2;width:100px'></div>"
+            + "<div id=c style='grid-column:%C%/ span 2;width:100px'></div><div id=d style='grid-column:7'></div>"
+            + "<div id=e style='grid-column:span 2;width:100px'></div><div id=f></div></div>";
+        const string Css = "#g{display:grid-lanes;height:200px;width:500px;gap:10px;%T%}#g>div{width:50px;height:100px}";
+        Lay t = Run(Items.Replace("%C%", "9"), Css.Replace("%T%", "flow-tolerance:0;grid-template-columns:50px repeat(5,50px) repeat(auto-fit,auto)"));
+        Lay r = Run(Items.Replace("%C%", "8"), Css.Replace("%T%", "grid-template-columns:repeat(9,auto)"));
+        foreach (string id in new[] { "a", "b", "c", "d", "e", "f" })
+        {
+            Assert.True(t[id].Equals(r[id]), "#" + id + " " + t[id] + " vs reference " + r[id]);
+        }
+    }
+
+    [Fact]
     public void ExplicitTracksAndFr()
     {
         Lay l = Run("<div id=g><div id=a></div><div id=b></div><div id=c></div></div>",
