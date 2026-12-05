@@ -72,6 +72,7 @@ public partial struct ComputedValues
         r.PaddingTop = Pick(in v, t, 2); r.PaddingRight = Pick(in v, rt, 2); r.PaddingBottom = Pick(in v, b, 2); r.PaddingLeft = Pick(in v, l, 2);
         r.BorderTopWidth = BorderWidth(in v, t); r.BorderRightWidth = BorderWidth(in v, rt); r.BorderBottomWidth = BorderWidth(in v, b); r.BorderLeftWidth = BorderWidth(in v, l);
         r.BorderTopStyle = BorderStyle(in v, t); r.BorderRightStyle = BorderStyle(in v, rt); r.BorderBottomStyle = BorderStyle(in v, b); r.BorderLeftStyle = BorderStyle(in v, l);
+        r.BorderTopColor = BorderColor(in v, t); r.BorderRightColor = BorderColor(in v, rt); r.BorderBottomColor = BorderColor(in v, b); r.BorderLeftColor = BorderColor(in v, l);
         r.Width = v.Height; r.Height = v.Width;
         r.MinWidth = v.MinHeight; r.MinHeight = v.MinWidth;
         r.MaxWidth = v.MaxHeight; r.MaxHeight = v.MaxWidth;
@@ -95,6 +96,8 @@ public partial struct ComputedValues
     };
 
     private static double BorderWidth(in ComputedValues v, int side) => side switch { 0 => v.BorderTopWidth, 1 => v.BorderRightWidth, 2 => v.BorderBottomWidth, _ => v.BorderLeftWidth };
+
+    private static ColorValue BorderColor(in ComputedValues v, int side) => side switch { 0 => v.BorderTopColor, 1 => v.BorderRightColor, 2 => v.BorderBottomColor, _ => v.BorderLeftColor };
 
     private static BorderStyleKind BorderStyle(in ComputedValues v, int side) => side switch { 0 => v.BorderTopStyle, 1 => v.BorderRightStyle, 2 => v.BorderBottomStyle, _ => v.BorderLeftStyle };
 }
