@@ -26,8 +26,9 @@ public sealed partial class BlockLayoutEngine
         && (v.Ext.Continue == 2 || (v.Ext.Continue == 3 && v.Ext.BoxOrientVertical));
 
     /// <summary>The lines a line-clamp container may show before its clamp point: its integer max-lines and the lines that fit, or -1 for no limit.</summary>
-    private int ClampLimit(Box c, Fragment parent, bool shrink, double containingW, double containingH)
+    private int ClampLimit(Box c, Fragment parent, bool shrink, double containingW, double containingH, out bool fromFit)
     {
+        fromFit = false;
         ref readonly ComputedValues v = ref c.Values;
         int limit = v.Ext.MaxLines > 0 ? v.Ext.MaxLines : -1;
         if (v.Ext.MaxLinesAuto && _probeBox != c.Index)
@@ -36,6 +37,7 @@ public sealed partial class BlockLayoutEngine
             if (fit >= 0 && (limit < 0 || fit < limit))
             {
                 limit = fit;
+                fromFit = true;
             }
         }
 
@@ -204,13 +206,69 @@ public sealed partial class BlockLayoutEngine
         return false;
     }
 
-    // The lines of an inline formatting context are in: count them against the clamp container's budget and, when its clamp point was
-    // reached, stop laying out everything after it.
+    // The clamp point was reached while the frame at <paramref name="hostFrame"/> was open: everything after it up to the clamp container is
+    // visually suppressed, so no more children are laid out. An absolutely positioned box among them is still shown when everything
+    // between it and its containing block was laid out (section 5.3.1: it has no visually suppressed box in its containing block chain).
     private void ClampReached(int clampFrame, int hostFrame)
     {
-        for (int j = clampFrame; j <= hostFrame; j++)
+        bool inlineHost = _frames[hostFrame].Box >= 0 && _boxes.Make(_frames[hostFrame].Box).ChildLayout == ChildLayout.Inline;
+        for (int j = hostFrame; j >= clampFrame; j--)
         {
+            int n = j == hostFrame && inlineHost ? -1 : _frames[j].NextChild;
+            while (n >= 0)
+            {
+                Box b = _boxes.Make(n);
+                if ((b.Flags & BoxTraits.OutOfFlow) != 0 && b.Values.Floating == FloatKind.None && b.Values.Position is PositionKind.Absolute or PositionKind.Fixed)
+                {
+                    QueueAbsolute(j, b);
+                }
+
+                n = b.NextSibling.IsNull ? -1 : b.NextSibling.Index;
+            }
+
             _frames[j].NextChild = -1;
         }
+    }
+
+    // Whether a block has anything that makes a line: text that is not collapsible white space, a replaced box or an atomic inline-level box,
+    // or a container of another kind (table, flex or grid). Out-of-flow boxes do not.
+    private static bool BlockHasLines(Box c)
+    {
+        Box cur = c;
+        for (int visited = 0; visited < 4096; visited++)
+        {
+            if ((cur.Flags & BoxTraits.OutOfFlow) == 0)
+            {
+                if (cur.Kind == BoxKind.Text)
+                {
+                    if (!IsCollapsibleSpace(cur))
+                    {
+                        return true;
+                    }
+                }
+                else if (cur.Kind == BoxKind.Replaced || (cur.Kind == BoxKind.Container && (cur.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || cur.Values.Display.IsInlineLevel)))
+                {
+                    return true;
+                }
+                else if (cur.Kind == BoxKind.Container && !cur.FirstChild.IsNull)
+                {
+                    cur = cur.FirstChild;
+                    continue;
+                }
+            }
+
+            while (cur.NextSibling.IsNull)
+            {
+                cur = cur.Parent;
+                if (cur.IsNull || cur.Index == c.Index)
+                {
+                    return false;
+                }
+            }
+
+            cur = cur.NextSibling;
+        }
+
+        return true;
     }
 }

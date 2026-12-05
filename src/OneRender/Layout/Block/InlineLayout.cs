@@ -73,6 +73,9 @@ public readonly struct InlineLayoutRequest
 
     /// <summary>True when an in-flow box follows the container inside the line-clamp container, so that a clamp opportunity exists after the container's last line.</summary>
     public bool InFlowFollows { get; init; }
+
+    /// <summary>True when the limit came from the lines that fit (max-lines: auto): the clamp point is just before the first line past the limit, so boxes that have no lines and follow this container are still laid out.</summary>
+    public bool ClampAtNextLine { get; init; }
 }
 
 /// <summary>What an inline layout reports back about the lines it produced.</summary>

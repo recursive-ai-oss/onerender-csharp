@@ -405,8 +405,9 @@ internal sealed partial class InlineWorker
             _ellW = 0;
             if (ellipsize)
             {
-                // The clamp point follows this line: what is left of the content is visually suppressed.
-                clamped = true;
+                // The clamp point follows this line: what is left of the content is visually suppressed. When the limit is where the next
+                // line would not fit and nothing of this container's content is left, later boxes without lines are still before the clamp point.
+                clamped = !request.ClampAtNextLine || MoreContent(e, c);
                 break;
             }
         }
@@ -414,7 +415,7 @@ internal sealed partial class InlineWorker
         _ellShaped = null;
         if (clamped)
         {
-            DiscardAfterClamp(e);
+            DiscardAfterClamp(in request, e, y);
         }
 
         return new InlineLayoutResult(y, lines, _firstBaseline, _lastBaseline, _ovL, _ovT, _ovR, _ovB, _host is not null) { ClampReached = clamped };
@@ -456,7 +457,7 @@ internal sealed partial class InlineWorker
 
     // Atomic inline-level boxes are laid out before the lines are known; those from element <paramref name="from"/> on are visually
     // suppressed (CSS Overflow 4 section 5.3.1) and leave the tree.
-    private void DiscardAfterClamp(int from)
+    private void DiscardAfterClamp(in InlineLayoutRequest request, int from, double y)
     {
         for (int k = from; k < _elN; k++)
         {
@@ -465,6 +466,33 @@ internal sealed partial class InlineWorker
             {
                 _out.Discard(_out.Make(el.Frag));
                 el.Frag = -1;
+            }
+            else if (el.Kind == EK.Float && (el.Flags & EF.Abs) != 0 && _host is not null)
+            {
+                // An absolutely positioned box is still shown when the inline boxes around it were laid out (they began before the clamp point).
+                bool visible = true;
+                for (Box b = _boxes.Make(el.Box).Parent; !b.IsNull && b.Index != _container.Index; b = b.Parent)
+                {
+                    if (b.Kind == BoxKind.Inline && _out.FragmentOf(b).IsNull)
+                    {
+                        visible = false;
+                        break;
+                    }
+                }
+
+                int cbBox = PositionedInlineAncestor(el.Box);
+                int cbFrag = -1;
+                if (visible && cbBox >= 0)
+                {
+                    Fragment cf = _out.FragmentOf(_boxes.Make(cbBox));
+                    visible = !cf.IsNull;
+                    cbFrag = cf.IsNull ? -1 : cf.Index;
+                }
+
+                if (visible)
+                {
+                    QueueAbs(in request, k, request.ContentLeft, request.ContentTop + y, cbFrag);
+                }
             }
         }
     }

@@ -55,6 +55,17 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        if (!parentIsRoot && (c.Flags & BoxTraits.OutOfFlow) == 0)
+        {
+            // Auto clamp: with the lines that fit all placed, the clamp point is before the first block that has lines of its own.
+            int autoClamp = ClampFrameOf(pi);
+            if (autoClamp >= 0 && _frames[autoClamp].ClampAuto && _frames[autoClamp].ClampLeft <= 0 && BlockHasLines(c))
+            {
+                ClampReached(autoClamp, pi);
+                return;
+            }
+        }
+
         ref readonly ComputedValues v = ref c.Values;
         ref Frame f = ref _frames[pi];
         // Multicol 1 §6: a column-span: all box is as wide as the whole container, not one column.
@@ -62,9 +73,10 @@ public sealed partial class BlockLayoutEngine
         // CSS Overflow 4 section 5.3.1: a line-clamp container shows the lines up to its clamp point (BlockLayoutEngine.LineClamp.cs).
         bool clampBox = IsLineClamp(c, in v);
         int clampLimit = -1;
+        bool clampFromFit = false;
         if (clampBox)
         {
-            clampLimit = ClampLimit(c, FragmentAt(in f), shrink || outOfFlow, w, PercentBasisFor(in f, in v));
+            clampLimit = ClampLimit(c, FragmentAt(in f), shrink || outOfFlow, w, PercentBasisFor(in f, in v), out clampFromFit);
             f = ref _frames[pi];
         }
         bool rtl = (f.Flags & FrameFlags.Rtl) != 0;
@@ -660,6 +672,7 @@ public sealed partial class BlockLayoutEngine
         {
             Clamp = clampBox && _probeBox != c.Index && clampLimit >= 0,
             ClampLeft = clampLimit,
+            ClampAuto = clampFromFit,
             Box = c.Index,
             Frag = frag.Index,
             NextChild = c.FirstChild.IsNull ? -1 : c.FirstChild.Index,
@@ -777,7 +790,7 @@ public sealed partial class BlockLayoutEngine
             int clampFrame = ClampFrameOf(ni);
             if (clampFrame >= 0)
             {
-                req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = InFlowFollows(c, _frames[clampFrame].Box) };
+                req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = _frames[clampFrame].ClampAuto || InFlowFollows(c, _frames[clampFrame].Box), ClampAtNextLine = _frames[clampFrame].ClampAuto };
             }
 
             // CSS2 §10.5: the percentage height of an inline-block resolves against the height of the block container it sits in.
