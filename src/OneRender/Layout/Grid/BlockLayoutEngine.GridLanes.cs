@@ -378,6 +378,8 @@ public sealed partial class BlockLayoutEngine
                     if (ga == 0)
                     {
                         it.Pos0 = it.O0 = fillLine;
+                        // The inline position was resolved for the lane normal placement chose; the backfilled lane has its own.
+                        ResolveInline(L, ii);
                     }
                     else
                     {
@@ -588,7 +590,8 @@ public sealed partial class BlockLayoutEngine
                     return false;
                 }
 
-                if (cand + 1e-6 >= bestY[l] || cand + 1e-6 >= normalPos)
+                // A space as high as the normal position still wins when its lane comes first: "the start-most of them" (Grid 3 section 4.4).
+                if (cand + 1e-6 >= bestY[l] || cand > normalPos + 1e-6 || (cand + 1e-6 >= normalPos && l >= s))
                 {
                     continue;
                 }
