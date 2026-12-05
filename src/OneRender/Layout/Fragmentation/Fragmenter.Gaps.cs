@@ -226,6 +226,7 @@ internal sealed partial class Fragmenter
         }
 
         ref readonly ComputedValues gv = ref _boxes.Make(_t.BoxOf(c)).Values;
+        double prevHi = 0;
         for (int j = 0; j < count; j++)
         {
             int k = kS + j;
@@ -233,6 +234,16 @@ internal sealed partial class Fragmenter
             // The box-relative position that is the top of the piece: what a break trims off the top of a fragmentainer is not in it.
             double lo = j == 0 ? 0 : YsV(k, in p) - TV(k, in p) + _pcTop[piece] - cTop;
             double hi = k == kE ? cBot - cTop : lo + _t.BorderBoxOf(piece).Height;
+            // Segments along the break axis are measured in the box's block size, not in what the fragments hold: when a break trims a
+            // gap and moves the items up, the last fragmentainer of a flex container with a definite block size still owes the trimmed part, so a
+            // segment that runs to the end of the content follows it (it can reach past the last piece; Break 3 §5.1).
+            double endShift = 0, contentEnd = hi - _t.BorderOf(piece).Bottom - _t.PaddingOf(piece).Bottom;
+            if (k == kE && !gv.Height.IsAuto && gv.Display.Inside == InnerDisplay.Flex)
+            {
+                endShift = Math.Max(0, lo - prevHi);
+            }
+
+            prevHi = lo + _t.BorderBoxOf(piece).Height;
             _t.BeginGapRules(piece);
             for (int i = 0; i < n; i++)
             {
@@ -241,6 +252,11 @@ internal sealed partial class Fragmenter
                 if (alongY)
                 {
                     double a = Math.Max(r.Start, lo), b = Math.Min(r.End, hi);
+                    if (endShift > 0 && r.End >= contentEnd - 1e-3)
+                    {
+                        b += endShift;
+                    }
+
                     if (!(b > a))
                     {
                         continue;
