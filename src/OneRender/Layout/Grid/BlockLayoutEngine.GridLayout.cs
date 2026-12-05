@@ -398,7 +398,9 @@ public sealed partial class BlockLayoutEngine
             _absH = Math.Max(0, h - padV);
         }
 
-        Fragment f = RunIndependent(b, parent, areaW, areaH - it.ES1 - it.EE1, out _);
+        // Grid 3 section 6.6: the stacking axis of lanes has no tracks, so a percentage block size resolves against the container's content box.
+        double basisH = L.Ctx[it.Ctx].LaneAxis == 0 && double.IsFinite(L.Ctx[it.Ctx].CH) ? L.Ctx[it.Ctx].CH : areaH - it.ES1 - it.EE1;
+        Fragment f = RunIndependent(b, parent, areaW, basisH, out _);
         _absForce = false;
         _gridReplacedForce = false;
         _ = v;
