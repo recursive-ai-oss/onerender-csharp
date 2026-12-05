@@ -1254,7 +1254,7 @@ public sealed partial class BlockLayoutEngine
             j = AlignKind.Start; // Grid 3 §6.4: in the stacking axis only an explicit stretch stretches; normal behaves as the start.
         }
 
-        if (cx.LaneAxis == 1 && cbox.Values.GridLanesFillReverse)
+        if (cx.LaneAxis == 1 ? cbox.Values.GridLanesFillReverse : cx.LaneAxis == 0 && cbox.Values.GridLanesTrackReverse)
         {
             j = j switch { AlignKind.FlexStart => AlignKind.End, AlignKind.FlexEnd => AlignKind.Start, _ => j };
         }

@@ -199,6 +199,11 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        else if (cx.LaneAxis == 1 && _boxes.Make(cx.Box).Values.GridLanesTrackReverse)
+        {
+            a = a switch { AlignKind.FlexStart => AlignKind.End, AlignKind.FlexEnd => AlignKind.Start, _ => a };
+        }
+
         it.A = a;
         it.AO = ao;
         bool baselineItem = a == AlignKind.Baseline && it.Baseline;
