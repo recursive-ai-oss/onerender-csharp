@@ -124,7 +124,8 @@ internal sealed partial class AnimationController
     private static bool FollowsParent(StyledTree tree, StyleTable table, int d, ElementEffects e, PropertyId[] inherited)
     {
         byte kind = tree.KindOf(d);
-        if (kind != (byte)StyledNodeKind.Element && kind != (byte)StyledNodeKind.Text)
+        // A list marker inherits from its item like any child (CSS Lists 3 section 3.1), so an animated list-style-type reaches it.
+        if (kind != (byte)StyledNodeKind.Element && kind != (byte)StyledNodeKind.Text && kind != (byte)StyledNodeKind.Marker)
         {
             return false;
         }

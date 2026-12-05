@@ -60,7 +60,7 @@ public sealed partial class InteractivePage
         interaction ??= new InteractionOptions();
         document.Commit();
         WorkingSnapshot snap = document.Snapshot(cancellationToken);
-        HtmlPage page = HtmlPage.CreateWithStyles(snap.Document, options, out DocumentStyles styles, cancellationToken, incremental: true, animate: true, startTime: interaction.AnimationStartTime);
+        HtmlPage page = HtmlPage.CreateWithStyles(snap.Document, options, out DocumentStyles styles, cancellationToken, incremental: true, animate: true, startTime: interaction.AnimationStartTime, styleSources: o => document.CreateStyleSourceOptions(snap, o));
         var created = new InteractivePage(page, styles, options, interaction, document, snap) { _mutable = document, _snap = snap, _seenVersion = snap.Version };
         created._motionNow = interaction.AnimationStartTime;
         return created;

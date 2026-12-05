@@ -62,7 +62,8 @@ public class AccessibilityFactsTests
         RenderedPage r = Render("<div id=outer style='position:relative;margin:7px;width:100px;height:60px;border:3px solid #000;overflow:auto'><div id=inner style='position:absolute;left:5px;top:6px;width:200px;height:150px'></div></div>");
         BoxFacts outer = Of(r, "outer").Layout;
         Assert.Equal(new LayoutRect(7, 7, 100, 60), outer.OffsetRect);
-        Assert.Equal(new LayoutRect(3, 3, 94, 54), outer.ClientRect);
+        // The absolutely positioned child overflows the scroll container, so classic scrollbars take 15 px from the client box (CSSOM View clientWidth).
+        Assert.Equal(new LayoutRect(3, 3, 79, 39), outer.ClientRect);
         Assert.Equal(new LayoutRect(0, 0, 205, 156), outer.ScrollRect);
         Assert.Equal(new LayoutRect(5, 6, 200, 150), Of(r, "inner").Layout.OffsetRect);
     }
