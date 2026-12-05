@@ -277,6 +277,19 @@ public sealed partial class Painter
             return;
         }
 
+        // CSS Break 3 §5.4 (box-decoration-break: slice): the shadow is drawn as if the box were whole, so it is not painted across the
+        // edge of a fragment that faces a break.
+        FragmentTraits traits = (FragmentTraits)_tree.TraitsOf(f);
+        bool clipBreak = (traits & (FragmentTraits.BlockContinuesBefore | FragmentTraits.BlockContinuesAfter)) != 0;
+        if (clipBreak)
+        {
+            const float Far = 1e6f;
+            float top = (traits & FragmentTraits.BlockContinuesBefore) != 0 ? g.Border.Y : -Far;
+            float bottom = (traits & FragmentTraits.BlockContinuesAfter) != 0 ? g.Border.Y + g.Border.Height : Far;
+            _list.PushClipRect(Id2(f, 30, 0), new RectF(-Far, top, 2 * Far, bottom - top));
+            _scopes++;
+        }
+
         // Backgrounds 3 §7.1: the first shadow is on top, so they are drawn last to first.
         for (int i = shadows.Count - 1; i >= 0; i--)
         {
@@ -293,6 +306,12 @@ public sealed partial class Painter
             }
 
             _list.DrawBoxShadow(Id2(f, 2, i), g.Border, g.BorderRadii, c, C(s.OffsetX), C(s.OffsetY), C(Math.Max(0, s.Blur)), C(s.Spread), false);
+        }
+
+        if (clipBreak)
+        {
+            _list.PopClip();
+            _scopes--;
         }
     }
 
