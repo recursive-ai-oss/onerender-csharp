@@ -37,7 +37,7 @@ internal sealed partial class InlineWorker
     }
 
     [Flags]
-    private enum EF : byte
+    private enum EF : ushort
     {
         None = 0,
         Wrap = 1,
@@ -48,6 +48,9 @@ internal sealed partial class InlineWorker
         WsPercent = 32,
         NoEdge = 64,
         Abs = 128,
+
+        /// <summary>The last character of this text has no letter-spacing after it: spacing goes between characters of one element only (CSS Text 4 letter-spacing).</summary>
+        LsEnd = 256,
     }
 
     private struct Elem

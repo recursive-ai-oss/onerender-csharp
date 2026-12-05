@@ -843,7 +843,7 @@ internal sealed partial class InlineWorker
         if (!hyphen && p.Seps > 0)
         {
             // The width the piece gained from justification, shared among its separators.
-            double natural = TextWidth(p.Elem, p.Ca, p.Cb, out _);
+            double natural = TextWidth(p.Elem, p.Ca, p.Cb, out _) - p.LsTrim;
             sepExtra = (p.W - natural) / p.Seps;
         }
 
@@ -868,7 +868,7 @@ internal sealed partial class InlineWorker
         {
             GlyphCluster cl = cls[v];
             byte fl = hyphen ? (byte)0 : _cf[el.Start + cl.TextStart];
-            double ex = el.Ls;
+            double ex = hyphen ? el.Ls : SpacingAfter(in el, (rtl ? k - 1 - v : v) == k - 1);
             if ((fl & CfWordSep) != 0)
             {
                 ex += (el.Flags & EF.WsPercent) != 0 ? el.Ws * cl.Advance : el.Ws;

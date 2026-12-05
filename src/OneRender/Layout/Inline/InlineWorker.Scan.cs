@@ -32,9 +32,12 @@ internal sealed partial class InlineWorker
         return w <= Eps ? unit : w;
     }
 
-    private static double ClusterAdvance(in Elem e, in GlyphCluster cl, byte flags)
+    // CSS Text 4 letter-spacing: the spacing goes between characters of one element, so the last character of a text has none after it.
+    private static double SpacingAfter(in Elem e, bool lastOfText) => lastOfText && (e.Flags & EF.LsEnd) != 0 ? 0 : e.Ls;
+
+    private static double ClusterAdvance(in Elem e, in GlyphCluster cl, byte flags, bool lastOfText = false)
     {
-        double adv = cl.Advance + e.Ls;
+        double adv = cl.Advance + SpacingAfter(in e, lastOfText);
         if ((flags & CfWordSep) != 0)
         {
             adv += (e.Flags & EF.WsPercent) != 0 ? e.Ws * cl.Advance : e.Ws;
@@ -63,6 +66,7 @@ internal sealed partial class InlineWorker
         int candE = -1, candC = 0, candPos = -1;
         double candW = 0;
         bool candHy = false;
+        double trailLs = 0; // the letter-spacing inside wTrim after the last character placed: a line has none after its last character
         while (true)
         {
             if ((++_tick & 1023) == 0)
@@ -72,7 +76,7 @@ internal sealed partial class InlineWorker
 
             if (e >= _elN)
             {
-                SetEnd(e, 0, true, false, wTrim);
+                SetEnd(e, 0, true, false, wTrim - trailLs);
                 return;
             }
 
@@ -82,17 +86,19 @@ internal sealed partial class InlineWorker
                 case EK.Open:
                     if (ink && placed > 0 && _opp[el.Start] != OppNone && el.Start != candPos)
                     {
-                        candE = e; candC = 0; candPos = el.Start; candW = wTrim; candHy = false;
+                        candE = e; candC = 0; candPos = el.Start; candW = wTrim - trailLs; candHy = false;
                     }
 
                     w += el.W;
                     wTrim = w;
+                    trailLs = 0;
                     e++;
                     c = 0;
                     break;
                 case EK.Close:
                     w += el.W;
                     wTrim += el.W;
+                    trailLs = 0;
                     e++;
                     c = 0;
                     break;
@@ -100,7 +106,7 @@ internal sealed partial class InlineWorker
                 {
                     if (placed > 0 && _opp[el.Start] != OppNone && el.Start != candPos)
                     {
-                        candE = e; candC = 0; candPos = el.Start; candW = wTrim; candHy = false;
+                        candE = e; candC = 0; candPos = el.Start; candW = wTrim - trailLs; candHy = false;
                     }
 
                     double aw = AtomicWidth(in el);
@@ -112,6 +118,7 @@ internal sealed partial class InlineWorker
 
                     w += aw;
                     wTrim = w;
+                    trailLs = 0;
                     ink = true;
                     placed++;
                     e++;
@@ -127,13 +134,14 @@ internal sealed partial class InlineWorker
                 case EK.Tab:
                     w += TabAdvance(in el, w);
                     wTrim = w;
+                    trailLs = 0;
                     ink = true;
                     placed++;
                     e++;
                     c = 0;
                     break;
                 case EK.Newline:
-                    SetEnd(e + 1, 0, true, false, wTrim);
+                    SetEnd(e + 1, 0, true, false, wTrim - trailLs);
                     return;
                 default:
                 {
@@ -170,11 +178,13 @@ internal sealed partial class InlineWorker
                             double hyW = hy ? HyphenWidth(in el) : 0;
                             if (!hy || wTrim + hyW <= avail + Eps)
                             {
-                                candE = e; candC = i; candPos = pos; candW = wTrim + hyW; candHy = hy;
+                                candE = e; candC = i; candPos = pos; candW = wTrim - trailLs + hyW; candHy = hy;
                             }
                         }
 
-                        double adv = ClusterAdvance(in el, in cl, fl);
+                        bool lastOfText = i == k - 1;
+                        double adv = ClusterAdvance(in el, in cl, fl, lastOfText);
+                        double ownLs = SpacingAfter(in el, lastOfText);
                         bool hang = collapsible || ((fl & CfPreserved) != 0 && wrap && (fl & CfBreakSpace) == 0);
                         if (hang)
                         {
@@ -188,7 +198,7 @@ internal sealed partial class InlineWorker
                             continue;
                         }
 
-                        if (placed > 0 && w + adv > avail + Eps)
+                        if (placed > 0 && w + adv - ownLs > avail + Eps)
                         {
                             if (candE >= 0)
                             {
@@ -198,13 +208,14 @@ internal sealed partial class InlineWorker
 
                             if (emergency)
                             {
-                                SetEnd(e, i, false, false, wTrim);
+                                SetEnd(e, i, false, false, wTrim - trailLs);
                                 return;
                             }
                         }
 
                         w += adv;
                         wTrim = w;
+                        trailLs = ownLs;
                         ink = true;
                         placed++;
                     }

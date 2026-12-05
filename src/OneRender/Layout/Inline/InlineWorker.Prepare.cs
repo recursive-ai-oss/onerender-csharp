@@ -309,6 +309,16 @@ internal sealed partial class InlineWorker
                     break;
             }
         }
+
+        // CSS Text 4 letter-spacing: no spacing after the last character of an element's text; continuations of one text (split by
+        // direction or length) keep it.
+        for (int i = 0; i < _elN; i++)
+        {
+            if (_el[i].Kind == EK.Text && (i + 1 >= _elN || _el[i + 1].Kind != EK.Text || _el[i + 1].Box != _el[i].Box))
+            {
+                _el[i].Flags |= EF.LsEnd;
+            }
+        }
     }
 
     private void BuildText(in Elem raw)
