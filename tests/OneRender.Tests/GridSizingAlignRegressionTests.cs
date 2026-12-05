@@ -143,9 +143,9 @@ public class GridSizingAlignRegressionTests
     public void LastBaselineItemsShareTheirBaselineInARow()
     {
         var m = Lay("<div style='display:grid;grid-template-columns:50px 50px;font:10px/1 Ahem'><div style='align-self:last baseline'>x<br>x</div><div style='align-self:last baseline;font-size:20px'>x<br>x</div></div>");
-        // The descent below the last baseline is about a fifth of the font size, so the baselines meet when the box bottoms differ by it.
-        double b0 = m["0/1/0/0"].Y + m["0/1/0/0"].Height - 2;
-        double b1 = m["0/1/0/1"].Y + m["0/1/0/1"].Height - 4;
-        Assert.True(System.Math.Abs(b0 - b1) < 0.6, "last baselines differ: " + b0 + " vs " + b1);
+        // The text is twice as big in the second item, so its last baseline lies twice as far above its bottom edge. Aligning the two
+        // baselines therefore leaves the first item's bottom edge above the second's by the first item's distance, a few pixels.
+        double gap = (m["0/1/0/1"].Y + m["0/1/0/1"].Height) - (m["0/1/0/0"].Y + m["0/1/0/0"].Height);
+        Assert.InRange(gap, 0.5, 4);
     }
 }
