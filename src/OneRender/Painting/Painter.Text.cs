@@ -414,15 +414,41 @@ public sealed partial class Painter
                 }
             }
 
+            // Text Decoration 4 §3.3: in vertical text `left` and `right` pick the side of the text the underline is on. Text is drawn in a
+            // frame turned a quarter turn, whose under side is the page's left; the other side is the frame's over
+            // side, and there the overline takes the under side.
+            bool flipSides = false;
+            if (_vertWidth >= 0 && dv.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr && dv.TextOrientation != TextOrientationKind.Sideways)
+            {
+                // Vertical typographic mode. Left and right are "treated as auto" elsewhere (sideways text is set on the alphabetic baseline). Auto
+                // is the under side, the left, except for the languages that underline vertical text on its right: Japanese, Korean and
+                // Mongolian (as the css-text-decor tests ask; Chinese and unmarked text keep the left).
+                TextUnderlinePositionKind sideWanted = dv.TextUnderlinePosition & (TextUnderlinePositionKind.Left | TextUnderlinePositionKind.Right);
+                if (sideWanted == TextUnderlinePositionKind.Auto)
+                {
+                    string lang = _boxes.Styled.LanguageOf(_boxes.Make(_tree.BoxOf(_decorators[d])).Node.Index);
+                    bool rightHanded = lang.StartsWith("ja", StringComparison.OrdinalIgnoreCase) || lang.StartsWith("ko", StringComparison.OrdinalIgnoreCase) || lang.StartsWith("mn", StringComparison.OrdinalIgnoreCase);
+                    sideWanted = rightHanded ? TextUnderlinePositionKind.Right : TextUnderlinePositionKind.Left;
+                }
+
+                flipSides = sideWanted == TextUnderlinePositionKind.Right;
+            }
+
             if (under && (lines & TextDecorationLines.Underline) != 0)
             {
                 double top;
                 Length off = dv.TextUnderlineOffset;
-                if (off.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc)
+                double offPx = off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Kind == LengthKind.Percent ? off.Value / 100 * fs : 0;
+                if (flipSides)
                 {
-                    top = baseline + (off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Value / 100 * fs);
+                    // Aligned as `under` but to the over edge of the text: just outside the ascent line, the offset moving it further out.
+                    top = baseline - (asc * scale) - thick - offPx;
                 }
-                else if (dv.TextUnderlinePosition == TextUnderlinePositionKind.Under)
+                else if (off.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc)
+                {
+                    top = baseline + offPx;
+                }
+                else if ((dv.TextUnderlinePosition & TextUnderlinePositionKind.Under) != 0)
                 {
                     top = baseline + (asc > 0 ? Math.Abs(fs * 0.2) : 0);
                 }
@@ -437,7 +463,7 @@ public sealed partial class Painter
             if (under && (lines & TextDecorationLines.Overline) != 0)
             {
                 // Chrome 156 (probes at 15 and 28 px): the line sits above the ascent, its bottom edge on the ascent line.
-                DrawDecorationLine(f, (d * 3) + 1, lx, baseline - (asc * scale) - thick, lw, thick, dv.TextDecorationStyle, color);
+                DrawDecorationLine(f, (d * 3) + 1, lx, flipSides ? baseline + (asc > 0 ? Math.Abs(fs * 0.2) : 0) : baseline - (asc * scale) - thick, lw, thick, dv.TextDecorationStyle, color);
             }
 
             if (!under && (lines & TextDecorationLines.LineThrough) != 0)

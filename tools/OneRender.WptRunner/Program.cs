@@ -27,6 +27,9 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
 
         // A WPT machine has CJK fonts installed; Chrome sees the same files through the fontconfig file (wpt-fontconfig.sh).
         OneRender.Fonts.Cjk.CjkFonts.Register();
+
+        // Mongolian text in vertical-writing tests needs a Mongolian face too; a test machine with only the default fonts draws nothing for either side.
+        OneRender.Fonts.Noto.NotoMongolianFonts.Register();
     }
 
     public RgbaImage Render(string wptPath)
