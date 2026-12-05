@@ -188,6 +188,9 @@ public readonly struct ColorValue : IEquatable<ColorValue>
     // Bit i set: component i was written as `none` (CSS Color 4 §4.4), kept so the serialization says so.
     internal byte Missing { get; }
 
+    // Set in Missing of a legacy color that came from hsl() or hwb() with a `none`: its component bits are not red, green and blue.
+    internal const byte FromHslMask = 0x10;
+
     internal float C1 { get; }
 
     internal float C2 { get; }

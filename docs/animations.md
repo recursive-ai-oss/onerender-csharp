@@ -11,7 +11,7 @@ Normative notes for the behavior in `Animation/` where the specifications leave 
 - **Computed text.** `animation-name` keeps names that read as keywords quoted; identifiers are escaped (CSSOM "serialize an identifier"). `steps(n, start)` and `steps(n, jump-start)` serialize as written. `animation-duration: auto` computes to `0s` (no scroll timelines). `transition-property` keeps the case of unknown names. Times and the iteration count accept `calc()` and the other math functions that need no layout context.
 - **Ends of a length mix.** Interpolating a px length with a percentage gives `calc()`; at the end of the range the result is the end value itself, at the start it stays a sum such as `calc(0% + 40px)` (matches Chrome 156, and the WPT interpolation tests expect it).
 - **`vertical-align`.** `baseline` takes part in interpolation as the zero offset.
-- **Colors.** All colors interpolate premultiplied in sRGB, whatever syntax they were written in. A color written in `oklab()` or another space interpolates in sRGB too, so a mid-point differs slightly from Chrome. `currentcolor` in a shadow or filter resolves against the element's cascaded `color`.
+- **Colors.** Two legacy sRGB colors (hex, names, `rgb()`/`hsl()` without `none`) interpolate premultiplied in sRGB. Any other pair (`color()`, `lab()`, `oklch()`, `none` components and so on) interpolates premultiplied in Oklab (CSS Color 4 §12) and the result keeps its Oklab components, so it reads as `oklab()`; its lightness is limited to 0..1 and out-of-gamut results are clipped per channel for painting. A `none` component takes the other color's value when the spaces share an analogous component (§12.2); both missing stays `none`. Colors in spaces other than sRGB and Oklab take a general conversion that allocates, so animating them is not a zero-allocation path. `currentcolor` in a shadow or filter resolves against the element's cascaded `color`.
 - **Serialization of channels.** Color channels round half away from zero when serialized (`rgb(178.5)` is 179).
 - **Events.** `animationiteration` is dispatched for the iteration boundary a frame lands in; an iteration boundary skipped by a late frame is not repeated. `transitionend` and `animationend` carry the elapsed time of the whole effect. A cancelled effect that never started a run (a transition cancelled before its first tick) fires nothing.
 - **Order of effects.** Base style, then transitions, then animations in the order of `animation-name`; a later animation of the same property wins.
@@ -29,7 +29,7 @@ The controller keeps every animation as the timing state of Web Animations 1 §4
 
 ## Known deviations
 
-- Colors in `oklab()`/`oklch()`/`color-mix()` do not interpolate in their own space.
+- Colors never interpolate in their own space other than Oklab (no `in <space>` for transitions and animations); polar hue methods apply to gradients only.
 - `font-size` animation does not recompute `em` lengths of element descendants (text follows).
 - Animated colors, shadows and filters repaint and are not patched in place; only transform and opacity are.
 - `::marker`, `::first-line` and `::first-letter` do not animate; `::before` and `::after` do.
