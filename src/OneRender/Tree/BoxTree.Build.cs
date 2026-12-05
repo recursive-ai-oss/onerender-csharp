@@ -506,9 +506,9 @@ public sealed partial class BoxTree
     private void MoveMarkerToFirstLine(int item)
     {
         int marker = _first[item];
-        if (marker < 0 || (_flags[marker] & (ushort)BoxTraits.RichMarker) == 0)
+        if (marker < 0 || (_flags[marker] & (ushort)BoxTraits.OutsideRichMarker) == 0)
         {
-            return;
+            return; // an inside marker is an inline box of the item itself: blocks after it get their own lines (CSS2 section 12.5.1)
         }
 
         Span<int> stack = stackalloc int[MaxMarkerDepth];

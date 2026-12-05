@@ -189,6 +189,12 @@ public sealed partial class BlockLayoutEngine
         else if (!double.IsNaN(t.SpecH))
         {
             contentH = t.SpecH;
+            if (t.Box >= 0 && _boxes.Make(t.Box).Context == FormattingContext.TableCell)
+            {
+                // CSS2 section 17.5.3: the height of a cell is the least its content needs; a specified height can only make it taller.
+                contentH = Math.Max(contentH, cursor + _pos + _neg);
+            }
+
             // A grid container's content height is its tracks' total, not the height it was given.
             bool gridTracks = !double.IsNaN(t.InflowEnd) && _boxes.Make(t.Box).Context == FormattingContext.Grid;
             ContentKeywordClamp(in t, ref contentH, gridTracks ? t.InflowEnd - t.ContentTop : cursor + _pos + _neg);
