@@ -54,7 +54,17 @@ public sealed class HtmlPageOptions
     /// </summary>
     public ScrollbarMode Scrollbars { get; init; } = ScrollbarMode.Classic;
 
+    // How deep inside other documents this page is shown (0 for a top-level page); bounds nesting.
+    internal int FrameDepth { get; init; }
+
     internal ScrollbarMode EffectiveScrollbars => PrintMedia ? ScrollbarMode.Hidden : Scrollbars;
+
+    /// <summary>
+    /// Whether the document is rendered as if scripting were enabled. Default true: a <c>canvas</c> is a replaced element sized by its <c>width</c> and
+    /// <c>height</c> attributes (the engine draws no canvas content). False renders it as with scripting disabled (HTML §15.4.2): a <c>canvas</c> is an
+    /// unknown inline element and its fallback content is shown.
+    /// </summary>
+    public bool ScriptingEnabled { get; init; } = true;
 
     /// <summary>The layout to run; null uses <see cref="BlockLayoutEngine"/>.</summary>
     public ILayoutEngine? Layout { get; init; }
@@ -103,9 +113,11 @@ public sealed class HtmlPageOptions
         UserAgentStyles = UserAgentStyles,
         PrintMedia = PrintMedia,
         Scrollbars = Scrollbars,
+        ScriptingEnabled = ScriptingEnabled,
         PrefersReducedMotion = PrefersReducedMotion,
         PrefersDarkColorScheme = PrefersDarkColorScheme,
         AnimationTime = AnimationTime,
+        FrameDepth = FrameDepth,
     };
 }
 
@@ -168,6 +180,11 @@ public sealed partial class HtmlPage
 
     /// <summary>The fragment tree produced by layout.</summary>
     public FragmentTree Fragments { get; }
+
+    // The documents shown in this page's iframe, object and embed elements.
+    private NestedFrames? _nested;
+
+    internal NestedFrames NestedFrames => _nested ??= new NestedFrames(this, Options.FrameDepth);
 
     /// <summary>The options the page was created with; for a page owned by an <see cref="Interaction.InteractivePage"/>, the viewport size and device pixel ratio follow its resizes.</summary>
     public HtmlPageOptions Options { get; internal set; }
@@ -337,7 +354,7 @@ public sealed partial class HtmlPage
         table.DevicePixelRatio = options.DevicePixelRatio;
         table.Fonts = options.Fonts;
         var styled = new StyledTree(table) { Resolver = options.Replaced };
-        var front = new HtmlFrontEnd(styled) { Images = options.Images, References = references, Form = form ??= new Forms.FormState(), TextOverrides = textOverrides, ContentOverrides = contentOverrides };
+        var front = new HtmlFrontEnd(styled) { ScriptingEnabled = options.ScriptingEnabled, Images = options.Images, References = references, Form = form ??= new Forms.FormState(), TextOverrides = textOverrides, ContentOverrides = contentOverrides };
         front.BuildFor(styles, document, cancellationToken);
 
         // Transitions and animations are applied to the styled tree before boxes are made from it, so the box tree, layout and paint all see
@@ -447,7 +464,7 @@ public sealed partial class HtmlPage
     public void Paint(DisplayList list, Painter? painter = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(list);
-        (painter ?? new Painter()).Paint(Fragments, list, new PaintOptions(Options.ViewportWidth, Options.ViewportHeight) { Scroll = Scroll, Images = Options.Images, Fonts = Options.Fonts, DevicePixelRatio = Options.DevicePixelRatio, Editing = Form.ActiveView }, cancellationToken);
+        (painter ?? new Painter()).Paint(Fragments, list, new PaintOptions(Options.ViewportWidth, Options.ViewportHeight) { Scroll = Scroll, Images = Options.Images, Fonts = Options.Fonts, DevicePixelRatio = Options.DevicePixelRatio, Editing = Form.ActiveView, Frames = NestedFrames }, cancellationToken);
     }
 
     /// <summary>

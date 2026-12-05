@@ -52,6 +52,7 @@ public partial struct ComputedValues
         t.HostScope = b.HostScope;
         t.HasHostScope = b.HasHostScope;
         t.ControlState = b.ControlState;
+        t.NativeFrame = b.NativeFrame;
         t.ControlFraction = b.ControlFraction;
         return ValueEquals(in t, in b);
     }

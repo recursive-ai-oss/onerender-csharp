@@ -185,6 +185,19 @@ public sealed partial class Painter
             }
         }
 
+        // CSS UI 4 §6.1: an author's border and background replace the frame of a drop-down or textarea, not its arrow or resize handle.
+        if (look == NativeLook.None && v.Appearance == AppearanceKind.Auto && !sliceStart && !sliceEnd && !g.Border.IsEmpty)
+        {
+            if (v.Control == ControlKind.SelectMenu)
+            {
+                PaintSelectArrow(f, in v, g.Border, cur);
+            }
+            else if (v.Control == ControlKind.TextArea && !v.ResizeNone && v.OverflowX is OverflowKind.Visible or OverflowKind.Auto or OverflowKind.Scroll or OverflowKind.Clip)
+            {
+                PaintResizer(f, g.Border, FormPalette.For(v.DarkScheme));
+            }
+        }
+
         // A box that opens a scope (clip, scroll, effects) draws its gap decorations from Enter, inside them; others draw them here.
         if (_tree.HasGapRules && (_flags[f] & FlagAtomic) == 0)
         {
@@ -259,7 +272,7 @@ public sealed partial class Painter
         uint owner = 0x80000000u | (uint)((ordinal >> 10) & 0x3FF) << 21 | ((uint)(_tree.BoxOf(fragment) + 1) & 0x1FFFFF);
         var id = ItemId.Of(owner, (ushort)((kind << 10) | (ordinal & 0x3FF)), (ushort)index);
         // Hostile trees (more than 2M boxes) could alias two ids; the list rejects duplicates, so find a free one.
-        while (_list.TryFind(id, out _))
+        while (_list.IsTaken(id))
         {
             id = new ItemId(id.Value + (1UL << 32));
         }
@@ -271,6 +284,11 @@ public sealed partial class Painter
 
     private void PaintOuterShadows(int f, in ComputedValues v, in BoxGeometry g, PaintColor cur)
     {
+        if (IsColumnBox(f))
+        {
+            return; // CSS2 §17.3
+        }
+
         ShadowList shadows = v.BoxShadow;
         if (shadows.Count == 0)
         {
@@ -317,6 +335,11 @@ public sealed partial class Painter
 
     private void PaintInsetShadows(int f, in ComputedValues v, in BoxGeometry g, PaintColor cur)
     {
+        if (IsColumnBox(f))
+        {
+            return; // CSS2 §17.3
+        }
+
         ShadowList shadows = v.BoxShadow;
         for (int i = shadows.Count - 1; i >= 0; i--)
         {
@@ -1225,10 +1248,17 @@ public sealed partial class Painter
         }
     }
 
+    private bool IsColumnBox(int f) => _boxes.Make(_tree.BoxOf(f)).Context is FormattingContext.TableColumn or FormattingContext.TableColumnGroup;
+
     private void PaintOutline(int f)
     {
         Box box = _boxes.Make(_tree.BoxOf(f));
         ref readonly ComputedValues v = ref box.Values;
+        if (box.Context is FormattingContext.TableColumn or FormattingContext.TableColumnGroup)
+        {
+            return; // CSS2 §17.3: columns take only border, background, width and visibility
+        }
+
         if (v.Visibility != VisibilityKind.Visible || !(v.OutlineWidth > 0) || (v.OutlineStyle == BorderStyleKind.None && !v.OutlineAuto))
         {
             return;

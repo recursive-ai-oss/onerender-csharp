@@ -796,6 +796,8 @@ public sealed partial class BlockLayoutEngine
         }
 
         _out.SetBorderBox(frag, new Rect(x, y, bb.Width, bb.Height));
+        // CSSOM §9 needs the containing block (grid area, transformed ancestor) the insets were measured from.
+        _out.SetContainingRect(frag, new Rect(cbx - px, cby - py, cbw, cbh));
         EnsureOrigins(_out.Count);
         _ox[a.Frag] = ox + x;
         _oy[a.Frag] = oy + y;

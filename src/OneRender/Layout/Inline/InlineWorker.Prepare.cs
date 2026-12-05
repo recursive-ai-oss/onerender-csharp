@@ -730,6 +730,11 @@ internal sealed partial class InlineWorker
             {
                 e.Base = m.Top + last;
             }
+            else if (bv.Control == OneRender.Forms.ControlKind.Button)
+            {
+                // Probe: a button whose content has no line (a block child) sits on the bottom edge of its content box, not of its margin box.
+                e.Base = m.Top + bb.Height - f.Border.Bottom - f.Padding.Bottom;
+            }
             else if (!double.IsNaN(bv.InnerBaseline))
             {
                 // A text field with no text has no line, but sits on the baseline its text would have.
