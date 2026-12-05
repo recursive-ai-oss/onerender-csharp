@@ -110,14 +110,17 @@ internal static class OffsetMotion
 
             case OffsetPathKind.Url:
                 // §2.1: a url() that does not name a shape behaves as path("m 0 0"). Referenced shapes are resolved by the painter into Clip data.
+                // A shape that resolves is placed in the coord-box like the basic shapes; one that does not keeps the element's own origin.
                 originX = ex;
                 originY = ey;
-                if (spec.Clip?.PathData is { } data)
+                if (spec.UrlId is { } uid && ctx.Shapes is { } shapes && shapes.TryGetValue(uid, out string? data) && PathDataParser.Parse(data, buf, 0, 0, out _))
                 {
-                    PathDataParser.Parse(data, buf, 0, 0, out _);
+                    originX = box.X;
+                    originY = box.Y;
                 }
                 else
                 {
+                    buf.Clear();
                     buf.MoveTo(0, 0);
                 }
 

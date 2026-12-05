@@ -9,6 +9,9 @@ public sealed partial class Painter
 {
     private readonly MotionScratch _motionScratch = new();
 
+    private Dictionary<string, string>? ShapesOf(int f) =>
+        _boxes.Make(_tree.BoxOf(f)).Node.Tree is { OffsetShapes.Count: > 0 } t ? t.OffsetShapes : null;
+
     // The element that establishes the containing block of f, skipping anonymous boxes (they only wrap content of the real block).
     // The initial containing block is the viewport: its box is the same for every coord-box.
     private MotionContext MotionContextOf(int f, in ComputedValues v)
@@ -24,7 +27,7 @@ public sealed partial class Painter
         if (icb)
         {
             var vp = new RectF(0, 0, C(_vw), C(_vh));
-            return new MotionContext(in vp, in vp, in vp, default);
+            return new MotionContext(in vp, in vp, in vp, default) { Shapes = ShapesOf(f) };
         }
 
         ref readonly ComputedValues cv = ref _boxes.Make(_tree.BoxOf(cb)).Values;
@@ -39,7 +42,7 @@ public sealed partial class Painter
             C(ay + bd.Top + pd.Top),
             C(Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal)),
             C(Math.Max(0, bb.Height - bd.Vertical - pd.Vertical)));
-        return new MotionContext(in border, in padding, in content, ResolveRadii(in cv, bb.Width, bb.Height, 0));
+        return new MotionContext(in border, in padding, in content, ResolveRadii(in cv, bb.Width, bb.Height, 0)) { Shapes = ShapesOf(f) };
     }
 
     // The border radii of a box with percentages resolved against its border box, for the default path inset(0 round X).

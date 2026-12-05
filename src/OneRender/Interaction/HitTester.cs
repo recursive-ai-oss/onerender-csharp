@@ -768,6 +768,9 @@ public sealed class HitTester
     // The boxes of the element that establishes a's containing block for its offset path (the same choice the painter makes): the nearest
     // non-anonymous ancestor box, or for an absolute box the nearest positioned or transformed one; the viewport for the initial
     // containing block and for a fixed box outside any transformed ancestor.
+    private Dictionary<string, string>? ShapesOf(int a) =>
+        _boxes.Make(_tree.BoxOf(a)).Node.Tree is { OffsetShapes.Count: > 0 } t ? t.OffsetShapes : null;
+
     private MotionContext MotionContextOf(int a, in ComputedValues v)
     {
         int cb = -1;
@@ -809,7 +812,7 @@ public sealed class HitTester
         if (icb || cb < 0)
         {
             var vp = new RectF(0, 0, (float)_vw, (float)_vh);
-            return new MotionContext(in vp, in vp, in vp, default);
+            return new MotionContext(in vp, in vp, in vp, default) { Shapes = ShapesOf(a) };
         }
 
         ref readonly ComputedValues cv = ref _boxes.Make(_tree.BoxOf(cb)).Values;
@@ -821,7 +824,7 @@ public sealed class HitTester
         var padding = new RectF((float)(ax + bd.Left), (float)(ay + bd.Top), (float)Math.Max(0, bb.Width - bd.Horizontal), (float)Math.Max(0, bb.Height - bd.Vertical));
         var content = new RectF((float)(ax + bd.Left + pd.Left), (float)(ay + bd.Top + pd.Top),
             (float)Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal), (float)Math.Max(0, bb.Height - bd.Vertical - pd.Vertical));
-        return new MotionContext(in border, in padding, in content, Painter.ResolveBorderRadii(in cv, bb.Width, bb.Height));
+        return new MotionContext(in border, in padding, in content, Painter.ResolveBorderRadii(in cv, bb.Width, bb.Height)) { Shapes = ShapesOf(a) };
     }
 
     private bool InverseTransform(int a, ref double qx, ref double qy)

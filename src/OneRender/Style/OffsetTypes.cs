@@ -235,7 +235,21 @@ internal sealed class OffsetPathSpec : IEquatable<OffsetPathSpec>
     public bool EvenOdd { get; init; }
 
     /// <summary>The target of a <c>url()</c>.</summary>
-    public string? Url { get; init; }
+    public string? Url
+    {
+        get => _url;
+        init
+        {
+            _url = value;
+            int hash = value is null ? -1 : value.LastIndexOf('#');
+            UrlId = hash >= 0 && hash + 1 < value!.Length ? value.Substring(hash + 1) : null;
+        }
+    }
+
+    /// <summary>The fragment of the <c>url()</c> (the id of the SVG shape it names), or null when it has none.</summary>
+    public string? UrlId { get; private set; }
+
+    private readonly string? _url;
 
     /// <summary>True for the shapes whose coordinates are in the reference box (every basic shape except <c>path()</c>).</summary>
     public bool UsesReferenceBox => Kind is OffsetPathKind.Inset or OffsetPathKind.Circle or OffsetPathKind.Ellipse or OffsetPathKind.Polygon

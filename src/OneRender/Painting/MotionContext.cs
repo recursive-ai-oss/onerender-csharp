@@ -24,6 +24,9 @@ internal readonly struct MotionContext
         IsValid = true;
     }
 
+    /// <summary>The inline svg shapes by id, as path data, for <c>offset-path: url(#id)</c>; null when the document has none.</summary>
+    public Dictionary<string, string>? Shapes { get; init; }
+
     /// <summary>False for a default value: an element with no known containing block gets no offset transform.</summary>
     public bool IsValid { get; }
 
