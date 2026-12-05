@@ -160,9 +160,9 @@ public sealed class ResolvedFace
     /// <summary>True when the request asked for bold and the face is lighter: the painter should embolden the outlines.</summary>
     /// <remarks>
     /// Not when the file is bold itself (a bold web font declared without a weight is not emboldened twice, CSS Fonts 4 §5.2.1) or has a
-    /// weight axis (an out-of-range weight is clamped to the axis, CSS Fonts 4 §5.2 and the resolution of csswg-drafts issue 7999).
+    /// weight axis that the rule leaves to the font (an out-of-range weight is clamped to the axis, CSS Fonts 4 §5.2 and the resolution of csswg-drafts issue 7999).
     /// </remarks>
-    public bool SyntheticBold => _syntheticBold && !(Entry.Face is { } f && (f.IsBold || f.Weight >= 600 || HasWeightAxis(f)));
+    public bool SyntheticBold => _syntheticBold && !(Entry.Face is { } f && (f.IsBold || f.Weight >= 600 || (Entry.WeightAuto && HasWeightAxis(f))));
 
     private readonly bool _syntheticBold;
 
