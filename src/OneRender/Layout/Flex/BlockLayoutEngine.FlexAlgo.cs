@@ -85,6 +85,11 @@ public sealed partial class BlockLayoutEngine
             fx.MinCross = cw;
             fx.MaxCross = cw;
             fx.AvailMain = double.IsNaN(fx.SpecH) ? fx.MaxH : fx.SpecH;
+            if (double.IsNaN(fx.SpecH) && fx.Wrap && !double.IsNaN(fr.RatioH))
+            {
+                // CSS Sizing 4 §5.1: a block size that comes from the preferred aspect ratio is the room a wrapping column breaks its lines at.
+                fx.AvailMain = Math.Min(fx.AvailMain, fr.RatioH);
+            }
         }
 
         int start = _itemTop;

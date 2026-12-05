@@ -334,6 +334,9 @@ public sealed partial class FragmentTree
         return new FragmentMark(_count, _runCount, _glyphCount, parent.Index, _last[parent.Index], _copyShifted);
     }
 
+    /// <summary>Like <see cref="Mark"/> for a trial that adds the root fragment (nothing is its parent yet).</summary>
+    internal FragmentMark MarkRoot() => new(_count, _runCount, _glyphCount, -1, -1, _copyShifted);
+
     /// <summary>Removes every fragment, glyph run and glyph added since <paramref name="mark"/> was taken, keeping the storage.</summary>
     /// <param name="mark">A mark of this tree.</param>
     public void Truncate(FragmentMark mark)
@@ -369,6 +372,11 @@ public sealed partial class FragmentTree
         _runCount = mark.Runs;
         _glyphCount = mark.Glyphs;
         int p = mark.Parent;
+        if (p < 0)
+        {
+            return;
+        }
+
         _last[p] = mark.ParentLast;
         if (mark.ParentLast >= 0)
         {

@@ -16,6 +16,7 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private void LayoutGridItems(GridLevel L, int ni)
     {
+        int absLo = _absCount;
         for (int k = 0; k < L.CtxCount; k++)
         {
             ref GCtx cx = ref L.Ctx[k];
@@ -49,6 +50,8 @@ public sealed partial class BlockLayoutEngine
             QueueGridAbsolutes(L, k, ni);
         }
 
+        PlaceGridAbsoluteDescendants(L, absLo);
+
         // Scrollable overflow flows from the deepest subgrid up to the container's frame.
         for (int k = L.CtxCount - 1; k >= 1; k--)
         {
@@ -69,6 +72,30 @@ public sealed partial class BlockLayoutEngine
 
         ref GCtx root = ref L.Ctx[0];
         ref Frame f = ref _frames[ni];
+        {
+            // CSS Overflow 3 §2.2 (scrollable overflow of a grid container): the tracks themselves are scrollable overflow, items or not.
+            GridAxis tcols = L.AxisOf(0, 0), trows = L.AxisOf(0, 1);
+            double tw = tcols.Count == 0 ? 0 : tcols.End[tcols.Count - 1], th = trows.Count == 0 ? 0 : trows.End[trows.Count - 1];
+            if (tw > 0 || th > 0)
+            {
+                double cwid = double.IsNaN(root.CW) ? 0 : root.CW;
+                double x0 = root.Rtl ? root.PadL + cwid - tw : root.PadL;
+                // The padding at the end of the tracks joins them when they, not an item, reach furthest (Overflow 3 §2.2); layout then
+                // does not add it a second time.
+                Insets rp = _out.PaddingOf(root.Frag);
+                bool tracksEndX = !(root.OvR > x0 + tw + 0.001) || root.OvR < root.OvL;
+                root.OvL = Math.Min(root.OvL, x0);
+                root.OvT = Math.Min(root.OvT, root.PadT);
+                root.OvR = Math.Max(root.OvR, x0 + tw);
+                root.OvB = Math.Max(root.OvB, root.PadT + th);
+                if (tracksEndX && !root.Rtl)
+                {
+                    root.OvR += rp.Right;
+                    f.Flags |= FrameFlags.EndPaddingInOverflow;
+                }
+            }
+        }
+
         if (root.OvR >= root.OvL)
         {
             f.OvL = Math.Min(f.OvL, root.OvL);
@@ -332,6 +359,63 @@ public sealed partial class BlockLayoutEngine
 
     // ---- absolutely positioned children (Grid 2 §10) ----
 
+    /// <summary>
+    /// Grid 2 §10.1: a positioned box whose containing block is a grid container, even through other boxes, takes the grid area its
+    /// placement names as the containing block. Boxes that are children of the container are handled by <see cref="QueueGridAbsolutes"/>.
+    /// </summary>
+    private void PlaceGridAbsoluteDescendants(GridLevel L, int absLo)
+    {
+        Dictionary<int, int>? byFrag = null;
+        for (int i = absLo; i < _absCount; i++)
+        {
+            ref AbsEntry e = ref _abs[i];
+            if (e.Cb < 0 || e.Fixed || e.HasGridArea || e.HasArea)
+            {
+                continue;
+            }
+
+            Box c = _boxes.Make(e.Box);
+            ref readonly ComputedValues av = ref c.Values;
+            if (av.GridColumnStart.Kind == GridLineKind.Auto && av.GridColumnEnd.Kind == GridLineKind.Auto
+                && av.GridRowStart.Kind == GridLineKind.Auto && av.GridRowEnd.Kind == GridLineKind.Auto)
+            {
+                continue;
+            }
+
+            if (byFrag is null)
+            {
+                byFrag = new Dictionary<int, int>();
+                for (int k = 0; k < L.CtxCount; k++)
+                {
+                    byFrag.TryAdd(L.Ctx[k].Frag, k);
+                }
+            }
+
+            if (!byFrag.TryGetValue(e.Cb, out int ck))
+            {
+                continue;
+            }
+
+            ref GCtx cx = ref L.Ctx[ck];
+            if (e.Parent == cx.Frag || cx.CbFrag != cx.Frag)
+            {
+                continue;
+            }
+
+            GridAreaLines(L, ck, ref cx, c, out _, out _, out double t0, out double t1, out double a, out double z, out double ta, out double tz, out _);
+            _ = t0;
+            _ = t1;
+            Insets border = _out.BorderOf(cx.Frag);
+            double padL = cx.PadL - border.Left, padT = cx.PadT - border.Top;
+            e.HasGridArea = true;
+            e.GridAreaL = double.IsNaN(a) ? double.NaN : padL + a;
+            e.GridAreaR = double.IsNaN(z) ? double.NaN : padL + z;
+            e.GridAreaT = double.IsNaN(ta) ? double.NaN : padT + ta;
+            e.GridAreaB = double.IsNaN(tz) ? double.NaN : padT + tz;
+        }
+    }
+
+
     private void QueueGridAbsolutes(GridLevel L, int k, int ni)
     {
         ref GCtx cx = ref L.Ctx[k];
@@ -378,26 +462,15 @@ public sealed partial class BlockLayoutEngine
                 s.AreaY = cx.PadT;
                 s.AreaW = double.IsNaN(cx.CW) ? 0 : cx.CW;
                 s.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
-                s.FracX = StaticFraction(SelfAlign(in av, in cv, true, out _), cx.Rtl);
-                s.FracY = StaticFraction(SelfAlign(in av, in cv, false, out _), false);
+                s.FracX = StaticFraction(SelfAlign(in av, in cv, true, out _), cx.Rtl, av.Direction == DirectionKind.Rtl);
+                s.FracY = StaticFraction(SelfAlign(in av, in cv, false, out _), false, false, false);
                 continue;
             }
 
             ref AbsEntry e = ref _abs[_absCount - 1];
             ref readonly ComputedValues gcv = ref _boxes.Make(cx.Box).Values;
-            GridAxis ax0 = L.AxisOf(cx.Owner0, 0), ax1 = L.AxisOf(cx.Owner1, 1);
-            AbsLines(c.Values.GridColumnStart, c.Values.GridColumnEnd, ax0, cx.Owner0 == k ? cx : L.Ctx[cx.Owner0], 0, out double l0, out double l1);
-            AbsLines(c.Values.GridRowStart, c.Values.GridRowEnd, ax1, cx.Owner1 == k ? cx : L.Ctx[cx.Owner1], 1, out double t0, out double t1);
-            double w = double.IsNaN(cx.CW) ? 0 : cx.CW;
-            double a = double.IsNaN(l0) ? double.NaN : l0 - (cx.Sub0 ? cx.Org0 : 0);
-            double z = double.IsNaN(l1) ? double.NaN : l1 - (cx.Sub0 ? cx.Org0 : 0);
-            if (cx.Rtl)
-            {
-                (a, z) = (double.IsNaN(z) ? double.NaN : w - z, double.IsNaN(a) ? double.NaN : w - a);
-            }
-
-            double ta = double.IsNaN(t0) ? double.NaN : t0 - (cx.Sub1 ? cx.Org1 : 0);
-            double tz = double.IsNaN(t1) ? double.NaN : t1 - (cx.Sub1 ? cx.Org1 : 0);
+            double l0, l1, t0, t1, a, z, ta, tz, w;
+            GridAreaLines(L, k, ref cx, c, out l0, out l1, out t0, out t1, out a, out z, out ta, out tz, out w);
             if (!areaCb)
             {
                 // Grid 2 §10.2: a box whose containing block is elsewhere has the static position of a sole grid item in an area that
@@ -413,16 +486,15 @@ public sealed partial class BlockLayoutEngine
                 e.AreaY = cx.PadT;
                 e.AreaW = w;
                 e.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
-                e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl);
-                e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false);
+                e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl, av.Direction == DirectionKind.Rtl);
+                e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false, false, false);
                 continue;
             }
 
             e.HasGridArea = true;
-            e.StaticInArea = av.Position != PositionKind.Fixed && (av.GridColumnStart.Kind != GridLineKind.Auto || av.GridColumnEnd.Kind != GridLineKind.Auto)
-                && (av.GridRowStart.Kind != GridLineKind.Auto || av.GridRowEnd.Kind != GridLineKind.Auto);
-            e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl);
-            e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false);
+            e.StaticInArea = av.Position != PositionKind.Fixed && true;
+            e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl, av.Direction == DirectionKind.Rtl);
+            e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false, false, false);
             double padL = cx.PadL - border.Left, padT = cx.PadT - border.Top;
             _ = padding;
             if (!double.IsNaN(l0) || !double.IsNaN(l1))
@@ -440,13 +512,37 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
-    private static double StaticFraction(AlignKind k, bool rtl) => k switch
+    /// <summary>Track-space lines of a positioned box's grid placement in a grid context, flipped for rtl, relative to the context's content box.</summary>
+    private static void GridAreaLines(GridLevel L, int k, ref GCtx cx, Box c, out double l0, out double l1, out double t0, out double t1, out double a, out double z, out double ta, out double tz, out double w)
     {
-        AlignKind.End or AlignKind.FlexEnd or AlignKind.SelfEnd or AlignKind.LastBaseline => rtl ? 0 : 1,
-        AlignKind.Right => 1,
+        GridAxis ax0 = L.AxisOf(cx.Owner0, 0), ax1 = L.AxisOf(cx.Owner1, 1);
+        AbsLines(c.Values.GridColumnStart, c.Values.GridColumnEnd, ax0, cx.Owner0 == k ? cx : L.Ctx[cx.Owner0], 0, out l0, out l1);
+        AbsLines(c.Values.GridRowStart, c.Values.GridRowEnd, ax1, cx.Owner1 == k ? cx : L.Ctx[cx.Owner1], 1, out t0, out t1);
+        w = double.IsNaN(cx.CW) ? 0 : cx.CW;
+        a = double.IsNaN(l0) ? double.NaN : l0 - (cx.Sub0 ? cx.Org0 : 0);
+        z = double.IsNaN(l1) ? double.NaN : l1 - (cx.Sub0 ? cx.Org0 : 0);
+        if (cx.Rtl)
+        {
+            (a, z) = (double.IsNaN(z) ? double.NaN : w - z, double.IsNaN(a) ? double.NaN : w - a);
+        }
+
+        ta = double.IsNaN(t0) ? double.NaN : t0 - (cx.Sub1 ? cx.Org1 : 0);
+            tz = double.IsNaN(t1) ? double.NaN : t1 - (cx.Sub1 ? cx.Org1 : 0);
+    }
+
+    /// <summary>
+    /// Where along the free space of the alignment container a box lands (0 start, 1 end) for a self-alignment value. <c>self-start</c> and
+    /// <c>self-end</c> follow the box's own direction, <c>right</c> and <c>left</c> are physical in the inline axis and act as <c>start</c> in the block axis.
+    /// </summary>
+    internal static double StaticFraction(AlignKind k, bool containerRtl, bool childRtl, bool inlineAxis = true) => k switch
+    {
+        AlignKind.End or AlignKind.FlexEnd or AlignKind.LastBaseline => containerRtl ? 0 : 1,
+        AlignKind.SelfEnd => childRtl ? 0 : 1,
+        AlignKind.SelfStart => childRtl ? 1 : 0,
+        AlignKind.Right => inlineAxis ? 1 : 0,
         AlignKind.Center => 0.5,
         AlignKind.Left => 0,
-        _ => rtl ? 1 : 0,
+        _ => containerRtl ? 1 : 0,
     };
 
     /// <summary>Track-space positions of an absolutely positioned child's start and end lines; NaN for <c>auto</c> or a line outside the grid (the padding edge).</summary>
@@ -477,6 +573,29 @@ public sealed partial class BlockLayoutEngine
 
     // ---- intrinsic sizes ----
 
+    /// <summary>The number of tracks a subgrid's own placement spans: an explicit span, the distance between two numbered lines, or the line-name list's count.</summary>
+    private static int SubgridSpanOf(GridLine start, GridLine end, GridTrackList list)
+    {
+        if (start.Kind == GridLineKind.Span && end.Kind != GridLineKind.Span)
+        {
+            return Math.Clamp(start.Number, 1, GridTrackList.MaxTracks);
+        }
+
+        if (end.Kind == GridLineKind.Span && start.Kind != GridLineKind.Span)
+        {
+            return Math.Clamp(end.Number, 1, GridTrackList.MaxTracks);
+        }
+
+        if (start.Kind == GridLineKind.Line && end.Kind == GridLineKind.Line && start.Name is null && end.Name is null && start.Number > 0 && end.Number > start.Number)
+        {
+            return Math.Min(end.Number - start.Number, GridTrackList.MaxTracks);
+        }
+
+        GridLine s = start, e = end;
+        AutoSubgridSpan(ref s, ref e, list);
+        return Math.Clamp(s.Kind == GridLineKind.Span ? s.Number : e.Kind == GridLineKind.Span ? e.Number : 1, 1, GridTrackList.MaxTracks);
+    }
+
     /// <summary>The min-content and max-content widths of a grid container's content (Grid 2 §11.1); false when grids nest too deeply.</summary>
     private bool GridIntrinsicSizes(Box b, out double min, out double max)
     {
@@ -506,6 +625,14 @@ public sealed partial class BlockLayoutEngine
             rc.MinCH = 0;
             rc.MaxCH = double.PositiveInfinity;
             rc.Rtl = b.Values.Direction == DirectionKind.Rtl;
+            if (b.Values.GridTemplateRows.IsSubgrid)
+            {
+                // Grid 2 §9: measured on its own (as a contribution in the other axis), a subgrid still spans the rows its placement
+                // names, so auto-placement fills that many rows instead of one.
+                rc.Sub1 = true;
+                rc.Span1 = SubgridSpanOf(b.Values.GridRowStart, b.Values.GridRowEnd, b.Values.GridTemplateRows);
+            }
+
             rc.Gap0 = rc.Gap1 = double.NaN;
             rc.Eff0 = ResolveGap(b.Values.ColumnGap, double.NaN);
             rc.Eff1 = ResolveGap(b.Values.RowGap, double.NaN);

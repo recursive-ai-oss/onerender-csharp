@@ -22,6 +22,28 @@ OneHtml owns what only changes DOM state: checkbox and radio toggling with its r
 - Reset clears the controls to their attributes; a submit request does nothing outside the page.
 - The select popup, caret placement and `click` default actions of text controls run after a click that was not canceled.
 
+## Input events
+
+Order, presence and trust follow UI Events and Pointer Events and were compared with a Chrome 156 trace (`ChromeInputTraceTests` replays it: 93 events, line for line).
+
+- **Click count.** `PointerInput.ClickCount` is the count an operating system reports for a press. It becomes `detail` of `mousedown`, `mouseup` and `click`; a count of 2 fires `dblclick`. With 0 the page counts presses of one button within `DoubleClickInterval` and `DoubleClickDistance` of the host clock.
+- **Keys.** `keydown` and `keyup` carry the legacy `KeyboardEvent.KeyCode` (letters 65 to 90 whatever the case; `Code` decides when given). A key that produces a character, and Enter, fires `keypress` after `keydown` and before `beforeinput`, with `KeyCode` and `CharCode` both the character code; Control, Alt and Meta chords and non-character keys fire none. Canceling `keypress` cancels the typing, activation or submit it would lead to.
+- **Secondary button.** `contextmenu` fires right after the secondary press's `mousedown`, with `buttons` 2; `auxclick` fires at the release for every button but the primary.
+- **Trust.** Events the page fires for the user's action are trusted, including `change` after a text control commits on blur and the `change` of a select pick. The `input`/`change` pair of a checkbox or radio toggle is OneHtml's, and it marks them untrusted.
+- **Boundary events** run grouped by device: `pointerout`, `pointerleave` (innermost first), `pointerover`, `pointerenter` (outermost first), then the same four mouse events. Enter and leave events include the document, so the first move into the page enters `#document`, `html`, `body` and so on down, and leaving the viewport leaves up to `#document`.
+- **Screen position.** `InteractivePage.ScreenOffsetX/Y` is the window's place on the screen; `screenX/Y` are client plus offset (default 0).
+- **Pen and touch.** `PointerInput.PointerType` `pen` or `touch` with `Width`, `Height`, `TiltX`, `TiltY`, `Twist`, `TangentialPressure`, `NotPrimary`. A pen hovers like a mouse. A touch cannot hover (Pointer Events §11.3): the press fires `mousemove`, then over and enter events, `pointerdown`, `mousedown`; the release fires `pointerup`, `mouseup`, then out and leave events, then `click`. A pointer that is not primary fires pointer events only.
+
+### Pointer capture
+
+`SetPointerCapture(pointerId, node)`, `ReleasePointerCapture` and `HasPointerCapture` return a `PointerCaptureResult` where script throws (`InvalidPointerId` is `NotFoundError`, `NotConnected` is `InvalidStateError`); capture on a pointer with no button down has no effect. The mouse is pointer 1; other ids come from the host's inputs.
+
+- Capture is pending until the pointer's next event: `lostpointercapture` at the old target, then `gotpointercapture` at the new, before that event (§4.1.3.2). `HasPointerCapture` is true from the call.
+- While captured, the pointer's events and its compatibility mouse events go to the capturing element, and the boundary events treat the pointer as having moved onto it, so nothing fires at what is really under the pointer. The move onto the capture target fires over and enter once; no boundary events are held back beyond that.
+- Release is implicit after `pointerup` and `pointercancel` (§9.5): `lostpointercapture` follows `pointerup` and `mouseup`, then the boundary events to the element really under the pointer, then `click`. A click goes to the common ancestor of the press target and the capture target.
+- A touch press is captured by the element it lands on, as if `SetPointerCapture` ran before the `pointerdown` listeners (§9.4); a listener can release it.
+- A captured element that left the document loses the capture at the document at the next event.
+
 ## Focus
 
 Focus moves through OneHtml's focus update steps (`blur`, `focusout`, `focus`, `focusin`, related targets retargeted per listener). The page decides when: pointer press, Tab, `Focus`. It sets its own state before the events run, so a `blur` listener already sees the new `FocusedElement`.

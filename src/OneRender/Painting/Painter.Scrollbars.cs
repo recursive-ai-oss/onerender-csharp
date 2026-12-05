@@ -46,7 +46,7 @@ public sealed partial class Painter
     private void PaintBoxScrollbars(int f, in ComputedValues v)
     {
         int box = _tree.BoxOf(f);
-        byte bars = _boxes.BarsOf(box);
+        byte bars = ScrollbarBits.Physical(_boxes.BarsOf(box), in v);
         // CSS2 §11.2: a box that is not visible draws none of its own parts, its scrollbars included.
         if (bars == 0 || v.Visibility != VisibilityKind.Visible)
         {

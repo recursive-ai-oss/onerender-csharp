@@ -1,0 +1,160 @@
+using OneRender.Style;
+
+namespace OneRender.Layout;
+
+// A box in a vertical writing mode is laid out in a frame where lines run left to right and blocks stack top to bottom, then turned
+// into the page's own axes (CSS Writing Modes 4 §7.1). The turn is a reflection or rotation of each rectangle inside its parent.
+public sealed partial class FragmentTree
+{
+    private int[] _mapStack = new int[64];
+    private double[] _mapW = new double[64];
+    private double[] _mapH = new double[64];
+    private byte[] _mapFrame = new byte[64];
+
+    /// <summary>
+    /// Turns the descendants of a flow root's fragment from its flow frame into physical coordinates, and the root's own edges and
+    /// overflow. The root's own rectangle is left for the caller, which knows where its parent put it. Descendants that are flow roots
+    /// of their own were already turned and keep their contents.
+    /// </summary>
+    internal void MapFlowRoot(Fragment root, FlowFrame frame)
+    {
+        int r = root.Index;
+        double rw = _w[r], rh = _h[r];
+        int sp = 0;
+        PushMap(ref sp, r, rw, rh, frame);
+        while (sp > 0)
+        {
+            sp--;
+            int p = _mapStack[sp];
+            double pw = _mapW[sp], ph = _mapH[sp];
+            FlowFrame pf = (FlowFrame)_mapFrame[sp];
+            // Lines of vertical-lr text run with the over side to the right: what a line holds is turned like vertical-rl.
+            FlowFrame cf = frame == FlowFrame.VerticalLr && (FragmentKind)_kind[p] == FragmentKind.Line ? FlowFrame.VerticalRl : pf;
+            for (int c = _first[p]; c >= 0; c = _next[c])
+            {
+                double cw = _w[c], ch = _h[c];
+                Rect m = MapRect(new Rect(_x[c], _y[c], cw, ch), pw, ph, cf);
+                _x[c] = m.X;
+                _y[c] = m.Y;
+                _w[c] = m.Width;
+                _h[c] = m.Height;
+                _border[c] = MapInsets(_border[c], cf);
+                _padding[c] = MapInsets(_padding[c], cf);
+                _overflow[c] = MapRect(_overflow[c], cw, ch, cf);
+                if (_first[c] < 0 || ((FragmentKind)_kind[c] == FragmentKind.Box && Boxes.IsFlowRootBox(_box[c])))
+                {
+                    continue;
+                }
+
+                PushMap(ref sp, c, cw, ch, cf);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Makes <paramref name="into"/> the fragment of a box whose content was laid out under it as <paramref name="from"/> (the only
+    /// child, last in the box's chain): the content moves up, the edges, overflow and baseline carry over, and <paramref name="from"/> is dropped.
+    /// </summary>
+    internal void MergeInto(Fragment from, Fragment into)
+    {
+        int f = from.Index, t = into.Index;
+        int first = _first[f], last = _last[f];
+        _first[t] = first;
+        _last[t] = last;
+        for (int c = first; c >= 0; c = _next[c])
+        {
+            _parent[c] = t;
+        }
+
+        _border[t] = _border[f];
+        _padding[t] = _padding[f];
+        _overflow[t] = _overflow[f];
+        _baseline[t] = _baseline[f];
+        int b = _box[f];
+        if (b >= 0 && _boxLast[b] == f)
+        {
+            // The box's chain ends with the dropped fragment.
+            int j = _boxFirst[b];
+            while (j >= 0 && _nextOfBox[j] != f)
+            {
+                j = _nextOfBox[j];
+            }
+
+            if (j >= 0)
+            {
+                _nextOfBox[j] = -1;
+            }
+
+            _boxLast[b] = j;
+        }
+
+        _first[f] = -1;
+        _last[f] = -1;
+        _parent[f] = -1;
+        _box[f] = -1;
+        _kind[f] = (byte)FragmentKind.Line;
+        _x[f] = _y[f] = _w[f] = _h[f] = 0;
+    }
+
+    private void PushMap(ref int sp, int fragment, double w, double h, FlowFrame frame)
+    {
+        if (sp == _mapStack.Length)
+        {
+            Array.Resize(ref _mapStack, sp * 2);
+            Array.Resize(ref _mapW, sp * 2);
+            Array.Resize(ref _mapH, sp * 2);
+            Array.Resize(ref _mapFrame, sp * 2);
+        }
+
+        _mapFrame[sp] = (byte)frame;
+
+        _mapStack[sp] = fragment;
+        _mapW[sp] = w;
+        _mapH[sp] = h;
+        sp++;
+    }
+
+    /// <summary>A rectangle of a frame, inside a parent of the given frame size, in physical coordinates.</summary>
+    internal static Rect MapRect(Rect r, double parentW, double parentH, FlowFrame frame) => frame switch
+    {
+        FlowFrame.VerticalRl => new Rect(parentH - r.Y - r.Height, r.X, r.Height, r.Width),
+        FlowFrame.VerticalLr => new Rect(r.Y, r.X, r.Height, r.Width),
+        FlowFrame.SidewaysLr => new Rect(r.Y, parentW - r.X - r.Width, r.Height, r.Width),
+        _ => r,
+    };
+
+    /// <summary>
+    /// A rectangle given inside a box laid out in frame <paramref name="from"/> (the box's frame size is <paramref name="w"/> by
+    /// <paramref name="h"/>), as the same rectangle in the axes of frame <paramref name="to"/>.
+    /// </summary>
+    internal static Rect ConvertRect(Rect r, double w, double h, FlowFrame from, FlowFrame to)
+    {
+        if (from == to)
+        {
+            return r;
+        }
+
+        Rect p = MapRect(r, w, h, from);
+        // The box's physical size.
+        double pw = from == FlowFrame.HorizontalTb ? w : h, ph = from == FlowFrame.HorizontalTb ? h : w;
+        return to switch
+        {
+            FlowFrame.VerticalRl => new Rect(p.Y, pw - p.X - p.Width, p.Height, p.Width),
+            FlowFrame.VerticalLr => new Rect(p.Y, p.X, p.Height, p.Width),
+            FlowFrame.SidewaysLr => new Rect(ph - p.Y - p.Height, p.X, p.Height, p.Width),
+            _ => p,
+        };
+    }
+
+    /// <summary>Edge sizes given for the sides of a frame (top, right, bottom, left), as the sides of the page.</summary>
+    internal static Insets MapInsets(Insets i, FlowFrame frame) => frame switch
+    {
+        // Frame top is the page's right, frame right the page's bottom, frame bottom the page's left, frame left the page's top.
+        FlowFrame.VerticalRl => new Insets(i.Left, i.Top, i.Right, i.Bottom),
+        // Frame top is the page's left, right the bottom, bottom the right, left the top.
+        FlowFrame.VerticalLr => new Insets(i.Left, i.Bottom, i.Right, i.Top),
+        // Frame top is the page's left, right the top, bottom the right, left the bottom.
+        FlowFrame.SidewaysLr => new Insets(i.Right, i.Bottom, i.Left, i.Top),
+        _ => i,
+    };
+}

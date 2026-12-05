@@ -338,6 +338,18 @@ public partial struct ComputedValues
     /// <summary><c>direction</c>.</summary>
     public DirectionKind Direction { get; internal set; }
 
+    /// <summary>The frame the physical properties of this row are expressed in; <see cref="FlowFrame.HorizontalTb"/> for a style straight from the cascade.</summary>
+    internal FlowFrame Frame { get; set; }
+
+    /// <summary><c>writing-mode</c>; inherited.</summary>
+    public WritingModeKind WritingMode { get; internal set; }
+
+    /// <summary><c>text-orientation</c>; inherited.</summary>
+    public TextOrientationKind TextOrientation { get; internal set; }
+
+    /// <summary><c>text-combine-upright</c>; inherited.</summary>
+    public TextCombineKind TextCombineUpright { get; internal set; }
+
     /// <summary><c>unicode-bidi</c>.</summary>
     public UnicodeBidiKind UnicodeBidi { get; internal set; }
 

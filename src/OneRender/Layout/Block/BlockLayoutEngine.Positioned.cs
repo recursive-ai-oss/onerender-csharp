@@ -28,6 +28,11 @@ public sealed partial class BlockLayoutEngine
         public double FracX;
         public double FracY;
 
+        // CSS Align 3 §9.2 (and Position 3 §4): the static-position rectangle of a child of a block container is its content box; set by QueueAbsolute,
+        // the height is read from the finished parent fragment when the box is resolved.
+        public bool BlockAreaX;
+        public bool BlockAreaY;
+
         // Grid 2 §10: the grid area that is the containing block, relative to the padding box (NaN: the padding edge).
         public bool HasGridArea;
         public bool StaticInArea; // grid placement on both axes: the static position is that of a sole item in the grid area
@@ -150,6 +155,24 @@ public sealed partial class BlockLayoutEngine
         bool pending = (f.Flags & FrameFlags.TopPending) != 0;
         double top = f.ContentTop + (pending ? 0 : f.Cursor + _pos + _neg);
         Enqueue(in f, c, f.ContentLeft, f.ContentLeft + f.ContentWidth, top);
+        if (!c.Values.DisplayWasInlineLevel && (f.Flags & FrameFlags.Flex) == 0 && _boxes.Make(f.Box).Context is FormattingContext.Block or FormattingContext.FlowRoot)
+        {
+            ref AbsEntry be = ref _abs[_absCount - 1];
+            ref readonly ComputedValues bv = ref _boxes.Make(f.Box).Values;
+            ref readonly ComputedValues kv = ref c.Values;
+            AlignKind ja = kv.JustifySelf == AlignKind.Auto ? bv.JustifyItems : kv.JustifySelf;
+            AlignKind aa = kv.AlignSelf == AlignKind.Auto ? AlignKind.Normal : kv.AlignSelf; // align-items does not apply to a block container
+            bool brtl = bv.Direction == DirectionKind.Rtl;
+            be.FracX = StaticFraction(ja, brtl, kv.Direction == DirectionKind.Rtl);
+            be.FracY = StaticFraction(aa, false, false, false);
+            // The start edge is where the box sits anyway; only a different alignment needs the content box.
+            be.BlockAreaX = be.FracX != (brtl ? 1 : 0);
+            be.BlockAreaY = be.FracY != 0;
+            be.AreaX = f.ContentLeft;
+            be.AreaY = f.ContentTop;
+            be.AreaW = f.ContentWidth;
+        }
+
         if (c.Values.DisplayWasInlineLevel && (f.Flags & (FrameFlags.Flex)) == 0)
         {
             // CSS Position 3 §4: the static position of a box that was inline-level is where it would sit on a line of this container,
@@ -347,6 +370,49 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>
+    /// Places the absolutely positioned boxes a flow root's content queued whose containing block is inside that content, while the content
+    /// is still in its own frame. The others stay queued for the outer run.
+    /// </summary>
+    private void ResolveAbsolutesFrom(int from, int firstFragment, bool includeIcb)
+    {
+        if (_absCount <= from || _out.Count == 0)
+        {
+            return;
+        }
+
+        int n = _out.Count;
+        EnsureOrigins(n);
+        FillOrigins(0, n);
+        bool any = false;
+        for (int e = from; e < _absCount; e++)
+        {
+            if (_abs[e].Cb >= firstFragment || (includeIcb && _abs[e].Cb == -1))
+            {
+                ResolveOne(e);
+                _abs[e].Cb = int.MinValue;
+                any = true;
+            }
+        }
+
+        if (!any)
+        {
+            return;
+        }
+
+        int keep = from;
+        for (int e = from; e < _absCount; e++)
+        {
+            if (_abs[e].Cb != int.MinValue)
+            {
+                _abs[keep++] = _abs[e];
+            }
+        }
+
+        _absCount = keep;
+        PropagateAbsoluteOverflow();
+    }
+
+    /// <summary>
     /// CSS2 §10.1 item 4: the containing block of a box inside an inline box that was split over lines takes its top and left padding
     /// edges from the first fragment and its bottom and right ones from the last (top and right from the first, bottom and left from the
     /// last when the box's direction is right to left). A last fragment that ends before the first begins gives a block of no width.
@@ -387,6 +453,13 @@ public sealed partial class BlockLayoutEngine
 
         // The containing block is the padding box of the nearest positioned ancestor, or the initial containing block (CSS2 §10.1).
         double cbx = 0, cby = 0, cbw = _icbW, cbh = _icbH;
+        if (v.Frame != FlowFrame.HorizontalTb)
+        {
+            // The initial containing block takes the root's writing mode (CSS Writing Modes 4 §8.1): its inline size is the viewport's height.
+            cbw = _icbH;
+            cbh = _icbW;
+        }
+
         bool cbRtl = _boxes.Root.Values.Direction == DirectionKind.Rtl;
         if (a.Cb >= 0)
         {
@@ -432,14 +505,44 @@ public sealed partial class BlockLayoutEngine
         double mbv = v.MarginBottom.IsAuto ? double.NaN : MarginPx(v.MarginBottom, cbw);
         double left = InsetPx(v.Left, cbw), right = InsetPx(v.Right, cbw);
         double top = InsetPx(v.Top, cbh), bottom = InsetPx(v.Bottom, cbh);
-        bool replaced = c.Kind == BoxKind.Replaced;
+        bool island = c.Kind == BoxKind.Container && v.IsFlowRoot && IsFlowRootContext(c.Context);
+        bool replaced = c.Kind == BoxKind.Replaced || island;
 
         double availContent = Math.Max(0, cbw - ph - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv));
         double sizeW, minW = 0, maxW = double.PositiveInfinity, fitMin = 0, fitMax = 0, replacedH = double.NaN;
         if (replaced)
         {
             // CSS2 §10.3.8 / §10.6.5: a replaced box has its used width and height before the insets are looked at.
-            ReplacedContentSize(c, in v, cbw, cbh, ph, pv, availContent, out sizeW, out replacedH);
+            double availW = availContent, availH = double.NaN;
+            if (v.Width.Kind == LengthKind.Stretch || v.Height.Kind == LengthKind.Stretch)
+            {
+                // The stretch size of a positioned box is the containing block less its insets and margins; a static position is the inset
+                // when both insets are auto.
+                double sl = double.IsNaN(left) && double.IsNaN(right) && !a.StaticInArea && !a.HasArea ? (a.ParentRtl ? Math.Max(0, (cbx + cbw) - (px + a.StaticEnd)) : Math.Max(0, px + a.StaticStart - cbx)) : 0;
+                double st = double.IsNaN(top) && double.IsNaN(bottom) && !a.StaticInArea && !a.HasArea ? Math.Max(0, py + a.StaticTop - cby) : 0;
+                availW = Math.Max(0, cbw - sl - (double.IsNaN(left) ? 0 : left) - (double.IsNaN(right) ? 0 : right) - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph);
+                availH = Math.Max(0, cbh - st - (double.IsNaN(top) ? 0 : top) - (double.IsNaN(bottom) ? 0 : bottom) - (double.IsNaN(mtv) ? 0 : mtv) - (double.IsNaN(mbv) ? 0 : mbv) - pv);
+            }
+
+            if (island)
+            {
+                MeasureFlowRoot(c, new Fragment(_out, a.Frag), in v, cbw, cbh, ph, pv, availContent, double.NaN, out sizeW, out replacedH);
+                // CSS Position 3 §5.3: an auto size with both insets given fills what they leave, whichever way the content flows.
+                if (v.Width.Kind == LengthKind.Auto && !double.IsNaN(left) && !double.IsNaN(right))
+                {
+                    sizeW = Math.Max(0, cbw - left - right - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph);
+                }
+
+                if (v.Height.Kind == LengthKind.Auto && !double.IsNaN(top) && !double.IsNaN(bottom))
+                {
+                    replacedH = Math.Max(0, cbh - top - bottom - (double.IsNaN(mtv) ? 0 : mtv) - (double.IsNaN(mbv) ? 0 : mbv) - pv);
+                }
+            }
+            else
+            {
+                ReplacedContentSize(c, in v, cbw, cbh, ph, pv, availW, out sizeW, out replacedH, availH);
+            }
+
         }
         else
         {
@@ -447,7 +550,14 @@ public sealed partial class BlockLayoutEngine
             // widget width only stands in for auto).
             if (v.Width.Kind == LengthKind.Stretch || (v.WidthIsIntrinsic && !double.IsNaN(left) && !double.IsNaN(right)))
             {
-                sizeW = Math.Max(0, cbw - (double.IsNaN(left) ? 0 : left) - (double.IsNaN(right) ? 0 : right) - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph);
+                // With both insets auto the static position stands in for the start inset (or the end inset in a right-to-left parent).
+                double staticInset = 0;
+                if (double.IsNaN(left) && double.IsNaN(right) && v.Width.Kind == LengthKind.Stretch && !a.StaticInArea && !a.HasArea)
+                {
+                    staticInset = a.ParentRtl ? Math.Max(0, (cbx + cbw) - (px + a.StaticEnd)) : Math.Max(0, px + a.StaticStart - cbx);
+                }
+
+                sizeW = Math.Max(0, cbw - staticInset - (double.IsNaN(left) ? 0 : left) - (double.IsNaN(right) ? 0 : right) - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph);
             }
             else
             {
@@ -512,7 +622,9 @@ public sealed partial class BlockLayoutEngine
         double sizeH = replacedH, minH = 0, maxH = double.PositiveInfinity;
         if (!replaced)
         {
-            ResolveHeights(in v, cbh, pv, double.IsNaN(mtv) ? 0 : mtv, double.IsNaN(mbv) ? 0 : mbv, usedW + ph, usedW, out double specH, out minH, out maxH, out double ratioH);
+            // CSS Position 3 §5.3: a stretch size is the containing block less the insets and margins that are given.
+            double staticInsetH = double.IsNaN(top) && double.IsNaN(bottom) && !a.StaticInArea && !a.HasArea ? Math.Max(0, py + a.StaticTop - cby) : 0;
+            ResolveHeights(in v, cbh, pv, (double.IsNaN(mtv) ? 0 : mtv) + (double.IsNaN(top) ? 0 : top) + staticInsetH, (double.IsNaN(mbv) ? 0 : mbv) + (double.IsNaN(bottom) ? 0 : bottom), usedW + ph, usedW, out double specH, out minH, out maxH, out double ratioH);
             if (v.HeightIsIntrinsic && !double.IsNaN(top) && !double.IsNaN(bottom))
             {
                 specH = double.NaN;
@@ -524,7 +636,9 @@ public sealed partial class BlockLayoutEngine
         // Grid 2 §10.2: with auto insets the static position rectangle of a box with a grid placement is its grid area.
         double staticTop = a.StaticInArea ? 0 : py + a.StaticTop - cby;
         double usedTop = 0, usedH = double.NaN, mt = 0;
-        bool heightKnown = !double.IsNaN(sizeH) || (!double.IsNaN(top) && !double.IsNaN(bottom));
+        // CSS Sizing 3 §5.1: a min-content, max-content or fit-content height is the content height, never the room between the insets.
+        bool heightKeyword = !replaced && v.Height.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent;
+        bool heightKnown = !double.IsNaN(sizeH) || (!double.IsNaN(top) && !double.IsNaN(bottom) && !heightKeyword);
         if (heightKnown)
         {
             SolveAbsoluteAxis(
@@ -538,7 +652,7 @@ public sealed partial class BlockLayoutEngine
         int before = _out.Count;
         Fragment parent = a.Parent < 0 ? default : new Fragment(_out, a.Parent);
         _absPre = a.Frag;
-        if (!replaced)
+        if (!replaced || island)
         {
             _absForce = true;
             _absW = usedW + ph;
@@ -546,10 +660,18 @@ public sealed partial class BlockLayoutEngine
             _absMr = mr;
             _absH = usedH;
         }
+        else if (v.Width.Kind == LengthKind.Stretch || v.Height.Kind == LengthKind.Stretch)
+        {
+            // A stretched replaced box is sized from the insets here; the box layout takes the size as given.
+            _gridReplacedForce = true;
+            _absRepW = usedW;
+            _absRepH = double.IsNaN(usedH) ? replacedH : usedH;
+        }
 
         RunIndependent(c, parent, cbw, cbh, out _);
         _absPre = -1;
         _absForce = false;
+        _gridReplacedForce = false;
 
         var frag = new Fragment(_out, a.Frag);
         Rect bb = _out.BorderBoxOf(a.Frag);
@@ -557,7 +679,7 @@ public sealed partial class BlockLayoutEngine
         {
             double contentH = Math.Max(0, bb.Height - pv);
             SolveAbsoluteAxis(
-                cbh, top, bottom, double.NaN, mtv, mbv, pv,
+                cbh, top, bottom, heightKeyword ? contentH : double.NaN, mtv, mbv, pv,
                 staticTop, 0,
                 staticFromStart: true, startWins: true, negativeCenter: true,
                 contentH, contentH, 0, double.PositiveInfinity,
@@ -572,6 +694,45 @@ public sealed partial class BlockLayoutEngine
 
         double x = cbx + usedLeft + ml - px;
         double y = cby + usedTop + mt - py;
+        {
+            // CSS Align 3 §9.2 and Position 3 §4.2: a box with both insets given and no auto margins on an axis is aligned within the
+            // inset-modified containing block by align-self / justify-self; free space the alignment leaves is not the margins'.
+            if (!double.IsNaN(left) && !double.IsNaN(right) && !double.IsNaN(mlv) && !double.IsNaN(mrv))
+            {
+                double fx = StaticFraction(v.JustifySelf == AlignKind.Auto ? AlignKind.Normal : v.JustifySelf, cbRtl, v.Direction == DirectionKind.Rtl);
+                double free = cbw - left - right - bb.Width - mlv - mrv;
+                if (fx != (cbRtl ? 1 : 0) && !(v.JustifySelfOverflow == AlignOverflowKind.Safe && free < 0) && v.JustifySelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
+                {
+                    x = cbx + left + mlv + (free * fx) - px;
+                }
+            }
+
+            if (!double.IsNaN(top) && !double.IsNaN(bottom) && !double.IsNaN(mtv) && !double.IsNaN(mbv))
+            {
+                double fy = StaticFraction(v.AlignSelf == AlignKind.Auto ? AlignKind.Normal : v.AlignSelf, false, false, false);
+                double free = cbh - top - bottom - bb.Height - mtv - mbv;
+                if (fy != 0 && !(v.AlignSelfOverflow == AlignOverflowKind.Safe && free < 0) && v.AlignSelf is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch))
+                {
+                    y = cby + top + mtv + (free * fy) - py;
+                }
+            }
+        }
+
+        if ((a.BlockAreaX || a.BlockAreaY) && !a.HasArea && !a.HasGridArea && !a.StaticInArea && a.Parent >= 0)
+        {
+            // CSS Align 3 §9.2: with auto insets the box is aligned in the static-position rectangle: the content width of its block container and,
+            // in the block axis, no height at all, at the place the box would have started.
+            if (a.BlockAreaX && double.IsNaN(left) && double.IsNaN(right))
+            {
+                x = a.AreaX + ((a.AreaW - bb.Width - ml - mr) * a.FracX) + ml;
+            }
+
+            if (a.BlockAreaY && double.IsNaN(top) && double.IsNaN(bottom))
+            {
+                y = a.StaticTop + ((0 - bb.Height - mt - (double.IsNaN(mbv) ? 0 : mbv)) * a.FracY) + mt;
+            }
+        }
+
         if (a.HasArea || a.StaticInArea)
         {
             // Flexbox §4.1: with auto insets the box is aligned in the container's content box as the only flex item;
@@ -580,12 +741,17 @@ public sealed partial class BlockLayoutEngine
             double aw = a.StaticInArea ? cbw : a.AreaW, ah = a.StaticInArea ? cbh : a.AreaH;
             if (double.IsNaN(left) && double.IsNaN(right))
             {
-                x = ax + ((aw - bb.Width - ml - mr) * a.FracX) + ml;
+                double freeX = aw - bb.Width - ml - mr;
+                // CSS Align 3 §4.4: `safe` falls back to start alignment when the box would overflow the alignment container.
+                double fracX = freeX < 0 && v.JustifySelfOverflow == AlignOverflowKind.Safe ? (a.ParentRtl ? 1 : 0) : a.FracX;
+                x = ax + (freeX * fracX) + ml;
             }
 
             if (double.IsNaN(top) && double.IsNaN(bottom))
             {
-                y = ay + ((ah - bb.Height - mt - (double.IsNaN(mbv) ? 0 : mbv)) * a.FracY) + mt;
+                double freeY = ah - bb.Height - mt - (double.IsNaN(mbv) ? 0 : mbv);
+                double fracY = freeY < 0 && v.AlignSelfOverflow == AlignOverflowKind.Safe ? 0 : a.FracY;
+                y = ay + (freeY * fracY) + mt;
             }
         }
 

@@ -92,7 +92,7 @@ public sealed partial class LayoutQueries
         double gl = 0, gr = 0, gb = 0;
         if (ScrollbarBits.Applies(in box.Values))
         {
-            ScrollbarBits.GuttersOf(_boxes, box.Index, in box.Values, out gl, out gr, out gb);
+            ScrollbarBits.PhysicalGuttersOf(_boxes, box.Index, in box.Values, out gl, out gr, out gb);
         }
 
         Rect bb = f.BorderBox;
@@ -275,7 +275,7 @@ public sealed partial class LayoutQueries
         double gl = 0, gr = 0, gb = 0;
         if (ScrollbarBits.Applies(in box.Values))
         {
-            ScrollbarBits.GuttersOf(_boxes, box.Index, in box.Values, out gl, out gr, out gb);
+            ScrollbarBits.PhysicalGuttersOf(_boxes, box.Index, in box.Values, out gl, out gr, out gb);
         }
 
         return new Rect(abs.X + b.Left + gl, abs.Y + b.Top, Math.Max(0, abs.Width - b.Horizontal - gl - gr), Math.Max(0, abs.Height - b.Vertical - gb));
