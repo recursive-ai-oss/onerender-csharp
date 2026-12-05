@@ -166,6 +166,12 @@ public sealed partial class BlockLayoutEngine
     private void SizeAxisFor(GridLevel L, int k, int a, double available, int mode, double containerMin, double containerMax)
     {
         ref GCtx cx = ref L.Ctx[k];
+        if (cx.LaneAxis == a)
+        {
+            SizeLanesGridAxis(L, k, a, available, mode, containerMin, containerMax);
+            return;
+        }
+
         Box b = _boxes.Make(cx.Box);
         ref readonly ComputedValues v = ref b.Values;
         GridAxis ax = L.AxisOf(k, a);
@@ -179,7 +185,13 @@ public sealed partial class BlockLayoutEngine
             MeasureRowItems(L, k, leaves, n);
         }
 
-        Span<SizeItem> items = L.Size.AsSpan(0, leaves);
+        int total = leaves + L.PlaceholderCount;
+        if (L.Size.Length < total)
+        {
+            Array.Resize(ref L.Size, Math.Max(total, L.Size.Length * 2));
+        }
+
+        Span<SizeItem> items = L.Size.AsSpan(0, total);
         for (int i = 0; i < leaves; i++)
         {
             if ((i & 255) == 255)
@@ -197,6 +209,11 @@ public sealed partial class BlockLayoutEngine
             {
                 RowContribution(L, ii, ref si, ax);
             }
+        }
+
+        for (int i = 0; i < L.PlaceholderCount; i++)
+        {
+            L.Size[leaves + i] = L.Placeholder[i];
         }
 
         AlignKind jc = a == 0 ? v.JustifyContent : v.AlignContent;
@@ -274,6 +291,7 @@ public sealed partial class BlockLayoutEngine
     {
         int n = 0;
         int sp = 0;
+        L.PlaceholderCount = 0;
         if (L.Stack.Length < 4)
         {
             L.Stack = new int[16];
@@ -321,6 +339,11 @@ public sealed partial class BlockLayoutEngine
                 n++;
             }
 
+            if (c != k)
+            {
+                AddEdgePlaceholders(L, c, k, a);
+            }
+
             for (int m = cx.FirstChild; m >= 0; m = L.Ctx[m].NextSibling)
             {
                 if (a == 0 ? L.Ctx[m].Sub0 : L.Ctx[m].Sub1)
@@ -336,6 +359,62 @@ public sealed partial class BlockLayoutEngine
         }
 
         return n;
+    }
+
+    /// <summary>
+    /// Grid 2 §9 (subgrid edge placeholders): a subgrid with no item on one of its edges still makes room, in the track at that edge, for
+    /// its own and its ancestors' margin, border and padding there, as an empty item would.
+    /// </summary>
+    private static void AddEdgePlaceholders(GridLevel L, int c, int owner, int a)
+    {
+        ref GCtx x = ref L.Ctx[c];
+        int span = a == 0 ? x.Span0 : x.Span1;
+        if (span <= 0)
+        {
+            return;
+        }
+
+        bool atStart = false, atEnd = false;
+        for (int i = 0; i < x.ItemCount; i++)
+        {
+            ref GItem it = ref L.Item[x.FirstItem + i];
+            int pos = a == 0 ? it.Pos0 : it.Pos1;
+            int len = a == 0 ? it.Span0 : it.Span1;
+            atStart |= pos <= 0;
+            atEnd |= pos + len >= span;
+        }
+
+        int lo = a == 0 ? x.Off0 : x.Off1;
+        for (int side = 0; side < 2; side++)
+        {
+            if (side == 0 ? atStart : atEnd)
+            {
+                continue;
+            }
+
+            int s = side == 0 ? lo : lo + span - 1;
+            double es = 0, ee = 0;
+            for (int guard = 0, cc = c; cc != owner && cc >= 0 && guard < 4096; guard++, cc = L.Ctx[cc].Parent)
+            {
+                ref GCtx y = ref L.Ctx[cc];
+                int ylo = a == 0 ? y.Off0 : y.Off1;
+                int yhi = ylo + (a == 0 ? y.Span0 : y.Span1);
+                double eff = a == 0 ? y.Eff0 : y.Eff1;
+                double peff = a == 0 ? L.Ctx[y.Parent].Eff0 : L.Ctx[y.Parent].Eff1;
+                double half = (eff - peff) / 2;
+                // Only the side a placeholder stands for takes the gutter difference; the far side counts border and padding only.
+                es += s == ylo ? (a == 0 ? y.S0 : y.S1) : (side == 0 ? half : 0);
+                ee += s + 1 == yhi ? (a == 0 ? y.E0 : y.E1) : (side == 1 ? half : 0);
+            }
+
+            if (L.PlaceholderCount == L.Placeholder.Length)
+            {
+                Array.Resize(ref L.Placeholder, L.Placeholder.Length * 2);
+            }
+
+            double size = es + ee;
+            L.Placeholder[L.PlaceholderCount++] = new SizeItem { Start = s, End = s + 1, MinContent = size, MaxContent = size, MinContribution = size };
+        }
     }
 
     /// <summary>
@@ -432,11 +511,13 @@ public sealed partial class BlockLayoutEngine
                 if (ax.Collapsed[t])
                 {
                     ax.GapAfter[t] = 0;
-                    if (t == n - 1 && t > 0)
-                    {
-                        ax.GapAfter[t - 1] = 0;
-                    }
                 }
+            }
+
+            // A run of collapsed tracks at the end leaves no gutter after the last track that is left.
+            for (int t = n - 1; t > 0 && ax.Collapsed[t]; t--)
+            {
+                ax.GapAfter[t - 1] = 0;
             }
         }
     }
@@ -535,6 +616,31 @@ public sealed partial class BlockLayoutEngine
         return autoMin && (end - start == 1 || !flex);
     }
 
+    // The summed size of the rows an item spans when the grid has a plain template whose tracks there are all lengths.
+    private bool FixedRowsOf(GridLevel L, int ii, out double length)
+    {
+        length = 0;
+        ref GItem it = ref L.Item[ii];
+        GridTrackList rows = _boxes.Make(L.Ctx[it.Ctx].Box).Values.GridTemplateRows;
+        if (rows.IsSubgrid || rows.HasAutoRepeat || it.Span1 <= 0 || it.Pos1 < 0 || it.Pos1 + it.Span1 > rows.Head.Length)
+        {
+            return false;
+        }
+
+        for (int r = it.Pos1; r < it.Pos1 + it.Span1; r++)
+        {
+            GridTrackSize t = rows.Head[r];
+            if (t.Min.Kind != GridBreadthKind.Length || t.Max.Kind != GridBreadthKind.Length || !t.Max.Length.IsPx)
+            {
+                return false;
+            }
+
+            length += t.Max.Length.Value;
+        }
+
+        return true;
+    }
+
     private void ColumnContribution(GridLevel L, int ii, ref SizeItem si, GridAxis ax)
     {
         ref GItem it = ref L.Item[ii];
@@ -548,9 +654,18 @@ public sealed partial class BlockLayoutEngine
 
         GetIntrinsic(b, out double imin, out double imax);
         Contribution(b, out double minC, out double maxC);
+        if (v.IsFlowRoot && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && FixedRowsOf(L, ii, out double lineLength))
+        {
+            // An orthogonal item's width is its content's block size, which depends on the line length it gets: the rows it spans
+            // when those are fixed (CSS Writing Modes 4 §7.3.1; Grid 2 §6.2).
+            MeasureFlowRoot(b, _out.Count == 0 ? default : _out.Root, in v, double.NaN, lineLength, FixedPadding(b.Index, in v), 0, double.NaN, double.NaN, out double fw, out _);
+            fw = double.IsFinite(fw) ? Math.Max(0, fw) : 0;
+            imin = imax = minC = maxC = fw;
+        }
+
         double extra = it.ES0 + it.EE0;
         // Percent margins and paddings count as zero while the column is unsized (the same simplification as for block children).
-        double edges = FixedPadding(b.Index, in v) + (v.MarginLeft.IsPx ? v.MarginLeft.Value : 0) + (v.MarginRight.IsPx ? v.MarginRight.Value : 0);
+        double edges = FixedPadding(b.Index, in v) + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
         si.MinContent = minC + extra;
         si.MaxContent = maxC + extra;
         _ = basis;
@@ -649,7 +764,7 @@ public sealed partial class BlockLayoutEngine
         int nonCollapsed = 0;
         for (int t = 0; t < n; t++)
         {
-            total += ax.Base[t] + (t < n - 1 ? ax.GapAfter[t] : 0);
+            total += (ax.Collapsed[t] ? 0 : ax.Base[t]) + (t < n - 1 ? ax.GapAfter[t] : 0);
             if (!ax.Collapsed[t])
             {
                 nonCollapsed++;
@@ -788,6 +903,11 @@ public sealed partial class BlockLayoutEngine
             j = AlignKind.Start; // Box Alignment 3 §9.3: baseline alignment in the inline axis falls back to start.
         }
 
+        if (cx.LaneAxis == 1 && j == AlignKind.Normal)
+        {
+            j = AlignKind.Start; // Grid 3 §6.4: in the stacking axis only an explicit stretch stretches; normal behaves as the start.
+        }
+
         bool widthAuto = v.Width.Kind is LengthKind.Auto or LengthKind.Stretch || v.WidthIsIntrinsic;
         bool stretch = (isSubgridInline || IsStretchLike(j, it.Replaced) && widthAuto) && !msAuto && !meAuto;
         double availContent = Math.Max(0, areaW - ms - me - ph);
@@ -814,6 +934,26 @@ public sealed partial class BlockLayoutEngine
             double cwv = isSubgridInline ? availContent : v.WidthIsIntrinsic ? double.NaN : ResolveWidthLength(b, v.Width, areaW, ph, v.BoxSizing, availContent, isMin: false);
             double minW = isSubgridInline ? 0 : ResolveWidthLength(b, v.MinWidth, areaW, ph, v.BoxSizing, availContent, isMin: true);
             double maxW = isSubgridInline ? double.NaN : ResolveWidthLength(b, v.MaxWidth, areaW, ph, v.BoxSizing, availContent, isMin: false);
+            if (double.IsNaN(cwv) && !isSubgridInline && v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto)
+            {
+                // Grid 2 §6.2 and CSS Sizing 4 §5.1: a box with a preferred aspect ratio takes its inline size from a definite block size;
+                // otherwise `normal` stretches it in the inline axis, unless the block axis is explicitly stretched (then the
+                // width follows the final height, see PlaceGridItem).
+                double pvv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, areaW) + Pad(v.PaddingBottom, areaW);
+                RatioTransfer(in v, double.NaN, 0, 0, ph, pvv, out double ratioW, out double tMin, out double tMax);
+                minW = double.IsNaN(minW) ? tMin : Math.Max(minW, tMin);
+                maxW = double.IsNaN(maxW) ? (double.IsPositiveInfinity(tMax) ? double.NaN : tMax) : Math.Min(maxW, tMax);
+                if (!double.IsNaN(ratioW) && j != AlignKind.Stretch)
+                {
+                    cwv = ratioW;
+                    stretch = false;
+                }
+                else if (SelfAlign(in v, in cbox.Values, false, out _) == AlignKind.Stretch && j != AlignKind.Stretch)
+                {
+                    stretch = false;
+                }
+            }
+
             if (double.IsNaN(cwv))
             {
                 if (stretch)
@@ -838,6 +978,11 @@ public sealed partial class BlockLayoutEngine
             }
 
             borderW = Math.Max(0, cwv) + ph;
+        }
+
+        if (it.UseForceW)
+        {
+            borderW = it.ForceW;
         }
 
         double free = areaW - (borderW + ms + me);

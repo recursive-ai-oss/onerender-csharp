@@ -1,0 +1,63 @@
+using System.Collections.Generic;
+using OneRender.Image;
+using Xunit;
+
+namespace OneRender.Tests;
+
+/// <summary>Minimized cases for stretch sizing, percentage heights of replaced content, subgrid edges and block <c>align-content</c>.</summary>
+public class GridSizingAlignRegressionTests
+{
+    private static Dictionary<string, ElementBox> Lay(string body, string css = "")
+    {
+        string html = "<!DOCTYPE html><html><head><meta charset=utf-8><style>body{margin:0}" + css + "</style></head><body>" + body + "</body></html>";
+        var map = new Dictionary<string, ElementBox>();
+        foreach (ElementBox b in GeometryProbe.LayOut(html, null, null, 800, 600, FontProviders.ForCurrentThread()))
+        {
+            map[b.Path] = b;
+        }
+
+        return map;
+    }
+
+    // CSS Sizing 4 stretch-fit: the bottom margin of a last child and the top margin that collapses through the parent are ignored.
+    [Fact]
+    public void StretchHeightIgnoresMarginsAtTheParentEdges()
+    {
+        var m = Lay("<div style='height:100px'><div style='height:stretch;margin-bottom:50px'></div></div>");
+        Assert.Equal(100, m["0/1/0/0"].Height, 6);
+    }
+
+    // CSS Position 3 §5.3: a stretched positioned box is sized by the containing block less its insets.
+    [Fact]
+    public void PositionedStretchSubtractsTheInsets()
+    {
+        var m = Lay("<div style='position:relative;width:200px;height:200px'><div style='position:absolute;top:20px;left:30px;width:stretch;height:stretch'></div></div>");
+        Assert.Equal(170, m["0/1/0/0"].Width, 6);
+        Assert.Equal(180, m["0/1/0/0"].Height, 6);
+    }
+
+    // CSS Sizing 3 §5.2.1: a percentage height of replaced content resolves against a definite container, through an inline box.
+    [Fact]
+    public void ReplacedPercentHeightSeesTheDefiniteBlockAcrossAnInline()
+    {
+        var m = Lay("<div style='float:left;height:100px'><span><svg viewBox='0 0 10 10' style='height:100%'></svg></span></div>");
+        Assert.Equal(100, m["0/1/0"].Width, 6);
+    }
+
+    // Grid 2 §9: a subgrid with no items still makes room for its border and padding.
+    [Fact]
+    public void EmptySubgridKeepsRoomForItsBorderAndPadding()
+    {
+        var m = Lay("<div style='display:inline-grid;grid:repeat(3,auto)/repeat(5,auto)'><div style='display:grid;grid-row:1/-1;grid-column:1/-1;grid-template:subgrid/subgrid;padding:11px 7px 20px 13px;border:solid;border-width:14px 18px 5px 12px'></div></div>");
+        Assert.Equal(13 + 12 + 7 + 18, m["0/1/0"].Width, 6);
+        Assert.Equal(11 + 14 + 20 + 5, m["0/1/0"].Height, 6);
+    }
+
+    // Box Alignment 3 §7.1: align-content centers the content of a block container.
+    [Fact]
+    public void BlockAlignContentCentersContent()
+    {
+        var m = Lay("<div style='height:100px;align-content:center'><div style='height:20px'></div></div>");
+        Assert.Equal(40, m["0/1/0/0"].Y, 6);
+    }
+}

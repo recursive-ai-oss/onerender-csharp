@@ -72,6 +72,10 @@ public partial struct ComputedValues
         a.WordSpacing.Equals(b.WordSpacing) &&
         a.Direction == b.Direction &&
         a.UnicodeBidi == b.UnicodeBidi &&
+        a.WritingMode == b.WritingMode &&
+        a.Frame == b.Frame &&
+        a.TextOrientation == b.TextOrientation &&
+        a.TextCombineUpright == b.TextCombineUpright &&
         a.Color.Equals(b.Color) &&
         a.Opacity.Equals(b.Opacity) &&
         a.BackgroundColor.Equals(b.BackgroundColor) &&
@@ -91,6 +95,7 @@ public partial struct ComputedValues
         FlexEquals(in a, in b) &&
         FragmentationEquals(in a, in b) &&
         GridEquals(in a, in b) &&
+        GapsEqual(in a, in b) &&
         PaintEquals(in a, in b) &&
         TableEquals(in a, in b) &&
         InteractionEquals(in a, in b) &&
@@ -168,6 +173,10 @@ public partial struct ComputedValues
         h.Add(v.WordSpacing);
         h.Add(v.Direction);
         h.Add(v.UnicodeBidi);
+        h.Add(v.WritingMode);
+        h.Add(v.Frame);
+        h.Add(v.TextOrientation);
+        h.Add(v.TextCombineUpright);
         h.Add(v.Color);
         h.Add(v.Opacity);
         h.Add(v.BackgroundColor);
@@ -188,6 +197,7 @@ public partial struct ComputedValues
         FragmentationHash(ref h, in v);
         TableHash(ref h, in v);
         GridHash(ref h, in v);
+        GapsHash(ref h, in v);
         PaintHash(ref h, in v);
         InteractionHash(ref h, in v);
         MotionHash(ref h, in v);

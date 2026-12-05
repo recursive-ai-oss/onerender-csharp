@@ -204,7 +204,7 @@ public sealed partial class InteractivePage
             Insets b = sf.Border;
             Box box = _page.Boxes.Make(sf.Box.Index);
             // The scrollport is the padding box without the scrollbars' gutters.
-            ScrollbarBits.GuttersOf(_page.Boxes, box.Index, in box.Values, out double gutL, out double gutR, out double gutB);
+            ScrollbarBits.PhysicalGuttersOf(_page.Boxes, box.Index, in box.Values, out double gutL, out double gutR, out double gutB);
             Rect port = _hits.ToViewport(sf, new Rect(abs.X + b.Left + gutL, abs.Y + b.Top, Math.Max(0, abs.Width - b.Horizontal - gutL - gutR), Math.Max(0, abs.Height - b.Vertical - gutB)));
             (double ox, double oy) = _page.Scroll.GetOffset(_page.Fragments, box);
             double dx = NearestDelta(target.X, target.Right, port.X, port.Right);
@@ -301,8 +301,8 @@ public sealed partial class InteractivePage
         e.Detail = 0;
         e.ClientX = input.X;
         e.ClientY = input.Y;
-        e.ScreenX = input.X;
-        e.ScreenY = input.Y;
+        e.ScreenX = input.X + ScreenOffsetX;
+        e.ScreenY = input.Y + ScreenOffsetY;
         ViewportOffset(out double vx, out double vy);
         e.PageX = input.X + vx;
         e.PageY = input.Y + vy;

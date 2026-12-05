@@ -85,6 +85,11 @@ public sealed partial class BlockLayoutEngine
             fx.MinCross = cw;
             fx.MaxCross = cw;
             fx.AvailMain = double.IsNaN(fx.SpecH) ? fx.MaxH : fx.SpecH;
+            if (double.IsNaN(fx.SpecH) && fx.Wrap && !double.IsNaN(fr.RatioH))
+            {
+                // CSS Sizing 4 §5.1: a block size that comes from the preferred aspect ratio is the room a wrapping column breaks its lines at.
+                fx.AvailMain = Math.Min(fx.AvailMain, fr.RatioH);
+            }
         }
 
         int start = _itemTop;
@@ -358,6 +363,26 @@ public sealed partial class BlockLayoutEngine
         }
 
         double ratio = iv.AspectRatio;
+        double crossForRatio = crossS;
+        if (double.IsNaN(crossForRatio) && ratio > 0 && !replaced && it.Align == AlignKind.Stretch && (mask & 12) == 0 && !fx.Wrap)
+        {
+            // Flexbox §9.8 (definite sizes): the stretched cross size of a single-line container with a definite cross size is definite.
+            double contCross = row ? fx.SpecH : cw;
+            if (!double.IsNaN(contCross))
+            {
+                double boxCross = Math.Max(0, contCross - it.CS - it.CE);
+                crossForRatio = borderBox ? boxCross : Math.Max(0, boxCross - it.PBCross);
+            }
+        }
+
+        double ratioMain = double.NaN;
+        if (ratio > 0 && !double.IsNaN(crossForRatio))
+        {
+            double cb = borderBox ? crossForRatio + it.PBCross : crossForRatio;
+            double mb2 = row ? cb * ratio : cb / ratio;
+            ratioMain = Math.Max(0, borderBox ? mb2 - it.PBMain : mb2);
+        }
+
         bool needBaseTrial = false;
         double baseSize;
         if (!double.IsNaN(basis))
@@ -368,10 +393,10 @@ public sealed partial class BlockLayoutEngine
         {
             baseSize = row ? rw : rh;
         }
-        else if (ratio > 0 && !double.IsNaN(crossS))
+        else if (ratio > 0 && !double.IsNaN(crossForRatio))
         {
             // Flexbox §9.2 step 3 B: an item with a preferred aspect ratio and a definite cross size takes its main size from the ratio.
-            double crossBox = borderBox ? crossS + it.PBCross : crossS;
+            double crossBox = borderBox ? crossForRatio + it.PBCross : crossForRatio;
             double mainBox = row ? crossBox * ratio : crossBox / ratio;
             baseSize = Math.Max(0, borderBox ? mainBox - it.PBMain : mainBox);
         }
@@ -401,6 +426,11 @@ public sealed partial class BlockLayoutEngine
                 if (replaced)
                 {
                     imin = rw;
+                }
+                else if (!double.IsNaN(ratioMain))
+                {
+                    // Flexbox §4.5 with CSS Sizing 4 §5.1: the content size suggestion of a box with a preferred ratio and a definite cross size.
+                    imin = Math.Max(imin, ratioMain);
                 }
 
                 double spec = double.IsNaN(mainS) ? double.PositiveInfinity : mainS;

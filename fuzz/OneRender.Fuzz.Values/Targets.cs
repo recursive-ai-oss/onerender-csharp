@@ -47,13 +47,16 @@ internal static class Targets
         "list-style-type", "list-style-position", "list-style",
         "flex-direction", "flex-wrap", "flex-grow", "flex-shrink", "flex-basis", "flex", "flex-flow", "order", "justify-content", "align-items", "align-self", "align-content",
         "row-gap", "column-gap", "gap", "place-items", "place-content",
+        "column-rule", "row-rule", "rule", "column-rule-width", "column-rule-style", "column-rule-color", "row-rule-width",
+        "rule-break", "column-rule-break", "rule-visibility-items", "rule-overlap", "rule-inset", "column-rule-inset-cap-start",
+        "row-rule-inset-junction", "flow-tolerance", "grid-lanes-direction", "grid-lanes-pack",
         "scroll-behavior", "scroll-snap-type", "scroll-snap-align", "scroll-snap-stop", "scroll-margin-top", "scroll-margin", "scroll-padding-top", "scroll-padding",
     ];
 
     private static readonly string[] Displays =
     [
         "block", "inline", "inline-block", "flow-root", "list-item", "flex", "inline-flex", "grid", "table", "table-row", "table-cell",
-        "table-caption", "contents", "none", "inline list-item", "block ruby", "run-in",
+        "table-caption", "contents", "none", "inline list-item", "block ruby", "run-in", "grid-lanes", "inline-grid-lanes",
     ];
 
     private static readonly string[] Tags = ["div", "span", "p", "img", "br", "ul", "li", "b", "table", "video", "svg"];

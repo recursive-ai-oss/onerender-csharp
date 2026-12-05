@@ -35,7 +35,9 @@ public sealed partial class BlockLayoutEngine
         || v.Floating != FloatKind.None
         || (v.IsMulticol && c.Context is FormattingContext.Block or FormattingContext.FlowRoot)
         || v.Position is PositionKind.Absolute or PositionKind.Fixed
-        || (v.IsScrollContainer && c.Index != _vpSource);
+        || (v.IsScrollContainer && c.Index != _vpSource)
+        // CSS Box Alignment 3 §7.1: a block container whose align-content is not normal is an independent formatting context.
+        || (v.AlignContent != AlignKind.Normal && c.Kind == BoxKind.Container);
 
     private Fragment FragmentAt(in Frame f) => f.Frag < 0 ? _rootParent : new Fragment(_out, f.Frag);
 
@@ -166,6 +168,7 @@ public sealed partial class BlockLayoutEngine
         else if (!double.IsNaN(t.SpecH))
         {
             contentH = t.SpecH;
+            ContentKeywordClamp(in t, ref contentH, cursor + _pos + _neg);
             _pos = _neg = 0;
         }
         else
@@ -192,6 +195,7 @@ public sealed partial class BlockLayoutEngine
                 }
 
                 contentH = Math.Max(t.MinH, Math.Min(t.MaxH, h));
+                ContentKeywordClamp(in t, ref contentH, h);
             }
         }
 
@@ -214,6 +218,16 @@ public sealed partial class BlockLayoutEngine
 
             t.OvB += dy;
         }
+
+        // A block formatting context root contains the bottom margin of its last child, so that margin is part of the content being aligned.
+        double alignExtent = cursor;
+        if ((fl & FrameFlags.Bfc) != 0)
+        {
+            // ... and so are the floats it contains.
+            alignExtent = Math.Max(cursor + endMargin, _bfcs[_bsp - 1].MaxBottom);
+        }
+
+        ShiftForBlockAlignContent(ref t, contentH, alignExtent, fl);
 
         double bh = t.ContentTop + contentH + t.BottomEdge;
         if ((fl & FrameFlags.Bfc) != 0)
@@ -250,7 +264,7 @@ public sealed partial class BlockLayoutEngine
                 ObserveScrollbars(in t, bh);
             }
 
-            if (ovR > t.W - border.Right - padding.Right - t.GutR)
+            if (ovR > t.W - border.Right - padding.Right - t.GutR && (fl & FrameFlags.EndPaddingInOverflow) == 0)
             {
                 ovR += padding.Right;
             }
@@ -328,6 +342,25 @@ public sealed partial class BlockLayoutEngine
         _sp--;
     }
 
+    /// <summary>
+    /// CSS Sizing 3 §5.1: in the block axis <c>min-content</c>, <c>max-content</c> and <c>fit-content</c> all mean the box's content height,
+    /// so a <c>min-height</c> or <c>max-height</c> with one of them clamps the height to what the content needs.
+    /// </summary>
+    private void ContentKeywordClamp(in Frame t, ref double contentH, double autoH)
+    {
+        LengthKind mn = _boxes.Make(t.Box).Values.MinHeight.Kind;
+        LengthKind mx = _boxes.Make(t.Box).Values.MaxHeight.Kind;
+        if (mn is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent)
+        {
+            contentH = Math.Max(contentH, autoH);
+        }
+
+        if (mx is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent)
+        {
+            contentH = Math.Min(contentH, autoH);
+        }
+    }
+
     /// <summary>CSS2 §10.5, §10.6.3, §10.7 and CSS Sizing 4 §5: the specified, minimum and maximum content heights and the height an aspect ratio asks for.</summary>
     private static void ResolveHeights(in ComputedValues v, double basis, double pv, double mt, double mb, double borderW, double contentW, out double specH, out double minH, out double maxH, out double ratioH)
     {
@@ -366,14 +399,22 @@ public sealed partial class BlockLayoutEngine
 
         minH = 0;
         Length mnl = v.MinHeight;
-        if (mnl.Kind is LengthKind.Px || (mnl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
+        if (mnl.Kind == LengthKind.Stretch)
+        {
+            minH = definite ? Math.Max(0, basis - mt - mb - (borderBox ? 0 : pv)) : 0;
+        }
+        else if (mnl.Kind is LengthKind.Px || (mnl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
         {
             minH = Math.Max(0, mnl.Resolve(basis) - (borderBox ? pv : 0));
         }
 
         maxH = double.PositiveInfinity;
         Length mxl = v.MaxHeight;
-        if (mxl.Kind is LengthKind.Px || (mxl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
+        if (mxl.Kind == LengthKind.Stretch)
+        {
+            maxH = definite ? Math.Max(0, basis - mt - mb - (borderBox ? 0 : pv)) : double.PositiveInfinity;
+        }
+        else if (mxl.Kind is LengthKind.Px || (mxl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
         {
             maxH = Math.Max(0, mxl.Resolve(basis) - (borderBox ? pv : 0));
         }
@@ -384,7 +425,7 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(specH) && ratio > 0)
         {
             // CSS Sizing 4 §5: with a definite inline size, an auto block size follows from the preferred aspect ratio of the box-sizing box.
-            double r = borderBox ? borderW / ratio - pv : contentW / ratio;
+            double r = borderBox && !v.AspectRatioAuto ? borderW / ratio - pv : contentW / ratio;
             ratioH = Math.Max(minH, Math.Min(maxH, Math.Max(0, r)));
         }
     }
@@ -480,13 +521,16 @@ public sealed partial class BlockLayoutEngine
 
                 return Math.Max(0, sizing == BoxSizingKind.BorderBox ? v - ph : v);
             case LengthKind.MinContent:
-                GetIntrinsic(c, out v, out _);
+                GetIntrinsic(c, out v, out double unusedMax);
+                RatioContribution(c, in c.Values, ph, true, ref v, ref unusedMax);
                 return v;
             case LengthKind.MaxContent:
-                GetIntrinsic(c, out _, out v);
+                GetIntrinsic(c, out double unusedMin, out v);
+                RatioContribution(c, in c.Values, ph, true, ref unusedMin, ref v);
                 return v;
             case LengthKind.FitContent:
                 GetIntrinsic(c, out double a, out double b);
+                RatioContribution(c, in c.Values, ph, true, ref a, ref b);
                 return Math.Min(b, Math.Max(a, available));
             case LengthKind.FitContentPx:
             case LengthKind.FitContentPercent:
@@ -509,12 +553,26 @@ public sealed partial class BlockLayoutEngine
     /// CSS2 §10.3.2 and §10.6.2 with the constraint table of §10.4, and CSS Sizing 4 §5 for the preferred aspect ratio: the used
     /// content size of a replaced box. <paramref name="containing"/> may be NaN when only intrinsic sizes are wanted.
     /// </summary>
-    private static void ReplacedContentSize(Box c, in ComputedValues v, double containing, double basisH, double ph, double pv, double available, out double width, out double height)
+    private static void ReplacedContentSize(Box c, in ComputedValues v, double containing, double basisH, double ph, double pv, double available, out double width, out double height, double availableH = double.NaN)
     {
         StyledNode node = c.Node;
         double nw = node.NaturalWidth, nh = node.NaturalHeight;
+        // In a vertical frame the box's width is the page's height, so the natural size turns with it.
+        bool turned = v.Frame != FlowFrame.HorizontalTb;
+        if (turned)
+        {
+            (nw, nh) = (nh, nw);
+        }
+
+        bool contained = v.HasSizeContainment;
+        if (contained)
+        {
+            // CSS Sizing 4 §6: size containment replaces the natural size by contain-intrinsic-size (0 for none) and drops the natural ratio.
+            nw = double.IsNaN(v.ContainIntrinsicWidth) ? 0 : v.ContainIntrinsicWidth;
+            nh = double.IsNaN(v.ContainIntrinsicHeight) ? 0 : v.ContainIntrinsicHeight;
+        }
         // SVG 2 §5.1: width="0" or height="0" on an svg element is a size of zero; for other replaced content a zero size means no natural size.
-        bool svgZero = node.Replaced == ReplacedKind.Svg;
+        bool svgZero = node.Replaced == ReplacedKind.Svg || contained;
         // A document of 100% by 100% (an embedded SVG without a size) takes the available width and the default height.
         bool percentWidth = node.Replaced == ReplacedKind.Embedded && double.IsPositiveInfinity(nw) && double.IsPositiveInfinity(nh);
         if (nw < 0 || (nw == 0 && !svgZero) || double.IsInfinity(nw))
@@ -532,22 +590,50 @@ public sealed partial class BlockLayoutEngine
         {
             ratio = v.AspectRatio;
         }
-        else if (!double.IsNaN(nw) && !double.IsNaN(nh))
+        else if (!double.IsNaN(nw) && !double.IsNaN(nh) && !contained)
         {
             ratio = nw / nh;
         }
-        else if (node.NaturalRatio > 0)
+        else if (node.NaturalRatio > 0 && !contained)
         {
-            ratio = node.NaturalRatio;
+            ratio = turned ? 1 / node.NaturalRatio : node.NaturalRatio;
         }
 
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
         double sw = ReplacedLength(v.Width, containing, ph, borderBox, available);
-        double sh = ReplacedLengthH(v.Height, basisH, pv, borderBox);
+        double sh = ReplacedLengthH(v.Height, basisH, pv, borderBox, availableH);
         double minW = ReplacedLength(v.MinWidth, containing, ph, borderBox, available);
         double maxW = ReplacedLength(v.MaxWidth, containing, ph, borderBox, available);
-        double minH = ReplacedLengthH(v.MinHeight, basisH, pv, borderBox);
-        double maxH = ReplacedLengthH(v.MaxHeight, basisH, pv, borderBox);
+        double minH = ReplacedLengthH(v.MinHeight, basisH, pv, borderBox, availableH);
+        double maxH = ReplacedLengthH(v.MaxHeight, basisH, pv, borderBox, availableH);
+        if (IsContentKeyword(v.MinWidth) || IsContentKeyword(v.MaxWidth) || IsContentKeyword(v.MinHeight) || IsContentKeyword(v.MaxHeight))
+        {
+            // CSS Sizing 3 §5.1: min-content, max-content and fit-content are the box's own content size on that axis; for a replaced
+            // element that is the size it would have with the other dimension as specified and with no minimum or maximum.
+            double ihr = !double.IsNaN(sh) ? sh : (double.IsNaN(nh) ? 150 : nh);
+            double iw = !double.IsNaN(sh) && ratio > 0 ? sh * ratio : (double.IsNaN(nw) ? (ratio > 0 && !double.IsNaN(nh) ? nh * ratio : 300) : nw);
+            double ih = !double.IsNaN(sw) && ratio > 0 ? sw / ratio : ihr;
+            if (IsContentKeyword(v.MinWidth))
+            {
+                minW = iw;
+            }
+
+            if (IsContentKeyword(v.MaxWidth))
+            {
+                maxW = iw;
+            }
+
+            if (IsContentKeyword(v.MinHeight))
+            {
+                minH = ih;
+            }
+
+            if (IsContentKeyword(v.MaxHeight))
+            {
+                maxH = ih;
+            }
+        }
+
         if (double.IsNaN(minW))
         {
             minW = 0;
@@ -579,7 +665,7 @@ public sealed partial class BlockLayoutEngine
         if (!double.IsNaN(sw))
         {
             w = Math.Max(minW, Math.Min(maxW, sw));
-            h = ratio > 0 ? w / ratio : (double.IsNaN(nh) ? 150 : nh);
+            h = ratio > 0 ? w / ratio : (double.IsNaN(nh) ? (turned ? 300 : 150) : nh);
             width = w;
             height = Math.Max(minH, Math.Min(maxH, h));
             return;
@@ -588,7 +674,7 @@ public sealed partial class BlockLayoutEngine
         if (!double.IsNaN(sh))
         {
             h = Math.Max(minH, Math.Min(maxH, sh));
-            w = ratio > 0 ? h * ratio : (double.IsNaN(nw) ? 300 : nw);
+            w = ratio > 0 ? h * ratio : (double.IsNaN(nw) ? (turned ? 150 : 300) : nw);
             height = h;
             width = Math.Max(minW, Math.Min(maxW, w));
             return;
@@ -603,17 +689,17 @@ public sealed partial class BlockLayoutEngine
         else if (percentWidth && !double.IsNaN(available) && available > 0)
         {
             w = available;
-            h = 150;
+            h = turned ? 300 : 150;
         }
         else if (!double.IsNaN(nw))
         {
             w = nw;
-            h = ratio > 0 ? nw / ratio : 150;
+            h = ratio > 0 ? nw / ratio : (turned ? 300 : 150);
         }
         else if (!double.IsNaN(nh))
         {
             h = nh;
-            w = ratio > 0 ? nh * ratio : 300;
+            w = ratio > 0 ? nh * ratio : (turned ? 150 : 300);
         }
         else if (ratio > 0)
         {
@@ -622,8 +708,8 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            w = 300;
-            h = 150;
+            w = turned ? 150 : 300;
+            h = turned ? 300 : 150;
         }
 
         // CSS2 §10.4: the nine cases of the constraint table. The table works with the proportion w/h. A box with no width to take
@@ -708,8 +794,15 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
-    private static double ReplacedLengthH(Length l, double basis, double pv, bool borderBox)
+    private static bool IsContentKeyword(Length l) => l.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent;
+
+    private static double ReplacedLengthH(Length l, double basis, double pv, bool borderBox, double availableH = double.NaN)
     {
+        if (l.Kind == LengthKind.Stretch)
+        {
+            return availableH;
+        }
+
         if (l.Kind == LengthKind.Px || (l.Kind is LengthKind.Percent or LengthKind.Calc && !double.IsNaN(basis)))
         {
             double v = l.Resolve(basis);
@@ -720,6 +813,72 @@ public sealed partial class BlockLayoutEngine
     }
 
     // A text field keeps its text centered when the box is too short for it as well (the text then overflows evenly at both ends).
+    /// <summary>
+    /// CSS Box Alignment 3 §7.1: the content of a block container is one alignment subject; <c>align-content</c> moves it within the
+    /// content box when that is taller (or, unless <c>safe</c>, shorter) than the content.
+    /// </summary>
+    private void ShiftForBlockAlignContent(ref Frame t, double contentH, double cursor, FrameFlags fl)
+    {
+        // Alignment of fragmented content is left undefined by the specification; content inside columns stays at its start.
+        if ((fl & (FrameFlags.Multicol | FrameFlags.Flex)) != 0 || t.Box < 0 || _mcOpen > 0)
+        {
+            return;
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(t.Box).Values;
+        if (v.AlignContent == AlignKind.Normal || v.Control != Forms.ControlKind.None || v.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid || _boxes.Make(t.Box).Context is not (FormattingContext.Block or FormattingContext.FlowRoot))
+        {
+            return;
+        }
+
+        double free = contentH - cursor;
+        double dy;
+        switch (v.AlignContent)
+        {
+            case AlignKind.Center or AlignKind.SpaceAround or AlignKind.SpaceEvenly:
+                dy = free / 2;
+                break;
+            case AlignKind.End or AlignKind.FlexEnd:
+                dy = free;
+                break;
+            default:
+                return;
+        }
+
+        if (free < 0 && v.AlignContentOverflow == AlignOverflowKind.Safe)
+        {
+            return;
+        }
+
+        dy = Math.Floor(dy * 64) / 64;
+        if (dy == 0)
+        {
+            return;
+        }
+
+        for (int c = t.MemoHit ? -1 : _out.FirstChildOf(t.Frag); c >= 0; c = _out.NextSiblingOf(c))
+        {
+            Rect cb = _out.BorderBoxOf(c);
+            _out.SetBorderBox(new Fragment(_out, c), new Rect(cb.X, cb.Y + dy, cb.Width, cb.Height));
+        }
+
+        for (int i = _absCount - 1; i >= 0; i--)
+        {
+            // The static position of a positioned child moves with the in-flow content, which may be nothing at all (Align 3 §7.1).
+            if (_abs[i].Parent == t.Frag)
+            {
+                _abs[i].StaticTop += dy;
+            }
+        }
+
+        if (!double.IsNaN(t.FirstBaseline))
+        {
+            t.FirstBaseline += dy;
+        }
+
+        t.OvB += dy;
+    }
+
     private static bool CentersItsContent(ControlKind k, bool roomToSpare) =>
         k is ControlKind.TextField or ControlKind.Password || (roomToSpare && k is ControlKind.Button or ControlKind.ButtonInput or ControlKind.SelectMenu);
 }

@@ -79,6 +79,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
 
         // A flex item whose flexed height is not definite for its children's percentages (Flexbox §9.8: the container's main size is indefinite).
         PercentHeightIndefinite = 16384,
+
+        // The scrollable overflow already holds the end padding after the box's tracks (a grid container), so layout adds none.
+        EndPaddingInOverflow = 32768,
     }
 
     private struct Frame
@@ -192,6 +195,20 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
     }
 
     private void LayoutPass(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
+    {
+        // Boxes in vertical writing modes are laid out through their flow frame's view of their style (see BoxTree.EnterFrameViews).
+        boxes.EnterFrameViews();
+        try
+        {
+            LayoutPassCore(boxes, in input, output, cancellationToken);
+        }
+        finally
+        {
+            boxes.ExitFrameViews();
+        }
+    }
+
+    private void LayoutPassCore(BoxTree boxes, in LayoutInput input, FragmentTree output, CancellationToken cancellationToken)
     {
         _out = output;
         _recording = false;

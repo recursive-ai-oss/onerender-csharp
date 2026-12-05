@@ -82,6 +82,9 @@ public sealed partial class BlockLayoutEngine
         public double OvT;
         public double OvR;
         public double OvB;
+
+        // Grid lanes: the container's grid axis (0 columns, 1 rows), or -1 for a regular grid.
+        public int LaneAxis;
     }
 
     private struct GItem
@@ -124,6 +127,17 @@ public sealed partial class BlockLayoutEngine
         public bool Replaced;
         public bool Measured;
         public int Frag;
+
+        // Grid lanes: the item's start in the stacking axis, its outer size there, the end of its alignment container,
+        // and whether it has an automatic position in the grid axis.
+        public double SPos;
+        public double SOuter;
+        public double SEnd;
+        public bool LaneAuto;
+
+        // Grid lanes, inline stacking axis: the width fixed by the first pass.
+        public bool UseForceW;
+        public double ForceW;
     }
 
     private sealed class GridLevel
@@ -135,6 +149,8 @@ public sealed partial class BlockLayoutEngine
         public int ItemCount;
         public GridAxis[] Axis = new GridAxis[8];
         public SizeItem[] Size = new SizeItem[16];
+        public SizeItem[] Placeholder = new SizeItem[8]; // Grid 2 §9: the zero-size items standing in for an empty edge of a subgrid
+        public int PlaceholderCount;
         public int[] SizeMap = new int[16];
         public int[] Stack = new int[16];
         public int[] Abs = new int[16];
@@ -247,7 +263,14 @@ public sealed partial class BlockLayoutEngine
             rc.Gap0 = rc.Gap1 = double.NaN;
             rc.Eff0 = ResolveGap(c.Values.ColumnGap, cw);
             rc.Eff1 = ResolveGap(c.Values.RowGap, specH);
+            rc.LaneAxis = c.Values.IsGridLanes ? LanesGridAxis(in c.Values) : -1;
             BuildGrid(L);
+            if (rc.LaneAxis >= 0)
+            {
+                LanesLayout(L, ni, c);
+                return true;
+            }
+
             SizeAllColumns(L);
             SizeAllRows(L);
             LayoutGridItems(L, ni);
@@ -377,6 +400,12 @@ public sealed partial class BlockLayoutEngine
             bool sub = a == 0 ? cx.Sub0 : cx.Sub1;
             GridAreas areas = v.GridTemplateAreas;
             int areaCount = a == 0 ? areas.Columns : areas.Rows;
+            if (cx.LaneAxis >= 0 && a != cx.LaneAxis)
+            {
+                // CSS Grid 3 §3.1: the template properties apply to the grid axis only; the stacking axis has no explicit tracks.
+                list = GridTrackList.None;
+                areaCount = 0;
+            }
             if (sub)
             {
                 int span = a == 0 ? cx.Span0 : cx.Span1;
@@ -654,6 +683,12 @@ public sealed partial class BlockLayoutEngine
             ColumnFlow = cv.GridAutoFlow == GridAutoFlowKind.Column,
             Dense = cv.GridAutoFlowDense,
         };
+        if (cx.LaneAxis >= 0 && !cx.Sub0 && !cx.Sub1)
+        {
+            PlaceLanesAxis(L, k);
+            return;
+        }
+
         _placer.Place(L.Place.AsSpan(cx.FirstItem, n), in p, a0.Names, a1.Names);
         if (_placer.HitLimit)
         {
@@ -736,6 +771,7 @@ public sealed partial class BlockLayoutEngine
             ref GItem it = ref L.Item[ii];
             it.Child = m;
             cx.Box = ib.Index;
+            cx.LaneAxis = -1;
             cx.Parent = k;
             cx.FirstChild = -1;
             cx.NextSibling = -1;

@@ -338,6 +338,18 @@ public partial struct ComputedValues
     /// <summary><c>direction</c>.</summary>
     public DirectionKind Direction { get; internal set; }
 
+    /// <summary>The frame the physical properties of this row are expressed in; <see cref="FlowFrame.HorizontalTb"/> for a style straight from the cascade.</summary>
+    internal FlowFrame Frame { get; set; }
+
+    /// <summary><c>writing-mode</c>; inherited.</summary>
+    public WritingModeKind WritingMode { get; internal set; }
+
+    /// <summary><c>text-orientation</c>; inherited.</summary>
+    public TextOrientationKind TextOrientation { get; internal set; }
+
+    /// <summary><c>text-combine-upright</c>; inherited.</summary>
+    public TextCombineKind TextCombineUpright { get; internal set; }
+
     /// <summary><c>unicode-bidi</c>.</summary>
     public UnicodeBidiKind UnicodeBidi { get; internal set; }
 
@@ -456,6 +468,12 @@ public partial struct ComputedValues
 
     /// <summary>True when <see cref="Height"/> is the control's widget height filled in for <c>auto</c>, so that stretching and both-inset positioning still apply.</summary>
     internal bool HeightIsIntrinsic { get; set; }
+
+    /// <summary>CSS Sizing 4 §6 <c>contain-intrinsic-width</c> in px: the width size containment gives the box, NaN for <c>none</c>. <c>auto</c> falls back to the length, as no last-remembered size exists.</summary>
+    public double ContainIntrinsicWidth { get; internal set; }
+
+    /// <summary>CSS Sizing 4 §6 <c>contain-intrinsic-height</c> in px, NaN for <c>none</c>.</summary>
+    public double ContainIntrinsicHeight { get; internal set; }
 
     /// <summary>True when the extra height of a control was already moved into its top padding to center its text, so layout need not center it again.</summary>
     internal bool ContentCenteredByPadding { get; set; }
@@ -582,6 +600,45 @@ public partial struct ComputedValues
 
     /// <summary><c>grid-auto-rows</c>: the pattern of implicit row sizes; never empty.</summary>
     public GridTrackSize[] GridAutoRows { get; internal set; }
+
+    /// <summary>The <c>column-rule-width</c>, <c>-style</c> and <c>-color</c> lists (CSS Gaps 1 §4).</summary>
+    internal GapRuleSet ColumnRules { get; set; }
+
+    /// <summary>The <c>row-rule-width</c>, <c>-style</c> and <c>-color</c> lists.</summary>
+    internal GapRuleSet RowRules { get; set; }
+
+    internal RuleBreakKind ColumnRuleBreak { get; set; }
+
+    internal RuleBreakKind RowRuleBreak { get; set; }
+
+    internal RuleVisibilityKind ColumnRuleVisibility { get; set; }
+
+    internal RuleVisibilityKind RowRuleVisibility { get; set; }
+
+    internal RuleInsets ColumnRuleInsets { get; set; }
+
+    internal RuleInsets RowRuleInsets { get; set; }
+
+    /// <summary><c>rule-overlap: column-over-row</c>; false for the initial <c>row-over-column</c>.</summary>
+    internal bool RuleColumnOverRow { get; set; }
+
+    /// <summary><c>flow-tolerance</c> / <c>fit-tolerance</c>: <c>normal</c>, a length, or a percentage of the grid-axis content size.</summary>
+    internal Length FlowTolerance { get; set; }
+
+    /// <summary><c>flow-tolerance: infinite</c>.</summary>
+    internal bool FlowToleranceInfinite { get; set; }
+
+    /// <summary>The orientation of a grid lanes container (<c>grid-lanes-direction</c>).</summary>
+    internal LanesAxis GridLanesAxis { get; set; }
+
+    /// <summary><c>fill-reverse</c>: items stack from the end of the stacking axis.</summary>
+    internal bool GridLanesFillReverse { get; set; }
+
+    /// <summary><c>track-reverse</c>: tracks are visited from the end of the grid axis.</summary>
+    internal bool GridLanesTrackReverse { get; set; }
+
+    /// <summary><c>grid-lanes-pack: dense</c>.</summary>
+    internal bool GridLanesDense { get; set; }
 
     /// <summary>The <c>row</c> or <c>column</c> part of <c>grid-auto-flow</c>.</summary>
     public GridAutoFlowKind GridAutoFlow { get; internal set; }
@@ -967,6 +1024,7 @@ public partial struct ComputedValues
         v.TabSize = new Length(LengthKind.Number, 8);
         InitFlex(ref v);
         InitFragmentation(ref v);
+        InitGaps(ref v);
         InitGrid(ref v);
         InitPaint(ref v);
         InitInteraction(ref v);

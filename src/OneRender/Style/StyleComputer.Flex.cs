@@ -202,6 +202,8 @@ internal sealed partial class StyleComputer
         var a = (AlignKind)k;
         if (a == AlignKind.Auto)
         {
+            // Box Alignment 3 §6.2: `auto` is a value of align-self and justify-self only (it defers to the container's -items).
+            kind = a;
             return self;
         }
 
@@ -232,7 +234,7 @@ internal sealed partial class StyleComputer
     private static bool IsPosition(AlignKind k) =>
         k is AlignKind.FlexStart or AlignKind.FlexEnd or AlignKind.Start or AlignKind.End or AlignKind.SelfStart or AlignKind.SelfEnd or AlignKind.Center or AlignKind.Left or AlignKind.Right;
 
-    private void CopyFlexProperty(PropertyId id, ref ComputedValues d, in ComputedValues s, bool fromParent)
+    private static void CopyFlexProperty(PropertyId id, ref ComputedValues d, in ComputedValues s, bool fromParent)
     {
         switch (id)
         {

@@ -9,7 +9,7 @@ namespace OneRender.Style;
 internal static partial class ShorthandFallbacks
 {
     /// <summary>The shorthands this class expands, for callers that look at the cascade's declarations.</summary>
-    public static readonly string[] Names = ["border-radius", "overflow", "flex", "flex-flow", "place-items", "place-content", "place-self", "columns", "column-rule", "page-break-before", "page-break-after", "page-break-inside", "grid-area", "grid-row", "grid-column", "grid-template", "grid", "border-image", "mask", "offset"];
+    public static readonly string[] Names = ["border-radius", "overflow", "flex", "flex-flow", "place-items", "place-content", "place-self", "columns", "column-rule", "row-rule", "rule", "rule-width", "rule-style", "rule-color", "rule-break", "rule-visibility-items", "column-rule-inset", "row-rule-inset", "rule-inset", "column-rule-inset-cap", "column-rule-inset-junction", "column-rule-inset-start", "column-rule-inset-end", "row-rule-inset-cap", "row-rule-inset-junction", "row-rule-inset-start", "row-rule-inset-end", "rule-inset-cap", "rule-inset-junction", "rule-inset-start", "rule-inset-end", "page-break-before", "page-break-after", "page-break-inside", "grid-area", "grid-row", "grid-column", "grid-template", "grid", "border-image", "mask", "offset"];
 
     public static bool IsHandled(string name)
     {
@@ -83,9 +83,9 @@ internal static partial class ShorthandFallbacks
             return ExpandColumns(value, output);
         }
 
-        if (name.Equals("column-rule", StringComparison.OrdinalIgnoreCase))
+        if (IsGapShorthand(name))
         {
-            return ExpandColumnRule(value, output);
+            return ExpandGaps(name, value, output);
         }
 
         if (name.StartsWith("page-break-", StringComparison.OrdinalIgnoreCase))
@@ -153,9 +153,9 @@ internal static partial class ShorthandFallbacks
             return new[] { PropertyId.ColumnWidth, PropertyId.ColumnCount };
         }
 
-        if (name.Equals("column-rule", StringComparison.OrdinalIgnoreCase))
+        if (IsGapShorthand(name))
         {
-            return new[] { PropertyId.ColumnRuleWidth, PropertyId.ColumnRuleStyle, PropertyId.ColumnRuleColor };
+            return GapLonghands(name);
         }
 
         if (name.Equals("page-break-before", StringComparison.OrdinalIgnoreCase))

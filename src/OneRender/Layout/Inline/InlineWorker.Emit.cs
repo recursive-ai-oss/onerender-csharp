@@ -57,6 +57,10 @@ internal sealed partial class InlineWorker
         };
     }
 
+    /// <summary>True when the box's lines are aligned on the central baseline (vertical-rl and vertical-lr with mixed or upright orientation).</summary>
+    internal static bool CentralBaseline(in ComputedValues v) =>
+        v.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr && v.TextOrientation != TextOrientationKind.Sideways;
+
     private void InitBoxMetrics(int b, bool isRoot)
     {
         Box bx = _boxes.Make(b);
@@ -67,6 +71,15 @@ internal sealed partial class InlineWorker
         m.Stamp = _stamp;
         m.A = a;
         m.D = d;
+        m.Central = 0;
+        if (CentralBaseline(in v))
+        {
+            // CSS Inline 3 §3.2 (dominant-baseline: auto): upright and mixed vertical text sits on the central baseline, the middle of the
+            // em box, so a box extends equally to both sides of it and its glyphs' alphabetic baseline lies below it.
+            m.A = m.D = (a + d) / 2;
+            m.Central = (a - d) / 2;
+        }
+
         // Half-leading: the top half is rounded down to a whole device pixel and the bottom half takes the rest.
         double leading = l - (a + d);
         double dpr = _boxes.Styled.Styles.DevicePixelRatio;
@@ -591,12 +604,12 @@ internal sealed partial class InlineWorker
         Fragment line = _out.AddLine(_parent, new Rect(request.ContentLeft + xOff, request.ContentTop + y, lineW, lineH), rb);
         _lineX = request.ContentLeft + xOff;
         _lineY = request.ContentTop + y;
+        _lineH = lineH;
         AddOverflow(0, 0, lineW, lineH);
         AddOverflow(x0, 0, x - x0, lineH); // text that runs past the line end
         int cur = -1;
         Fragment curFrag = line;
         double ox = 0, oy = 0;
-        bool inkSeen = false;
         for (int k = 0; k < _pn; k++)
         {
             ref Piece p = ref _pc[_order[k]];
@@ -673,7 +686,7 @@ internal sealed partial class InlineWorker
                         }
                     }
 
-                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, inkSeen, (p.Level & 1) == 0);
+                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, p.InkBefore, (p.Level & 1) == 0);
                     break;
                 }
 
@@ -691,11 +704,6 @@ internal sealed partial class InlineWorker
 
                 default:
                     break;
-            }
-
-            if (p.Kind != PK.Abs && p.W > Eps)
-            {
-                inkSeen = true;
             }
         }
 
@@ -948,7 +956,11 @@ internal sealed partial class InlineWorker
                 _gy.AsSpan(gs, ge - gs),
                 _gc.AsSpan(gs, ge - gs));
             double ty = ob.Base - ob.A - oy;
-            _out.AddText(parent, tb, tmin, tmax - tmin, new Rect(p.X + x0 - ox, ty, x1 - x0, ob.A + ob.D), run);
+            Fragment tf = _out.AddText(parent, tb, tmin, tmax - tmin, new Rect(p.X + x0 - ox, ty, x1 - x0, ob.A + ob.D), run);
+            if (ob.Central != 0)
+            {
+                _out.SetBaseline(tf, ob.Central);
+            }
         }
     }
 }

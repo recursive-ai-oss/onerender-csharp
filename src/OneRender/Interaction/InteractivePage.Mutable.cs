@@ -388,6 +388,7 @@ public sealed partial class InteractivePage
         }
 
         _flushing = true;
+        OneRender.Text.IFontResourceResolver? savedResolver = EnterFontScope();
         try
         {
             return FlushMutationCore(ct);
@@ -395,6 +396,8 @@ public sealed partial class InteractivePage
         finally
         {
             _flushing = false;
+            ExitFontScope(savedResolver);
+            NoteFontFaces();
         }
     }
 
@@ -663,6 +666,7 @@ public sealed partial class InteractivePage
         _navigationStart = Re(_navigationStart);
         _lastDownNode = Re(_lastDownNode);
         _dragRange = Re(_dragRange);
+        RemapPointers(Re);
         for (int i = 0; i < _downTarget.Length; i++)
         {
             _downTarget[i] = Re(_downTarget[i]);

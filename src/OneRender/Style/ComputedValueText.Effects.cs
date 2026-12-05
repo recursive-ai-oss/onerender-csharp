@@ -5,6 +5,10 @@ namespace OneRender.Style;
 
 internal static partial class ComputedValueText
 {
+    private static readonly string[] WritingModeNames = ["horizontal-tb", "vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr"];
+    private static readonly string[] TextOrientationNames = ["mixed", "upright", "sideways"];
+    private static readonly string[] TextCombineNames = ["none", "all", "digits 2", "digits 3", "digits 4"];
+
     private static readonly string[] BlendNames =
     [
         "normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light",
@@ -52,8 +56,13 @@ internal static partial class ComputedValueText
             case PropertyId.MixBlendMode: return BlendNames[(int)v.MixBlendMode];
             case PropertyId.Isolation: return v.Isolate ? "isolate" : "auto";
             case PropertyId.WillChange: return v.WillChange ?? "auto";
+            case PropertyId.ContainIntrinsicWidth: return double.IsNaN(v.ContainIntrinsicWidth) ? "none" : CssText.Px(v.ContainIntrinsicWidth);
+            case PropertyId.ContainIntrinsicHeight: return double.IsNaN(v.ContainIntrinsicHeight) ? "none" : CssText.Px(v.ContainIntrinsicHeight);
             case PropertyId.ImageOrientation: return v.ImageOrientationNone ? "none" : "from-image";
             case PropertyId.FontVariationSettings: return v.FontVariationSettings is null ? "normal" : v.FontVariationSettings.ToString();
+            case PropertyId.WritingMode: return WritingModeNames[(int)v.WritingMode];
+            case PropertyId.TextOrientation: return TextOrientationNames[(int)v.TextOrientation];
+            case PropertyId.TextCombineUpright: return TextCombineNames[(int)v.TextCombineUpright];
             case PropertyId.FontOpticalSizing: return v.FontOpticalSizingNone ? "none" : "auto";
             case PropertyId.OffsetPath: return v.OffsetPath.Text;
             case PropertyId.OffsetDistance: return v.OffsetDistance.ToCss();

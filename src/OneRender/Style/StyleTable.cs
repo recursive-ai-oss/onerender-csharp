@@ -91,6 +91,12 @@ public sealed class StyleTable
     /// <summary>Creates a table whose row 0 is the initial style.</summary>
     public StyleTable() => _rows[0] = ComputedValues.Initial;
 
+    /// <summary>True once any row has a <c>writing-mode</c> other than <c>horizontal-tb</c>; layout skips the frame views while it is false.</summary>
+    internal bool HasVertical { get; private set; }
+
+    /// <summary>True for a row that belongs to one node and changes in place (see <see cref="TryAllocatePrivate"/>).</summary>
+    internal bool IsPrivateRow(StyleId id) => id.Index > 0 && id.Index < _count && _private[id.Index];
+
     /// <summary>The number of row slots in use or waiting for reuse, including the initial-values row 0; it never exceeds <see cref="MaxStyles"/>.</summary>
     public int Count => _count;
 
@@ -533,6 +539,7 @@ public sealed class StyleTable
         }
 
         _rows[row] = values;
+        HasVertical |= values.WritingMode != WritingModeKind.HorizontalTb;
         _sameHash[row] = 0;
         _private[row] = true;
         id = new StyleId(row);
@@ -634,6 +641,11 @@ public sealed class StyleTable
         }
 
         _rows[slot] = values;
+        if (values.WritingMode != WritingModeKind.HorizontalTb)
+        {
+            HasVertical = true;
+        }
+
         _hash[slot] = hash;
         _private[slot] = false;
         _sameHash[slot] = _byHash.TryGetValue(hash, out int head) ? head : 0;

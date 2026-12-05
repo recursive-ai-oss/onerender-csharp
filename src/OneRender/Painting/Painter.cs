@@ -282,7 +282,7 @@ public sealed partial class Painter
         int n = _tree.Count;
         _n = n;
         EnsureCapacity(options.Tags ? n * 2 : n);
-        _noPatch = options.Tags || Observer is not null || _tree.HasTableBorders;
+        _noPatch = options.Tags || Observer is not null || _tree.HasTableBorders || _tree.HasGapRules;
         _journalPending = false;
         _elAny = false;
         _elLine = -1;
@@ -517,7 +517,20 @@ public sealed partial class Painter
 
         if (kind == FragmentKind.Line)
         {
-            _baseY[i] = _absY[i] + _tree.BaselineOf(i);
+            FlowFrame lineFrame = parent >= 0 && (FragmentKind)_tree.KindOf(parent) == FragmentKind.Box && _tree.BoxOf(parent) >= 0
+                ? _boxes.Make(_tree.BoxOf(parent)).Values.OwnFrame
+                : FlowFrame.HorizontalTb;
+            if (lineFrame == FlowFrame.HorizontalTb)
+            {
+                _baseY[i] = _absY[i] + _tree.BaselineOf(i);
+            }
+            else
+            {
+                // A vertical line: _baseY holds the physical x of its baseline. Lines of vertical-lr are set like vertical-rl lines, with the
+                // line-over side to the right (CSS Writing Modes 4 §7.5); sideways-lr has it on the left.
+                _baseY[i] = lineFrame == FlowFrame.SidewaysLr ? _absX[i] + _tree.BaselineOf(i) : _absX[i] + bb.Width - _tree.BaselineOf(i);
+            }
+
             return;
         }
 
@@ -592,11 +605,16 @@ public sealed partial class Painter
         }
 
         bool positioned = v.Position != PositionKind.Static;
-        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || v.CreatesEffectContext;
+        // Flexbox §4.3 and Grid 2 §9.1: flex and grid items paint like inline blocks, and z-index applies to them although they are not positioned.
+        int parentBox = _tree.BoxOf(parent);
+        bool item = parentBox >= 0 && v.Position != PositionKind.Absolute && v.Position != PositionKind.Fixed && v.Floating == FloatKind.None
+            && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid;
+        bool zApplies = positioned || item;
+        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || v.CreatesEffectContext;
         if (stacking)
         {
             // Compositing 1 §3: opacity below 1 paints like a positioned element with z-index 0 in a stacking context of its own.
-            int z = positioned && !v.ZIndexAuto ? v.ZIndex : 0;
+            int z = zApplies && !v.ZIndexAuto ? v.ZIndex : 0;
             _flags[i] |= FlagAtomic | FlagStackingContext;
             _ownerFor[i] = i;
             _contextFor[i] = i;
@@ -637,9 +655,9 @@ public sealed partial class Painter
             return;
         }
 
-        if (box.Level == BoxLevel.Inline)
+        if (box.Level == BoxLevel.Inline || item)
         {
-            if (box.IsAtomicInline)
+            if (item || box.IsAtomicInline)
             {
                 _flags[i] |= FlagAtomic;
                 _ownerFor[i] = i;
@@ -1066,6 +1084,13 @@ public sealed partial class Painter
             }
 
             _stack[top].Bars = _boxes.BarsOf(_tree.BoxOf(f)) != 0;
+        }
+
+        // CSS Gaps 1 §3: decorations sit just above the container's border and background, below its items, and they scroll with the
+        // content of a scroll container, so they are drawn inside its clip and scroll transform.
+        if (_tree.HasGapRules)
+        {
+            PaintGapRules(f, in v);
         }
     }
 

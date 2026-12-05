@@ -10,7 +10,7 @@ public partial struct ComputedValues
         v.Orphans = 2;
         v.Widows = 2;
         v.ColumnWidth = Length.Auto;
-        v.ColumnRuleWidth = 3;
+        v.ColumnRuleWidth = 0;
         v.ColumnRuleColor = ColorValue.CurrentColor;
     }
 

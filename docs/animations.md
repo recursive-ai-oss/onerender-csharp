@@ -16,13 +16,17 @@ Normative notes for the behavior in `Animation/` where the specifications leave 
 - **Events.** `animationiteration` is dispatched for the iteration boundary a frame lands in; an iteration boundary skipped by a late frame is not repeated. `transitionend` and `animationend` carry the elapsed time of the whole effect. A cancelled effect that never started a run (a transition cancelled before its first tick) fires nothing.
 - **Order of effects.** Base style, then transitions, then animations in the order of `animation-name`; a later animation of the same property wins.
 
+## Script control
+
+The controller keeps every animation as the timing state of Web Animations 1 §4.4 (start time, hold time, playback rate, pending task) shared by CSS animations, CSS transitions and script animations, so the same procedures serve all three; `script-runtime.md` lists the public operations. Order of effects within a property: base style, transitions, CSS animations by `animation-name`, script animations by creation. An animation is sampled with its local time = current time, so a CSS animation paused by `animation-play-state` is an animation with a hold time and no start time.
+
 ## Known deviations
 
 - Colors in `oklab()`/`oklch()`/`color-mix()` do not interpolate in their own space.
 - `font-size` animation does not recompute `em` lengths of element descendants (text follows).
 - Animated colors, shadows and filters repaint and are not patched in place; only transform and opacity are.
 - Pseudo-elements, `::marker` and `::first-line` do not animate.
-- `animation-composition`, `animation-timeline`, `animation-range` and `var()` inside `@keyframes` are not implemented.
+- `animation-composition` in CSS, `animation-timeline`, `animation-range` and `var()` inside `@keyframes` are not implemented (script keyframes take `composite`).
 - A change that adds or removes elements from the styled tree (a `display: none` flip, generated content, list markers) builds the page again; transitions the same change started were already registered by then, and the second pass finds them running.
 - A page parsed without `HtmlPageOptions.AnimationTime` and not wrapped in `InteractivePage` is static.
 
