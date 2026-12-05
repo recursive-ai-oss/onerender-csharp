@@ -147,6 +147,15 @@ public readonly struct ColorValue : IEquatable<ColorValue>
         IsCurrentColor = isCurrentColor;
     }
 
+    // The system color ButtonBorder (CSS Color 4 §6.2): the form-control look recognises it as the user agent's default border color.
+    private ColorValue(float r, float g, float b, float a, bool isCurrentColor, bool isButtonBorder)
+        : this(r, g, b, a, isCurrentColor)
+    {
+        IsButtonBorder = isButtonBorder;
+    }
+
+    internal static ColorValue SystemButtonBorder(float r, float g, float b) => new(r, g, b, 1, false, true);
+
     // A color that serializes in its own space: the sRGB channels paint, the components in space (code - 1) serialize.
     internal ColorValue(float r, float g, float b, float a, byte spaceCode, float c1, float c2, float c3, byte missing)
         : this(r, g, b, a)
@@ -184,6 +193,10 @@ public readonly struct ColorValue : IEquatable<ColorValue>
     internal float C2 { get; }
 
     internal float C3 { get; }
+
+    // Whether the color came from the system color keyword ButtonBorder. Its value is black or white, so the value alone cannot tell a
+    // button's default border from an author's black one.
+    internal bool IsButtonBorder { get; }
 
     /// <summary>Opaque black.</summary>
     public static ColorValue Black => new(0, 0, 0, 1);
@@ -242,13 +255,14 @@ public readonly struct ColorValue : IEquatable<ColorValue>
 
     /// <inheritdoc />
     public bool Equals(ColorValue other) => R.Equals(other.R) && G.Equals(other.G) && B.Equals(other.B) && A.Equals(other.A) && IsCurrentColor == other.IsCurrentColor
-        && SpaceCode == other.SpaceCode && Missing == other.Missing && C1.Equals(other.C1) && C2.Equals(other.C2) && C3.Equals(other.C3);
+        && SpaceCode == other.SpaceCode && Missing == other.Missing && C1.Equals(other.C1) && C2.Equals(other.C2) && C3.Equals(other.C3)
+        && IsButtonBorder == other.IsButtonBorder;
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is ColorValue c && Equals(c);
 
     /// <inheritdoc />
-    public override int GetHashCode() => HashCode.Combine(R, G, B, A, IsCurrentColor);
+    public override int GetHashCode() => HashCode.Combine(R, G, B, A, IsCurrentColor, IsButtonBorder);
 
     /// <summary>Equality.</summary>
     public static bool operator ==(ColorValue left, ColorValue right) => left.Equals(right);
