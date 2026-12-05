@@ -605,10 +605,26 @@ public class MulticolTests
         // Multicol 2 section 4.2: four boxes with a column break after each fill two rows of two columns; balancing the last row does
         // not take the break that began it a second time.
         string items = Block("a", 1, "break-after:column") + Block("b", 1, "break-after:column") + Block("c", 1, "break-after:column") + Block("d", 1, "break-after:column");
-        Lay l = Run("<div id=m style='columns:2;column-height:25px;column-wrap:wrap;column-gap:0;width:100px'>" + items + "</div>");
+        Lay l = Run("<div id=m style='columns:2;column-height:25px;column-wrap:wrap;gap:0;width:100px'>" + items + "</div>");
         Assert.Equal(50, l["m"].Height, 2);
         Assert.Equal(0, l["c"].X, 2);
         Assert.Equal(50, l["d"].X, 2);
+    }
+
+    [Fact]
+    public void ABreakBeforeASpannerOfAContainerInsideAColumnStartsTheNextColumn()
+    {
+        // Break 3 section 3.1: break-before: column on the spanner is a forced break between the pieces the outer columns cut.
+        Lay l = Run("<div style='columns:2;width:100px;height:100px;column-fill:auto;column-gap:0'><div style='columns:2;column-gap:0'><div style='height:60px'></div><div id=s style='column-span:all;break-before:column;height:30px'></div></div></div>");
+        Assert.Equal(50, l["s"].X, 2);
+        Assert.Equal(0, l["s"].Y, 2);
+    }
+
+    [Fact]
+    public void ANegativeMarginBetweenSpannersPullsTheSecondOneUp()
+    {
+        Lay l = Run("<div style='columns:2;width:100px'><div style='column-span:all;height:100px;margin-bottom:-30px'></div><div id=t style='column-span:all;height:40px'></div></div>");
+        Assert.Equal(70, l["t"].Y, 2);
     }
 
     [Fact]
