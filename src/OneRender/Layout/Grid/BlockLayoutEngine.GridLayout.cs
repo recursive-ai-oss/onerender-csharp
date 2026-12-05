@@ -152,10 +152,34 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            ResolveHeights(in v, basisH, padV, mt, mb, it.W, Math.Max(0, it.W - padH), out double specH, out double minH, out double maxH, out _);
+            ResolveHeights(in v, basisH, padV, mt, mb, it.W, Math.Max(0, it.W - padH), out double specH, out double minH, out double maxH, out double ratioH);
             bool heightAuto = v.Height.Kind is LengthKind.Auto or LengthKind.Stretch || v.HeightIsIntrinsic;
             bool stretch = heightAuto && !mtAuto && !mbAuto && (it.Replaced ? a == AlignKind.Stretch : a is AlignKind.Normal or AlignKind.Stretch);
-            if (!it.Replaced && !double.IsNaN(specH) && !v.HeightIsIntrinsic)
+            // Grid 2 §6.2: with a preferred aspect ratio, `normal` in the block axis behaves as `start`: the height follows the width. An
+            // explicit stretch in the block axis wins, unless the inline axis is explicitly stretched too (then the ratio is ignored).
+            bool ratioItem = !it.Replaced && v.AspectRatio > 0 && heightAuto && !v.HeightIsIntrinsic;
+            bool jStretchExplicit = SelfAlign(in v, in _boxes.Make(cx.Box).Values, true, out _) == AlignKind.Stretch;
+            bool widthFromHeight = ratioItem && a == AlignKind.Stretch && !jStretchExplicit && v.Width.Kind == LengthKind.Auto && !double.IsNaN(avail);
+            if (ratioItem && a != AlignKind.Stretch && !double.IsNaN(ratioH))
+            {
+                h = ratioH + padV;
+            }
+            else if (widthFromHeight && !mtAuto && !mbAuto)
+            {
+                h = Math.Max(minH, Math.Min(maxH, Math.Max(0, avail - padV))) + padV;
+                double cw = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto ? Math.Max(0, h * v.AspectRatio) : Math.Max(0, (h - padV) * v.AspectRatio) + padH;
+                double freeW = aw - (cw + it.ML + it.MR);
+                AlignKind ja = SelfAlign(in v, in _boxes.Make(cx.Box).Values, true, out _);
+                double dx = ja switch { AlignKind.End or AlignKind.FlexEnd => freeW, AlignKind.Center => freeW / 2, _ => 0 };
+                if (cx.Rtl)
+                {
+                    dx = ja is AlignKind.End or AlignKind.FlexEnd ? 0 : dx;
+                }
+
+                it.X += dx - (cx.Rtl ? 0 : 0);
+                it.W = cw;
+            }
+            else if (!it.Replaced && !double.IsNaN(specH) && !v.HeightIsIntrinsic)
             {
                 h = Math.Max(minH, Math.Min(maxH, specH)) + padV;
             }

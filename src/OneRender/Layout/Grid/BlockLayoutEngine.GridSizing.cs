@@ -814,6 +814,26 @@ public sealed partial class BlockLayoutEngine
             double cwv = isSubgridInline ? availContent : v.WidthIsIntrinsic ? double.NaN : ResolveWidthLength(b, v.Width, areaW, ph, v.BoxSizing, availContent, isMin: false);
             double minW = isSubgridInline ? 0 : ResolveWidthLength(b, v.MinWidth, areaW, ph, v.BoxSizing, availContent, isMin: true);
             double maxW = isSubgridInline ? double.NaN : ResolveWidthLength(b, v.MaxWidth, areaW, ph, v.BoxSizing, availContent, isMin: false);
+            if (double.IsNaN(cwv) && !isSubgridInline && v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto)
+            {
+                // Grid 2 §6.2 and CSS Sizing 4 §5.1: a box with a preferred aspect ratio takes its inline size from a definite block size;
+                // otherwise `normal` stretches it in the inline axis, unless the block axis is explicitly stretched (then the
+                // width follows the final height, see PlaceGridItem).
+                double pvv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, areaW) + Pad(v.PaddingBottom, areaW);
+                RatioTransfer(in v, double.NaN, 0, 0, ph, pvv, out double ratioW, out double tMin, out double tMax);
+                minW = double.IsNaN(minW) ? tMin : Math.Max(minW, tMin);
+                maxW = double.IsNaN(maxW) ? (double.IsPositiveInfinity(tMax) ? double.NaN : tMax) : Math.Min(maxW, tMax);
+                if (!double.IsNaN(ratioW))
+                {
+                    cwv = ratioW;
+                    stretch = false;
+                }
+                else if (SelfAlign(in v, in cbox.Values, false, out _) == AlignKind.Stretch && j != AlignKind.Stretch)
+                {
+                    stretch = false;
+                }
+            }
+
             if (double.IsNaN(cwv))
             {
                 if (stretch)
