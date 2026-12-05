@@ -482,6 +482,36 @@ public sealed partial class DisplayList
 
     // ---------------------------------------------------------------- glyph runs
 
+    /// <summary>Appends a glyph run without synthetic bold (display list formats 1.0 and 1.1); see the overload that takes <c>syntheticBold</c>.</summary>
+    /// <param name="id">The item's stable id.</param>
+    /// <param name="face">The OneFont face; the list keeps a reference until it is cleared.</param>
+    /// <param name="fontSize">Font size in CSS pixels, greater than 0.</param>
+    /// <param name="originX">X of the run's origin.</param>
+    /// <param name="originY">Y of the run's baseline origin.</param>
+    /// <param name="color">Text color.</param>
+    /// <param name="glyphIds">Glyph ids in the face, in visual order.</param>
+    /// <param name="x">Per-glyph x of the pen position, relative to the origin.</param>
+    /// <param name="y">Per-glyph y offset from the baseline; empty or the same length as <paramref name="glyphIds"/>.</param>
+    /// <param name="clusters">Per-glyph index into <paramref name="text"/> of the first UTF-16 unit of the glyph's cluster.</param>
+    /// <param name="text">The source text of the run, in logical order.</param>
+    /// <param name="rightToLeft">True when the run's text direction is right to left. Default false.</param>
+    /// <param name="blur">When above 0 the glyphs are blurred with a Gaussian of standard deviation <c>blur / 2</c>. Default 0.</param>
+    public void DrawGlyphRun(
+        ItemId id,
+        FontFace face,
+        float fontSize,
+        float originX,
+        float originY,
+        in PaintColor color,
+        ReadOnlySpan<int> glyphIds,
+        ReadOnlySpan<float> x,
+        ReadOnlySpan<float> y,
+        ReadOnlySpan<int> clusters,
+        ReadOnlySpan<char> text,
+        bool rightToLeft = false,
+        float blur = 0f) =>
+        DrawGlyphRun(id, face, fontSize, originX, originY, in color, glyphIds, x, y, clusters, text, rightToLeft, blur, false);
+
     /// <summary>
     /// Draws a run of glyphs of one face. Glyph i is drawn with its origin (the pen position on the baseline) at
     /// <c>(originX + x[i], originY + y[i])</c>. The glyph outline is the face's outline scaled by <c>fontSize / UnitsPerEm</c>, with y up
@@ -523,9 +553,9 @@ public sealed partial class DisplayList
         ReadOnlySpan<float> y,
         ReadOnlySpan<int> clusters,
         ReadOnlySpan<char> text,
-        bool rightToLeft = false,
-        float blur = 0f,
-        bool syntheticBold = false)
+        bool rightToLeft,
+        float blur,
+        bool syntheticBold)
     {
         ArgumentNullException.ThrowIfNull(face);
         if (!(blur >= 0f) || blur > 1e6f)
