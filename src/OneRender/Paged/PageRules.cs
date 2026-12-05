@@ -949,27 +949,30 @@ internal sealed class PageRuleSet
         return null;
     }
 
-    // One axis of the page box: the start and end margins (NaN for auto) around an area of the given size, in the room left after the insets.
-    private static (double Start, double End) SolveAxis(double room, double start, double end, double? size)
+    // One axis of the page box: the start and end margins (NaN for auto) around an area of the given size. Auto margins share the room
+    // that the size leaves; with no auto margin the page box is resized to fit the margins, insets and area instead (which is how an
+    // over-constrained page behaves in practice, rather than dropping a margin).
+    private static (double Start, double End, double Extent) SolveAxis(double extent, double inset, double start, double end, double? size)
     {
         bool autoStart = double.IsNaN(start), autoEnd = double.IsNaN(end);
         if (size is not { } area)
         {
-            return (autoStart ? 0 : start, autoEnd ? 0 : end);
+            return (autoStart ? 0 : start, autoEnd ? 0 : end, extent);
         }
 
-        double rest = Math.Max(0, room - Math.Min(Math.Max(area, 1), room));
+        area = Math.Max(area, 1);
+        if (!autoStart && !autoEnd)
+        {
+            return (start, end, Math.Min(14400, start + inset + area + end));
+        }
+
+        double rest = Math.Max(0, extent - inset - Math.Min(area, extent - inset));
         if (autoStart && autoEnd)
         {
-            return (rest / 2, rest / 2);
+            return (rest / 2, rest / 2, extent);
         }
 
-        if (autoStart)
-        {
-            return (Math.Max(0, rest - end), end);
-        }
-
-        return (start, Math.Max(0, rest - start));
+        return autoStart ? (Math.Max(0, rest - end), end, extent) : (start, Math.Max(0, rest - start), extent);
     }
 
     private PageGeometry ResolveGeometry(string? size, string?[] margin, Dictionary<string, string> ctx, List<string> ctxOrder, out string boxCss)
@@ -1018,8 +1021,8 @@ internal sealed class PageRuleSet
         // share what is left (CSS2 section 10.3.3: an over-constrained set of values drops the right and bottom margin). Without a
         // size, auto margins are 0 and the page area fills the page.
         double? areaW = AreaSize(ctx, "width", w), areaH = AreaSize(ctx, "height", h);
-        (ml, mr) = SolveAxis(w - il - ir, ml, mr, areaW);
-        (mt, mb) = SolveAxis(h - it - ib, mt, mb, areaH);
+        (ml, mr, w) = SolveAxis(w, il + ir, ml, mr, areaW);
+        (mt, mb, h) = SolveAxis(h, it + ib, mt, mb, areaH);
 
         // The page area keeps at least 1 px; an oversized margin pair is cut back evenly.
         if (w - ml - mr < 1)
