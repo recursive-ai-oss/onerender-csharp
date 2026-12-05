@@ -119,8 +119,22 @@ public sealed class InteractionOptions
     /// <summary>Furthest the pointer may move between two presses of a double click, in CSS px. Default 5.</summary>
     public double DoubleClickDistance { get; init; } = 5;
 
+    /// <summary>
+    /// CSS px a touch contact must travel from where it went down before the browser may take it over to scroll (and then fire
+    /// <c>pointercancel</c>). Default 15, the touch slop of a phone-sized screen.
+    /// </summary>
+    public double TouchSlop { get; init; } = 15;
+
     /// <summary>CSS px that one line of wheel or arrow-key scrolling covers. Default 40.</summary>
     public double LineScrollPixels { get; init; } = 40;
+
+    /// <summary>
+    /// Whether a wheel turn in line or page units (a notched mouse wheel) scrolls with a smooth animation, as a browser does, instead of
+    /// jumping. The animation runs on the host's clock: the host keeps calling <c>Advance</c> while <c>IsScrollAnimating</c> is true, and
+    /// the <c>scroll</c> events follow the frames. Pixel-unit wheels (touchpads) always scroll at once. Default true; set false to scroll
+    /// notched wheels at once.
+    /// </summary>
+    public bool SmoothWheelScroll { get; init; } = true;
 
     /// <summary>The fraction of the scrollport that a page-wise scroll covers. Default 0.875.</summary>
     public double PageScrollFraction { get; init; } = 0.875;

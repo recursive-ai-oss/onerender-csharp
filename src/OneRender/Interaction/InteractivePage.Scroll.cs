@@ -340,12 +340,14 @@ public sealed partial class InteractivePage
         }
 
         Node target = hit.Node;
+        // A notched wheel scrolls with an animation in a browser; the scroll events follow the animation's frames.
+        bool smoothWheel = _io.SmoothWheelScroll && input.Mode != WheelDeltaMode.Pixel;
         bool wasDeferred = DeferScrollEvents;
         if (!blocking)
         {
             // The scroll events follow the wheel event (CSSOM View: scroll events run at the next update the rendering), so they wait here.
             DeferScrollEvents = true;
-            if (ScrollChain(hit.Fragment.Index, dx, dy))
+            if (ScrollChain(hit.Fragment.Index, dx, dy, smooth: smoothWheel))
             {
                 outcome |= InputOutcome.Scrolled | RefreshHover();
             }
@@ -387,7 +389,7 @@ public sealed partial class InteractivePage
             return outcome | InputOutcome.DefaultPrevented | FlushStates(cancellationToken);
         }
 
-        if (blocking && ScrollChain(hit.Fragment.Index, dx, dy))
+        if (blocking && ScrollChain(hit.Fragment.Index, dx, dy, smooth: smoothWheel))
         {
             outcome |= InputOutcome.Scrolled | RefreshHover();
         }
@@ -407,7 +409,7 @@ public sealed partial class InteractivePage
     /// (CSS Overflow 3: only <c>auto</c> and <c>scroll</c> are user-scrollable), then the viewport. A container already at its limit in
     /// the direction of a delta passes that delta on.
     /// </summary>
-    private bool ScrollChain(int start, double dx, double dy, bool pageY = false, SnapKind snap = SnapKind.EndPosition)
+    private bool ScrollChain(int start, double dx, double dy, bool pageY = false, SnapKind snap = SnapKind.EndPosition, bool smooth = false)
     {
         bool moved = false;
         // A page step (dy of +1 or -1 with pageY) is a fraction of the scrolling box's own height, not of the window's (CSS Overflow 3 §3.2
@@ -454,7 +456,20 @@ public sealed partial class InteractivePage
                 dy = 0;
             }
 
-            moved |= SetContainerScroll(cur, nx, ny);
+            if (smooth)
+            {
+                Node node = NodeOfFragment(cur);
+                CancelSmooth(false, node);
+                if (nx != ox || ny != oy)
+                {
+                    StartSmooth(false, node, ox, oy, nx, ny);
+                    moved = true;
+                }
+            }
+            else
+            {
+                moved |= SetContainerScroll(cur, nx, ny);
+            }
         }
 
         if ((dx != 0 || dy != 0) && _hits.ViewportRange.CanScroll)
@@ -479,7 +494,19 @@ public sealed partial class InteractivePage
                     SnapDestination(true, -1, in r, takeX, takeY, ref nx, ref ny, snap == SnapKind.Directional, ox, oy);
                 }
 
-                moved |= ScrollViewportRaw(nx, ny);
+                if (smooth)
+                {
+                    CancelSmooth(true, default);
+                    if (nx != ox || ny != oy)
+                    {
+                        StartSmooth(true, default, ox, oy, nx, ny);
+                        moved = true;
+                    }
+                }
+                else
+                {
+                    moved |= ScrollViewportRaw(nx, ny);
+                }
             }
         }
 

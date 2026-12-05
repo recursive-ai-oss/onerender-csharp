@@ -315,8 +315,9 @@ public class WheelAndKeyScrollTests
     [Fact]
     public void CancelingTheWheelEventPreventsScrolling()
     {
-        InteractivePage p = Ix.Page("<div style='height:1000px'></div>", 200, 100);
-        p.Events.AddEventListener(EventTarget.Window, "wheel", e => e.PreventDefault());
+        InteractivePage p = Ix.Page("<div id=t style='height:1000px'></div>", 200, 100);
+        // Wheel listeners on the window, document and body are passive by default (UI Events, wheel); one on an element can cancel.
+        p.Events.AddEventListener(EventTarget.Of(Ix.Id(p, "t")), "wheel", e => e.PreventDefault());
         InputOutcome o = Wheel(p, 5, 5, 30);
         Assert.True((o & InputOutcome.DefaultPrevented) != 0);
         Assert.Equal(0, p.Scroll.ViewportY);
@@ -325,7 +326,7 @@ public class WheelAndKeyScrollTests
     [Fact]
     public void LinesPagesAndShiftConvertToPixels()
     {
-        InteractivePage p = Ix.Page("<div style='height:3000px;width:3000px'></div>", 200, 100);
+        InteractivePage p = Ix.Page("<div style='height:3000px;width:3000px'></div>", 200, 100, io: new InteractionOptions { SmoothWheelScroll = false });
         Wheel(p, 5, 5, 2, mode: WheelDeltaMode.Line);
         Assert.Equal(80, p.Scroll.ViewportY);
         Wheel(p, 5, 5, 1, mode: WheelDeltaMode.Page);
@@ -363,7 +364,8 @@ public class WheelAndKeyScrollTests
         p.HandleKey(Ix.Key("End"));
         Assert.Equal(220, p.Layout.ScrollTop(Ix.Id(p, "inner")));
         p.HandleKey(Ix.Key("PageUp"));
-        Assert.Equal(220 - (150 * 0.875), p.Layout.ScrollTop(Ix.Id(p, "inner")), 0.01);
+        // A page step is a fraction of the scrolling box's own height (the inner box is 80px tall), not of the window's.
+        Assert.Equal(220 - (80 * 0.875), p.Layout.ScrollTop(Ix.Id(p, "inner")), 0.01);
         p.Blur();
         p.HandleKey(Ix.Key(" "));
         Assert.Equal(150 * 0.875, p.Scroll.ViewportY, 0.01);

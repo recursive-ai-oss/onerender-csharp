@@ -1,3 +1,5 @@
+using OneRender.Tree;
+using OneRender.Style;
 using RecursiveAI.OneHtml;
 
 namespace OneRender.Interaction;
@@ -122,6 +124,12 @@ public sealed partial class InteractivePage
 
         bool touch = IsTouch(in input);
 
+        if (touch && slot is { Panning: true } && input.Action != PointerAction.Down)
+        {
+            // The browser took this contact over to scroll: the page hears nothing more of it (Pointer Events §10, pointercancel).
+            return outcome | ContinueTouchPan(slot, in input) | FlushStates(cancellationToken);
+        }
+
         if (input.Action == PointerAction.Down && input.Button == 0 && _page.Boxes.ViewportBars != 0)
         {
             // The viewport's scrollbar belongs to the window, not to the page: no events reach the document.
@@ -174,6 +182,11 @@ public sealed partial class InteractivePage
             case PointerAction.Move:
                 if (touch)
                 {
+                    if (slot is not null && TryStartTouchPan(slot, target, in input, ref outcome))
+                    {
+                        break;
+                    }
+
                     FirePointerOnly("pointermove", true, true, target, in input, default);
                 }
                 else
@@ -186,6 +199,14 @@ public sealed partial class InteractivePage
             case PointerAction.Down:
                 outcome |= CloseDropdownOnOutsidePress(target, cancellationToken);
                 outcome |= PointerDown(target, in input);
+                if (touch && slot is not null)
+                {
+                    slot.DownX = slot.LastX = input.X;
+                    slot.DownY = slot.LastY = input.Y;
+                    slot.Panning = false;
+                    slot.Allowed = EffectiveTouchAction(target);
+                }
+
                 if (input.Button == 0 && (outcome & InputOutcome.DefaultPrevented) == 0 && hitFragment >= 0)
                 {
                     outcome |= ScrollbarPress(in input, hitFragment, out _);
@@ -211,6 +232,105 @@ public sealed partial class InteractivePage
         }
 
         return outcome | FlushStates(cancellationToken);
+    }
+
+    // Pointer Events 3, touch-action: the touch-action values from the target up to its nearest scroll container (the element that has a default
+    // touch behavior), each intersected with the one below it. The page itself is the last stop when no container scrolls.
+    private TouchActionKinds EffectiveTouchAction(Node target)
+    {
+        TouchActionKinds allowed = TouchActionKinds.Auto;
+        for (Node n = target; !n.IsNull && n.IsElement; n = n.FlatParent)
+        {
+            StyledNode s = _page.Styled.FindBySource(n.Index);
+            if (s.IsNull)
+            {
+                continue;
+            }
+
+            Box box = _page.Boxes.PrincipalBox(s);
+            if (!box.IsNull)
+            {
+                allowed &= box.Values.TouchAction;
+            }
+
+            int f = FragmentIndexOf(n);
+            if (f >= 0 && _hits.IsScrollContainer(f))
+            {
+                break;
+            }
+        }
+
+        return allowed & TouchActionKinds.Auto;
+    }
+
+    // A contact that has moved past the touch slop in a direction its touch-action allows, over something that can scroll that way, is taken
+    // over by the browser: the page gets a pointercancel and the content scrolls with the finger from then on.
+    private bool TryStartTouchPan(PointerSlot slot, Node target, in PointerInput input, ref InputOutcome outcome)
+    {
+        double dx = input.X - slot.DownX, dy = input.Y - slot.DownY;
+        if (!slot.Active || (dx * dx) + (dy * dy) <= _io.TouchSlop * _io.TouchSlop)
+        {
+            return false;
+        }
+
+        TouchActionKinds direction = Math.Abs(dx) >= Math.Abs(dy)
+            ? (dx < 0 ? TouchActionKinds.PanLeft : TouchActionKinds.PanRight)
+            : (dy < 0 ? TouchActionKinds.PanUp : TouchActionKinds.PanDown);
+        if ((slot.Allowed & direction) == 0 || !_hits.HitTest(slot.DownX, slot.DownY, out HitResult down) || down.Fragment.IsNull)
+        {
+            return false;
+        }
+
+        // The content moves against the finger.
+        bool wasDeferred = DeferScrollEvents;
+        DeferScrollEvents = true;
+        bool moved = ScrollChain(down.Fragment.Index, -dx, -dy, snap: SnapKind.None);
+        DeferScrollEvents = wasDeferred;
+        if (!moved)
+        {
+            return false;
+        }
+
+        slot.Panning = true;
+        slot.LastX = input.X;
+        slot.LastY = input.Y;
+        FirePointerOnly("pointercancel", true, false, target, in input, default);
+        outcome |= FinishPress(in input, target);
+        _suppressMouse = false;
+        outcome |= ReleaseImplicitCapture(slot, default, in input);
+        outcome |= SetHovered(default, in input, HoverEvents.Pointer);
+        _touchMouse = false;
+        if (!wasDeferred)
+        {
+            DispatchPendingScrollEvents();
+        }
+
+        outcome |= InputOutcome.Scrolled;
+        return true;
+    }
+
+    private InputOutcome ContinueTouchPan(PointerSlot slot, in PointerInput input)
+    {
+        InputOutcome outcome = InputOutcome.None;
+        if (input.Action == PointerAction.Move)
+        {
+            double dx = input.X - slot.LastX, dy = input.Y - slot.LastY;
+            slot.LastX = input.X;
+            slot.LastY = input.Y;
+            if ((dx != 0 || dy != 0) && _hits.HitTest(slot.DownX, slot.DownY, out HitResult down) && !down.Fragment.IsNull
+                && ScrollChain(down.Fragment.Index, -dx, -dy, snap: SnapKind.None))
+            {
+                outcome |= InputOutcome.Scrolled;
+            }
+
+            return outcome;
+        }
+
+        // Up, cancel or leave ends the contact; nothing reaches the page.
+        slot.Panning = false;
+        slot.Active = false;
+        slot.Buttons = MouseButtons.None;
+        return outcome;
     }
 
     private static bool IsTouch(in PointerInput p) => p.PointerType is { } t && t.Equals("touch", StringComparison.Ordinal);
@@ -676,7 +796,7 @@ public sealed partial class InteractivePage
             e.Button = -1;
         }
 
-        e.PointerId = p.PointerId == 0 ? 1 : p.PointerId;
+        e.PointerId = EffectivePointerId(in p);
         e.PointerType = p.PointerType ?? "mouse";
         e.IsPrimary = !p.NotPrimary;
         e.Pressure = p.Pressure > 0 ? p.Pressure : (p.Buttons != MouseButtons.None ? 0.5 : 0);

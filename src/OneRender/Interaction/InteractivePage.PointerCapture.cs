@@ -1,3 +1,4 @@
+using OneRender.Style;
 using RecursiveAI.OneHtml;
 
 namespace OneRender.Interaction;
@@ -19,6 +20,12 @@ public sealed partial class InteractivePage
         public bool HasPending;
         public Node Target;
         public bool HasTarget;
+
+        // Touch panning (Pointer Events 3, touch-action): where the contact went down, where it was last, the gestures the touch-action values
+        // of the target's ancestors allow, and whether the browser has taken the contact over to scroll with it.
+        public double DownX, DownY, LastX, LastY;
+        public TouchActionKinds Allowed;
+        public bool Panning;
     }
 
     private readonly PointerSlot?[] _slots = new PointerSlot?[MaxPointers];
@@ -66,11 +73,19 @@ public sealed partial class InteractivePage
         return null;
     }
 
+    // Pointer Events 3 §5.2.1: the mouse is pointer 1 and no other pointer shares its id, so a touch or pen contact the host numbers 1 (or leaves
+    // unnumbered) is reported as pointer 2.
+    private static int EffectivePointerId(in PointerInput p)
+    {
+        int id = p.PointerId == 0 ? 1 : p.PointerId;
+        return id == 1 && p.PointerType is { } t && !t.Equals("mouse", StringComparison.Ordinal) ? 2 : id;
+    }
+
     // The slot of a pointer input, made on first sight and refreshed with the input's buttons. Null only when more pointers than the cap are
     // down at once (the extra ones get no capture).
     private PointerSlot? SlotFor(in PointerInput input)
     {
-        int id = input.PointerId == 0 ? 1 : input.PointerId;
+        int id = EffectivePointerId(in input);
         PointerSlot? s = FindSlot(id);
         if (s is null)
         {
@@ -248,7 +263,8 @@ public sealed partial class InteractivePage
         InputOutcome outcome = ProcessPendingCapture(slot, in p);
         if (had)
         {
-            outcome |= SetHovered(Renode(realHit), in p);
+            // A touch contact has no mouse to move: only its pointer events leave the element (Pointer Events §11.3).
+            outcome |= SetHovered(Renode(realHit), in p, slot.IsTouch ? HoverEvents.Pointer : HoverEvents.Both);
         }
 
         return outcome;
