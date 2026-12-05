@@ -234,6 +234,31 @@ internal sealed partial class InlineWorker
         }
     }
 
+    private static bool IsBidiControl(char c) => c is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069';
+
+    // A break that UAX #14 puts before a closing bidi control (a PDI or PDF after a space) is also a break after the control: the
+    // control belongs to the box that ends there, and the next box may begin right after it, where the line breaker looks for
+    // candidates (CSS Writing Modes 3 section 2.4: the controls are only a model of the box structure).
+    private void MoveBreaksPastClosers(int n)
+    {
+        for (int q = 0; q < n; q++)
+        {
+            if (_opp[q] == OppAllowed && _t[q] is '\u2069' or '\u202C')
+            {
+                int r = q;
+                while (r < n && _t[r] is '\u2069' or '\u202C')
+                {
+                    r++;
+                }
+
+                if (_opp[r] == OppNone)
+                {
+                    _opp[r] = OppAllowed;
+                }
+            }
+        }
+    }
+
     private static bool IsSmallKana(char c) =>
         c is '\u3041' or '\u3043' or '\u3045' or '\u3047' or '\u3049' or '\u3063' or '\u3083' or '\u3085' or '\u3087' or '\u308E' or '\u3095' or '\u3096'
             or '\u30A1' or '\u30A3' or '\u30A5' or '\u30A7' or '\u30A9' or '\u30C3' or '\u30E3' or '\u30E5' or '\u30E7' or '\u30EE' or '\u30F5' or '\u30F6'
@@ -260,14 +285,24 @@ internal sealed partial class InlineWorker
         }
 
         AdjustOpportunities();
+        MoveBreaksPastClosers(n);
         if (_hasMarkerEnd)
         {
-            // CSS Lists 3 section 3.1: an inside marker stays with the first content of its item, so no break follows it.
+            // CSS Lists 3 section 3.1: an inside marker stays with the first content of its item, so no break follows it (nor the
+            // bidi controls that close it).
             for (int i = 0; i < n; i++)
             {
-                if ((_cf[i] & CfMarkerEnd) != 0 && _opp[i + 1] == OppAllowed)
+                if ((_cf[i] & CfMarkerEnd) == 0)
                 {
-                    _opp[i + 1] = OppNone;
+                    continue;
+                }
+
+                int j = i + 1;
+                _opp[j] = _opp[j] == OppAllowed ? OppNone : _opp[j];
+                while (j < n && IsBidiControl(_t[j]))
+                {
+                    j++;
+                    _opp[j] = _opp[j] == OppAllowed ? OppNone : _opp[j];
                 }
             }
         }

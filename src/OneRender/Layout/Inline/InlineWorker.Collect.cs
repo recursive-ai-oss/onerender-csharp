@@ -526,6 +526,12 @@ internal sealed partial class InlineWorker
     private void EmitClose(Box b)
     {
         ref readonly ComputedValues v = ref b.Values;
+        if ((b.Flags & (BoxTraits.RichMarker | BoxTraits.OutsideRichMarker)) == BoxTraits.RichMarker && _n > 0)
+        {
+            _cf[_n - 1] |= CfMarkerEnd;
+            _hasMarkerEnd = true;
+        }
+
         PutBidiClose(in v);
         bool rtl = v.Direction == DirectionKind.Rtl;
         double bw = _layout ? _availW : 0;
@@ -534,12 +540,6 @@ internal sealed partial class InlineWorker
         if ((b.Flags & BoxTraits.OutsideRichMarker) != 0)
         {
             _prevSpace = true; // an outside marker sits apart from the line: white space after it is still at the line start (CSS Text 3 section 4.1.2)
-        }
-
-        if ((b.Flags & (BoxTraits.RichMarker | BoxTraits.OutsideRichMarker)) == BoxTraits.RichMarker && _n > 0)
-        {
-            _cf[_n - 1] |= CfMarkerEnd;
-            _hasMarkerEnd = true;
         }
 
         ref Elem e = ref AddRaw(EK.Close, b.Index, b.Index, _n, 0);
