@@ -106,6 +106,13 @@ public class ListMarkerTests
     }
 
     [Fact]
+    public void NestedStyleContainedElementsKeepCountingTheirSiblings()
+    {
+        Assert.Equal("1|2|2", Texts("<div id=a><div id=b></div><div id=c></div></div><div id=d></div>",
+            "div{contain:style;counter-increment:c} div::before{content:counter(c)} #a::before{content:none} #a{counter-increment:c} #d::before{content:counter(c)}"));
+    }
+
+    [Fact]
     public void AnItemThatResetsTheListItemCounterCountsItself()
     {
         Assert.Equal("2|1", Texts("<div style='counter-reset: reversed(list-item)'><span style='display:list-item;counter-reset:reversed(list-item)'></span><span style='display:list-item'></span></div>",
