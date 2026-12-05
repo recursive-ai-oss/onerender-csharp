@@ -1222,7 +1222,8 @@ public sealed partial class Painter
         double dy = cr.Y + (imageDocument ? (cr.Height - dh) / 2 : v.ObjectPosition.Y.Resolve(cr.Height - dh));
         var dest = new RectF(C(dx), C(dy), C(dw), C(dh));
         bool inside = dest.X >= cr.X - 0.001f && dest.Y >= cr.Y - 0.001f && dest.Right <= cr.Right + 0.001f && dest.Bottom <= cr.Bottom + 0.001f;
-        bool clip = (!inside || !g.ContentRadii.IsZero) && _scopes < MaxScopes;
+        // CSS Overflow 4 section 3: overflow applies to replaced elements, which clip their content unless overflow: visible is declared.
+        bool clip = (!inside || !g.ContentRadii.IsZero) && !v.OverflowVisibleDeclared && _scopes < MaxScopes;
         if (clip)
         {
             if (g.ContentRadii.IsZero)
