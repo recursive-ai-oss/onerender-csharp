@@ -119,6 +119,15 @@ public readonly struct Length : IEquatable<Length>
     public double ResolveOr(double percentBasis, double fallback) =>
         Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? Resolve(percentBasis) : fallback;
 
+    /// <summary>The length scaled by <paramref name="factor"/> (CSS Viewport 1 §4): an absolute length and the absolute part of a calculation grow; percentages, numbers and keywords do not.</summary>
+    /// <param name="factor">The factor.</param>
+    internal Length Scaled(double factor) => Kind switch
+    {
+        LengthKind.Px or LengthKind.FitContentPx => new Length(Kind, Value * factor),
+        LengthKind.Calc => new Length(Kind, 0, _calc!.Scaled(factor)),
+        _ => this,
+    };
+
     /// <summary>The value as CSS text in the form a computed style serializes.</summary>
     public string ToCss() => Kind switch
     {
@@ -158,14 +167,21 @@ public readonly struct Length : IEquatable<Length>
 }
 
 /// <summary>A calculation that contains a percentage, kept as parsed with the font and viewport context it was written in.</summary>
-internal sealed class CalcValue(CssQuantity quantity, in LengthContext context) : IEquatable<CalcValue>
+internal sealed class CalcValue(CssQuantity quantity, in LengthContext context, double zoom = 1) : IEquatable<CalcValue>
 {
     private readonly CssQuantity _quantity = quantity;
     private readonly LengthContext _context = context;
 
+    /// <summary>The effective zoom (CSS Viewport 1 §4) the calculation was written under; the context holds the unzoomed font and viewport.</summary>
+    private readonly double _zoom = zoom;
+
+    // A calculation is homogeneous of degree one in its lengths, so with every absolute length scaled by the zoom it equals zoom times the
+    // unzoomed calculation of the unzoomed percentage basis.
+    public CalcValue Scaled(double factor) => new(_quantity, in _context, _zoom * factor);
+
     public double Resolve(double percentBasis)
     {
-        double v = _quantity.Resolve(in _context, percentBasis);
+        double v = _zoom == 1 ? _quantity.Resolve(in _context, percentBasis) : _zoom * _quantity.Resolve(in _context, percentBasis / _zoom);
         return double.IsNaN(v) ? 0 : v;
     }
 
@@ -212,7 +228,7 @@ internal sealed class CalcValue(CssQuantity quantity, in LengthContext context) 
                 if (double.IsFinite(px))
                 {
                     sb ??= new StringBuilder(text.Length + 8);
-                    sb.Append(text, copied, i - copied).Append(CssText.Px(px));
+                    sb.Append(text, copied, i - copied).Append(CssText.PxUnzoomed(px));
                     copied = unitEnd;
                 }
             }
@@ -229,7 +245,7 @@ internal sealed class CalcValue(CssQuantity quantity, in LengthContext context) 
     }
 
     /// <summary>Two calculations are the same when they print the same and were written in the same font and viewport context.</summary>
-    public bool Equals(CalcValue? other) => other is not null && _context.Equals(other._context) && string.Equals(Text, other.Text, StringComparison.Ordinal);
+    public bool Equals(CalcValue? other) => other is not null && _zoom.Equals(other._zoom) && _context.Equals(other._context) && string.Equals(Text, other.Text, StringComparison.Ordinal);
 
     public override bool Equals(object? obj) => Equals(obj as CalcValue);
 
@@ -305,5 +321,21 @@ internal static class CssText
     }
 
     // Layout lengths saturate at 2^25 - 1/64 px (33554431.98): an infinite or larger length reads as that limit, six digits long.
-    public static string Px(double v) => double.IsInfinity(v) || Math.Abs(v) >= 33554428 ? (v < 0 ? "-3.35544e+07px" : "3.35544e+07px") : Number(v) + "px";
+    /// <summary>
+    /// The effective zoom of the element whose values are being written (CSS Viewport 1 §4.1): computed-style text reports unscaled lengths, so
+    /// <see cref="Px"/> divides by it. 1 outside a serialization.
+    /// </summary>
+    internal static double Unzoom
+    {
+        get => s_unzoom == 0 ? 1 : s_unzoom;
+        set => s_unzoom = value;
+    }
+
+    // Per thread, so pages serialized on different threads never see each other's zoom; 0 (the thread's default) reads as 1.
+    [ThreadStatic]
+    private static double s_unzoom;
+
+    public static string Px(double v) => Unzoom != 1 ? PxUnzoomed(v / Unzoom) : PxUnzoomed(v);
+
+    internal static string PxUnzoomed(double v) => double.IsInfinity(v) || Math.Abs(v) >= 33554428 ? (v < 0 ? "-3.35544e+07px" : "3.35544e+07px") : Number(v) + "px";
 }

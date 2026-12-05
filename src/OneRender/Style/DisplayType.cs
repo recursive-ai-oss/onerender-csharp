@@ -293,6 +293,8 @@ public readonly struct CornerRadius
         Vertical = vertical;
     }
 
+    internal CornerRadius Scaled(double factor) => new(Horizontal.Scaled(factor), Vertical.Scaled(factor));
+
     /// <summary>The horizontal radius.</summary>
     public Length Horizontal { get; }
 

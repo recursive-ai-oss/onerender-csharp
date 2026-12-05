@@ -798,7 +798,7 @@ public sealed partial class Painter
         bool natural = false;
         if (image.Kind == ImageSourceKind.Url)
         {
-            if (!TryImage(image.Url!, out info, v.ImageOrientationNone))
+            if (!TryImage(image.Url!, out info, v.ImageOrientationNone, v.Zoom))
             {
                 return;
             }
@@ -1243,11 +1243,17 @@ public sealed partial class Painter
     private static ImageSampling SamplingOf(in ComputedValues v) =>
         v.ImageRendering is ImageRenderingKind.Pixelated or ImageRenderingKind.CrispEdges ? ImageSampling.Pixelated : ImageSampling.Smooth;
 
-    private bool TryImage(string address, out ImageInfo info, bool storedOrientation = false)
+    // CSS Viewport 1 §4: the natural size of an image is multiplied by the used zoom of the element that draws it.
+    private bool TryImage(string address, out ImageInfo info, bool storedOrientation = false, double zoom = 1)
     {
         info = default;
         if (_images is not null && _images.TryGetImage(address, storedOrientation, out info))
         {
+            if (zoom != 1)
+            {
+                info = info with { Width = info.Width * zoom, Height = info.Height * zoom };
+            }
+
             return true;
         }
 
