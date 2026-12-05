@@ -164,6 +164,12 @@ public static class ComputedStyleSerializer
 
     private static string Number(double v) => Numbers(CssText.Number(v));
 
+    /// <summary>A length in px as <c>getComputedStyle()</c> prints it.</summary>
+    internal static string Px(double v) => Number(v) + "px";
+
+    /// <summary>A number as <c>getComputedStyle()</c> prints it.</summary>
+    internal static string Num(double v) => Number(v);
+
     // A browser keeps at most six significant digits of a number when it serializes a computed value.
     private static string Numbers(string text)
     {

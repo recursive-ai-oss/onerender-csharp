@@ -549,6 +549,7 @@ public sealed partial class InteractivePage
             outcome |= SetFocus(default, FocusReason.Script, false);
         }
 
+        FlushSelectionSignal();
         return outcome | FlushStates(ct);
     }
 
@@ -665,6 +666,29 @@ public sealed partial class InteractivePage
         for (int i = 0; i < _downTarget.Length; i++)
         {
             _downTarget[i] = Re(_downTarget[i]);
+        }
+
+        if (!_selAnchor.IsNull)
+        {
+            RemapSelection(Re);
+        }
+
+        for (int i = _smoothCount - 1; i >= 0; i--)
+        {
+            if (_smooth[i].Viewport)
+            {
+                continue;
+            }
+
+            Node moved = Re(_smooth[i].Target);
+            if (moved.IsNull)
+            {
+                RemoveSmooth(i);
+            }
+            else
+            {
+                _smooth[i].Target = moved;
+            }
         }
 
         Array.Clear(_order, 0, _order.Length);

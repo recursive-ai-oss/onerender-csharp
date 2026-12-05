@@ -22,6 +22,20 @@ public sealed partial class InteractivePage
     /// <returns>True when the position changed. The host then patches its display list (<c>Painter.PatchScroll</c>); no relayout is needed.</returns>
     public bool ScrollViewportTo(double x, double y)
     {
+        // A new scroll of the same box ends one that is still moving smoothly (CSSOM View: "abort any ongoing smooth scroll").
+        CancelSmooth(viewport: true, default);
+        if (!MoveViewport(x, y))
+        {
+            return false;
+        }
+
+        FireScrollEnd(_page.Document.Root);
+        return true;
+    }
+
+    // Sets the viewport position and fires scroll; scrollend is the caller's, because a smooth scroll ends only at its last step.
+    private bool MoveViewport(double x, double y)
+    {
         ViewportOffset(out double ox, out double oy);
         ScrollRange r = _hits.ViewportRange;
         double nx = r.ClampX(x), ny = r.ClampY(y);
@@ -78,6 +92,33 @@ public sealed partial class InteractivePage
 
     private bool SetContainerScroll(int fragment, double x, double y)
     {
+        if (_smoothCount > 0)
+        {
+            CancelSmooth(viewport: false, NodeOfFragment(fragment));
+        }
+
+        if (!MoveContainer(fragment, x, y))
+        {
+            return false;
+        }
+
+        Node n = NodeOfFragment(fragment);
+        if (!n.IsNull)
+        {
+            FireScrollEnd(n);
+        }
+
+        return true;
+    }
+
+    private Node NodeOfFragment(int fragment)
+    {
+        StyledNode sn = _page.Boxes.Make(_page.Fragments.Make(fragment).Box.Index).Node;
+        return sn.IsNull || sn.SourceIndex < 0 ? default : _page.Document.GetNode(sn.SourceIndex);
+    }
+
+    private bool MoveContainer(int fragment, double x, double y)
+    {
         ScrollRange r = _hits.RangeOf(fragment);
         Box box = _page.Boxes.Make(_page.Fragments.Make(fragment).Box.Index);
         (double ox, double oy) = _page.Scroll.GetOffset(_page.Fragments, box);
@@ -100,9 +141,27 @@ public sealed partial class InteractivePage
     // CSSOM View: scroll events do not bubble from elements, and bubble from the document to the window.
     private void FireScroll(Node target)
     {
+        if (DeferScrollEvents && QueueScrollEvent(target, false))
+        {
+            return;
+        }
+
         DomEvent e = _se.IsDispatching ? new DomEvent("scroll") : _se;
         bool isDocument = target.Kind == NodeKind.Document;
         e.Reset("scroll", isDocument, false, _lastTime);
+        _events.Dispatch(e, EventTarget.Of(target));
+    }
+
+    // CSSOM View, "scrollend": fired once a scroll has finished, at the document (bubbling to the window) or at the element (not bubbling).
+    private void FireScrollEnd(Node target)
+    {
+        if (DeferScrollEvents && QueueScrollEvent(target, true))
+        {
+            return;
+        }
+
+        DomEvent e = _se.IsDispatching ? new DomEvent("scrollend") : _se;
+        e.Reset("scrollend", target.Kind == NodeKind.Document, false, _lastTime);
         _events.Dispatch(e, EventTarget.Of(target));
     }
 
