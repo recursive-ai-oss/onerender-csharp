@@ -11,6 +11,9 @@ internal sealed partial class Fragmenter
         public int Next;
         public double Top;
         public int PrevFrag;
+
+        /// <summary>The last in-flow child with a block size: the box whose page name counts for a name change (a box with no height has no page of its own).</summary>
+        public int NameFrag;
         public double PrevBottom;
         public int Lines;
         public int LineNo;
@@ -268,6 +271,7 @@ internal sealed partial class Fragmenter
             Next = firstChild,
             Top = top,
             PrevFrag = -1,
+            NameFrag = -1,
             Lines = lines,
             Orphans = v.Orphans,
             Widows = v.Widows,
@@ -512,6 +516,7 @@ internal sealed partial class Fragmenter
             _spanTmp[_spanTmpN++] = new SpannerRecord { Frag = c, Top = cTop, Bottom = cBot };
             ResetRow(_spanTmpN);
             _walk[wi].PrevFrag = -1;
+            _walk[wi].NameFrag = -1;
             return;
         }
 
@@ -543,6 +548,11 @@ internal sealed partial class Fragmenter
 
         _walk[wi].PrevBottom = _walk[wi].Overlapping && _walk[wi].PrevFrag >= 0 ? Math.Max(_walk[wi].PrevBottom, cBot) : cBot;
         _walk[wi].PrevFrag = c;
+        if (cBot - cTop > Eps || _t.FirstChildOf(c) < 0)
+        {
+            _walk[wi].NameFrag = c;
+        }
+
         if (IsMono(c, box))
         {
             if (box.Kind != BoxKind.Marker)
@@ -685,7 +695,15 @@ internal sealed partial class Fragmenter
     {
         ref Walk w = ref _walk[wi];
         BreakBits bits = ChainBits(w.PrevFrag, false, out string? prevName) | ChainBits(c, true, out string? nextName);
-        if (_kind == FragmentationKind.Page && !w.Overlapping && !string.Equals(prevName, nextName, StringComparison.Ordinal))
+        if (w.NameFrag >= 0 && w.NameFrag != w.PrevFrag)
+        {
+            ChainBits(w.NameFrag, false, out prevName);
+        }
+
+        // Paged Media 3 section 7.2 counts boxes that have a page: one with content but no block size takes up none, so it does not
+        // force a break by its name; the next box that has height is compared with the last one that had.
+        bool emptyNext = _t.BorderBoxOf(c).Height <= Eps && _t.FirstChildOf(c) >= 0;
+        if (_kind == FragmentationKind.Page && !w.Overlapping && !emptyNext && !string.Equals(prevName, nextName, StringComparison.Ordinal))
         {
             // Paged Media 3 §7.2: a change of used page name between consecutive boxes forces a page break.
             bits |= BreakBits.ForcePage;
