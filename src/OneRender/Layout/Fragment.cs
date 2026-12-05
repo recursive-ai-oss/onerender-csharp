@@ -37,6 +37,12 @@ public enum FragmentTraits : byte
 
     /// <summary>A copy of a table's header or footer group that a page break repeated on a later page (CSS 2 §17.5.2.2, CSS Tables 3 §9.1). It is only there for the eye: tagged output treats it as an artifact.</summary>
     Repeated = 4,
+
+    /// <summary>The box continues from an earlier fragment in the block direction (this one starts after a page or column break): the corners at its block start are square when <c>box-decoration-break</c> is <c>slice</c> (CSS Break 3 §5.4).</summary>
+    BlockContinuesBefore = 8,
+
+    /// <summary>The box continues in a later fragment in the block direction: the corners at its block end are square when <c>box-decoration-break</c> is <c>slice</c> (CSS Break 3 §5.4).</summary>
+    BlockContinuesAfter = 16,
 }
 
 /// <summary>Identifies a glyph run stored in a <see cref="FragmentTree"/>; the default value is "no run".</summary>

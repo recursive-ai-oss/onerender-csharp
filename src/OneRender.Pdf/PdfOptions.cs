@@ -82,6 +82,12 @@ public readonly record struct PdfPageSetup
     /// <summary>Left margin in CSS px.</summary>
     public double MarginLeft { get; init; }
 
+    /// <summary>
+    /// How far a viewer turns the page clockwise when it shows or prints it: 0 (default), 90, 180 or 270; any other value is treated
+    /// as 0. It is written as the page's <c>/Rotate</c>; <see cref="Width"/> and <see cref="Height"/> stay the upright page's.
+    /// </summary>
+    public int Rotation { get; init; }
+
     /// <summary>Width of the content area, <c>Width - MarginLeft - MarginRight</c>.</summary>
     public double ContentWidth => Width - MarginLeft - MarginRight;
 

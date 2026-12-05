@@ -107,7 +107,7 @@ internal sealed partial class Fragmenter
                 double avail = double.PositiveInfinity;
                 if (last && !double.IsNaN(inp.Height) && !double.IsInfinity(inp.Height))
                 {
-                    avail = Math.Max(0, inp.Height - cursor - Math.Max(0, inp.StripH - ce));
+                    avail = Math.Max(0, inp.Height - cursor - (inp.Balance ? Math.Max(0, inp.StripH - ce) : 0));
                 }
 
                 bool balance = inp.Balance || !last;
