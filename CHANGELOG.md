@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Grid containers nested in grid containers took time that doubled with every level: each item was laid out once to learn its height and again to place it, so 25 levels took about 20 seconds and a few dozen never finished. An item's measured height and baseline are now kept for the layout, so the time grows with the depth, not with 2 to the power of it.
+
 ### Added
 
 - Counter styles: the predefined styles of CSS Counter Styles 3 (alphabetic, numeric, additive, fixed and the East Asian longhand styles with their extended range) are built from the rules in the specification, with `pad`, `range`, `suffix` and fallbacks; `contain: style` gives its subtree its own counters; a `content: url()` image the host cannot size generates nothing; `content: <image>` replaces elements and fills `::marker`, `::before` and `::after`; a content list may mix strings, counters and `url()` images; a close-quote at depth 0 draws nothing; `contain: style` also scopes quote depth; an item that resets `list-item` counts itself. A `counter-reset` over a counter inherited from an ancestor is scoped to its element (CSS Lists 3 section 4.4); a pseudo-element's counters end with it. See `docs/lists-and-markers.md`.
