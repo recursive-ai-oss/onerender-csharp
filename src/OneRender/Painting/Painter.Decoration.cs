@@ -277,7 +277,9 @@ public sealed partial class Painter
             }
 
             float w = SnapWidth(wd);
-            BorderStyle style = MapStyle(set.Styles.Get(r.Gap, r.Count));
+            // Inset paints as ridge and outset as groove, as in the table border conflict rules (CSS2 §17.6.2) and multicol rules (Multicol 1 §4).
+            BorderStyleKind sk = set.Styles.Get(r.Gap, r.Count);
+            BorderStyle style = MapStyle(sk == BorderStyleKind.Inset ? BorderStyleKind.Ridge : sk == BorderStyleKind.Outset ? BorderStyleKind.Groove : sk);
             PaintColor color = ToColor(set.Colors.Get(r.Gap, r.Count), cur);
             var none = new BorderSide(0f, BorderStyle.None, color);
             var line = new BorderSide(w, style, color);

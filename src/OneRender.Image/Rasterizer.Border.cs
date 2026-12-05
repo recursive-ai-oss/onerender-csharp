@@ -130,7 +130,7 @@ internal sealed partial class Rasterizer
 
             case BorderStyle.Dashed:
             case BorderStyle.Dotted:
-                StrokeSide(rect, radii, s, wT, wR, wB, wL, wedge);
+                StrokeSide(rect, radii, s, side, wT, wR, wB, wL, wedge);
                 break;
             default:
                 break;
@@ -153,7 +153,7 @@ internal sealed partial class Rasterizer
     // not done, so a black inset border looks like a solid one.
     private static PaintColor Dark(in PaintColor c) => new(c.R * (2f / 3f), c.G * (2f / 3f), c.B * (2f / 3f), c.A);
 
-    private void StrokeSide(in RectF rect, in CornerRadii radii, in BorderSide s, float wT, float wR, float wB, float wL, Path wedge)
+    private void StrokeSide(in RectF rect, in CornerRadii radii, in BorderSide s, int side, float wT, float wR, float wB, float wL, Path wedge)
     {
         // Dashes follow the middle line of the ring and are cut to this side's part of it. Dashed: dash 2w, gap w. Dotted:
         // round dots of diameter w with a gap of w. Patterns start at the top-left corner and are not fitted to the sides.
@@ -172,9 +172,21 @@ internal sealed partial class Rasterizer
             return;
         }
 
+        // A lone straight side starts its pattern at its own start, not wherever the closed middle line has got to by then, so the same
+        // line looks the same whichever side of a box carries it (gap decorations are such lines). The line runs clockwise from the
+        // top-left corner: top, right, bottom, left.
+        float offset = 0f;
+        bool lone = radii == default && (wT > 0f ? 1 : 0) + (wR > 0f ? 1 : 0) + (wB > 0f ? 1 : 0) + (wL > 0f ? 1 : 0) == 1;
+        if (lone)
+        {
+            float mw = rect.Width - (wL / 2) - (wR / 2), mh = rect.Height - (wT / 2) - (wB / 2);
+            float travelled = side switch { 1 => mw, 2 => mw + mh, 3 => (2 * mw) + mh, _ => 0f };
+            offset = -travelled;
+        }
+
         Pen pen = s.Style == BorderStyle.Dashed
-            ? new Pen(Brush.Solid(ToRgba(s.Color)), w, StrokeJoin.Miter, StrokeCap.Butt, 4f, new[] { 2f * w, w })
-            : new Pen(Brush.Solid(ToRgba(s.Color)), w, StrokeJoin.Round, StrokeCap.Round, 4f, new[] { 0.01f, (2f * w) - 0.01f });
+            ? new Pen(Brush.Solid(ToRgba(s.Color)), w, StrokeJoin.Miter, StrokeCap.Butt, 4f, new[] { 2f * w, w }, offset)
+            : new Pen(Brush.Solid(ToRgba(s.Color)), w, StrokeJoin.Round, StrokeCap.Round, 4f, new[] { 0.01f, (2f * w) - 0.01f }, offset);
         _target.Draw(pen, mid, true, 1f, OBlend.Normal, OneImage.AlphaComposition.SrcOver, false, _ctm, clip, IntersectionRule.NonZero);
     }
 
