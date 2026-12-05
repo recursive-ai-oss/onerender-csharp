@@ -36,6 +36,7 @@ internal sealed partial class InlineWorker
         public double X;
         public double Shift;   // atomic: baseline shift relative to its owner's baseline
         public double Base;    // atomic: its baseline y in line coordinates, set once the line height is known
+        public bool InkBefore; // abs: something that draws comes before it in logical order on the line
     }
 
     private struct Seg
@@ -540,6 +541,7 @@ internal sealed partial class InlineWorker
                     if ((el.Flags & EF.Abs) != 0)
                     {
                         AddPiece(PK.Abs, e, 0, 0, 0, el.Owner, el.Level);
+                        _pc[_pn - 1].InkBefore = ink;
                     }
 
                     break;

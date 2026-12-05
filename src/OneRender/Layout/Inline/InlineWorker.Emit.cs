@@ -596,7 +596,6 @@ internal sealed partial class InlineWorker
         int cur = -1;
         Fragment curFrag = line;
         double ox = 0, oy = 0;
-        bool inkSeen = false;
         for (int k = 0; k < _pn; k++)
         {
             ref Piece p = ref _pc[_order[k]];
@@ -673,7 +672,7 @@ internal sealed partial class InlineWorker
                         }
                     }
 
-                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, inkSeen, (p.Level & 1) == 0);
+                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, p.InkBefore, (p.Level & 1) == 0);
                     break;
                 }
 
@@ -691,11 +690,6 @@ internal sealed partial class InlineWorker
 
                 default:
                     break;
-            }
-
-            if (p.Kind != PK.Abs && p.W > Eps)
-            {
-                inkSeen = true;
             }
         }
 
