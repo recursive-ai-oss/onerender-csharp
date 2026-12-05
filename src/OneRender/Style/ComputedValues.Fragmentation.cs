@@ -30,7 +30,7 @@ public partial struct ComputedValues
     // other than cells. content-visibility, which implies them, does not apply there either.
     private readonly bool ContainmentApplies =>
         !Display.IsContents && !Display.IsNone
-        && !(Display.Outside == OuterDisplay.Inline && Display.Inside is InnerDisplay.Flow or InnerDisplay.Ruby)
+        && !(Display.Outside == OuterDisplay.Inline && Display.Inside is InnerDisplay.Flow or InnerDisplay.Ruby || Display.IsRubyInternal)
         && !(Display.Outside == OuterDisplay.TableInternal && Display.Inside is not (InnerDisplay.TableCell or InnerDisplay.TableCaption));
 
     /// <summary>True for a query container (<c>container-type</c> other than normal): CSS Containment 3 section 3.1 makes its principal box an independent formatting context.</summary>

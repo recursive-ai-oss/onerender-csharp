@@ -38,6 +38,21 @@ public sealed class FormResolvedValueTests
     }
 
     [Fact]
+    public void ControlBorderWidthsReadTheSameOnEverySide()
+    {
+        // The user agent border of a button is 2px and of a text field 2px inset, whether the physical or the logical longhand is asked.
+        InteractivePage p = Ix.Page("<button id=a>x</button><input id=b><textarea id=c></textarea><select id=d><option>o</option></select>");
+        foreach (string id in new[] { "a", "b" })
+        {
+            Assert.Equal("2px", p.GetResolvedValue(Ix.Id(p, id), "border-top-width"));
+            Assert.Equal("2px", p.GetResolvedValue(Ix.Id(p, id), "border-block-start-width"));
+        }
+
+        Assert.Equal("1px", p.GetResolvedValue(Ix.Id(p, "c"), "border-top-width"));
+        Assert.Equal("1px", p.GetResolvedValue(Ix.Id(p, "d"), "border-top-width"));
+    }
+
+    [Fact]
     public void ARangeAndAnOptionOfADropDownAnswerComputedColors()
     {
         // The range's user agent colors (Chrome 156): the field color behind it and #9d968e as its color, whatever the scheme; an option, which has

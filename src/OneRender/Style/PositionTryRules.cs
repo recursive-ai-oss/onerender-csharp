@@ -7,6 +7,7 @@ internal sealed class PositionTryRule
 {
     private StyleDeclaration? _declaration;
     private StyleDeclaration.Source? _source;
+    private readonly List<PropertyId> _unsetIds = new();
 
     public PositionTryRule(string name, List<(string Property, string Value)> declarations)
     {
@@ -27,9 +28,17 @@ internal sealed class PositionTryRule
         }
 
         var d = new StyleDeclaration();
+        _unsetIds.Clear();
         foreach ((string prop, string value) in Declarations)
         {
-            d.TrySet(PhysicalName(prop, rtl), value);
+            string physical = PhysicalName(prop, rtl);
+            d.TrySet(physical, value);
+            if (value.AsSpan().Trim().Equals("unset", StringComparison.OrdinalIgnoreCase))
+            {
+                // A declared `unset` reads as not declared in the source, but it does remove what the base style set (§6.4: it is a
+                // declaration like any other), so the ids it names are kept apart.
+                NoteUnset(physical);
+            }
         }
 
         _declaration = d;
@@ -43,7 +52,31 @@ internal sealed class PositionTryRule
     }
 
     /// <summary>Whether the rule declared <paramref name="id"/> (built by <see cref="GetSource"/>).</summary>
-    public bool Declares(PropertyId id) => _declaration is not null && _declaration.Get(id, out _) != ValueOrigin.Unset;
+    public bool Declares(PropertyId id) => _declaration is not null && (_declaration.Get(id, out _) != ValueOrigin.Unset || _unsetIds.Contains(id));
+
+    private void NoteUnset(string name)
+    {
+        switch (name.ToLowerInvariant())
+        {
+            case "inset":
+                _unsetIds.Add(PropertyId.Top);
+                _unsetIds.Add(PropertyId.Right);
+                _unsetIds.Add(PropertyId.Bottom);
+                _unsetIds.Add(PropertyId.Left);
+                return;
+            case "margin":
+                _unsetIds.Add(PropertyId.MarginTop);
+                _unsetIds.Add(PropertyId.MarginRight);
+                _unsetIds.Add(PropertyId.MarginBottom);
+                _unsetIds.Add(PropertyId.MarginLeft);
+                return;
+        }
+
+        if (Properties.TryGet(name, out PropertyId id))
+        {
+            _unsetIds.Add(id);
+        }
+    }
 
     private static string PhysicalName(string name, bool rtl)
     {

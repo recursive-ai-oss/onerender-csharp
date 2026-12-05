@@ -50,6 +50,32 @@ public sealed partial class BlockLayoutEngine
         colWidth = Math.Max(0, (w - ((n - 1) * gap)) / n);
     }
 
+    /// <summary>
+    /// Multicol 1 section 6.1: whether a <c>column-span: all</c> box opened in frame <paramref name="pi"/> spans a multi-column container:
+    /// the frames between them are in-flow block containers that start no formatting context of their own (a float, flex item, scroll
+    /// container or flow root keeps the span inside it). Returns the container's frame.
+    /// </summary>
+    private bool SpannerContainer(int pi, out int mcIndex)
+    {
+        mcIndex = -1;
+        for (int j = pi; j >= 0; j--)
+        {
+            ref Frame f = ref _frames[j];
+            if ((f.Flags & FrameFlags.Multicol) != 0)
+            {
+                mcIndex = j;
+                return j < pi;
+            }
+
+            if ((f.Flags & (FrameFlags.Float | FrameFlags.Flex | FrameFlags.ScrollContainer | FrameFlags.Marker)) != 0 || f.Box < 0 || !Fragmenter.SpanPasses(_boxes.Make(f.Box)))
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
     private static void MulticolOpen(ref Frame nf, in ComputedValues v, double contentW)
     {
         ResolveColumns(in v, contentW, out double colW, out double gap, out int count);
@@ -147,7 +173,7 @@ public sealed partial class BlockLayoutEngine
         t.OvB = 0;
         t.OvL = 0;
         t.OvR = t.W;
-        int cols = Math.Max(plan.Wrap ? Math.Min(plan.Columns, t.McCount) : plan.Columns, 1);
+        int cols = Math.Max(plan.Wrap ? Math.Min(plan.Columns, t.McCount) : plan.MaxRowColumns, 1);
         if (rtl)
         {
             t.OvL = Math.Min(0, t.ContentLeft + t.McFullW - t.McColW - ((cols - 1) * (t.McColW + t.McGap)));

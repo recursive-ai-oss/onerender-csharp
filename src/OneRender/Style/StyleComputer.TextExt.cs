@@ -14,6 +14,52 @@ internal sealed partial class StyleComputer
                 return ParseWordSpaceTransform(v);
             case PropertyId.BaselineShift:
                 return ParseBaselineShift(v);
+            case PropertyId.TextDecorationSkipInk:
+            {
+                if (!Word(v, TextExt.SkipInkWords, out int si))
+                {
+                    return false;
+                }
+
+                _r.Ext.SkipInk = (byte)si;
+                return true;
+            }
+
+            case PropertyId.RubyAlign:
+            {
+                if (!Word(v, TextExt.RubyAlignWords, out int ra))
+                {
+                    return false;
+                }
+
+                _r.Ext.RubyAlign = (byte)ra;
+                return true;
+            }
+
+            case PropertyId.RubyOverhang:
+            {
+                if (!Word(v, TextExt.RubyOverhangWords, out int ro))
+                {
+                    return false;
+                }
+
+                _r.Ext.RubyOverhang = (byte)ro;
+                return true;
+            }
+
+            case PropertyId.RubyMerge:
+            {
+                if (!Word(v, TextExt.RubyMergeWords, out int rm))
+                {
+                    return false;
+                }
+
+                _r.Ext.RubyMerge = (byte)rm;
+                return true;
+            }
+
+            case PropertyId.RubyPosition:
+                return ParseRubyPosition(v);
             case PropertyId.ReadingFlow:
             {
                 if (!Word(v, TextExt.ReadingFlowWords, out int rf))
@@ -148,6 +194,33 @@ internal sealed partial class StyleComputer
                 }
 
                 _r.Ext.ReadingOrder = (int)Math.Clamp(ro.Token.NumberValue, int.MinValue, int.MaxValue);
+                return true;
+            }
+
+            case PropertyId.MaxLines:
+                return ParseMaxLines(v);
+            case PropertyId.BlockEllipsis:
+                return ParseBlockEllipsis(v);
+            case PropertyId.Continue:
+            {
+                // CSS Overflow 4 section 5.3 and 5.1.1: normal | discard | collapse, plus the -webkit-legacy value.
+                if (!Word(v, TextExt.ContinueWords, out int ct))
+                {
+                    return false;
+                }
+
+                _r.Ext.Continue = (byte)ct;
+                return true;
+            }
+
+            case PropertyId.WebkitBoxOrient:
+            {
+                if (!Word(v, ["horizontal", "vertical", "inline-axis", "block-axis"], out int bo))
+                {
+                    return false;
+                }
+
+                _r.Ext.BoxOrientVertical = bo is 1 or 3;
                 return true;
             }
 
@@ -361,6 +434,78 @@ internal sealed partial class StyleComputer
     }
 
     // Text Decoration 3 §3.1: none | [ [ filled | open ] || [ dot | circle | double-circle | triangle | sesame ] ] | <string>.
+    // CSS Overflow 4 section 5.2: <integer [1,inf]> || auto.
+    private bool ParseMaxLines(ComponentValueList v)
+    {
+        int n = SplitParts(v);
+        if (n is < 1 or > 2)
+        {
+            return false;
+        }
+
+        int count = 0;
+        bool auto = false;
+        for (int i = 0; i < n; i++)
+        {
+            ComponentValue p = _parts[i];
+            if (p.Kind == ComponentValueKind.Token && p.Token.Kind == CssTokenKind.Number && count == 0)
+            {
+                double d = p.Token.NumberValue;
+                if (double.IsNaN(d) || d < 1 || d != Math.Floor(d))
+                {
+                    return false;
+                }
+
+                count = (int)Math.Min(d, int.MaxValue);
+            }
+            else if (IsIdentPart(p, out ReadOnlySpan<char> t) && t.Equals("auto", StringComparison.OrdinalIgnoreCase) && !auto)
+            {
+                auto = true;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        _r.Ext.MaxLines = count;
+        _r.Ext.MaxLinesAuto = auto || count == 0;
+        return true;
+    }
+
+    // CSS Overflow 4 section 4.2: no-ellipsis | ellipsis | <string>. The empty string behaves as no-ellipsis.
+    private bool ParseBlockEllipsis(ComponentValueList v)
+    {
+        if (!SinglePart(v, out ComponentValue p))
+        {
+            return false;
+        }
+
+        if (p.Kind == ComponentValueKind.Token && p.Token.Kind == CssTokenKind.QuotedString)
+        {
+            string text = p.Token.Value ?? string.Empty;
+            _r.Ext.BlockEllipsisKind = text.Length == 0 ? (byte)0 : (byte)2;
+            _r.Ext.BlockEllipsisString = text.Length == 0 ? null : text;
+            return true;
+        }
+
+        if (IsIdent(p) && p.Raw.Equals("no-ellipsis", StringComparison.OrdinalIgnoreCase))
+        {
+            _r.Ext.BlockEllipsisKind = 0;
+            _r.Ext.BlockEllipsisString = null;
+            return true;
+        }
+
+        if (IsIdent(p) && p.Raw.Equals("ellipsis", StringComparison.OrdinalIgnoreCase))
+        {
+            _r.Ext.BlockEllipsisKind = 1;
+            _r.Ext.BlockEllipsisString = null;
+            return true;
+        }
+
+        return false;
+    }
+
     private bool ParseEmphasisStyle(ComponentValueList v)
     {
         int n = SplitParts(v);
@@ -487,6 +632,49 @@ internal sealed partial class StyleComputer
     }
 
     // Text 4 word-space-transform: none | [ space | ideographic-space ] && auto-phrase?
+    // CSS Ruby 1 section 4.1: [ alternate || [ over | under ] ] | inter-character.
+    private bool ParseRubyPosition(ComponentValueList v)
+    {
+        int n = SplitParts(v);
+        if (n is < 1 or > 2)
+        {
+            return false;
+        }
+
+        bool alternate = false, over = false, under = false, inter = false;
+        for (int i = 0; i < n; i++)
+        {
+            if (!IsIdentPart(_parts[i], out ReadOnlySpan<char> t))
+            {
+                return false;
+            }
+
+            if (t.Equals("alternate", StringComparison.OrdinalIgnoreCase) && !alternate)
+            {
+                alternate = true;
+            }
+            else if (t.Equals("over", StringComparison.OrdinalIgnoreCase) && !over && !under)
+            {
+                over = true;
+            }
+            else if (t.Equals("under", StringComparison.OrdinalIgnoreCase) && !over && !under)
+            {
+                under = true;
+            }
+            else if (t.Equals("inter-character", StringComparison.OrdinalIgnoreCase) && n == 1)
+            {
+                inter = true;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        _r.Ext.RubyPosition = inter ? (byte)4 : alternate ? (under ? (byte)1 : (byte)0) : under ? (byte)3 : over ? (byte)2 : (byte)0;
+        return true;
+    }
+
     private bool ParseWordSpaceTransform(ComponentValueList v)
     {
         int n = SplitParts(v);
