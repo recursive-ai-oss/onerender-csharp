@@ -81,14 +81,14 @@ public sealed partial class BlockLayoutEngine
     /// of its content, taken from its own <c>height</c> or else the room the containing block's block axis (or the initial containing
     /// block) leaves, shrunk to fit the content; its physical width is the block size of that content unless it has its own.
     /// </summary>
-    private void MeasureFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double basisH, double ph, double pv, double availContent, double forcedWidth, out double width, out double height, double cap = double.NaN, double pctBasis = double.NaN)
+    private void MeasureFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double basisH, double ph, double pv, double availContent, double forcedWidth, out double width, out double height, double cap = double.NaN, double pctBasis = double.NaN, bool blockLevel = false)
     {
         if ((v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
         {
             // The same axes with the other block direction (vertical-lr inline-level boxes among vertical-rl lines): an ordinary box whose
             // sides are only turned over, so its own size rules apply unchanged.
             FragmentMark m2 = parent.IsNull ? _out.MarkRoot() : _out.Mark(parent);
-            Fragment r2 = RunFlowRoot(c, parent, double.NaN, double.NaN, containing, basisH, false);
+            Fragment r2 = RunFlowRoot(c, parent, double.NaN, double.NaN, containing, basisH, false, blockLevel);
             Rect b2 = r2.IsNull ? default : r2.BorderBox;
             _out.Truncate(m2);
             _frag.DropPlansFrom(m2.Count);

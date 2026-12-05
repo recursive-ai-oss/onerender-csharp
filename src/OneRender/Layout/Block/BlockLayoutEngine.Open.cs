@@ -144,7 +144,7 @@ public sealed partial class BlockLayoutEngine
             bfc = true;
             if (island)
             {
-                MeasureFlowRoot(c, FragmentAt(in f), in v, w, f.Box >= 0 && SizeContainedAuto(f.Box) ? double.NaN : PercentBasisFor(in f, in v), ph, pv, availContent, forced && !isFloat ? _absW - ph : double.NaN, out replacedW, out replacedH, FlowCap(pi, in f));
+                MeasureFlowRoot(c, FragmentAt(in f), in v, w, f.Box >= 0 && SizeContainedAuto(f.Box) ? double.NaN : PercentBasisFor(in f, in v), ph, pv, availContent, forced && !isFloat ? _absW - ph : double.NaN, out replacedW, out replacedH, FlowCap(pi, in f), blockLevel: !shrink && !isFloat && !forced && !parentIsFlex && c.Values.Display.Outside == OuterDisplay.Block);
                 if (forced && !isFloat && !double.IsNaN(_absH))
                 {
                     // The size a grid or positioned box settled on is the root's physical height; its own size rules gave only a first guess.
@@ -449,7 +449,8 @@ public sealed partial class BlockLayoutEngine
                 if (c.Index == 0 && v.OwnFrame == FlowFrame.VerticalRl)
                 {
                     // CSS Writing Modes 4 §8.1: the root of a right-to-left block flow starts at the right edge of the initial containing block.
-                    x = _icbW - borderW;
+                    // The root's own right margin is its block-start margin there, so it keeps its distance from that edge (CSS Box 3 §4).
+                    x = _icbW - borderW - MarginPx(v.MarginRight, w);
                 }
 
                 _out.SetBorderBox(rf, new Rect(x, y, borderW, bh));
