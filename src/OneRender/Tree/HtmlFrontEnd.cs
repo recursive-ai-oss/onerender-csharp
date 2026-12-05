@@ -29,6 +29,9 @@ public sealed partial class HtmlFrontEnd
     /// </summary>
     internal ReferenceTable? References { get; set; }
 
+    /// <summary>The host's images, to tell a marker image that loads (drawn as an image) from one that does not (the list style type shows instead).</summary>
+    internal Painting.IImageSource? Images { get; set; }
+
     /// <summary>Whether generated content of the last build read page numbers (<c>counter(page)</c>, <c>target-counter(..., page)</c>).</summary>
     internal bool UsedPageReferences => _gc?.UsesPageReferences ?? false;
 
@@ -368,6 +371,11 @@ public sealed partial class HtmlFrontEnd
         }
         if (replaced != ReplacedKind.None)
         {
+            if (_tree.Styles[_tree.StyleOf(idx)].Display.IsListItem)
+            {
+                _ = NextListOrdinal(element, parentIdx); // a replaced list item has no marker but still counts (CSS Lists 3 section 4.4.1)
+            }
+
             if (replaced == ReplacedKind.Svg)
             {
                 AddSvg(new StyleSource(styles), element, idx);
@@ -487,11 +495,27 @@ public sealed partial class HtmlFrontEnd
         "border", "background", "background-color", "width", "height", "text-align", "text-decoration-skip-ink", "opacity", "tab-size", "text-indent",
     ];
 
+    // What makes a marker with one of the three drawn symbols a box of text: the properties that act on a box or its content. Text-shaping
+    // properties (spacing, bidi, tab size, line height) leave the symbol a shape.
+    private static readonly string[] SymbolMarkerProperties =
+    [
+        "content", "padding", "margin", "border", "background", "background-color", "width", "height", "opacity", "text-shadow", "text-decoration",
+        "text-decoration-line", "text-emphasis", "text-emphasis-style", "display",
+    ];
+
     private bool TryCreateRichMarker(ComputedStyle? marker, int listItemIdx, Node element, int depth)
     {
         bool rich = false;
+        // Symbol markers are painted independently of the bidi properties (CSS Lists 3 section 3.1.1 wording tested by list-marker-symbol-bidi).
+        string t0 = _tree.Styles[_tree.StyleOf(listItemIdx)].ListStyleType;
+        bool isSymbol = !_tree.Styles[_tree.StyleOf(listItemIdx)].ListStyleTypeIsString && (t0.Equals("disc", StringComparison.OrdinalIgnoreCase) || t0.Equals("circle", StringComparison.OrdinalIgnoreCase) || t0.Equals("square", StringComparison.OrdinalIgnoreCase));
         foreach (string name in RichMarkerProperties)
         {
+            if (isSymbol && Array.IndexOf(SymbolMarkerProperties, name) < 0)
+            {
+                continue;
+            }
+
             if (marker is not null && marker.IsDeclared(name))
             {
                 rich = true;
@@ -507,7 +531,8 @@ public sealed partial class HtmlFrontEnd
         bool symbol = !li.ListStyleTypeIsString && (type0.Equals("disc", StringComparison.OrdinalIgnoreCase) || type0.Equals("circle", StringComparison.OrdinalIgnoreCase) ||
                                                     type0.Equals("square", StringComparison.OrdinalIgnoreCase) || type0.Equals("none", StringComparison.OrdinalIgnoreCase));
         rich |= !symbol;
-        if (!rich || li.ListStyleImage.Kind == ImageSourceKind.Url)
+        bool imageUsable = li.ListStyleImage.Kind == ImageSourceKind.Url && Images is not null && Images.TryGetImage(li.ListStyleImage.Url!, out _);
+        if (!rich || imageUsable || li.ListStyleImage.Kind is ImageSourceKind.Gradient or ImageSourceKind.Filter)
         {
             return false; // the plain marker draws a symbol, a number or an image
         }
@@ -566,6 +591,10 @@ public sealed partial class HtmlFrontEnd
         {
             return true;
         }
+
+        // The marker box is the user agent's: the list item lays it out as inline text before its content whatever display the author gave
+        // (CSS Pseudo 4 section 4.1 lists the properties ::marker accepts, and display is not one of them).
+        mv.Display = DisplayType.Inline;
 
         // UA style of ::marker: spaces are kept, and the text does not change case unless the author says so.
         mv.WhiteSpaceCollapse = marker is not null && (marker.IsDeclared("white-space") || marker.IsDeclared("white-space-collapse")) ? mv.WhiteSpaceCollapse : WhiteSpaceCollapseKind.Preserve;

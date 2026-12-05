@@ -532,6 +532,8 @@ internal sealed partial class InlineWorker
         _pn = 0;
         bool ink = false;
         double x = indent;
+        double tabBase = 0;
+        int tabBox = -1;
         for (int e = e0; e < _elN && (e < e1 || (e == e1 && c1 > 0)); e++)
         {
             ref Elem el = ref _el[e];
@@ -540,10 +542,21 @@ internal sealed partial class InlineWorker
                 case EK.Open:
                     AddPiece(PK.Open, e, 0, 0, el.W, el.Owner, el.Level);
                     x += el.W;
+                    if (el.OutMarker)
+                    {
+                        tabBase = x;
+                        tabBox = el.Box;
+                    }
+
                     break;
                 case EK.Close:
                     AddPiece(PK.Close, e, 0, 0, el.W, el.Owner, el.Level);
                     x += el.W;
+                    if (el.Box == tabBox)
+                    {
+                        tabBase = 0;
+                    }
+
                     break;
                 case EK.Atomic:
                     AddPiece(PK.Atomic, e, 0, 0, el.W, el.Owner, el.Level);
@@ -560,7 +573,7 @@ internal sealed partial class InlineWorker
                     break;
                 case EK.Tab:
                 {
-                    double tw = TabAdvance(in el, x);
+                    double tw = TabAdvance(in el, x - tabBase);
                     AddPiece(PK.Tab, e, 0, 0, tw, el.Owner, el.Level);
                     x += tw;
                     ink = true;

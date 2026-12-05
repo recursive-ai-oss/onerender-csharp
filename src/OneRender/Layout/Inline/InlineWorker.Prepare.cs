@@ -325,6 +325,9 @@ internal sealed partial class InlineWorker
                 continue;
             }
 
+            // The marker sits against the list item's start edge, not at the indented start of its first line (CSS Lists 3 section 3.1), so
+            // the indent is taken back before the marker and given again after it.
+            double indent = IndentFor(in _container.Values, true, true, Edge(_container.Values.TextIndent, _layout ? _availW : 0));
             double sum = 0;
             for (int j = i + 1; j < _elN; j++)
             {
@@ -333,17 +336,22 @@ internal sealed partial class InlineWorker
                 {
                     sum += TextWidth(j, 0, st.Clusters.Length, out _);
                 }
+                else if (e.Kind == EK.Tab)
+                {
+                    sum += TabAdvance(in e, sum); // stops count from the marker's own start
+                }
                 else if (e.Kind is EK.Open or EK.Close or EK.Atomic)
                 {
                     sum += e.W;
                     if (e.Kind == EK.Close && e.Box == _el[i].Box)
                     {
+                        e.W += indent;
                         break;
                     }
                 }
             }
 
-            _el[i].W = -sum;
+            _el[i].W = -sum - indent;
         }
     }
 

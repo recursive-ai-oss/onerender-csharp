@@ -254,9 +254,20 @@ internal sealed class GeneratedContent
                 ImplicitListItemCounter(cs, owner, depth, reset, inc, set);
             }
 
-            if (!pseudo && reset is not null && reset.Equals("list-item", StringComparison.OrdinalIgnoreCase) && owner.LocalName == "ol" && owner.HasAttribute("reversed"))
+            if (!pseudo && reset is not null && reset.Equals("list-item", StringComparison.OrdinalIgnoreCase) && owner.LocalName == "ol" && cs.GetValue("counter-reset")?.Source?.Origin == StyleOrigin.UserAgent)
             {
-                reset = "reversed(list-item)"; // HTML Standard section 4.4.5: a reversed list counts down
+                // The user agent's own reset of a list: the start and reversed attributes of an ol refine it (HTML Standard section 4.4.5).
+                string? st0 = owner.GetAttribute("start");
+                bool hasStart0 = st0 is not null && int.TryParse(st0.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int sv0);
+                int start0 = hasStart0 ? Math.Clamp(int.Parse(st0!.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture), -1_000_000, 1_000_000) : 0;
+                if (owner.HasAttribute("reversed"))
+                {
+                    reset = hasStart0 ? "reversed(list-item) " + (start0 + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) : "reversed(list-item)";
+                }
+                else if (hasStart0)
+                {
+                    reset = "list-item " + (start0 - 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
             }
 
             if (reset is not null)
@@ -309,7 +320,7 @@ internal sealed class GeneratedContent
             if (tag == "ol" && owner.HasAttribute("reversed"))
             {
                 // HTML Standard section 4.4.5: a reversed list counts down from its start attribute, else from its number of items.
-                ForEachCounter(hasStart ? "reversed(list-item) " + sv.ToString(System.Globalization.CultureInfo.InvariantCulture) : "reversed(list-item)", 0, depth, 0, owner);
+                ForEachCounter(hasStart ? "reversed(list-item) " + (sv + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) : "reversed(list-item)", 0, depth, 0, owner);
             }
             else
             {
@@ -464,11 +475,17 @@ internal sealed class GeneratedContent
 
         long num = 0, lastNonZero = 0;
         var stack = new Stack<Node>();
+        bool listOwner = owner.LocalName is "ol" or "ul" or "menu";
         for (Node sib = owner; !sib.IsNull && _scanBudget > 0; sib = sib.NextSibling)
         {
             if (sib.Kind != NodeKind.Element)
             {
                 continue;
+            }
+
+            if (listOwner && sib.Index != owner.Index)
+            {
+                break; // the items of a list are its own; the siblings after a list belong to the list around it
             }
 
             stack.Push(sib);
@@ -528,7 +545,7 @@ internal sealed class GeneratedContent
 
                 if (st is not null && MentionsCounter(st, name, 0, out int setValue))
                 {
-                    return Finish(num + setValue, lastNonZero, false);
+                    return Finish(num + setValue, lastNonZero, inc == 0); // a setter that does not count itself stands in for one more item
                 }
 
                 // Children are pushed in reverse so they come out in tree order.

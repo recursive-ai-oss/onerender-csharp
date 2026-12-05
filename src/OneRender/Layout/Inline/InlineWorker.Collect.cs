@@ -390,6 +390,11 @@ internal sealed partial class InlineWorker
         double bw = _layout ? _availW : 0;
         double margin = Edge(rtl ? v.MarginLeft : v.MarginRight, bw);
         double inner = (rtl ? v.BorderLeftWidth : v.BorderRightWidth) + Math.Max(0, Edge(rtl ? v.PaddingLeft : v.PaddingRight, bw));
+        if ((b.Flags & BoxTraits.OutsideRichMarker) != 0)
+        {
+            _prevSpace = true; // an outside marker sits apart from the line: white space after it is still at the line start (CSS Text 3 section 4.1.2)
+        }
+
         ref Elem e = ref AddRaw(EK.Close, b.Index, b.Index, _n, 0);
         e.Outer = margin;
         e.W = margin + inner;
