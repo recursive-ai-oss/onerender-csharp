@@ -573,6 +573,11 @@ public sealed partial class HtmlFrontEnd
             AddFileInputParts(element, idx);
         }
 
+        if (control == ControlKind.None && IsColorInput(element))
+        {
+            AddColorInputParts(element, idx);
+        }
+
         if (control != ControlKind.None)
         {
             AddControlContent(element, idx, control);
