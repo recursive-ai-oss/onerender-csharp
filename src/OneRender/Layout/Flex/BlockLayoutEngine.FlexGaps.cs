@@ -74,14 +74,14 @@ public sealed partial class BlockLayoutEngine
                 {
                     ref FlexLine p = ref _lines[fx.LineStart + l - 1];
                     crossS = line.CrossPos - (p.CrossPos + p.Cross);
-                    ruleS = other.WidthOf(l - 1, lineGaps);
+                    ruleS = other.ValueWidthOf(l - 1, lineGaps);
                 }
 
                 if (l < lines - 1)
                 {
                     ref FlexLine nx = ref _lines[fx.LineStart + l + 1];
                     crossE = nx.CrossPos - (line.CrossPos + line.Cross);
-                    ruleE = other.WidthOf(l, lineGaps);
+                    ruleE = other.ValueWidthOf(l, lineGaps);
                 }
 
                 if (fx.CrossRev)
@@ -163,7 +163,7 @@ public sealed partial class BlockLayoutEngine
             double along = axis == 0 ? offY : offX;
             double at = 0, prevW = 0;
             bool hadJ = false;
-            double ruleW = other.WidthOf(0, 1);
+            double ruleW = other.ValueWidthOf(0, 1);
             int idx = 0;
             while (idx < pairs)
             {

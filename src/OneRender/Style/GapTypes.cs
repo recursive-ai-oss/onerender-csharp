@@ -137,6 +137,9 @@ internal sealed class GapRuleSet
         return st is BorderStyleKind.None or BorderStyleKind.Hidden ? 0 : Math.Max(0, Widths.Get(index, count));
     }
 
+    /// <summary>The width value of gap <paramref name="index"/> whatever its style: the crossing width an inset resolves against uses it (Chrome keeps <c>medium</c> when the style is none).</summary>
+    public double ValueWidthOf(int index, int count) => Math.Max(0, Widths.Get(index, count));
+
     public GapRuleSet WithWidths(RuleList<double> w) => new(w, Styles, Colors);
 
     public GapRuleSet WithStyles(RuleList<BorderStyleKind> s) => new(Widths, s, Colors);
