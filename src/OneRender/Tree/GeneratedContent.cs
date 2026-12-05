@@ -154,10 +154,14 @@ internal sealed class GeneratedContent
             if (n.Kind == NodeKind.Element && n.HasAttributes)
             {
                 string tag = n.LocalName;
-                if ((tag == "ol" && n.HasAttribute("reversed")) || (tag == "li" && n.HasAttribute("value")) ||
-                    (n.GetAttribute("style") is { } st && st.Contains("counter", StringComparison.OrdinalIgnoreCase)))
+                bool isOl = tag == "ol", isLi = tag == "li";
+                foreach (Attr a in n.Attributes)
                 {
-                    return true;
+                    string an = a.LocalName;
+                    if ((isOl && an == "reversed") || (isLi && an == "value") || (an == "style" && a.Value.Contains("counter", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        return true;
+                    }
                 }
             }
 

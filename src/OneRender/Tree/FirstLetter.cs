@@ -133,7 +133,7 @@ public sealed partial class HtmlFrontEnd
                     if (kind == StyledNodeKind.Element)
                     {
                         // A form control is atomic: its inner text is not part of the line (css-pseudo first-letter-input-textarea).
-                        Node src = styles.Document.GetNode(_tree.SourceIndexOf(n));
+                        Node src = NodeOfStyled(styles, n);
                         if (!src.IsNull && Classify(src) != ControlKind.None)
                         {
                             phase = FirstLetterExtent.Phase.Done;

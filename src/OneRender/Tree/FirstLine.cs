@@ -12,6 +12,13 @@ namespace OneRender.Tree;
 // ::first-line style (CSS2 section 5.12.1). Only the properties ::first-line allows are taken from the pseudo-element's own rules.
 public sealed partial class HtmlFrontEnd
 {
+    // The DOM node of a styled node, or the null node for generated and anonymous ones that have no source.
+    private Node NodeOfStyled(DocumentStyles styles, int idx)
+    {
+        int src = _tree.SourceIndexOf(idx);
+        return src < 0 || src >= styles.Document.NodeCount ? default : styles.Document.GetNode(src);
+    }
+
     private const int MaxFirstLineNodes = 8192; // per container; later inline boxes on the path keep their normal style
 
     private void ApplyFirstLines(DocumentStyles styles)
@@ -24,7 +31,7 @@ public sealed partial class HtmlFrontEnd
                 continue;
             }
 
-            Node node = styles.Document.GetNode(_tree.SourceIndexOf(i));
+            Node node = NodeOfStyled(styles, i);
             if (node.IsNull || !node.IsElement || styles.GetPseudoStyle(node, PseudoElementKind.FirstLine) is null)
             {
                 continue;
@@ -43,7 +50,7 @@ public sealed partial class HtmlFrontEnd
         ComputedStyle? pathRules = null;
         while (container >= 0)
         {
-            Node node = styles.Document.GetNode(_tree.SourceIndexOf(container));
+            Node node = NodeOfStyled(styles, container);
             ref readonly ComputedValues ov = ref _tree.Styles[_tree.StyleOf(container)];
             if (node.IsNull || !IsBlockContainer(in ov) || _tree.ReplacedOf(container) != ReplacedKind.None || Classify(node) != ControlKind.None)
             {
@@ -209,7 +216,7 @@ public sealed partial class HtmlFrontEnd
                     }
 
                     ComputedStyle? cs = kind == StyledNodeKind.Element
-                        ? styles.GetStyle(styles.Document.GetNode(_tree.SourceIndexOf(n)))
+                        ? styles.GetStyle(NodeOfStyled(styles, n))
                         : styles.GetPseudoStyle(styles.Document.GetNode(_tree.SourceIndexOf(_tree.ParentOf(n))), kind == StyledNodeKind.Before ? PseudoElementKind.Before : PseudoElementKind.After);
                     if (cs is null)
                     {
