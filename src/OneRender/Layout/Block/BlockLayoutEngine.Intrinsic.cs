@@ -92,6 +92,12 @@ public sealed partial class BlockLayoutEngine
 
         Array.Fill(_minContent, double.NaN, 0, boxCount);
         Array.Fill(_maxContent, double.NaN, 0, boxCount);
+        if (_minInner.Length > 0)
+        {
+            Array.Fill(_minInner, double.NaN);
+            Array.Fill(_maxInner, double.NaN);
+        }
+
         _isp = 0;
     }
 
@@ -114,8 +120,38 @@ public sealed partial class BlockLayoutEngine
         GetIntrinsic(box, out minContent, out maxContent);
     }
 
+    // The sizes of an orthogonal flow root as its own content sees them (its inline axis), apart from the ones its parent sees.
+    private double[] _minInner = [], _maxInner = [];
+
     private void GetIntrinsic(Box box, out double min, out double max)
     {
+        if (box.Values.OwnFrame == box.Values.Frame && box.Values.Frame != FlowFrame.HorizontalTb && _boxes.IsFlowRootBox(box.Index))
+        {
+            // Sized from inside (the nested run of a flow root): its content's own inline sizes, not the width it presents outside.
+            if (_minInner.Length < _minContent.Length)
+            {
+                _minInner = new double[_minContent.Length];
+                _maxInner = new double[_minContent.Length];
+                Array.Fill(_minInner, double.NaN);
+                Array.Fill(_maxInner, double.NaN);
+            }
+
+            if (double.IsNaN(_minInner[box.Index]))
+            {
+                double outerMin = _minContent[box.Index], outerMax = _maxContent[box.Index];
+                _minContent[box.Index] = double.NaN;
+                ComputeIntrinsic(box);
+                _minInner[box.Index] = _minContent[box.Index];
+                _maxInner[box.Index] = _maxContent[box.Index];
+                _minContent[box.Index] = outerMin;
+                _maxContent[box.Index] = outerMax;
+            }
+
+            min = _minInner[box.Index];
+            max = _maxInner[box.Index];
+            return;
+        }
+
         if (double.IsNaN(_minContent[box.Index]))
         {
             ComputeIntrinsic(box);
