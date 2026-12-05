@@ -63,6 +63,16 @@ internal sealed partial class Rasterizer
             return;
         }
 
+        if (radii.IsZero && wL + wR <= rect.Width && wT + wB <= rect.Height)
+        {
+            // Two solid sides of one color meeting at a square corner are one shape: the corner square is filled whole so the
+            // diagonal between their wedges leaves no anti-aliased seam.
+            JoinCorner(top, left, rect.X, rect.Y, wL, wT);
+            JoinCorner(top, right, rect.Right - wR, rect.Y, wR, wT);
+            JoinCorner(bottom, right, rect.Right - wR, rect.Bottom - wB, wR, wB);
+            JoinCorner(bottom, left, rect.X, rect.Bottom - wB, wL, wB);
+        }
+
         for (int side = 0; side < 4; side++)
         {
             BorderSide s = side switch { 0 => top, 1 => right, 2 => bottom, _ => left };
@@ -74,6 +84,16 @@ internal sealed partial class Rasterizer
             Path wedge = Wedge(rect, side, wT, wR, wB, wL);
             PaintSide(rect, radii, side, s, wT, wR, wB, wL, wedge);
         }
+    }
+
+    private void JoinCorner(in BorderSide a, in BorderSide b, float x, float y, float w, float h)
+    {
+        if (a.Style != BorderStyle.Solid || b.Style != BorderStyle.Solid || a.Width <= 0f || b.Width <= 0f || a.Color != b.Color || a.Color.IsTransparent)
+        {
+            return;
+        }
+
+        DrawPath(Brush.Solid(ToRgba(a.Color)), Path.Rectangle(x, y, w, h), IntersectionRule.NonZero);
     }
 
     private void PaintSide(in RectF rect, in CornerRadii radii, int side, in BorderSide s, float wT, float wR, float wB, float wL, Path wedge)

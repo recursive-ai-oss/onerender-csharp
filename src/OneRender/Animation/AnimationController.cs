@@ -148,8 +148,8 @@ internal sealed partial class AnimationController : IStyleHolder
             _effects.Clear();
             foreach (ElementEffects e in all)
             {
-                int n = e.Key >= 0 ? (e.Key < oldToNew.Length ? oldToNew[e.Key] : -1) : e.Key;
-                if (n == -1 && e.Key >= 0)
+                int n = AnimationKeys.Remap(e.Key, oldToNew);
+                if (n == -1 && e.Key != -1)
                 {
                     _active.Remove(e);
                     _pendingRemoval.Remove(e);
@@ -166,9 +166,9 @@ internal sealed partial class AnimationController : IStyleHolder
         for (int i = 0; i < _eventCount; i++)
         {
             PendingMotionEvent ev = _events[i];
-            if (ev.Key >= 0)
+            if (ev.Key >= 0 || AnimationKeys.IsPseudo(ev.Key))
             {
-                int n = ev.Key < oldToNew.Length ? oldToNew[ev.Key] : -1;
+                int n = AnimationKeys.Remap(ev.Key, oldToNew);
                 if (n < 0)
                 {
                     continue;
@@ -188,9 +188,22 @@ internal sealed partial class AnimationController : IStyleHolder
     // An element is identified across rebuilds by the index of its source node, or, for a builder tree, by its position.
     private static int KeyOf(StyledTree tree, int i)
     {
+        byte kind = tree.KindOf(i);
+        if (kind is (byte)StyledNodeKind.Before or (byte)StyledNodeKind.After)
+        {
+            int parent = tree.ParentOf(i);
+            int ps = parent >= 0 ? tree.SourceIndexOf(parent) : -1;
+            if (ps >= 0)
+            {
+                return AnimationKeys.PseudoKey(ps, kind == (byte)StyledNodeKind.After);
+            }
+        }
+
         int s = tree.SourceIndexOf(i);
         return s >= 0 ? s : -2 - i;
     }
+
+    private static bool IsAnimatable(byte kind) => kind is (byte)StyledNodeKind.Element or (byte)StyledNodeKind.Before or (byte)StyledNodeKind.After;
 
     internal static bool HasTransitionsConfigured(in ComputedValues v)
     {
@@ -306,7 +319,7 @@ internal sealed partial class AnimationController : IStyleHolder
             }
 
             int node = tree.PendingNode(k);
-            if (tree.KindOf(node) != (byte)StyledNodeKind.Element)
+            if (!IsAnimatable(tree.KindOf(node)))
             {
                 continue;
             }
@@ -331,7 +344,7 @@ internal sealed partial class AnimationController : IStyleHolder
     // is the node's style before the change (a restyle in place).
     private void RecalcNode(StyledTree tree, int i, StyledTree? previous, bool useOld, StyleId oldStyle, double now)
     {
-        if (tree.KindOf(i) != (byte)StyledNodeKind.Element)
+        if (!IsAnimatable(tree.KindOf(i)))
         {
             return;
         }

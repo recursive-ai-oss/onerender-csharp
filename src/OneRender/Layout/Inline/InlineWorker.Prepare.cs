@@ -109,9 +109,10 @@ internal sealed partial class InlineWorker
                         {
                             case WordBreakKind.KeepAll:
                                 // CSS Text 3 §5.2: no breaks between letters of CJK text, only at spaces and punctuation.
-                                if (_opp[p] == OppAllowed && IsCjk(a) && IsCjk(b))
+                                if (_opp[p] == OppAllowed && a != '\u3000' && IsCjk(a) && IsCjk(b) && IsLetterOrNumber(a) && IsLetterOrNumber(b))
                                 {
                                     _opp[p] = OppNone;
+                                    _soft[p] = 1; // CSS Text 3 section 5.2: restored when the line has no other break
                                 }
 
                                 break;
@@ -126,7 +127,7 @@ internal sealed partial class InlineWorker
                                 break;
                         }
 
-                        if (v.LineBreak == LineBreakKind.Anywhere && _opp[p] == OppNone && a != '\u200D' && b != '\u200D')
+                        if (v.LineBreak == LineBreakKind.Anywhere && _opp[p] == OppNone)
                         {
                             _opp[p] = OppAllowed;
                         }
@@ -169,10 +170,71 @@ internal sealed partial class InlineWorker
             }
         }
 
+        TailorLineBreaks();
+
         // No break at the very start of the paragraph; the end is always a break.
         _opp[0] = OppNone;
         _opp[n] = OppMandatory;
     }
+
+    // CSS Text 3 section 5.3 line-break: the strictness of Japanese line breaking. The segmenter gives the strict rules (small kana, the
+    // prolonged sound mark, iteration marks and the like stay with the character before them); an explicit normal allows a break before the
+    // small kana, the prolonged sound mark, the wave dash and the double hyphen, and loose also before iteration marks, centered
+    // punctuation, postfixes and hyphens, after prefixes, and between inseparable characters.
+    private void TailorLineBreaks()
+    {
+        for (int r = 0; r < _rawN; r++)
+        {
+            ref Elem e = ref _raw[r];
+            if (e.Kind != EK.Text || e.Leader)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues v = ref V(e.Box);
+            if (v.TextWrapMode != TextWrapModeKind.Wrap || v.LineBreak is LineBreakKind.Strict or LineBreakKind.Anywhere or LineBreakKind.Auto)
+            {
+                continue;
+            }
+
+            bool loose = v.LineBreak == LineBreakKind.Loose;
+            int end = e.Start + e.Len;
+            for (int p = Math.Max(1, e.Start); p < end; p++)
+            {
+                if (_opp[p] != OppNone || _gs[p] == 0)
+                {
+                    continue;
+                }
+
+                char a = _t[p - 1], b = _t[p];
+                if (a is ' ' or '\u200B' or '\u2060' or '\u00A0' || b is '\u200D' or '\u2060')
+                {
+                    continue;
+                }
+
+                bool allow = IsSmallKana(b) || b is '\u30FC' or '\uFF70' or '\u301C' or '\u30A0';
+                if (!allow && loose)
+                {
+                    allow = b is '\u3005' or '\u303B' or '\u309D' or '\u309E' or '\u30FD' or '\u30FE'
+                        || b is '\u30FB' or '\uFF1A' or '\uFF1B' or '\uFF65' or '\u203C' or '\u2047' or '\u2048' or '\u2049' or '\uFF01' or '\uFF1F'
+                        || b is '\u00B0' or '\u2030' or '\u2031' or '\u2032' or '\u2033' or '\u2103' or '\uFF05' or '\uFFE0' or '\u00A2'
+                        || a is '\u20AC' or '\u2116' or '\uFF04' or '\uFFE1' or '\uFFE5' or '\u00A3' or '\u00A5'
+                        || (a == b && a is '\u2025' or '\u2026')
+                        || (b is '\u2010' or '\u2013' && IsCjk(a) && IsLetterOrNumber(a));
+                }
+
+                if (allow)
+                {
+                    _opp[p] = OppAllowed;
+                }
+            }
+        }
+    }
+
+    private static bool IsSmallKana(char c) =>
+        c is '\u3041' or '\u3043' or '\u3045' or '\u3047' or '\u3049' or '\u3063' or '\u3083' or '\u3085' or '\u3087' or '\u308E' or '\u3095' or '\u3096'
+            or '\u30A1' or '\u30A3' or '\u30A5' or '\u30A7' or '\u30A9' or '\u30C3' or '\u30E3' or '\u30E5' or '\u30E7' or '\u30EE' or '\u30F5' or '\u30F6'
+            or >= '\u31F0' and <= '\u31FF' or >= '\uFF67' and <= '\uFF6F';
 
     // ------------------------------------------------------------------ elements: bidi, split, shape
 
@@ -185,6 +247,7 @@ internal sealed partial class InlineWorker
         if (n > 0)
         {
             TextSegmentation.FillLineBreakOpportunities(text, _opp.AsSpan(0, n + 1));
+            _soft.AsSpan(0, n + 1).Clear();
             TextSegmentation.FillGraphemeStarts(text, _gs.AsSpan(0, n + 1));
         }
         else
@@ -310,6 +373,15 @@ internal sealed partial class InlineWorker
             }
         }
 
+        // CSS Text 4 letter-spacing: no spacing after the last character of an element's text; continuations of one text (split by
+        // direction or length) keep it.
+        for (int i = 0; i < _elN; i++)
+        {
+            if (_el[i].Kind == EK.Text && (i + 1 >= _elN || _el[i + 1].Kind != EK.Text || _el[i + 1].Box != _el[i].Box))
+            {
+                _el[i].Flags |= EF.LsEnd;
+            }
+        }
         ComputeTails(0);
         ApplyOutsideMarkers();
     }
@@ -320,6 +392,14 @@ internal sealed partial class InlineWorker
     {
         for (int i = 0; i < _elN; i++)
         {
+            if (_el[i].Kind == EK.Atomic && _el[i].OutMarker)
+            {
+                // An atomic marker (display: grid and the like) is drawn against the start edge and leaves the line as it found it.
+                _el[i].Dx = -_el[i].W - IndentFor(in _container.Values, true, true, Edge(_container.Values.TextIndent, _layout ? _availW : 0));
+                _el[i].W = 0;
+                continue;
+            }
+
             if (_el[i].Kind != EK.Open || !_el[i].OutMarker)
             {
                 continue;
@@ -379,10 +459,7 @@ internal sealed partial class InlineWorker
         && a.FontOpticalSizingNone == b.FontOpticalSizingNone && a.FontSynthesisOff == b.FontSynthesisOff && a.FontKerningNone == b.FontKerningNone && Equals(a.FontVariationSettings, b.FontVariationSettings)
         && (ReferenceEquals(a.FontFamily, b.FontFamily) || (a.FontFamily is not null && a.FontFamily.Equals(b.FontFamily)));
 
-    // CSS Text 3 section 4.4 / CSS Fonts 4 section 6.4: text in adjacent inline boxes that use the same font is shaped as one run, so a
-    // kerning pair across the boundary (the T and o of <b>T</b>omato) still applies. Each box is shaped on its own here; the pair's kerning
-    // is the width of the two characters shaped together minus shaped apart, added to the first box's last advance. Only where no break
-    // can fall between the two.
+    // CSS Text 3 section 4.4 / CSS Fonts 4 section 6.4: text in adjacent inline boxes that use the same font XX
     private void ComputeTails(int from)
     {
         Span<char> pair = stackalloc char[40];
@@ -407,7 +484,7 @@ internal sealed partial class InlineWorker
                 if (prev >= 0)
                 {
                     ref Elem p = ref _el[prev];
-                    if (between == 0 && p.Start + p.Len == e.Start && _opp[e.Start] == OppNone && e.Box != p.Box && ((p.Flags ^ e.Flags) & EF.Rtl) == 0)
+                    if (between == 0 && p.Start + p.Len == e.Start && (_opp[e.Start] == OppNone || _t[e.Start - 1] == ' ') && e.Box != p.Box && ((p.Flags ^ e.Flags) & EF.Rtl) == 0)
                     {
                         ref readonly ComputedValues pv = ref V(p.Box);
                         ref readonly ComputedValues ev = ref V(e.Box);
@@ -552,6 +629,17 @@ internal sealed partial class InlineWorker
 
     private void PrepareAtomic(ref Elem e)
     {
+        if (_boxes.Make(e.Box).Kind == BoxKind.Marker)
+        {
+            // The bullet and the gap after it, sized from the font like the outside marker's box (see the painter).
+            ref readonly ComputedValues mv = ref V(e.Box);
+            e.W = e.W2 = Math.Max(1.0, Math.Round(mv.FontSize * 0.3125)) + (mv.FontSize * 0.5);
+            e.H = 0;
+            e.Base = 0;
+            e.Frag = -1;
+            return;
+        }
+
         if (!_layout)
         {
             if (_host is null)
@@ -589,6 +677,15 @@ internal sealed partial class InlineWorker
         e.W = m.Left + bb.Width + m.Right;
         e.H = m.Top + bb.Height + m.Bottom;
         e.Base = bv.BaselineAtBorderEdge ? m.Top + bb.Height : e.H;
+        if (bv.IsFlowRoot && bv.Frame != FlowFrame.HorizontalTb && bv.OwnFrame != FlowFrame.HorizontalTb && b.Kind == BoxKind.Container
+            && !bv.IsScrollContainer && CentralBaseline(in _container.Values) && !double.IsNaN(LastLineCentre(f, out double centreX, out bool nested)) && nested)
+        {
+            // A vertical-lr box among vertical-rl lines whose last line sits in a nested block: its last line box (the one on the right) holds the baseline, which is the
+            // middle of that line (CSS Inline 3 §3.2, central). The fragment's content is in page terms, so measure from the right edge.
+            e.Base = m.Top + (bb.Height - centreX);
+            return;
+        }
+
         if (bv.Frame != FlowFrame.HorizontalTb && CentralBaseline(in _container.Values)
             && !(b.Kind == BoxKind.Container && !bv.IsFlowRoot && !bv.IsScrollContainer && !double.IsNaN(LastLineBaseline(f))))
         {
@@ -682,5 +779,61 @@ internal sealed partial class InlineWorker
         }
 
         return best;
+    }
+
+    /// <summary>The page x of the baseline of the last in-flow line box in a flow root's mapped content, from the fragment's left edge; NaN when there is none.</summary>
+    private double LastLineCentre(Fragment root, out double centreX, out bool nested)
+    {
+        centreX = double.NaN;
+        nested = false;
+        Fragment cur = root.FirstChild;
+        double offX = 0;
+        int guard = 0;
+        while (!cur.IsNull)
+        {
+            if ((++guard & 1023) == 0)
+            {
+                _ct.ThrowIfCancellationRequested();
+            }
+
+            Rect r = cur.BorderBox;
+            bool descend = false;
+            if (cur.Kind == FragmentKind.Line)
+            {
+                centreX = offX + r.X + (r.Width / 2);
+                nested = cur.Parent.Index != root.Index;
+            }
+            else if (cur.Kind == FragmentKind.Box)
+            {
+                ref readonly ComputedValues v = ref cur.Box.Values;
+                descend = !v.IsOutOfFlow && cur.Box.Kind == BoxKind.Container && cur.Box.Level == BoxLevel.Block;
+            }
+
+            if (descend && !cur.FirstChild.IsNull)
+            {
+                offX += r.X;
+                cur = cur.FirstChild;
+                continue;
+            }
+
+            while (true)
+            {
+                if (!cur.NextSibling.IsNull)
+                {
+                    cur = cur.NextSibling;
+                    break;
+                }
+
+                cur = cur.Parent;
+                if (cur.IsNull || cur == root)
+                {
+                    return centreX;
+                }
+
+                offX -= cur.BorderBox.X;
+            }
+        }
+
+        return centreX;
     }
 }

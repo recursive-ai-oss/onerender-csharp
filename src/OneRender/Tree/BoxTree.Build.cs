@@ -99,7 +99,7 @@ public sealed partial class BoxTree
 
                 return;
             case StyledNodeKind.Marker:
-                if (st.TextOf(s).IsEmpty)
+                if (st.TextOf(s).IsEmpty && st.FirstChildOf(s) < 0)
                 {
                     AddMarker(s, parentBox, sid);
                     return;
@@ -135,8 +135,21 @@ public sealed partial class BoxTree
             return;
         }
 
+        // CSS Writing Modes 3 §3.1: an inline box whose block flow direction differs from its parent's computes to inline-block.
+        if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow && parentBox >= 0 && replaced == ReplacedKind.None && !isBr
+            && !v.IsMulticol // columns in a vertical flow are not laid out yet; keep them where they were rather than make an island of them
+            && BlockFlowOf(v.WritingMode) != BlockFlowOf(st.Styles[new StyleId(_style[parentBox])].WritingMode))
+        {
+            d = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot, d.IsListItem);
+        }
+
         bool outOfFlow = v.IsOutOfFlow;
         BoxTraits flags = outOfFlow ? BoxTraits.OutOfFlow : BoxTraits.None;
+        if (kind == StyledNodeKind.Element && replaced == ReplacedKind.None && !isBr && st.TagNameOf(s).Equals("wbr", StringComparison.Ordinal))
+        {
+            flags |= BoxTraits.Wbr;
+        }
+
         bool richMarker = kind == StyledNodeKind.Marker;
         if (richMarker)
         {
@@ -250,6 +263,13 @@ public sealed partial class BoxTree
             }
         }
     }
+
+    private static int BlockFlowOf(WritingModeKind m) => m switch
+    {
+        WritingModeKind.VerticalRl or WritingModeKind.SidewaysRl => 1,
+        WritingModeKind.VerticalLr or WritingModeKind.SidewaysLr => 2,
+        _ => 0,
+    };
 
     // Boxes on a block container's first line: a copy of the box carrying the first-line style (CSS2 section 5.12.1). It is in no child list;
     // inline layout uses it for the part of the box that lands on the first line, so the fragments there are the copy's.
@@ -491,9 +511,9 @@ public sealed partial class BoxTree
     private void MoveMarkerToFirstLine(int item)
     {
         int marker = _first[item];
-        if (marker < 0 || (_flags[marker] & (ushort)BoxTraits.RichMarker) == 0)
+        if (marker < 0 || (_flags[marker] & (ushort)BoxTraits.OutsideRichMarker) == 0)
         {
-            return;
+            return; // an inside marker is an inline box of the item itself: blocks after it get their own lines (CSS2 section 12.5.1)
         }
 
         Span<int> stack = stackalloc int[MaxMarkerDepth];

@@ -331,7 +331,7 @@ internal static class FirstLetterExtent
             }
         }
 
-        i += dutch && i + 1 < text.Length && text[i] is 'I' or 'i' && text[i + 1] is 'J' or 'j' ? 2 : ElementLength(text.Slice(i));
+        i += dutch && i + 1 < text.Length && ((text[i] == 'I' && text[i + 1] == 'J') || (text[i] == 'i' && text[i + 1] == 'j')) ? 2 : ElementLength(text.Slice(i));
         // Punctuation after the letter: everything but opening brackets and dashes (a dash or bracket there starts the next word or group).
         while (i < text.Length)
         {

@@ -182,7 +182,11 @@ public partial struct ComputedValues
     public double AspectRatioHeight { get; internal set; }
 
     /// <summary>The preferred ratio of <c>aspect-ratio</c> as width divided by height; 0 when there is none (<c>auto</c> alone, or a ratio with a zero term, which is degenerate and counts as none).</summary>
-    public readonly double AspectRatio => AspectRatioWidth > 0 && AspectRatioHeight > 0 ? AspectRatioWidth / AspectRatioHeight : 0;
+    public readonly double AspectRatio => AspectRatioWidth > 0 && AspectRatioHeight > 0 && !IsInternalTableBox ? AspectRatioWidth / AspectRatioHeight : 0;
+
+    // CSS Sizing 4 §4.1: aspect-ratio does not apply to internal table boxes (rows, cells, groups, columns).
+    private readonly bool IsInternalTableBox => Display.Inside is InnerDisplay.TableRowGroup or InnerDisplay.TableHeaderGroup or InnerDisplay.TableFooterGroup
+        or InnerDisplay.TableRow or InnerDisplay.TableCell or InnerDisplay.TableColumnGroup or InnerDisplay.TableColumn;
 
     /// <summary><c>margin-top</c>.</summary>
     public Length MarginTop { get; internal set; }
@@ -554,6 +558,9 @@ public partial struct ComputedValues
     /// <summary>The concatenated strings of <c>content</c> when <see cref="Content"/> is <see cref="ContentKind.Text"/>; the value as written when it is <see cref="ContentKind.Other"/>; otherwise empty.</summary>
     public string ContentText { get; internal set; }
 
+    /// <summary>The image of <c>content</c> when it is a single <c>&lt;image&gt;</c> (<c>url()</c>, <c>image-set()</c>, a gradient), which replaces the element or fills an anonymous replaced box inside a pseudo-element (CSS Generated Content 3 section 2); <see cref="ImageSpec.None"/> otherwise.</summary>
+    public ImageSpec ContentImage { get; internal set; }
+
     /// <summary><c>list-style-type</c>: a counter-style name, <c>none</c>, or the text of a string value when <see cref="ListStyleTypeIsString"/>.</summary>
     public string ListStyleType { get; internal set; }
 
@@ -783,6 +790,9 @@ public partial struct ComputedValues
 
     /// <summary><c>text-underline-offset</c>: <see cref="Length.Auto"/> or a length or percentage of 1em.</summary>
     public Length TextUnderlineOffset { get; internal set; }
+
+    /// <summary>The CSS Text 4, Text Decoration 4 and Inline 3 values that are not one of the fields above.</summary>
+    internal TextExt Ext;
 
     /// <summary><c>text-underline-position</c>.</summary>
     public TextUnderlinePositionKind TextUnderlinePosition { get; internal set; }
@@ -1029,6 +1039,7 @@ public partial struct ComputedValues
         v.Opacity = 1;
         v.BackgroundColor = ColorValue.Transparent;
         v.ContentText = string.Empty;
+        v.ContentImage = ImageSpec.None;
         v.ListStyleType = "disc";
         v.Quotes = "auto";
         v.TabSize = new Length(LengthKind.Number, 8);

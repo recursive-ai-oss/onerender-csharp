@@ -244,6 +244,13 @@ internal sealed partial class StyleComputer
     private void Step(PropertyId id, bool hasParent)
     {
         ValueOrigin origin = _source.Get(id, out ComponentValueList value);
+        // baseline-shift shares vertical-align's computed fields (CSS Inline 3 section 4.3), so a baseline-shift that is not declared must
+        // not reset what vertical-align just set.
+        if (id == PropertyId.BaselineShift && origin is ValueOrigin.Unset or ValueOrigin.Initial)
+        {
+            return;
+        }
+
         switch (origin)
         {
             case ValueOrigin.Unset:
@@ -395,6 +402,7 @@ internal sealed partial class StyleComputer
         v.TextCombineUpright = p.TextCombineUpright;
         v.TextUnderlineOffset = p.TextUnderlineOffset;
         v.TextUnderlinePosition = p.TextUnderlinePosition;
+        v.Ext = TextExt.Inherited(in p.Ext);
         v.ListStyleImage = p.ListStyleImage;
         v.Orphans = p.Orphans;
         v.Widows = p.Widows;
@@ -488,7 +496,8 @@ internal sealed partial class StyleComputer
             case PropertyId.FontStyle: d.FontStyle = s.FontStyle; d.ObliqueAngle = s.ObliqueAngle; break;
             case PropertyId.FontStretch: d.FontStretch = s.FontStretch; break;
             case PropertyId.LineHeight: d.LineHeight = s.LineHeight; break;
-            case PropertyId.VerticalAlign: d.VerticalAlign = s.VerticalAlign; d.VerticalAlignOffset = s.VerticalAlignOffset; break;
+            case PropertyId.VerticalAlign:
+            case PropertyId.BaselineShift: d.VerticalAlign = s.VerticalAlign; d.VerticalAlignOffset = s.VerticalAlignOffset; break;
             case PropertyId.WhiteSpaceCollapse: d.WhiteSpaceCollapse = s.WhiteSpaceCollapse; break;
             case PropertyId.TextWrapMode: d.TextWrapMode = s.TextWrapMode; break;
             case PropertyId.TextAlign: d.TextAlign = s.TextAlign; break;
@@ -500,7 +509,7 @@ internal sealed partial class StyleComputer
             case PropertyId.Color: d.Color = s.Color; break;
             case PropertyId.Opacity: d.Opacity = s.Opacity; break;
             case PropertyId.BackgroundColor: d.BackgroundColor = s.BackgroundColor; break;
-            case PropertyId.Content: d.Content = s.Content; d.ContentText = s.ContentText; break;
+            case PropertyId.Content: d.Content = s.Content; d.ContentText = s.ContentText; d.ContentImage = s.ContentImage; break;
             case PropertyId.ListStyleType: d.ListStyleType = s.ListStyleType; d.ListStyleTypeIsString = s.ListStyleTypeIsString; break;
             case PropertyId.ListStylePosition: d.ListStylePosition = s.ListStylePosition; break;
             case PropertyId.Quotes: d.Quotes = s.Quotes; break;
@@ -508,7 +517,7 @@ internal sealed partial class StyleComputer
             case PropertyId.FontSynthesisWeight: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~1) | (s.FontSynthesisOff & 1)); break;
             case PropertyId.FontSynthesisStyle: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~2) | (s.FontSynthesisOff & 2)); break;
             case PropertyId.WordBreak: d.WordBreak = s.WordBreak; break;
-            case PropertyId.TextTransform: d.TextTransform = s.TextTransform; break;
+            case PropertyId.TextTransform: d.TextTransform = s.TextTransform; d.Ext.TransformFlags = s.Ext.TransformFlags; break;
             case PropertyId.OverflowWrap: d.OverflowWrap = s.OverflowWrap; break;
             case PropertyId.LineBreak: d.LineBreak = s.LineBreak; break;
             case PropertyId.Hyphens: d.Hyphens = s.Hyphens; break;

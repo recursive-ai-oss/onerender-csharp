@@ -33,6 +33,7 @@ internal sealed partial class InlineWorker
         public int Seps;
         public int Seg;
         public double W;
+        public double LsTrim;  // text: the letter-spacing taken off W because the line ends after its last character
         public double X;
         public double Shift;   // atomic: baseline shift relative to its owner's baseline
         public double Base;    // atomic: its baseline y in line coordinates, set once the line height is known
@@ -230,7 +231,7 @@ internal sealed partial class InlineWorker
         int e = 0, c = 0;
         bool first = true;
         bool afterForced = true;
-        Ensure(ref _bm, _boxes.Count);
+        Ensure(ref _bm, _boxes.Count + 1);
         double strut = StrutHeight();
         _quirks = _boxes.Styled.SourceDocument?.Mode is RecursiveAI.OneHtml.QuirksMode.Quirks or RecursiveAI.OneHtml.QuirksMode.LimitedQuirks;
         while (e < _elN)
@@ -417,6 +418,8 @@ internal sealed partial class InlineWorker
                 Fragment f = ex.PlaceFloat(in request, _parent, _boxes.Make(el.Box), request.BfcTop + top, out _);
                 el.Frag = f.IsNull ? int.MaxValue : f.Index;
                 placed = true;
+                // CSS2 §9.5.1 rule 6: the next float on this line must fit beside this one as well as beside the content.
+                avail -= fw;
             }
             else
             {
@@ -490,7 +493,7 @@ internal sealed partial class InlineWorker
         {
             GlyphCluster cl = cls[rtl ? k - 1 - i : i];
             byte fl = _cf[el.Start + cl.TextStart];
-            w += ClusterAdvance(in el, in cl, fl);
+            w += ClusterAdvance(in el, in cl, fl, i == k - 1);
             if ((fl & CfWordSep) != 0)
             {
                 seps++;
@@ -670,6 +673,13 @@ internal sealed partial class InlineWorker
                 }
 
                 p.W = TextWidth(p.Elem, p.Ca, p.Cb, out p.Seps);
+                ref Elem le = ref _el[p.Elem];
+                if (p.Cb < _shaped[p.Elem]!.Clusters.Length || (le.Flags & EF.LsEnd) == 0)
+                {
+                    // The line ends inside this text: no letter-spacing after its last character (CSS Text 4).
+                    p.W -= le.Ls;
+                    p.LsTrim = le.Ls;
+                }
             }
 
             break;

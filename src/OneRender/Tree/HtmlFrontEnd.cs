@@ -342,6 +342,15 @@ public sealed partial class HtmlFrontEnd
             _ => ReplacedKind.None,
         };
         _tree.SetElementInfo(idx, tag, replaced);
+        if (element.GetAttribute("lang") is { } lang)
+        {
+            _tree.SetLanguage(idx, lang);
+        }
+        else if (parentIdx < 0 && element.Language is { Length: > 0 } documentLanguage)
+        {
+            _tree.SetLanguage(idx, documentLanguage);
+        }
+
         ControlKind control = Classify(element);
         _noDescend = control is ControlKind.SelectMenu or ControlKind.Progress or ControlKind.Meter or ControlKind.TextArea;
         _tree.ReplaceStyle(idx, AdjustControlStyle(element, SplitFieldset(element, idx, _tree.StyleOf(idx)), parentIdx < 0 ? default : _tree.StyleOf(parentIdx)));
@@ -365,10 +374,23 @@ public sealed partial class HtmlFrontEnd
             ApplySpanAttributes(element, idx, tag);
         }
 
-        if (element.Namespace == ElementNamespace.Html && (tag.Equals("table", StringComparison.Ordinal) || tag.Equals("tr", StringComparison.Ordinal) || tag.Equals("td", StringComparison.Ordinal) || tag.Equals("th", StringComparison.Ordinal)))
+        if (element.Namespace == ElementNamespace.Html && (tag.Equals("table", StringComparison.Ordinal) || tag.Equals("tr", StringComparison.Ordinal) || tag.Equals("td", StringComparison.Ordinal) || tag.Equals("th", StringComparison.Ordinal) || tag.Equals("col", StringComparison.Ordinal) || tag.Equals("colgroup", StringComparison.Ordinal)))
         {
             ApplyTableHints(element, idx, tag);
         }
+        // CSS Generated Content 3 section 2: an element whose content is an image is replaced by it, as if it were an img.
+        ImageSpec contentImage = _tree.Styles[_tree.StyleOf(idx)].ContentImage;
+        if (contentImage.Kind != ImageSourceKind.None && element.Namespace == ElementNamespace.Html && control == ControlKind.None && replaced is (ReplacedKind.None or ReplacedKind.Image or ReplacedKind.Video)
+            && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone && !_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
+        {
+            replaced = ReplacedKind.Image;
+            _tree.SetElementInfo(idx, tag, replaced);
+        }
+        else
+        {
+            contentImage = ImageSpec.None;
+        }
+
         if (replaced != ReplacedKind.None)
         {
             if (_tree.Styles[_tree.StyleOf(idx)].Display.IsListItem)
@@ -382,8 +404,9 @@ public sealed partial class HtmlFrontEnd
                 return idx;
             }
 
-            ReadOnlySpan<char> src = SourceAttribute(element, replaced);
+            ReadOnlySpan<char> src = contentImage.Kind != ImageSourceKind.None ? (contentImage.Kind == ImageSourceKind.Url ? contentImage.Url.AsSpan() : default) : SourceAttribute(element, replaced);
             _tree.SetDefaultNaturalSize(idx, replaced, src);
+            UseStoredOrientationSize(idx, replaced, src);
             _tree.SetReplacedSource(idx, src);
             ApplySizeAttributes(element, idx, replaced);
             return idx;
@@ -532,7 +555,9 @@ public sealed partial class HtmlFrontEnd
                                                     type0.Equals("square", StringComparison.OrdinalIgnoreCase) || type0.Equals("none", StringComparison.OrdinalIgnoreCase));
         rich |= !symbol;
         bool imageUsable = li.ListStyleImage.Kind == ImageSourceKind.Url && Images is not null && Images.TryGetImage(li.ListStyleImage.Url!, out _);
-        if (!rich || imageUsable || li.ListStyleImage.Kind is ImageSourceKind.Gradient or ImageSourceKind.Filter)
+        // content on ::marker replaces whatever list-style-image would draw (CSS Lists 3 section 3.1).
+        bool contentGiven = marker is not null && marker.IsDeclared("content");
+        if (!rich || (!contentGiven && (imageUsable || li.ListStyleImage.Kind is ImageSourceKind.Gradient or ImageSourceKind.Filter)))
         {
             return false; // the plain marker draws a symbol, a number or an image
         }
@@ -552,6 +577,20 @@ public sealed partial class HtmlFrontEnd
         if (_gcConfigured && marker is not null)
         {
             _gc!.Enter(marker, element, depth, true);
+        }
+
+        if (mv.Content == ContentKind.Other && mv.ContentImage.Kind != ImageSourceKind.None)
+        {
+            // content: <image> on ::marker: the marker is a box holding the image.
+            mv.Display = marker is not null && marker.IsDeclared("display") && !mv.Display.IsNone && !mv.Display.IsContents ? mv.Display : DisplayType.Inline;
+            int mi = _tree.NewNode(StyledNodeKind.Marker, listItemIdx, table.Derive(sid, in mv), -1);
+            if (mi >= 0)
+            {
+                AddContentImage(mi, mv.ContentImage);
+                _tree.HasSplitText = true;
+            }
+
+            return true;
         }
 
         string text;
@@ -583,7 +622,7 @@ public sealed partial class HtmlFrontEnd
                 "disc" => "• ",
                 "circle" => "◦ ",
                 "square" => "▪ ",
-                _ => (counted ? Generated().Evaluate("counter(list-item, " + type + ")", element, false, "auto") : OrdinalText(_listOrdinal, type)) + ". ",
+                _ => CounterStyles.Prefix(type) + (counted ? Generated().Evaluate("counter(list-item, " + type + ")", element, false, "auto") : OrdinalText(_listOrdinal, type)) + CounterStyles.Suffix(type),
             };
         }
 
@@ -592,15 +631,23 @@ public sealed partial class HtmlFrontEnd
             return true;
         }
 
-        // The marker box is the user agent's: the list item lays it out as inline text before its content whatever display the author gave
-        // (CSS Pseudo 4 section 4.1 lists the properties ::marker accepts, and display is not one of them).
-        mv.Display = DisplayType.Inline;
+        // The marker box is laid out in the item's first line: inline by default, and an author display other than none makes it an atomic
+        // inline of that kind (block becomes inline-block, grid inline-grid, CSS Lists 3 section 3.1).
+        if (marker is null || !marker.IsDeclared("display") || mv.Display.IsNone || mv.Display.IsContents)
+        {
+            mv.Display = DisplayType.Inline;
+        }
 
         // UA style of ::marker: spaces are kept, and the text does not change case unless the author says so.
         mv.WhiteSpaceCollapse = marker is not null && (marker.IsDeclared("white-space") || marker.IsDeclared("white-space-collapse")) ? mv.WhiteSpaceCollapse : WhiteSpaceCollapseKind.Preserve;
         if (marker is null || (!marker.IsDeclared("white-space") && !marker.IsDeclared("text-wrap-mode")))
         {
             mv.TextWrapMode = TextWrapModeKind.Wrap;
+        }
+
+        if (marker is null || !marker.IsDeclared("unicode-bidi"))
+        {
+            mv.UnicodeBidi = UnicodeBidiKind.Isolate; // the UA style of ::marker (CSS Lists 3 section 3.1): the marker's text does not mix into the item's bidi run
         }
 
         if (marker is null || !marker.IsDeclared("text-transform"))
@@ -650,11 +697,102 @@ public sealed partial class HtmlFrontEnd
             {
                 _tree.SetText(idx, v.ContentText);
             }
+            else if (v.Content == ContentKind.Other && v.ContentImage.Kind != ImageSourceKind.None)
+            {
+                AddContentImage(idx, v.ContentImage);
+            }
             else if (v.Content == ContentKind.Other)
             {
-                _tree.SetText(idx, Generated().Evaluate(v.ContentText, owner, false, v.Quotes));
+                string generated = Generated().Evaluate(v.ContentText, owner, false, v.Quotes, keepImages: true);
+                if (generated.Contains(StyleComputer.ImageStart, StringComparison.Ordinal))
+                {
+                    AddContentParts(idx, generated);
+                }
+                else
+                {
+                    _tree.SetText(idx, generated);
+                }
+            }
+
+            if (_gcConfigured)
+            {
+                _gc!.Exit(depth); // a counter the pseudo-element made on top of its owner's lives only for the pseudo-element
             }
         }
+    }
+
+    // CSS Generated Content 3 section 2: a content list with images is a run of text pieces and anonymous replaced boxes in the pseudo-element,
+    // in the order written. The style computer marks each image as the start mark, its address, the end mark.
+    private void AddContentParts(int boxIdx, string generated)
+    {
+        _tree.HasSplitText = true;
+        int pos = 0;
+        while (pos < generated.Length)
+        {
+            int open = generated.IndexOf(StyleComputer.ImageStart, pos);
+            if (open < 0)
+            {
+                _tree.AppendText(boxIdx, generated.AsSpan(pos), -1);
+                break;
+            }
+
+            if (open > pos)
+            {
+                _tree.AppendText(boxIdx, generated.AsSpan(pos, open - pos), -1);
+            }
+
+            int close = generated.IndexOf(StyleComputer.ImageEnd, open + 1);
+            if (close < 0)
+            {
+                break;
+            }
+
+            AddContentImage(boxIdx, ImageSpec.FromUrl(generated.Substring(open + 1, close - open - 1)));
+            pos = close + 1;
+        }
+    }
+
+    // CSS Generated Content 3 section 2: the image of a pseudo-element's content is an anonymous inline replaced box inside it. An image with no
+    // size of its own (a gradient) takes the size of the pseudo-element's content box (CSS Images 3 section 5.3, default object size).
+    // CSS Images 3 section 5.2: under image-orientation: none the image is drawn as stored, so its natural size is the stored one too.
+    private void UseStoredOrientationSize(int idx, ReplacedKind kind, ReadOnlySpan<char> src)
+    {
+        if (kind == ReplacedKind.Image && !src.IsEmpty && Images is not null && _tree.Styles[_tree.StyleOf(idx)].ImageOrientationNone
+            && Images.TryGetImage(src.ToString(), true, out Painting.ImageInfo info) && info.Width > 0 && info.Height > 0)
+        {
+            _tree.SetNatural(idx, info.Width, info.Height);
+        }
+    }
+
+    private void AddContentImage(int boxIdx, ImageSpec image)
+    {
+        // A url the host cannot size is a missing image: it generates nothing (CSS Generated Content 3 section 2, CSS Images 3 section 4).
+        if (image.Kind == ImageSourceKind.Url && _tree.Resolver is not null && !_tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, image.Url.AsSpan(), out _, out _))
+        {
+            return;
+        }
+
+        StyleTable table = _tree.Styles;
+        StyleId anon = table.GetAnonymous(_tree.StyleOf(boxIdx), DisplayType.Inline);
+        ComputedValues cv = table[anon];
+        cv.ContentImage = image;
+        if (image.Kind != ImageSourceKind.Url)
+        {
+            cv.Width = new Length(LengthKind.Percent, 100);
+            cv.Height = new Length(LengthKind.Percent, 100);
+        }
+
+        int child = _tree.NewNode(StyledNodeKind.Element, boxIdx, table.Derive(anon, in cv), -1);
+        if (child < 0)
+        {
+            return;
+        }
+
+        _tree.SetElementInfo(child, "img", ReplacedKind.Image);
+        ReadOnlySpan<char> src = image.Kind == ImageSourceKind.Url ? image.Url.AsSpan() : default;
+        _ = _tree.SetDefaultNaturalSize(child, ReplacedKind.Image, src);
+        UseStoredOrientationSize(child, ReplacedKind.Image, src);
+        _tree.SetReplacedSource(child, src);
     }
 
     private int Create(StyledNodeKind kind, ComputedStyle cs, int parentIdx, int sourceIndex)

@@ -98,6 +98,7 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(cx.CH))
         {
             double h = total;
+            double foundHeight = double.NaN;
             bool percentGap = k == 0 && cx.Eff1 >= 0 && v.RowGap.Kind is LengthKind.Percent or LengthKind.Calc && v.RowGap.IsPercentage;
             if (percentGap)
             {
@@ -128,13 +129,15 @@ public sealed partial class BlockLayoutEngine
                 {
                     // Box Alignment 3 §8.1: the percentage gap resolves against the content box once its height is known.
                     cx.Eff1 = ResolveGap(v.RowGap, h);
+                    foundHeight = h;
                 }
 
                 SizeAxisFor(L, k, 1, h, 0, min, max);
                 total = ax.Count == 0 ? 0 : ax.End[ax.Count - 1];
             }
 
-            cx.SizedH = Math.Max(double.IsNaN(min) ? 0 : min, Math.Min(double.IsNaN(max) ? double.PositiveInfinity : max, total));
+            // The container keeps the height found with the gap counted as zero; the rows then overflow by the gap that resolved against it.
+            cx.SizedH = Math.Max(double.IsNaN(min) ? 0 : min, Math.Min(double.IsNaN(max) ? double.PositiveInfinity : max, double.IsNaN(foundHeight) ? total : foundHeight));
             cx.CH = cx.SizedH;
             if (!hasPercent && Math.Abs(cx.SizedH - total) > 1e-6)
             {
