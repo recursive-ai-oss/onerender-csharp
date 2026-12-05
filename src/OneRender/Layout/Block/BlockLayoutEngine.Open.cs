@@ -533,7 +533,13 @@ public sealed partial class BlockLayoutEngine
                 _out.SetEdges(rf, new Insets(bt, br, bb, bl), new Insets(pt, pr, pb, pl));
             }
 
-            _out.SetBaseline(rf, double.NaN);
+            // A flow root that only turns the block direction over keeps its first baseline (PlaceFlowRoot put it in the parent's terms); one
+            // whose lines run across the parent's has none along the parent's block axis.
+            if (!(island && (v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb)))
+            {
+                _out.SetBaseline(rf, double.NaN);
+            }
+
             if (isFloat)
             {
                 FinishFloat(pi, rf.Index, borderW, bh, mt, mr, mb, ml, in v, relDx, relDy);
