@@ -159,8 +159,26 @@ internal static partial class ComputedValueText
         ImageSourceKind.Url => "url(\"" + AbsoluteUrl(i.Url!).Replace("\"", "%22", StringComparison.Ordinal) + "\")",
         ImageSourceKind.Gradient => GradientText(i.Gradient!),
         ImageSourceKind.Filter => "filter(" + ImageText(i.FilterInner!) + ", " + i.FilterOps!.Text + ")",
+        ImageSourceKind.CrossFade => CrossFadeText(i.FadeItems!),
         _ => "none",
     };
+
+    // CSS Images 4 §2.6: every argument with its computed percentage.
+    private static string CrossFadeText(CrossFadeItem[] items)
+    {
+        var sb = new StringBuilder("cross-fade(");
+        for (int k = 0; k < items.Length; k++)
+        {
+            if (k > 0)
+            {
+                sb.Append(", ");
+            }
+
+            sb.Append(CssText.Number(items[k].Percent)).Append("% ").Append(items[k].Image is { } img ? ImageText(img) : items[k].Color.ToCss());
+        }
+
+        return sb.Append(')').ToString();
+    }
 
     // CSS Images 4 §2.4: each candidate with its resolution in dppx (a candidate written without one is 1dppx).
     private static string SetText(ImageSetItem[] set)

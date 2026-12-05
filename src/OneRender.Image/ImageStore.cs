@@ -193,6 +193,10 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         return Array.IndexOf(b, (byte)0) < 0;
     }
 
+    private const long MaxColourlessPixels = 1L << 26;
+
+    private static bool IsGif(byte[] b) => b.Length >= 6 && b[0] == (byte)'G' && b[1] == (byte)'I' && b[2] == (byte)'F' && b[3] == (byte)'8';
+
     private int Lookup(string address, bool storedOrientation = false)
     {
         // A second entry per address holds the pixels as stored in the file, for image-orientation: none. It is only made when asked for
@@ -225,14 +229,24 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
             try
             {
                 OneImage.Image img = storedOrientation ? OneImage.Image.Load(bytes, new OneImage.LoadOptions { AutoOrient = false }) : OneImage.Image.Load(bytes);
-                Rgba32[] px = img.ToArray<Rgba32>();
-                byte[] raw = new byte[px.Length * 4];
-                for (int i = 0; i < px.Length; i++)
+                byte[] raw;
+                try
                 {
-                    raw[i * 4] = px[i].R;
-                    raw[(i * 4) + 1] = px[i].G;
-                    raw[(i * 4) + 2] = px[i].B;
-                    raw[(i * 4) + 3] = px[i].A;
+                    Rgba32[] px = img.ToArray<Rgba32>();
+                    raw = new byte[px.Length * 4];
+                    for (int i = 0; i < px.Length; i++)
+                    {
+                        raw[i * 4] = px[i].R;
+                        raw[(i * 4) + 1] = px[i].G;
+                        raw[(i * 4) + 2] = px[i].B;
+                        raw[(i * 4) + 3] = px[i].A;
+                    }
+                }
+                catch (ImageFormatException) when (IsGif(bytes) && img.Width > 0 && img.Height > 0 && (long)img.Width * img.Height <= MaxColourlessPixels)
+                {
+                    // GIF89a lets a stream carry no global or local colour table. The header still gives the size, so the image is
+                    // complete (HTML 4.8.4.3) and, with no colours to draw, shows nothing: all pixels transparent.
+                    raw = new byte[img.Width * img.Height * 4];
                 }
 
                 decoded = new RgbaImage(img.Width, img.Height, raw);

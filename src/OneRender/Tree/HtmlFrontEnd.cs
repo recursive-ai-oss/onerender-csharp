@@ -990,7 +990,10 @@ public sealed partial class HtmlFrontEnd
         StyleId anon = table.GetAnonymous(_tree.StyleOf(boxIdx), DisplayType.Inline);
         ComputedValues cv = table[anon];
         cv.ContentImage = image;
-        if (image.Kind != ImageSourceKind.Url)
+        double fadeWidth = 0, fadeHeight = 0;
+        // CSS Images 4 section 2.6.1: a cross-fade of images that have sizes has a size of its own (their weighted average).
+        bool fadeSize = image.Kind == ImageSourceKind.CrossFade && Painting.Painter.CrossFadeNaturalSize(image, Images, cv.ImageOrientationNone, out fadeWidth, out fadeHeight);
+        if (image.Kind != ImageSourceKind.Url && !fadeSize)
         {
             cv.Width = new Length(LengthKind.Percent, 100);
             cv.Height = new Length(LengthKind.Percent, 100);
@@ -1006,6 +1009,11 @@ public sealed partial class HtmlFrontEnd
         ReadOnlySpan<char> src = image.Kind == ImageSourceKind.Url ? image.Url.AsSpan() : default;
         _ = _tree.SetDefaultNaturalSize(child, ReplacedKind.Image, src);
         UseStoredOrientationSize(child, ReplacedKind.Image, src);
+        if (fadeSize)
+        {
+            _tree.SetNatural(child, fadeWidth, fadeHeight);
+        }
+
         _tree.SetReplacedSource(child, src);
     }
 
