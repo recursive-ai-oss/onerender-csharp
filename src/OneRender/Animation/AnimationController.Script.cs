@@ -587,6 +587,7 @@ internal sealed partial class AnimationController
         StyleId parent = parentNode >= 0 ? tree.StyleOf(parentNode) : default;
         bool hasParent = parentNode >= 0;
         ComponentValueList fontSize = CssTree.ParseComponentValueList(CssText.Px(e.Base.FontSize)).Values;
+        ComponentValueList lineHeight = CssTree.ParseComponentValueList(e.Base.LineHeight.ToCss()).Values;
         ComputedStyle? cascade = CascadeStyleOf(tree, node);
         var source = new KeyframeSource();
         int count = frames.Length;
@@ -595,7 +596,7 @@ internal sealed partial class AnimationController
         var declared = new bool[count * pc];
         for (int b = 0; b < count; b++)
         {
-            source.Reset(frames[b].Declaration, fontSize);
+            source.Reset(frames[b].Declaration, fontSize, lineHeight);
             values[b] = table.ComputeDetached(source, parent, hasParent);
             for (int i = 0; i < pc; i++)
             {
