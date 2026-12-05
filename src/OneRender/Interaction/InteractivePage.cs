@@ -58,6 +58,7 @@ public sealed partial class InteractivePage
         _queries = new LayoutQueries(page, _hits, this);
         InitEvents();
         NoteFontFaces();
+        ResnapAll(0); // CSS Scroll Snap 1 §4.1.2: the first layout snaps
     }
 
     /// <summary>Parses, styles and lays out <paramref name="html"/> and makes it interactive.</summary>

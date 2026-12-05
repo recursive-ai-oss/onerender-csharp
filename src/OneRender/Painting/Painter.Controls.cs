@@ -56,7 +56,7 @@ public sealed partial class Painter
         {
             case ControlKind.Range:
                 // With appearance: none the input draws no native track; its thumb part still may (see PaintRange).
-                return v.Appearance == AppearanceKind.Auto ? NativeLook.Bare : NativeLook.None;
+                return v.Appearance != AppearanceKind.None ? NativeLook.Bare : NativeLook.None;
             case ControlKind.RangeThumb:
             case ControlKind.Checkbox:
             case ControlKind.Radio:
@@ -138,7 +138,7 @@ public sealed partial class Painter
         }
 
         // Probe: an enabled drop-down's face is the field color (white, #3b3b3b dark) whatever its computed background (#efefef, #6b6b6b) says.
-        if (v.Control == ControlKind.SelectMenu && v.BackgroundColor.A > 0.99f && (v.ControlState & ControlStates.Disabled) == 0)
+        if (v.Control == ControlKind.SelectMenu && !v.MenulistFace && v.BackgroundColor.A > 0.99f && (v.ControlState & ControlStates.Disabled) == 0)
         {
             fill = FormPalette.For(v.DarkScheme).Face;
         }
@@ -256,7 +256,7 @@ public sealed partial class Painter
                 {
                     RectF pr = r;
                     bool turned = PushBarAxis(f, in v, ref pr);
-                    if (v.Appearance == AppearanceKind.None)
+                    if (!v.NativeWidget)
                     {
                         PaintPlainBar(f, in v, pr);
                     }
@@ -273,7 +273,7 @@ public sealed partial class Painter
                 {
                     RectF mr = r;
                     bool turned = PushBarAxis(f, in v, ref mr);
-                    if (v.Appearance == AppearanceKind.None)
+                    if (!v.NativeWidget)
                     {
                         PaintPlainBar(f, in v, mr);
                     }
