@@ -57,6 +57,16 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <inheritdoc />
+    void IAtomicInlineHost.QueueAbsolute(Box box, int containingFragment, double staticStart, double staticEnd, double staticTop, bool startAligned)
+    {
+        ((IAtomicInlineHost)this).QueueAbsolute(box, containingFragment, staticStart, staticEnd, staticTop);
+        if (startAligned && _absCount > 0 && _abs[_absCount - 1].Box == box.Index)
+        {
+            _abs[_absCount - 1].ParentRtl = false;
+        }
+    }
+
+    /// <inheritdoc />
     void IAtomicInlineHost.QueueAbsolute(Box box, int containingFragment, double staticStart, double staticEnd, double staticTop)
     {
         if (_sp == 0 || _absCount >= MaxAbsolute || box.IsNull)

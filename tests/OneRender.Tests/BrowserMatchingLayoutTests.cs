@@ -1,0 +1,149 @@
+using OneRender.Interaction;
+using OneRender.Layout;
+using RecursiveAI.OneHtml;
+using Xunit;
+
+namespace OneRender.Tests;
+
+/// <summary>
+/// Inline layout, static positions and hit testing where the reference browser's answers were measured on small pages:
+/// edges of split right-to-left boxes (CSS2 §8.1, §9.4.2), containing blocks of split inline boxes (CSS2 §10.1), phantom lines
+/// (CSS Inline 3 §2.2), raised and lowered text (CSS2 §10.8.1), stacking contexts for hit testing and the viewport edge of
+/// <c>elementFromPoint</c> (CSSOM View).
+/// </summary>
+public class BrowserMatchingLayoutTests
+{
+    private const string Reset = "body{margin:0;font:16px/20px Arial,sans-serif}";
+
+    private static InteractivePage Page(string style, string body, int w = 1280, int h = 800) =>
+        InteractivePage.Create(
+            "<!DOCTYPE html><html><head><style>" + Reset + style + "</style></head><body>" + body + "</body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = w, ViewportHeight = h, Scrollbars = ScrollbarMode.Hidden });
+
+    private static ElementBox Box(InteractivePage p, string path)
+    {
+        foreach (ElementBox b in p.Page.ElementBoxes())
+        {
+            if (b.Path == path)
+            {
+                return b;
+            }
+        }
+
+        throw new Xunit.Sdk.XunitException("no box at " + path);
+    }
+
+    private static Node At(InteractivePage p, string path)
+    {
+        Node n = p.Page.Document.DocumentElement;
+        foreach (string part in path.Split('/')[1..])
+        {
+            n = n.FirstElementChild;
+            for (int i = int.Parse(part, System.Globalization.CultureInfo.InvariantCulture); i > 0; i--)
+            {
+                n = n.NextElementSibling;
+            }
+        }
+
+        return n;
+    }
+
+    private static void Near(double expected, double actual, double tolerance = 0.1) => Assert.True(Math.Abs(expected - actual) <= tolerance, $"expected {expected}, got {actual}");
+
+    [Fact]
+    public void EdgesOfASplitRightToLeftBoxSitOnTheirPhysicalSides()
+    {
+        // The start edge of a right-to-left box is its right side and the end edge its left, also when the text in it runs left to right:
+        // the first line ends with the right edge and its margin, the last starts with the left edge and its margin.
+        InteractivePage p = Page(
+            "p{margin:0 0 10px;width:260px}.s{padding:2px 6px 2px 10px;margin:0 20px 0 4px;border:2px solid #36c;border-right-width:3px}",
+            "<p style='direction:rtl'>rtl <span class=s>wrapping inline box in right to left text here</span> end</p>");
+        var rects = new Rect[8];
+        int n = p.Layout.GetClientRects(At(p, "0/1/0/0"), rects);
+        Assert.Equal(2, n);
+        Near(23.77, rects[0].X);
+        Near(216.23, rects[0].Width);
+        Near(240, rects[0].X + rects[0].Width);
+        Near(128.81, rects[1].X);
+        Near(100.05, rects[1].Width);
+    }
+
+    [Fact]
+    public void BoxesInsideASplitInlineTakeTopAndLeftFromTheFirstFragmentAndBottomAndRightFromTheLast()
+    {
+        // The last fragment ends left of where the first begins: the containing block has no width and sits at the first fragment's left.
+        InteractivePage p = Page(
+            "p{width:300px;margin:0}.a{position:absolute;width:40px;height:20px}",
+            "<p>text inline more text that wraps <span style='position:relative'>another span that wraps lines<span class=a style='right:0;top:0'></span></span></p>");
+        var rects = new Rect[4];
+        Assert.Equal(2, p.Layout.GetClientRects(At(p, "0/1/0/0"), rects));
+        ElementBox a = Box(p, "0/1/0/0/0");
+        Near(rects[0].X - 40, a.X);
+        Near(rects[0].Y, a.Y);
+    }
+
+    [Fact]
+    public void StaticPositionInALeftToRightRunOfARightToLeftBlockIsTheLeftEdge()
+    {
+        // "rtl " and the text after the box are one left-to-right run, right-aligned: the box's left edge is where the run has got to.
+        InteractivePage p = Page(
+            "p{width:300px;margin:0;direction:rtl;position:relative}.a{position:absolute;width:40px;height:20px}",
+            "<p>rtl <span class=a></span> static position text</p>");
+        ElementBox a = Box(p, "0/1/0/0");
+        // "rtl " is 17.78 px wide and the whole line 144.98: right-aligned, the run starts at 155.02 and the box's left edge is after "rtl ".
+        Near(a.X, 172.83);
+    }
+
+    [Fact]
+    public void AWhiteSpaceOnlyInlineIsABoxOfNoSizeAndTheBlockCollapsesThrough()
+    {
+        InteractivePage p = Page("p{margin:0 0 6px;width:200px}", "<p>x</p><p><span>  </span></p><p>   </p>");
+        ElementBox span = Box(p, "0/1/1/0");
+        Near(0, span.Width);
+        Near(0, span.Height);
+        Near(26, span.Y);
+        // The margins of the empty paragraphs join the first one's and leave through the bottom of the body.
+        Near(20, Box(p, "0/1").Height);
+        Near(26, Box(p, "0/1/2").Y);
+    }
+
+    [Fact]
+    public void RaisedAndLoweredTextKeepsTheInheritedLineHeight()
+    {
+        // sub and sup size the line with the line-height of the paragraph (20px here), not with `normal`.
+        InteractivePage p = Page("p{margin:0;width:500px}", "<p>t<sub>sub</sub>t<sup>sup</sup></p>");
+        Near(30.5156, Box(p, "0/1/0").Height, 0.05);
+        Near(2, Box(p, "0/1/0/1").Y);
+    }
+
+    [Fact]
+    public void LeadingAboveARaisedBoxIsNotPartOfTheBoxesBelowIt()
+    {
+        InteractivePage p = Page("p{margin:0;font-size:20px;line-height:30px}", "<p id=p>aaa <em>bb</em> ff <sup>sup</sup></p>");
+        // The line grew upwards for the raised box, so a point near the top of the line is above the em's content area.
+        Assert.Equal("p", Ix.IdOf(p.ElementFromPoint(42, 5)));
+        Assert.Equal("em", Ix.IdOf(p.ElementFromPoint(42, 20)));
+    }
+
+    [Fact]
+    public void IsolationMakesAStackingContextForHitTesting()
+    {
+        InteractivePage p = Page(
+            ".p{width:120px;height:80px;margin:10px}.n{width:60px;height:60px;position:relative;z-index:-1}",
+            "<div class=p id=a style='isolation:isolate'><div class=n id=n></div></div>");
+        // The negative z-index child stays inside the isolated parent and is painted over its background, so it is the one hit.
+        Assert.Equal("n", Ix.IdOf(p.ElementFromPoint(30, 30)));
+    }
+
+    [Fact]
+    public void PointsRoundingToTheFarEdgeOfTheViewportAreOutside()
+    {
+        InteractivePage p = Page("", "<div id=a style='height:3000px'></div>", 400, 300);
+        Assert.Equal("a", Ix.IdOf(p.ElementFromPoint(399, 299)));
+        Assert.Equal("a", Ix.IdOf(p.ElementFromPoint(399.4, 5)));
+        Assert.True(p.ElementFromPoint(399.5, 5).IsNull);
+        Assert.True(p.ElementFromPoint(5, 299.9).IsNull);
+        Assert.True(p.ElementFromPoint(-0.5, -0.5).IsNull);
+        Assert.Equal("a", Ix.IdOf(p.ElementFromPoint(0, 0)));
+    }
+}
