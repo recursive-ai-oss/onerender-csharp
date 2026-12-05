@@ -89,6 +89,13 @@ public sealed partial class BoxTree
             case StyledNodeKind.Text:
                 if (parentBox >= 0 && !st.TextOf(s).IsEmpty)
                 {
+                    StyleId parentRow = new(_style[parentBox]);
+                    if (st.Styles[parentRow].TextCombineUpright != TextCombineKind.None && st.Styles[parentRow].WritingMode == WritingModeKind.HorizontalTb
+                        && st.Styles[sid].WritingMode != WritingModeKind.HorizontalTb)
+                    {
+                        sid = parentRow; // the text of a combined cell is set in the cell's horizontal flow
+                    }
+
                     int t = NewBox(BoxKind.Text, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, sid, s, parentBox);
                     if (t >= 0)
                     {
@@ -140,6 +147,25 @@ public sealed partial class BoxTree
             && !v.IsMulticol // columns in a vertical flow are not laid out yet; keep them where they were rather than make an island of them
             && BlockFlowOf(v.WritingMode) != BlockFlowOf(st.Styles[new StyleId(_style[parentBox])].WritingMode))
         {
+            d = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot, d.IsListItem);
+        }
+
+        if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow && kind == StyledNodeKind.Element && replaced == ReplacedKind.None && !isBr
+            && CombinesUpright(st, s, in v))
+        {
+            // CSS Writing Modes 4 §9.1: text-combine-upright sets the text of the element horizontally in a cell one em wide, which
+            // is an inline-block in a horizontal flow whose advance in the vertical line is one em.
+            ComputedValues cv = v;
+            cv.WritingMode = WritingModeKind.HorizontalTb;
+            cv.Direction = DirectionKind.Ltr;
+            cv.Width = Length.FromPx(v.FontSize);
+            cv.Height = Length.FromPx(v.FontSize);
+            cv.BoxSizing = BoxSizingKind.ContentBox;
+            cv.LineHeight = new Length(LengthKind.Px, v.FontSize);
+            cv.TextAlign = TextAlignKind.Center;
+            cv.TextWrapMode = TextWrapModeKind.NoWrap;
+            sid = st.Styles.Derive(sid, in cv);
+            v = ref st.Styles[sid];
             d = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot, d.IsListItem);
         }
 
@@ -351,6 +377,43 @@ public sealed partial class BoxTree
                 };
                 return;
         }
+    }
+
+    // CSS Writing Modes 4 §9.1: `all` combines whatever the element holds; `digits N` only a run of at most N ASCII digits that is all of it.
+    private static bool CombinesUpright(StyledTree st, int s, in ComputedValues v)
+    {
+        if (v.TextCombineUpright == TextCombineKind.None || v.WritingMode is not (WritingModeKind.VerticalRl or WritingModeKind.VerticalLr))
+        {
+            return false;
+        }
+
+        if (v.TextCombineUpright == TextCombineKind.All)
+        {
+            return true;
+        }
+
+        int limit = v.TextCombineUpright == TextCombineKind.Digits2 ? 2 : v.TextCombineUpright == TextCombineKind.Digits3 ? 3 : 4;
+        int child = st.FirstChildOf(s);
+        if (child < 0 || st.NextSiblingOf(child) >= 0 || (StyledNodeKind)st.KindOf(child) != StyledNodeKind.Text)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> text = st.TextOf(child);
+        if (text.Length == 0 || text.Length > limit)
+        {
+            return false;
+        }
+
+        foreach (char ch in text)
+        {
+            if (ch is < '0' or > '9')
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private void AddMarker(int s, int parentBox, StyleId sid)

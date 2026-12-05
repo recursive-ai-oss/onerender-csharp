@@ -25,7 +25,7 @@ public sealed partial class BoxTree
         }
 
         StyleTable styles = Styled.Styles;
-        if (!styles.HasVertical || _count == 0)
+        if (_count == 0 || (!styles.HasVertical && !BodyChangesRootDirection(styles)))
         {
             return false;
         }
@@ -54,7 +54,19 @@ public sealed partial class BoxTree
                 {
                     rv.WritingMode = body.WritingMode;
                     rv.Direction = body.Direction;
+                    WritingModeKind inherited = styles[new StyleId(_style[0])].WritingMode;
                     _phys[0] = styles.Derive(new StyleId(_style[0]), in rv).Index;
+                    // An inline box takes its writing mode from the block that holds it, so the root's generated inline boxes follow the body's mode.
+                    for (int g = _first[0]; g >= 0; g = _next[g])
+                    {
+                        if (_node[g] >= 0 && (BoxLevel)_level[g] == BoxLevel.Inline && (StyledNodeKind)Styled.KindOf(_node[g]) is StyledNodeKind.Before or StyledNodeKind.After
+                            && styles[new StyleId(_style[g])].WritingMode == inherited)
+                        {
+                            ComputedValues gv = styles[new StyleId(_style[g])];
+                            gv.WritingMode = body.WritingMode;
+                            _phys[g] = styles.Derive(new StyleId(_style[g]), in gv).Index;
+                        }
+                    }
                 }
 
                 break;
@@ -93,6 +105,25 @@ public sealed partial class BoxTree
 
         _viewsOn = true;
         return true;
+    }
+
+    // CSS Writing Modes 4 §8: the root element takes the direction of its body child, which matters even with no vertical box.
+    private bool BodyChangesRootDirection(StyleTable styles)
+    {
+        if (_first[0] < 0)
+        {
+            return false;
+        }
+
+        for (int c = _first[0]; c >= 0; c = _next[c])
+        {
+            if (_node[c] >= 0 && string.Equals(NodeOf(c).TagName, "body", StringComparison.OrdinalIgnoreCase))
+            {
+                return styles[new StyleId(_style[c])].Direction != styles[new StyleId(_style[0])].Direction;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Puts every box's own style row back.</summary>

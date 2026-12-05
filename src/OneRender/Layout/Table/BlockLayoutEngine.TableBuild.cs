@@ -408,6 +408,11 @@ public sealed partial class BlockLayoutEngine
                     OfferEdge(ref L.Vertical[(r * V) + LineLeft(L, c, 1)], in gv, 3, 2, col.GroupBox);
                     OfferEdge(ref L.Vertical[(r * V) + LineRight(L, c, 1)], in gv, 1, 2, col.GroupBox);
                 }
+
+                // The top and bottom borders of a column group border the cells at the ends of the column (Tables 3, collapsed borders:
+                // a column's edges are those of its cells), which is how logical borders of a column in a vertical mode land on them.
+                OfferEdge(ref L.Horizontal[c], in gv, 0, 2, col.GroupBox);
+                OfferEdge(ref L.Horizontal[(R * C) + c], in gv, 2, 2, col.GroupBox);
             }
 
             if (col.Box >= 0)
@@ -418,6 +423,9 @@ public sealed partial class BlockLayoutEngine
                     OfferEdge(ref L.Vertical[(r * V) + LineLeft(L, c, 1)], in cv, 3, 3, col.Box);
                     OfferEdge(ref L.Vertical[(r * V) + LineRight(L, c, 1)], in cv, 1, 3, col.Box);
                 }
+
+                OfferEdge(ref L.Horizontal[c], in cv, 0, 3, col.Box);
+                OfferEdge(ref L.Horizontal[(R * C) + c], in cv, 2, 3, col.Box);
             }
         }
 

@@ -39,8 +39,8 @@ internal static class FormDefaults
         "optgroup{display:block;font-weight:bold;}" +
         // Chrome 156: controls that are not text show the arrow over their label, not the I-beam of auto over text.
         "button,select,summary,progress,meter,input:is([type=button i],[type=submit i],[type=reset i],[type=checkbox i],[type=radio i],[type=range i],[type=image i],[type=file i]){cursor:default;}" +
-        "progress{display:inline-block;box-sizing:border-box;width:10em;height:1em;vertical-align:-0.2em;}" +
-        "meter{display:inline-block;box-sizing:border-box;width:5em;height:1em;vertical-align:-0.2em;}" +
+        "progress{display:inline-block;box-sizing:border-box;inline-size:10em;block-size:1em;vertical-align:-0.2em;}" +
+        "meter{display:inline-block;box-sizing:border-box;inline-size:5em;block-size:1em;vertical-align:-0.2em;}" +
         "fieldset{border-color:light-dark(#efefef,#bfbfbf);}" +
         "fieldset>legend{width:fit-content;}" +
         "input:is([type=checkbox i],[type=radio i]):focus-visible{outline-offset:2px;}" +

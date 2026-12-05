@@ -196,10 +196,15 @@ internal sealed partial class InlineWorker
     {
         Box container = _container;
         ref readonly ComputedValues cv = ref container.Values;
+        bool containerUpright = UprightLtr(in cv) && cv.UnicodeBidi is not (UnicodeBidiKind.BidiOverride or UnicodeBidiKind.IsolateOverride);
         if (cv.UnicodeBidi is UnicodeBidiKind.BidiOverride or UnicodeBidiKind.IsolateOverride)
         {
             // CSS Writing Modes 3 §2.4: on the container the override applies to all of its content.
             Put(cv.Direction == DirectionKind.Rtl ? '\u202E' : '\u202D', -1, 0);
+        }
+        else if (containerUpright)
+        {
+            Put('\u202D', -1, 0);
         }
 
         _sp = 0;
@@ -312,11 +317,15 @@ internal sealed partial class InlineWorker
             }
         }
 
-        if (cv.UnicodeBidi is UnicodeBidiKind.BidiOverride or UnicodeBidiKind.IsolateOverride)
+        if (containerUpright || cv.UnicodeBidi is UnicodeBidiKind.BidiOverride or UnicodeBidiKind.IsolateOverride)
         {
             Put('\u202C', -1, 0);
         }
     }
+
+    // CSS Writing Modes 4 §5.1: text-orientation: upright in a vertical mode makes every character strong left-to-right for reordering.
+    private static bool UprightLtr(in ComputedValues v) =>
+        v.TextOrientation == TextOrientationKind.Upright && v.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr;
 
     private void PushFrame(int box, int next)
     {
@@ -334,6 +343,11 @@ internal sealed partial class InlineWorker
     private void PutBidiOpen(in ComputedValues v)
     {
         bool rtl = v.Direction == DirectionKind.Rtl;
+        if (UprightLtr(in v) && v.UnicodeBidi is not (UnicodeBidiKind.BidiOverride or UnicodeBidiKind.IsolateOverride))
+        {
+            Put('\u202D', -1, 0);
+        }
+
         switch (v.UnicodeBidi)
         {
             case UnicodeBidiKind.Embed:
@@ -359,6 +373,11 @@ internal sealed partial class InlineWorker
 
     private void PutBidiClose(in ComputedValues v)
     {
+        if (UprightLtr(in v) && v.UnicodeBidi is not (UnicodeBidiKind.BidiOverride or UnicodeBidiKind.IsolateOverride))
+        {
+            Put('\u202C', -1, 0);
+        }
+
         switch (v.UnicodeBidi)
         {
             case UnicodeBidiKind.Embed or UnicodeBidiKind.BidiOverride:
