@@ -1124,8 +1124,9 @@ public sealed partial class Painter
         }
 
         // Filter Effects 2 §2: an element with a backdrop filter is a backdrop root, so what it contains composites as one unit even when
-        // no descendant reads the backdrop; its corners then rasterize the same whether or not one does.
-        bool backdropRoot = !v.BackdropFilter.IsNone && _tree.FirstChildOf(f) >= 0;
+        // no descendant reads the backdrop. That is only visible where the element clips what it contains (the antialiased edge of a
+        // rounded overflow clip rasterizes through the group), so the group is made there and a plain backdrop filter keeps drawing directly.
+        bool backdropRoot = !v.BackdropFilter.IsNone && (_flags[f] & FlagClips) != 0 && _tree.FirstChildOf(f) >= 0 && _tree.ParentOf(f) >= 0;
         if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeEffects || _blendInside[f] || backdropRoot) && (_flags[f] & FlagStackingContext) != 0 && ScopeRoom())
         {
             ItemId gid = Id(f, 4);
