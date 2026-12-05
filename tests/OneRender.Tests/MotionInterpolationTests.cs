@@ -67,6 +67,19 @@ public class MotionInterpolationTests
         Assert.Equal("matrix(2, 0, 0, 2, 20, 30)", v);
     }
 
+    [Theory]
+    [InlineData("scaleX(100%)", "scaleX(50%)")]
+    [InlineData("none", "scaleX(50%)")]
+    [InlineData("scaleX(1)", "scaleX(50%)")]
+    [InlineData("scaleX(100%)", "scaleX(0.5)")]
+    public void ScalePercentagesAreNumbersWhenInterpolated(string from, string to)
+    {
+        // CSS Transforms 2 §scale functions: a percentage scale factor is the number it denotes, so the end of the
+        // interpolation is exactly the target and the midpoint is halfway between the factors.
+        Assert.Equal("matrix(0.5, 0, 0, 1, 0, 0)", At("transform", from, to, 1));
+        Assert.Equal("matrix(0.75, 0, 0, 1, 0, 0)", At("transform", from, to, 0.5));
+    }
+
     [Fact]
     public void RotationsTakeTheArgumentPath()
     {

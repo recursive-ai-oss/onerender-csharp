@@ -355,6 +355,12 @@ internal sealed partial class StyleComputer
     {
         ComputedValues v = ComputedValues.Initial;
         v.Visibility = p.Visibility;
+        if (p.InSkippedSubtree || p.SkipsContents)
+        {
+            v.InSkippedSubtree = true;
+            v.Visibility = VisibilityKind.Hidden;
+        }
+
         v.PointerEvents = p.PointerEvents;
         v.Cursor = p.Cursor;
         v.CursorUrl = p.CursorUrl;
@@ -553,6 +559,21 @@ internal sealed partial class StyleComputer
 
     private void Finalize(bool isRoot)
     {
+        // Containment 2 §3.2: what a content-visibility: hidden element holds stays laid out (so geometry queries answer) but is not shown,
+        // whatever visibility the descendant declares.
+        if (_hasParent && (_parent.InSkippedSubtree || _parent.SkipsContents))
+        {
+            _r.InSkippedSubtree = true;
+            _r.Visibility = VisibilityKind.Hidden;
+        }
+
+        // CSS Containment 3 section 3.1: a size container has style and size containment (no layout containment), an inline-size container the
+        // inline-size kind in place of size; these come on top of whatever contain says and cannot be switched off by it.
+        if (_r.Ext.ContainerType != 0)
+        {
+            _r.Contain |= ContainParts.Style | (_r.Ext.ContainerType == 2 ? ContainParts.Size : ContainParts.InlineSize);
+        }
+
         // CSS Backgrounds 3 §4.1: a border whose style is none or hidden has a computed width of 0.
         // The scalar column-rule values are the first item of each list; multi-column layout and its single rule read them.
         _r.ColumnRuleStyle = _r.ColumnRules.Styles.First;

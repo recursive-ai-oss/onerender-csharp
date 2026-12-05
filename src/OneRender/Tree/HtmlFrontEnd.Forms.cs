@@ -316,6 +316,16 @@ public sealed partial class HtmlFrontEnd
     /// </summary>
     private StyleId AdjustControlStyle(Node element, StyleId style, StyleId parentStyle)
     {
+        if (_tree.Styles[style].ContentVisibility == ContentVisibilityKind.Hidden && string.Equals(element.GetAttribute("hidden"), "until-found", StringComparison.OrdinalIgnoreCase))
+        {
+            // HTML rendering, hidden=until-found: the contents are not shown but stay laid out (so they can be found and revealed), and the
+            // element is sized by them. They are hidden by visibility, not skipped; a descendant that sets visibility again would show.
+            ComputedValues uv = _tree.Styles[style];
+            uv.ContentVisibility = ContentVisibilityKind.Visible;
+            uv.Visibility = VisibilityKind.Hidden;
+            style = _tree.Styles.Derive(style, in uv);
+        }
+
         ControlKind kind = Classify(element);
         if (kind == ControlKind.None)
         {
@@ -439,6 +449,20 @@ public sealed partial class HtmlFrontEnd
             {
                 // Probe (Chrome 156): a range is 129 px wide with either appearance, and as high as its track, which is as high as its thumb
                 // unless the author sizes it; its parts are boxes inside it (HtmlFrontEnd.Range.cs).
+                if (v.WritingMode != WritingModeKind.HorizontalTb)
+                {
+                    // HTML rendering, range: the slider runs along the inline axis, so in a vertical writing mode it is 129 px high and as
+                    // wide as its track.
+                    SetContentHeight(ref v, 129, borderBox);
+                    if (!v.Width.IsAuto)
+                    {
+                        SetContentWidth(ref v, 16, borderBox);
+                    }
+
+                    v.BaselineAtBorderEdge = true;
+                    break;
+                }
+
                 SetContentWidth(ref v, 129, borderBox);
                 bool autoHeight = v.Height.IsAuto;
                 if (!autoHeight)
@@ -501,7 +525,7 @@ public sealed partial class HtmlFrontEnd
 
                 // Probe: a row is the larger of the line and 1.2em, plus the 1 px under each option's text; an empty list's rows have no extra.
                 double row = Math.Max(FormMetrics.LineSpacing(fonts, in v, withGap: true), Math.Floor(1.2 * v.FontSize * 64) / 64);
-                SetContentHeight(ref v, rows * (row + (element.FirstChild.IsNull ? 0 : 1)), borderBox, stretchable: true);
+                SetContentHeight(ref v, rows * (row + (FirstOption(element).IsNull || v.HasSizeContainment ? 0 : 1)), borderBox, stretchable: true);
                 break;
             }
         }
@@ -786,6 +810,12 @@ public sealed partial class HtmlFrontEnd
     {
         StyleTable table = _tree.Styles;
         ComputedValues p = table[parentStyle];
+        if (p.SkipsContents)
+        {
+            // Containment 2 section 3.2: the legend is among the skipped contents, so the fieldset is sized and drawn as an empty one.
+            return style;
+        }
+
         ComputedValues v = table[style];
         double pad = FormMetrics.Px(p.PaddingTop);
         v.MarginTop = Length.FromPx(-(p.BorderTopWidth + pad));
@@ -846,7 +876,9 @@ public sealed partial class HtmlFrontEnd
     private static void AdjustMenulist(Node select, ref ComputedValues v, Layout.IFontProvider? fonts, bool borderBox, bool native)
     {
         double widest = 0;
-        if (fonts is not null)
+        // CSS Containment 2 §3.1: with size containment the options give no size, so the select is as wide as an empty one.
+        bool sizeContained = v.HasSizeContainment;
+        if (fonts is not null && !sizeContained)
         {
             for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o))
             {
@@ -901,8 +933,9 @@ public sealed partial class HtmlFrontEnd
     // height given as a length can be centered here, by moving the extra space into the top padding; the border box does not change.
     private static void CenterVertically(ref ComputedValues v, double lineHeight, bool borderBox)
     {
-        if (v.Height.Kind != LengthKind.Px)
+        if (v.Height.Kind != LengthKind.Px || v.WritingMode != WritingModeKind.HorizontalTb)
         {
+            // In a vertical writing mode the height is the field's inline size, along which text is not centered.
             return;
         }
 

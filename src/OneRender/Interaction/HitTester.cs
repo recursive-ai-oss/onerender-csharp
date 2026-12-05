@@ -9,8 +9,18 @@ namespace OneRender.Interaction;
 /// <summary>What a hit test found at a point.</summary>
 public readonly struct HitResult
 {
-    internal HitResult(StyledNode element, Fragment fragment, double localX, double localY, StyledNode textNode, int textOffset)
+    private readonly Node _svgTarget;
+
+    /// <summary>The <c>cursor</c> declared for the SVG shape that was hit, or null.</summary>
+    internal string? SvgCursor { get; }
+
+    internal bool SvgIsText { get; }
+
+    internal HitResult(StyledNode element, Fragment fragment, double localX, double localY, StyledNode textNode, int textOffset, Node svgTarget = default, string? svgCursor = null, bool svgIsText = false)
     {
+        _svgTarget = svgTarget;
+        SvgCursor = svgCursor;
+        SvgIsText = svgIsText;
         Element = element;
         Fragment = fragment;
         LocalX = localX;
@@ -43,11 +53,19 @@ public readonly struct HitResult
     /// <summary>True when the point is on a run of text.</summary>
     public bool IsText => TextOffset >= 0;
 
-    /// <summary>The OneHtml element behind <see cref="Element"/>, or the null node for a node built in C#.</summary>
+    /// <summary>
+    /// The OneHtml element that is the target: the element behind <see cref="Element"/>, or, when the point is on a shape of an inline
+    /// <c>&lt;svg&gt;</c>, that shape (SVG 2 §15.6; for content drawn by a <c>use</c> element, the <c>use</c> element). The null node for a node built in C#.
+    /// </summary>
     public Node Node
     {
         get
         {
+            if (!_svgTarget.IsNull)
+            {
+                return _svgTarget;
+            }
+
             if (Element.IsNull)
             {
                 return default;
@@ -502,6 +520,11 @@ public sealed class HitTester
             return new CursorInfo(CursorKind.Default, null, false, 0, 0);
         }
 
+        if (hit.SvgCursor is { } svgCursor && ParseSvgCursor(svgCursor, hit.SvgIsText) is { } svgInfo)
+        {
+            return svgInfo;
+        }
+
         ref readonly ComputedValues v = ref hit.Fragment.Box.Values;
         CursorKind kind = v.Cursor;
         if (kind == CursorKind.Auto)
@@ -513,6 +536,68 @@ public sealed class HitTester
         }
 
         return new CursorInfo(kind, v.CursorUrl, v.CursorHasHotspot, v.CursorHotspotX, v.CursorHotspotY);
+    }
+
+    // CSS UI 4 §5.1 on an SVG shape: the last keyword of the list is the fallback and the first url() is the image; auto is text over text.
+    private static CursorInfo? ParseSvgCursor(string value, bool isText)
+    {
+        string? url = null;
+        string? word = null;
+        int depth = 0, start = 0;
+        for (int i = 0; i <= value.Length; i++)
+        {
+            char c = i < value.Length ? value[i] : ',';
+            if (c == '(')
+            {
+                depth++;
+            }
+            else if (c == ')' && depth > 0)
+            {
+                depth--;
+            }
+            else if (c == ',' && depth == 0)
+            {
+                string part = value.Substring(start, i - start).Trim();
+                if (part.StartsWith("url(", StringComparison.OrdinalIgnoreCase))
+                {
+                    int close = part.IndexOf(')', StringComparison.Ordinal);
+                    url ??= close > 4 ? part.Substring(4, close - 4).Trim().Trim('"', '\'') : null;
+                }
+                else
+                {
+                    word = part;
+                }
+
+                start = i + 1;
+            }
+        }
+
+        if (word is null)
+        {
+            return null;
+        }
+
+        int k = -1;
+        for (int i = 0; i < CursorWords.All.Length && k < 0; i++)
+        {
+            if (word.Equals(CursorWords.All[i], StringComparison.OrdinalIgnoreCase))
+            {
+                k = i;
+            }
+        }
+
+        if (k < 0)
+        {
+            return null;
+        }
+
+        var kind = (CursorKind)k;
+        if (kind == CursorKind.Auto)
+        {
+            kind = isText ? CursorKind.Text : CursorKind.Default;
+        }
+
+        return new CursorInfo(kind, url, false, 0, 0);
     }
 
     /// <summary>
@@ -680,8 +765,61 @@ public sealed class HitTester
             return;
         }
 
-        results[found++] = new HitResult(element, _tree.Make(f), lx, ly, textNode, textOffset);
+        Node svgTarget = default;
+        string? svgCursor = null;
+        bool svgText = false;
+        if (kind != FragmentKind.Text && !box.Node.IsNull && box.Node.Replaced == ReplacedKind.Svg && SvgSceneOf(f, element, out double sox, out double soy) is { } scene)
+        {
+            scene.TryHit(lx - sox, ly - soy, out svgTarget, out svgCursor, out svgText);
+        }
+
+        results[found++] = new HitResult(element, _tree.Make(f), lx, ly, textNode, textOffset, svgTarget, svgCursor, svgText);
     }
+
+    // SVG 2 §15.6: inside an inline svg the target is the shape under the point, found from the geometry of its markup; a point on no shape
+    // (or a svg that cannot be read) targets the svg element itself.
+    // The shapes of an inline svg and where its content box starts in the fragment's border-box space. Scenes are kept per svg and made again
+    // when its markup, document or size change.
+    internal SvgHitScene? SvgSceneOf(int f, StyledNode svg, out double ox, out double oy)
+    {
+        ox = oy = 0;
+        string? markup = svg.ReplacedSource;
+        Document? doc = svg.Tree?.SourceDocument;
+        int src = svg.SourceIndex;
+        if (markup is null || doc is null || src < 0)
+        {
+            return null;
+        }
+
+        Insets border = _tree.BorderOf(f), pad = _tree.PaddingOf(f);
+        Rect bb = _tree.BorderBoxOf(f);
+        ox = border.Left + pad.Left;
+        oy = border.Top + pad.Top;
+        double cw = Math.Max(0, bb.Width - ox - border.Right - pad.Right), ch = Math.Max(0, bb.Height - oy - border.Bottom - pad.Bottom);
+        if (!(cw > 0) || !(ch > 0))
+        {
+            return null;
+        }
+
+        if (!_svgScenes.TryGetValue(svg.Index, out SvgHitScene? scene) || !ReferenceEquals(scene.Markup, markup) || !ReferenceEquals(scene.Document, doc) || scene.RootIndex != src || scene.Width != cw || scene.Height != ch)
+        {
+            if (_svgScenes.Count >= MaxSvgScenes)
+            {
+                _svgScenes.Clear();
+            }
+
+            scene = SvgHitScene.Build(markup, doc.GetNode(src), cw, ch, Fonts);
+            _svgScenes[svg.Index] = scene;
+        }
+
+        return scene;
+    }
+
+    /// <summary>The page's font provider, used to measure SVG text; null measures by an estimate from the font size.</summary>
+    internal OneRender.Layout.IFontProvider? Fonts { get; set; }
+
+    private const int MaxSvgScenes = 64;
+    private readonly Dictionary<int, SvgHitScene> _svgScenes = [];
 
     /// <summary>The element a fragment belongs to: its box's element, or the parent element for text, markers and generated content.</summary>
     internal StyledNode ElementOf(int f)
