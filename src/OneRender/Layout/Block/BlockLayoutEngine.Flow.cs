@@ -48,6 +48,113 @@ public sealed partial class BlockLayoutEngine
         // CSS Overflow 4 section 5.3: continue: collapse makes the box an independent formatting context that is a line-clamp container.
         || IsLineClamp(c, in v);
 
+    /// <summary>CSS Box 4 section 3.3: margin-trim applies to block containers (and multi-column containers) laid out as block flow.</summary>
+    private static bool MarginTrimApplies(Box c, in ComputedValues v) =>
+        v.Ext.MarginTrim != 0 && c.Kind == BoxKind.Container && c.Context is FormattingContext.Block or FormattingContext.FlowRoot;
+
+    /// <summary>The box index of the last in-flow child of <paramref name="c"/> that is not an empty box (-1 when every in-flow child is empty).</summary>
+    private int LastBoxWithContent(Box c)
+    {
+        int last = -1;
+        for (Box n = c.FirstChild; !n.IsNull; n = n.NextSibling)
+        {
+            if ((n.Flags & BoxTraits.OutOfFlow) == 0 && n.Kind is BoxKind.Container or BoxKind.Replaced && !CollapsesThrough(n, 0))
+            {
+                last = n.Index;
+            }
+        }
+
+        return last;
+    }
+
+    /// <summary>
+    /// CSS2 §8.3.1 and §8.3.2 as far as the box tree shows them: a block with no height, padding, border, line boxes or clearance whose
+    /// in-flow children are all like it has its top and bottom margins adjoining, so they collapse through it. Nesting is followed to a
+    /// small depth; deeper boxes count as having content.
+    /// </summary>
+    private bool CollapsesThrough(Box n, int depth)
+    {
+        if (n.Kind != BoxKind.Container || n.Context != FormattingContext.Block || depth > 8)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref n.Values;
+        if (!(n.IsAnonymous || v.Display.IsBlockLevel) || v.Floating != FloatKind.None || v.Clear != ClearKind.None
+            || !(v.Height.IsAuto || (v.Height.IsPx && v.Height.Value == 0))
+            || !(v.MinHeight.IsAuto || (v.MinHeight.IsPx && v.MinHeight.Value == 0))
+            || v.BorderTopWidth != 0 || v.BorderBottomWidth != 0 || Pad(v.PaddingTop, 1000) != 0 || Pad(v.PaddingBottom, 1000) != 0
+            || EstablishesBfc(n, in v, false))
+        {
+            return false;
+        }
+
+        if (n.ChildLayout == ChildLayout.Inline)
+        {
+            // CSS2 section 9.4.2: a line with no text, no in-flow content and no inline box with margin, border or padding is zero-height.
+            return EmptyInlineContent(n, 0);
+        }
+
+        for (Box k = n.FirstChild; !k.IsNull; k = k.NextSibling)
+        {
+            if ((k.Flags & BoxTraits.OutOfFlow) == 0 && !CollapsesThrough(k, depth + 1))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsBlank(ReadOnlySpan<char> text)
+    {
+        foreach (char ch in text)
+        {
+            if (ch is not (' ' or '\t' or '\n' or '\r' or '\f'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool EmptyInlineContent(Box n, int depth)
+    {
+        if (depth > 8)
+        {
+            return false;
+        }
+
+        for (Box k = n.FirstChild; !k.IsNull; k = k.NextSibling)
+        {
+            if ((k.Flags & BoxTraits.OutOfFlow) != 0)
+            {
+                continue;
+            }
+
+            if (k.Kind == BoxKind.Text && k.Values.WhiteSpaceCollapse == WhiteSpaceCollapseKind.Collapse && IsBlank(k.Text))
+            {
+                continue; // collapsible white space at a line edge leaves no line
+            }
+
+            if (k.Kind != BoxKind.Inline)
+            {
+                return false;
+            }
+
+            ref readonly ComputedValues v = ref k.Values;
+            if (v.BorderLeftWidth != 0 || v.BorderRightWidth != 0 || v.BorderTopWidth != 0 || v.BorderBottomWidth != 0
+                || Pad(v.PaddingLeft, 1000) != 0 || Pad(v.PaddingRight, 1000) != 0 || MarginPx(v.MarginLeft, 1000) != 0 || MarginPx(v.MarginRight, 1000) != 0
+                || !EmptyInlineContent(k, depth + 1))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private Fragment FragmentAt(in Frame f) => f.Frag < 0 ? _rootParent : new Fragment(_out, f.Frag);
 
     private void RecordTop(int pi, Fragment frag, double mt, double mr, double mb, double ml)
@@ -175,7 +282,11 @@ public sealed partial class BlockLayoutEngine
                 _out.SetBorderBox(fragment, new Rect(t.X + t.RelDx, y + t.RelDy, t.W, 0));
                 _out.SetBaseline(fragment, double.NaN);
                 _out.SetScrollableOverflow(fragment, new Rect(0, 0, t.W, 0));
-                StrutAdd(t.MarginBottom);
+                if (!t.TrimmedStart && !t.TrimAll)
+                {
+                    StrutAdd(t.MarginBottom);
+                }
+
                 RecordTop(pi, fragment, t.MarginTop, t.MarginRight, t.MarginBottom, t.MarginLeft);
                 if (HasDeferred && (pp.Flags & FrameFlags.TopPending) == 0)
                 {

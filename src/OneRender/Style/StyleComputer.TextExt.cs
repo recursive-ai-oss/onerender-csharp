@@ -84,6 +84,9 @@ internal sealed partial class StyleComputer
             case PropertyId.ScrollMarkerGroup:
                 return ParseScrollMarkerGroup(v);
 
+            case PropertyId.MarginTrim:
+                return ParseMarginTrim(v);
+
             case PropertyId.ContainerType:
             {
                 // CSS Containment 3 section 3.1: normal | [ size | inline-size ] || scroll-state. scroll-state only matters to queries.
@@ -289,6 +292,51 @@ internal sealed partial class StyleComputer
         }
 
         _r.Ext.ScrollMarkerGroup = (byte)(place | (mode == 1 ? 4 : 0));
+        return true;
+    }
+
+    // CSS Box 4 section 3.3: margin-trim: none | [ block || inline ] | [ block-start || inline-start || block-end || inline-end ].
+    private bool ParseMarginTrim(ComponentValueList v)
+    {
+        int bits = 0, seen = 0;
+        bool longhand = false, axis = false, none = false;
+        foreach (ComponentValue c in v)
+        {
+            if (c.IsWhitespace)
+            {
+                continue;
+            }
+
+            if (!IsIdent(c) || ++seen > 4)
+            {
+                return false;
+            }
+
+            ReadOnlySpan<char> w = c.Raw;
+            int bit;
+            if (w.Equals("none", StringComparison.OrdinalIgnoreCase)) { none = true; continue; }
+            else if (w.Equals("block", StringComparison.OrdinalIgnoreCase)) { bit = 3; axis = true; }
+            else if (w.Equals("inline", StringComparison.OrdinalIgnoreCase)) { bit = 12; axis = true; }
+            else if (w.Equals("block-start", StringComparison.OrdinalIgnoreCase)) { bit = 1; longhand = true; }
+            else if (w.Equals("block-end", StringComparison.OrdinalIgnoreCase)) { bit = 2; longhand = true; }
+            else if (w.Equals("inline-start", StringComparison.OrdinalIgnoreCase)) { bit = 4; longhand = true; }
+            else if (w.Equals("inline-end", StringComparison.OrdinalIgnoreCase)) { bit = 8; longhand = true; }
+            else { return false; }
+
+            if ((bits & bit) != 0 || (axis && longhand))
+            {
+                return false;
+            }
+
+            bits |= bit;
+        }
+
+        if (seen == 0 || (none && seen != 1))
+        {
+            return false;
+        }
+
+        _r.Ext.MarginTrim = (byte)bits;
         return true;
     }
 

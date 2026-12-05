@@ -89,7 +89,7 @@ internal sealed partial class Fragmenter
                     childClip = true;
                 }
 
-                if (v.Position != PositionKind.Static || v.CreatesTransformContext)
+                if (v.Position != PositionKind.Static || v.WillChangePosition || v.CreatesTransformContext)
                 {
                     childCb = true;
                 }

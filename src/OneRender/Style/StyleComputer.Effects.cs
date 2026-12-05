@@ -417,7 +417,7 @@ internal sealed partial class StyleComputer
             case PropertyId.MaskComposite: { MaskSpec m = d.Mask.Copy(); m.Composites = s.Mask.Composites; d.Mask = m; break; }
             case PropertyId.MixBlendMode: d.MixBlendMode = s.MixBlendMode; break;
             case PropertyId.Isolation: d.Isolate = s.Isolate; break;
-            case PropertyId.WillChange: d.WillChange = s.WillChange; d.WillChangeEffects = s.WillChangeEffects; d.WillChangeContainingBlock = s.WillChangeContainingBlock; break;
+            case PropertyId.WillChange: d.WillChange = s.WillChange; d.WillChangeEffects = s.WillChangeEffects; d.WillChangeContainingBlock = s.WillChangeContainingBlock; d.WillChangeZIndex = s.WillChangeZIndex; d.WillChangePosition = s.WillChangePosition; break;
             case PropertyId.BackgroundBlendMode: d.BackgroundBlendModes = s.BackgroundBlendModes; break;
             case PropertyId.ImageOrientation: d.ImageOrientationNone = s.ImageOrientationNone; break;
             case PropertyId.FontVariationSettings: d.FontVariationSettings = s.FontVariationSettings; break;
@@ -921,6 +921,8 @@ internal sealed partial class StyleComputer
             _r.WillChange = null;
             _r.WillChangeEffects = false;
             _r.WillChangeContainingBlock = false;
+            _r.WillChangeZIndex = false;
+            _r.WillChangePosition = false;
             return true;
         }
 
@@ -931,7 +933,7 @@ internal sealed partial class StyleComputer
         }
 
         var text = new StringBuilder();
-        bool effects = false, containing = false;
+        bool effects = false, containing = false, zIndex = false, position = false;
         for (int i = 0; i < n; i++)
         {
             ComponentValue p = _parts[i];
@@ -948,7 +950,12 @@ internal sealed partial class StyleComputer
 
             // The properties that make a stacking context and a backdrop root when they have a non-initial value (Filter Effects 2 §2).
             effects |= name is "opacity" or "filter" or "backdrop-filter" or "mask" or "mask-image" or "mask-border" or "clip-path" or "mix-blend-mode" or "isolation" or "contain";
-            containing |= name is "transform" or "translate" or "rotate" or "scale" or "perspective" or "filter" or "backdrop-filter" or "contain";
+            // CSS Will Change 1 section 3: a property any non-initial value of which makes a stacking context makes one when named; transforms,
+            // perspective, offset-path and transform-style do (Transforms 1 and 2, Motion Path 1, and view-transition-name, CSS View Transitions 1 section 3).
+            effects |= name is "transform" or "translate" or "rotate" or "scale" or "perspective" or "-webkit-perspective" or "offset-path" or "transform-style" or "view-transition-name";
+            containing |= name is "transform" or "translate" or "rotate" or "scale" or "perspective" or "-webkit-perspective" or "filter" or "backdrop-filter" or "contain" or "offset-path" or "transform-style";
+            zIndex |= name == "z-index";
+            position |= name == "position";
             if (i > 0)
             {
                 text.Append(", ");
@@ -960,6 +967,8 @@ internal sealed partial class StyleComputer
         _r.WillChange = text.ToString();
         _r.WillChangeEffects = effects;
         _r.WillChangeContainingBlock = containing;
+        _r.WillChangeZIndex = zIndex;
+        _r.WillChangePosition = position;
         return true;
     }
 

@@ -258,6 +258,7 @@ public sealed partial class BlockLayoutEngine
 
         GridLevel L = LevelAt(_gridDepth);
         _gridDepth++;
+        int trimMark = _trimSaved.Count;
         bool outerFit = _lanesFit;
         _lanesFit = false;
         try
@@ -307,6 +308,11 @@ public sealed partial class BlockLayoutEngine
                 return true;
             }
 
+            if (c.Values.Ext.MarginTrim != 0)
+            {
+                TrimGridItemMargins(L, in c.Values);
+            }
+
             double specifiedHeight = rc.CH;
             SizeAllColumns(L);
             SizeAllRows(L);
@@ -323,8 +329,80 @@ public sealed partial class BlockLayoutEngine
         }
         finally
         {
+            RestoreTrimmedMargins(trimMark);
             _gridDepth--;
             _lanesFit = outerFit;
+        }
+    }
+
+    // Styles the items of a grid container were given with their margins discarded by margin-trim, to be put back when the grid is done.
+    private readonly List<long> _trimSaved = [];
+
+    /// <summary>
+    /// CSS Box 4 section 3.3: the margins of grid items that sit at the grid container's content edges are discarded: the block-start
+    /// margin of items in the first row, the block-end margin of those whose area ends at the last row, and the same for columns. The
+    /// items see styles with those margins zero until <see cref="RestoreTrimmedMargins"/>.
+    /// </summary>
+    private void TrimGridItemMargins(GridLevel L, in ComputedValues container)
+    {
+        PhysicalMarginTrim(in container, out bool top, out bool right, out bool bottom, out bool left);
+        int lastCol = 0, lastRow = 0;
+        for (int i = 0; i < L.ItemCount; i++)
+        {
+            ref GItem it = ref L.Item[i];
+            if (it.Ctx == 0 && it.Child < 0)
+            {
+                lastCol = Math.Max(lastCol, it.O0 + it.Span0);
+                lastRow = Math.Max(lastRow, it.O1 + it.Span1);
+            }
+        }
+
+        // The explicit tracks count even when no item reaches them.
+        lastCol = Math.Max(lastCol, L.AxisOf(0, 0).Explicit);
+        lastRow = Math.Max(lastRow, L.AxisOf(0, 1).Explicit);
+        StyleTable styles = _boxes.Styled.Styles;
+        for (int i = 0; i < L.ItemCount; i++)
+        {
+            ref GItem it = ref L.Item[i];
+            if (it.Ctx != 0 || it.Child >= 0)
+            {
+                continue;
+            }
+
+            bool t = top && it.O1 == 0, b = bottom && it.O1 + it.Span1 >= lastRow;
+            bool l = left && it.O0 == 0, r = right && it.O0 + it.Span0 >= lastCol;
+            if (!(t || b || l || r))
+            {
+                continue;
+            }
+
+            Box item = _boxes.Make(it.Box);
+            ComputedValues cv = item.Values;
+            if (t && cv.MarginTop.Kind != LengthKind.Auto) { cv.MarginTop = Length.Zero; }
+            if (b && cv.MarginBottom.Kind != LengthKind.Auto) { cv.MarginBottom = Length.Zero; }
+            if (l && cv.MarginLeft.Kind != LengthKind.Auto) { cv.MarginLeft = Length.Zero; }
+            if (r && cv.MarginRight.Kind != LengthKind.Auto) { cv.MarginRight = Length.Zero; }
+            StyleId original = _boxes.StyleOf(it.Box);
+            StyleId trimmed = styles.Derive(original, in cv);
+            if (trimmed.Index != original.Index)
+            {
+                _trimSaved.Add(((long)it.Box << 32) | (uint)original.Index);
+                _boxes.SetStyleRow(it.Box, trimmed);
+            }
+        }
+    }
+
+    private void RestoreTrimmedMargins(int mark)
+    {
+        for (int i = _trimSaved.Count - 1; i >= mark; i--)
+        {
+            long e = _trimSaved[i];
+            _boxes.SetStyleRow((int)(e >> 32), new StyleId((int)(e & 0xFFFFFFFF)));
+        }
+
+        if (_trimSaved.Count > mark)
+        {
+            _trimSaved.RemoveRange(mark, _trimSaved.Count - mark);
         }
     }
 

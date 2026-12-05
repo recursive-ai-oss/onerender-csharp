@@ -24,6 +24,9 @@ public sealed partial class BlockLayoutEngine
         public byte Flex;
         public int Count;
         public double Gap;
+
+        // The main-end margin of the last flex item so far when the container trims it (CSS Box 4 section 3.3), taken off the total at the end.
+        public double LastTrim;
     }
 
     private int _atomicMeasureDepth;

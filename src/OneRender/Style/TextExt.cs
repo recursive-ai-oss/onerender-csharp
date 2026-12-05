@@ -124,6 +124,9 @@ internal struct TextExt
     /// </summary>
     public double FontSizeAdjust;
 
+    /// <summary><c>margin-trim</c> (CSS Box 4 §3.3): the trimmed sides as bits, 1 block-start, 2 block-end, 4 inline-start, 8 inline-end; 0 is <c>none</c>. Not inherited.</summary>
+    public byte MarginTrim;
+
     /// <summary>The metric of <see cref="FontSizeAdjust"/>: 0 ex-height (the default), 1 cap-height, 2 ch-width, 3 ic-width, 4 ic-height.</summary>
     public byte FontSizeAdjustMetric;
 
@@ -165,7 +168,7 @@ internal struct TextExt
         && MaxLines == o.MaxLines && MaxLinesAuto == o.MaxLinesAuto && BlockEllipsisKind == o.BlockEllipsisKind && string.Equals(BlockEllipsisString, o.BlockEllipsisString, StringComparison.Ordinal)
         && Continue == o.Continue && BoxOrientVertical == o.BoxOrientVertical
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
-        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric;
+        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && MarginTrim == o.MarginTrim;
 
     public readonly void Add(ref HashCode h)
     {
@@ -205,6 +208,7 @@ internal struct TextExt
         h.Add(ContainerType);
         h.Add(FontSizeAdjust);
         h.Add(FontSizeAdjustMetric);
+        h.Add(MarginTrim);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -239,6 +243,7 @@ internal struct TextExt
             case PropertyId.ShapeImageThreshold: d.ShapeImageThreshold = s.ShapeImageThreshold; break;
             case PropertyId.ScrollMarkerGroup: d.ScrollMarkerGroup = s.ScrollMarkerGroup; break;
             case PropertyId.ContainerType: d.ContainerType = s.ContainerType; break;
+            case PropertyId.MarginTrim: d.MarginTrim = s.MarginTrim; break;
             case PropertyId.FontSizeAdjust: d.FontSizeAdjust = s.FontSizeAdjust; d.FontSizeAdjustMetric = s.FontSizeAdjustMetric; break;
         }
     }
@@ -354,6 +359,8 @@ internal struct TextExt
                 return v.Ext.ShapeMargin.ToCss();
             case PropertyId.ShapeImageThreshold:
                 return v.Ext.ShapeImageThreshold.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+            case PropertyId.MarginTrim:
+                return MarginTrimText(v.Ext.MarginTrim);
             case PropertyId.ContainerType:
                 return v.Ext.ContainerType == 2 ? "size" : (v.Ext.ContainerType == 1 ? "inline-size" : "normal");
             case PropertyId.ScrollMarkerGroup:
@@ -371,6 +378,19 @@ internal struct TextExt
             default:
                 return null;
         }
+    }
+
+    // CSS Box 4 section 3.3: both sides of an axis serialize as the axis keyword; none when nothing is trimmed.
+    private static string MarginTrimText(byte bits)
+    {
+        if (bits == 0)
+        {
+            return "none";
+        }
+
+        string block = (bits & 3) == 3 ? "block" : (bits & 1) != 0 ? "block-start" : (bits & 2) != 0 ? "block-end" : string.Empty;
+        string inline = (bits & 12) == 12 ? "inline" : (bits & 4) != 0 ? "inline-start" : (bits & 8) != 0 ? "inline-end" : string.Empty;
+        return block.Length == 0 ? inline : inline.Length == 0 ? block : block + " " + inline;
     }
 
     internal static readonly string[] BlockStepInsertWords = ["margin-box", "padding-box", "content-box"];
