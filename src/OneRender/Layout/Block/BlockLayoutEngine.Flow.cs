@@ -194,9 +194,11 @@ public sealed partial class BlockLayoutEngine
         else if (!double.IsNaN(t.SpecH))
         {
             contentH = t.SpecH;
-            if (t.Box >= 0 && _boxes.Make(t.Box).Context == FormattingContext.TableCell)
+            if (!t.PercentChild && t.Box >= 0 && _boxes.Make(t.Box).Context == FormattingContext.TableCell)
             {
                 // CSS2 section 17.5.3: the height of a cell is the least its content needs; a specified height can only make it taller.
+                // CSS Tables 3 (cyclic percentages): a percentage height resolved against the cell's own height is not content
+                // that can grow the cell, so such a cell keeps its specified height.
                 contentH = Math.Max(contentH, cursor + _pos + _neg);
             }
 

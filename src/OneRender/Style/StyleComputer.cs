@@ -509,7 +509,7 @@ internal sealed partial class StyleComputer
             case PropertyId.Color: d.Color = s.Color; break;
             case PropertyId.Opacity: d.Opacity = s.Opacity; break;
             case PropertyId.BackgroundColor: d.BackgroundColor = s.BackgroundColor; break;
-            case PropertyId.Content: d.Content = s.Content; d.ContentText = s.ContentText; d.ContentImage = s.ContentImage; break;
+            case PropertyId.Content: d.Content = s.Content; d.ContentText = s.ContentText; d.ContentAlt = s.ContentAlt; d.ContentImage = s.ContentImage; break;
             case PropertyId.ListStyleType: d.ListStyleType = s.ListStyleType; d.ListStyleTypeIsString = s.ListStyleTypeIsString; break;
             case PropertyId.ListStylePosition: d.ListStylePosition = s.ListStylePosition; break;
             case PropertyId.Quotes: d.Quotes = s.Quotes; break;

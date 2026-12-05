@@ -488,9 +488,9 @@ public sealed partial class BoxTree
 
         StyleTable styles = Styled.Styles;
         ref readonly ComputedValues mv = ref styles[sid];
-        if (!mv.ListStyleTypeIsString && mv.ListStyleType.Equals("none", StringComparison.OrdinalIgnoreCase))
+        if (!mv.ListStyleTypeIsString && mv.ListStyleType.Equals("none", StringComparison.OrdinalIgnoreCase) && mv.ListStyleImage.Kind != ImageSourceKind.Url)
         {
-            return; // CSS Lists 3 §3: list-style-type: none generates no marker (unless content gives it one, which comes with generated content)
+            return; // CSS Lists 3 §3: list-style-type: none generates no marker (unless content gives it one, which comes with generated content); a list-style-image still does (CSS2 12.5.1)
         }
 
         bool outside = styles[new StyleId(_style[parentBox])].ListStylePosition == ListStylePositionKind.Outside;

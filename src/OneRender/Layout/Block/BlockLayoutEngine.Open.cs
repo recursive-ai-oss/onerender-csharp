@@ -358,6 +358,11 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
+            if (v.Height.Kind == LengthKind.Percent && !double.IsNaN(f.SpecH))
+            {
+                f.PercentChild = true;
+            }
+
             ResolveHeights(in v, PercentBasisFor(in f, in v), pv, smt, smb, borderW, gutterInWidth ? contentW : contentW + gutL + gutR, out specH, out minH, out maxH, out ratioH);
             if (tableCell)
             {

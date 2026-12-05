@@ -141,4 +141,65 @@ public class ListMarkerTests
         Assert.StartsWith("\u00ab", fr);
         Assert.Equal("<|a|>", Texts("<q style='quotes:\"<\" \">\"'>a</q>"));
     }
+
+    [Fact]
+    public void ABlockAfterAnInsideMarkerStartsANewLineBelowIt()
+    {
+        // CSS Lists 3 section 3.1: an inside marker is an inline box at the start of the item, so a block child cannot share its line.
+        InteractivePage p = Ix.Page("<ol style='margin:0;padding:0'><li id=i style='list-style-position:inside;font-size:20px;line-height:20px'><div id=d>x</div></ol>", 400, 300, "");
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        double markerY = double.NaN, textY = double.NaN;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Kind == ItemKind.GlyphRun)
+            {
+                if (double.IsNaN(markerY)) { markerY = list[i].RootBounds.Y; } else { textY = list[i].RootBounds.Y; }
+            }
+        }
+
+        Assert.True(textY >= markerY + 19, "marker y " + markerY + ", text y " + textY);
+    }
+
+    [Fact]
+    public void ACounterStyleRuleDefinesTheMarkerText()
+    {
+        // CSS Counter Styles 3 section 3: the rule's system, symbols and suffix give the marker.
+        const string Rule = "@counter-style ab{system:cyclic;symbols:'a' 'b';suffix:') '} ol{list-style-type:ab}";
+        Assert.Equal("a) |x|b) |y|a) |z", Texts("<ol><li>x<li>y<li>z</ol>", Rule));
+    }
+
+    [Fact]
+    public void ACounterStyleRuleMayRedefineAPredefinedStyle()
+    {
+        // Section 2: a rule named like a predefined style other than decimal replaces it.
+        Assert.Equal("Z. |x", Texts("<ol style='list-style-type:lower-alpha'><li>x</ol>", "@counter-style lower-alpha{system:cyclic;symbols:Z}"));
+    }
+
+    [Fact]
+    public void AReversedCounterStartsAtTheIncrementsOfItsScopeIncludingPseudoElements()
+    {
+        // CSS Lists 3 section 4.4.2: two items whose ::before and ::after count -1 and -2 start the counter at 3 + 3 + 2.
+        Assert.Equal("B7|A5|B4|A2", Texts(
+            "<div class=list><div class=item></div><div class=item></div></div>",
+            ".list{counter-reset:reversed(foo)}.item::before{counter-increment:foo -1;content:'B' counter(foo)}.item::after{counter-increment:foo -2;content:'A' counter(foo)}"));
+    }
+
+    [Fact]
+    public void AReversedCounterWithAStartValueTakesPlainIncrementsAsWritten()
+    {
+        Assert.Equal("1|2|3", Texts("<div style='counter-reset:reversed(n) 0'><i></i><i></i><i></i></div>", "i{counter-increment:n}i::before{content:counter(n)}"));
+    }
+
+    [Fact]
+    public void CounterPropertiesDoNothingOnDisplayContents()
+    {
+        Assert.Equal("7", Texts("<div><span style='counter-reset:x 6'></span><span style='display:contents;counter-reset:x 666;counter-increment:x'></span><span id=r style='counter-increment:x'></span></div>", "#r::before{content:counter(x)}"));
+    }
+
+    [Fact]
+    public void AnIncrementThatLeavesThe32BitRangeIsNotApplied()
+    {
+        Assert.Equal("2100000000|2100000000", Texts("<div style='counter-reset:c 2050000000'><i></i><i></i><i></i></div>", "i{counter-increment:c 50000000}i:nth-child(n+2)::before{content:counter(c)}"));
+    }
 }
