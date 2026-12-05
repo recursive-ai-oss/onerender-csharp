@@ -133,4 +133,75 @@ public class CustomPropertyTransitionTests
         p.Advance(1200);
         Assert.Equal(["transitionrun:--p", "transitionstart:--p", "transitionend:--p"], log);
     }
+
+    private static InteractivePage Animated(string syntax, string keyframes, string rule, string initial = "0px")
+    {
+        InteractivePage p = Page("@property --p{syntax:'" + syntax + "';inherits:false;initial-value:" + initial + "}@keyframes k{" + keyframes + "}#a{width:50px;height:50px;" + rule + "}");
+        p.Advance(0);
+        return p;
+    }
+
+    [Fact]
+    public void AKeyframeAnimationInterpolatesARegisteredProperty()
+    {
+        InteractivePage p = Animated("<length>", "from{--p:100px}to{--p:200px}", "animation:k 1s linear both");
+        p.Advance(500);
+        Assert.Equal("150px", p.GetResolvedValue(Ix.Id(p, "a"), "--p"));
+        p.Advance(1500);
+        Assert.Equal("200px", p.GetResolvedValue(Ix.Id(p, "a"), "--p"));
+    }
+
+    [Fact]
+    public void AMissingKeyframeEndUsesTheElementsOwnValueAndAnEndedAnimationWithoutFillLetsGo()
+    {
+        InteractivePage p = Animated("<length>", "to{--p:100px}", "--p:0px;animation:k 1s linear");
+        p.Advance(500);
+        Assert.Equal("50px", p.GetResolvedValue(Ix.Id(p, "a"), "--p"));
+        p.Advance(1500);
+        Assert.Equal("0px", p.GetResolvedValue(Ix.Id(p, "a"), "--p"));
+    }
+
+    [Fact]
+    public void ADiscreteKeyframeAnimationSwapsAtHalfAndFiresItsEvents()
+    {
+        InteractivePage p = Page("@property --p{syntax:'<custom-ident>';inherits:false;initial-value:a}@keyframes k{from{--p:a}to{--p:b}}#a{width:50px;height:50px;animation:k 1s linear both}");
+        var log = new List<string>();
+        Node a = Ix.Id(p, "a");
+        foreach (string t in new[] { "animationstart", "animationend" })
+        {
+            p.Events.AddEventListener(EventTarget.Of(a), t, e => log.Add(e.Type + ":" + ((AnimationEvent)e).AnimationName));
+        }
+
+        p.Advance(0);
+        p.Advance(400);
+        Assert.Equal("a", p.GetResolvedValue(a, "--p"));
+        p.Advance(600);
+        Assert.Equal("b", p.GetResolvedValue(a, "--p"));
+        p.Advance(1200);
+        Assert.Equal(["animationstart:k", "animationend:k"], log);
+    }
+
+    [Fact]
+    public void AGeneratedBoxHasItsOwnCustomPropertiesToTransition()
+    {
+        InteractivePage p = Page("@property --p{syntax:'<length>';inherits:false;initial-value:0px}#a{width:50px;height:50px}#a::before{content:'x';--p:0px;transition:--p 1s linear}#a:hover::before{--p:100px}");
+        p.Advance(0);
+        p.HandlePointer(Ix.Move(10, 10, 100));
+        p.Advance(100);
+        p.Advance(600);
+        Assert.Equal("50px", p.GetResolvedValue(Ix.Id(p, "a"), "--p", PseudoElementTarget.Before));
+        Assert.Equal("0px", p.GetResolvedValue(Ix.Id(p, "a"), "--p"));
+    }
+
+    [Fact]
+    public void BorderWidthTransitionsWhenTheBorderStyleChangesFromNone()
+    {
+        // The style change makes the used width 0 before the change, but the computed width of 30px is what the transition starts from.
+        InteractivePage p = Page("#a{width:50px;height:50px;border-style:none;border-width:30px;transition:border-width 3s linear}#a:hover{border-style:solid;border-width:0}");
+        p.Advance(0);
+        p.HandlePointer(Ix.Move(10, 10, 100));
+        p.Advance(100);
+        p.Advance(1100);
+        Assert.Equal("20px", p.GetResolvedValue(Ix.Id(p, "a"), "border-top-width"));
+    }
 }

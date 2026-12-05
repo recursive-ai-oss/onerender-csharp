@@ -233,7 +233,7 @@ public sealed partial class HtmlFrontEnd
                     }
 
                     int childDepth = ChildDepth(top, parentIdx);
-                    if (f.Fieldset >= 0 && !IsRenderedLegend(child))
+                    if (f.Fieldset >= 0 && !IsFlowLegend(styles, child))
                     {
                         parentIdx = EnsureFieldsetContent(ref f);
                     }
@@ -862,6 +862,7 @@ public sealed partial class HtmlFrontEnd
         int idx = _tree.NewNode(kind, ownerIdx, sid, -1);
         if (idx >= 0 && kind != StyledNodeKind.Marker)
         {
+            _tree.SetCustom(idx, cs.CustomProperties as Dictionary<string, string>);
             // CSS Generated Content 3 §2: counters change before the box's own content reads them.
             if (_gcConfigured)
             {

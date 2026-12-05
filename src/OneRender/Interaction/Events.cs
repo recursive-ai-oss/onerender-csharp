@@ -301,7 +301,7 @@ public class DomEvent
             || type.StartsWith("key", StringComparison.Ordinal) || type.StartsWith("composition", StringComparison.Ordinal)
             || type.StartsWith("focus", StringComparison.Ordinal)
             || type is "click" or "dblclick" or "auxclick" or "contextmenu" or "wheel" or "focus" or "blur" or "input" or "beforeinput"
-                or "copy" or "cut" or "paste" or "gotpointercapture" or "lostpointercapture";
+                or "copy" or "cut" or "paste" or "gotpointercapture" or "lostpointercapture" or "touchstart" or "touchmove" or "touchend" or "touchcancel";
     }
 
     internal static KeyModifiers FromHtml(H.EventModifiers m) =>
@@ -315,6 +315,7 @@ public class DomEvent
     // The view of an event that OneHtml made: the most specific public type.
     internal static DomEvent Wrap(H.DomEvent h, EventBridge ctx) => h switch
     {
+        H.TouchEvent t => new TouchEvent(t, ctx),
         H.PointerEvent p => new PointerEvent(p, ctx),
         H.WheelEvent w => new WheelEvent(w, ctx),
         H.MouseEvent m => new MouseEvent(m, ctx),
@@ -355,6 +356,151 @@ public class UIEvent : DomEvent
         internal set => _ui.Detail = value;
     }
 }
+
+/// <summary>One point of contact of a <see cref="TouchEvent"/> (Touch Events §5, <c>Touch</c>). Coordinates are CSS px.</summary>
+public sealed class Touch
+{
+    internal Touch(EventTarget target, int identifier, double x, double y, double pageX, double pageY, double screenX, double screenY, double radiusX, double radiusY, double rotationAngle, double force)
+    {
+        Target = target;
+        Identifier = identifier;
+        ClientX = x;
+        ClientY = y;
+        PageX = pageX;
+        PageY = pageY;
+        ScreenX = screenX;
+        ScreenY = screenY;
+        RadiusX = radiusX;
+        RadiusY = radiusY;
+        RotationAngle = rotationAngle;
+        Force = force;
+    }
+
+    /// <summary>Identifies the contact for as long as it lasts; the id of the pointer that carries it.</summary>
+    public int Identifier { get; }
+
+    /// <summary>The element the contact started on, retargeted for the listener that is running.</summary>
+    public EventTarget Target { get; }
+
+    /// <summary>X in the viewport.</summary>
+    public double ClientX { get; }
+
+    /// <summary>Y in the viewport.</summary>
+    public double ClientY { get; }
+
+    /// <summary>X in the page, which is the viewport position plus the scroll offset.</summary>
+    public double PageX { get; }
+
+    /// <summary>Y in the page.</summary>
+    public double PageY { get; }
+
+    /// <summary>X on the screen.</summary>
+    public double ScreenX { get; }
+
+    /// <summary>Y on the screen.</summary>
+    public double ScreenY { get; }
+
+    /// <summary>Half the width of the contact area; 0.5 times the pointer's width.</summary>
+    public double RadiusX { get; }
+
+    /// <summary>Half the height of the contact area.</summary>
+    public double RadiusY { get; }
+
+    /// <summary>Rotation of the contact ellipse in degrees; 0.</summary>
+    public double RotationAngle { get; }
+
+    /// <summary>Pressure from 0 to 1.</summary>
+    public double Force { get; }
+}
+
+/// <summary>The OneHtml touch event the engine fires: it keeps the values OneHtml's touch points do not carry.</summary>
+internal sealed class TouchHtmlEvent : H.TouchEvent
+{
+    internal double[] Extra = [];
+}
+
+/// <summary>A Touch Events <c>TouchEvent</c> (Touch Events §4): <c>touchstart</c>, <c>touchmove</c>, <c>touchend</c> and <c>touchcancel</c>, fired after the pointer event of the same contact.</summary>
+public sealed class TouchEvent : UIEvent
+{
+    private readonly H.TouchEvent _t;
+
+    /// <summary>Creates a touch event with no touches.</summary>
+    /// <param name="type">The type.</param>
+    /// <param name="bubbles">Whether it bubbles.</param>
+    /// <param name="cancelable">Whether it is cancelable.</param>
+    public TouchEvent(string type, bool bubbles = false, bool cancelable = false)
+        : base(new TouchHtmlEvent(), type, bubbles, cancelable) => _t = (H.TouchEvent)Inner;
+
+    internal TouchEvent(H.TouchEvent inner, EventBridge ctx)
+        : base(inner, ctx) => _t = inner;
+
+    internal H.TouchEvent Html => _t;
+
+    /// <summary>Every contact on the surface.</summary>
+    public IReadOnlyList<Touch> Touches => Make(_t.Touches, 0);
+
+    /// <summary>The contacts that started on the event's target.</summary>
+    public IReadOnlyList<Touch> TargetTouches => Make(_t.TargetTouches, _t.Touches.Length);
+
+    /// <summary>The contacts this event is about.</summary>
+    public IReadOnlyList<Touch> ChangedTouches => Make(_t.ChangedTouches, _t.Touches.Length + _t.TargetTouches.Length);
+
+    /// <summary>The modifier keys held.</summary>
+    public KeyModifiers Modifiers => FromHtml(_t.Modifiers);
+
+    private Touch[] Make(H.TouchPoint[] points, int offset)
+    {
+        var list = new Touch[points.Length];
+        double[] extra = _t is TouchHtmlEvent e ? e.Extra : [];
+        for (int i = 0; i < points.Length; i++)
+        {
+            int k = (offset + i) * 8;
+            double At(int j) => k + j < extra.Length ? extra[k + j] : 0;
+            list[i] = new Touch(Ctx is null ? default : Ctx.ToTarget(points[i].Target), points[i].Identifier, points[i].ClientX, points[i].ClientY,
+                At(0), At(1), At(2), At(3), At(4), At(5), At(6), At(7));
+        }
+
+        return list;
+    }
+
+    internal void Fill(EventBridge ctx, TouchRecord[] all, int allCount, TouchRecord[] onTarget, int targetCount, TouchRecord[] changed, int changedCount, KeyModifiers modifiers)
+    {
+        Ctx ??= ctx;
+        int total = allCount + targetCount + changedCount;
+        var points = new H.TouchPoint[total];
+        var extra = new double[total * 8];
+        int n = 0;
+        for (int g = 0; g < 3; g++)
+        {
+            TouchRecord[] group = g == 0 ? all : g == 1 ? onTarget : changed;
+            int count = g == 0 ? allCount : g == 1 ? targetCount : changedCount;
+            for (int i = 0; i < count; i++)
+            {
+                TouchRecord r = group[i];
+                points[n] = new H.TouchPoint { Identifier = r.Id, Target = ctx.ToRef(EventTarget.Of(r.Target)), ClientX = r.X, ClientY = r.Y };
+                int k = n * 8;
+                extra[k] = r.PageX;
+                extra[k + 1] = r.PageY;
+                extra[k + 2] = r.ScreenX;
+                extra[k + 3] = r.ScreenY;
+                extra[k + 4] = r.RadiusX;
+                extra[k + 5] = r.RadiusY;
+                extra[k + 6] = 0;
+                extra[k + 7] = r.Force;
+                n++;
+            }
+        }
+
+        _t.Touches = points[..allCount];
+        _t.TargetTouches = points[allCount..(allCount + targetCount)];
+        _t.ChangedTouches = points[(allCount + targetCount)..];
+        ((TouchHtmlEvent)_t).Extra = extra;
+        _t.Modifiers = ToHtml(modifiers);
+    }
+}
+
+/// <summary>What the page keeps of one touch contact for the touch events it fires.</summary>
+internal readonly record struct TouchRecord(int Id, Node Target, double X, double Y, double PageX, double PageY, double ScreenX, double ScreenY, double RadiusX, double RadiusY, double Force);
 
 /// <summary>A UI Events <c>FocusEvent</c> (UI Events §3.3).</summary>
 public sealed class FocusEvent : UIEvent

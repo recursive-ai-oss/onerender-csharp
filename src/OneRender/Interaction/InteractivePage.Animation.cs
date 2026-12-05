@@ -73,6 +73,12 @@ public sealed partial class InteractivePage
 
         _carryPatch = false;
         _lastMotion = MotionLevel.None;
+        // The frame: scroll events that a notched wheel left waiting run now, unless the host runs the update itself.
+        if (!DeferScrollEvents)
+        {
+            DispatchPendingScrollEvents();
+        }
+
         InputOutcome scrolled = TickSmoothScrolls(_motionNow);
         InputOutcome caret = TickCaret(_motionNow) | scrolled;
         if (motion is null)

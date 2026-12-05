@@ -119,14 +119,24 @@ public sealed class InteractionOptions
     /// <summary>Furthest the pointer may move between two presses of a double click, in CSS px. Default 5.</summary>
     public double DoubleClickDistance { get; init; } = 5;
 
+    /// <summary>
+    /// CSS px a touch contact must travel from where it went down before the browser may take it over to scroll (and then fire
+    /// <c>pointercancel</c>). Default 15, the touch slop of a phone-sized screen.
+    /// </summary>
+    public double TouchSlop { get; init; } = 15;
+
     /// <summary>CSS px that one line of wheel or arrow-key scrolling covers. Default 40.</summary>
     public double LineScrollPixels { get; init; } = 40;
 
     /// <summary>The fraction of the scrollport that a page-wise scroll covers. Default 0.875.</summary>
     public double PageScrollFraction { get; init; } = 0.875;
 
-    /// <summary>Whether Tab past the last (or first) focusable element wraps around to the other end. Default true; when false, focus is cleared instead so a host can move it to its own controls.</summary>
-    public bool WrapTabNavigation { get; init; } = true;
+    /// <summary>
+    /// Whether Tab past the last (or first) focusable element wraps around to the other end. Default false, as in a browser: focus leaves the
+    /// page (the element fires <c>blur</c> and <c>focusout</c>, then the window fires <c>blur</c>) so a host can move it to its own controls,
+    /// and the next Tab enters the page again at the first element (a window <c>focus</c> first). Set true to cycle inside the page.
+    /// </summary>
+    public bool WrapTabNavigation { get; init; }
 
     /// <summary>The page's animation clock at creation, in the host's milliseconds. Animations and transitions started by the first style begin at this time. Default 0.</summary>
     public double AnimationStartTime { get; init; }
