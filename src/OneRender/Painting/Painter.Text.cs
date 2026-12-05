@@ -19,6 +19,19 @@ public sealed partial class Painter
         FlowFrame frame = _boxes.Make(_tree.BoxOf(f)).Values.OwnFrame;
         if (frame == FlowFrame.HorizontalTb)
         {
+            double squeeze = CombinedTextScale(f);
+            if (squeeze < 1)
+            {
+                // CSS Writing Modes 4 §9.1.1: text wider than the one-em cell is compressed horizontally to fit it.
+                double x0 = _absX[f];
+                _list.PushTransform(Id2(f, 42, 0), new System.Numerics.Matrix3x2((float)squeeze, 0, 0, 1, C(x0 * (1 - squeeze)), 0));
+                _scopes++;
+                PaintTextHorizontal(f);
+                _list.PopTransform();
+                _scopes--;
+                return;
+            }
+
             PaintTextHorizontal(f);
             return;
         }
@@ -46,6 +59,38 @@ public sealed partial class Painter
     }
 
     private double _vertWidth = -1;
+
+    // The factor that fits a run into the combined-text cell around it (1 when it is not in one, or already fits).
+    private double CombinedTextScale(int f)
+    {
+        int a = _tree.ParentOf(f);
+        for (int depth = 0; a >= 0 && depth < 8; depth++, a = _tree.ParentOf(a))
+        {
+            if (_tree.KindOf(a) != (byte)FragmentKind.Box)
+            {
+                continue;
+            }
+
+            Box b = _boxes.Make(_tree.BoxOf(a));
+            if (b.Kind != BoxKind.Container)
+            {
+                continue;
+            }
+
+            if ((b.Flags & BoxTraits.CombinedText) == 0)
+            {
+                return 1;
+            }
+
+            Rect cell = _tree.BorderBoxOf(a);
+            Insets bd = _tree.BorderOf(a), pd = _tree.PaddingOf(a);
+            double room = cell.Width - bd.Left - bd.Right - pd.Left - pd.Right;
+            double w = _tree.BorderBoxOf(f).Width;
+            return w > room && w > 0 && room > 0 ? room / w : 1;
+        }
+
+        return 1;
+    }
 
     private void PaintTextHorizontal(int f)
     {

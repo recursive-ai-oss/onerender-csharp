@@ -56,15 +56,21 @@ public sealed partial class BoxTree
                     rv.Direction = body.Direction;
                     WritingModeKind inherited = styles[new StyleId(_style[0])].WritingMode;
                     _phys[0] = styles.Derive(new StyleId(_style[0]), in rv).Index;
-                    // An inline box takes its writing mode from the block that holds it, so the root's generated inline boxes follow the body's mode.
+                    int originalRoot = _style[0];
                     for (int g = _first[0]; g >= 0; g = _next[g])
                     {
-                        if (_node[g] >= 0 && (BoxLevel)_level[g] == BoxLevel.Inline && (StyledNodeKind)Styled.KindOf(_node[g]) is StyledNodeKind.Before or StyledNodeKind.After
-                            && styles[new StyleId(_style[g])].WritingMode == inherited)
+                        if (_node[g] < 0 && _style[g] == originalRoot)
                         {
-                            ComputedValues gv = styles[new StyleId(_style[g])];
-                            gv.WritingMode = body.WritingMode;
-                            _phys[g] = styles.Derive(new StyleId(_style[g]), in gv).Index;
+                            // A block the root's content was wrapped in is the root's own style, so it lays its lines out in the used mode.
+                            _phys[g] = _phys[0];
+                            for (int h = _first[g]; h >= 0; h = _next[h])
+                            {
+                                FollowBodyMode(styles, h, inherited, body.WritingMode);
+                            }
+                        }
+                        else
+                        {
+                            FollowBodyMode(styles, g, inherited, body.WritingMode);
                         }
                     }
                 }
@@ -105,6 +111,18 @@ public sealed partial class BoxTree
 
         _viewsOn = true;
         return true;
+    }
+
+    // An inline box takes its writing mode from the block that holds it, so the root's generated inline boxes follow the body's mode.
+    private void FollowBodyMode(StyleTable styles, int g, WritingModeKind inherited, WritingModeKind used)
+    {
+        if (_node[g] >= 0 && (BoxLevel)_level[g] == BoxLevel.Inline && (StyledNodeKind)Styled.KindOf(_node[g]) is StyledNodeKind.Before or StyledNodeKind.After
+            && styles[new StyleId(_style[g])].WritingMode == inherited)
+        {
+            ComputedValues gv = styles[new StyleId(_style[g])];
+            gv.WritingMode = used;
+            _phys[g] = styles.Derive(new StyleId(_style[g]), in gv).Index;
+        }
     }
 
     // CSS Writing Modes 4 §8: the root element takes the direction of its body child, which matters even with no vertical box.

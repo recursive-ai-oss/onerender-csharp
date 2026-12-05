@@ -200,7 +200,15 @@ public sealed partial class Painter
                 {
                     RectF pr = r;
                     bool turned = PushBarAxis(f, in v, ref pr);
-                    PaintProgress(f, in v, pr);
+                    if (v.Appearance == AppearanceKind.None)
+                    {
+                        PaintPlainBar(f, in v, pr);
+                    }
+                    else
+                    {
+                        PaintProgress(f, in v, pr);
+                    }
+
                     PopBarAxis(turned);
                 }
 
@@ -209,7 +217,15 @@ public sealed partial class Painter
                 {
                     RectF mr = r;
                     bool turned = PushBarAxis(f, in v, ref mr);
-                    PaintMeter(f, in v, mr);
+                    if (v.Appearance == AppearanceKind.None)
+                    {
+                        PaintPlainBar(f, in v, mr);
+                    }
+                    else
+                    {
+                        PaintMeter(f, in v, mr);
+                    }
+
                     PopBarAxis(turned);
                 }
 
@@ -249,6 +265,24 @@ public sealed partial class Painter
         _list.PushTransform(Id2(f, 41, 0), m);
         _scopes++;
         return true;
+    }
+
+    // appearance: none leaves the bar as plain boxes: a flat track with a flat value part along the inline axis.
+    private void PaintPlainBar(int f, in ComputedValues v, in RectF r)
+    {
+        if (r.IsEmpty)
+        {
+            return;
+        }
+
+        FormPalette pal = FormPalette.For(v.DarkScheme);
+        PaintColor accent = AccentOf(in v, pal);
+        _list.FillRect(ControlId(f, 10), r, v.DarkScheme ? Rgb(60, 60, 60) : Rgb(230, 230, 230));
+        float t = (float)Math.Clamp(v.ControlFraction, 0, 1);
+        if (t > 0)
+        {
+            _list.FillRect(ControlId(f, 11), new RectF(r.X, r.Y, r.Width * t, r.Height), accent);
+        }
     }
 
     private void PopBarAxis(bool turned)

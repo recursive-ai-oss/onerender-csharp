@@ -150,6 +150,7 @@ public sealed partial class BoxTree
             d = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot, d.IsListItem);
         }
 
+        bool combinedCell = false;
         if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow && kind == StyledNodeKind.Element && replaced == ReplacedKind.None && !isBr
             && CombinesUpright(st, s, in v))
         {
@@ -167,10 +168,16 @@ public sealed partial class BoxTree
             sid = st.Styles.Derive(sid, in cv);
             v = ref st.Styles[sid];
             d = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot, d.IsListItem);
+            combinedCell = true;
         }
 
         bool outOfFlow = v.IsOutOfFlow;
         BoxTraits flags = outOfFlow ? BoxTraits.OutOfFlow : BoxTraits.None;
+        if (combinedCell)
+        {
+            flags |= BoxTraits.CombinedText;
+        }
+
         bool richMarker = kind == StyledNodeKind.Marker;
         if (richMarker)
         {

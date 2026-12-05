@@ -132,6 +132,9 @@ public enum BoxTraits : ushort
 
     /// <summary>A <see cref="RichMarker"/> of <c>list-style-position: outside</c>: it ends where the list item's line starts.</summary>
     OutsideRichMarker = 512,
+
+    /// <summary>The inline-block cell that <c>text-combine-upright</c> turns the text of an element into (CSS Writing Modes 4 §9.1); text wider than the cell is squeezed to it.</summary>
+    CombinedText = 1024,
 }
 
 /// <summary>A handle to a box of a <see cref="BoxTree"/>. Cheap to copy; valid until the tree is rebuilt.</summary>
