@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- Grid containers nested in grid containers took time that doubled with every level: each item was laid out once to learn its height and again to place it, so 25 levels took about 20 seconds and a few dozen never finished. An item's measured height and baseline are now kept for the layout, so the time grows with the depth, not with 2 to the power of it.
+
 ## [1.6.4] - 2026-12-04
 
 Includes the fixes prepared as 1.6.3, which was not published.

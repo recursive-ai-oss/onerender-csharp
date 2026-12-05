@@ -983,6 +983,16 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        // A measurement depends on the box's subtree, its inline size and the grid area width, so each is made once per layout:
+        // without the memo every grid nested in a grid is laid out twice per level (measure, then place), doubling per level.
+        if (MemoLookup(b.Index, it.W, double.NaN, areaW, double.NaN, out double memoH, out double memoBase))
+        {
+            it.MeasH = memoH;
+            it.MeasBase = memoBase;
+            it.Measured = true;
+            return;
+        }
+
         Fragment parent = new(_out, L.Ctx[0].Frag);
         FragmentMark mark = _out.Mark(parent);
         int savedAbs = _absCount;
@@ -1005,6 +1015,7 @@ public sealed partial class BlockLayoutEngine
             Rect r = _out.BorderBoxOf(f.Index);
             it.MeasH = r.Height;
             it.MeasBase = _out.BaselineOf(f.Index);
+            MemoStore(b.Index, it.W, double.NaN, areaW, double.NaN, it.MeasH, it.MeasBase);
         }
 
         _out.Truncate(mark);
