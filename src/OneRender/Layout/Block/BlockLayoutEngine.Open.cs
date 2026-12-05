@@ -124,6 +124,7 @@ public sealed partial class BlockLayoutEngine
         double availContent = Math.Max(0, w - mlFixed - mrFixed - ph);
 
         bool replaced = c.Kind == BoxKind.Replaced;
+        bool topAdjoinsParent = (f.Flags & (FrameFlags.AnyChild | FrameFlags.TopPending)) == FrameFlags.TopPending;
         double replacedH = double.NaN, replacedW = 0;
         bool bfc;
         if (replaced)
@@ -253,6 +254,11 @@ public sealed partial class BlockLayoutEngine
                 {
                     AvoidFloats(pi, c, in v, replaced, replacedW, ph, rtl, mlAuto, mrAuto, mlv, mrv, ref y, ref x, ref borderW, ref ml, ref mr, ref contentW);
                     f = ref _frames[pi];
+                    if (replaced && v.Width.Kind == LengthKind.Stretch && double.IsNaN(forceW) && !_gridReplacedForce)
+                    {
+                        replacedW = contentW;
+                        ReplacedContentSize(c, in v, w, PercentBasisH(in f), ph, pv, contentW, out replacedW, out replacedH);
+                    }
                 }
             }
         }
@@ -266,7 +272,23 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            ResolveHeights(in v, PercentBasisH(in f), pv, mt, mb, borderW, contentW, out specH, out minH, out maxH, out ratioH);
+            // CSS Sizing 4 §4.2 (stretch-fit): a margin that adjoins the containing block's edge, the top one of a first child whose parent's
+            // top margin is still collapsing and the bottom one of a last child with nothing below it, is treated as 0 for the size.
+            double smt = mt, smb = mb;
+            if (v.Height.Kind == LengthKind.Stretch || v.MinHeight.Kind == LengthKind.Stretch || v.MaxHeight.Kind == LengthKind.Stretch)
+            {
+                if (topAdjoinsParent)
+                {
+                    smt = 0;
+                }
+
+                if (f.BottomEdge == 0 && IsLastInFlow(c))
+                {
+                    smb = 0;
+                }
+            }
+
+            ResolveHeights(in v, PercentBasisH(in f), pv, smt, smb, borderW, contentW, out specH, out minH, out maxH, out ratioH);
             if (double.IsNaN(specH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
             {
                 // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max.
@@ -280,10 +302,10 @@ public sealed partial class BlockLayoutEngine
                 // A negative forced height asks for the content height: height, min-height and max-height are ignored (Flexbox §4.5 content size suggestion).
                 if (forceH < 0)
                 {
+                    // The preferred aspect ratio still gives the content size of a box whose width is known (CSS Sizing 4 §5.1).
                     specH = double.NaN;
                     minH = 0;
                     maxH = double.PositiveInfinity;
-                    ratioH = double.NaN;
                 }
                 else
                 {
@@ -673,7 +695,8 @@ public sealed partial class BlockLayoutEngine
         tMin = 0;
         tMax = double.PositiveInfinity;
         double ratio = v.AspectRatio;
-        if (ratio <= 0 || v.Width.Kind != LengthKind.Auto)
+        bool keywordWidth = v.Width.IsIntrinsicKeyword && v.Width.Kind != LengthKind.Stretch;
+        if (ratio <= 0 || (v.Width.Kind != LengthKind.Auto && !keywordWidth))
         {
             return;
         }
@@ -682,7 +705,7 @@ public sealed partial class BlockLayoutEngine
         // CSS Sizing 4 §4.1: with `auto` the size calculations work with the content box dimensions always; a plain <ratio> uses the box-sizing box.
         bool box = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
         double ToW(double h) => box ? Math.Max(0, (h + pv) * ratio - ph) : h * ratio;
-        if (!double.IsNaN(specH))
+        if (!double.IsNaN(specH) && !keywordWidth)
         {
             ratioW = ToW(specH);
         }
@@ -796,6 +819,12 @@ public sealed partial class BlockLayoutEngine
             BandAll(ref s, by, 0, cbL, cbR, out bandLeft, out double bandRight, out double next);
             bool intrudes = bandLeft != cbL || bandRight != cbR;
             double fill = intrudes ? Math.Max(0, bandRight - bandLeft) : containing;
+            if (replaced && v.Width.Kind == LengthKind.Stretch)
+            {
+                // CSS Sizing 4 §4: a stretched replaced box fills the room beside the floats.
+                replacedWidth = Math.Max(0, fill - mlFixed - mrFixed - ph);
+            }
+
             ResolveBoxWidth(c, in v, replaced, replacedWidth, containing, fill, ph, false, rtl, mlAuto, mrAuto, mlv, mrv, double.NaN, 0, double.PositiveInfinity, out borderW, out ml, out mr, out contentW);
             if (!intrudes || s.Capped)
             {
@@ -873,5 +902,18 @@ public sealed partial class BlockLayoutEngine
     private const int MaxMarginChain = 64;
 
     /// <summary>The height children's percentages resolve against (CSS2 §10.5): the specified height, or NaN when the box's height is indefinite.</summary>
+    private static bool IsLastInFlow(Box c)
+    {
+        for (Box n = c.NextSibling; !n.IsNull; n = n.NextSibling)
+        {
+            if ((n.Flags & BoxTraits.OutOfFlow) == 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static double PercentBasisH(in Frame f) => (f.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : f.SpecH;
 }

@@ -179,7 +179,13 @@ public sealed partial class BlockLayoutEngine
             MeasureRowItems(L, k, leaves, n);
         }
 
-        Span<SizeItem> items = L.Size.AsSpan(0, leaves);
+        int total = leaves + L.PlaceholderCount;
+        if (L.Size.Length < total)
+        {
+            Array.Resize(ref L.Size, Math.Max(total, L.Size.Length * 2));
+        }
+
+        Span<SizeItem> items = L.Size.AsSpan(0, total);
         for (int i = 0; i < leaves; i++)
         {
             if ((i & 255) == 255)
@@ -197,6 +203,11 @@ public sealed partial class BlockLayoutEngine
             {
                 RowContribution(L, ii, ref si, ax);
             }
+        }
+
+        for (int i = 0; i < L.PlaceholderCount; i++)
+        {
+            L.Size[leaves + i] = L.Placeholder[i];
         }
 
         AlignKind jc = a == 0 ? v.JustifyContent : v.AlignContent;
@@ -274,6 +285,7 @@ public sealed partial class BlockLayoutEngine
     {
         int n = 0;
         int sp = 0;
+        L.PlaceholderCount = 0;
         if (L.Stack.Length < 4)
         {
             L.Stack = new int[16];
@@ -321,6 +333,11 @@ public sealed partial class BlockLayoutEngine
                 n++;
             }
 
+            if (c != k)
+            {
+                AddEdgePlaceholders(L, c, k, a);
+            }
+
             for (int m = cx.FirstChild; m >= 0; m = L.Ctx[m].NextSibling)
             {
                 if (a == 0 ? L.Ctx[m].Sub0 : L.Ctx[m].Sub1)
@@ -336,6 +353,62 @@ public sealed partial class BlockLayoutEngine
         }
 
         return n;
+    }
+
+    /// <summary>
+    /// Grid 2 §9 (subgrid edge placeholders): a subgrid with no item on one of its edges still makes room, in the track at that edge, for
+    /// its own and its ancestors' margin, border and padding there, as an empty item would.
+    /// </summary>
+    private static void AddEdgePlaceholders(GridLevel L, int c, int owner, int a)
+    {
+        ref GCtx x = ref L.Ctx[c];
+        int span = a == 0 ? x.Span0 : x.Span1;
+        if (span <= 0)
+        {
+            return;
+        }
+
+        bool atStart = false, atEnd = false;
+        for (int i = 0; i < x.ItemCount; i++)
+        {
+            ref GItem it = ref L.Item[x.FirstItem + i];
+            int pos = a == 0 ? it.Pos0 : it.Pos1;
+            int len = a == 0 ? it.Span0 : it.Span1;
+            atStart |= pos <= 0;
+            atEnd |= pos + len >= span;
+        }
+
+        int lo = a == 0 ? x.Off0 : x.Off1;
+        for (int side = 0; side < 2; side++)
+        {
+            if (side == 0 ? atStart : atEnd)
+            {
+                continue;
+            }
+
+            int s = side == 0 ? lo : lo + span - 1;
+            double es = 0, ee = 0;
+            for (int guard = 0, cc = c; cc != owner && cc >= 0 && guard < 4096; guard++, cc = L.Ctx[cc].Parent)
+            {
+                ref GCtx y = ref L.Ctx[cc];
+                int ylo = a == 0 ? y.Off0 : y.Off1;
+                int yhi = ylo + (a == 0 ? y.Span0 : y.Span1);
+                double eff = a == 0 ? y.Eff0 : y.Eff1;
+                double peff = a == 0 ? L.Ctx[y.Parent].Eff0 : L.Ctx[y.Parent].Eff1;
+                double half = (eff - peff) / 2;
+                // Only the side a placeholder stands for takes the gutter difference; the far side counts border and padding only.
+                es += s == ylo ? (a == 0 ? y.S0 : y.S1) : (side == 0 ? half : 0);
+                ee += s + 1 == yhi ? (a == 0 ? y.E0 : y.E1) : (side == 1 ? half : 0);
+            }
+
+            if (L.PlaceholderCount == L.Placeholder.Length)
+            {
+                Array.Resize(ref L.Placeholder, L.Placeholder.Length * 2);
+            }
+
+            double size = es + ee;
+            L.Placeholder[L.PlaceholderCount++] = new SizeItem { Start = s, End = s + 1, MinContent = size, MaxContent = size, MinContribution = size };
+        }
     }
 
     /// <summary>

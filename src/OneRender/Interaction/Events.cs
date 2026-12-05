@@ -301,7 +301,7 @@ public class DomEvent
             || type.StartsWith("key", StringComparison.Ordinal) || type.StartsWith("composition", StringComparison.Ordinal)
             || type.StartsWith("focus", StringComparison.Ordinal)
             || type is "click" or "dblclick" or "auxclick" or "contextmenu" or "wheel" or "focus" or "blur" or "input" or "beforeinput"
-                or "copy" or "cut" or "paste";
+                or "copy" or "cut" or "paste" or "gotpointercapture" or "lostpointercapture";
     }
 
     internal static KeyModifiers FromHtml(H.EventModifiers m) =>
@@ -545,6 +545,34 @@ public sealed class PointerEvent : MouseEvent
         get => _p.Height;
         internal set => _p.Height = value;
     }
+
+    /// <summary>The plane angle in degrees (-90 to 90) between the Y-Z plane and the plane that holds the pen's axis and the Y axis; 0 for a mouse or touch.</summary>
+    public double TiltX
+    {
+        get => _p.TiltX;
+        internal set => _p.TiltX = value;
+    }
+
+    /// <summary>The plane angle in degrees (-90 to 90) between the X-Z plane and the plane that holds the pen's axis and the X axis; 0 for a mouse or touch.</summary>
+    public double TiltY
+    {
+        get => _p.TiltY;
+        internal set => _p.TiltY = value;
+    }
+
+    /// <summary>The clockwise rotation of a pen around its own axis in degrees (0 to 359); 0 when the device reports none.</summary>
+    public double Twist
+    {
+        get => _p.Twist;
+        internal set => _p.Twist = value;
+    }
+
+    /// <summary>The normalized tangential (barrel) pressure, -1 to 1; 0 when the device reports none.</summary>
+    public double TangentialPressure
+    {
+        get => _p.TangentialPressure;
+        internal set => _p.TangentialPressure = (float)value;
+    }
 }
 
 /// <summary>The unit of the deltas of a <see cref="WheelEvent"/> (UI Events §3.4.4, <c>deltaMode</c>).</summary>
@@ -688,6 +716,20 @@ public sealed class KeyboardEvent : UIEvent
     {
         get => _k.Location;
         internal set => _k.Location = value;
+    }
+
+    /// <summary>The legacy <c>keyCode</c> (UI Events, Legacy key models): the key's code on <c>keydown</c> and <c>keyup</c> (65 to 90 for letters whatever the case), the character code on <c>keypress</c>; 0 when the key has none.</summary>
+    public int KeyCode
+    {
+        get => _k.KeyCode;
+        internal set => _k.KeyCode = value;
+    }
+
+    /// <summary>The legacy <c>charCode</c>: the UTF-16 code unit of the character a <c>keypress</c> produces, 0 on <c>keydown</c> and <c>keyup</c>.</summary>
+    public int CharCode
+    {
+        get => _k.CharCode;
+        internal set => _k.CharCode = value;
     }
 
     /// <summary>The modifier keys held.</summary>
