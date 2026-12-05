@@ -105,6 +105,10 @@ public sealed partial class LayoutQueries
 
     private bool IsRoot(StyledNode s) => s.Equals(_styled.Root);
 
+    // CSS Viewport 1 §4.1: apart from the rectangles, element geometry reads as unscaled lengths, the layout value divided by the element's
+    // effective zoom. The viewport (the root element's client and scroll sizes) is in viewport units and is not divided.
+    private static double Z(StyledNode s) => s.IsNull ? 1 : s.Values.Zoom;
+
     private static int Round(double v) => double.IsNaN(v) ? 0 : (int)Math.Clamp(Math.Round(v, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
 
     // ------------------------------------------------------------------ rectangles
@@ -236,14 +240,20 @@ public sealed partial class LayoutQueries
 
     /// <summary><c>offsetWidth</c>: the width of the border box in px, rounded; 0 without a box.</summary>
     /// <param name="element">The element.</param>
-    public int OffsetWidth(Node element) => LayoutBox(StyledOf(element), out Rect r) ? Round(r.Width) : 0;
+    public int OffsetWidth(Node element) => OffsetWidth(StyledOf(element), sync: false);
 
     /// <summary><see cref="OffsetWidth(Node)"/> for a styled node.</summary>
     /// <param name="element">The styled element.</param>
-    public int OffsetWidth(StyledNode element)
+    public int OffsetWidth(StyledNode element) => OffsetWidth(element, sync: true);
+
+    private int OffsetWidth(StyledNode element, bool sync)
     {
-        Sync();
-        return LayoutBox(element, out Rect r) ? Round(r.Width) : 0;
+        if (sync)
+        {
+            Sync();
+        }
+
+        return LayoutBox(element, out Rect r) ? Round(r.Width / Z(element)) : 0;
     }
 
     /// <summary><see cref="OffsetHeight(Node)"/> for a styled node.</summary>
@@ -251,7 +261,7 @@ public sealed partial class LayoutQueries
     public int OffsetHeight(StyledNode element)
     {
         Sync();
-        return LayoutBox(element, out Rect r) ? Round(r.Height) : 0;
+        return LayoutBox(element, out Rect r) ? Round(r.Height / Z(element)) : 0;
     }
 
     /// <summary><see cref="ClientWidth(Node)"/> for a styled node (the viewport width less a classic scrollbar for the root).</summary>
@@ -264,7 +274,7 @@ public sealed partial class LayoutQueries
             return Round(ViewportRect().Width);
         }
 
-        return HasClientBox(element, out Fragment f) ? Round(ClientExtent(f, horizontal: true)) : 0;
+        return HasClientBox(element, out Fragment f) ? Round(ClientExtent(f, horizontal: true) / Z(element)) : 0;
     }
 
     /// <summary><see cref="ClientHeight(Node)"/> for a styled node (the viewport height for the root).</summary>
@@ -277,12 +287,12 @@ public sealed partial class LayoutQueries
             return Round(ViewportRect().Height);
         }
 
-        return HasClientBox(element, out Fragment f) ? Round(ClientExtent(f, horizontal: false)) : 0;
+        return HasClientBox(element, out Fragment f) ? Round(ClientExtent(f, horizontal: false) / Z(element)) : 0;
     }
 
     /// <summary><c>offsetHeight</c>: the height of the border box in px, rounded; 0 without a box.</summary>
     /// <param name="element">The element.</param>
-    public int OffsetHeight(Node element) => LayoutBox(StyledOf(element), out Rect r) ? Round(r.Height) : 0;
+    public int OffsetHeight(Node element) => LayoutBox(StyledOf(element), out Rect r) ? Round(r.Height / Z(StyledOf(element))) : 0;
 
     /// <summary>
     /// <c>offsetParent</c>: the nearest ancestor that is positioned, is the <c>body</c>, or (for a statically positioned element) is a
@@ -415,7 +425,7 @@ public sealed partial class LayoutQueries
             }
         }
 
-        return Round(v);
+        return Round(v / Z(s));
     }
 
     // ------------------------------------------------------------------ client*
@@ -478,11 +488,11 @@ public sealed partial class LayoutQueries
 
     /// <summary><c>clientTop</c>: the top border width, rounded; 0 for inline boxes and elements without a box.</summary>
     /// <param name="element">The element.</param>
-    public int ClientTop(Node element) => HasClientBox(StyledOf(element), out Fragment f) && f.Box.Context != FormattingContext.Table ? Round(f.Border.Top + ClipInset(f, vertical: true, trailing: false)) : 0;
+    public int ClientTop(Node element) => HasClientBox(StyledOf(element), out Fragment f) && f.Box.Context != FormattingContext.Table ? Round((f.Border.Top + ClipInset(f, vertical: true, trailing: false)) / Z(StyledOf(element))) : 0;
 
     /// <summary><c>clientLeft</c>: the left border width, rounded.</summary>
     /// <param name="element">The element.</param>
-    public int ClientLeft(Node element) => HasClientBox(StyledOf(element), out Fragment f) && f.Box.Context != FormattingContext.Table ? Round(f.Border.Left + ClipInset(f, vertical: false, trailing: false)) : 0;
+    public int ClientLeft(Node element) => HasClientBox(StyledOf(element), out Fragment f) && f.Box.Context != FormattingContext.Table ? Round((f.Border.Left + ClipInset(f, vertical: false, trailing: false)) / Z(StyledOf(element))) : 0;
 
     /// <summary>
     /// <c>clientWidth</c>: the width of the padding box (no scroll bars are drawn), rounded; the viewport width for the root element
@@ -497,7 +507,7 @@ public sealed partial class LayoutQueries
             return Round(ViewportRect().Width);
         }
 
-        return HasClientBox(s, out Fragment f) ? Round(ClientExtent(f, horizontal: true)) : 0;
+        return HasClientBox(s, out Fragment f) ? Round(ClientExtent(f, horizontal: true) / Z(s)) : 0;
     }
 
     /// <summary><c>clientHeight</c>: see <see cref="ClientWidth(Node)"/>.</summary>
@@ -510,7 +520,7 @@ public sealed partial class LayoutQueries
             return Round(ViewportRect().Height);
         }
 
-        return HasClientBox(s, out Fragment f) ? Round(ClientExtent(f, horizontal: false)) : 0;
+        return HasClientBox(s, out Fragment f) ? Round(ClientExtent(f, horizontal: false) / Z(s)) : 0;
     }
 
     private bool IsViewportElement(Node element, StyledNode s) =>
@@ -554,12 +564,13 @@ public sealed partial class LayoutQueries
             ScrollbarBits.PhysicalGuttersOf(_boxes, sb.Index, in sb.Values, out leftGutter, out _, out _);
         }
 
-        int width = Math.Max(client, Round(reach - f.Border.Left - leftGutter));
+        double zoom = Z(s);
+        int width = Math.Max(client, Round((reach - f.Border.Left - leftGutter) / zoom));
         if ((s.Values.Direction == DirectionKind.Rtl || ReversedFlexAxis(f, vertical: false)) && f.ScrollableOverflow.X < f.Border.Left)
         {
             // CSS Overflow 3 §2.2 and CSSOM View: in a right-to-left scroll container the overflow reaches the start (left) edge, and the
             // scrollable area extends that far (the negative scroll offsets).
-            width += Round(f.Border.Left - f.ScrollableOverflow.X);
+            width += Round((f.Border.Left - f.ScrollableOverflow.X) / zoom);
         }
 
         return width;
@@ -588,11 +599,12 @@ public sealed partial class LayoutQueries
             reach = ChildReach(f, 0, 0, horizontal: false, 0);
         }
 
-        int height = Math.Max(client, Round(reach - f.Border.Top));
+        double zoom = Z(s);
+        int height = Math.Max(client, Round((reach - f.Border.Top) / zoom));
         if (ReversedFlexAxis(f, vertical: true) && f.ScrollableOverflow.Y < f.Border.Top)
         {
             // Overflow past the start edge (a reversed flex container) is part of the scrollable area; the scroll origin moves to it.
-            height += Round(f.Border.Top - f.ScrollableOverflow.Y);
+            height += Round((f.Border.Top - f.ScrollableOverflow.Y) / zoom);
         }
 
         return height;
@@ -660,7 +672,7 @@ public sealed partial class LayoutQueries
             double editing = _owner.EditScrollLeft(element);
             if (editing >= 0)
             {
-                return (editing, 0);
+                return (editing / Z(s), 0);
             }
         }
 
@@ -672,6 +684,13 @@ public sealed partial class LayoutQueries
         }
 
         _hits.EnsureBuilt();
-        return _hits.IsScrollContainer(f.Index) ? _scroll.GetOffset(_fragments, box) : default;
+        if (!_hits.IsScrollContainer(f.Index))
+        {
+            return default;
+        }
+
+        (double x, double y) = _scroll.GetOffset(_fragments, box);
+        double z = Z(s);
+        return (x / z, y / z);
     }
 }

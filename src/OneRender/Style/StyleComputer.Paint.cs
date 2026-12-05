@@ -1776,15 +1776,15 @@ internal sealed partial class StyleComputer
         {
             if (Ident(bp, "thin"))
             {
-                px = 1;
+                px = 1 * _zoom;
             }
             else if (Ident(bp, "medium"))
             {
-                px = 3;
+                px = 3 * _zoom;
             }
             else if (Ident(bp, "thick"))
             {
-                px = 5;
+                px = 5 * _zoom;
             }
             else
             {

@@ -173,6 +173,9 @@ internal sealed partial class StyleComputer
                 return ParseEmphasisPosition(v);
             case PropertyId.FontSizeAdjust:
                 return ParseFontSizeAdjust(v);
+            case PropertyId.Zoom:
+                // Read ahead of every other property (see ApplyZoom); here the value only has to be valid.
+                return ParseZoom(v, out _);
             default:
                 return ApplyAnchor(id, v);
         }

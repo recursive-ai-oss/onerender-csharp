@@ -748,7 +748,7 @@ public sealed partial class Painter
         PaintColor color = ToColor(v.Ext.FillColor, new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A));
 
         ImageSpec li = v.ListStyleImage;
-        if (li.Kind == ImageSourceKind.Url && TryImage(li.Url!, out ImageInfo info, v.ImageOrientationNone) && info.Width > 0 && info.Height > 0)
+        if (li.Kind == ImageSourceKind.Url && TryImage(li.Url!, out ImageInfo info, v.ImageOrientationNone, v.Zoom) && info.Width > 0 && info.Height > 0)
         {
             double iw = info.Width, ih = info.Height;
             // Chrome 156 leaves 7 px between an outside image marker and the item (measured with a 20 px font and a 4 px image).
@@ -1036,9 +1036,9 @@ public sealed partial class Painter
                 return;
             }
 
-            info = new ImageInfo(bitmap, box.Node.NaturalWidth, box.Node.NaturalHeight);
+            info = new ImageInfo(bitmap, box.Node.ScaledNaturalWidth, box.Node.ScaledNaturalHeight);
         }
-        else if (string.IsNullOrEmpty(src) || cr.IsEmpty || !TryImage(src, out info, v.ImageOrientationNone && box.Node.Replaced == ReplacedKind.Image))
+        else if (string.IsNullOrEmpty(src) || cr.IsEmpty || !TryImage(src, out info, v.ImageOrientationNone && box.Node.Replaced == ReplacedKind.Image, v.Zoom))
         {
             return;
         }
