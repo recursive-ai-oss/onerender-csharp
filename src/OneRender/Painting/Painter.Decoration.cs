@@ -263,6 +263,10 @@ public sealed partial class Painter
         {
             PaintNativeParts(f, in v, in g);
         }
+        else if (v.Control is ControlKind.Progress or ControlKind.Meter && !v.NativeWidget && !sliced && !g.Content.IsEmpty)
+        {
+            PaintFallbackBar(f, in v, g.Content);
+        }
 
         if (box.Kind == BoxKind.Replaced)
         {
