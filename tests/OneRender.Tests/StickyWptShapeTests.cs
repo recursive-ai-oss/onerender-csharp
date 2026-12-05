@@ -77,4 +77,55 @@ public class StickyWptShapeTests
         page.ScrollTo(Find(doc.Root, "scroller"), new ScrollToOptions { Top = scroll });
         Assert.Equal(innerTop, page.Layout.OffsetTop(Find(doc.Root, "inner")));
     }
+    [Fact]
+    public void AStickyBoxDoesNotMoveItsSiblings()
+    {
+        InteractivePage page = Open("<div style='position:relative;height:200px;width:100px;overflow:scroll'><div id=b style='height:50px;width:50px'></div>"
+            + "<div id=s style='position:sticky;top:150px;height:50px;width:50px'></div><div id=a style='height:50px;width:50px'></div><div style='height:500px'></div></div>", out MutableDocument doc);
+        Assert.Equal(150, page.Layout.OffsetTop(Find(doc.Root, "s")));
+        Assert.Equal(0, page.Layout.OffsetTop(Find(doc.Root, "b")));
+        Assert.Equal(100, page.Layout.OffsetTop(Find(doc.Root, "a")));
+    }
+
+    [Fact]
+    public void AStickyOffsetStaysInsideTheScrollingBoxAndAddsNoOverflow()
+    {
+        InteractivePage page = Open("<div id=c style='overflow-y:scroll;width:100px;height:100px'><div id=s style='position:sticky;top:200px;height:50px;width:50px'></div></div>", out MutableDocument doc);
+        Assert.Equal(50, page.Layout.OffsetTop(Find(doc.Root, "s")) - page.Layout.OffsetTop(Find(doc.Root, "c")));
+        Assert.Equal(100, page.Layout.ScrollHeight(Find(doc.Root, "c")));
+    }
+
+    [Theory]
+    [InlineData("translateY(-100%)", 100, 0)]
+    [InlineData("translateY(50%)", 200, 100)]
+    public void ATranslationMovesAStuckBoxAfterItSticks(string transform, int scroll, int expected)
+    {
+        InteractivePage page = Open(Top("transform:" + transform, string.Empty), out MutableDocument doc);
+        MutableNode scroller = Find(doc.Root, "scroller");
+        page.ScrollTo(scroller, new ScrollToOptions { Top = scroll });
+        Assert.Equal(expected, page.Layout.GetBoundingClientRect(Find(doc.Root, "sticky")).Y - page.Layout.GetBoundingClientRect(scroller).Y);
+    }
+
+    [Fact]
+    public void AStickyBoxSticksBeforeItsContainerIsTranslated()
+    {
+        InteractivePage page = Open(Top(string.Empty, string.Empty).Replace("id=container style='", "id=container style='transform:translateY(100px);", StringComparison.Ordinal), out MutableDocument doc);
+        MutableNode scroller = Find(doc.Root, "scroller");
+        page.ScrollTo(scroller, new ScrollToOptions { Top = 200 });
+        Assert.Equal(150, page.Layout.GetBoundingClientRect(Find(doc.Root, "sticky")).Y - page.Layout.GetBoundingClientRect(scroller).Y);
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(180, 80)]
+    [InlineData(220, 120)]
+    [InlineData(500, 400)]
+    public void AHorizontalStickyBoxWithLeftAndRightInAnRtlContainerFollowsTheContainersStartEdge(int scroll, int expected)
+    {
+        InteractivePage page = Open("<div id=s style='width:100px;overflow:auto;position:relative'><div style='display:flex;position:relative;width:600px;direction:rtl'>"
+            + "<div style='width:200px;height:100px;flex:none'></div><div id=e style='position:sticky;left:0;right:0;width:200px;height:100px;flex:none;direction:ltr'></div>"
+            + "<div style='width:200px;height:100px;flex:none'></div></div></div>", out MutableDocument doc);
+        page.ScrollTo(Find(doc.Root, "s"), new ScrollToOptions { Left = scroll });
+        Assert.Equal(expected, page.Layout.OffsetLeft(Find(doc.Root, "e")));
+    }
 }
