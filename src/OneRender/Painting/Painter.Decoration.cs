@@ -1530,39 +1530,54 @@ public sealed partial class Painter
             i = j;
         }
 
-        // Pass 2: write stops, expanding hints into intermediate stops (the midpoint color sits at the hint).
+        // Pass 2: write stops, expanding hints into intermediate stops (the midpoint color sits at the hint). A gradient that interpolates in
+        // another color space gets intermediate stops in every gap, each mixed in that space (CSS Images 4 §3.5).
+        byte space = g.InterpolationSpace;
+        if (space == (byte)RecursiveAI.OneHtml.Css.ColorSpace.Srgb + 1)
+        {
+            space = 0;
+        }
+
+        ColorValue curValue = new(cur.R, cur.G, cur.B, cur.A);
+        int steps = space == 0 || m < 2 ? 0 : Math.Clamp((DisplayListLimits.MaxStopsPerGradient / m) - 2, 0, 24);
         int outN = 0;
         for (int i = 0; i < m; i++)
         {
             PaintColor c = ToColor(_stopColor[i], cur);
             Put(ref outN, (float)pos[i], c);
-            if (i + 1 < m && !double.IsNaN(_hintOf[i]))
+            if (i + 1 < m)
             {
-                double a = pos[i], b = pos[i + 1], h = Math.Clamp(_hintOf[i], a, b);
+                double a = pos[i], b = pos[i + 1];
                 PaintColor c2 = ToColor(_stopColor[i + 1], cur);
-                double t = b > a ? (h - a) / (b - a) : 0.5;
-                if (b <= a)
+                bool hinted = !double.IsNaN(_hintOf[i]);
+                if (b <= a || (!hinted && steps == 0))
                 {
                     continue;
                 }
 
-                if (t <= 0.0001)
+                double h = hinted ? Math.Clamp(_hintOf[i], a, b) : (a + b) / 2;
+                double t = (h - a) / (b - a);
+                if (hinted && t <= 0.0001)
                 {
                     Put(ref outN, (float)a, c2);
                 }
-                else if (t >= 0.9999)
+                else if (hinted && t >= 0.9999)
                 {
                     Put(ref outN, (float)b, c);
                 }
                 else
                 {
-                    double exponent = Math.Log(0.5) / Math.Log(t);
-                    const int Steps = 12;
-                    for (int k = 1; k <= Steps; k++)
+                    double exponent = hinted ? Math.Log(0.5) / Math.Log(t) : 1;
+                    int n2 = space != 0 ? steps : 12;
+
+                    for (int k = 1; k <= n2; k++)
                     {
-                        double u = (double)k / (Steps + 1);
-                        double w = Math.Pow(u, exponent);
-                        Put(ref outN, (float)(a + ((b - a) * u)), Mix(c, c2, (float)w));
+                        double u = (double)k / (n2 + 1);
+                        float w = (float)Math.Pow(u, exponent);
+                        PaintColor mixed = space == 0
+                            ? Mix(c, c2, w)
+                            : GradientInterpolation.Mix(_stopColor[i].Resolve(curValue), _stopColor[i + 1].Resolve(curValue), space, g.HueMethod, w);
+                        Put(ref outN, (float)(a + ((b - a) * u)), mixed);
                     }
                 }
             }
