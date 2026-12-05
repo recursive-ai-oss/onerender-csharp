@@ -31,6 +31,9 @@ public partial struct ComputedValues
         !(Display.Outside == OuterDisplay.Inline && Display.Inside is InnerDisplay.Flow or InnerDisplay.Ruby)
         && !(Display.Outside == OuterDisplay.TableInternal && Display.Inside is not (InnerDisplay.TableCell or InnerDisplay.TableCaption));
 
+    /// <summary>True for a query container (<c>container-type</c> other than normal): CSS Containment 3 section 3.1 makes its principal box an independent formatting context.</summary>
+    internal readonly bool IsQueryContainer => Ext.ContainerType != 0 && ContainmentApplies;
+
     internal readonly bool HasLayoutOrPaintContainment => ((Contain & (ContainParts.Layout | ContainParts.Paint)) != 0 || ContentVisibility != ContentVisibilityKind.Visible) && ContainmentApplies;
 
     /// <summary>True when paint containment applies: <c>contain</c> includes <c>paint</c> or <c>content-visibility</c> is <c>hidden</c> or <c>auto</c> (Containment 2 §3.3, both imply it), and the box can be contained. Such a box clips its contents to the padding box.</summary>

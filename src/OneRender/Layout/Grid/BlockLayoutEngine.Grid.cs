@@ -898,7 +898,7 @@ public sealed partial class BlockLayoutEngine
 
     // Grid 2 §9: a grid item that establishes an independent formatting context (layout or paint containment; size containment does not) cannot
     // share its parent's tracks, so its `subgrid` computes to `none`.
-    private static bool IndependentContext(in ComputedValues v) => v.HasLayoutOrPaintContainment;
+    private static bool IndependentContext(in ComputedValues v) => v.HasLayoutOrPaintContainment || v.IsQueryContainer;
 
     private static void AutoSubgridSpan(ref GridLine start, ref GridLine end, GridTrackList list)
     {

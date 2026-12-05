@@ -38,6 +38,35 @@ internal sealed partial class StyleComputer
             case PropertyId.ScrollMarkerGroup:
                 return ParseScrollMarkerGroup(v);
 
+            case PropertyId.ContainerType:
+            {
+                // CSS Containment 3 section 3.1: normal | [ size | inline-size ] || scroll-state. scroll-state only matters to queries.
+                int type = 0, seen = 0;
+                bool normal = false, scrollState = false;
+                foreach (ComponentValue c in v)
+                {
+                    if (!IsIdent(c) || ++seen > 2)
+                    {
+                        return false;
+                    }
+
+                    ReadOnlySpan<char> w = c.Raw;
+                    if (w.Equals("normal", StringComparison.OrdinalIgnoreCase)) { normal = true; }
+                    else if (w.Equals("size", StringComparison.OrdinalIgnoreCase) && type == 0) { type = 2; }
+                    else if (w.Equals("inline-size", StringComparison.OrdinalIgnoreCase) && type == 0) { type = 1; }
+                    else if (w.Equals("scroll-state", StringComparison.OrdinalIgnoreCase) && !scrollState) { scrollState = true; }
+                    else { return false; }
+                }
+
+                if (seen == 0 || (normal && seen != 1))
+                {
+                    return false;
+                }
+
+                _r.Ext.ContainerType = (byte)type;
+                return true;
+            }
+
             case PropertyId.BlockStepSize:
             {
                 // CSS Rhythm 1 section 2.1: none | <length [0,inf]>.

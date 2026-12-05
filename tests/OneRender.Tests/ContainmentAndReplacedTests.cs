@@ -21,6 +21,40 @@ public class ContainmentAndReplacedTests
     }
 
     [Fact]
+    public void ASizeContainedSvgIsAsTallAsItsPaddingAlone()
+    {
+        // CSS Containment 2 section 3.1: the natural size of the replaced content is zero, and it has no natural ratio, so the viewBox gives no height.
+        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<svg id=a width=100 viewBox='0 0 50 50' style='display:block;padding:50px 0;contain:size'><rect width=50 height=50 /></svg>");
+        Assert.Equal(100, l["a"].Width, 6);
+        Assert.Equal(100, l["a"].Height, 6);
+    }
+
+    [Fact]
+    public void AnAspectRatioFromWidthAndHeightAttributesSurvivesSizeContainment()
+    {
+        // The attributes' ratio is a preferred ratio, not the image's natural one, so contain: size does not drop it.
+        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<img id=a src=ok.png width=60 height=60 style='display:block;width:100px;height:auto;contain:size'>", images: new ImageOf(10, 10));
+        Assert.Equal(100, l["a"].Width, 6);
+        Assert.Equal(100, l["a"].Height, 6);
+    }
+
+    [Fact]
+    public void ASizeContainerIsSizedAsIfEmpty()
+    {
+        // CSS Containment 3 section 3.1: container-type: size applies size, layout and style containment, so the child does not give the ratio box its height.
+        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<div id=a style='container-type:size;aspect-ratio:1;width:100px'><div style='height:200px'></div></div>");
+        Assert.Equal(100, l["a"].Height, 6);
+    }
+
+    [Fact]
+    public void AnInlineSizeContainerFloatsAtZeroWidth()
+    {
+        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<div id=a style='float:left;container-type:inline-size'><div style='width:150px;height:20px'></div></div>");
+        Assert.Equal(0, l["a"].Width, 6);
+        Assert.Equal(20, l["a"].Height, 6);
+    }
+
+    [Fact]
     public void LayoutContainmentIsAnIndependentFormattingContext()
     {
         // CSS Containment 2 §3.2: the child's top margin stays inside the box instead of collapsing through it.

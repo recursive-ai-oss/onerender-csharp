@@ -39,7 +39,7 @@ public sealed partial class BlockLayoutEngine
         || (v.IsMulticol && c.Context is FormattingContext.Block or FormattingContext.FlowRoot)
         || v.Position is PositionKind.Absolute or PositionKind.Fixed
         // CSS Containment 2 §3.2 and §3.3: layout and paint containment make the box an independent formatting context.
-        || (v.HasLayoutOrPaintContainment && c.Kind == BoxKind.Container && c.Index != _vpSource)
+        || ((v.HasLayoutOrPaintContainment || v.IsQueryContainer) && c.Kind == BoxKind.Container && c.Index != _vpSource)
         || (v.IsScrollContainer && c.Index != _vpSource)
         // CSS Box Alignment 3 §7.1: a block container whose align-content is not normal is an independent formatting context.
         || (v.AlignContent != AlignKind.Normal && c.Kind == BoxKind.Container)
@@ -230,7 +230,8 @@ public sealed partial class BlockLayoutEngine
                 {
                     // CSS Sizing 4 §5.1: the automatic minimum size of a box with a preferred aspect ratio is its content size.
                     // An explicit min-height (min-height: 0 included) replaces that automatic minimum.
-                    h = scroll || _boxes.Make(t.Box).Values.MinHeight.Kind != LengthKind.Auto ? t.RatioH : Math.Max(t.RatioH, h);
+                    // Size containment gives no content size to count (CSS Containment 2 §3.1).
+                    h = scroll || _boxes.Make(t.Box).Values.MinHeight.Kind != LengthKind.Auto || _boxes.Make(t.Box).Values.HasSizeContainment ? t.RatioH : Math.Max(t.RatioH, h);
                 }
 
                 contentH = Math.Max(t.MinH, Math.Min(t.MaxH, h));
@@ -755,7 +756,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         double ratio = 0;
-        if (v.AspectRatio > 0 && !(v.AspectRatioAuto && ((!double.IsNaN(nw) && !double.IsNaN(nh) && (!node.NaturalIsDefault || contained)) || (node.NaturalRatio > 0 && !contained))))
+        if (v.AspectRatio > 0 && (contained || !(v.AspectRatioAuto && ((!double.IsNaN(nw) && !double.IsNaN(nh) && !node.NaturalIsDefault) || node.NaturalRatio > 0))))
         {
             ratio = v.AspectRatio;
         }

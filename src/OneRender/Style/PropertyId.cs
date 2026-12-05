@@ -265,12 +265,13 @@ internal enum PropertyId : ushort
     BlockStepAlign,
     BlockStepRound,
     ScrollMarkerGroup,
+    ContainerType,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.ScrollMarkerGroup + 1;
+    public const int Count = (int)PropertyId.ContainerType + 1;
 
     private static readonly string[] Names =
     [
@@ -308,7 +309,7 @@ internal static class Properties
         "text-decoration-inset", "word-space-transform", "baseline-shift", "reading-flow", "reading-order", "frame-sizing",
         "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "touch-action",
         "block-step-size", "block-step-insert", "block-step-align", "block-step-round",
-        "scroll-marker-group",
+        "scroll-marker-group", "container-type",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();

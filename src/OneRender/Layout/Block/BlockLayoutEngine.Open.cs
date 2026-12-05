@@ -394,9 +394,10 @@ public sealed partial class BlockLayoutEngine
                 minH = 0;
             }
 
-            if (double.IsNaN(specH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
+            if (double.IsNaN(specH) && double.IsNaN(ratioH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
             {
-                // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max.
+                // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max; a preferred
+                // aspect ratio with a known width gives the height first (CSS Sizing 4 §5.1), so contain only keeps the children out of it.
                 double ch = v.ContainIntrinsicHeight;
                 specH = Math.Max(minH, Math.Min(maxH, double.IsNaN(ch) ? 0 : ch));
                 ratioH = double.NaN;

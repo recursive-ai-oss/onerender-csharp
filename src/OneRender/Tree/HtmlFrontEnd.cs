@@ -371,7 +371,8 @@ public sealed partial class HtmlFrontEnd
     }
 
     // SVG 2 §8.2 (the width and height attributes are presentational hints): a percentage width or height on the outermost svg is a CSS
-    // percentage size, resolved against the containing block, wherever the style leaves the property auto.
+    // percentage size, resolved against the containing block, wherever the style leaves the property auto. Under size containment the natural
+    // size is zero (CSS Containment 2 section 3.1), so an absolute attribute is the only size the box has and acts as the CSS size too.
     private void ApplySvgPercentSize(Node element, int idx)
     {
         ComputedValues v = _tree.Styles[_tree.StyleOf(idx)];
@@ -379,7 +380,7 @@ public sealed partial class HtmlFrontEnd
         foreach (Attr a in element.Attributes)
         {
             bool isW = a.LocalName.Equals("width", StringComparison.Ordinal);
-            if ((isW || a.LocalName.Equals("height", StringComparison.Ordinal)) && TryParseHintDimension(a.Value, out Length l) && l.Kind == LengthKind.Percent)
+            if ((isW || a.LocalName.Equals("height", StringComparison.Ordinal)) && TryParseHintDimension(a.Value, out Length l) && (l.Kind == LengthKind.Percent || (l.Kind == LengthKind.Px && v.HasSizeContainment)))
             {
                 if (isW && v.Width.Kind == LengthKind.Auto)
                 {

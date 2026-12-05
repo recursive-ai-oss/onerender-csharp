@@ -53,6 +53,9 @@ internal struct TextExt
     /// <summary><c>scroll-marker-group</c> (CSS Overflow 5 section 3.2): 0 none, 1 before, 2 after; 4 is added for tabs, 0 for links.</summary>
     public byte ScrollMarkerGroup;
 
+    /// <summary><c>container-type</c> (CSS Containment 3 section 3.1): 0 normal, 1 inline-size, 2 size.</summary>
+    public byte ContainerType;
+
     /// <summary><c>block-step-size</c> (CSS Rhythm 1 section 2.1): the step unit in px; 0 is <c>none</c> (a zero length changes nothing either).</summary>
     public double BlockStepSize;
 
@@ -86,7 +89,7 @@ internal struct TextExt
         && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder && FrameSizing == o.FrameSizing
         && BlockStepSize.Equals(o.BlockStepSize) && BlockStepInsert == o.BlockStepInsert && BlockStepAlign == o.BlockStepAlign && BlockStepRound == o.BlockStepRound
         && EmphasisShape == o.EmphasisShape && EmphasisOpen == o.EmphasisOpen && string.Equals(EmphasisString, o.EmphasisString, StringComparison.Ordinal)
-        && EmphasisColor.Equals(o.EmphasisColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup;
+        && EmphasisColor.Equals(o.EmphasisColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType;
 
     public readonly void Add(ref HashCode h)
     {
@@ -107,6 +110,7 @@ internal struct TextExt
         h.Add(BlockStepAlign);
         h.Add(BlockStepRound);
         h.Add(ScrollMarkerGroup);
+        h.Add(ContainerType);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -127,6 +131,7 @@ internal struct TextExt
             case PropertyId.BlockStepAlign: d.BlockStepAlign = s.BlockStepAlign; break;
             case PropertyId.BlockStepRound: d.BlockStepRound = s.BlockStepRound; break;
             case PropertyId.ScrollMarkerGroup: d.ScrollMarkerGroup = s.ScrollMarkerGroup; break;
+            case PropertyId.ContainerType: d.ContainerType = s.ContainerType; break;
         }
     }
 
@@ -215,6 +220,8 @@ internal struct TextExt
                 return BlockStepAlignWords[Math.Min(v.Ext.BlockStepAlign, (byte)3)];
             case PropertyId.BlockStepRound:
                 return BlockStepRoundWords[Math.Min(v.Ext.BlockStepRound, (byte)2)];
+            case PropertyId.ContainerType:
+                return v.Ext.ContainerType == 2 ? "size" : (v.Ext.ContainerType == 1 ? "inline-size" : "normal");
             case PropertyId.ScrollMarkerGroup:
             {
                 int g = v.Ext.ScrollMarkerGroup;
