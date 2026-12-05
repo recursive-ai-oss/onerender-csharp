@@ -20,6 +20,16 @@ internal sealed partial class InlineWorker
         }
 
         FontMetricsInfo m = _fonts.GetMetrics(in v);
+        RoundMetrics(m, out a, out d, out gap);
+        xh = m.XHeight > 0 ? m.XHeight : v.FontSize * 0.5;
+        _mcStyle[slot] = style.Index;
+        _mcVersion[slot] = version;
+        _mcReset[slot] = StyleTable.ResetGeneration;
+        _mcA[slot] = a; _mcD[slot] = d; _mcGap[slot] = gap; _mcXh[slot] = xh;
+    }
+
+    private void RoundMetrics(FontMetricsInfo m, out double a, out double d, out double gap)
+    {
         // The reference browser works with whole-pixel ascent, descent and line gap; matching it keeps line boxes on its pixel grid
         // (evidence: the inline lab differential). Its pixels are device pixels: it lays out at the scaled font size, so at a ratio of 1.5
         // the ascent of a 14px font is rounded as a 21px one and is a multiple of 1/1.5 px.
@@ -37,11 +47,68 @@ internal sealed partial class InlineWorker
         a = da / dpr;
         d = dd / dpr;
         gap = Math.Round(m.LineGap * dpr, MidpointRounding.AwayFromZero) / dpr;
-        xh = m.XHeight > 0 ? m.XHeight : v.FontSize * 0.5;
-        _mcStyle[slot] = style.Index;
-        _mcVersion[slot] = version;
-        _mcReset[slot] = StyleTable.ResetGeneration;
-        _mcA[slot] = a; _mcD[slot] = d; _mcGap[slot] = gap; _mcXh[slot] = xh;
+    }
+
+    /// <summary>
+    /// CSS Inline 3 §4.2 (<c>line-height: normal</c>): the inline box takes the ascent and descent of every font used for its text on
+    /// the line, so a fallback font taller than the primary face grows the line. Applies to the owner of a text piece whose own
+    /// line-height is normal.
+    /// </summary>
+    private void WidenForFallback(in Piece p)
+    {
+        int bi = BmOf(p.Owner);
+        Box owner = _boxes.Make(p.Owner == _container.Index && _flOn ? _flRoot : p.Owner);
+        if (owner.Values.LineHeight.Kind != LengthKind.Normal || CentralBaseline(in owner.Values))
+        {
+            return;
+        }
+
+        ShapedText? st = _shaped[p.Elem];
+        if (st is null)
+        {
+            return;
+        }
+
+        ReadOnlySpan<ShapedTextSegment> segs = st.Segments;
+        if (segs.Length == 0)
+        {
+            return;
+        }
+
+        ref BM m = ref _bm[bi];
+        double a = m.A, d = m.D, gap = m.HL + m.HB;
+        bool grew = false;
+        bool rtl = (_el[p.Elem].Flags & EF.Rtl) != 0;
+        int k = st.Clusters.Length;
+        int va = rtl ? k - p.Cb : p.Ca;
+        int vb = rtl ? k - p.Ca : p.Cb;
+        for (int i = 0; i < segs.Length; i++)
+        {
+            if (segs[i].ClusterStart >= vb || segs[i].ClusterStart + segs[i].ClusterCount <= va)
+            {
+                continue;
+            }
+
+            RoundMetrics(segs[i].Face.GetMetrics(st.Size), out double fa, out double fd, out double fg);
+            if (fa > a || fd > d || fg > gap)
+            {
+                a = Math.Max(a, fa);
+                d = Math.Max(d, fd);
+                gap = Math.Max(gap, fg);
+                grew = true;
+            }
+        }
+
+        if (!grew)
+        {
+            return;
+        }
+
+        double dpr = _boxes.Styled.Styles.DevicePixelRatio;
+        m.A = a;
+        m.D = d;
+        m.HL = Math.Floor((gap * dpr / 2) + 1e-9) / dpr;
+        m.HB = gap - m.HL;
     }
 
     private static double LineHeightOf(in ComputedValues v, double a, double d, double gap)
@@ -382,6 +449,11 @@ internal sealed partial class InlineWorker
         {
             ref Piece p = ref _pc[i];
             EnsureBox(p.Owner);
+            if (p.Kind == PK.Text)
+            {
+                WidenForFallback(in p);
+            }
+
             if (p.Kind != PK.Atomic)
             {
                 continue;
