@@ -284,7 +284,7 @@ internal sealed partial class InlineWorker
                 {
                     ref readonly ComputedValues v = ref V(e.Box);
                     e.Level = (byte)_paraLevel;
-                    e.Ls = v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : 0;
+                    e.Ls = v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : v.LetterSpacing.Kind == LengthKind.Percent ? v.LetterSpacing.Value / 100 * v.FontSize : 0; // CSS Text 4 §8.2: a percentage is of the font size
                     e.Ws = v.WordSpacing.Kind == LengthKind.Px ? v.WordSpacing.Value : 0;
                     Length ts = v.TabSize;
                     if (ts.Kind == LengthKind.Px)
@@ -479,7 +479,7 @@ internal sealed partial class InlineWorker
             }
         }
 
-        ls = v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : 0;
+        ls = v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : v.LetterSpacing.Kind == LengthKind.Percent ? v.LetterSpacing.Value / 100 * v.FontSize : 0;
         ws = 0;
         if (v.WordSpacing.Kind == LengthKind.Px)
         {

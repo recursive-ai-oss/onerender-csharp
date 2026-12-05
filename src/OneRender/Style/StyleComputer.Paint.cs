@@ -349,8 +349,20 @@ internal sealed partial class StyleComputer
         }
 
         (double r, double g, double b, double a) = c.ToSrgb();
+        if (!c.IsLegacy && c.Space is not (ColorSpace.Hsl or ColorSpace.Hwb) && !(_legacyFunction && c.MissingMask != 0))
+        {
+            // CSS Color 4 §15: a color written in a modern space keeps its components in the serialization.
+            return new ColorValue((float)r, (float)g, (float)b, (float)a, (byte)((int)c.Space + 1), (float)c.C1, (float)c.C2, (float)c.C3, c.MissingMask);
+        }
+
         return new ColorValue((float)r, (float)g, (float)b, (float)a);
     }
+
+    // CSS Color 4 §15.1: rgb() with a none component still serializes as the legacy rgb(), as hsl() and hwb() always do.
+    private bool _legacyFunction;
+
+    private static bool IsLegacyFunction(ComponentValue p) =>
+        p.Kind == ComponentValueKind.Function && (p.IsFunctionNamed("rgb") || p.IsFunctionNamed("rgba"));
 
     private bool TryColorPart(ComponentValue p, out ColorValue color)
     {
@@ -360,7 +372,9 @@ internal sealed partial class StyleComputer
             return false;
         }
 
+        _legacyFunction = IsLegacyFunction(p);
         color = c.IsCurrentColor ? ColorValue.CurrentColor : ToColorValue(in c);
+        _legacyFunction = false;
         return true;
     }
 
@@ -375,6 +389,15 @@ internal sealed partial class StyleComputer
     private static bool TryAnglePart(ComponentValue p, out double radians)
     {
         radians = 0;
+        if (p.Kind == ComponentValueKind.Function && CssQuantity.TryParse(ListOf(p), QuantityKinds.Angle, out CssQuantity math))
+        {
+            // CSS Values 4 §10: calc(), min(), max(), clamp(), round() and the trigonometric functions can make an angle. Angles carry
+            // no font or viewport units, so no length context is needed; the result is in degrees.
+            LengthContext none = default;
+            radians = math.Resolve(in none) * Math.PI / 180;
+            return double.IsFinite(radians);
+        }
+
         if (p.Kind != ComponentValueKind.Token)
         {
             return false;
@@ -1547,7 +1570,8 @@ internal sealed partial class StyleComputer
             }
             else if (Ident(_parts[i], "from-font"))
             {
-                if (n != 1)
+                // CSS Text Decoration 4 §3.3: [ from-font | under ] || [ left | right ]; from-font cannot pair with under.
+                if (n == 2 && !Ident(_parts[1 - i], "left") && !Ident(_parts[1 - i], "right"))
                 {
                     return false;
                 }

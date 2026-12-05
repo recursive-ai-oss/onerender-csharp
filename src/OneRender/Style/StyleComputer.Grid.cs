@@ -180,7 +180,9 @@ internal sealed partial class StyleComputer
 
             case PropertyId.JustifyItems:
             {
-                if (IsWord(v, "legacy"))
+                // CSS Box Alignment 3 §6.1: legacy [ left | right | center ] also lines up descendants like the HTML align attribute; for the
+                // item itself it acts as normal, and the written keyword stays visible through the computed value.
+                if (IsWord(v, "legacy") || (SplitParts(v) == 2 && Ident(_parts[0], "legacy") && (Ident(_parts[1], "left") || Ident(_parts[1], "right") || Ident(_parts[1], "center"))))
                 {
                     _r.JustifyItems = AlignKind.Normal;
                     _r.JustifyItemsOverflow = AlignOverflowKind.Default;

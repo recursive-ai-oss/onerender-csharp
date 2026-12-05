@@ -421,6 +421,9 @@ public sealed partial class StyledTree : IStyleHolder
 
     internal int SourceIndexOf(int i) => _source[i];
 
+    /// <summary>The address relative references in computed values resolve against: the document address, or the <c>&lt;base href&gt;</c> of its head. Null when the page has none.</summary>
+    internal string? DocumentBaseUrl { get; set; }
+
     // The index of the document text node a text node was made from, or -1 (generated text, replaced content, a builder tree).
     internal int TextSourceOf(int i) => _tsrc[i];
 

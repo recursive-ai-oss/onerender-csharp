@@ -202,5 +202,6 @@ internal static class CssText
         return r.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    public static string Px(double v) => Number(v) + "px";
+    // Layout lengths saturate at 2^25 - 1/64 px (33554431.98): an infinite or larger length reads as that limit, six digits long.
+    public static string Px(double v) => double.IsInfinity(v) || Math.Abs(v) >= 33554428 ? (v < 0 ? "-3.35544e+07px" : "3.35544e+07px") : Number(v) + "px";
 }

@@ -9,6 +9,9 @@ internal static class FormDefaults
 {
     public const string Css =
         "input,textarea,select,button{font:13.3333px Arial;margin:0;}" +
+        // Chrome 156 user agent sheet: text fields show the text cursor, labels the arrow, and a text area can be resized both ways.
+        "input,textarea{cursor:text;}label{cursor:default;}textarea{resize:both;}" +
+        "center,caption{text-align:-webkit-center;}" +
         // HTML 15.5.2: the user agent sheet's align-content: center centres a button's content only while the button is not a flex or
         // grid container; the engine centres block content itself, so a flex or grid button keeps the initial value and aligns its
         // children by align-items, as a div does.
