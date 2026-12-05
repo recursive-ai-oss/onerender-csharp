@@ -302,10 +302,10 @@ public sealed partial class BlockLayoutEngine
                 // A negative forced height asks for the content height: height, min-height and max-height are ignored (Flexbox §4.5 content size suggestion).
                 if (forceH < 0)
                 {
+                    // The preferred aspect ratio still gives the content size of a box whose width is known (CSS Sizing 4 §5.1).
                     specH = double.NaN;
                     minH = 0;
                     maxH = double.PositiveInfinity;
-                    ratioH = double.NaN;
                 }
                 else
                 {
