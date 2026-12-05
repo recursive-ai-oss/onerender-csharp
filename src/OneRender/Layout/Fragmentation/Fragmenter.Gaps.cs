@@ -231,7 +231,7 @@ internal sealed partial class Fragmenter
             int k = kS + j;
             int piece = _pieces[pbase + j];
             double lo = (j == 0 ? cTop : YsV(k, in p)) - cTop;
-            double hi = (k == kE ? cBot : YeV(k, in p)) - cTop;
+            double hi = k == kE ? cBot - cTop : lo + _t.BorderBoxOf(piece).Height;
             _t.BeginGapRules(piece);
             for (int i = 0; i < n; i++)
             {
