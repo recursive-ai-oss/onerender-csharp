@@ -97,4 +97,15 @@ public class DetailsContentTests
         InteractivePage p = Ix.Page("<style>details,summary{display:contents}</style><p id=p>P<details open><summary>A</summary><span id=s>S</span></details>S</p>");
         Assert.True(Height(p, "p") < 2 * Height(p, "s"));
     }
+
+    [Fact]
+    public void ADetailsWithoutASummaryShowsTheDefaultSummaryAndHidesItsContentWhileClosed()
+    {
+        InteractivePage p = Ix.Page("<details id=d><div id=c style='height:50px'>Body</div></details>");
+        Assert.Equal(0, Height(p, "c"));
+        Assert.True(Height(p, "d") > 0);
+        InteractivePage open = Ix.Page("<details id=d open><div id=c style='height:50px'>Body</div></details>");
+        Assert.Equal(50, Height(open, "c"));
+        Assert.True(p.Layout.GetBoundingClientRect(Ix.Id(open, "d")).Height > 50);
+    }
 }
