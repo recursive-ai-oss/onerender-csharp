@@ -418,6 +418,13 @@ public sealed partial class BlockLayoutEngine
 
             h = v.Height.Resolve(basis);
         }
+        else if (v.Height.Kind == LengthKind.Auto && b.Index < _gridRowLength.Length && double.IsFinite(_gridRowLength[b.Index]))
+        {
+            // Grid 2 §6.2: a stretched grid item's block size is definite: its area less margins, borders and padding.
+            content = Math.Max(0, _gridRowLength[b.Index] - (v.MarginTop.IsPx ? v.MarginTop.Value : 0) - (v.MarginBottom.IsPx ? v.MarginBottom.Value : 0)
+                - v.BorderTopWidth - v.BorderBottomWidth - padT - padB);
+            return true;
+        }
         else if (v.Height.Kind == LengthKind.Auto && v.AspectRatio > 0 && !v.IsScrollContainer && DefiniteContentWidth(b, 0, out double cw)
             && v.PaddingLeft.Kind == LengthKind.Px && v.PaddingRight.Kind == LengthKind.Px)
         {
@@ -590,7 +597,11 @@ public sealed partial class BlockLayoutEngine
                 cb = cb.Parent;
             }
 
-            if (!cb.IsNull && !cb.Values.HasSizeContainment && DefiniteContentHeight(cb, 0, out double dh))
+            if (b.Index < _gridRowLength.Length && double.IsFinite(_gridRowLength[b.Index]) && v.Height.Kind == LengthKind.Percent)
+            {
+                basisH = _gridRowLength[b.Index];
+            }
+            else if (!cb.IsNull && !cb.Values.HasSizeContainment && DefiniteContentHeight(cb, 0, out double dh))
             {
                 basisH = dh;
             }

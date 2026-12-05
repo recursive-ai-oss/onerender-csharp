@@ -273,6 +273,13 @@ public sealed partial class BlockLayoutEngine
 
             SizeAllColumns(L);
             SizeAllRows(L);
+            if (RegisterItemAreas(L, true))
+            {
+                // Grid 2 §12.1 step 3: a min-content contribution that changed with the row sizes re-resolves the columns, once only.
+                SizeAllColumns(L);
+                SizeAllRows(L);
+            }
+
             LayoutGridItems(L, ni);
             return true;
         }
@@ -310,79 +317,106 @@ public sealed partial class BlockLayoutEngine
             CreateSubgrids(L, k);
         }
 
-        RegisterFixedRowItems(L);
+        RegisterItemAreas(L, false);
     }
 
     /// <summary>
-    /// Grid 2 §6.2: a percentage height on a grid item resolves against its grid area. When the rows it spans are fixed lengths that
-    /// is known before any sizing, so the item's own intrinsic sizes (and those of the replaced content it holds) must use it too.
+    /// Grid 2 §6.2: a percentage height on a grid item resolves against its grid area, and a stretched item's block size is definite.
+    /// With <paramref name="sized"/> false the area is known only when the rows it spans are fixed lengths; with it true the rows have
+    /// been sized (Grid 2 §12.1 step 3: sizes that depend on the row sizes are resolved again). Returns whether any item's basis
+    /// changed, which makes the intrinsic sizes of everything below it stale.
     /// </summary>
-    private void RegisterFixedRowItems(GridLevel L)
+    private bool RegisterItemAreas(GridLevel L, bool sized)
     {
-        if (_gridRowLength.Length == 0)
+        if (_gridRowLength.Length == 0 || _gridIntrinsicMode != 0)
         {
-            return;
+            return false;
         }
 
+        bool changed = false;
         for (int i = 0; i < L.ItemCount; i++)
         {
             ref GItem it = ref L.Item[i];
-            if (it.Box >= _gridRowLength.Length)
+            if (it.Box >= _gridRowLength.Length || it.Ctx != 0 || it.Child >= 0)
             {
                 continue;
             }
 
             Box b = _boxes.Make(it.Box);
+            ref readonly ComputedValues v = ref b.Values;
             double want = double.NaN;
-            if (b.Values.Height.Kind == LengthKind.Percent && FixedRowsOf(L, i, out double len) && len != 0)
+            bool percent = v.Height.Kind == LengthKind.Percent;
+            bool stretched = !it.Replaced && v.Height.Kind == LengthKind.Auto && !v.MarginTop.IsAuto && !v.MarginBottom.IsAuto
+                && SelfAlign(in v, in _boxes.Make(L.Ctx[0].Box).Values, false, out _) is AlignKind.Normal or AlignKind.Stretch;
+            if (percent || stretched)
             {
-                want = len;
+                double len = double.NaN;
+                if (sized)
+                {
+                    GridAxis ax1 = L.AxisOf(0, 1);
+                    int e1 = it.O1 + Math.Max(it.Span1, 1);
+                    if (it.O1 >= 0 && e1 <= ax1.Count)
+                    {
+                        len = ax1.End[e1 - 1] - ax1.Start[it.O1];
+                    }
+                }
+                else if (FixedRowsOf(L, i, out double fixedLen))
+                {
+                    len = fixedLen;
+                }
+
+                if (double.IsFinite(len))
+                {
+                    want = len;
+                }
             }
 
-            if (_gridRowLength[it.Box].Equals(want) || (double.IsNaN(want) && double.IsNaN(_gridRowLength[it.Box])))
+            if (_gridRowLength[it.Box].Equals(want))
             {
                 continue;
             }
 
             _gridRowLength[it.Box] = want;
-            // Everything below the item was measured against the old basis; measure again.
-            int depth = 0;
-            Box n = b;
-            while (!n.IsNull)
+            changed = true;
+            InvalidateIntrinsicSubtree(b);
+        }
+
+        return changed;
+    }
+
+    private void InvalidateIntrinsicSubtree(Box b)
+    {
+        int depth = 0;
+        Box n = b;
+        while (!n.IsNull)
+        {
+            _minContent[n.Index] = double.NaN;
+            _maxContent[n.Index] = double.NaN;
+            if (n.Index < _minInner.Length)
             {
-                _minContent[n.Index] = double.NaN;
-                _maxContent[n.Index] = double.NaN;
-                if (n.Index < _minInner.Length)
-                {
-                    _minInner[n.Index] = double.NaN;
-                    _maxInner[n.Index] = double.NaN;
-                }
-
-                if (!n.FirstChild.IsNull)
-                {
-                    n = n.FirstChild;
-                    depth++;
-                }
-                else
-                {
-                    while (!n.IsNull && (depth == 0 || n.NextSibling.IsNull))
-                    {
-                        if (depth == 0)
-                        {
-                            n = default;
-                            break;
-                        }
-
-                        n = n.Parent;
-                        depth--;
-                    }
-
-                    if (!n.IsNull)
-                    {
-                        n = n.NextSibling;
-                    }
-                }
+                _minInner[n.Index] = double.NaN;
+                _maxInner[n.Index] = double.NaN;
             }
+
+            if (!n.FirstChild.IsNull)
+            {
+                n = n.FirstChild;
+                depth++;
+                continue;
+            }
+
+            while (depth > 0 && n.NextSibling.IsNull)
+            {
+                n = n.Parent;
+                depth--;
+            }
+
+            if (depth == 0)
+            {
+                return;
+            }
+
+            n = n.NextSibling;
         }
     }
 
