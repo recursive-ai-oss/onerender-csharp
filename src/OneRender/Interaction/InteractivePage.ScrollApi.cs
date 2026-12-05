@@ -190,7 +190,7 @@ public sealed partial class InteractivePage
         double tx = useX ? r.ClampX(x) : ox, ty = useY ? r.ClampY(y) : oy;
         if (snap)
         {
-            SnapDestination(viewport, fragment, in r, useX, useY, ref tx, ref ty);
+            SnapDestination(viewport, fragment, in r, useX, useY, ref tx, ref ty, directional: false, ox, oy, stops: true);
         }
 
         destX = tx;
@@ -316,7 +316,7 @@ public sealed partial class InteractivePage
     // CSS Scroll Snap 1 §6.1: after a programmatic scroll the box rests on the snap position nearest to where it was sent, per snapping axis.
     // A mandatory container always moves to a snap position; a proximity one only when one is within a third of the snapport.
     private void SnapDestination(bool viewport, int fragment, in ScrollRange range, bool useX, bool useY, ref double x, ref double y,
-        bool directional = false, double fromX = 0, double fromY = 0)
+        bool directional = false, double fromX = 0, double fromY = 0, bool stops = false)
     {
         ref readonly ComputedValues cv = ref ScrollBoxValues(viewport, fragment);
         ScrollSnapAxis type = cv.ScrollSnapType;
@@ -354,6 +354,10 @@ public sealed partial class InteractivePage
         double pt = PaddingOf(cv.ScrollPaddingTop, portH), pb = PaddingOf(cv.ScrollPaddingBottom, portH);
         bool mandatory = cv.ScrollSnapStrictness == ScrollSnapStrictness.Mandatory;
         double bestX = double.NaN, bestY = double.NaN, distX = double.PositiveInfinity, distY = double.PositiveInfinity;
+        // CSS Scroll Snap 1 §6.2 (scroll-snap-stop): of the snap positions with stop always that lie in the direction of the scroll, the one nearest
+        // its origin; a scroll that would pass it ends there.
+        bool useStops = stops || directional;
+        double stopX = double.NaN, stopY = double.NaN;
         FragmentTree tree = _page.Fragments;
         BoxTree boxes = _page.Boxes;
         int stop = viewport ? -1 : fragment;
@@ -377,6 +381,11 @@ public sealed partial class InteractivePage
                             distX = Math.Abs(c - x);
                             bestX = c;
                         }
+
+                        if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(c, fromX, x) && (double.IsNaN(stopX) || Math.Abs(c - fromX) < Math.Abs(stopX - fromX)))
+                        {
+                            stopX = c;
+                        }
                     }
 
                     if (alignY)
@@ -386,6 +395,11 @@ public sealed partial class InteractivePage
                         {
                             distY = Math.Abs(c - y);
                             bestY = c;
+                        }
+
+                        if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(c, fromY, y) && (double.IsNaN(stopY) || Math.Abs(c - fromY) < Math.Abs(stopY - fromY)))
+                        {
+                            stopY = c;
                         }
                     }
                 }
@@ -427,6 +441,27 @@ public sealed partial class InteractivePage
         {
             y = bestY;
         }
+
+        if (!double.IsNaN(stopX) && IsBeyond(stopX, fromX, x))
+        {
+            x = stopX;
+        }
+
+        if (!double.IsNaN(stopY) && IsBeyond(stopY, fromY, y))
+        {
+            y = stopY;
+        }
+    }
+
+    // True when `position` lies strictly past `from` and no further than `to`, in the direction from `from` to `to`.
+    private static bool IsBeyond(double position, double from, double to)
+    {
+        if (Math.Abs(to - from) < 0.01)
+        {
+            return false;
+        }
+
+        return to > from ? position > from + 0.01 && position <= to + 0.01 : position < from - 0.01 && position >= to - 0.01;
     }
 
     // The scroll offset at which a snap area [start, end] (layout space, scroll-margin included) sits at its alignment in the snapport. A box scrolled
