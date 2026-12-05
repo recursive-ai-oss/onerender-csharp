@@ -29,6 +29,28 @@ internal static class FontVariantParser
         return new FontFeatureSettings(features.ToArray(), mode);
     }
 
+    /// <summary>Whether the written value of one feature property (a <see cref="Style.FontFeatureSet"/> kind) is valid.</summary>
+    public static bool IsValid(int kind, string text)
+    {
+        var sink = new List<FontFeature>();
+        return kind switch
+        {
+            0 => Variant(text, sink, LigatureMap),
+            1 => Variant(text, sink, CapsMap),
+            2 => Variant(text, sink, NumericMap),
+            3 => Variant(text, sink, EastAsianMap),
+            4 => Variant(text, sink, PositionMap),
+            _ => FeatureSettingsList(text, sink),
+        };
+    }
+
+    /// <summary>The features of a <c>font-feature-settings</c> value (also the descriptor of that name); null when the value is invalid.</summary>
+    public static FontFeature[]? ParseSettings(string text)
+    {
+        var list = new List<FontFeature>();
+        return FeatureSettingsList(text, list) ? list.ToArray() : null;
+    }
+
     // keyword -> features it sets
     private static readonly (string Keyword, string Tags, int Value)[] LigatureMap =
     [
@@ -83,17 +105,17 @@ internal static class FontVariantParser
         ("super", "sups", 1),
     ];
 
-    private static void Variant(string? text, List<FontFeature> into, (string Keyword, string Tags, int Value)[] map)
+    private static bool Variant(string? text, List<FontFeature> into, (string Keyword, string Tags, int Value)[] map)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
-            return;
+            return true;
         }
 
         var tokens = new List<Tok>();
         if (!CssValueTokenizer.TryTokenize(text.AsSpan(), tokens))
         {
-            return;
+            return false;
         }
 
         var picked = new List<FontFeature>();
@@ -101,14 +123,14 @@ internal static class FontVariantParser
         {
             if (t.Kind != TokKind.Ident)
             {
-                return;
+                return false;
             }
 
             if (t.Text.Equals("normal", StringComparison.OrdinalIgnoreCase))
             {
                 if (tokens.Count != 1)
                 {
-                    return;
+                    return false;
                 }
 
                 continue;
@@ -118,7 +140,7 @@ internal static class FontVariantParser
             {
                 if (tokens.Count != 1)
                 {
-                    return;
+                    return false;
                 }
 
                 foreach (string tag in new[] { "liga", "clig", "dlig", "hlig", "calt" })
@@ -146,30 +168,31 @@ internal static class FontVariantParser
 
             if (!found)
             {
-                return;
+                return false;
             }
         }
 
         into.AddRange(picked);
+        return true;
     }
 
     // normal | <feature-tag-value>#   where <feature-tag-value> = <string> [<integer [0,∞]> | on | off]?
-    private static void FeatureSettingsList(string? text, List<FontFeature> into)
+    private static bool FeatureSettingsList(string? text, List<FontFeature> into)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
-            return;
+            return true;
         }
 
         var tokens = new List<Tok>();
         if (!CssValueTokenizer.TryTokenize(text.AsSpan(), tokens) || tokens.Count == 0)
         {
-            return;
+            return false;
         }
 
         if (tokens.Count == 1 && tokens[0].Kind == TokKind.Ident && tokens[0].Text.Equals("normal", StringComparison.OrdinalIgnoreCase))
         {
-            return;
+            return true;
         }
 
         var picked = new List<FontFeature>();
@@ -178,20 +201,20 @@ internal static class FontVariantParser
         {
             if (tokens[i].Kind != TokKind.String)
             {
-                return;
+                return false;
             }
 
             string tag = tokens[i].Text;
             if (tag.Length != 4)
             {
-                return;
+                return false;
             }
 
             foreach (char c in tag)
             {
                 if (c < 0x20 || c > 0x7E)
                 {
-                    return;
+                    return false;
                 }
             }
 
@@ -217,7 +240,7 @@ internal static class FontVariantParser
             {
                 if (tokens[i].Kind != TokKind.Comma || i + 1 >= tokens.Count)
                 {
-                    return;
+                    return false;
                 }
 
                 i++;
@@ -225,5 +248,6 @@ internal static class FontVariantParser
         }
 
         into.AddRange(picked);
+        return true;
     }
 }

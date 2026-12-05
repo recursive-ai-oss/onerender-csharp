@@ -246,6 +246,30 @@ internal sealed partial class StyleComputer
                 return ParseEmphasisPosition(v);
             case PropertyId.FontSizeAdjust:
                 return ParseFontSizeAdjust(v);
+            case PropertyId.FontVariantLigatures:
+                return ParseFontFeatureText(FontFeatureSet.Ligatures, v);
+            case PropertyId.FontVariantCaps:
+                return ParseFontFeatureText(FontFeatureSet.Caps, v);
+            case PropertyId.FontVariantNumeric:
+                return ParseFontFeatureText(FontFeatureSet.Numeric, v);
+            case PropertyId.FontVariantEastAsian:
+                return ParseFontFeatureText(FontFeatureSet.EastAsian, v);
+            case PropertyId.FontVariantPosition:
+                return ParseFontFeatureText(FontFeatureSet.Position, v);
+            case PropertyId.FontSynthesisPosition:
+            {
+                bool none = IsWord(v, "none");
+                if (!none && !IsWord(v, "auto"))
+                {
+                    return false;
+                }
+
+                _r.Ext.NoPositionSynthesis = none;
+                return true;
+            }
+
+            case PropertyId.FontFeatureSettings:
+                return ParseFontFeatureText(FontFeatureSet.Settings, v);
             default:
                 return ApplyAnchor(id, v);
         }
@@ -289,6 +313,20 @@ internal sealed partial class StyleComputer
         }
 
         _r.Ext.ScrollMarkerGroup = (byte)(place | (mode == 1 ? 4 : 0));
+        return true;
+    }
+
+    // CSS Fonts 4 sections 6 and 7: the font-variant-* and font-feature-settings values are kept as written once they are valid; the text
+    // service turns them into shaper features.
+    private bool ParseFontFeatureText(int kind, ComponentValueList v)
+    {
+        string text = v.Raw.ToString().Trim();
+        if (text.Length == 0 || !OneRender.Text.FontVariantParser.IsValid(kind, text))
+        {
+            return false;
+        }
+
+        _r.Ext.Features = (_r.Ext.Features ?? FontFeatureSet.Empty).With(kind, text);
         return true;
     }
 

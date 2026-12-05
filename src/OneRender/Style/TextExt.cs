@@ -127,6 +127,15 @@ internal struct TextExt
     /// <summary>The metric of <see cref="FontSizeAdjust"/>: 0 ex-height (the default), 1 cap-height, 2 ch-width, 3 ic-width, 4 ic-height.</summary>
     public byte FontSizeAdjustMetric;
 
+    /// <summary>
+    /// The written <c>font-variant-ligatures</c>, <c>-caps</c>, <c>-numeric</c>, <c>-east-asian</c>, <c>-position</c> and <c>font-feature-settings</c>
+    /// (CSS Fonts 4 sections 6 and 7); null when all are <c>normal</c>. Inherited.
+    /// </summary>
+    public FontFeatureSet? Features;
+
+    /// <summary><c>font-synthesis-position: none</c> (CSS Fonts 4 section 2.5): no synthesized sub- or superscript glyphs. Inherited.</summary>
+    public bool NoPositionSynthesis;
+
     /// <summary>The metric keywords of <see cref="FontSizeAdjustMetric"/>, in order.</summary>
     public static readonly string[] AdjustMetrics = ["ex-height", "cap-height", "ch-width", "ic-width", "ic-height"];
 
@@ -154,6 +163,8 @@ internal struct TextExt
         t.BlockEllipsisString = parent.BlockEllipsisString;
         t.FontSizeAdjust = parent.FontSizeAdjust;
         t.FontSizeAdjustMetric = parent.FontSizeAdjustMetric;
+        t.Features = parent.Features;
+        t.NoPositionSynthesis = parent.NoPositionSynthesis;
         return t;
     }
 
@@ -165,7 +176,7 @@ internal struct TextExt
         && MaxLines == o.MaxLines && MaxLinesAuto == o.MaxLinesAuto && BlockEllipsisKind == o.BlockEllipsisKind && string.Equals(BlockEllipsisString, o.BlockEllipsisString, StringComparison.Ordinal)
         && Continue == o.Continue && BoxOrientVertical == o.BoxOrientVertical
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
-        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric;
+        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis;
 
     public readonly void Add(ref HashCode h)
     {
@@ -205,6 +216,8 @@ internal struct TextExt
         h.Add(ContainerType);
         h.Add(FontSizeAdjust);
         h.Add(FontSizeAdjustMetric);
+        h.Add(Features);
+        h.Add(NoPositionSynthesis);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -240,6 +253,13 @@ internal struct TextExt
             case PropertyId.ScrollMarkerGroup: d.ScrollMarkerGroup = s.ScrollMarkerGroup; break;
             case PropertyId.ContainerType: d.ContainerType = s.ContainerType; break;
             case PropertyId.FontSizeAdjust: d.FontSizeAdjust = s.FontSizeAdjust; d.FontSizeAdjustMetric = s.FontSizeAdjustMetric; break;
+            case PropertyId.FontVariantLigatures: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Ligatures, s.Features?.Get(FontFeatureSet.Ligatures)); break;
+            case PropertyId.FontVariantCaps: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Caps, s.Features?.Get(FontFeatureSet.Caps)); break;
+            case PropertyId.FontVariantNumeric: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Numeric, s.Features?.Get(FontFeatureSet.Numeric)); break;
+            case PropertyId.FontVariantEastAsian: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.EastAsian, s.Features?.Get(FontFeatureSet.EastAsian)); break;
+            case PropertyId.FontVariantPosition: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Position, s.Features?.Get(FontFeatureSet.Position)); break;
+            case PropertyId.FontSynthesisPosition: d.NoPositionSynthesis = s.NoPositionSynthesis; break;
+            case PropertyId.FontFeatureSettings: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Settings, s.Features?.Get(FontFeatureSet.Settings)); break;
         }
     }
 

@@ -290,12 +290,19 @@ internal enum PropertyId : ushort
     ScrollMarkerGroup,
     ContainerType,
     FontSizeAdjust,
+    FontVariantLigatures,
+    FontVariantCaps,
+    FontVariantNumeric,
+    FontVariantEastAsian,
+    FontVariantPosition,
+    FontFeatureSettings,
+    FontSynthesisPosition,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.FontSizeAdjust + 1;
+    public const int Count = (int)PropertyId.FontSynthesisPosition + 1;
 
     private static readonly string[] Names =
     [
@@ -338,6 +345,7 @@ internal static class Properties
         "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility",
         "text-decoration-skip-ink", "ruby-align", "ruby-position", "ruby-overhang", "ruby-merge",
         "shape-outside", "shape-margin", "shape-image-threshold", "scroll-marker-group", "container-type", "font-size-adjust",
+        "font-variant-ligatures", "font-variant-caps", "font-variant-numeric", "font-variant-east-asian", "font-variant-position", "font-feature-settings", "font-synthesis-position",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
@@ -358,6 +366,7 @@ internal static class Properties
             or PropertyId.TextShadow or PropertyId.ImageRendering or PropertyId.ListStyleImage or PropertyId.ImageOrientation
             or PropertyId.TextUnderlineOffset or PropertyId.TextUnderlinePosition or PropertyId.WordSpaceTransform
             or PropertyId.TextFillColor or PropertyId.TextEmphasisStyle or PropertyId.TextEmphasisColor or PropertyId.TextEmphasisPosition
+            or PropertyId.FontVariantLigatures or PropertyId.FontVariantCaps or PropertyId.FontVariantNumeric or PropertyId.FontVariantEastAsian or PropertyId.FontVariantPosition or PropertyId.FontFeatureSettings or PropertyId.FontSynthesisPosition
             or PropertyId.TextDecorationSkipInk or PropertyId.RubyAlign or PropertyId.RubyPosition or PropertyId.RubyOverhang or PropertyId.RubyMerge
             or PropertyId.WordBreak or PropertyId.OverflowWrap or PropertyId.LineBreak or PropertyId.Hyphens or PropertyId.TabSize
             or PropertyId.TextAlignLast or PropertyId.TextJustify or PropertyId.TextTransform

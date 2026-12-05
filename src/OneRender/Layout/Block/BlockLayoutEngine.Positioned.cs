@@ -1,5 +1,6 @@
 using OneRender.Forms;
 using OneRender.Style;
+using OneRender.Text;
 using OneRender.Tree;
 
 namespace OneRender.Layout;
@@ -12,6 +13,7 @@ public sealed partial class BlockLayoutEngine
         public int Parent; // fragment the box is a child of (its parent box's fragment)
         public int Frag; // the placeholder fragment, created in tree order so paint order sees the box where it sits in the document
         public int Cb; // containing block fragment, -1 for the initial containing block
+        public int CbBoxPlus1; // a positioned inline box (box index + 1) whose fragment becomes the containing block once the line has made it; 0 for none
         public bool Fixed;
         public bool Resolved; // placed early because a later box anchors to something inside it
         public bool ParentRtl;
@@ -252,6 +254,39 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    /// <inheritdoc />
+    int IAtomicInlineHost.AbsoluteCount => _absCount;
+
+    /// <inheritdoc />
+    void IAtomicInlineHost.SetAbsoluteContainingBox(int from, int box, int innerFragment)
+    {
+        for (int e = Math.Max(0, from); e < _absCount; e++)
+        {
+            if (!_abs[e].Fixed && _abs[e].Cb < innerFragment)
+            {
+                _abs[e].CbBoxPlus1 = box + 1;
+            }
+        }
+    }
+
+    // CSS2 §10.1 item 4: a box inside an atomic inline that sits in a positioned inline box is contained by that inline box; the box's
+    // fragment exists once the line holding it has been emitted, which is before any containing block that could resolve the entry closes.
+    private void RetargetToInlineBox(int e)
+    {
+        int box = _abs[e].CbBoxPlus1 - 1;
+        if (box < 0)
+        {
+            return;
+        }
+
+        Fragment cf = _out.FragmentOf(_boxes.Make(box));
+        if (!cf.IsNull)
+        {
+            _abs[e].Cb = cf.Index;
+            _abs[e].CbBoxPlus1 = 0;
+        }
+    }
+
     private void EnqueueRoot(Box root)
     {
         Fragment placeholder = _out.AddBox(default, root, default);
@@ -407,6 +442,7 @@ public sealed partial class BlockLayoutEngine
         bool any = false;
         for (int e = from; e < _absCount; e++)
         {
+            RetargetToInlineBox(e);
             if (_abs[e].Cb >= firstFragment || (includeIcb && _abs[e].Cb == -1))
             {
                 int sf = _pendFrom, sx = _pendFirst;
@@ -473,6 +509,32 @@ public sealed partial class BlockLayoutEngine
         cbh = bottom - top;
     }
 
+    // CSS Ruby 1 section 3.3: a ruby base or annotation is an inline-level box, so when it is positioned the containing block of what is inside is
+    // the box's content area (the font's ascent and descent about the baseline), not the table cell this engine lays it out as.
+    private void RubyCellContainingBlock(int cb, ref double cby, ref double cbh)
+    {
+        Box b = _boxes.Make(_out.BoxOf(cb));
+        if ((b.Flags & BoxTraits.RubyPart) == 0 || (b.Flags & BoxTraits.Anonymous) != 0 || b.Context != FormattingContext.TableCell || b.Values.Position == PositionKind.Static)
+        {
+            return;
+        }
+
+        // The first line of the cell sits at its top, so the content area is the font's ascent and descent centred in the line (half-leading).
+        FontMetricsInfo m = _fonts.GetMetrics(in b.Values);
+        double asc = Math.Round(m.Ascent), desc = Math.Round(m.Descent);
+        double fs = b.Values.FontSize;
+        Length lh = b.Values.LineHeight;
+        double line = lh.Kind switch
+        {
+            LengthKind.Number => Math.Floor(lh.Value * fs),
+            LengthKind.Px => Math.Floor(lh.Value),
+            LengthKind.Percent => Math.Floor(lh.Value / 100 * fs),
+            _ => asc + desc + Math.Round(m.LineGap),
+        };
+        cby += Math.Floor((line - (asc + desc)) / 2);
+        cbh = asc + desc;
+    }
+
     private void ResolveCore(int e, in ComputedValues vIn, AnchorStyle? an, byte[] tactics)
     {
         AbsEntry a = _abs[e];
@@ -513,6 +575,11 @@ public sealed partial class BlockLayoutEngine
             {
                 SplitInlineContainingBlock(a.Cb, cbRtl, ref cbx, ref cby, ref cbw, ref cbh);
             }
+            else
+            {
+                RubyCellContainingBlock(a.Cb, ref cby, ref cbh);
+            }
+
             if (_sbOn)
             {
                 // Overflow 3 §3: the scrollbars' gutters are not part of the area a scroll container's positioned children size against.

@@ -607,7 +607,7 @@ internal sealed partial class InlineWorker
 
     private static bool SameShaping(in ComputedValues a, in ComputedValues b) =>
         a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.ObliqueAngle == b.ObliqueAngle && a.FontStretch == b.FontStretch
-        && a.FontOpticalSizingNone == b.FontOpticalSizingNone && a.FontSynthesisOff == b.FontSynthesisOff && a.FontKerningNone == b.FontKerningNone && Equals(a.FontVariationSettings, b.FontVariationSettings)
+        && a.FontOpticalSizingNone == b.FontOpticalSizingNone && a.FontSynthesisOff == b.FontSynthesisOff && a.FontKerningNone == b.FontKerningNone && Equals(a.FontVariationSettings, b.FontVariationSettings) && Equals(a.Ext.Features, b.Ext.Features) && (a.LetterSpacing is { Kind: not LengthKind.Normal, Value: not 0 }) == (b.LetterSpacing is { Kind: not LengthKind.Normal, Value: not 0 })
         && (ReferenceEquals(a.FontFamily, b.FontFamily) || (a.FontFamily is not null && a.FontFamily.Equals(b.FontFamily)));
 
     // CSS Text 3 section 4.4 / CSS Fonts 4 section 6.4: text in adjacent inline boxes that use the same font XX
@@ -819,10 +819,20 @@ internal sealed partial class InlineWorker
         }
 
         Box b = _boxes.Make(e.Box);
+        int absBefore = _host.AbsoluteCount;
         Fragment f = _host.LayoutAtomic(b, _parent, _availW, out Insets m);
         if (f.IsNull)
         {
             return;
+        }
+
+        if (_host.AbsoluteCount > absBefore)
+        {
+            int cbBox = PositionedInlineAncestor(e.Box);
+            if (cbBox >= 0)
+            {
+                _host.SetAbsoluteContainingBox(absBefore, cbBox, f.Index);
+            }
         }
 
         Rect bb = f.BorderBox;

@@ -1220,11 +1220,21 @@ internal sealed partial class InlineWorker
             _clx[v - va] = cx;
             double shiftRtl = rtl ? ex : 0;
             int srcOff = hyphen ? 0 : _src[el.Start + cl.TextStart];
+            // The shaper's positions are floats counted from the start of the shaped text, so their rounding error grows with the
+            // distance and differs between two markups that split the same text into different runs. Every glyph is placed from its
+            // cluster's exactly accumulated pen instead: the cluster's first glyph at the pen unless it carries a real offset (kerning
+            // adjustments are in the advance; anything below float noise is none), later glyphs relative to the first.
+            double firstOff = cl.GlyphCount > 0 ? gxs[cl.GlyphStart] - pen : 0;
+            if (Math.Abs(firstOff) < 2e-4)
+            {
+                firstOff = 0;
+            }
+
             for (int g = cl.GlyphStart; g < cl.GlyphStart + cl.GlyphCount; g++)
             {
                 int j = g - g0;
                 _gid[j] = ids[g];
-                _gx[j] = cx + shiftRtl + (gxs[g] - pen);
+                _gx[j] = cx + shiftRtl + firstOff + (g == cl.GlyphStart ? 0 : gxs[g] - gxs[cl.GlyphStart]);
                 _gy[j] = gys[g] + yShift;
                 _gc[j] = srcOff;
             }

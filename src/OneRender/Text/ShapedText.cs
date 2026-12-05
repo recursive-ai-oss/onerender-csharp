@@ -255,6 +255,15 @@ public sealed class ShapedText
     /// Makes the run take no room: every advance and pen position becomes 0. Text of <c>font-size: 0</c> is shaped at the smallest size a
     /// request allows, which would leave it a sliver of width, but CSS Fonts 4 §2.5 gives it none.
     /// </summary>
+    /// <summary>Moves every glyph down by <paramref name="dy"/> (up when negative).</summary>
+    internal void ShiftY(float dy)
+    {
+        for (int i = 0; i < _glyphCount; i++)
+        {
+            _y[i] += dy;
+        }
+    }
+
     internal void ZeroAdvances()
     {
         Array.Clear(_x, 0, _glyphCount);

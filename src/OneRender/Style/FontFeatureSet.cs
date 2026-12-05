@@ -1,0 +1,98 @@
+using OneRender.Text;
+
+namespace OneRender.Style;
+
+/// <summary>
+/// The written values of the properties that choose OpenType features (CSS Fonts 4 section 6 <c>font-variant-*</c> and section 7
+/// <c>font-feature-settings</c>), each a validated keyword list or null for <c>normal</c>. Immutable, so a child shares its parent's.
+/// The shaper's feature list is built from it on first use.
+/// </summary>
+internal sealed class FontFeatureSet : IEquatable<FontFeatureSet>
+{
+    public const int Ligatures = 0, Caps = 1, Numeric = 2, EastAsian = 3, Position = 4, Settings = 5, Kinds = 6;
+
+    private readonly string?[] _text;
+    private FontFeatureSettings? _resolved;
+
+    private FontFeatureSet(string?[] text) => _text = text;
+
+    public static FontFeatureSet Empty { get; } = new(new string?[Kinds]);
+
+    public string? Get(int kind) => _text[kind];
+
+    /// <summary>This set with one property changed; <c>normal</c> (or empty text) clears it.</summary>
+    public FontFeatureSet With(int kind, string? text)
+    {
+        if (text is not null && (text.Length == 0 || text.Equals("normal", StringComparison.OrdinalIgnoreCase)))
+        {
+            text = null;
+        }
+
+        if (string.Equals(_text[kind], text, StringComparison.Ordinal))
+        {
+            return this;
+        }
+
+        var copy = (string?[])_text.Clone();
+        copy[kind] = text;
+        bool any = false;
+        foreach (string? t in copy)
+        {
+            any |= t is not null;
+        }
+
+        return any ? new FontFeatureSet(copy) : Empty;
+    }
+
+    /// <summary>The settings the shaper takes, with kerning as <c>font-kerning</c> chose it and the optional ligatures off when letters are spaced.</summary>
+    public FontFeatureSettings Resolve(bool kerningNone, bool spaced = false)
+    {
+        if (!kerningNone && !spaced)
+        {
+            return _resolved ??= FontFeatureSettings.FromCss(null, _text[Ligatures], _text[Caps], _text[Numeric], _text[EastAsian], _text[Position], _text[Settings]);
+        }
+
+        string? ligatures = _text[Ligatures] ?? (spaced ? "no-common-ligatures no-discretionary-ligatures no-historical-ligatures" : null);
+        return FontFeatureSettings.FromCss(kerningNone ? "none" : null, ligatures, _text[Caps], _text[Numeric], _text[EastAsian], _text[Position], _text[Settings]);
+    }
+
+    /// <summary>The same features without <c>font-variant-position</c> and any <c>subs</c>/<c>sups</c> setting, for a font that lacks the glyphs.</summary>
+    public FontFeatureSettings ResolveWithoutPosition(bool kerningNone) =>
+        FontFeatureSettings.FromCss(kerningNone ? "none" : null, _text[Ligatures], _text[Caps], _text[Numeric], _text[EastAsian], null, _text[Settings]);
+
+    public bool Equals(FontFeatureSet? other)
+    {
+        if (ReferenceEquals(this, other))
+        {
+            return true;
+        }
+
+        if (other is null)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < Kinds; i++)
+        {
+            if (!string.Equals(_text[i], other._text[i], StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public override bool Equals(object? obj) => obj is FontFeatureSet o && Equals(o);
+
+    public override int GetHashCode()
+    {
+        var h = new HashCode();
+        foreach (string? t in _text)
+        {
+            h.Add(t, StringComparer.Ordinal);
+        }
+
+        return h.ToHashCode();
+    }
+}

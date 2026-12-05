@@ -387,6 +387,39 @@ public sealed class TextShaper
 
     // ---- shaping ---------------------------------------------------------------------------------------------------
 
+    // CSS Fonts 4 section 4.7: the features a face's own @font-face rule names apply to its text, under what the request asks for.
+    private static OneFont.ShapingOptions? WithDescriptor(FaceEntry entry, OneFont.ShapingOptions? request)
+    {
+        OneFont.FontFeature[]? own = entry.DescriptorFeatures;
+        if (own is null || own.Length == 0)
+        {
+            return request;
+        }
+
+        if (entry.Merged is not null && ReferenceEquals(entry.MergedFor, request))
+        {
+            return entry.Merged;
+        }
+
+        var merged = new OneFont.ShapingOptions { Language = request?.Language, Kerning = request?.Kerning ?? OneFont.KerningMode.Normal, Script = request?.Script ?? 0 };
+        foreach (OneFont.FontFeature f in own)
+        {
+            merged.Features.Add(f);
+        }
+
+        if (request is not null)
+        {
+            foreach (OneFont.FontFeature f in request.Features)
+            {
+                merged.Features.Add(f);
+            }
+        }
+
+        entry.MergedFor = request;
+        entry.Merged = merged;
+        return merged;
+    }
+
     private void ShapeSegments(ShapedText run, ReadOnlySpan<char> text, ResolvedFontList list, float size, bool rtl)
     {
         for (int s = 0; s < _segCount; s++)
@@ -400,7 +433,7 @@ public sealed class TextShaper
             float advance = 0;
             try
             {
-                TextShaping.ShapeRun(text.Slice(start, length), face.Face, _shaped, rtl, list.Options);
+                TextShaping.ShapeRun(text.Slice(start, length), face.Face, _shaped, rtl, WithDescriptor(face.Entry, list.Options));
             }
             catch (FontFormatException)
             {
