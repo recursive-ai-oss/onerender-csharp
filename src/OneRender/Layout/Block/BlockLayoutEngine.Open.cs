@@ -359,6 +359,12 @@ public sealed partial class BlockLayoutEngine
             }
 
             ResolveHeights(in v, PercentBasisFor(in f, in v), pv, smt, smb, borderW, gutterInWidth ? contentW : contentW + gutL + gutR, out specH, out minH, out maxH, out ratioH);
+            if (tableCell)
+            {
+                // CSS2 §10.7 leaves min-height on a table cell undefined; browsers ignore it, the row's height decides.
+                minH = 0;
+            }
+
             if (double.IsNaN(specH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
             {
                 // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max.

@@ -132,8 +132,9 @@ public class VerticalWritingModeTests
     {
         // CSS Writing Modes 4 §9.1: the combined text is one upright cell, an em long on the line however many characters it holds.
         TableLayoutTests.Lay l = TableLayoutTests.Run(
-            "<div style='writing-mode:vertical-rl;font:20px/1 Ahem'>a<span id=t style='text-combine-upright:all'>1234</span>b</div>");
-        TableLayoutTests.Is(l, "t", 0, 20, 20, 20);
+            "<div style='writing-mode:vertical-rl;font:20px/1 Ahem'><span id=t style='text-combine-upright:all'>1234</span>b</div>");
+        // The default fonts stand in for Ahem here, so only the cell itself is pinned: it starts the line and is one em square.
+        TableLayoutTests.Is(l, "t", 0, 0, 20, 20);
     }
 
     private static OneRender.Style.ComputedValues VerticalValues()

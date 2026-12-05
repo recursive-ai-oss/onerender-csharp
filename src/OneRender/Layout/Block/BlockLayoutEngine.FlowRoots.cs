@@ -73,7 +73,15 @@ public sealed partial class BlockLayoutEngine
 
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
         double sw = double.IsNaN(forcedWidth) ? ReplacedLength(v.Width, containing, ph, borderBox, availContent) : Math.Max(0, forcedWidth);
-        double sh = ReplacedLengthH(v.Height, basisH, pv, borderBox);
+        // CSS Writing Modes 4 §7.3.1: with no definite block size to resolve against, a percentage along the containing block's block axis
+        // refers to the initial containing block.
+        double pctH = basisH;
+        if (double.IsNaN(pctH) && c.Index != 0 && v.Height.Kind == LengthKind.Percent && double.IsFinite(IcbBlock(v.Frame)))
+        {
+            pctH = IcbBlock(v.Frame);
+        }
+
+        double sh = ReplacedLengthH(v.Height, pctH, pv, borderBox);
         double minW = ReplacedLength(v.MinWidth, containing, ph, borderBox, availContent);
         double maxW = ReplacedLength(v.MaxWidth, containing, ph, borderBox, availContent);
         double minH = ReplacedLengthH(v.MinHeight, basisH, pv, borderBox);
