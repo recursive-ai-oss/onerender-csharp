@@ -257,6 +257,12 @@ public sealed partial class BlockLayoutEngine
         }
 
         ref readonly ComputedValues v = ref b.Values;
+        if (v.PaddingTop.Kind != LengthKind.Px || v.PaddingBottom.Kind != LengthKind.Px)
+        {
+            // A percentage padding depends on the containing block's width, which is not known here.
+            return false;
+        }
+
         double h;
         if (v.Height.Kind == LengthKind.Px)
         {
@@ -476,7 +482,18 @@ public sealed partial class BlockLayoutEngine
             double Content(double len) => Math.Max(0, borderBox ? len - pv : len);
             if (w.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Px)
             {
-                a = b = ToW(Content(v.Height.Value));
+                double rw = ToW(Content(v.Height.Value));
+                if (v.IsScrollContainer)
+                {
+                    // A scroll container has no automatic minimum size: its min-content contribution does not hold the ratio width up.
+                    a = 0;
+                    b = rw;
+                }
+                else
+                {
+                    // CSS Sizing 4 §5.2: the automatic minimum size (min-width: auto) is the content's min-content size.
+                    a = b = Math.Max(rw, a);
+                }
             }
 
             if (v.MaxHeight.IsPx)

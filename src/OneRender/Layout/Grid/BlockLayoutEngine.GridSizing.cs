@@ -396,8 +396,9 @@ public sealed partial class BlockLayoutEngine
                 double eff = a == 0 ? y.Eff0 : y.Eff1;
                 double peff = a == 0 ? L.Ctx[y.Parent].Eff0 : L.Ctx[y.Parent].Eff1;
                 double half = (eff - peff) / 2;
-                es += s == ylo ? (a == 0 ? y.S0 : y.S1) : half;
-                ee += s + 1 == yhi ? (a == 0 ? y.E0 : y.E1) : half;
+                // Only the side a placeholder stands for takes the gutter difference; the far side counts border and padding only.
+                es += s == ylo ? (a == 0 ? y.S0 : y.S1) : (side == 0 ? half : 0);
+                ee += s + 1 == yhi ? (a == 0 ? y.E0 : y.E1) : (side == 1 ? half : 0);
             }
 
             if (L.PlaceholderCount == L.Placeholder.Length)
