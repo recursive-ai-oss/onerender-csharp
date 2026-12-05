@@ -533,6 +533,12 @@ internal sealed partial class StyleComputer
         return Math.Max(1.0, Math.Floor((width * dpr) + 1e-6)) / dpr;
     }
 
+    /// <summary>
+    /// When set, border and outline widths come out as written whatever the style (no zero for a none style, no device-pixel snapping): a
+    /// keyframe is computed without the element's border styles, and the widths are resolved against the element's styles when sampled.
+    /// </summary>
+    internal bool KeepWidthsUnresolved { get; set; }
+
     private void Finalize(bool isRoot)
     {
         // CSS Backgrounds 3 §4.1: a border whose style is none or hidden has a computed width of 0.
@@ -543,13 +549,23 @@ internal sealed partial class StyleComputer
         // CSS Backgrounds 4 §4.2 (line width snapping): a border width is a whole number of device pixels, rounded down, and a visible
         // border is at least one device pixel wide. It is part of the computed value, so layout sees the snapped width.
         double dpr = _env.DevicePixelRatio;
-        _r.BorderTopWidth = VisibleBorder(_r.BorderTopStyle) ? SnapBorderWidth(_rawBorderWidth[0], dpr) : 0;
-        _r.BorderRightWidth = VisibleBorder(_r.BorderRightStyle) ? SnapBorderWidth(_rawBorderWidth[1], dpr) : 0;
-        _r.BorderBottomWidth = VisibleBorder(_r.BorderBottomStyle) ? SnapBorderWidth(_rawBorderWidth[2], dpr) : 0;
-        _r.BorderLeftWidth = VisibleBorder(_r.BorderLeftStyle) ? SnapBorderWidth(_rawBorderWidth[3], dpr) : 0;
+        if (KeepWidthsUnresolved)
+        {
+            _r.BorderTopWidth = _rawBorderWidth[0];
+            _r.BorderRightWidth = _rawBorderWidth[1];
+            _r.BorderBottomWidth = _rawBorderWidth[2];
+            _r.BorderLeftWidth = _rawBorderWidth[3];
+        }
+        else
+        {
+            _r.BorderTopWidth = VisibleBorder(_r.BorderTopStyle) ? SnapBorderWidth(_rawBorderWidth[0], dpr) : 0;
+            _r.BorderRightWidth = VisibleBorder(_r.BorderRightStyle) ? SnapBorderWidth(_rawBorderWidth[1], dpr) : 0;
+            _r.BorderBottomWidth = VisibleBorder(_r.BorderBottomStyle) ? SnapBorderWidth(_rawBorderWidth[2], dpr) : 0;
+            _r.BorderLeftWidth = VisibleBorder(_r.BorderLeftStyle) ? SnapBorderWidth(_rawBorderWidth[3], dpr) : 0;
+        }
 
         // CSS UI 4 §4.1: an outline whose style is none has a computed width of 0.
-        if (_r.OutlineStyle == BorderStyleKind.None && !_r.OutlineAuto)
+        if (_r.OutlineStyle == BorderStyleKind.None && !_r.OutlineAuto && !KeepWidthsUnresolved)
         {
             _r.OutlineWidth = 0;
         }
@@ -622,7 +638,7 @@ internal sealed partial class StyleComputer
         }
     }
 
-    private static bool VisibleBorder(BorderStyleKind s) => s is not (BorderStyleKind.None or BorderStyleKind.Hidden);
+    internal static bool VisibleBorder(BorderStyleKind s) => s is not (BorderStyleKind.None or BorderStyleKind.Hidden);
 
     private void Invalid(PropertyId id)
     {

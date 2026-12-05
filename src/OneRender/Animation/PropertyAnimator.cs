@@ -59,6 +59,9 @@ internal static partial class PropertyAnimator
         ZIndex,
         VerticalAlign,
         Offset,
+        AspectRatio,
+        Grid,
+        Layered,
     }
 
     private static readonly Kind[] Kinds = BuildKinds();
@@ -98,12 +101,15 @@ internal static partial class PropertyAnimator
             PropertyId.MarginTop, PropertyId.MarginRight, PropertyId.MarginBottom, PropertyId.MarginLeft,
             PropertyId.PaddingTop, PropertyId.PaddingRight, PropertyId.PaddingBottom, PropertyId.PaddingLeft,
             PropertyId.TextIndent, PropertyId.LetterSpacing, PropertyId.WordSpacing, PropertyId.FlexBasis, PropertyId.ColumnWidth,
-            PropertyId.TextDecorationThickness, PropertyId.TextUnderlineOffset, PropertyId.OffsetDistance);
+            PropertyId.TextDecorationThickness, PropertyId.TextUnderlineOffset, PropertyId.OffsetDistance, PropertyId.TabSize);
         Set(Kind.Offset, PropertyId.OffsetPath, PropertyId.OffsetPosition, PropertyId.OffsetAnchor, PropertyId.OffsetRotate);
         Set(Kind.Px, PropertyId.FontSize, PropertyId.BorderTopWidth, PropertyId.BorderRightWidth, PropertyId.BorderBottomWidth, PropertyId.BorderLeftWidth,
             PropertyId.OutlineWidth, PropertyId.OutlineOffset, PropertyId.ColumnRuleWidth, PropertyId.OverflowClipMargin, PropertyId.Perspective);
         Set(Kind.Color, PropertyId.Color, PropertyId.BackgroundColor, PropertyId.BorderTopColor, PropertyId.BorderRightColor, PropertyId.BorderBottomColor,
-            PropertyId.BorderLeftColor, PropertyId.OutlineColor, PropertyId.TextDecorationColor, PropertyId.ColumnRuleColor);
+            PropertyId.BorderLeftColor, PropertyId.OutlineColor, PropertyId.TextDecorationColor, PropertyId.ColumnRuleColor, PropertyId.CaretColor, PropertyId.AccentColor);
+        Set(Kind.AspectRatio, PropertyId.AspectRatio);
+        Set(Kind.Grid, PropertyId.GridTemplateColumns, PropertyId.GridTemplateRows);
+        Set(Kind.Layered, PropertyId.BackgroundPositionX, PropertyId.BackgroundPositionY, PropertyId.BackgroundSize, PropertyId.MaskPosition, PropertyId.MaskSize);
         Set(Kind.Radius, PropertyId.BorderTopLeftRadius, PropertyId.BorderTopRightRadius, PropertyId.BorderBottomRightRadius, PropertyId.BorderBottomLeftRadius);
         Set(Kind.Position, PropertyId.TransformOrigin, PropertyId.PerspectiveOrigin, PropertyId.ObjectPosition);
         Set(Kind.Shadow, PropertyId.BoxShadow, PropertyId.TextShadow);
@@ -164,6 +170,7 @@ internal static partial class PropertyAnimator
         PropertyId.RowGap => v.RowGap,
         PropertyId.ColumnGap => v.ColumnGap,
         PropertyId.OffsetDistance => v.OffsetDistance,
+        PropertyId.TabSize => v.TabSize,
         _ => Length.Auto,
     };
 
@@ -199,6 +206,7 @@ internal static partial class PropertyAnimator
             case PropertyId.RowGap: v.RowGap = value; break;
             case PropertyId.ColumnGap: v.ColumnGap = value; break;
             case PropertyId.OffsetDistance: v.OffsetDistance = value; break;
+            case PropertyId.TabSize: v.TabSize = value; break;
         }
     }
 
@@ -207,7 +215,7 @@ internal static partial class PropertyAnimator
     private static bool NonNegative(PropertyId id) => id is PropertyId.Width or PropertyId.Height or PropertyId.MinWidth or PropertyId.MinHeight
         or PropertyId.MaxWidth or PropertyId.MaxHeight or PropertyId.PaddingTop or PropertyId.PaddingRight or PropertyId.PaddingBottom
         or PropertyId.PaddingLeft or PropertyId.ColumnWidth or PropertyId.TextDecorationThickness or PropertyId.FlexBasis or PropertyId.RowGap
-        or PropertyId.ColumnGap;
+        or PropertyId.ColumnGap or PropertyId.TabSize;
 
     private static double GetPx(in ComputedValues v, PropertyId id) => id switch
     {
@@ -291,8 +299,12 @@ internal static partial class PropertyAnimator
         PropertyId.OutlineColor => v.OutlineColor,
         PropertyId.TextDecorationColor => v.TextDecorationColor,
         PropertyId.ColumnRuleColor => v.ColumnRuleColor,
+        PropertyId.CaretColor => v.CaretColor,
+        PropertyId.AccentColor => v.AccentColor,
         _ => ColorValue.Black,
     };
+
+    private static bool ColorAuto(in ComputedValues v, PropertyId id) => (id == PropertyId.CaretColor && v.CaretColorAuto) || (id == PropertyId.AccentColor && v.AccentColorAuto);
 
     private static void SetColor(ref ComputedValues v, PropertyId id, ColorValue c)
     {
@@ -307,6 +319,8 @@ internal static partial class PropertyAnimator
             case PropertyId.OutlineColor: v.OutlineColor = c; break;
             case PropertyId.TextDecorationColor: v.TextDecorationColor = c; break;
             case PropertyId.ColumnRuleColor: v.ColumnRuleColor = c; break;
+            case PropertyId.CaretColor: v.CaretColor = c; v.CaretColorAuto = false; break;
+            case PropertyId.AccentColor: v.AccentColor = c; v.AccentColorAuto = false; break;
         }
     }
 
@@ -364,7 +378,7 @@ internal static partial class PropertyAnimator
             case Kind.Length:
                 return GetLength(in a, id).Equals(GetLength(in b, id)) && (id != PropertyId.FlexBasis || a.FlexBasisContent == b.FlexBasisContent);
             case Kind.Color:
-                return GetColor(in a, id).Equals(GetColor(in b, id));
+                return GetColor(in a, id).Equals(GetColor(in b, id)) && ColorAuto(in a, id) == ColorAuto(in b, id);
             case Kind.Transform:
                 return TransformOf(in a, id).Equals(TransformOf(in b, id));
             case Kind.None:
@@ -413,6 +427,12 @@ internal static partial class PropertyAnimator
                 }
 
                 Length la = GetLength(in a, id), lb = GetLength(in b, id);
+                if (id == PropertyId.TabSize)
+                {
+                    // CSS Text 3 tab-size: a number of spaces or a length; the two interpolate only with their own kind.
+                    return la.Kind == lb.Kind && la.Kind is LengthKind.Number or LengthKind.Px;
+                }
+
                 bool zeroOk = id is PropertyId.LetterSpacing or PropertyId.WordSpacing; // `normal` is 0 for the purpose of interpolation
                 return LengthLike(la, zeroOk) && LengthLike(lb, zeroOk);
             }
@@ -423,7 +443,14 @@ internal static partial class PropertyAnimator
                 // `baseline` is the zero offset for interpolation (CSS Inline 3: vertical-align animates as a length-percentage).
                 return VerticalOffset(in a, out Length va) && VerticalOffset(in b, out Length vb) && LengthLike(va, false) && LengthLike(vb, false);
             case Kind.Color:
-                return true;
+                // caret-color and accent-color: `auto` is a keyword and does not interpolate with a color (CSS UI 4).
+                return !ColorAuto(in a, id) && !ColorAuto(in b, id);
+            case Kind.AspectRatio:
+                return AspectRatioInterpolable(in a, in b);
+            case Kind.Grid:
+                return GridInterpolable(GridOf(in a, id), GridOf(in b, id));
+            case Kind.Layered:
+                return LayeredInterpolable(id, in a, in b);
             case Kind.Radius:
             {
                 CornerRadius ra = GetRadius(in a, id), rb = GetRadius(in b, id);
@@ -548,6 +575,23 @@ internal static partial class PropertyAnimator
                 return true;
             }
 
+            case Kind.AspectRatio:
+                InterpolateAspectRatio(in from, in to, progress, ref result);
+                return true;
+            case Kind.Grid:
+                if (id == PropertyId.GridTemplateColumns)
+                {
+                    result.GridTemplateColumns = LerpGrid(from.GridTemplateColumns, to.GridTemplateColumns, progress);
+                }
+                else
+                {
+                    result.GridTemplateRows = LerpGrid(from.GridTemplateRows, to.GridTemplateRows, progress);
+                }
+
+                return true;
+            case Kind.Layered:
+                InterpolateLayered(id, in from, in to, progress, ref result);
+                return true;
             case Kind.Radius:
             {
                 CornerRadius ra = GetRadius(in from, id), rb = GetRadius(in to, id);

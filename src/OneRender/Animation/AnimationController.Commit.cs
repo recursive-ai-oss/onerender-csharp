@@ -76,7 +76,7 @@ internal sealed partial class AnimationController
             return;
         }
 
-        double eased = t.Easing.Evaluate(s.Phase == EffectPhase.Before ? 0 : s.Progress, s.Reversed);
+        double eased = t.Easing.Evaluate(s.Phase == EffectPhase.Before ? 0 : s.Progress, s.BeforeFlag);
         PropertyAnimator.Interpolate(table, t.Property, in t.From, in t.To, eased, ref row, in ctx, new InterpolationScratch());
     }
 
@@ -88,7 +88,7 @@ internal sealed partial class AnimationController
             return;
         }
 
-        double progress = a.EffectEasing is { } easing ? easing.Evaluate(s.Progress, s.Reversed) : s.Progress;
+        double progress = a.EffectEasing is { } easing ? easing.Evaluate(s.Progress, s.BeforeFlag) : s.Progress;
         var sample = new EffectSample(s.Phase, true, progress, s.Iteration, s.Reversed);
         foreach (PropertyTrack track in a.Tracks)
         {
