@@ -14,6 +14,9 @@ public enum ImageSourceKind : byte
 
     /// <summary>A <c>filter()</c> image: another image with a filter list applied to it (Filter Effects 1 §6).</summary>
     Filter,
+
+    /// <summary>A <c>cross-fade()</c> image: a weighted average of images and colors (CSS Images 4 §2.6).</summary>
+    CrossFade,
 }
 
 /// <summary>The shape of a gradient (CSS Images 3 §3).</summary>
@@ -173,9 +176,10 @@ public sealed class GradientSpec : IEquatable<GradientSpec>
 /// <summary>A computed <c>&lt;image&gt;</c>: nothing, a host-resolved address or a gradient. Immutable.</summary>
 public sealed class ImageSpec : IEquatable<ImageSpec>
 {
-    private ImageSpec(ImageSourceKind kind, string? url, GradientSpec? gradient, ImageSpec? inner = null, FilterSpec? filter = null, double resolution = 1, ImageSetItem[]? set = null)
+    private ImageSpec(ImageSourceKind kind, string? url, GradientSpec? gradient, ImageSpec? inner = null, FilterSpec? filter = null, double resolution = 1, ImageSetItem[]? set = null, CrossFadeItem[]? fade = null)
     {
         Set = set;
+        FadeItems = fade;
         Resolution = resolution;
         Kind = kind;
         Url = url;
@@ -205,7 +209,12 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
     /// <summary>The candidates of an <c>image-set()</c> this image was chosen from (CSS Images 4 §2.4), or null; the image itself is the chosen candidate.</summary>
     internal ImageSetItem[]? Set { get; }
 
-    internal static ImageSpec FromSet(ImageSpec chosen, double resolution, ImageSetItem[] set) => new(chosen.Kind, chosen.Url, chosen.Gradient, chosen.FilterInner, chosen.FilterOps, chosen.Kind == ImageSourceKind.Url ? resolution : 1, set);
+    internal static ImageSpec FromSet(ImageSpec chosen, double resolution, ImageSetItem[] set) => new(chosen.Kind, chosen.Url, chosen.Gradient, chosen.FilterInner, chosen.FilterOps, chosen.Kind == ImageSourceKind.Url ? resolution : 1, set, chosen.FadeItems);
+
+    /// <summary>The arguments of a <see cref="ImageSourceKind.CrossFade"/> image with their computed percentages, or null.</summary>
+    internal CrossFadeItem[]? FadeItems { get; }
+
+    internal static ImageSpec FromCrossFade(CrossFadeItem[] items) => new(ImageSourceKind.CrossFade, null, null, fade: items);
 
     internal static ImageSpec FromFilter(ImageSpec inner, FilterSpec filter) => new(ImageSourceKind.Filter, null, null, inner, filter);
 
@@ -219,7 +228,30 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
     /// <inheritdoc/>
     public bool Equals(ImageSpec? other) =>
         other is not null && Kind == other.Kind && string.Equals(Url, other.Url, StringComparison.Ordinal) && Resolution == other.Resolution && Equals(Gradient, other.Gradient)
-        && Equals(FilterInner, other.FilterInner) && Equals(FilterOps, other.FilterOps) && SameSet(Set, other.Set);
+        && Equals(FilterInner, other.FilterInner) && Equals(FilterOps, other.FilterOps) && SameSet(Set, other.Set) && SameFade(FadeItems, other.FadeItems);
+
+    private static bool SameFade(CrossFadeItem[]? a, CrossFadeItem[]? b)
+    {
+        if (a is null || b is null)
+        {
+            return a is null && b is null;
+        }
+
+        if (a.Length != b.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < a.Length; i++)
+        {
+            if (!a[i].Equals(b[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private static bool SameSet(ImageSetItem[]? a, ImageSetItem[]? b)
     {
@@ -672,3 +704,6 @@ public enum ImageRenderingKind : byte
 
 /// <summary>One candidate of an <c>image-set()</c>: the image, its resolution in image pixels per CSS px, and the <c>type()</c> text if one was written.</summary>
 internal readonly record struct ImageSetItem(ImageSpec Image, double Resolution, string? Type);
+
+/// <summary>One argument of a <c>cross-fade()</c>: an image or, when <see cref="Image"/> is null, a color, with its computed percentage (CSS Images 4 §2.6).</summary>
+internal readonly record struct CrossFadeItem(ImageSpec? Image, ColorValue Color, double Percent);
