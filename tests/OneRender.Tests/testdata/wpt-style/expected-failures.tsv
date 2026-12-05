@@ -374,12 +374,6 @@ css/css-display/parsing/tentative/display-computed.html	computed	display	grid-la
 css/css-display/parsing/tentative/display-computed.html	computed	display	inline-grid-lanes	grid-lanes is a tentative display type and is not modelled
 css/css-display/parsing/tentative/display-computed.html	computed	display	inline grid-lanes	grid-lanes is a tentative display type and is not modelled
 css/css-display/parsing/tentative/display-computed.html	computed	display	grid-lanes inline	grid-lanes is a tentative display type and is not modelled
-css/css-display/parsing/tentative/display-valid.html	valid	display	grid-lanes	grid-lanes is a tentative display type and is not modelled
-css/css-display/parsing/tentative/display-valid.html	valid	display	block grid-lanes	grid-lanes is a tentative display type and is not modelled
-css/css-display/parsing/tentative/display-valid.html	valid	display	grid-lanes block	grid-lanes is a tentative display type and is not modelled
-css/css-display/parsing/tentative/display-valid.html	valid	display	inline-grid-lanes	grid-lanes is a tentative display type and is not modelled
-css/css-display/parsing/tentative/display-valid.html	valid	display	inline grid-lanes	grid-lanes is a tentative display type and is not modelled
-css/css-display/parsing/tentative/display-valid.html	valid	display	grid-lanes inline	grid-lanes is a tentative display type and is not modelled
 css/css-fonts/parsing/font-family-computed.html	computed	font-family	"inherit", "serif"	font-family serialization does not keep quotes around generic-looking names, and cursive/serif pairs are not rejected
 css/css-fonts/parsing/font-family-invalid.html	invalid	font-family	cursive serif	font-family serialization does not keep quotes around generic-looking names, and cursive/serif pairs are not rejected
 css/css-fonts/parsing/font-invalid.html	invalid	font	100% larger / 2 fantasy	the font shorthand is expanded by OneHtml, which accepts this combination
