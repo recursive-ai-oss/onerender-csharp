@@ -30,6 +30,7 @@ public sealed partial class HtmlFrontEnd
                 continue;
             }
 
+            _tree.HasSplitText = true;
             AssignFirstLine(styles, i, default);
         }
     }

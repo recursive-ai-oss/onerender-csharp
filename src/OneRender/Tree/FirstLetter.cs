@@ -24,6 +24,9 @@ public sealed partial class HtmlFrontEnd
             return;
         }
 
+        // Text is split and styled apart from its element, so edits to this page rebuild it instead of patching.
+        _tree.HasSplitText = true;
+
         // Only block containers have a first formatted line (CSS Pseudo-Elements 4 section 2.2).
         ref readonly ComputedValues ov = ref _tree.Styles[_tree.StyleOf(ownerIdx)];
         if (!IsBlockContainer(in ov) || _tree.ReplacedOf(ownerIdx) != ReplacedKind.None || Classify(owner) != ControlKind.None)

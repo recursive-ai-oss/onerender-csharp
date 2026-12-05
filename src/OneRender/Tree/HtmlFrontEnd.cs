@@ -263,7 +263,7 @@ public sealed partial class HtmlFrontEnd
     /// </summary>
     internal int ChildPlacement(int styledIdx, Node element)
     {
-        if (element.Namespace != ElementNamespace.Html || Classify(element) != ControlKind.None || _tree.ReplacedOf(styledIdx) != ReplacedKind.None || _fieldsetOrig.ContainsKey(styledIdx))
+        if (_tree.HasSplitText || element.Namespace != ElementNamespace.Html || Classify(element) != ControlKind.None || _tree.ReplacedOf(styledIdx) != ReplacedKind.None || _fieldsetOrig.ContainsKey(styledIdx))
         {
             return -1;
         }
