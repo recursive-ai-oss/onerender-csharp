@@ -106,7 +106,7 @@ public readonly struct InlineLayoutResult
         QueuedAbsolutes = queuedAbsolutes;
     }
 
-    /// <summary>True when the inline layout already queued the absolutely positioned boxes of the content through <see cref="IAtomicInlineHost.QueueAbsolute"/>, so the block layout must not give them the start of the content box as their static position.</summary>
+    /// <summary>True when the inline layout already queued the absolutely positioned boxes of the content through <see cref="IAtomicInlineHost.QueueAbsolute(Box, int, double, double, double)"/>, so the block layout must not give them the start of the content box as their static position.</summary>
     public bool QueuedAbsolutes { get; }
 
     /// <summary>True when the extent properties are meaningful.</summary>

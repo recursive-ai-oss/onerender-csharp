@@ -599,6 +599,9 @@ public sealed partial class FragmentTree
 
     internal int NextOfBoxOf(int i) => _nextOfBox[i];
 
+    /// <summary>The index of the last fragment of a box, or -1 when it has none.</summary>
+    internal int LastOfBox(int box) => (uint)box < (uint)_boxLast.Length ? _boxLast[box] : -1;
+
     internal Rect BorderBoxOf(int i) => new(_x[i], _y[i], _w[i], _h[i]);
 
     internal Insets BorderOf(int i) => _border[i];
