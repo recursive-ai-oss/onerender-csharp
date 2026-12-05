@@ -71,4 +71,13 @@ public class ContainmentAndReplacedTests
         Assert.Equal(160, l["a"].Width, 6);
         Assert.Equal(80, l["a"].Height, 6);
     }
+
+    [Fact]
+    public void AReplacedFlexItemInAnAbsolutelyPositionedContainerSizedByInsetsMatchesOneWithAnExplicitHeight()
+    {
+        // Flexbox §9.8 and CSS Position 3 §6.4: insets make the container's height definite, so the stretched item's ratio gives the same size either way.
+        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<div style='position:relative;height:200px'><div style='display:flex;position:absolute;top:0;bottom:0'><img id=a src=ok.png style='display:block'></div></div><div style='position:relative;height:200px'><div style='display:flex;height:200px'><img id=b src=ok.png style='display:block'></div></div>", images: new ImageOf(1, 1));
+        Assert.Equal(l["b"].Width, l["a"].Width, 6);
+        Assert.Equal(l["b"].Height, l["a"].Height, 6);
+    }
 }

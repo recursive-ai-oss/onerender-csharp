@@ -671,6 +671,16 @@ public sealed partial class BlockLayoutEngine
 
             double pvPlain = v.BorderTopWidth + v.BorderBottomWidth + (v.PaddingTop.IsPx ? Math.Max(0, v.PaddingTop.Value) : 0) + (v.PaddingBottom.IsPx ? Math.Max(0, v.PaddingBottom.Value) : 0);
             ReplacedContentSize(b, in v, double.NaN, basisH, ph, pvPlain, double.NaN, out double w, out _);
+            if (v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Auto && v.MinWidth.Kind == LengthKind.Auto && v.MaxWidth.Kind == LengthKind.None && StretchedFlexItemHeight(b, 0, in v, pvPlain, out double stretchedH))
+            {
+                // Flexbox §9.8: a stretched item's cross size is definite, so its natural ratio carries it to the width the container measures.
+                double nr = v.AspectRatio > 0 ? v.AspectRatio : NaturalRatioOf(b);
+                if (nr > 0 && double.IsFinite(stretchedH))
+                {
+                    w = stretchedH * nr;
+                }
+            }
+
             // A size that did not come out finite must not poison every container that sums or maximizes over this box.
             min = max = double.IsFinite(w) ? Math.Max(0, w) : 0;
             if (v.Width.IsPercentage || (v.MaxWidth.IsPercentage && v.Width.Kind == LengthKind.Auto && v.OwnFrame == v.Frame))

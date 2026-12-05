@@ -18,7 +18,13 @@ public partial struct ComputedValues
     public readonly bool HasSizeContainment => (Contain & ContainParts.Size) != 0;
 
     // CSS Containment 3 §4: inline-size containment (and size containment, which includes it) sizes the box's inline axis as if it had no content.
-    internal readonly bool HasInlineSizeContainment => (Contain & (ContainParts.Size | ContainParts.InlineSize)) != 0;
+    internal readonly bool HasInlineSizeContainment => (Contain & ContainParts.Size) != 0 || ((Contain & ContainParts.InlineSize) != 0 && Display.Inside != InnerDisplay.Table);
+
+    // CSS Containment 2 §3.2 and §3.3: layout and paint containment do not apply to non-atomic inline boxes, ruby internal boxes or internal table boxes
+    // other than cells.
+    internal readonly bool HasLayoutOrPaintContainment => (Contain & (ContainParts.Layout | ContainParts.Paint)) != 0
+        && !(Display.Outside == OuterDisplay.Inline && Display.Inside is InnerDisplay.Flow or InnerDisplay.Ruby)
+        && !(Display.Outside == OuterDisplay.TableInternal && Display.Inside != InnerDisplay.TableCell);
 
     internal static bool FragmentationEquals(in ComputedValues a, in ComputedValues b) =>
         a.BreakBefore == b.BreakBefore &&

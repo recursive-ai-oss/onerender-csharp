@@ -36,7 +36,7 @@ public sealed partial class BlockLayoutEngine
         || (v.IsMulticol && c.Context is FormattingContext.Block or FormattingContext.FlowRoot)
         || v.Position is PositionKind.Absolute or PositionKind.Fixed
         // CSS Containment 2 §3.2 and §3.3: layout and paint containment make the box an independent formatting context.
-        || ((v.Contain & (ContainParts.Layout | ContainParts.Paint)) != 0 && c.Kind == BoxKind.Container && c.Index != _vpSource)
+        || (v.HasLayoutOrPaintContainment && c.Kind == BoxKind.Container && c.Index != _vpSource)
         || (v.IsScrollContainer && c.Index != _vpSource)
         // CSS Box Alignment 3 §7.1: a block container whose align-content is not normal is an independent formatting context.
         || (v.AlignContent != AlignKind.Normal && c.Kind == BoxKind.Container);

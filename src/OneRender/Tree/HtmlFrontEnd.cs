@@ -434,13 +434,6 @@ public sealed partial class HtmlFrontEnd
             replaced = ReplacedKind.Video;
             _tree.SetElementInfo(idx, tag, replaced);
         }
-        else if (replaced == ReplacedKind.Canvas && !(_tree.Resolver?.TryGetNaturalSize(ReplacedKind.Canvas, default, out _, out _) ?? false))
-        {
-            // HTML §15.4.2: where scripting is disabled a canvas is an unknown inline element and its fallback content shows. The engine
-            // draws a canvas only when the host says it has one, by answering for it as a replaced element.
-            replaced = ReplacedKind.None;
-            _tree.SetElementInfo(idx, tag, replaced);
-        }
 
         if (replaced == ReplacedKind.Image && contentImage.Kind == ImageSourceKind.None && IsBrokenImage(element, _tree.StyleOf(idx), out bool brokenAlt) && brokenAlt)
         {

@@ -154,8 +154,7 @@ public class BoxTreeTests
             "block div\n  text \"a\"\n  inline-replaced img\n  br\n  text \"b\"\n",
             Dump("<div>a<img src=x.png><br>b</div>"));
         Assert.Equal("block div\n  block-replaced img\n", Dump("<div><img style='display:block' src=x></div>"));
-        // HTML §15.4.2: with scripting off a canvas is an unknown inline element, so its fallback content is what shows.
-        Assert.Equal("block div\n  inline canvas\n", Dump("<div><canvas></canvas></div>"));
+        Assert.Equal("block div\n  inline-replaced canvas\n", Dump("<div><canvas>fallback <b>text</b></canvas></div>"));
         // contents on a replaced element generates nothing
         Assert.Equal("block div\n", Dump("<div><img style='display:contents' src=x></div>"));
     }
@@ -228,6 +227,8 @@ public class BoxTreeTests
         Assert.Equal(48, a.NaturalHeight);
         StyledNode b = p.Styled.FindBySource(p.Document.GetElementById("b").Index);
         Assert.True(double.IsNaN(b.NaturalWidth));
+        StyledNode c = p.Styled.FindBySource(p.Document.GetElementById("c").Index);
+        Assert.Equal((40, 20), (c.NaturalWidth, c.NaturalHeight));
         StyledNode d = p.Styled.FindBySource(p.Document.GetElementById("d").Index);
         Assert.Equal((300, 150), (d.NaturalWidth, d.NaturalHeight));
         Assert.Equal(ReplacedKind.Image, a.Replaced);
