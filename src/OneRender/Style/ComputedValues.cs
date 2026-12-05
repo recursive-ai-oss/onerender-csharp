@@ -393,6 +393,9 @@ public partial struct ComputedValues
     /// <summary><c>content-visibility</c> (CSS Containment 2); not inherited. Only <c>Element.checkVisibility()</c> reads it; the engine does not skip hidden content.</summary>
     public ContentVisibilityKind ContentVisibility { get; internal set; }
 
+    /// <summary><c>overflow-anchor</c> (CSS Scroll Anchoring 1 §3); not inherited.</summary>
+    public OverflowAnchorKind OverflowAnchor { get; internal set; }
+
     /// <summary><c>scroll-behavior</c>; not inherited.</summary>
     public ScrollBehaviorKind ScrollBehavior { get; internal set; }
 
