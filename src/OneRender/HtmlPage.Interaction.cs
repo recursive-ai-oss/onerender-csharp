@@ -124,7 +124,7 @@ public sealed partial class HtmlPage
 
             int node = st.PendingNode(k);
             DisplayType before = st.Styles[st.OldStyleOf(node)].Display, after = st.Styles[st.StyleOf(node)].Display;
-            if (before.IsNone != after.IsNone || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents)
+            if (before.IsNone != after.IsNone || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents || SkipsContents(st, st.OldStyleOf(node)) != SkipsContents(st, st.StyleOf(node)))
             {
                 return false;
             }
@@ -184,7 +184,7 @@ public sealed partial class HtmlPage
         return false;
     }
 
-    // Per styled node: whether it is display:none, a list item or display:contents (what decides which boxes exist); 0xFF for a free slot.
+    // Per styled node: whether it is display:none, a list item, display:contents or content-visibility:hidden (what decides which boxes exist); 0xFF for a free slot.
     private static byte[] DisplayKinds(StyledTree st, ref byte[] buffer)
     {
         if (buffer.Length < st.Capacity)
@@ -200,10 +200,13 @@ public sealed partial class HtmlPage
         return buffer;
     }
 
+    private static bool SkipsContents(StyledTree st, StyleId style) => st.Styles[style].SkipsContents;
+
     private static byte KindOf(StyledTree st, int node)
     {
-        DisplayType d = st.Styles[st.StyleOf(node)].Display;
-        return (byte)((d.IsNone ? 1 : 0) | (d.IsListItem ? 2 : 0) | (d.IsContents ? 4 : 0));
+        ref readonly ComputedValues v = ref st.Styles[st.StyleOf(node)];
+        DisplayType d = v.Display;
+        return (byte)((d.IsNone ? 1 : 0) | (d.IsListItem ? 2 : 0) | (d.IsContents ? 4 : 0) | (v.SkipsContents ? 8 : 0));
     }
 
     private static bool DisplayKindsDiffer(StyledTree st, byte[] before)
@@ -428,7 +431,7 @@ public sealed partial class HtmlPage
 
             int node = st.PendingNode(k);
             DisplayType before = st.Styles[st.OldStyleOf(node)].Display, after = st.Styles[st.StyleOf(node)].Display;
-            if (before.IsNone != after.IsNone || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents)
+            if (before.IsNone != after.IsNone || before.IsListItem != after.IsListItem || before.IsContents != after.IsContents || SkipsContents(st, st.OldStyleOf(node)) != SkipsContents(st, st.StyleOf(node)))
             {
                 return false;
             }
