@@ -51,7 +51,7 @@ Order, presence and trust follow UI Events and Pointer Events and were compared 
 - **`pointerrawupdate`** fires before each `pointermove` when a listener is on the path (it bubbles and is not cancelable).
 - **Style before listeners.** `:hover` is updated before `mouseover`, `mouseenter` and the other boundary listeners run, and `:active` before `mousedown`, so a listener that reads a computed style sees the state it fires for. A restyle that the early update caused is still reported in the `InputOutcome` of the next flush.
 - **Removed hover target.** When the element last under the pointer is removed or moved, the next boundary run fires `pointerover`/`mouseover` at the nearest surviving ancestor (Pointer Events §4.1.4).
-- **Wheel.** A pixel wheel scrolls first and the wheel event reports the scrolled page, unless a non-passive listener below the root (body, document and window listeners are passive by default) could cancel it; a line or page wheel scrolls at once and its scroll events wait for the next `Advance`. Explicit `passive: false` on window, document or body is not honoured yet: those listeners never hold the scroll back.
+- **Wheel.** A pixel wheel scrolls first and the wheel event reports the scrolled page, unless a non-passive wheel listener on the event's path could cancel it (listeners on window, document, the document element and body are passive unless added with `EventListenerOptions.NonPassive`); a line or page wheel scrolls at once and its scroll events wait for the next `Advance`.
 
 ## Focus
 

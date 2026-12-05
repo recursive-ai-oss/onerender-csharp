@@ -326,18 +326,28 @@ public sealed partial class InteractivePage
             dy = 0;
         }
 
-        // UI Events §3.5.2 / Pointer Events: a wheel listener that can cancel the event (any listener below the root, since window, document and
-        // body wheel listeners are passive by default) holds the scroll back until it has run. Without one the scroll happens first and the event
-        // reports the scrolled page: the target is what is under the pointer after the scroll.
-        bool blocking = false;
-        for (Node n = hit.Node; !n.IsNull && n.IsElement && !n.Equals(_page.Document.DocumentElement); n = n.Parent)
-        {
-            if (!FocusRules.IsHtml(n, "body") && _events.HasListeners(EventTarget.Of(n), "wheel"))
-            {
-                blocking = true;
-                break;
-            }
-        }
+        WheelEvent e = _we.IsDispatching ? new WheelEvent() : _we;
+        e.Reset("wheel", true, true, input.Time);
+        e.Detail = 0;
+        e.ClientX = input.X;
+        e.ClientY = input.Y;
+        e.ScreenX = input.X + ScreenOffsetX;
+        e.ScreenY = input.Y + ScreenOffsetY;
+        ViewportOffset(out double vx, out double vy);
+        e.PageX = input.X + vx;
+        e.PageY = input.Y + vy;
+        e.Button = 0;
+        e.Buttons = input.Buttons;
+        e.Modifiers = input.Modifiers;
+        e.RelatedTarget = default;
+        e.DeltaX = input.DeltaX;
+        e.DeltaY = input.DeltaY;
+        e.DeltaZ = 0;
+        e.DeltaMode = input.Mode;
+        // UI Events §3.5.2 / DOM §2.7: a wheel listener that is not passive on the event's path holds the scroll back until it has run, since
+        // only it can cancel the event. Listeners on window, document and body are passive unless they ask for passive: false. Without one the
+        // scroll happens first and the event reports the scrolled page: the target is what is under the pointer after the scroll.
+        bool blocking = _events.HasNonPassiveListeners(e, EventTarget.Of(hit.Node));
 
         Node target = hit.Node;
         // A notched wheel (line or page units) scrolls at once, but its scroll events wait for the next frame (CSSOM View: scroll events run at
@@ -363,24 +373,6 @@ public sealed partial class InteractivePage
             }
         }
 
-        WheelEvent e = _we.IsDispatching ? new WheelEvent() : _we;
-        e.Reset("wheel", true, true, input.Time);
-        e.Detail = 0;
-        e.ClientX = input.X;
-        e.ClientY = input.Y;
-        e.ScreenX = input.X + ScreenOffsetX;
-        e.ScreenY = input.Y + ScreenOffsetY;
-        ViewportOffset(out double vx, out double vy);
-        e.PageX = input.X + vx;
-        e.PageY = input.Y + vy;
-        e.Button = 0;
-        e.Buttons = input.Buttons;
-        e.Modifiers = input.Modifiers;
-        e.RelatedTarget = default;
-        e.DeltaX = input.DeltaX;
-        e.DeltaY = input.DeltaY;
-        e.DeltaZ = 0;
-        e.DeltaMode = input.Mode;
         bool notCanceled = _events.Dispatch(e, EventTarget.Of(target));
         if (!blocking && !wasDeferred && !notched)
         {

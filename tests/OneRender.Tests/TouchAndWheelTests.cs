@@ -119,6 +119,22 @@ public class TouchAndWheelTests
         Assert.Equal([120d, 130d], scrolls);
     }
 
+    [Fact]
+    public void AWheelListenerOnTheWindowIsPassiveUnlessItAsksOtherwise()
+    {
+        // DOM Standard §2.7: wheel listeners on a window are passive by default, so preventDefault is ignored and the scroll is not held back.
+        InteractivePage p = Ix.Page(Tall, 300, 200);
+        p.Events.AddEventListener(EventTarget.Window, "wheel", e => e.PreventDefault());
+        p.HandleWheel(new WheelInput { X = 5, Y = 5, DeltaY = 10, Mode = WheelDeltaMode.Pixel, Time = 0 });
+        Assert.Equal(10, p.Scroll.ViewportY);
+
+        // passive: false on the window lets the listener cancel the scroll.
+        InteractivePage q = Ix.Page(Tall, 300, 200);
+        q.Events.AddEventListener(EventTarget.Window, "wheel", e => e.PreventDefault(), new EventListenerOptions { NonPassive = true });
+        q.HandleWheel(new WheelInput { X = 5, Y = 5, DeltaY = 10, Mode = WheelDeltaMode.Pixel, Time = 0 });
+        Assert.Equal(0, q.Scroll.ViewportY);
+    }
+
     private static List<string> Tap(InteractivePage p, Func<string, bool>? cancel = null)
     {
         var log = new List<string>();
