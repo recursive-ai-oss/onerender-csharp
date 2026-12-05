@@ -543,6 +543,29 @@ public sealed partial class BlockLayoutEngine
 
     // ---- intrinsic sizes ----
 
+    /// <summary>The number of tracks a subgrid's own placement spans: an explicit span, the distance between two numbered lines, or the line-name list's count.</summary>
+    private static int SubgridSpanOf(GridLine start, GridLine end, GridTrackList list)
+    {
+        if (start.Kind == GridLineKind.Span && end.Kind != GridLineKind.Span)
+        {
+            return Math.Clamp(start.Number, 1, GridTrackList.MaxTracks);
+        }
+
+        if (end.Kind == GridLineKind.Span && start.Kind != GridLineKind.Span)
+        {
+            return Math.Clamp(end.Number, 1, GridTrackList.MaxTracks);
+        }
+
+        if (start.Kind == GridLineKind.Line && end.Kind == GridLineKind.Line && start.Name is null && end.Name is null && start.Number > 0 && end.Number > start.Number)
+        {
+            return Math.Min(end.Number - start.Number, GridTrackList.MaxTracks);
+        }
+
+        GridLine s = start, e = end;
+        AutoSubgridSpan(ref s, ref e, list);
+        return Math.Clamp(s.Kind == GridLineKind.Span ? s.Number : e.Kind == GridLineKind.Span ? e.Number : 1, 1, GridTrackList.MaxTracks);
+    }
+
     /// <summary>The min-content and max-content widths of a grid container's content (Grid 2 §11.1); false when grids nest too deeply.</summary>
     private bool GridIntrinsicSizes(Box b, out double min, out double max)
     {
@@ -572,6 +595,14 @@ public sealed partial class BlockLayoutEngine
             rc.MinCH = 0;
             rc.MaxCH = double.PositiveInfinity;
             rc.Rtl = b.Values.Direction == DirectionKind.Rtl;
+            if (b.Values.GridTemplateRows.IsSubgrid)
+            {
+                // Grid 2 §9: measured on its own (as a contribution in the other axis), a subgrid still spans the rows its placement
+                // names, so auto-placement fills that many rows instead of one.
+                rc.Sub1 = true;
+                rc.Span1 = SubgridSpanOf(b.Values.GridRowStart, b.Values.GridRowEnd, b.Values.GridTemplateRows);
+            }
+
             rc.Gap0 = rc.Gap1 = double.NaN;
             rc.Eff0 = ResolveGap(b.Values.ColumnGap, double.NaN);
             rc.Eff1 = ResolveGap(b.Values.RowGap, double.NaN);
