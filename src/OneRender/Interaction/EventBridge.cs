@@ -211,6 +211,8 @@ internal sealed class EventBridge : H.EventHostHooks
         Page?.SubmitRequestedFromDom();
     }
 
+    public override bool BeforeSubmit(MutableNode form, MutableNode submitter) => Page?.ValidateBeforeSubmit(form, submitter) ?? true;
+
     public override void ResetForm(MutableNode form) => Page?.ResetFormFromDom(form);
 
     public override bool IsFocusable(MutableNode element) => Page is { } p ? p.IsFocusableForDom(element) : H.Focus.IsFocusableByMarkup(element);

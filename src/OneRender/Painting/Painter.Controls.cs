@@ -46,6 +46,12 @@ public sealed partial class Painter
     // Whether a control's own border and background are the ones its native look replaces.
     private static NativeLook LookOf(in ComputedValues v, bool square)
     {
+        // A builder control with no frame of its own gets the native one the user agent style sheet would give an HTML control.
+        if (v.NativeFrame)
+        {
+            return NativeLook.Replace;
+        }
+
         switch (v.Control)
         {
             case ControlKind.Range:
@@ -125,6 +131,12 @@ public sealed partial class Painter
         var radii = CornerRadii.Uniform(radius);
         PaintColor cur = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         PaintColor fill = ToColor(v.BackgroundColor, cur);
+        PaintColor frameLine = ToColor(v.BorderTopColor, cur);
+        if (v.NativeFrame)
+        {
+            NativeFrameColors(in v, out fill, out frameLine);
+        }
+
         // Probe: an enabled drop-down's face is the field color (white, #3b3b3b dark) whatever its computed background (#efefef, #6b6b6b) says.
         if (v.Control == ControlKind.SelectMenu && v.BackgroundColor.A > 0.99f && (v.ControlState & ControlStates.Disabled) == 0)
         {
@@ -136,7 +148,7 @@ public sealed partial class Painter
             _list.FillRoundedRect(ControlId(f, 0), r, radii, fill);
         }
 
-        PaintColor line = ToColor(v.BorderTopColor, cur);
+        PaintColor line = frameLine;
         float w = SnapWidth(1);
         var side = new BorderSide(w, BorderStyle.Solid, line);
         _list.DrawBorder(ControlId(f, 1), r, radii, side, side, side, side);
@@ -144,9 +156,43 @@ public sealed partial class Painter
         {
             PaintSelectArrow(f, in v, r, cur);
         }
-        else if (v.Control == ControlKind.TextArea && v.OverflowX is OverflowKind.Visible or OverflowKind.Auto or OverflowKind.Scroll or OverflowKind.Clip)
+        else if (v.Control == ControlKind.TextArea && !v.ResizeNone && v.OverflowX is OverflowKind.Visible or OverflowKind.Auto or OverflowKind.Scroll or OverflowKind.Clip)
         {
             PaintResizer(f, r, FormPalette.For(v.DarkScheme));
+        }
+    }
+
+    // The face and line of a builder control's native frame, read from Chrome 156: fields are white (a washed-out grey when disabled), buttons
+    // #efefef (#f5f5f5 pressed, a translucent grey when disabled), a drop-down's disabled face is rgba(239,239,239,.3).
+    private static void NativeFrameColors(in ComputedValues v, out PaintColor fill, out PaintColor line)
+    {
+        FormPalette pal = FormPalette.For(v.DarkScheme);
+        bool disabled = (v.ControlState & ControlStates.Disabled) != 0;
+        bool dark = v.DarkScheme;
+        switch (v.Control)
+        {
+            case ControlKind.Button:
+            case ControlKind.ButtonInput:
+                if (disabled)
+                {
+                    fill = dark ? Rgb(54, 54, 54) : Rgb(215, 215, 215, 0.43f);
+                    line = dark ? Rgb(54, 54, 54) : Rgb(118, 118, 118, 0.3f);
+                }
+                else
+                {
+                    fill = (v.ControlState & ControlStates.Pressed) != 0 ? (dark ? Rgb(97, 97, 97) : Rgb(245, 245, 245)) : (dark ? Rgb(107, 107, 107) : Rgb(239, 239, 239));
+                    line = dark ? Rgb(107, 107, 107) : Rgb(118, 118, 118);
+                }
+
+                break;
+            case ControlKind.SelectMenu:
+                fill = disabled ? (dark ? Rgb(46, 46, 46) : Rgb(239, 239, 239, 0.3f)) : pal.Face;
+                line = disabled ? (dark ? Rgb(74, 74, 74) : Rgb(118, 118, 118, 0.3f)) : pal.Border;
+                break;
+            default:
+                fill = disabled ? (dark ? pal.DisabledFace : Rgb(239, 239, 239, 0.4375f)) : pal.Face;
+                line = disabled ? pal.DisabledBorder : pal.Border;
+                break;
         }
     }
 
@@ -197,11 +243,100 @@ public sealed partial class Painter
                 PaintRangeThumb(f, new RectF(C(_absX[f]), C(_absY[f]), C(tb.Width), C(tb.Height)), disabled ? FormPalette.For(v.DarkScheme).DisabledRangeAccent : AccentOf(in v, FormPalette.For(v.DarkScheme)));
                 break;
             case ControlKind.Progress:
-                PaintProgress(f, in v, r);
+                {
+                    RectF pr = r;
+                    bool turned = PushBarAxis(f, in v, ref pr);
+                    if (v.Appearance == AppearanceKind.None)
+                    {
+                        PaintPlainBar(f, in v, pr);
+                    }
+                    else
+                    {
+                        PaintProgress(f, in v, pr);
+                    }
+
+                    PopBarAxis(turned);
+                }
+
                 break;
             case ControlKind.Meter:
-                PaintMeter(f, in v, r);
+                {
+                    RectF mr = r;
+                    bool turned = PushBarAxis(f, in v, ref mr);
+                    if (v.Appearance == AppearanceKind.None)
+                    {
+                        PaintPlainBar(f, in v, mr);
+                    }
+                    else
+                    {
+                        PaintMeter(f, in v, mr);
+                    }
+
+                    PopBarAxis(turned);
+                }
+
                 break;
+        }
+    }
+
+    // A bar control is drawn along its inline axis, starting at the inline-start side (HTML rendering, progress and meter; Writing Modes 4
+    // §5.1). It is painted as a horizontal bar in a local frame that a transform lays along the page: the bar's long side runs down the page in
+    // vertical modes, and a bar whose inline-start side is on the right or at the bottom is mirrored.
+    private bool PushBarAxis(int f, in ComputedValues v, ref RectF r)
+    {
+        bool rtl = v.Direction == DirectionKind.Rtl;
+        bool vertical = v.WritingMode != WritingModeKind.HorizontalTb;
+        if (!vertical && !rtl)
+        {
+            return false;
+        }
+
+        System.Numerics.Matrix3x2 m;
+        if (!vertical)
+        {
+            m = new System.Numerics.Matrix3x2(-1, 0, 0, 1, r.X + r.Width, r.Y);
+        }
+        else
+        {
+            // Inline-start is the top, except in sideways-lr (lines run up) and with the opposite direction.
+            bool startBottom = (v.WritingMode == WritingModeKind.SidewaysLr) != rtl;
+            m = new System.Numerics.Matrix3x2(0, startBottom ? -1 : 1, 1, 0, r.X, r.Y + (startBottom ? r.Height : 0));
+            r = new RectF(0, 0, r.Height, r.Width);
+            _list.PushTransform(Id2(f, 41, 0), m);
+            _scopes++;
+            return true;
+        }
+
+        r = new RectF(0, 0, r.Width, r.Height);
+        _list.PushTransform(Id2(f, 41, 0), m);
+        _scopes++;
+        return true;
+    }
+
+    // appearance: none leaves the bar as plain boxes: a flat track with a flat value part along the inline axis.
+    private void PaintPlainBar(int f, in ComputedValues v, in RectF r)
+    {
+        if (r.IsEmpty)
+        {
+            return;
+        }
+
+        FormPalette pal = FormPalette.For(v.DarkScheme);
+        PaintColor accent = AccentOf(in v, pal);
+        _list.FillRect(ControlId(f, 10), r, v.DarkScheme ? Rgb(60, 60, 60) : Rgb(230, 230, 230));
+        float t = (float)Math.Clamp(v.ControlFraction, 0, 1);
+        if (t > 0)
+        {
+            _list.FillRect(ControlId(f, 11), new RectF(r.X, r.Y, r.Width * t, r.Height), accent);
+        }
+    }
+
+    private void PopBarAxis(bool turned)
+    {
+        if (turned)
+        {
+            _list.PopTransform();
+            _scopes--;
         }
     }
 
@@ -274,6 +409,44 @@ public sealed partial class Painter
         // The thumb is a box in the content box, so the filled part ends at its center.
         float cx = content.X + 8f + (travel * (rtl ? 1f - t : t));
         PaintRangeTrack(f, in v, new RectF(r.X + 1f, cy - 4f, Math.Max(0, r.Width - 2f), 8f), accent, cx, disabled, pal, rtl);
+        if (!HasThumbPart(f))
+        {
+            // A range built without a thumb part still shows the native thumb, a 16 px circle centered on the value.
+            PaintRangeThumb(f, new RectF(cx - 8f, cy - 8f, 16f, 16f), accent);
+        }
+    }
+
+    // The thumb is a part box inside the range (a container and a track hold it); HTML ranges always have one, a built range may not.
+    private bool HasThumbPart(int range)
+    {
+        for (int c = _tree.FirstChildOf(range); c >= 0; c = _tree.NextSiblingOf(c))
+        {
+            int bx = _tree.BoxOf(c);
+            if (bx >= 0 && _boxes.Make(bx).Values.Control == ControlKind.RangeThumb)
+            {
+                return true;
+            }
+
+            for (int d = _tree.FirstChildOf(c); d >= 0; d = _tree.NextSiblingOf(d))
+            {
+                int bd = _tree.BoxOf(d);
+                if (bd >= 0 && _boxes.Make(bd).Values.Control == ControlKind.RangeThumb)
+                {
+                    return true;
+                }
+
+                for (int e = _tree.FirstChildOf(d); e >= 0; e = _tree.NextSiblingOf(e))
+                {
+                    int be = _tree.BoxOf(e);
+                    if (be >= 0 && _boxes.Make(be).Values.Control == ControlKind.RangeThumb)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     private void PaintRangeTrack(int f, in ComputedValues v, in RectF track, PaintColor accent, float thumbCenterX, bool disabled, FormPalette pal, bool rtl)

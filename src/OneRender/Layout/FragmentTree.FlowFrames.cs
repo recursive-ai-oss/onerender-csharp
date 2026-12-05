@@ -188,6 +188,33 @@ public sealed partial class FragmentTree
 
     private static T Pick<T>(T top, T right, T bottom, T left, int side) => side switch { 0 => top, 1 => right, 2 => bottom, _ => left };
 
+    /// <summary>
+    /// Turns the static position of an absolutely positioned box (the corner its hypothetical box would start at, and which way the box
+    /// grows from it) from the frame of a flow root's content into the root's physical axes. Call it before
+    /// <see cref="MapFlowRoot"/>, while the fragments still have their frame sizes. Returns false for a parent inside a nested flow root,
+    /// whose own mapping already turned the point.
+    /// </summary>
+    internal bool MapStaticPoint(Fragment root, int parent, FlowFrame frame, ref double x, ref double y, ref bool right, ref bool bottom)
+    {
+        for (int p = parent; p != root.Index; p = _parent[p])
+        {
+            if (p < 0 || ((FragmentKind)_kind[p] == FragmentKind.Box && Boxes.IsFlowRootBox(_box[p])))
+            {
+                return false;
+            }
+        }
+
+        double pw = _w[parent], ph = _h[parent];
+        // The one-pixel cell the box would grow into shows which way each axis runs after the turn.
+        Rect cell = MapRect(new Rect(right ? x - 1 : x, bottom ? y - 1 : y, 1, 1), pw, ph, frame);
+        Rect q = MapRect(new Rect(x, y, 0, 0), pw, ph, frame);
+        right = Math.Abs(q.X - cell.X) > 0.5;
+        bottom = Math.Abs(q.Y - cell.Y) > 0.5;
+        x = q.X;
+        y = q.Y;
+        return true;
+    }
+
     /// <summary>A rectangle of a frame, inside a parent of the given frame size, in physical coordinates.</summary>
     internal static Rect MapRect(Rect r, double parentW, double parentH, FlowFrame frame) => frame switch
     {

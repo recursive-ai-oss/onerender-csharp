@@ -17,6 +17,7 @@ public sealed partial class BlockLayoutEngine
         public double StaticStart; // parent-relative border-box coordinates of the hypothetical box's margin edges
         public double StaticEnd;
         public double StaticTop;
+        public bool StaticBottom; // the static position is the bottom edge: a flow whose inline axis runs up the page starts there
         public byte StaticAlign; // 0 start edge, 1 left, 2 center, 3 right: an inline-level box in a block container follows text-align
 
         // Set for a child of a flex container (Flexbox §4.1): the container's content box and where in it the box sits when its insets are auto.
@@ -497,6 +498,32 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        // A box whose parent sits inside a flow root of another frame than its containing block's is placed in the page's axes (see
+        // BoxTree.OuterFrameOf): the containing block, found in its own frame, is turned into the page's axes relative to that parent.
+        double ox = px, oy = py;
+        FlowFrame cbFrame = a.Cb >= 0 ? _boxes.Make(_out.BoxOf(a.Cb)).Values.OwnFrame : _boxes.Root.Values.OwnFrame;
+        if (cbFrame != FlowFrame.HorizontalTb && v.Frame == FlowFrame.HorizontalTb && a.Parent >= 0)
+        {
+            int rf = a.Parent;
+            while (rf >= 0 && rf != a.Cb && !_boxes.IsFlowRootBox(_out.BoxOf(rf)))
+            {
+                rf = _out.ParentOf(rf);
+            }
+
+            if (rf >= 0 && rf != a.Cb)
+            {
+                Rect rr = _out.BorderBoxOf(rf);
+                Rect rp = FragmentTree.MapRect(new Rect(_ox[rf] - cbx, _oy[rf] - cby, rr.Width, rr.Height), cbw, cbh, cbFrame);
+                double physW = cbFrame == FlowFrame.HorizontalTb ? cbw : cbh, physH = cbFrame == FlowFrame.HorizontalTb ? cbh : cbw;
+                cbx = -rp.X - (px - _ox[rf]);
+                cby = -rp.Y - (py - _oy[rf]);
+                cbw = physW;
+                cbh = physH;
+                cbRtl = false;
+                px = py = 0;
+            }
+        }
+
         double pl = Pad(v.PaddingLeft, cbw), pr = Pad(v.PaddingRight, cbw), pt = Pad(v.PaddingTop, cbw), pb = Pad(v.PaddingBottom, cbw);
         double ph = pl + pr + v.BorderLeftWidth + v.BorderRightWidth;
         double pv = pt + pb + v.BorderTopWidth + v.BorderBottomWidth;
@@ -520,7 +547,7 @@ public sealed partial class BlockLayoutEngine
                 // The stretch size of a positioned box is the containing block less its insets and margins; a static position is the inset
                 // when both insets are auto.
                 double sl = double.IsNaN(left) && double.IsNaN(right) && !a.StaticInArea && !a.HasArea ? (a.ParentRtl ? Math.Max(0, (cbx + cbw) - (px + a.StaticEnd)) : Math.Max(0, px + a.StaticStart - cbx)) : 0;
-                double st = double.IsNaN(top) && double.IsNaN(bottom) && !a.StaticInArea && !a.HasArea ? Math.Max(0, py + a.StaticTop - cby) : 0;
+                double st = double.IsNaN(top) && double.IsNaN(bottom) && !a.StaticInArea && !a.HasArea ? Math.Max(0, a.StaticBottom ? cby + cbh - (py + a.StaticTop) : py + a.StaticTop - cby) : 0;
                 availW = Math.Max(0, cbw - sl - (double.IsNaN(left) ? 0 : left) - (double.IsNaN(right) ? 0 : right) - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph);
                 availH = Math.Max(0, cbh - st - (double.IsNaN(top) ? 0 : top) - (double.IsNaN(bottom) ? 0 : bottom) - (double.IsNaN(mtv) ? 0 : mtv) - (double.IsNaN(mbv) ? 0 : mbv) - pv);
             }
@@ -631,7 +658,7 @@ public sealed partial class BlockLayoutEngine
         if (!replaced)
         {
             // CSS Position 3 §5.3: a stretch size is the containing block less the insets and margins that are given.
-            double staticInsetH = double.IsNaN(top) && double.IsNaN(bottom) && !a.StaticInArea && !a.HasArea ? Math.Max(0, py + a.StaticTop - cby) : 0;
+            double staticInsetH = double.IsNaN(top) && double.IsNaN(bottom) && !a.StaticInArea && !a.HasArea ? Math.Max(0, a.StaticBottom ? cby + cbh - (py + a.StaticTop) : py + a.StaticTop - cby) : 0;
             ResolveHeights(in v, cbh, pv, (double.IsNaN(mtv) ? 0 : mtv) + (double.IsNaN(top) ? 0 : top) + staticInsetH, (double.IsNaN(mbv) ? 0 : mbv) + (double.IsNaN(bottom) ? 0 : bottom), usedW + ph, usedW, out double specH, out minH, out maxH, out double ratioH);
             if (v.HeightIsIntrinsic && !double.IsNaN(top) && !double.IsNaN(bottom))
             {
@@ -646,6 +673,8 @@ public sealed partial class BlockLayoutEngine
 
         // Grid 2 §10.2: with auto insets the static position rectangle of a box with a grid placement is its grid area.
         double staticTop = a.StaticInArea ? 0 : py + a.StaticTop - cby;
+        // A flow whose inline axis runs up the page starts at the bottom edge (see StaticBottom).
+        double staticBottomDist = a.StaticInArea ? 0 : cby + cbh - (py + a.StaticTop);
         double usedTop = 0, usedH = double.NaN, mt = 0;
         // CSS Sizing 3 §5.1: a min-content, max-content or fit-content height is the content height, never the room between the insets.
         bool heightKeyword = !replaced && v.Height.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent;
@@ -654,8 +683,8 @@ public sealed partial class BlockLayoutEngine
         {
             SolveAbsoluteAxis(
                 cbh, top, bottom, sizeH, mtv, mbv, pv,
-                staticTop, 0,
-                staticFromStart: true, startWins: true, negativeCenter: true,
+                staticTop, staticBottomDist,
+                staticFromStart: !a.StaticBottom, startWins: true, negativeCenter: true,
                 0, 0, minH, maxH,
                 out usedTop, out usedH, out mt, out _);
         }
@@ -691,8 +720,8 @@ public sealed partial class BlockLayoutEngine
             double contentH = Math.Max(0, bb.Height - pv);
             SolveAbsoluteAxis(
                 cbh, top, bottom, heightKeyword ? contentH : double.NaN, mtv, mbv, pv,
-                staticTop, 0,
-                staticFromStart: true, startWins: true, negativeCenter: true,
+                staticTop, staticBottomDist,
+                staticFromStart: !a.StaticBottom, startWins: true, negativeCenter: true,
                 contentH, contentH, 0, double.PositiveInfinity,
                 out usedTop, out _, out mt, out _);
         }
@@ -770,8 +799,8 @@ public sealed partial class BlockLayoutEngine
         // CSSOM §9 needs the containing block (grid area, transformed ancestor) the insets were measured from.
         _out.SetContainingRect(frag, new Rect(cbx - px, cby - py, cbw, cbh));
         EnsureOrigins(_out.Count);
-        _ox[a.Frag] = px + x;
-        _oy[a.Frag] = py + y;
+        _ox[a.Frag] = ox + x;
+        _oy[a.Frag] = oy + y;
         FillOrigins(Math.Max(before, 0), _out.Count);
         _cbOf[a.Frag] = a.Fixed ? -2 : (a.Cb >= 0 ? a.Cb : 0);
     }

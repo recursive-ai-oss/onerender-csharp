@@ -165,6 +165,30 @@ internal sealed partial class InlineWorker
         }
     }
 
+    // CSS Positioning 3 §3.1: a percentage top or bottom resolves against the height of the containing block when that height does not
+    // depend on its content; for a block container with a length height that is the content box's height. NaN otherwise.
+    private double ContainerDefiniteHeight()
+    {
+        ref readonly ComputedValues cv = ref _container.Values;
+        if (cv.Height.Kind != LengthKind.Px || double.IsNaN(cv.Height.Value))
+        {
+            return double.NaN;
+        }
+
+        double h = cv.Height.Value;
+        if (cv.BoxSizing == BoxSizingKind.BorderBox)
+        {
+            if (cv.PaddingTop.Kind != LengthKind.Px || cv.PaddingBottom.Kind != LengthKind.Px)
+            {
+                return double.NaN;
+            }
+
+            h -= cv.BorderTopWidth + cv.BorderBottomWidth + cv.PaddingTop.Value + cv.PaddingBottom.Value;
+        }
+
+        return Math.Max(0, h);
+    }
+
     private int _anon = -1;
 
     private int BmOf(int owner) => _anon >= 0 && owner == _container.Index ? _anon : owner;
@@ -746,7 +770,7 @@ internal sealed partial class InlineWorker
                         Rect bb = af.BorderBox;
                         _out.Reparent(af, curFrag);
                         // CSS2 §9.4.3: an inline-block or replaced box that is relatively positioned is drawn shifted; the line keeps its place.
-                        BlockLayoutEngine.RelativeOffset(in _boxes.Make(el.Box).Values, _availW, double.NaN, _container.Values.Direction == DirectionKind.Rtl, out double adx, out double ady);
+                        BlockLayoutEngine.RelativeOffset(in _boxes.Make(el.Box).Values, _availW, ContainerDefiniteHeight(), _container.Values.Direction == DirectionKind.Rtl, out double adx, out double ady);
                         _out.SetBorderBox(af, new Rect(p.X + el.Dx + el.Ml - ox + adx, p.Base - el.Base + el.Mt - oy + ady, bb.Width, bb.Height));
                         AddOverflow(p.X + el.Dx + el.Ml + adx, p.Base - el.Base + el.Mt + ady, bb.Width, bb.Height);
                     }
@@ -879,7 +903,7 @@ internal sealed partial class InlineWorker
         s.OriginY = top;
         AddOverflow(minX, top, maxX - minX, h);
         // CSS2 §9.4.3: a relatively positioned inline box is drawn shifted; its content moves with it and the line does not change.
-        BlockLayoutEngine.RelativeOffset(in v, bw, double.NaN, _container.Values.Direction == DirectionKind.Rtl, out double relDx, out double relDy);
+        BlockLayoutEngine.RelativeOffset(in v, bw, ContainerDefiniteHeight(), _container.Values.Direction == DirectionKind.Rtl, out double relDx, out double relDy);
         Fragment f = _out.AddBox(parentFrag, bx, new Rect(minX - px + relDx, top - py + relDy, maxX - minX, h));
         _out.SetEdges(f, new Insets(bt, rightB, bb, leftB), new Insets(pt, rightP, pb, leftP));
         _out.SetBaseline(f, bt + pt + m.A);

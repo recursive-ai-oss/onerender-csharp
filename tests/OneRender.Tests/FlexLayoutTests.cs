@@ -46,10 +46,10 @@ public class FlexLayoutTests
         public Box BoxOf(string id) => P.Boxes.PrincipalBox(P.Styled.FindBySource(P.Document.GetElementById(id).Index));
     }
 
-    internal static Lay Run(string body, string css = "", double width = 800, IResourceResolver? images = null)
+    internal static Lay Run(string body, string css = "", double width = 800, IResourceResolver? images = null, bool scripting = true)
     {
         string html = "<!DOCTYPE html><html><head><style>body{margin:0}" + css + "</style></head><body>" + body + "</body></html>";
-        Pipeline p = Pipeline.FromHtml(html, width, 600, resolver: images);
+        Pipeline p = Pipeline.FromHtml(html, width, 600, resolver: images, scripting: scripting);
         var f = new FragmentTree(p.Boxes);
         var engine = new BlockLayoutEngine();
         engine.Layout(p.Boxes, new LayoutInput(width, double.NaN, new NoFonts()), f);
