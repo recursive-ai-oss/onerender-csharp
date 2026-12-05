@@ -96,6 +96,29 @@ public sealed partial class BoxTree
                         sid = parentRow; // the text of a combined cell is set in the cell's horizontal flow
                     }
 
+                    if ((BoxKind)_kind[parentBox] == BoxKind.Container && (_flags[parentBox] & (ushort)BoxTraits.CombinedText) == 0
+                        && st.Styles[sid].TextCombineUpright == TextCombineKind.All && st.Styles[sid].WritingMode is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr
+                        && !st.TextOf(s).IsWhiteSpace())
+                    {
+                        // Text of a block that inherits `all` is combined as a run of its own (CSS Writing Modes 4 §9.1).
+                        StyleId cellSid = CombinedCellStyle(st, sid);
+                        ComputedValues cellValues = st.Styles[cellSid];
+                        cellValues.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+                        StyleId boxSid = st.Styles.Derive(cellSid, in cellValues);
+                        int cell = NewBox(BoxKind.Container, BoxLevel.Inline, FormattingContext.FlowRoot, BoxTraits.CombinedText, boxSid, _node[parentBox], parentBox);
+                        if (cell >= 0)
+                        {
+                            _childLayout[cell] = (byte)ChildLayout.Inline;
+                            int ct = NewBox(BoxKind.Text, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, cellSid, s, cell);
+                            if (ct >= 0)
+                            {
+                                _nodeBox[s] = ct;
+                            }
+                        }
+
+                        return;
+                    }
+
                     int t = NewBox(BoxKind.Text, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, sid, s, parentBox);
                     if (t >= 0)
                     {
@@ -116,6 +139,24 @@ public sealed partial class BoxTree
         }
 
         ref readonly ComputedValues v = ref st.Styles[sid];
+        if (kind == StyledNodeKind.Element && parentBox >= 0 && v.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr
+            && v.TextCombineUpright != TextCombineKind.None)
+        {
+            // Inside combined text everything is set horizontally: an inline box there that only inherited the vertical mode follows the cell.
+            ref readonly ComputedValues pv = ref st.Styles[new StyleId(_style[parentBox])];
+            if (pv.WritingMode == WritingModeKind.HorizontalTb && pv.TextCombineUpright != TextCombineKind.None
+                && ((_flags[parentBox] & (ushort)BoxTraits.CombinedText) != 0 || (BoxKind)_kind[parentBox] == BoxKind.Inline))
+            {
+                ComputedValues hv = v;
+                hv.WritingMode = WritingModeKind.HorizontalTb;
+                hv.Direction = DirectionKind.Ltr;
+                hv.LineHeight = pv.LineHeight;
+                hv.LetterSpacing = pv.LetterSpacing;
+                hv.TextWrapMode = pv.TextWrapMode;
+                sid = st.Styles.Derive(sid, in hv);
+                v = ref st.Styles[sid];
+            }
+        }
         DisplayType d = v.Display;
         if (d.IsNone)
         {
@@ -152,21 +193,11 @@ public sealed partial class BoxTree
 
         bool combinedCell = false;
         if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow && kind is StyledNodeKind.Element or StyledNodeKind.Before or StyledNodeKind.After && replaced == ReplacedKind.None && !isBr
-            && CombinesUpright(st, s, in v))
+            && (parentBox < 0 || (_flags[parentBox] & (ushort)BoxTraits.CombinedText) == 0) && CombinesUpright(st, s, in v))
         {
             // CSS Writing Modes 4 §9.1: text-combine-upright sets the text of the element horizontally in a cell one em wide, which
             // is an inline-block in a horizontal flow whose advance in the vertical line is one em.
-            ComputedValues cv = v;
-            cv.WritingMode = WritingModeKind.HorizontalTb;
-            cv.Direction = DirectionKind.Ltr;
-            cv.Width = Length.FromPx(v.FontSize);
-            cv.Height = Length.FromPx(v.FontSize);
-            cv.BoxSizing = BoxSizingKind.ContentBox;
-            cv.LineHeight = new Length(LengthKind.Px, v.FontSize);
-            cv.TextAlign = TextAlignKind.Center;
-            cv.TextWrapMode = TextWrapModeKind.NoWrap;
-            cv.LetterSpacing = Length.Zero;
-            sid = st.Styles.Derive(sid, in cv);
+            sid = CombinedCellStyle(st, sid);
             v = ref st.Styles[sid];
             d = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot, d.IsListItem);
             combinedCell = true;
@@ -390,6 +421,22 @@ public sealed partial class BoxTree
                 };
                 return;
         }
+    }
+
+    // The style of the cell that text-combine-upright turns text into: one em square, set horizontally.
+    private static StyleId CombinedCellStyle(StyledTree st, StyleId sid)
+    {
+        ComputedValues cv = st.Styles[sid];
+        cv.WritingMode = WritingModeKind.HorizontalTb;
+        cv.Direction = DirectionKind.Ltr;
+        cv.Width = Length.FromPx(cv.FontSize);
+        cv.Height = Length.FromPx(cv.FontSize);
+        cv.BoxSizing = BoxSizingKind.ContentBox;
+        cv.LineHeight = new Length(LengthKind.Px, cv.FontSize);
+        cv.TextAlign = TextAlignKind.Center;
+        cv.TextWrapMode = TextWrapModeKind.NoWrap;
+        cv.LetterSpacing = Length.Zero;
+        return st.Styles.Derive(sid, in cv);
     }
 
     // CSS Writing Modes 4 §9.1: `all` combines whatever the element holds; `digits N` only a run of at most N ASCII digits that is all of it.

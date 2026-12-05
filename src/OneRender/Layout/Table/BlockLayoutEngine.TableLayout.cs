@@ -386,6 +386,12 @@ public sealed partial class BlockLayoutEngine
                 if (double.IsNaN(firstBaseline) && r == FirstVisibleRow(L))
                 {
                     double bl = row.Ascent > 0 ? row.Ascent : cell.Baseline;
+                    if (row.Ascent <= 0 && cell.Synth)
+                    {
+                        // CSS2 §17.5.3: an empty cell's baseline is the bottom of its content, wherever the row's height put that.
+                        bl = row.Height - cell.SynthBelow;
+                    }
+
                     if (!double.IsNaN(bl))
                     {
                         firstBaseline = originY + row.Y + bl;
@@ -548,7 +554,13 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(bl))
         {
             // CSS2 §17.5.3: a cell without a line box has its baseline at the bottom of its content.
-            bl = r.Height - cell.Bb - Pad(cb.Values.PaddingBottom, tableContentW);
+            cell.SynthBelow = cell.Bb + Pad(cb.Values.PaddingBottom, tableContentW);
+            bl = r.Height - cell.SynthBelow;
+            cell.Synth = true;
+        }
+        else
+        {
+            cell.Synth = false;
         }
 
         cell.Baseline = bl;

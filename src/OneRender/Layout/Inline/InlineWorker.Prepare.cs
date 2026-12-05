@@ -698,7 +698,7 @@ internal sealed partial class InlineWorker
         }
 
         if (bv.IsFlowRoot && bv.Frame == FlowFrame.VerticalRl && bv.OwnFrame == FlowFrame.VerticalLr && b.Kind == BoxKind.Container
-            && b.Context is FormattingContext.Block or FormattingContext.FlowRoot && !bv.IsScrollContainer && !CentralBaseline(in _container.Values)
+            && b.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Grid && !bv.IsScrollContainer && !CentralBaseline(in _container.Values)
             && !double.IsNaN(LastLineCentre(f, out _, out _, out double baseX)))
         {
             // Sideways text in vertical-lr lines sits on the alphabetic baseline: the inline-block's is that of its last line box, whose

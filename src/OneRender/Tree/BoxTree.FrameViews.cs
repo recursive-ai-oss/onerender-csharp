@@ -50,8 +50,9 @@ public sealed partial class BoxTree
             {
                 ref readonly ComputedValues body = ref styles[new StyleId(_style[c])];
                 ComputedValues rv = styles[new StyleId(_style[0])];
-                // Containment on the root keeps the body's mode and direction to itself (the same exception as for overflow).
-                if ((rv.Contain & (ContainParts.Layout | ContainParts.Paint)) != 0)
+                // Containment on the root or on the body keeps the body's mode and direction to itself (CSS Contain 2: size, layout, paint
+                // and style containment each stop the propagation).
+                if (((rv.Contain | body.Contain) & PropagationBlockers) != 0)
                 {
                     break;
                 }
@@ -131,6 +132,8 @@ public sealed partial class BoxTree
         }
     }
 
+    private const ContainParts PropagationBlockers = ContainParts.Size | ContainParts.Layout | ContainParts.Paint | ContainParts.Style;
+
     // CSS Writing Modes 4 §8: the root element takes the direction of its body child, which matters even with no vertical box.
     private bool BodyChangesRootDirection(StyleTable styles)
     {
@@ -143,7 +146,8 @@ public sealed partial class BoxTree
         {
             if (_node[c] >= 0 && string.Equals(NodeOf(c).TagName, "body", StringComparison.OrdinalIgnoreCase))
             {
-                return (styles[new StyleId(_style[0])].Contain & (ContainParts.Layout | ContainParts.Paint)) == 0 && styles[new StyleId(_style[c])].Direction != styles[new StyleId(_style[0])].Direction;
+                return ((styles[new StyleId(_style[0])].Contain | styles[new StyleId(_style[c])].Contain) & PropagationBlockers) == 0
+                    && styles[new StyleId(_style[c])].Direction != styles[new StyleId(_style[0])].Direction;
             }
         }
 
