@@ -283,18 +283,6 @@ css/css-lists/parsing/content-invalid.html	invalid	content	counter(foo, initial)
 css/css-lists/parsing/content-invalid.html	invalid	content	counters(foo, "", initial) "z"	counter()/counters() style arguments are not validated; content with counters is stored raw
 css/css-lists/parsing/content-invalid.html	invalid	content	counter(foo, inherit) "z"	counter()/counters() style arguments are not validated; content with counters is stored raw
 css/css-lists/parsing/content-invalid.html	invalid	content	counters(foo, "", inherit) "z"	counter()/counters() style arguments are not validated; content with counters is stored raw
-css/css-lists/parsing/list-style-type-invalid.html	invalid	list-style-type	symbols(cyclic)	symbols() list-style-type is stored raw and not validated
-css/css-lists/parsing/list-style-type-invalid.html	invalid	list-style-type	symbols(numeric "n")	symbols() list-style-type is stored raw and not validated
-css/css-lists/parsing/list-style-type-invalid.html	invalid	list-style-type	symbols(alphabetic "a")	symbols() list-style-type is stored raw and not validated
-css/css-lists/parsing/list-style-type-invalid.html	invalid	list-style-type	symbols("s" symbolic)	symbols() list-style-type is stored raw and not validated
-css/css-lists/parsing/list-style-type-invalid.html	invalid	list-style-type	symbols(fixed url("https://example.com"))	symbols() list-style-type is stored raw and not validated
-css/css-lists/parsing/list-style-type-invalid.html	invalid	list-style-type	symbols(repeating '○' '●')	symbols() list-style-type is stored raw and not validated
-css/css-sizing/aspect-ratio/parsing/aspect-ratio-computed.html	computed	aspect-ratio	1	aspect-ratio serialization is not normalized to the "w / h" form
-css/css-sizing/aspect-ratio/parsing/aspect-ratio-computed.html	computed	aspect-ratio	1.3	aspect-ratio serialization is not normalized to the "w / h" form
-css/css-sizing/aspect-ratio/parsing/aspect-ratio-computed.html	computed	aspect-ratio	1 / 1	aspect-ratio serialization is not normalized to the "w / h" form
-css/css-sizing/aspect-ratio/parsing/aspect-ratio-computed.html	computed	aspect-ratio	auto 1	aspect-ratio serialization is not normalized to the "w / h" form
-css/css-sizing/aspect-ratio/parsing/aspect-ratio-computed.html	computed	aspect-ratio	auto 1 / 1	aspect-ratio serialization is not normalized to the "w / h" form
-css/css-sizing/aspect-ratio/parsing/aspect-ratio-computed.html	computed	aspect-ratio	0 auto	aspect-ratio serialization is not normalized to the "w / h" form
 css/css-sizing/aspect-ratio/parsing/aspect-ratio-computed.html	computed	aspect-ratio	0 / 0	aspect-ratio serialization is not normalized to the "w / h" form
 css/css-sizing/parsing/height-valid.html	valid	height	fit-content(calc(10% - 0.5em))	fit-content(<length-percentage>) argument is not stored; calc() with % inside it is rejected
 css/css-sizing/parsing/max-height-computed.html	computed	max-height	fit-content(calc(10% + 40px))	fit-content(<length-percentage>) argument is not stored; calc() with % inside it is rejected
