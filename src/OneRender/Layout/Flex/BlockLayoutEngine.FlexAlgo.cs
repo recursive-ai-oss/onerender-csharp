@@ -71,6 +71,22 @@ public sealed partial class BlockLayoutEngine
         return double.NaN;
     }
 
+    private static bool AutoBasedCalcMin(Length l) => l.Kind == LengthKind.CalcSize && !l.CalcSize!.Any && l.CalcSize.Basis.Kind == LengthKind.Auto;
+
+    // The calculation of a calc-size(auto, ...) minimum, run on the automatic minimum size <paramref name="auto"/> (a content-box size).
+    private double ApplyCalcMin(in FlexItem it, bool row, double auto)
+    {
+        ref readonly ComputedValues iv = ref _boxes.Make(it.Box).Values;
+        Length l = row ? iv.MinWidth : iv.MinHeight;
+        if (!AutoBasedCalcMin(l))
+        {
+            return auto;
+        }
+
+        double pad = iv.BoxSizing == BoxSizingKind.BorderBox ? it.PBMain : 0;
+        return l.CalcSize!.TryEval(auto + pad, 0, out double r) ? Math.Max(0, r - pad) : auto;
+    }
+
     private static double Clamp(double v, double min, double max) => Math.Max(min, Math.Min(max, v));
 
     /// <summary>Flexbox §9.1 to §9.2: collects the items and settles everything about them that needs no layout.</summary>
@@ -361,6 +377,8 @@ public sealed partial class BlockLayoutEngine
         double minMain = row ? wMin : hMin, maxMain = row ? wMax : hMax;
         double minCross = row ? hMin : wMin, maxCross = row ? hMax : wMax;
         bool minAuto = row ? iv.MinWidth.Kind == LengthKind.Auto : iv.MinHeight.Kind == LengthKind.Auto;
+        // CSS Values 5: min-width: calc-size(auto, ...) works on the automatic minimum size, so that is computed first and the calculation applied to it.
+        minAuto |= AutoBasedCalcMin(row ? iv.MinWidth : iv.MinHeight);
         it.MainSpec = mainS;
         it.RatioMain = double.NaN;
         it.CrossStyle = crossS;
@@ -516,12 +534,12 @@ public sealed partial class BlockLayoutEngine
                 imin = Math.Min(imin, it.RatioMaxMain);
 
                 double spec = double.IsNaN(mainS) ? double.PositiveInfinity : mainS;
-                it.MinM = Math.Min(Math.Min(spec, imin), it.MaxM);
+                it.MinM = ApplyCalcMin(in it, row, Math.Min(Math.Min(spec, imin), it.MaxM));
             }
             else if (replaced)
             {
                 double spec = double.IsNaN(mainS) ? double.PositiveInfinity : mainS;
-                it.MinM = Math.Min(Math.Min(spec, rh), it.MaxM);
+                it.MinM = ApplyCalcMin(in it, row, Math.Min(Math.Min(spec, rh), it.MaxM));
             }
             else
             {
@@ -587,7 +605,7 @@ public sealed partial class BlockLayoutEngine
                     double spec = double.IsNaN(it.MainSpec) ? double.PositiveInfinity : it.MainSpec;
                     // With a preferred ratio and a definite cross size the content size suggestion also holds the size the ratio gives.
                     double suggestion = Math.Min(double.IsNaN(it.RatioMain) ? content : Math.Max(content, it.RatioMain), it.RatioMaxMain);
-                    it.MinM = Math.Min(Math.Min(spec, suggestion), it.MaxM);
+                    it.MinM = ApplyCalcMin(in it, fx.Row, Math.Min(Math.Min(spec, suggestion), it.MaxM));
                 }
             }
 

@@ -137,6 +137,9 @@ public sealed partial class Painter
     // Block-level replaced boxes whose content is painted by a later entry (see VisitCore).
     private bool[] _contentLater = new bool[64];
 
+    // A collapsed-borders table whose cells' and own borders are painted as one entry after its blocks (CSS Position 4 painting order).
+    private bool[] _bordersLater = new bool[64];
+
     // Compositing 1 §3: a stacking context is an isolated group, which only shows when a descendant blends (mix-blend-mode).
     private bool[] _blendInside = new bool[64];
     private int[] _ownerFor = new int[64];
@@ -339,7 +342,7 @@ public sealed partial class Painter
         int n = _tree.Count;
         _n = n;
         EnsureCapacity(options.Tags ? n * 2 : n);
-        if (options.Frames is not null && _boxes.Styled.HasEmbedded)
+        if ((options.Frames is not null && _boxes.Styled.HasEmbedded) || _tree.HasTableBorders)
         {
             EnsureCapacity(n * 3);
         }
@@ -419,6 +422,7 @@ public sealed partial class Painter
         _flags = new byte[size];
         _hid = new byte[size];
         _contentLater = new bool[size];
+        _bordersLater = new bool[size];
         _blendInside = new bool[size];
         _ownerFor = new int[size];
         _contextFor = new int[size];
@@ -472,6 +476,7 @@ public sealed partial class Painter
 
             while (i >= 0)
             {
+                PostVisit(i);
                 int next = _tree.NextSiblingOf(i);
                 if (next >= 0)
                 {
@@ -482,6 +487,28 @@ public sealed partial class Painter
                 i = _tree.ParentOf(i);
             }
         }
+    }
+
+    // Runs once a fragment's subtree has been classified. CSS Position 4 (painting order) and CSS Tables 3 §6: the collapsed borders of a table
+    // are painted in front of the borders of the blocks its cells hold, so they get an entry of their own after all of the table's block entries.
+    private void PostVisit(int i)
+    {
+        if (_hid[i] != 0 || !_tree.HasTableBorders || (FragmentKind)_tree.KindOf(i) != FragmentKind.Box)
+        {
+            return;
+        }
+
+        int box = _tree.BoxOf(i);
+        if (box < 0 || _boxes.Make(box).Context != FormattingContext.Table || _boxes.Make(box).Values.BorderCollapse != BorderCollapseKind.Collapse)
+        {
+            return;
+        }
+
+        int entry = (2 * _n) + i;
+        _bordersLater[i] = true;
+        _flags[entry] = 0;
+        _nextEntry[entry] = -1;
+        AddEntry(_ownerFor[i], PhaseBlocks, entry);
     }
 
     private void Visit(int i)
@@ -566,6 +593,7 @@ public sealed partial class Painter
 
         _flags[i] = 0;
         _contentLater[i] = false;
+        _bordersLater[i] = false;
         _blendInside[i] = false;
         _phaseOf[i] = 0;
         _deferOrder[i] = -1;

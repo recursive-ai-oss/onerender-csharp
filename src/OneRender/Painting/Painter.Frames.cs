@@ -19,6 +19,12 @@ public sealed partial class Painter
     // The content of a block-level replaced box, painted in the foreground phase; the same visibility and size rules as its decoration.
     private void PaintDeferredContent(int f)
     {
+        if (_bordersLater[f])
+        {
+            PaintCollapsedBorders(f);
+            return;
+        }
+
         Box box = _boxes.Make(_tree.BoxOf(f));
         ref readonly ComputedValues v = ref box.Values;
         Rect bb = _tree.BorderBoxOf(f);

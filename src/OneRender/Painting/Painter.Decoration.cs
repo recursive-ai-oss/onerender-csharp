@@ -126,6 +126,46 @@ public sealed partial class Painter
         return g;
     }
 
+    // CSS Tables 3 §2 (the table wrapper box): a table's background is drawn in the table grid box, which excludes its captions, so a caption
+    // above or below the grid sits on whatever is behind the table.
+    private BoxGeometry WithoutCaptions(int f, in BoxGeometry g)
+    {
+        Rect bb = _tree.BorderBoxOf(f);
+        double cutTop = 0, cutBottom = 0;
+        for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+        {
+            if ((FragmentKind)_tree.KindOf(c) != FragmentKind.Box || _boxes.Make(_tree.BoxOf(c)).Context != FormattingContext.TableCaption)
+            {
+                continue;
+            }
+
+            Rect cb = _tree.BorderBoxOf(c);
+            if (cb.Y + (cb.Height / 2) < bb.Height / 2)
+            {
+                cutTop = Math.Max(cutTop, cb.Y + cb.Height);
+            }
+            else
+            {
+                cutBottom = Math.Max(cutBottom, bb.Height - cb.Y);
+            }
+        }
+
+        if (cutTop <= 0 && cutBottom <= 0)
+        {
+            return g;
+        }
+
+        BoxGeometry r = g;
+        double top = _absY[f] + cutTop, height = Math.Max(0, bb.Height - cutTop - cutBottom);
+        r.Border = SnapRect(_absX[f], top, bb.Width, height);
+        float t = Math.Max(r.Border.Y, g.Padding.Y), b = Math.Min(r.Border.Bottom, g.Padding.Bottom);
+        r.Padding = new RectF(g.Padding.X, t, g.Padding.Width, Math.Max(0, b - t));
+        t = Math.Max(r.Border.Y, g.Content.Y);
+        b = Math.Min(r.Border.Bottom, g.Content.Bottom);
+        r.Content = new RectF(g.Content.X, t, g.Content.Width, Math.Max(0, b - t));
+        return r;
+    }
+
     // Backgrounds 3 §5.2: the radii of an inner edge are the outer radii reduced by the widths between the edges.
     private static CornerRadii Inner(in CornerRadii o, double l, double r, double t, double b) =>
         o.IsZero
@@ -197,7 +237,14 @@ public sealed partial class Painter
         {
             if (f != _skipBackground && (_skipBox < 0 || _tree.BoxOf(f) != _skipBox) && (f != 0 || _rootPaintsBackground) && look != NativeLook.Bare)
             {
-                PaintBackground(f, in v, in g, cur, false, default);
+                BoxGeometry gbg = v.Display.Inside == InnerDisplay.Table ? WithoutCaptions(f, in g) : g;
+                bool layerClip = v.Background.HasImages && PushTableLayerClip(f, in v, in g);
+                PaintBackground(f, in v, in gbg, cur, false, default);
+                if (layerClip)
+                {
+                    _list.PopClip();
+                    _scopes--;
+                }
             }
 
             PaintInsetShadows(f, in v, in g, cur);
@@ -507,7 +554,30 @@ public sealed partial class Painter
 
     // CSS2 §17.5.1: with separate borders the background of a column, column group, row or row group shows under its cells only; the spacing
     // between the cells shows the table's own background. Returns false when the box is not such a layer.
-    private bool PaintTableLayerColor(int f, in ComputedValues v, in CornerRadii radii, PaintColor c, in RectF area)
+    private bool PaintTableLayerColor(int f, in ComputedValues v, in CornerRadii radii, PaintColor c, in RectF area) =>
+        TableLayerCells(f, in v, in radii, c, in area, null);
+
+    // CSS Tables 3 §6.2: the images of a column, row or group are drawn in the cells too, positioned against the layer's own box, so with
+    // spacing between the cells they are cut to the cells.
+    private bool PushTableLayerClip(int f, in ComputedValues v, in BoxGeometry g)
+    {
+        if (_scopes >= MaxScopes)
+        {
+            return false;
+        }
+
+        _scratchPath.Clear();
+        if (!TableLayerCells(f, in v, in g.BorderRadii, default, in g.Border, _scratchPath) || _scratchPath.Verbs.Length == 0)
+        {
+            return false;
+        }
+
+        _list.PushClipPath(Id2(f, 47, 0), _scratchPath.Verbs, _scratchPath.Coords);
+        _scopes++;
+        return true;
+    }
+
+    private bool TableLayerCells(int f, in ComputedValues v, in CornerRadii radii, PaintColor c, in RectF area, PathBuffer? into)
     {
         FormattingContext ctx = _boxes.Make(_tree.BoxOf(f)).Context;
         bool column = ctx is FormattingContext.TableColumn or FormattingContext.TableColumnGroup;
@@ -534,13 +604,13 @@ public sealed partial class Painter
                     FormattingContext gc = _boxes.Make(_tree.BoxOf(g)).Context;
                     if (gc == FormattingContext.TableRow)
                     {
-                        FillCellColors(f, g, c, ref k, in area);
+                        FillCellColors(f, g, c, ref k, in area, into);
                     }
                     else if (gc is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
                     {
                         for (int row = _tree.FirstChildOf(g); row >= 0; row = _tree.NextSiblingOf(row))
                         {
-                            FillCellColors(f, row, c, ref k, in area);
+                            FillCellColors(f, row, c, ref k, in area, into);
                         }
                     }
                 }
@@ -548,13 +618,13 @@ public sealed partial class Painter
         }
         else if (ctx == FormattingContext.TableRow)
         {
-            FillCellColors(f, f, c, ref k, RectF.Empty);
+            FillCellColors(f, f, c, ref k, RectF.Empty, into);
         }
         else
         {
             for (int row = _tree.FirstChildOf(f); row >= 0; row = _tree.NextSiblingOf(row))
             {
-                FillCellColors(f, row, c, ref k, RectF.Empty);
+                FillCellColors(f, row, c, ref k, RectF.Empty, into);
             }
         }
 
@@ -562,7 +632,7 @@ public sealed partial class Painter
     }
 
     // A non-empty clip cuts each cell to it (a column's span); an empty one leaves the cell whole.
-    private void FillCellColors(int owner, int row, PaintColor c, ref int k, in RectF clip)
+    private void FillCellColors(int owner, int row, PaintColor c, ref int k, in RectF clip, PathBuffer? into)
     {
         for (int cell = _tree.FirstChildOf(row); cell >= 0; cell = _tree.NextSiblingOf(cell))
         {
@@ -575,10 +645,24 @@ public sealed partial class Painter
             RectF r = SnapRect(_absX[cell], _absY[cell], b.Width, b.Height);
             if (!clip.IsEmpty)
             {
-                r = RectF.Intersect(r, clip);
+                // CSS Tables 3 §6.2: a column's background goes to the cells that start in the column, over the whole cell, so a cell that
+                // spans on past the column is coloured across all of it; a cell that starts in an earlier column is coloured there instead.
+                if (_absX[cell] < clip.X - 0.5 || _absX[cell] >= clip.Right - 0.5)
+                {
+                    continue;
+                }
             }
 
-            if (!r.IsEmpty)
+            if (!r.IsEmpty && into is not null)
+            {
+                into.MoveTo(r.X, r.Y);
+                into.LineTo(r.Right, r.Y);
+                into.LineTo(r.Right, r.Bottom);
+                into.LineTo(r.X, r.Bottom);
+                into.Close();
+                k++;
+            }
+            else if (!r.IsEmpty)
             {
                 _list.FillRect(k == 0 ? Id(owner, 0) : Id2(owner, 44, k), r, c);
                 k++;

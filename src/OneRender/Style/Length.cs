@@ -47,6 +47,9 @@ public enum LengthKind : byte
 
     /// <summary>The keyword <c>content</c> (<c>flex-basis</c>); reserved for the flex layout.</summary>
     Content,
+
+    /// <summary>A <c>calc-size()</c> (CSS Values 5 §calc-size): a calculation over the size its basis resolves to during layout.</summary>
+    CalcSize,
 }
 
 /// <summary>
@@ -55,7 +58,7 @@ public enum LengthKind : byte
 /// </summary>
 public readonly struct Length : IEquatable<Length>
 {
-    private readonly CalcValue? _calc;
+    private readonly object? _calc;
 
     internal Length(LengthKind kind, double value, CalcValue? calc = null)
     {
@@ -63,6 +66,16 @@ public readonly struct Length : IEquatable<Length>
         Value = value;
         _calc = calc;
     }
+
+    internal Length(CalcSizeValue calcSize)
+    {
+        Kind = LengthKind.CalcSize;
+        Value = 0;
+        _calc = calcSize;
+    }
+
+    /// <summary>The <c>calc-size()</c> behind a <see cref="LengthKind.CalcSize"/> value; null for every other kind.</summary>
+    internal CalcSizeValue? CalcSize => _calc as CalcSizeValue;
 
     /// <summary>What the value is.</summary>
     public LengthKind Kind { get; }
@@ -97,7 +110,7 @@ public readonly struct Length : IEquatable<Length>
     public bool IsPx => Kind == LengthKind.Px;
 
     /// <summary>True when the value needs a percentage basis: a percentage, a calculation with one, or <c>fit-content(&lt;percentage&gt;)</c>.</summary>
-    public bool IsPercentage => Kind is LengthKind.Percent or LengthKind.Calc or LengthKind.FitContentPercent;
+    public bool IsPercentage => Kind is LengthKind.Percent or LengthKind.Calc or LengthKind.FitContentPercent || (Kind == LengthKind.CalcSize && ((CalcSizeValue)_calc!).UsesPercent);
 
     /// <summary>True for the intrinsic sizing keywords (<c>min-content</c>, <c>max-content</c>, <c>fit-content</c> in any form, <c>stretch</c>).</summary>
     public bool IsIntrinsicKeyword => Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent or LengthKind.Stretch;
@@ -109,7 +122,7 @@ public readonly struct Length : IEquatable<Length>
     {
         LengthKind.Px => Value,
         LengthKind.Percent => Value / 100 * percentBasis,
-        LengthKind.Calc => _calc!.Resolve(percentBasis),
+        LengthKind.Calc => ((CalcValue)_calc!).Resolve(percentBasis),
         _ => 0,
     };
 
@@ -125,7 +138,8 @@ public readonly struct Length : IEquatable<Length>
         LengthKind.Auto => "auto",
         LengthKind.Px => CssText.Px(Value),
         LengthKind.Percent => CssText.Number(Value) + "%",
-        LengthKind.Calc => _calc!.Text,
+        LengthKind.Calc => ((CalcValue)_calc!).Text,
+        LengthKind.CalcSize => ((CalcSizeValue)_calc!).Text,
         LengthKind.Number => CssText.Number(Value),
         LengthKind.Normal => "normal",
         LengthKind.None => "none",
@@ -234,6 +248,109 @@ internal sealed class CalcValue(CssQuantity quantity, in LengthContext context) 
     public override bool Equals(object? obj) => Equals(obj as CalcValue);
 
     public override int GetHashCode() => _context.FontSize.GetHashCode();
+}
+
+/// <summary>
+/// <c>calc-size(&lt;basis&gt;, &lt;calc-sum&gt;)</c> (CSS Values 5): the basis names a size (<c>auto</c>, an intrinsic keyword, a length or another
+/// <c>calc-size()</c>, or <c>any</c> for none) and the calculation may use <c>size</c> for it. Layout resolves the basis, then calls <see cref="TryEval"/>.
+/// </summary>
+internal sealed class CalcSizeValue : IEquatable<CalcSizeValue>
+{
+    private readonly string _expr;
+    private readonly LengthContext _context;
+
+    public CalcSizeValue(Length basis, bool any, string expr, in LengthContext context)
+    {
+        Basis = basis;
+        Any = any;
+        _expr = expr;
+        _context = context;
+    }
+
+    /// <summary>The basis; meaningless when <see cref="Any"/>.</summary>
+    public Length Basis { get; }
+
+    /// <summary>True for the basis <c>any</c>: there is no size to read and the calculation must not use <c>size</c>.</summary>
+    public bool Any { get; }
+
+    /// <summary>True when the calculation or the basis contains a percentage, so the value needs the percentage basis.</summary>
+    public bool UsesPercent => _expr.Contains('%', StringComparison.Ordinal) || (!Any && Basis.IsPercentage);
+
+    /// <summary>The serialized form.</summary>
+    public string Text => "calc-size(" + (Any ? "any" : Basis.ToCss()) + ", " + _expr + ")";
+
+    /// <summary>Evaluates the calculation with <c>size</c> equal to <paramref name="size"/> px and 100% equal to <paramref name="percentBasis"/> px (NaN counts as 0).</summary>
+    /// <returns>False when the calculation is not valid.</returns>
+    public bool TryEval(double size, double percentBasis, out double result)
+    {
+        result = 0;
+        if (!double.IsFinite(size))
+        {
+            size = 0;
+        }
+
+        var sb = new StringBuilder(_expr.Length + 24).Append("calc(");
+        int i = 0;
+        while (i < _expr.Length)
+        {
+            char c = _expr[i];
+            if (char.IsAsciiLetter(c) || c == '_' || c == '-')
+            {
+                int j = i;
+                while (j < _expr.Length && (char.IsAsciiLetterOrDigit(_expr[j]) || _expr[j] == '_' || _expr[j] == '-'))
+                {
+                    j++;
+                }
+
+                // A number's unit or exponent (20px, 1e3) is part of the number, not an identifier.
+                bool afterNumber = i > 0 && (char.IsAsciiDigit(_expr[i - 1]) || _expr[i - 1] == '.');
+                if (!afterNumber && j - i == 4 && string.Compare(_expr, i, "size", 0, 4, StringComparison.OrdinalIgnoreCase) == 0)
+                {
+                    sb.Append('(').Append(size.ToString("R", System.Globalization.CultureInfo.InvariantCulture)).Append("px)");
+                }
+                else
+                {
+                    sb.Append(_expr, i, j - i);
+                }
+
+                i = j;
+                continue;
+            }
+
+            if (char.IsAsciiDigit(c) || c == '.')
+            {
+                int j = i;
+                while (j < _expr.Length && (char.IsAsciiLetterOrDigit(_expr[j]) || _expr[j] == '.' || _expr[j] == '%'))
+                {
+                    j++;
+                }
+
+                sb.Append(_expr, i, j - i);
+                i = j;
+                continue;
+            }
+
+            sb.Append(c);
+            i++;
+        }
+
+        sb.Append(')');
+        ComponentValueList list = CssTree.ParseComponentValueList(sb.ToString()).Values;
+        if (!CssQuantity.TryParse(list, QuantityKinds.Length | QuantityKinds.Percentage | QuantityKinds.UnitlessZeroLength, out CssQuantity q))
+        {
+            return false;
+        }
+
+        double v = q.Resolve(in _context, double.IsFinite(percentBasis) ? percentBasis : 0);
+        result = double.IsNaN(v) ? 0 : v;
+        return true;
+    }
+
+    public bool Equals(CalcSizeValue? other) => other is not null && string.Equals(Text, other.Text, StringComparison.Ordinal) && _context.Equals(other._context);
+
+    public override bool Equals(object? obj) => Equals(obj as CalcSizeValue);
+
+    public override int GetHashCode() => _expr.GetHashCode(StringComparison.Ordinal);
 }
 
 /// <summary>Number formatting for serialized values: invariant, shortest round-trip, no exponent for ordinary sizes.</summary>
