@@ -711,7 +711,8 @@ internal sealed partial class InlineWorker
             // CSS2 §10.8.1: the baseline of an inline-block is that of its last line box in normal flow; with none, or with a
             // scrolling overflow, it is the bottom margin edge. overflow: clip does not scroll (CSS Overflow 3 §3.1), so the baseline stays
             // on the text; a text field depends on it (probe: the baseline of an input is its text's, not its bottom edge).
-            double last = LastLineBaseline(f);
+            // An inline-table sits on the baseline of its first row; any other inline-block on its last line box.
+            double last = b.Context == FormattingContext.Table ? LastLineBaseline(f, true) : LastLineBaseline(f);
             if (!double.IsNaN(last))
             {
                 e.Base = m.Top + last;
@@ -732,7 +733,7 @@ internal sealed partial class InlineWorker
     }
 
     /// <summary>The y of the baseline of the last in-flow line box inside a fragment, from its border-box top; NaN when there is none.</summary>
-    private double LastLineBaseline(Fragment root)
+    private double LastLineBaseline(Fragment root, bool first = false)
     {
         double best = double.NaN;
         Fragment cur = root.FirstChild;
@@ -750,12 +751,18 @@ internal sealed partial class InlineWorker
             if (cur.Kind == FragmentKind.Line)
             {
                 best = off + r.Y + cur.Baseline;
+                if (first)
+                {
+                    return best;
+                }
             }
             else if (cur.Kind == FragmentKind.Box)
             {
                 ref readonly ComputedValues v = ref cur.Box.Values;
+                // The rows and cells of a table are searched too: a table's baseline comes from its rows (CSS2 §17.4, §10.8.1).
                 descend = !v.IsOutOfFlow && v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible
-                    && cur.Box.Kind == BoxKind.Container && cur.Box.Level == BoxLevel.Block;
+                    && cur.Box.Kind == BoxKind.Container && (cur.Box.Level == BoxLevel.Block || cur.Box.Context is FormattingContext.Table or FormattingContext.TableRowGroup
+                        or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup or FormattingContext.TableRow or FormattingContext.TableCell);
             }
 
             if (descend && !cur.FirstChild.IsNull)
