@@ -228,6 +228,16 @@ internal sealed partial class Fragmenter
                     fy = limit;
                 }
 
+                if (cut < 0 && !filler && _emptyOk && k + 1 < sizes.Length && sizes[sizes.Length - 1] > h + Eps)
+                {
+                    // Fragmentation 3 section 4.4 in a nested container: nothing fits this column and the later rows are taller, so the
+                    // column stays empty and the content starts the next row, in the next outer column.
+                    filler = true;
+                    fy = s;
+                    fT = t;
+                    fB = 0;
+                }
+
                 if (cut < 0 && !filler)
                 {
                     int n = Math.Max(e + 1, lo);

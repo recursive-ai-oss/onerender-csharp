@@ -619,6 +619,21 @@ internal sealed partial class Fragmenter
             _walk[wi].NameFrag = c;
         }
 
+        if (IsNested(c))
+        {
+            // A multi-column container in this one is cut between its rows of columns, which were made to end where this one's columns do.
+            PlanRecord np = _plans[_nm[c] - 1];
+            ref Walk nw = ref _walk[wi];
+            int nlevel = nw.AvoidUp || nw.RowUp || AvoidInside(v.BreakInside) ? 2 : 0;
+            for (int j = np.Lead > 0 ? 0 : 1; j < np.SubRows; j++)
+            {
+                double y = cTop + np.ContentTop + np.Lead + (j == 0 ? 0 : np.FirstH + ((j - 1) * np.RestH));
+                Add(y, y, in nw, nlevel, false, false, BreakBits.None);
+            }
+
+            return;
+        }
+
         if (IsMono(c, box))
         {
             if (box.Kind != BoxKind.Marker)

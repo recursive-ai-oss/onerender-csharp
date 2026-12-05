@@ -128,6 +128,14 @@ public sealed partial class BlockLayoutEngine
             Wrap = wrap,
             RowGap = rowGap,
         };
+        if (double.IsNaN(t.SpecH) && double.IsNaN(colHeight) && NestedContext(ti, out double firstH, out double outerH))
+        {
+            input.Nested = true;
+            input.NestFirstH = firstH;
+            input.NestH = outerH;
+            input.NestAvoidBefore = v.BreakBefore is BreakKind.Avoid or BreakKind.AvoidColumn;
+        }
+
         double outH = _frag.Plan(_out, in input, _token);
         PlanRecord plan = _frag.PlanAt(_frag.PlanCount - 1);
         double contentH = !double.IsNaN(t.SpecH) ? t.SpecH : Math.Max(t.MinH, Math.Min(t.MaxH, outH));
@@ -148,6 +156,91 @@ public sealed partial class BlockLayoutEngine
         }
 
         return contentH;
+    }
+
+    /// <summary>
+    /// Fragmentation 3 section 4, Multicol 1 section 8: whether the multi-column container at frame <paramref name="ti"/> sits in the in-flow
+    /// content of a column-filling container whose columns have a definite height, and if so how much room is left in the outer column
+    /// where its content starts and how tall the outer columns are. The position is the one the strip gives; a break the outer container
+    /// takes early (before content that must not split) is not accounted for.
+    /// </summary>
+    private bool NestedContext(int ti, out double firstH, out double outerH)
+    {
+        firstH = outerH = 0;
+        int m = -1;
+        for (int j = ti; j >= 0; j--)
+        {
+            ref Frame f = ref _frames[j];
+            if (j < ti && (f.Flags & FrameFlags.Multicol) != 0)
+            {
+                m = j;
+                break;
+            }
+
+            if ((f.Flags & (FrameFlags.Float | FrameFlags.Flex | FrameFlags.ScrollContainer | FrameFlags.TopPending | FrameFlags.Marker)) != 0 || f.Box < 0)
+            {
+                return false;
+            }
+
+            Box b = _boxes.Make(f.Box);
+            if (b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || (b.Flags & BoxTraits.OutOfFlow) != 0 || b.Level != BoxLevel.Block)
+            {
+                return false;
+            }
+        }
+
+        if (m < 0)
+        {
+            return false;
+        }
+
+        ref Frame o = ref _frames[m];
+        ref readonly ComputedValues ov = ref _boxes.Make(o.Box).Values;
+        if (ov.ColumnFill != ColumnFillKind.Auto)
+        {
+            return false;
+        }
+
+        double h = double.NaN;
+        if (ov.ColumnHeight.Kind == LengthKind.Px)
+        {
+            h = ov.ColumnHeight.Value;
+            if (ov.ColumnWrap != ColumnWrapKind.Nowrap)
+            {
+                return false;
+            }
+        }
+        else if (!double.IsNaN(o.SpecH))
+        {
+            h = o.SpecH;
+        }
+
+        if (double.IsNaN(h) || double.IsInfinity(h) || h < 1)
+        {
+            return false;
+        }
+
+        // The container's content top in the outer container's strip (which starts at the outer content box).
+        double y = -o.ContentTop;
+        for (int j = m + 1; j <= ti; j++)
+        {
+            y += _frames[j].Y + _frames[j].ContentTop;
+        }
+
+        double rem = y - (Math.Floor((y + Fragmenter.Eps) / h) * h);
+        if (rem < 0)
+        {
+            rem = 0;
+        }
+
+        firstH = h - rem;
+        if (firstH < Fragmenter.Eps)
+        {
+            firstH = h;
+        }
+
+        outerH = h;
+        return true;
     }
 
     private void ApplyColumns()

@@ -23,6 +23,22 @@ internal struct PlanInput
 
     /// <summary>The gap between rows of columns when <see cref="Wrap"/> is set.</summary>
     public double RowGap;
+
+    /// <summary>
+    /// The container sits in a column-filling multi-column container of a definite column height and has an auto height (Fragmentation 3 §4,
+    /// Multicol 1 §8): its columns fill the room left in the outer column, and the columns that do not fit continue in a row below, in the
+    /// next outer column.
+    /// </summary>
+    public bool Nested;
+
+    /// <summary>The room left in the outer column where the container's first row of columns starts.</summary>
+    public double NestFirstH;
+
+    /// <summary>The block size of the outer columns, which every later row of columns fills.</summary>
+    public double NestH;
+
+    /// <summary>The container may not start a new row of columns by itself: a <c>break-before: avoid</c> on it makes breaking before it a rule violation.</summary>
+    public bool NestAvoidBefore;
 }
 
 internal sealed partial class Fragmenter
@@ -38,6 +54,12 @@ internal sealed partial class Fragmenter
     private double[] _pT = new double[16];
     private double[] _pB = new double[16];
     private int _pN;
+
+    // Plan index + 1 of the nested multi-column container whose fragment has this index (see PlanInput.Nested), or 0.
+    private int[] _nm = [];
+    private bool _nmUsed;
+    private double[] _nestSizes = new double[8];
+    private bool _emptyOk;
 
     internal int PlanCount => _planN;
 
@@ -56,6 +78,12 @@ internal sealed partial class Fragmenter
             Array.Clear(_bm);
             _bmUsed = false;
         }
+
+        if (_nmUsed)
+        {
+            Array.Clear(_nm);
+            _nmUsed = false;
+        }
     }
 
     /// <summary>Drops the plans of containers whose fragments were discarded by a trial layout (index at or after <paramref name="fragmentCount"/>).</summary>
@@ -69,6 +97,11 @@ internal sealed partial class Fragmenter
         if (_bmUsed && fragmentCount < _bm.Length)
         {
             Array.Clear(_bm, fragmentCount, _bm.Length - fragmentCount);
+        }
+
+        if (_nmUsed && fragmentCount < _nm.Length)
+        {
+            Array.Clear(_nm, fragmentCount, _nm.Length - fragmentCount);
         }
 
         while (_planN > 0 && _plans[_planN - 1].Frag >= fragmentCount)
@@ -113,10 +146,19 @@ internal sealed partial class Fragmenter
     private double PlanOnce(FragmentTree tree, in PlanInput inp, CancellationToken ct)
     {
         bool wrap = inp.Wrap && inp.Columns > 0 && !double.IsNaN(inp.ColHeight);
-        _maxCols = inp.Columns > 0 && !wrap ? inp.Columns : int.MaxValue;
+        _maxCols = inp.Columns > 0 && !wrap && !inp.Nested ? inp.Columns : int.MaxValue;
+        if (inp.Frag < _nm.Length)
+        {
+            _nm[inp.Frag] = 0;
+        }
+
         Collect(tree, inp.Frag, inp.ContentTop, FragmentationKind.Column, true, ct);
         Finish();
         int spans = SpannerCount;
+        if (inp.Nested && spans == 0 && inp.Columns > 0 && RowHasChildren(0))
+        {
+            return PlanNested(in inp);
+        }
         if (_planN == _plans.Length)
         {
             Array.Resize(ref _plans, _planN * 2);
@@ -327,5 +369,157 @@ internal sealed partial class Fragmenter
         plan.Columns = colBase;
         _plans[_planN++] = plan;
         return cursor;
+    }
+
+    // Slices the nested container's content into rows of columns whose first row is first tall and later rows rest tall, balancing the last
+    // row when asked, and leaves the fragmentainers recorded. cost is the worst rule the cut breaks: 0 none, 1 orphans or widows, 2 an
+    // avoid rule, 3 content that does not fit.
+    private void NestedSlice(double first, double rest, int cols, bool balance, double ce, out int cost, out double balancedH)
+    {
+        for (int i = 0; i < cols; i++)
+        {
+            _nestSizes[i] = first;
+        }
+
+        _nestSizes[cols] = rest;
+        ClearRecord();
+        _emptyOk = true;
+        SliceResult res = Slice(0, CandidateCount, 0, ce, new ReadOnlySpan<double>(_nestSizes, 0, cols + 1), int.MaxValue, true);
+        _emptyOk = false;
+        balancedH = double.NaN;
+        if (balance && _fkN > 0)
+        {
+            // Multicol 1 section 7: the columns of the row that ends the content are balanced, within the room the outer column leaves.
+            int firstOfLast = (_fkN - 1) / cols * cols;
+            double ys = firstOfLast == 0 ? 0 : _fkYs[firstOfLast];
+            double cap = firstOfLast == 0 ? first : rest;
+            double hb = Balance(0, CandidateCount, ys, ce, cols, cap);
+            if (hb < cap - Eps)
+            {
+                _fkN = firstOfLast;
+                res = Slice(0, CandidateCount, ys, ce, hb, int.MaxValue, true);
+                balancedH = hb;
+            }
+        }
+
+        cost = res.Overflow ? 3 : res.MaxLevel;
+    }
+
+    internal bool IsNested(int frag) => frag < _nm.Length && _nm[frag] > 0;
+
+    /// <summary>
+    /// Plans a container nested in a column-filling container (Fragmentation 3 §4.4, Multicol 1 §8): the first row of columns is as tall
+    /// as the room left in the outer column, later rows as tall as the outer columns, and a column that would only hold content that
+    /// cannot be cut where it stands stays empty so the content starts the next, taller row.
+    /// </summary>
+    private double PlanNested(in PlanInput inp)
+    {
+        int cols = inp.Columns;
+        double cs = RowFirst(0), ce = Math.Max(cs, RowLast(0));
+        double first = Math.Max(1, inp.NestFirstH), rest = Math.Max(1, inp.NestH);
+        if (_nestSizes.Length < cols + 1)
+        {
+            _nestSizes = new double[cols + 1];
+        }
+
+        NestedSlice(first, rest, cols, inp.Balance, ce, out int cost, out double balancedH);
+        double lead = 0;
+        if (first < rest - Eps && cost > 0)
+        {
+            // Fragmentation 3 section 4.4: breaking before the container is a break between siblings, so when the first row cannot be cut
+            // without breaking a rule (or at all) and the whole of the next outer column can, the container starts there instead.
+            int costBefore = inp.NestAvoidBefore ? 2 : 0;
+            if (costBefore < cost)
+            {
+                NestedSlice(rest, rest, cols, inp.Balance, ce, out int cost2, out double balanced2);
+                if (Math.Max(costBefore, cost2) < cost)
+                {
+                    lead = first;
+                    first = rest;
+                    balancedH = balanced2;
+                }
+                else
+                {
+                    NestedSlice(first, rest, cols, inp.Balance, ce, out _, out balancedH);
+                }
+            }
+        }
+
+        int count = _fkN;
+        int subRows = Math.Max(1, (count + cols - 1) / cols);
+        double lastExt = 0;
+        for (int i = (subRows - 1) * cols; i < count; i++)
+        {
+            lastExt = Math.Max(lastExt, _fkYe[i] - _fkYs[i] + _fkT[i] + _fkB[i]);
+        }
+
+        double lastH = Math.Min(subRows == 1 ? first : rest, double.IsNaN(balancedH) ? lastExt : Math.Max(balancedH, lastExt));
+        if (_pN + count > _pYs.Length)
+        {
+            int n = Math.Max(_pN + count, _pYs.Length * 2);
+            Array.Resize(ref _pYs, n);
+            Array.Resize(ref _pYe, n);
+            Array.Resize(ref _pT, n);
+            Array.Resize(ref _pB, n);
+        }
+
+        var row = new RowRecord { FkStart = _pN, FkCount = count, H = rest, OutY = 0, ColBase = 0 };
+        for (int i = 0; i < count; i++)
+        {
+            _pYs[_pN] = _fkYs[i];
+            _pYe[_pN] = _fkYe[i];
+            _pT[_pN] = _fkT[i];
+            _pB[_pN] = _fkB[i];
+            _pN++;
+        }
+
+        ClearRecord();
+        double total = lead + (subRows == 1 ? lastH : first + ((subRows - 2) * rest) + lastH) + Math.Max(0, inp.StripH - ce);
+        if (_planN == _plans.Length)
+        {
+            Array.Resize(ref _plans, _planN * 2);
+        }
+
+        if (_rowN == _rows.Length)
+        {
+            Array.Resize(ref _rows, _rowN * 2);
+        }
+
+        var plan = new PlanRecord
+        {
+            Frag = inp.Frag,
+            ContentLeft = inp.ContentLeft,
+            ContentTop = inp.ContentTop,
+            ColW = inp.ColW,
+            Stride = inp.Stride,
+            ContentW = inp.ContentW,
+            Rtl = inp.Rtl,
+            RowStart = _rowN,
+            RowCount = 1,
+            SpanStart = _spanN,
+            SpanCount = 0,
+            Balanced = false,
+            Wrap = true,
+            PerRow = cols,
+            RowGap = 0,
+            Nested = true,
+            Lead = lead,
+            FirstH = first,
+            RestH = rest,
+            LastH = lastH,
+            SubRows = subRows,
+            OutH = total,
+            Columns = count,
+        };
+        _rows[_rowN++] = row;
+        if (_nm.Length <= inp.Frag)
+        {
+            Array.Resize(ref _nm, Math.Max(inp.Frag + 1, _nm.Length * 2));
+        }
+
+        _nm[inp.Frag] = _planN + 1;
+        _nmUsed = true;
+        _plans[_planN++] = plan;
+        return total;
     }
 }

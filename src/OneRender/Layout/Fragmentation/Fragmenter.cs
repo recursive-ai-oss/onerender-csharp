@@ -112,6 +112,17 @@ internal struct PlanRecord
 
     /// <summary>The gap between rows of columns when <see cref="Wrap"/> is set.</summary>
     public double RowGap;
+
+    /// <summary>The columns were planned as rows that follow the outer container's columns (see <see cref="PlanInput.Nested"/>); the row heights below apply.</summary>
+    public bool Nested;
+
+    /// <summary>Room the container leaves empty at its top because its columns start in the next outer column.</summary>
+    public double Lead;
+
+    public double FirstH;
+    public double RestH;
+    public double LastH;
+    public int SubRows;
 }
 
 /// <summary>
@@ -182,7 +193,7 @@ internal sealed partial class Fragmenter
     // fragmentainer ("monolithic overflow", CSS Break 4 §4.1): it is walked like an empty box, with a filler that is only used when
     // the box is taller than a fragmentainer. Everything else that is monolithic stays whole.
     private bool IsMono(int frag, Box b) =>
-        Monolithic(b) && !(b.Kind == BoxKind.Container && b.Values.HasSizeContainment && !b.Values.IsScrollContainer && !b.Values.IsMulticol
+        Monolithic(b) && !IsNested(frag) && !(b.Kind == BoxKind.Container && b.Values.HasSizeContainment && !b.Values.IsScrollContainer && !b.Values.IsMulticol
             && (b.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid) && _t.FirstChildOf(frag) < 0);
 
     private static BreakBits Map(BreakKind k) => k switch
