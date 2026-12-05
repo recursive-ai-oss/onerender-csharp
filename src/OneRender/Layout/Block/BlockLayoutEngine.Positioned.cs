@@ -1197,6 +1197,15 @@ public sealed partial class BlockLayoutEngine
             Rect t = _out.OverflowOf(target);
             double l = Math.Min(t.X, ov.X + dx), tp = Math.Min(t.Y, ov.Y + dy);
             double r = Math.Max(t.Right, ov.Right + dx), b = Math.Max(t.Bottom, ov.Bottom + dy);
+            Box scroller = _boxes.Make(_out.BoxOf(target));
+            if ((target == 0 || scroller.Index == _vpSource || scroller.Values.IsScrollContainer) && scroller.Values.Direction == DirectionKind.Rtl
+                && scroller.Values.Frame == FlowFrame.HorizontalTb)
+            {
+                // CSS Overflow 3 §2.2: overflow past the inline-start edge cannot be scrolled to, so in a right-to-left scroller it never
+                // lengthens the scrollable area on the right.
+                r = t.Right;
+            }
+
             _out.SetScrollableOverflow(new Fragment(_out, target), new Rect(l, tp, r - l, b - tp));
             _dirty[target] = 1;
         }
