@@ -42,7 +42,7 @@ public sealed partial class InteractivePage
             s = c;
         }
 
-        if (!s.IsNull && pseudo == PseudoElementTarget.None && property.StartsWith("--", StringComparison.Ordinal))
+        if (!s.IsNull && pseudo is PseudoElementTarget.None or PseudoElementTarget.Before or PseudoElementTarget.After && property.StartsWith("--", StringComparison.Ordinal))
         {
             return motion.TryGetCustomValue(_page.Styled, s.Index, property, out string custom) ? custom : null;
         }

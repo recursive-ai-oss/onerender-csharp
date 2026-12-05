@@ -33,6 +33,10 @@ public partial struct ComputedValues
         a.BorderRightWidth.Equals(b.BorderRightWidth) &&
         a.BorderBottomWidth.Equals(b.BorderBottomWidth) &&
         a.BorderLeftWidth.Equals(b.BorderLeftWidth) &&
+        a.SpecifiedBorderTopWidth.Equals(b.SpecifiedBorderTopWidth) &&
+        a.SpecifiedBorderRightWidth.Equals(b.SpecifiedBorderRightWidth) &&
+        a.SpecifiedBorderBottomWidth.Equals(b.SpecifiedBorderBottomWidth) &&
+        a.SpecifiedBorderLeftWidth.Equals(b.SpecifiedBorderLeftWidth) &&
         a.BorderTopStyle == b.BorderTopStyle &&
         a.BorderRightStyle == b.BorderRightStyle &&
         a.BorderBottomStyle == b.BorderBottomStyle &&
@@ -137,6 +141,10 @@ public partial struct ComputedValues
         h.Add(v.BorderRightWidth);
         h.Add(v.BorderBottomWidth);
         h.Add(v.BorderLeftWidth);
+        h.Add(v.SpecifiedBorderTopWidth);
+        h.Add(v.SpecifiedBorderRightWidth);
+        h.Add(v.SpecifiedBorderBottomWidth);
+        h.Add(v.SpecifiedBorderLeftWidth);
         h.Add(v.BorderTopStyle);
         h.Add(v.BorderRightStyle);
         h.Add(v.BorderBottomStyle);

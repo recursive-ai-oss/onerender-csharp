@@ -102,6 +102,8 @@ public sealed class HitTester
     private const ushort FlagScrollable = 32;
     private const ushort FlagTransform = 64;
     private const ushort FlagFixed = 128;
+    private const ushort FlagSticky = 256;
+    private const ushort FlagClipPath = 512;
 
     private readonly FragmentTree _tree;
     private readonly BoxTree _boxes;
@@ -134,6 +136,8 @@ public sealed class HitTester
     private int[] _unitCur = new int[32];
 
     private readonly int[] _chain = new int[MaxEffectChain + 2];
+    private readonly double[] _chainDx = new double[MaxEffectChain + 2];
+    private readonly double[] _chainDy = new double[MaxEffectChain + 2];
     private readonly HitResult[] _one = new HitResult[1];
 
     /// <summary>Creates a hit tester for a laid-out tree.</summary>
@@ -308,9 +312,19 @@ public sealed class HitTester
             _flags[i] |= FlagTransform;
         }
 
+        if (v.ClipPath.Kind != ClipPathKind.None)
+        {
+            _flags[i] |= FlagClipPath;
+        }
+
         if (v.Position == PositionKind.Fixed)
         {
             _flags[i] |= FlagFixed;
+        }
+
+        if (v.Position == PositionKind.Sticky && (HasInset(v.Top) || HasInset(v.Right) || HasInset(v.Bottom) || HasInset(v.Left)))
+        {
+            _flags[i] |= FlagSticky;
         }
 
         // Positioned boxes belong to the containing-block chain, not to the tree parent, for clips and scrolling (CSS2 §10.1).
@@ -426,7 +440,7 @@ public sealed class HitTester
         (FragmentKind)_tree.KindOf(f) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(f)).Values.Control == Forms.ControlKind.SelectPopup;
 
     private bool IsEffect(int f) =>
-        (_flags[f] & (FlagClips | FlagScrollable | FlagTransform)) != 0 || (f == 0 && _vpRange.CanScroll);
+        (_flags[f] & (FlagClips | FlagScrollable | FlagTransform | FlagSticky | FlagClipPath)) != 0 || (f == 0 && _vpRange.CanScroll);
 
     private void Defer(int fragment, int z)
     {
@@ -704,6 +718,7 @@ public sealed class HitTester
             return false;
         }
 
+        ComputeStickyShifts(count);
         for (int k = count - 1; k >= 0; k--)
         {
             int a = _chain[k];
@@ -714,7 +729,16 @@ public sealed class HitTester
                 qy += _vpRange.ClampY(_scroll.ViewportY);
             }
 
+            qx -= _chainDx[k];
+            qy -= _chainDy[k];
+
             if ((_flags[a] & FlagTransform) != 0 && !InverseTransform(a, ref qx, ref qy))
+            {
+                return false;
+            }
+
+            // CSS Masking 1 §3: what the clip-path leaves out takes no pointer events, the element itself included.
+            if ((_flags[a] & FlagClipPath) != 0 && !InsideClipPath(a, qx, qy))
             {
                 return false;
             }
@@ -762,6 +786,102 @@ public sealed class HitTester
         }
 
         return count;
+    }
+
+    private static bool HasInset(Length l) => l.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc;
+
+    private static double InsetOf(Length l, double basis) => HasInset(l) ? l.Resolve(basis) : double.NaN;
+
+    // CSS Position 3 §3.4: the shift of each sticky box on the chain (outermost first, so a nested box sticks within its already shifted
+    // container); everything else shifts by 0. A scroll container ends the accumulation: the boxes inside it stick to its scrollport.
+    private void ComputeStickyShifts(int count)
+    {
+        double bx = 0, by = 0;
+        for (int k = count - 1; k >= 0; k--)
+        {
+            int a = _chain[k];
+            double dx = 0, dy = 0;
+            if ((_flags[a] & FlagSticky) != 0)
+            {
+                StickyShift(a, bx, by, out dx, out dy);
+                bx += dx;
+                by += dy;
+            }
+
+            _chainDx[k] = dx;
+            _chainDy[k] = dy;
+            if ((_flags[a] & FlagScroller) != 0)
+            {
+                bx = by = 0;
+            }
+        }
+    }
+
+    private void StickyShift(int a, double bx, double by, out double dx, out double dy)
+    {
+        dx = dy = 0;
+        int p = _tree.ParentOf(a);
+        if (p < 0 || (FragmentKind)_tree.KindOf(p) != FragmentKind.Box)
+        {
+            return;
+        }
+
+        int s = -1;
+        for (int c = _containing[a]; c >= 0; c = _containing[c])
+        {
+            if ((_flags[c] & FlagScroller) != 0)
+            {
+                s = c;
+                break;
+            }
+        }
+
+        Rect port;
+        double sx = 0, sy = 0;
+        if (s < 0)
+        {
+            if (!(_vw > 0) || !(_vh > 0))
+            {
+                return;
+            }
+
+            port = new Rect(0, 0, _vw, _vh);
+            if (_vpRange.CanScroll && _scroll is not null)
+            {
+                sx = _vpRange.ClampX(_scroll.ViewportX);
+                sy = _vpRange.ClampY(_scroll.ViewportY);
+            }
+        }
+        else
+        {
+            Rect sb = _tree.BorderBoxOf(s);
+            Insets si = _tree.BorderOf(s);
+            port = new Rect(_absX[s] + si.Left, _absY[s] + si.Top, Math.Max(0, sb.Width - si.Horizontal), Math.Max(0, sb.Height - si.Vertical));
+            if ((_flags[s] & FlagScrollable) != 0)
+            {
+                ScrollOffset(s, out sx, out sy);
+            }
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(a)).Values;
+        double top = InsetOf(v.Top, port.Height), bottom = InsetOf(v.Bottom, port.Height);
+        double left = InsetOf(v.Left, port.Width), right = InsetOf(v.Right, port.Width);
+        Rect pb = _tree.BorderBoxOf(p);
+        Insets pBorder = _tree.BorderOf(p);
+        Insets pPad = _tree.PaddingOf(p);
+        double cbW = Math.Max(0, pb.Width - pBorder.Horizontal - pPad.Horizontal);
+        var cb = new Rect(_absX[p] + pBorder.Left + pPad.Left, _absY[p] + pBorder.Top + pPad.Top, cbW, Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical));
+        Rect bb = _tree.BorderBoxOf(a);
+        var box = new Rect(_absX[a], _absY[a], bb.Width, bb.Height);
+        StickyPositioning.Offset(
+            box.Translate(bx, by), MarginOf(v.MarginTop, cbW), MarginOf(v.MarginRight, cbW), MarginOf(v.MarginBottom, cbW), MarginOf(v.MarginLeft, cbW),
+            cb.Translate(bx, by), port, sx, sy, top, right, bottom, left, out dx, out dy);
+    }
+
+    private static double MarginOf(Length l, double basis)
+    {
+        double m = HasInset(l) ? l.Resolve(basis) : 0;
+        return double.IsNaN(m) ? 0 : m;
     }
 
     private void ScrollOffset(int a, out double x, out double y)
@@ -862,6 +982,146 @@ public sealed class HitTester
     }
 
     // CSS Overflow 3 §3: content is clipped to the padding box (with the rounded inner edge), on the axes that clip.
+    // Whether a point (in the fragment's layout space) is inside its clip-path. Basic shapes and boxes are tested exactly; path(), shape() and
+    // url() references are taken as the whole reference box.
+    private bool InsideClipPath(int a, double qx, double qy)
+    {
+        ClipPathSpec cp = _boxes.Make(_tree.BoxOf(a)).Values.ClipPath;
+        Rect bb = _tree.BorderBoxOf(a);
+        Insets border = _tree.BorderOf(a);
+        Insets pad = _tree.PaddingOf(a);
+        double x = _absX[a], y = _absY[a], w = bb.Width, h = bb.Height;
+        if (cp.Box is GeometryBox.PaddingBox or GeometryBox.ContentBox or GeometryBox.FillBox)
+        {
+            x += border.Left;
+            y += border.Top;
+            w = Math.Max(0, w - border.Horizontal);
+            h = Math.Max(0, h - border.Vertical);
+        }
+
+        if (cp.Box is GeometryBox.ContentBox or GeometryBox.FillBox)
+        {
+            x += pad.Left;
+            y += pad.Top;
+            w = Math.Max(0, w - pad.Horizontal);
+            h = Math.Max(0, h - pad.Vertical);
+        }
+
+        bool InRect(double rx, double ry, double rw, double rh) => qx >= rx && qx < rx + rw && qy >= ry && qy < ry + rh;
+        if (cp.Kind != ClipPathKind.Shape)
+        {
+            return cp.Kind != ClipPathKind.Box || InRect(x, y, w, h);
+        }
+
+        switch (cp.Shape)
+        {
+            case ShapeKind.Inset:
+            {
+                double t = cp.Lengths[0].ResolveOr(h, 0), rt = cp.Lengths[1].ResolveOr(w, 0), b = cp.Lengths[2].ResolveOr(h, 0), l = cp.Lengths[3].ResolveOr(w, 0);
+                if (l + rt > w && l + rt > 0)
+                {
+                    double k = w / (l + rt);
+                    l *= k;
+                    rt *= k;
+                }
+
+                if (t + b > h && t + b > 0)
+                {
+                    double k = h / (t + b);
+                    t *= k;
+                    b *= k;
+                }
+
+                return InRect(x + l, y + t, Math.Max(0, w - l - rt), Math.Max(0, h - t - b));
+            }
+
+            case ShapeKind.Rect:
+            {
+                double t = cp.Lengths[0].IsAuto ? 0 : cp.Lengths[0].ResolveOr(h, 0), l = cp.Lengths[3].IsAuto ? 0 : cp.Lengths[3].ResolveOr(w, 0);
+                double rt = cp.Lengths[1].IsAuto ? w : cp.Lengths[1].ResolveOr(w, 0), b = cp.Lengths[2].IsAuto ? h : cp.Lengths[2].ResolveOr(h, 0);
+                rt = Math.Max(rt, l);
+                b = Math.Max(b, t);
+                return InRect(x + l, y + t, rt - l, b - t);
+            }
+
+            case ShapeKind.Xywh:
+                return InRect(x + cp.Lengths[0].ResolveOr(w, 0), y + cp.Lengths[1].ResolveOr(h, 0), Math.Max(0, cp.Lengths[2].ResolveOr(w, 0)), Math.Max(0, cp.Lengths[3].ResolveOr(h, 0)));
+            case ShapeKind.Circle:
+            case ShapeKind.Ellipse:
+            {
+                double cx = x + cp.Center.X.Resolve(w), cy = y + cp.Center.Y.Resolve(h);
+                double dl = cx - x, dr = x + w - cx, dt = cy - y, db = y + h - cy;
+                double rx, ry;
+                if (cp.Shape == ShapeKind.Circle)
+                {
+                    rx = ry = cp.RadiusKeyX == 0
+                        ? cp.Lengths[0].ResolveOr(Math.Sqrt((w * w) + (h * h)) / Math.Sqrt(2), 0)
+                        : Painter.RadialKeyword(cp.RadiusKeyX, dl, dr, dt, db, 2);
+                }
+                else
+                {
+                    rx = cp.RadiusKeyX == 0 ? cp.Lengths[0].ResolveOr(w, 0) : Painter.RadialKeyword(cp.RadiusKeyX, dl, dr, dt, db, 0);
+                    ry = cp.RadiusKeyY == 0 ? cp.Lengths[1].ResolveOr(h, 0) : Painter.RadialKeyword(cp.RadiusKeyY, dl, dr, dt, db, 1);
+                }
+
+                if (!(rx > 0) || !(ry > 0))
+                {
+                    return false;
+                }
+
+                double ux = (qx - cx) / rx, uy = (qy - cy) / ry;
+                return (ux * ux) + (uy * uy) <= 1;
+            }
+
+            case ShapeKind.Polygon:
+            {
+                int n = cp.Points.Length / 2;
+                if (n < 3)
+                {
+                    return false;
+                }
+
+                // Crossing number for even-odd, winding number for nonzero (CSS Shapes 1 §3.1.2).
+                int crossings = 0, winding = 0;
+                double px = x + cp.Points[(n - 1) * 2].ResolveOr(w, 0), py = y + cp.Points[((n - 1) * 2) + 1].ResolveOr(h, 0);
+                for (int i = 0; i < n; i++)
+                {
+                    double ex = x + cp.Points[i * 2].ResolveOr(w, 0), ey = y + cp.Points[(i * 2) + 1].ResolveOr(h, 0);
+                    if ((py <= qy) != (ey <= qy))
+                    {
+                        double side = ((ex - px) * (qy - py)) - ((qx - px) * (ey - py));
+                        if (ey > py)
+                        {
+                            if (side > 0)
+                            {
+                                winding++;
+                            }
+                        }
+                        else if (side < 0)
+                        {
+                            winding--;
+                        }
+
+                        // The edge crosses the horizontal line through the point: count it when the point is left of the crossing.
+                        double cross = px + ((qy - py) / (ey - py) * (ex - px));
+                        if (qx < cross)
+                        {
+                            crossings++;
+                        }
+                    }
+
+                    px = ex;
+                    py = ey;
+                }
+
+                return cp.EvenOdd ? (crossings & 1) != 0 : winding != 0;
+            }
+
+            default:
+                return InRect(x, y, w, h);
+        }
+    }
+
     private bool InsideClip(int a, double qx, double qy)
     {
         Box box = _boxes.Make(_tree.BoxOf(a));
@@ -1056,6 +1316,270 @@ public sealed class HitTester
 
     // ------------------------------------------------------------------ text positions
 
+    /// <summary>
+    /// The text position a caret placed at a viewport point would take (CSSOM View, <c>caretPositionFromPoint</c>): over text it is the position
+    /// under the point; elsewhere the point snaps to the nearest line of the nearest block with text. A point in the gap between blocks takes the
+    /// start of the next block, one past the last block takes the end of its last line, and one beside a line takes the nearest edge of
+    /// the line's text. Only the viewport scroll is undone: text inside scrolled boxes or transforms is found by its own hit.
+    /// </summary>
+    internal bool CaretHit(double x, double y, out HitResult result)
+    {
+        if (HitTest(x, y, out result) && result.IsText)
+        {
+            return true;
+        }
+
+        result = default;
+        if (!(x >= 0 && y >= 0 && x < _vw && y < _vh))
+        {
+            return false;
+        }
+
+        double ax = x, ay = y;
+        if (_vpRange.CanScroll && _scroll is not null)
+        {
+            ax += _vpRange.ClampX(_scroll.ViewportX);
+            ay += _vpRange.ClampY(_scroll.ViewportY);
+        }
+
+        int f = 0;
+        for (int depth = 0; depth < 4096; depth++)
+        {
+            int firstLine = -1;
+            for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+            {
+                if ((FragmentKind)_tree.KindOf(c) == FragmentKind.Line)
+                {
+                    firstLine = c;
+                    break;
+                }
+            }
+
+            if (firstLine >= 0)
+            {
+                return CaretInLines(f, ax, ay, out result);
+            }
+
+            // Block children that hold text: the first whose bottom is below the point (the point is in it or in the gap before it).
+            int pick = -1, last = -1;
+            bool inside = false;
+            for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+            {
+                FragmentKind k = (FragmentKind)_tree.KindOf(c);
+                if (k is not (FragmentKind.Box or FragmentKind.Column) || FirstTextIn(c) < 0)
+                {
+                    continue;
+                }
+
+                last = c;
+                Rect b = _tree.BorderBoxOf(c);
+                if (ay < _absY[c] + b.Height)
+                {
+                    pick = c;
+                    inside = ay >= _absY[c];
+                    break;
+                }
+            }
+
+            if (pick < 0)
+            {
+                return last >= 0 && CaretAtEdge(last, atEnd: true, out result);
+            }
+
+            if (!inside)
+            {
+                return CaretAtEdge(pick, atEnd: false, out result);
+            }
+
+            f = pick;
+        }
+
+        return false;
+    }
+
+    // The first or last text fragment with glyphs under a fragment, or -1.
+    private int FirstTextIn(int root)
+    {
+        int i = root;
+        while (i >= 0)
+        {
+            if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Text && _tree.GlyphRunOf(i).IsValid)
+            {
+                return i;
+            }
+
+            int c = _tree.FirstChildOf(i);
+            if (c >= 0)
+            {
+                i = c;
+                continue;
+            }
+
+            while (i >= 0 && i != root)
+            {
+                int next = _tree.NextSiblingOf(i);
+                if (next >= 0)
+                {
+                    i = next;
+                    break;
+                }
+
+                i = _tree.ParentOf(i);
+            }
+
+            if (i == root)
+            {
+                break;
+            }
+        }
+
+        return -1;
+    }
+
+    // The caret in the lines of an inline formatting context: the line the point is on (the first below it when between lines, the last when
+    // under them), then the text of that line nearest the point.
+    private bool CaretInLines(int block, double ax, double ay, out HitResult result)
+    {
+        int line = -1;
+        for (int c = _tree.FirstChildOf(block); c >= 0; c = _tree.NextSiblingOf(c))
+        {
+            if ((FragmentKind)_tree.KindOf(c) != FragmentKind.Line || FirstTextIn(c) < 0)
+            {
+                continue;
+            }
+
+            line = c;
+            if (ay < _absY[c] + _tree.BorderBoxOf(c).Height)
+            {
+                break;
+            }
+        }
+
+        if (line < 0)
+        {
+            result = default;
+            return false;
+        }
+
+        bool below = ay >= _absY[line] + _tree.BorderBoxOf(line).Height;
+        return CaretOnLine(line, ax, below, out result);
+    }
+
+    private bool CaretAtEdge(int block, bool atEnd, out HitResult result)
+    {
+        int target = block;
+        int line = -1;
+        while (target >= 0)
+        {
+            int pickLine = -1, pickBlock = -1;
+            for (int c = _tree.FirstChildOf(target); c >= 0; c = _tree.NextSiblingOf(c))
+            {
+                FragmentKind k = (FragmentKind)_tree.KindOf(c);
+                if (FirstTextIn(c) < 0)
+                {
+                    continue;
+                }
+
+                if (k == FragmentKind.Line)
+                {
+                    pickLine = c;
+                }
+                else if (k is FragmentKind.Box or FragmentKind.Column)
+                {
+                    pickBlock = c;
+                }
+
+                if (!atEnd)
+                {
+                    break;
+                }
+            }
+
+            if (pickLine >= 0)
+            {
+                line = pickLine;
+                break;
+            }
+
+            target = pickBlock;
+        }
+
+        if (line < 0)
+        {
+            result = default;
+            return false;
+        }
+
+        // The start of a block is its first line's left edge, the end its last line's right edge.
+        return CaretOnLine(line, atEnd ? 1e18 : -1e18, atEnd, out result);
+    }
+
+    // The offset in the text of a line nearest to an x position: inside a run it is the position under x, beside the line the nearest edge.
+    // `beyond` forces the right edge of the line (a point under the last line takes the end of its text).
+    private bool CaretOnLine(int line, double ax, bool beyond, out HitResult result)
+    {
+        int best = -1;
+        double bestDist = double.PositiveInfinity;
+        int i = line;
+        while (true)
+        {
+            int c = i == line || (FragmentKind)_tree.KindOf(i) != FragmentKind.Text ? _tree.FirstChildOf(i) : -1;
+            if (c >= 0)
+            {
+                i = c;
+            }
+            else
+            {
+                while (i != line)
+                {
+                    int next = _tree.NextSiblingOf(i);
+                    if (next >= 0)
+                    {
+                        i = next;
+                        break;
+                    }
+
+                    i = _tree.ParentOf(i);
+                }
+
+                if (i == line)
+                {
+                    break;
+                }
+            }
+
+            if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Text && _tree.GlyphRunOf(i).IsValid)
+            {
+                double left = _absX[i], right = left + _tree.BorderBoxOf(i).Width;
+                double d = ax < left ? left - ax : ax >= right ? ax - right : 0;
+                if (beyond)
+                {
+                    d = -right;
+                }
+
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = i;
+                }
+            }
+        }
+
+        if (best < 0)
+        {
+            result = default;
+            return false;
+        }
+
+        Box box = _boxes.Make(_tree.BoxOf(best));
+        double w = _tree.BorderBoxOf(best).Width;
+        double lx = Math.Clamp(ax - _absX[best], 0, w);
+        int offset = TextOffsetAt(best, box, lx);
+        StyledNode element = ElementOf(best);
+        result = new HitResult(element, _tree.Make(best), lx, 0, box.Node, offset);
+        return true;
+    }
+
     // The caret offset nearest to a point on a text fragment: the edge of the glyph cluster under it that the point is closer to.
     private int TextOffsetAt(int f, Box box, double localX)
     {
@@ -1135,6 +1659,7 @@ public sealed class HitTester
 
         int f = fragment.Index;
         int count = GatherChain(f, out bool selfFirst);
+        ComputeStickyShifts(count);
         double minX = double.PositiveInfinity, minY = double.PositiveInfinity, maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
         for (int corner = 0; corner < 4; corner++)
         {
@@ -1155,6 +1680,9 @@ public sealed class HitTester
                 {
                     ForwardTransform(a, ref x, ref y);
                 }
+
+                x += _chainDx[k];
+                y += _chainDy[k];
 
                 if (a == 0 && _vpRange.CanScroll)
                 {
