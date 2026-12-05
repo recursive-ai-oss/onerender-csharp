@@ -118,4 +118,20 @@ public class ScrollAnchoringTests
         page.Flush();
         Assert.Equal(150, ViewportTop(page, doc));
     }
+
+    private const string SnapPage = "<style>html{scroll-snap-type:y mandatory}.f{scroll-snap-align:start}#b{scroll-snap-stop:always}</style>"
+        + "<div id=a class=f></div><div id=b class=f></div><div id=c class=f></div><div id=d class=f></div><div id=e class=f></div><div class=f></div>";
+
+    // CSS Scroll Snap 1 section 6.2: a scroll that would pass a snap position with scroll-snap-stop: always ends there.
+    [Fact]
+    public void ScrollSnapStopAlwaysEndsAScrollThatWouldPassIt()
+    {
+        InteractivePage page = Open(SnapPage, out MutableDocument doc);
+        page.ScrollViewport(new ScrollToOptions { Top = 250 });
+        Assert.Equal(100, ViewportTop(page, doc));
+        page.ScrollViewport(new ScrollToOptions { Top = 400 });
+        Assert.Equal(400, ViewportTop(page, doc));
+        page.ScrollViewport(new ScrollToOptions { Top = 0 });
+        Assert.Equal(0, ViewportTop(page, doc));
+    }
 }
