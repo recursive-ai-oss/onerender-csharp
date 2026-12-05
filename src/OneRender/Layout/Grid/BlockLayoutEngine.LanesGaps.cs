@@ -36,7 +36,7 @@ public sealed partial class BlockLayoutEngine
         ref GCtx cx = ref L.Ctx[0];
         ref readonly ComputedValues v = ref _boxes.Make(cx.Box).Values;
         bool colPaint = !v.ColumnRules.NeverPaints, rowPaint = !v.RowRules.NeverPaints;
-        if ((!colPaint && !rowPaint) || n == 0 || tracks <= 0)
+        if ((!colPaint && !rowPaint) || tracks <= 0)
         {
             return;
         }
