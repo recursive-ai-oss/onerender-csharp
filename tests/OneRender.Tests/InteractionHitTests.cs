@@ -48,6 +48,27 @@ internal static class Ix
 public class HitTestingTests
 {
     [Fact]
+    public void ACaretPositionSnapsToTheNearestTextWhenThePointIsNotOnText()
+    {
+        InteractivePage p = Ix.Page("<p id=a style='margin:0;width:200px'>Hello world</p><p id=b style='margin:10px 0 0;width:200px'>second</p>");
+        bool At(double x, double y, out string id, out int offset)
+        {
+            bool ok = p.CaretPositionFromPoint(x, y, out Node text, out offset);
+            id = ok ? Ix.IdOf(text.Parent) : "";
+            return ok;
+        }
+
+        Assert.True(At(190, 5, out string id, out int off)); // beside the line's end
+        Assert.Equal(("a", 11), (id, off));
+        Assert.True(At(100, 24, out id, out off)); // the gap between the blocks takes the start of the next
+        Assert.Equal(("b", 0), (id, off));
+        Assert.True(At(5, 150, out id, out off)); // under everything: the end of the last text
+        Assert.Equal(("b", 6), (id, off));
+        Assert.True(At(2, 5, out id, out off)); // over text keeps its own position
+        Assert.Equal(("a", 0), (id, off));
+    }
+
+    [Fact]
     public void ClipPathLeavesItsOutsideTransparentToPointerEvents()
     {
         InteractivePage p = Ix.Page(

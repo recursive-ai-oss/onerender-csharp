@@ -1302,6 +1302,270 @@ public sealed class HitTester
 
     // ------------------------------------------------------------------ text positions
 
+    /// <summary>
+    /// The text position a caret placed at a viewport point would take (CSSOM View, <c>caretPositionFromPoint</c>): over text it is the position
+    /// under the point; elsewhere the point snaps to the nearest line of the nearest block with text. A point in the gap between blocks takes the
+    /// start of the next block, one past the last block takes the end of its last line, and one beside a line takes the nearest edge of
+    /// the line's text. Only the viewport scroll is undone: text inside scrolled boxes or transforms is found by its own hit.
+    /// </summary>
+    internal bool CaretHit(double x, double y, out HitResult result)
+    {
+        if (HitTest(x, y, out result) && result.IsText)
+        {
+            return true;
+        }
+
+        result = default;
+        if (!(x >= 0 && y >= 0 && x < _vw && y < _vh))
+        {
+            return false;
+        }
+
+        double ax = x, ay = y;
+        if (_vpRange.CanScroll && _scroll is not null)
+        {
+            ax += _vpRange.ClampX(_scroll.ViewportX);
+            ay += _vpRange.ClampY(_scroll.ViewportY);
+        }
+
+        int f = 0;
+        for (int depth = 0; depth < 4096; depth++)
+        {
+            int firstLine = -1;
+            for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+            {
+                if ((FragmentKind)_tree.KindOf(c) == FragmentKind.Line)
+                {
+                    firstLine = c;
+                    break;
+                }
+            }
+
+            if (firstLine >= 0)
+            {
+                return CaretInLines(f, ax, ay, out result);
+            }
+
+            // Block children that hold text: the first whose bottom is below the point (the point is in it or in the gap before it).
+            int pick = -1, last = -1;
+            bool inside = false;
+            for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+            {
+                FragmentKind k = (FragmentKind)_tree.KindOf(c);
+                if (k is not (FragmentKind.Box or FragmentKind.Column) || FirstTextIn(c) < 0)
+                {
+                    continue;
+                }
+
+                last = c;
+                Rect b = _tree.BorderBoxOf(c);
+                if (ay < _absY[c] + b.Height)
+                {
+                    pick = c;
+                    inside = ay >= _absY[c];
+                    break;
+                }
+            }
+
+            if (pick < 0)
+            {
+                return last >= 0 && CaretAtEdge(last, atEnd: true, out result);
+            }
+
+            if (!inside)
+            {
+                return CaretAtEdge(pick, atEnd: false, out result);
+            }
+
+            f = pick;
+        }
+
+        return false;
+    }
+
+    // The first or last text fragment with glyphs under a fragment, or -1.
+    private int FirstTextIn(int root)
+    {
+        int i = root;
+        while (i >= 0)
+        {
+            if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Text && _tree.GlyphRunOf(i).IsValid)
+            {
+                return i;
+            }
+
+            int c = _tree.FirstChildOf(i);
+            if (c >= 0)
+            {
+                i = c;
+                continue;
+            }
+
+            while (i >= 0 && i != root)
+            {
+                int next = _tree.NextSiblingOf(i);
+                if (next >= 0)
+                {
+                    i = next;
+                    break;
+                }
+
+                i = _tree.ParentOf(i);
+            }
+
+            if (i == root)
+            {
+                break;
+            }
+        }
+
+        return -1;
+    }
+
+    // The caret in the lines of an inline formatting context: the line the point is on (the first below it when between lines, the last when
+    // under them), then the text of that line nearest the point.
+    private bool CaretInLines(int block, double ax, double ay, out HitResult result)
+    {
+        int line = -1;
+        for (int c = _tree.FirstChildOf(block); c >= 0; c = _tree.NextSiblingOf(c))
+        {
+            if ((FragmentKind)_tree.KindOf(c) != FragmentKind.Line || FirstTextIn(c) < 0)
+            {
+                continue;
+            }
+
+            line = c;
+            if (ay < _absY[c] + _tree.BorderBoxOf(c).Height)
+            {
+                break;
+            }
+        }
+
+        if (line < 0)
+        {
+            result = default;
+            return false;
+        }
+
+        bool below = ay >= _absY[line] + _tree.BorderBoxOf(line).Height;
+        return CaretOnLine(line, ax, below, out result);
+    }
+
+    private bool CaretAtEdge(int block, bool atEnd, out HitResult result)
+    {
+        int target = block;
+        int line = -1;
+        while (target >= 0)
+        {
+            int pickLine = -1, pickBlock = -1;
+            for (int c = _tree.FirstChildOf(target); c >= 0; c = _tree.NextSiblingOf(c))
+            {
+                FragmentKind k = (FragmentKind)_tree.KindOf(c);
+                if (FirstTextIn(c) < 0)
+                {
+                    continue;
+                }
+
+                if (k == FragmentKind.Line)
+                {
+                    pickLine = c;
+                }
+                else if (k is FragmentKind.Box or FragmentKind.Column)
+                {
+                    pickBlock = c;
+                }
+
+                if (!atEnd)
+                {
+                    break;
+                }
+            }
+
+            if (pickLine >= 0)
+            {
+                line = pickLine;
+                break;
+            }
+
+            target = pickBlock;
+        }
+
+        if (line < 0)
+        {
+            result = default;
+            return false;
+        }
+
+        // The start of a block is its first line's left edge, the end its last line's right edge.
+        return CaretOnLine(line, atEnd ? 1e18 : -1e18, atEnd, out result);
+    }
+
+    // The offset in the text of a line nearest to an x position: inside a run it is the position under x, beside the line the nearest edge.
+    // `beyond` forces the right edge of the line (a point under the last line takes the end of its text).
+    private bool CaretOnLine(int line, double ax, bool beyond, out HitResult result)
+    {
+        int best = -1;
+        double bestDist = double.PositiveInfinity;
+        int i = line;
+        while (true)
+        {
+            int c = i == line || (FragmentKind)_tree.KindOf(i) != FragmentKind.Text ? _tree.FirstChildOf(i) : -1;
+            if (c >= 0)
+            {
+                i = c;
+            }
+            else
+            {
+                while (i != line)
+                {
+                    int next = _tree.NextSiblingOf(i);
+                    if (next >= 0)
+                    {
+                        i = next;
+                        break;
+                    }
+
+                    i = _tree.ParentOf(i);
+                }
+
+                if (i == line)
+                {
+                    break;
+                }
+            }
+
+            if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Text && _tree.GlyphRunOf(i).IsValid)
+            {
+                double left = _absX[i], right = left + _tree.BorderBoxOf(i).Width;
+                double d = ax < left ? left - ax : ax >= right ? ax - right : 0;
+                if (beyond)
+                {
+                    d = -right;
+                }
+
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = i;
+                }
+            }
+        }
+
+        if (best < 0)
+        {
+            result = default;
+            return false;
+        }
+
+        Box box = _boxes.Make(_tree.BoxOf(best));
+        double w = _tree.BorderBoxOf(best).Width;
+        double lx = Math.Clamp(ax - _absX[best], 0, w);
+        int offset = TextOffsetAt(best, box, lx);
+        StyledNode element = ElementOf(best);
+        result = new HitResult(element, _tree.Make(best), lx, 0, box.Node, offset);
+        return true;
+    }
+
     // The caret offset nearest to a point on a text fragment: the edge of the glyph cluster under it that the point is closer to.
     private int TextOffsetAt(int f, Box box, double localX)
     {

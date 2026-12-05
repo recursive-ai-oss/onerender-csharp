@@ -231,7 +231,7 @@ public sealed partial class InteractivePage
         FlushPending();
         node = default;
         offset = 0;
-        if (!_hits.HitTest(x, y, out HitResult r) || !r.IsText || r.TextNode.IsNull)
+        if (!_hits.CaretHit(x, y, out HitResult r) || !r.IsText || r.TextNode.IsNull)
         {
             return false;
         }
