@@ -132,6 +132,9 @@ public sealed class ChromeRenderer : IDisposable
     /// </summary>
     public byte[] RenderPdf(string url) => Use(tab => tab.PrintAsync(url));
 
+    /// <summary>Evaluates a JavaScript expression in a blank page and returns its value as text (for feature probes such as <c>CSS.supports</c>).</summary>
+    public string Evaluate(string expression) => Use(tab => tab.EvaluateAsync(expression));
+
     private T Use<T>(Func<Tab, Task<T>> action)
     {
         _slots.Wait();
@@ -281,6 +284,17 @@ public sealed class ChromeRenderer : IDisposable
                 _session,
                 CommandTimeout).ConfigureAwait(false);
             return Convert.FromBase64String(pdf.GetProperty("data").GetString()!);
+        }
+
+        public async Task<string> EvaluateAsync(string expression)
+        {
+            await LoadAsync("about:blank").ConfigureAwait(false);
+            JsonElement r = await _cdp.SendAsync(
+                "Runtime.evaluate",
+                new JsonObject { ["expression"] = "String(" + expression + ")", ["returnByValue"] = true },
+                _session,
+                CommandTimeout).ConfigureAwait(false);
+            return r.GetProperty("result").TryGetProperty("value", out JsonElement v) ? v.GetString() ?? string.Empty : "error";
         }
 
         public async Task<Screenshot> CaptureAsync(string url)

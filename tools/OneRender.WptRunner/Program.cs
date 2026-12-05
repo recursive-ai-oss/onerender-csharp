@@ -223,7 +223,7 @@ internal static partial class Program
     {
         try
         {
-            if (args.Length == 0 || args[0] is not ("run" or "list" or "report"))
+            if (args.Length == 0 || args[0] is not ("run" or "list" or "report" or "probe"))
             {
                 Console.Error.WriteLine(Usage);
                 return 2;
@@ -233,6 +233,7 @@ internal static partial class Program
             return args[0] switch
             {
                 "list" => List(opts),
+                "probe" => Probe(opts),
                 "report" => Report.Run(
                     Opt(opts, "results") ?? throw new ArgumentException("--results is required"),
                     (Opt(opts, "renderers") ?? "chrome,onerender").Split(',', StringSplitOptions.RemoveEmptyEntries),
@@ -325,6 +326,30 @@ internal static partial class Program
         foreach (var kv in total)
         {
             Console.WriteLine($"  {kv.Value,6}  {kv.Key}");
+        }
+
+        return 0;
+    }
+
+    // Feature probe: whether the pinned Chrome accepts a declaration, by CSS.supports. The evidence for a "not shipped" verdict.
+    private static int Probe(Dictionary<string, List<string>> o)
+    {
+        string cache = Environment.GetEnvironmentVariable("ONERENDER_CACHE")
+                       ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "onerender", "cache");
+        string exe = Opt(o, "chrome") ?? Path.Combine(cache, "chrome", "156.0.8078.47", "chrome-linux64", "chrome");
+        string profile = Path.Combine(Path.GetTempPath(), "wptprobe-" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+        using ChromeRenderer chrome = ChromeRenderer.StartAsync(exe, profile, 1, 800, 600, null).GetAwaiter().GetResult();
+        Console.WriteLine("# " + chrome.Version);
+        foreach (string decl in o.GetValueOrDefault("decl") ?? [])
+        {
+            int colon = decl.IndexOf(':', StringComparison.Ordinal);
+            string expr = "CSS.supports(" + System.Text.Json.JsonSerializer.Serialize(decl[..colon].Trim()) + "," + System.Text.Json.JsonSerializer.Serialize(decl[(colon + 1)..].Trim()) + ")";
+            Console.WriteLine(chrome.Evaluate(expr) + "\t" + decl);
+        }
+
+        foreach (string expr in o.GetValueOrDefault("js") ?? [])
+        {
+            Console.WriteLine(chrome.Evaluate(expr) + "\t" + expr);
         }
 
         return 0;
