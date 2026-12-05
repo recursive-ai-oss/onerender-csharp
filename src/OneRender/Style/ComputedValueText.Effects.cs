@@ -21,38 +21,38 @@ internal static partial class ComputedValueText
     {
         switch (id)
         {
-            case PropertyId.Transform: return v.Transform.Text;
-            case PropertyId.Translate: return v.Translate.Text;
-            case PropertyId.Rotate: return v.Rotate.Text;
-            case PropertyId.Scale: return v.Scale.Text;
+            case PropertyId.Transform: return TransformText(v.Transform, 0, 0);
+            case PropertyId.Translate: return TranslateText(v.Translate);
+            case PropertyId.Rotate: return RotateText(v.Rotate);
+            case PropertyId.Scale: return ScaleText(v.Scale);
             case PropertyId.TransformOrigin: return PositionText(v.TransformOrigin) + (v.TransformOriginZ != 0 ? " " + CssText.Px(v.TransformOriginZ) : string.Empty);
             case PropertyId.TransformBox: return TransformBoxNames[(int)v.TransformBox];
             case PropertyId.Perspective: return v.Perspective > 0 ? CssText.Px(v.Perspective) : "none";
             case PropertyId.PerspectiveOrigin: return PositionText(v.PerspectiveOrigin);
             case PropertyId.TransformStyle: return v.TransformStyle == TransformStyleKind.Flat ? "flat" : "preserve-3d";
             case PropertyId.BackfaceVisibility: return v.BackfaceHidden ? "hidden" : "visible";
-            case PropertyId.Filter: return v.Filter.Text;
-            case PropertyId.BackdropFilter: return v.BackdropFilter.Text;
-            case PropertyId.ClipPath: return v.ClipPath.Text;
+            case PropertyId.Filter: return FilterText(v.Filter, in v);
+            case PropertyId.BackdropFilter: return FilterText(v.BackdropFilter, in v);
+            case PropertyId.ClipPath: return ClipPathText(v.ClipPath);
             case PropertyId.Clip: return v.ClipRect?.Text ?? "auto";
-            case PropertyId.MaskImage: return JoinEach(v.Mask.Images, ImageText);
-            case PropertyId.MaskMode: return JoinEach(v.Mask.Modes, m => m == MaskModeKind.Alpha ? "alpha" : m == MaskModeKind.Luminance ? "luminance" : "match-source");
-            case PropertyId.MaskRepeat: return JoinEach(v.Mask.Repeats, r => r.X + " " + r.Y);
+            case PropertyId.MaskImage: return JoinLayers(v.Mask.Images, v.Mask.Images.Length, ImageText, id, in v);
+            case PropertyId.MaskMode: return JoinLayers(v.Mask.Modes, v.Mask.Images.Length, m => m == MaskModeKind.Alpha ? "alpha" : m == MaskModeKind.Luminance ? "luminance" : "match-source", id, in v);
+            case PropertyId.MaskRepeat: return JoinLayers(v.Mask.Repeats, v.Mask.Images.Length, RepeatText, id, in v);
             case PropertyId.MaskPosition:
                 {
                     var sb = new StringBuilder();
-                    for (int i = 0; i < v.Mask.PositionsX.Length; i++)
+                    for (int i = 0; i < v.Mask.Images.Length; i++)
                     {
-                        sb.Append(i > 0 ? ", " : string.Empty).Append(AxisText(v.Mask.PositionsX[i])).Append(' ').Append(AxisText(v.Mask.PositionsY[Math.Min(i, v.Mask.PositionsY.Length - 1)]));
+                        sb.Append(i > 0 ? ", " : string.Empty).Append(AxisText(v.Mask.PositionsX[i % v.Mask.PositionsX.Length])).Append(' ').Append(AxisText(v.Mask.PositionsY[i % v.Mask.PositionsY.Length]));
                     }
 
                     return sb.ToString();
                 }
 
-            case PropertyId.MaskSize: return JoinEach(v.Mask.Sizes, s => s.Kind + " " + s.Width.ToCss() + " " + s.Height.ToCss());
-            case PropertyId.MaskOrigin: return JoinEach(v.Mask.Origins, b => b.ToString());
-            case PropertyId.MaskClip: return JoinEach(v.Mask.Clips, b => b.ToString());
-            case PropertyId.MaskComposite: return JoinEach(v.Mask.Composites, c => c.ToString().ToLowerInvariant());
+            case PropertyId.MaskSize: return JoinLayers(v.Mask.Sizes, v.Mask.Images.Length, SizeText, id, in v);
+            case PropertyId.MaskOrigin: return JoinLayers(v.Mask.Origins, v.Mask.Images.Length, b => BoxNames[(int)b], id, in v);
+            case PropertyId.MaskClip: return JoinLayers(v.Mask.Clips, v.Mask.Images.Length, b => BoxNames[(int)b], id, in v);
+            case PropertyId.MaskComposite: return JoinLayers(v.Mask.Composites, v.Mask.Images.Length, c => c.ToString().ToLowerInvariant(), id, in v);
             case PropertyId.MixBlendMode: return BlendNames[(int)v.MixBlendMode];
             case PropertyId.Isolation: return v.Isolate ? "isolate" : "auto";
             case PropertyId.WillChange: return v.WillChange ?? "auto";
@@ -69,7 +69,7 @@ internal static partial class ComputedValueText
             case PropertyId.OffsetPosition: return v.OffsetPosition.Kind switch { OffsetPositionKind.Normal => "normal", OffsetPositionKind.Auto => "auto", _ => PositionText(v.OffsetPosition.Position) };
             case PropertyId.OffsetAnchor: return v.OffsetAnchor.IsAuto ? "auto" : PositionText(v.OffsetAnchor.Position);
             case PropertyId.OffsetRotate: return v.OffsetRotate.Auto ? (v.OffsetRotate.Degrees == 0 ? "auto" : "auto " + CssText.Number(v.OffsetRotate.Degrees) + "deg") : CssText.Number(v.OffsetRotate.Degrees) + "deg";
-            case PropertyId.BackgroundBlendMode: return JoinEach(v.BackgroundBlendModes, b => BlendNames[(int)b]);
+            case PropertyId.BackgroundBlendMode: return JoinLayers(v.BackgroundBlendModes, v.Background.Images.Length, b => BlendNames[(int)b], id, in v);
             default: return TextExt.Text(id, in v);
         }
     }
