@@ -15,7 +15,7 @@ internal static partial class ShorthandFallbacks
     /// The shorthands the OneHtml cascade expands to longhands itself. The cascade front end reads their longhands and never these names; the
     /// builder front end has no cascade, so it still expands them here.
     /// </summary>
-    private static readonly string[] CascadeExpanded = ["flex", "flex-flow", "place-items", "place-content", "place-self", "columns", "grid-area", "grid-row", "grid-column", "border-image"];
+    private static readonly string[] CascadeExpanded = ["flex", "flex-flow", "place-items", "place-content", "place-self", "columns", "grid-area", "grid-row", "grid-column", "grid-template", "grid", "border-image", "mask", "offset"];
 
     /// <summary>Whether the OneHtml cascade expands the shorthand to longhands (see <see cref="CascadeExpanded"/>).</summary>
     public static bool IsExpandedByCascade(string name)
