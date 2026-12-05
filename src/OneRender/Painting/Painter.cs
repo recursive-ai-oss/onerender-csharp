@@ -467,6 +467,12 @@ public sealed partial class Painter
             _noPatch = true;
         }
 
+        if (_frames is not null && !b.IsAnonymous && b.Node.Replaced == ReplacedKind.Embedded)
+        {
+            // A nested document is painted through a second painter into this list; the patch paths know nothing of it.
+            _noPatch = true;
+        }
+
         _jflags[i] = JournalFlagsOf(b, in v);
         AddAnchor(i);
         if (v.OutlineWidth > 0 && (v.OutlineStyle != BorderStyleKind.None || v.OutlineAuto) && v.Visibility == VisibilityKind.Visible)

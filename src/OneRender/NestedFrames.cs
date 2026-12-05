@@ -18,13 +18,16 @@ internal sealed class NestedFrames
     private const int MaxFramesPerPage = 64;
     private const double MaxViewport = 100_000;
 
-    private readonly HtmlPage _owner;
+    private readonly Func<HtmlPageOptions> _options;
+    private readonly Func<RecursiveAI.OneHtml.Document?> _document;
     private readonly int _depth;
     private readonly Dictionary<int, Entry> _entries = [];
 
-    internal NestedFrames(HtmlPage owner, int depth)
+    // The options of the embedding page and its document (null for a page built from a styled tree, which has no markup), read when a frame is made.
+    internal NestedFrames(Func<HtmlPageOptions> options, Func<RecursiveAI.OneHtml.Document?> document, int depth)
     {
-        _owner = owner;
+        _options = options;
+        _document = document;
         _depth = depth;
     }
 
@@ -38,6 +41,7 @@ internal sealed class NestedFrames
         public double Width;
         public double Height;
         public HtmlPage? Page;
+        public Interaction.HitTester? Hits;
     }
 
     /// <summary>The page shown in the element, laid out for the given content box; false when the element shows no HTML document.</summary>
@@ -55,7 +59,7 @@ internal sealed class NestedFrames
         string? srcDoc = null;
         bool noScroll = false;
         int source = node.SourceIndex;
-        if (source >= 0 && _owner.Document.GetNode(source) is { IsNull: false } element)
+        if (source >= 0 && _document() is { } document && document.GetNode(source) is { IsNull: false } element)
         {
             if (element.LocalName.Equals("iframe", StringComparison.Ordinal))
             {
@@ -113,13 +117,27 @@ internal sealed class NestedFrames
         e.Width = width;
         e.Height = height;
         e.Page = Make(src, srcDoc, noScroll, dark, width, height);
+        e.Hits = null;
         page = e.Page;
         return page is not null;
     }
 
+    /// <summary>The page shown in the element and a hit tester over it, for a content box of the given size.</summary>
+    internal bool TryGetHits(StyledNode node, double width, double height, out HtmlPage? page, out Interaction.HitTester? hits)
+    {
+        hits = null;
+        if (!TryGet(node, width, height, out page) || page is null || !_entries.TryGetValue(node.Index, out Entry? e))
+        {
+            return false;
+        }
+
+        hits = e.Hits ??= new Interaction.HitTester(page.Fragments, page.Scroll, Math.Min(width, MaxViewport), Math.Min(height, MaxViewport));
+        return true;
+    }
+
     private HtmlPage? Make(string? src, string? srcDoc, bool noScroll, bool dark, double width, double height)
     {
-        HtmlPageOptions parent = _owner.Options;
+        HtmlPageOptions parent = _options();
         string? html;
         string? baseUrl = parent.BaseUrl;
         if (srcDoc is not null)
