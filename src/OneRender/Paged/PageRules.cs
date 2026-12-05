@@ -1071,13 +1071,14 @@ internal sealed class PageRuleSet
             return (start, end, Math.Min(14400, start + inset + area + end));
         }
 
-        double rest = Math.Max(0, extent - inset - Math.Min(area, extent - inset));
+        // The auto margins take what is left, which is negative when the page area is larger than the page (Paged Media 3 section 5.2).
+        double rest = extent - inset - area;
         if (autoStart && autoEnd)
         {
             return (rest / 2, rest / 2, extent);
         }
 
-        return autoStart ? (Math.Max(0, rest - end), end, extent) : (start, Math.Max(0, rest - start), extent);
+        return autoStart ? (rest - end, end, extent) : (start, rest - start, extent);
     }
 
     private PageGeometry ResolveGeometry(string? size, string?[] margin, Dictionary<string, string> ctx, List<string> ctxOrder, out string boxCss)
@@ -1105,7 +1106,8 @@ internal sealed class PageRuleSet
             }
 
             // Percentages of margins refer to the page box width, and vertical ones to its height (Paged Media 3 section 4.1).
-            if (TryParseLength(margin[k]!, _em, k % 2 == 0 ? h : w, out double px) && px >= 0)
+            // Margins may be negative: the page area is then larger than the page and the content reaches past its edge.
+            if (TryParseLength(margin[k]!, _em, k % 2 == 0 ? h : w, out double px))
             {
                 return px;
             }
