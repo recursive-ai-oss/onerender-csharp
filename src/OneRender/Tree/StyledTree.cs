@@ -176,6 +176,7 @@ public sealed partial class StyledTree : IStyleHolder
         _limitReported = false;
         _textLimitReported = false;
         _document = null;
+        _cleared |= _tracking; // a live page must restyle and lay out the tree that is built next
         _tracking = false;
         _chgCount = 0;
         _chgOverflow = false;
@@ -253,8 +254,13 @@ public sealed partial class StyledTree : IStyleHolder
             throw new ArgumentException("The node does not belong to this tree, or it was removed and its slot reclaimed.", nameof(node));
         }
 
-        _naturalW[node.Index] = width < 0 ? double.NaN : width;
-        _naturalH[node.Index] = height < 0 ? double.NaN : height;
+        double w = width < 0 ? double.NaN : width, h = height < 0 ? double.NaN : height;
+        if (!_naturalW[node.Index].Equals(w) || !_naturalH[node.Index].Equals(h))
+        {
+            _naturalW[node.Index] = w;
+            _naturalH[node.Index] = h;
+            NoteReplaced(node.Index);
+        }
     }
 
     /// <summary>Sets the address of replaced content of a builder element; the display list refers to it through the host's <see cref="Painting.IImageSource"/>.</summary>
@@ -267,7 +273,11 @@ public sealed partial class StyledTree : IStyleHolder
             throw new ArgumentException("The node does not belong to this tree, or it was removed and its slot reclaimed.", nameof(node));
         }
 
-        _src[node.Index] = source;
+        if (!string.Equals(_src[node.Index], source, StringComparison.Ordinal))
+        {
+            _src[node.Index] = source;
+            NoteReplaced(node.Index);
+        }
     }
 
     private readonly Dictionary<int, Painting.ImageHandle> _canvas = [];
@@ -430,7 +440,13 @@ public sealed partial class StyledTree : IStyleHolder
     public void SetTableSpans(StyledNode node, int columns, int rows)
     {
         CheckNode(node, nameof(node));
+        int before = _span[node.Index];
         SetSpans(node.Index, columns, rows);
+        if (_span[node.Index] != before)
+        {
+            // A span changes the table's grid, which the table lays out again from its cells.
+            NoteReplaced(node.Index);
+        }
     }
 
     internal void SetSpans(int i, int columns, int rows)

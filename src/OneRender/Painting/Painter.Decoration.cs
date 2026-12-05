@@ -39,10 +39,33 @@ public sealed partial class Painter
     // a box's far edge is snapped on its own, so adjacent boxes share an edge exactly and leave no blended seam.
     private double Snap(double v) => Math.Floor((v * _dpr) + 0.5) / _dpr;
 
+    // Layout values are held in 1/64 of a device pixel, truncated, before edges are snapped (the precision Chrome 156 lays out with:
+    // a box at 40.2 px that is 20.3 px wide ends at 60.484, which rounds to 60, not 61). The sums are made in device pixels, where
+    // they are exact for widths that are whole device pixels. A box with a size that snaps to no pixel at all still covers one
+    // device pixel, as Chrome paints it.
+    private static double Trunc64(double device) => Math.Truncate((device * 64) + (device >= 0 ? 1e-6 : -1e-6)) / 64;
+
+    private static double RoundHalfUp(double device) => Math.Floor(device + 0.5 + 1e-9);
+
+    // Below this (device pixels) a size is layout rounding noise, such as the width text of font-size 0 picks up from the smallest size
+    // the font request allows, and covers no pixel.
+    private const double MinVisible = 1.0 / 16;
+
     private RectF SnapRect(double x, double y, double w, double h)
     {
-        double l = Snap(x), t = Snap(y), r = Snap(x + w), b = Snap(y + h);
-        return new RectF(C(l), C(t), C(r - l), C(b - t));
+        double dx = Trunc64(x * _dpr), dy = Trunc64(y * _dpr), dw = Trunc64(w * _dpr), dh = Trunc64(h * _dpr);
+        double l = RoundHalfUp(dx), t = RoundHalfUp(dy), r = RoundHalfUp(dx + dw), b = RoundHalfUp(dy + dh);
+        if (dw >= MinVisible && r <= l)
+        {
+            r = l + 1;
+        }
+
+        if (dh >= MinVisible && b <= t)
+        {
+            b = t + 1;
+        }
+
+        return new RectF(C(l / _dpr), C(t / _dpr), C((r - l) / _dpr), C((b - t) / _dpr));
     }
 
     // The page sides of an inline box's piece that box-decoration-break: slice leaves open (bit 1 left, 2 right, 4 top, 8 bottom). The
@@ -404,7 +427,11 @@ public sealed partial class Painter
             // The color is clipped like the bottom (last) layer (Backgrounds 3 §3.10).
             BackgroundBoxKind colorClip = bg.Clips[(bg.LayerCount - 1) % bg.Clips.Length];
             ClipBoxOf(colorClip, f, in v, in g, out RectF cr, out CornerRadii crad);
-            AvoidBleed(colorClip, f, in v, in g, ref cr, in crad);
+            if (v.BackgroundColor.A >= 1f)
+            {
+                // Only an opaque fill needs it: a translucent one under an opaque border shows nothing of the difference.
+                AvoidBleed(colorClip, f, in v, in g, ref cr, in crad);
+            }
             PaintColor c = ToColor(v.BackgroundColor, cur);
             if (!cr.IsEmpty)
             {
@@ -590,10 +617,17 @@ public sealed partial class Painter
         (BackgroundRepeatKind rx, BackgroundRepeatKind ry) = bg.Repeats[i % bg.Repeats.Length];
         PositionSpec pos = new(bg.PositionsX[i % bg.PositionsX.Length], bg.PositionsY[i % bg.PositionsY.Length]);
         BackgroundSizeSpec size = bg.Sizes[i % bg.Sizes.Length];
-        if (clipKind is BackgroundBoxKind.Text or BackgroundBoxKind.BorderArea)
+        if (clipKind == BackgroundBoxKind.BorderArea)
         {
-            Diagnostics.Add(DiagnosticKind.Unsupported, "background-clip: text and border-area are not painted");
+            Diagnostics.Add(DiagnosticKind.Unsupported, "background-clip: border-area is not painted");
             return;
+        }
+
+        // Backgrounds 4 §3.8 `text`: the layer shows only where the element's text (and its descendants' text) is drawn; the area is the border box.
+        bool textClip = clipKind == BackgroundBoxKind.Text && !canvas;
+        if (textClip)
+        {
+            clipKind = BackgroundBoxKind.BorderBox;
         }
 
         RectF clipRect;
@@ -632,6 +666,23 @@ public sealed partial class Painter
             return;
         }
 
+        // Backgrounds 3 §3.10 `local`: the layer is positioned against the scrollable area and moves with the content, and the box's own
+        // clip bounds what shows of it. The outer clip stays put; the layer is drawn inside the scroll transform.
+        bool local = false;
+        RectF outerClip = clipRect;
+        CornerRadii outerRadii = clipRadii;
+        if (attach == BackgroundAttachmentKind.Local && !canvas && (_flags[f] & FlagClips) != 0)
+        {
+            ScrollRange sr = ScrollRange.Of(_tree, f, in v);
+            if (sr.CanScroll)
+            {
+                local = true;
+                origin = new RectF(origin.X + C(sr.MinX), origin.Y, origin.Width + C(sr.MaxX - sr.MinX), origin.Height + C(sr.MaxY));
+                clipRect = RectF.Union(clipRect, origin);
+                clipRadii = CornerRadii.Zero;
+            }
+        }
+
         // The image and its natural size; for a filter() image the filtered one (Filter Effects 1 §6).
         FilterSpec? imageFilter = image.Kind == ImageSourceKind.Filter ? image.FilterOps : null;
         if (imageFilter is not null)
@@ -651,7 +702,7 @@ public sealed partial class Painter
             natural = info.Width > 0 && info.Height > 0;
         }
 
-        ComputeTileSize(in size, natural, info.Width, info.Height, origin.Width, origin.Height, rx, ry, out double tw, out double th);
+        ComputeTileSize(in size, natural, info.Width / image.Resolution, info.Height / image.Resolution, origin.Width, origin.Height, rx, ry, out double tw, out double th);
         if (!(tw > 0) || !(th > 0))
         {
             return;
@@ -702,9 +753,31 @@ public sealed partial class Painter
 
         bool pushedClip = false;
         bool roundedClip = !clipRadii.IsZero && !canvas;
-        if (_scopes + 3 >= MaxScopes)
+        if (_scopes + 5 >= MaxScopes)
         {
             return;
+        }
+
+        bool pushedTextMask = textClip && _scopes + 4 < MaxScopes && PushTextMask(f, i);
+        bool pushedLocalClip = false, pushedLocalScroll = false;
+        if (local)
+        {
+            if (outerRadii.IsZero)
+            {
+                _list.PushClipRect(Id2(f, PartLocalClip, i), outerClip);
+            }
+            else
+            {
+                _list.PushClipRoundedRect(Id2(f, PartLocalClip, i), outerClip, outerRadii);
+            }
+
+            _scopes++;
+            pushedLocalClip = true;
+            if ((_flags[f] & FlagScrollable) != 0)
+            {
+                PushScrollTransform(f, Id2(f, PartLocalClip, 0x8000 | i), in v);
+                pushedLocalScroll = true;
+            }
         }
 
         if (roundedClip)
@@ -796,7 +869,242 @@ public sealed partial class Painter
             _list.PopClip();
             _scopes--;
         }
+
+        if (pushedLocalScroll)
+        {
+            _list.PopTransform();
+            _scopes--;
+        }
+
+        if (pushedLocalClip)
+        {
+            _list.PopClip();
+            _scopes--;
+        }
+
+        if (pushedTextMask)
+        {
+            if (_textClipIsPath)
+            {
+                _list.PopClip();
+            }
+            else
+            {
+                _list.PopMask();
+            }
+
+            _scopes--;
+        }
     }
+
+    private bool _maskText;
+    private int[] _textWalk = new int[64];
+
+    // The mask of a `background-clip: text` layer: the glyph runs of every text fragment inside the box, drawn opaque in one mask layer.
+    // The walk uses its own stack, so a deep tree cannot overflow the call stack.
+    private bool _textClipIsPath;
+
+    private bool PushTextMask(int f, int layer)
+    {
+        _textClipIsPath = TryPushTextClipPath(f, layer);
+        if (_textClipIsPath)
+        {
+            return true;
+        }
+
+        _list.PushMask(Id2(f, PartTextMask, layer));
+        _list.PushMaskLayer(Id2(f, PartTextMask, 0x8000 | layer), MaskLayerMode.Alpha, MaskCompositeOp.Add);
+        _scopes++;
+        _maskText = true;
+        _maskLayer = layer;
+        int sp = 0;
+        int node = _tree.FirstChildOf(f);
+        while (true)
+        {
+            if (node < 0)
+            {
+                if (sp == 0)
+                {
+                    break;
+                }
+
+                node = _tree.NextSiblingOf(_textWalk[--sp]);
+                continue;
+            }
+
+            if ((_flags[node] & FlagIsText) != 0)
+            {
+                PaintTextCore(node);
+            }
+
+            int child = _tree.FirstChildOf(node);
+            if (child >= 0)
+            {
+                if (sp == _textWalk.Length)
+                {
+                    Array.Resize(ref _textWalk, sp * 2);
+                }
+
+                _textWalk[sp++] = node;
+                node = child;
+            }
+            else
+            {
+                node = _tree.NextSiblingOf(node);
+            }
+        }
+
+        _maskText = false;
+        _list.PopMaskLayer();
+        return true;
+    }
+
+    private int _maskLayer;
+    private const int PartTextMask = 37;
+
+    // The usual case of `background-clip: text` is plain horizontal outline text: the clip is then the glyph outlines themselves, a
+    // vector clip every backend draws exactly. Anything else (vertical text, bitmap fonts, outlines beyond the list's path limit) uses the mask.
+    private bool TryPushTextClipPath(int f, int layer)
+    {
+        var sink = new ClipPathSink();
+        int sp = 0;
+        int node = _tree.FirstChildOf(f);
+        while (true)
+        {
+            if (node < 0)
+            {
+                if (sp == 0)
+                {
+                    break;
+                }
+
+                node = _tree.NextSiblingOf(_textWalk[--sp]);
+                continue;
+            }
+
+            if ((_flags[node] & FlagIsText) != 0 && !AddTextOutlines(node, sink))
+            {
+                return false;
+            }
+
+            int child = _tree.FirstChildOf(node);
+            if (child >= 0)
+            {
+                if (sp == _textWalk.Length)
+                {
+                    Array.Resize(ref _textWalk, sp * 2);
+                }
+
+                _textWalk[sp++] = node;
+                node = child;
+            }
+            else
+            {
+                node = _tree.NextSiblingOf(node);
+            }
+        }
+
+        if (sink.Verbs.Count == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            _list.PushClipPath(Id2(f, PartTextMask, layer), sink.Verbs.ToArray(), sink.Coords.ToArray());
+        }
+        catch (DisplayListLimitException)
+        {
+            return false;
+        }
+
+        _scopes++;
+        return true;
+    }
+
+    private bool AddTextOutlines(int f, ClipPathSink sink)
+    {
+        ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(f)).Values;
+        if (v.OwnFrame != FlowFrame.HorizontalTb)
+        {
+            return false;
+        }
+
+        if (v.Visibility != VisibilityKind.Visible)
+        {
+            return true;
+        }
+
+        GlyphRun run = _tree.GetGlyphRun(_tree.GlyphRunOf(f));
+        if (run.GlyphCount == 0)
+        {
+            return true;
+        }
+
+        if (OneRender.Text.ColorBitmapGlyphs.HasBitmaps(run.Face))
+        {
+            return false;
+        }
+
+        ReadOnlySpan<double> xs = _tree.GlyphX(in run), ys = _tree.GlyphY(in run);
+        ReadOnlySpan<int> ids = _tree.GlyphIds(in run);
+        float scale = (float)(run.FontSize / Math.Max(1, run.Face.UnitsPerEm));
+        for (int k = 0; k < run.GlyphCount; k++)
+        {
+            if (ids[k] == 0)
+            {
+                continue;
+            }
+
+            OneFont.GlyphOutline outline = run.Face.GetOutline(ids[k]);
+            if (outline.IsEmpty)
+            {
+                continue;
+            }
+
+            outline.Write(sink, new System.Numerics.Matrix3x2(scale, 0, 0, -scale, C(_absX[f] + xs[k]), C(_baseY[f] + ys[k])));
+            if (sink.Verbs.Count > 1_000_000)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private sealed class ClipPathSink : OneFont.IOutlineSink
+    {
+        public List<byte> Verbs { get; } = [];
+
+        public List<float> Coords { get; } = [];
+
+        public void MoveTo(float x, float y) => Add(PathVerb.Move, x, y);
+
+        public void LineTo(float x, float y) => Add(PathVerb.Line, x, y);
+
+        public void QuadTo(float cx, float cy, float x, float y)
+        {
+            Verbs.Add((byte)PathVerb.Quad);
+            Coords.AddRange([cx, cy, x, y]);
+        }
+
+        public void CubicTo(float c1x, float c1y, float c2x, float c2y, float x, float y)
+        {
+            Verbs.Add((byte)PathVerb.Cubic);
+            Coords.AddRange([c1x, c1y, c2x, c2y, x, y]);
+        }
+
+        public void Close() => Verbs.Add((byte)PathVerb.Close);
+
+        private void Add(PathVerb verb, float x, float y)
+        {
+            Verbs.Add((byte)verb);
+            Coords.Add(x);
+            Coords.Add(y);
+        }
+    }
+
+    private const int PartLocalClip = 36;
 
     private static ImageSampling SamplingOf(in ComputedValues v) =>
         v.ImageRendering is ImageRenderingKind.Pixelated or ImageRenderingKind.CrispEdges ? ImageSampling.Pixelated : ImageSampling.Smooth;

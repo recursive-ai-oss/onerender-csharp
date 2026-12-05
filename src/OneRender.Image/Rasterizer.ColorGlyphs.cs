@@ -12,6 +12,51 @@ internal sealed partial class Rasterizer
     // Decoded color bitmaps by face and glyph; null records a glyph the font has no usable bitmap for.
     private readonly Dictionary<(FontFace Face, int Glyph), RgbaImage?> _colorGlyphs = [];
 
+    private readonly Dictionary<(FontFace Face, int Glyph, int Width, int Height), RgbaImage> _colorGlyphScaled = [];
+
+    // Area average of premultiplied pixels: each target pixel takes every source pixel it covers, weighted by the covered fraction.
+    private static RgbaImage BoxDownscale(RgbaImage src, int tw, int th)
+    {
+        byte[] outPx = new byte[tw * th * 4];
+        double kx = (double)src.Width / tw, ky = (double)src.Height / th;
+        byte[] sp = src.Pixels;
+        for (int y = 0; y < th; y++)
+        {
+            double y0 = y * ky, y1 = y0 + ky;
+            for (int x = 0; x < tw; x++)
+            {
+                double x0 = x * kx, x1 = x0 + kx;
+                double r = 0, g = 0, b = 0, a = 0, wsum = 0;
+                for (int sy = (int)y0; sy < Math.Min(src.Height, (int)Math.Ceiling(y1)); sy++)
+                {
+                    double wy = Math.Min(sy + 1, y1) - Math.Max(sy, y0);
+                    for (int sx = (int)x0; sx < Math.Min(src.Width, (int)Math.Ceiling(x1)); sx++)
+                    {
+                        double w = wy * (Math.Min(sx + 1, x1) - Math.Max(sx, x0));
+                        int p = ((sy * src.Width) + sx) * 4;
+                        double al = sp[p + 3] / 255.0 * w;
+                        r += sp[p] * al;
+                        g += sp[p + 1] * al;
+                        b += sp[p + 2] * al;
+                        a += al;
+                        wsum += w;
+                    }
+                }
+
+                int o = ((y * tw) + x) * 4;
+                if (a > 0 && wsum > 0)
+                {
+                    outPx[o] = (byte)Math.Clamp((int)Math.Round(r / a), 0, 255);
+                    outPx[o + 1] = (byte)Math.Clamp((int)Math.Round(g / a), 0, 255);
+                    outPx[o + 2] = (byte)Math.Clamp((int)Math.Round(b / a), 0, 255);
+                    outPx[o + 3] = (byte)Math.Clamp((int)Math.Round(a / wsum * 255), 0, 255);
+                }
+            }
+        }
+
+        return new RgbaImage(tw, th, outPx);
+    }
+
     // A run in a color bitmap font (CBDT/CBLC, as Noto Color Emoji): each glyph is its PNG, scaled from the strike's pixels per em to
     // the run's font size and placed by the glyph's bearings. The text color does not apply; the bitmap carries its own colors.
     private void DrawColorBitmapGlyphs(in DisplayItem it)
@@ -48,6 +93,21 @@ internal sealed partial class Rasterizer
             float top = run.OriginY + ys[i] - (g.BearingY * k);
             // The PNG may be a different size than the metrics say; the metrics decide the box, the pixels fill it.
             var dst = new RectF(left, top, g.Width * k, g.Height * k);
+            // A strike is far larger than the glyph is drawn (109 px per em against 16 px text): averaging the covered pixels first
+            // keeps the picture smooth where sampling a few of them would give hard stair steps.
+            float scale = ScaleOf(_ctm);
+            int tw = Math.Max(1, (int)Math.Round(dst.Width * scale)), th = Math.Max(1, (int)Math.Round(dst.Height * scale));
+            if (img.Width >= 2 * tw || img.Height >= 2 * th)
+            {
+                if (!_colorGlyphScaled.TryGetValue((face, ids[i], tw, th), out RgbaImage? small))
+                {
+                    small = BoxDownscale(img, tw, th);
+                    _colorGlyphScaled[(face, ids[i], tw, th)] = small;
+                }
+
+                img = small;
+            }
+
             Matrix3x2 srcToLocal = new(dst.Width / img.Width, 0, 0, dst.Height / img.Height, dst.X, dst.Y);
             Brush brush = new ImageSamplerBrush(img, default, srcToLocal * _ctm, smooth: true);
             DrawPath(brush, Shapes.Rect(dst), IntersectionRule.NonZero);

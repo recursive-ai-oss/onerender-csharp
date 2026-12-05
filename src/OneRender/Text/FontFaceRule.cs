@@ -92,6 +92,9 @@ public sealed class FontFaceRule
     /// <summary>The highest weight the face covers.</summary>
     public float WeightMax { get; private set; } = 400;
 
+    /// <summary>True when the rule has no <c>font-weight</c> descriptor or it is <c>auto</c>, which lets a weight axis of the font serve any weight it covers (CSS Fonts 4 §4.4).</summary>
+    public bool WeightAuto { get; private set; } = true;
+
     /// <summary>The narrowest stretch as a percentage. Default 100.</summary>
     public float StretchMin { get; private set; } = 100;
 
@@ -257,6 +260,7 @@ public sealed class FontFaceRule
         {
             WeightMin = rule.WeightMin,
             WeightMax = rule.WeightMax,
+            WeightAuto = rule.WeightAuto,
             StretchMin = rule.StretchMin,
             StretchMax = rule.StretchMax,
             Style = rule.Style,
@@ -520,6 +524,7 @@ public sealed class FontFaceRule
         if (t.Count == 1 && t[0].Kind == TokKind.Ident && t[0].Text.Equals("auto", StringComparison.OrdinalIgnoreCase))
         {
             WeightMin = WeightMax = 400;
+            WeightAuto = true;
             return true;
         }
 
@@ -537,6 +542,7 @@ public sealed class FontFaceRule
         // The user agent swaps a reversed range (CSS Fonts 4 §4.4).
         WeightMin = Math.Min(a, b);
         WeightMax = Math.Max(a, b);
+        WeightAuto = false;
         return true;
     }
 
