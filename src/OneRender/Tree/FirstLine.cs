@@ -85,7 +85,8 @@ public sealed partial class HtmlFrontEnd
 
     // The cascade hands an element the value its parent had in the normal flow, so a property the element does not declare would keep that
     // value instead of the first-line one: the inherited properties a first line changes are taken from the parent's first-line style.
-    // True when the element does not set the property itself, or sets it to inherit.
+    // True when the element does not set the property itself, or sets it to inherit: the line is an inline box around its content, so
+    // `inherit` on an inline element of the line reaches the line's style (CSS2 section 5.12.1).
     private static bool Takes(ComputedStyle cs, string property)
     {
         if (!cs.IsDeclared(property))
@@ -93,8 +94,7 @@ public sealed partial class HtmlFrontEnd
             return true;
         }
 
-        StyleValue? sv = cs.GetValue(property);
-        return sv is not null && (sv.IsInherited || (sv.Source is { } src && src.Declaration.ValueText.Trim().Equals("inherit", StringComparison.OrdinalIgnoreCase)));
+        return cs.IsExplicitInherit(property);
     }
 
     private StyleId InheritUndeclared(ComputedStyle cs, StyleId resolved, StyleId parent)
@@ -134,7 +134,10 @@ public sealed partial class HtmlFrontEnd
         if (rules.IsDeclared("font-optical-sizing")) { v.FontOpticalSizingNone = r.FontOpticalSizingNone; }
         if (rules.IsDeclared("font-kerning")) { v.FontKerningNone = r.FontKerningNone; }
         if (rules.IsDeclared("font-synthesis-weight") || rules.IsDeclared("font-synthesis-style")) { v.FontSynthesisOff = r.FontSynthesisOff; }
-        if (rules.IsDeclared("vertical-align")) { v.VerticalAlign = r.VerticalAlign; }
+        // The first-line style stands for an anonymous inline box, so only a vertical-align given to ::first-line itself applies to it, not
+        // the container's own.
+        if (rules.IsDeclared("vertical-align")) { v.VerticalAlign = r.VerticalAlign; v.VerticalAlignOffset = r.VerticalAlignOffset; }
+        else { v.VerticalAlign = VerticalAlignKind.Baseline; v.VerticalAlignOffset = default; }
         if (rules.IsDeclared("letter-spacing")) { v.LetterSpacing = r.LetterSpacing; }
         if (rules.IsDeclared("word-spacing")) { v.WordSpacing = r.WordSpacing; }
         if (rules.IsDeclared("color")) { v.Color = r.Color; }

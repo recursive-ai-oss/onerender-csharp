@@ -75,6 +75,36 @@ public class GapDecorationTests
     }
 
     [Fact]
+    public void ASubgridPaintsItsOwnRulesOverTheTracksItShares()
+    {
+        // The parent has no rules; the subgrid takes the two columns of the parent and brings its own column rule (Gaps 1 §3, Grid 2 §9).
+        RgbaImage img = Render("<div style='display:grid;grid-template:10px/10px 10px 10px;gap:10px'>"
+            + "<div style='display:grid;grid-column:2/4;grid-template-columns:subgrid;column-rule:4px solid red'><div></div><div></div></div></div>", 64);
+        Assert.Equal(Red, Px(img, 35, 5));
+        Assert.Equal(White, Px(img, 15, 5));
+    }
+
+    [Fact]
+    public void RuleValuesStayInLogicalOrderRightToLeft()
+    {
+        RgbaImage img = Render("<div style='display:grid;grid-template:10px/10px 10px 10px;gap:10px;direction:rtl;width:50px;column-rule:4px solid;column-rule-color:red,blue'>"
+            + "<div></div><div></div><div></div></div>", 64);
+        // The first gap (red) is the one nearest the inline start, which is on the right.
+        Assert.Equal(Red, Px(img, 35, 5));
+        Assert.Equal(Blue, Px(img, 15, 5));
+    }
+
+    [Fact]
+    public void AColumnRuleOfAVerticalFlexContainerIsHorizontalOnThePage()
+    {
+        // In vertical-lr the inline axis runs down, so the gap between two items of a line is a horizontal gap (Writing Modes 4 §7.1).
+        RgbaImage img = Render("<div style='display:flex;writing-mode:vertical-lr;gap:10px;column-rule:4px solid red;width:64px'>"
+            + "<div style='width:10px;height:10px'></div><div style='width:10px;height:10px'></div></div>", 64);
+        Assert.Equal(Red, Px(img, 5, 15));
+        Assert.Equal(White, Px(img, 15, 5));
+    }
+
+    [Fact]
     public void ARuleInAScrollContainerScrollsWithItsContent()
     {
         RgbaImage img = Render("<div style='overflow:hidden;width:20px;height:50px'><div style='display:grid;grid-template:10px/10px 10px;gap:10px;column-rule:4px solid red;width:30px;height:40px'><div></div><div></div></div></div>");

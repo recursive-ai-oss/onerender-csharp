@@ -32,7 +32,8 @@ internal sealed partial class InlineWorker
         for (int i = 0; i < _rawN; i++)
         {
             ref Elem e = ref _raw[i];
-            int tb = _boxes.TwinOf(e.Box);
+            // An atomic inline keeps its own box: its inside is laid out from the box's children, which a twin does not carry.
+            int tb = e.Kind == EK.Atomic ? -1 : _boxes.TwinOf(e.Box);
             if (tb >= 0)
             {
                 if (e.Kind == EK.Open)

@@ -231,8 +231,9 @@ internal sealed partial class InlineWorker
         int e = 0, c = 0;
         bool first = true;
         bool afterForced = true;
-        Ensure(ref _bm, _boxes.Count);
+        Ensure(ref _bm, _boxes.Count + 1);
         double strut = StrutHeight();
+        _quirks = _boxes.Styled.SourceDocument?.Mode is RecursiveAI.OneHtml.QuirksMode.Quirks or RecursiveAI.OneHtml.QuirksMode.LimitedQuirks;
         while (e < _elN)
         {
             _ct.ThrowIfCancellationRequested();
@@ -362,6 +363,7 @@ internal sealed partial class InlineWorker
     }
 
     private const int MaxLineAttempts = 1 << 16;
+    private bool _quirks;
     private int[] _deferred = new int[8];
     private int _deferredN;
 

@@ -99,7 +99,7 @@ public sealed partial class BoxTree
 
                 return;
             case StyledNodeKind.Marker:
-                if (st.TextOf(s).IsEmpty)
+                if (st.TextOf(s).IsEmpty && st.FirstChildOf(s) < 0)
                 {
                     AddMarker(s, parentBox, sid);
                     return;
@@ -826,7 +826,7 @@ public sealed partial class BoxTree
             int next = _next[c];
             if ((BoxKind)_kind[c] == BoxKind.Text)
             {
-                if (IsCollapsibleWhiteSpace(c))
+                if (IsWhiteSpaceOnly(c))
                 {
                     Discard(c);
                 }
@@ -887,6 +887,25 @@ public sealed partial class BoxTree
                 }
             }
             else if (ch is not (' ' or '\t'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>A text box of nothing but white space characters, whatever its <c>white-space</c> says (Flexbox §4, Grid §6: such a run is not rendered).</summary>
+    private bool IsWhiteSpaceOnly(int b)
+    {
+        if ((BoxKind)_kind[b] != BoxKind.Text)
+        {
+            return false;
+        }
+
+        foreach (char ch in Styled.TextOf(_node[b]))
+        {
+            if (ch is not (' ' or '\t' or '\n' or '\r' or '\f'))
             {
                 return false;
             }

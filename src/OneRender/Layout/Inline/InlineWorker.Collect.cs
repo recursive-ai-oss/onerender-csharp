@@ -73,7 +73,8 @@ internal sealed partial class InlineWorker
         public double Ws;    // word-spacing (px, or percent when WsPercent)
         public int Frag;     // Atomic: fragment index, -1 when none
         public double Tail;  // Text: kerning with the first character of the text that follows in another inline box, added to the last cluster's advance
-        public bool OutMarker; // Open: an outside list marker, which takes no room in the line (its content ends where the line starts)
+        public bool OutMarker; // Open: an outside list marker, which takes no room in the line (its content ends where the line starts); Atomic: the same for an atomic marker
+        public double Dx;    // Atomic outside marker: how far left of its place in the line the box is drawn
         public bool Leader;  // Text: a leader (GCPM 3 section 3), a repeated pattern that fills the room left on its line
     }
 
@@ -388,13 +389,27 @@ internal sealed partial class InlineWorker
                     {
                         // CSS Text 3 §5.1: an atomic inline takes part in line breaking as U+FFFC.
                         int p = Put('\uFFFC', -1, 0);
-                        AddRaw(EK.Atomic, ch.Index, fb, p, 1);
+                        AddRaw(EK.Atomic, ch.Index, fb, p, 1).OutMarker = (flags & BoxTraits.OutsideRichMarker) != 0;
+                        _prevSpace = false;
+                    }
+
+                    break;
+                case BoxKind.Marker:
+                    if ((flags & BoxTraits.OutsideMarker) == 0)
+                    {
+                        // A symbol marker of list-style-position: inside is an inline box in the first line holding the bullet and the gap
+                        // after it, so its font and line-height count like any inline box's (CSS Lists 3 section 3.1).
+                        EmitOpen(ch, fb);
+                        _bdepth[ch.Index] = _sp;
+                        int mp = Put('\uFFFC', -1, 0);
+                        AddRaw(EK.Atomic, ch.Index, ch.Index, mp, 1);
+                        EmitClose(ch);
                         _prevSpace = false;
                     }
 
                     break;
                 default:
-                    break; // markers inside the line are not laid out yet
+                    break;
             }
         }
 
