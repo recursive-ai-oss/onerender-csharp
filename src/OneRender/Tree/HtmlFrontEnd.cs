@@ -560,6 +560,11 @@ public sealed partial class HtmlFrontEnd
             return idx;
         }
 
+        if (control == ControlKind.None && IsFileInput(element))
+        {
+            AddFileInputParts(element, idx);
+        }
+
         if (control != ControlKind.None)
         {
             AddControlContent(element, idx, control);
