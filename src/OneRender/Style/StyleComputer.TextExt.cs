@@ -114,9 +114,75 @@ internal sealed partial class StyleComputer
                 return false;
             case PropertyId.TextEmphasisPosition:
                 return ParseEmphasisPosition(v);
+            case PropertyId.FontSizeAdjust:
+                return ParseFontSizeAdjust(v);
             default:
                 return ApplyAnchor(id, v);
         }
+    }
+
+    // CSS Fonts 5 §2.5: font-size-adjust: none | [ ex-height | cap-height | ch-width | ic-width | ic-height ]? [ from-font | <number [0,∞]> ].
+    private bool ParseFontSizeAdjust(ComponentValueList v)
+    {
+        int n = SplitParts(v);
+        if (n is < 1 or > 2)
+        {
+            return false;
+        }
+
+        int metric = 0;
+        int last = n - 1;
+        if (n == 2)
+        {
+            if (!IsIdentPart(_parts[0], out ReadOnlySpan<char> m))
+            {
+                return false;
+            }
+
+            metric = -1;
+            for (int i = 0; i < TextExt.AdjustMetrics.Length; i++)
+            {
+                if (m.Equals(TextExt.AdjustMetrics[i], StringComparison.OrdinalIgnoreCase))
+                {
+                    metric = i;
+                }
+            }
+
+            if (metric < 0)
+            {
+                return false;
+            }
+        }
+
+        ComponentValue p = _parts[last];
+        if (IsIdentPart(p, out ReadOnlySpan<char> w))
+        {
+            if (n == 1 && w.Equals("none", StringComparison.OrdinalIgnoreCase))
+            {
+                _r.Ext.FontSizeAdjust = 0;
+                _r.Ext.FontSizeAdjustMetric = 0;
+                return true;
+            }
+
+            if (w.Equals("from-font", StringComparison.OrdinalIgnoreCase))
+            {
+                _r.Ext.FontSizeAdjust = -1;
+                _r.Ext.FontSizeAdjustMetric = (byte)metric;
+                return true;
+            }
+
+            return false;
+        }
+
+        if (p.Kind == ComponentValueKind.Token && p.Token.Kind == CssTokenKind.Number && p.Token.NumberValue >= 0)
+        {
+            // A zero aspect value is none in effect; it keeps the spelling "0" so a round trip is stable, but is stored as none.
+            _r.Ext.FontSizeAdjust = p.Token.NumberValue;
+            _r.Ext.FontSizeAdjustMetric = (byte)metric;
+            return true;
+        }
+
+        return false;
     }
 
     // CSS Inline 3 §4.3: baseline-shift: <length-percentage> | sub | super | top | center | bottom. The shift is the one vertical-align gives
