@@ -432,11 +432,13 @@ public sealed partial class BlockLayoutEngine
                 if (ax.Collapsed[t])
                 {
                     ax.GapAfter[t] = 0;
-                    if (t == n - 1 && t > 0)
-                    {
-                        ax.GapAfter[t - 1] = 0;
-                    }
                 }
+            }
+
+            // A run of collapsed tracks at the end leaves no gutter after the last track that is left.
+            for (int t = n - 1; t > 0 && ax.Collapsed[t]; t--)
+            {
+                ax.GapAfter[t - 1] = 0;
             }
         }
     }
@@ -649,7 +651,7 @@ public sealed partial class BlockLayoutEngine
         int nonCollapsed = 0;
         for (int t = 0; t < n; t++)
         {
-            total += ax.Base[t] + (t < n - 1 ? ax.GapAfter[t] : 0);
+            total += (ax.Collapsed[t] ? 0 : ax.Base[t]) + (t < n - 1 ? ax.GapAfter[t] : 0);
             if (!ax.Collapsed[t])
             {
                 nonCollapsed++;
