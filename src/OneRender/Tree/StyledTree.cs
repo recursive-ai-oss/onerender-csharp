@@ -36,6 +36,7 @@ public sealed partial class StyledTree : IStyleHolder
     private double[] _naturalW;
     private double[] _naturalH;
     private double[] _naturalRatio;
+    private bool[] _naturalDefault;
     private int[] _span;
     private string?[] _src;
     private char[] _text;
@@ -76,6 +77,7 @@ public sealed partial class StyledTree : IStyleHolder
         _naturalW = new double[64];
         _naturalH = new double[64];
         _naturalRatio = new double[64];
+        _naturalDefault = new bool[64];
         _span = new int[64];
         _src = new string?[64];
         _text = new char[256];
@@ -434,6 +436,9 @@ public sealed partial class StyledTree : IStyleHolder
 
     internal double NaturalRatioOf(int i) => _naturalRatio[i];
 
+    // True when the natural size is the 300 by 150 of HTML Standard section 15.4 rather than the resource's own.
+    internal bool NaturalIsDefaultOf(int i) => _naturalDefault[i];
+
     internal void SetNaturalRatio(int idx, double ratio) => _naturalRatio[idx] = ratio > 0 && double.IsFinite(ratio) ? ratio : 0;
 
     internal int SourceIndexOf(int i) => _source[i];
@@ -577,6 +582,7 @@ public sealed partial class StyledTree : IStyleHolder
         _naturalW[i] = double.NaN;
         _naturalH[i] = double.NaN;
         _naturalRatio[i] = 0;
+        _naturalDefault[i] = false;
         _span[i] = DefaultSpan;
         _src[i] = null;
         _decl[i] = null;
@@ -818,6 +824,7 @@ public sealed partial class StyledTree : IStyleHolder
     {
         _naturalW[idx] = w;
         _naturalH[idx] = h;
+        _naturalDefault[idx] = false;
     }
 
     /// <summary>Gives replaced content its natural size: the host's answer, else the HTML defaults.</summary>
@@ -840,6 +847,7 @@ public sealed partial class StyledTree : IStyleHolder
 
         _naturalW[idx] = w;
         _naturalH[idx] = h;
+        _naturalDefault[idx] = !known && kind == ReplacedKind.Embedded;
         return known;
     }
 
@@ -917,6 +925,7 @@ public sealed partial class StyledTree : IStyleHolder
         Array.Resize(ref _span, n);
         Array.Resize(ref _naturalH, n);
         Array.Resize(ref _naturalRatio, n);
+        Array.Resize(ref _naturalDefault, n);
         Array.Resize(ref _src, n);
         Array.Resize(ref _decl, n);
         Array.Resize(ref _states, n);

@@ -43,6 +43,12 @@ internal readonly struct EffectSample
 
     /// <summary>True when the iteration runs backwards (for the step-function before flag).</summary>
     public bool Reversed { get; }
+
+    /// <summary>
+    /// The before flag handed to step easing functions (Web Animations 1 §4.10.1): set in the before phase going forwards,
+    /// and in the after phase going backwards. In the active phase it is never set.
+    /// </summary>
+    public bool BeforeFlag => (Phase == EffectPhase.Before && !Reversed) || (Phase == EffectPhase.After && Reversed);
 }
 
 /// <summary>

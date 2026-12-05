@@ -38,6 +38,7 @@ public sealed partial class FragmentTree
         (_border, other._border) = (other._border, _border);
         (_padding, other._padding) = (other._padding, _padding);
         (_overflow, other._overflow) = (other._overflow, _overflow);
+        (_oofCb, other._oofCb) = (other._oofCb, _oofCb);
         (_boxFirst, other._boxFirst) = (other._boxFirst, _boxFirst);
         (_boxLast, other._boxLast) = (other._boxLast, _boxLast);
         (_runs, other._runs) = (other._runs, _runs);
@@ -160,6 +161,7 @@ public sealed partial class FragmentTree
         Array.Copy(source._border, s0, _border, d0, n);
         Array.Copy(source._padding, s0, _padding, d0, n);
         Array.Copy(source._overflow, s0, _overflow, d0, n);
+        Array.Copy(source._oofCb, s0, _oofCb, d0, n);
         Shift(source._parent, s0, _parent, d0, n, delta);
         Shift(source._first, s0, _first, d0, n, delta);
         Shift(source._last, s0, _last, d0, n, delta);
@@ -438,6 +440,7 @@ public sealed partial class FragmentTree
         _border[i] = source._border[c];
         _padding[i] = source._padding[c];
         _overflow[i] = source._overflow[c];
+        _oofCb[i] = source._oofCb[c];
         int run = source._run[c];
         if (run >= 0)
         {

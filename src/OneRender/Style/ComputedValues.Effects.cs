@@ -21,9 +21,10 @@ public partial struct ComputedValues
 
     /// <summary>
     /// True when a filter, a backdrop filter or a will-change naming a property that does so makes the element the containing block of its
-    /// absolute and fixed descendants (Filter Effects 1 §5 and Filter Effects 2 §2); the root element is excepted by the caller.
+    /// absolute and fixed descendants (Filter Effects 1 §5 and Filter Effects 2 §2), as do layout and paint containment (CSS Containment 2
+    /// §3.2 and §3.3); the root element is excepted by the caller.
     /// </summary>
-    internal readonly bool CreatesFilterContainingBlock => !Filter.IsNone || !BackdropFilter.IsNone || WillChangeContainingBlock;
+    internal readonly bool CreatesFilterContainingBlock => !Filter.IsNone || !BackdropFilter.IsNone || WillChangeContainingBlock || HasLayoutOrPaintContainment;
 
     private static void InitEffects(ref ComputedValues v)
     {

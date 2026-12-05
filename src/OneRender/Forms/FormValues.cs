@@ -20,8 +20,7 @@ public static class FormValues
             return false;
         }
 
-        char c0 = text[0];
-        if (c0 == '+' || (!char.IsAsciiDigit(c0) && c0 != '-' && c0 != '.'))
+        if (!IsValidFloatingPoint(text))
         {
             return false;
         }
@@ -33,6 +32,111 @@ public static class FormValues
 
         value = d;
         return true;
+    }
+
+    /// <summary>
+    /// How many characters wide a number input is when it has both <c>min</c> and <c>max</c>: the longer of the two written with as many decimals as
+    /// the most precise of <c>min</c>, <c>max</c> and <c>step</c> (a minus sign counts). Zero when the input keeps the default width of a text field:
+    /// either bound missing or not a number, or <c>step="any"</c>. Measured from Chrome (the specifications leave the width to the user agent).
+    /// </summary>
+    /// <param name="min">The <c>min</c> attribute.</param>
+    /// <param name="max">The <c>max</c> attribute.</param>
+    /// <param name="step">The <c>step</c> attribute, or null.</param>
+    /// <returns>The character count, or 0.</returns>
+    internal static int NumberFieldCharacters(string? min, string? max, string? step)
+    {
+        if (!TryParseNumber(min, out double lo) || !TryParseNumber(max, out double hi) || min!.Contains('e', StringComparison.OrdinalIgnoreCase) || max!.Contains('e', StringComparison.OrdinalIgnoreCase)
+            || (step is not null && string.Equals(step.Trim(), "any", StringComparison.OrdinalIgnoreCase)))
+        {
+            return 0;
+        }
+
+        int decimals = Math.Max(Decimals(min), Decimals(max));
+        if (step is not null && TryParseNumber(step, out double st) && st > 0 && !step.Contains('e', StringComparison.OrdinalIgnoreCase))
+        {
+            decimals = Math.Max(decimals, Decimals(step));
+        }
+
+        return Math.Max(Written(lo, decimals), Written(hi, decimals));
+    }
+
+    private static int Decimals(string text)
+    {
+        int dot = text.IndexOf('.', StringComparison.Ordinal);
+        return dot < 0 ? 0 : text.Length - dot - 1;
+    }
+
+    private static int Written(double v, int decimals)
+    {
+        double a = Math.Abs(v);
+        int digits = 1;
+        while (a >= 10 && digits < 400)
+        {
+            a /= 10;
+            digits++;
+        }
+
+        return (v < 0 ? 1 : 0) + digits + (decimals > 0 ? 1 + decimals : 0);
+    }
+
+    // HTML §2.3.4.3: an optional minus, digits with an optional fraction (or a fraction alone), then an optional exponent.
+    private static bool IsValidFloatingPoint(string t)
+    {
+        int i = 0;
+        if (i < t.Length && t[i] == '-')
+        {
+            i++;
+        }
+
+        int digits = 0;
+        while (i < t.Length && char.IsAsciiDigit(t[i]))
+        {
+            i++;
+            digits++;
+        }
+
+        if (i < t.Length && t[i] == '.')
+        {
+            i++;
+            int fraction = 0;
+            while (i < t.Length && char.IsAsciiDigit(t[i]))
+            {
+                i++;
+                fraction++;
+            }
+
+            if (fraction == 0)
+            {
+                return false;
+            }
+        }
+        else if (digits == 0)
+        {
+            return false;
+        }
+
+        if (i < t.Length && t[i] is 'e' or 'E')
+        {
+            i++;
+            if (i < t.Length && t[i] is '-' or '+')
+            {
+                i++;
+            }
+
+            int exp = 0;
+            while (i < t.Length && char.IsAsciiDigit(t[i]))
+            {
+                i++;
+                exp++;
+            }
+
+            if (exp == 0)
+            {
+                return false;
+            }
+        }
+
+        return i == t.Length;
     }
 
     /// <summary>
@@ -134,12 +238,76 @@ public static class FormValues
     public static double ProgressFraction(string? valueAttribute, string? maxAttribute)
     {
         double max = TryParseNumber(maxAttribute, out double m) && m > 0 ? m : 1;
-        if (!TryParseNumber(valueAttribute, out double v) || v < 0)
+        if (valueAttribute is null)
         {
             return double.NaN;
         }
 
-        return Math.Min(v, max) / max;
+        // HTML §4.10.13: a value that is specified but does not parse counts as 0 (lenient rules: a leading plus is read), and the
+        // value is clamped to 0..max.
+        double v = ParseLenient(valueAttribute);
+        return Math.Clamp(v, 0, max) / max;
+    }
+
+    // HTML §2.3.4.3 rules for parsing floating-point number values: leading whitespace, an optional sign, the longest numeric prefix; 0 on failure.
+    private static double ParseLenient(string text)
+    {
+        int i = 0;
+        while (i < text.Length && text[i] is ' ' or '\t' or '\n' or '\f' or '\r')
+        {
+            i++;
+        }
+
+        int start = i;
+        if (i < text.Length && text[i] is '+' or '-')
+        {
+            i++;
+        }
+
+        int digits = 0;
+        while (i < text.Length && char.IsAsciiDigit(text[i]))
+        {
+            i++;
+            digits++;
+        }
+
+        if (i + 1 < text.Length && text[i] == '.' && char.IsAsciiDigit(text[i + 1]))
+        {
+            i++;
+            while (i < text.Length && char.IsAsciiDigit(text[i]))
+            {
+                i++;
+                digits++;
+            }
+        }
+
+        if (digits == 0)
+        {
+            return 0;
+        }
+
+        int mantissaEnd = i;
+        if (i < text.Length && text[i] is 'e' or 'E')
+        {
+            int j = i + 1;
+            if (j < text.Length && text[j] is '+' or '-')
+            {
+                j++;
+            }
+
+            if (j < text.Length && char.IsAsciiDigit(text[j]))
+            {
+                while (j < text.Length && char.IsAsciiDigit(text[j]))
+                {
+                    j++;
+                }
+
+                mantissaEnd = j;
+            }
+        }
+
+        string slice = text.Substring(start, mantissaEnd - start);
+        return double.TryParse(slice, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && double.IsFinite(d) ? d : 0;
     }
 
     /// <summary>The gauge region a meter's value is in (§4.10.14).</summary>
