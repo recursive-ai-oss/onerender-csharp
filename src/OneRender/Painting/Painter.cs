@@ -226,6 +226,8 @@ public sealed partial class Painter
         public double Right;
         public double Bottom;
         public double Left;
+        public bool EndWinsX;
+        public bool EndWinsY;
         public bool Shifts; // a fixed entry that also carries the default scroll shift of its fragment
         public double TotalX;
         public double TotalY;
@@ -1525,6 +1527,7 @@ public sealed partial class Painter
         e.Right = right;
         e.Bottom = bottom;
         e.Left = left;
+        StickyPositioning.ReversedAxes(in _boxes.Make(_tree.BoxOf(p)).Values, out e.EndWinsX, out e.EndWinsY);
         e.ScrollerEntry = s < 0 ? _vpEntry : _scrollEntryOf[s];
         int above = _stickyAbove[f];
         e.ParentEntry = above >= 0 ? _stickyEntryOf[above] : -1;
@@ -1654,7 +1657,7 @@ public sealed partial class Painter
                 OffsetOf(e.ScrollerEntry, out double sx, out double sy);
                 StickyPositioning.Offset(
                     e.BorderBox.Translate(bx, by), e.MarginTop, e.MarginRight, e.MarginBottom, e.MarginLeft,
-                    e.Cb.Translate(bx, by), e.Port, sx, sy, e.Top, e.Right, e.Bottom, e.Left, out x, out y);
+                    e.Cb.Translate(bx, by), e.Port, sx, sy, e.Top, e.Right, e.Bottom, e.Left, out x, out y, e.EndWinsX, e.EndWinsY);
                 e.TotalX = bx + x;
                 e.TotalY = by + y;
                 break;
