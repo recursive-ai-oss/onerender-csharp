@@ -384,8 +384,11 @@ internal sealed partial class InlineWorker
             }
 
             // A marker is spaced on its own: it is a separate box from the item's text.
-            Box tbx = _boxes.Make(_el[i].Box);
-            bool marker = tbx.Kind == BoxKind.Marker || (!tbx.Parent.IsNull && tbx.Parent.Kind == BoxKind.Marker);
+            bool marker = false;
+            for (Box tbx = _boxes.Make(_el[i].Box); !tbx.IsNull && !marker && tbx.Index != _container.Index; tbx = tbx.Parent)
+            {
+                marker = tbx.Kind == BoxKind.Marker;
+            }
             int j = i + 1;
             while (j < _elN && _el[j].Kind is EK.Open or EK.Close)
             {
