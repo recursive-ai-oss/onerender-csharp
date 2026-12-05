@@ -436,7 +436,7 @@ public sealed partial class InteractivePage
             case AnimationInstance a:
             {
                 EffectSample s = EffectTiming.Sample(local, a.Delay, a.Duration, a.Iterations, a.Direction, a.Fill, a.EndDelay, a.IterationStart, a.Rate < 0);
-                double progress = s.InEffect ? (a.EffectEasing is { } ee ? ee.Evaluate(s.Progress, s.Reversed) : s.Progress) : double.NaN;
+                double progress = s.InEffect ? (a.EffectEasing is { } ee ? ee.Evaluate(s.Progress, s.BeforeFlag) : s.Progress) : double.NaN;
                 AnimationTiming t = TimingOf(a);
                 return new ComputedAnimationTiming(a.Delay, a.EndDelay, t.Fill == AnimationFill.Auto ? AnimationFill.None : t.Fill, a.IterationStart, a.Iterations, a.Duration,
                     t.Direction, a.EffectEasingText, a.EffectEnd, EffectTiming.ActiveDuration(a.Duration, a.Iterations), local, progress, s.InEffect ? s.Iteration : double.NaN, PhaseOf(s.Phase));
@@ -445,7 +445,7 @@ public sealed partial class InteractivePage
             case TransitionInstance tr:
             {
                 EffectSample s = EffectTiming.Sample(local, tr.Delay, tr.Duration, 1, AnimationDirectionKind.Normal, AnimationFillKind.Both, 0, 0, tr.Rate < 0);
-                double progress = s.InEffect ? tr.Easing.Evaluate(s.Progress, s.Reversed) : double.NaN;
+                double progress = s.InEffect ? tr.Easing.Evaluate(s.Progress, s.BeforeFlag) : double.NaN;
                 return new ComputedAnimationTiming(tr.Delay, 0, AnimationFill.Backwards, 0, 1, tr.Duration, AnimationPlaybackDirection.Normal, tr.Easing.Text, tr.EffectEnd,
                     tr.Duration, local, progress, s.InEffect ? s.Iteration : double.NaN, PhaseOf(s.Phase));
             }

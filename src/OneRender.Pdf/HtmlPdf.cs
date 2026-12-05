@@ -35,6 +35,13 @@ public sealed class HtmlPdfOptions
     public ILayoutEngine? Layout { get; init; }
 
     /// <summary>
+    /// Whether the document is rendered as if scripting were enabled. Default true: a <c>canvas</c> is a replaced element sized by its <c>width</c> and
+    /// <c>height</c> attributes (the engine draws no canvas content). False renders it as with scripting disabled (HTML §15.4.2): a <c>canvas</c> is an
+    /// unknown inline element and its fallback content is shown.
+    /// </summary>
+    public bool ScriptingEnabled { get; init; } = true;
+
+    /// <summary>
     /// Writes an outline (bookmarks) with one entry per heading, nested by heading level. Default null: no outline. See
     /// <see cref="PdfOutlineOptions"/>.
     /// </summary>
@@ -122,6 +129,7 @@ public static class HtmlPdf
             BaseUrl = options.BaseUrl,
             Resources = options.Resources,
             Layout = options.Layout,
+            ScriptingEnabled = options.ScriptingEnabled,
             MaxPages = Math.Min(options.Output.MaxPages, 100_000),
         };
         PagedDocument doc = PagedDocument.Create(html, pagedOptions, cancellationToken);
