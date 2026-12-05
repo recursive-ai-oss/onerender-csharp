@@ -84,7 +84,8 @@ public sealed partial class BlockLayoutEngine
                     }
 
                     double lo = it.SPos - stackGap + shift, hi = it.SPos + shift;
-                    if (reverse)
+                    // An inline stacking axis starts at the right under rtl, as fill-reverse does in ltr; both together cancel.
+                    if (reverse != (ga == 1 && cx.Rtl))
                     {
                         (lo, hi) = (flipBase - hi, flipBase - lo);
                     }
