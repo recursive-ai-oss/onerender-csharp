@@ -677,6 +677,11 @@ public sealed partial class BlockLayoutEngine
             double cmin = double.IsNaN(cw) ? 0 : cw, cmax = cmin;
             // A multi-column container with no content still has its columns and gaps (Multicol 1 §3).
             MulticolIntrinsic(b, ref cmin, ref cmax);
+            if (b.Values.Frame == FlowFrame.HorizontalTb && double.IsNaN(cw) && ContainedGridExtent(b, columns: true) is var gw && !double.IsNaN(gw))
+            {
+                cmin = cmax = gw;
+            }
+
             _minContent[b.Index] = cmin;
             _maxContent[b.Index] = cmax;
             return;

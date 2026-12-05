@@ -1074,6 +1074,10 @@ public sealed partial class BlockLayoutEngine
             double r = Math.Max(t.Right, ov.Right + dx), b = Math.Max(t.Bottom, ov.Bottom + dy);
             _out.SetScrollableOverflow(new Fragment(_out, target), new Rect(l, tp, r - l, b - tp));
             _dirty[target] = 1;
+            if (abs)
+            {
+                ObserveScrollbarsAfterAbsolutes(target);
+            }
         }
     }
 }

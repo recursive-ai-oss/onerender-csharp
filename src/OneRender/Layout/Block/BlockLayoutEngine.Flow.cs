@@ -354,6 +354,13 @@ public sealed partial class BlockLayoutEngine
 
         double ovL = t.OvL, ovT = t.OvT;
         bool clipX = (fl & FrameFlags.ClipX) != 0, clipY = (fl & FrameFlags.ClipY) != 0;
+        if (t.Box >= 0 && (_boxes.Make(t.Box).Values.Contain & ContainParts.Layout) != 0 && _boxes.Make(t.Box).Values.HasLayoutOrPaintContainment)
+        {
+            // CSS Containment 2 §3.2: with layout containment all overflow is ink overflow, so what spills out of the box is not scrollable
+            // overflow of its ancestors (nothing is clipped).
+            clipX = clipY = true;
+        }
+
         double rdx = t.RelDx, rdy = t.RelDy;
         if ((fl & FrameFlags.Float) != 0)
         {

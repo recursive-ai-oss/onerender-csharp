@@ -226,7 +226,7 @@ public sealed partial class BlockLayoutEngine
                 && _boxes.Make(f.Box).Context is FormattingContext.Block or FormattingContext.FlowRoot;
             if (selfAligned)
             {
-                ResolveBoxWidth(c, in v, replaced, replacedW, w, w, ph, true, rtl, false, false, MarginPx(v.MarginLeft, w), MarginPx(v.MarginRight, w), ratioW, tMinW, tMaxW, out borderW, out ml, out mr, out contentW);
+                ResolveBoxWidth(c, in v, replaced, replacedW, w, w, ph, 0, true, rtl, false, false, MarginPx(v.MarginLeft, w), MarginPx(v.MarginRight, w), ratioW, tMinW, tMaxW, out borderW, out ml, out mr, out contentW);
                 double freeW = w - borderW - ml - mr;
                 bool autoL = v.MarginLeft.IsAuto, autoR = v.MarginRight.IsAuto;
                 if (autoL || autoR)
@@ -260,7 +260,7 @@ public sealed partial class BlockLayoutEngine
             }
             else
             {
-                ResolveBoxWidth(c, in v, replaced, replacedW, w, w, gutterInWidth ? ph + gutL + gutR : ph, shrink, rtl, mlAuto, mrAuto, mlv, mrv, ratioW, tMinW, tMaxW, out borderW, out ml, out mr, out contentW);
+                ResolveBoxWidth(c, in v, replaced, replacedW, w, w, gutterInWidth ? ph + gutL + gutR : ph, gutterInWidth ? gutL + gutR : 0, shrink, rtl, mlAuto, mrAuto, mlv, mrv, ratioW, tMinW, tMaxW, out borderW, out ml, out mr, out contentW);
             }
         }
 
@@ -400,7 +400,13 @@ public sealed partial class BlockLayoutEngine
                 // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max; a preferred
                 // aspect ratio with a known width gives the height first (CSS Sizing 4 §5.1), so contain only keeps the children out of it.
                 double ch = v.ContainIntrinsicHeight;
-                specH = Math.Max(minH, Math.Min(maxH, double.IsNaN(ch) ? 0 : ch));
+                if (double.IsNaN(ch) && v.Frame == FlowFrame.HorizontalTb)
+                {
+                    ch = ContainedGridExtent(c, columns: false);
+                }
+
+                // A horizontal scrollbar still takes its height on top of that empty content (CSS Overflow 3 §3); it is taken back off below.
+                specH = Math.Max(minH, Math.Min(maxH, (double.IsNaN(ch) ? 0 : ch) + gutB));
                 ratioH = double.NaN;
             }
 
@@ -935,7 +941,7 @@ public sealed partial class BlockLayoutEngine
     /// percentages; <paramref name="fill"/> is the room an <c>auto</c> width fills, which is narrower than the containing block
     /// beside floats (CSS2 §9.5).
     /// </summary>
-    private void ResolveBoxWidth(Box c, in ComputedValues v, bool replaced, double replacedWidth, double containing, double fill, double ph, bool shrink, bool rtl, bool mlAuto, bool mrAuto, double mlv, double mrv, double ratioW, double tMinW, double tMaxW, out double borderW, out double ml, out double mr, out double contentW)
+    private void ResolveBoxWidth(Box c, in ComputedValues v, bool replaced, double replacedWidth, double containing, double fill, double ph, double gut, bool shrink, bool rtl, bool mlAuto, bool mrAuto, double mlv, double mrv, double ratioW, double tMinW, double tMaxW, out double borderW, out double ml, out double mr, out double contentW)
     {
         if (replaced)
         {
@@ -949,6 +955,21 @@ public sealed partial class BlockLayoutEngine
         double cw = ResolveWidthLength(c, v.Width, containing, ph, v.BoxSizing, availContent, isMin: false);
         double minW = ResolveWidthLength(c, v.MinWidth, containing, ph, v.BoxSizing, availContent, isMin: true);
         double maxW = ResolveWidthLength(c, v.MaxWidth, containing, ph, v.BoxSizing, availContent, isMin: false);
+        if (gut > 0 && v.BoxSizing != BoxSizingKind.BorderBox)
+        {
+            // CSS Overflow 3 §3: the scrollbar sits inside the content box, so a content-box min or max length already holds the gutter that
+            // ph adds for a shrink-to-fit width.
+            if (v.MinWidth.Kind == LengthKind.Px && !double.IsNaN(minW))
+            {
+                minW = Math.Max(0, minW - gut);
+            }
+
+            if (v.MaxWidth.Kind == LengthKind.Px && !double.IsNaN(maxW))
+            {
+                maxW = Math.Max(0, maxW - gut);
+            }
+        }
+
         if (v.MinWidth.Kind == LengthKind.MinContent && double.IsNaN(cw) && !double.IsNaN(ratioW) && v.Width.Kind == LengthKind.Auto)
         {
             // CSS Sizing 4 §5.1: the min-content inline size of a box with a preferred ratio and a definite block size is the size the
@@ -1044,7 +1065,7 @@ public sealed partial class BlockLayoutEngine
                 replacedWidth = Math.Max(0, fill - mlFixed - mrFixed - ph);
             }
 
-            ResolveBoxWidth(c, in v, replaced, replacedWidth, containing, fill, ph, false, rtl, mlAuto, mrAuto, mlv, mrv, double.NaN, 0, double.PositiveInfinity, out borderW, out ml, out mr, out contentW);
+            ResolveBoxWidth(c, in v, replaced, replacedWidth, containing, fill, ph, 0, false, rtl, mlAuto, mrAuto, mlv, mrv, double.NaN, 0, double.PositiveInfinity, out borderW, out ml, out mr, out contentW);
             if (!intrudes || s.Capped)
             {
                 break;
