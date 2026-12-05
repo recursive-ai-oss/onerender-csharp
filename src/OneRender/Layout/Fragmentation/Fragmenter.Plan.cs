@@ -163,12 +163,14 @@ internal sealed partial class Fragmenter
     private double PlanOnce(FragmentTree tree, in PlanInput inp, CancellationToken ct)
     {
         bool wrap = inp.Wrap && inp.Columns > 0 && !double.IsNaN(inp.ColHeight);
+        bool definite = (!double.IsNaN(inp.Height) && !double.IsInfinity(inp.Height)) || !double.IsNaN(inp.ColHeight) || inp.Nested;
         _maxCols = inp.Columns > 0 && !wrap && !inp.Nested ? inp.Columns : int.MaxValue;
         if (inp.Frag < _nm.Length)
         {
             _nm[inp.Frag] = 0;
         }
 
+        _heightDefinite = definite;
         Collect(tree, inp.Frag, inp.ContentTop, FragmentationKind.Column, true, ct);
         Finish();
         int spans = SpannerCount;
@@ -198,6 +200,7 @@ internal sealed partial class Fragmenter
             Wrap = wrap,
             PerRow = inp.Columns,
             RowGap = inp.RowGap,
+            DefiniteH = definite,
         };
         bool placed = false;
         double stripPos = 0, cursor = 0, stripReach = 0;
@@ -409,6 +412,17 @@ internal sealed partial class Fragmenter
 
         plan.OutH = cursor;
         plan.Columns = colBase;
+        if (inp.Nested && spans > 0 && !wrap)
+        {
+            if (_nm.Length <= inp.Frag)
+            {
+                Array.Resize(ref _nm, Math.Max(inp.Frag + 1, _nm.Length * 2));
+            }
+
+            _nm[inp.Frag] = -(_planN + 1);
+            _nmUsed = true;
+        }
+
         _plans[_planN++] = plan;
         return cursor;
     }
@@ -478,6 +492,9 @@ internal sealed partial class Fragmenter
     }
 
     internal bool IsNested(int frag) => frag < _nm.Length && _nm[frag] > 0;
+
+    // A container with spanners inside a column-filling container: its rows of columns and its spanners are what the outer columns cut.
+    internal bool IsSpanNested(int frag) => frag < _nm.Length && _nm[frag] < 0;
 
     /// <summary>
     /// Plans a container nested in a column-filling container (Fragmentation 3 §4.4, Multicol 1 §8): the first row of columns is as tall
