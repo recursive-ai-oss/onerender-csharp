@@ -80,7 +80,7 @@ public static class HtmlRender
         ArgumentOutOfRangeException.ThrowIfLessThan(options.Height, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(options.Height, 16384);
 
-        var images = new ImageStore(options.Resources ?? (static _ => null), options.BaseUrl);
+        var images = new ImageStore(options.Resources ?? (static _ => null), options.BaseUrl); // a data: address needs no host
         var pageOptions = new HtmlPageOptions(options.Fonts ?? FontProviders.ForCurrentThread())
         {
             Images = images,

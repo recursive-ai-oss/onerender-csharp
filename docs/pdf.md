@@ -38,7 +38,7 @@ Everything PDF can express is written as vector content:
 | box shadows without blur | filled shapes (inset via clip); blurred shadows are islands |
 | linear and radial gradients (and repeating ones) | axial and radial shadings; stops with alpha add a luminosity soft mask |
 | conic gradients | 180 wedge fills (a documented approximation; PDF has no conic shading) |
-| images | Flate-compressed RGB with a separate soft-mask for alpha; tiled and cropped placements |
+| images | Flate-compressed RGB with a separate soft-mask for alpha; tiled and cropped placements. An SVG file used as an image (`background-image`, `img`, `embed`, `object`, `video poster`) is drawn as vectors by `.Image`; the PDF backend places it as a bitmap rendered at the file's own size |
 | glyph runs | text with the subsetted font, advances from the run's positions, vertical offsets from the run's y |
 | clips, transforms | `W n`, `cm`; 3D transforms are flattened to their affine part, with a diagnostic |
 | opacity, blend groups | `ca`/`CA`, `/BM`, or a transparency-group form when the group has more than one leaf |

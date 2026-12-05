@@ -136,6 +136,8 @@ public sealed partial class Painter
     private int[] _gc = new int[256];
 
     private int _skipBackground = -1;
+    // The root clips its own background (clip-path), so the background is painted with the root's box and not on the canvas.
+    private bool _rootPaintsBackground;
     private int _scopes;
 
     // Scrolling and sticky positioning: the items that move with the host's scroll positions, patched in place.
@@ -210,6 +212,7 @@ public sealed partial class Painter
         public bool Scroll;
         public bool Bars;
         public bool Host;
+        public bool ClipProp;
         public byte FxOuter;
         public byte FxInner;
         public ulong PreMask;
@@ -294,6 +297,7 @@ public sealed partial class Painter
         Array.Clear(_boxOrdinal, 0, boxCount);
         _sortCount = 0;
         _skipBackground = -1;
+        _rootPaintsBackground = false;
         _scopes = 0;
         _scroll = options.Scroll;
         _images = options.Images;
@@ -792,6 +796,14 @@ public sealed partial class Painter
         ref readonly ComputedValues rv = ref rootBox.Values;
         ColorValue bg = rv.BackgroundColor;
         ComputedValues bgValues = rv;
+        // Masking 1 §5.1 applies clip-path to the element and everything it paints; browsers include the root's background, which then
+        // does not reach the canvas (Backgrounds 3 §2.11.2 leaves the propagation to the canvas for an unclipped root).
+        if (rv.ClipPath.Kind != ClipPathKind.None && (bg.A > 0f || rv.Background.HasImages))
+        {
+            _rootPaintsBackground = true;
+            return;
+        }
+
         // Backgrounds 3 §2.11.2: a transparent HTML root takes the background of its body child.
         if (bg.A <= 0f && !rv.Background.HasImages && string.Equals(rootBox.Node.TagName, "html", StringComparison.Ordinal))
         {
@@ -969,6 +981,15 @@ public sealed partial class Painter
             _stack[top].Group = true;
         }
 
+        // Masking 1 Appendix A: the clip property clips an absolutely positioned box and what it contains; it sits outside the filter
+        // (Filter Effects 1 §3: filter, then clip) and inside the element's transform.
+        if (v.ClipRect is { } clipRect && v.Position is PositionKind.Absolute or PositionKind.Fixed && _scopes < MaxScopes)
+        {
+            _list.PushClipRect(Id2(f, PartClipProperty, 0), ClipPropertyRect(f, clipRect));
+            _scopes++;
+            _stack[top].ClipProp = true;
+        }
+
         if (v.CreatesEffectContext && (_flags[f] & FlagStackingContext) != 0)
         {
             byte inner = EnterFx(f, in v, 0);
@@ -1067,6 +1088,12 @@ public sealed partial class Painter
         }
 
         ExitFx(_stack[top].FxInner);
+        if (_stack[top].ClipProp)
+        {
+            _list.PopClip();
+            _scopes--;
+        }
+
         if (_stack[top].Group)
         {
             _list.PopGroup();
@@ -1510,6 +1537,31 @@ public sealed partial class Painter
                 PushScrollTransform(a, sid, in av);
                 mask |= 1UL << slot;
             }
+        }
+
+        // Masking 1 Appendix A: the clip property clips everything inside its element, including a box that paints later in the stacking
+        // context (a fixed box, say), whose containing block is elsewhere.
+        Span<int> clipped = stackalloc int[16];
+        int nc = 0;
+        for (int a = _tree.ParentOf(entry), steps = 0; a >= 0 && a != context && steps < MaxClipSteps && nc < clipped.Length; a = _tree.ParentOf(a), steps++)
+        {
+            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box)
+            {
+                ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
+                if (av.ClipRect is not null && av.Position is PositionKind.Absolute or PositionKind.Fixed)
+                {
+                    clipped[nc++] = a;
+                }
+            }
+        }
+
+        for (int k = nc - 1; k >= 0 && _scopes < MaxScopes; k--)
+        {
+            int a = clipped[k];
+            ClipRectSpec cr = _boxes.Make(_tree.BoxOf(a)).Values.ClipRect!;
+            _list.PushClipRect(ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(12 | (k << 4)), (ushort)_ordinal[entry]), ClipPropertyRect(a, cr));
+            _scopes++;
+            pushed++;
         }
 
         return pushed;

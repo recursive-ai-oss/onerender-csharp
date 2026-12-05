@@ -156,8 +156,8 @@
   ],
   "blank": [],
   "fail": {
-    "css/css-inline/alignment-baseline/alignment-baseline-nested-001.html": "== alignment-baseline-nested-001-ref.html differs (max 255, 12017 px)",
-    "css/css-inline/alignment-baseline/alignment-baseline-nested-002.html": "== alignment-baseline-nested-002-ref.html differs (max 255, 10768 px)",
+    "css/css-inline/alignment-baseline/alignment-baseline-nested-001.html": "== alignment-baseline-nested-001-ref.html differs (max 255, 11837 px)",
+    "css/css-inline/alignment-baseline/alignment-baseline-nested-002.html": "== alignment-baseline-nested-002-ref.html differs (max 255, 10946 px)",
     "css/css-inline/baseline-shift/baseline-shift-bottom-svg.html": "== baseline-shift-bottom-ref.html differs (max 255, 1600 px)",
     "css/css-inline/baseline-shift/baseline-shift-bottom.html": "== baseline-shift-bottom-ref.html differs (max 255, 3040 px)",
     "css/css-inline/baseline-shift/baseline-shift-center-svg.html": "== baseline-shift-center-ref.html differs (max 255, 2240 px)",

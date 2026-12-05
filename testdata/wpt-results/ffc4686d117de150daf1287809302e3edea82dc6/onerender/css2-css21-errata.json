@@ -1,0 +1,32 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "onerender",
+  "rendererVersion": "OneRender 1.6.4.0",
+  "module": "css2-css21-errata",
+  "discovered": 9,
+  "sampleStride": 1,
+  "counts": {
+    "total": 9,
+    "pass": 2,
+    "fail": 7,
+    "blank": 0,
+    "skipped": 0
+  },
+  "rate": "0.2222",
+  "pass": [
+    "css/CSS2/css21-errata/s-11-1-1b-005.html",
+    "css/CSS2/css21-errata/s-11-1-1b-007.html"
+  ],
+  "blank": [],
+  "fail": {
+    "css/CSS2/css21-errata/s-11-1-1b-001.html": "== s-11-1-1b-001-ref.html differs (max 255, 200 px)",
+    "css/CSS2/css21-errata/s-11-1-1b-002.html": "== s-11-1-1b-002-ref.html differs (max 255, 1000 px)",
+    "css/CSS2/css21-errata/s-11-1-1b-003.html": "== s-11-1-1b-001-ref.html differs (max 255, 500 px)",
+    "css/CSS2/css21-errata/s-11-1-1b-004.html": "== s-11-1-1b-001-ref.html differs (max 255, 500 px)",
+    "css/CSS2/css21-errata/s-11-1-1b-006.html": "== s-11-1-1b-005-ref.html differs (max 255, 1558 px)",
+    "css/CSS2/css21-errata/s-11-1-1b-008.html": "== s-11-1-1b-001-ref.html differs (max 255, 200 px)",
+    "css/CSS2/css21-errata/s-11-1-1b-009.html": "== s-11-1-1b-001-ref.html differs (max 255, 200 px)"
+  },
+  "skipped": {}
+}

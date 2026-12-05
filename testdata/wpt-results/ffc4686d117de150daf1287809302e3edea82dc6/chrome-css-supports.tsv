@@ -1,0 +1,4610 @@
+# Chrome/156.0.8078.47
+true	-webkit-appearance: none
+false	-webkit-appearance: range
+false	-webkit-appearance: slider-vertical
+true	-webkit-background-clip: text
+true	-webkit-box-align: center
+true	-webkit-box-decoration-break: clone
+true	-webkit-box-orient: vertical
+true	-webkit-box-pack: center
+true	-webkit-line-clamp: 2
+true	-webkit-line-clamp: 3
+true	-webkit-line-clamp: 4
+false	-webkit-text-decoration: dotted red underline
+true	-webkit-text-fill-color: transparent
+true	-webkit-text-orientation: upright
+true	-webkit-text-stroke-color: LinkText
+true	-webkit-text-stroke-color: black
+true	-webkit-text-stroke-width: 1px
+true	-webkit-text-stroke-width: thin
+true	accent-color: green
+true	accent-color: purple
+true	accent-color: red
+true	align-content: baseline
+true	align-content: center
+true	align-content: end
+true	align-content: flex-end
+true	align-content: flex-start
+true	align-content: flow-end
+true	align-content: flow-start
+false	align-content: last baseline
+true	align-content: safe center
+true	align-content: safe end
+true	align-content: safe start
+false	align-content: self-end
+true	align-content: space-around
+true	align-content: space-between
+true	align-content: space-evenly
+true	align-content: start
+true	align-content: stretch
+true	align-items: baseline
+true	align-items: center
+true	align-items: end
+true	align-items: first baseline
+true	align-items: flex-end
+true	align-items: flex-start
+false	align-items: flow-end
+false	align-items: flow-start
+true	align-items: last baseline
+true	align-items: safe center
+true	align-items: safe end
+true	align-items: safe start
+true	align-items: start
+true	align-items: stretch
+true	align-items: unsafe center
+true	align-self: auto
+true	align-self: baseline
+true	align-self: center
+true	align-self: end
+true	align-self: flex-end
+true	align-self: flex-start
+false	align-self: flow-end
+false	align-self: flow-start
+true	align-self: last baseline
+true	align-self: normal
+true	align-self: safe center
+true	align-self: safe end
+true	align-self: safe start
+true	align-self: self-end
+true	align-self: self-start
+true	align-self: start
+true	align-self: stretch
+true	align-self: unsafe center
+true	align-self: unsafe end
+true	align-self: unsafe start
+true	alignment-baseline: baseline
+true	alignment-baseline: hanging
+true	alignment-baseline: ideographic
+true	alignment-baseline: mathematical
+true	all: inherit
+true	all: initial
+true	anchor-name: --a
+true	anchor-name: --a1
+true	anchor-name: --a12
+true	anchor-name: --a13
+true	anchor-name: --a3
+true	anchor-name: --a5
+true	anchor-name: --a9
+true	anchor-name: --explicit
+true	anchor-name: --explicit11
+true	anchor-name: --foo
+true	animation-composition: accumulate
+true	animation-duration: 1s
+true	animation-fill-mode: both
+true	animation-name: doc
+true	animation-name: inner
+true	animation-name: outer
+true	animation: kf 9999s steps(5) infinite alternate
+true	appearance: auto
+false	appearance: base
+true	appearance: none
+true	aspect-ratio: 1
+true	aspect-ratio: 1 / 3
+true	aspect-ratio: 1/1
+true	aspect-ratio: 20 / 1
+true	backdrop-filter: invert(1)
+true	backdrop-filter: url(#displacement)
+true	backface-visibility: hidden
+true	background-blend-mode: difference, lighten
+true	background-blend-mode: difference, normal
+true	background-blend-mode: lighten
+true	background-clip: border-area, border-box, content-box
+true	background-clip: border-box, text
+true	background-clip: content-box
+true	background-clip: text
+true	background-clip: text, border-box
+true	background-color: #090
+true	background-color: #333333
+true	background-color: #444
+true	background-color: #66ccff
+true	background-color: #89CFF0
+true	background-color: #8cffa0
+true	background-color: #8cffff
+true	background-color: #9f8c8c
+true	background-color: #B2C8A5
+true	background-color: #F4C542
+true	background-color: #FDF3E7
+true	background-color: #FF6F61
+true	background-color: #a0a0ff
+true	background-color: #a0c8ff
+true	background-color: #c3c3c3
+true	background-color: #c8ffa0
+true	background-color: #ccc
+true	background-color: #cccccc
+true	background-color: #ddd
+true	background-color: #f0f0f0
+true	background-color: #ff8c8c
+true	background-color: #ff8cff
+true	background-color: #ffa08c
+true	background-color: #ffc88c
+true	background-color: #fff
+true	background-color: #ffff8c
+true	background-color: aqua
+false	background-color: attr(color|myAttr type(*), red)
+true	background-color: black
+true	background-color: blue
+true	background-color: brown
+false	background-color: color(--foo 0.6 0 0)
+true	background-color: currentColor
+true	background-color: cyan
+true	background-color: darkblue
+true	background-color: darkcyan
+true	background-color: darkgreen
+true	background-color: darkmagenta
+true	background-color: darkred
+true	background-color: gray
+true	background-color: green
+true	background-color: grey
+true	background-color: hsl(0, 100%, 50%)
+true	background-color: hsl(0, 100%, 63%)
+true	background-color: inherit
+true	background-color: lch(0% 110 60)
+true	background-color: lch(100% 110 60)
+true	background-color: lightblue
+true	background-color: lightcoral
+true	background-color: lightgreen
+true	background-color: lightpink
+true	background-color: lightsalmon
+true	background-color: lightyellow
+true	background-color: lime
+true	background-color: maroon
+true	background-color: oklch(0% 1.1 60)
+true	background-color: oklch(100% 110 60)
+true	background-color: orange
+true	background-color: pink
+true	background-color: plum
+true	background-color: purple
+true	background-color: red
+true	background-color: rgb(255, 127, 255)
+true	background-color: skyblue
+true	background-color: steelblue
+true	background-color: teal
+true	background-color: transparent
+true	background-color: white
+true	background-color: yellow
+false	background-image: cross-fade(100% #f00, 100% #00f)
+false	background-image: cross-fade(50% #f00, #00f)
+false	background-image: cross-fade(50% #f00, 50% #00f)
+false	background-image: cross-fade(color(srgb 1.0 0.0 0.0 / 0.01), color(srgb 0.0 1.0 0.0 / 1.0))
+false	background-image: cross-fade(image(green), green)
+false	background-image: cross-fade(image(green), image(green))
+false	background-image: filter(conic-gradient(red, orange), invert(1))
+false	background-image: filter(linear-gradient(red, orange), invert(1))
+false	background-image: filter(radial-gradient(red, orange), invert(1))
+false	background-image: filter(repeating-conic-gradient(red, red 5%, black 5%, black 10%), invert(1))
+false	background-image: filter(repeating-linear-gradient(red, red 10px, black 10px, black 20px), invert(1))
+false	background-image: filter(repeating-radial-gradient(red, red 10px, black 10px, black 20px), invert(1))
+false	background-image: image("1x1-green.svg", "1x1-green.png", "support/1x1-green.gif")
+false	background-image: image("1x1-green.svg", "support/1x1-green.png","support/1x1-green.gif")
+false	background-image: image("support/1x1-green.png")
+true	background-image: image(rgba(0,0,255,0.5)), url("support/1x1-green.png")
+false	background-image: linear-gradient(
+true	background-image: linear-gradient(#f00, #f00), linear-gradient(#ff0, #ff0)
+true	background-image: linear-gradient(90deg in lch, red, color(srgb 0 1 0 / 0) )
+true	background-image: linear-gradient(90deg in lch, red, lch(87.82 113.33 134.38 / 0) )
+true	background-image: linear-gradient(currentcolor, currentcolor)
+true	background-image: linear-gradient(rgb(from currentcolor r g b), rgb(from currentcolor r g b))
+true	background-image: linear-gradient(to right in hsl decreasing hue, orange 50%)
+true	background-image: linear-gradient(to right in hsl increasing hue, #ff4000 50%)
+true	background-image: linear-gradient(to right in lch, red, hsl(120deg 100% 50% / 0%) )
+true	background-image: linear-gradient(to right in lch, red, hwb(120deg 0% 0% / 0%) )
+true	background-image: linear-gradient(to right in lch, red, rgba(0, 255, 0, 0) )
+true	background-image: linear-gradient(to right in oklch decreasing hue, yellow 50%)
+true	background-image: linear-gradient(to right in oklch increasing hue, red 50%)
+true	background-image: url("../support/bgimg1x50.png")
+true	background-image: url("data:image/png
+true	background-image: url("support/100x100-blue-and-orange.png")
+true	background-image: url("support/nonpercent-width-omitted-height-extreme-viewbox.svg")
+true	background-image: url("support/nonpercent-width-omitted-height-viewbox.svg")
+true	background-image: url("support/nonpercent-width-percent-height-viewbox.svg")
+true	background-image: url("support/omitted-width-nonpercent-height-extreme-viewbox.svg")
+true	background-image: url("support/omitted-width-nonpercent-height-viewbox.svg")
+true	background-image: url("support/omitted-width-omitted-height-viewbox.svg")
+true	background-image: url("support/omitted-width-percent-height-viewbox.svg")
+true	background-image: url("support/percent-width-nonpercent-height-viewbox.svg")
+true	background-image: url("support/percent-width-omitted-height-viewbox.svg")
+true	background-image: url("support/percent-width-percent-height-viewbox.svg")
+true	background-image: url("support/rectangle-96x60.png")
+true	background-image: url("support/yellow-orange-blue-160x160.png")
+true	background-image: url('resources/green-100.png')
+true	background-image: url('resources/green-100.png'), url('resources/blue.png')
+true	background-image: url('support/yellow_square.svg')
+true	background-image: url(../resources/blue-100.png), url(../resources/green-100.png), none
+true	background-image: url(support/100x100-blue-and-orange.png)
+true	background-image: url(support/50x50-green.png)
+true	background-image: url(support/50x50-green.svg)
+true	background-image: url(support/exif-orientation-5-lu.jpg)
+true	background-origin: border-box
+true	background-origin: content-box
+true	background-origin: padding-box
+true	background-position-x: min(0%, 100%)
+true	background-position-y: max(0%, 100%)
+true	background-position: -2px   -2px
+true	background-position: -2px -34px
+true	background-position: -2px -66px
+true	background-position: -34px   -2px
+true	background-position: -34px -34px
+true	background-position: -34px -66px
+true	background-position: -66px   -2px
+true	background-position: -66px -34px
+true	background-position: -66px -66px
+true	background-position: bottom right
+true	background-position: left bottom
+true	background-position: min(0%, 100%) max(0%, 100%)
+true	background-repeat: no-repeat
+true	background-repeat: no-repeat round
+true	background-repeat: repeat
+true	background-repeat: round
+true	background-size: 0.2px 0.2px
+true	background-size: 100% 75%
+true	background-size: 12px auto
+true	background-size: 16px auto
+true	background-size: 20% 30%
+true	background-size: 25% 25%
+true	background-size: auto
+true	background-size: auto 32px
+true	background-size: contain
+true	background-size: cover
+true	background: #080
+true	background: #087f75
+true	background: #0f0
+true	background: #1f77b4
+true	background: #1f9d6b
+true	background: #20b2aa
+true	background: #2a4f8f
+true	background: #2ca02c
+true	background: #3366cc
+true	background: #52677d
+true	background: #555
+true	background: #5b8def
+true	background: #87cefa
+true	background: #8a6df0
+true	background: #90ee90
+true	background: #98df8a
+true	background: #9edae5
+true	background: #F00
+true	background: #FF0
+true	background: #FFFFCC
+true	background: #aad4f5
+true	background: #b5ead7
+true	background: #bae0fd
+true	background: #c5b0d5
+true	background: #c8e8cf
+true	background: #cdd5e0
+true	background: #d17b0f
+true	background: #d4b8f0
+true	background: #d62728
+true	background: #dce6f0
+true	background: #dda0dd
+true	background: #eee
+true	background: #f0f0f0
+true	background: #f4a0a0
+true	background: #f9f9f9
+true	background: #fafafa
+true	background: #fbc4c4
+true	background: #fde8a0
+true	background: #ff7f0e
+true	background: #ff8c00
+true	background: #ffbb78
+true	background: #ffcc00
+true	background: #ffd700
+true	background: #ffe0a3
+true	background: aqua
+true	background: aquamarine
+false	background: attr(foo|bar type(*), green)
+true	background: black
+true	background: blue
+true	background: blueviolet
+true	background: brown
+true	background: content-box silver
+true	background: coral
+true	background: crimson
+false	background: cross-fade(
+false	background: cross-fade(
+false	          75% url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200' style='background: black'><rect fill='red' width='150' height='150'/></svg>"),
+false	          25% url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200' style='background: black'><rect fill='blue' x='50' y='50' width='150' height='150'/></svg>")
+true	background: cyan
+true	background: darkblue
+true	background: darkgoldenrod
+true	background: darkgreen
+true	background: deeppink
+true	background: deepskyblue
+false	background: filter(url(resources/green-transparent-100x100.png), drop-shadow(50px 0 0 green)) top left no-repeat, red
+false	background: filter(url(resources/green-transparent-20x10.png), drop-shadow(50px 0 0 green)) top left / 100px 100px no-repeat, red
+true	background: fuchsia
+true	background: gold
+true	background: goldenrod
+true	background: gray
+true	background: green
+true	background: grey
+true	background: hotpink
+false	background: image("green.png", green)
+true	background: indigo
+true	background: inherit
+true	background: lavender
+true	background: lightblue
+true	background: lightcoral
+true	background: lightcyan
+true	background: lightgoldenrodyellow
+true	background: lightgray
+true	background: lightgreen
+true	background: lightgrey
+true	background: lightgrey content-box
+true	background: lightpink
+true	background: lightsalmon
+true	background: lightseagreen
+true	background: lightskyblue
+true	background: lightsteelblue
+true	background: lightyellow
+true	background: lime
+true	background: linear-gradient(45deg, #666, #999)
+true	background: linear-gradient(90deg, lightgray 0%, lightgray 50%, white 50%, white 100%)
+true	background: linear-gradient(90deg, red, green)
+true	background: linear-gradient(green, green) 0 0 / 100px 100px no-repeat, red
+false	background: linear-gradient(green, green) 0px 0px / 100px 100px no-repeat,
+false	background: linear-gradient(green, green) 25px 25px / 75px 25px no-repeat,
+true	background: linear-gradient(red, blue)
+true	background: linear-gradient(red, red) 0px 0px / 100px 100px no-repeat
+true	background: linear-gradient(red, red) 1ch 0/2ch 2ch no-repeat
+true	background: linear-gradient(to bottom, #ad7, #cea 20%, #7a3 45%, #7a3 55%, #ad7)
+true	background: linear-gradient(to bottom, #ddd, #eee 20%, #ccc 45%, #ccc 55%, #ddd)
+true	background: linear-gradient(to bottom, #f77, #fcc 20%, #d44 45%, #d44 55%, #f77)
+true	background: linear-gradient(to bottom, #fe7, #ffc 20%, #db3 45%, #db3 55%, #fe7)
+true	background: linear-gradient(to bottom, green 0%, green 25%, red 25%, red 100%)
+true	background: linear-gradient(to bottom, green 0%, green 50%, red 50%, red 100%)
+true	background: linear-gradient(to bottom, green 0, green 100px, red 100px)
+true	background: linear-gradient(to bottom, green 0px, green 25px, red 25px, red 75px)
+true	background: linear-gradient(to bottom, green 50%, red 50%)
+true	background: linear-gradient(to bottom, green 50%, transparent 50%)
+true	background: linear-gradient(to bottom, green 50%, transparent 50%, transparent 100%)
+true	background: linear-gradient(to bottom, red 50%, green 50%, green 100%)
+true	background: linear-gradient(to left, lightgray 0%, lightgray 50%, white 50%, white 100%)
+true	background: linear-gradient(to top, green 0, green 1lh, red 1lh)
+true	background: linear-gradient(to top, green 50%, transparent 50%)
+true	background: magenta
+true	background: navy
+true	background: no-repeat url(support/green-intrinsic-ratio-portrait.svg)
+true	background: no-repeat url(support/green-intrinsic-width-pc-height-pc.svg)
+true	background: no-repeat url(support/red-intrinsic-ratio-portrait.svg)
+true	background: no-repeat url(support/red-intrinsic-width-pc-height-pc.svg)
+true	background: olive
+true	background: orange
+true	background: orangered
+true	background: orchid
+true	background: palegoldenrod
+true	background: palegreen
+true	background: papayawhip
+true	background: peachpuff
+true	background: pink
+true	background: plum
+true	background: powderblue
+true	background: purple
+true	background: radial-gradient(circle at 0% var(--size1), lime var(--size1), red 0)
+true	background: radial-gradient(circle at 0% var(--size2), lime var(--size2), red 0)
+true	background: radial-gradient(circle at 0% var(--size3), lime var(--size3), red 0)
+true	background: radial-gradient(red, red 50%, green 50%, green 100%)
+true	background: red
+true	background: rgb(138 109 240 / 0.35)
+true	background: rgb(153, 153, 255)
+true	background: rgb(240 240 240)
+true	background: rgb(255 165 0 / 50%)
+true	background: rgba(255,127,80,0.6)
+true	background: rgba(60,179,113,0.6)
+true	background: rgba(70,130,180,0.6)
+true	background: royalblue
+true	background: salmon
+true	background: seagreen
+true	background: sienna
+true	background: silver
+true	background: skyblue
+true	background: steelblue
+true	background: tan
+true	background: teal
+true	background: tomato
+true	background: transparent
+true	background: turquoise
+true	background: url(
+true	background: url("bar)
+false	background: url(()
+false	background: url(())
+false	background: url(["")
+false	background: url([())
+true	background: url([) green
+false	background: url([)])
+false	background: url(a())
+false	background: url(foo"bar
+false	background: url(foo"bar")
+false	background: url(foo"bar)
+true	background: url(support/cat.png) repeat-y
+true	background: violet
+true	background: white
+true	background: white url(support/swatch-red.png) top right no-repeat
+true	background: yellow
+true	baseline-shift: -0.2em
+true	baseline-shift: -100%
+true	baseline-shift: 0
+true	baseline-shift: 1em
+false	baseline-shift: bottom
+false	baseline-shift: center
+false	baseline-shift: top
+false	block-ellipsis: auto
+false	block-overflow: no-ellipsis
+true	block-size: 0.25in
+true	block-size: 0.75in
+true	block-size: 100%
+true	block-size: 100px
+true	block-size: 100vb
+true	block-size: 12px
+true	block-size: 150px
+true	block-size: 200px
+true	block-size: 20px
+true	block-size: 25px
+true	block-size: 2in
+true	block-size: 30px
+true	block-size: 36px
+true	block-size: 3in
+true	block-size: 4.25in
+true	block-size: 40px
+true	block-size: 50px
+true	block-size: 60px
+true	block-size: 75px
+true	block-size: fit-content
+false	block-step-size: 100px
+false	block-step-size: 1px
+false	block-step-size: 50px
+false	block-step-size: inherit
+true	border-block-end-color: yellow
+false	border-block-end-radius: 20px
+false	border-block-end-radius: 3em 2em / 4em 1em
+true	border-block-start-color: aqua
+false	border-block-start-radius: 1em 4em / 2em 3em
+false	border-block-start-radius: 40px
+true	border-block-start: 9px solid blue
+true	border-bottom-color: gray
+true	border-bottom-left-radius: 20px
+true	border-bottom-left-radius: 3em 2em
+true	border-bottom-left-radius: 40px
+false	border-bottom-radius: 20px
+false	border-bottom-radius: 3em 2em / 4em 1em
+true	border-bottom-right-radius: 20px
+true	border-bottom-right-radius: 4em 1em
+true	border-bottom-width: 100px
+true	border-bottom-width: 40px
+true	border-bottom-width: 80px
+true	border-bottom: 10px solid blue
+true	border-bottom: 10px solid orange
+true	border-bottom: 20px solid red
+true	border-bottom: 2px solid #cfbfcf
+true	border-bottom: 50vh solid green
+true	border-bottom: 5px solid
+true	border-bottom: green solid 1px
+true	border-bottom: solid blue 4px
+true	border-bottom: solid orange
+true	border-bottom: solid red 10px
+true	border-collapse: collapse
+true	border-color: blue
+true	border-color: currentColor
+true	border-color: gray
+true	border-color: green
+true	border-color: greenyellow
+true	border-color: lightblue
+true	border-color: lightcoral
+true	border-color: orange
+true	border-color: pink
+true	border-color: slateblue
+true	border-color: transparent
+false	border-image: filter(url(resources/green-transparent-200x200.png), drop-shadow(50px 0 0 green)) 75 / 75px / 50px
+false	border-image: filter(url(resources/green-transparent-80x80.png), drop-shadow(50px 0 0 green)) 30 / 75px / 50px
+true	border-image: url('support/red_square.svg') 10 repeat
+true	border-inline-end-color: lime
+false	border-inline-end-radius: 20px
+false	border-inline-end-radius: 2em 3em / 4em 1em
+true	border-inline-start-color: orange
+false	border-inline-start-radius: 1em 4em / 3em 2em
+false	border-inline-start-radius: 40px
+true	border-inline-start: 4px solid green
+true	border-inline: 10px solid green
+true	border-inline: 50px solid green
+false	border-left-radius: 1em 4em / 3em 2em
+false	border-left-radius: 40px
+true	border-left-width: 100px
+true	border-left: 100px solid black
+true	border-left: 100px solid transparent
+true	border-left: 10px solid
+true	border-left: 1em solid black
+true	border-left: 1em solid blue
+true	border-left: 1em solid var(--c)
+true	border-left: 1px solid black
+true	border-left: 2px solid blue
+true	border-left: 2px solid red
+true	border-left: 5px solid
+true	border-left: 5px solid blue
+true	border-radius: 100px
+true	border-radius: 10px
+true	border-radius: 20px
+true	border-radius: 25px
+true	border-radius: 50%
+true	border-radius: 50% 50% 0 0
+true	border-radius: 50px
+true	border-radius: 5px
+true	border-radius: 60px
+true	border-radius: 8px / 30px
+true	border-radius: 999em
+false	border-right-radius: 20px
+false	border-right-radius: 2em 3em / 4em 1em
+true	border-right-width: 100px
+true	border-right-width: 40px
+true	border-right-width: 5px
+true	border-right-width: 80px
+true	border-right: 100px solid black
+true	border-right: 10px solid blue
+true	border-right: 1em solid black
+true	border-right: 1em solid blue
+true	border-right: 1px solid black
+true	border-right: 20px solid
+true	border-right: 2px solid green
+true	border-right: 40px solid blue
+true	border-right: 5px solid
+true	border-right: solid blue 4px
+true	border-right: solid orange 1em
+false	border-shape: ellipse(closest-corner closest-corner at 60px 80px)
+false	border-shape: ellipse(farthest-corner farthest-corner at 60px 80px)
+true	border-spacing: 0
+true	border-spacing: 0.125in
+true	border-spacing: 0px
+true	border-style: groove
+true	border-style: inset
+true	border-style: none solid
+true	border-style: outset
+true	border-style: ridge
+true	border-style: solid
+true	border-style: solid none
+true	border-style: solid none solid none
+true	border-style: solid none solid solid
+true	border-style: solid solid solid none
+true	border-top-left-radius: 10px 50px
+true	border-top-left-radius: 1em 4em
+true	border-top-left-radius: 40px
+false	border-top-radius: 1em 4em / 2em 3em
+false	border-top-radius: 40px
+true	border-top-right-radius: 20px
+true	border-top-right-radius: 2em 3em
+true	border-top-right-radius: 40px
+true	border-top-width: 100px
+true	border-top: 1px solid black
+true	border-top: 1px solid blue
+true	border-top: 5px solid
+true	border-top: solid orange
+true	border-top: solid red 10px
+true	border-width: 0 0.5em
+true	border-width: 0 1em
+true	border-width: 0 5px
+true	border-width: 0.25in 0
+true	border-width: 10px
+true	border-width: 10px 0
+true	border-width: 14px 18px 5px 12px
+true	border-width: 1px 5px 3px 7px
+true	border-width: 3px 13px 1px 1px
+true	border-width: 3px 1px 7px 5px
+true	border-width: 3px 5px 1px 1px
+true	border-width: 5px
+true	border-width: 95px 40px 95px 120px
+true	border: 0
+true	border: 0 none
+true	border: 0 solid lightblue
+true	border: 0.25in solid black
+true	border: 0.5in solid black
+true	border: 100px solid red
+true	border: 10px dotted
+true	border: 10px outset orange
+true	border: 10px solid fuchsia
+true	border: 10px solid green
+true	border: 10px solid red
+true	border: 10px solid transparent
+true	border: 16px solid rgba(60,150,255,0.4)
+true	border: 1em solid gray
+true	border: 1px black solid
+true	border: 1px dashed #999
+true	border: 1px dashed gray
+true	border: 1px dashed green
+true	border: 1px dotted black
+true	border: 1px dotted silver
+true	border: 1px solid
+true	border: 1px solid #02D7F6
+true	border: 1px solid #333
+true	border: 1px solid #666
+true	border: 1px solid #999
+true	border: 1px solid #ccc
+true	border: 1px solid #e0e0e0
+true	border: 1px solid black
+true	border: 1px solid blue
+true	border: 1px solid currentcolor
+true	border: 1px solid darkmagenta
+true	border: 1px solid darkorange
+true	border: 1px solid darkred
+true	border: 1px solid gray
+true	border: 1px solid green
+true	border: 1px solid navy
+true	border: 1px solid orange
+true	border: 1px solid purple
+true	border: 1px solid red
+true	border: 1px solid silver
+true	border: 20px solid blue
+true	border: 20px solid green
+true	border: 20px solid lightgreen
+true	border: 24px solid rgb(0 128 0)
+true	border: 25px solid black
+true	border: 2px solid
+true	border: 2px solid aqua
+true	border: 2px solid black
+true	border: 2px solid blue
+true	border: 2px solid darkblue
+true	border: 2px solid gray
+true	border: 2px solid green
+true	border: 2px solid indigo
+true	border: 2px solid purple
+true	border: 2px solid red
+true	border: 3px solid
+true	border: 3px solid black
+true	border: 3px solid gray
+true	border: 3px solid red
+true	border: 4px solid gold
+true	border: 4px solid navy
+true	border: 4px solid purple
+true	border: 50px dotted transparent
+true	border: 50px solid black
+true	border: 50px solid red
+true	border: 5px dashed
+true	border: 5px solid
+true	border: 5px solid black
+true	border: 5px solid blue
+true	border: 5px solid currentColor
+true	border: 5px solid goldenrod
+true	border: 5px solid red
+true	border: 9px solid green
+true	border: black 10px
+true	border: black solid 1px
+true	border: black solid 3px
+true	border: black solid 8px
+true	border: blue solid 10px
+true	border: darkgray 1px solid
+true	border: gray solid 1em
+true	border: inherit
+true	border: medium solid
+true	border: medium solid green
+true	border: none
+true	border: solid
+true	border: solid 0.25em
+true	border: solid 1px
+true	border: solid 1px black
+true	border: solid 1px gray
+true	border: solid 1px green
+true	border: solid 2px
+true	border: solid 2px blue
+true	border: solid 3px
+true	border: solid 3px cyan
+true	border: solid 3px salmon
+true	border: solid 4px silver
+true	border: solid 5px
+true	border: solid 5px transparent
+true	border: solid black
+true	border: solid black 1px
+true	border: solid black 3px
+true	border: solid black 5px
+true	border: solid blue
+true	border: solid blue 3px
+true	border: solid blue 4px
+true	border: solid blue 5px
+true	border: solid cyan
+true	border: solid gray
+true	border: solid hotpink
+true	border: solid lightblue
+true	border: solid lime 2px
+true	border: solid orange
+true	border: solid orange 20px
+true	border: solid orange 5px
+true	border: solid silver
+true	border: solid thick
+true	border: solid thin
+true	border: solid transparent
+true	bottom: -60px
+true	bottom: 0
+true	bottom: 0px
+true	bottom: 10px
+true	bottom: 150px
+true	bottom: 16px
+true	bottom: 30px
+true	bottom: 440px
+true	box-decoration-break: clone
+true	box-decoration-break: slice
+true	box-shadow: 0 0 0 15px green
+true	box-shadow: 0 0 0 4px red
+true	box-shadow: 10px 5px 5px currentcolor
+true	box-shadow: 111px 0 5px currentColor
+true	box-shadow: 2px 2px 0 10px black
+true	box-shadow: 5px 5px black
+true	box-shadow: inherit
+true	box-sizing: border-box
+true	box-sizing: content-box
+true	break-after: column
+true	break-before: column
+true	break-before: page
+true	break-inside: avoid
+true	caption-side: bottom
+true	caption-side: top
+true	clear: both
+true	clear: left
+true	clear: none
+true	clear: right
+true	clip-path: circle(50% at right 40px bottom 40px) border-box
+true	clip-path: circle(50% at right 40px top 40px) border-box
+false	clip-path: circle(closest-corner at 150px 200px)
+false	clip-path: circle(farthest-corner at 200px 150px)
+false	clip-path: ellipse(farthest-corner closest-corner at 175px 100px)
+true	clip-path: inset(11.2923% round 50% 50% 0 0)
+true	clip-path: url(#clip)
+true	color-scheme: dark
+true	color-scheme: light
+true	color-scheme: normal
+true	color: #444
+true	color: #F00
+true	color: #fff
+true	color: Blue
+true	color: aqua
+true	color: black
+true	color: blue
+true	color: cyan
+true	color: darkviolet
+true	color: gray
+true	color: green
+true	color: greenyellow
+true	color: hotpink
+true	color: inherit
+true	color: lightcoral
+true	color: lightgray
+true	color: lime
+true	color: limegreen
+true	color: magenta
+true	color: maroon
+true	color: navy
+true	color: orange
+true	color: pink
+true	color: purple
+true	color: red
+false	color: red @import "support/import-red.css"
+true	color: rgb(0,100,0)
+true	color: silver
+true	color: teal
+true	color: transparent
+true	color: unset
+false	color: var(--, green)
+true	color: white
+true	color: yellow
+true	color: yellowgreen
+true	column-count: 1
+true	column-count: 2
+true	column-count: 3
+true	column-count: 4
+true	column-count: 5
+true	column-fill: auto
+true	column-gap: 0
+true	column-gap: 0em
+true	column-gap: 0px
+true	column-gap: 10%
+true	column-gap: 100px
+true	column-gap: 10px
+true	column-gap: 12px
+true	column-gap: 15px
+true	column-gap: 16px
+true	column-gap: 1em
+true	column-gap: 20px
+true	column-gap: 24px
+true	column-gap: 4px
+true	column-gap: 50px
+true	column-gap: 5px
+true	column-gap: 8px
+true	column-height: 100px
+true	column-rule-break: intersection
+true	column-rule-break: none
+true	column-rule-break: normal
+true	column-rule-color: blue
+true	column-rule-color: blue, gold
+true	column-rule-color: blue, gold, purple
+true	column-rule-color: blue, repeat(2, gold, purple), orange
+true	column-rule-color: purple, orange
+true	column-rule-color: red, blue, green
+true	column-rule-color: repeat(auto, blue, purple)
+true	column-rule-inset-cap-end: 0
+true	column-rule-inset-cap-end: 4px
+true	column-rule-inset-cap-end: 6px
+true	column-rule-inset-cap-start: 0
+true	column-rule-inset-cap-start: 10px
+true	column-rule-inset-cap-start: 12px
+true	column-rule-inset-cap-start: 6px
+true	column-rule-inset-junction-end: -20px
+true	column-rule-inset-junction-end: 16px
+true	column-rule-inset-junction-end: 25%
+true	column-rule-inset-junction-end: 30px
+true	column-rule-inset-junction-end: 50%
+true	column-rule-inset-junction-end: 6px
+true	column-rule-inset-junction-end: overlap-join
+true	column-rule-inset-junction-start: -20px
+true	column-rule-inset-junction-start: 25%
+true	column-rule-inset-junction-start: 30px
+true	column-rule-inset-junction-start: 50%
+true	column-rule-inset-junction-start: 6px
+true	column-rule-inset-junction-start: 8px
+true	column-rule-inset-junction-start: overlap-join
+true	column-rule-inset: 0px
+true	column-rule-style: none
+true	column-rule-style: solid
+true	column-rule-visibility-items: all
+true	column-rule-visibility-items: around
+true	column-rule-visibility-items: between
+true	column-rule-width: 10px
+true	column-rule-width: 16px
+true	column-rule-width: 4px
+true	column-rule-width: 8px
+true	column-rule: 12px solid gold
+true	column-rule: 1px
+true	column-rule: 20px solid green
+true	column-rule: 28em solid blue
+true	column-rule: 2px solid lime
+true	column-rule: 3px solid green
+true	column-rule: 4px solid blue
+true	column-rule: 4px solid gold
+true	column-rule: 4px solid green
+true	column-rule: 6px solid #00613c
+true	column-rule: 6px solid #243c9c
+true	column-rule: 6px solid #b83b00
+true	column-rule: 6px solid black
+true	column-rule: 6px solid blue
+true	column-rule: 8px solid blue
+true	column-rule: 8px solid red
+false	column-rule: normal red 1em
+true	column-rule: solid blue 1em
+true	column-span: all
+true	column-width: 110px
+true	column-width: 120px
+true	column-width: 80px
+true	column-wrap: wrap
+false	column: normal red 1em
+true	columns: 1
+true	columns: 2
+true	columns: 3
+true	columns: 3 10em
+true	columns: 3 auto
+true	columns: 4
+true	columns: 5
+false	columns: normal red 1em
+true	contain-intrinsic-size: 100px
+true	contain-intrinsic-size: 200px
+true	contain-intrinsic-size: 200px 300px
+true	contain-intrinsic-size: 70px 80px
+true	contain-intrinsic-size: 80px 90px
+true	contain: content
+true	contain: layout
+true	contain: layout size
+true	contain: none
+true	contain: paint
+true	contain: size
+true	contain: strict
+true	contain: style
+true	container-type: inline-size
+true	container-type: size
+true	content-visibility: hidden
+true	content: " "
+true	content: " " counter(list-item)
+true	content: " (" counters(my-counter, ":") ")"
+true	content: ""
+true	content: "#" counter(custom-val)
+true	content: "#" counter(item-count)
+true	content: "#" counter(nested-val)
+true	content: "A B"
+true	content: "A"
+true	content: "A" counter(foo)
+true	content: "A" counters(c,".") "-"
+true	content: "After"
+true	content: "B" counter(foo)
+true	content: "B" counters(c,".") "-"
+true	content: "Before"
+true	content: "P"
+true	content: "S"
+true	content: "Start of block.  "
+true	content: "Th\
+true	content: "This "
+true	content: "This text must be vertical, with letters upright."
+true	content: "This text must be written sideways: vertically, with letters rotated 90 degrees."
+true	content: "[" counters(my-counter, ":") "] "
+true	content: "\0000"
+true	content: "\0001"
+true	content: "\0002"
+true	content: "\0003"
+true	content: "\0004"
+true	content: "\0005"
+true	content: "\0006"
+true	content: "\0007"
+true	content: "\0008"
+true	content: "\000B"
+true	content: "\000C"
+true	content: "\000E"
+true	content: "\000F"
+true	content: "\0010"
+true	content: "\0011"
+true	content: "\0012"
+true	content: "\0013"
+true	content: "\0014"
+true	content: "\0015"
+true	content: "\0016"
+true	content: "\0017"
+true	content: "\0018"
+true	content: "\0019"
+true	content: "\001A"
+true	content: "\001B"
+true	content: "\001C"
+true	content: "\001D"
+true	content: "\001E"
+true	content: "\001F"
+true	content: "\007F"
+true	content: "\0080"
+true	content: "\0081"
+true	content: "\0082"
+true	content: "\0083"
+true	content: "\0084"
+true	content: "\0085"
+true	content: "\0086"
+true	content: "\0087"
+true	content: "\0088"
+true	content: "\0089"
+true	content: "\008A"
+true	content: "\008B"
+true	content: "\008C"
+true	content: "\008D"
+true	content: "\008E"
+true	content: "\008F"
+true	content: "\0090"
+true	content: "\0091"
+true	content: "\0092"
+true	content: "\0093"
+true	content: "\0094"
+true	content: "\0095"
+true	content: "\0096"
+true	content: "\0097"
+true	content: "\0098"
+true	content: "\0099"
+true	content: "\009A"
+true	content: "\009B"
+true	content: "\009C"
+true	content: "\009D"
+true	content: "\009E"
+true	content: "\009F"
+true	content: "a"
+true	content: "a" "b"
+true	content: "after"
+true	content: "before"
+true	content: "c"
+true	content: "d"
+true	content: "font-synthesis-position is unsupported!"
+true	content: "iv. "
+true	content: "x x x x x x x x x x x x x x x x x x xx"
+true	content: "x x x x x x x x x x x x x x x x xx"
+true	content: "x x x x x x x x x"
+true	content: "x x x x x xxxxxxx x x x"
+true	content: "x x x x x"
+true	content: "x x x x"
+true	content: "x x xxxx xxxx xxxx xx x x xxx xx xxx"
+true	content: "x x xxxxxx x x x x x x x x x x x x"
+true	content: "x x xxxxxx x x x x x x x x x x"
+true	content: "x x"
+true	content: "x x\a\a0x\ax x"
+true	content: "x xx x xxx xx xx xx xx xx xx xx x xx xx xx xx xxx x"
+true	content: "x xxxxxxxxx"
+true	content: "x"
+true	content: "x\ax"
+true	content: "x\ax\a"
+true	content: "x\ax\ax"
+true	content: "x\ax\ax\a"
+true	content: "x\ax\ax\ax\ax\ax\ax\a"
+true	content: "x\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\a"
+true	content: "x\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\ax\a"
+true	content: "x\ax\ax\ax\ax\ax\ax\ax\axx"
+true	content: "x\ax\ax\ax\ax\ax\axxxxxxxxxxxxxxxxxx"
+true	content: "x\ax\axxxxxxxxx"
+true	content: "xx xx"
+true	content: "xx"
+true	content: "xxx x xx xxxx"
+true	content: "xxx xx xx xx xxxx"
+true	content: "xxx"
+true	content: "xxx\ax"
+true	content: "xxxx"
+true	content: "xxxxx"
+true	content: "xxxxxx xxx"
+true	content: "xxxxxx"
+true	content: "xxxxxxxxxxxx"
+true	content: "xxxxxxxxxxxxxxxxxx x"
+true	content: "xxxxxxxxxxxxxxxxxx xxxxxxx"
+true	content: '
+true	content: '  \A'
+true	content: ''
+true	content: 'PASSED'
+true	content: 'PASSED)'
+true	content: 'TEST &#x46
+true	content: '\A                   ,\A                 _/((\A    \
+false	content: attr(foo|one) attr(Foo|two) attr(fOO|three)
+true	content: attr(style)
+true	content: close-quote
+true	content: close-quote close-quote close-quote
+true	content: counter(a, disclosure-closed) " "
+true	content: counter(c)
+true	content: counter(c, decimal-leading-zero)
+true	content: counter(c, disc)
+true	content: counter(c, lower-greek)
+true	content: counter(c, lower-roman)
+true	content: counter(c, none) "z"
+true	content: counter(c, square)
+true	content: counter(c, upper-alpha)
+true	content: counter(c, upper-latin)
+true	content: counter(c, upper-roman)
+true	content: counter(c1) "," counter(c2)
+true	content: counter(chapter)
+true	content: counter(foo)
+true	content: counter(foo) ". "
+true	content: counter(i, decimal)
+true	content: counter(list-item)
+true	content: counter(list-item) " "
+true	content: counter(list-item, lower-roman) ". "
+true	content: counter(n, japanese-formal)
+true	content: counter(n, japanese-informal)
+true	content: counter(n, korean-hanja-formal)
+true	content: counter(n, korean-hanja-informal)
+true	content: counter(not-list-item)
+true	content: counter(test, decimal-leading-zero)
+true	content: counters(c, ".", hebrew)
+true	content: counters(chapter, ".")
+true	content: counters(chapter, ".", lower-roman)
+true	content: counters(chapter, ".", upper-roman)
+true	content: counters(foo, ".")
+true	content: counters(foo,".")
+true	content: counters(list-item, ".") " "
+true	content: counters(list-item,".")
+true	content: counters(list-item,'.')
+false	content: cross-fade(
+false	          37.5% url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='400' style='background: black'><rect fill='red' width='150' height='150'/></svg>"),
+false	          12.5% url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200' style='background: black'><rect fill='blue' width='150' height='150'/></svg>"),
+false	content: cross-fade(
+false	          75% url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='400' style='background: black'><rect fill='red' width='150' height='150'/></svg>"),
+false	          25% url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='200' style='background: black'><rect fill='blue' width='150' height='150'/></svg>")
+false	content: filter(url(resources/green-transparent-100x100.png), drop-shadow(50px 0 0 green))
+false	content: filter(url(resources/green-transparent-20x10.png), drop-shadow(50px 0 0 green))
+true	content: image-set(linear-gradient(purple, purple) 1x)
+true	content: inherit
+true	content: no-close-quote
+true	content: no-close-quote no-close-quote no-close-quote
+true	content: no-close-quote open-quote
+true	content: no-open-quote
+true	content: none
+true	content: open-quote
+true	content: open-quote "This "
+true	content: open-quote counter(list-item) close-quote " "
+true	content: open-quote open-quote open-quote
+true	content: url(data:image/png
+false	continue: collapse
+false	continue: discard
+true	corner-shape: bevel
+true	corner-shape: bevel notch squircle scoop
+true	corner-shape: bevel notch squircle square
+true	corner-shape: bevel scoop notch square
+true	corner-top-left-shape: superellipse(-0.5)
+false	corner: 36px round / 18px bevel / 28px scoop / 20px notch
+true	counter-increment: c
+true	counter-increment: c -1
+true	counter-increment: c -3
+true	counter-increment: c 1
+true	counter-increment: c1 -1 c2 -2
+true	counter-increment: chapter
+true	counter-increment: foo -1
+true	counter-increment: foo -1 list-item -1
+true	counter-increment: foo -1 list-item 0
+true	counter-increment: foo -2
+true	counter-increment: foo -3
+true	counter-increment: foo -8
+true	counter-increment: foo 0
+true	counter-increment: foo 1
+true	counter-increment: foo 11
+true	counter-increment: foo 2
+true	counter-increment: foo 3
+true	counter-increment: foo 4
+true	counter-increment: foo 8
+true	counter-increment: i
+true	counter-increment: item-count
+true	counter-increment: item-count 5
+true	counter-increment: list-item -1
+true	counter-increment: list-item -2
+true	counter-increment: list-item -3
+true	counter-increment: list-item -8
+true	counter-increment: list-item 0
+true	counter-increment: list-item 1
+true	counter-increment: list-item 11
+true	counter-increment: list-item 2
+true	counter-increment: list-item 3
+true	counter-increment: list-item 4
+true	counter-increment: list-item 8
+true	counter-increment: list-item 999 foo -1
+true	counter-increment: my-counter
+true	counter-increment: not-list-item -2
+true	counter-increment: test
+true	counter-reset: blah
+true	counter-reset: c
+true	counter-reset: c 0
+true	counter-reset: c 19
+true	counter-reset: c 199
+true	counter-reset: c 1999
+true	counter-reset: c 29
+true	counter-reset: c 299
+true	counter-reset: c 2999
+true	counter-reset: c 3488
+true	counter-reset: c 388
+true	counter-reset: c 39
+true	counter-reset: c 399
+true	counter-reset: c 3999
+true	counter-reset: c 48
+true	counter-reset: c 49
+true	counter-reset: c 499
+true	counter-reset: c 4999
+true	counter-reset: c 59
+true	counter-reset: c 599
+true	counter-reset: c 5999
+true	counter-reset: c 69
+true	counter-reset: c 699
+true	counter-reset: c 6999
+true	counter-reset: c 79
+true	counter-reset: c 799
+true	counter-reset: c 7999
+true	counter-reset: c 89
+true	counter-reset: c 899
+true	counter-reset: c 8999
+true	counter-reset: c 98
+true	counter-reset: c 99
+true	counter-reset: c 999
+true	counter-reset: c 9998
+true	counter-reset: c 999998
+true	counter-reset: chapter
+true	counter-reset: custom-val 10
+true	counter-reset: custom-val 20
+true	counter-reset: foo 10
+true	counter-reset: foo 2
+true	counter-reset: item-count
+true	counter-reset: list-item
+true	counter-reset: list-item 3
+true	counter-reset: my-counter
+true	counter-reset: n -1
+true	counter-reset: n -10000
+true	counter-reset: n -100000000
+true	counter-reset: n -1000000000000
+true	counter-reset: n -9999999999999999
+true	counter-reset: n 1000
+true	counter-reset: n 10000
+true	counter-reset: n 1000000
+true	counter-reset: n 100000000
+true	counter-reset: n 1000000000
+true	counter-reset: n 1000000000000
+true	counter-reset: n 10000000000000
+true	counter-reset: n 100000000000000
+true	counter-reset: n 1000000000000000
+true	counter-reset: n 10000000000000000
+true	counter-reset: n 1000000000001
+true	counter-reset: n 100000001
+true	counter-reset: n 1000000010000
+true	counter-reset: n 1000001000000
+true	counter-reset: n 10001
+true	counter-reset: n 100010000
+true	counter-reset: n 1000100000000
+true	counter-reset: n 1000100010001
+true	counter-reset: n 10010
+true	counter-reset: n 100100000
+true	counter-reset: n 1001001001001
+true	counter-reset: n 10100
+true	counter-reset: n 101000000
+true	counter-reset: n 1010000000000
+true	counter-reset: n 1010101010101
+true	counter-reset: n 11000
+true	counter-reset: n 110000000
+true	counter-reset: n 1100000000000
+true	counter-reset: n 12345
+true	counter-reset: n 123456789
+true	counter-reset: n 1234567890123
+true	counter-reset: n 20000
+true	counter-reset: n 200000000
+true	counter-reset: n 2000000000000
+true	counter-reset: n 50000
+true	counter-reset: n 500000000
+true	counter-reset: n 5000000000000
+true	counter-reset: n 50000000000000
+true	counter-reset: n 500000000000000
+true	counter-reset: n 5005005005005
+true	counter-reset: n 99999
+true	counter-reset: n 999999999
+true	counter-reset: n 9999999999999
+true	counter-reset: n 99999999999999
+true	counter-reset: n 999999999999999
+true	counter-reset: n 9999999999999999
+true	counter-reset: nested-val 100
+true	counter-reset: nested-val 7
+false	counter-reset: reversed(c)
+false	counter-reset: reversed(c1) reversed(c2)
+false	counter-reset: reversed(foo)
+false	counter-reset: reversed(foo) reversed(list-item)
+false	counter-reset: reversed(list-item)
+false	counter-reset: reversed(list-item) 10
+false	counter-reset: reversed(list-item) 4
+false	counter-reset: reversed(list-item) 999 reversed(foo)
+false	counter-reset: reversed(not-list-item)
+false	counter-reset: reversed(not-list-item) 7
+true	counter-reset: test
+true	counter-set: foo 10
+true	counter-set: foo 5
+true	counter-set: foo 99
+true	counter-set: list-item -3
+true	counter-set: list-item 1
+true	counter-set: list-item 10
+true	counter-set: list-item 2
+true	counter-set: list-item 3
+true	counter-set: list-item 4
+true	counter-set: list-item 5
+true	counter-set: list-item 7
+true	counter-set: list-item 99
+true	counter-set: my-counter 10
+true	cursor: pointer
+true	direction: ltr
+true	direction: rtl
+true	display: -webkit-box
+true	display: block
+true	display: block ruby
+false	display: column
+true	display: contents
+true	display: flex
+true	display: flow-root
+true	display: grid
+false	display: grid-lanes
+true	display: inherit
+true	display: inline
+true	display: inline flex
+true	display: inline flow list-item
+true	display: inline grid
+false	display: inline grid-lanes
+true	display: inline list-item
+true	display: inline-block
+true	display: inline-flex
+true	display: inline-grid
+false	display: inline-grid-lanes
+true	display: inline-table
+false	display: layout(parent)
+false	display: layout(unregistered)
+true	display: list-item
+true	display: none
+true	display: ruby
+false	display: ruby-base
+false	display: ruby-base-container
+true	display: ruby-text
+false	display: ruby-text-container
+false	display: run-in
+true	display: table
+true	display: table-caption
+true	display: table-cell
+true	display: table-column
+true	display: table-column-group
+true	display: table-footer-group
+true	display: table-header-group
+true	display: table-row
+true	display: table-row-group
+true	field-sizing: content
+true	fill: green
+true	filter: drop-shadow(0px 0px 0px currentColor) url(#dispmap)
+true	filter: drop-shadow(333px 0 0 currentColor)
+true	filter: opacity(0.9)
+false	fit-tolerance: 0
+false	fit-tolerance: infinite
+true	flex-direction: column
+true	flex-direction: column-reverse
+true	flex-direction: row-reverse
+true	flex-flow: column
+true	flex-flow: column wrap-reverse
+true	flex-flow: row
+true	flex-wrap: wrap
+true	flex-wrap: wrap-reverse
+true	flex: 0 1 0.2ch
+true	flex: 0 1 0.2em
+true	flex: 0 1 2ch
+true	flex: 0 1 2em
+true	flex: 0 1 6ch
+true	flex: 0 1 auto
+true	flex: 1
+true	flex: 1 0 0.2ch
+true	flex: 1 0 0.2em
+true	flex: 1 0 1px
+true	flex: 1 0 4.5ch
+true	flex: 1 0 auto
+true	flex: 1 auto
+true	flex: 2ch
+true	flex: 2em
+true	flex: 6ch
+true	flex: auto
+true	flex: none
+true	float: left
+true	float: right
+false	flow-tolerance: 0
+false	flow-tolerance: 0px
+false	flow-tolerance: 10%
+false	flow-tolerance: 20%
+false	flow-tolerance: 20px
+false	flow-tolerance: 51px
+false	flow-tolerance: 5px
+false	flow-tolerance: calc(20% + 0px)
+false	flow-tolerance: infinite
+false	flow-tolerance: initial
+false	flow-tolerance: normal
+true	font-family: "Ahem"
+true	font-family: "Ahem", "Gentium Plus"
+true	font-family: "AppleSystemUIMonospace"
+true	font-family: "AppleSystemUIRounded"
+true	font-family: "AppleSystemUISansSerif"
+true	font-family: "AppleSystemUISerif"
+true	font-family: "CSSTest   FamilyName", CSSTest Fallback
+true	font-family: "CSSTest FamilyName"
+true	font-family: "CSSTest FamilyName", CSSTest Fallback
+true	font-family: "CSSTest Family\Name", CSSTest Fallback
+true	font-family: "CSSTest Unknown"
+false	font-family: "CSSTest" Fallback
+true	font-family: "Gentium Plus"
+true	font-family: "IPAMincho", "IPAGothic", "IPA明朝", "IPAゴシック"
+true	font-family: "WOFF Test"
+true	font-family: "WOFF Test", "WOFF Test CFF Fallback"
+true	font-family: "WOFF Test", "WOFF Test TTF Fallback"
+true	font-family: "White Space"
+true	font-family: "cjk-kr-test"
+true	font-family: "cjk-kr-test", "emoji-test", monospace
+true	font-family: "cjk-kr-test", monospace
+true	font-family: "csstest_noto"
+true	font-family: "cursive", monospace
+true	font-family: "cursive", sans-serif
+true	font-family: "cursive", serif
+true	font-family: "emoji-test"
+true	font-family: "emoji-test", monospace
+true	font-family: "fantasy", monospace
+true	font-family: "fantasy", sans-serif
+true	font-family: "fantasy", serif
+true	font-family: "ital and slnt italic test font"
+true	font-family: "ital and slnt oblique test font"
+true	font-family: "ital test font"
+true	font-family: "lato"
+true	font-family: "mark-anchor-test"
+true	font-family: "mplus-1p-regular"
+true	font-family: "mplus-test"
+true	font-family: "mplus-test", "cjk-kr-test"
+true	font-family: "mplus-test", monospace
+true	font-family: "simple"
+true	font-family: "ＣＳＳテスト　フォント名 Bold", CSSTest Fallback
+true	font-family: "ＣＳＳテスト　フォント名", CSSTest Fallback
+true	font-family: 'Ahem'
+true	font-family: 'CSSTest   FamilyName', CSSTest Fallback
+true	font-family: 'CSSTest FamilyName', CSSTest Fallback
+true	font-family: 'Doulos SIL', 'Noto Sans', webfont, sans-serif
+true	font-family: 'Gentium Plus', 'Noto Serif', 'Noto Sans', webfont, sans-serif
+true	font-family: 'csstest_noto'
+true	font-family: 'ezra_silregular'
+true	font-family: 'mplus'
+true	font-family: 'mplus-1p-regular'
+true	font-family: 'webfont'
+true	font-family: Ahem
+true	font-family: Ahem, system-ui, mplus, serif
+true	font-family: Ahem, system-ui, noto-naskh, serif
+true	font-family: Bangla MN, serif
+true	font-family: Bangla Sangam MN, sans-serif
+true	font-family: CSSTest       FamilyName, CSSTest Fallback
+true	font-family: CSSTest Fallback
+true	font-family: CSSTest FamilyName Bold, CSSTest Fallback
+true	font-family: CSSTest FamilyName, CSSTest Fallback
+true	font-family: CSSTest Unknown, CSSTest Fallback
+true	font-family: CSSTest Verify
+true	font-family: CSSTest Weights Full
+true	font-family: CSSTest Weights W1479
+true	font-family: CSSTest Weights W15
+true	font-family: CSSTest Weights W24
+true	font-family: CSSTest Weights W2569
+true	font-family: CSSTest Weights W258
+true	font-family: CSSTest Weights W3589
+true	font-family: CSSTest Weights W47
+true	font-family: CSSTest \000046amilyName, CSSTest Fallback
+true	font-family: CSSTestFamilyNameBold, CSSTest Fallback
+true	font-family: Courier New, Courier, monospace
+true	font-family: IcTestFullWidth
+true	font-family: Nirmala UI, Vrinda, sans-serif
+true	font-family: Noto Sans Bengali, sans-serif
+true	font-family: White        Space
+true	font-family: White       Space
+true	font-family: White Space
+true	font-family: ahem
+true	font-family: caption, CSSTest Fallback
+true	font-family: century
+true	font-family: cssTest familyName, CSSTest Fallback
+true	font-family: csstest familyname, CSSTest Fallback
+true	font-family: ezra_silregular, serif
+true	font-family: fallback
+true	font-family: fwf
+true	font-family: icon, CSSTest Fallback
+true	font-family: inherit
+true	font-family: large-font
+true	font-family: large-font, sans-serif
+true	font-family: lato-ffs-
+true	font-family: lato-ffs-0
+true	font-family: lato-ffs-1
+true	font-family: menu, CSSTest Fallback
+true	font-family: message-box, CSSTest Fallback
+true	font-family: monospace
+true	font-family: mplus
+true	font-family: mplus-1p-regular, sans-serif
+true	font-family: mplus-test
+true	font-family: noto-naskh
+true	font-family: reference-font
+true	font-family: reference-font, sans-serif
+true	font-family: sans-serif
+true	font-family: serif
+true	font-family: small-caption, CSSTest Fallback
+true	font-family: status-bar, CSSTest Fallback
+true	font-family: system-ui
+true	font-family: system-ui, sans-serif
+true	font-family: tcu-font
+true	font-family: test
+true	font-family: test1
+true	font-family: test1, serif
+true	font-family: test2
+true	font-family: test2, serif
+true	font-family: test3
+true	font-family: test3, serif
+true	font-family: times new roman, serif
+true	font-family: webfont, serif
+true	font-family: ＣＳＳテスト　フォント名, CSSTest Fallback
+true	font-feature-settings: "kern" off
+true	font-feature-settings: "vkrn" on
+true	font-feature-settings: 'dlig' off
+true	font-feature-settings: 'dlig' on
+true	font-feature-settings: 'liga' off
+true	font-feature-settings: 'liga' on
+true	font-feature-settings: normal
+true	font-kerning: none
+true	font-kerning: normal
+true	font-size: 0
+true	font-size: 0.25in
+true	font-size: 0.4em
+true	font-size: 0.5em
+true	font-size: 0px
+true	font-size: 1.25em
+true	font-size: 1.5em
+true	font-size: 100%
+true	font-size: 100px
+true	font-size: 10px
+true	font-size: 120px
+true	font-size: 125%
+true	font-size: 12px
+true	font-size: 14px
+true	font-size: 150%
+true	font-size: 15px
+true	font-size: 16px
+false	font-size: 16px / 16px serif
+true	font-size: 18px
+true	font-size: 1em
+true	font-size: 1in
+true	font-size: 1px
+true	font-size: 1rch
+true	font-size: 1rem
+true	font-size: 1ric
+true	font-size: 1rlh
+true	font-size: 2.5em
+true	font-size: 200px
+true	font-size: 20px
+true	font-size: 22px
+true	font-size: 24px
+true	font-size: 25px
+true	font-size: 26px
+true	font-size: 28px
+true	font-size: 2em
+true	font-size: 2rem
+true	font-size: 3.125em
+true	font-size: 300%
+true	font-size: 30px
+true	font-size: 32pt
+true	font-size: 32px
+true	font-size: 36px
+true	font-size: 3em
+true	font-size: 40pt
+true	font-size: 40px
+true	font-size: 4em
+true	font-size: 4rem
+true	font-size: 50%
+true	font-size: 50px
+true	font-size: 5em
+true	font-size: 60px
+true	font-size: 64px
+true	font-size: 6ex
+true	font-size: 80px
+true	font-size: inherit
+true	font-size: larger
+true	font-size: smaller
+true	font-size: xx-large
+true	font-size: xx-small
+true	font-style: italic
+true	font-style: normal
+true	font-style: oblique
+true	font-style: oblique -45deg
+false	font-style: oblique 0deg 15deg
+true	font-style: oblique 14deg
+true	font-style: oblique 25deg
+false	font-synthesis-position: none
+true	font-synthesis-style: none
+false	font-synthesis-style: oblique-only
+true	font-synthesis: none
+true	font-synthesis: weight
+true	font-variant-emoji: emoji
+true	font-variant-emoji: normal
+true	font-variant-emoji: text
+true	font-variant-emoji: unicode
+true	font-variant-ligatures: common-ligatures
+true	font-variant-ligatures: discretionary-ligatures
+true	font-variant-ligatures: no-common-ligatures
+true	font-variant-ligatures: no-discretionary-ligatures
+true	font-variant-ligatures: none
+true	font-variant-ligatures: normal
+true	font-variant-position: sub
+true	font-variant-position: super
+true	font-variant: small-caps
+true	font-weight: 100
+true	font-weight: 200
+true	font-weight: 300
+true	font-weight: 400
+true	font-weight: 500
+true	font-weight: 600
+true	font-weight: 700
+true	font-weight: 800
+true	font-weight: 900
+true	font-weight: bold
+true	font-weight: bolder
+true	font-weight: lighter
+true	font-weight: normal
+true	font: 1.25em/1 Ahem
+true	font: 1.5em/2 monospace
+true	font: 100 24px "Times New Roman", "simple"
+true	font: 100 24px "simple"
+true	font: 100px/1 Ahem
+true	font: 100px/2 BaselineDiagnostic
+true	font: 10px / 1 Ahem
+true	font: 10px / 40px mplus-test
+true	font: 10px monospace
+true	font: 10px/1 Ahem
+true	font: 10px/1 Ahem, monospace
+true	font: 10px/1 monospace
+true	font: 10px/2 Ahem
+true	font: 12.8px/1 monospace
+true	font: 12px arial, sans-serif
+true	font: 12px/1 Ahem
+true	font: 12px/1 monospace
+true	font: 14px/1 monospace
+true	font: 15px/1 "Ahem"
+true	font: 15px/1 Ahem
+true	font: 15px/1 monospace
+true	font: 15px/1 sans-serif
+true	font: 16px / 16px serif
+true	font: 16px / 32px Ahem
+true	font: 16px / 32px monospace
+true	font: 16px / 32px serif
+true	font: 16px monospace
+true	font: 16px sans-serif
+true	font: 16px system-ui
+true	font: 16px/1 Ahem
+true	font: 16px/1 monospace
+true	font: 16px/1 sans-serif
+true	font: 16px/16px Ahem
+true	font: 16px/1em Ahem
+true	font: 16px/20px serif
+true	font: 16px/3 Ahem
+true	font: 16px/3 serif
+true	font: 16px/40px Ahem
+true	font: 1em Ahem
+true	font: 1em/1 Ahem
+true	font: 1em/1em monospace
+true	font: 2.5em/1 Ahem
+true	font: 2.5em/3.25 Ahem
+true	font: 200%/normal Ahem
+true	font: 200px/1 Ahem
+true	font: 20px Ahem
+true	font: 20px monospace
+true	font: 20px/1 'Ahem'
+true	font: 20px/1 Ahem
+true	font: 20px/1 monospace
+true	font: 20px/1 sans-serif
+true	font: 20px/1.5 monospace
+true	font: 20px/1em Ahem
+true	font: 20px/1em ahem
+true	font: 20px/2 'Ahem'
+true	font: 20px/2 Ahem
+true	font: 20px/20px Ahem, monospace
+true	font: 20px/40px Ahem
+true	font: 21px / 40px Ahem
+true	font: 22px monospace
+true	font: 240px/1 'BaselineDiagnostic'
+true	font: 24px / 48px serif
+true	font: 24px monospace
+true	font: 24px test, sans-serif
+true	font: 24px/1 Ahem
+true	font: 24px/1 monospace
+true	font: 24px/2 test, fallback, serif
+true	font: 24px/24px Ahem
+true	font: 25px / 1 Ahem
+true	font: 25px Ahem
+true	font: 25px Ahem, monospace
+true	font: 25px/1 "Courier New", monospace
+true	font: 25px/1 Ahem
+true	font: 25px/1 monospace
+true	font: 25px/2 Ahem
+true	font: 25px/25px Ahem
+true	font: 3.75em/0.4 serif
+true	font: 3.75em/1 Ahem
+true	font: 3.75em/1 serif
+true	font: 30px / 40px Ahem
+true	font: 30px/1 Ahem
+true	font: 32px / 32px Ahem
+true	font: 32px serif
+true	font: 32px/1 monospace
+true	font: 3em sans-serif
+true	font: 400 24px "Times New Roman", "simple"
+true	font: 400 24px "simple"
+true	font: 40px Ahem
+true	font: 40px sans-serif
+true	font: 40px/1 Ahem, sans-serif
+true	font: 40px/1 monospace
+true	font: 40px/2 serif
+true	font: 40px/3 Ahem
+true	font: 42px/1 monospace
+true	font: 48px/1 monospace
+true	font: 48px/2 monospace
+true	font: 499 24px "Times New Roman", "simple"
+true	font: 499 24px "simple"
+true	font: 500 24px "Times New Roman", "simple"
+true	font: 500 24px "simple"
+true	font: 501 24px "Times New Roman", "simple"
+true	font: 501 24px "simple"
+true	font: 50px / 1 Ahem
+true	font: 50px test
+true	font: 50px/1 Ahem
+true	font: 50px/1 monospace
+true	font: 50px/2 Ahem
+true	font: 50px/50px Ahem
+true	font: 600 12px/1 sans-serif
+true	font: 600 24px "Times New Roman", "simple"
+true	font: 600 24px "simple"
+true	font: 60px/200px Ahem
+true	font: 700 24px "Times New Roman", "simple"
+true	font: 700 24px "simple"
+true	font: 72px 'AppleSystemUIMonospace'
+true	font: 72px 'AppleSystemUIRounded'
+true	font: 72px 'AppleSystemUISansSerif'
+true	font: 72px 'AppleSystemUISerif'
+true	font: 72px 'ui-rounded'
+true	font: 72px 'ui-serif'
+true	font: 8px/1 monospace
+true	font: 900 1em Ahem, Verdana, sans-serif
+true	font: 900 24px "Times New Roman", "simple"
+true	font: 900 24px "simple"
+true	font: 92px Arial, sans-serif
+true	font: bold 64px Arial, sans-serif
+true	font: bold larger monospace
+true	font: inherit
+true	font: initial
+true	font: unset
+true	frame-sizing: content-height
+true	gap: .5em
+true	gap: 0
+true	gap: 0 1px
+true	gap: 10%
+true	gap: 100px
+true	gap: 10px
+true	gap: 10px 20px
+true	gap: 10px 50px
+true	gap: 12px
+true	gap: 150px
+true	gap: 15px
+true	gap: 1ch
+true	gap: 1px 2px
+true	gap: 1rem 1rem
+true	gap: 20%
+true	gap: 20% 20%
+true	gap: 20px
+true	gap: 20px 10px
+true	gap: 250px
+true	gap: 2em
+true	gap: 2px
+true	gap: 30px
+true	gap: 3px
+true	gap: 40px
+true	gap: 4px
+true	gap: 4px 2px
+true	gap: 50px
+true	gap: 50px 10px
+true	gap: 5px
+true	gap: 8px
+true	gap: inherit
+true	gap: normal
+true	grid-area: 1/2
+true	grid-area: 2 / 2 / 3 / 3
+true	grid-area: 2/2
+true	grid-area: 2/2/span 2/span 2
+true	grid-area: item
+true	grid-area: span 2/span 2
+true	grid-auto-columns: 15px
+true	grid-auto-columns: 40px
+true	grid-auto-columns: 80px
+true	grid-auto-columns: 8px
+true	grid-auto-flow: column
+true	grid-auto-flow: dense
+true	grid-auto-flow: row
+true	grid-auto-rows: 100px
+true	grid-auto-rows: 15px
+true	grid-auto-rows: 50px
+true	grid-auto-rows: 8px
+true	grid-column-end: -1
+true	grid-column-end: -2
+true	grid-column-end: -3
+true	grid-column-end: -4
+true	grid-column-end: -5
+true	grid-column-end: 4
+true	grid-column-end: A-start
+true	grid-column-end: A-start -1
+true	grid-column-end: A-start -2
+true	grid-column-end: A-start -3
+true	grid-column-end: A-start -4
+true	grid-column-end: A-start -5
+true	grid-column-end: A-start 1
+true	grid-column-end: A-start 2
+true	grid-column-end: A-start 3
+true	grid-column-end: A-start 4
+true	grid-column-end: A-start 5
+true	grid-column-end: B
+true	grid-column-end: B -1
+true	grid-column-end: span 3
+true	grid-column-end: span 5
+true	grid-column-end: span 6
+true	grid-column-gap: 100px
+true	grid-column-gap: 3px
+true	grid-column-gap: 40px
+true	grid-column-gap: 60px
+true	grid-column-start: -1
+true	grid-column-start: -2
+true	grid-column-start: -3
+true	grid-column-start: -4
+true	grid-column-start: -5
+true	grid-column-start: 1
+true	grid-column-start: 2
+true	grid-column-start: 3
+true	grid-column-start: 4
+true	grid-column-start: A-start
+true	grid-column-start: A-start -1
+true	grid-column-start: A-start -2
+true	grid-column-start: A-start -3
+true	grid-column-start: A-start -4
+true	grid-column-start: A-start -5
+true	grid-column-start: A-start 1
+true	grid-column-start: A-start 2
+true	grid-column-start: A-start 3
+true	grid-column-start: A-start 4
+true	grid-column-start: A-start 5
+true	grid-column-start: B
+true	grid-column-start: B -1
+true	grid-column-start: nonesuch
+true	grid-column-start: u
+true	grid-column-start: u -1
+true	grid-column-start: u -2
+true	grid-column-start: u -6
+true	grid-column-start: u -7
+true	grid-column-start: u 1
+true	grid-column-start: u 2
+true	grid-column-start: u 4
+true	grid-column-start: u 9
+true	grid-column-start: v
+true	grid-column-start: v -1
+true	grid-column-start: v -2
+true	grid-column-start: v -3
+true	grid-column-start: v 1
+true	grid-column-start: v 2
+true	grid-column-start: v 3
+true	grid-column-start: w
+true	grid-column-start: w -1
+true	grid-column-start: w -2
+true	grid-column-start: w -3
+true	grid-column-start: w 1
+true	grid-column-start: w 2
+true	grid-column-start: w 3
+true	grid-column-start: x
+true	grid-column-start: x -1
+true	grid-column-start: x -2
+true	grid-column-start: x -3
+true	grid-column-start: x 1
+true	grid-column-start: x 2
+true	grid-column-start: x 3
+true	grid-column-start: y
+true	grid-column-start: y -1
+true	grid-column-start: y -2
+true	grid-column-start: y -3
+true	grid-column-start: y 1
+true	grid-column-start: y 2
+true	grid-column-start: y 3
+true	grid-column-start: z
+true	grid-column-start: z -1
+true	grid-column-start: z -2
+true	grid-column-start: z 1
+true	grid-column-start: z 2
+true	grid-column: -1
+true	grid-column: -1/span A-start 2
+true	grid-column: -2/span A-start 2
+true	grid-column: -3/span A-start 2
+true	grid-column: -4 / 2
+true	grid-column: -4 / 5
+true	grid-column: -4/span A-start 2
+true	grid-column: -5
+true	grid-column: -5/span A-start 2
+true	grid-column: 1
+true	grid-column: 1 / -1
+true	grid-column: 1 / 2
+true	grid-column: 1 / 3
+true	grid-column: 1 / 4
+true	grid-column: 1 / 5
+true	grid-column: 1 / 9
+true	grid-column: 1 / span 10
+true	grid-column: 1 / span 2
+true	grid-column: 1 / span 3
+true	grid-column: 1 / span 4
+true	grid-column: 1 / span 5
+true	grid-column: 1 / span 8
+true	grid-column: 1/span 2
+true	grid-column: 1/span 3
+true	grid-column: 1/span 4
+true	grid-column: 10
+true	grid-column: 2
+true	grid-column: 2 / 3
+true	grid-column: 2 / 4
+true	grid-column: 2 / 5
+true	grid-column: 2 / span 2
+true	grid-column: 2 / span 3
+true	grid-column: 2 / span 4
+true	grid-column: 2 / span 5
+true	grid-column: 2 / span 8
+true	grid-column: 2/5
+true	grid-column: 2/span 2
+true	grid-column: 2/span 5
+true	grid-column: 2/span 6
+true	grid-column: 3
+true	grid-column: 3 / 4
+true	grid-column: 3 / 5
+true	grid-column: 3 / 9
+true	grid-column: 3 / span 2
+true	grid-column: 3 / span 3
+true	grid-column: 3 / span 4
+true	grid-column: 3/-1
+true	grid-column: 3/5
+true	grid-column: 3/span 2
+true	grid-column: 4
+true	grid-column: 4 / 5
+true	grid-column: 4 / span 2
+true	grid-column: 4/span A-start 2
+true	grid-column: 5
+true	grid-column: 5 / 6
+true	grid-column: 5 / 9
+true	grid-column: 5 / span 2
+true	grid-column: 5/8
+true	grid-column: 6
+true	grid-column: 7
+true	grid-column: 8
+true	grid-column: 8/11
+true	grid-column: 9
+true	grid-column: 9 / span 2
+true	grid-column: 9 / span 4
+true	grid-column: A-start -1/span A-start 2
+true	grid-column: A-start -2/span A-start 2
+true	grid-column: A-start -3/span A-start 2
+true	grid-column: A-start -4/span A-start 2
+true	grid-column: A-start -5/span A-start 2
+true	grid-column: A-start 1/span A-start 2
+true	grid-column: A-start 2/span A-start 2
+true	grid-column: A-start 3/span A-start 2
+true	grid-column: A-start 4/span A-start 2
+true	grid-column: A-start 5/span A-start 2
+true	grid-column: A-start/span A-start 2
+true	grid-column: B -1/span A-start 2
+true	grid-column: B/span B
+true	grid-column: a
+true	grid-column: a -1
+true	grid-column: a / d
+true	grid-column: a 2 / a -1
+true	grid-column: a-end -1
+true	grid-column: a-start / a-end
+true	grid-column: a/a 2
+true	grid-column: a/span a
+true	grid-column: auto / span 1
+true	grid-column: auto / span 10
+true	grid-column: auto / span 2
+true	grid-column: auto/1
+true	grid-column: auto/3
+true	grid-column: auto/span 2
+true	grid-column: auto/span 3
+true	grid-column: c
+true	grid-column: foo 2
+true	grid-column: middle / subgrid-end
+true	grid-column: span 1
+true	grid-column: span 12
+true	grid-column: span 2
+true	grid-column: span 2/4
+true	grid-column: span 3
+true	grid-column: span 3/4
+true	grid-column: span 4
+true	grid-column: span 5
+true	grid-column: span 6
+true	grid-column: span 7
+true	grid-column: span a / a -1
+true	grid-column: span a / a 8
+true	grid-column: subgrid-start / middle
+true	grid-column: x
+true	grid-column: x -1
+true	grid-column: x -2
+true	grid-column: x -2 / x -1
+true	grid-column: x -3
+true	grid-column: x -4
+true	grid-column: x -5
+true	grid-column: x 1
+true	grid-column: x 2
+true	grid-column: x 3
+true	grid-column: x 4
+true	grid-column: x 5
+true	grid-column: x-end
+true	grid-column: x-start
+true	grid-column: x-start / x-end
+true	grid-column: y -1
+true	grid-column: y -2
+true	grid-column: y -3
+true	grid-column: y -4
+true	grid-column: y -5
+true	grid-column: y 1
+true	grid-column: y 2
+true	grid-column: y 3
+true	grid-column: y 4
+true	grid-column: y 5
+true	grid-column: z -1
+true	grid-column: z -2
+true	grid-column: z -3
+true	grid-column: z -4
+true	grid-column: z -5
+true	grid-column: z 1
+true	grid-column: z 2
+true	grid-column: z 3
+true	grid-column: z 4
+true	grid-column: z 5
+true	grid-gap: 1px
+true	grid-gap: 20px
+true	grid-gap: 40px
+true	grid-gap: 5px
+true	grid-gap: 6px 8px
+true	grid-gap: 8px 20px
+false	grid-lanes-direction: column
+false	grid-lanes-direction: column fill-reverse
+false	grid-lanes-direction: column fill-reverse track-reverse
+false	grid-lanes-direction: column track-reverse
+false	grid-lanes-direction: row
+false	grid-lanes-direction: row fill-reverse
+false	grid-lanes-direction: row fill-reverse track-reverse
+false	grid-lanes-direction: row track-reverse
+false	grid-lanes-pack: dense
+true	grid-row-end: 3
+true	grid-row-end: span 1
+true	grid-row-end: span 3
+true	grid-row-end: span 5
+true	grid-row-end: span 6
+true	grid-row-gap: 100px
+true	grid-row-gap: 3px
+true	grid-row-gap: 40px
+true	grid-row-gap: 60px
+true	grid-row-start: 1
+true	grid-row-start: 2
+true	grid-row-start: 3
+true	grid-row-start: 4
+true	grid-row-start: nonesuch
+true	grid-row-start: u
+true	grid-row-start: u -1
+true	grid-row-start: u -2
+true	grid-row-start: u -6
+true	grid-row-start: u -7
+true	grid-row-start: u 1
+true	grid-row-start: u 2
+true	grid-row-start: u 4
+true	grid-row-start: u 9
+true	grid-row-start: v
+true	grid-row-start: v -1
+true	grid-row-start: v -2
+true	grid-row-start: v -3
+true	grid-row-start: v 1
+true	grid-row-start: v 2
+true	grid-row-start: v 3
+true	grid-row-start: w
+true	grid-row-start: w -1
+true	grid-row-start: w -2
+true	grid-row-start: w -3
+true	grid-row-start: w 1
+true	grid-row-start: w 2
+true	grid-row-start: w 3
+true	grid-row-start: x
+true	grid-row-start: x -1
+true	grid-row-start: x -2
+true	grid-row-start: x -3
+true	grid-row-start: x 1
+true	grid-row-start: x 2
+true	grid-row-start: x 3
+true	grid-row-start: y
+true	grid-row-start: y -1
+true	grid-row-start: y -2
+true	grid-row-start: y -3
+true	grid-row-start: y 1
+true	grid-row-start: y 2
+true	grid-row-start: y 3
+true	grid-row-start: z
+true	grid-row-start: z -1
+true	grid-row-start: z -2
+true	grid-row-start: z 1
+true	grid-row-start: z 2
+true	grid-row: -1
+true	grid-row: -100
+true	grid-row: -4 / 2
+true	grid-row: -4 / 5
+true	grid-row: -5
+true	grid-row: 1
+true	grid-row: 1 / -1
+true	grid-row: 1 / 2
+true	grid-row: 1 / 3
+true	grid-row: 1 / 4
+true	grid-row: 1 / span 10
+true	grid-row: 1 / span 2
+true	grid-row: 1 / span 3
+true	grid-row: 1 / span 4
+true	grid-row: 1 / span 5
+true	grid-row: 1 / span 8
+true	grid-row: 1/span 2
+true	grid-row: 1/span 3
+true	grid-row: 10
+true	grid-row: 2
+true	grid-row: 2 / 3
+true	grid-row: 2 / 4
+true	grid-row: 2 / 5
+true	grid-row: 2 / span 1
+true	grid-row: 2 / span 2
+true	grid-row: 2 / span 3
+true	grid-row: 2 / span 4
+true	grid-row: 2 / span 5
+true	grid-row: 2 / span 8
+true	grid-row: 2/5
+true	grid-row: 2/span 2
+true	grid-row: 2/span 5
+true	grid-row: 2/span 6
+true	grid-row: 3
+true	grid-row: 3 / 4
+true	grid-row: 3 / 5
+true	grid-row: 3 / span 2
+true	grid-row: 3 / span 4
+true	grid-row: 3/-1
+true	grid-row: 3/5
+true	grid-row: 4
+true	grid-row: 4 / 5
+true	grid-row: 4 / span 2
+true	grid-row: 4 / span 3
+true	grid-row: 5
+true	grid-row: 5 / 6
+true	grid-row: 5/8
+true	grid-row: 6
+true	grid-row: 7
+true	grid-row: 8
+true	grid-row: 8/11
+true	grid-row: 9
+true	grid-row: 9 / span 2
+true	grid-row: 9 / span 4
+true	grid-row: a
+true	grid-row: a -1
+true	grid-row: a 2 / a -1
+true	grid-row: a-end -1
+true	grid-row: a/a 2
+true	grid-row: a/span a
+true	grid-row: auto / span 1
+true	grid-row: auto / span 10
+true	grid-row: auto/1
+true	grid-row: auto/3
+true	grid-row: auto/span 2
+true	grid-row: auto/span 3
+true	grid-row: fit-end / bottom
+true	grid-row: line-1 / line-2
+true	grid-row: middle / subgrid-end
+true	grid-row: span 1
+true	grid-row: span 2
+true	grid-row: span 2/4
+true	grid-row: span 3
+true	grid-row: span 3/4
+true	grid-row: span 4
+true	grid-row: span 5
+true	grid-row: span 6
+true	grid-row: span 7
+true	grid-row: span a / a 8
+true	grid-row: subgrid-start / middle
+true	grid-row: top / fit-start
+true	grid-row: x
+true	grid-row: x -1
+true	grid-row: x -2
+true	grid-row: x -2 / x -1
+true	grid-row: x -3
+true	grid-row: x -4
+true	grid-row: x -5
+true	grid-row: x 1
+true	grid-row: x 2
+true	grid-row: x 3
+true	grid-row: x 4
+true	grid-row: x 5
+true	grid-row: x-end
+true	grid-row: x-start
+true	grid-row: x-start / x-end
+true	grid-row: y -1
+true	grid-row: y -2
+true	grid-row: y -3
+true	grid-row: y -4
+true	grid-row: y -5
+true	grid-row: y 1
+true	grid-row: y 2
+true	grid-row: y 3
+true	grid-row: y 4
+true	grid-row: y 5
+true	grid-row: z -1
+true	grid-row: z -2
+true	grid-row: z -3
+true	grid-row: z -4
+true	grid-row: z -5
+true	grid-row: z 1
+true	grid-row: z 2
+true	grid-row: z 3
+true	grid-row: z 4
+true	grid-row: z 5
+true	grid-template-areas: "B A"
+true	grid-template-areas: "item item"
+true	grid-template-areas: '. . . . . . a a a .'
+true	grid-template-areas: '. . x .'
+true	grid-template-areas: '. . x x'
+true	grid-template-areas: '. a a a a'
+true	grid-template-areas: '. x x x'
+true	grid-template-areas: '.' '.' 'x' '.'
+true	grid-template-areas: '.' '.' 'x' 'x'
+true	grid-template-areas: '.' 'a' 'a' 'a' 'a'
+true	grid-template-areas: '.' 'x' 'x' 'x'
+true	grid-template-areas: 'a a a'
+true	grid-template-areas: 'a b c d'
+true	grid-template-areas: 'x x x .'
+true	grid-template-areas: 'x x x x'
+true	grid-template-areas: 'x' 'x' 'x' '.'
+true	grid-template-areas: 'x' 'x' 'x' 'x'
+true	grid-template-columns: 0px 100px
+true	grid-template-columns: 1.1ch auto 1.4ch 1fr
+true	grid-template-columns: 100%
+true	grid-template-columns: 100px
+true	grid-template-columns: 100px 0px
+true	grid-template-columns: 100px 100px 100px
+true	grid-template-columns: 100px 10px 10px
+true	grid-template-columns: 100px 150px
+true	grid-template-columns: 100px 1fr
+true	grid-template-columns: 100px 200px 300px
+true	grid-template-columns: 100px [subgrid-start] 160px [middle] 80px [subgrid-end]
+true	grid-template-columns: 100px auto
+true	grid-template-columns: 100px repeat(auto-fit, 100px)
+false	grid-template-columns: 100px repeat(auto-fit, auto)
+true	grid-template-columns: 10px 10px
+true	grid-template-columns: 10px 10px 20px 15px 5px
+true	grid-template-columns: 10px 20px repeat(auto-fill, 30px 40px) 50px 60px
+true	grid-template-columns: 10px repeat(50, auto)
+true	grid-template-columns: 120px
+true	grid-template-columns: 140px
+true	grid-template-columns: 150px
+true	grid-template-columns: 150px 100px 150px 100px
+true	grid-template-columns: 1ch auto
+true	grid-template-columns: 1ch auto 1ch
+true	grid-template-columns: 1fr
+true	grid-template-columns: 1fr 2fr 1fr 1fr
+true	grid-template-columns: 1fr 2fr 3fr
+true	grid-template-columns: 1fr 2fr min-content max-content
+true	grid-template-columns: 1fr 30px
+true	grid-template-columns: 1fr 5fr 3fr 1fr
+true	grid-template-columns: 1fr auto
+true	grid-template-columns: 200px 100px
+true	grid-template-columns: 200px 300px
+true	grid-template-columns: 200px auto
+true	grid-template-columns: 20px 1fr 30%
+true	grid-template-columns: 25px
+true	grid-template-columns: 25px 25px
+true	grid-template-columns: 25px 25px 50px 50px
+true	grid-template-columns: 30px 180px 30px
+true	grid-template-columns: 30px 40px 50px 30px
+true	grid-template-columns: 30px [a] repeat(2, 30px) [a] 30px repeat(7, 30px)
+true	grid-template-columns: 3fr 4fr
+true	grid-template-columns: 3px auto 4px
+true	grid-template-columns: 3px auto 4px 2px
+true	grid-template-columns: 40px 30px 20px
+true	grid-template-columns: 40px 40px 40px
+true	grid-template-columns: 40px 60px 100px 40px
+true	grid-template-columns: 40px 60px 80px 50px 70px
+true	grid-template-columns: 40px 70px 50px 90px
+true	grid-template-columns: 4px 28px 28px
+true	grid-template-columns: 5% repeat(3, 10px 15%) repeat(1, 15px 5px 20px)
+true	grid-template-columns: 50% 50%
+true	grid-template-columns: 50px
+true	grid-template-columns: 50px 100px
+true	grid-template-columns: 50px 100px 150px
+true	grid-template-columns: 50px 100px 200px
+true	grid-template-columns: 50px 1fr
+true	grid-template-columns: 50px 50px
+true	grid-template-columns: 50px 50px auto auto
+true	grid-template-columns: 50px 80px 40px
+true	grid-template-columns: 50px auto
+true	grid-template-columns: 50px repeat(5, 50px) repeat(auto-fit, 50px)
+true	grid-template-columns: 56px 128px 84px
+true	grid-template-columns: 5px minmax(0px, max-content)
+true	grid-template-columns: 60px 60px
+true	grid-template-columns: 60px 60px 60px 60px
+true	grid-template-columns: 60px auto 60px
+true	grid-template-columns: 60px minmax(40px, auto) repeat(2, auto)
+true	grid-template-columns: 77px 88px
+true	grid-template-columns: 80px
+true	grid-template-columns: 80px 80px
+true	grid-template-columns: 80px 80px 80px
+true	grid-template-columns: 90px 90px 90px
+true	grid-template-columns: [A-start] 60px 60px 60px
+true	grid-template-columns: [a] 50px 50px [a] 50px 50px [a]
+true	grid-template-columns: [u] repeat(auto-fill, [v] 10px [w] 10px [x] 10px [y]) [z]
+true	grid-template-columns: auto
+true	grid-template-columns: auto 1fr
+true	grid-template-columns: auto 200px
+true	grid-template-columns: auto auto
+true	grid-template-columns: auto auto 1fr
+true	grid-template-columns: auto auto auto
+true	grid-template-columns: auto auto auto auto
+true	grid-template-columns: auto min-content max-content
+false	grid-template-columns: auto repeat(auto-fill, auto) auto
+false	grid-template-columns: fit-content
+true	grid-template-columns: fit-content(100px) 5px minmax(0px, auto)
+false	grid-template-columns: fit-content(100px) repeat(auto-fill, fit-content(100px)) fit-content(100px)
+true	grid-template-columns: initial
+true	grid-template-columns: max-content
+false	grid-template-columns: max-content repeat(auto-fill, max-content) max-content
+true	grid-template-columns: min-content
+false	grid-template-columns: min-content repeat(auto-fill, min-content) min-content
+true	grid-template-columns: minmax(0px, 1fr)
+true	grid-template-columns: minmax(0px, auto) 20px minmax(0px, auto)
+true	grid-template-columns: minmax(0px, auto) 30px minmax(0px, auto)
+true	grid-template-columns: minmax(0px, auto) 5px minmax(0px, min-content)
+true	grid-template-columns: minmax(0px, min-content) 5% minmax(0px, max-content)
+true	grid-template-columns: minmax(0px, min-content) 5px
+true	grid-template-columns: minmax(15px, min-content) max-content auto
+true	grid-template-columns: minmax(auto, 0)
+true	grid-template-columns: minmax(auto, 0px)
+true	grid-template-columns: minmax(auto,0) minmax(auto,0)
+true	grid-template-columns: none
+true	grid-template-columns: repeat( auto-fill, minmax(200px, 400px) )
+true	grid-template-columns: repeat(10, 10px) repeat(10, [a] 10px) [a]
+true	grid-template-columns: repeat(10, 30px)
+true	grid-template-columns: repeat(10, auto)
+true	grid-template-columns: repeat(12, 1fr)
+true	grid-template-columns: repeat(2, 100px)
+true	grid-template-columns: repeat(2, 10px)
+true	grid-template-columns: repeat(2, 1fr)
+true	grid-template-columns: repeat(2, 200px)
+true	grid-template-columns: repeat(2, 25px)
+true	grid-template-columns: repeat(2, 30px)
+true	grid-template-columns: repeat(2, 40px)
+true	grid-template-columns: repeat(2, 50px)
+false	grid-template-columns: repeat(2, 50px) repeat(auto-fill, auto)
+true	grid-template-columns: repeat(2, 60px)
+true	grid-template-columns: repeat(2, 80px)
+true	grid-template-columns: repeat(2, max-content)
+true	grid-template-columns: repeat(3, 100px)
+true	grid-template-columns: repeat(3, 120px)
+true	grid-template-columns: repeat(3, 1fr)
+true	grid-template-columns: repeat(3, 20px)
+true	grid-template-columns: repeat(3, 30px) [a] 30px repeat(7, 30px)
+true	grid-template-columns: repeat(3, 40px)
+true	grid-template-columns: repeat(3, 50px)
+true	grid-template-columns: repeat(3, 60px)
+true	grid-template-columns: repeat(3, 70px)
+true	grid-template-columns: repeat(3, 80px)
+true	grid-template-columns: repeat(3, 86px)
+true	grid-template-columns: repeat(3, auto)
+true	grid-template-columns: repeat(3, min-content)
+true	grid-template-columns: repeat(4, 100px)
+true	grid-template-columns: repeat(4, 10rem)
+true	grid-template-columns: repeat(4, 12.5px)
+true	grid-template-columns: repeat(4, 120px)
+true	grid-template-columns: repeat(4, 1fr)
+true	grid-template-columns: repeat(4, 30px)
+true	grid-template-columns: repeat(4, 30px) [a] 30px repeat(5, 30px)
+true	grid-template-columns: repeat(4, 50px)
+true	grid-template-columns: repeat(4, 50px) 15px
+true	grid-template-columns: repeat(4, 50px) repeat(auto-fit, 50px) repeat(4, 50px)
+false	grid-template-columns: repeat(4, 50px) repeat(auto-fit, auto) repeat(4, 50px)
+true	grid-template-columns: repeat(4, 5px)
+true	grid-template-columns: repeat(4, 60px)
+true	grid-template-columns: repeat(4, 62px)
+true	grid-template-columns: repeat(4, 64px)
+true	grid-template-columns: repeat(4, 80px)
+true	grid-template-columns: repeat(4, auto)
+true	grid-template-columns: repeat(4, max-content)
+true	grid-template-columns: repeat(4,20px)
+true	grid-template-columns: repeat(4,80px)
+true	grid-template-columns: repeat(4,auto)
+true	grid-template-columns: repeat(5, 10px)
+true	grid-template-columns: repeat(5, 10px) repeat(5, 10px)
+true	grid-template-columns: repeat(5, 150px)
+true	grid-template-columns: repeat(5, 50px)
+true	grid-template-columns: repeat(5, 60px)
+true	grid-template-columns: repeat(5, 80px)
+true	grid-template-columns: repeat(5, [a] 30px) repeat(5, 30px)
+true	grid-template-columns: repeat(5, auto)
+true	grid-template-columns: repeat(6, 15px)
+true	grid-template-columns: repeat(6, 20px)
+true	grid-template-columns: repeat(6, 50px)
+true	grid-template-columns: repeat(7, 15px)
+true	grid-template-columns: repeat(9, 30px) [a] 30px
+true	grid-template-columns: repeat(auto-fill, 100px)
+true	grid-template-columns: repeat(auto-fill, 25%)
+true	grid-template-columns: repeat(auto-fill, 50px 50px 50px)
+true	grid-template-columns: repeat(auto-fill, 50px 50px)
+false	grid-template-columns: repeat(auto-fill, 50px auto)
+true	grid-template-columns: repeat(auto-fill, 50px)
+true	grid-template-columns: repeat(auto-fill, 66px 66px 66px)
+false	grid-template-columns: repeat(auto-fill, auto 50px auto)
+false	grid-template-columns: repeat(auto-fill, auto auto)
+false	grid-template-columns: repeat(auto-fill, auto)
+false	grid-template-columns: repeat(auto-fill, fit-content(100px) fit-content(100px))
+false	grid-template-columns: repeat(auto-fill, fit-content(100px))
+false	grid-template-columns: repeat(auto-fill, max-content max-content)
+false	grid-template-columns: repeat(auto-fill, max-content min-content)
+false	grid-template-columns: repeat(auto-fill, max-content)
+false	grid-template-columns: repeat(auto-fill, min-content max-content fit-content(100px) auto)
+false	grid-template-columns: repeat(auto-fill, min-content min-content)
+false	grid-template-columns: repeat(auto-fill, min-content)
+true	grid-template-columns: repeat(auto-fill, minmax(100px, auto))
+true	grid-template-columns: repeat(auto-fill, minmax(20em, 1fr))
+true	grid-template-columns: repeat(auto-fill, minmax(50px, 25px))
+false	grid-template-columns: repeat(auto-fill, minmax(auto, auto) minmax(auto, auto))
+false	grid-template-columns: repeat(auto-fill, minmax(auto, auto))
+false	grid-template-columns: repeat(auto-fill, minmax(auto, min-content) minmax(auto, max-content) fit-content(100px) minmax(min-content, auto))
+true	grid-template-columns: repeat(auto-fill, minmax(max-content, 100px))
+false	grid-template-columns: repeat(auto-fill, minmax(max-content, max-content))
+true	grid-template-columns: repeat(auto-fill, minmax(min-content, 100px))
+false	grid-template-columns: repeat(auto-fill, minmax(min-content, min-content))
+true	grid-template-columns: repeat(auto-fill,1em)
+true	grid-template-columns: repeat(auto-fit, 100px)
+true	grid-template-columns: repeat(auto-fit, 250px)
+true	grid-template-columns: repeat(auto-fit, 40px)
+true	grid-template-columns: repeat(auto-fit, 50px)
+true	grid-template-columns: repeat(auto-fit, 60px) 60px 60px
+true	grid-template-columns: repeat(auto-fit, 86px)
+false	grid-template-columns: repeat(auto-fit, auto)
+false	grid-template-columns: repeat(auto-fit, fit-content(100px))
+false	grid-template-columns: repeat(auto-fit, min-content)
+true	grid-template-columns: subgrid
+true	grid-template-columns: subgrid  repeat(100, [x]) repeat(auto-fill, [y])
+true	grid-template-columns: subgrid [] [] [] [] [a]
+true	grid-template-columns: subgrid [] [] [] [] repeat(auto-fill,[x]) [x]
+true	grid-template-columns: subgrid [] [] repeat(1,[]) [] [] [] [x]
+true	grid-template-columns: subgrid [] [] repeat(1,[]) [] [] [x]
+true	grid-template-columns: subgrid [] [] repeat(1,[]) [] [x]
+true	grid-template-columns: subgrid [] [] repeat(1,[]) [x]
+true	grid-template-columns: subgrid [] [] repeat(auto-fill,[]) [] [x]
+true	grid-template-columns: subgrid [] [] repeat(auto-fill,[x]) [] [] [] [] [x]
+true	grid-template-columns: subgrid [] [] repeat(auto-fill,[x]) [] [] [] [x]
+true	grid-template-columns: subgrid [] [] repeat(auto-fill,[x]) [] [] [x]
+true	grid-template-columns: subgrid [] [a] [a]
+true	grid-template-columns: subgrid [] repeat(auto-fill,[x]) [] [] [] [x]
+true	grid-template-columns: subgrid [][a][]
+true	grid-template-columns: subgrid [a]
+true	grid-template-columns: subgrid [a] [a]
+true	grid-template-columns: subgrid [a] [a] [] [a]
+true	grid-template-columns: subgrid [a] [a] [a] [a]
+true	grid-template-columns: subgrid [x] [x] [x] [x] [x] [x] [x] repeat(auto-fill, [y])
+true	grid-template-columns: subgrid [x] [x] [x] [x] [x] [x] [x] repeat(auto-fill, [y]) [z]
+true	grid-template-columns: subgrid [x] [x] [x] [x] [x] [x] [x] repeat(auto-fill, [y]) [z] [z]
+true	grid-template-columns: subgrid [x] [x] [x] [x] [x] repeat(auto-fill, [y])
+true	grid-template-columns: subgrid [x] [x] [x] [x] [x] repeat(auto-fill, [y]) [z] [z]
+true	grid-template-columns: subgrid [x] [x] [x] [x] repeat(auto-fill, [y])
+true	grid-template-columns: subgrid [x] [x] [x] [x] repeat(auto-fill, [y]) [z]
+true	grid-template-columns: subgrid [x] [x] [x] repeat(auto-fill, [y])
+true	grid-template-columns: subgrid [x] [x] [x] repeat(auto-fill, [y]) [z]
+true	grid-template-columns: subgrid [x] [x] [x] repeat(auto-fill, [y]) [z] [z]
+true	grid-template-columns: subgrid [x] [x] repeat(auto-fill, [y])
+true	grid-template-columns: subgrid [x] [x] repeat(auto-fill, [y]) [z]
+true	grid-template-columns: subgrid [x] [x] repeat(auto-fill, [y]) [z] [z]
+true	grid-template-columns: subgrid [x] [x] repeat(auto-fill, [y]) [z] [z] [z]
+true	grid-template-columns: subgrid [x] [x] repeat(auto-fill,[x]) [] [] [x]
+true	grid-template-columns: subgrid [x] [x] repeat(auto-fill,[x]) [] [x] []
+true	grid-template-columns: subgrid [x] [x] repeat(auto-fill,[x]) [x] [x] []
+true	grid-template-columns: subgrid [x] repeat(auto-fill, [y])
+true	grid-template-columns: subgrid [x] repeat(auto-fill, [y]) [z]
+true	grid-template-columns: subgrid [x] repeat(auto-fill, [y]) [z] [z]
+true	grid-template-columns: subgrid [x] repeat(auto-fill, [y]) [z] [z] [z]
+true	grid-template-columns: subgrid [x] repeat(auto-fill, [y]) [z] [z] [z] [z]
+true	grid-template-columns: subgrid [x] repeat(auto-fill, [y]) repeat(100, [z])
+true	grid-template-columns: subgrid repeat(2,[]) repeat(auto-fill,[]) [] [x]
+true	grid-template-columns: subgrid repeat(2,[x]) repeat(auto-fill,[]) [] [x]
+true	grid-template-columns: subgrid repeat(2,[x]) repeat(auto-fill,[x]) [] []
+true	grid-template-columns: subgrid repeat(3,[]) repeat(auto-fill,[]) [x]
+true	grid-template-columns: subgrid repeat(4,[]) repeat(auto-fill,[x]) [x]
+true	grid-template-columns: subgrid repeat(5,[]) repeat(auto-fill,[]) [x]
+true	grid-template-columns: subgrid repeat(auto-fill, [y])
+true	grid-template-columns: subgrid repeat(auto-fill, [y]) [z]
+true	grid-template-columns: subgrid repeat(auto-fill, [y]) [z] [z]
+true	grid-template-columns: subgrid repeat(auto-fill, [y]) [z] [z] [z]
+true	grid-template-columns: subgrid repeat(auto-fill, [y]) [z] [z] [z] [z]
+true	grid-template-columns: subgrid repeat(auto-fill, [y]) [z] [z] [z] [z] [z]
+true	grid-template-columns: subgrid repeat(auto-fill, [y]) repeat(100, [z])
+true	grid-template-columns: subgrid repeat(auto-fill,[]) [] [] [] [x]
+true	grid-template-columns: subgrid repeat(auto-fill,[x]) [] [] [] [] [x]
+false	grid-template-rows: 0% repeat(auto-fill, auto)
+true	grid-template-rows: 0px 100px
+true	grid-template-rows: 1.1ch auto 1.4ch 1fr
+true	grid-template-rows: 100px
+true	grid-template-rows: 100px 0px
+true	grid-template-rows: 100px 100px
+true	grid-template-rows: 100px 100px 100px
+true	grid-template-rows: 100px 10px 10px
+true	grid-template-rows: 100px 150px
+true	grid-template-rows: 100px 50px 50px
+true	grid-template-rows: 100px [subgrid-start] 160px [middle] 80px [subgrid-end]
+true	grid-template-rows: 100px auto
+true	grid-template-rows: 100px repeat(auto-fit, 100px)
+false	grid-template-rows: 100px repeat(auto-fit, auto)
+true	grid-template-rows: 10px 10px 20px 15px 5px
+true	grid-template-rows: 10px 20px repeat(auto-fill, 30px 40px) 50px 60px
+true	grid-template-rows: 10px repeat(50, auto)
+true	grid-template-rows: 120px
+true	grid-template-rows: 120px 120px
+true	grid-template-rows: 140%
+true	grid-template-rows: 140px
+true	grid-template-rows: 150px
+true	grid-template-rows: 150px 150px 100px 100px
+true	grid-template-rows: 150px 350px
+true	grid-template-rows: 1fr
+true	grid-template-rows: 1fr 2fr
+true	grid-template-rows: 1fr 2fr 1fr 1fr
+true	grid-template-rows: 1fr 2fr min-content max-content
+true	grid-template-rows: 1fr 5fr 3fr 1fr
+true	grid-template-rows: 200px
+true	grid-template-rows: 20px 1fr 30%
+true	grid-template-rows: 20px 20px
+true	grid-template-rows: 20px 20px 20px
+true	grid-template-rows: 25px 100px 175px 100px 100px
+true	grid-template-rows: 30px 180px 30px
+true	grid-template-rows: 30px 90px 80px
+true	grid-template-rows: 3px auto 4px
+true	grid-template-rows: 3px auto 4px 2px
+true	grid-template-rows: 40px
+true	grid-template-rows: 40px 100px 40px
+true	grid-template-rows: 40px 30px 20px
+true	grid-template-rows: 40px 40px
+true	grid-template-rows: 40px 40px 40px
+true	grid-template-rows: 40px 60px 100px 40px
+true	grid-template-rows: 40px 60px 80px 50px 70px
+true	grid-template-rows: 40px 70px 50px 90px
+true	grid-template-rows: 4px 43px 43px
+true	grid-template-rows: 5% repeat(3, 10px 15%) repeat(1, 15px 5px 20px)
+false	grid-template-rows: 50% repeat(auto-fill, auto)
+true	grid-template-rows: 500px
+true	grid-template-rows: 50px
+true	grid-template-rows: 50px 100px
+true	grid-template-rows: 50px 100px 150px
+true	grid-template-rows: 50px 100px 50px
+true	grid-template-rows: 50px 150px
+true	grid-template-rows: 50px 150px 200px 100px
+true	grid-template-rows: 50px 25px 125px
+true	grid-template-rows: 50px 25px 25px 100px
+true	grid-template-rows: 50px 350px
+true	grid-template-rows: 50px 50px
+true	grid-template-rows: 50px 50px 100px
+true	grid-template-rows: 50px 50px auto auto
+true	grid-template-rows: 50px 80px 40px
+true	grid-template-rows: 50px auto
+true	grid-template-rows: 50px auto 50px
+true	grid-template-rows: 50px repeat(5, 50px) repeat(auto-fit, 50px)
+true	grid-template-rows: 55px 66px
+true	grid-template-rows: 60%
+true	grid-template-rows: 60px 60px
+true	grid-template-rows: 60px minmax(40px, auto) repeat(2, auto)
+true	grid-template-rows: 70px
+true	grid-template-rows: 75px 125px 60px 140px 50px 50px
+true	grid-template-rows: 80px
+true	grid-template-rows: 80px 80px
+true	grid-template-rows: 80px 80px 80px
+true	grid-template-rows: 90px 90px 90px
+false	grid-template-rows: [line-1] repeat(auto-fill, 100px auto) [line-2]
+true	grid-template-rows: [top] 80px [fit-start] repeat(auto-fit, 80px) [fit-end] 80px [bottom]
+true	grid-template-rows: [u] repeat(auto-fill, [v] 10px [w] 10px [x] 10px [y]) [z]
+true	grid-template-rows: auto
+true	grid-template-rows: auto 20% auto
+true	grid-template-rows: auto 200px
+true	grid-template-rows: auto 60% auto
+true	grid-template-rows: auto auto
+true	grid-template-rows: auto auto auto
+true	grid-template-rows: auto auto auto auto
+false	grid-template-rows: auto repeat(auto-fill, auto) auto
+false	grid-template-rows: fit-content
+false	grid-template-rows: fit-content(100px) repeat(auto-fill, fit-content(100px)) fit-content(100px)
+true	grid-template-rows: initial
+true	grid-template-rows: max-content
+false	grid-template-rows: max-content repeat(auto-fill, max-content) max-content
+true	grid-template-rows: min-content
+false	grid-template-rows: min-content repeat(auto-fill, min-content) min-content
+true	grid-template-rows: minmax(0, auto)
+true	grid-template-rows: minmax(0px, 1fr)
+true	grid-template-rows: minmax(0px, auto)
+true	grid-template-rows: minmax(0px, auto) 20px minmax(0px, auto)
+true	grid-template-rows: minmax(0px, auto) 30px minmax(0px, auto)
+true	grid-template-rows: minmax(0px, auto) minmax(0px, auto)
+true	grid-template-rows: minmax(0px, auto) minmax(0px, auto) minmax(0px, auto)
+true	grid-template-rows: minmax(0px, max-content)
+true	grid-template-rows: minmax(0px, min-content)
+true	grid-template-rows: minmax(10px, 1fr) minmax(10px, 4fr)
+true	grid-template-rows: minmax(15px, min-content) max-content auto
+true	grid-template-rows: minmax(auto, 0)
+true	grid-template-rows: minmax(auto, 0px)
+true	grid-template-rows: minmax(auto, 150px)
+true	grid-template-rows: minmax(auto, 75px)
+true	grid-template-rows: minmax(auto, auto)
+true	grid-template-rows: none
+true	grid-template-rows: repeat(10, 10px)
+true	grid-template-rows: repeat(10, 10px) repeat(10, [a] 10px) [a]
+true	grid-template-rows: repeat(10, 30px)
+true	grid-template-rows: repeat(10, auto)
+true	grid-template-rows: repeat(12, 1fr)
+true	grid-template-rows: repeat(2, 100px)
+true	grid-template-rows: repeat(2, 1fr)
+true	grid-template-rows: repeat(2, 200px)
+true	grid-template-rows: repeat(2, 30px)
+true	grid-template-rows: repeat(2, 35px)
+true	grid-template-rows: repeat(2, 40px)
+true	grid-template-rows: repeat(2, 50px)
+true	grid-template-rows: repeat(2, 60px)
+true	grid-template-rows: repeat(2, 70px)
+true	grid-template-rows: repeat(2, 80px)
+true	grid-template-rows: repeat(2, auto)
+true	grid-template-rows: repeat(2, minmax(0, 0.4fr))
+true	grid-template-rows: repeat(3, 100px)
+true	grid-template-rows: repeat(3, 1fr)
+true	grid-template-rows: repeat(3, 30px)
+true	grid-template-rows: repeat(3, 30px) [a] 30px repeat(7, 30px)
+true	grid-template-rows: repeat(3, 40px)
+true	grid-template-rows: repeat(3, 46px)
+true	grid-template-rows: repeat(3, 50px)
+true	grid-template-rows: repeat(3, 60px)
+true	grid-template-rows: repeat(3, 80px)
+true	grid-template-rows: repeat(3, 86px)
+true	grid-template-rows: repeat(3, auto)
+true	grid-template-rows: repeat(3,auto)
+true	grid-template-rows: repeat(3,minmax(100px,auto))
+true	grid-template-rows: repeat(4, 100px)
+true	grid-template-rows: repeat(4, 1fr)
+true	grid-template-rows: repeat(4, 25px)
+true	grid-template-rows: repeat(4, 30px) [a] 30px repeat(5, 30px)
+true	grid-template-rows: repeat(4, 50px)
+true	grid-template-rows: repeat(4, 50px) 15px
+true	grid-template-rows: repeat(4, 50px) repeat(auto-fit, 50px) repeat(4, 50px)
+false	grid-template-rows: repeat(4, 50px) repeat(auto-fit, auto) repeat(4, 50px)
+true	grid-template-rows: repeat(4, 60px)
+true	grid-template-rows: repeat(4, 64px)
+true	grid-template-rows: repeat(4, 80px)
+true	grid-template-rows: repeat(4, 8rem)
+true	grid-template-rows: repeat(4, auto)
+true	grid-template-rows: repeat(4, max-content)
+true	grid-template-rows: repeat(4,100px)
+true	grid-template-rows: repeat(4,20px)
+true	grid-template-rows: repeat(4,auto)
+true	grid-template-rows: repeat(5, 150px)
+true	grid-template-rows: repeat(5, 20px)
+true	grid-template-rows: repeat(5, 50px)
+true	grid-template-rows: repeat(5, 60px)
+true	grid-template-rows: repeat(5, [a] 30px) repeat(5, 30px)
+true	grid-template-rows: repeat(5, auto)
+true	grid-template-rows: repeat(6, 20px)
+true	grid-template-rows: repeat(6, 50px)
+true	grid-template-rows: repeat(7, 15px)
+true	grid-template-rows: repeat(9, 30px) [a] 30px
+false	grid-template-rows: repeat(auto-fill, 100px auto)
+true	grid-template-rows: repeat(auto-fill, 100px)
+true	grid-template-rows: repeat(auto-fill, 25%)
+true	grid-template-rows: repeat(auto-fill, 50px 50px)
+true	grid-template-rows: repeat(auto-fill, 50px)
+false	grid-template-rows: repeat(auto-fill, auto auto 100px)
+false	grid-template-rows: repeat(auto-fill, auto auto)
+false	grid-template-rows: repeat(auto-fill, auto fit-content(100px))
+false	grid-template-rows: repeat(auto-fill, auto)
+false	grid-template-rows: repeat(auto-fill, fit-content(100px) fit-content(100px))
+false	grid-template-rows: repeat(auto-fill, fit-content(100px))
+false	grid-template-rows: repeat(auto-fill, max-content max-content)
+false	grid-template-rows: repeat(auto-fill, max-content)
+false	grid-template-rows: repeat(auto-fill, min-content max-content fit-content(100px) 20%)
+false	grid-template-rows: repeat(auto-fill, min-content max-content fit-content(100px) auto)
+false	grid-template-rows: repeat(auto-fill, min-content min-content)
+false	grid-template-rows: repeat(auto-fill, min-content)
+true	grid-template-rows: repeat(auto-fill, minmax(100px, max-content))
+true	grid-template-rows: repeat(auto-fill, minmax(100px, min-content))
+true	grid-template-rows: repeat(auto-fill, minmax(50px, 25px))
+true	grid-template-rows: repeat(auto-fill, minmax(auto, 100px))
+false	grid-template-rows: repeat(auto-fill, minmax(auto, auto) minmax(auto, auto))
+false	grid-template-rows: repeat(auto-fill, minmax(auto, auto))
+false	grid-template-rows: repeat(auto-fill, minmax(auto, min-content) minmax(auto, max-content) fit-content(100px) minmax(min-content, auto))
+false	grid-template-rows: repeat(auto-fill, minmax(max-content, max-content))
+false	grid-template-rows: repeat(auto-fill, minmax(min-content, min-content))
+true	grid-template-rows: repeat(auto-fill,1em)
+true	grid-template-rows: repeat(auto-fit, 100px)
+true	grid-template-rows: repeat(auto-fit, 250px)
+true	grid-template-rows: repeat(auto-fit, 40px)
+true	grid-template-rows: repeat(auto-fit, 50px)
+true	grid-template-rows: repeat(auto-fit, 60px) 60px 60px
+false	grid-template-rows: repeat(auto-fit, auto)
+false	grid-template-rows: repeat(auto-fit, fit-content(100px))
+false	grid-template-rows: repeat(auto-fit, max-content)
+false	grid-template-rows: repeat(auto-fit, min-content)
+true	grid-template-rows: subgrid
+true	grid-template-rows: subgrid  repeat(100, [x]) repeat(auto-fill, [y])
+true	grid-template-rows: subgrid [] [] [] [] [a]
+true	grid-template-rows: subgrid [] [] [] [] repeat(auto-fill,[x]) [x]
+true	grid-template-rows: subgrid [] [] repeat(1,[]) [] [] [] [x]
+true	grid-template-rows: subgrid [] [] repeat(1,[]) [] [] [x]
+true	grid-template-rows: subgrid [] [] repeat(1,[]) [] [x]
+true	grid-template-rows: subgrid [] [] repeat(1,[]) [x]
+true	grid-template-rows: subgrid [] [] repeat(auto-fill,[]) [] [x]
+true	grid-template-rows: subgrid [] [] repeat(auto-fill,[x]) [] [] [] [] [x]
+true	grid-template-rows: subgrid [] [] repeat(auto-fill,[x]) [] [] [] [x]
+true	grid-template-rows: subgrid [] [] repeat(auto-fill,[x]) [] [] [x]
+true	grid-template-rows: subgrid [] [a] [a]
+true	grid-template-rows: subgrid [] repeat(auto-fill,[x]) [] [] [] [x]
+true	grid-template-rows: subgrid [][a][]
+true	grid-template-rows: subgrid [a]
+true	grid-template-rows: subgrid [a] [a]
+true	grid-template-rows: subgrid [a] [a] [] [a]
+true	grid-template-rows: subgrid [a] [a] [a] [a]
+true	grid-template-rows: subgrid [x] [x] [x] [x] [x] [x] [x] repeat(auto-fill, [y])
+true	grid-template-rows: subgrid [x] [x] [x] [x] [x] [x] [x] repeat(auto-fill, [y]) [z]
+true	grid-template-rows: subgrid [x] [x] [x] [x] [x] [x] [x] repeat(auto-fill, [y]) [z] [z]
+true	grid-template-rows: subgrid [x] [x] [x] [x] [x] repeat(auto-fill, [y])
+true	grid-template-rows: subgrid [x] [x] [x] [x] [x] repeat(auto-fill, [y]) [z] [z]
+true	grid-template-rows: subgrid [x] [x] [x] [x] repeat(auto-fill, [y])
+true	grid-template-rows: subgrid [x] [x] [x] [x] repeat(auto-fill, [y]) [z]
+true	grid-template-rows: subgrid [x] [x] [x] repeat(auto-fill, [y])
+true	grid-template-rows: subgrid [x] [x] [x] repeat(auto-fill, [y]) [z]
+true	grid-template-rows: subgrid [x] [x] [x] repeat(auto-fill, [y]) [z] [z]
+true	grid-template-rows: subgrid [x] [x] repeat(auto-fill, [y])
+true	grid-template-rows: subgrid [x] [x] repeat(auto-fill, [y]) [z]
+true	grid-template-rows: subgrid [x] [x] repeat(auto-fill, [y]) [z] [z]
+true	grid-template-rows: subgrid [x] [x] repeat(auto-fill, [y]) [z] [z] [z]
+true	grid-template-rows: subgrid [x] [x] repeat(auto-fill,[x]) [] [] [x]
+true	grid-template-rows: subgrid [x] [x] repeat(auto-fill,[x]) [] [x] []
+true	grid-template-rows: subgrid [x] [x] repeat(auto-fill,[x]) [x] [x] []
+true	grid-template-rows: subgrid [x] repeat(auto-fill, [y])
+true	grid-template-rows: subgrid [x] repeat(auto-fill, [y]) [z]
+true	grid-template-rows: subgrid [x] repeat(auto-fill, [y]) [z] [z]
+true	grid-template-rows: subgrid [x] repeat(auto-fill, [y]) [z] [z] [z]
+true	grid-template-rows: subgrid [x] repeat(auto-fill, [y]) [z] [z] [z] [z]
+true	grid-template-rows: subgrid [x] repeat(auto-fill, [y]) repeat(100, [z])
+true	grid-template-rows: subgrid repeat(2,[]) repeat(auto-fill,[]) [] [x]
+true	grid-template-rows: subgrid repeat(2,[x]) repeat(auto-fill,[]) [] [x]
+true	grid-template-rows: subgrid repeat(2,[x]) repeat(auto-fill,[x]) [] []
+true	grid-template-rows: subgrid repeat(3,[]) repeat(auto-fill,[]) [x]
+true	grid-template-rows: subgrid repeat(4,[]) repeat(auto-fill,[x]) [x]
+true	grid-template-rows: subgrid repeat(5,[]) repeat(auto-fill,[]) [x]
+true	grid-template-rows: subgrid repeat(auto-fill, [y])
+true	grid-template-rows: subgrid repeat(auto-fill, [y]) [z]
+true	grid-template-rows: subgrid repeat(auto-fill, [y]) [z] [z]
+true	grid-template-rows: subgrid repeat(auto-fill, [y]) [z] [z] [z]
+true	grid-template-rows: subgrid repeat(auto-fill, [y]) [z] [z] [z] [z]
+true	grid-template-rows: subgrid repeat(auto-fill, [y]) [z] [z] [z] [z] [z]
+true	grid-template-rows: subgrid repeat(auto-fill, [y]) repeat(100, [z])
+true	grid-template-rows: subgrid repeat(auto-fill,[]) [] [] [] [x]
+true	grid-template-rows: subgrid repeat(auto-fill,[x]) [] [] [] [] [x]
+true	grid-template: auto / subgrid
+true	grid-template: subgrid / auto
+true	grid: 100px / repeat(10, auto)
+true	grid: 100px / repeat(3, auto)
+true	grid: 100px / repeat(4, auto)
+true	grid: 100px auto/100px auto
+true	grid: 100px/subgrid
+true	grid: 3px 14px 3px / 2px 20px 2px
+true	grid: 50px / subgrid
+true	grid: auto / min-content
+true	grid: auto / repeat(10, auto)
+true	grid: auto / repeat(3, auto)
+true	grid: auto / repeat(4, auto)
+true	grid: auto / subgrid
+true	grid: auto auto/subgrid
+true	grid: auto/subgrid
+true	grid: auto/subgrid [] [a] [a]
+true	grid: auto/subgrid [a]
+true	grid: auto/subgrid [a] [a]
+true	grid: auto/subgrid [a] [a] [a] [a]
+true	grid: auto/subgrid [b] [b] [b] [a]
+true	grid: min-content / auto
+true	grid: minmax(auto,30px) / auto
+true	grid: minmax(min-content,30px) / auto
+true	grid: none / repeat(3, auto)
+true	grid: none / subgrid
+true	grid: repeat(3, auto) / none
+true	grid: repeat(4, auto) / 100px
+true	grid: repeat(4, auto) / auto
+true	grid: subgrid / 50px
+true	grid: subgrid / auto
+true	grid: subgrid / auto auto
+true	grid: subgrid / subgrid
+true	grid: subgrid/100px
+true	grid: subgrid/subgrid
+false	hanging-punctuation: allow-end
+false	hanging-punctuation: first
+false	hanging-punctuation: first last
+false	hanging-punctuation: force-end
+false	hanging-punctuation: last
+true	height: 0
+true	height: 0.2em
+true	height: 0.4em
+true	height: 0.5in
+true	height: 0.8em
+true	height: 1.0em
+true	height: 1.5em
+true	height: 1.5in
+true	height: 1.5lh
+true	height: 100%
+true	height: 100px
+true	height: 100vh
+true	height: 102px
+true	height: 104px
+true	height: 10em
+true	height: 10in
+true	height: 10px
+true	height: 110px
+true	height: 120px
+true	height: 120vh
+true	height: 122px
+true	height: 125px
+true	height: 12ch
+true	height: 12em
+true	height: 12px
+true	height: 130px
+true	height: 13px
+true	height: 140px
+true	height: 150px
+true	height: 150vh
+true	height: 15px
+true	height: 160px
+true	height: 16px
+true	height: 170px
+true	height: 175px
+true	height: 1800px
+true	height: 180px
+true	height: 18px
+true	height: 190px
+true	height: 19px
+true	height: 1ch
+true	height: 1cm
+true	height: 1em
+true	height: 1in
+true	height: 1lh
+true	height: 1px
+true	height: 2.5em
+true	height: 200%
+true	height: 200PX
+true	height: 200px
+true	height: 200vh
+true	height: 204px
+true	height: 20em
+true	height: 20px
+true	height: 212px
+true	height: 21px
+true	height: 220px
+true	height: 224px
+true	height: 225vh
+true	height: 22px
+true	height: 230px
+true	height: 23in
+true	height: 240px
+true	height: 24px
+true	height: 25%
+true	height: 250px
+true	height: 250vh
+true	height: 256px
+true	height: 25px
+true	height: 260px
+true	height: 26px
+true	height: 275px
+true	height: 280px
+true	height: 280vh
+true	height: 28px
+true	height: 290px
+true	height: 29px
+true	height: 2ch
+true	height: 2em
+true	height: 2in
+true	height: 2lh
+true	height: 2px
+true	height: 300px
+true	height: 30px
+true	height: 30vh
+true	height: 310px
+true	height: 316px
+true	height: 320px
+true	height: 320vh
+true	height: 32px
+true	height: 32rem
+true	height: 330px
+true	height: 33px
+true	height: 34px
+true	height: 350px
+true	height: 350vh
+true	height: 35px
+true	height: 360px
+true	height: 380px
+true	height: 384px
+true	height: 390vh
+true	height: 3ch
+true	height: 3em
+true	height: 3in
+true	height: 3lh
+true	height: 4.5lh
+true	height: 400px
+true	height: 40px
+true	height: 420px
+true	height: 445px
+true	height: 44px
+true	height: 450px
+true	height: 45px
+true	height: 480px
+true	height: 48px
+true	height: 490px
+true	height: 4ch
+true	height: 4em
+true	height: 4in
+true	height: 4lh
+true	height: 50%
+true	height: 500px
+true	height: 50px
+true	height: 50vh
+true	height: 51px
+true	height: 520px
+true	height: 52px
+true	height: 540px
+true	height: 54px
+true	height: 55px
+true	height: 56px
+true	height: 58px
+true	height: 5ch
+true	height: 5em
+true	height: 5lh
+true	height: 5px
+true	height: 600px
+true	height: 60px
+true	height: 60vh
+true	height: 64px
+true	height: 65px
+true	height: 66px
+true	height: 6ch
+true	height: 6em
+true	height: 6in
+true	height: 700px
+true	height: 70px
+true	height: 72px
+true	height: 75%
+true	height: 750px
+true	height: 75px
+true	height: 75vh
+true	height: 768px
+true	height: 76px
+true	height: 78px
+true	height: 79px
+true	height: 80%
+true	height: 800px
+true	height: 80px
+true	height: 83px
+true	height: 84px
+true	height: 850px
+true	height: 85px
+true	height: 86px
+true	height: 88px
+true	height: 8ch
+true	height: 8em
+true	height: 8in
+true	height: 8px
+true	height: 900px
+true	height: 90px
+true	height: 92px
+true	height: 94px
+true	height: 95px
+true	height: 96px
+true	height: anchor-size(height)
+true	height: auto
+true	height: calc(100% - 4px)
+true	height: calc(100vh - 3px)
+true	height: calc(2px + 100%)
+true	height: calc(300vh - 25px)
+true	height: calc(30px + 4px + 20px)
+true	height: fit-content
+true	height: max-content
+true	height: min-content
+true	height: stretch
+true	height: var(--iframe-height)
+true	hyphenate-character: ""
+true	hyphenate-character: '-'
+false	hyphenate-limit-lines: 0
+false	hyphenate-limit-lines: 1
+false	hyphenate-limit-lines: 2
+false	hyphenate-limit-lines: no-limit
+true	hyphens: auto
+true	hyphens: manual
+false	image-animation: paused
+true	image-rendering: crisp-edges
+true	image-rendering: pixelated
+true	initial-letter: 1.5
+true	initial-letter: 1.5 3
+true	initial-letter: 2 3
+true	initial-letter: 2.5
+true	initial-letter: 2.5 2
+true	initial-letter: 2.5 3
+true	initial-letter: 2.5 drop
+true	initial-letter: 2.5 raise
+true	initial-letter: 3 4
+true	initial-letter: 3 drop
+true	inline-size: 100px
+true	inline-size: 150px
+true	inline-size: 160px
+true	inline-size: 200px
+true	inline-size: 20px
+true	inline-size: 25px
+true	inline-size: 30px
+true	inline-size: 3in
+true	inline-size: 40px
+true	inline-size: 50px
+true	inline-size: 60px
+true	inline-size: 6em
+true	inline-size: 75px
+true	inline-size: 80px
+true	inset-block-start: 15px
+true	inset-block-start: 2px
+true	inset-inline-start: 20px
+true	inset-inline-start: 2px
+true	inset: 0
+false	justify-content: baseline
+true	justify-content: center
+true	justify-content: end
+true	justify-content: flex-end
+true	justify-content: flex-start
+true	justify-content: flow-end
+true	justify-content: flow-start
+true	justify-content: safe center
+true	justify-content: safe end
+true	justify-content: safe start
+true	justify-content: space-around
+true	justify-content: space-between
+true	justify-content: space-evenly
+true	justify-content: start
+true	justify-content: stretch
+true	justify-items: baseline
+true	justify-items: center
+true	justify-items: end
+true	justify-items: first baseline
+true	justify-items: flex-end
+true	justify-items: flex-start
+false	justify-items: flow-end
+false	justify-items: flow-start
+true	justify-items: last baseline
+true	justify-items: safe center
+true	justify-items: safe end
+true	justify-items: safe start
+true	justify-items: start
+true	justify-items: stretch
+true	justify-self: anchor-center
+true	justify-self: auto
+true	justify-self: baseline
+true	justify-self: center
+true	justify-self: end
+true	justify-self: flex-end
+true	justify-self: flex-start
+false	justify-self: flow-end
+false	justify-self: flow-start
+true	justify-self: last baseline
+true	justify-self: normal
+true	justify-self: safe center
+true	justify-self: safe end
+true	justify-self: safe start
+true	justify-self: self-end
+true	justify-self: self-start
+true	justify-self: start
+true	justify-self: stretch
+true	justify-self: unsafe center
+true	justify-self: unsafe end
+true	justify-self: unsafe start
+true	left: -100px
+true	left: -10px
+true	left: -110px
+true	left: -25px
+true	left: -2em
+true	left: -36px
+true	left: -50px
+true	left: 0
+true	left: 0px
+true	left: 100px
+true	left: 10px
+true	left: 115px
+true	left: 11em
+true	left: 120px
+true	left: 150px
+true	left: 168px
+true	left: 170px
+true	left: 192px
+true	left: 2.4em
+true	left: 200px
+true	left: 20px
+true	left: 230px
+true	left: 240px
+true	left: 250px
+true	left: 25px
+true	left: 2em
+true	left: 30px
+true	left: 3em
+true	left: 40px
+true	left: 450px
+true	left: 50%
+true	left: 50px
+true	left: 6.15em
+true	left: 60px
+true	left: 70px
+true	left: 75px
+true	left: 7em
+true	left: 80px
+true	left: 8px
+true	left: 9.9em
+true	left: 90px
+true	left: 96px
+true	left: anchor(left)
+true	left: anchor(right, 20px)
+true	left: auto
+true	letter-spacing: 0
+true	letter-spacing: 0.1em
+true	letter-spacing: 0.5em
+true	letter-spacing: 0em
+true	letter-spacing: 1ch
+true	letter-spacing: 1em
+true	letter-spacing: 20px
+true	letter-spacing: 2ch
+true	letter-spacing: 3em
+true	letter-spacing: 6em
+true	line-break: anywhere
+true	line-break: initial
+true	line-break: loose
+true	line-break: normal
+true	line-break: strict
+false	line-clamp: "abcdefghi"
+false	line-clamp: 1
+false	line-clamp: 1 ")"
+false	line-clamp: 1 "…آخرہ"
+false	line-clamp: 12
+false	line-clamp: 2
+false	line-clamp: 2 " CUSTOM"
+false	line-clamp: 2 ")"
+false	line-clamp: 2 "… (continued)"
+false	line-clamp: 3
+false	line-clamp: 3 "very long block ellipsis"
+false	line-clamp: 4
+false	line-clamp: 4 ""
+false	line-clamp: 4 auto
+false	line-clamp: 4 no-ellipsis
+false	line-clamp: 5
+false	line-clamp: 6
+false	line-clamp: auto
+false	line-clamp: auto no-ellipsis
+true	line-height: 0
+true	line-height: 0.5em
+true	line-height: 1
+true	line-height: 1.1
+true	line-height: 1.2
+true	line-height: 1.25
+true	line-height: 1.5
+true	line-height: 1.5em
+true	line-height: 100px
+true	line-height: 150px
+true	line-height: 1em
+true	line-height: 1rem
+true	line-height: 2
+true	line-height: 20px
+true	line-height: 24px
+true	line-height: 25px
+true	line-height: 2em
+true	line-height: 3
+true	line-height: 32px
+true	line-height: 3em
+true	line-height: 40px
+true	line-height: 5
+true	line-height: 50px
+true	line-height: 5ch
+true	line-height: 5em
+true	list-style-position: inside
+true	list-style-position: outside
+true	list-style-type: "ii. "
+true	list-style-type: armenian
+true	list-style-type: disclosure-closed2
+true	list-style-type: disclosure-open2
+true	list-style-type: lower-armenian
+true	list-style-type: lower-roman
+true	list-style-type: none
+true	list-style-type: upper-armenian
+true	list-style: lower-greek inside
+true	list-style: none
+true	margin-block-end: 0
+true	margin-block-end: 10px
+true	margin-block-end: 20%
+true	margin-block-end: 20px
+true	margin-block-end: 25px
+true	margin-block-end: 3px
+true	margin-block-end: 5px
+true	margin-block-end: auto
+true	margin-block-start: 0
+true	margin-block-start: 10px
+true	margin-block-start: 12px
+true	margin-block-start: 15px
+true	margin-block-start: 20px
+true	margin-block-start: 25px
+true	margin-block-start: 3em
+true	margin-block-start: 50px
+true	margin-block-start: 5px
+true	margin-block-start: 8%
+true	margin-block: 0
+true	margin-block: 10px
+true	margin-block: 15px
+true	margin-block: 1em
+true	margin-block: 25px
+true	margin-block: 25px 5px
+true	margin-block: 40px
+true	margin-block: 5px 25px
+true	margin-bottom: -100px
+true	margin-bottom: -10px
+true	margin-bottom: -110px
+true	margin-bottom: -20px
+true	margin-bottom: -30px
+true	margin-bottom: -45px
+true	margin-bottom: -60px
+true	margin-bottom: -80px
+true	margin-bottom: .5em
+true	margin-bottom: 0
+true	margin-bottom: 0.2em
+true	margin-bottom: 0px
+true	margin-bottom: 100px
+true	margin-bottom: 10px
+true	margin-bottom: 12px
+true	margin-bottom: 15px
+true	margin-bottom: 1em
+true	margin-bottom: 1in
+true	margin-bottom: 20px
+true	margin-bottom: 2em
+true	margin-bottom: 2px
+true	margin-bottom: 30px
+true	margin-bottom: 3em
+true	margin-bottom: 3px
+true	margin-bottom: 40px
+true	margin-bottom: 4em
+true	margin-bottom: 4px
+true	margin-bottom: 50%
+true	margin-bottom: 50px
+true	margin-bottom: 5px
+true	margin-bottom: 80px
+true	margin-bottom: 8px
+true	margin-bottom: auto
+true	margin-inline-end: 0
+true	margin-inline-end: 10px
+true	margin-inline-end: 20px
+true	margin-inline-end: 25px
+true	margin-inline-end: 5px
+true	margin-inline-end: 6%
+true	margin-inline-start: 0
+true	margin-inline-start: 10px
+true	margin-inline-start: 15px
+true	margin-inline-start: 1em
+true	margin-inline-start: 2%
+true	margin-inline-start: 20px
+true	margin-inline-start: 25px
+true	margin-inline-start: 30px
+true	margin-inline-start: 5px
+true	margin-inline: 0
+true	margin-inline: 10px
+true	margin-inline: 15px
+true	margin-inline: 25px
+true	margin-inline: 25px 5px
+true	margin-inline: 5px 25px
+true	margin-left: -100px
+true	margin-left: -10px
+true	margin-left: -1ch
+true	margin-left: -1em
+true	margin-left: -20px
+true	margin-left: -25px
+true	margin-left: -2px
+true	margin-left: -30px
+true	margin-left: -40px
+true	margin-left: -45px
+true	margin-left: -4em
+true	margin-left: -50%
+true	margin-left: -50px
+true	margin-left: -5em
+true	margin-left: -60px
+true	margin-left: -70px
+true	margin-left: 0.125em
+true	margin-left: 0.5em
+true	margin-left: 1.5em
+true	margin-left: 100px
+true	margin-left: 10px
+true	margin-left: 1ch
+true	margin-left: 1em
+true	margin-left: 1px
+true	margin-left: 20px
+true	margin-left: 24px
+true	margin-left: 25px
+true	margin-left: 2em
+true	margin-left: 2px
+true	margin-left: 30px
+true	margin-left: 3em
+true	margin-left: 3px
+true	margin-left: 40px
+true	margin-left: 4em
+true	margin-left: 50%
+true	margin-left: 50px
+true	margin-left: 5em
+true	margin-left: 5px
+true	margin-left: 6em
+true	margin-left: auto
+true	margin-right: -100px
+true	margin-right: -10px
+true	margin-right: -110px
+true	margin-right: -1ch
+true	margin-right: -20px
+true	margin-right: -30px
+true	margin-right: -45px
+true	margin-right: -4em
+true	margin-right: -50px
+true	margin-right: -60px
+true	margin-right: 100px
+true	margin-right: 10px
+true	margin-right: 15px
+true	margin-right: 1em
+true	margin-right: 20px
+true	margin-right: 2em
+true	margin-right: 2px
+true	margin-right: 30px
+true	margin-right: 3em
+true	margin-right: 40px
+true	margin-right: 4em
+true	margin-right: 50%
+true	margin-right: 50px
+true	margin-right: 5px
+true	margin-right: 70px
+true	margin-right: 75px
+true	margin-top: -100px
+true	margin-top: -10px
+true	margin-top: -130px
+true	margin-top: -15px
+true	margin-top: -20px
+true	margin-top: -25px
+true	margin-top: -2lh
+true	margin-top: -300px
+true	margin-top: -30px
+true	margin-top: -40px
+true	margin-top: -45px
+true	margin-top: -50px
+true	margin-top: -60px
+true	margin-top: -75px
+true	margin-top: -80px
+true	margin-top: 0
+true	margin-top: 100px
+true	margin-top: 10px
+true	margin-top: 12px
+true	margin-top: 15px
+true	margin-top: 1em
+true	margin-top: 2.5em
+true	margin-top: 200px
+true	margin-top: 20px
+true	margin-top: 2em
+true	margin-top: 30px
+true	margin-top: 3em
+true	margin-top: 3px
+true	margin-top: 40px
+true	margin-top: 4em
+true	margin-top: 50px
+true	margin-top: 5px
+true	margin-top: 60px
+true	margin-top: 70px
+true	margin-top: 8px
+true	margin-top: auto
+true	margin-trim: block
+true	margin-trim: block-end
+true	margin-trim: block-start
+false	margin-trim: block-start block-end inline-start inline-end
+false	margin-trim: block-start inline-start
+false	margin-trim: inline
+false	margin-trim: inline-end
+false	margin-trim: inline-start
+true	margin: -10px 0 0 -10px
+true	margin: -20px 0 0 -20px
+true	margin: -2em 0 0
+true	margin: -2px
+true	margin: .5em
+true	margin: 0
+true	margin: 0 -10px
+true	margin: 0 0.5em
+true	margin: 0 10px 0 20px
+true	margin: 0 16px
+true	margin: 0 1ch
+true	margin: 0 1em
+true	margin: 0 20px 0 0
+true	margin: 0 20px 20px 0
+true	margin: 0 2em
+true	margin: 0 5px
+true	margin: 0.2em
+true	margin: 0.5em
+true	margin: 0.5in
+true	margin: 0.5lh
+true	margin: 0.6em 0 0
+true	margin: 0px
+true	margin: 0px 10px 0px 10px
+true	margin: 0px 5px 0px 0px
+true	margin: 0px 5px 0px 10px
+true	margin: 100px 0
+true	margin: 10px
+true	margin: 10px 0
+true	margin: 16px
+true	margin: 16px 0
+true	margin: 17px
+true	margin: 18px
+true	margin: 1ch
+true	margin: 1cm
+true	margin: 1em
+true	margin: 1em 0
+true	margin: 1em 0 0
+true	margin: 1em 0em
+true	margin: 1em 1em
+true	margin: 1em 2px
+true	margin: 1lh
+true	margin: 1px
+true	margin: 1px 3px 5px 7px
+true	margin: 1rem
+true	margin: 200px
+true	margin: 20px
+true	margin: 20px 0
+true	margin: 20px 30px
+true	margin: 20px auto
+true	margin: 25%
+true	margin: 2ch
+true	margin: 2cm
+true	margin: 2em
+true	margin: 2em 0
+true	margin: 2px
+true	margin: 30px 20px
+true	margin: 3cm
+true	margin: 3px
+true	margin: 3px 11px 7px 5px
+true	margin: 3px 6px 9px 12px
+true	margin: 40px 0
+true	margin: 4em 0
+true	margin: 4px
+true	margin: 50px
+true	margin: 5px
+true	margin: 5px 0
+true	margin: 5px 5px 30px 5px
+true	margin: 7px 11px 14px 23px
+true	margin: 7px 1px 5px 3px
+true	margin: 7px 3px 5px 1px
+true	margin: 8px
+true	margin: 8px 0px 0px
+true	margin: 95px 65px 95px 120px
+true	margin: auto
+true	margin: auto -1em
+true	mask-image: linear-gradient(black, black)
+true	max-height: 0
+true	max-height: 0.5lh
+true	max-height: 100%
+true	max-height: 100px
+true	max-height: 120px
+true	max-height: 138px
+true	max-height: 1lh
+true	max-height: 20px
+true	max-height: 285px
+true	max-height: 2lh
+true	max-height: 3.5lh
+true	max-height: 30vh
+true	max-height: 385px
+true	max-height: 3lh
+true	max-height: 4.5lh
+true	max-height: 4lh
+true	max-height: 5.5lh
+true	max-height: 50%
+true	max-height: 50px
+true	max-height: 50vh
+true	max-height: 5em
+true	max-height: 5lh
+true	max-height: 60vh
+true	max-height: 6lh
+true	max-height: 7.5lh
+true	max-height: 70px
+true	max-height: 7lh
+true	max-height: 80px
+true	max-height: 8lh
+true	max-height: 99px
+true	max-height: calc(2px + 100%)
+true	max-height: calc(4lh + 2 * 4px)
+true	max-height: calc(4lh + 2 * 5px)
+true	max-inline-size: 30px
+false	max-lines: 5
+true	max-width: 0
+true	max-width: 10%
+true	max-width: 100%
+true	max-width: 100px
+true	max-width: 150px
+true	max-width: 1in
+true	max-width: 200px
+true	max-width: 20em
+true	max-width: 260px
+true	max-width: 40px
+true	max-width: 4ch
+true	max-width: 50px
+true	max-width: 50vw
+true	max-width: 5em
+true	max-width: 60px
+true	max-width: 80ch
+true	max-width: calc(100px + 1%)
+true	max-width: calc(2px + 100%)
+false	max-width: fit-content(100px)
+false	max-width: fit-content(50%)
+true	max-width: max-content
+true	min-height: 0
+true	min-height: 0.5lh
+true	min-height: 0px
+true	min-height: 100%
+true	min-height: 100px
+true	min-height: 108px
+true	min-height: 10px
+true	min-height: 120px
+true	min-height: 120vh
+true	min-height: 150px
+true	min-height: 1em
+true	min-height: 1lh
+true	min-height: 200px
+true	min-height: 20px
+true	min-height: 22px
+true	min-height: 25px
+true	min-height: 28px
+true	min-height: 2lh
+true	min-height: 30px
+true	min-height: 30vh
+true	min-height: 32px
+true	min-height: 35px
+true	min-height: 3lh
+true	min-height: 40px
+true	min-height: 45px
+true	min-height: 4ch
+true	min-height: 4em
+true	min-height: 4lh
+true	min-height: 50px
+true	min-height: 50vh
+true	min-height: 55px
+true	min-height: 60%
+true	min-height: 60px
+true	min-height: 70px
+true	min-height: 8ch
+true	min-height: auto
+true	min-height: calc(2px + 100%)
+true	min-height: min-content
+true	min-inline-size: 0
+true	min-width: 0
+true	min-width: 0px
+true	min-width: 100%
+true	min-width: 100px
+true	min-width: 10px
+true	min-width: 150px
+true	min-width: 15px
+true	min-width: 1em
+true	min-width: 200px
+true	min-width: 20px
+true	min-width: 22px
+true	min-width: 25em
+true	min-width: 25px
+true	min-width: 28px
+true	min-width: 30px
+true	min-width: 32px
+true	min-width: 35px
+true	min-width: 40px
+true	min-width: 4em
+true	min-width: 50%
+true	min-width: 55px
+true	min-width: 60px
+true	min-width: 80px
+true	min-width: calc(100px + 1%)
+true	min-width: calc(2px + 100%)
+false	min-width: fit-content(100px)
+false	min-width: fit-content(50%)
+true	min-width: max-content
+true	mix-blend-mode: difference
+true	mix-blend-mode: multiply
+true	object-fit: contain
+true	object-fit: cover
+true	object-fit: fill
+true	object-fit: none
+true	object-fit: scale-down
+true	object-position: -7%  50%
+true	object-position: 111% 50%
+true	object-position: 13%  50%
+true	object-position: 23%  50%
+true	object-position: 50%  -7%
+true	object-position: 50%  13%
+true	object-position: 50%  23%
+true	object-position: 50%  50%
+true	object-position: 50%  75%
+true	object-position: 50%  88%
+true	object-position: 50% 111%
+true	object-position: 75%  50%
+true	object-position: 88%  50%
+true	object-position: bottom 1px right 2px
+true	object-position: bottom left
+true	object-position: right top
+true	object-position: top 25% left 25%
+true	object-position: top 3px left 50%
+true	object-position: top 50% right 25%
+true	object-position: top right
+true	offset-anchor: 10px 5%
+true	offset-distance: 0%
+true	offset-distance: 100%
+true	offset-distance: 25%
+true	offset-distance: 30%
+true	offset-path: circle()
+true	offset-path: ellipse()
+true	offset-path: polygon(0% 0%, 300px 200px, 100% 0px, 100% 100%, 0px 100%)
+true	offset-path: ray(180deg sides)
+true	offset-path: url(#svgRect) border-box
+true	offset-path: url(#svgRect) content-box
+true	offset-path: url(#svgRect) padding-box
+true	offset-position: 300px 200px
+true	offset-position: auto
+true	opacity: 0
+true	opacity: 0.4
+true	opacity: 0.5
+true	opacity: 0.9
+true	order: -1
+true	order: -10
+true	order: -5
+true	order: 1
+true	order: 10
+true	order: 2
+true	order: 5
+true	orphans: 1
+false	outline-color: auto
+true	outline-color: inherit
+true	outline-offset: -20px
+true	outline-offset: 20px
+true	outline-offset: 50px
+false	outline-offset: inset
+true	outline-style: auto
+true	outline-style: dashed
+true	outline-style: dotted
+true	outline-style: double
+true	outline-style: solid
+true	outline-width: 12px
+true	outline-width: 3px
+true	outline-width: 6px
+true	outline-width: 8px
+true	outline: 1px solid black
+true	outline: 1px solid purple
+true	outline: 3px auto red
+true	outline: 5px solid black
+true	outline: 5px solid blue
+true	outline: 5px solid currentColor
+true	outline: 5px solid green
+true	outline: 5px solid red
+true	outline: 6px solid blue
+true	outline: auto
+true	outline: green auto
+true	outline: green solid
+true	outline: inherit
+true	outline: none
+true	outline: solid
+true	outline: solid 1px black
+true	outline: solid red
+true	overflow-clip-margin: -10px
+true	overflow-clip-margin: content-box
+true	overflow-clip-margin: padding-box -10px
+true	overflow-wrap: anywhere
+true	overflow-wrap: break-word
+true	overflow-wrap: initial
+true	overflow-x: clip
+true	overflow-y: clip
+true	overflow: auto
+true	overflow: clip
+true	overflow: hidden
+true	overflow: scroll
+true	overflow: visible
+true	overlay: auto
+true	padding-block-end: 20%
+true	padding-block-end: 20px
+true	padding-block-end: 40px
+true	padding-block-end: 7px
+true	padding-block-start: 15px
+true	padding-block-start: 1px
+true	padding-block-start: 20px
+true	padding-block-start: 40px
+true	padding-block-start: 6px
+true	padding-block-start: 8%
+true	padding-block-start: 8px
+true	padding-block: 25px
+true	padding-bottom: .75lh
+true	padding-bottom: 100px
+true	padding-bottom: 10px
+true	padding-bottom: 1em
+true	padding-bottom: 20px
+true	padding-bottom: 2ch
+true	padding-bottom: 2px
+true	padding-bottom: 30px
+true	padding-bottom: 40px
+true	padding-bottom: 5px
+true	padding-inline-end: 6%
+true	padding-inline-start: 2%
+true	padding-inline-start: 6px
+true	padding-inline: 25px
+true	padding-left: 100px
+true	padding-left: 10px
+true	padding-left: 13px
+true	padding-left: 15px
+true	padding-left: 1em
+true	padding-left: 20px
+true	padding-left: 25px
+true	padding-left: 2em
+true	padding-left: 30px
+true	padding-left: 3em
+true	padding-left: 4em
+true	padding-left: 50px
+true	padding-left: 5em
+true	padding-left: 60px
+true	padding-left: 6em
+true	padding-left: 80px
+true	padding-left: 8em
+true	padding-right: 100px
+true	padding-right: 13px
+true	padding-right: 15px
+true	padding-right: 1em
+true	padding-right: 20px
+true	padding-right: 25px
+true	padding-right: 2px
+true	padding-right: 30px
+true	padding-right: 3em
+true	padding-right: 40px
+true	padding-top: 100px
+true	padding-top: 10px
+true	padding-top: 15px
+true	padding-top: 1em
+true	padding-top: 1lh
+true	padding-top: 1px
+true	padding-top: 20px
+true	padding-top: 25px
+true	padding-top: 30px
+true	padding-top: 40px
+true	padding-top: 50px
+true	padding-top: 5px
+true	padding-top: 60px
+true	padding-top: 80px
+true	padding: .25em
+true	padding: .5em
+true	padding: 0
+true	padding: 0 0 0 0
+true	padding: 0 0 0 10px
+true	padding: 0 0.5ch
+true	padding: 0 0.5em
+true	padding: 0 1em
+true	padding: 0 1em 0 0
+true	padding: 0 1px 0 2px
+true	padding: 0 20px
+true	padding: 0 20px 0 10px
+true	padding: 0 2px
+true	padding: 0 3px 2px 0
+true	padding: 0 4px
+true	padding: 0 50px 50px 0
+true	padding: 0 5px
+true	padding: 0.125in
+true	padding: 0.25em
+true	padding: 0.25em 0
+true	padding: 0.2em 1ch
+true	padding: 0.4em 0 0.4em 0
+true	padding: 0.4em 0 0.4em 1em
+true	padding: 0.4em 1em
+true	padding: 0.4em 1em 0.4em 0
+true	padding: 0.5em
+true	padding: 0px
+true	padding: 0px 9.6px
+true	padding: 10px
+true	padding: 10px 1px 0 4px
+true	padding: 10px 1px 33px 4px
+true	padding: 11px 3px 13px 7px
+true	padding: 11px 3px 9px 7px
+true	padding: 11px 7px 20px 13px
+true	padding: 11px 7px 9px 3px
+true	padding: 14px
+true	padding: 15px
+true	padding: 15px 5px
+true	padding: 16px
+true	padding: 18px
+true	padding: 1ch
+true	padding: 1ch 0
+true	padding: 1em
+true	padding: 1px
+true	padding: 1px 0 2px 0
+true	padding: 1px 2px
+true	padding: 1px 3px 5px 7px
+true	padding: 1px 5px
+true	padding: 20px
+true	padding: 20px 0
+true	padding: 20px 10px
+true	padding: 2ch
+true	padding: 2em
+true	padding: 2em 0
+true	padding: 2em 10em
+true	padding: 2px
+true	padding: 2px 0
+true	padding: 2px 1px
+true	padding: 2px 4px
+true	padding: 30px
+true	padding: 3px
+true	padding: 3px 11px 1px 13px
+true	padding: 3px 5px 7px 1px
+true	padding: 3px 6px
+true	padding: 40px
+true	padding: 4px
+true	padding: 4px 0 1px 10px
+true	padding: 4px 33px 1px 10px
+true	padding: 4px 3px 1px 10px
+true	padding: 5% 20% 15% 40%
+true	padding: 50px
+true	padding: 5px
+true	padding: 5px 10px
+true	padding: 5px 15px
+true	padding: 5px 7px 3px 1px
+true	padding: 60px 0
+true	padding: 6px
+true	padding: 8px
+true	padding: 95px 40px 95px 120px
+true	padding: 9px 3px 11px 7px
+true	page-margin-safety: add
+true	page-margin-safety: clamp
+true	page: a
+true	page: b
+true	page: c
+true	page: d
+true	page: e
+true	page: f
+false	pathname: "/*/other.html"
+true	perspective: 200px
+true	place-content: end start
+true	place-content: start
+true	place-content: start end
+true	place-items: start
+false	place-self: safe normal
+true	place-self: self-end
+true	place-self: self-start
+true	place-self: stretch
+false	place-self: unsafe normal
+true	position-anchor: --a
+true	position-anchor: --a1
+true	position-anchor: --a12
+true	position-anchor: --a13
+true	position-anchor: --a3
+true	position-anchor: --a5
+true	position-anchor: --a9
+true	position-anchor: --foo
+true	position-anchor: --missing
+true	position-anchor: --nonexistent
+false	position-anchor: match-parent
+true	position-anchor: none
+true	position-area: block-end
+true	position-area: bottom
+true	position-area: bottom center
+true	position-area: left center
+true	position-area: right center
+true	position-area: top center
+true	position-area: top right
+false	position-visibility: anchor-valid
+true	position: absolute
+true	position: fixed
+true	position: relative
+true	position: static
+true	position: sticky
+true	print-color-adjust: exact
+true	quotes: ""           "FAIL!!"
+true	quotes: ""           "FAIL!!"
+true	quotes: "FAIL!"      "FAIL!"
+true	quotes: "FAIL!"      "FAIL!"
+true	quotes: "Isn"        "'"
+true	quotes: "\2018" "\2019"
+true	quotes: "«" "»"
+true	quotes: "‹" "›"
+true	quotes: '"' '"'
+true	quotes: none
+true	resize: none
+true	right: -10px
+true	right: 0
+true	right: 0px
+true	right: 1.1em
+true	right: 10px
+true	right: 16px
+true	right: 20px
+true	right: 24px
+true	right: 30px
+true	right: 440px
+true	right: 8px
+true	right: auto
+true	row-gap: 10%
+true	row-gap: 100px
+true	row-gap: 10px
+true	row-gap: 12px
+true	row-gap: 15px
+true	row-gap: 16px
+true	row-gap: 20px
+true	row-gap: 24px
+true	row-gap: 33px
+true	row-gap: 50px
+true	row-gap: 5px
+true	row-gap: 8px
+true	row-rule-break: intersection
+true	row-rule-break: none
+true	row-rule-break: normal
+true	row-rule-color: blue, gold
+true	row-rule-color: blue, gold, purple
+true	row-rule-color: blue, repeat(2, gold, purple), orange
+true	row-rule-color: blue, repeat(auto, gold, purple), orange
+true	row-rule-color: green
+true	row-rule-color: purple, orange
+true	row-rule-color: red, blue
+true	row-rule-color: red, blue, green
+true	row-rule-color: repeat(auto, blue, purple)
+true	row-rule-inset-cap-end: -12px
+true	row-rule-inset-cap-end: 0
+true	row-rule-inset-cap-start: -12px
+true	row-rule-inset-cap-start: 0
+true	row-rule-inset-junction-end: -20px
+true	row-rule-inset-junction-end: 18px
+true	row-rule-inset-junction-end: 25%
+true	row-rule-inset-junction-end: 50%
+true	row-rule-inset-junction-end: overlap-join
+true	row-rule-inset-junction-start: -20px
+true	row-rule-inset-junction-start: 25%
+true	row-rule-inset-junction-start: 50%
+true	row-rule-inset-junction-start: 6px
+true	row-rule-inset-junction-start: overlap-join
+true	row-rule-inset: -25%
+true	row-rule-style: none
+true	row-rule-style: solid
+true	row-rule-style: solid, double
+true	row-rule-visibility-items: all
+true	row-rule-visibility-items: around
+true	row-rule-visibility-items: between
+true	row-rule-width: 10px
+true	row-rule-width: 4px
+true	row-rule-width: 4px, 8px
+true	row-rule-width: 8px
+true	row-rule: 12px solid gold
+true	row-rule: 2px solid lime
+true	row-rule: 4px solid blue
+true	row-rule: 4px solid gold
+true	row-rule: 6px solid #005a73
+true	row-rule: 6px solid #243c9c
+true	row-rule: 6px solid #9c1755
+true	row-rule: 6px solid #b83b00
+true	row-rule: 6px solid gold
+true	row-rule: 8px solid blue
+true	row-rule: 8px solid red
+true	ruby-align: center
+true	ruby-align: space-around
+true	ruby-align: space-between
+true	ruby-align: start
+true	ruby-overhang: spaces
+true	ruby-position: over
+true	ruby-position: under
+true	rule-break: none
+true	rule-break: normal
+true	rule-color: blue, gold
+true	rule-color: green, red
+true	rule-overlap: column-over-row
+true	rule-overlap: row-over-column
+true	rule-visibility-items: all
+true	rule-visibility-items: around
+true	rule-visibility-items: between
+true	rule-visibility-items: normal
+true	scrollbar-gutter: stable
+true	shape-margin: 10px
+true	shape-margin: 70px
+true	shape-outside: border-box
+true	shape-outside: circle(50% at right 40px bottom 40px) border-box
+true	shape-outside: circle(50% at right 40px top 40px) border-box
+true	shape-outside: content-box
+true	shape-outside: inset(60px 10px 60px 110px round 20px)
+true	shape-outside: inset(60px 10px 60px 110px round 70px 0px 0px 10px / 10px 0px 0px 20px)
+true	shape-outside: inset(95px 40px 95px 150px)
+true	shape-outside: linear-gradient(to bottom, green 50%, transparent 50%)
+true	shape-outside: linear-gradient(to top, green 50%, transparent 50%)
+true	shape-outside: margin-box circle(99% at top left)
+true	shape-outside: padding-box
+true	shape-outside: path('M 45 55 C 69.8528 55 90 75.1472 90 100 C 90 124.8528 69.8528 145 45 145 C 20.1472 145 0 124.8528 0 100 C 0 75.1472 20.1472 55 45 55 Z')
+true	shape-outside: shape(from 45px 55px, curve to 90px 100px with 69.8528px 55px / 90px 75.1472px, curve to 45px 145px with 90px 124.8528px / 69.8528px 145px, curve to 0px 100px with 20.1472px 145px / 0px 124.8528px, curve to 45px 55px with 0px 75.1472px / 20.1472px 55px, close)
+true	shape-outside: url("support/left-half-rectangle.png")
+true	stroke-width: 20
+true	stroke-width: 2px
+true	stroke: black
+true	stroke: lime
+true	tab-size: 0.4ch
+true	tab-size: 1ic
+true	tab-size: 3
+true	tab-size: 4
+true	tab-size: 8
+true	table-layout: fixed
+false	text-align-all: left
+true	text-align-last: justify
+true	text-align-last: right
+true	text-align: center
+true	text-align: end
+true	text-align: initial
+true	text-align: justify
+false	text-align: justify-all
+true	text-align: left
+false	text-align: match-parent
+true	text-align: right
+true	text-align: start
+false	text-autospace: ideograph-alpha
+false	text-autospace: ideograph-numeric
+true	text-autospace: no-autospace
+true	text-autospace: normal
+true	text-box-edge: text
+true	text-box-trim: trim-both
+true	text-box-trim: trim-end
+true	text-box: trim-end text alphabetic
+true	text-combine-upright: all
+false	text-combine-upright: digits 2
+false	text-combine-upright: digits 3
+false	text-combine-upright: digits 4
+true	text-decoration-color: black
+true	text-decoration-color: blue
+true	text-decoration-color: gold
+true	text-decoration-color: gray
+true	text-decoration-color: green
+true	text-decoration-color: orange
+false	text-decoration-inset: -0.25em
+false	text-decoration-inset: -0.5ch
+false	text-decoration-inset: -0.5em
+false	text-decoration-inset: -12px
+false	text-decoration-inset: 0.25em
+false	text-decoration-inset: 10% 20%
+false	text-decoration-inset: 10em -12em
+false	text-decoration-inset: 10px
+false	text-decoration-inset: 10px -10px
+false	text-decoration-inset: 20% 40%
+false	text-decoration-inset: 20px
+false	text-decoration-inset: 20px -20px
+false	text-decoration-inset: 25%
+false	text-decoration-inset: 2ch -2ch
+false	text-decoration-inset: 3em
+false	text-decoration-inset: calc(5% + 10px) calc(-10% - 20px)
+true	text-decoration-line: line-through
+true	text-decoration-line: overline
+true	text-decoration-line: underline
+true	text-decoration-skip-ink: auto
+true	text-decoration-skip-ink: none
+false	text-decoration-skip-spaces: all
+false	text-decoration-skip-spaces: start end
+true	text-decoration-style: dashed
+true	text-decoration-style: dotted
+true	text-decoration-style: double
+true	text-decoration-style: solid
+true	text-decoration-style: wavy
+true	text-decoration-thickness: 1.2em
+true	text-decoration-thickness: 10px
+true	text-decoration-thickness: 15px
+true	text-decoration-thickness: 1px
+true	text-decoration-thickness: 2.7px
+true	text-decoration-thickness: 20px
+true	text-decoration-thickness: 2px
+true	text-decoration-thickness: 30px
+true	text-decoration-thickness: 3px
+true	text-decoration-thickness: 4px
+true	text-decoration: dotted red underline
+true	text-decoration: green underline
+true	text-decoration: line-through
+true	text-decoration: overline
+true	text-decoration: underline
+true	text-decoration: underline dotted fuchsia
+true	text-decoration: underline lime
+true	text-decoration: underline wavy green
+true	text-emphasis-color: black
+true	text-emphasis-color: blue
+true	text-emphasis-color: green
+true	text-emphasis-color: initial
+true	text-emphasis-color: red
+false	text-emphasis-position: auto
+true	text-emphasis-position: left over
+true	text-emphasis-position: left under
+true	text-emphasis-position: over left
+true	text-emphasis-position: over right
+true	text-emphasis-position: right over
+true	text-emphasis-position: right under
+true	text-emphasis-position: under left
+true	text-emphasis-position: under right
+true	text-emphasis-style: "!"
+true	text-emphasis-style: 'V'
+true	text-emphasis-style: '^'
+true	text-emphasis-style: circle
+true	text-emphasis-style: circle filled
+true	text-emphasis-style: circle open
+true	text-emphasis-style: dot
+true	text-emphasis-style: dot filled
+true	text-emphasis-style: dot open
+true	text-emphasis-style: double-circle
+true	text-emphasis-style: double-circle filled
+true	text-emphasis-style: double-circle open
+true	text-emphasis-style: filled
+true	text-emphasis-style: filled circle
+true	text-emphasis-style: filled dot
+true	text-emphasis-style: filled double-circle
+true	text-emphasis-style: filled sesame
+true	text-emphasis-style: filled triangle
+true	text-emphasis-style: open
+true	text-emphasis-style: open circle
+true	text-emphasis-style: open dot
+true	text-emphasis-style: open double-circle
+true	text-emphasis-style: open sesame
+true	text-emphasis-style: open triangle
+true	text-emphasis-style: sesame
+true	text-emphasis-style: triangle
+true	text-emphasis-style: triangle filled
+true	text-emphasis-style: triangle open
+true	text-emphasis: '^'
+true	text-emphasis: circle
+true	text-emphasis: circle green
+true	text-emphasis: dot
+true	text-emphasis: filled
+true	text-emphasis: filled circle
+true	text-emphasis: filled dot
+true	text-emphasis: green circle
+true	text-indent: +50%
+true	text-indent: 10px
+true	text-indent: 15px
+true	text-indent: 20px
+true	text-indent: 2em
+true	text-indent: 3ch
+true	text-indent: 3ch hanging
+true	text-indent: 40px
+true	text-indent: 50%
+true	text-indent: initial
+true	text-justify: auto
+true	text-justify: inter-character
+true	text-justify: inter-word
+true	text-justify: none
+true	text-orientation: mixed
+true	text-orientation: sideways
+true	text-orientation: upright
+false	text-overflow: "-"
+false	text-overflow: "123"
+false	text-overflow: "123456789"
+false	text-overflow: "A ום"
+false	text-overflow: "Hi\0AHi"
+false	text-overflow: "Hi\0A\0A\0A\0A\0AHi"
+false	text-overflow: "Hi\0A\2028\2029Hi"
+false	text-overflow: "Hi\0Aワールド"
+false	text-overflow: "Hi\0BHi"
+false	text-overflow: "Hi\0CHi"
+false	text-overflow: "Hi\2028Hi"
+false	text-overflow: "Hi\2029Hi"
+false	text-overflow: "Hi\85Hi"
+false	text-overflow: "[...]"
+false	text-overflow: "ום A"
+false	text-overflow: "יְוֹם\0A낮"
+false	text-overflow: "שלום 1234"
+false	text-overflow: "שלום\0A你好"
+false	text-overflow: "こん\0Aにちは"
+false	text-overflow: "你好\0A你好"
+false	text-overflow: "你好\0A🟢"
+false	text-overflow: "안녕\0A你好"
+false	text-overflow: "안녕\0A안녕"
+false	text-overflow: "안녕\0A🟢"
+false	text-overflow: "ＦＵ\0AＬＬ"
+false	text-overflow: "🟢😀🤷‍♂️"
+false	text-overflow: '[...]'
+true	text-overflow: ellipsis
+true	text-shadow: 222px 0 2px currentColor
+true	text-shadow: 2px 4px aqua
+true	text-shadow: 4px 10px 0px red
+true	text-shadow: grey 10px 10px
+true	text-spacing-trim: space-all
+true	text-transform: capitalize
+false	text-transform: capitalize full-width
+false	text-transform: full-width
+false	text-transform: full-width full-size-kana lowercase
+true	text-transform: lowercase
+false	text-transform: lowercase full-width
+true	text-transform: uppercase
+false	text-transform: uppercase full-size-kana
+false	text-transform: uppercase full-width
+true	text-underline-offset: -0.5em
+true	text-underline-offset: 0
+true	text-underline-offset: 10px
+true	text-underline-offset: 1em
+true	text-underline-offset: 20px
+true	text-underline-offset: 3px
+true	text-underline-offset: 5px
+true	text-underline-offset: calc(0.5em + 11px)
+true	text-underline-offset: calc(100%)
+true	text-underline-offset: calc(1em)
+true	text-underline-offset: calc(50% + 0.5em)
+true	text-underline-offset: calc(50% + 11px)
+true	text-underline-position: auto
+true	text-underline-position: from-font right
+true	text-wrap-style: balance
+true	text-wrap: balance
+true	text-wrap: nowrap
+true	top: -100px
+true	top: -100vh
+true	top: -10px
+true	top: -110px
+true	top: -1em
+true	top: -200px
+true	top: -25px
+true	top: -2em
+true	top: -32px
+true	top: -36px
+true	top: -50px
+true	top: -60px
+true	top: 0
+true	top: 0em
+true	top: 0px
+true	top: 100px
+true	top: 100vh
+true	top: 10em
+true	top: 10px
+true	top: 110px
+true	top: 11em
+true	top: 12em
+true	top: 12px
+true	top: 13em
+true	top: 14em
+true	top: 14px
+true	top: 150px
+true	top: 15em
+true	top: 15px
+true	top: 16em
+true	top: 16px
+true	top: 17em
+true	top: 18px
+true	top: 1ch
+true	top: 1em
+true	top: 1px
+true	top: 200vh
+true	top: 20px
+true	top: 22px
+true	top: 240px
+true	top: 24px
+true	top: 250px
+true	top: 26px
+true	top: 28px
+true	top: 2em
+true	top: 2in
+true	top: 2px
+true	top: 300vh
+true	top: 30px
+true	top: 32px
+true	top: 34px
+true	top: 36px
+true	top: 3em
+true	top: 40px
+true	top: 4em
+true	top: 4px
+true	top: 50%
+true	top: 50px
+true	top: 5em
+true	top: 60px
+true	top: 6em
+true	top: 6px
+true	top: 70px
+true	top: 7em
+true	top: 80px
+true	top: 8em
+true	top: 8px
+true	top: 90px
+true	top: 9em
+true	top: anchor(--does-not-exist bottom)
+true	top: anchor(--explicit bottom)
+true	top: anchor(--missing bottom, 50px)
+true	top: anchor(bottom)
+true	top: anchor(bottom, 50px)
+true	top: anchor(bottom, 70px)
+true	transform-box: border-box
+true	transform-origin: 0px 0px
+true	transform-origin: 100px 100px
+true	transform-origin: bottom right
+true	transform-origin: top left
+true	transform-style: preserve-3d
+true	transform: matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 25, 50, 0, 1)
+true	transform: perspective(200px) translateZ(-200px)
+true	transform: perspective(600px) translateZ(-200px)
+true	transform: rotate(180deg)
+true	transform: rotate(25deg)
+true	transform: rotate(30deg)
+true	transform: rotate(45deg)
+true	transform: rotateX(20deg)
+true	transform: rotateX(40deg)
+true	transform: rotateY(50deg)
+true	transform: scale(0.5) translateY(-100%)
+true	transform: scale(1)
+true	transform: scale(1.5) rotate(45deg) skew(30deg)
+true	transform: scale(1.5) rotate(45deg) skew(30deg) skewY(25deg)
+true	transform: skewY(-45deg)
+true	transform: skewY(14deg)
+true	transform: translateX(100%)
+true	transform: translateX(calc(20px + 10%))
+true	transform: translateX(calc(30px + 10%))
+true	transform: translateY(-100vh)
+true	transform: translateY(-50%)
+true	transform: translateY(-50vh)
+true	transform: translateZ(-10px)
+true	transform: translateZ(-200px)
+true	unicode-bidi: bidi-override
+true	unicode-bidi: embed
+true	unicode-bidi: isolate
+true	unicode-bidi: isolate-override
+true	unicode-bidi: normal
+true	unicode-bidi: plaintext
+true	vector-effect: non-scaling-stroke
+true	vertical-align: -0.5em
+true	vertical-align: 0.5em
+true	vertical-align: 0.8em
+true	vertical-align: 0em
+true	vertical-align: 1em
+true	vertical-align: bottom
+true	vertical-align: middle
+true	vertical-align: sub
+true	vertical-align: super
+true	vertical-align: text-bottom
+true	vertical-align: top
+true	visibility: collapse
+true	visibility: hidden
+true	visibility: visible
+false	white-space-collapse: discard
+true	white-space-collapse: preserve-breaks
+false	white-space-trim: discard-inner
+true	white-space: break-spaces
+true	white-space: inherit
+true	white-space: normal
+true	white-space: nowrap
+true	white-space: pre
+true	white-space: pre-line
+false	white-space: pre-lines
+true	white-space: pre-wrap
+true	widows: 1
+true	width: .5em
+true	width: 0
+true	width: 0.4ch
+true	width: 0.5in
+true	width: 1.5ch
+true	width: 10.1ch
+true	width: 100%
+true	width: 100px
+true	width: 100vw
+true	width: 104px
+true	width: 105px
+true	width: 10ch
+true	width: 10em
+true	width: 10px
+true	width: 11.1ch
+true	width: 110px
+true	width: 115px
+true	width: 116px
+true	width: 11em
+true	width: 120px
+true	width: 122px
+true	width: 125px
+true	width: 128px
+true	width: 12ch
+true	width: 12em
+true	width: 12px
+true	width: 13.1ch
+true	width: 130px
+true	width: 134px
+true	width: 135px
+true	width: 13em
+true	width: 140px
+true	width: 145px
+true	width: 14ch
+true	width: 14em
+true	width: 14px
+true	width: 150px
+true	width: 150vw
+true	width: 15ch
+true	width: 15em
+true	width: 15px
+true	width: 160px
+true	width: 16ch
+true	width: 16em
+true	width: 16px
+true	width: 170px
+true	width: 17em
+true	width: 180px
+true	width: 18px
+true	width: 190px
+true	width: 192px
+true	width: 19ch
+true	width: 19em
+true	width: 1ch
+true	width: 1cm
+true	width: 1em
+false	width: 1fr
+true	width: 1in
+true	width: 1px
+true	width: 2.5em
+true	width: 20%
+true	width: 20.1ch
+true	width: 200%
+true	width: 200px
+true	width: 205px
+true	width: 20ch
+true	width: 20em
+true	width: 20px
+true	width: 211px
+true	width: 21px
+true	width: 220px
+true	width: 222px
+true	width: 227px
+true	width: 22ch
+true	width: 23.5ch
+true	width: 230px
+true	width: 236px
+true	width: 240px
+true	width: 245px
+true	width: 24px
+true	width: 25%
+true	width: 25.2ch
+true	width: 250px
+true	width: 252px
+true	width: 256px
+true	width: 25ch
+true	width: 25px
+true	width: 26.5ch
+true	width: 260px
+true	width: 270px
+true	width: 278px
+true	width: 27ch
+true	width: 280px
+true	width: 28em
+true	width: 29.1ch
+true	width: 290px
+true	width: 29ch
+true	width: 2ch
+true	width: 2em
+true	width: 2in
+true	width: 2px
+true	width: 300px
+true	width: 30ch
+true	width: 30px
+true	width: 310px
+true	width: 32.5ch
+true	width: 320px
+true	width: 32ch
+true	width: 32px
+true	width: 330px
+true	width: 33px
+true	width: 340px
+true	width: 35.1ch
+true	width: 350px
+true	width: 35ch
+true	width: 35px
+true	width: 360px
+true	width: 38.1ch
+true	width: 380px
+true	width: 38px
+true	width: 3ch
+true	width: 3em
+true	width: 3in
+true	width: 4.5ch
+true	width: 400px
+true	width: 40px
+true	width: 40rem
+true	width: 425px
+true	width: 43px
+true	width: 44px
+true	width: 450px
+true	width: 45px
+true	width: 460px
+true	width: 475px
+true	width: 47ch
+true	width: 480px
+true	width: 48px
+true	width: 49.1ch
+true	width: 490px
+true	width: 4ch
+true	width: 4em
+true	width: 4px
+true	width: 5.1ch
+true	width: 50%
+true	width: 500px
+true	width: 505px
+true	width: 50ch
+true	width: 50px
+true	width: 50vh
+true	width: 510px
+true	width: 520px
+true	width: 52px
+true	width: 540px
+true	width: 54px
+true	width: 550px
+true	width: 55px
+true	width: 56px
+true	width: 580px
+true	width: 58px
+true	width: 5ch
+true	width: 5em
+true	width: 5px
+true	width: 6.1ch
+true	width: 600px
+true	width: 602px
+true	width: 60ch
+true	width: 60px
+true	width: 60vw
+true	width: 620px
+true	width: 63.1ch
+true	width: 64.138px
+true	width: 642px
+true	width: 64px
+true	width: 65px
+true	width: 661px
+true	width: 66px
+true	width: 675px
+true	width: 67px
+true	width: 68px
+true	width: 6ch
+true	width: 6em
+true	width: 6px
+true	width: 7.01ch
+true	width: 700px
+true	width: 70px
+true	width: 72px
+true	width: 74px
+true	width: 75%
+true	width: 75px
+true	width: 768px
+true	width: 76px
+true	width: 78px
+true	width: 7ch
+true	width: 7em
+true	width: 8.1ch
+true	width: 8.5ch
+true	width: 80%
+true	width: 800px
+true	width: 80px
+true	width: 84px
+true	width: 850px
+true	width: 85px
+true	width: 870px
+true	width: 88px
+true	width: 8ch
+true	width: 8em
+true	width: 8px
+true	width: 9.1ch
+true	width: 900px
+true	width: 90px
+true	width: 92px
+true	width: 94px
+true	width: 95px
+true	width: 96px
+true	width: 9px
+true	width: anchor-size(--explicit11 width)
+true	width: anchor-size(--missing width, 50px)
+true	width: anchor-size(width)
+true	width: anchor-size(width, 50px)
+true	width: auto
+true	width: calc(100% - 4px)
+true	width: calc(100% - 8px)
+true	width: calc(100px + 1%)
+true	width: calc(120px + 19px + 1ch + 2ic + 1px)
+true	width: calc(120px + 24px + 2ic + 1px)
+true	width: calc(120px + 27px + 1px)
+true	width: calc(120px + 2ic + 1ch + 13px + 1px)
+true	width: calc(120px + 3.1ch)
+true	width: calc(120px + 32px + 1ch + 1px)
+true	width: calc(120px + 38px + 1ch + 1px)
+true	width: calc(120px + 3ch + 4.1ic)
+true	width: calc(120px + 4.1ic)
+true	width: calc(120px + 5.1ch)
+true	width: calc(120px + 5.1ic)
+true	width: calc(15.1ch / 4)
+true	width: calc(2em + 8px)
+true	width: calc(2px + 100%)
+true	width: calc(60px + 10px + 4px + 20px + 1px)
+true	width: calc(6ch + 6px + 20px + 9px + 4px)
+true	width: calc(90px + 20px + 1px)
+true	width: calc(90px + 38px + 1px)
+true	width: calc(90px + 49px + 1px)
+true	width: fit-content
+false	width: fit-content(10%)
+false	width: fit-content(100%)
+false	width: fit-content(100px)
+false	width: fit-content(200px)
+false	width: fit-content(50%)
+false	width: fit-content(50px)
+true	width: max-content
+true	width: min-content
+true	width: stretch
+true	width: var(--iframe-width)
+true	will-change: transform
+true	word-break: break-all
+true	word-break: initial
+true	word-break: keep-all
+false	word-break: manual
+true	word-break: normal
+false	word-space-transfor: space auto-phrase
+false	word-space-transform: ideographic-space
+false	word-space-transform: ideographic-space auto-phrase
+false	word-space-transform: none
+false	word-space-transform: space
+false	word-space-transform: space auto-phrase
+true	word-spacing: -100%
+true	word-spacing: -40%
+true	word-spacing: 0%
+true	word-spacing: 100%
+true	word-spacing: 100px
+true	word-spacing: 1ch
+true	word-spacing: 1em
+true	word-spacing: 20px
+true	word-spacing: 90px
+true	word-spacing: calc(100% + 6em + 50%*4 - 12em/2)
+true	word-spacing: calc(25% + 0px)
+true	word-spacing: calc(400% + 1em)
+true	word-wrap: break-word
+true	word-wrap: initial
+false	wrap-flow: both
+false	wrap-flow: clear
+false	wrap-flow: end
+false	wrap-flow: start
+true	writing-mode: horizontal-tb
+true	writing-mode: inherit
+true	writing-mode: sideways-lr
+true	writing-mode: sideways-rl
+true	writing-mode: vertical-lr
+true	writing-mode: vertical-rl
+true	z-index: -1
+true	z-index: -2
+true	z-index: 1
+true	z-index: 2
+true	zoom: 1
+true	zoom: 2

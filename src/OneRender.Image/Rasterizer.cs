@@ -37,6 +37,7 @@ internal sealed partial class Rasterizer : IDisposable
     private readonly float _dpr;
     private readonly Frame[] _stack = new Frame[DisplayListLimits.MaxNestingDepth + 1];
     private readonly Dictionary<int, RgbaImage?> _images = [];
+    private readonly Dictionary<long, RgbaImage?> _svgTiles = [];
 
     private Canvas _target;
     private Canvas _root;
@@ -65,6 +66,7 @@ internal sealed partial class Rasterizer : IDisposable
         public int Item;
         public float Scale;
         public float[]? Coverage;
+        public bool HasMaskLayer;
         public Matrix4x4 Proj;
     }
 
@@ -484,13 +486,50 @@ internal sealed partial class Rasterizer : IDisposable
     private void DrawImage(in DisplayItem it)
     {
         ImageHandle h = it.Image;
+        RectF dst = it.ImageDestination;
+        if (it.ImageSource.IsEmpty && _options.Images is ImageStore store && store.GetSvg(h) is { } vector)
+        {
+            // A vector image is drawn at the size it is shown at (CSS Images 3 §5.3), so scaling it never blurs it.
+            if (dst.IsEmpty)
+            {
+                return;
+            }
+
+            long key = ((long)h.Value << 40) ^ ((long)Math.Ceiling(dst.Width * ScaleOf(_ctm)) << 20) ^ (long)Math.Ceiling(dst.Height * ScaleOf(_ctm));
+            if (!_svgTiles.TryGetValue(key, out RgbaImage? tile))
+            {
+                tile = SvgRaster.Render(vector.Markup, dst.Width, dst.Height, PaintColor.Black, ScaleOf(_ctm));
+                _svgTiles[key] = tile;
+            }
+
+            if (tile is null)
+            {
+                return;
+            }
+
+            float tkx = dst.Width / tile.Width, tky = dst.Height / tile.Height;
+            if (it.IsTiledImage)
+            {
+                RectF area = it.ImageTileArea;
+                if (!area.IsEmpty)
+                {
+                    DrawPath(new ImageSamplerBrush(tile, default, dst, it.ImageTileGapX, it.ImageTileGapY, _ctm, true), Shapes.Rect(area), IntersectionRule.NonZero);
+                }
+
+                return;
+            }
+
+            var toLocal = new Matrix3x2(tkx, 0, 0, tky, dst.X, dst.Y);
+            DrawPath(new ImageSamplerBrush(tile, default, toLocal * _ctm, true), Shapes.Rect(dst), IntersectionRule.NonZero);
+            return;
+        }
+
         if (!_images.TryGetValue(h.Value, out RgbaImage? img))
         {
             img = _options.Images?.Resolve(h);
             _images[h.Value] = img;
         }
 
-        RectF dst = it.ImageDestination;
         if (img is null || dst.IsEmpty)
         {
             return;

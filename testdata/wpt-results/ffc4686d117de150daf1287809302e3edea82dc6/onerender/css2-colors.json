@@ -1,0 +1,42 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "onerender",
+  "rendererVersion": "OneRender 1.6.4.0",
+  "module": "css2-colors",
+  "discovered": 19,
+  "sampleStride": 1,
+  "counts": {
+    "total": 19,
+    "pass": 10,
+    "fail": 9,
+    "blank": 0,
+    "skipped": 0
+  },
+  "rate": "0.5263",
+  "pass": [
+    "css/CSS2/colors/color-129.xht",
+    "css/CSS2/colors/color-174.xht",
+    "css/CSS2/colors/color-175.xht",
+    "css/CSS2/colors/color-176.xht",
+    "css/CSS2/colors/color-177.xht",
+    "css/CSS2/colors/color-applies-to-007.xht",
+    "css/CSS2/colors/color-applies-to-008.xht",
+    "css/CSS2/colors/color-applies-to-009.xht",
+    "css/CSS2/colors/color-applies-to-012.xht",
+    "css/CSS2/colors/colors-007.xht"
+  ],
+  "blank": [],
+  "fail": {
+    "css/CSS2/colors/color-applies-to-001.xht": "== color-applies-to-001-ref.xht differs (max 74, 300 px)",
+    "css/CSS2/colors/color-applies-to-002.xht": "== color-applies-to-001-ref.xht differs (max 74, 300 px)",
+    "css/CSS2/colors/color-applies-to-003.xht": "== color-applies-to-001-ref.xht differs (max 74, 300 px)",
+    "css/CSS2/colors/color-applies-to-004.xht": "== color-applies-to-001-ref.xht differs (max 74, 300 px)",
+    "css/CSS2/colors/color-applies-to-005.xht": "== color-applies-to-005-ref.xht differs (max 74, 300 px)",
+    "css/CSS2/colors/color-applies-to-006.xht": "== color-applies-to-005-ref.xht differs (max 74, 300 px)",
+    "css/CSS2/colors/color-applies-to-013.xht": "== color-applies-to-001-ref.xht differs (max 74, 300 px)",
+    "css/CSS2/colors/color-applies-to-014.xht": "== color-applies-to-001-ref.xht differs (max 74, 300 px)",
+    "css/CSS2/colors/color-applies-to-015.xht": "== color-applies-to-001-ref.xht differs (max 74, 300 px)"
+  },
+  "skipped": {}
+}

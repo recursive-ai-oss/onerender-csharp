@@ -20,9 +20,11 @@ public sealed class ChromeRenderer : IDisposable
     private readonly SemaphoreSlim _slots;
     private readonly int _width;
     private readonly int _height;
+    private readonly bool _hideScrollbars;
 
-    private ChromeRenderer(Process process, string profileDir, CdpConnection cdp, string version, int tabs, int width, int height)
+    private ChromeRenderer(Process process, string profileDir, CdpConnection cdp, string version, int tabs, int width, int height, bool hideScrollbars)
     {
+        _hideScrollbars = hideScrollbars;
         _process = process;
         _profileDir = profileDir;
         _cdp = cdp;
@@ -42,8 +44,10 @@ public sealed class ChromeRenderer : IDisposable
     /// <param name="width">Viewport width in CSS pixels.</param>
     /// <param name="height">Viewport height in CSS pixels.</param>
     /// <param name="fontDirectory">When set, Chrome sees only the fonts in this directory (through a private fontconfig file).</param>
+    /// <param name="fontConfigFile">When set, Chrome uses this fontconfig file as it is (it wins over <paramref name="fontDirectory"/>).</param>
+    /// <param name="hideScrollbars">False shows the classic scrollbars of a browser window (headless Chrome hides them by default).</param>
     public static async Task<ChromeRenderer> StartAsync(
-        string chromePath, string profileDir, int tabs, int width, int height, string? fontDirectory)
+        string chromePath, string profileDir, int tabs, int width, int height, string? fontDirectory, string? fontConfigFile = null, bool hideScrollbars = true)
     {
         Directory.CreateDirectory(profileDir);
         var psi = new ProcessStartInfo(chromePath)
@@ -64,7 +68,11 @@ public sealed class ChromeRenderer : IDisposable
             psi.ArgumentList.Add(a);
         }
 
-        if (fontDirectory is not null)
+        if (fontConfigFile is not null)
+        {
+            psi.Environment["FONTCONFIG_FILE"] = Path.GetFullPath(fontConfigFile);
+        }
+        else if (fontDirectory is not null)
         {
             string conf = Path.Combine(profileDir, "fonts.conf");
             File.WriteAllText(
@@ -100,7 +108,7 @@ public sealed class ChromeRenderer : IDisposable
             var cdp = await CdpConnection.ConnectAsync(ws, CancellationToken.None).ConfigureAwait(false);
             JsonElement ver = await cdp.SendAsync("Browser.getVersion", null, null, CommandTimeout).ConfigureAwait(false);
             string version = ver.GetProperty("product").GetString() ?? "unknown";
-            var r = new ChromeRenderer(process, profileDir, cdp, version, tabs, width, height);
+            var r = new ChromeRenderer(process, profileDir, cdp, version, tabs, width, height, hideScrollbars);
             for (int i = 0; i < tabs; i++)
             {
                 r._idle.Enqueue(await r.OpenTabAsync().ConfigureAwait(false));
@@ -123,6 +131,9 @@ public sealed class ChromeRenderer : IDisposable
     /// document's <c>@page</c> rules say otherwise (the WPT print-reftest defaults), with backgrounds. Returns the PDF bytes.
     /// </summary>
     public byte[] RenderPdf(string url) => Use(tab => tab.PrintAsync(url));
+
+    /// <summary>Evaluates a JavaScript expression in a blank page and returns its value as text (for feature probes such as <c>CSS.supports</c>).</summary>
+    public string Evaluate(string expression) => Use(tab => tab.EvaluateAsync(expression));
 
     private T Use<T>(Func<Tab, Task<T>> action)
     {
@@ -177,6 +188,12 @@ public sealed class ChromeRenderer : IDisposable
             new JsonObject { ["width"] = _width, ["height"] = _height, ["deviceScaleFactor"] = 1, ["mobile"] = false },
             session,
             CommandTimeout).ConfigureAwait(false);
+        if (!_hideScrollbars)
+        {
+            await _cdp.SendAsync("Emulation.setScrollbarsHidden", new JsonObject { ["hidden"] = false }, session, CommandTimeout)
+                .ConfigureAwait(false);
+        }
+
         return tab;
     }
 
@@ -267,6 +284,17 @@ public sealed class ChromeRenderer : IDisposable
                 _session,
                 CommandTimeout).ConfigureAwait(false);
             return Convert.FromBase64String(pdf.GetProperty("data").GetString()!);
+        }
+
+        public async Task<string> EvaluateAsync(string expression)
+        {
+            await LoadAsync("about:blank").ConfigureAwait(false);
+            JsonElement r = await _cdp.SendAsync(
+                "Runtime.evaluate",
+                new JsonObject { ["expression"] = "String(" + expression + ")", ["returnByValue"] = true },
+                _session,
+                CommandTimeout).ConfigureAwait(false);
+            return r.GetProperty("result").TryGetProperty("value", out JsonElement v) ? v.GetString() ?? string.Empty : "error";
         }
 
         public async Task<Screenshot> CaptureAsync(string url)

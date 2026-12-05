@@ -113,7 +113,7 @@ public static class HtmlPdf
         setup.Validate();
         options.Outline?.Validate();
 
-        var images = new ImageStore(options.Resources ?? (static _ => null), options.BaseUrl);
+        var images = new ImageStore(options.Resources ?? (static _ => null), options.BaseUrl); // a data: address needs no host
         var pagedOptions = new PagedOptions(options.Fonts ?? FontProviders.ForCurrentThread())
         {
             DefaultPage = new PageGeometry(setup.Width, setup.Height, setup.MarginTop, setup.MarginRight, setup.MarginBottom, setup.MarginLeft),

@@ -1,0 +1,50 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "chrome",
+  "rendererVersion": "Chrome/156.0.8078.47",
+  "module": "css-forms",
+  "discovered": 26,
+  "sampleStride": 1,
+  "counts": {
+    "total": 26,
+    "pass": 3,
+    "fail": 10,
+    "blank": 0,
+    "skipped": 13
+  },
+  "rate": "0.2308",
+  "pass": [
+    "css/css-forms/datetime-stacking-context.html",
+    "css/css-forms/input-no-resizer.html",
+    "css/css-forms/select-combobox-print.html"
+  ],
+  "blank": [],
+  "fail": {
+    "css/css-forms/button-base-appearance-rendering.html": "== button-base-appearance-rendering-ref.html differs (max 239, 1187 px)",
+    "css/css-forms/input-button-base-appearance-rendering.html": "== button-base-appearance-rendering-ref.html differs (max 239, 1187 px)",
+    "css/css-forms/input-color-base-appearance-rendering.html": "== input-color-base-appearance-rendering-ref.html differs (max 255, 1127 px)",
+    "css/css-forms/input-number-base-appearance-rendering.tentative.html": "== input-number-base-appearance-rendering-ref.tentative.html differs (max 255, 3312 px)",
+    "css/css-forms/input-search-base-appearance-rendering.tentative.html": "== input-search-base-appearance-rendering-ref.tentative.html differs (max 255, 3130 px)",
+    "css/css-forms/input-text-base-appearance-rendering.html": "== input-text-base-appearance-rendering-ref.html differs (max 255, 3297 px)",
+    "css/css-forms/meter-base-appearance-custom-style-initial-rendering.tentative.html": "== meter-base-appearance-custom-style-initial-rendering-ref.tentative.html differs (max 225, 49619 px)",
+    "css/css-forms/meter-base-appearance-rendering.tentative.html": "== meter-base-appearance-rendering-ref.tentative.html differs (max 255, 16815 px)",
+    "css/css-forms/progress-base-appearance-rendering.tentative.html": "== progress-base-appearance-rendering-ref.tentative.html differs (max 255, 9172 px)",
+    "css/css-forms/textarea-base-appearance-rendering.tentative.html": "== textarea-base-appearance-rendering-ref.tentative.html differs (max 255, 7170 px)"
+  },
+  "skipped": {
+    "css/css-forms/appearance-base-basic.html": "testharness.js test",
+    "css/css-forms/appearance-base-cursor.html": "testharness.js test",
+    "css/css-forms/checkbox-checkmark-animation-002.html": "script-dependent",
+    "css/css-forms/checkbox-checkmark-animation.html": "testharness.js test",
+    "css/css-forms/input-checkbox-base-appearance-rendering.html": "script-dependent",
+    "css/css-forms/input-file-base-appearance-computed.html": "testharness.js test",
+    "css/css-forms/input-text-base-appearance-computed-style.html": "testharness.js test",
+    "css/css-forms/meter-base-appearance-custom-style-value-dynamic-rendering.tentative.html": "script-dependent",
+    "css/css-forms/parsing/checkmark-pseudo-element.html": "testharness.js test",
+    "css/css-forms/parsing/picker-icon-pseudo-element.html": "testharness.js test",
+    "css/css-forms/parsing/picker-select-pseudo-element.html": "testharness.js test",
+    "css/css-forms/radio-checkmark-animation-002.html": "script-dependent",
+    "css/css-forms/radio-checkmark-animation.html": "testharness.js test"
+  }
+}

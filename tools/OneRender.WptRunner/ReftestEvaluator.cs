@@ -61,6 +61,12 @@ public sealed class ReftestEvaluator
         _renderer = renderer;
     }
 
+    /// <summary>
+    /// Run the tests WPT does not run automatically because a CSS manual flag (<c>paged</c>, <c>font</c>, ...) marks them manual. Default false,
+    /// as in WPT's manifest; the tests then appear as skipped with the flag as the reason.
+    /// </summary>
+    public bool IncludeManualFlagged { get; init; }
+
     /// <summary>Why the test cannot be run, or null when it can.</summary>
     public string? SkipReason(string testPath)
     {
@@ -68,6 +74,12 @@ public sealed class ReftestEvaluator
         if (file is null)
         {
             return "file missing";
+        }
+
+        string? manual = ReftestStore.NotAutomated(testPath, file, IncludeManualFlagged);
+        if (manual is not null)
+        {
+            return manual;
         }
 
         if (IsPrint(testPath) && _renderer is not IPagedReftestRenderer)
@@ -148,6 +160,13 @@ public sealed class ReftestEvaluator
         string flag = name[(dash + 1)..];
         int flagEnd = flag.IndexOf('.', StringComparison.Ordinal);
         return (flagEnd < 0 ? flag : flag[..flagEnd]) == "print";
+    }
+
+    /// <summary>Forgets every rendered image, so the next <see cref="Run"/> draws its documents again (a retry must not reuse a bad picture).</summary>
+    public void ClearCaches()
+    {
+        _images.Clear();
+        _pages.Clear();
     }
 
     /// <summary>Runs one test.</summary>

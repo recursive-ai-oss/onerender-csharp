@@ -235,6 +235,9 @@ internal enum ShapeKind : byte
     Ellipse,
     Polygon,
     Path,
+    Rect,
+    Xywh,
+    ShapeFunction,
 }
 
 /// <summary>The geometry boxes that give a shape its reference box (Masking 1 §5.1, Box 4).</summary>
@@ -247,6 +250,35 @@ internal enum GeometryBox : byte
     FillBox,
     StrokeBox,
     ViewBox,
+}
+
+/// <summary>A computed <c>clip: rect(...)</c> (Masking 1 Appendix A); <c>auto</c> is a null reference. Immutable.</summary>
+internal sealed class ClipRectSpec : IEquatable<ClipRectSpec>
+{
+    public ClipRectSpec(Length top, Length right, Length bottom, Length left)
+    {
+        Top = top;
+        Right = right;
+        Bottom = bottom;
+        Left = left;
+    }
+
+    /// <summary>Offsets from the border edges; each may be <c>auto</c> (the border-box edge).</summary>
+    public Length Top { get; }
+
+    public Length Right { get; }
+
+    public Length Bottom { get; }
+
+    public Length Left { get; }
+
+    public string Text => "rect(" + Top.ToCss() + ", " + Right.ToCss() + ", " + Bottom.ToCss() + ", " + Left.ToCss() + ")";
+
+    public bool Equals(ClipRectSpec? other) => other is not null && Top.Equals(other.Top) && Right.Equals(other.Right) && Bottom.Equals(other.Bottom) && Left.Equals(other.Left);
+
+    public override bool Equals(object? obj) => Equals(obj as ClipRectSpec);
+
+    public override int GetHashCode() => HashCode.Combine(Top, Right, Bottom, Left);
 }
 
 /// <summary>A computed <c>clip-path</c>. Immutable.</summary>
@@ -279,7 +311,7 @@ internal sealed class ClipPathSpec : IEquatable<ClipPathSpec>
     /// <summary>The <c>at</c> position of circle and ellipse.</summary>
     public PositionSpec Center { get; init; } = PositionSpec.Center;
 
-    /// <summary>Circle/ellipse radius keywords: 0 length, 1 closest-side, 2 farthest-side.</summary>
+    /// <summary>Circle/ellipse radius keywords: 0 length, 1 closest-side, 2 farthest-side, 3 closest-corner, 4 farthest-corner.</summary>
     public byte RadiusKeyX { get; init; }
 
     public byte RadiusKeyY { get; init; }
@@ -292,6 +324,15 @@ internal sealed class ClipPathSpec : IEquatable<ClipPathSpec>
 
     /// <summary>True when the polygon uses even-odd.</summary>
     public bool EvenOdd { get; init; }
+
+    /// <summary>The vertex rounding radius of <c>polygon(round &lt;length&gt;, ...)</c>, or 0.</summary>
+    public double PolygonRound { get; init; }
+
+    /// <summary>The <c>from</c> point of <c>shape()</c>.</summary>
+    public PositionSpec From { get; init; }
+
+    /// <summary>The commands of <c>shape()</c>.</summary>
+    public ShapeCommand[] Commands { get; init; } = [];
 
     /// <summary>The <c>path()</c> data.</summary>
     public string? PathData { get; init; }

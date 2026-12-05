@@ -2,6 +2,8 @@ using OneRender.Forms;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
+using ActivationBehavior = RecursiveAI.OneHtml.Events.ActivationBehavior;
 using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Selectors;
 
@@ -439,14 +441,16 @@ public sealed partial class InteractivePage
         return default;
     }
 
-    /// <summary>
-    /// Dispatches a click and runs the default action of the control it activates. A checkbox or radio button is changed before the event
-    /// is dispatched (HTML legacy-pre-activation behavior) so listeners see the new state, and put back when a listener cancels the click.
-    /// </summary>
+    // What a click does to the DOM and the form is OneHtml's (DOM §2.9 activation, HTML §4.10): a checkbox or radio button is changed before
+    // the event travels and put back when a listener cancels it, a label forwards a click to its control, a submit or reset button
+    // reaches its form. The page registers the parts that need it: it shows the new checkedness through an activation behaviour on the
+    // control, focuses a label's control, and answers the reset and submission requests (EventBridge). What lies outside the DOM, the
+    // select popup and the caret, runs here after an uncanceled click.
     private bool DispatchClick(Node target, DomEvent click, ref InputOutcome outcome, CancellationToken ct)
     {
         Node activation = ActivationTarget(target);
-        if (activation.IsNull || (FocusRules.IsHtml(activation, "label") ? false : IsDisabledControl(activation)))
+        bool label = !activation.IsNull && FocusRules.IsHtml(activation, "label");
+        if (activation.IsNull || (!label && IsDisabledControl(activation)))
         {
             bool ok = _events.Dispatch(click, EventTarget.Of(target));
             target = Renode(target);
@@ -458,129 +462,285 @@ public sealed partial class InteractivePage
             return ok;
         }
 
-        bool wasChecked = false;
-        bool toggles = IsCheckable(activation);
-        Node[] radios = [];
-        int revertCount = 0;
-        if (toggles)
+        Node control = label ? LabeledControl(activation) : default;
+        _clickBlocked = default;
+        if (label && !control.IsNull && IsDisabledControl(control))
         {
-            wasChecked = IsChecked(activation);
-            bool wasIndeterminate = _page.Form.IsIndeterminate(activation);
-            if (IsRadio(activation))
-            {
-                if (wasChecked)
-                {
-                    toggles = false;
-                }
-                else
-                {
-                    var others = new List<Node>();
-                    foreach (Node r in RadioGroup(activation))
-                    {
-                        if (!r.Equals(activation) && IsChecked(r))
-                        {
-                            others.Add(r);
-                        }
-                    }
-
-                    radios = [.. others];
-                }
-            }
-
-            if (toggles)
-            {
-                int n = 0;
-                if (IsRadio(activation))
-                {
-                    SetCheckedCore(activation, true, ref n);
-                }
-                else
-                {
-                    _page.Form.SetChecked(activation, !wasChecked);
-                    AddScratch(ref n, activation);
-                }
-
-                revertCount = n;
-                outcome |= ApplyFormChange(n, ct);
-                _ = wasIndeterminate;
-            }
+            // HTML §4.10.18.5: a disabled control gets no click. OneHtml forwards the label's click regardless; the guard below drops it.
+            EnsureClickGuard();
+            _clickBlocked = _bridge.ToMutable(control);
+            control = default;
+        }
+        else if (label && (control.IsNull || IsInclusive(activation, target, control)))
+        {
+            control = default;
         }
 
-        bool notCanceled = _events.Dispatch(click, EventTarget.Of(target));
-
-        // A click listener may have committed edits, which renumbers the page's nodes; the default action goes on with the same elements.
-        target = Renode(target);
-        activation = Renode(activation);
-        for (int i = 0; i < radios.Length; i++)
+        _dcOutcome = InputOutcome.None;
+        _dcToken = ct;
+        Node toggled = label ? control : activation;
+        if (!toggled.IsNull && (IsCheckable(toggled) || label))
         {
-            radios[i] = Renode(radios[i]);
+            PrepareActivation(toggled, label);
         }
 
-        if (activation.IsNull)
+        bool submitter = !label && IsSubmitter(activation);
+        if (submitter)
         {
-            return notCanceled;
+            EnsureSubmitValidator();
+            _submitRequested = false;
+            _submitInvalid = false;
         }
 
-        if (toggles && !notCanceled)
+        _labelFocus = label ? control : default;
+        bool notCanceled;
+        try
         {
-            int n = 0;
-            if (IsRadio(activation))
-            {
-                _page.Form.SetChecked(activation, false);
-                AddScratch(ref n, activation);
-                foreach (Node r in radios)
-                {
-                    _page.Form.SetChecked(r, true);
-                    AddScratch(ref n, r);
-                }
-            }
-            else
-            {
-                _page.Form.SetChecked(activation, wasChecked);
-                AddScratch(ref n, activation);
-            }
-
-            outcome |= ApplyFormChange(n, ct);
-            _ = revertCount;
+            notCanceled = _events.Dispatch(click, EventTarget.Of(target));
+        }
+        finally
+        {
+            _labelFocus = default;
+            _clickBlocked = default;
         }
 
+        outcome |= _dcOutcome;
+        _dcOutcome = InputOutcome.None;
         if (!notCanceled)
         {
             return false;
         }
 
-        if (toggles)
+        if (submitter && !_submitRequested && !_submitInvalid)
         {
-            FireSimple("input", true, false, activation, click.TimeStamp);
-            FireSimple("change", true, false, activation, click.TimeStamp);
-        }
-        else if (FocusRules.IsHtml(activation, "label"))
-        {
-            Node control = LabeledControl(activation);
-            // HTML §4.10.4: a label's activation behavior is the labeled control's, and a disabled control has none. Browsers also
-            // focus a focusable control first (HTML §6.6.3 focusing steps), so a label click leaves the control focused.
-            if (!control.IsNull && !IsInclusive(activation, target, control) && !IsDisabledControl(control))
-            {
-                if (FocusRules.IsFocusable(control, _page.Styled))
-                {
-                    outcome |= SetFocus(control, FocusReason.PointingDevice, scroll: false);
-                    control = Renode(control);
-                }
-
-                var inner = new PointerEvent("click", true, true);
-                DispatchClick(control, inner, ref outcome, ct);
-            }
-        }
-        else if (IsSubmitter(activation))
-        {
-            outcome |= Submit(activation, ct);
-        }
-        else if (IsResetter(activation))
-        {
-            outcome |= Reset(activation, ct);
+            // A listener canceled the submit event.
+            outcome |= InputOutcome.DefaultPrevented;
         }
 
         return true;
+    }
+
+    private InputOutcome _dcOutcome;
+    private CancellationToken _dcToken;
+    private Node _labelFocus;
+    private bool _submitRequested;
+    private bool _submitInvalid;
+    private bool _submitValidatorAdded;
+    private bool _clickGuardAdded;
+    private MutableNode _clickBlocked;
+    private FormActivation? _formActivation;
+
+    // Brings the mutable twin's `checked` attributes (what OneHtml toggles) in line with what the page shows, and registers the behaviour that
+    // shows the toggled state back. A parsed page's form state lives in the page, so the twin follows it before each click.
+    private void PrepareActivation(Node control, bool isLabel)
+    {
+        if (!control.IsNull && IsCheckable(control))
+        {
+            if (IsRadio(control))
+            {
+                foreach (Node r in RadioGroup(control))
+                {
+                    PushChecked(r);
+                }
+            }
+            else
+            {
+                PushChecked(control);
+            }
+        }
+
+        if (!control.IsNull)
+        {
+            RecursiveAI.OneHtml.Events.NodeEvents.SetActivationBehavior(_bridge.ToMutable(control), _formActivation ??= new FormActivation(this));
+        }
+    }
+
+    private void PushChecked(Node n)
+    {
+        MutableNode m = _bridge.ToMutable(n);
+        bool want = IsChecked(n);
+        if (m.HasAttribute("checked") != want)
+        {
+            if (want)
+            {
+                m.SetAttribute("checked", string.Empty);
+            }
+            else
+            {
+                m.RemoveAttribute("checked");
+            }
+        }
+    }
+
+    // The page shows the checkedness OneHtml put on the control (and, for a radio, on its group).
+    private void MirrorChecked(MutableNode element)
+    {
+        Node n = _bridge.ToNode(element);
+        if (n.IsNull || !IsCheckable(n))
+        {
+            return;
+        }
+
+        int count = 0;
+        if (IsRadio(n))
+        {
+            foreach (Node r in RadioGroup(n))
+            {
+                bool attr = _bridge.ToMutable(r).HasAttribute("checked");
+                if (IsChecked(r) != attr)
+                {
+                    _page.Form.SetChecked(r, attr);
+                    AddScratch(ref count, r);
+                }
+            }
+        }
+        else
+        {
+            bool attr = element.HasAttribute("checked");
+            if (IsChecked(n) != attr)
+            {
+                _page.Form.SetChecked(n, attr);
+                AddScratch(ref count, n);
+            }
+        }
+
+        _dcOutcome |= ApplyFormChange(count, _dcToken);
+    }
+
+    // The activation behaviour the page adds to the controls it clicks (DOM §2.9 legacy-pre-activation and legacy-canceled-activation).
+    private sealed class FormActivation(InteractivePage page) : ActivationBehavior
+    {
+        public override object? LegacyPreActivation(MutableNode element, RecursiveAI.OneHtml.Events.DomEvent e)
+        {
+            Node n = page._bridge.ToNode(element);
+            if (!n.IsNull && !page._labelFocus.IsNull && n.Equals(page._labelFocus))
+            {
+                // HTML §4.10.4: activating a label focuses a focusable control before it is clicked.
+                if (page.IsFocusableNode(n))
+                {
+                    page._dcOutcome |= page.SetFocus(n, FocusReason.PointingDevice, scroll: false);
+                }
+
+                page._labelFocus = default;
+            }
+
+            page.MirrorChecked(element);
+            return null;
+        }
+
+        public override void LegacyCanceledActivation(MutableNode element, RecursiveAI.OneHtml.Events.DomEvent e, object? state) => page.MirrorChecked(element);
+
+        public override void Activate(MutableNode element, RecursiveAI.OneHtml.Events.DomEvent e)
+        {
+        }
+    }
+
+    private void EnsureClickGuard()
+    {
+        if (_clickGuardAdded)
+        {
+            return;
+        }
+
+        _clickGuardAdded = true;
+        _bridge.Window.AddEventListener("click", e =>
+        {
+            // While a label click is being delivered, the only untrusted click is the one OneHtml forwards to its control.
+            if (!_clickBlocked.IsNull && !e.IsTrusted)
+            {
+                e.StopImmediatePropagation();
+                e.PreventDefault();
+            }
+        }, new RecursiveAI.OneHtml.Events.ListenerOptions { Capture = true });
+    }
+
+    // HTML §4.10.21.3: constraint validation comes before the submit event. OneHtml fires the event; a capturing listener on the window,
+    // which runs first, fires `invalid` at the invalid controls and cancels the submission, so no other listener sees a submit event.
+    private void EnsureSubmitValidator()
+    {
+        if (_submitValidatorAdded)
+        {
+            return;
+        }
+
+        _submitValidatorAdded = true;
+        _bridge.Window.AddEventListener("submit", e =>
+        {
+            if (e is not RecursiveAI.OneHtml.Events.SubmitEvent { Submitter.IsNull: false } se || e.Target.Node.IsNull)
+            {
+                return;
+            }
+
+            Node form = _bridge.ToNode(e.Target.Node);
+            Node submitter = _bridge.ToNode(se.Submitter);
+            if (form.IsNull || submitter.IsNull)
+            {
+                return;
+            }
+
+            if (FocusRules.HasAttribute(form, "novalidate") || FocusRules.HasAttribute(submitter, "formnovalidate"))
+            {
+                return;
+            }
+
+            bool invalid = false;
+            foreach (Node n in form.Descendants)
+            {
+                if (n.IsElement && !_page.IsRemoved(n) && DocumentSnapshots.Current(n).Matches(InvalidSelector) && !FocusRules.IsHtml(n, "fieldset") && !FocusRules.IsHtml(n, "form"))
+                {
+                    invalid = true;
+                    FireSimple("invalid", false, true, n, _lastTime);
+                }
+            }
+
+            if (invalid)
+            {
+                _submitInvalid = true;
+                e.StopImmediatePropagation();
+                e.PreventDefault();
+            }
+        }, new RecursiveAI.OneHtml.Events.ListenerOptions { Capture = true });
+    }
+
+    // The submit and reset requests of OneHtml's form buttons (EventBridge calls these when the events were not canceled).
+    internal void ResetFormFromDom(MutableNode formNode)
+    {
+        Node form = _bridge.ToNode(formNode);
+        if (form.IsNull)
+        {
+            return;
+        }
+
+        // Every control goes back to what its attributes say (HTML §4.10.21.4).
+        var changed = new List<Node>();
+        foreach (Node n in form.Descendants)
+        {
+            if (n.IsElement && !_page.IsRemoved(n) && (IsCheckable(n) || IsRange(n) || FocusRules.IsHtml(n, "select") || FocusRules.IsHtml(n, "option")))
+            {
+                changed.Add(n);
+            }
+        }
+
+        _page.Form.ClearUnder(form);
+        int count = 0;
+        foreach (Node n in changed)
+        {
+            AddScratch(ref count, n);
+            if (IsCheckable(n))
+            {
+                PushChecked(n);
+            }
+        }
+
+        _dcOutcome |= ApplyFormChange(count, _dcToken);
+    }
+
+    internal void SubmitRequestedFromDom() => _submitRequested = true;
+
+    internal bool IsFocusableForDom(MutableNode element)
+    {
+        Node n = _bridge.ToNode(element);
+        return !n.IsNull && IsFocusableNode(n);
     }
 
     // A click that started inside the labeled control is already that control's click.
@@ -597,13 +757,31 @@ public sealed partial class InteractivePage
         return false;
     }
 
-    // HTML §4.10.4: the labeled control is the element the for attribute names, else the first labelable descendant.
+    // HTML §4.10.4: the labeled control is the element the for attribute names (looked up in the label's own tree, so a label inside a
+    // shadow root finds a control of that root), else the first labelable descendant.
     private Node LabeledControl(Node label)
     {
         string? id = DocumentSnapshots.Attr(label, "for");
         if (!string.IsNullOrEmpty(id))
         {
-            Node c = DocumentSnapshots.Original(DocumentSnapshots.Of(_page.Document).GetElementById(id), _page.Document);
+            Node root = label.GetRootNode(false);
+            Node c = default;
+            if (root.Kind == NodeKind.Document)
+            {
+                c = DocumentSnapshots.Original(DocumentSnapshots.Of(_page.Document).GetElementById(id), _page.Document);
+            }
+            else
+            {
+                foreach (Node d in root.Descendants)
+                {
+                    if (d.IsElement && string.Equals(DocumentSnapshots.Attr(d, "id"), id, StringComparison.Ordinal))
+                    {
+                        c = d;
+                        break;
+                    }
+                }
+            }
+
             return !c.IsNull && !_page.IsRemoved(c) && IsLabelable(c) ? c : default;
         }
 
@@ -632,77 +810,6 @@ public sealed partial class InteractivePage
     {
         var e = new DomEvent(type, bubbles, cancelable);
         _events.Dispatch(e, EventTarget.Of(target));
-    }
-
-    // HTML §4.10.21.3: constraint validation first (unless novalidate), then the submit event. Nothing is navigated or sent.
-    private InputOutcome Submit(Node submitter, CancellationToken ct)
-    {
-        Node form = FormOwner(submitter);
-        if (form.IsNull)
-        {
-            return InputOutcome.None;
-        }
-
-        bool skip = FocusRules.HasAttribute(form, "novalidate") || FocusRules.HasAttribute(submitter, "formnovalidate");
-        if (!skip)
-        {
-            bool invalid = false;
-            foreach (Node n in form.Descendants)
-            {
-                if (n.IsElement && !_page.IsRemoved(n) && DocumentSnapshots.Current(n).Matches(InvalidSelector) && !FocusRules.IsHtml(n, "fieldset") && !FocusRules.IsHtml(n, "form"))
-                {
-                    invalid = true;
-                    FireSimple("invalid", false, true, n, _lastTime);
-                }
-            }
-
-            if (invalid)
-            {
-                return InputOutcome.None;
-            }
-        }
-
-        var e = new SubmitEvent(EventTarget.Of(submitter));
-        if (!_events.Dispatch(e, EventTarget.Of(form)))
-        {
-            return InputOutcome.DefaultPrevented;
-        }
-
-        return InputOutcome.None;
-    }
-
-    private InputOutcome Reset(Node resetter, CancellationToken ct)
-    {
-        Node form = FormOwner(resetter);
-        if (form.IsNull)
-        {
-            return InputOutcome.None;
-        }
-
-        var e = new DomEvent("reset", true, true);
-        if (!_events.Dispatch(e, EventTarget.Of(form)))
-        {
-            return InputOutcome.DefaultPrevented;
-        }
-
-        // Every control goes back to what its attributes say (HTML §4.10.21.4).
-        var changed = new List<Node>();
-        foreach (Node n in form.Descendants)
-        {
-            if (n.IsElement && !_page.IsRemoved(n) && (IsCheckable(n) || IsRange(n) || FocusRules.IsHtml(n, "select") || FocusRules.IsHtml(n, "option")))
-            {
-                changed.Add(n);
-            }
-        }
-
-        _page.Form.ClearUnder(form);
-        int count = 0;
-        foreach (Node n in changed)
-        {
-            AddScratch(ref count, n);
-        }
-
-        return ApplyFormChange(count, ct);
     }
 }
 

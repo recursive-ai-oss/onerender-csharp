@@ -106,7 +106,7 @@ internal static partial class PropertyAnimator
 
     private static bool ShapesInterpolable(OffsetPathSpec a, OffsetPathSpec b)
     {
-        if (a.Commands.Length != b.Commands.Length || a.EvenOdd != b.EvenOdd)
+        if (a.Commands.Length != b.Commands.Length || a.EvenOdd != b.EvenOdd || a.StartEnds != b.StartEnds)
         {
             return false;
         }
@@ -114,7 +114,7 @@ internal static partial class PropertyAnimator
         for (int i = 0; i < a.Commands.Length; i++)
         {
             ShapeCommand x = a.Commands[i], y = b.Commands[i];
-            if (x.Op != y.Op || x.By != y.By || x.HasC2 != y.HasC2 || x.Clockwise != y.Clockwise || x.Large != y.Large)
+            if (x.Op != y.Op || x.By != y.By || x.HasC2 != y.HasC2 || x.Clockwise != y.Clockwise || x.Large != y.Large || x.Ends != y.Ends || x.C1From != y.C1From || x.C2From != y.C2From || x.RadiusPair != y.RadiusPair)
             {
                 return false;
             }
@@ -270,12 +270,16 @@ internal static partial class PropertyAnimator
                             RadiusX = LerpLength(x.RadiusX, y.RadiusX, t, true),
                             RadiusY = LerpLength(x.RadiusY, y.RadiusY, t, true),
                             RotateDegrees = Lerp(x.RotateDegrees, y.RotateDegrees, t),
+                            Ends = x.Ends,
+                            C1From = x.C1From,
+                            C2From = x.C2From,
+                            RadiusPair = x.RadiusPair,
                         };
                         sb.Append(", ").Append(cmds[i].Op.ToString().ToLowerInvariant()).Append(cmds[i].By ? " by " : " to ").Append(cmds[i].X.ToCss()).Append(' ').Append(cmds[i].Y.ToCss());
                     }
 
                     sb.Append(')').Append(boxText);
-                    return new OffsetPathSpec(OffsetPathKind.Shape, sb.ToString()) { Box = a.Box, StartX = sx, StartY = sy, Commands = cmds, EvenOdd = a.EvenOdd };
+                    return new OffsetPathSpec(OffsetPathKind.Shape, sb.ToString()) { Box = a.Box, StartX = sx, StartY = sy, StartEnds = a.StartEnds, Commands = cmds, EvenOdd = a.EvenOdd };
                 }
         }
     }

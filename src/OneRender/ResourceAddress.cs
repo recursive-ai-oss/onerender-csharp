@@ -23,13 +23,16 @@ public static class ResourceAddress
         return reference;
     }
 
-    /// <summary>Decodes an RFC 2397 <c>data:</c> URL into its bytes (base64 or percent-encoded). Nothing is fetched.</summary>
-    /// <param name="url">The URL; it must start with <c>data:</c>.</param>
-    /// <param name="maxBytes">The most decoded bytes accepted; checked before the buffer is allocated. Default 64 MiB.</param>
-    /// <returns>The payload, or null when the URL is malformed or larger than <paramref name="maxBytes"/>.</returns>
-    public static byte[]? DecodeDataUrl(string url, int maxBytes = 1 << 26)
+    /// <summary>
+    /// Decodes a <c>data:</c> address (RFC 2397, base64 or percent-encoded) into its bytes, so a host's resource resolver can answer a
+    /// document's inline images without a lookup of its own.
+    /// </summary>
+    /// <param name="address">The address as written, for example <c>data:image/png;base64,...</c>.</param>
+    /// <param name="maxBytes">The most bytes accepted; larger payloads are refused before anything is allocated. At most 256 MiB.</param>
+    /// <returns>The payload, or null when <paramref name="address"/> is not a well-formed <c>data:</c> address or is too large.</returns>
+    public static byte[]? DecodeDataUrl(string address, int maxBytes = 64 << 20)
     {
-        ArgumentNullException.ThrowIfNull(url);
-        return url.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? Text.FontCatalog.DecodeDataUrl(url, maxBytes) : null;
+        ArgumentNullException.ThrowIfNull(address);
+        return address.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && maxBytes > 0 ? Text.FontCatalog.DecodeDataUrl(address, Math.Min(maxBytes, 256 << 20)) : null;
     }
 }

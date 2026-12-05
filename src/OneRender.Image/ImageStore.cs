@@ -18,6 +18,7 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     private readonly string? _baseUrl;
     private readonly Dictionary<string, int> _byAddress = new(StringComparer.Ordinal);
     private readonly List<RgbaImage?> _images = [];
+    private readonly List<SvgImage?> _svg = [];
 
     /// <summary>Creates a store.</summary>
     /// <param name="resources">Returns the encoded bytes of an image by absolute address, or null when the host does not have it.</param>
@@ -39,6 +40,7 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         ArgumentNullException.ThrowIfNull(image);
         _byAddress[address] = _images.Count;
         _images.Add(image);
+        _svg.Add(null);
     }
 
     /// <inheritdoc/>
@@ -49,6 +51,12 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     {
         image = default;
         int index = Lookup(address, storedOrientation);
+        if (_svg[index] is { } vector)
+        {
+            image = new ImageInfo(new ImageHandle(index), vector.Width, vector.Height);
+            return true;
+        }
+
         RgbaImage? img = _images[index];
         if (img is null)
         {
@@ -60,20 +68,43 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     }
 
     /// <inheritdoc/>
-    public RgbaImage? Resolve(ImageHandle handle) =>
-        (uint)handle.Value < (uint)_images.Count ? _images[handle.Value] : null;
+    public RgbaImage? Resolve(ImageHandle handle)
+    {
+        if ((uint)handle.Value >= (uint)_images.Count)
+        {
+            return null;
+        }
+
+        // A vector image has pixels only for consumers that cannot draw vectors: its natural size, or 300 by 150 without one.
+        if (_images[handle.Value] is null && _svg[handle.Value] is { } vector)
+        {
+            double w = vector.Width > 0 ? vector.Width : 300, h = vector.Height > 0 ? vector.Height : 150;
+            _images[handle.Value] = SvgRaster.Render(vector.Markup, (float)w, (float)h, PaintColor.Black, 1f);
+        }
+
+        return _images[handle.Value];
+    }
+
+    /// <summary>The vector source of an SVG image, or null for a bitmap, so the rasterizer can draw it at the size it is shown at.</summary>
+    internal SvgImage? GetSvg(ImageHandle handle) => (uint)handle.Value < (uint)_svg.Count ? _svg[handle.Value] : null;
 
     /// <inheritdoc/>
     public bool TryGetNaturalSize(ReplacedKind kind, ReadOnlySpan<char> source, out double width, out double height)
     {
         width = height = 0;
-        if (kind != ReplacedKind.Image || source.IsEmpty || !TryGetImage(source.ToString(), out ImageInfo info))
+        if ((kind != ReplacedKind.Image && kind != ReplacedKind.Embedded && kind != ReplacedKind.Video) || source.IsEmpty || !TryGetImage(source.ToString(), out ImageInfo info))
         {
             return false;
         }
 
         width = info.Width;
         height = info.Height;
+        if (kind == ReplacedKind.Embedded && !(width > 0) && !(height > 0))
+        {
+            // An SVG document with no size of its own is 100% by 100% (SVG 2 §8.2): infinity tells layout to use the available width.
+            width = height = double.PositiveInfinity;
+        }
+
         return true;
     }
 
@@ -88,15 +119,23 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         }
 
         RgbaImage? decoded = null;
-        string resolved = ResourceAddress.Resolve(_baseUrl, address);
-        // A data: URL carries its own bytes (RFC 2397); the host's lookup is tried first so it can still override.
-        byte[]? bytes = _resources(resolved) ?? ResourceAddress.DecodeDataUrl(resolved);
+        SvgImage? vector = null;
+        byte[]? bytes = _resources(ResourceAddress.Resolve(_baseUrl, address)) ?? ResourceAddress.DecodeDataUrl(address);
         if (bytes is null && storedOrientation && _byAddress.TryGetValue(address, out int upright))
         {
             return upright; // pixels the host registered itself have no orientation to ignore
         }
 
-        if (bytes is not null)
+        if (bytes is not null && SvgMarkup.LooksLikeSvg(bytes))
+        {
+            // SVG as an image (CSS Images 3 §5): kept as markup and drawn at the size it is shown at, never as a stretched bitmap.
+            string markup = System.Text.Encoding.UTF8.GetString(bytes);
+            if (SvgMarkup.Intrinsic(markup, out double iw, out double ih))
+            {
+                vector = new SvgImage(markup, iw, ih);
+            }
+        }
+        else if (bytes is not null)
         {
             try
             {
@@ -121,7 +160,11 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
 
         index = _images.Count;
         _images.Add(decoded);
+        _svg.Add(vector);
         _byAddress[key] = index;
         return index;
     }
 }
+
+/// <summary>An SVG file used as an image: its markup and the intrinsic size in CSS px (0 or less for an axis it does not have).</summary>
+internal sealed record SvgImage(string Markup, double Width, double Height);

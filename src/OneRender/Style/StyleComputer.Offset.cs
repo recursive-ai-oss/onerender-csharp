@@ -422,218 +422,25 @@ internal sealed partial class StyleComputer
         return true;
     }
 
-    // CSS Shapes 2 §3.2: shape( <'fill-rule'>? from <coordinate-pair>, <shape-command># ).
+    // CSS Shapes 2 §3.2: shape( <'fill-rule'>? from <coordinate-pair>, <shape-command># ), through the parser clip-path uses.
     private bool ParseShapeFunction(ComponentValue fn, GeometryBox box, string boxText, out OffsetPathSpec spec)
     {
         spec = OffsetPathSpec.None;
-        if (!SplitCommas(fn.Children, out List<ComponentValue[]> segs) || segs.Count < 2 || segs.Count > OffsetPathSpec.MaxShapeCommands + 1)
+        if (!ParseShapeBody(fn, OffsetPathSpec.MaxShapeCommands, out bool evenOdd, out PositionSpec from, out ShapeCommand[] cmds, out StringBuilder text))
         {
             return false;
         }
 
-        ComponentValue[] head = segs[0];
-        int h = 0;
-        bool evenOdd = false;
-        if (head.Length > 0 && IsIdent(head[0]) && (head[0].Raw.Equals("nonzero", StringComparison.OrdinalIgnoreCase) || head[0].Raw.Equals("evenodd", StringComparison.OrdinalIgnoreCase)))
+        spec = new OffsetPathSpec(OffsetPathKind.Shape, text.Append(')').Append(boxText).ToString())
         {
-            evenOdd = head[0].Raw.Equals("evenodd", StringComparison.OrdinalIgnoreCase);
-            h = 1;
-        }
-
-        if (head.Length != h + 3 || !Ident(head[h], "from") || !TryLengthPart(head[h + 1], LengthAllow.Percent, out Length sx) || !TryLengthPart(head[h + 2], LengthAllow.Percent, out Length sy))
-        {
-            return false;
-        }
-
-        var cmds = new ShapeCommand[segs.Count - 1];
-        var sb = new StringBuilder("shape(").Append(evenOdd ? "evenodd " : string.Empty).Append("from ").Append(sx.ToCss()).Append(' ').Append(sy.ToCss());
-        for (int i = 1; i < segs.Count; i++)
-        {
-            if (!ParseShapeCommand(segs[i], out ShapeCommand c, sb))
-            {
-                return false;
-            }
-
-            cmds[i - 1] = c;
-        }
-
-        sb.Append(')').Append(boxText);
-        spec = new OffsetPathSpec(OffsetPathKind.Shape, sb.ToString()) { Box = box, StartX = sx, StartY = sy, Commands = cmds, EvenOdd = evenOdd };
+            Box = box,
+            StartX = from.X.Offset,
+            StartY = from.Y.Offset,
+            StartEnds = (from.X.FromEnd ? ShapeEnds.X : ShapeEnds.None) | (from.Y.FromEnd ? ShapeEnds.Y : ShapeEnds.None),
+            Commands = cmds,
+            EvenOdd = evenOdd,
+        };
         return true;
-    }
-
-    private bool ParseShapeCommand(ComponentValue[] seg, out ShapeCommand cmd, StringBuilder text)
-    {
-        cmd = null!;
-        if (seg.Length == 0 || !IsIdentPart(seg[0], out ReadOnlySpan<char> op))
-        {
-            return false;
-        }
-
-        text.Append(", ").Append(op.ToString().ToLowerInvariant());
-        int i = 1;
-        if (op.Equals("close", StringComparison.OrdinalIgnoreCase))
-        {
-            if (seg.Length != 1)
-            {
-                return false;
-            }
-
-            cmd = new ShapeCommand { Op = ShapeOp.Close };
-            return true;
-        }
-
-        if (i >= seg.Length || !IsIdentPart(seg[i], out ReadOnlySpan<char> dir) || !(dir.Equals("to", StringComparison.OrdinalIgnoreCase) || dir.Equals("by", StringComparison.OrdinalIgnoreCase)))
-        {
-            return false;
-        }
-
-        bool by = dir.Equals("by", StringComparison.OrdinalIgnoreCase);
-        text.Append(by ? " by" : " to");
-        i++;
-        Length x, y;
-        if (op.Equals("hline", StringComparison.OrdinalIgnoreCase) || op.Equals("vline", StringComparison.OrdinalIgnoreCase))
-        {
-            if (seg.Length != i + 1 || !TryLengthPart(seg[i], LengthAllow.Percent, out Length one))
-            {
-                return false;
-            }
-
-            bool horizontal = op.Equals("hline", StringComparison.OrdinalIgnoreCase);
-            text.Append(' ').Append(one.ToCss());
-            cmd = new ShapeCommand { Op = horizontal ? ShapeOp.HLine : ShapeOp.VLine, By = by, X = horizontal ? one : Length.Zero, Y = horizontal ? Length.Zero : one };
-            return true;
-        }
-
-        if (i + 2 > seg.Length || !TryLengthPart(seg[i], LengthAllow.Percent, out x) || !TryLengthPart(seg[i + 1], LengthAllow.Percent, out y))
-        {
-            return false;
-        }
-
-        text.Append(' ').Append(x.ToCss()).Append(' ').Append(y.ToCss());
-        i += 2;
-        if (op.Equals("move", StringComparison.OrdinalIgnoreCase) || op.Equals("line", StringComparison.OrdinalIgnoreCase))
-        {
-            if (i != seg.Length)
-            {
-                return false;
-            }
-
-            cmd = new ShapeCommand { Op = op.Equals("move", StringComparison.OrdinalIgnoreCase) ? ShapeOp.Move : ShapeOp.Line, By = by, X = x, Y = y };
-            return true;
-        }
-
-        if (op.Equals("curve", StringComparison.OrdinalIgnoreCase))
-        {
-            if (i >= seg.Length || !Ident(seg[i], "with") || i + 3 > seg.Length || !TryLengthPart(seg[i + 1], LengthAllow.Percent, out Length c1x) || !TryLengthPart(seg[i + 2], LengthAllow.Percent, out Length c1y))
-            {
-                return false;
-            }
-
-            text.Append(" with ").Append(c1x.ToCss()).Append(' ').Append(c1y.ToCss());
-            i += 3;
-            Length c2x = Length.Zero, c2y = Length.Zero;
-            bool two = false;
-            if (i < seg.Length)
-            {
-                if (i + 3 != seg.Length || !IsSlash(seg[i]) || !TryLengthPart(seg[i + 1], LengthAllow.Percent, out c2x) || !TryLengthPart(seg[i + 2], LengthAllow.Percent, out c2y))
-                {
-                    return false;
-                }
-
-                two = true;
-                text.Append(" / ").Append(c2x.ToCss()).Append(' ').Append(c2y.ToCss());
-            }
-
-            cmd = new ShapeCommand { Op = ShapeOp.Curve, By = by, X = x, Y = y, C1X = c1x, C1Y = c1y, C2X = c2x, C2Y = c2y, HasC2 = two };
-            return true;
-        }
-
-        if (op.Equals("smooth", StringComparison.OrdinalIgnoreCase))
-        {
-            Length c2x = Length.Zero, c2y = Length.Zero;
-            bool two = false;
-            if (i < seg.Length)
-            {
-                if (i + 3 != seg.Length || !Ident(seg[i], "with") || !TryLengthPart(seg[i + 1], LengthAllow.Percent, out c2x) || !TryLengthPart(seg[i + 2], LengthAllow.Percent, out c2y))
-                {
-                    return false;
-                }
-
-                two = true;
-                text.Append(" with ").Append(c2x.ToCss()).Append(' ').Append(c2y.ToCss());
-            }
-
-            cmd = new ShapeCommand { Op = ShapeOp.Smooth, By = by, X = x, Y = y, C2X = c2x, C2Y = c2y, HasC2 = two };
-            return true;
-        }
-
-        if (op.Equals("arc", StringComparison.OrdinalIgnoreCase))
-        {
-            if (i >= seg.Length || !Ident(seg[i], "of") || i + 1 >= seg.Length || !TryLengthPart(seg[i + 1], LengthAllow.Percent | LengthAllow.NonNegative, out Length rx))
-            {
-                return false;
-            }
-
-            Length ry = rx;
-            i += 2;
-            if (i < seg.Length && TryLengthPart(seg[i], LengthAllow.Percent | LengthAllow.NonNegative, out Length second))
-            {
-                ry = second;
-                i++;
-            }
-
-            bool cw = false, large = false, haveSweep = false, haveSize = false, haveRotate = false;
-            double rot = 0;
-            for (; i < seg.Length; i++)
-            {
-                if (Ident(seg[i], "cw") && !haveSweep)
-                {
-                    cw = true;
-                    haveSweep = true;
-                }
-                else if (Ident(seg[i], "ccw") && !haveSweep)
-                {
-                    haveSweep = true;
-                }
-                else if (Ident(seg[i], "large") && !haveSize)
-                {
-                    large = true;
-                    haveSize = true;
-                }
-                else if (Ident(seg[i], "small") && !haveSize)
-                {
-                    haveSize = true;
-                }
-                else if (Ident(seg[i], "rotate") && !haveRotate && i + 1 < seg.Length && TryAnglePart(seg[i + 1], out double rad))
-                {
-                    rot = rad * 180 / Math.PI;
-                    haveRotate = true;
-                    i++;
-                }
-                else
-                {
-                    return false;
-                }
-            }
-
-            text.Append(" of ").Append(rx.ToCss());
-            if (!ry.Equals(rx))
-            {
-                text.Append(' ').Append(ry.ToCss());
-            }
-
-            text.Append(cw ? " cw" : " ccw").Append(large ? " large" : " small");
-            if (haveRotate)
-            {
-                text.Append(" rotate ").Append(CssText.Number(rot)).Append("deg");
-            }
-
-            cmd = new ShapeCommand { Op = ShapeOp.Arc, By = by, X = x, Y = y, RadiusX = rx, RadiusY = ry, Clockwise = cw, Large = large, RotateDegrees = rot };
-            return true;
-        }
-
-        return false;
     }
 
     private static void CopyOffsetProperty(PropertyId id, ref ComputedValues d, in ComputedValues s)

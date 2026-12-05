@@ -431,19 +431,47 @@ internal static class OffsetMotion
         p.Close();
     }
 
-    // CSS Shapes 2 §3.2: coordinates are in the reference box; by is relative to the current point.
-    private static void BuildShape(OffsetPathSpec spec, double w, double h, PathBuffer p)
+    private static void BuildShape(OffsetPathSpec spec, double w, double h, PathBuffer p) =>
+        BuildShape(spec.StartX, spec.StartY, spec.StartEnds, spec.Commands, w, h, p);
+
+    // The offset along one axis of a reference box of `free` px: from the far edge when `fromEnd`.
+    private static double Along(Length l, bool fromEnd, double free)
     {
-        double cx = spec.StartX.ResolveOr(w, 0), cy = spec.StartY.ResolveOr(h, 0);
+        double o = l.ResolveOr(free, 0);
+        return fromEnd ? free - o : o;
+    }
+
+    // Where the offsets of a control point start (ShapeCommand.C1From): the reference origin, the segment's start or its end.
+    private static void ControlPoint(Length lx, Length ly, bool endX, bool endY, byte from, double cx, double cy, double ex, double ey, double w, double h, out double x, out double y)
+    {
+        if (from == 0)
+        {
+            x = Along(lx, endX, w);
+            y = Along(ly, endY, h);
+            return;
+        }
+
+        x = (from == 1 ? cx : ex) + lx.ResolveOr(w, 0);
+        y = (from == 1 ? cy : ey) + ly.ResolveOr(h, 0);
+    }
+
+    /// <summary>
+    /// CSS Shapes 2 §3.2: draws a <c>shape()</c> into <paramref name="p"/>, in the reference box's own space (its top-left corner is the
+    /// origin) for a box of <paramref name="w"/> by <paramref name="h"/>. Coordinates count from the box; <c>by</c> is relative to the
+    /// current point. The one geometry of the function, for <c>clip-path</c> and <c>offset-path</c>.
+    /// </summary>
+    internal static void BuildShape(Length startX, Length startY, ShapeEnds startEnds, ShapeCommand[] commands, double w, double h, PathBuffer p)
+    {
+        double cx = Along(startX, (startEnds & ShapeEnds.X) != 0, w), cy = Along(startY, (startEnds & ShapeEnds.Y) != 0, h);
         double sx = cx, sy = cy;
         double lcx = cx, lcy = cy; // the last control point, for smooth
         bool lastCurve = false;
         bool open = true;
         p.MoveTo((float)cx, (float)cy);
         double diag = Math.Sqrt((w * w) + (h * h)) / Math.Sqrt(2);
-        foreach (ShapeCommand c in spec.Commands)
+        foreach (ShapeCommand c in commands)
         {
-            double x = c.X.ResolveOr(w, 0), y = c.Y.ResolveOr(h, 0);
+            double x = Along(c.X, (c.Ends & ShapeEnds.X) != 0 && !c.By, w), y = Along(c.Y, (c.Ends & ShapeEnds.Y) != 0 && !c.By, h);
             bool curve = false;
             switch (c.Op)
             {
@@ -483,20 +511,12 @@ internal static class OffsetMotion
 
                 case ShapeOp.Curve:
                     {
-                        double c1x = c.C1X.ResolveOr(w, 0), c1y = c.C1Y.ResolveOr(h, 0);
-                        double c2x = c.C2X.ResolveOr(w, 0), c2y = c.C2Y.ResolveOr(h, 0);
-                        if (c.By)
-                        {
-                            c1x += cx;
-                            c1y += cy;
-                            c2x += cx;
-                            c2y += cy;
-                        }
-
                         ResolveTo(c, ref x, ref y, cx, cy);
+                        ControlPoint(c.C1X, c.C1Y, (c.Ends & ShapeEnds.C1X) != 0, (c.Ends & ShapeEnds.C1Y) != 0, c.C1From, cx, cy, x, y, w, h, out double c1x, out double c1y);
                         Reopen(p, ref open, cx, cy);
                         if (c.HasC2)
                         {
+                            ControlPoint(c.C2X, c.C2Y, (c.Ends & ShapeEnds.C2X) != 0, (c.Ends & ShapeEnds.C2Y) != 0, c.C2From, cx, cy, x, y, w, h, out double c2x, out double c2y);
                             p.CubicTo((float)c1x, (float)c1y, (float)c2x, (float)c2y, (float)x, (float)y);
                             lcx = c2x;
                             lcy = c2y;
@@ -517,17 +537,11 @@ internal static class OffsetMotion
                 case ShapeOp.Smooth:
                     {
                         double rx = lastCurve ? (2 * cx) - lcx : cx, ry = lastCurve ? (2 * cy) - lcy : cy;
-                        double c2x = c.C2X.ResolveOr(w, 0), c2y = c.C2Y.ResolveOr(h, 0);
-                        if (c.By)
-                        {
-                            c2x += cx;
-                            c2y += cy;
-                        }
-
                         ResolveTo(c, ref x, ref y, cx, cy);
                         Reopen(p, ref open, cx, cy);
                         if (c.HasC2)
                         {
+                            ControlPoint(c.C2X, c.C2Y, (c.Ends & ShapeEnds.C2X) != 0, (c.Ends & ShapeEnds.C2Y) != 0, c.C2From, cx, cy, x, y, w, h, out double c2x, out double c2y);
                             p.CubicTo((float)rx, (float)ry, (float)c2x, (float)c2y, (float)x, (float)y);
                             lcx = c2x;
                             lcy = c2y;
@@ -549,7 +563,9 @@ internal static class OffsetMotion
                     {
                         ResolveTo(c, ref x, ref y, cx, cy);
                         Reopen(p, ref open, cx, cy);
-                        PathDataParser.Arc(p, cx, cy, c.RadiusX.ResolveOr(diag, 0), c.RadiusY.ResolveOr(diag, 0), c.RotateDegrees, c.Large, c.Clockwise, x, y, 0, 0);
+                        double arx = c.RadiusPair ? c.RadiusX.ResolveOr(w, 0) : c.RadiusX.ResolveOr(diag, 0);
+                        double ary = c.RadiusPair ? c.RadiusY.ResolveOr(h, 0) : arx;
+                        PathDataParser.Arc(p, cx, cy, arx, ary, c.RotateDegrees, c.Large, c.Clockwise, x, y, 0, 0);
                         cx = x;
                         cy = y;
                         break;

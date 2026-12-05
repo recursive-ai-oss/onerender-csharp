@@ -200,7 +200,7 @@ public class DomEventDispatchTests
     }
 
     [Fact]
-    public void VeryDeepTreesGetACappedPathButStillReachDocumentAndWindow()
+    public void VeryDeepTreesStillReachDocumentAndWindowWithTheWholePath()
     {
         var sb = new StringBuilder();
         int depth = 4000;
@@ -219,7 +219,8 @@ public class DomEventDispatchTests
         p.Events.Dispatch(new DomEvent("ping", bubbles: true), EventTarget.Of(leaf));
         Assert.Equal(1, win);
         Assert.Equal(1, doc);
-        Assert.True(path <= EventDispatcher.MaxPathLength, path.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        // The path is walked without recursion and is whole (DOM §2.9); only a path past a million items is refused.
+        Assert.True(path > depth, path.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 }
 

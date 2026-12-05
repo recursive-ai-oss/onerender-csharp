@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
+using OneRender.Style;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Css;
 
 namespace OneRender.Tree;
 
@@ -18,6 +20,28 @@ internal sealed class ClipPathDef(string pathData, bool evenOdd, bool objectBoun
 }
 
 /// <summary>
+/// A definition of an inline svg that CSS can reference with <c>url(#id)</c>: a clip path, a mask, or something they depend on (a gradient,
+/// a pattern, a filter, a marker, a symbol), kept as the markup the SVG renderer reads.
+/// </summary>
+internal sealed class SvgDef(string id, string markup, byte kind, bool complex, bool boxUnits)
+{
+    /// <summary>The element's id.</summary>
+    public string Id { get; } = id;
+
+    /// <summary>The element and its subtree as XML.</summary>
+    public string Markup { get; } = markup;
+
+    /// <summary>0 for anything else, 1 for a <c>clipPath</c>, 2 for a <c>mask</c>.</summary>
+    public byte Kind { get; } = kind;
+
+    /// <summary>True for a clip path that the flattened <see cref="ClipPathDef"/> cannot stand for (transforms, nested clips, <c>use</c>, styled shapes).</summary>
+    public bool Complex { get; } = complex;
+
+    /// <summary>True when the element's units depend on the referencing box (<c>objectBoundingBox</c>), so the masked area must be that box.</summary>
+    public bool BoxUnits { get; } = boxUnits;
+}
+
+/// <summary>
 /// Reads the <c>&lt;clipPath&gt;</c> elements of an inline svg so that CSS <c>clip-path: url(#id)</c> can use them. Shapes are
 /// rect, circle, ellipse, line, polyline, polygon and path; a <c>transform</c> on a shape or nested <c>use</c> is not applied.
 /// The walk is iterative and bounded.
@@ -31,7 +55,7 @@ internal static class SvgClipDefs
     private const int MaxPathChars = 1 << 16;
 
     /// <summary>Adds the clip paths found under <paramref name="root"/> to <paramref name="defs"/>; the first definition of an id wins.</summary>
-    public static void Collect(Node root, Dictionary<string, ClipPathDef> defs, StringBuilder sb)
+    public static void Collect(Node root, Dictionary<string, ClipPathDef> defs, StringBuilder sb, List<SvgDef>? all = null, StyleSource styles = default, ColorValue rootColor = default, bool dark = false)
     {
         int nodes = 0;
         Node n = root;
@@ -40,6 +64,15 @@ internal static class SvgClipDefs
             if (++nodes > MaxNodes)
             {
                 return;
+            }
+
+            if (all is not null && n.Kind == NodeKind.Element && n.Namespace == ElementNamespace.Svg && all.Count < MaxDefs * 4 && IsDefinition(n.LocalName))
+            {
+                string? did = Attribute(n, "id");
+                if (did is { Length: > 0 } && !Has(all, did) && SvgSerializer.Serialize(n, sb, styles, rootColor, dark) is { } text)
+                {
+                    all.Add(MakeDef(n, did, text));
+                }
             }
 
             if (n.Kind == NodeKind.Element && n.LocalName == "clipPath" && defs.Count < MaxDefs)
@@ -80,6 +113,66 @@ internal static class SvgClipDefs
                 }
             }
         }
+    }
+
+    private static bool IsDefinition(string name) =>
+        name is "clipPath" or "mask" or "linearGradient" or "radialGradient" or "pattern" or "filter" or "marker" or "symbol";
+
+    private static bool Has(List<SvgDef> all, string id)
+    {
+        foreach (SvgDef d in all)
+        {
+            if (string.Equals(d.Id, id, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static SvgDef MakeDef(Node n, string id, string text)
+    {
+        if (n.LocalName == "clipPath")
+        {
+            bool complex = false;
+            foreach (Attr a in n.Attributes)
+            {
+                complex |= !(a.LocalName is "id" or "clipPathUnits");
+            }
+
+            for (Node c = n.FirstChild; !c.IsNull && !complex; c = c.NextSibling)
+            {
+                if (c.Kind != NodeKind.Element)
+                {
+                    continue;
+                }
+
+                if (!(c.LocalName is "rect" or "circle" or "ellipse" or "polygon" or "polyline" or "path"))
+                {
+                    complex = true;
+                    break;
+                }
+
+                foreach (Attr a in c.Attributes)
+                {
+                    // A percentage is a share of the viewport (SVG 2 §8.9), which only the SVG renderer resolves.
+                    complex |= !(a.LocalName is "id" or "x" or "y" or "width" or "height" or "cx" or "cy" or "r" or "rx" or "ry" or "points" or "d" or "clip-rule")
+                        || a.Value.Contains('%');
+                }
+            }
+
+            return new SvgDef(id, text, 1, complex, string.Equals(Attribute(n, "clipPathUnits"), "objectBoundingBox", StringComparison.Ordinal));
+        }
+
+        if (n.LocalName == "mask")
+        {
+            bool userRegion = string.Equals(Attribute(n, "maskUnits"), "userSpaceOnUse", StringComparison.Ordinal);
+            bool boxContent = string.Equals(Attribute(n, "maskContentUnits"), "objectBoundingBox", StringComparison.Ordinal);
+            return new SvgDef(id, text, 2, true, !userRegion || boxContent);
+        }
+
+        return new SvgDef(id, text, 0, false, false);
     }
 
     private static ClipPathDef Build(Node clip, StringBuilder sb)

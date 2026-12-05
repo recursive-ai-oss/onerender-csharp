@@ -375,7 +375,9 @@ internal sealed partial class Rasterizer
             float[] src = Read(layer, f.Region.Width, f.Region.Height);
             float[] acc = mask.Coverage!;
             bool lum = push.MaskMode == MaskLayerMode.Luminance;
-            MaskCompositeOp op = push.MaskComposite;
+            // Masking 1 §6.7: a layer is composited with the layers below it; the bottom layer has none, so its operator has nothing to act on.
+            MaskCompositeOp op = mask.HasMaskLayer ? push.MaskComposite : MaskCompositeOp.Add;
+            mask.HasMaskLayer = true;
             for (int i = 0; i < acc.Length; i++)
             {
                 float a = src[(i * 4) + 3];
@@ -724,7 +726,7 @@ internal sealed partial class Rasterizer
             // The layer, as the user-space rectangle it covers.
             Vector2 u0 = Vector2.Transform(Vector2.Zero, inv), u1 = Vector2.Transform(new Vector2(w, h), inv);
             string doc = SvgFilterDocument(filter, id, png, userToLayer, u0.X, u0.Y, u1.X - u0.X, u1.Y - u0.Y, w, h, bw, bh);
-            OneImage.Image image = OneImage.Image.Load(Encoding.UTF8.GetBytes(doc), SvgLoad);
+            OneImage.Image image = OneImage.Image.Load(Encoding.UTF8.GetBytes(doc), SvgLoadOptions);
             if (image.Width != w || image.Height != h)
             {
                 image = image.Resize(w, h, OneImage.Fit.Stretch);

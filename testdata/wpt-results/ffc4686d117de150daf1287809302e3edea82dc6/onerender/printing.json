@@ -1,0 +1,64 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "onerender",
+  "rendererVersion": "OneRender 1.6.4.0",
+  "module": "printing",
+  "discovered": 39,
+  "sampleStride": 1,
+  "counts": {
+    "total": 39,
+    "pass": 21,
+    "fail": 9,
+    "blank": 2,
+    "skipped": 7
+  },
+  "rate": "0.6563",
+  "pass": [
+    "css/printing/animated-image-print-image-orientation-none.html",
+    "css/printing/animated-image-print.html",
+    "css/printing/conic-gradient-skia-crash-print.html",
+    "css/printing/fixed-container-query-removal-crash-print.html",
+    "css/printing/fixed-generated-content-reconstruct-crash-print.html",
+    "css/printing/fixed-generated-content-whitespace-crash-print.html",
+    "css/printing/fixed-pos-object-pdf-crash-print.html",
+    "css/printing/input-file-print.html",
+    "css/printing/input-password-print.html",
+    "css/printing/mask-and-opacity-offset-print.html",
+    "css/printing/mask-image-print.html",
+    "css/printing/negative-overflow-print.html",
+    "css/printing/number-input-link-crash-print.html",
+    "css/printing/repeated-generated-content-whitespace-crash-print.html",
+    "css/printing/table-row-group-container-query-crash-print.html",
+    "css/printing/table-row-group-float-crash-print.html",
+    "css/printing/transition-in-media-print.tentative.html",
+    "css/printing/translucent-content-offset-print.html",
+    "css/printing/zero-size-001-print.tentative.html",
+    "css/printing/zero-size-002-print.tentative.html",
+    "css/printing/zero-size-003-print.tentative.html"
+  ],
+  "blank": [
+    "css/printing/fragmented-inline-block-001-print.html",
+    "css/printing/text-shadow-blur-print.html"
+  ],
+  "fail": {
+    "css/printing/animations-print.html": "== animations-print-ref.html differs (page 1: max 255, 1525 px)",
+    "css/printing/background-image-print.html": "== background-image-print-ref.html differs (page 1: max 255, 2048 px)",
+    "css/printing/emoji-print.html": "!= blank.html identical",
+    "css/printing/fragmented-inline-block-002-print.html": "== fragmented-inline-block-002-print-ref.html differs (1 pages vs 6)",
+    "css/printing/huge-font-crash-print.html": "error: RasterizationException: The display list could not be rasterized: Boolean operations accept coordinates within \u00B133554432 pixels.",
+    "css/printing/page-overflow-crash-print.html": "!= blank.html identical",
+    "css/printing/pseudo-animations-print.html": "== pseudo-animations-print-ref.html differs (page 1: max 255, 2247 px)",
+    "css/printing/select-combobox-print.html": "== select-combobox-print-ref.html differs (page 1: max 255, 345 px)",
+    "css/printing/table-in-flex-overflow-print.html": "== table-in-flex-overflow-print-ref.html differs (12 pages vs 22)"
+  },
+  "skipped": {
+    "css/printing/animations-shadow-print.html": "script-dependent",
+    "css/printing/destination-backslash-crash-print.html": "script-dependent",
+    "css/printing/existing-transition-in-media-print.tentative.html": "script-dependent",
+    "css/printing/no-resize-event-print.html": "script-dependent",
+    "css/printing/paused-animations-print.html": "script-dependent",
+    "css/printing/table-container-query-crash-print.html": "script-dependent",
+    "css/printing/table-overflow-quirks-frameset-crash-print.html": "script-dependent"
+  }
+}

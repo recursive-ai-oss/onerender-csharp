@@ -1,0 +1,12 @@
+# path-substring	name-or-reason regex ('-' for any)	class	spec clause	note
+# Rules decide before the automatic ones in classify.py (unsupported declarations, anti-aliasing noise). First match wins.
+css/css-grid/grid-lanes/	-	chrome-unshipped	CSS Grid 3 grid-lanes	display: grid-lanes is rejected by CSS.supports in Chrome 156.0.8078.47 (probe)
+css/css-break/grid/grid-lanes/	-	chrome-unshipped	CSS Grid 3 grid-lanes	display: grid-lanes is rejected by CSS.supports in Chrome 156.0.8078.47 (probe)
+css/css-overflow/line-clamp/	^webkit-line-clamp	other		-webkit-line-clamp exists in Chrome; interaction with the new line-clamp spec not adjudicated
+css/css-overflow/line-clamp/	-	chrome-unshipped	CSS Overflow 4 line-clamp	line-clamp (auto, <integer>) and block-ellipsis are rejected by CSS.supports in Chrome 156.0.8078.47 (probe)
+css/css-text/white-space/	^control-chars-	chrome-bug	CSS Text 3 4.1 (Control Characters)	Control characters other than tab and segment breaks must render as a visible glyph; Chrome draws them invisibly, so test and reference are identical (!= fails)
+css/CSS2/text/letter-spacing-080.xht	-	wpt-bug	CSS Values 4 6.1.1 (em is the element's font-size)	The test sets font: 20px on the div, so letter-spacing 6em is 120px and its reference letter-spacing-007-ref.xht expects 96px (6 x 16px, the reference of the 96px test it was copied from)
+css/css-images/	svg-\d+[eo]\.html$	chrome-bug	CSS Images 3 5.5 (object-fit, object-position)	object-fit and object-position are ignored for an SVG document in embed and object (the img and picture variants of the same tests pass)
+css/css-images/	^cross-fade	chrome-unshipped	CSS Images 4 cross-fade()	cross-fade() is rejected by CSS.supports in Chrome 156.0.8078.47 (only -webkit-cross-fade exists)
+css/css-text/hyphens/	-	harness	CSS Text 3 6.1 (hyphens: auto needs a hyphenation resource)	Not fixable: Chrome for Testing has no hyphenation dictionaries (a downloadable component), so hyphens: auto never breaks; the engine's pluggable hyphenator is given none here either
+css/css-backgrounds/background-size/vector/	-	other	CSS Images 3 5.1 (default sizing algorithm); SVG 2 intrinsic sizing	SVG background images with omitted or percentage width/height and a viewBox: Chrome 156 sizes them differently from the references; needs a spec ruling per case

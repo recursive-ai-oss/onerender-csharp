@@ -58,8 +58,20 @@ public static class ResultsWriter
     public static void WriteModule(string dir, string commit, string renderer, string rendererVersion, ModuleResult r)
     {
         Directory.CreateDirectory(dir);
-        using var fs = File.Create(Path.Combine(dir, r.Module + ".json"));
-        using var w = new Utf8JsonWriter(fs, new JsonWriterOptions { Indented = true });
+        // Written beside the target and moved into place, so a run killed mid-write never leaves a half file that --resume would trust.
+        string target = Path.Combine(dir, r.Module + ".json");
+        string temp = target + ".tmp";
+        using (var fs = File.Create(temp))
+        using (var w = new Utf8JsonWriter(fs, new JsonWriterOptions { Indented = true }))
+        {
+            WriteModuleJson(w, commit, renderer, rendererVersion, r);
+        }
+
+        File.Move(temp, target, overwrite: true);
+    }
+
+    private static void WriteModuleJson(Utf8JsonWriter w, string commit, string renderer, string rendererVersion, ModuleResult r)
+    {
         Counts c = r.Counts;
         w.WriteStartObject();
         w.WriteNumber("formatVersion", FormatVersion);
@@ -112,6 +124,41 @@ public static class ResultsWriter
 
             w.WriteEndArray();
         }
+    }
+
+    /// <summary>Reads a module file written by <see cref="WriteModule"/> back into a result (version text and commit are not kept).</summary>
+    public static ModuleResult ReadModule(string file)
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(file));
+        JsonElement root = doc.RootElement;
+        var tests = new SortedDictionary<string, Verdict>(StringComparer.Ordinal);
+        foreach (JsonElement e in root.GetProperty("pass").EnumerateArray())
+        {
+            tests[e.GetString()!] = new Verdict(Outcome.Pass, string.Empty);
+        }
+
+        foreach (JsonElement e in root.GetProperty("blank").EnumerateArray())
+        {
+            tests[e.GetString()!] = new Verdict(Outcome.Blank, "test rendered nothing");
+        }
+
+        foreach (JsonProperty p in root.GetProperty("fail").EnumerateObject())
+        {
+            tests[p.Name] = new Verdict(Outcome.Fail, p.Value.GetString() ?? string.Empty);
+        }
+
+        foreach (JsonProperty p in root.GetProperty("skipped").EnumerateObject())
+        {
+            tests[p.Name] = new Verdict(Outcome.Skipped, p.Value.GetString() ?? string.Empty);
+        }
+
+        return new ModuleResult
+        {
+            Module = root.GetProperty("module").GetString()!,
+            SampleStride = root.GetProperty("sampleStride").GetInt32(),
+            Discovered = root.GetProperty("discovered").GetInt32(),
+            Tests = tests,
+        };
     }
 
     /// <summary>Rate formatted with four decimals, culture-free, so files diff cleanly.</summary>

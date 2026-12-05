@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using OneRender.Image;
+using OneRender.Layout;
 using OneRender.Paged;
 using OneRender.Painting;
 using OneRender.WptRunner.Chrome;
@@ -17,23 +18,42 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
     private const string Origin = "https://document.invalid";
 
     private readonly ReftestStore _store;
+    private readonly ScrollbarMode _scrollbars;
 
-    public EngineRenderer(ReftestStore store) => _store = store;
+    public EngineRenderer(ReftestStore store, ScrollbarMode scrollbars)
+    {
+        _store = store;
+        _scrollbars = scrollbars;
+    }
 
     public RgbaImage Render(string wptPath)
     {
-        string source = File.ReadAllText(_store.FullPath(wptPath));
+        string source = wptPath == ReftestParser.BlankDocument ? string.Empty : File.ReadAllText(_store.FullPath(wptPath));
         if (XhtmlSource.IsXhtml(wptPath))
         {
             source = XhtmlSource.ToHtml(source);
         }
 
-        return HtmlRenderSeam.Render(source, "/" + wptPath, 800, 600, uri => Load(uri));
+        // The call HtmlRenderSeam makes, with the WPT system fonts and the window's scrollbars (WPT: "including scroll-bars if present").
+        string baseUrl = Origin + "/" + wptPath;
+        Func<string, byte[]?> resources = url => Load(url.StartsWith(Origin, StringComparison.Ordinal) ? url[Origin.Length..] : url);
+        return HtmlRender.ToImage(
+            source,
+            new HtmlRenderOptions
+            {
+                Width = 800,
+                Height = 600,
+                BaseUrl = baseUrl,
+                Resources = resources,
+                AnimationTime = 0,
+                Fonts = WptSystemFonts.ForCurrentThread(_store.Root),
+                Scrollbars = _scrollbars,
+            });
     }
 
     public IReadOnlyList<RgbaImage> RenderPages(string wptPath)
     {
-        string source = File.ReadAllText(_store.FullPath(wptPath));
+        string source = wptPath == ReftestParser.BlankDocument ? string.Empty : File.ReadAllText(_store.FullPath(wptPath));
         if (XhtmlSource.IsXhtml(wptPath))
         {
             source = XhtmlSource.ToHtml(source);
@@ -42,7 +62,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         Func<string, byte[]?> resources = url => Load(url.StartsWith(Origin, StringComparison.Ordinal) ? url[Origin.Length..] : url);
         string baseUrl = Origin + "/" + wptPath;
         var images = new ImageStore(resources, baseUrl);
-        var options = new PagedOptions(FontProviders.ForCurrentThread())
+        var options = new PagedOptions(WptSystemFonts.ForCurrentThread(_store.Root))
         {
             DefaultPage = PrintPage,
             BaseUrl = baseUrl,
@@ -107,9 +127,12 @@ internal sealed class ChromeAdapter : IPagedReftestRenderer
         _baseUri = baseUri;
     }
 
+    private string UrlOf(string wptPath) =>
+        wptPath == ReftestParser.BlankDocument ? wptPath : _baseUri + "/" + string.Join('/', wptPath.Split('/').Select(Uri.EscapeDataString));
+
     public RgbaImage Render(string wptPath)
     {
-        Screenshot s = _chrome.Render(_baseUri + "/" + string.Join('/', wptPath.Split('/').Select(Uri.EscapeDataString)));
+        Screenshot s = _chrome.Render(UrlOf(wptPath));
         return new RgbaImage(s.Width, s.Height, s.Rgba);
     }
 
@@ -117,7 +140,7 @@ internal sealed class ChromeAdapter : IPagedReftestRenderer
     // into 96 dpi bitmaps, so one CSS px is one pixel and a 5 x 3 in page is 480 x 288.
     public IReadOnlyList<RgbaImage> RenderPages(string wptPath)
     {
-        byte[] pdf = _chrome.RenderPdf(_baseUri + "/" + string.Join('/', wptPath.Split('/').Select(Uri.EscapeDataString)));
+        byte[] pdf = _chrome.RenderPdf(UrlOf(wptPath));
         string dir = Path.Combine(Path.GetTempPath(), "wptprint-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
@@ -163,7 +186,8 @@ internal static partial class Program
 {
     private const string Usage = """
         usage: OneRender.WptRunner run --wpt <checkout> --renderer onerender|chrome|images [options]
-        OneRender.WptRunner list --wpt <checkout> [--module <ids>] [--screen-only]
+        OneRender.WptRunner list --wpt <checkout> [--module <ids>] [--screen-only] [--set core|css]
+        OneRender.WptRunner report --results <dir>/<commit> [--renderers chrome,onerender] --out <dir> [--set core|css] [--exclusions <tsv>]
 
           --wpt <dir>         WPT checkout (fetch-wpt.sh prints it); its folder name is the commit, or pass --commit
           --commit <sha>      commit to record when the folder is not named after it
@@ -174,6 +198,10 @@ internal static partial class Program
           --renderer-version <text>  the version text recorded in the results (default: the renderer's own)
           --chrome <path>     chrome executable (default: $ONERENDER_CACHE/chrome/<pinned>/chrome-linux64/chrome)
           --fonts <dir>       restrict Chrome to the fonts in this directory
+          --fontconfig <file> restrict Chrome to what this fontconfig file lists (tools/geomdiff/scripts/fontconfig.sh writes one)
+          --scrollbars <m>    classic (default: the window shows scrollbars, as WPT assumes) or hidden, for both renderers
+          --set <name>        only the modules of this set in the module file: core (the original thirty) or css (the rest of css/)
+          --include-manual    also run tests WPT treats as manual because of a CSS flag (paged, font, ...)
           --modules <file>    module list (default tools/wpt/modules.json)
           --module <ids>      comma-separated module ids (default all)
           --filter <text>     only tests whose path contains the text
@@ -183,6 +211,12 @@ internal static partial class Program
           --parallel <n>      concurrent tests (default 8 for onerender, 6 for chrome)
           --dump <dir>        save every rendered image as a PNG (for --test runs)
           --out <dir>         write results to <dir>/<commit>/<renderer>/
+          --count-skips       render nothing: print how many tests each module has, how many are skipped and why
+          --rerun-failures <n>  judge again, one at a time, every test the result files under --out record as failed, up to n times, and keep
+                              a pass: a browser under load now and then draws a page before its web font arrives
+          --only <file>       with --rerun-failures: only the test ids listed in this file (one per line)
+          --resume            skip modules that already have a result file under --out (a run that stopped goes on where it was)
+          --budget-min <n>    start no new module after n minutes; exit 3 when modules are left, so the caller runs the same command again
 
         list prints, one WPT-relative path per line, every file a renderer must produce an image for: each runnable test of the
         modules and every reference reachable from it. --screen-only leaves out print reftests and what only they need.
@@ -192,13 +226,26 @@ internal static partial class Program
     {
         try
         {
-            if (args.Length == 0 || args[0] is not ("run" or "list"))
+            if (args.Length == 0 || args[0] is not ("run" or "list" or "report" or "probe"))
             {
                 Console.Error.WriteLine(Usage);
                 return 2;
             }
 
-            return args[0] == "list" ? List(ParseOptions(args)) : Run(ParseOptions(args));
+            Dictionary<string, List<string>> opts = ParseOptions(args);
+            return args[0] switch
+            {
+                "list" => List(opts),
+                "probe" => Probe(opts),
+                "report" => Report.Run(
+                    Opt(opts, "results") ?? throw new ArgumentException("--results is required"),
+                    (Opt(opts, "renderers") ?? "chrome,onerender").Split(',', StringSplitOptions.RemoveEmptyEntries),
+                    Opt(opts, "out") ?? throw new ArgumentException("--out is required"),
+                    Opt(opts, "set"),
+                    Opt(opts, "modules") ?? "tools/wpt/modules.json",
+                    Opt(opts, "exclusions") ?? "testdata/wpt-results/exclusions.tsv"),
+                _ => Run(opts),
+            };
         }
         catch (ArgumentException ex)
         {
@@ -213,9 +260,9 @@ internal static partial class Program
         var o = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         for (int i = 1; i < args.Length; i++)
         {
-            if (args[i] == "--screen-only")
+            if (args[i] is "--screen-only" or "--include-manual" or "--resume" or "--count-skips")
             {
-                o["screen-only"] = ["1"];
+                o[args[i][2..]] = ["1"];
                 continue;
             }
 
@@ -250,6 +297,118 @@ internal static partial class Program
             : new Verdict(Outcome.Fail, "error: timeout after " + seconds.ToString(CultureInfo.InvariantCulture) + " s");
     }
 
+    private static int RerunFailures(ReftestEvaluator evaluator, string outDir, List<ModuleDef> modules, int times, string commit, string name, string version, HashSet<string>? only)
+    {
+        foreach (ModuleDef m in modules)
+        {
+            string file = Path.Combine(outDir, m.Id + ".json");
+            if (!File.Exists(file))
+            {
+                continue;
+            }
+
+            ModuleResult r = ResultsWriter.ReadModule(file);
+            int fixedCount = 0, total = 0;
+            foreach (string t in r.Tests.Where(kv => kv.Value.Outcome == Outcome.Fail && (only is null || only.Contains(kv.Key))).Select(kv => kv.Key).ToList())
+            {
+                total++;
+                for (int i = 0; i < times; i++)
+                {
+                    evaluator.ClearCaches();
+                    Verdict v = evaluator.Run(t);
+                    if (v.Outcome is Outcome.Pass or Outcome.Blank)
+                    {
+                        r.Tests[t] = v;
+                        fixedCount++;
+                        break;
+                    }
+                }
+            }
+
+            Console.WriteLine($"{m.Id,-26} failures {total,5} passed on rerun {fixedCount,4}");
+            ResultsWriter.WriteModule(outDir, commit, name, version, r);
+        }
+
+        ResultsWriter.WriteSummary(outDir);
+        return 0;
+    }
+
+    // Discovery and skip rules only, no rendering: the size of each module and the skip buckets (the same rules Run applies).
+    private static int CountSkips(ReftestStore store, ReftestEvaluator evaluator, List<ModuleDef> modules)
+    {
+        var total = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        int tests = 0, runnable = 0;
+        foreach (ModuleDef m in modules)
+        {
+            var local = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            int n = 0, run = 0;
+            foreach (string t in store.Discover(m))
+            {
+                n++;
+                string? r = evaluator.SkipReason(t);
+                if (r is null)
+                {
+                    run++;
+                    continue;
+                }
+
+                string key = r.StartsWith("reference file missing", StringComparison.Ordinal) ? "reference file missing" : r;
+                local[key] = local.GetValueOrDefault(key) + 1;
+                total[key] = total.GetValueOrDefault(key) + 1;
+            }
+
+            tests += n;
+            runnable += run;
+            Console.WriteLine($"{m.Id,-26} tests {n,6} runnable {run,6}  " + string.Join("; ", local.Select(kv => $"{kv.Value} {kv.Key}")));
+        }
+
+        Console.WriteLine($"{"ALL",-26} tests {tests,6} runnable {runnable,6}");
+        foreach (var kv in total)
+        {
+            Console.WriteLine($"  {kv.Value,6}  {kv.Key}");
+        }
+
+        return 0;
+    }
+
+    // Feature probe: whether the pinned Chrome accepts a declaration, by CSS.supports. The evidence for a "not shipped" verdict.
+    private static int Probe(Dictionary<string, List<string>> o)
+    {
+        string cache = Environment.GetEnvironmentVariable("ONERENDER_CACHE")
+                       ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "onerender", "cache");
+        string exe = Opt(o, "chrome") ?? Path.Combine(cache, "chrome", "156.0.8078.47", "chrome-linux64", "chrome");
+        string profile = Path.Combine(Path.GetTempPath(), "wptprobe-" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+        using ChromeRenderer chrome = ChromeRenderer.StartAsync(exe, profile, 1, 800, 600, null).GetAwaiter().GetResult();
+        Console.WriteLine("# " + chrome.Version);
+        foreach (string decl in o.GetValueOrDefault("decl") ?? [])
+        {
+            int colon = decl.IndexOf(':', StringComparison.Ordinal);
+            string expr = "CSS.supports(" + System.Text.Json.JsonSerializer.Serialize(decl[..colon].Trim()) + "," + System.Text.Json.JsonSerializer.Serialize(decl[(colon + 1)..].Trim()) + ")";
+            Console.WriteLine(chrome.Evaluate(expr) + "\t" + decl);
+        }
+
+        // One declaration per line ("property: value"), all asked in a single evaluation; prints "true|false<TAB>declaration" lines.
+        foreach (string file in o.GetValueOrDefault("decl-file") ?? [])
+        {
+            string[] lines = File.ReadAllLines(file).Where(l => l.Contains(':', StringComparison.Ordinal)).ToArray();
+            var pairs = lines.Select(l => new[] { l[..l.IndexOf(':', StringComparison.Ordinal)].Trim(), l[(l.IndexOf(':', StringComparison.Ordinal) + 1)..].Trim() }).ToArray();
+            string json = System.Text.Json.JsonSerializer.Serialize(pairs);
+            string result = chrome.Evaluate("JSON.stringify(" + json + ".map(function(d){try{return CSS.supports(d[0],d[1])}catch(e){return false}}))");
+            bool[] flags = System.Text.Json.JsonSerializer.Deserialize<bool[]>(result) ?? [];
+            for (int i = 0; i < lines.Length && i < flags.Length; i++)
+            {
+                Console.WriteLine((flags[i] ? "true" : "false") + "\t" + lines[i]);
+            }
+        }
+
+        foreach (string expr in o.GetValueOrDefault("js") ?? [])
+        {
+            Console.WriteLine(chrome.Evaluate(expr) + "\t" + expr);
+        }
+
+        return 0;
+    }
+
     private static int List(Dictionary<string, List<string>> o)
     {
         string wpt = Opt(o, "wpt") ?? throw new ArgumentException("--wpt is required");
@@ -259,13 +418,14 @@ internal static partial class Program
             ? ml.SelectMany(m => m.Split(',', StringSplitOptions.RemoveEmptyEntries)).ToHashSet(StringComparer.Ordinal)
             : null;
         bool screenOnly = o.ContainsKey("screen-only");
+        string? listSet = Opt(o, "set");
 
         // Print reftests count as runnable here: the question is which files a renderer has to draw, not which it can.
-        var evaluator = new ReftestEvaluator(store, new ImageDirectoryRenderer(string.Empty));
+        var evaluator = new ReftestEvaluator(store, new ImageDirectoryRenderer(string.Empty)) { IncludeManualFlagged = o.ContainsKey("include-manual") };
         var files = new SortedSet<string>(StringComparer.Ordinal);
         foreach (ModuleDef m in all)
         {
-            if (wanted is not null && !wanted.Contains(m.Id))
+            if ((wanted is not null && !wanted.Contains(m.Id)) || (listSet is not null && m.Set != listSet))
             {
                 continue;
             }
@@ -325,17 +485,30 @@ internal static partial class Program
         var wanted = o.TryGetValue("module", out var ml)
             ? ml.SelectMany(m => m.Split(',', StringSplitOptions.RemoveEmptyEntries)).ToHashSet(StringComparer.Ordinal)
             : null;
-        List<ModuleDef> modules = wanted is null ? all : all.Where(m => wanted.Contains(m.Id)).ToList();
-        if (wanted is not null && modules.Count != wanted.Count)
+        string? setName = Opt(o, "set");
+        List<ModuleDef> modules = (wanted is null ? all : all.Where(m => wanted.Contains(m.Id)).ToList())
+            .Where(m => setName is null || m.Set == setName).ToList();
+        if (wanted is not null && modules.Count != wanted.Count && setName is null)
         {
             throw new ArgumentException("unknown module in --module");
         }
 
+        ScrollbarMode scrollbars = (Opt(o, "scrollbars") ?? "classic") switch
+        {
+            "classic" => ScrollbarMode.Classic,
+            "hidden" => ScrollbarMode.Hidden,
+            _ => throw new ArgumentException("--scrollbars must be classic or hidden"),
+        };
+        bool includeManual = o.ContainsKey("include-manual");
         int sample = int.Parse(Opt(o, "sample") ?? "0", CultureInfo.InvariantCulture);
         int parallel = int.Parse(Opt(o, "parallel") ?? (renderer == "chrome" ? "6" : "8"), CultureInfo.InvariantCulture);
         string? filter = Opt(o, "filter");
         int timeoutSeconds = int.Parse(Opt(o, "timeout") ?? "0", CultureInfo.InvariantCulture);
         string? outRoot = Opt(o, "out");
+        bool resume = o.ContainsKey("resume");
+        double budgetMin = double.Parse(Opt(o, "budget-min") ?? "0", CultureInfo.InvariantCulture);
+        var clock = Stopwatch.StartNew();
+        bool incomplete = false;
 
         StaticFileServer? server = null;
         ChromeRenderer? chrome = null;
@@ -350,7 +523,7 @@ internal static partial class Program
                 string exe = Opt(o, "chrome") ?? Path.Combine(cache, "chrome", "156.0.8078.47", "chrome-linux64", "chrome");
                 server = new StaticFileServer(store.Root);
                 string profile = Path.Combine(Path.GetTempPath(), "wptrunner-chrome-" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
-                chrome = ChromeRenderer.StartAsync(exe, profile, parallel, 800, 600, Opt(o, "fonts")).GetAwaiter().GetResult();
+                chrome = ChromeRenderer.StartAsync(exe, profile, parallel, 800, 600, Opt(o, "fonts"), Opt(o, "fontconfig"), scrollbars == ScrollbarMode.Hidden).GetAwaiter().GetResult();
                 rendererVersion = chrome.Version;
                 impl = new ChromeAdapter(chrome, server.BaseUri);
             }
@@ -361,7 +534,7 @@ internal static partial class Program
             }
             else
             {
-                impl = new EngineRenderer(store);
+                impl = new EngineRenderer(store, scrollbars);
             }
 
             rendererVersion = Opt(o, "renderer-version") ?? rendererVersion;
@@ -371,7 +544,7 @@ internal static partial class Program
                 impl = impl is IPagedReftestRenderer paged ? new DumpingPagedRenderer(paged, dump) : new DumpingRenderer(impl, dump);
             }
 
-            var evaluator = new ReftestEvaluator(store, impl);
+            var evaluator = new ReftestEvaluator(store, impl) { IncludeManualFlagged = includeManual };
             string? outDir = outRoot is null ? null : Path.Combine(outRoot, commit, name);
 
             if (o.TryGetValue("test", out List<string>? single))
@@ -385,8 +558,35 @@ internal static partial class Program
                 return 0;
             }
 
+            if (o.ContainsKey("rerun-failures"))
+            {
+                if (outDir is null)
+                {
+                    throw new ArgumentException("--rerun-failures needs --out");
+                }
+
+                HashSet<string>? only = Opt(o, "only") is { } onlyFile ? File.ReadAllLines(onlyFile).Select(l => l.Trim()).Where(l => l.Length > 0).ToHashSet(StringComparer.Ordinal) : null;
+                return RerunFailures(evaluator, outDir, modules, int.Parse(Opt(o, "rerun-failures")!, CultureInfo.InvariantCulture), commit, name, rendererVersion, only);
+            }
+
+            if (o.ContainsKey("count-skips"))
+            {
+                return CountSkips(store, evaluator, modules);
+            }
+
             foreach (ModuleDef m in modules)
             {
+                if (resume && outDir is not null && File.Exists(Path.Combine(outDir, m.Id + ".json")))
+                {
+                    continue;
+                }
+
+                if (budgetMin > 0 && clock.Elapsed.TotalMinutes >= budgetMin)
+                {
+                    incomplete = true;
+                    break;
+                }
+
                 var sw = Stopwatch.StartNew();
                 List<string> tests = store.Discover(m);
                 int discovered = tests.Count;
@@ -429,7 +629,7 @@ internal static partial class Program
                 ResultsWriter.WriteSummary(outDir);
             }
 
-            return 0;
+            return incomplete ? 3 : 0;
         }
         finally
         {
