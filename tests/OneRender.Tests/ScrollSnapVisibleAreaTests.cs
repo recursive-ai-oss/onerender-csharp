@@ -1,5 +1,7 @@
 using OneRender.Image;
 using OneRender.Interaction;
+using OneRender.Layout;
+using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Mutation;
 using Xunit;
 
