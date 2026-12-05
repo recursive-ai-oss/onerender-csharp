@@ -116,4 +116,11 @@ public class DetailsContentTests
         Assert.Equal("b", Ix.IdOf(p.ElementFromPoint(50, 50)));
         Assert.NotEqual("b", Ix.IdOf(p.ElementFromPoint(200, 50)));
     }
+
+    [Fact]
+    public void AColumnSpannerInsideAnOpenMulticolDetailsStillSpans()
+    {
+        InteractivePage p = Ix.Page("<details id=d open style='column-count:3;width:400px'><summary>S</summary><h3 id=h style='column-span:all;margin:0'>spanner</h3><div id=c>block</div></details>");
+        Assert.Equal(400, p.Layout.GetBoundingClientRect(Ix.Id(p, "h")).Width);
+    }
 }

@@ -1509,7 +1509,11 @@ public sealed partial class HtmlFrontEnd
         {
             // Without author styling of the pseudo-element, a details element that generates no box of its own passes that on to the wrapper,
             // so the wrapper adds no line break there (Display 3 §2.5: display: contents).
-            v.Display = ps is null && table[parentStyle].Display.Outside == OuterDisplay.Contents ? table[parentStyle].Display : DisplayType.Block;
+            bool open = !details.IsNull && details.HasAttribute("open");
+            // Multicol 1 §6.1: a spanner spans only from the multicol container's own block formatting context, so the wrapper of an open
+            // multicol details must not form a box of its own.
+            v.Display = ps is null && table[parentStyle].Display.Outside == OuterDisplay.Contents ? table[parentStyle].Display
+                : open && table[parentStyle].IsMulticol ? new DisplayType(OuterDisplay.Contents, InnerDisplay.Flow) : DisplayType.Block;
         }
 
         if (ps is null || !ps.IsDeclared("content-visibility"))
