@@ -9,6 +9,8 @@ commit="$(tr -d '[:space:]' < "$here/WPT_COMMIT")"
 cache="${ONERENDER_CACHE:-$HOME/onerender/cache}"
 dest="$cache/wpt/$commit"
 if [ -f "$dest/.complete-2" ]; then echo "$dest"; exit 0; fi
+# GNU tar needs --wildcards to treat the member patterns as globs; bsdtar (macOS) always does and rejects the option.
+wild=(); if tar --version 2>/dev/null | grep -q GNU; then wild=(--wildcards); fi
 rm -rf "$dest.partial"; mkdir -p "$dest.partial"
 # GNU tar needs --wildcards to match patterns; bsdtar (macOS) matches them without it and rejects the option.
 wild=(--wildcards); tar --version 2>/dev/null | grep -qi bsdtar && wild=()

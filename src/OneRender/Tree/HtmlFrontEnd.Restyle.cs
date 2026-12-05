@@ -61,6 +61,14 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             resolved = tree.StyleOf(node);
             tree.ReplaceStyle(node, old);
         }
+        else if (element.Namespace == ElementNamespace.Html && tag.Equals("iframe", StringComparison.Ordinal))
+        {
+            StyleId old = tree.StyleOf(node);
+            tree.ReplaceStyle(node, resolved);
+            ApplyFrameHints(element, node);
+            resolved = tree.StyleOf(node);
+            tree.ReplaceStyle(node, old);
+        }
 
         return resolved;
     }
