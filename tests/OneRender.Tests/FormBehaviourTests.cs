@@ -137,4 +137,29 @@ public class FormBehaviourTests
         Assert.True(pressedFace);
         Assert.True(disabledFace);
     }
+
+    [Fact]
+    public void ArrowUpAndDownInABuiltTextareaKeepTheGoalColumn()
+    {
+        var tree = new StyledTree();
+        StyledNode root = tree.AddRoot("div", GameUiScene.Declaration("display:block;width:300px;height:120px"));
+        StyledNode field = tree.AddElement(root, "textarea", GameUiScene.Declaration("display:inline-block;box-sizing:border-box;width:160px;height:80px;padding:2px;border:1px solid #666;font:16px/20px Arial;overflow:hidden;white-space:pre-wrap"));
+        tree.SetControl(field, ControlKind.TextArea);
+        tree.AddText(field, "line one
+line two");
+        var page = new LivePage(tree, new LivePageOptions(FontProviders.CreateDefault()) { ViewportWidth = 320, ViewportHeight = 140 });
+        var editor = new LiveTextEditor(page, field, multiline: true);
+        editor.Focus(0);
+        editor.Select(8, 8);
+        editor.HandleKey(Ix.Key("Enter"));
+        editor.InsertText("new");
+        Assert.Equal("line one
+new
+line two", editor.Value);
+        editor.HandleKey(Ix.Key("ArrowUp"));
+        Assert.Equal(5, editor.SelectionStart);
+        editor.HandleKey(Ix.Key("End"));
+        editor.HandleKey(Ix.Key("ArrowDown"));
+        Assert.Equal(12, editor.SelectionStart);
+    }
 }
