@@ -11,9 +11,7 @@ public sealed partial class HtmlFrontEnd
 {
     private static readonly StyleDeclaration ProgressTrack = Declare("display:block;box-sizing:content-box;border:1px solid currentcolor;height:1em;background-color:transparent");
 
-    private static readonly StyleDeclaration MeterTrack = Declare(
-        "display:block;position:relative;top:50%;transform:translateY(-50%);width:100%;height:100%;border:1px solid darkgray;border-radius:999em;overflow:hidden;"
-        + "background:linear-gradient(to bottom,#ddd,#eee 20%,#ccc 45%,#ccc 55%,#ddd)");
+    private static readonly StyleDeclaration MeterTrack = Declare("display:block;box-sizing:border-box;border:1px solid currentcolor;height:1em;background-color:transparent");
 
     private static StyleDeclaration Declare(string css)
     {
@@ -30,16 +28,15 @@ public sealed partial class HtmlFrontEnd
     // Fills are made per node: their width or offset is the value. Document path only.
     private static StyleDeclaration FillDeclaration(ControlKind kind, double fraction, ControlStates state)
     {
-        string percent = (kind == ControlKind.Progress ? fraction * 100 : (1 - fraction) * 100).ToString("0.####", CultureInfo.InvariantCulture);
+        string percent = (fraction * 100).ToString("0.####", CultureInfo.InvariantCulture);
         if (kind == ControlKind.Progress)
         {
             return Declare("display:block;height:100%;background-color:currentcolor;width:" + percent + "%");
         }
 
-        string gradient = (state & ControlStates.MeterBad) != 0 ? "#f77,#fcc 20%,#d44 45%,#d44 55%,#f77"
-            : (state & ControlStates.MeterSuboptimum) != 0 ? "#fe7,#ffc 20%,#db3 45%,#db3 55%,#fe7"
-            : "#ad7,#cea 20%,#7a3 45%,#7a3 55%,#ad7";
-        return Declare("display:block;height:100%;width:100%;box-sizing:border-box;border-radius:999em;overflow:hidden;background:linear-gradient(to bottom," + gradient + ");transform:translate(-" + percent + "%,0)");
+        // CSS Forms 1: the fill is red, orange or green by the meter's region.
+        string color = (state & ControlStates.MeterBad) != 0 ? "red" : (state & ControlStates.MeterSuboptimum) != 0 ? "orange" : "green";
+        return Declare("display:block;box-sizing:border-box;height:100%;background-color:" + color + ";width:" + percent + "%");
     }
 
     private void AddBaseBarParts(int idx, ControlKind kind)

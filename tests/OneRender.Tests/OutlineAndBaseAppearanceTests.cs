@@ -97,13 +97,15 @@ public class OutlineAndBaseAppearanceTests
     [Fact]
     public void ABaseMeterFillsItsTrackByTheValueAndColorsItByRegion()
     {
-        InteractivePage p = Ix.Page("<meter id=m min=0 max=100 low=33 high=66 optimum=80 value=10 style='appearance:base;display:block;width:400px;height:40px;margin:0'></meter>", 500, 100);
+        InteractivePage p = Ix.Page("<div style='width:300px'><meter id=m min=0 max=100 low=25 high=50 optimum=75 value=20 style='appearance:base;display:block;margin:0'></meter></div>", 400, 100);
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "m"));
+        Assert.Equal(300, r.Width, 0.01);
         var list = new DisplayList();
         p.Page.Paint(list);
-        var img = DisplayListRasterizer.Render(list, 500, 100);
-        int o = ((20 * img.Width) + 20) * 4;
-        Assert.True(img.Pixels[o] > 200 && img.Pixels[o + 1] < 160);   // the even-less-good red fill at the left
-        o = ((20 * img.Width) + 300) * 4;
-        Assert.True(img.Pixels[o] < 230 && img.Pixels[o + 1] < 230 && img.Pixels[o] == img.Pixels[o + 1]);   // the grey track beyond the fill
+        var img = DisplayListRasterizer.Render(list, 400, 100);
+        int o = ((8 * img.Width) + 30) * 4;
+        Assert.Equal((255, 0, 0), (img.Pixels[o], img.Pixels[o + 1], img.Pixels[o + 2]));   // the red fill covers the first fifth
+        o = ((8 * img.Width) + 200) * 4;
+        Assert.Equal((255, 255, 255), (img.Pixels[o], img.Pixels[o + 1], img.Pixels[o + 2]));
     }
 }

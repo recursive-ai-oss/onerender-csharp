@@ -676,7 +676,7 @@ public sealed partial class HtmlFrontEnd
             // CSS Forms 1 base appearance: the bar is a track holding a fill (see AddBaseBarParts); the progress element is as wide as its container and
             // as high as its track, the meter keeps its own size.
             v.AppearanceDisabled = true;
-            if (kind == ControlKind.Progress && !_current.IsNull && _current.GetStyle(element) is { } barSource)
+            if (!_current.IsNull && _current.GetStyle(element) is { } barSource)
             {
                 if (!AppearanceDisabling.IsAuthorDeclared(barSource, "width") && !AppearanceDisabling.IsAuthorDeclared(barSource, "inline-size"))
                 {
