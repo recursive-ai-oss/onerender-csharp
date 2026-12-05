@@ -202,7 +202,7 @@ public sealed partial class BoxTree
         _nodeBox[s] = b;
         if (bk is BoxKind.Container or BoxKind.Inline)
         {
-            bool hasChildren = kind is StyledNodeKind.Element or StyledNodeKind.SliderContainer or StyledNodeKind.SliderTrack or StyledNodeKind.SliderThumb;
+            bool hasChildren = kind is StyledNodeKind.Element or StyledNodeKind.SliderContainer or StyledNodeKind.SliderTrack or StyledNodeKind.SliderThumb || st.FirstChildOf(s) >= 0;
             PushFrame(s, hasChildren ? st.FirstChildOf(s) : -1, b, splitBase);
             if (!hasChildren && !st.TextOf(s).IsEmpty)
             {

@@ -153,6 +153,7 @@ public sealed partial class HtmlFrontEnd
             {
                 // Children done: ::after comes last (CSS Pseudo-Elements 4 §4).
                 AddPseudo(styles, f.Owner, f.StyledParent, PseudoElementKind.After, ChildDepth(top, f.StyledParent));
+                AddFirstLetter(styles, f.Owner, f.StyledParent);
                 _gc?.Exit(_eff[top]);
                 top--;
                 continue;
