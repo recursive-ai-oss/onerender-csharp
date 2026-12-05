@@ -394,6 +394,13 @@ public sealed partial class LayoutQueries
     // (CSS Overflow 3 §3), so a box that has bars, or keeps a gutter for them with `scrollbar-gutter`, reports what is left.
     private double ClientExtent(Fragment f, bool horizontal)
     {
+        if (f.Box.Kind == BoxKind.Table)
+        {
+            // CSS Tables 3 §2: the table wrapper box, which is the element's principal box for CSSOM View, has no border or padding of its own
+            // (those belong to the table grid box inside it), so its padding box is its border box.
+            return horizontal ? f.BorderBox.Width : f.BorderBox.Height;
+        }
+
         double extent = horizontal ? f.BorderBox.Width - f.Border.Horizontal : f.BorderBox.Height - f.Border.Vertical;
         extent -= ClipInset(f, !horizontal, trailing: false) + ClipInset(f, !horizontal, trailing: true);
         Box box = f.Box;
@@ -428,11 +435,11 @@ public sealed partial class LayoutQueries
 
     /// <summary><c>clientTop</c>: the top border width, rounded; 0 for inline boxes and elements without a box.</summary>
     /// <param name="element">The element.</param>
-    public int ClientTop(Node element) => HasClientBox(StyledOf(element), out Fragment f) ? Round(f.Border.Top + ClipInset(f, vertical: true, trailing: false)) : 0;
+    public int ClientTop(Node element) => HasClientBox(StyledOf(element), out Fragment f) && f.Box.Kind != BoxKind.Table ? Round(f.Border.Top + ClipInset(f, vertical: true, trailing: false)) : 0;
 
     /// <summary><c>clientLeft</c>: the left border width, rounded.</summary>
     /// <param name="element">The element.</param>
-    public int ClientLeft(Node element) => HasClientBox(StyledOf(element), out Fragment f) ? Round(f.Border.Left + ClipInset(f, vertical: false, trailing: false)) : 0;
+    public int ClientLeft(Node element) => HasClientBox(StyledOf(element), out Fragment f) && f.Box.Kind != BoxKind.Table ? Round(f.Border.Left + ClipInset(f, vertical: false, trailing: false)) : 0;
 
     /// <summary>
     /// <c>clientWidth</c>: the width of the padding box (no scroll bars are drawn), rounded; the viewport width for the root element
@@ -489,7 +496,9 @@ public sealed partial class LayoutQueries
         }
 
         // The overflow rect always includes the border box; only content past it extends the padding-edge-based scroll area.
-        int width = f.ScrollableOverflow.Right > f.BorderBox.Width ? Math.Max(client, Round(f.ScrollableOverflow.Right - f.Border.Left)) : client;
+        // A scroll container's overflow area starts from its padding box and never counts its own border (CSS Overflow 3 §2.2), so it is read
+        // as it stands; for other boxes the stored area includes the border box, and only what lies past it counts.
+        int width = _hits.IsScrollContainer(f.Index) || f.ScrollableOverflow.Right > f.BorderBox.Width ? Math.Max(client, Round(f.ScrollableOverflow.Right - f.Border.Left)) : client;
         if (s.Values.Direction == DirectionKind.Rtl && f.ScrollableOverflow.X < f.Border.Left)
         {
             // CSS Overflow 3 §2.2 and CSSOM View: in a right-to-left scroll container the overflow reaches the start (left) edge, and the
@@ -517,7 +526,7 @@ public sealed partial class LayoutQueries
             return Math.Max(client, Round(_fragments.OverflowOf(0).Bottom));
         }
 
-        return f.ScrollableOverflow.Bottom > f.BorderBox.Height ? Math.Max(client, Round(f.ScrollableOverflow.Bottom - f.Border.Top)) : client;
+        return _hits.IsScrollContainer(f.Index) || f.ScrollableOverflow.Bottom > f.BorderBox.Height ? Math.Max(client, Round(f.ScrollableOverflow.Bottom - f.Border.Top)) : client;
     }
 
     /// <summary><c>scrollLeft</c>: the horizontal scroll offset of a scroll container, or of the viewport for the root element; 0 otherwise.</summary>

@@ -82,7 +82,14 @@ public static class ComputedStyleSerializer
             case "margin-bottom":
                 if (box && (property[7] == 't' ? node.Values.MarginTop : node.Values.MarginBottom) is { IsPx: false } m)
                 {
-                    return m.Kind == LengthKind.Auto ? "0px" : (UsedPercentMargin(node, fragment, m) ?? value);
+                    if (m.Kind == LengthKind.Auto)
+                    {
+                        // Flexbox 1 §8.1: an auto margin on the cross axis of a single-line row container takes the free space, so its used value
+                        // is the distance from the item's border box to the container's content edge.
+                        return UsedFlexCrossMargin(fragment, property[7] == 't') ?? "0px";
+                    }
+
+                    return UsedPercentMargin(node, fragment, m) ?? value;
                 }
 
                 break;
@@ -147,6 +154,27 @@ public static class ComputedStyleSerializer
         double contentLeft = pb.Left + pp.Left;
         double contentRight = parent.BorderBox.Width - pb.Right - pp.Right;
         return Number(left ? bb.X - contentLeft : contentRight - bb.Right) + "px";
+    }
+
+    private static string? UsedFlexCrossMargin(Fragment fragment, bool top)
+    {
+        Fragment parent = fragment.Parent;
+        if (parent.IsNull || parent.Kind != FragmentKind.Box || parent.Box.Context != FormattingContext.Flex)
+        {
+            return null;
+        }
+
+        ref readonly ComputedValues pv = ref parent.Box.Values;
+        if (pv.FlexDirection is not (FlexDirectionKind.Row or FlexDirectionKind.RowReverse) || pv.FlexWrap != FlexWrapKind.NoWrap
+            || pv.WritingMode != WritingModeKind.HorizontalTb)
+        {
+            return null;
+        }
+
+        Rect bb = fragment.BorderBox;
+        double contentTop = parent.Border.Top + parent.Padding.Top;
+        double contentBottom = parent.BorderBox.Height - parent.Border.Bottom - parent.Padding.Bottom;
+        return Number(top ? bb.Y - contentTop : contentBottom - bb.Bottom) + "px";
     }
 
     private static string? UsedPercentMargin(StyledNode node, Fragment fragment, Length margin)
