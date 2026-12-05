@@ -73,6 +73,18 @@ internal sealed partial class Fragmenter
             return;
         }
 
+        // Multi-column 1 §4: a column rule's endpoints lie at the opposing content edges of the container, so the columns of the last
+        // run reach the container's content bottom when it is taller than they are (a balanced container with a set height).
+        int lastChild = tree.LastChildOf(root);
+        if (lastChild >= 0 && (FragmentKind)tree.KindOf(lastChild) == FragmentKind.Column)
+        {
+            double contentBottom = tree.BorderBoxOf(root).Height - tree.BorderOf(root).Bottom - tree.PaddingOf(root).Bottom;
+            if (contentBottom > _mcBottom[rows - 1])
+            {
+                _mcBottom[rows - 1] = contentBottom;
+            }
+        }
+
         // The number of the row gap after each row, counted over the whole container.
         int ord = 0;
         for (int r = 0; r < rows; r++)

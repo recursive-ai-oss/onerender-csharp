@@ -719,7 +719,8 @@ public sealed partial class Painter
         if (li.Kind == ImageSourceKind.Url && TryImage(li.Url!, out ImageInfo info, v.ImageOrientationNone) && info.Width > 0 && info.Height > 0)
         {
             double iw = info.Width, ih = info.Height;
-            double ix = v.ListStylePosition == ListStylePositionKind.Outside ? r.Right - iw - (fs * 0.25) : r.X;
+            // Chrome 156 leaves 7 px between an outside image marker and the item (measured with a 20 px font and a 4 px image).
+            double ix = v.ListStylePosition == ListStylePositionKind.Outside ? r.Right - iw - 7 : r.X;
             _list.DrawImage(Id2(f, 9, 0), info.Handle, default, new RectF(C(ix), C(baseline - ih), C(iw), C(ih)), SamplingOf(in v));
             return;
         }
@@ -731,10 +732,14 @@ public sealed partial class Painter
         }
 
         string type = v.ListStyleType;
-        // Chrome draws the three symbols as shapes sized from the font: a disc of about a third of the ascent.
-        double d = Math.Max(1.0, Math.Round(fs * 0.3125));
+        // Chrome 156 draws the three symbols as shapes sized from the font's ascent (measured at 10 to 64 px in Liberation Sans): a disc or
+        // square of a third of the ascent rounded to whole pixels, whose right edge lies floor(ascent / 3 + 7) px before the item, and a
+        // circle as a 1 px ring centred on the same box and one pixel larger. CSS Lists 3 §5 leaves the shapes to the user agent.
+        double third = asc / 3;
+        double d = Math.Max(1.0, Math.Round(third, MidpointRounding.AwayFromZero));
         double cy = baseline - (fs * 0.3);
-        double cx = v.ListStylePosition == ListStylePositionKind.Outside ? r.Right - (fs * 0.5) - (d / 2) : r.X + (d / 2);
+        double gap = Math.Floor(third + 7);
+        double cx = v.ListStylePosition == ListStylePositionKind.Outside ? r.Right - gap - (d / 2) : r.X + (d / 2);
         if (type.Equals("disc", StringComparison.OrdinalIgnoreCase))
         {
             _list.FillRoundedRect(Id2(f, 9, 0), new RectF(C(cx - (d / 2)), C(cy - (d / 2)), C(d), C(d)), CornerRadii.Uniform(C(d / 2)), color);
@@ -743,9 +748,9 @@ public sealed partial class Painter
 
         if (type.Equals("circle", StringComparison.OrdinalIgnoreCase))
         {
-            float bw = (float)Math.Max(1.0, Math.Round(d / 8));
-            var side = new BorderSide(bw, BorderStyle.Solid, color);
-            _list.DrawBorder(Id2(f, 9, 0), new RectF(C(cx - (d / 2)), C(cy - (d / 2)), C(d), C(d)), CornerRadii.Uniform(C(d / 2)), side, side, side, side);
+            var side = new BorderSide(1f, BorderStyle.Solid, color);
+            double od = d + 1;
+            _list.DrawBorder(Id2(f, 9, 0), new RectF(C(cx - (od / 2)), C(cy - (od / 2)), C(od), C(od)), CornerRadii.Uniform(C(od / 2)), side, side, side, side);
             return;
         }
 

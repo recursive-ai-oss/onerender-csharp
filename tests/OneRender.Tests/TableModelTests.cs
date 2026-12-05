@@ -155,6 +155,29 @@ public class TableModelTests
     }
 
     [Fact]
+    public void AColumnGroupBackgroundWithSeparateBordersLeavesTheSpacingToTheTable()
+    {
+        // CSS2 §17.5.1: a column's and a column group's background shows under their cells, not in the spacing between cells or rows.
+        const string Html = "<!doctype html><style>body{margin:0}table{border-spacing:10px;background:#00f}td{padding:0;width:20px;height:20px}colgroup{background:#f00}</style><table><colgroup><col><col></colgroup><tr><td></td><td></td></tr><tr><td></td><td></td></tr></table>";
+        var page = HtmlPage.Create(Html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 200, ViewportHeight = 100 });
+        var list = new DisplayList();
+        page.Paint(list);
+        int red = 0;
+        for (int i = 0; i < list.Count; i++)
+        {
+            DisplayItem it = list[i];
+            if (it.Kind == ItemKind.FillRect && it.Paint.Color.R > 0.9f && it.Paint.Color.G < 0.1f && it.Paint.Color.B < 0.1f)
+            {
+                red++;
+                Assert.Equal(20f, it.LocalBounds.Width);
+                Assert.Equal(20f, it.LocalBounds.Height);
+            }
+        }
+
+        Assert.Equal(4, red);
+    }
+
+    [Fact]
     public void ColumnsPaintNoOutlineOrShadowAndAreNotHitTargets()
     {
         // CSS2 §17.3: a column or column group takes only border, background, width and visibility.
