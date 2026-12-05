@@ -233,8 +233,8 @@ public sealed partial class InteractivePage
         ref readonly ComputedValues cv = ref ScrollBoxValues(viewport, fragment);
         ScrollSnapAxis type = cv.ScrollSnapType;
         ref readonly ComputedValues av = ref _page.Boxes.Make(_page.Fragments.BoxOf(area)).Values;
-        ax = type is ScrollSnapAxis.X or ScrollSnapAxis.Inline or ScrollSnapAxis.Both && av.ScrollSnapAlignInline != ScrollSnapAlignKind.None;
-        ay = type is ScrollSnapAxis.Y or ScrollSnapAxis.Block or ScrollSnapAxis.Both && av.ScrollSnapAlignBlock != ScrollSnapAlignKind.None;
+        ax = type is ScrollSnapAxis.X or ScrollSnapAxis.Inline or ScrollSnapAxis.Both or ScrollSnapAxis.Pair && av.ScrollSnapAlignInline != ScrollSnapAlignKind.None;
+        ay = type is ScrollSnapAxis.Y or ScrollSnapAxis.Block or ScrollSnapAxis.Both or ScrollSnapAxis.Pair && av.ScrollSnapAlignBlock != ScrollSnapAlignKind.None;
         double portX, portY, portW, portH;
         if (viewport)
         {
