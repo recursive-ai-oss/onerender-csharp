@@ -81,29 +81,39 @@ public sealed partial class InteractivePage
     /// <summary>Why the latest flush that built the page again did, or null when none did.</summary>
     public string? LastMutationRebuildReason { get; private set; }
 
+    // What layout queries and input already showed since the last Flush, which Flush still reports.
+    private InputOutcome _carriedOutcome;
+
     /// <summary>
     /// Shows the mutable document's edits: commits the pending ones, takes the changes since the last flush as one change set and brings
     /// styles, boxes, layout and the hit tester up to date. Does nothing, allocates nothing and returns <see cref="InputOutcome.None"/> when
-    /// nothing is pending, and for pages that follow no mutable document.
+    /// nothing is pending, and for pages that follow no mutable document. Edits that a layout query or an input call showed first since the last
+    /// flush are reported by this call too, so a host that repaints when the result is not None does not miss them.
     /// </summary>
     /// <param name="cancellationToken">Cancels the work; the next call does it again.</param>
     /// <returns><see cref="InputOutcome.Relaid"/> when the page changed, with the focus and hover outcomes of what the change removed.</returns>
     /// <exception cref="OperationCanceledException">Cancelled.</exception>
     public InputOutcome Flush(CancellationToken cancellationToken = default)
     {
-        InputOutcome outcome = HasPendingChanges ? FlushMutation(cancellationToken) : InputOutcome.None;
-        return outcome | DrainDomFormState(cancellationToken);
+        InputOutcome outcome = _carriedOutcome;
+        _carriedOutcome = InputOutcome.None;
+        outcome |= HasPendingChanges ? FlushMutation(cancellationToken) : InputOutcome.None;
+        outcome |= DrainDomFormState(cancellationToken);
+        RunAutofocus();
+        return outcome;
     }
 
     // Called at the start of everything that reads or changes the page.
     private void FlushPending()
     {
+        // What a query shows first is still news to the host: the next Flush reports it, so a host that repaints on a non-None result sees it.
         if (_mutable is not null && HasPendingChanges)
         {
-            FlushMutation(default);
+            _carriedOutcome |= FlushMutation(default);
         }
 
-        DrainDomFormState(default);
+        _carriedOutcome |= DrainDomFormState(default);
+        RunAutofocus();
     }
 
     /// <summary>
