@@ -244,6 +244,14 @@ internal sealed partial class Fragmenter
             }
 
             prevHi = lo + _t.BorderBoxOf(piece).Height;
+            // Where the next piece's content starts: a gap that reaches it is followed by the break, even when the piece is padded
+            // to the end of its fragmentainer.
+            double nextLo = double.MaxValue;
+            if (j + 1 < count)
+            {
+                nextLo = YsV(k + 1, in p) - TV(k + 1, in p) + _pcTop[_pieces[pbase + j + 1]] - cTop;
+            }
+
             _t.BeginGapRules(piece);
             for (int i = 0; i < n; i++)
             {
@@ -277,7 +285,7 @@ internal sealed partial class Fragmenter
                     // A gap cut by a break, or against one, has no decoration (Break 3 §5.1: gaps truncate like margins).
                     bool last = j == count - 1;
                     double g0 = r.Cross - (r.Size / 2), g1 = r.Cross + (r.Size / 2);
-                    if ((j > 0 && g0 < lo + 1e-3) || (!last && g1 > hi - 1e-3) || (j == 0 && g0 < -1e-3))
+                    if ((j > 0 && g0 < lo + 1e-3) || (!last && (g1 > hi - 1e-3 || g1 > nextLo - 1e-3)) || (j == 0 && g0 < -1e-3))
                     {
                         continue;
                     }
