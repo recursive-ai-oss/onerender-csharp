@@ -149,6 +149,7 @@ public sealed partial class InteractivePage
             }
         }
 
+        SettleContainers(cancellationToken);
         _viewportPending = false;
         _generation++;
         outcome |= InputOutcome.Relaid;

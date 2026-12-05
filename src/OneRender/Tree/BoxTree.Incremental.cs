@@ -227,6 +227,24 @@ public sealed partial class BoxTree
         // Which edits change the boxes that exist: nodes inserted, removed or moved, text that appears or disappears, and styles that
         // change what is generated. Only a change to the root's own structure generates everything again.
         bool structural = false;
+        for (int k = 0; HasRuby && k < n; k++)
+        {
+            // Ruby layout regroups the boxes of a ruby container and gives them styles of their own, which patching in place would undo.
+            int pn = st.PendingNode(k);
+            int pbox = pn < _nodeBox.Length ? _nodeBox[pn] : -1;
+            if (pbox < 0)
+            {
+                int parent = st.ParentOf(pn);
+                pbox = parent >= 0 && parent < _nodeBox.Length ? _nodeBox[parent] : -1;
+            }
+
+            if (InRuby(pbox))
+            {
+                Build(cancellationToken);
+                return BoxUpdate.Rebuilt;
+            }
+        }
+
         for (int k = 0; k < n; k++)
         {
             NodeChanges kinds = st.PendingKinds(k);
