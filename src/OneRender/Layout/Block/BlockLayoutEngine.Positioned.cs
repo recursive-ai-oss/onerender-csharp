@@ -473,6 +473,10 @@ public sealed partial class BlockLayoutEngine
         cbh = bottom - top;
     }
 
+    // CSS Position 3 §5.3 and Box Alignment 3 §9: `normal` and `stretch` fill the room the insets leave; any other self-alignment makes an
+    // auto size fit-content so there is room to align in.
+    private static bool AlignsAwayFromStretch(AlignKind k) => k is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch);
+
     private void ResolveCore(int e, in ComputedValues vIn, AnchorStyle? an, byte[] tactics)
     {
         AbsEntry a = _abs[e];
@@ -568,10 +572,12 @@ public sealed partial class BlockLayoutEngine
         // The box a shifted alignment stays inside (Anchor Positioning 1 §4.1) is the containing block of the box, which for a grid child is the
         // grid container's padding box rather than its grid area.
         double cb0x = gridPb ? gridPbX : cbx, cb0y = gridPb ? gridPbY : cby, cb0w = gridPb ? gridPbW : cbw, cb0h = gridPb ? gridPbH : cbh;
-        bool anchored = an is not null && cbFrame == FlowFrame.HorizontalTb && v.Frame == FlowFrame.HorizontalTb;
+        // Anchored boxes work in the frame their containing block's content is laid out in; a box turned into page axes (above) is not.
+        bool anchored = an is not null && cbFrame == v.Frame;
         if (anchored)
         {
             _anCbFrag = a.Cb;
+            _anFrame = cbFrame;
             _anIsFixed = a.Fixed;
             AnchorBegin(a.Box, an!, tactics, ref anchoredCopy, ref cbx, ref cby, ref cbw, ref cbh, cbRtl);
         }
@@ -716,7 +722,7 @@ public sealed partial class BlockLayoutEngine
                     double room = cbw - left - right - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph;
                     sizeW = Math.Min(fitMax, Math.Max(fitMin, Math.Max(0, room)));
                 }
-                else if (anchored && _anShrinkX && !double.IsNaN(left) && !double.IsNaN(right))
+                else if ((anchored ? _anShrinkX : AlignsAwayFromStretch(v.JustifySelf)) && !double.IsNaN(left) && !double.IsNaN(right))
                 {
                     // Anchor Positioning 1 §4.1 and Position 3 §5.3: a box aligned toward the anchor does not stretch; its auto size is fit-content.
                     sizeW = Math.Min(fitMax, Math.Max(fitMin, Math.Max(0, cbw - left - right - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph)));
@@ -765,7 +771,7 @@ public sealed partial class BlockLayoutEngine
         double usedTop = 0, usedH = double.NaN, mt = 0, mb = 0;
         // CSS Sizing 3 §5.1: a min-content, max-content or fit-content height is the content height, never the room between the insets.
         bool heightKeyword = !replaced && v.Height.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent;
-        bool shrinkH = anchored && _anShrinkY && double.IsNaN(sizeH) && !replaced;
+        bool shrinkH = (anchored ? _anShrinkY : AlignsAwayFromStretch(v.AlignSelf)) && double.IsNaN(sizeH) && !replaced;
         bool heightKnown = !double.IsNaN(sizeH) || (!double.IsNaN(top) && !double.IsNaN(bottom) && !heightKeyword && !shrinkH);
         if (heightKnown)
         {

@@ -40,6 +40,7 @@ public sealed partial class BlockLayoutEngine
     private bool _anCbRtl;
     private bool _anSelfRtl;
     private FlowFrame _anSelfFrame;
+    private FlowFrame _anFrame; // the frame the containing block's content is laid out in, and the one fragment coordinates are in
     private int _anDefault = -2; // -2 not looked up yet, -1 none
     private double _anDefL, _anDefT, _anDefR, _anDefB;
     private bool _anDefaultMissing;
@@ -569,6 +570,42 @@ public sealed partial class BlockLayoutEngine
         };
     }
 
+    // Where a page axis lies in a flow frame (Writing Modes 4 §3.2, the table in docs/vertical-writing-modes.md): the frame axis (0 = x,
+    // 1 = y) the page's horizontal (0) or vertical (1) axis becomes, and whether the page's lesser coordinate (left, top) is the frame's.
+    private static void PageAxisInFrame(FlowFrame frame, int pageAxis, out int frameAxis, out bool pageMinIsFrameMin)
+    {
+        if (pageAxis == 0)
+        {
+            frameAxis = frame == FlowFrame.HorizontalTb ? 0 : 1;
+            pageMinIsFrameMin = frame != FlowFrame.VerticalRl;
+        }
+        else
+        {
+            frameAxis = frame == FlowFrame.HorizontalTb ? 1 : 0;
+            pageMinIsFrameMin = frame != FlowFrame.SidewaysLr;
+        }
+    }
+
+    // The page axis (0 horizontal, 1 vertical) a frame axis (0 x, 1 y) is.
+    private static int PageAxisOfFrameAxis(FlowFrame frame, int frameAxis) => (frameAxis == 0) == (frame == FlowFrame.HorizontalTb) ? 0 : 1;
+
+    // Whether the logical start of an axis is the lesser coordinate of the frame axis the fragments are in. The start is taken in the writing
+    // mode and direction of the element it belongs to (the containing block, or the box itself for the self- keywords).
+    private bool LogicalStartIsFrameMin(int frameAxis, FlowFrame owner, bool rtl)
+    {
+        int pageAxis = PageAxisOfFrameAxis(_anFrame, frameAxis);
+        bool pageMin = StartIsMin(pageAxis == 0, owner, rtl);
+        PageAxisInFrame(_anFrame, pageAxis, out _, out bool minIsMin);
+        return pageMin == minIsMin;
+    }
+
+    // Whether a physical start (left, top) is the lesser coordinate of the frame axis.
+    private bool PhysicalStartIsFrameMin(int pageAxis)
+    {
+        PageAxisInFrame(_anFrame, pageAxis, out _, out bool minIsMin);
+        return minIsMin;
+    }
+
     private static bool IsHorizontalSlot(AnchorSlot s) => s is AnchorSlot.Left or AnchorSlot.Right or AnchorSlot.Width or AnchorSlot.MinWidth or AnchorSlot.MaxWidth
         or AnchorSlot.MarginLeft or AnchorSlot.MarginRight;
 
@@ -591,27 +628,28 @@ public sealed partial class BlockLayoutEngine
 
         double min = xAxis ? l : t, max = xAxis ? r : b;
         double edge;
+        int axisIndex = xAxis ? 0 : 1;
         bool slotIsStartSide = slot is AnchorSlot.Left or AnchorSlot.Top;
         switch (e.Side)
         {
             case AnchorSideKind.Left:
             case AnchorSideKind.Right:
-                if (!xAxis)
-                {
-                    return double.NaN;
-                }
-
-                edge = e.Side == AnchorSideKind.Left ? min : max;
-                break;
             case AnchorSideKind.Top:
             case AnchorSideKind.Bottom:
-                if (xAxis)
+            {
+                // A physical side is usable only on the inset of its own axis, which a vertical frame turns around.
+                bool horizontalSide = e.Side is AnchorSideKind.Left or AnchorSideKind.Right;
+                PageAxisInFrame(_anFrame, horizontalSide ? 0 : 1, out int sideAxis, out bool minIsMin);
+                if (sideAxis != axisIndex)
                 {
                     return double.NaN;
                 }
 
-                edge = e.Side == AnchorSideKind.Top ? min : max;
+                bool lesserSide = e.Side is AnchorSideKind.Left or AnchorSideKind.Top;
+                edge = lesserSide == minIsMin ? min : max;
                 break;
+            }
+
             case AnchorSideKind.Inside:
                 edge = slotIsStartSide ? min : max;
                 break;
@@ -621,7 +659,7 @@ public sealed partial class BlockLayoutEngine
             case AnchorSideKind.Start:
             case AnchorSideKind.End:
             {
-                bool startMin = StartIsMin(xAxis, FlowFrame.HorizontalTb, _anCbRtl);
+                bool startMin = LogicalStartIsFrameMin(axisIndex, _anFrame, _anCbRtl);
                 edge = (e.Side == AnchorSideKind.Start) == startMin ? min : max;
                 break;
             }
@@ -629,14 +667,14 @@ public sealed partial class BlockLayoutEngine
             case AnchorSideKind.SelfStart:
             case AnchorSideKind.SelfEnd:
             {
-                bool startMin = StartIsMin(xAxis, _anSelfFrame, _anSelfRtl);
+                bool startMin = LogicalStartIsFrameMin(axisIndex, _anSelfFrame, _anSelfRtl);
                 edge = (e.Side == AnchorSideKind.SelfStart) == startMin ? min : max;
                 break;
             }
 
             default:
             {
-                bool startMin = StartIsMin(xAxis, FlowFrame.HorizontalTb, _anCbRtl);
+                bool startMin = LogicalStartIsFrameMin(axisIndex, _anFrame, _anCbRtl);
                 double w = max - min;
                 edge = startMin ? min + (w * e.Value / 100) : max - (w * e.Value / 100);
                 break;
@@ -659,15 +697,17 @@ public sealed partial class BlockLayoutEngine
             return double.NaN;
         }
 
-        double w = r - l, h = b - t;
+        double w = r - l, h = b - t; // along the frame's x and y
+        bool vertical = _anFrame != FlowFrame.HorizontalTb;
+        double pageW = vertical ? h : w, pageH = vertical ? w : h;
         switch (e.Size)
         {
-            case AnchorSizeKind.Width: return w;
-            case AnchorSizeKind.Height: return h;
-            case AnchorSizeKind.Block: return h; // the containing block is horizontal-tb
+            case AnchorSizeKind.Width: return pageW;
+            case AnchorSizeKind.Height: return pageH;
+            case AnchorSizeKind.Block: return h; // the frame is the containing block's: its block axis is y
             case AnchorSizeKind.Inline: return w;
-            case AnchorSizeKind.SelfBlock: return _anSelfFrame == FlowFrame.HorizontalTb ? h : w;
-            case AnchorSizeKind.SelfInline: return _anSelfFrame == FlowFrame.HorizontalTb ? w : h;
+            case AnchorSizeKind.SelfBlock: return _anSelfFrame == FlowFrame.HorizontalTb ? pageH : pageW;
+            case AnchorSizeKind.SelfInline: return _anSelfFrame == FlowFrame.HorizontalTb ? pageW : pageH;
             default: return IsHorizontalSlot(slot) ? w : h;
         }
     }
@@ -687,19 +727,24 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
-    // The physical axis a keyword names (0 horizontal, 1 vertical), or -1 when it is ambiguous.
+    // The frame axis (0 x, 1 y) a keyword names, or -1 when it is ambiguous.
     private int AreaAxisOf(AreaKeyword k)
     {
         switch (k.Axis)
         {
-            case AreaKeyword.AxisX: return 0;
-            case AreaKeyword.AxisY: return 1;
+            case AreaKeyword.AxisX:
+                PageAxisInFrame(_anFrame, 0, out int ax, out _);
+                return ax;
+            case AreaKeyword.AxisY:
+                PageAxisInFrame(_anFrame, 1, out int ay, out _);
+                return ay;
             case AreaKeyword.AxisBlock:
             case AreaKeyword.AxisInline:
             {
-                FlowFrame f = k.Self ? _anSelfFrame : FlowFrame.HorizontalTb;
-                bool blockIsY = f == FlowFrame.HorizontalTb;
-                return (k.Axis == AreaKeyword.AxisBlock) == blockIsY ? 1 : 0;
+                FlowFrame f = k.Self ? _anSelfFrame : _anFrame;
+                int blockPage = f == FlowFrame.HorizontalTb ? 1 : 0;
+                PageAxisInFrame(_anFrame, k.Axis == AreaKeyword.AxisBlock ? blockPage : 1 - blockPage, out int a, out _);
+                return a;
             }
 
             default: return -1;
@@ -715,8 +760,10 @@ public sealed partial class BlockLayoutEngine
         int a1 = AreaAxisOf(area.First), a2 = AreaAxisOf(area.Second);
         if (a1 < 0 && a2 < 0)
         {
-            a1 = 1; // the first ambiguous keyword is the containing block's block axis
-            a2 = 0;
+            // The first ambiguous keyword is the containing block's block axis.
+            FlowFrame f1 = area.First.Self ? _anSelfFrame : _anFrame;
+            PageAxisInFrame(_anFrame, f1 == FlowFrame.HorizontalTb ? 1 : 0, out a1, out _);
+            a2 = 1 - a1;
         }
         else if (a1 < 0)
         {
@@ -734,7 +781,9 @@ public sealed partial class BlockLayoutEngine
             AreaKeyword k = i == 0 ? area.First : area.Second;
             int axis = i == 0 ? a1 : a2;
             bool xAxis = axis == 0;
-            bool startMin = k.Physical || StartIsMin(xAxis, k.Self ? _anSelfFrame : FlowFrame.HorizontalTb, k.Self ? _anSelfRtl : _anCbRtl);
+            bool startMin = k.Physical
+                ? PhysicalStartIsFrameMin(PageAxisOfFrameAxis(_anFrame, axis))
+                : LogicalStartIsFrameMin(axis, k.Self ? _anSelfFrame : _anFrame, k.Self ? _anSelfRtl : _anCbRtl);
             TrackRange(in k, startMin, out int t0, out int t1);
             if (xAxis)
             {
@@ -751,15 +800,17 @@ public sealed partial class BlockLayoutEngine
         foreach (byte t in tactics)
         {
             int ox0 = x0, ox1 = x1, oy0 = y0, oy1 = y1;
-            switch (t)
+            // flip-x and flip-y name page axes, which a vertical frame turns around.
+            PageAxisInFrame(_anFrame, 0, out int pageXAxis, out _);
+            byte tt = t == TryOption.FlipX ? (pageXAxis == 0 ? TryOption.FlipInline : TryOption.FlipBlock)
+                : t == TryOption.FlipY ? (pageXAxis == 0 ? TryOption.FlipBlock : TryOption.FlipInline) : t;
+            switch (tt)
             {
                 case TryOption.FlipBlock:
-                case TryOption.FlipY:
                     y0 = 2 - oy1;
                     y1 = 2 - oy0;
                     break;
                 case TryOption.FlipInline:
-                case TryOption.FlipX:
                     x0 = 2 - ox1;
                     x1 = 2 - ox0;
                     break;
