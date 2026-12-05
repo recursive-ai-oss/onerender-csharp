@@ -54,7 +54,7 @@ internal static class DisplayListCopier
                     target.SvgImage(it.Id, it.Rect, it.SvgMarkup ?? string.Empty, it.SvgColor);
                     break;
                 case ItemKind.BackdropFilter:
-                    target.BackdropFilter(it.Id, it.Rect, it.Radii, Ops(in it));
+                    target.BackdropFilter(it.Id, it.Rect, it.Radii, Ops(in it), it.BackdropThrough);
                     break;
                 case ItemKind.PushClipRect:
                     target.PushClipRect(it.Id, it.Rect);

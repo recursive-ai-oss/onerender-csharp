@@ -275,6 +275,8 @@ internal sealed partial class StyleComputer
                 }
 
                 return false;
+            case PropertyId.WillChange:
+                return ParseWillChange(v);
             case PropertyId.FontOpticalSizing:
                 if (IsWord(v, "auto") || IsWord(v, "none"))
                 {
@@ -387,6 +389,7 @@ internal sealed partial class StyleComputer
             case PropertyId.MaskComposite: { MaskSpec m = d.Mask.Copy(); m.Composites = s.Mask.Composites; d.Mask = m; break; }
             case PropertyId.MixBlendMode: d.MixBlendMode = s.MixBlendMode; break;
             case PropertyId.Isolation: d.Isolate = s.Isolate; break;
+            case PropertyId.WillChange: d.WillChange = s.WillChange; d.WillChangeEffects = s.WillChangeEffects; break;
             case PropertyId.BackgroundBlendMode: d.BackgroundBlendModes = s.BackgroundBlendModes; break;
             case PropertyId.ImageOrientation: d.ImageOrientationNone = s.ImageOrientationNone; break;
             case PropertyId.FontVariationSettings: d.FontVariationSettings = s.FontVariationSettings; break;
@@ -855,6 +858,53 @@ internal sealed partial class StyleComputer
     }
 
     // ---------------------------------------------------------------- filters
+
+    // CSS Will Change 1 §2: auto | <custom-ident>#, where the idents may not be none, all, auto, scroll-position or contents.
+    private bool ParseWillChange(ComponentValueList v)
+    {
+        if (IsWord(v, "auto"))
+        {
+            _r.WillChange = null;
+            _r.WillChangeEffects = false;
+            return true;
+        }
+
+        int n = SplitParts(v);
+        if (n < 1 || n > 32)
+        {
+            return false;
+        }
+
+        var text = new StringBuilder();
+        bool effects = false;
+        for (int i = 0; i < n; i++)
+        {
+            ComponentValue p = _parts[i];
+            if (!IsIdent(p))
+            {
+                return false;
+            }
+
+            string name = p.Raw.ToString().ToLowerInvariant();
+            if (name is "none" or "all" or "auto" or "scroll-position" or "contents")
+            {
+                return false;
+            }
+
+            // The properties that make a stacking context and a backdrop root when they have a non-initial value (Filter Effects 2 §2).
+            effects |= name is "opacity" or "filter" or "backdrop-filter" or "mask" or "mask-image" or "mask-border" or "clip-path" or "mix-blend-mode" or "isolation";
+            if (i > 0)
+            {
+                text.Append(", ");
+            }
+
+            text.Append(name);
+        }
+
+        _r.WillChange = text.ToString();
+        _r.WillChangeEffects = effects;
+        return true;
+    }
 
     private bool ParseFilterList(ComponentValueList v, out FilterSpec spec)
     {

@@ -265,9 +265,48 @@ internal sealed partial class Rasterizer
         }
 
         var region = new RectI((int)x0, (int)y0, (int)(x1 - x0), (int)(y1 - y0));
-        var rect = new ImageRect(region.X, region.Y, region.Width, region.Height);
         Rgba32[] src = new Rgba32[region.Width * region.Height];
-        _target.CopyTo<Rgba32>(src, rect);
+
+        // The backdrop is the layer below the element's own group, filter and mask scopes (Filter Effects 2 §2), which are open here
+        // so that they apply to the result.
+        Canvas source = _target;
+        (int X, int Y) sourceOff = _off;
+        int sourceW = _width, sourceH = _height;
+        for (int left = it.BackdropThrough, k = _sp - 1; left > 0 && k >= 0; k--)
+        {
+            ref Frame fr = ref _stack[k];
+            if (fr.Kind is ItemKind.PushGroup or ItemKind.PushFilter or ItemKind.PushMask)
+            {
+                source = fr.Target;
+                sourceOff = fr.Off;
+                sourceW = fr.W;
+                sourceH = fr.H;
+                left--;
+            }
+        }
+
+        if (ReferenceEquals(source, _target))
+        {
+            _target.CopyTo<Rgba32>(src, new ImageRect(region.X, region.Y, region.Width, region.Height));
+        }
+        else
+        {
+            // The same device pixels, in the coordinates of the outer layer; what lies outside that layer is transparent.
+            int dx = _off.X - sourceOff.X, dy = _off.Y - sourceOff.Y;
+            long sx0 = Math.Max((long)region.X + dx, 0), sy0 = Math.Max((long)region.Y + dy, 0);
+            long sx1 = Math.Min((long)region.X + dx + region.Width, sourceW), sy1 = Math.Min((long)region.Y + dy + region.Height, sourceH);
+            if (sx1 > sx0 && sy1 > sy0)
+            {
+                var part = new Rgba32[(sx1 - sx0) * (sy1 - sy0)];
+                source.CopyTo<Rgba32>(part, new ImageRect((int)sx0, (int)sy0, (int)(sx1 - sx0), (int)(sy1 - sy0)));
+                int pw = (int)(sx1 - sx0);
+                for (int row = 0; row < sy1 - sy0; row++)
+                {
+                    Array.Copy(part, row * pw, src, ((int)(sy0 - dy - region.Y) + row) * region.Width + (int)(sx0 - dx - region.X), pw);
+                }
+            }
+        }
+
         float[] px = ToFloat(src);
         for (int i = 0; i < n; i++)
         {

@@ -354,7 +354,7 @@ public sealed partial class Painter
     }
 
     // Filter Effects 2 §2: the filtered backdrop is painted before the element, under its border-box shape.
-    private void PaintBackdropFilter(int f, in ComputedValues v)
+    private void PaintBackdropFilter(int f, in ComputedValues v, int through)
     {
         int n = FillOps(in v, v.BackdropFilter, out _);
         if (n == 0)
@@ -365,7 +365,7 @@ public sealed partial class Painter
         BoxGeometry g = GeometryOf(f, in v);
         if (!g.Border.IsEmpty)
         {
-            _list.BackdropFilter(Id2(f, PartBackdrop, 0), g.Border, g.BorderRadii, _ops.AsSpan(0, n));
+            _list.BackdropFilter(Id2(f, PartBackdrop, 0), g.Border, g.BorderRadii, _ops.AsSpan(0, n), through);
         }
     }
 

@@ -20,6 +20,7 @@ internal sealed partial class StyleComputer
         {
             case PropertyId.FontVariationSettings:
             case PropertyId.FontOpticalSizing:
+            case PropertyId.WillChange:
                 return ApplyEffects(id, v);
             case PropertyId.PointerEvents:
             {

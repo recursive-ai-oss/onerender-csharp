@@ -275,17 +275,32 @@ public sealed partial class DisplayList
     /// <param name="rect">The area, usually the border box.</param>
     /// <param name="radii">Corner radii of the area.</param>
     /// <param name="ops">One to <see cref="MaxFilterOps"/> operations.</param>
-    public void BackdropFilter(ItemId id, in RectF rect, in CornerRadii radii, ReadOnlySpan<FilterOp> ops)
+    public void BackdropFilter(ItemId id, in RectF rect, in CornerRadii radii, ReadOnlySpan<FilterOp> ops) => BackdropFilter(id, rect, radii, ops, 0);
+
+    /// <summary>
+    /// Filters what is already painted under a shape, reading it from the layer <paramref name="through"/> layer scopes out. The element's own
+    /// opacity, filter and mask scopes are opened before this item so that they apply to the filtered backdrop too (Filter Effects 2 §2);
+    /// the backdrop is what lies below them. Uses format 1.4 when <paramref name="through"/> is above 0.
+    /// </summary>
+    /// <param name="id">The item's stable id.</param>
+    /// <param name="rect">The area, usually the border box.</param>
+    /// <param name="radii">Corner radii of the area.</param>
+    /// <param name="ops">One to <see cref="MaxFilterOps"/> operations.</param>
+    /// <param name="through">How many enclosing group, filter and mask layers to look through for the backdrop (0 to 8).</param>
+    public void BackdropFilter(ItemId id, in RectF rect, in CornerRadii radii, ReadOnlySpan<FilterOp> ops, int through)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(through);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(through, 8);
         CheckRect(rect);
         CheckOps(ops);
         CornerRadii r = ConstrainRadii(rect, radii);
-        Begin(ItemKind.BackdropFilter, id, rect, 0, 14 + (ops.Length * FilterStride));
+        Begin(ItemKind.BackdropFilter, id, rect, 0, 15 + (ops.Length * FilterStride));
         PutRect(rect);
         PutRadii(r);
         PutF(ops.Length);
         PutOps(ops);
-        _requiredMinor = Math.Max(_requiredMinor, 2);
+        PutF(through);
+        _requiredMinor = Math.Max(_requiredMinor, through > 0 ? 4 : 2);
         Finish(_count - 1);
     }
 
@@ -540,6 +555,9 @@ public readonly partial struct DisplayItem
 
     /// <summary>Number of operations in the chain of a <see cref="ItemKind.PushFilter"/> or <see cref="ItemKind.BackdropFilter"/>; 0 otherwise.</summary>
     public int FilterOpCount => Rec.Kind == ItemKind.PushFilter ? (int)Num[1] : Rec.Kind == ItemKind.BackdropFilter ? (int)Num[12] : 0;
+
+    /// <summary>The number of layer scopes a <see cref="ItemKind.BackdropFilter"/> looks through for its backdrop; 0 for other items.</summary>
+    public int BackdropThrough => Rec.Kind == ItemKind.BackdropFilter && Rec.NumN > 13 + (FilterOpCount * 8) ? (int)Num[13 + (FilterOpCount * 8)] : 0;
 
     /// <summary>The operation at <paramref name="index"/> of a filter chain.</summary>
     /// <param name="index">0 to <see cref="FilterOpCount"/> - 1.</param>

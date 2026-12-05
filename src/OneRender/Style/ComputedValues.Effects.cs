@@ -14,7 +14,7 @@ public partial struct ComputedValues
     /// <summary>True when the element paints as a stacking context because of opacity, transforms, filters, masking or compositing (Compositing 1 §3, Transforms 1 §2, Filter Effects 1 §3, Masking 1 §5 and §6).</summary>
     internal readonly bool CreatesEffectContext =>
         Opacity < 1.0 || AnimatesOpacity || CreatesTransformContext || TransformStyle == TransformStyleKind.Preserve3D || !Filter.IsNone || !BackdropFilter.IsNone
-        || ClipPath.Kind != ClipPathKind.None || Mask.HasImages || MixBlendMode != BlendMode.Normal || Isolate || HasHostScope;
+        || ClipPath.Kind != ClipPathKind.None || Mask.HasImages || MixBlendMode != BlendMode.Normal || Isolate || WillChangeEffects || HasHostScope;
 
     private static void InitEffects(ref ComputedValues v)
     {
@@ -50,6 +50,7 @@ public partial struct ComputedValues
         a.Mask.Equals(b.Mask) &&
         a.MixBlendMode == b.MixBlendMode &&
         a.Isolate == b.Isolate &&
+        string.Equals(a.WillChange, b.WillChange, StringComparison.Ordinal) &&
         a.ImageOrientationNone == b.ImageOrientationNone &&
         Equals(a.FontVariationSettings, b.FontVariationSettings) &&
         a.FontOpticalSizingNone == b.FontOpticalSizingNone &&
@@ -67,6 +68,7 @@ public partial struct ComputedValues
         h.Add(v.ClipPath);
         h.Add(v.MixBlendMode);
         h.Add(v.Isolate);
+        h.Add(v.WillChange);
         h.Add(v.ImageOrientationNone);
         h.Add(v.FontVariationSettings);
         h.Add(v.FontOpticalSizingNone);

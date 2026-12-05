@@ -570,6 +570,11 @@ public sealed partial class Painter
             _blendInside[context] = true;
         }
 
+        if (!v.BackdropFilter.IsNone)
+        {
+            MarkBackdropRoot(parent);
+        }
+
         if (parent < 0)
         {
             // The root element: a stacking context (CSS2 §9.9.1) painted first. Its background belongs to the canvas.
@@ -722,6 +727,37 @@ public sealed partial class Painter
         double left = Math.Min(Math.Min(rb.X, ov.X), 0);
         double top = Math.Min(Math.Min(rb.Y, ov.Y), 0);
         return new RectF(C(left), C(top), C(right - left), C(bottom - top));
+    }
+
+    // Filter Effects 2 §2: the backdrop of a backdrop-filter stops at the nearest ancestor that is a backdrop root (opacity below 1, a filter,
+    // a mask, a clip path, blending or a backdrop filter of its own). Those with a layer of their own already stop it; the others get one.
+    private void MarkBackdropRoot(int parent)
+    {
+        for (int p = parent; p > 0; p = _tree.ParentOf(p))
+        {
+            if ((FragmentKind)_tree.KindOf(p) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            Box b = _boxes.Make(_tree.BoxOf(p));
+            if (b.IsAnonymous)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues pv = ref b.Values;
+            if (pv.CreatesEffectContext && (pv.ClipPath.Kind != ClipPathKind.None || !pv.BackdropFilter.IsNone))
+            {
+                _blendInside[p] = true;
+                return;
+            }
+
+            if (pv.Opacity < 1.0 || !pv.Filter.IsNone || pv.Mask.HasImages || pv.MixBlendMode != BlendMode.Normal || pv.WillChangeEffects)
+            {
+                return;
+            }
+        }
     }
 
     private bool RootGroupsCanvas()
@@ -918,13 +954,9 @@ public sealed partial class Painter
         if (v.CreatesEffectContext && (_flags[f] & FlagStackingContext) != 0)
         {
             _stack[top].FxOuter = EnterTransform(f, in v);
-            if (!v.BackdropFilter.IsNone && _scopes < MaxScopes - 1)
-            {
-                PaintBackdropFilter(f, in v);
-            }
         }
 
-        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || _blendInside[f]) && (_flags[f] & FlagStackingContext) != 0 && _scopes < MaxScopes)
+        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeEffects || _blendInside[f]) && (_flags[f] & FlagStackingContext) != 0 && _scopes < MaxScopes)
         {
             ItemId gid = Id(f, 4);
             _list.PushGroup(gid, (float)Math.Clamp(v.Opacity, 0.0, 1.0), v.MixBlendMode);
@@ -939,7 +971,14 @@ public sealed partial class Painter
 
         if (v.CreatesEffectContext && (_flags[f] & FlagStackingContext) != 0)
         {
-            _stack[top].FxInner = EnterFx(f, in v, 0);
+            byte inner = EnterFx(f, in v, 0);
+            _stack[top].FxInner = inner;
+            if (!v.BackdropFilter.IsNone && _scopes < MaxScopes - 1 && _tree.ParentOf(f) >= 0)
+            {
+                // Filter Effects 2 §2: the element's group, filter and mask apply to the filtered backdrop, which lies below them.
+                int through = (_stack[top].Group ? 1 : 0) + ((inner & FxMask) != 0 ? 1 : 0) + ((inner & FxFilter) != 0 ? 1 : 0);
+                PaintBackdropFilter(f, in v, through);
+            }
         }
 
         // The host scope sits inside the element's transform, opacity group, mask and filter and around its own box decoration, overflow
