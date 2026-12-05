@@ -1127,6 +1127,12 @@ public sealed partial class BlockLayoutEngine
         AlignKind kind = a == 0 ? v.JustifyContent : v.AlignContent;
         AlignOverflowKind ov = a == 0 ? v.JustifyContentOverflow : v.AlignContentOverflow;
         bool rtlAxis = a == 0 && v.Direction == DirectionKind.Rtl;
+        if (v.IsGridLanes && v.GridLanesTrackReverse && LanesGridAxis(in v) == a)
+        {
+            // Grid 3 section 6.2: flow-start and flow-end follow the placement direction, which track-reverse turns around.
+            kind = kind switch { AlignKind.FlexStart => AlignKind.End, AlignKind.FlexEnd => AlignKind.Start, _ => kind };
+        }
+
         double total = 0;
         int nonCollapsed = 0;
         for (int t = 0; t < n; t++)
