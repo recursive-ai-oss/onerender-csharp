@@ -658,7 +658,8 @@ public sealed partial class Painter
         bool item = parentBox >= 0 && v.Position != PositionKind.Absolute && v.Position != PositionKind.Fixed && v.Floating == FloatKind.None
             && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid;
         bool zApplies = positioned || item;
-        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || v.CreatesEffectContext;
+        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || v.CreatesEffectContext
+            || v.HasLayoutOrPaintContainment; // Containment 2 §3.2, §3.3: layout and paint containment make a stacking context
         if (stacking)
         {
             // Compositing 1 §3: opacity below 1 paints like a positioned element with z-index 0 in a stacking context of its own.
