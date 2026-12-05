@@ -486,6 +486,14 @@ public static class ComputedStyleSerializer
                 }
             }
 
+            // An inset that is not auto reads as itself, even when the box is over-constrained and the used offset is another number
+            // (Chrome 156 does this; the used offset is only reported for an auto inset).
+            Length written = side switch { 0 => v.Top, 1 => v.Right, 2 => v.Bottom, _ => v.Left };
+            if (written.Kind != LengthKind.Auto)
+            {
+                return written.ResolveOr(side is 0 or 2 ? cbHeight : cbWidth, 0);
+            }
+
             return side switch
             {
                 0 => self.Y - cbTop,
@@ -537,7 +545,8 @@ public static class ComputedStyleSerializer
             case "appearance":
                 return Array.IndexOf(AppearanceWords, source.GetPropertyValue(property)) >= 0 ? source.GetPropertyValue(property) : engine;
             case "pointer-events":
-                return Array.IndexOf(PointerWords, source.GetPropertyValue(property)) >= 0 ? source.GetPropertyValue(property) : engine;
+                // The written keyword only stands for engine auto; a running animation can have moved the engine value to none.
+                return engine == "auto" && Array.IndexOf(PointerWords, source.GetPropertyValue(property)) >= 0 ? source.GetPropertyValue(property) : engine;
             case "display":
                 // CSS Ruby 1 §2: the ruby box types are kept as written; layout treats them all as inline ruby.
                 return engine == "ruby" && source.GetPropertyValue(property) is "ruby-text" or "ruby-base" or "ruby-text-container" or "ruby-base-container" ? source.GetPropertyValue(property) : engine;
