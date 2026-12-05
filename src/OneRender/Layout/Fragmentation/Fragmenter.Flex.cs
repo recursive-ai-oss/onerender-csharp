@@ -1136,10 +1136,15 @@ internal sealed partial class Fragmenter
         int cur = n;
         for (int guard = 0; Math.Abs(d) > Eps && guard < 100_000; guard++)
         {
+            // In block flow everything that follows moves, a negative margin may put it above the old bottom; boxes beside each other
+            // (flex, grid, table rows) only move when they lie below.
+            int par = tree.ParentOf(cur);
+            bool blockFlow = par >= 0 && (FragmentKind)tree.KindOf(par) == FragmentKind.Box
+                && _boxes.Make(tree.BoxOf(par)).Context is FormattingContext.Block or FormattingContext.FlowRoot;
             for (int s = tree.NextSiblingOf(cur); s >= 0; s = tree.NextSiblingOf(s))
             {
                 Rect sr = tree.BorderBoxOf(s);
-                if (sr.Y >= oldBottom - Eps && !IsOutOfFlowFragment(s))
+                if ((blockFlow || sr.Y >= oldBottom - Eps) && !IsOutOfFlowFragment(s))
                 {
                     tree.SetBorderBox(new Fragment(tree, s), new Rect(sr.X, sr.Y + d, sr.Width, sr.Height));
                 }
