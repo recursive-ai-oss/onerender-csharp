@@ -345,7 +345,7 @@ public sealed partial class BlockLayoutEngine
             Box b = _boxes.Make(it.Box);
             ref readonly ComputedValues v = ref b.Values;
             double want = double.NaN;
-            bool percent = v.Height.Kind == LengthKind.Percent;
+            bool percent = v.Height.Kind == LengthKind.Percent || (it.Replaced && (v.MaxHeight.Kind == LengthKind.Percent || v.MinHeight.Kind == LengthKind.Percent));
             bool stretched = !it.Replaced && v.Height.Kind == LengthKind.Auto && !v.MarginTop.IsAuto && !v.MarginBottom.IsAuto
                 && SelfAlign(in v, in _boxes.Make(L.Ctx[0].Box).Values, false, out _) is AlignKind.Normal or AlignKind.Stretch;
             if (percent || stretched)

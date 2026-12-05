@@ -610,9 +610,9 @@ public sealed partial class BlockLayoutEngine
             ReplacedContentSize(b, in v, double.NaN, basisH, ph, pvPlain, double.NaN, out double w, out _);
             // A size that did not come out finite must not poison every container that sums or maximizes over this box.
             min = max = double.IsFinite(w) ? Math.Max(0, w) : 0;
-            if (v.Width.IsPercentage)
+            if (v.Width.IsPercentage || (v.MaxWidth.IsPercentage && v.Width.Kind == LengthKind.Auto && v.OwnFrame == v.Frame))
             {
-                // CSS Sizing 3 §5.2.2: a percentage width on a replaced box is zero for its min-content contribution.
+                // CSS Sizing 3 §5.2.2: a percentage width or maximum width on a replaced box is zero for its min-content contribution.
                 min = 0;
             }
         }
@@ -750,6 +750,11 @@ public sealed partial class BlockLayoutEngine
             double mx = Math.Max(0, borderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value);
             a = Math.Min(a, mx);
             b = Math.Min(b, mx);
+        }
+        else if (c.Kind == BoxKind.Replaced && v.MaxWidth.Kind == LengthKind.Percent && v.OwnFrame == v.Frame)
+        {
+            // CSS Sizing 3 §5.2.2: a compressible replaced box (percentage maximum width) contributes nothing to a min-content size.
+            a = 0;
         }
 
         if (v.MinWidth.IsPx)
