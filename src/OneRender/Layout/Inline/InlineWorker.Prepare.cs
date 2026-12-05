@@ -355,6 +355,25 @@ internal sealed partial class InlineWorker
         }
     }
 
+    // The nearest box, from the text's own up to the line's container, that is raised or lowered by vertical-align; text on a different
+    // baseline shift is shaped apart (CSS Text 3 section 4.4).
+    private int AlignKey(int box)
+    {
+        int container = _container.Index;
+        for (int guard = 0; box >= 0 && box != container && guard < 256; guard++)
+        {
+            Box b = _boxes.Make(box);
+            if (b.Values.VerticalAlign != VerticalAlignKind.Baseline || b.Values.VerticalAlignOffset.Value != 0)
+            {
+                return box;
+            }
+
+            box = b.Parent.Index;
+        }
+
+        return -1;
+    }
+
     private static bool SameShaping(in ComputedValues a, in ComputedValues b) =>
         a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.ObliqueAngle == b.ObliqueAngle && a.FontStretch == b.FontStretch
         && a.FontOpticalSizingNone == b.FontOpticalSizingNone && a.FontSynthesisOff == b.FontSynthesisOff && a.FontKerningNone == b.FontKerningNone && Equals(a.FontVariationSettings, b.FontVariationSettings)
@@ -373,11 +392,13 @@ internal sealed partial class InlineWorker
         }
 
         int prev = -1;
+        double between = 0; // margin, border and padding between the two texts: shaping is broken there (CSS Text 3 section 4.4)
         for (int i = Math.Max(0, from); i < _elN; i++)
         {
             ref Elem e = ref _el[i];
             if (e.Kind is EK.Open or EK.Close)
             {
+                between += Math.Abs(e.W) + Math.Abs(e.Outer);
                 continue;
             }
 
@@ -386,11 +407,11 @@ internal sealed partial class InlineWorker
                 if (prev >= 0)
                 {
                     ref Elem p = ref _el[prev];
-                    if (p.Start + p.Len == e.Start && _opp[e.Start] == OppNone && e.Box != p.Box && ((p.Flags ^ e.Flags) & EF.Rtl) == 0)
+                    if (between == 0 && p.Start + p.Len == e.Start && _opp[e.Start] == OppNone && e.Box != p.Box && ((p.Flags ^ e.Flags) & EF.Rtl) == 0)
                     {
                         ref readonly ComputedValues pv = ref V(p.Box);
                         ref readonly ComputedValues ev = ref V(e.Box);
-                        if (SameShaping(in pv, in ev))
+                        if (SameShaping(in pv, in ev) && AlignKey(e.Box) == AlignKey(p.Box))
                         {
                             int a = e.Start - 1;
                             while (a > p.Start && _gs[a] == 0)
@@ -423,10 +444,12 @@ internal sealed partial class InlineWorker
                 }
 
                 prev = i;
+                between = 0;
             }
             else
             {
                 prev = -1;
+                between = 0;
             }
         }
     }

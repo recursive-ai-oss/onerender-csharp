@@ -901,6 +901,10 @@ internal sealed class GeneratedContent
                 {
                     _sb.Append(av);
                 }
+                else
+                {
+                    _sb.Append(it.B);
+                }
 
                 break;
             case GeneratedItemKind.OpenQuote:
