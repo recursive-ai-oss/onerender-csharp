@@ -604,7 +604,11 @@ public sealed partial class BlockLayoutEngine
         return reverse ? tracks - span - pick : pick;
     }
 
-    /// <summary>Sets <see cref="GItem.SEnd"/>: where the alignment container of each item ends in the stacking axis.</summary>
+    /// <summary>
+    /// Sets <see cref="GItem.SEnd"/>: where the alignment container of each item ends in the stacking axis. Items are visited once in
+    /// order of position; each track remembers the last item seen in it, and a new item in that track closes the previous one's container
+    /// just before itself. The work is the sum of the spans after one sort, bounded so a hostile tree cannot make it quadratic.
+    /// </summary>
     private static void LanesAlignmentContainers(GridLevel L, int first, int n, int tracks, int ga, double gap, double endOfRange)
     {
         for (int i = 0; i < n; i++)
@@ -612,83 +616,59 @@ public sealed partial class BlockLayoutEngine
             L.Item[first + i].SEnd = double.PositiveInfinity;
         }
 
-        // For every track the items it holds in order of position; an item may extend up to just before the next one.
-        long budget = 4_000_000;
-        for (int t = 0; t < tracks && budget > 0; t++)
+        if (n == 0 || tracks <= 0)
         {
-            int prev = -1;
-            // Items of a track in position order (insertion by position; tracks hold few items in practice).
-            int count = 0;
-            for (int i = 0; i < n; i++)
+            return;
+        }
+
+        int[] order = new int[n];
+        for (int i = 0; i < n; i++)
+        {
+            order[i] = i;
+        }
+
+        GItem[] items = L.Item;
+        Array.Sort(order, (a, b) =>
+        {
+            int c = items[first + a].SPos.CompareTo(items[first + b].SPos);
+            return c != 0 ? c : a.CompareTo(b);
+        });
+
+        int[] last = new int[tracks];
+        Array.Fill(last, -1);
+        long budget = 4_000_000;
+        for (int k = 0; k < n && budget > 0; k++)
+        {
+            int i = order[k];
+            ref GItem it = ref items[first + i];
+            int s = Math.Max(0, ga == 0 ? it.O0 : it.O1), sp = ga == 0 ? it.Span0 : it.Span1;
+            int e = Math.Min(tracks, s + Math.Max(sp, 1));
+            budget -= Math.Max(1, e - s);
+            for (int t = s; t < e; t++)
             {
-                ref GItem it = ref L.Item[first + i];
-                int s = ga == 0 ? it.O0 : it.O1, sp = ga == 0 ? it.Span0 : it.Span1;
-                if (t >= s && t < s + sp)
-                {
-                    count++;
-                }
-            }
-
-            budget -= n;
-            if (count == 0)
-            {
-                continue;
-            }
-
-            // Selection order by (position, document index): repeatedly take the smallest not yet taken.
-            double lastPos = double.NegativeInfinity;
-            int lastIdx = -1;
-            for (int taken = 0; taken < count; taken++)
-            {
-                int pick = -1;
-                for (int i = 0; i < n; i++)
-                {
-                    ref GItem it = ref L.Item[first + i];
-                    int s = ga == 0 ? it.O0 : it.O1, sp = ga == 0 ? it.Span0 : it.Span1;
-                    if (t < s || t >= s + sp)
-                    {
-                        continue;
-                    }
-
-                    bool after = it.SPos > lastPos || (it.SPos == lastPos && i > lastIdx);
-                    if (!after)
-                    {
-                        continue;
-                    }
-
-                    if (pick < 0 || it.SPos < L.Item[first + pick].SPos)
-                    {
-                        pick = i;
-                    }
-                }
-
-                if (pick < 0)
-                {
-                    break;
-                }
-
+                int prev = last[t];
                 if (prev >= 0)
                 {
-                    ref GItem pi = ref L.Item[first + prev];
-                    pi.SEnd = Math.Min(pi.SEnd, Math.Max(pi.SPos + pi.SOuter, L.Item[first + pick].SPos - gap));
+                    ref GItem pi = ref items[first + prev];
+                    pi.SEnd = Math.Min(pi.SEnd, Math.Max(pi.SPos + pi.SOuter, it.SPos - gap));
                 }
 
-                prev = pick;
-                lastPos = L.Item[first + pick].SPos;
-                lastIdx = pick;
-                budget -= n;
+                last[t] = i;
             }
+        }
 
-            if (prev >= 0)
+        for (int t = 0; t < tracks; t++)
+        {
+            if (last[t] >= 0)
             {
-                ref GItem li = ref L.Item[first + prev];
+                ref GItem li = ref items[first + last[t]];
                 li.SEnd = Math.Min(li.SEnd, Math.Max(li.SPos + li.SOuter, endOfRange));
             }
         }
 
         for (int i = 0; i < n; i++)
         {
-            ref GItem it = ref L.Item[first + i];
+            ref GItem it = ref items[first + i];
             if (double.IsInfinity(it.SEnd))
             {
                 it.SEnd = it.SPos + it.SOuter;

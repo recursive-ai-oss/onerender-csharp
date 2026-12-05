@@ -1,0 +1,113 @@
+using RecursiveAI.OneHtml;
+
+namespace OneRender.Interaction;
+
+public sealed partial class InteractivePage
+{
+    private const int MaxPendingScrollEvents = 1024;
+
+    private readonly List<PendingScrollEvent> _pendingScroll = new();
+
+    private readonly struct PendingScrollEvent
+    {
+        public PendingScrollEvent(Node target, bool end)
+        {
+            Target = target;
+            End = end;
+        }
+
+        public Node Target { get; }
+
+        public bool End { get; }
+    }
+
+    /// <summary>
+    /// When true, <c>scroll</c> and <c>scrollend</c> are not dispatched inside the operation that moved the scroll position.
+    /// They wait in a list, one entry per target and kind, until <see cref="DispatchPendingScrollEvents"/> runs them (CSSOM View
+    /// "run the scroll steps" and "pending scroll event targets"). A script runtime sets this and drains the list as a task.
+    /// Default false: events fire synchronously. Turning it off does not discard what is queued.
+    /// </summary>
+    public bool DeferScrollEvents { get; set; }
+
+    /// <summary>How many scroll events are waiting. At most 1,024; an event beyond that is dispatched at once.</summary>
+    public int PendingScrollEventCount => _pendingScroll.Count;
+
+    /// <summary>Reads one waiting scroll event without dispatching it, so a runtime can see which scroll positions moved during an input call.</summary>
+    /// <param name="index">0 to <see cref="PendingScrollEventCount"/> - 1, in queue order.</param>
+    /// <param name="target">The document node for the viewport, or the scrolled element.</param>
+    /// <param name="end">True for <c>scrollend</c>, false for <c>scroll</c>.</param>
+    /// <returns>False when <paramref name="index"/> is out of range.</returns>
+    public bool TryGetPendingScrollEvent(int index, out Node target, out bool end)
+    {
+        if ((uint)index >= (uint)_pendingScroll.Count)
+        {
+            target = default;
+            end = false;
+            return false;
+        }
+
+        target = _pendingScroll[index].Target;
+        end = _pendingScroll[index].End;
+        return true;
+    }
+
+    /// <summary>
+    /// Dispatches the waiting <c>scroll</c> and <c>scrollend</c> events in the order they were queued, through the shared dispatcher.
+    /// Events queued by listeners during the drain wait for the next call. Returns how many were dispatched. Allocates nothing once
+    /// the list has reached its working size.
+    /// </summary>
+    public int DispatchPendingScrollEvents()
+    {
+        int n = _pendingScroll.Count;
+        if (n == 0)
+        {
+            return 0;
+        }
+
+        bool saved = DeferScrollEvents;
+        DeferScrollEvents = false;
+        try
+        {
+            // Events queued while dispatching would land after index n; none are, because deferral is off during the drain.
+            for (int i = 0; i < n; i++)
+            {
+                PendingScrollEvent p = _pendingScroll[i];
+                if (p.End)
+                {
+                    FireScrollEnd(p.Target);
+                }
+                else
+                {
+                    FireScroll(p.Target);
+                }
+            }
+        }
+        finally
+        {
+            _pendingScroll.RemoveRange(0, n);
+            DeferScrollEvents = saved;
+        }
+
+        return n;
+    }
+
+    private bool QueueScrollEvent(Node target, bool end)
+    {
+        for (int i = 0; i < _pendingScroll.Count; i++)
+        {
+            PendingScrollEvent p = _pendingScroll[i];
+            if (p.End == end && p.Target.Equals(target))
+            {
+                return true;
+            }
+        }
+
+        if (_pendingScroll.Count >= MaxPendingScrollEvents)
+        {
+            return false;
+        }
+
+        _pendingScroll.Add(new PendingScrollEvent(target, end));
+        return true;
+    }
+}

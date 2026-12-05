@@ -76,8 +76,12 @@ internal sealed partial class Fragmenter
         {
             double end = Math.Max(0, RowLast(0));
             ClearRecord();
+            // Absolutely positioned boxes that reach past the flow take the pages they reach (CSS Break 3 §5.1).
+            double sliceEnd = Math.Max(end, _oofEnd);
+            _inEnd = end;
             // The first page starts at the top of the strip, so the margin above the first box is on the page.
-            SliceResult sr = Slice(0, CandidateCount, 0, end, sizes, int.MaxValue, true);
+            SliceResult sr = Slice(0, CandidateCount, 0, sliceEnd, sizes, int.MaxValue, true);
+            _inEnd = double.PositiveInfinity;
             truncated = sr.Truncated;
             if (_pBlank.Length < _pN + _fkN)
             {

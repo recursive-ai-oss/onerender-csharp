@@ -52,6 +52,8 @@ internal static partial class ComputedValueText
             case PropertyId.MixBlendMode: return BlendNames[(int)v.MixBlendMode];
             case PropertyId.Isolation: return v.Isolate ? "isolate" : "auto";
             case PropertyId.WillChange: return v.WillChange ?? "auto";
+            case PropertyId.ContainIntrinsicWidth: return double.IsNaN(v.ContainIntrinsicWidth) ? "none" : CssText.Px(v.ContainIntrinsicWidth);
+            case PropertyId.ContainIntrinsicHeight: return double.IsNaN(v.ContainIntrinsicHeight) ? "none" : CssText.Px(v.ContainIntrinsicHeight);
             case PropertyId.ImageOrientation: return v.ImageOrientationNone ? "none" : "from-image";
             case PropertyId.FontVariationSettings: return v.FontVariationSettings is null ? "normal" : v.FontVariationSettings.ToString();
             case PropertyId.FontOpticalSizing: return v.FontOpticalSizingNone ? "none" : "auto";

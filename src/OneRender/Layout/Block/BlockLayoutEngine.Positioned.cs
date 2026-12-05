@@ -30,6 +30,7 @@ public sealed partial class BlockLayoutEngine
 
         // Grid 2 §10: the grid area that is the containing block, relative to the padding box (NaN: the padding edge).
         public bool HasGridArea;
+        public bool StaticInArea; // grid placement on both axes: the static position is that of a sole item in the grid area
         public double GridAreaL;
         public double GridAreaT;
         public double GridAreaR;
@@ -465,6 +466,35 @@ public sealed partial class BlockLayoutEngine
                 maxW = double.PositiveInfinity;
             }
 
+            if (double.IsNaN(sizeW) && v.Width.Kind == LengthKind.Auto && v.AspectRatio > 0)
+            {
+                // CSS Sizing 4 §5.1: an auto width takes the preferred aspect ratio from a definite height, either the height property or
+                // the room between top and bottom, unless left and right fill the width (then the height follows the width instead).
+                RatioTransfer(in v, cbh, double.IsNaN(mtv) ? 0 : mtv, double.IsNaN(mbv) ? 0 : mbv, ph, pv, out double ratioW, out double tMin, out double tMax);
+                double explicitMin = minW, explicitMax = maxW;
+                minW = Math.Max(minW, Math.Min(tMin, explicitMax));
+                maxW = Math.Min(maxW, Math.Max(tMax, explicitMin));
+                bool stretchedW = !double.IsNaN(left) && !double.IsNaN(right);
+                if (!stretchedW)
+                {
+                    if (!double.IsNaN(ratioW))
+                    {
+                        sizeW = ratioW;
+                        if (v.MinWidth.Kind == LengthKind.Auto && !v.IsScrollContainer)
+                        {
+                            GetIntrinsic(c, out double rmin, out _);
+                            sizeW = Math.Max(sizeW, rmin);
+                        }
+                    }
+                    else if (!double.IsNaN(top) && !double.IsNaN(bottom) && v.Height.Kind == LengthKind.Auto)
+                    {
+                        double room = cbh - top - bottom - (double.IsNaN(mtv) ? 0 : mtv) - (double.IsNaN(mbv) ? 0 : mbv) - pv;
+                        double rh = Math.Max(0, room);
+                        sizeW = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto ? Math.Max(0, (rh + pv) * v.AspectRatio - ph) : rh * v.AspectRatio;
+                    }
+                }
+            }
+
             if (double.IsNaN(sizeW))
             {
                 GetIntrinsic(c, out fitMin, out fitMax);
@@ -473,7 +503,7 @@ public sealed partial class BlockLayoutEngine
 
         SolveAbsoluteAxis(
             cbw, left, right, sizeW, mlv, mrv, ph,
-            px + a.StaticStart - cbx, (cbx + cbw) - (px + a.StaticEnd),
+            a.StaticInArea ? 0 : px + a.StaticStart - cbx, a.StaticInArea ? 0 : (cbx + cbw) - (px + a.StaticEnd),
             staticFromStart: !a.ParentRtl, startWins: !cbRtl, negativeCenter: false,
             fitMin, fitMax, minW, maxW,
             out double usedLeft, out double usedW, out double ml, out double mr);
@@ -488,10 +518,11 @@ public sealed partial class BlockLayoutEngine
                 specH = double.NaN;
             }
 
-            sizeH = !double.IsNaN(specH) ? specH : (!double.IsNaN(ratioH) && (double.IsNaN(top) || double.IsNaN(bottom)) ? ratioH : double.NaN);
+            sizeH = !double.IsNaN(specH) ? specH : (!double.IsNaN(ratioH) ? ratioH : double.NaN);
         }
 
-        double staticTop = py + a.StaticTop - cby;
+        // Grid 2 §10.2: with auto insets the static position rectangle of a box with a grid placement is its grid area.
+        double staticTop = a.StaticInArea ? 0 : py + a.StaticTop - cby;
         double usedTop = 0, usedH = double.NaN, mt = 0;
         bool heightKnown = !double.IsNaN(sizeH) || (!double.IsNaN(top) && !double.IsNaN(bottom));
         if (heightKnown)
@@ -541,17 +572,20 @@ public sealed partial class BlockLayoutEngine
 
         double x = cbx + usedLeft + ml - px;
         double y = cby + usedTop + mt - py;
-        if (a.HasArea)
+        if (a.HasArea || a.StaticInArea)
         {
-            // Flexbox §4.1: with auto insets the box is aligned in the container's content box as the only flex item.
+            // Flexbox §4.1: with auto insets the box is aligned in the container's content box as the only flex item;
+            // Grid 2 §10.2 does the same in the grid area.
+            double ax = a.StaticInArea ? cbx - px : a.AreaX, ay = a.StaticInArea ? cby - py : a.AreaY;
+            double aw = a.StaticInArea ? cbw : a.AreaW, ah = a.StaticInArea ? cbh : a.AreaH;
             if (double.IsNaN(left) && double.IsNaN(right))
             {
-                x = a.AreaX + ((a.AreaW - bb.Width - ml - mr) * a.FracX) + ml;
+                x = ax + ((aw - bb.Width - ml - mr) * a.FracX) + ml;
             }
 
             if (double.IsNaN(top) && double.IsNaN(bottom))
             {
-                y = a.AreaY + ((a.AreaH - bb.Height - mt - (double.IsNaN(mbv) ? 0 : mbv)) * a.FracY) + mt;
+                y = ay + ((ah - bb.Height - mt - (double.IsNaN(mbv) ? 0 : mbv)) * a.FracY) + mt;
             }
         }
 

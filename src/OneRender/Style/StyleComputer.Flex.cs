@@ -202,6 +202,8 @@ internal sealed partial class StyleComputer
         var a = (AlignKind)k;
         if (a == AlignKind.Auto)
         {
+            // Box Alignment 3 §6.2: `auto` is a value of align-self and justify-self only (it defers to the container's -items).
+            kind = a;
             return self;
         }
 

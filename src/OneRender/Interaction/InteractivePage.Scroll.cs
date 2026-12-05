@@ -20,7 +20,24 @@ public sealed partial class InteractivePage
     /// <param name="x">Horizontal offset in CSS px.</param>
     /// <param name="y">Vertical offset in CSS px.</param>
     /// <returns>True when the position changed. The host then patches its display list (<c>Painter.PatchScroll</c>); no relayout is needed.</returns>
-    public bool ScrollViewportTo(double x, double y)
+    public bool ScrollViewportTo(double x, double y) => ScrollViewportRaw(SnapScroll(x), SnapScroll(y));
+
+    // Input (wheel, keys, scrollbars) moves by exact amounts; only a position a script asks for is snapped to device pixels.
+    private bool ScrollViewportRaw(double x, double y)
+    {
+        // A new scroll of the same box ends one that is still moving smoothly (CSSOM View: "abort any ongoing smooth scroll").
+        CancelSmooth(viewport: true, default);
+        if (!MoveViewport(x, y))
+        {
+            return false;
+        }
+
+        FireScrollEnd(_page.Document.Root);
+        return true;
+    }
+
+    // Sets the viewport position and fires scroll; scrollend is the caller's, because a smooth scroll ends only at its last step.
+    private bool MoveViewport(double x, double y)
     {
         ViewportOffset(out double ox, out double oy);
         ScrollRange r = _hits.ViewportRange;
@@ -56,7 +73,7 @@ public sealed partial class InteractivePage
         }
 
         int f = FragmentIndexOf(element);
-        return f >= 0 && _hits.IsScrollContainer(f) && SetContainerScroll(f, x, y);
+        return f >= 0 && _hits.IsScrollContainer(f) && SetContainerScroll(f, SnapScroll(x), SnapScroll(y));
     }
 
     /// <summary>Scrolls the element into view with block and inline <c>nearest</c> alignment (CSSOM View, <c>scrollIntoView</c>), through every scroll container above it and then the viewport.</summary>
@@ -76,7 +93,48 @@ public sealed partial class InteractivePage
         return f.IsNull ? -1 : f.Index;
     }
 
+    // A scroll offset a script asks for is a whole number of device pixels, half away from zero, stored as a 32-bit float like the reference browser:
+    // scrollTop = 10.5 reads 11 at a ratio of 1, 10.667 at 1.5 and 10.5 at 2 (CSSOM View leaves the rounding to the user agent;
+    // measured with Chrome 156 at --force-device-scale-factor 1, 1.5 and 2, see docs/script-runtime.md).
+    private double SnapScroll(double v)
+    {
+        double d = _options.DevicePixelRatio;
+        if (!(d > 0) || double.IsInfinity(v) || Math.Abs(v) > 1e9)
+        {
+            return v;
+        }
+
+        return (float)(Math.Round(v * d, MidpointRounding.AwayFromZero) / d);
+    }
+
     private bool SetContainerScroll(int fragment, double x, double y)
+    {
+        if (_smoothCount > 0)
+        {
+            CancelSmooth(viewport: false, NodeOfFragment(fragment));
+        }
+
+        if (!MoveContainer(fragment, x, y))
+        {
+            return false;
+        }
+
+        Node n = NodeOfFragment(fragment);
+        if (!n.IsNull)
+        {
+            FireScrollEnd(n);
+        }
+
+        return true;
+    }
+
+    private Node NodeOfFragment(int fragment)
+    {
+        StyledNode sn = _page.Boxes.Make(_page.Fragments.Make(fragment).Box.Index).Node;
+        return sn.IsNull || sn.SourceIndex < 0 ? default : _page.Document.GetNode(sn.SourceIndex);
+    }
+
+    private bool MoveContainer(int fragment, double x, double y)
     {
         ScrollRange r = _hits.RangeOf(fragment);
         Box box = _page.Boxes.Make(_page.Fragments.Make(fragment).Box.Index);
@@ -100,9 +158,27 @@ public sealed partial class InteractivePage
     // CSSOM View: scroll events do not bubble from elements, and bubble from the document to the window.
     private void FireScroll(Node target)
     {
+        if (DeferScrollEvents && QueueScrollEvent(target, false))
+        {
+            return;
+        }
+
         DomEvent e = _se.IsDispatching ? new DomEvent("scroll") : _se;
         bool isDocument = target.Kind == NodeKind.Document;
         e.Reset("scroll", isDocument, false, _lastTime);
+        _events.Dispatch(e, EventTarget.Of(target));
+    }
+
+    // CSSOM View, "scrollend": fired once a scroll has finished, at the document (bubbling to the window) or at the element (not bubbling).
+    private void FireScrollEnd(Node target)
+    {
+        if (DeferScrollEvents && QueueScrollEvent(target, true))
+        {
+            return;
+        }
+
+        DomEvent e = _se.IsDispatching ? new DomEvent("scrollend") : _se;
+        e.Reset("scrollend", target.Kind == NodeKind.Document, false, _lastTime);
         _events.Dispatch(e, EventTarget.Of(target));
     }
 
@@ -147,7 +223,7 @@ public sealed partial class InteractivePage
             double vpThickness = vpBars == 0 ? 0 : ScrollbarBits.Thickness(in _page.Boxes.Root.Values);
             double dx = NearestDelta(target.X, target.Right, 0, _options.ViewportWidth - ((vpBars & ScrollbarBits.Vertical) != 0 ? vpThickness : 0));
             double dy = NearestDelta(target.Y, target.Bottom, 0, _options.ViewportHeight - ((vpBars & ScrollbarBits.Horizontal) != 0 ? vpThickness : 0));
-            if ((dx != 0 || dy != 0) && ScrollViewportTo(vx + dx, vy + dy))
+            if ((dx != 0 || dy != 0) && ScrollViewportRaw(vx + dx, vy + dy))
             {
                 any = true;
             }
@@ -317,7 +393,7 @@ public sealed partial class InteractivePage
             bool takeY = dy != 0 && voy != OverflowKind.Hidden && CanMove(oy, dy, r.MinY, r.MaxY);
             if (takeX || takeY)
             {
-                moved |= ScrollViewportTo(takeX ? ox + dx : ox, takeY ? oy + dy : oy);
+                moved |= ScrollViewportRaw(takeX ? ox + dx : ox, takeY ? oy + dy : oy);
             }
         }
 

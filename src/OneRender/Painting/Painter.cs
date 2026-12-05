@@ -136,6 +136,8 @@ public sealed partial class Painter
     private int[] _gc = new int[256];
 
     private int _skipBackground = -1;
+    private int _skipBox = -1;
+
     // The root clips its own background (clip-path), so the background is painted with the root's box and not on the canvas.
     private bool _rootPaintsBackground;
     private int _scopes;
@@ -297,6 +299,7 @@ public sealed partial class Painter
         Array.Clear(_boxOrdinal, 0, boxCount);
         _sortCount = 0;
         _skipBackground = -1;
+        _skipBox = -1;
         _rootPaintsBackground = false;
         _scopes = 0;
         _scroll = options.Scroll;
@@ -589,9 +592,12 @@ public sealed partial class Painter
         }
 
         bool positioned = v.Position != PositionKind.Static;
-        // Flexbox 1 §4.3 and Grid 2 §6.4: z-index applies to flex and grid items even when they are not positioned.
-        bool zApplies = positioned || (!v.ZIndexAuto && IsFlexOrGridItem(parent));
-        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (!positioned && zApplies) || v.CreatesEffectContext;
+        // Flexbox §4.3 and Grid 2 §9.1: flex and grid items paint like inline blocks, and z-index applies to them although they are not positioned.
+        int parentBox = _tree.BoxOf(parent);
+        bool item = parentBox >= 0 && v.Position != PositionKind.Absolute && v.Position != PositionKind.Fixed && v.Floating == FloatKind.None
+            && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid;
+        bool zApplies = positioned || item;
+        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || v.CreatesEffectContext;
         if (stacking)
         {
             // Compositing 1 §3: opacity below 1 paints like a positioned element with z-index 0 in a stacking context of its own.
@@ -636,9 +642,9 @@ public sealed partial class Painter
             return;
         }
 
-        if (box.Level == BoxLevel.Inline)
+        if (box.Level == BoxLevel.Inline || item)
         {
-            if (box.IsAtomicInline)
+            if (item || box.IsAtomicInline)
             {
                 _flags[i] |= FlagAtomic;
                 _ownerFor[i] = i;
@@ -737,17 +743,6 @@ public sealed partial class Painter
 
     // Filter Effects 2 §2: the backdrop of a backdrop-filter stops at the nearest ancestor that is a backdrop root (opacity below 1, a filter,
     // a mask, a clip path, blending or a backdrop filter of its own). Those with a layer of their own already stop it; the others get one.
-    private bool IsFlexOrGridItem(int parent)
-    {
-        if (parent < 0)
-        {
-            return false;
-        }
-
-        int pb = _tree.BoxOf(parent);
-        return pb >= 0 && _boxes.Make(pb).Values.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes;
-    }
-
     private void MarkBackdropRoot(int parent)
     {
         for (int p = parent; p > 0; p = _tree.ParentOf(p))
@@ -820,7 +815,14 @@ public sealed partial class Painter
         // Backgrounds 3 §2.11.2: a transparent HTML root takes the background of its body child.
         if (bg.A <= 0f && !rv.Background.HasImages && string.Equals(rootBox.Node.TagName, "html", StringComparison.Ordinal))
         {
-            for (int c = _tree.FirstChildOf(root); c >= 0; c = _tree.NextSiblingOf(c))
+            // A paginated tree holds the root's content in page fragments; the body is on the first of them.
+            int scan = _tree.FirstChildOf(root);
+            if (scan >= 0 && (FragmentKind)_tree.KindOf(scan) == FragmentKind.Column)
+            {
+                scan = _tree.FirstChildOf(scan);
+            }
+
+            for (int c = scan; c >= 0; c = _tree.NextSiblingOf(c))
             {
                 if ((FragmentKind)_tree.KindOf(c) != FragmentKind.Box)
                 {
@@ -833,6 +835,7 @@ public sealed partial class Painter
                     bgValues = b.Values;
                     bg = b.Values.BackgroundColor.Resolve(b.Values.Color);
                     _skipBackground = c;
+                    _skipBox = _tree.BoxOf(c);
                     break;
                 }
             }

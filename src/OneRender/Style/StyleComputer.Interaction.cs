@@ -176,11 +176,246 @@ internal sealed partial class StyleComputer
             case PropertyId.ScrollbarGutter:
                 return ParseScrollbarGutter(v);
 
+            case PropertyId.ContainIntrinsicWidth:
+            case PropertyId.ContainIntrinsicHeight:
+            {
+                // CSS Sizing 4 §6.1: auto? [ none | <length [0,∞]> ].
+                int n = SplitParts(v);
+                int at = 0;
+                if (n == 2 && IsIdentPart(_parts[0], out ReadOnlySpan<char> au) && au.Equals("auto", StringComparison.OrdinalIgnoreCase))
+                {
+                    at = 1;
+                }
+                else if (n != 1)
+                {
+                    return false;
+                }
+
+                double size;
+                if (IsIdentPart(_parts[at], out ReadOnlySpan<char> w))
+                {
+                    if (!w.Equals("none", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
+
+                    size = double.NaN;
+                }
+                else if (TryLengthPart(_parts[at], LengthAllow.Length, out Length cl) && cl.Kind == LengthKind.Px && cl.Value >= 0)
+                {
+                    size = cl.Value;
+                }
+                else
+                {
+                    return false;
+                }
+
+                if (id == PropertyId.ContainIntrinsicWidth)
+                {
+                    _r.ContainIntrinsicWidth = size;
+                }
+                else
+                {
+                    _r.ContainIntrinsicHeight = size;
+                }
+
+                return true;
+            }
+
+            case PropertyId.ContentVisibility:
+            {
+                if (!Word(v, ContentVisibilityWords, out int cv))
+                {
+                    return false;
+                }
+
+                _r.ContentVisibility = (ContentVisibilityKind)cv;
+                return true;
+            }
+
+            case PropertyId.ScrollBehavior:
+            {
+                if (!Word(v, ScrollBehaviorWords, out int k))
+                {
+                    return false;
+                }
+
+                _r.ScrollBehavior = (ScrollBehaviorKind)k;
+                return true;
+            }
+
+            case PropertyId.ScrollSnapType:
+                return ParseScrollSnapType(v);
+            case PropertyId.ScrollSnapAlign:
+                return ParseScrollSnapAlign(v);
+            case PropertyId.ScrollSnapStop:
+            {
+                if (!Word(v, ScrollSnapStopWords, out int k))
+                {
+                    return false;
+                }
+
+                _r.ScrollSnapStop = (ScrollSnapStopKind)k;
+                return true;
+            }
+
+            case PropertyId.ScrollMarginTop:
+            case PropertyId.ScrollMarginRight:
+            case PropertyId.ScrollMarginBottom:
+            case PropertyId.ScrollMarginLeft:
+            {
+                // CSS Scroll Snap 1 §3.1: <length>, which may be negative. Computes to an absolute length.
+                if (!Len(v, LengthAllow.Length, out Length margin) || margin.Kind != LengthKind.Px)
+                {
+                    return false;
+                }
+
+                switch (id)
+                {
+                    case PropertyId.ScrollMarginTop: _r.ScrollMarginTop = margin.Value; break;
+                    case PropertyId.ScrollMarginRight: _r.ScrollMarginRight = margin.Value; break;
+                    case PropertyId.ScrollMarginBottom: _r.ScrollMarginBottom = margin.Value; break;
+                    default: _r.ScrollMarginLeft = margin.Value; break;
+                }
+
+                return true;
+            }
+
+            case PropertyId.ScrollPaddingTop:
+            case PropertyId.ScrollPaddingRight:
+            case PropertyId.ScrollPaddingBottom:
+            case PropertyId.ScrollPaddingLeft:
+            {
+                // CSS Scroll Snap 1 §3.2: auto | <length-percentage [0,inf]>.
+                if (!Len(v, LengthAllow.Percent | LengthAllow.Auto | LengthAllow.NonNegative, out Length padding))
+                {
+                    return false;
+                }
+
+                switch (id)
+                {
+                    case PropertyId.ScrollPaddingTop: _r.ScrollPaddingTop = padding; break;
+                    case PropertyId.ScrollPaddingRight: _r.ScrollPaddingRight = padding; break;
+                    case PropertyId.ScrollPaddingBottom: _r.ScrollPaddingBottom = padding; break;
+                    default: _r.ScrollPaddingLeft = padding; break;
+                }
+
+                return true;
+            }
+
             default: return false;
         }
     }
 
     private static readonly string[] ScrollbarWidthWords = ["auto", "thin", "none"];
+
+    private static readonly string[] ContentVisibilityWords = ["visible", "auto", "hidden"];
+
+    private static readonly string[] ScrollBehaviorWords = ["auto", "smooth"];
+    private static readonly string[] ScrollSnapStopWords = ["normal", "always"];
+    private static readonly string[] ScrollSnapAxisWords = ["none", "x", "y", "block", "inline", "both"];
+    private static readonly string[] ScrollSnapAlignWords = ["none", "start", "end", "center"];
+
+    // CSS Scroll Snap 1 §4.1: none | [ x | y | block | inline | both ] [ mandatory | proximity ]?
+    private bool ParseScrollSnapType(ComponentValueList v)
+    {
+        if (IsWord(v, "none"))
+        {
+            _r.ScrollSnapType = ScrollSnapAxis.None;
+            _r.ScrollSnapStrictness = ScrollSnapStrictness.Proximity;
+            return true;
+        }
+
+        int axis = -1;
+        int strict = -1;
+        int parts = 0;
+        foreach (ComponentValue cv in v)
+        {
+            if (cv.IsWhitespace)
+            {
+                continue;
+            }
+
+            if (++parts > 2 || !IsIdent(cv))
+            {
+                return false;
+            }
+
+            int a = WordIndex(cv.Raw, ScrollSnapAxisWords);
+            if (parts == 1)
+            {
+                if (a < 1)
+                {
+                    return false;
+                }
+
+                axis = a;
+            }
+            else if (cv.Raw.Equals("mandatory", StringComparison.OrdinalIgnoreCase))
+            {
+                strict = 1;
+            }
+            else if (cv.Raw.Equals("proximity", StringComparison.OrdinalIgnoreCase))
+            {
+                strict = 0;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        if (axis < 0)
+        {
+            return false;
+        }
+
+        _r.ScrollSnapType = (ScrollSnapAxis)axis;
+        _r.ScrollSnapStrictness = strict == 1 ? ScrollSnapStrictness.Mandatory : ScrollSnapStrictness.Proximity;
+        return true;
+    }
+
+    // CSS Scroll Snap 1 §5.1: [ none | start | end | center ]{1,2}; one value serves both axes, the first is the block axis.
+    private bool ParseScrollSnapAlign(ComponentValueList v)
+    {
+        int first = -1, second = -1, parts = 0;
+        foreach (ComponentValue cv in v)
+        {
+            if (cv.IsWhitespace)
+            {
+                continue;
+            }
+
+            if (++parts > 2 || !IsIdent(cv))
+            {
+                return false;
+            }
+
+            int k = WordIndex(cv.Raw, ScrollSnapAlignWords);
+            if (k < 0)
+            {
+                return false;
+            }
+
+            if (parts == 1)
+            {
+                first = k;
+            }
+            else
+            {
+                second = k;
+            }
+        }
+
+        if (first < 0)
+        {
+            return false;
+        }
+
+        _r.ScrollSnapAlignBlock = (ScrollSnapAlignKind)first;
+        _r.ScrollSnapAlignInline = (ScrollSnapAlignKind)(second < 0 ? first : second);
+        return true;
+    }
 
     // CSS Scrollbars 1 §2: auto | <color>{2}, the thumb color first and the track color second.
     private bool ParseScrollbarColor(ComponentValueList v)
@@ -468,6 +703,19 @@ internal sealed partial class StyleComputer
             case PropertyId.ScrollbarWidth: d.ScrollbarWidth = s.ScrollbarWidth; break;
             case PropertyId.ScrollbarColor: d.ScrollbarColorAuto = s.ScrollbarColorAuto; d.ScrollbarThumbColor = s.ScrollbarThumbColor; d.ScrollbarTrackColor = s.ScrollbarTrackColor; break;
             case PropertyId.ScrollbarGutter: d.ScrollbarGutter = s.ScrollbarGutter; break;
+            case PropertyId.ContentVisibility: d.ContentVisibility = s.ContentVisibility; break;
+            case PropertyId.ScrollBehavior: d.ScrollBehavior = s.ScrollBehavior; break;
+            case PropertyId.ScrollSnapType: d.ScrollSnapType = s.ScrollSnapType; d.ScrollSnapStrictness = s.ScrollSnapStrictness; break;
+            case PropertyId.ScrollSnapAlign: d.ScrollSnapAlignBlock = s.ScrollSnapAlignBlock; d.ScrollSnapAlignInline = s.ScrollSnapAlignInline; break;
+            case PropertyId.ScrollSnapStop: d.ScrollSnapStop = s.ScrollSnapStop; break;
+            case PropertyId.ScrollMarginTop: d.ScrollMarginTop = s.ScrollMarginTop; break;
+            case PropertyId.ScrollMarginRight: d.ScrollMarginRight = s.ScrollMarginRight; break;
+            case PropertyId.ScrollMarginBottom: d.ScrollMarginBottom = s.ScrollMarginBottom; break;
+            case PropertyId.ScrollMarginLeft: d.ScrollMarginLeft = s.ScrollMarginLeft; break;
+            case PropertyId.ScrollPaddingTop: d.ScrollPaddingTop = s.ScrollPaddingTop; break;
+            case PropertyId.ScrollPaddingRight: d.ScrollPaddingRight = s.ScrollPaddingRight; break;
+            case PropertyId.ScrollPaddingBottom: d.ScrollPaddingBottom = s.ScrollPaddingBottom; break;
+            case PropertyId.ScrollPaddingLeft: d.ScrollPaddingLeft = s.ScrollPaddingLeft; break;
             case PropertyId.Contain: d.Contain = s.Contain; break;
             case PropertyId.HostScope: d.HostScope = s.HostScope; d.HasHostScope = s.HasHostScope; break;
             case PropertyId.Appearance: d.Appearance = s.Appearance; break;

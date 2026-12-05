@@ -522,6 +522,24 @@ CSS Paged Media 3, CSS Generated Content 3 and GCPM 3 on top of the fragmenter. 
   boxes of an edge share the edge's length by the resolved-width rules, with `auto` widths distributed by the content's max-content
   widths (`Distribute`), and a box that has no content takes no room. A margin box is a flex column with `overflow: hidden`, and the
   `vertical-align` of the box sets its `justify-content`. Their text properties inherit from the root element, not from the page.
+- **Page box.** `border`, `outline` and `padding` of the page context sit inside the margins (Paged Media 3 §4.1) and come out of the page
+  area: `PageGeometry.MarginTop` and the others include them (the page area starts there) and `InsetTop` and the others say how much of each
+  is border and padding; the margin boxes keep to the true margins. Percentages of vertical margins and padding refer to the page height,
+  horizontal ones to its width. `width` and `height` of the page context size the page area: auto margins share the rest, and with no
+  auto margin the page box is resized to margins + insets + area (a conforming over-constrained result, and what Chrome prints). The
+  page background fills the whole sheet; the root's (or the body's) background paints the canvas of every page's page area.
+- **Margin box sizes.** A margin box's authored `width`/`height` is its content box's (border and padding come on top). A size across the
+  margin (the height of a top box) puts the box against the page area: the bottom of a top margin, the top of a bottom margin, the left of a
+  right margin, the right of a left one.
+- **Out-of-flow content and overflow.** The strip is cut by the fragmentainers; boxes that cross a cut are split into pieces (CSS Fragmentation 3
+  §5). An absolutely positioned box whose containing block is inside the fragmented container (every one in a paged document, except `fixed`) is
+  cut like an in-flow box and hangs from the nearest ancestor that has a piece in the same fragmentainer. Block boxes that overflow a
+  fixed-height parent continue in the later fragmentainers the same way, when the overflow reaches past the end of the parent's last fragmentainer
+  (an early break leaves room below it that the overflow still fills). Content past the end of the flow adds fragmentainers: pages always,
+  columns for `column-fill: auto` (overflow columns, planned when the abspos boxes are positioned, in `Fragmenter.AddOverflowColumns`). Monolithic
+  boxes and tall lines run on through the next pages: the part below the cut is drawn again at the top of each page, content included, and the
+  page clips it (CSS Break 4 §4.1). A `position: fixed` box (not under a transform) is repeated at the same place on every page
+  (CSS2 §9.6.1).
 - **Generated content.** `GeneratedContent` evaluates `content`, `counter-reset/-increment/-set` (including `reversed()`, whose
   initial value is the sum of the negated increments in its scope, found by a bounded walk), `counter()`, `counters()`, `attr()`,
   quotes, `string-set`/`string()`, `target-counter()`, `target-counters()`, `target-text()` and `leader()` while the front end builds the
@@ -669,6 +687,7 @@ The painter walks the fragment tree in CSS 2 Appendix E order and writes the dis
 - **Scrolling input.** Wheel (line = 40 px, page = 0.875 of the viewport, Shift turns vertical into horizontal) and keys (arrows, Page Up/Down, Home/End, space) go to the nearest scrollable ancestor and chain to its parent at the limit, ending at the viewport. They use the scroll patch of the Overflow section, so there is no relayout, and fire `scroll` events. `ScrollIntoView` scrolls the nearest way.
 - **CSSOM View (`LayoutQueries`).** `GetBoundingClientRect` and `GetClientRects` (after scroll and transforms) and the layout-space `Offset*`, `Client*`, `Scroll*` metrics. `offsetLeft`/`offsetTop` are relative to the offset parent's padding edge, or to the page origin when the offset parent is the body or null. `scrollWidth`/`scrollHeight` are the padding-edge-based overflow extent, never below `clientWidth`/`clientHeight`. Values were compared with Chrome 156 on three probe pages (`testdata/interaction`, produced by `tools/interaction/probe.sh`).
 - **State-change seam.** After an input that changes `:hover`, `:active` or `:focus` state, the page computes the list of `ElementStateChange` (the element and the `ElementStates` bits that flipped, for every element in the affected chains) and passes it to `StateChangeHandler` (`IStateChangeHandler.ElementStatesChanged(page, changes, context)`) with the new `StyleContext`. If the handler returns true it has restyled and relaid out itself; otherwise the page restyles from the live cascade and rebuilds the box, fragment and hit structures when any computed value changed. `HandlePointer`, `HandleWheel` and `HandleKey` return `InputOutcome` flags. An incremental restyle engine plugs in at this interface.
+- **Script runtime APIs.** Observer geometry, scroll APIs, viewport notification, resolved values and the selection are described in `docs/script-runtime.md`, with their place in the frame order.
 - **Allocation.** A hit test, a pointer move that changes no hovered element, event dispatch without state change, wheel scrolling that keeps the hovered element, and viewport scrolling allocate 0 bytes once warm (`InteractionAllocationTests`). A change of hover, focus or form state on an HTML page restyles in place (see Incremental updates) and allocates nothing once warm, also on the 1,000-node sample (`FormStateStyleTests`).
 
 ## Forms (`Forms/`, `HtmlFrontEnd.Forms.cs`, `Painter.Controls.cs`, `InteractivePage.Forms.cs`)

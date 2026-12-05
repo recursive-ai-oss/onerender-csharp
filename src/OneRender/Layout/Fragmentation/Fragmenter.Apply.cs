@@ -18,6 +18,9 @@ internal sealed partial class Fragmenter
 
         /// <summary>The box's own left offset in its parent (source coordinates), for placing continuations of monolithic overflow.</summary>
         public double BoxX;
+
+        /// <summary>True for an absolutely positioned box whose pieces hang from whichever ancestor has a piece in their fragmentainer (CSS Break 3 §5.1: out-of-flow boxes fragment in their containing block's fragmentation context).</summary>
+        public bool Oof;
     }
 
     private AFrame[] _af = new AFrame[32];
@@ -114,6 +117,11 @@ internal sealed partial class Fragmenter
         int root = plan.Frag;
         EnsureFragments(tree.Count + 16);
         _pieceBudget = MaxPieces;
+        if (_kind == FragmentationKind.Column)
+        {
+            ComputeOofExtent(root, -plan.ContentTop);
+        }
+
         int child = tree.DetachChildren(root);
         int row = 0;
         int spanNo = 0;
@@ -242,6 +250,11 @@ internal sealed partial class Fragmenter
             return;
         }
 
+        if (_kind == FragmentationKind.Column && row == plan.RowCount - 1 && !plan.Balanced)
+        {
+            AddOverflowColumns(root, plan, rec);
+        }
+
         if (_pieces.Length < _rCount)
         {
             Array.Resize(ref _pieces, Math.Max(_rCount, _pieces.Length * 2));
@@ -262,6 +275,62 @@ internal sealed partial class Fragmenter
         }
 
         _plTop = _rCount;
+    }
+
+    // Multicol 1 section 7.1: absolutely positioned content that reaches past the last column goes into further columns, which the
+    // container's width does not make room for (they overflow it). Abspos boxes are only positioned after the strip was planned, so the
+    // extra columns are added here: the row's fragmentainer records are copied to the end of the pool with the new ones appended.
+    private void AddOverflowColumns(int root, in PlanRecord plan, RowRecord rec)
+    {
+        double h = rec.H;
+        if (!(h >= 1) || h >= 1e29 || !(_oofEnd > double.NegativeInfinity))
+        {
+            return;
+        }
+
+        int last = _rFk + _rCount - 1;
+        double limit = _pYs[last] + h - _pT[last];
+        if (_oofEnd <= limit + Eps)
+        {
+            return;
+        }
+
+        int extra = (int)Math.Min(1000, Math.Ceiling((_oofEnd - limit - Eps) / h));
+        int n = _rCount + extra;
+        int baseIdx = Math.Max(_pN, _pYs.Length - 0);
+        int need = _pN + n;
+        if (_pYs.Length < need)
+        {
+            int size = Math.Max(need, _pYs.Length * 2);
+            Array.Resize(ref _pYs, size);
+            Array.Resize(ref _pYe, size);
+            Array.Resize(ref _pT, size);
+            Array.Resize(ref _pB, size);
+        }
+
+        baseIdx = _pN;
+        for (int i = 0; i < _rCount; i++)
+        {
+            _pYs[baseIdx + i] = _pYs[_rFk + i];
+            _pYe[baseIdx + i] = _pYe[_rFk + i];
+            _pT[baseIdx + i] = _pT[_rFk + i];
+            _pB[baseIdx + i] = _pB[_rFk + i];
+        }
+
+        _pYe[baseIdx + _rCount - 1] = limit;
+        double ys = limit;
+        for (int i = 0; i < extra; i++)
+        {
+            int at = baseIdx + _rCount + i;
+            _pYs[at] = ys;
+            _pYe[at] = ys + h;
+            _pT[at] = 0;
+            _pB[at] = 0;
+            ys += h;
+        }
+
+        _rFk = baseIdx;
+        _rCount = n;
     }
 
     private void PlaceTop(int c, in PlanRecord plan)
@@ -304,6 +373,11 @@ internal sealed partial class Fragmenter
         }
 
         box = _boxes.Make(_t.BoxOf(c));
+        if (IsAbsolute(box) && !IsMono(c, box) && SplitsHere(c, _asp - 1))
+        {
+            return false;
+        }
+
         return (box.Flags & BoxTraits.OutOfFlow) != 0 || IsMono(c, box);
     }
 
@@ -378,6 +452,12 @@ internal sealed partial class Fragmenter
                 cBot = cTop + r.Height;
             }
 
+            if (_kind == FragmentationKind.Page && !box.IsNull && box.Values.Position == PositionKind.Fixed && box.Kind == BoxKind.Container && !UnderTransform(pi))
+            {
+                PlaceFixed(pi, c, r, cTop);
+                return;
+            }
+
             int k = FindK(cTop, p.KStart, p.KEnd);
             int parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
             double colY = cTop - _pYs[_rFk + k] + _pT[_rFk + k];
@@ -402,7 +482,8 @@ internal sealed partial class Fragmenter
             }
 
             Contribute(parentPiece, nr, ov);
-            if (_kind == FragmentationKind.Page && !box.IsNull && box.Kind != BoxKind.Marker && ((box.Flags & BoxTraits.OutOfFlow) == 0 || box.Values.Floating != FloatKind.None) && cBot > cTop + Eps)
+            bool tallLine = _kind == FragmentationKind.Page && (FragmentKind)_t.KindOf(c) == FragmentKind.Line && cBot - cTop > _rH + Eps;
+            if (tallLine || (_kind == FragmentationKind.Page && !box.IsNull && box.Kind != BoxKind.Marker && ((box.Flags & BoxTraits.OutOfFlow) == 0 || box.Values.Floating != FloatKind.None) && cBot > cTop + Eps))
             {
                 ContinueMonolithic(pi, c, in box, r, cBot, k);
             }
@@ -410,8 +491,40 @@ internal sealed partial class Fragmenter
             return;
         }
 
-        int kS = FindK(cTop, p.KStart, p.KEnd);
-        int kE = Math.Max(kS, FindKEnd(cBot, p.KStart, p.KEnd));
+        bool oof = IsAbsolute(box) && SplitsHere(c, pi);
+        int rs = oof ? _af[0].KStart : p.KStart, re = oof ? _af[0].KEnd : p.KEnd;
+        int kS = FindK(cTop, rs, re);
+        int kE = Math.Max(kS, FindKEnd(cBot, rs, re));
+        if (oof)
+        {
+            int kOv = kE;
+            if (box.Values.OverflowY == OverflowKind.Visible)
+            {
+                kOv = Math.Max(kE, FindKEnd(cTop + Math.Max(r.Height, _t.OverflowOf(c).Bottom), rs, re));
+            }
+
+            PlaceOutOfFlow(pi, c, in box, r, cTop, cBot, kS, kE, kOv);
+            return;
+        }
+
+        if (pi > 0 && box.Level == BoxLevel.Block)
+        {
+            // A box that overflows a fixed-height parent is cut by the pages it reaches, which the parent has no piece on: its pieces
+            // hang from the nearest ancestor that has one (CSS Break 3 §5.1, overflow after a fixed-height box continues on the next page).
+            int a0 = _af[0].KStart, a1 = _af[0].KEnd;
+            int kS2 = FindK(cTop, a0, a1);
+            int kE2 = Math.Max(kS2, FindKEnd(cBot, a0, a1));
+            // Where the parent's last fragmentainer physically ends: a break chosen early (before a box that must not split) leaves
+            // room below it that overflowing content still occupies there.
+            int pk = _rFk + p.KEnd;
+            double physicalEnd = _pYs[pk] + _rH - _pT[pk];
+            if (kE2 > p.KEnd && (cBot > physicalEnd + Eps || kS2 > p.KEnd))
+            {
+                PlaceOutOfFlow(pi, c, in box, r, cTop, cBot, kS2, kE2, kE2);
+                return;
+            }
+        }
+
         int count = kE - kS + 1;
         if (count > 1 && _pieceBudget < count)
         {
@@ -482,6 +595,202 @@ internal sealed partial class Fragmenter
         });
     }
 
+    // An absolutely positioned box is cut by the fragmentainers only when its containing block is a box inside the container being
+    // fragmented. A containing block that is the container itself or lies outside it is cut by that outer context, and the strip's
+    // coordinates mean nothing there.
+    private bool SplitsHere(int c, int pi)
+    {
+        if (ParentIsFlexOrGrid(c))
+        {
+            return false;
+        }
+
+        if (_kind == FragmentationKind.Page)
+        {
+            // Pages are the whole fragmentation context: the initial containing block is cut by them like any other box.
+            return _boxes.Make(_t.BoxOf(c)).Values.Position != PositionKind.Fixed;
+        }
+
+        for (int fi = pi; fi >= 1; fi--)
+        {
+            if (_af[fi].Src < 0)
+            {
+                continue;
+            }
+
+            Box a = _boxes.Make(_t.BoxOf(_af[fi].Src));
+            if (a.Values.Position != PositionKind.Static || a.Values.CreatesTransformContext)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Static positions inside flex and grid containers depend on how the container fragments its items, which the strip cut does not
+    // model; those boxes stay whole in the fragmentainer where they start.
+    private bool ParentIsFlexOrGrid(int c)
+    {
+        int parent = _t.ParentOf(c);
+        if (parent < 0 || (FragmentKind)_t.KindOf(parent) != FragmentKind.Box)
+        {
+            return false;
+        }
+
+        return _boxes.Make(_t.BoxOf(parent)).Context is FormattingContext.Flex or FormattingContext.Grid;
+    }
+
+    private bool UnderTransform(int pi)
+    {
+        for (int fi = pi; fi >= 1; fi--)
+        {
+            if (_af[fi].Src >= 0 && _boxes.Make(_t.BoxOf(_af[fi].Src)).Values.CreatesTransformContext)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // CSS2 §9.6.1: in paged media a fixed box is positioned against the page area and repeats on every page. Its fragment was laid out
+    // against the first page's area; the original goes to the first page and a copy to each later one, at the same place in it.
+    private void PlaceFixed(int pi, int c, Rect r, double cTop)
+    {
+        double x = r.X + _af[0].XShift;
+        for (int i = 1; i <= pi; i++)
+        {
+            x += _af[i].BoxX;
+        }
+
+        int count = _af[0].KEnd - _af[0].KStart + 1;
+        if (count > 1 && _pieceBudget < count)
+        {
+            _pieceLimitHit = true;
+            count = 1;
+        }
+
+        _pieceBudget -= count - 1;
+        for (int j = 0; j < count; j++)
+        {
+            int k = _af[0].KStart + j;
+            int parentPiece = _pieces[_af[0].PiecesBase + j];
+            var rect = new Rect(x, cTop + _pT[_rFk + k] - _pcTop[parentPiece], r.Width, r.Height);
+            int piece;
+            if (j == 0)
+            {
+                piece = c;
+                _t.SetBorderBox(new Fragment(_t, c), rect);
+                _t.AppendChild(parentPiece, c);
+            }
+            else
+            {
+                piece = _t.CloneSubtree(c, parentPiece, rect);
+                EnsureFragments(_t.Count + 16);
+            }
+
+            SetIndexSubtree(piece, _rColBase + k);
+            Contribute(parentPiece, rect, _t.OverflowOf(c));
+        }
+    }
+
+    private static bool IsAbsolute(Box b) => !b.IsNull && (b.Flags & BoxTraits.OutOfFlow) != 0 && b.Values.Floating == FloatKind.None
+        && b.Values.Position is PositionKind.Absolute or PositionKind.Fixed;
+
+    // The piece of the open frames that holds fragmentainer k, nearest frame first, and the x offset from that piece's frame to frame pi.
+    private int AncestorPiece(int pi, int k, out double xOff)
+    {
+        int fi = pi;
+        while (fi > 0 && (k < _af[fi].KStart || k > _af[fi].KEnd))
+        {
+            fi--;
+        }
+
+        xOff = fi == 0 ? _af[0].XShift : 0;
+        for (int i = fi + 1; i <= pi; i++)
+        {
+            xOff += _af[i].BoxX;
+        }
+
+        return _pieces[_af[fi].PiecesBase + (k - _af[fi].KStart)];
+    }
+
+    // CSS Break 3 §5.1: an absolutely positioned box is fragmented by the fragmentainers it spans, whichever of its ancestors have pieces
+    // there. Each piece hangs from the nearest ancestor piece in the same fragmentainer; the continuation pieces start at the top of it.
+    private void PlaceOutOfFlow(int pi, int c, in Box box, Rect r, double cTop, double cBot, int kS, int kE, int kOv)
+    {
+        // Pieces past kE (the box's own end) have no height; they hold the descendants that overflow the box.
+        int count = kOv - kS + 1;
+        if (count > 1 && _pieceBudget < count)
+        {
+            _pieceLimitHit = true;
+            kE = kOv = kS;
+            count = 1;
+        }
+
+        _pieceBudget -= count - 1;
+        if (_plTop + count > _pieces.Length)
+        {
+            Array.Resize(ref _pieces, Math.Max(_plTop + count, _pieces.Length * 2));
+        }
+
+        int pbase = _plTop;
+        _plTop += count;
+        Insets border = _t.BorderOf(c), pad = _t.PaddingOf(c);
+        bool clone = box.Values.BoxDecorationBreak == BoxDecorationBreakKind.Clone;
+        int firstChild = _t.DetachChildren(c);
+        int prev = c;
+        for (int j = 0; j < count; j++)
+        {
+            int k = kS + j;
+            int parentPiece = AncestorPiece(pi, k, out double xOff);
+            double topCol = j == 0 ? cTop - _pYs[_rFk + k] + _pT[_rFk + k] : _pT[_rFk + k];
+            double botCol = k == kE ? cBot - _pYs[_rFk + k] + _pT[_rFk + k] : _pYe[_rFk + k] - _pYs[_rFk + k] + _pT[_rFk + k];
+            double h = k > kE ? 0 : Math.Max(0, botCol - topCol);
+            bool first = j == 0, lastPiece = k == kE || (kE == kOv && j == count - 1);
+            var b2 = new Insets(first || clone ? border.Top : 0, border.Right, lastPiece || clone ? border.Bottom : 0, border.Left);
+            var p2 = new Insets(first || clone ? pad.Top : 0, pad.Right, lastPiece || clone ? pad.Bottom : 0, pad.Left);
+            var rect = new Rect(r.X + xOff, topCol - _pcTop[parentPiece], r.Width, h);
+            int piece;
+            if (first)
+            {
+                piece = c;
+            }
+            else
+            {
+                piece = _t.NewPiece(c, prev, rect);
+                EnsureFragments(_t.Count + 16);
+            }
+
+            _t.SetRaw(piece, rect, b2, p2);
+            _t.AppendChild(parentPiece, piece);
+            _t.SetFragmentainer(piece, _rColBase + k);
+            _pcTop[piece] = topCol;
+            _pcContent[piece] = topCol + b2.Top + p2.Top;
+            _accL[piece] = 0;
+            _accT[piece] = 0;
+            _accR[piece] = r.Width;
+            _accB[piece] = h;
+            _pieces[pbase + j] = piece;
+            prev = piece;
+        }
+
+        PushFrame(new AFrame
+        {
+            Src = c,
+            Next = firstChild,
+            KStart = kS,
+            KEnd = kOv,
+            PiecesBase = pbase,
+            SrcTop = cTop,
+            XShift = 0,
+            AccBottom = clone ? border.Bottom + pad.Bottom : 0,
+            BoxX = r.X,
+            Oof = true,
+        });
+    }
+
     // Monolithic overflow (CSS Break 4 §4.1): a box that cannot break and is taller than the page stays whole on the page it starts
     // on; its background and borders carry on in the pages the overflow reaches, as pieces without content, attached to the nearest
     // ancestor that has a piece on that page.
@@ -502,8 +811,6 @@ internal sealed partial class Fragmenter
         }
 
         _pieceBudget -= count;
-        Insets border = _t.BorderOf(c), pad = _t.PaddingOf(c);
-        int prev = c;
         for (int j = k + 1; j <= kE; j++)
         {
             int fi = pi;
@@ -519,24 +826,21 @@ internal sealed partial class Fragmenter
             }
 
             int parentPiece = _pieces[_af[fi].PiecesBase + (j - _af[fi].KStart)];
-            double top = _pT[_rFk + j];
-            double bottom = j == kE ? cBot - _pYs[_rFk + j] + _pT[_rFk + j] : _pYe[_rFk + j] - _pYs[_rFk + j] + _pT[_rFk + j];
-            var rect = new Rect(x, top - _pcTop[parentPiece], r.Width, Math.Max(0, bottom - top));
-            int piece = _t.NewPiece(c, prev, rect);
+            // The box is not cut: the part of it below the break is drawn again at the top of this page, content included, and the page
+            // clips it (CSS Break 4 section 4.1, monolithic overflow). Its geometry is the box's own, shifted up by what the earlier pages took.
+            double cTop = cBot - r.Height;
+            double y = cTop - _pYs[_rFk + j] + _pT[_rFk + j];
+            var rect = new Rect(x, y - _pcTop[parentPiece], r.Width, r.Height);
+            int piece = _t.CloneSubtree(c, parentPiece, rect);
             EnsureFragments(_t.Count + 16);
-            var b2 = new Insets(0, border.Right, j == kE ? border.Bottom : 0, border.Left);
-            var p2 = new Insets(0, pad.Right, j == kE ? pad.Bottom : 0, pad.Left);
-            _t.SetRaw(piece, rect, b2, p2);
-            _t.AppendChild(parentPiece, piece);
-            _t.SetFragmentainer(piece, _rColBase + j);
-            _pcTop[piece] = top;
-            _pcContent[piece] = top;
+            SetIndexSubtree(piece, _rColBase + j);
+            _pcTop[piece] = y;
+            _pcContent[piece] = y;
             _accL[piece] = 0;
             _accT[piece] = 0;
             _accR[piece] = r.Width;
             _accB[piece] = rect.Height;
-            Contribute(parentPiece, rect, new Rect(0, 0, rect.Width, rect.Height));
-            prev = piece;
+            Contribute(parentPiece, rect, _t.OverflowOf(c));
         }
     }
 
@@ -558,7 +862,7 @@ internal sealed partial class Fragmenter
             int piece = _pieces[f.PiecesBase + j];
             var ov = new Rect(_accL[piece], _accT[piece], _accR[piece] - _accL[piece], _accB[piece] - _accT[piece]);
             _t.SetOverflowRaw(piece, ov);
-            int parentPiece = _pieces[parent.PiecesBase + (f.KStart + j - parent.KStart)];
+            int parentPiece = f.Oof ? _t.ParentOf(piece) : _pieces[parent.PiecesBase + (f.KStart + j - parent.KStart)];
             Contribute(parentPiece, _t.BorderBoxOf(piece), ov);
         }
 

@@ -250,17 +250,6 @@ public sealed class HitTester
         _sortFrags = new int[size];
     }
 
-    private bool IsFlexOrGridItem(int parent)
-    {
-        if (parent < 0)
-        {
-            return false;
-        }
-
-        int pb = _tree.BoxOf(parent);
-        return pb >= 0 && _boxes.Make(pb).Values.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes;
-    }
-
     private void Visit(int i)
     {
         int parent = _tree.ParentOf(i);
@@ -346,9 +335,12 @@ public sealed class HitTester
         }
 
         bool positioned = v.Position != PositionKind.Static;
-        // Flexbox 1 §4.3 and Grid 2 §6.4: z-index applies to flex and grid items even when they are not positioned.
-        bool zApplies = positioned || (!v.ZIndexAuto && IsFlexOrGridItem(parent));
-        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (!positioned && zApplies) || v.CreatesEffectContext;
+        // Flexbox §4.3 and Grid 2 §9.1: flex and grid items paint like inline blocks, and z-index applies to them although they are not positioned.
+        int parentBox = _tree.BoxOf(parent);
+        bool item = parentBox >= 0 && v.Position != PositionKind.Absolute && v.Position != PositionKind.Fixed && v.Floating == FloatKind.None
+            && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid;
+        bool zApplies = positioned || item;
+        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || v.CreatesEffectContext;
         if (stacking)
         {
             int z = zApplies && !v.ZIndexAuto ? v.ZIndex : 0;
@@ -375,9 +367,9 @@ public sealed class HitTester
             return;
         }
 
-        if (box.Level == BoxLevel.Inline)
+        if (box.Level == BoxLevel.Inline || item)
         {
-            if (box.IsAtomicInline)
+            if (item || box.IsAtomicInline)
             {
                 _flags[i] |= FlagAtomic;
                 _owner[i] = i;
@@ -1187,6 +1179,9 @@ public sealed class HitTester
     }
 
     internal bool IsScrollContainer(int fragment) => (_flags[fragment] & FlagScroller) != 0;
+
+    /// <summary>Whether the fragment's box clips its content (an <c>overflow</c> other than visible, not propagated to the viewport).</summary>
+    internal bool ClipsContent(int fragment) => (_flags[fragment] & FlagClips) != 0;
 
     internal ScrollRange RangeOf(int fragment) => _range[fragment];
 
