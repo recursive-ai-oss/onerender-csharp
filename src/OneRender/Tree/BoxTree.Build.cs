@@ -126,6 +126,13 @@ public sealed partial class BoxTree
             return;
         }
 
+        // CSS Writing Modes 3 §3.1: an inline box whose block flow direction differs from its parent's computes to inline-block.
+        if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow && parentBox >= 0 && replaced == ReplacedKind.None && !isBr
+            && BlockFlowOf(v.WritingMode) != BlockFlowOf(st.Styles[new StyleId(_style[parentBox])].WritingMode))
+        {
+            d = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot, d.IsListItem);
+        }
+
         bool outOfFlow = v.IsOutOfFlow;
         BoxTraits flags = outOfFlow ? BoxTraits.OutOfFlow : BoxTraits.None;
         if (d.IsListItem)
@@ -211,6 +218,13 @@ public sealed partial class BoxTree
             }
         }
     }
+
+    private static int BlockFlowOf(WritingModeKind m) => m switch
+    {
+        WritingModeKind.VerticalRl or WritingModeKind.SidewaysRl => 1,
+        WritingModeKind.VerticalLr or WritingModeKind.SidewaysLr => 2,
+        _ => 0,
+    };
 
     private static void Classify(DisplayType d, out BoxKind kind, out BoxLevel level, out FormattingContext ctx)
     {
