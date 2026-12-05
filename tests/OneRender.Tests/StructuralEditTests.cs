@@ -103,20 +103,11 @@ public class StructuralEditTests
             soak.InsertLayer();
         }
 
-        long best = long.MaxValue;
-        for (int round = 0; round < 5; round++)
+        Allocation.AssertZero(() =>
         {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 20; i++)
-            {
-                soak.MoveLayer();
-                soak.RemoveLayer();
-                soak.InsertLayer();
-            }
-
-            best = Math.Min(best, GC.GetAllocatedBytesForCurrentThread() - before);
-        }
-
-        Assert.Equal(0, best);
+            soak.MoveLayer();
+            soak.RemoveLayer();
+            soak.InsertLayer();
+        }, "moving, removing and inserting a layer", warmup: 0, iterations: 20);
     }
 }

@@ -113,8 +113,11 @@ public sealed partial class Painter
 
             default:
                 {
-                    string? data = cp.Shape == ShapeKind.ShapeFunction ? ShapePathData(cp, r) : cp.PathData;
-                    if (data is null || !PathDataParser.Parse(data, path, r.X, r.Y, out _))
+                    if (cp.Shape == ShapeKind.ShapeFunction)
+                    {
+                        BuildShapeFunction(cp, r, new PathBuffer(), path);
+                    }
+                    else if (cp.PathData is null || !PathDataParser.Parse(cp.PathData, path, r.X, r.Y, out _))
                     {
                         return false;
                     }

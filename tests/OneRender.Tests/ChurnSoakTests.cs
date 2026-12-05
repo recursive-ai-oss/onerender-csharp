@@ -139,19 +139,6 @@ public class ChurnSoakTests
             soak.Frame();
         }
 
-        long best = long.MaxValue;
-        for (int round = 0; round < 5; round++)
-        {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 50; i++)
-            {
-                soak.Frame();
-            }
-
-            best = Math.Min(best, GC.GetAllocatedBytesForCurrentThread() - before);
-        }
-
-        Console.WriteLine($"CHURN allocation: {best} B per 50 frames");
-        Assert.Equal(0, best);
+        Allocation.AssertZero(soak.Frame, "a steady-state churn frame", warmup: 0, iterations: 50);
     }
 }

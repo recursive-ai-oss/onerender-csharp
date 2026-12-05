@@ -36,7 +36,7 @@ internal abstract class DeclarationSource
 }
 
 /// <summary>What styles are computed against: the viewport (for <c>vw</c> and friends), the root element's font size (for <c>rem</c>) and the host's preferred color scheme.</summary>
-internal readonly record struct ComputeEnvironment(double ViewportWidth, double ViewportHeight, double RootFontSize, double RootExRatio = 0, double RootCapRatio = 0, double RootChRatio = 0, double RootIcRatio = 0, bool PrefersDark = false);
+internal readonly record struct ComputeEnvironment(double ViewportWidth, double ViewportHeight, double RootFontSize, double RootExRatio = 0, double RootCapRatio = 0, double RootChRatio = 0, double RootIcRatio = 0, bool PrefersDark = false, double DevicePixelRatio = 1);
 
 /// <summary>
 /// Turns declared values into <see cref="ComputedValues"/>: parses each property against its grammar and applies the
@@ -514,14 +514,28 @@ internal sealed partial class StyleComputer
 
     // ---- computed-value fix-ups that depend on several properties ----
 
+    /// <summary>The width rounded down to whole device pixels, at least one when it is above 0. A width already snapped stays as it is (the small slack absorbs division rounding).</summary>
+    internal static double SnapBorderWidth(double width, double dpr)
+    {
+        if (!(width > 0) || !(dpr > 0))
+        {
+            return width;
+        }
+
+        return Math.Max(1.0, Math.Floor((width * dpr) + 1e-6)) / dpr;
+    }
+
     private void Finalize(bool isRoot)
     {
         // CSS Backgrounds 3 §4.1: a border whose style is none or hidden has a computed width of 0.
         _r.ColumnRuleWidth = VisibleBorder(_r.ColumnRuleStyle) ? _rawColumnRuleWidth : 0;
-        _r.BorderTopWidth = VisibleBorder(_r.BorderTopStyle) ? _rawBorderWidth[0] : 0;
-        _r.BorderRightWidth = VisibleBorder(_r.BorderRightStyle) ? _rawBorderWidth[1] : 0;
-        _r.BorderBottomWidth = VisibleBorder(_r.BorderBottomStyle) ? _rawBorderWidth[2] : 0;
-        _r.BorderLeftWidth = VisibleBorder(_r.BorderLeftStyle) ? _rawBorderWidth[3] : 0;
+        // CSS Backgrounds 4 §4.2 (line width snapping): a border width is a whole number of device pixels, rounded down, and a visible
+        // border is at least one device pixel wide. It is part of the computed value, so layout sees the snapped width.
+        double dpr = _env.DevicePixelRatio;
+        _r.BorderTopWidth = VisibleBorder(_r.BorderTopStyle) ? SnapBorderWidth(_rawBorderWidth[0], dpr) : 0;
+        _r.BorderRightWidth = VisibleBorder(_r.BorderRightStyle) ? SnapBorderWidth(_rawBorderWidth[1], dpr) : 0;
+        _r.BorderBottomWidth = VisibleBorder(_r.BorderBottomStyle) ? SnapBorderWidth(_rawBorderWidth[2], dpr) : 0;
+        _r.BorderLeftWidth = VisibleBorder(_r.BorderLeftStyle) ? SnapBorderWidth(_rawBorderWidth[3], dpr) : 0;
 
         // CSS UI 4 §4.1: an outline whose style is none has a computed width of 0.
         if (_r.OutlineStyle == BorderStyleKind.None && !_r.OutlineAuto)

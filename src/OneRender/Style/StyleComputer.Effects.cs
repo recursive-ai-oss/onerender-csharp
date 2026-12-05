@@ -400,6 +400,11 @@ internal sealed partial class StyleComputer
             case PropertyId.ImageOrientation: d.ImageOrientationNone = s.ImageOrientationNone; break;
             case PropertyId.FontVariationSettings: d.FontVariationSettings = s.FontVariationSettings; break;
             case PropertyId.FontOpticalSizing: d.FontOpticalSizingNone = s.FontOpticalSizingNone; break;
+            case PropertyId.OffsetPath:
+            case PropertyId.OffsetDistance:
+            case PropertyId.OffsetPosition:
+            case PropertyId.OffsetAnchor:
+            case PropertyId.OffsetRotate: CopyOffsetProperty(id, ref d, in s); break;
         }
     }
 

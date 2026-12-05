@@ -130,129 +130,27 @@ public sealed partial class Painter
         path.Close();
     }
 
-    // shape(): the commands become SVG path data in px relative to the reference box's top-left corner (CSS Shapes 1 §3.1.1.1).
-    private static string? ShapePathData(ClipPathSpec cp, RectF r)
+    // shape(): drawn by the geometry offset-path uses, in the reference box's space, then moved to the box (CSS Shapes 2 §3.2).
+    private static void BuildShapeFunction(ClipPathSpec cp, RectF r, PathBuffer scratch, PathBuffer dst)
     {
-        double w = r.Width, h = r.Height;
-        var sb = new StringBuilder();
-        double cx = cp.From.X.Resolve(w), cy = cp.From.Y.Resolve(h);
-        double sx = cx, sy = cy;
-        double lcx = 0, lcy = 0;
-        int last = 0; // 0 nothing to reflect, 1 a cubic's second control point, 2 a quadratic's control point
-        sb.Append('M').Append(F(cx)).Append(' ').Append(F(cy));
-        double diag = Math.Sqrt((w * w) + (h * h)) / Math.Sqrt(2);
-        foreach (ShapeCommand c in cp.Commands)
+        scratch.Clear();
+        ShapeEnds startEnds = (cp.From.X.FromEnd ? ShapeEnds.X : ShapeEnds.None) | (cp.From.Y.FromEnd ? ShapeEnds.Y : ShapeEnds.None);
+        OffsetMotion.BuildShape(cp.From.X.Offset, cp.From.Y.Offset, startEnds, cp.Commands, r.Width, r.Height, scratch);
+        ReadOnlySpan<byte> verbs = scratch.Verbs;
+        ReadOnlySpan<float> co = scratch.Coords;
+        float ox = r.X, oy = r.Y;
+        int c = 0;
+        for (int i = 0; i < verbs.Length; i++)
         {
-            double ex = cx, ey = cy;
-            if (c.Kind is 0 or 1 or 4 or 5 or 6)
+            switch ((PathVerb)verbs[i])
             {
-                ex = c.By ? cx + c.To.X.Offset.ResolveOr(w, 0) : c.To.X.Resolve(w);
-                ey = c.By ? cy + c.To.Y.Offset.ResolveOr(h, 0) : c.To.Y.Resolve(h);
+                case PathVerb.Move: dst.MoveTo(co[c] + ox, co[c + 1] + oy); c += 2; break;
+                case PathVerb.Line: dst.LineTo(co[c] + ox, co[c + 1] + oy); c += 2; break;
+                case PathVerb.Quad: dst.QuadTo(co[c] + ox, co[c + 1] + oy, co[c + 2] + ox, co[c + 3] + oy); c += 4; break;
+                case PathVerb.Cubic: dst.CubicTo(co[c] + ox, co[c + 1] + oy, co[c + 2] + ox, co[c + 3] + oy, co[c + 4] + ox, co[c + 5] + oy); c += 6; break;
+                default: dst.Close(); break;
             }
-            else if (c.Kind == 2)
-            {
-                ex = c.By ? cx + c.To.X.Offset.ResolveOr(w, 0) : c.To.X.Resolve(w);
-            }
-            else if (c.Kind == 3)
-            {
-                ey = c.By ? cy + c.To.Y.Offset.ResolveOr(h, 0) : c.To.Y.Resolve(h);
-            }
-
-            switch (c.Kind)
-            {
-                case 0:
-                    sb.Append('M').Append(F(ex)).Append(' ').Append(F(ey));
-                    sx = ex;
-                    sy = ey;
-                    last = 0;
-                    break;
-                case 1:
-                case 2:
-                case 3:
-                    sb.Append('L').Append(F(ex)).Append(' ').Append(F(ey));
-                    last = 0;
-                    break;
-                case 4:
-                    {
-                        Control(c.C1, c.C1From, cx, cy, ex, ey, w, h, out double x1, out double y1);
-                        if (c.ControlCount == 2)
-                        {
-                            Control(c.C2, c.C2From, cx, cy, ex, ey, w, h, out double x2, out double y2);
-                            sb.Append('C').Append(F(x1)).Append(' ').Append(F(y1)).Append(' ').Append(F(x2)).Append(' ').Append(F(y2)).Append(' ').Append(F(ex)).Append(' ').Append(F(ey));
-                            lcx = x2;
-                            lcy = y2;
-                            last = 1;
-                        }
-                        else
-                        {
-                            sb.Append('Q').Append(F(x1)).Append(' ').Append(F(y1)).Append(' ').Append(F(ex)).Append(' ').Append(F(ey));
-                            lcx = x1;
-                            lcy = y1;
-                            last = 2;
-                        }
-
-                        break;
-                    }
-
-                case 5:
-                    {
-                        if (c.ControlCount == 1)
-                        {
-                            double x1 = last == 1 ? (2 * cx) - lcx : cx, y1 = last == 1 ? (2 * cy) - lcy : cy;
-                            Control(c.C1, c.C1From, cx, cy, ex, ey, w, h, out double x2, out double y2);
-                            sb.Append('C').Append(F(x1)).Append(' ').Append(F(y1)).Append(' ').Append(F(x2)).Append(' ').Append(F(y2)).Append(' ').Append(F(ex)).Append(' ').Append(F(ey));
-                            lcx = x2;
-                            lcy = y2;
-                            last = 1;
-                        }
-                        else
-                        {
-                            double x1 = last == 2 ? (2 * cx) - lcx : cx, y1 = last == 2 ? (2 * cy) - lcy : cy;
-                            sb.Append('Q').Append(F(x1)).Append(' ').Append(F(y1)).Append(' ').Append(F(ex)).Append(' ').Append(F(ey));
-                            lcx = x1;
-                            lcy = y1;
-                            last = 2;
-                        }
-
-                        break;
-                    }
-
-                case 6:
-                    {
-                        double rx = c.RadiusPair ? c.Rx.ResolveOr(w, 0) : c.Rx.ResolveOr(diag, 0);
-                        double ry = c.RadiusPair ? c.Ry.ResolveOr(h, 0) : rx;
-                        sb.Append('A').Append(F(rx)).Append(' ').Append(F(ry)).Append(' ').Append(F(c.Rotate)).Append(' ').Append(c.Large ? '1' : '0').Append(' ').Append(c.Cw ? '1' : '0').Append(' ').Append(F(ex)).Append(' ').Append(F(ey));
-                        last = 0;
-                        break;
-                    }
-
-                default:
-                    sb.Append('Z');
-                    ex = sx;
-                    ey = sy;
-                    last = 0;
-                    break;
-            }
-
-            cx = ex;
-            cy = ey;
         }
-
-        return sb.ToString();
-    }
-
-    private static void Control(PositionSpec p, byte from, double cx, double cy, double ex, double ey, double w, double h, out double x, out double y)
-    {
-        if (from == 0)
-        {
-            x = p.X.Resolve(w);
-            y = p.Y.Resolve(h);
-            return;
-        }
-
-        double bx = from == 1 ? cx : ex, by = from == 1 ? cy : ey;
-        x = bx + p.X.Offset.ResolveOr(w, 0);
-        y = by + p.Y.Offset.ResolveOr(h, 0);
     }
 
     private static string F(double d) => d.ToString("R", CultureInfo.InvariantCulture);

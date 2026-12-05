@@ -19,7 +19,7 @@ internal static class SvgSerializer
     public const int MaxChars = 1 << 20;
 
     /// <summary>Serializes <paramref name="root"/>; null when the subtree has too many nodes or is too large.</summary>
-    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false)
+    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null)
     {
         sb.Clear();
         int nodes = 0, clips = 0;
@@ -65,14 +65,33 @@ internal static class SvgSerializer
                 }
 
                 sb.Append('<').Append(n.LocalName);
+                // Motion Path 1 §2.7: an svg element with an offset path gets its offset transform as a transform attribute, in front of
+                // the element's own transform (Transforms 2 §6: offset comes before transform).
+                // The matrix already includes the transform origin, so the renderer's own transform-origin handling is switched off.
+                string? offsetTransform = null;
+                if (motion is not null && !styles.IsNull && n.Index != root.Index && n.Namespace == ElementNamespace.Svg)
+                {
+                    ComputedStyle cs = styles.GetStyle(n);
+                    if (cs.IsDeclared("offset-path") || cs.IsDeclared("offset"))
+                    {
+                        offsetTransform = motion(n, cs);
+                    }
+                }
+
                 bool styled = false;
                 if (cascaded is not null)
                 {
-                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == root.Index, rootColor, dark, shapeClip);
+                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == root.Index, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0");
                 }
 
                 foreach (Attr a in n.Attributes)
                 {
+                    if (offsetTransform is not null && a.QualifiedName == "transform")
+                    {
+                        offsetTransform += " " + a.Value.ToString();
+                        continue;
+                    }
+
                     if (styled && a.QualifiedName == "style")
                     {
                         continue; // merged into the style written above
@@ -86,6 +105,13 @@ internal static class SvgSerializer
 
                     sb.Append(' ').Append(a.QualifiedName).Append("=\"");
                     Escape(sb, a.Value, true);
+                    sb.Append('"');
+                }
+
+                if (offsetTransform is not null)
+                {
+                    sb.Append(" transform=\"");
+                    Escape(sb, offsetTransform, true);
                     sb.Append('"');
                 }
 
@@ -190,7 +216,7 @@ internal static class SvgSerializer
     // as a style attribute (written before the element's own style attribute, which therefore still wins ties). The outermost svg
     // also takes what its HTML ancestors pass down (fill, color, font-*), unless it has the attribute of that name; for deeper
     // elements the parent's declared values reach them through the renderer's own inheritance.
-    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null)
+    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null)
     {
         bool open = false;
         bool colorWritten = false;
@@ -267,19 +293,30 @@ internal static class SvgSerializer
             open = true;
         }
 
-        if (!open)
+        if (!open && trailer is null)
         {
             return false;
         }
 
+        if (!open)
+        {
+            sb.Append(" style=\"");
+        }
+
         if (element.GetAttribute("style") is { Length: > 0 } own)
         {
-            sb.Append(';');
+            sb.Append(open ? ";" : string.Empty);
             Escape(sb, own, true);
+            open = true;
             if (clipOverride is not null)
             {
                 sb.Append(";clip-path:").Append(clipOverride);
             }
+        }
+
+        if (trailer is not null)
+        {
+            sb.Append(open ? ";" : string.Empty).Append(trailer);
         }
 
         sb.Append('"');

@@ -132,6 +132,9 @@ public sealed partial class StyledTree : IStyleHolder
     /// <summary>Every clip path, mask and dependency of the document's inline svgs, in document order; the first definition of an id wins.</summary>
     internal List<SvgDef> SvgDefs { get; } = [];
 
+    /// <summary>Shapes of the document's inline svgs by id, as path data, for <c>offset-path: url(#id)</c>.</summary>
+    internal Dictionary<string, string> OffsetShapes { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Removes every node and diagnostic; keeps all storage and cached styles.</summary>
     public void Clear()
     {
@@ -171,6 +174,7 @@ public sealed partial class StyledTree : IStyleHolder
         _structureEpoch++;
         ClipPaths.Clear();
         SvgDefs.Clear();
+        OffsetShapes.Clear();
         _nameToNode.Clear();
         _nodeToName.Clear();
         Styles.Diagnostics.Clear();

@@ -36,6 +36,32 @@ public sealed partial class InteractivePage
         return outcome | FlushStates(cancellationToken);
     }
 
+    /// <summary>
+    /// <c>element.focus(options)</c> (HTML §6.6.3 focusing steps): focuses an element that is focusable, firing <c>blur</c>, <c>focusout</c>,
+    /// <c>focus</c> and <c>focusin</c>, and scrolls it into view unless <paramref name="preventScroll"/> is set.
+    /// </summary>
+    /// <param name="element">A focusable element, or the null node to clear focus.</param>
+    /// <param name="preventScroll">True to leave the scroll positions alone.</param>
+    /// <param name="focusVisible">True or false forces whether the element matches <c>:focus-visible</c>; null lets the HTML heuristics decide
+    /// (a script's focus shows it unless the last user input was a pointer and the previously focused element did not show it).</param>
+    /// <param name="cancellationToken">Cancels a restyle that follows.</param>
+    /// <returns>What happened; <see cref="InputOutcome.None"/> when the element is not focusable or already focused.</returns>
+    /// <exception cref="OperationCanceledException">Cancelled while restyling.</exception>
+    public InputOutcome Focus(Node element, bool preventScroll, bool? focusVisible, CancellationToken cancellationToken = default)
+    {
+        _focusVisibleOverride = focusVisible;
+        try
+        {
+            return Focus(element, FocusReason.Script, !preventScroll, cancellationToken);
+        }
+        finally
+        {
+            _focusVisibleOverride = null;
+        }
+    }
+
+    private bool? _focusVisibleOverride;
+
     /// <summary>Removes focus from the focused element (<c>blur()</c>).</summary>
     /// <param name="cancellationToken">Cancels a restyle that follows.</param>
     /// <returns>What happened.</returns>
@@ -94,7 +120,7 @@ public sealed partial class InteractivePage
 
         // Selectors 4 §11 / HTML §6.6.4: keyboard focus shows the ring; pointer focus only on text entry; script focus follows the
         // last kind of user input and whether the previous focus showed.
-        bool visible = reason switch
+        bool visible = _focusVisibleOverride is { } forced ? forced : reason switch
         {
             FocusReason.Keyboard => true,
             FocusReason.PointingDevice => !target.IsNull && FocusRules.IsTextEntry(target),

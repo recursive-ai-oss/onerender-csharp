@@ -58,6 +58,7 @@ internal static partial class PropertyAnimator
         LineHeight,
         ZIndex,
         VerticalAlign,
+        Offset,
     }
 
     private static readonly Kind[] Kinds = BuildKinds();
@@ -97,7 +98,8 @@ internal static partial class PropertyAnimator
             PropertyId.MarginTop, PropertyId.MarginRight, PropertyId.MarginBottom, PropertyId.MarginLeft,
             PropertyId.PaddingTop, PropertyId.PaddingRight, PropertyId.PaddingBottom, PropertyId.PaddingLeft,
             PropertyId.TextIndent, PropertyId.LetterSpacing, PropertyId.WordSpacing, PropertyId.FlexBasis, PropertyId.ColumnWidth,
-            PropertyId.TextDecorationThickness, PropertyId.TextUnderlineOffset);
+            PropertyId.TextDecorationThickness, PropertyId.TextUnderlineOffset, PropertyId.OffsetDistance);
+        Set(Kind.Offset, PropertyId.OffsetPath, PropertyId.OffsetPosition, PropertyId.OffsetAnchor, PropertyId.OffsetRotate);
         Set(Kind.Px, PropertyId.FontSize, PropertyId.BorderTopWidth, PropertyId.BorderRightWidth, PropertyId.BorderBottomWidth, PropertyId.BorderLeftWidth,
             PropertyId.OutlineWidth, PropertyId.OutlineOffset, PropertyId.ColumnRuleWidth, PropertyId.OverflowClipMargin, PropertyId.Perspective);
         Set(Kind.Color, PropertyId.Color, PropertyId.BackgroundColor, PropertyId.BorderTopColor, PropertyId.BorderRightColor, PropertyId.BorderBottomColor,
@@ -127,7 +129,8 @@ internal static partial class PropertyAnimator
     public static bool IsInterpolable(PropertyId id) => Kinds[(int)id] > Kind.Discrete;
 
     /// <summary>True for the properties a compositor can animate without relayout: transform, the individual transform properties and opacity.</summary>
-    public static bool IsCompositorProperty(PropertyId id) => id is PropertyId.Transform or PropertyId.Translate or PropertyId.Rotate or PropertyId.Scale or PropertyId.Opacity;
+    public static bool IsCompositorProperty(PropertyId id) => id is PropertyId.Transform or PropertyId.Translate or PropertyId.Rotate or PropertyId.Scale or PropertyId.Opacity
+        or PropertyId.OffsetPath or PropertyId.OffsetDistance or PropertyId.OffsetPosition or PropertyId.OffsetAnchor or PropertyId.OffsetRotate;
 
     // ---------------------------------------------------------------------------------------------------------------- accessors
 
@@ -160,6 +163,7 @@ internal static partial class PropertyAnimator
         PropertyId.TextUnderlineOffset => v.TextUnderlineOffset,
         PropertyId.RowGap => v.RowGap,
         PropertyId.ColumnGap => v.ColumnGap,
+        PropertyId.OffsetDistance => v.OffsetDistance,
         _ => Length.Auto,
     };
 
@@ -194,6 +198,7 @@ internal static partial class PropertyAnimator
             case PropertyId.TextUnderlineOffset: v.TextUnderlineOffset = value; break;
             case PropertyId.RowGap: v.RowGap = value; break;
             case PropertyId.ColumnGap: v.ColumnGap = value; break;
+            case PropertyId.OffsetDistance: v.OffsetDistance = value; break;
         }
     }
 
@@ -440,6 +445,8 @@ internal static partial class PropertyAnimator
                 return ClipPathsInterpolable(a.ClipPath, b.ClipPath);
             case Kind.Transform:
                 return true;
+            case Kind.Offset:
+                return OffsetInterpolable(id, in a, in b);
             case Kind.Visibility:
                 return a.Visibility == VisibilityKind.Visible || b.Visibility == VisibilityKind.Visible;
             default:
@@ -548,6 +555,9 @@ internal static partial class PropertyAnimator
                 return true;
             }
 
+            case Kind.Offset:
+                InterpolateOffset(id, in from, in to, progress, ref result);
+                return true;
             case Kind.Position:
             {
                 PositionSpec pa = GetPosition(in from, id), pb = GetPosition(in to, id);

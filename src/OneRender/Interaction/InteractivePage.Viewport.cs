@@ -101,7 +101,6 @@ public sealed partial class InteractivePage
         }
 
         InputOutcome outcome = FlushStates(cancellationToken);
-        bool retry = _viewportPending;
         _viewportPending = true;
         _motionNow = Math.Max(_motionNow, _lastTime);
 
@@ -113,16 +112,10 @@ public sealed partial class InteractivePage
         MediaFeatures media = context.Media with { Width = width, Height = height, DevicePixelRatio = devicePixelRatio };
         bool sameCascade = !HtmlPage.MediaOutcomesMayDiffer(before, context.Media, media);
         HtmlPageOptions options = _options.WithViewport(width, height, devicePixelRatio);
-        bool sizeChanged = retry || width != _options.ViewportWidth || height != _options.ViewportHeight;
         _options = options;
         _page.Options = options;
         _hits.SetViewport(width, height);
-        if (sameCascade && !sizeChanged)
-        {
-            // Only the ratio moved and nothing reads it but painting, which snaps to device pixels.
-            _page.SetPaintRatio(options);
-        }
-        else
+        // The ratio is read by the styles too (computed border widths are whole device pixels), so a change of it restyles like a resize.
         {
             StyleSource source;
             if (sameCascade)
@@ -150,7 +143,7 @@ public sealed partial class InteractivePage
                 _page = old.Rebuild(source.ToSnapshot(), cancellationToken, _motionNow);
                 _page.Scroll.Remap(old.Styled, _page.Styled);
                 _hits = NewHitTester(_page);
-                _queries = new LayoutQueries(_page, _hits);
+                _queries = new LayoutQueries(_page, _hits, this);
             }
         }
 

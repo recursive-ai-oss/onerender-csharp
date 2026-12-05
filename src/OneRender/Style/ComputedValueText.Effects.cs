@@ -54,6 +54,11 @@ internal static partial class ComputedValueText
             case PropertyId.ImageOrientation: return v.ImageOrientationNone ? "none" : "from-image";
             case PropertyId.FontVariationSettings: return v.FontVariationSettings is null ? "normal" : v.FontVariationSettings.ToString();
             case PropertyId.FontOpticalSizing: return v.FontOpticalSizingNone ? "none" : "auto";
+            case PropertyId.OffsetPath: return v.OffsetPath.Text;
+            case PropertyId.OffsetDistance: return v.OffsetDistance.ToCss();
+            case PropertyId.OffsetPosition: return v.OffsetPosition.Kind switch { OffsetPositionKind.Normal => "normal", OffsetPositionKind.Auto => "auto", _ => PositionText(v.OffsetPosition.Position) };
+            case PropertyId.OffsetAnchor: return v.OffsetAnchor.IsAuto ? "auto" : PositionText(v.OffsetAnchor.Position);
+            case PropertyId.OffsetRotate: return v.OffsetRotate.Auto ? (v.OffsetRotate.Degrees == 0 ? "auto" : "auto " + CssText.Number(v.OffsetRotate.Degrees) + "deg") : CssText.Number(v.OffsetRotate.Degrees) + "deg";
             case PropertyId.BackgroundBlendMode: return JoinEach(v.BackgroundBlendModes, b => BlendNames[(int)b]);
             default: return null;
         }

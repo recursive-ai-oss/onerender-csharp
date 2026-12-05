@@ -132,18 +132,21 @@ internal sealed partial class StyleComputer
         return true;
     }
 
-    // shape( <fill-rule>? from <position>, <shape-command># )
-    private bool ParseShapeFunction(ComponentValue fn, GeometryBox box, string boxText, out ClipPathSpec spec)
+    // shape( <fill-rule>? from <position>, <shape-command># ): the part clip-path and offset-path share. `text` is the computed value
+    // without its closing parenthesis.
+    private bool ParseShapeBody(ComponentValue fn, int maxCommands, out bool evenOdd, out PositionSpec from, out ShapeCommand[] cmds, out StringBuilder text)
     {
-        spec = ClipPathSpec.None;
-        if (!SplitCommas(fn.Children, out List<ComponentValue[]> segs) || segs.Count < 2 || segs.Count > ClipPathSpec.MaxPoints)
+        evenOdd = false;
+        from = PositionSpec.Origin;
+        cmds = [];
+        text = new StringBuilder();
+        if (!SplitCommas(fn.Children, out List<ComponentValue[]> segs) || segs.Count < 2 || segs.Count > maxCommands + 1)
         {
             return false;
         }
 
         ComponentValue[] head = segs[0];
         int h = 0;
-        bool evenOdd = false;
         if (head.Length > 0 && IsIdent(head[0]))
         {
             if (head[0].Raw.Equals("evenodd", StringComparison.OrdinalIgnoreCase))
@@ -158,19 +161,32 @@ internal sealed partial class StyleComputer
         }
 
         if (head.Length <= h + 1 || !IsIdent(head[h]) || !head[h].Raw.Equals("from", StringComparison.OrdinalIgnoreCase)
-            || !ParsePosition(head.AsSpan(h + 1), out PositionSpec from))
+            || !ParsePosition(head.AsSpan(h + 1), out from))
         {
             return false;
         }
 
-        var cmds = new ShapeCommand[segs.Count - 1];
-        var text = new StringBuilder("shape(").Append(evenOdd ? "evenodd " : string.Empty).Append("from ").Append(PositionText(from));
+        cmds = new ShapeCommand[segs.Count - 1];
+        text.Append("shape(").Append(evenOdd ? "evenodd " : string.Empty).Append("from ").Append(PositionText(from));
         for (int k = 1; k < segs.Count; k++)
         {
-            if (!ParseShapeCommand(segs[k], out cmds[k - 1], text))
+            if (!ParseShapeCommand(segs[k], out ShapeCommand one, text))
             {
                 return false;
             }
+
+            cmds[k - 1] = one;
+        }
+
+        return true;
+    }
+
+    private bool ParseShapeFunction(ComponentValue fn, GeometryBox box, string boxText, out ClipPathSpec spec)
+    {
+        spec = ClipPathSpec.None;
+        if (!ParseShapeBody(fn, ClipPathSpec.MaxPoints, out bool evenOdd, out PositionSpec from, out ShapeCommand[] cmds, out StringBuilder text))
+        {
+            return false;
         }
 
         spec = new ClipPathSpec(ClipPathKind.Shape, text.Append(')').Append(boxText).ToString())
@@ -187,9 +203,10 @@ internal sealed partial class StyleComputer
     private static string PositionText(PositionSpec p) =>
         (p.X.FromEnd ? "end " : string.Empty) + p.X.Offset.ToCss() + " " + (p.Y.FromEnd ? "end " : string.Empty) + p.Y.Offset.ToCss();
 
+    // CSS Shapes 2 §3.2: <shape-command>. The one parser of shape(), for clip-path and offset-path alike.
     private bool ParseShapeCommand(ComponentValue[] s, out ShapeCommand cmd, StringBuilder text)
     {
-        cmd = default;
+        cmd = null!;
         if (s.Length == 0 || !IsIdentPart(s[0], out ReadOnlySpan<char> word))
         {
             return false;
@@ -202,14 +219,15 @@ internal sealed partial class StyleComputer
         }
 
         text.Append(", ").Append(ShapeCommandWords[kind]);
-        if (kind == 7)
+        var op = (ShapeOp)kind;
+        if (op == ShapeOp.Close)
         {
             if (s.Length != 1)
             {
                 return false;
             }
 
-            cmd = new ShapeCommand { Kind = 7 };
+            cmd = new ShapeCommand { Op = ShapeOp.Close };
             return true;
         }
 
@@ -233,22 +251,26 @@ internal sealed partial class StyleComputer
         }
 
         text.Append(by ? " by" : " to");
-        var c = new ShapeCommand { Kind = (byte)kind, By = by };
         int i = 2;
-        switch (kind)
+        PositionSpec to = PositionSpec.Origin, c1 = PositionSpec.Origin, c2 = PositionSpec.Origin;
+        byte c1From = 0, c2From = 0;
+        int controls = 0;
+        Length rx = Length.Zero, ry = Length.Zero;
+        bool radiusPair = false, cw = false, large = false;
+        double rotate = 0;
+        switch (op)
         {
-            case 0:
-            case 1:
-            case 6:
+            case ShapeOp.Move:
+            case ShapeOp.Line:
+            case ShapeOp.Arc:
                 {
-                    if (!ReadEnd(s, ref i, by, out PositionSpec end))
+                    if (!ReadEnd(s, ref i, by, out to))
                     {
                         return false;
                     }
 
-                    c.To = end;
-                    text.Append(' ').Append(PositionText(end));
-                    if (kind == 6 && !ReadArcOptions(s, ref i, ref c, text))
+                    text.Append(' ').Append(PositionText(to));
+                    if (op == ShapeOp.Arc && !ReadArcOptions(s, ref i, out rx, out ry, out radiusPair, out cw, out large, out rotate, text))
                     {
                         return false;
                     }
@@ -256,8 +278,8 @@ internal sealed partial class StyleComputer
                     break;
                 }
 
-            case 2:
-            case 3:
+            case ShapeOp.HLine:
+            case ShapeOp.VLine:
                 {
                     if (s.Length != 3)
                     {
@@ -266,10 +288,11 @@ internal sealed partial class StyleComputer
 
                     ComponentValue p = s[2];
                     PositionAxis axis;
+                    bool horizontal = op == ShapeOp.HLine;
                     if (IsIdent(p) && !by)
                     {
                         ReadOnlySpan<char> w = p.Raw;
-                        bool ok = kind == 2
+                        bool ok = horizontal
                             ? (w.Equals("left", StringComparison.OrdinalIgnoreCase) || w.Equals("x-start", StringComparison.OrdinalIgnoreCase)) ? Ax(0, out axis) :
                               w.Equals("center", StringComparison.OrdinalIgnoreCase) ? Ax(50, out axis) :
                               (w.Equals("right", StringComparison.OrdinalIgnoreCase) || w.Equals("x-end", StringComparison.OrdinalIgnoreCase)) ? Ax(100, out axis) : Fail(out axis)
@@ -290,22 +313,20 @@ internal sealed partial class StyleComputer
                         return false;
                     }
 
-                    c.To = new PositionSpec(axis, axis);
+                    to = new PositionSpec(axis, axis);
                     text.Append(' ').Append(axis.Offset.ToCss());
                     i = s.Length;
                     break;
                 }
 
-            case 4:
-            case 5:
+            default: // curve and smooth
                 {
-                    if (!ReadEnd(s, ref i, by, out PositionSpec end))
+                    if (!ReadEnd(s, ref i, by, out to))
                     {
                         return false;
                     }
 
-                    c.To = end;
-                    text.Append(' ').Append(PositionText(end));
+                    text.Append(' ').Append(PositionText(to));
                     if (i < s.Length)
                     {
                         if (!IsIdent(s[i]) || !s[i].Raw.Equals("with", StringComparison.OrdinalIgnoreCase))
@@ -315,30 +336,30 @@ internal sealed partial class StyleComputer
 
                         i++;
                         text.Append(" with");
-                        if (!ReadControl(s, ref i, by, out c.C1, out c.C1From, text))
+                        if (!ReadControl(s, ref i, by, out c1, out c1From, text))
                         {
                             return false;
                         }
 
-                        c.ControlCount = 1;
+                        controls = 1;
                         if (i < s.Length)
                         {
-                            if (kind == 5 || !IsSlash(s[i]))
+                            if (op == ShapeOp.Smooth || !IsSlash(s[i]))
                             {
                                 return false;
                             }
 
                             i++;
                             text.Append(" /");
-                            if (!ReadControl(s, ref i, by, out c.C2, out c.C2From, text))
+                            if (!ReadControl(s, ref i, by, out c2, out c2From, text))
                             {
                                 return false;
                             }
 
-                            c.ControlCount = 2;
+                            controls = 2;
                         }
                     }
-                    else if (kind == 4)
+                    else if (op == ShapeOp.Curve)
                     {
                         return false; // curve needs at least one control point
                     }
@@ -352,7 +373,74 @@ internal sealed partial class StyleComputer
             return false;
         }
 
-        cmd = c;
+        // The command keeps lengths; an offset from the far edge is a flag beside it.
+        ShapeEnds ends = ShapeEnds.None;
+        if (to.X.FromEnd)
+        {
+            ends |= ShapeEnds.X;
+        }
+
+        if (to.Y.FromEnd)
+        {
+            ends |= ShapeEnds.Y;
+        }
+
+        // A single control of a curve or smooth is the first one of a curve and the second one of a smooth (the first is then the reflection).
+        PositionSpec first = c1, second = c2;
+        byte firstFrom = c1From, secondFrom = c2From;
+        if (op == ShapeOp.Smooth && controls == 1)
+        {
+            second = c1;
+            secondFrom = c1From;
+        }
+
+        if (op == ShapeOp.Curve)
+        {
+            if (first.X.FromEnd)
+            {
+                ends |= ShapeEnds.C1X;
+            }
+
+            if (first.Y.FromEnd)
+            {
+                ends |= ShapeEnds.C1Y;
+            }
+        }
+
+        if (op is ShapeOp.Curve or ShapeOp.Smooth)
+        {
+            if (second.X.FromEnd)
+            {
+                ends |= ShapeEnds.C2X;
+            }
+
+            if (second.Y.FromEnd)
+            {
+                ends |= ShapeEnds.C2Y;
+            }
+        }
+
+        cmd = new ShapeCommand
+        {
+            Op = op,
+            By = by,
+            X = to.X.Offset,
+            Y = to.Y.Offset,
+            C1X = first.X.Offset,
+            C1Y = first.Y.Offset,
+            C2X = second.X.Offset,
+            C2Y = second.Y.Offset,
+            HasC2 = op == ShapeOp.Curve ? controls == 2 : op == ShapeOp.Smooth && controls == 1,
+            C1From = firstFrom,
+            C2From = secondFrom,
+            RadiusX = rx,
+            RadiusY = ry,
+            RadiusPair = radiusPair,
+            Clockwise = cw,
+            Large = large,
+            RotateDegrees = rotate,
+            Ends = ends,
+        };
         return true;
 
         static bool Ax(double pct, out PositionAxis a)
@@ -454,8 +542,11 @@ internal sealed partial class StyleComputer
         return true;
     }
 
-    private bool ReadArcOptions(ComponentValue[] s, ref int i, ref ShapeCommand c, StringBuilder text)
+    private bool ReadArcOptions(ComponentValue[] s, ref int i, out Length rx, out Length ry, out bool radiusPair, out bool cw, out bool large, out double rotate, StringBuilder text)
     {
+        rx = ry = Length.Zero;
+        radiusPair = cw = large = false;
+        rotate = 0;
         bool haveOf = false, haveSweep = false, haveSize = false, haveRotate = false;
         while (i < s.Length)
         {
@@ -469,14 +560,13 @@ internal sealed partial class StyleComputer
             {
                 haveOf = true;
                 i++;
-                if (i >= s.Length || !TryLengthPart(s[i], LengthAllow.Percent | LengthAllow.NonNegative, out Length rx))
+                if (i >= s.Length || !TryLengthPart(s[i], LengthAllow.Percent | LengthAllow.NonNegative, out rx))
                 {
                     return false;
                 }
 
                 i++;
-                Length ry = rx;
-                c.RadiusPair = false;
+                ry = rx;
                 if (i < s.Length && !IsIdent(s[i]))
                 {
                     if (!TryLengthPart(s[i], LengthAllow.Percent | LengthAllow.NonNegative, out ry))
@@ -484,26 +574,24 @@ internal sealed partial class StyleComputer
                         return false;
                     }
 
-                    c.RadiusPair = true;
+                    radiusPair = true;
                     i++;
                 }
 
-                c.Rx = rx;
-                c.Ry = ry;
                 text.Append(" of ").Append(rx.ToCss()).Append(' ').Append(ry.ToCss());
             }
             else if ((w.Equals("cw", StringComparison.OrdinalIgnoreCase) || w.Equals("ccw", StringComparison.OrdinalIgnoreCase)) && !haveSweep)
             {
                 haveSweep = true;
-                c.Cw = w.Equals("cw", StringComparison.OrdinalIgnoreCase);
-                text.Append(c.Cw ? " cw" : " ccw");
+                cw = w.Equals("cw", StringComparison.OrdinalIgnoreCase);
+                text.Append(cw ? " cw" : " ccw");
                 i++;
             }
             else if ((w.Equals("large", StringComparison.OrdinalIgnoreCase) || w.Equals("small", StringComparison.OrdinalIgnoreCase)) && !haveSize)
             {
                 haveSize = true;
-                c.Large = w.Equals("large", StringComparison.OrdinalIgnoreCase);
-                text.Append(c.Large ? " large" : " small");
+                large = w.Equals("large", StringComparison.OrdinalIgnoreCase);
+                text.Append(large ? " large" : " small");
                 i++;
             }
             else if (w.Equals("rotate", StringComparison.OrdinalIgnoreCase) && !haveRotate)
@@ -515,8 +603,8 @@ internal sealed partial class StyleComputer
                     return false;
                 }
 
-                c.Rotate = rad * 180 / Math.PI;
-                text.Append(" rotate ").Append(c.Rotate.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+                rotate = rad * 180 / Math.PI;
+                text.Append(" rotate ").Append(rotate.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
                 i++;
             }
             else
@@ -527,44 +615,4 @@ internal sealed partial class StyleComputer
 
         return haveOf; // `of` is required: without a radius the arc has no size
     }
-}
-
-/// <summary>One command of a <c>shape()</c> function; the operands are resolved against the reference box when the shape is drawn.</summary>
-internal struct ShapeCommand
-{
-    /// <summary>0 move, 1 line, 2 hline, 3 vline, 4 curve, 5 smooth, 6 arc, 7 close.</summary>
-    public byte Kind;
-
-    /// <summary>True for <c>by</c> (relative to the segment's start), false for <c>to</c>.</summary>
-    public bool By;
-
-    /// <summary>The end point (for hline only the X axis counts, for vline only the Y axis).</summary>
-    public PositionSpec To;
-
-    public PositionSpec C1;
-
-    public PositionSpec C2;
-
-    /// <summary>Control points given: 0, 1 or 2.</summary>
-    public byte ControlCount;
-
-    /// <summary>Where a control point's offsets start: 0 the reference box origin, 1 the segment start, 2 the segment end.</summary>
-    public byte C1From;
-
-    public byte C2From;
-
-    public Length Rx;
-
-    public Length Ry;
-
-    /// <summary>True when two radii were written.</summary>
-    public bool RadiusPair;
-
-    /// <summary>Clockwise sweep.</summary>
-    public bool Cw;
-
-    public bool Large;
-
-    /// <summary>Degrees.</summary>
-    public double Rotate;
 }

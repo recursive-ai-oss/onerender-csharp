@@ -1,0 +1,1 @@
+a<div id=t style="position:absolute"></div>#t{width:20px;height:10px;background:#0a0;offset-path:path("M 0 0 C 20 0 40 30 60 30 S 80 0 90 0 A 10 10 0 1 1 30 30 Z");offset-distance:120%;offset-rotate:reverse 20deg}

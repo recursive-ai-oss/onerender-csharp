@@ -6,7 +6,10 @@ namespace OneRender.Style;
 public partial struct ComputedValues
 {
     /// <summary>True when any of the transform properties does something (the element has a transform, Transforms 1 §2).</summary>
-    internal readonly bool HasTransform => !Transform.IsNone || !Translate.IsNone || !Rotate.IsNone || !Scale.IsNone || AnimatesTransform;
+    internal readonly bool HasTransform => !Transform.IsNone || !Translate.IsNone || !Rotate.IsNone || !Scale.IsNone || HasOffsetPath || AnimatesTransform;
+
+    /// <summary>True when <c>offset-path</c> is not <c>none</c>: the element has an offset transform (Motion Path 1 §2.1).</summary>
+    internal readonly bool HasOffsetPath => OffsetPath.Kind != OffsetPathKind.None;
 
     /// <summary>True when the element has a transform or a perspective: it then is a stacking context and the containing block of fixed and absolute boxes (Transforms 1 §2, Transforms 2 §10).</summary>
     internal readonly bool CreatesTransformContext => HasTransform || Perspective > 0;
@@ -24,6 +27,11 @@ public partial struct ComputedValues
         v.Scale = TransformSpec.None;
         v.TransformOrigin = PositionSpec.Center;
         v.TransformBox = TransformBoxKind.ViewBox;
+        v.OffsetPath = OffsetPathSpec.None;
+        v.OffsetDistance = Length.Zero;
+        v.OffsetRotate = OffsetRotateSpec.Initial;
+        v.OffsetPosition = OffsetPositionSpec.Normal;
+        v.OffsetAnchor = OffsetAnchorSpec.Auto;
         v.PerspectiveOrigin = PositionSpec.Center;
         v.Filter = FilterSpec.None;
         v.BackdropFilter = FilterSpec.None;
@@ -40,6 +48,11 @@ public partial struct ComputedValues
         a.TransformOrigin.Equals(b.TransformOrigin) &&
         a.TransformOriginZ.Equals(b.TransformOriginZ) &&
         a.TransformBox == b.TransformBox &&
+        a.OffsetPath.Equals(b.OffsetPath) &&
+        a.OffsetDistance.Equals(b.OffsetDistance) &&
+        a.OffsetRotate.Equals(b.OffsetRotate) &&
+        a.OffsetPosition.Equals(b.OffsetPosition) &&
+        a.OffsetAnchor.Equals(b.OffsetAnchor) &&
         a.Perspective.Equals(b.Perspective) &&
         a.PerspectiveOrigin.Equals(b.PerspectiveOrigin) &&
         a.TransformStyle == b.TransformStyle &&
@@ -62,6 +75,8 @@ public partial struct ComputedValues
         h.Add(v.Translate);
         h.Add(v.Rotate);
         h.Add(v.Scale);
+        h.Add(v.OffsetPath);
+        h.Add(v.OffsetDistance);
         h.Add(v.Perspective);
         h.Add(v.Filter);
         h.Add(v.BackdropFilter);

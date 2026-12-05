@@ -85,6 +85,7 @@ public sealed class StyleTable
     private double _viewportHeight = 600;
     private double _rootFontSize = 16;
     private bool _prefersDark;
+    private double _dpr = 1;
     private ComputeEnvironment _rootEnv = new(0, 0, 16);
 
     /// <summary>Creates a table whose row 0 is the initial style.</summary>
@@ -151,6 +152,26 @@ public sealed class StyleTable
         }
     }
 
+    /// <summary>
+    /// Device pixels per CSS px, which border widths snap to (computed border widths are whole device pixels). Default 1. A change drops every
+    /// cached style, so set it before building a tree or restyle everything after it.
+    /// </summary>
+    internal double DevicePixelRatio
+    {
+        get => _dpr;
+        set
+        {
+            double v = value > 0 && double.IsFinite(value) ? value : 1;
+            if (_dpr == v)
+            {
+                return;
+            }
+
+            _dpr = v;
+            Reset();
+        }
+    }
+
     /// <summary>Drops every cached style. Handles obtained before the call must not be used afterwards.</summary>
     public void Reset()
     {
@@ -164,7 +185,7 @@ public sealed class StyleTable
         _reclaimAt = MinReclaimGap;
         Array.Clear(_gen);
         _rootFontSize = 16;
-        _rootEnv = new(0, 0, 16, PrefersDark: _prefersDark);
+        _rootEnv = new(0, 0, 16, PrefersDark: _prefersDark, DevicePixelRatio: _dpr);
     }
 
     /// <summary>The text service whose metrics resolve <c>ex</c>, <c>ch</c> and <c>ic</c>; set before building, since cached styles keep the numbers they were computed with.</summary>
@@ -285,8 +306,8 @@ public sealed class StyleTable
     internal StyleId Compute(object key, int version, DeclarationSource declarations, StyleId parent, bool hasParent, bool isRoot, bool weak = false)
     {
         ComputeEnvironment env = isRoot
-            ? new ComputeEnvironment(_viewportWidth, _viewportHeight, 16, PrefersDark: _prefersDark)
-            : _rootEnv with { ViewportWidth = _viewportWidth, ViewportHeight = _viewportHeight, RootFontSize = _rootFontSize, PrefersDark = _prefersDark };
+            ? new ComputeEnvironment(_viewportWidth, _viewportHeight, 16, PrefersDark: _prefersDark, DevicePixelRatio: _dpr)
+            : _rootEnv with { ViewportWidth = _viewportWidth, ViewportHeight = _viewportHeight, RootFontSize = _rootFontSize, PrefersDark = _prefersDark, DevicePixelRatio = _dpr };
         ref ComputedValues parentRow = ref _rows[hasParent ? parent.Index : 0];
         ComputedValues values = _computer.Compute(declarations, in parentRow, hasParent, in env, isRoot);
         if (_computer.InvalidCount > 0)
@@ -584,7 +605,7 @@ public sealed class StyleTable
     /// </summary>
     internal ComputedValues ComputeDetached(DeclarationSource declarations, StyleId parent, bool hasParent)
     {
-        var env = new ComputeEnvironment(_viewportWidth, _viewportHeight, _rootFontSize, PrefersDark: _prefersDark);
+        var env = new ComputeEnvironment(_viewportWidth, _viewportHeight, _rootFontSize, PrefersDark: _prefersDark, DevicePixelRatio: _dpr);
         return _computer.Compute(declarations, in _rows[hasParent ? parent.Index : 0], hasParent, in env, false);
     }
 

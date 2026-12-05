@@ -119,7 +119,8 @@ public sealed partial class Painter
             C(_absY[f] + bw.Top + pd.Top),
             C(Math.Max(0, bb.Width - bw.Left - bw.Right - pd.Left - pd.Right)),
             C(Math.Max(0, bb.Height - bw.Top - bw.Bottom - pd.Top - pd.Bottom)));
-        bool has = TransformGeometry.Compute(in v, in border, in content, out m);
+        MotionContext motion = v.HasOffsetPath ? MotionContextOf(f, in v) : default;
+        bool has = TransformGeometry.Compute(in v, in border, in content, in motion, _motionScratch, out m);
         if (TryParentPerspective(f, out Matrix4x4 pm))
         {
             m = m * pm;
@@ -477,8 +478,13 @@ public sealed partial class Painter
             default:
                 {
                     _fxPath.Clear();
-                    string? data = cp.Shape == ShapeKind.ShapeFunction ? ShapePathData(cp, r) : cp.PathData;
-                    if (data is null || !PathDataParser.Parse(data, _fxPath, r.X, r.Y, out _) || _fxPath.VerbCount == 0)
+                    bool shaped = cp.Shape == ShapeKind.ShapeFunction;
+                    if (shaped)
+                    {
+                        BuildShapeFunction(cp, r, _scratchPath, _fxPath);
+                    }
+
+                    if ((!shaped && (cp.PathData is null || !PathDataParser.Parse(cp.PathData, _fxPath, r.X, r.Y, out _))) || _fxPath.VerbCount == 0)
                     {
                         _fxPath.Clear();
                         Diagnostics.Add(DiagnosticKind.InvalidValue, "clip-path: path() data could not be parsed");
