@@ -26,6 +26,12 @@ public sealed class HostEditView
     /// <summary>The index of the element the caret sits in when it is not in a text node (an empty line), or -1.</summary>
     public int CaretElementSource { get; internal set; } = -1;
 
+    /// <summary>
+    /// Where the caret sits relative to <see cref="CaretElementSource"/>: 0 at the start of its content box (an empty line), 1 at its start edge
+    /// (the caret is just before that element) and 2 at its end edge (just after it, for an inline element).
+    /// </summary>
+    public int CaretEdge { get; internal set; }
+
     /// <summary>True while the caret is drawn: the selection is collapsed and the blink phase is on.</summary>
     public bool CaretVisible { get; internal set; }
 
@@ -54,6 +60,7 @@ public sealed class HostEditView
     {
         CaretTextSource = -1;
         CaretElementSource = -1;
+        CaretEdge = 0;
         CaretOffset = 0;
         CaretVisible = false;
         SegmentCount = 0;

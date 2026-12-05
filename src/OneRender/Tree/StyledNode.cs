@@ -192,6 +192,12 @@ public readonly struct StyledNode : IEquatable<StyledNode>
     /// <summary>The natural height of replaced content in px, or NaN when it has none.</summary>
     public double NaturalHeight => T.NaturalHeightOf(Index);
 
+    /// <summary>The natural width times the element's effective zoom: CSS Viewport 1 §4 multiplies the natural size of replaced elements by the used zoom. NaN when there is no natural size.</summary>
+    internal double ScaledNaturalWidth => NaturalWidth * Values.Zoom;
+
+    /// <summary>The natural height times the element's effective zoom; see <see cref="ScaledNaturalWidth"/>.</summary>
+    internal double ScaledNaturalHeight => NaturalHeight * Values.Zoom;
+
     /// <summary>The natural aspect ratio (width over height) of replaced content that has a ratio but no size (an <c>svg</c> with only a <c>viewBox</c>), or 0.</summary>
     public double NaturalRatio => T.NaturalRatioOf(Index);
 

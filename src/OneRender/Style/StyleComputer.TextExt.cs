@@ -305,6 +305,9 @@ internal sealed partial class StyleComputer
 
             case PropertyId.FontFeatureSettings:
                 return ParseFontFeatureText(FontFeatureSet.Settings, v);
+            case PropertyId.Zoom:
+                // Read ahead of every other property (see ApplyZoom); here the value only has to be valid.
+                return ParseZoom(v, out _);
             default:
                 return ApplyAnchor(id, v);
         }

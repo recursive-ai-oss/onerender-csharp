@@ -290,6 +290,7 @@ internal enum PropertyId : ushort
     ScrollMarkerGroup,
     ContainerType,
     FontSizeAdjust,
+    Zoom,
     FontVariantLigatures,
     FontVariantCaps,
     FontVariantNumeric,
@@ -346,7 +347,7 @@ internal static class Properties
         "max-lines", "block-ellipsis", "continue", "-webkit-box-orient",
         "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility",
         "text-decoration-skip-ink", "ruby-align", "ruby-position", "ruby-overhang", "ruby-merge",
-        "shape-outside", "shape-margin", "shape-image-threshold", "scroll-marker-group", "container-type", "font-size-adjust",
+        "shape-outside", "shape-margin", "shape-image-threshold", "scroll-marker-group", "container-type", "font-size-adjust", "zoom",
         "font-variant-ligatures", "font-variant-caps", "font-variant-numeric", "font-variant-east-asian", "font-variant-position", "font-feature-settings", "font-synthesis-position", "text-wrap-style", "font-language-override",
     ];
 

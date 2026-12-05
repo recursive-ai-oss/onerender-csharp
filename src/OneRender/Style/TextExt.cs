@@ -148,8 +148,14 @@ internal struct TextExt
     /// <summary>The metric keywords of <see cref="FontSizeAdjustMetric"/>, in order.</summary>
     public static readonly string[] AdjustMetrics = ["ex-height", "cap-height", "ch-width", "ic-width", "ic-height"];
 
+    /// <summary><c>zoom</c> as computed (CSS Viewport 1 §4): a factor, 1 for <c>normal</c> and for 0. Not inherited, so it reads 1 on an element that sets none.</summary>
+    public double OwnZoom;
+
+    /// <summary>The element's effective zoom: the product of its own zoom and its flat-tree ancestors' (CSS Viewport 1 §4), clamped to a sane range. Every length in the element's computed values already includes it.</summary>
+    public double EffZoom;
+
     /// <summary>The initial values.</summary>
-    public static TextExt Initial => new() { MaxLinesAuto = true, InsetStart = Length.Zero, InsetEnd = Length.Zero, ShapeMargin = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true), FillColor = new ColorValue(0, 0, 0, 1, true) };
+    public static TextExt Initial => new() { MaxLinesAuto = true, OwnZoom = 1, EffZoom = 1, InsetStart = Length.Zero, InsetEnd = Length.Zero, ShapeMargin = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true), FillColor = new ColorValue(0, 0, 0, 1, true) };
 
     /// <summary>The values a child gets from its parent without declaring anything: the inherited properties only.</summary>
     public static TextExt Inherited(in TextExt parent)
@@ -187,7 +193,8 @@ internal struct TextExt
         && MaxLines == o.MaxLines && MaxLinesAuto == o.MaxLinesAuto && BlockEllipsisKind == o.BlockEllipsisKind && string.Equals(BlockEllipsisString, o.BlockEllipsisString, StringComparison.Ordinal)
         && Continue == o.Continue && BoxOrientVertical == o.BoxOrientVertical
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
-        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal);
+        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal)
+        && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom);
 
     public readonly void Add(ref HashCode h)
     {
@@ -231,6 +238,7 @@ internal struct TextExt
         h.Add(NoPositionSynthesis);
         h.Add(TextWrapStyle);
         h.Add(LanguageOverride, StringComparer.Ordinal);
+        h.Add(EffZoom);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -275,6 +283,7 @@ internal struct TextExt
             case PropertyId.TextWrapStyle: d.TextWrapStyle = s.TextWrapStyle; break;
             case PropertyId.FontLanguageOverride: d.LanguageOverride = s.LanguageOverride; break;
             case PropertyId.FontFeatureSettings: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Settings, s.Features?.Get(FontFeatureSet.Settings)); break;
+            case PropertyId.Zoom: d.OwnZoom = s.OwnZoom; break;
         }
     }
 
@@ -407,6 +416,8 @@ internal struct TextExt
                 return v.Ext.LanguageOverride is null ? "normal" : "\"" + v.Ext.LanguageOverride + "\"";
             case PropertyId.TextWrapStyle:
                 return TextWrapStyleWords[Math.Min(v.Ext.TextWrapStyle, (byte)3)];
+            case PropertyId.Zoom:
+                return CssText.Number(v.Ext.OwnZoom);
             default:
                 return null;
         }
