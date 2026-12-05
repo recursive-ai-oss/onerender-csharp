@@ -663,6 +663,21 @@ public sealed partial class BlockLayoutEngine
             imin = imax = minC = maxC = fw;
         }
 
+        if (v.AspectRatio > 0 && b.Kind == BoxKind.Container && v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Percent
+            && FixedRowsOf(L, ii, out double areaLength))
+        {
+            // Grid 2 §6.2 and Sizing 4 §5.1: a percentage block size resolves against the grid area when its rows are fixed, and the
+            // preferred aspect ratio carries it into the inline axis.
+            double pvBox = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+            double phBox = FixedPadding(b.Index, in v);
+            double hb = Math.Max(0, v.Height.Value / 100.0 * areaLength - it.MT - it.MB);
+            double hContent = Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? hb - pvBox : hb);
+            bool boxRatio = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
+            double rw = boxRatio ? Math.Max(0, (hContent + pvBox) * v.AspectRatio - phBox) : Math.Max(0, hContent * v.AspectRatio);
+            imin = imax = rw;
+            minC = maxC = rw + phBox + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
+        }
+
         double extra = it.ES0 + it.EE0;
         // Percent margins and paddings count as zero while the column is unsized (the same simplification as for block children).
         double edges = FixedPadding(b.Index, in v) + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);

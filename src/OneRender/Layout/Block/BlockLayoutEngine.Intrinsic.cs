@@ -81,6 +81,9 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    // Grid items whose rows are fixed lengths: the length their percentage heights resolve against (Grid 2 §6.2), NaN elsewhere.
+    private double[] _gridRowLength = [];
+
     private void PrepareIntrinsicCache(int boxCount)
     {
         if (_minContent.Length < boxCount)
@@ -89,6 +92,13 @@ public sealed partial class BlockLayoutEngine
             _minContent = new double[size];
             _maxContent = new double[size];
         }
+
+        if (_gridRowLength.Length < boxCount)
+        {
+            _gridRowLength = new double[Math.Max(boxCount, _minContent.Length)];
+        }
+
+        Array.Fill(_gridRowLength, double.NaN);
 
         Array.Fill(_minContent, double.NaN, 0, boxCount);
         Array.Fill(_maxContent, double.NaN, 0, boxCount);
@@ -375,7 +385,11 @@ public sealed partial class BlockLayoutEngine
                     p = p.Parent;
                 }
 
-                if (p.IsNull)
+                if (b.Index < _gridRowLength.Length && double.IsFinite(_gridRowLength[b.Index]))
+                {
+                    basis = _gridRowLength[b.Index];
+                }
+                else if (p.IsNull)
                 {
                     basis = _icbH;
                 }

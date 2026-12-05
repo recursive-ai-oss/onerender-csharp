@@ -309,6 +309,81 @@ public sealed partial class BlockLayoutEngine
             PlaceItems(L, k);
             CreateSubgrids(L, k);
         }
+
+        RegisterFixedRowItems(L);
+    }
+
+    /// <summary>
+    /// Grid 2 §6.2: a percentage height on a grid item resolves against its grid area. When the rows it spans are fixed lengths that
+    /// is known before any sizing, so the item's own intrinsic sizes (and those of the replaced content it holds) must use it too.
+    /// </summary>
+    private void RegisterFixedRowItems(GridLevel L)
+    {
+        if (_gridRowLength.Length == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < L.ItemCount; i++)
+        {
+            ref GItem it = ref L.Item[i];
+            if (it.Box >= _gridRowLength.Length)
+            {
+                continue;
+            }
+
+            Box b = _boxes.Make(it.Box);
+            double want = double.NaN;
+            if (b.Values.Height.Kind == LengthKind.Percent && FixedRowsOf(L, i, out double len) && len != 0)
+            {
+                want = len;
+            }
+
+            if (_gridRowLength[it.Box].Equals(want) || (double.IsNaN(want) && double.IsNaN(_gridRowLength[it.Box])))
+            {
+                continue;
+            }
+
+            _gridRowLength[it.Box] = want;
+            // Everything below the item was measured against the old basis; measure again.
+            int depth = 0;
+            Box n = b;
+            while (!n.IsNull)
+            {
+                _minContent[n.Index] = double.NaN;
+                _maxContent[n.Index] = double.NaN;
+                if (n.Index < _minInner.Length)
+                {
+                    _minInner[n.Index] = double.NaN;
+                    _maxInner[n.Index] = double.NaN;
+                }
+
+                if (!n.FirstChild.IsNull)
+                {
+                    n = n.FirstChild;
+                    depth++;
+                }
+                else
+                {
+                    while (!n.IsNull && (depth == 0 || n.NextSibling.IsNull))
+                    {
+                        if (depth == 0)
+                        {
+                            n = default;
+                            break;
+                        }
+
+                        n = n.Parent;
+                        depth--;
+                    }
+
+                    if (!n.IsNull)
+                    {
+                        n = n.NextSibling;
+                    }
+                }
+            }
+        }
     }
 
     private void GatherItems(GridLevel L, int k)
