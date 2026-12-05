@@ -883,7 +883,17 @@ public sealed class HitTester
         Insets pBorder = _tree.BorderOf(p);
         Insets pPad = _tree.PaddingOf(p);
         double cbW = Math.Max(0, pb.Width - pBorder.Horizontal - pPad.Horizontal);
-        var cb = new Rect(_absX[p] + pBorder.Left + pPad.Left, _absY[p] + pBorder.Top + pPad.Top, cbW, Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical));
+        double cbH = Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical), cbRectW = cbW;
+        if (p == s && s >= 0)
+        {
+            // A box whose containing block is the scroll container itself is held to the container's scrollable overflow, not to the content box
+            // that scrolls away under it (the content box is only the first screenful).
+            ScrollRange pr = _range[s];
+            cbRectW = Math.Max(cbW, port.Width + (pr.MaxX - pr.MinX));
+            cbH = Math.Max(cbH, port.Height + (pr.MaxY - pr.MinY));
+        }
+
+        var cb = new Rect(_absX[p] + pBorder.Left + pPad.Left, _absY[p] + pBorder.Top + pPad.Top, cbRectW, cbH);
         Rect bb = _tree.BorderBoxOf(a);
         var box = new Rect(_absX[a], _absY[a], bb.Width, bb.Height);
         StickyPositioning.Offset(
