@@ -9,8 +9,11 @@ namespace OneRender.Interaction;
 /// <summary>What a hit test found at a point.</summary>
 public readonly struct HitResult
 {
-    internal HitResult(StyledNode element, Fragment fragment, double localX, double localY, StyledNode textNode, int textOffset)
+    private readonly Node _svgTarget;
+
+    internal HitResult(StyledNode element, Fragment fragment, double localX, double localY, StyledNode textNode, int textOffset, Node svgTarget = default)
     {
+        _svgTarget = svgTarget;
         Element = element;
         Fragment = fragment;
         LocalX = localX;
@@ -43,11 +46,19 @@ public readonly struct HitResult
     /// <summary>True when the point is on a run of text.</summary>
     public bool IsText => TextOffset >= 0;
 
-    /// <summary>The OneHtml element behind <see cref="Element"/>, or the null node for a node built in C#.</summary>
+    /// <summary>
+    /// The OneHtml element that is the target: the element behind <see cref="Element"/>, or, when the point is on a shape of an inline
+    /// <c>&lt;svg&gt;</c>, that shape (SVG 2 §15.6; for content drawn by a <c>use</c> element, the <c>use</c> element). The null node for a node built in C#.
+    /// </summary>
     public Node Node
     {
         get
         {
+            if (!_svgTarget.IsNull)
+            {
+                return _svgTarget;
+            }
+
             if (Element.IsNull)
             {
                 return default;
@@ -680,8 +691,54 @@ public sealed class HitTester
             return;
         }
 
-        results[found++] = new HitResult(element, _tree.Make(f), lx, ly, textNode, textOffset);
+        Node svgTarget = kind != FragmentKind.Text && !box.Node.IsNull && box.Node.Replaced == ReplacedKind.Svg ? SvgTargetAt(f, element, lx, ly) : default;
+        results[found++] = new HitResult(element, _tree.Make(f), lx, ly, textNode, textOffset, svgTarget);
     }
+
+    // SVG 2 §15.6: inside an inline svg the target is the shape under the point, found from the geometry of its markup; a point on no shape
+    // (or a svg that cannot be read) targets the svg element itself.
+    private Node SvgTargetAt(int f, StyledNode svg, double lx, double ly) =>
+        SvgSceneOf(f, svg, out double ox, out double oy) is { } scene && scene.TryHit(lx - ox, ly - oy, out Node target) ? target : default;
+
+    // The shapes of an inline svg and where its content box starts in the fragment's border-box space. Scenes are kept per svg and made again
+    // when its markup, document or size change.
+    internal SvgHitScene? SvgSceneOf(int f, StyledNode svg, out double ox, out double oy)
+    {
+        ox = oy = 0;
+        string? markup = svg.ReplacedSource;
+        Document? doc = svg.Tree?.SourceDocument;
+        int src = svg.SourceIndex;
+        if (markup is null || doc is null || src < 0)
+        {
+            return null;
+        }
+
+        Insets border = _tree.BorderOf(f), pad = _tree.PaddingOf(f);
+        Rect bb = _tree.BorderBoxOf(f);
+        ox = border.Left + pad.Left;
+        oy = border.Top + pad.Top;
+        double cw = Math.Max(0, bb.Width - ox - border.Right - pad.Right), ch = Math.Max(0, bb.Height - oy - border.Bottom - pad.Bottom);
+        if (!(cw > 0) || !(ch > 0))
+        {
+            return null;
+        }
+
+        if (!_svgScenes.TryGetValue(svg.Index, out SvgHitScene? scene) || !ReferenceEquals(scene.Markup, markup) || !ReferenceEquals(scene.Document, doc) || scene.RootIndex != src || scene.Width != cw || scene.Height != ch)
+        {
+            if (_svgScenes.Count >= MaxSvgScenes)
+            {
+                _svgScenes.Clear();
+            }
+
+            scene = SvgHitScene.Build(markup, doc.GetNode(src), cw, ch);
+            _svgScenes[svg.Index] = scene;
+        }
+
+        return scene;
+    }
+
+    private const int MaxSvgScenes = 64;
+    private readonly Dictionary<int, SvgHitScene> _svgScenes = [];
 
     /// <summary>The element a fragment belongs to: its box's element, or the parent element for text, markers and generated content.</summary>
     internal StyledNode ElementOf(int f)
