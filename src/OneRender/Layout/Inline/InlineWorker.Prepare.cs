@@ -841,8 +841,13 @@ internal sealed partial class InlineWorker
             // CSS2 §10.8.1: the baseline of an inline-block is that of its last line box in normal flow; with none, or with a
             // scrolling overflow, it is the bottom margin edge. overflow: clip does not scroll (CSS Overflow 3 §3.1), so the baseline stays
             // on the text; a text field depends on it (probe: the baseline of an input is its text's, not its bottom edge).
-            // An inline-table sits on the baseline of its first row; any other inline-block on its last line box.
-            double last = b.Context == FormattingContext.Table ? LastLineBaseline(f, true) : LastLineBaseline(f);
+            // An inline-table sits on the bottom of its first row's content box; any other inline-block on its last line box.
+            double last = b.Context == FormattingContext.Table ? FirstRowContentBottom(f) : LastLineBaseline(f);
+            if (double.IsNaN(last) && b.Context == FormattingContext.Table)
+            {
+                last = LastLineBaseline(f, true);
+            }
+
             if (bv.Control == OneRender.Forms.ControlKind.Button && (bv.Contain & ContainParts.Layout) != 0)
             {
                 // CSS Containment 2 §3.2: the text inside a layout-contained button gives no baseline, so the baseline is synthesized from the
@@ -867,6 +872,63 @@ internal sealed partial class InlineWorker
                 e.Base = m.Top + bor.Top + pad.Top + bv.InnerBaseline;
             }
         }
+    }
+
+    // Where an inline-table sits among text: the bottom edge of the first row's cells' content boxes, below their padding and border, measured
+    // from the table's border edge (a table with a top caption has the caption above it). Browsers set a table on that edge, not on the
+    // text baseline inside its first cell (the user agent sheet makes a row's cells vertical-align: middle). NaN when the table has no row or
+    // the row has a cell on the baseline; the first line's baseline serves then.
+    private static double FirstRowContentBottom(Fragment table)
+    {
+        double off = 0;
+        Fragment cur = table.FirstChild;
+        for (int guard = 0; !cur.IsNull && guard < 64; guard++)
+        {
+            Rect r = cur.BorderBox;
+            if (cur.Kind != FragmentKind.Box)
+            {
+                cur = cur.NextSibling;
+                continue;
+            }
+
+            FormattingContext c = cur.Box.Context;
+            if (c == FormattingContext.TableRow)
+            {
+                double bottom = double.NaN;
+                for (Fragment cell = cur.FirstChild; !cell.IsNull; cell = cell.NextSibling)
+                {
+                    if (cell.Kind != FragmentKind.Box || cell.Box.Context != FormattingContext.TableCell)
+                    {
+                        continue;
+                    }
+
+                    if (cell.Box.Values.VerticalAlign is not (VerticalAlignKind.Top or VerticalAlignKind.Bottom or VerticalAlignKind.Middle))
+                    {
+                        // A cell on the baseline gives the row a baseline of its own: the first line's.
+                        return double.NaN;
+                    }
+
+                    if (double.IsNaN(bottom))
+                    {
+                        Rect cb = cell.BorderBox;
+                        bottom = off + r.Y + cb.Y + cb.Height - cell.Border.Bottom - cell.Padding.Bottom;
+                    }
+                }
+
+                return bottom;
+            }
+
+            if (c is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
+            {
+                off += r.Y;
+                cur = cur.FirstChild;
+                continue;
+            }
+
+            cur = cur.NextSibling;
+        }
+
+        return double.NaN;
     }
 
     // The middle of the first table row inside a table fragment, measured on the block axis from the table's border edge; NaN when it has none.
@@ -934,7 +996,7 @@ internal sealed partial class InlineWorker
                 // CSS Containment 2 §3.2: a box with layout containment has no baseline, so no line inside it is looked at.
                 descend = !v.IsOutOfFlow && v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible
                     && !((v.Contain & ContainParts.Layout) != 0 && v.HasLayoutOrPaintContainment)
-                    && cur.Box.Kind == BoxKind.Container && (cur.Box.Level == BoxLevel.Block || cur.Box.Context is FormattingContext.Table or FormattingContext.TableRowGroup
+                    && cur.Box.Kind == BoxKind.Container && cur.Box.Context != FormattingContext.Table && (cur.Box.Level == BoxLevel.Block || cur.Box.Context is FormattingContext.Table or FormattingContext.TableRowGroup
                         or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup or FormattingContext.TableRow or FormattingContext.TableCell)
                     && !(_boxes.IsFlowRootBox(cur.Box.Index) && cur.Box.Context is not (FormattingContext.TableCell));
             }

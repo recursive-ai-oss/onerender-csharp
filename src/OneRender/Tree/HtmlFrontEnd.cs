@@ -1281,8 +1281,11 @@ public sealed partial class HtmlFrontEnd
 
     private static void ApplyImageHint(ReadOnlySpan<char> name, ReadOnlySpan<char> value, ref ComputedValues v, ref bool changed)
     {
+        // The user agent sheet gives an image with align=left a 3 px right margin and one with align=right a 3 px left margin; the hint has
+        // higher precedence than the sheet, so hspace replaces those too.
         if (name.Equals("hspace", StringComparison.Ordinal) && TryParseHintDimension(value, out Length h) && h.Kind == LengthKind.Px
-            && v.MarginLeft.Kind == LengthKind.Px && v.MarginLeft.Value == 0 && v.MarginRight.Kind == LengthKind.Px && v.MarginRight.Value == 0)
+            && v.MarginLeft.Kind == LengthKind.Px && (v.MarginLeft.Value == 0 || (v.MarginLeft.Value == 3 && v.Floating == FloatKind.Right))
+            && v.MarginRight.Kind == LengthKind.Px && (v.MarginRight.Value == 0 || (v.MarginRight.Value == 3 && v.Floating == FloatKind.Left)))
         {
             v.MarginLeft = v.MarginRight = h;
             changed = true;
@@ -1306,13 +1309,18 @@ public sealed partial class HtmlFrontEnd
             if (value.Equals("left", StringComparison.OrdinalIgnoreCase) && v.Floating == FloatKind.None)
             {
                 v.Floating = FloatKind.Left;
-                v.Display = v.Display.Blockified();
                 changed = true;
             }
             else if (value.Equals("right", StringComparison.OrdinalIgnoreCase) && v.Floating == FloatKind.None)
             {
                 v.Floating = FloatKind.Right;
-                v.Display = v.Display.Blockified();
+                changed = true;
+            }
+            else if (value.Equals("bottom", StringComparison.OrdinalIgnoreCase) && v.VerticalAlign == VerticalAlignKind.Bottom)
+            {
+                // HTML §15.4.3 maps align=bottom to the baseline (the image rests on it); the user agent sheet's vertical-align: bottom for it
+                // would put the image on the line's bottom, and browsers keep the baseline.
+                v.VerticalAlign = VerticalAlignKind.Baseline;
                 changed = true;
             }
             else if (v.VerticalAlign == VerticalAlignKind.Baseline && !v.VerticalAlignBaselineMiddle)
@@ -1320,10 +1328,6 @@ public sealed partial class HtmlFrontEnd
                 if (value.Equals("top", StringComparison.OrdinalIgnoreCase))
                 {
                     v.VerticalAlign = VerticalAlignKind.Top;
-                }
-                else if (value.Equals("bottom", StringComparison.OrdinalIgnoreCase))
-                {
-                    v.VerticalAlign = VerticalAlignKind.Bottom;
                 }
                 else if (value.Equals("texttop", StringComparison.OrdinalIgnoreCase))
                 {
