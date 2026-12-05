@@ -187,7 +187,13 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
 
         string p = ReftestParser.Resolve("/", uri);
         string full = _store.FullPath(p);
-        return File.Exists(full) ? File.ReadAllBytes(full) : null;
+        if (!File.Exists(full))
+        {
+            return null;
+        }
+
+        // A document served from a .sub file (a frame's content) is substituted like the test itself.
+        return WptServerRules.IsSubstituted(p) ? System.Text.Encoding.UTF8.GetBytes(WptServerRules.Substitute(File.ReadAllText(full), 8000, p)) : File.ReadAllBytes(full);
     }
 }
 
