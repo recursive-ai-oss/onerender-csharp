@@ -355,7 +355,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
             Box = -1,
             Frag = parent.IsNull ? -1 : parent.Index,
             NextChild = -1,
-            Flags = FrameFlags.Bfc,
+            // Writing Modes 4 section 8.1: the initial containing block takes the root element's direction, which decides which margin of an
+            // over-wide root is the negative one (CSS2 section 10.3.3).
+            Flags = parent.IsNull && box.Index == _boxes.Root.Index && box.Values.Direction == DirectionKind.Rtl && box.Values.WritingMode == WritingModeKind.HorizontalTb ? FrameFlags.Bfc | FrameFlags.Rtl : FrameFlags.Bfc,
             ContentWidth = containingWidth,
             SpecH = containingHeight,
             MinH = 0,
