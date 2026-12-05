@@ -73,6 +73,16 @@ public class AppearanceDisablingTests
         Assert.False(Pixels(control, declaration).AsSpan().SequenceEqual(Pixels(control, declaration + ";appearance:none")), control);
 
     [Theory]
+    [InlineData("background-color:rgb(239,239,239)")]
+    [InlineData("border-top-width:1px")]
+    [InlineData("background-image:none")]
+    public void ADropDownFallsBackToMenulistButton(string declaration)
+    {
+        const string Select = "<select><option>select</option></select>";
+        Assert.True(Pixels(Select, "appearance:none;appearance:menulist-button").AsSpan().SequenceEqual(Pixels(Select, declaration)));
+    }
+
+    [Theory]
     [InlineData("<button>button</button>")]
     [InlineData("<input type=text value=text>")]
     [InlineData("<progress value=0.5></progress>")]

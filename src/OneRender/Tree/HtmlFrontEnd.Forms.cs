@@ -230,10 +230,8 @@ public sealed partial class HtmlFrontEnd
             return style;
         }
 
-        if (v.Width.IsAuto)
-        {
-            v.Width = Length.FromPx(Math.Round(v.FontSize * 18.96, MidpointRounding.AwayFromZero));
-        }
+        // A stand-in for auto: an absolutely positioned input with both insets still stretches (CSS Position 3 §5.3, semi-replaced elements).
+        SetContentWidth(ref v, Math.Round(v.FontSize * 18.96, MidpointRounding.AwayFromZero), borderBox: false);
 
         if (v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible)
         {
@@ -365,13 +363,13 @@ public sealed partial class HtmlFrontEnd
 
         Layout.IFontProvider? fonts = table.Fonts;
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
-        if (kind is ControlKind.TextField or ControlKind.Password or ControlKind.ButtonInput or ControlKind.Button or ControlKind.TextArea or ControlKind.SelectList or ControlKind.Progress or ControlKind.Meter
+        if (kind is ControlKind.TextField or ControlKind.Password or ControlKind.ButtonInput or ControlKind.Button or ControlKind.TextArea or ControlKind.SelectList or ControlKind.SelectMenu or ControlKind.Progress or ControlKind.Meter
             && !_current.IsNull && _current.GetStyle(element) is { } authored && AppearanceDisabling.IsDeclaredByAuthor(authored))
         {
             v.AppearanceDisabled = true;
         }
 
-        bool native = v.NativeWidget;
+        bool native = v.Appearance != AppearanceKind.None && (!v.AppearanceDisabled || kind == ControlKind.SelectMenu);
         switch (kind)
         {
             case ControlKind.TextField:

@@ -518,7 +518,13 @@ public partial struct ComputedValues
     internal bool AppearanceDisabled { get; set; }
 
     /// <summary>True when the element is drawn with its native widget look: <c>appearance</c> is not <c>none</c> and no author declaration disabled it.</summary>
-    internal bool NativeWidget => Appearance != AppearanceKind.None && !AppearanceDisabled;
+    internal bool NativeWidget => Appearance != AppearanceKind.None && (!AppearanceDisabled || Control == Forms.ControlKind.SelectMenu);
+
+    /// <summary>
+    /// Whether a drop-down select is drawn as <c>menulist-button</c>: it asked for it, or an author declaration of an appearance-disabling
+    /// property took it off the plain <c>auto</c> look (CSS UI 4 §6.1.1: a drop-down falls back to menulist-button, not to a plain box).
+    /// </summary>
+    internal bool MenulistFace => Appearance == AppearanceKind.MenulistButton || (AppearanceDisabled && Control == Forms.ControlKind.SelectMenu);
 
     /// <summary>The state flags of the control that its native look depends on. Set by the front end; not a CSS property.</summary>
     internal Forms.ControlStates ControlState { get; set; }

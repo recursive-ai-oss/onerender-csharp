@@ -138,7 +138,7 @@ public sealed partial class Painter
         }
 
         // Probe: an enabled drop-down's face is the field color (white, #3b3b3b dark) whatever its computed background (#efefef, #6b6b6b) says.
-        if (v.Control == ControlKind.SelectMenu && v.Appearance != AppearanceKind.MenulistButton && v.BackgroundColor.A > 0.99f && (v.ControlState & ControlStates.Disabled) == 0)
+        if (v.Control == ControlKind.SelectMenu && !v.MenulistFace && v.BackgroundColor.A > 0.99f && (v.ControlState & ControlStates.Disabled) == 0)
         {
             fill = FormPalette.For(v.DarkScheme).Face;
         }
