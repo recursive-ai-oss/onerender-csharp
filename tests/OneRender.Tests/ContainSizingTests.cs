@@ -72,4 +72,19 @@ public class ContainSizingTests
 
         Assert.Equal(drawn, any);
     }
+
+    [Fact]
+    public void TextInInlineSvgIsDrawnWithTheDefaultFonts()
+    {
+        RgbaImage img = HtmlRender.ToImage(
+            "<!DOCTYPE html><body style='margin:0'><svg width='100' height='40' xmlns='http://www.w3.org/2000/svg'><text x='2' y='30' font-family='sans-serif' font-size='30' fill='black'>Hi</text></svg></body>",
+            new HtmlRenderOptions { Width = 100, Height = 40 });
+        bool inked = false;
+        for (int i = 0; i < img.Pixels.Length; i += 4)
+        {
+            inked |= img.Pixels[i] < 128;
+        }
+
+        Assert.True(inked);
+    }
 }
