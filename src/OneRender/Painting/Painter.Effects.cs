@@ -25,10 +25,12 @@ public sealed partial class Painter
     private const int PartHidden = 26;
     private const int PartSvg = 27;
     private const int PartHostScope = 32;
+    private const int PartClipProperty = 35;
 
     private FilterOp[] _ops = new FilterOp[DisplayList.MaxFilterOps];
     private readonly PathBuffer _fxPath = new();
     private readonly PathBuffer _scratchPath = new();
+    private bool _clipViaMask;
 
     // ------------------------------------------------------------------ transform
 
@@ -190,9 +192,10 @@ public sealed partial class Painter
         if (v.ClipPath.Kind != ClipPathKind.None && _scopes < MaxScopes - 1)
         {
             BoxGeometry g = GeometryOf(f, in v);
+            _clipViaMask = false;
             if (PushClipPathScope(f, in v, in g))
             {
-                fx |= FxClip;
+                fx |= _clipViaMask ? FxClipMask : FxClip;
             }
         }
 
@@ -221,6 +224,12 @@ public sealed partial class Painter
         if ((fx & FxClip) != 0)
         {
             _list.PopClip();
+            _scopes--;
+        }
+
+        if ((fx & FxClipMask) != 0)
+        {
+            _list.PopMask();
             _scopes--;
         }
 
@@ -293,7 +302,8 @@ public sealed partial class Painter
 
     // ------------------------------------------------------------------ clip-path
 
-    private static RectF ReferenceBox(GeometryBox box, in BoxGeometry g, out CornerRadii radii)
+    // Masking 1 §5.1: for an element with a CSS layout box, fill-box is the content box and stroke-box and view-box are the border box.
+    private RectF ReferenceBox(GeometryBox box, int f, in ComputedValues v, in BoxGeometry g, out CornerRadii radii)
     {
         switch (box)
         {
@@ -301,10 +311,31 @@ public sealed partial class Painter
                 radii = g.PaddingRadii;
                 return g.Padding;
             case GeometryBox.ContentBox:
+            case GeometryBox.FillBox:
                 radii = g.ContentRadii;
                 return g.Content;
+            case GeometryBox.MarginBox:
+                {
+                    int p = _tree.ParentOf(f);
+                    double cbW = _vw;
+                    if (p >= 0 && (FragmentKind)_tree.KindOf(p) == FragmentKind.Box)
+                    {
+                        Rect pb = _tree.BorderBoxOf(p);
+                        cbW = Math.Max(0, pb.Width - _tree.BorderOf(p).Horizontal - _tree.PaddingOf(p).Horizontal);
+                    }
+
+                    double mt = MarginOf(v.MarginTop, cbW), mr = MarginOf(v.MarginRight, cbW), mb = MarginOf(v.MarginBottom, cbW), ml = MarginOf(v.MarginLeft, cbW);
+                    RectF b = g.Border;
+                    // Backgrounds 3 §5.2: a rounded corner grows by the margin on its sides; a square corner stays square.
+                    CornerRadii br = g.BorderRadii;
+                    static float Grow(float r, double m) => r > 0f ? C(r + Math.Max(0, m)) : 0f;
+                    radii = br.IsZero ? CornerRadii.Zero : new CornerRadii(
+                        Grow(br.TopLeftX, ml), Grow(br.TopLeftY, mt), Grow(br.TopRightX, mr), Grow(br.TopRightY, mt),
+                        Grow(br.BottomRightX, mr), Grow(br.BottomRightY, mb), Grow(br.BottomLeftX, ml), Grow(br.BottomLeftY, mb));
+                    return new RectF(C(b.X - ml), C(b.Y - mt), C(Math.Max(0, b.Width + ml + mr)), C(Math.Max(0, b.Height + mt + mb)));
+                }
+
             default:
-                // The margin box and the SVG boxes (fill, stroke, view) act as the border box on an HTML box.
                 radii = g.BorderRadii;
                 return g.Border;
         }
@@ -319,7 +350,7 @@ public sealed partial class Painter
             return PushClipReference(f, cp, in g, id);
         }
 
-        RectF r = ReferenceBox(cp.Box, in g, out CornerRadii radii);
+        RectF r = ReferenceBox(cp.Box, f, in v, in g, out CornerRadii radii);
         if (cp.Kind == ClipPathKind.Box)
         {
             if (radii.IsZero)
@@ -339,9 +370,54 @@ public sealed partial class Painter
         switch (cp.Shape)
         {
             case ShapeKind.Inset:
+            case ShapeKind.Rect:
+            case ShapeKind.Xywh:
                 {
-                    double t = cp.Lengths[0].ResolveOr(h, 0), rt = cp.Lengths[1].ResolveOr(w, 0), b = cp.Lengths[2].ResolveOr(h, 0), l = cp.Lengths[3].ResolveOr(w, 0);
-                    var box = new RectF(C(r.X + l), C(r.Y + t), C(Math.Max(0, w - l - rt)), C(Math.Max(0, h - t - b)));
+                    double bx, by, bw, bh;
+                    if (cp.Shape == ShapeKind.Inset)
+                    {
+                        double t = cp.Lengths[0].ResolveOr(h, 0), rt = cp.Lengths[1].ResolveOr(w, 0), b = cp.Lengths[2].ResolveOr(h, 0), l = cp.Lengths[3].ResolveOr(w, 0);
+                        // CSS Shapes 1 §3.1.1: insets that add up to more than the box are reduced in proportion (Backgrounds 3 §4.5).
+                        if (l + rt > w && l + rt > 0)
+                        {
+                            double k = w / (l + rt);
+                            l *= k;
+                            rt *= k;
+                        }
+
+                        if (t + b > h && t + b > 0)
+                        {
+                            double k = h / (t + b);
+                            t *= k;
+                            b *= k;
+                        }
+
+                        bx = r.X + l;
+                        by = r.Y + t;
+                        bw = Math.Max(0, w - l - rt);
+                        bh = Math.Max(0, h - t - b);
+                    }
+                    else if (cp.Shape == ShapeKind.Rect)
+                    {
+                        // auto is 0 for top and left, 100% for right and bottom; right and bottom are floored by left and top.
+                        double t = cp.Lengths[0].IsAuto ? 0 : cp.Lengths[0].ResolveOr(h, 0), l = cp.Lengths[3].IsAuto ? 0 : cp.Lengths[3].ResolveOr(w, 0);
+                        double rt = cp.Lengths[1].IsAuto ? w : cp.Lengths[1].ResolveOr(w, 0), b = cp.Lengths[2].IsAuto ? h : cp.Lengths[2].ResolveOr(h, 0);
+                        rt = Math.Max(rt, l);
+                        b = Math.Max(b, t);
+                        bx = r.X + l;
+                        by = r.Y + t;
+                        bw = rt - l;
+                        bh = b - t;
+                    }
+                    else
+                    {
+                        bx = r.X + cp.Lengths[0].ResolveOr(w, 0);
+                        by = r.Y + cp.Lengths[1].ResolveOr(h, 0);
+                        bw = Math.Max(0, cp.Lengths[2].ResolveOr(w, 0));
+                        bh = Math.Max(0, cp.Lengths[3].ResolveOr(h, 0));
+                    }
+
+                    var box = new RectF(C(bx), C(by), C(bw), C(bh));
                     if (cp.Radii.Length == 8)
                     {
                         Length[] q = cp.Radii;
@@ -374,17 +450,15 @@ public sealed partial class Painter
                         }
                         else
                         {
-                            double near = Math.Min(Math.Min(Math.Abs(dl), Math.Abs(dr)), Math.Min(Math.Abs(dt), Math.Abs(db)));
-                            double far = Math.Max(Math.Max(Math.Abs(dl), Math.Abs(dr)), Math.Max(Math.Abs(dt), Math.Abs(db)));
-                            rad = cp.RadiusKeyX == 1 ? near : far;
+                            rad = RadialKeyword(cp.RadiusKeyX, dl, dr, dt, db, 2);
                         }
 
                         rx = ry = rad;
                     }
                     else
                     {
-                        rx = cp.RadiusKeyX == 0 ? cp.Lengths[0].ResolveOr(w, 0) : cp.RadiusKeyX == 1 ? Math.Min(Math.Abs(dl), Math.Abs(dr)) : Math.Max(Math.Abs(dl), Math.Abs(dr));
-                        ry = cp.RadiusKeyY == 0 ? cp.Lengths[1].ResolveOr(h, 0) : cp.RadiusKeyY == 1 ? Math.Min(Math.Abs(dt), Math.Abs(db)) : Math.Max(Math.Abs(dt), Math.Abs(db));
+                        rx = cp.RadiusKeyX == 0 ? cp.Lengths[0].ResolveOr(w, 0) : RadialKeyword(cp.RadiusKeyX, dl, dr, dt, db, 0);
+                        ry = cp.RadiusKeyY == 0 ? cp.Lengths[1].ResolveOr(h, 0) : RadialKeyword(cp.RadiusKeyY, dl, dr, dt, db, 1);
                     }
 
                     _fxPath.Clear();
@@ -396,21 +470,7 @@ public sealed partial class Painter
             case ShapeKind.Polygon:
                 {
                     _fxPath.Clear();
-                    int n = cp.Points.Length / 2;
-                    for (int i = 0; i < n; i++)
-                    {
-                        float px = C(r.X + cp.Points[i * 2].ResolveOr(w, 0)), py = C(r.Y + cp.Points[(i * 2) + 1].ResolveOr(h, 0));
-                        if (i == 0)
-                        {
-                            _fxPath.MoveTo(px, py);
-                        }
-                        else
-                        {
-                            _fxPath.LineTo(px, py);
-                        }
-                    }
-
-                    _fxPath.Close();
+                    BuildPolygon(cp, r, _fxPath);
                     _list.PushClipPath(id, _fxPath, cp.EvenOdd ? FillRule.EvenOdd : FillRule.NonZero);
                     break;
                 }
@@ -418,7 +478,13 @@ public sealed partial class Painter
             default:
                 {
                     _fxPath.Clear();
-                    if (cp.PathData is null || !PathDataParser.Parse(cp.PathData, _fxPath, r.X, r.Y, out _) || _fxPath.VerbCount == 0)
+                    bool shaped = cp.Shape == ShapeKind.ShapeFunction;
+                    if (shaped)
+                    {
+                        BuildShapeFunction(cp, r, _scratchPath, _fxPath);
+                    }
+
+                    if ((!shaped && (cp.PathData is null || !PathDataParser.Parse(cp.PathData, _fxPath, r.X, r.Y, out _))) || _fxPath.VerbCount == 0)
                     {
                         _fxPath.Clear();
                         Diagnostics.Add(DiagnosticKind.InvalidValue, "clip-path: path() data could not be parsed");
@@ -440,6 +506,11 @@ public sealed partial class Painter
         string? url = cp.Url;
         Tree.StyledTree? tree = _boxes.Make(_tree.BoxOf(f)).Node.Tree;
         string key = url is { Length: > 1 } && url[0] == '#' ? url.Substring(1) : string.Empty;
+        if (FindSvgDef(f, url, 1) is { } svgDef && (svgDef.Complex || tree is null || !tree.ClipPaths.ContainsKey(key)))
+        {
+            return PushClipViaSvg(f, svgDef, in g, in _boxes.Make(_tree.BoxOf(f)).Values, id);
+        }
+
         if (tree is null || key.Length == 0 || !tree.ClipPaths.TryGetValue(key, out Tree.ClipPathDef? def))
         {
             Diagnostics.Add(DiagnosticKind.Unsupported, "clip-path: url() must name a <clipPath> in an inline svg of this document; it is ignored");
@@ -529,13 +600,28 @@ public sealed partial class Painter
                 continue;
             }
 
-            if (image.Kind == ImageSourceKind.Url && image.Url is { Length: > 0 } u && u[0] == '#')
-            {
-                Diagnostics.Add(DiagnosticKind.Unsupported, "mask-image: url() references to <mask> elements are not rendered");
-            }
-
             MaskModeKind mode = mask.Modes[i % mask.Modes.Length];
             MaskCompositeKind comp = mask.Composites[i % mask.Composites.Length];
+            if (image.Kind == ImageSourceKind.Url && image.Url is { Length: > 0 } u && u[0] == '#')
+            {
+                // Masking 1 §6.3: a <mask> element is its own mask layer; position, size, repeat, origin-clip are the element's own, and
+                // mask-mode, when not match-source, overrides the element's mask-type.
+                if (FindSvgDef(f, u, 2) is { } maskDef)
+                {
+                    BackgroundBoxKind originKind = mask.Origins[i % mask.Origins.Length];
+                    ClipBoxOf(originKind is BackgroundBoxKind.NoClip ? BackgroundBoxKind.BorderBox : originKind, f, in v, in g, out RectF originBox, out _);
+                    _list.PushMaskLayer(Id2(f, PartMaskLayer, i), MaskLayerMode.Alpha, (MaskCompositeOp)(int)comp);
+                    _scopes++;
+                    EmitSvgReference(f, in v, maskDef, originBox, mode == MaskModeKind.Alpha ? "alpha" : mode == MaskModeKind.Luminance ? "luminance" : null, Id2(f, PartSvg, 2 + i));
+                    _list.PopMaskLayer();
+                    _scopes--;
+                    continue;
+                }
+
+                // Masking 1 §6.3: a reference that is not a mask element counts as an image layer of transparent black.
+                Diagnostics.Add(DiagnosticKind.Unsupported, "mask-image: url(#id) does not name a <mask> of an inline svg of this document");
+            }
+
             _list.PushMaskLayer(Id2(f, PartMaskLayer, i), mode == MaskModeKind.Luminance ? MaskLayerMode.Luminance : MaskLayerMode.Alpha, (MaskCompositeOp)(int)comp);
             _scopes++;
             PaintLayer(f, i, in layerValues, in g, image, cur, false, default);

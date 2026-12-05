@@ -306,7 +306,7 @@ public sealed partial class HtmlFrontEnd
         }
 
         _tree.SetReplacedSource(idx, markup);
-        SvgClipDefs.Collect(element, _tree.ClipPaths, _svgText);
+        SvgClipDefs.Collect(element, _tree.ClipPaths, _svgText, _tree.SvgDefs, styles, _tree.Styles[_tree.StyleOf(idx)].Color, _tree.Styles[_tree.StyleOf(idx)].DarkScheme);
         SvgOffsetShapes.Collect(element, _tree.OffsetShapes, _svgText);
         _tree.SetNatural(idx, w, h);
         _tree.SetNaturalRatio(idx, ratio);
@@ -472,7 +472,7 @@ public sealed partial class HtmlFrontEnd
 
     private static ReadOnlySpan<char> SourceAttribute(Node element, ReplacedKind kind)
     {
-        string name = kind == ReplacedKind.Embedded && element.LocalName == "object" ? "data" : "src";
+        string name = kind == ReplacedKind.Video ? "poster" : kind == ReplacedKind.Embedded && element.LocalName == "object" ? "data" : "src";
         foreach (Attr a in element.Attributes)
         {
             if (a.LocalName.Equals(name, StringComparison.Ordinal))

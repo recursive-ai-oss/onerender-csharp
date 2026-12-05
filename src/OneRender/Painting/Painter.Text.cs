@@ -612,14 +612,16 @@ public sealed partial class Painter
             return;
         }
 
-        if (box.Node.Replaced != ReplacedKind.Image)
+        // HTML Standard §4.8.6-§4.8.7: an embed or object whose resource is an image document shows it like an img; a video with no
+        // frame yet shows its poster the same way (§4.8.9, §15.4.2).
+        if (box.Node.Replaced != ReplacedKind.Image && box.Node.Replaced != ReplacedKind.Embedded && box.Node.Replaced != ReplacedKind.Video)
         {
             return;
         }
 
         string? src = box.Node.ReplacedSource;
         RectF cr = g.Content;
-        if (string.IsNullOrEmpty(src) || cr.IsEmpty || !TryImage(src, out ImageInfo info, v.ImageOrientationNone))
+        if (string.IsNullOrEmpty(src) || cr.IsEmpty || !TryImage(src, out ImageInfo info, v.ImageOrientationNone && box.Node.Replaced == ReplacedKind.Image))
         {
             return;
         }
@@ -627,7 +629,10 @@ public sealed partial class Painter
         double nw = info.Width > 0 ? info.Width : cr.Width, nh = info.Height > 0 ? info.Height : cr.Height;
         double dw, dh;
         double sx = cr.Width / nw, sy = cr.Height / nh;
-        switch (v.ObjectFit)
+        bool imageDocument = box.Node.Replaced == ReplacedKind.Embedded && box.Node.TagName.Equals("iframe", StringComparison.Ordinal);
+        // An image shown as a document (iframe) sits centered at its natural size, shrunk to fit; the HTML Standard leaves the rest
+        // to the user agent and object-fit does not apply to a frame.
+        switch (imageDocument ? ObjectFitKind.ScaleDown : v.ObjectFit)
         {
             case ObjectFitKind.Contain:
                 dw = nw * Math.Min(sx, sy);
@@ -652,8 +657,8 @@ public sealed partial class Painter
                 break;
         }
 
-        double dx = cr.X + v.ObjectPosition.X.Resolve(cr.Width - dw);
-        double dy = cr.Y + v.ObjectPosition.Y.Resolve(cr.Height - dh);
+        double dx = cr.X + (imageDocument ? (cr.Width - dw) / 2 : v.ObjectPosition.X.Resolve(cr.Width - dw));
+        double dy = cr.Y + (imageDocument ? (cr.Height - dh) / 2 : v.ObjectPosition.Y.Resolve(cr.Height - dh));
         var dest = new RectF(C(dx), C(dy), C(dw), C(dh));
         bool inside = dest.X >= cr.X - 0.001f && dest.Y >= cr.Y - 0.001f && dest.Right <= cr.Right + 0.001f && dest.Bottom <= cr.Bottom + 0.001f;
         bool clip = (!inside || !g.ContentRadii.IsZero) && _scopes < MaxScopes;

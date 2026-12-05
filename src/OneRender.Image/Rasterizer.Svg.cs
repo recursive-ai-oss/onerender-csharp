@@ -33,7 +33,7 @@ internal sealed partial class Rasterizer
         MaxTextCharacters = 20_000,
     };
 
-    private static readonly OneImage.LoadOptions SvgLoad = new()
+    internal static readonly OneImage.LoadOptions SvgLoadOptions = new()
     {
         Configuration = new OneImage.ImageConfiguration().Add(new SvgFormat(SvgBounds, null, new SvgFontOptions { UseSystemFonts = false })),
         Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = 8192 },
@@ -60,7 +60,7 @@ internal sealed partial class Rasterizer
         {
             string sized = SvgMarkup.WithSize(markup, dst.Width, dst.Height, it.SvgColor);
             byte[] bytes = Encoding.UTF8.GetBytes(sized);
-            OneImage.Image image = OneImage.Image.Load(bytes, SvgLoad).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
+            OneImage.Image image = OneImage.Image.Load(bytes, SvgLoadOptions).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
             Rgba32[] px = image.ToArray<Rgba32>();
             byte[] raw = new byte[px.Length * 4];
             for (int i = 0; i < px.Length; i++)
@@ -84,9 +84,221 @@ internal sealed partial class Rasterizer
     }
 }
 
+/// <summary>Renders an SVG document to pixels at a given size.</summary>
+internal static class SvgRaster
+{
+    /// <summary>
+    /// Renders <paramref name="markup"/> into a bitmap of <paramref name="width"/> by <paramref name="height"/> CSS px at <paramref name="scale"/> device
+    /// pixels per CSS px (CSS Images 3 §5.3: the concrete object size is the viewport; <c>preserveAspectRatio</c> places the drawing in it).
+    /// Returns null when the size is empty or over the renderer's limit, or the document cannot be rendered.
+    /// </summary>
+    public static RgbaImage? Render(string markup, float width, float height, PaintColor color, float scale)
+    {
+        long pw = (long)Math.Ceiling(width * scale), ph = (long)Math.Ceiling(height * scale);
+        if (pw < 1 || ph < 1 || pw > 8192 || ph > 8192 || pw * ph > (1L << 24))
+        {
+            return null;
+        }
+
+        try
+        {
+            string sized = SvgMarkup.WithSize(markup, (float)(pw / (double)scale), (float)(ph / (double)scale), color);
+            byte[] bytes = Encoding.UTF8.GetBytes(sized);
+            OneImage.Image image = OneImage.Image.Load(bytes, Rasterizer.SvgLoadOptions).Resize((int)pw, (int)ph, OneImage.Fit.Stretch);
+            Rgba32[] px = image.ToArray<Rgba32>();
+            byte[] raw = new byte[px.Length * 4];
+            for (int i = 0; i < px.Length; i++)
+            {
+                raw[i * 4] = px[i].R;
+                raw[(i * 4) + 1] = px[i].G;
+                raw[(i * 4) + 2] = px[i].B;
+                raw[(i * 4) + 3] = px[i].A;
+            }
+
+            return new RgbaImage((int)pw, (int)ph, raw);
+        }
+        catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
+    }
+}
+
 /// <summary>Edits the root start tag of an SVG document so that it renders at a given size.</summary>
 internal static class SvgMarkup
 {
+    /// <summary>True when the bytes start (after a BOM, white space, an XML declaration, comments or a doctype) with an <c>svg</c> element.</summary>
+    public static bool LooksLikeSvg(ReadOnlySpan<byte> bytes)
+    {
+        ReadOnlySpan<byte> head = bytes.Length > 2048 ? bytes.Slice(0, 2048) : bytes;
+        ReadOnlySpan<byte> needle = "<svg"u8;
+        int at = head.IndexOf(needle);
+        if (at < 0 || at + 4 >= head.Length)
+        {
+            return false;
+        }
+
+        byte next = head[at + 4];
+        return next is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'>' or (byte)'/';
+    }
+
+    /// <summary>
+    /// The intrinsic size of an SVG document (SVG 2 §7.12 and CSS Images 3 §5.1): <c>width</c> and <c>height</c> in px when both are absolute; one of them
+    /// with a <c>viewBox</c> gives the other by the viewBox ratio; a <c>viewBox</c> alone gives its own size as a stand-in for a bare ratio. An axis
+    /// with nothing to go on is 0.
+    /// </summary>
+    public static bool Intrinsic(string markup, out double width, out double height)
+    {
+        width = height = 0;
+        int open = markup.IndexOf("<svg", StringComparison.Ordinal);
+        if (open < 0)
+        {
+            return false;
+        }
+
+        int end = -1;
+        char quote = '\0';
+        for (int i = open + 4; i < markup.Length && i < open + 65536; i++)
+        {
+            char c = markup[i];
+            if (quote != '\0')
+            {
+                if (c == quote)
+                {
+                    quote = '\0';
+                }
+            }
+            else if (c is '"' or '\'')
+            {
+                quote = c;
+            }
+            else if (c == '>')
+            {
+                end = i;
+                break;
+            }
+        }
+
+        if (end < 0)
+        {
+            return false;
+        }
+
+        string tag = markup.Substring(open + 4, end - open - 4);
+        string? w = Attribute(tag, "width"), h = Attribute(tag, "height"), vb = Attribute(tag, "viewBox");
+        bool hasW = TryNumber(w, out double iw) && iw > 0 && !(w!.Contains('%')), hasH = TryNumber(h, out double ih) && ih > 0 && !(h!.Contains('%'));
+        double vw = 0, vh = 0;
+        if (vb is not null)
+        {
+            string[] parts = vb.Split(ViewBoxSeparators, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 4 && double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out vw) && double.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out vh))
+            {
+                // SVG 2 §7.8: a negative width or height is an error and zero disables rendering of the element.
+                if (!(vw > 0) || !(vh > 0))
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                vw = vh = 0;
+            }
+        }
+
+        if (hasW && hasH)
+        {
+            width = iw;
+            height = ih;
+        }
+        else if (hasW && vw > 0)
+        {
+            width = iw;
+            height = iw * vh / vw;
+        }
+        else if (hasH && vw > 0)
+        {
+            height = ih;
+            width = ih * vw / vh;
+        }
+        else if (hasW)
+        {
+            width = iw;
+        }
+        else if (hasH)
+        {
+            height = ih;
+        }
+        else if (vw > 0)
+        {
+            width = vw;
+            height = vh;
+        }
+
+        return true;
+    }
+
+    private static readonly char[] ViewBoxSeparators = [' ', ',', '\t', '\r', '\n'];
+
+    // The value of one attribute of a start tag's text (the part after "<svg"), or null.
+    private static string? Attribute(string tag, string name)
+    {
+        int p = 0;
+        while (p < tag.Length)
+        {
+            while (p < tag.Length && char.IsWhiteSpace(tag[p]))
+            {
+                p++;
+            }
+
+            int ns = p;
+            while (p < tag.Length && tag[p] != '=' && !char.IsWhiteSpace(tag[p]))
+            {
+                p++;
+            }
+
+            if (p == ns)
+            {
+                break;
+            }
+
+            string n = tag.Substring(ns, p - ns);
+            while (p < tag.Length && char.IsWhiteSpace(tag[p]))
+            {
+                p++;
+            }
+
+            string? value = null;
+            if (p < tag.Length && tag[p] == '=')
+            {
+                p++;
+                while (p < tag.Length && char.IsWhiteSpace(tag[p]))
+                {
+                    p++;
+                }
+
+                if (p < tag.Length && tag[p] is '"' or '\'')
+                {
+                    char q = tag[p++];
+                    int vs = p;
+                    while (p < tag.Length && tag[p] != q)
+                    {
+                        p++;
+                    }
+
+                    value = tag.Substring(vs, p - vs);
+                    p++;
+                }
+            }
+
+            if (string.Equals(n, name, StringComparison.Ordinal))
+            {
+                return value;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>
     /// Returns the markup with the root's <c>width</c> and <c>height</c> set to the drawn size, a <c>viewBox</c> kept (or made from
     /// the old size) so <c>preserveAspectRatio</c> maps the drawing into the box, an <c>xmlns</c> and a <c>color</c> for <c>currentColor</c>.

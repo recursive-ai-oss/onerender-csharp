@@ -162,6 +162,14 @@ internal sealed partial class StyleComputer
                 }
 
                 return false;
+            case PropertyId.Clip:
+                if (ParseClipRect(v, out ClipRectSpec? clip))
+                {
+                    _r.ClipRect = clip;
+                    return true;
+                }
+
+                return false;
             case PropertyId.MaskImage:
                 if (Layers(v, p => TryImage(p, out ImageSpec i) ? i : null, out ImageSpec[] images) && images.Length <= 64)
                 {
@@ -214,7 +222,7 @@ internal sealed partial class StyleComputer
 
                 return false;
             case PropertyId.MaskOrigin:
-                if (LayerSegments(v, ParseMaskBox, out BackgroundBoxKind[] origins))
+                if (LayerSegments(v, (ComponentValue[] sg, out BackgroundBoxKind bk) => ParseMaskBox(sg, false, out bk), out BackgroundBoxKind[] origins))
                 {
                     MaskSpec m = _r.Mask.Copy();
                     m.Origins = origins;
@@ -224,7 +232,7 @@ internal sealed partial class StyleComputer
 
                 return false;
             case PropertyId.MaskClip:
-                if (LayerSegments(v, ParseMaskBox, out BackgroundBoxKind[] clips))
+                if (LayerSegments(v, (ComponentValue[] sg, out BackgroundBoxKind bk) => ParseMaskBox(sg, true, out bk), out BackgroundBoxKind[] clips))
                 {
                     MaskSpec m = _r.Mask.Copy();
                     m.Clips = clips;
@@ -377,6 +385,7 @@ internal sealed partial class StyleComputer
             case PropertyId.Filter: d.Filter = s.Filter; break;
             case PropertyId.BackdropFilter: d.BackdropFilter = s.BackdropFilter; break;
             case PropertyId.ClipPath: d.ClipPath = s.ClipPath; break;
+            case PropertyId.Clip: d.ClipRect = s.ClipRect; break;
             case PropertyId.MaskImage: { MaskSpec m = d.Mask.Copy(); m.Images = s.Mask.Images; d.Mask = m; break; }
             case PropertyId.MaskMode: { MaskSpec m = d.Mask.Copy(); m.Modes = s.Mask.Modes; d.Mask = m; break; }
             case PropertyId.MaskRepeat: { MaskSpec m = d.Mask.Copy(); m.Repeats = s.Mask.Repeats; d.Mask = m; break; }
@@ -1220,6 +1229,14 @@ internal sealed partial class StyleComputer
                         {
                             keys[rc++] = 2;
                         }
+                        else if (IsIdent(p) && p.Raw.Equals("closest-corner", StringComparison.OrdinalIgnoreCase))
+                        {
+                            keys[rc++] = 3;
+                        }
+                        else if (IsIdent(p) && p.Raw.Equals("farthest-corner", StringComparison.OrdinalIgnoreCase))
+                        {
+                            keys[rc++] = 4;
+                        }
                         else if (TryLengthPart(p, LengthAllow.Percent | LengthAllow.NonNegative, out Length l))
                         {
                             radiusLens[rc++] = l;
@@ -1264,7 +1281,7 @@ internal sealed partial class StyleComputer
                     var sb = new StringBuilder(name).Append('(');
                     for (int k = 0; k < radiusCount; k++)
                     {
-                        sb.Append(k > 0 ? " " : string.Empty).Append(keys[k] == 1 ? "closest-side" : keys[k] == 2 ? "farthest-side" : radiusLens[k].ToCss());
+                        sb.Append(k > 0 ? " " : string.Empty).Append(keys[k] == 1 ? "closest-side" : keys[k] == 2 ? "farthest-side" : keys[k] == 3 ? "closest-corner" : keys[k] == 4 ? "farthest-corner" : radiusLens[k].ToCss());
                     }
 
                     sb.Append(" at ").Append(center.X.FromEnd ? "end " : string.Empty).Append(center.X.Offset.ToCss()).Append(' ').Append(center.Y.FromEnd ? "end " : string.Empty).Append(center.Y.Offset.ToCss()).Append(')').Append(boxText);
@@ -1289,15 +1306,35 @@ internal sealed partial class StyleComputer
 
                     bool evenOdd = false;
                     int first = 0;
-                    if (segs[0].Length == 1 && IsIdent(segs[0][0]))
+                    double round = 0;
+                    if (segs[0].Length >= 1 && IsIdent(segs[0][0]))
                     {
-                        if (segs[0][0].Raw.Equals("evenodd", StringComparison.OrdinalIgnoreCase))
+                        // CSS Shapes 1 §3.1: polygon( <fill-rule>? [ round <length> ]? , <point>#)
+                        int t = 0;
+                        ComponentValue[] head = segs[0];
+                        if (IsIdent(head[0]) && !head[0].Raw.Equals("round", StringComparison.OrdinalIgnoreCase))
                         {
-                            evenOdd = true;
+                            if (head[0].Raw.Equals("evenodd", StringComparison.OrdinalIgnoreCase))
+                            {
+                                evenOdd = true;
+                            }
+                            else if (!head[0].Raw.Equals("nonzero", StringComparison.OrdinalIgnoreCase))
+                            {
+                                return false;
+                            }
+
+                            t = 1;
                         }
-                        else if (!segs[0][0].Raw.Equals("nonzero", StringComparison.OrdinalIgnoreCase))
+
+                        if (t < head.Length)
                         {
-                            return false;
+                            if (t + 2 != head.Length || !IsIdent(head[t]) || !head[t].Raw.Equals("round", StringComparison.OrdinalIgnoreCase)
+                                || !TryLengthPart(head[t + 1], LengthAllow.NonNegative, out Length rl) || rl.Kind != LengthKind.Px)
+                            {
+                                return false;
+                            }
+
+                            round = rl.Value;
                         }
 
                         first = 1;
@@ -1310,7 +1347,7 @@ internal sealed partial class StyleComputer
                     }
 
                     var pts = new Length[count * 2];
-                    var sb = new StringBuilder("polygon(").Append(evenOdd ? "evenodd, " : string.Empty);
+                    var sb = new StringBuilder("polygon(").Append(evenOdd ? "evenodd, " : string.Empty).Append(round > 0 ? "round " + round.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "px, " : string.Empty);
                     for (int k = 0; k < count; k++)
                     {
                         ComponentValue[] s = segs[first + k];
@@ -1322,7 +1359,7 @@ internal sealed partial class StyleComputer
                         sb.Append(k > 0 ? ", " : string.Empty).Append(pts[k * 2].ToCss()).Append(' ').Append(pts[(k * 2) + 1].ToCss());
                     }
 
-                    spec = new ClipPathSpec(ClipPathKind.Shape, sb.Append(')').Append(boxText).ToString()) { Shape = ShapeKind.Polygon, Box = box, Points = pts, EvenOdd = evenOdd };
+                    spec = new ClipPathSpec(ClipPathKind.Shape, sb.Append(')').Append(boxText).ToString()) { Shape = ShapeKind.Polygon, Box = box, Points = pts, EvenOdd = evenOdd, PolygonRound = round };
                     return true;
                 }
 
@@ -1363,6 +1400,13 @@ internal sealed partial class StyleComputer
                     spec = new ClipPathSpec(ClipPathKind.Shape, "path(" + (evenOdd ? "evenodd, " : string.Empty) + "\"" + data + "\")" + boxText) { Shape = ShapeKind.Path, Box = box, PathData = data, EvenOdd = evenOdd };
                     return true;
                 }
+
+            case "rect":
+            case "xywh":
+                return ParseRectShape(name, items, box, boxText, out spec);
+
+            case "shape":
+                return ParseShapeFunction(fn, box, boxText, out spec);
 
             default:
                 return false;
@@ -1456,7 +1500,9 @@ internal sealed partial class StyleComputer
     }
 
     // mask-origin and mask-clip: <geometry-box> | no-clip. The SVG boxes (fill-box and the like) act as the border box on HTML elements.
-    private static bool ParseMaskBox(ComponentValue[] seg, out BackgroundBoxKind k)
+    // Masking 1 §6.4 and §6.5: for an element with a CSS layout box, fill-box, stroke-box and view-box compute to content-box, border-box and
+    // border-box, for mask-origin and mask-clip alike.
+    private static bool ParseMaskBox(ComponentValue[] seg, bool clip, out BackgroundBoxKind k)
     {
         k = BackgroundBoxKind.BorderBox;
         if (seg.Length != 1 || !IsIdentPart(seg[0], out ReadOnlySpan<char> w))
@@ -1464,11 +1510,21 @@ internal sealed partial class StyleComputer
             return false;
         }
 
-        if (w.Equals("no-clip", StringComparison.OrdinalIgnoreCase) || w.Equals("fill-box", StringComparison.OrdinalIgnoreCase)
-            || w.Equals("stroke-box", StringComparison.OrdinalIgnoreCase) || w.Equals("view-box", StringComparison.OrdinalIgnoreCase)
-            || w.Equals("margin-box", StringComparison.OrdinalIgnoreCase) || w.Equals("border-box", StringComparison.OrdinalIgnoreCase))
+        if (w.Equals("border-box", StringComparison.OrdinalIgnoreCase) || w.Equals("stroke-box", StringComparison.OrdinalIgnoreCase) || w.Equals("view-box", StringComparison.OrdinalIgnoreCase))
         {
             return true;
+        }
+
+        if (w.Equals("margin-box", StringComparison.OrdinalIgnoreCase))
+        {
+            k = BackgroundBoxKind.MarginBox;
+            return true;
+        }
+
+        if (w.Equals("no-clip", StringComparison.OrdinalIgnoreCase))
+        {
+            k = BackgroundBoxKind.NoClip;
+            return clip;
         }
 
         if (w.Equals("padding-box", StringComparison.OrdinalIgnoreCase))
@@ -1478,6 +1534,12 @@ internal sealed partial class StyleComputer
         }
 
         if (w.Equals("content-box", StringComparison.OrdinalIgnoreCase))
+        {
+            k = BackgroundBoxKind.ContentBox;
+            return true;
+        }
+
+        if (w.Equals("fill-box", StringComparison.OrdinalIgnoreCase))
         {
             k = BackgroundBoxKind.ContentBox;
             return true;

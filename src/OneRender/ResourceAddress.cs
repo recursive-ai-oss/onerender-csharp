@@ -22,4 +22,17 @@ public static class ResourceAddress
 
         return reference;
     }
+
+    /// <summary>
+    /// Decodes a <c>data:</c> address (RFC 2397, base64 or percent-encoded) into its bytes, so a host's resource resolver can answer a
+    /// document's inline images without a lookup of its own.
+    /// </summary>
+    /// <param name="address">The address as written, for example <c>data:image/png;base64,...</c>.</param>
+    /// <param name="maxBytes">The most bytes accepted; larger payloads are refused before anything is allocated. At most 256 MiB.</param>
+    /// <returns>The payload, or null when <paramref name="address"/> is not a well-formed <c>data:</c> address or is too large.</returns>
+    public static byte[]? DecodeDataUrl(string address, int maxBytes = 64 << 20)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        return address.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && maxBytes > 0 ? Text.FontCatalog.DecodeDataUrl(address, Math.Min(maxBytes, 256 << 20)) : null;
+    }
 }

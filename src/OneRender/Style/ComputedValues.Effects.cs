@@ -60,6 +60,7 @@ public partial struct ComputedValues
         a.Filter.Equals(b.Filter) &&
         a.BackdropFilter.Equals(b.BackdropFilter) &&
         a.ClipPath.Equals(b.ClipPath) &&
+        Equals(a.ClipRect, b.ClipRect) &&
         a.Mask.Equals(b.Mask) &&
         a.MixBlendMode == b.MixBlendMode &&
         a.Isolate == b.Isolate &&
@@ -80,6 +81,7 @@ public partial struct ComputedValues
         h.Add(v.Filter);
         h.Add(v.BackdropFilter);
         h.Add(v.ClipPath);
+        h.Add(v.ClipRect);
         h.Add(v.MixBlendMode);
         h.Add(v.Isolate);
         h.Add(v.ImageOrientationNone);

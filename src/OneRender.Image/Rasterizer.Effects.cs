@@ -308,7 +308,9 @@ internal sealed partial class Rasterizer
             float[] src = Read(layer, f.Region.Width, f.Region.Height);
             float[] acc = mask.Coverage!;
             bool lum = push.MaskMode == MaskLayerMode.Luminance;
-            MaskCompositeOp op = push.MaskComposite;
+            // Masking 1 §6.7: a layer is composited with the layers below it; the bottom layer has none, so its operator has nothing to act on.
+            MaskCompositeOp op = mask.HasMaskLayer ? push.MaskComposite : MaskCompositeOp.Add;
+            mask.HasMaskLayer = true;
             for (int i = 0; i < acc.Length; i++)
             {
                 float a = src[(i * 4) + 3];

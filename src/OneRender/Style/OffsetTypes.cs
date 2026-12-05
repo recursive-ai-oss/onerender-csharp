@@ -142,6 +142,44 @@ internal sealed class ShapeCommand
 
     /// <summary>Arc rotation in degrees.</summary>
     public double RotateDegrees { get; init; }
+
+    /// <summary>Which of the end point and control points are measured from the far edge of the reference box (<c>to right 5px</c>).</summary>
+    public ShapeEnds Ends { get; init; }
+
+    /// <summary>Where the offsets of the first control point start: 0 the reference box origin, 1 the start of the segment, 2 its end.</summary>
+    public byte C1From { get; init; }
+
+    /// <summary>Where the offsets of the second control point start; see <see cref="C1From"/>.</summary>
+    public byte C2From { get; init; }
+
+    /// <summary>True when the arc gave two radii (horizontal against the width, vertical against the height); one radius is a circle measured against the diagonal.</summary>
+    public bool RadiusPair { get; init; }
+}
+
+/// <summary>The axes of a <see cref="ShapeCommand"/> that count from the far edge of the reference box.</summary>
+[Flags]
+internal enum ShapeEnds : byte
+{
+    /// <summary>None: every offset counts from the near edge.</summary>
+    None = 0,
+
+    /// <summary>The end point's x.</summary>
+    X = 1,
+
+    /// <summary>The end point's y.</summary>
+    Y = 2,
+
+    /// <summary>The first control point's x.</summary>
+    C1X = 4,
+
+    /// <summary>The first control point's y.</summary>
+    C1Y = 8,
+
+    /// <summary>The second control point's x.</summary>
+    C2X = 16,
+
+    /// <summary>The second control point's y.</summary>
+    C2Y = 32,
 }
 
 /// <summary>The command letters of a <c>shape()</c>.</summary>
@@ -230,6 +268,9 @@ internal sealed class OffsetPathSpec : IEquatable<OffsetPathSpec>
 
     /// <summary>The commands of a <c>shape()</c>.</summary>
     public ShapeCommand[] Commands { get; init; } = [];
+
+    /// <summary>Whether the <c>from</c> point counts from the far edge on x (<see cref="ShapeEnds.X"/>) or y (<see cref="ShapeEnds.Y"/>).</summary>
+    public ShapeEnds StartEnds { get; init; }
 
     /// <summary>True when a <c>shape()</c> or <c>path()</c> names the even-odd fill rule.</summary>
     public bool EvenOdd { get; init; }

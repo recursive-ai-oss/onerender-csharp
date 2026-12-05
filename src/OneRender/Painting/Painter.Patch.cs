@@ -101,7 +101,7 @@ public sealed partial class Painter
         int f = fr.Fragment;
         _spanStart[f] = start;
         _spanCount[f] = _list.Count - start;
-        if (fr.PreClips > 0 || _patchCount != entriesBefore || fr.Group || fr.Host || fr.Outer || fr.Scroll || fr.Bars || fr.FxOuter != 0 || fr.FxInner != 0)
+        if (fr.PreClips > 0 || _patchCount != entriesBefore || fr.Group || fr.Host || fr.ClipProp || fr.Outer || fr.Scroll || fr.Bars || fr.FxOuter != 0 || fr.FxInner != 0)
         {
             _jflags[f] |= JUnpatchable;
         }
@@ -428,7 +428,7 @@ public sealed partial class Painter
 
     private bool Reclassify(int x)
     {
-        if (x == 0 || x == _skipBackground)
+        if ((x == 0 && !_rootPaintsBackground) || x == _skipBackground)
         {
             // The canvas background belongs to the root and body boxes and is painted outside any fragment's span.
             return false;
