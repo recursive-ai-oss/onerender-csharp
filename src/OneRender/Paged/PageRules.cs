@@ -939,6 +939,39 @@ internal sealed class PageRuleSet
         }
     }
 
+    private double? AreaSize(Dictionary<string, string> ctx, string name, double basis)
+    {
+        if (ctx.TryGetValue(name, out string? v) && !v.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase) && TryParseLength(v, _em, basis, out double px) && px >= 0)
+        {
+            return px;
+        }
+
+        return null;
+    }
+
+    // One axis of the page box: the start and end margins (NaN for auto) around an area of the given size, in the room left after the insets.
+    private static (double Start, double End) SolveAxis(double room, double start, double end, double? size)
+    {
+        bool autoStart = double.IsNaN(start), autoEnd = double.IsNaN(end);
+        if (size is not { } area)
+        {
+            return (autoStart ? 0 : start, autoEnd ? 0 : end);
+        }
+
+        double rest = Math.Max(0, room - Math.Min(Math.Max(area, 1), room));
+        if (autoStart && autoEnd)
+        {
+            return (rest / 2, rest / 2);
+        }
+
+        if (autoStart)
+        {
+            return (Math.Max(0, rest - end), end);
+        }
+
+        return (start, Math.Max(0, rest - start));
+    }
+
     private PageGeometry ResolveGeometry(string? size, string?[] margin, Dictionary<string, string> ctx, List<string> ctxOrder, out string boxCss)
     {
         double w = _defaults.Width, h = _defaults.Height;
@@ -958,6 +991,11 @@ internal sealed class PageRuleSet
                 return fallback;
             }
 
+            if (margin[k]!.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase))
+            {
+                return double.NaN;
+            }
+
             // Percentages of margins refer to the page box width, and vertical ones to its height (Paged Media 3 section 4.1).
             if (TryParseLength(margin[k]!, _em, k % 2 == 0 ? h : w, out double px) && px >= 0)
             {
@@ -975,6 +1013,13 @@ internal sealed class PageRuleSet
         ResolveBox(ctx, ctxOrder, w, h, border, padding, bsb);
         boxCss = bsb.ToString();
         double it = border[0] + padding[0], ir = border[1] + padding[1], ib = border[2] + padding[2], il = border[3] + padding[3];
+
+        // Paged Media 3 section 5.2: the page area has the size the page context's width and height give, and the margins that are auto
+        // share what is left (CSS2 section 10.3.3: an over-constrained set of values drops the right and bottom margin). Without a
+        // size, auto margins are 0 and the page area fills the page.
+        double? areaW = AreaSize(ctx, "width", w), areaH = AreaSize(ctx, "height", h);
+        (ml, mr) = SolveAxis(w - il - ir, ml, mr, areaW);
+        (mt, mb) = SolveAxis(h - it - ib, mt, mb, areaH);
 
         // The page area keeps at least 1 px; an oversized margin pair is cut back evenly.
         if (w - ml - mr < 1)
