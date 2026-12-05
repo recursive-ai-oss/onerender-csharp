@@ -230,7 +230,8 @@ internal sealed partial class Fragmenter
         {
             int k = kS + j;
             int piece = _pieces[pbase + j];
-            double lo = (j == 0 ? cTop : YsV(k, in p)) - cTop;
+            // The box-relative position that is the top of the piece: what a break trims off the top of a fragmentainer is not in it.
+            double lo = j == 0 ? 0 : YsV(k, in p) - TV(k, in p) + _pcTop[piece] - cTop;
             double hi = k == kE ? cBot - cTop : lo + _t.BorderBoxOf(piece).Height;
             _t.BeginGapRules(piece);
             for (int i = 0; i < n; i++)
