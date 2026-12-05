@@ -112,4 +112,26 @@ public sealed class RangeKeyboardTests
         Assert.Equal(31, p.GetRangeValue(r));
         Assert.Equal(["input", "change"], log);
     }
+
+    [Fact]
+    public void KeysWorkAfterAClickOnTheRangeAndAfterAListenerRewritesTheValueAttribute()
+    {
+        // A component library keeps its own state in step with the control: its input listener writes the value back to the attribute.
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><head><style>html,body{margin:0}</style></head><body><input id=r type=range min=0 max=100 step=1 value=30 style='width:200px;margin:0'></body></html>");
+        InteractivePage p = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 200 });
+        Node r = p.Page.Document.GetElementById("r");
+        MutableNode m = p.MutableNodeOf(r);
+        p.Events.AddEventListener(EventTarget.Of(r), "input", _ => m.SetAttribute("value", p.GetRangeValue(r).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        Layout.Rect box = p.Layout.GetBoundingClientRect(r);
+        p.HandlePointer(Ix.Down(box.X + box.Width / 2, box.Y + 8, 1));
+        p.HandlePointer(Ix.Up(box.X + box.Width / 2, box.Y + 8, 2));
+        double afterClick = p.GetRangeValue(r);
+        Assert.True(afterClick is > 40 and < 60, afterClick.ToString());
+        for (int i = 0; i < 5; i++)
+        {
+            p.HandleKey(Ix.Key("ArrowRight"));
+        }
+
+        Assert.Equal(afterClick + 5, p.GetRangeValue(r));
+    }
 }
