@@ -29,6 +29,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `InteractivePage.ElementFromPoint` retargets shadow content and slotted text to the shadow host (CSSOM View, `elementFromPoint`); a floated or absolutely positioned `legend` is not the fieldset's rendered legend (HTML §15.5.14).
 
 - `shadowRoot.elementFromPoint` (CSSOM View 1 section 6.1): `InteractivePage.ElementFromPoint(x, y, root)` and `MutableElementFromPoint(x, y, root)` retarget the hit against the root the query is made on, so a shadow root's query reports the node inside it where the document's reports the host. The two-argument forms still answer for the document.
+- A range input computes the field colour as its background and `#9d968e` as its colour (and border colour) under both schemes, as Chrome does.
 - A disabled drop-down's chevron is grey at 70% opacity, the chevron sits on a whole pixel row with 45-degree arms, `getComputedStyle` reports `caret-color: auto` as the text colour (CSS UI 4 section 5.2), and `color-scheme` is written with `only` last (`light only`).
 
 - `StyleDeclaration.SetPx` writes the plain number for properties that take one (`flex-grow`, `flex-shrink`, `opacity`, `z-index`, `order`, `column-count`, `orphans`, `widows`) instead of `1px`, which those properties ignore; a built range's track now grows and its thumb travels with the value.
