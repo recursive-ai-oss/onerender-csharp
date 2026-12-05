@@ -197,7 +197,7 @@ public sealed class LiveTextEditor
         }
     }
 
-    /// <summary>Replaces the preedit shown (underlined) in place of the selection; the value is unchanged until <see cref="CompositionEnd"/>.</summary>
+    /// <summary>Replaces the preedit shown (underlined) in place of the selection; the displayed text includes it until <see cref="CompositionEnd"/> replaces it with the committed text.</summary>
     /// <param name="preedit">The preedit text.</param>
     /// <param name="caret">The caret inside the preedit, or -1 for its end.</param>
     /// <param name="targetStart">Start of the clause being converted, or -1.</param>

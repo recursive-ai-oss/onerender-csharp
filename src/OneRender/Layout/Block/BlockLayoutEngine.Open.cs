@@ -32,8 +32,8 @@ public sealed partial class BlockLayoutEngine
         {
             if ((c.Flags & BoxTraits.OutsideMarker) != 0)
             {
-                PlaceOutsideMarker(pi, c);
                 GiveEmptyItemALine(pi);
+                PlaceOutsideMarker(pi, c); // after the line exists, so floats beside the item have been placed
             }
 
             return;
@@ -227,7 +227,7 @@ public sealed partial class BlockLayoutEngine
                 && _boxes.Make(f.Box).Context is FormattingContext.Block or FormattingContext.FlowRoot;
             if (selfAligned)
             {
-                ResolveBoxWidth(c, in v, replaced, replacedW, w, w, ph, true, rtl, false, false, MarginPx(v.MarginLeft, w), MarginPx(v.MarginRight, w), ratioW, tMinW, tMaxW, out borderW, out ml, out mr, out contentW);
+                ResolveBoxWidth(c, in v, replaced, replacedW, w, w, ph, 0, true, rtl, false, false, MarginPx(v.MarginLeft, w), MarginPx(v.MarginRight, w), ratioW, tMinW, tMaxW, out borderW, out ml, out mr, out contentW);
                 double freeW = w - borderW - ml - mr;
                 bool autoL = v.MarginLeft.IsAuto, autoR = v.MarginRight.IsAuto;
                 if (autoL || autoR)
@@ -261,7 +261,7 @@ public sealed partial class BlockLayoutEngine
             }
             else
             {
-                ResolveBoxWidth(c, in v, replaced, replacedW, w, w, gutterInWidth ? ph + gutL + gutR : ph, shrink, rtl, mlAuto, mrAuto, mlv, mrv, ratioW, tMinW, tMaxW, out borderW, out ml, out mr, out contentW);
+                ResolveBoxWidth(c, in v, replaced, replacedW, w, w, gutterInWidth ? ph + gutL + gutR : ph, gutterInWidth ? gutL + gutR : 0, shrink, rtl, mlAuto, mrAuto, mlv, mrv, ratioW, tMinW, tMaxW, out borderW, out ml, out mr, out contentW);
             }
         }
 
@@ -320,10 +320,11 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
-            if (!clearing && bfc && HasDeferred && CollapsedTopMargin(c, w, mt) >= _pos + _neg)
+            if (!clearing && bfc && HasDeferred && !FitsBesideDeferred(c, in v, replaced, w, ph, borderW, rtl) && CollapsedTopMargin(c, w, mt) >= _pos + _neg)
             {
-                // A box that starts a formatting context is separated from the floats that adjoin it: a margin above it that
-                // would pull them down does not; they are positioned first. A margin that pulls them up still counts.
+                // A box that starts a formatting context and does not fit beside the floats that adjoin it is separated from them: a margin
+                // above it that would pull them down does not; they are positioned first. A margin that pulls them up still counts. One that
+                // fits beside them stays adjoining, so its margin moves the floats with it (CSS2 section 9.5.1 rule 4).
                 double before = ResolveStrut();
                 f = ref _frames[pi];
                 f.Cursor += before;
@@ -395,6 +396,7 @@ public sealed partial class BlockLayoutEngine
                 minH = 0;
             }
 
+<<<<<<< HEAD
             if (forced && _absLimits)
             {
                 minH = _absMinH;
@@ -402,10 +404,20 @@ public sealed partial class BlockLayoutEngine
             }
 
             if (double.IsNaN(specH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
+=======
+            if (double.IsNaN(specH) && double.IsNaN(ratioH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
+>>>>>>> origin/main
             {
-                // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max.
+                // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max; a preferred
+                // aspect ratio with a known width gives the height first (CSS Sizing 4 §5.1), so contain only keeps the children out of it.
                 double ch = v.ContainIntrinsicHeight;
-                specH = Math.Max(minH, Math.Min(maxH, double.IsNaN(ch) ? 0 : ch));
+                if (double.IsNaN(ch) && v.Frame == FlowFrame.HorizontalTb)
+                {
+                    ch = ContainedGridExtent(c, columns: false);
+                }
+
+                // A horizontal scrollbar still takes its height on top of that empty content (CSS Overflow 3 §3); it is taken back off below.
+                specH = Math.Max(minH, Math.Min(maxH, (double.IsNaN(ch) ? 0 : ch) + gutB));
                 ratioH = double.NaN;
             }
 
@@ -621,12 +633,13 @@ public sealed partial class BlockLayoutEngine
         // CSS Overflow 3 §3: each axis that is not visible clips, and a clipped box adds only its own border box to its parent's overflow.
         if (c.Index != _vpSource)
         {
-            if (v.OverflowX != OverflowKind.Visible)
+            // Containment 2 §3.3: paint containment clips like overflow: clip, so what overflows is not scrollable overflow of the ancestors.
+            if (v.OverflowX != OverflowKind.Visible || v.HasPaintContainment)
             {
                 flags |= FrameFlags.ClipX;
             }
 
-            if (v.OverflowY != OverflowKind.Visible)
+            if (v.OverflowY != OverflowKind.Visible || v.HasPaintContainment)
             {
                 flags |= FrameFlags.ClipY;
             }
@@ -759,6 +772,7 @@ public sealed partial class BlockLayoutEngine
         if (c.ChildLayout == ChildLayout.Inline && c.FirstChild.Kind == BoxKind.Marker && (c.FirstChild.Flags & BoxTraits.OutsideMarker) != 0)
         {
             // The block loop never visits the children of a container with inline content, so the marker is placed here.
+            ResolveStrut(); // the item has a line, so its margins stop collapsing through it, and floats beside it are placed
             PlaceOutsideMarker(ni, c.FirstChild);
         }
 
@@ -948,7 +962,7 @@ public sealed partial class BlockLayoutEngine
     /// percentages; <paramref name="fill"/> is the room an <c>auto</c> width fills, which is narrower than the containing block
     /// beside floats (CSS2 §9.5).
     /// </summary>
-    private void ResolveBoxWidth(Box c, in ComputedValues v, bool replaced, double replacedWidth, double containing, double fill, double ph, bool shrink, bool rtl, bool mlAuto, bool mrAuto, double mlv, double mrv, double ratioW, double tMinW, double tMaxW, out double borderW, out double ml, out double mr, out double contentW)
+    private void ResolveBoxWidth(Box c, in ComputedValues v, bool replaced, double replacedWidth, double containing, double fill, double ph, double gut, bool shrink, bool rtl, bool mlAuto, bool mrAuto, double mlv, double mrv, double ratioW, double tMinW, double tMaxW, out double borderW, out double ml, out double mr, out double contentW)
     {
         if (replaced)
         {
@@ -962,6 +976,21 @@ public sealed partial class BlockLayoutEngine
         double cw = ResolveWidthLength(c, v.Width, containing, ph, v.BoxSizing, availContent, isMin: false);
         double minW = ResolveWidthLength(c, v.MinWidth, containing, ph, v.BoxSizing, availContent, isMin: true);
         double maxW = ResolveWidthLength(c, v.MaxWidth, containing, ph, v.BoxSizing, availContent, isMin: false);
+        if (gut > 0 && v.BoxSizing != BoxSizingKind.BorderBox)
+        {
+            // CSS Overflow 3 §3: the scrollbar sits inside the content box, so a content-box min or max length already holds the gutter that
+            // ph adds for a shrink-to-fit width.
+            if (v.MinWidth.Kind == LengthKind.Px && !double.IsNaN(minW))
+            {
+                minW = Math.Max(0, minW - gut);
+            }
+
+            if (v.MaxWidth.Kind == LengthKind.Px && !double.IsNaN(maxW))
+            {
+                maxW = Math.Max(0, maxW - gut);
+            }
+        }
+
         if (v.MinWidth.Kind == LengthKind.MinContent && double.IsNaN(cw) && !double.IsNaN(ratioW) && v.Width.Kind == LengthKind.Auto)
         {
             // CSS Sizing 4 §5.1: the min-content inline size of a box with a preferred ratio and a definite block size is the size the
@@ -1079,7 +1108,7 @@ public sealed partial class BlockLayoutEngine
                 replacedWidth = Math.Max(0, fill - mlFixed - mrFixed - ph);
             }
 
-            ResolveBoxWidth(c, in v, replaced, replacedWidth, containing, fill, ph, false, rtl, mlAuto, mrAuto, mlE, mrE, double.NaN, 0, double.PositiveInfinity, out borderW, out ml, out mr, out contentW);
+            ResolveBoxWidth(c, in v, replaced, replacedWidth, containing, fill, ph, 0, false, rtl, mlAuto, mrAuto, mlE, mrE, double.NaN, 0, double.PositiveInfinity, out borderW, out ml, out mr, out contentW);
             if (!intrudes || s.Capped)
             {
                 break;
@@ -1115,7 +1144,31 @@ public sealed partial class BlockLayoutEngine
             y += next - by;
         }
 
-        x = fr.ContentLeft + (bandLeft - cbL) + ml;
+        // CSS2 section 9.5: only the border box keeps off a float's margin box, so a left margin may lie under a float on the start side; the border
+        // box starts at the float's edge or at the margin's own end, whichever is further.
+        x = fr.ContentLeft + (!rtl && bandLeft > cbL ? Math.Max(bandLeft - cbL, ml) : (bandLeft - cbL) + ml);
+    }
+
+    // Whether a box that starts a formatting context has room beside the floats still waiting for their position, taken side by side on one row.
+    private bool FitsBesideDeferred(Box c, in ComputedValues v, bool replaced, double containing, double ph, double borderW, bool rtl)
+    {
+        double used = 0;
+        for (int i = _bfcs[_bsp - 1].DefBase; i < _defCount; i++)
+        {
+            used += _deferred[i].Bw + _deferred[i].Ml + _deferred[i].Mr;
+        }
+
+        // The margins as written: an over-constrained width stretches the end margin (CSS2 section 10.3.3), which does not count against the room.
+        double mlw = v.MarginLeft.IsAuto ? 0 : MarginPx(v.MarginLeft, containing), mrw = v.MarginRight.IsAuto ? 0 : MarginPx(v.MarginRight, containing);
+        double margins = rtl ? mrw + Math.Min(0, mlw) : mlw + Math.Min(0, mrw);
+        double room = containing - used;
+        if (!replaced && v.Width.Kind == LengthKind.Auto)
+        {
+            GetIntrinsic(c, out double imin, out _);
+            return imin + ph + (rtl ? mrw + mlw : mlw + mrw) <= room + FitEpsilon;
+        }
+
+        return borderW + margins <= room + FitEpsilon;
     }
 
     private int SettledOf(int i) => (_frames[i].Flags & FrameFlags.TopPending) != 0 ? _frames[i].Settled : i;

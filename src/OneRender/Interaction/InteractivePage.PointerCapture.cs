@@ -29,7 +29,8 @@ public sealed partial class InteractivePage
 
         // Touch events: where the contact started, where it is, and whether a touch listener has taken the gesture (touchstart or touchmove canceled).
         public Node TouchTarget;
-        public double TouchX, TouchY, Width, Height, Force;
+        public double TouchX, TouchY, Width, Height, Force, Rotation;
+        public int TouchId;
         public bool PanBlocked, TouchCanceled;
     }
 
