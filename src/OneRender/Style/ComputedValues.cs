@@ -558,6 +558,9 @@ public partial struct ComputedValues
     /// <summary>The concatenated strings of <c>content</c> when <see cref="Content"/> is <see cref="ContentKind.Text"/>; the value as written when it is <see cref="ContentKind.Other"/>; otherwise empty.</summary>
     public string ContentText { get; internal set; }
 
+    /// <summary>The alternative text after the <c>/</c> of <c>content: "x" / "alt"</c> as written (CSS Generated Content 3 section 2), read back by <c>getComputedStyle()</c>; empty when there is none. Only kept for <see cref="ContentKind.Text"/>.</summary>
+    public string ContentAlt { get; internal set; }
+
     /// <summary>The image of <c>content</c> when it is a single <c>&lt;image&gt;</c> (<c>url()</c>, <c>image-set()</c>, a gradient), which replaces the element or fills an anonymous replaced box inside a pseudo-element (CSS Generated Content 3 section 2); <see cref="ImageSpec.None"/> otherwise.</summary>
     public ImageSpec ContentImage { get; internal set; }
 
@@ -1039,6 +1042,7 @@ public partial struct ComputedValues
         v.Opacity = 1;
         v.BackgroundColor = ColorValue.Transparent;
         v.ContentText = string.Empty;
+        v.ContentAlt = string.Empty;
         v.ContentImage = ImageSpec.None;
         v.ListStyleType = "disc";
         v.Quotes = "auto";

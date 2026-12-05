@@ -855,6 +855,11 @@ internal sealed class GeneratedContent
     {
         _quotes = quotes;
         _quoteLang = quotes == "auto" ? LanguageOfContext(owner) : string.Empty;
+        if (_user is not null && !owner.IsNull && (_user.NeedsMode || raw.Contains("disclosure", StringComparison.OrdinalIgnoreCase)))
+        {
+            _user.Mode = ModeOf(owner);
+        }
+
         if (!_parsed.TryGetValue(raw, out ContentList? cv))
         {
             cv = ContentList.Parse(raw);
@@ -900,6 +905,23 @@ internal sealed class GeneratedContent
 
     // The marks of a quote come from the language of the element the quote sits in, so a quote with its own lang inside another quote
     // still uses the surrounding language's pair for its level (css-content quotes-030).
+    private int ModeOf(Node owner)
+    {
+        ComputedStyle cs = _styles!.GetStyle(owner);
+        int mode = cs.GetValue("direction")?.Text.Equals("rtl", StringComparison.OrdinalIgnoreCase) == true ? 1 : 0;
+        string wm = cs.GetValue("writing-mode")?.Text ?? string.Empty;
+        if (wm.StartsWith("vertical", StringComparison.OrdinalIgnoreCase) || wm.StartsWith("sideways", StringComparison.OrdinalIgnoreCase))
+        {
+            mode |= 2;
+            if (wm.EndsWith("-rl", StringComparison.OrdinalIgnoreCase))
+            {
+                mode |= 4;
+            }
+        }
+
+        return mode;
+    }
+
     private static string LanguageOfContext(Node owner)
     {
         for (Node n = owner.IsNull ? owner : owner.Parent; !n.IsNull && n.IsElement; n = n.Parent)

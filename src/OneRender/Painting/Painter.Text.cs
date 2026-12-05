@@ -624,6 +624,11 @@ public sealed partial class Painter
         }
 
         string type = v.ListStyleType;
+        if (type.Equals("none", StringComparison.OrdinalIgnoreCase))
+        {
+            return; // an image that did not load leaves a style of none with no marker
+        }
+
         // Chrome draws the three symbols as shapes sized from the font: a disc of about a third of the ascent.
         double d = Math.Max(1.0, Math.Round(fs * 0.3125));
         double cy = baseline - (fs * 0.3);

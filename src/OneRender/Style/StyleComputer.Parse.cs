@@ -1219,6 +1219,7 @@ internal sealed partial class StyleComputer
     private bool ParseContent(ComponentValueList v)
     {
         _r.ContentImage = ImageSpec.None;
+        _r.ContentAlt = string.Empty;
         if (IsWord(v, "normal"))
         {
             _r.Content = ContentKind.Normal;
@@ -1267,6 +1268,28 @@ internal sealed partial class StyleComputer
         {
             _r.Content = ContentKind.Text;
             _r.ContentText = text;
+            for (int i = 0; i < n; i++)
+            {
+                if (IsSlash(_parts[i]))
+                {
+                    var alt = new System.Text.StringBuilder();
+                    for (int k = i + 1; k < n; k++)
+                    {
+                        alt.Append(alt.Length > 0 ? " " : string.Empty);
+                        if (_parts[k].Kind == ComponentValueKind.Token && _parts[k].Token.Kind == CssTokenKind.QuotedString)
+                        {
+                            alt.Append('"').Append(_parts[k].Token.Value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)).Append('"');
+                        }
+                        else
+                        {
+                            alt.Append(_parts[k].Raw);
+                        }
+                    }
+
+                    _r.ContentAlt = alt.ToString();
+                    break;
+                }
+            }
         }
         else
         {

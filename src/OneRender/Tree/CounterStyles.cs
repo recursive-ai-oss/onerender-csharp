@@ -70,6 +70,15 @@ internal static class CounterStyles
     {
         internal readonly Dictionary<string, Style> Map = new(StringComparer.Ordinal);
 
+        /// <summary>
+        /// The direction and writing mode of the element whose counter is being formatted: bit 0 <c>rtl</c>, bit 1 vertical, bit 2 <c>vertical-rl</c>.
+        /// The disclosure styles point toward where text goes or blocks stack (section 7.3), so their symbol depends on it.
+        /// </summary>
+        public int Mode;
+
+        /// <summary>True when a rule extends a disclosure style, so that every evaluation must read the mode.</summary>
+        public bool NeedsMode;
+
         /// <summary>Reads the effective rules of <paramref name="styles"/>; null when the document has none.</summary>
         public static UserSet? From(RecursiveAI.OneHtml.Css.DocumentStyles? styles)
         {
@@ -78,7 +87,7 @@ internal static class CounterStyles
                 return null;
             }
 
-            UserSet? set = null;
+            var set = new UserSet();
             foreach (RecursiveAI.OneHtml.Css.CounterStyleRule rule in styles.GetCounterStyleRules())
             {
                 var st = new Style { Name = rule.Name };
@@ -94,8 +103,8 @@ internal static class CounterStyles
                     }
                 }
 
-                set ??= new UserSet();
                 set.Map[rule.Name] = st;
+                set.NeedsMode |= st.System == CounterSystem.Extends && st.Base is not null && st.Base.StartsWith("disclosure-", StringComparison.OrdinalIgnoreCase);
             }
 
             return set;
@@ -252,6 +261,12 @@ internal static class CounterStyles
         }
 
         // `s` is now the style that holds the algorithm; `eff` the one asked for.
+        if (s.Name.StartsWith("disclosure-", StringComparison.Ordinal))
+        {
+            s = Disclosure(s.Name == "disclosure-open", user?.Mode ?? 0, s);
+            sys = s.System;
+        }
+
         (long lo, long hi) = RangeOf(eff, s, sys);
         if ((value < lo || value > hi) && !InMoreRanges(eff.HasRange ? eff : s, value))
         {
@@ -336,6 +351,15 @@ internal static class CounterStyles
         }
 
         return b;
+    }
+
+    // CSS Counter Styles 3 section 7.3: disclosure-closed points toward the inline end (the block end in a vertical mode, where text reads
+    // downward: down for ltr, up for rtl); disclosure-open points down in a horizontal mode and toward the block end in a vertical one.
+    private static Style Disclosure(bool open, int mode, Style basis)
+    {
+        bool rtl = (mode & 1) != 0, vertical = (mode & 2) != 0, verticalRl = (mode & 4) != 0;
+        char c = open ? (!vertical ? '\u25BE' : verticalRl ? '\u25C2' : '\u25B8') : (!vertical ? (rtl ? '\u25C2' : '\u25B8') : (rtl ? '\u25B4' : '\u25BE'));
+        return new Style { Name = basis.Name, System = CounterSystem.Cyclic, Symbols = [c.ToString()], Suffix = " " };
     }
 
     private static bool InMoreRanges(Style st, long value)

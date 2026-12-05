@@ -614,6 +614,11 @@ public sealed partial class HtmlFrontEnd
                 return true;
             }
 
+            if (_gcConfigured && _gc!.User is { } modes)
+            {
+                modes.Mode = (li.Direction == DirectionKind.Rtl ? 1 : 0) | (li.WritingMode != WritingModeKind.HorizontalTb ? 2 : 0) | (li.WritingMode == WritingModeKind.VerticalRl ? 4 : 0);
+            }
+
             // With counters tracked, the list-item counter gives the number (it carries counter-* properties, value and reversed lists).
             bool counted = _gcConfigured && _gc!.CountersOn;
             // The marker of a symbolic style is the symbol and a space; of a counting style, the number and its suffix (Counter Styles 3).
