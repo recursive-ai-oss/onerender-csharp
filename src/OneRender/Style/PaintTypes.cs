@@ -164,8 +164,9 @@ public sealed class GradientSpec : IEquatable<GradientSpec>
 /// <summary>A computed <c>&lt;image&gt;</c>: nothing, a host-resolved address or a gradient. Immutable.</summary>
 public sealed class ImageSpec : IEquatable<ImageSpec>
 {
-    private ImageSpec(ImageSourceKind kind, string? url, GradientSpec? gradient, ImageSpec? inner = null, FilterSpec? filter = null)
+    private ImageSpec(ImageSourceKind kind, string? url, GradientSpec? gradient, ImageSpec? inner = null, FilterSpec? filter = null, double resolution = 1)
     {
+        Resolution = resolution;
         Kind = kind;
         Url = url;
         Gradient = gradient;
@@ -193,20 +194,23 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
 
     internal static ImageSpec FromFilter(ImageSpec inner, FilterSpec filter) => new(ImageSourceKind.Filter, null, null, inner, filter);
 
-    internal static ImageSpec FromUrl(string url) => new(ImageSourceKind.Url, url, null);
+    /// <summary>The resolution in image pixels per CSS px an <c>image-set()</c> candidate was chosen with (Images 4 §2.4); 1 otherwise. The natural size is the image's size divided by it.</summary>
+    public double Resolution { get; }
+
+    internal static ImageSpec FromUrl(string url, double resolution = 1) => new(ImageSourceKind.Url, url, null, null, null, resolution);
 
     internal static ImageSpec FromGradient(GradientSpec g) => new(ImageSourceKind.Gradient, null, g);
 
     /// <inheritdoc/>
     public bool Equals(ImageSpec? other) =>
-        other is not null && Kind == other.Kind && string.Equals(Url, other.Url, StringComparison.Ordinal) && Equals(Gradient, other.Gradient)
+        other is not null && Kind == other.Kind && string.Equals(Url, other.Url, StringComparison.Ordinal) && Resolution == other.Resolution && Equals(Gradient, other.Gradient)
         && Equals(FilterInner, other.FilterInner) && Equals(FilterOps, other.FilterOps);
 
     /// <inheritdoc/>
     public override bool Equals(object? obj) => Equals(obj as ImageSpec);
 
     /// <inheritdoc/>
-    public override int GetHashCode() => HashCode.Combine(Kind, Url, Gradient, FilterInner, FilterOps);
+    public override int GetHashCode() => HashCode.Combine(Kind, Url, Gradient, FilterInner, FilterOps, Resolution);
 }
 
 /// <summary><c>background-repeat</c> for one axis (Backgrounds 3 §3.4).</summary>

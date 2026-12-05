@@ -78,7 +78,16 @@ public sealed class TextFontProvider : IFontProvider
     public ResolvedFontList Resolve(in ComputedValues style) => Catalog.Resolve(GetRequest(in style));
 
     /// <inheritdoc/>
-    public ShapedText Shape(ReadOnlySpan<char> text, in ComputedValues style, bool rightToLeft = false) => Shaper.Shape(text, GetRequest(in style), rightToLeft);
+    public ShapedText Shape(ReadOnlySpan<char> text, in ComputedValues style, bool rightToLeft = false)
+    {
+        ShapedText shaped = Shaper.Shape(text, GetRequest(in style), rightToLeft);
+        if (!(style.FontSize > 0))
+        {
+            shaped.ZeroAdvances();
+        }
+
+        return shaped;
+    }
 
     /// <inheritdoc/>
     public FontMetricsInfo GetMetrics(in ComputedValues style) => Resolve(in style).GetMetrics((float)GetRequest(in style).Size);

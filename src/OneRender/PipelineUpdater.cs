@@ -82,6 +82,11 @@ internal sealed class PipelineUpdater
     /// <summary>Recomputes the styles the pending changes reach (everything after a resize).</summary>
     public void Restyle()
     {
+        if (Styled.TakeCleared())
+        {
+            _dirtyAll = true;
+        }
+
         if (_dirtyAll)
         {
             // Style rows are keyed by the viewport; everything is computed again.

@@ -315,7 +315,8 @@ public sealed partial class InteractivePage
 
     // CSS Scroll Snap 1 §6.1: after a programmatic scroll the box rests on the snap position nearest to where it was sent, per snapping axis.
     // A mandatory container always moves to a snap position; a proximity one only when one is within a third of the snapport.
-    private void SnapDestination(bool viewport, int fragment, in ScrollRange range, bool useX, bool useY, ref double x, ref double y)
+    private void SnapDestination(bool viewport, int fragment, in ScrollRange range, bool useX, bool useY, ref double x, ref double y,
+        bool directional = false, double fromX = 0, double fromY = 0)
     {
         ref readonly ComputedValues cv = ref ScrollBoxValues(viewport, fragment);
         ScrollSnapAxis type = cv.ScrollSnapType;
@@ -370,7 +371,8 @@ public sealed partial class InteractivePage
                     if (alignX)
                     {
                         double c = range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, range.MinX, av.ScrollSnapAlignInline));
-                        if (Math.Abs(c - x) < distX)
+                        // CSS Scroll Snap 1 §6.1 (directional snapping): a scroll with an intended direction only snaps to positions ahead of where it started.
+                        if ((!directional || (x > fromX ? c > fromX : x < fromX && c < fromX)) && Math.Abs(c - x) < distX)
                         {
                             distX = Math.Abs(c - x);
                             bestX = c;
@@ -380,7 +382,7 @@ public sealed partial class InteractivePage
                     if (alignY)
                     {
                         double c = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, range.MinY, av.ScrollSnapAlignBlock));
-                        if (Math.Abs(c - y) < distY)
+                        if ((!directional || (y > fromY ? c > fromY : y < fromY && c < fromY)) && Math.Abs(c - y) < distY)
                         {
                             distY = Math.Abs(c - y);
                             bestY = c;

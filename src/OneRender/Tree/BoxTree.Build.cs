@@ -488,9 +488,9 @@ public sealed partial class BoxTree
 
         StyleTable styles = Styled.Styles;
         ref readonly ComputedValues mv = ref styles[sid];
-        if (!mv.ListStyleTypeIsString && mv.ListStyleType.Equals("none", StringComparison.OrdinalIgnoreCase))
+        if (!mv.ListStyleTypeIsString && mv.ListStyleType.Equals("none", StringComparison.OrdinalIgnoreCase) && mv.ListStyleImage.Kind != ImageSourceKind.Url)
         {
-            return; // CSS Lists 3 §3: list-style-type: none generates no marker (unless content gives it one, which comes with generated content)
+            return; // CSS Lists 3 §3: list-style-type: none generates no marker (unless content gives it one, which comes with generated content); a list-style-image still does (CSS2 12.5.1)
         }
 
         bool outside = styles[new StyleId(_style[parentBox])].ListStylePosition == ListStylePositionKind.Outside;
@@ -906,6 +906,16 @@ public sealed partial class BoxTree
     private void WrapRun(int parent, int head, int tail)
     {
         StyleId style = Styled.Styles.GetAnonymous(new StyleId(_style[parent]), DisplayType.Block);
+        UnicodeBidiKind bidi = Styled.Styles[new StyleId(_style[parent])].UnicodeBidi;
+        if (bidi is UnicodeBidiKind.BidiOverride or UnicodeBidiKind.IsolateOverride or UnicodeBidiKind.Plaintext)
+        {
+            // The inline content around a child block belongs to its container's paragraph, so its override or plaintext resolution
+            // reaches the anonymous blocks that hold it (CSS Writing Modes 4 §2.4, unicode-bidi applies to the element's inline content).
+            ComputedValues av = Styled.Styles[style];
+            av.UnicodeBidi = bidi;
+            style = Styled.Styles.Derive(style, in av);
+        }
+
         int anon = NewBox(BoxKind.Container, BoxLevel.Block, FormattingContext.Block, BoxTraits.Anonymous, style, -1, -1);
         if (anon < 0)
         {

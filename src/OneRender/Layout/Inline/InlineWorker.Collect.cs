@@ -109,6 +109,7 @@ internal sealed partial class InlineWorker
     private bool _prevSpace;
     private int _segPos = -1; // index of the space a collapsed segment break put in the text, while it is the last character
     private int _paraLevel;
+    private bool[] _paraRtl = new bool[16]; // per character: whether its paragraph resolved right-to-left (unicode-bidi: plaintext)
 
     private Elem[] _raw = new Elem[32];
     private int _rawN;

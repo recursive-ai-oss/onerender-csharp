@@ -99,12 +99,25 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
 
         width = info.Width;
         height = info.Height;
-        if (kind == ReplacedKind.Embedded && !(width > 0) && !(height > 0))
+        if (kind == ReplacedKind.Embedded && (!(width > 0) && !(height > 0) || GetSvg(info.Handle) is { RatioOnly: true }))
         {
             // An SVG document with no size of its own is 100% by 100% (SVG 2 §8.2): infinity tells layout to use the available width.
             width = height = double.PositiveInfinity;
         }
 
+        return true;
+    }
+
+    /// <inheritdoc/>
+    public bool TryGetNaturalRatio(ReplacedKind kind, ReadOnlySpan<char> source, out double ratio)
+    {
+        ratio = 0;
+        if (kind != ReplacedKind.Embedded || source.IsEmpty || !TryGetImage(source.ToString(), out ImageInfo info) || GetSvg(info.Handle) is not { RatioOnly: true, Height: > 0 } svg)
+        {
+            return false;
+        }
+
+        ratio = svg.Width / svg.Height;
         return true;
     }
 
@@ -161,9 +174,9 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         {
             // SVG as an image (CSS Images 3 §5): kept as markup and drawn at the size it is shown at, never as a stretched bitmap.
             string markup = System.Text.Encoding.UTF8.GetString(bytes);
-            if (SvgMarkup.Intrinsic(markup, out double iw, out double ih))
+            if (SvgMarkup.Intrinsic(markup, out double iw, out double ih, out bool ratioOnly))
             {
-                vector = new SvgImage(markup, iw, ih);
+                vector = new SvgImage(markup, iw, ih) { RatioOnly = ratioOnly };
             }
         }
         else if (bytes is not null)
@@ -198,4 +211,8 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
 }
 
 /// <summary>An SVG file used as an image: its markup and the intrinsic size in CSS px (0 or less for an axis it does not have).</summary>
-internal sealed record SvgImage(string Markup, double Width, double Height);
+internal sealed record SvgImage(string Markup, double Width, double Height)
+{
+    /// <summary>True when the size is only a stand-in for the ratio of a <c>viewBox</c> (the document has no <c>width</c> or <c>height</c>).</summary>
+    public bool RatioOnly { get; init; }
+}

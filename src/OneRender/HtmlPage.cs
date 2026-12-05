@@ -99,6 +99,25 @@ public sealed class HtmlPageOptions
     /// </summary>
     public double? AnimationTime { get; init; }
 
+    // The same options with the document's own base address (HTML Standard, the base element) and image lookups that resolve against it.
+    internal HtmlPageOptions WithBase(string baseUrl, IImageSource? images, IResourceResolver? replaced) => new(Fonts)
+    {
+        ViewportWidth = ViewportWidth,
+        ViewportHeight = ViewportHeight,
+        BaseUrl = baseUrl,
+        StylesheetBytes = StylesheetBytes,
+        Replaced = replaced,
+        Images = images,
+        DevicePixelRatio = DevicePixelRatio,
+        Layout = Layout,
+        UserAgentStyles = UserAgentStyles,
+        PrintMedia = PrintMedia,
+        Scrollbars = Scrollbars,
+        PrefersReducedMotion = PrefersReducedMotion,
+        PrefersDarkColorScheme = PrefersDarkColorScheme,
+        AnimationTime = AnimationTime,
+    };
+
     // The same options for another viewport and device pixel ratio; every other setting is carried over.
     internal HtmlPageOptions WithViewport(double width, double height, double devicePixelRatio) => new(Fonts)
     {
@@ -184,7 +203,7 @@ public sealed partial class HtmlPage
     // The documents shown in this page's iframe, object and embed elements.
     private NestedFrames? _nested;
 
-    internal NestedFrames NestedFrames => _nested ??= new NestedFrames(() => Options, () => Document, Options.FrameDepth);
+    internal NestedFrames NestedFrames => _nested ??= Styled.Frames ?? new NestedFrames(() => Options, () => Document, Options.FrameDepth);
 
     /// <summary>The options the page was created with; for a page owned by an <see cref="Interaction.InteractivePage"/>, the viewport size and device pixel ratio follow its resizes.</summary>
     public HtmlPageOptions Options { get; internal set; }
@@ -263,6 +282,72 @@ public sealed partial class HtmlPage
         return BuildFromStyles(document, styles, options, null, cancellationToken, incremental, animate, startTime);
     }
 
+    // HTML Standard, the base element: the first base element with an href attribute sets the address relative references resolve
+    // against. Without one the options are used as given.
+    internal static HtmlPageOptions WithDocumentBase(Document document, HtmlPageOptions options)
+    {
+        Node root = document.DocumentElement;
+        if (root.IsNull)
+        {
+            return options;
+        }
+
+        for (Node head = root.FirstChild; !head.IsNull; head = head.NextSibling)
+        {
+            if (!head.IsElement || !head.LocalName.Equals("head", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            for (Node c = head.FirstChild; !c.IsNull; c = c.NextSibling)
+            {
+                if (c.IsElement && c.LocalName.Equals("base", StringComparison.Ordinal) && c.GetAttribute("href") is { } href && href.Trim().Length > 0)
+                {
+                    string baseUrl = ResourceAddress.Resolve(options.BaseUrl, href.Trim());
+                    if (string.Equals(baseUrl, options.BaseUrl, StringComparison.Ordinal) || !Uri.TryCreate(baseUrl, UriKind.Absolute, out _))
+                    {
+                        return options;
+                    }
+
+                    var resolving = new BaseResolvingImages(baseUrl, options.Images, options.Replaced);
+                    return options.WithBase(baseUrl, options.Images is null ? null : resolving, options.Replaced is null ? null : resolving);
+                }
+            }
+
+            return options;
+        }
+
+        return options;
+    }
+
+    // Image lookups for a document with its own base: addresses are made absolute against it before the host's lookup, which would
+    // otherwise resolve them against the page address.
+    private sealed class BaseResolvingImages(string baseUrl, IImageSource? images, IResourceResolver? replaced) : IImageSource, IResourceResolver
+    {
+        public bool TryGetImage(string address, out ImageInfo image) =>
+            images is not null ? images.TryGetImage(ResourceAddress.Resolve(baseUrl, address), out image) : Fail(out image);
+
+        public bool TryGetImage(string address, bool storedOrientation, out ImageInfo image) =>
+            images is not null ? images.TryGetImage(ResourceAddress.Resolve(baseUrl, address), storedOrientation, out image) : Fail(out image);
+
+        public bool TryGetNaturalSize(ReplacedKind kind, ReadOnlySpan<char> source, out double width, out double height)
+        {
+            if (replaced is null)
+            {
+                width = height = 0;
+                return false;
+            }
+
+            return replaced.TryGetNaturalSize(kind, source.IsEmpty ? source : ResourceAddress.Resolve(baseUrl, source.ToString()).AsSpan(), out width, out height);
+        }
+
+        private static bool Fail(out ImageInfo image)
+        {
+            image = default;
+            return false;
+        }
+    }
+
     // The cascade of a document for the given viewport and media; @property initial values are fed back as a user sheet.
     internal static DocumentStyles CreateStyles(Document document, HtmlPageOptions options, CancellationToken cancellationToken)
     {
@@ -271,6 +356,7 @@ public sealed partial class HtmlPage
         ArgumentOutOfRangeException.ThrowIfLessThan(options.ViewportWidth, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.ViewportHeight, 1);
         cancellationToken.ThrowIfCancellationRequested();
+        options = WithDocumentBase(document, options);
         var context = new StyleContext { Media = new MediaFeatures { Width = options.MediaWidth ?? options.ViewportWidth, Height = options.MediaHeight ?? options.ViewportHeight, DevicePixelRatio = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1, Type = options.PrintMedia ? MediaType.Print : MediaType.Screen, ReducedMotion = options.PrefersReducedMotion ? PrefersReduced.Reduce : PrefersReduced.NoPreference, ColorScheme = options.PrefersDarkColorScheme ? PrefersColorScheme.Dark : PrefersColorScheme.Light } };
         Func<string, byte[]?>? bytes = options.StylesheetBytes;
         StyleSourceOptions MakeOptions(string? registered)
@@ -368,6 +454,7 @@ public sealed partial class HtmlPage
     // Builds the trees of a cascaded document; the references carry targets between the passes of a paged document.
     internal static HtmlPage BuildFromStyles(Document document, DocumentStyles styles, HtmlPageOptions options, ReferenceTable? references, CancellationToken cancellationToken, bool incremental = false, bool animate = false, double startTime = 0)
     {
+        options = WithDocumentBase(document, options);
         Func<string, byte[]?>? bytes = options.StylesheetBytes;
         var media = styles.Context.Media;
 
@@ -424,8 +511,16 @@ public sealed partial class HtmlPage
         // An interactive page keeps what it needs to restyle and lay out only what a state change reaches.
         BlockLayoutEngine? reusing = incremental && options.Layout is null ? new BlockLayoutEngine() : null;
         ILayoutEngine engine = options.Layout ?? reusing ?? new BlockLayoutEngine();
+        if (styled.HasEmbedded)
+        {
+            // An interactive page that is built again for a new hover or focus keeps its frames, so their scroll positions and animations stay.
+            styled.Frames ??= incremental ? previous?.Frames : null;
+            styled.Frames ??= new NestedFrames(() => options, () => document, options.FrameDepth) { Interactive = incremental };
+        }
+
         engine.Layout(boxes, new LayoutInput(options.ViewportWidth, options.ViewportHeight, options.Fonts) { Reuse = reusing is not null, Scrollbars = options.EffectiveScrollbars }, fragments, cancellationToken);
         var page = new HtmlPage(document, styled, boxes, fragments, options) { Motion = motion, UsedPageReferences = front.UsedPageReferences, Form = form, TextOverrides = textOverrides, ContentOverrides = contentOverrides };
+        styled.Frames?.Bind(() => page.Options, () => page.Document);
         page._sliderOnlyDynamic = DynamicPseudoRulesAreSliderOnly(new StyleSource(styles));
         if (reusing is not null)
         {
