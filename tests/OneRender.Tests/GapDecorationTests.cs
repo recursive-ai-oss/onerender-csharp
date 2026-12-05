@@ -25,6 +25,20 @@ public class GapDecorationTests
     private const string Rules = "column-rule:4px solid red;row-rule:4px solid blue;";
 
     [Fact]
+    public void AFixedHeightFlexContainerKeepsItsRuleLengthAcrossAColumnBreak()
+    {
+        // A break in the middle of the 20px row gap trims 10px and moves the items up, but the container's fixed height is still used
+        // up in full, so the rule between the two lines runs 100px in each column (Gaps 1 section 3 with Break 3 section 5.1).
+        RgbaImage img = Render("<div style='columns:2;column-width:100px;width:330px;height:150px'>"
+            + "<div style='display:flex;flex-wrap:wrap;flex-direction:column;align-items:center;justify-content:center;border:2px solid #888;"
+            + "column-gap:10px;row-gap:20px;width:90px;height:200px;column-rule:10px solid blue;row-rule:20px solid gold'>"
+            + "<div style='width:30px;height:30px'></div><div style='width:30px;height:30px'></div><div style='width:30px;height:30px'></div><div style='width:30px;height:30px'></div><div style='width:30px;height:30px'></div><div style='width:30px;height:30px'></div><div style='width:30px;height:30px'></div><div style='width:30px;height:30px'></div></div></div>", 400);
+        Assert.Equal(Blue, Px(img, 220, 95));
+        Assert.Equal(White, Px(img, 220, 105));
+        Assert.Equal(Blue, Px(img, 47, 90));
+    }
+
+    [Fact]
     public void GridRulesAreCenteredInTheGapsAndRowRulesPaintOverColumnRules()
     {
         RgbaImage img = Render("<div style='display:grid;grid-template:10px 10px/10px 10px;gap:10px;" + Rules + "'><div></div><div></div><div></div><div></div></div>");

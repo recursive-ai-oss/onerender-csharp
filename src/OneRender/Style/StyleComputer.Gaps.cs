@@ -264,7 +264,7 @@ internal sealed partial class StyleComputer
             }
 
             default:
-                return false;
+                return ApplyTextExt(id, v);
         }
     }
 

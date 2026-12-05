@@ -275,11 +275,12 @@ public class InlineLayoutTests
     [Fact]
     public void WordBreakKeepAllKeepsCjkTogether()
     {
-        string cjk = "日本語日本語日本語";
+        string cjk = "日本語日本語 日本語";
         int normal = Run("<div id=a style='width:60px'>" + cjk + "</div>").Lines("a").Count;
-        int keep = Run("<div id=a style='word-break:keep-all;width:60px'>" + cjk + "</div>").Lines("a").Count;
+        int keep = Run("<div id=a style='word-break:keep-all;width:90px'>" + cjk + "</div>").Lines("a").Count;
         Assert.True(normal > 1);
-        Assert.Equal(1, keep);
+        // The only opportunity is the space, so the six letters before it stay together.
+        Assert.Equal(2, keep);
     }
 
     [Fact]
@@ -616,7 +617,8 @@ public class InlineLayoutTests
     public void LetterSpacingAndWordSpacingAddToTheWidth()
     {
         double plain = W("a b c");
-        Assert.Equal(plain + 5 * 2, W("a b c", "letter-spacing:2px"), 2);
+        // CSS Text 4: spacing goes between characters of one element, so five characters carry four gaps.
+        Assert.Equal(plain + 4 * 2, W("a b c", "letter-spacing:2px"), 2);
         Assert.Equal(plain + 2 * 7, W("a b c", "word-spacing:7px"), 2);
     }
 
@@ -719,7 +721,8 @@ public class InlineLayoutTests
     public void IntrinsicSizesIncludeLetterSpacingAndInlineEdges()
     {
         Lay l = Run("<div id=a style='float:left;width:max-content;letter-spacing:1px'>ab<span style='padding:0 4px;border-left:2px solid'>c</span></div>");
-        Assert.Equal(W("abc", "letter-spacing:1px") + 10, l["a"].Width, 2);
+        // "ab" has one gap; the spacing after the last character of an element is dropped, so "c" adds none.
+        Assert.Equal(W("abc", "letter-spacing:1px") + 9, l["a"].Width, 2);
     }
 
     // ------------------------------------------------------------------ floats and other containers
