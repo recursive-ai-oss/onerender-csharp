@@ -565,6 +565,23 @@ public sealed partial class BlockLayoutEngine
                 {
                     replacedH = Math.Max(0, cbh - top - bottom - (double.IsNaN(mtv) ? 0 : mtv) - (double.IsNaN(mbv) ? 0 : mbv) - pv);
                 }
+
+                if (v.AspectRatio > 0 && v.Width.Kind is LengthKind.Auto or LengthKind.Px && v.Height.Kind is LengthKind.Auto or LengthKind.Px)
+                {
+                    // CSS Sizing 4 §5.1 and CSS Position 3 §5.3: of an orthogonal root's two axes, the one the insets or the style left
+                    // definite gives the other through the preferred ratio (physical, width over height).
+                    bool wDef = v.Width.Kind == LengthKind.Px || (v.Width.Kind == LengthKind.Auto && !double.IsNaN(left) && !double.IsNaN(right));
+                    bool hDef = v.Height.Kind == LengthKind.Px || (v.Height.Kind == LengthKind.Auto && !double.IsNaN(top) && !double.IsNaN(bottom));
+                    bool boxRatio = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
+                    if (wDef && !hDef)
+                    {
+                        replacedH = Math.Max(0, boxRatio ? (sizeW + ph) / v.AspectRatio - pv : sizeW / v.AspectRatio);
+                    }
+                    else if (hDef && !wDef)
+                    {
+                        sizeW = Math.Max(0, boxRatio ? (replacedH + pv) * v.AspectRatio - ph : replacedH * v.AspectRatio);
+                    }
+                }
             }
             else
             {
