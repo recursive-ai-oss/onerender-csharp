@@ -35,6 +35,7 @@ public partial struct ComputedValues
         t.ImageRendering = b.ImageRendering;
         t.ListStyleImage = b.ListStyleImage;
         t.Opacity = b.Opacity;
+        t.Ext.EmphasisColor = b.Ext.EmphasisColor;
         t.AccentColor = b.AccentColor;
         t.AccentColorAuto = b.AccentColorAuto;
         t.CaretColor = b.CaretColor;

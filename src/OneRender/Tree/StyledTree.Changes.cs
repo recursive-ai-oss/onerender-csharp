@@ -102,7 +102,23 @@ public sealed partial class StyledTree
     public bool PendingOverflowed => _chgOverflow;
 
     /// <summary>True when something is waiting for <see cref="Restyle"/> or for the consumers of the change set.</summary>
-    public bool HasPending => _chgCount > 0 || _chgOverflow;
+    public bool HasPending => _chgCount > 0 || _chgOverflow || _cleared;
+
+    private bool _cleared;
+
+    // True once after Clear on a tree a live page was following: the tree built since is new, so the consumers start over from it, and
+    // edits are recorded again from here.
+    internal bool TakeCleared()
+    {
+        if (!_cleared)
+        {
+            return false;
+        }
+
+        _cleared = false;
+        _tracking = true;
+        return true;
+    }
 
     /// <summary>Whether edits are being recorded. Off while a tree is built; <c>LivePage</c> switches it on.</summary>
     internal bool Tracking

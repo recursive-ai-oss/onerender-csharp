@@ -133,6 +133,7 @@ internal sealed class FaceEntry
 
     public float WeightMin = 400;
     public float WeightMax = 400;
+    public bool WeightAuto;
     public float StretchMin = 100;
     public float StretchMax = 100;
     public FontStyleKind Style;
@@ -168,6 +169,7 @@ internal sealed class FaceEntry
             _rule = rule,
             WeightMin = rule.WeightMin,
             WeightMax = rule.WeightMax,
+            WeightAuto = rule.WeightAuto,
             StretchMin = rule.StretchMin,
             StretchMax = rule.StretchMax,
             Style = rule.Style,
