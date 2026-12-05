@@ -156,7 +156,8 @@ internal sealed partial class Fragmenter
 
         // CSS Tables 3 §17: a row taller than the fragmentainer breaks inside its cells, which fragment side by side. The walk offers
         // the places inside a row only as a last resort (see Walk.RowUp), so rows still move whole when they fit on the next page.
-        if (b.Context is FormattingContext.Table or FormattingContext.TableRowGroup or FormattingContext.TableRow or FormattingContext.TableCell)
+        if (b.Context is FormattingContext.Table or FormattingContext.TableRowGroup or FormattingContext.TableRow or FormattingContext.TableCell
+            or FormattingContext.TableColumn or FormattingContext.TableColumnGroup)
         {
             return b.Values.IsScrollContainer || b.Values.IsMulticol;
         }
