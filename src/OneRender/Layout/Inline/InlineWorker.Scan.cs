@@ -180,7 +180,7 @@ internal sealed partial class InlineWorker
                     int k = cls.Length;
                     bool rtl = (el.Flags & EF.Rtl) != 0;
                     bool wrap = (el.Flags & EF.Wrap) != 0;
-                    bool emergency = (el.Flags & (_measureMin ? EF.EmergencyMeasure : EF.Emergency)) != 0;
+                    bool emergency = _ellAnywhere || (!_ellNarrow && (el.Flags & (_measureMin ? EF.EmergencyMeasure : EF.Emergency)) != 0);
                     for (int i = c; i < k; i++)
                     {
                         GlyphCluster cl = cls[rtl ? k - 1 - i : i];

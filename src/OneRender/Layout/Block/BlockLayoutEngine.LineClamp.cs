@@ -1,0 +1,276 @@
+using OneRender.Style;
+using OneRender.Tree;
+
+namespace OneRender.Layout;
+
+// CSS Overflow 4 section 5: line-clamp containers. A block container with continue: collapse (or -webkit-legacy on a vertical legacy box)
+// is a block formatting context root that shows only the lines up to its clamp point. Everything after the clamp point is visually
+// suppressed: it is neither painted nor measured, and does not widen the scrollable overflow, which this engine gets by not laying it out.
+//
+// The clamp point comes from max-lines. An integer N gives the first clamp opportunity after the Nth line box of the container's own
+// block formatting context; auto gives the last opportunity such that the content above it fits the block size the box would have if its
+// automatic block size were unbounded. The auto case needs the heights of the lines, so a first pass lays the container out unclamped,
+// reads off how many lines fit and throws that layout away; the real pass then clamps by line count like the integer case.
+public sealed partial class BlockLayoutEngine
+{
+    // The box being probed and the content-box block size limit its frame reports; NaN until the probe's frame opens.
+    private int _probeBox = -1;
+    private double _probeH = double.NaN;
+
+    /// <summary>Whether a box is a line-clamp container (CSS Overflow 4 section 5.3 and 5.1.1).</summary>
+    internal static bool IsLineClamp(Box c, in ComputedValues v) =>
+        c.Kind == BoxKind.Container
+        && c.Context is FormattingContext.Block or FormattingContext.FlowRoot
+        && !v.IsMulticol
+        // -webkit-legacy takes effect only on a vertical legacy box (section 5.1.1).
+        && (v.Ext.Continue == 2 || (v.Ext.Continue == 3 && v.Ext.BoxOrientVertical));
+
+    /// <summary>The lines a line-clamp container may show before its clamp point: its integer max-lines and the lines that fit, or -1 for no limit.</summary>
+    private int ClampLimit(Box c, Fragment parent, bool shrink, double containingW, double containingH, out bool fromFit)
+    {
+        fromFit = false;
+        ref readonly ComputedValues v = ref c.Values;
+        int limit = v.Ext.MaxLines > 0 ? v.Ext.MaxLines : -1;
+        if (v.Ext.MaxLinesAuto && _probeBox != c.Index)
+        {
+            int fit = ProbeFittingLines(c, parent, shrink, containingW, containingH);
+            if (fit >= 0 && (limit < 0 || fit < limit))
+            {
+                limit = fit;
+                fromFit = true;
+            }
+        }
+
+        return limit;
+    }
+
+    private int ProbeFittingLines(Box c, Fragment parent, bool shrink, double containingW, double containingH)
+    {
+        if (_depth >= MaxReentrancy - 2)
+        {
+            return -1;
+        }
+
+        FragmentMark mark = parent.IsNull ? _out.MarkRoot() : _out.Mark(parent);
+        int absBefore = _absCount;
+        Fragment savedParent = _rootParent;
+        Fragment savedLast = _lastFragment;
+        Insets savedMargins = _lastMargins;
+        double savedAbsW = _absW, savedAbsH = _absH, savedAbsMl = _absMl, savedAbsMr = _absMr;
+        double savedPct = _pctBasis;
+        bool savedAbsForce = _absForce;
+        int savedPre = _absPre;
+        _pctBasis = double.NaN;
+        _absForce = false;
+        _absPre = -1;
+        _probeBox = c.Index;
+        _probeH = double.NaN;
+        _trialNesting++;
+        _shrinkNext = shrink;
+        Fragment r = RunIndependent(c, parent, containingW, containingH, out _);
+        _trialNesting--;
+        int fit = -1;
+        double limit = _probeH;
+        _probeBox = -1;
+        _probeH = double.NaN;
+        if (!r.IsNull && !double.IsNaN(limit) && !double.IsPositiveInfinity(limit))
+        {
+            fit = CountFittingLines(r.Index, limit);
+        }
+
+        _out.Truncate(mark);
+        MemoTruncate(mark.Count);
+        _frag.DropPlansFrom(mark.Count);
+        _absCount = absBefore;
+        _rootParent = savedParent;
+        _lastFragment = savedLast;
+        _lastMargins = savedMargins;
+        _absW = savedAbsW;
+        _absH = savedAbsH;
+        _absMl = savedAbsMl;
+        _absMr = savedAbsMr;
+        _pctBasis = savedPct;
+        _absForce = savedAbsForce;
+        _absPre = savedPre;
+        _shrinkNext = false;
+        return fit;
+    }
+
+    // The number of leading line boxes of the container's block formatting context whose bottom edges are within limit of the content top,
+    // or -1 when all of them are (no clamp point). Lines inside independent formatting contexts, floats and out-of-flow boxes are skipped.
+    private int CountFittingLines(int root, double limit)
+    {
+        Rect rb = _out.BorderBoxOf(root);
+        Insets bd = _out.BorderOf(root), pd = _out.PaddingOf(root);
+        double contentTop = bd.Top + pd.Top;
+        int lines = 0;
+        int fitting = 0;
+        bool stopped = false;
+        // Explicit stack of (fragment, y of its border-box top relative to the root's border-box top).
+        int sp = 0;
+        int[] stackF = _probeStack;
+        double[] stackY = _probeStackY;
+        stackF[sp] = _out.FirstChildOf(root);
+        stackY[sp] = 0;
+        sp++;
+        while (sp > 0)
+        {
+            int f = stackF[sp - 1];
+            double y0 = stackY[sp - 1];
+            if (f < 0)
+            {
+                sp--;
+                continue;
+            }
+
+            stackF[sp - 1] = _out.NextSiblingOf(f);
+            FragmentKind k = (FragmentKind)_out.KindOf(f);
+            Rect b = _out.BorderBoxOf(f);
+            if (k == FragmentKind.Line)
+            {
+                lines++;
+                if (!stopped)
+                {
+                    if (y0 + b.Y + b.Height - contentTop <= limit + 0.01)
+                    {
+                        fitting++;
+                    }
+                    else
+                    {
+                        stopped = true;
+                    }
+                }
+
+                continue;
+            }
+
+            if (k != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            Box box = _boxes.Make(_out.BoxOf(f));
+            if (box.Kind != BoxKind.Container || EstablishesBfc(box, in box.Values, false) || box.Context != FormattingContext.Block || (box.Flags & BoxTraits.OutOfFlow) != 0)
+            {
+                continue;
+            }
+
+            if (sp == stackF.Length)
+            {
+                // A tree this deep is not probed; the container is laid out unclamped.
+                return -1;
+            }
+
+            stackF[sp] = _out.FirstChildOf(f);
+            stackY[sp] = y0 + b.Y;
+            sp++;
+        }
+
+        return stopped ? fitting : -1;
+    }
+
+    private readonly int[] _probeStack = new int[4096];
+    private readonly double[] _probeStackY = new double[4096];
+
+    // The frame of the line-clamp container whose block formatting context the frame at <paramref name="ni"/> is in, or -1.
+    private int ClampFrameOf(int ni)
+    {
+        for (int k = ni; k >= 0; k--)
+        {
+            if ((_frames[k].Flags & FrameFlags.Bfc) != 0)
+            {
+                return _frames[k].Clamp ? k : -1;
+            }
+        }
+
+        return -1;
+    }
+
+    // Whether an in-flow box follows <paramref name="c"/> inside the clamp container: a clamp opportunity sits between c's last line and it.
+    private static bool InFlowFollows(Box c, int clampBox, bool needLines = false)
+    {
+        Box cur = c;
+        for (int steps = 0; !cur.IsNull && cur.Index != clampBox && steps < 4096; steps++)
+        {
+            for (Box s = cur.NextSibling; !s.IsNull; s = s.NextSibling)
+            {
+                if (s.Kind is BoxKind.Container or BoxKind.Replaced && (s.Flags & BoxTraits.OutOfFlow) == 0)
+                {
+                    // With max-lines: auto the clamp point is before the next block that has lines; an empty in-flow block between the
+                    // last line and the clamp point means the ellipsis does not apply (section 4.2).
+                    return !needLines || BlockHasLines(s);
+                }
+            }
+
+            cur = cur.Parent;
+        }
+
+        return false;
+    }
+
+    // The clamp point was reached while the frame at <paramref name="hostFrame"/> was open: everything after it up to the clamp container is
+    // visually suppressed, so no more children are laid out. An absolutely positioned box among them is still shown when everything
+    // between it and its containing block was laid out (section 5.3.1: it has no visually suppressed box in its containing block chain).
+    private void ClampReached(int clampFrame, int hostFrame)
+    {
+        bool inlineHost = _frames[hostFrame].Box >= 0 && _boxes.Make(_frames[hostFrame].Box).ChildLayout == ChildLayout.Inline;
+        for (int j = hostFrame; j >= clampFrame; j--)
+        {
+            int n = j == hostFrame && inlineHost ? -1 : _frames[j].NextChild;
+            while (n >= 0)
+            {
+                Box b = _boxes.Make(n);
+                if ((b.Flags & BoxTraits.OutOfFlow) != 0 && b.Values.Floating == FloatKind.None && b.Values.Position is PositionKind.Absolute or PositionKind.Fixed)
+                {
+                    QueueAbsolute(j, b);
+                }
+
+                n = b.NextSibling.IsNull ? -1 : b.NextSibling.Index;
+            }
+
+            _frames[j].NextChild = -1;
+        }
+    }
+
+    // Whether a block has anything that makes a line: text that is not collapsible white space, a replaced box or an atomic inline-level box,
+    // or a container of another kind (table, flex or grid). Out-of-flow boxes do not.
+    private static bool BlockHasLines(Box c)
+    {
+        Box cur = c;
+        for (int visited = 0; visited < 4096; visited++)
+        {
+            if ((cur.Flags & BoxTraits.OutOfFlow) == 0)
+            {
+                if (cur.Kind == BoxKind.Text)
+                {
+                    if (!IsCollapsibleSpace(cur))
+                    {
+                        return true;
+                    }
+                }
+                else if (cur.Kind == BoxKind.Replaced || (cur.Kind == BoxKind.Container && (cur.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || cur.Values.Display.IsInlineLevel)))
+                {
+                    return true;
+                }
+                else if (cur.Kind == BoxKind.Container && !cur.FirstChild.IsNull)
+                {
+                    cur = cur.FirstChild;
+                    continue;
+                }
+            }
+
+            while (cur.NextSibling.IsNull)
+            {
+                cur = cur.Parent;
+                if (cur.IsNull || cur.Index == c.Index)
+                {
+                    return false;
+                }
+            }
+
+            cur = cur.NextSibling;
+        }
+
+        return true;
+    }
+}

@@ -85,6 +85,24 @@ internal struct TextExt
 
     /// <summary><c>ruby-merge</c> (section 4.3): 0 separate, 1 merge, 2 auto.</summary>
     public byte RubyMerge;
+
+    /// <summary><c>max-lines</c> (CSS Overflow 4 section 5.2): the integer, or 0 when none was given.</summary>
+    public int MaxLines;
+
+    /// <summary>Whether <c>max-lines</c> includes <c>auto</c> (the initial value is <c>auto</c> alone).</summary>
+    public bool MaxLinesAuto;
+
+    /// <summary><c>block-ellipsis</c> (section 4.2): 0 no-ellipsis, 1 ellipsis, 2 a string. Inherited.</summary>
+    public byte BlockEllipsisKind;
+
+    /// <summary>The string of <c>block-ellipsis</c> when <see cref="BlockEllipsisKind"/> is 2.</summary>
+    public string? BlockEllipsisString;
+
+    /// <summary><c>continue</c> (section 5.3): 0 normal, 1 discard, 2 collapse, 3 -webkit-legacy.</summary>
+    public byte Continue;
+
+    /// <summary>Whether <c>-webkit-box-orient</c> is <c>vertical</c> or <c>block-axis</c>.</summary>
+    public bool BoxOrientVertical;
     /// <summary>
     /// <c>shape-outside</c> when it names a basic shape or a box (CSS Shapes 1 §6.1): the shape or box with its reference box, or null. The reference box
     /// is <see cref="GeometryBox.MarginBox"/> unless one was written.
@@ -113,7 +131,7 @@ internal struct TextExt
     public static readonly string[] AdjustMetrics = ["ex-height", "cap-height", "ch-width", "ic-width", "ic-height"];
 
     /// <summary>The initial values.</summary>
-    public static TextExt Initial => new() { InsetStart = Length.Zero, InsetEnd = Length.Zero, ShapeMargin = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true), FillColor = new ColorValue(0, 0, 0, 1, true) };
+    public static TextExt Initial => new() { MaxLinesAuto = true, InsetStart = Length.Zero, InsetEnd = Length.Zero, ShapeMargin = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true), FillColor = new ColorValue(0, 0, 0, 1, true) };
 
     /// <summary>The values a child gets from its parent without declaring anything: the inherited properties only.</summary>
     public static TextExt Inherited(in TextExt parent)
@@ -132,6 +150,8 @@ internal struct TextExt
         t.RubyPosition = parent.RubyPosition;
         t.RubyOverhang = parent.RubyOverhang;
         t.RubyMerge = parent.RubyMerge;
+        t.BlockEllipsisKind = parent.BlockEllipsisKind;
+        t.BlockEllipsisString = parent.BlockEllipsisString;
         t.FontSizeAdjust = parent.FontSizeAdjust;
         t.FontSizeAdjustMetric = parent.FontSizeAdjustMetric;
         return t;
@@ -142,6 +162,8 @@ internal struct TextExt
         && BlockStepSize.Equals(o.BlockStepSize) && BlockStepInsert == o.BlockStepInsert && BlockStepAlign == o.BlockStepAlign && BlockStepRound == o.BlockStepRound
         && ShapeMargin.Equals(o.ShapeMargin) && ShapeImageThreshold.Equals(o.ShapeImageThreshold) && Equals(ShapeOutline, o.ShapeOutline) && Equals(ShapeImage, o.ShapeImage)
         && EmphasisShape == o.EmphasisShape && EmphasisOpen == o.EmphasisOpen && string.Equals(EmphasisString, o.EmphasisString, StringComparison.Ordinal)
+        && MaxLines == o.MaxLines && MaxLinesAuto == o.MaxLinesAuto && BlockEllipsisKind == o.BlockEllipsisKind && string.Equals(BlockEllipsisString, o.BlockEllipsisString, StringComparison.Ordinal)
+        && Continue == o.Continue && BoxOrientVertical == o.BoxOrientVertical
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
         && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric;
 
@@ -169,6 +191,12 @@ internal struct TextExt
         h.Add(BlockStepInsert);
         h.Add(BlockStepAlign);
         h.Add(BlockStepRound);
+        h.Add(MaxLines);
+        h.Add(MaxLinesAuto);
+        h.Add(BlockEllipsisKind);
+        h.Add(BlockEllipsisString, StringComparer.Ordinal);
+        h.Add(Continue);
+        h.Add(BoxOrientVertical);
         h.Add(ShapeMargin);
         h.Add(ShapeImageThreshold);
         h.Add(ShapeOutline);
@@ -202,6 +230,10 @@ internal struct TextExt
             case PropertyId.BlockStepInsert: d.BlockStepInsert = s.BlockStepInsert; break;
             case PropertyId.BlockStepAlign: d.BlockStepAlign = s.BlockStepAlign; break;
             case PropertyId.BlockStepRound: d.BlockStepRound = s.BlockStepRound; break;
+            case PropertyId.MaxLines: d.MaxLines = s.MaxLines; d.MaxLinesAuto = s.MaxLinesAuto; break;
+            case PropertyId.BlockEllipsis: d.BlockEllipsisKind = s.BlockEllipsisKind; d.BlockEllipsisString = s.BlockEllipsisString; break;
+            case PropertyId.Continue: d.Continue = s.Continue; break;
+            case PropertyId.WebkitBoxOrient: d.BoxOrientVertical = s.BoxOrientVertical; break;
             case PropertyId.ShapeOutside: d.ShapeOutline = s.ShapeOutline; d.ShapeImage = s.ShapeImage; break;
             case PropertyId.ShapeMargin: d.ShapeMargin = s.ShapeMargin; break;
             case PropertyId.ShapeImageThreshold: d.ShapeImageThreshold = s.ShapeImageThreshold; break;
@@ -308,6 +340,14 @@ internal struct TextExt
                 return BlockStepAlignWords[Math.Min(v.Ext.BlockStepAlign, (byte)3)];
             case PropertyId.BlockStepRound:
                 return BlockStepRoundWords[Math.Min(v.Ext.BlockStepRound, (byte)2)];
+            case PropertyId.MaxLines:
+                return v.Ext.MaxLines == 0 ? "auto" : v.Ext.MaxLinesAuto ? v.Ext.MaxLines.ToString(System.Globalization.CultureInfo.InvariantCulture) + " auto" : v.Ext.MaxLines.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            case PropertyId.BlockEllipsis:
+                return v.Ext.BlockEllipsisKind == 0 ? "no-ellipsis" : v.Ext.BlockEllipsisKind == 1 ? "ellipsis" : "\"" + (v.Ext.BlockEllipsisString ?? string.Empty).Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+            case PropertyId.Continue:
+                return ContinueWords[Math.Min(v.Ext.Continue, (byte)3)];
+            case PropertyId.WebkitBoxOrient:
+                return v.Ext.BoxOrientVertical ? "vertical" : "horizontal";
             case PropertyId.ShapeOutside:
                 return v.Ext.ShapeOutline is { } outline ? outline.Text : v.Ext.ShapeImage is { } image ? ComputedValueText.ImageText(image) : "none";
             case PropertyId.ShapeMargin:
@@ -335,6 +375,7 @@ internal struct TextExt
 
     internal static readonly string[] BlockStepInsertWords = ["margin-box", "padding-box", "content-box"];
     internal static readonly string[] BlockStepAlignWords = ["auto", "center", "start", "end"];
+    internal static readonly string[] ContinueWords = ["normal", "discard", "collapse", "-webkit-legacy"];
     internal static readonly string[] BlockStepRoundWords = ["up", "down", "nearest"];
     internal static readonly string[] SkipInkWords = ["auto", "none", "all"];
     internal static readonly string[] RubyAlignWords = ["space-around", "start", "center", "space-between"];
