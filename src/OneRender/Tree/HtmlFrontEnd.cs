@@ -86,6 +86,8 @@ public sealed partial class HtmlFrontEnd
         _alignHint.Clear();
         _tableBorder.Clear();
         _styles = styles;
+        _containerCtx.Clear();
+        _tree.Styles.SetContainerContext(double.NaN, double.NaN);
         _gcConfigured = false;
         _listCounts.Clear();
         HasShadowContent = false;
@@ -1011,14 +1013,45 @@ public sealed partial class HtmlFrontEnd
         _tree.SetReplacedSource(child, src);
     }
 
+    // The content-box size, per axis, of the nearest query container above each styled node that has a size from the caller's layout
+    // (CSS Containment 3 §6.2). Empty while no sizes are known, which is the first pass over a document.
+    private readonly Dictionary<int, (double Width, double Height)> _containerCtx = [];
+
     private int Create(StyledNodeKind kind, ComputedStyle cs, int parentIdx, int sourceIndex)
     {
         StyleId parentStyle = parentIdx < 0 ? default : _tree.StyleOf(parentIdx);
+        ContainerSizes sizes = _styles?.Context.ContainerSizes ?? ContainerSizes.Empty;
+        (double Width, double Height) outer = (double.NaN, double.NaN);
+        if (!sizes.IsEmpty)
+        {
+            if (parentIdx >= 0)
+            {
+                if (!_containerCtx.TryGetValue(parentIdx, out outer))
+                {
+                    outer = (double.NaN, double.NaN);
+                }
+            }
+
+            _tree.Styles.SetContainerContext(outer.Width, outer.Height);
+        }
+
         StyleId sid = Resolve(cs, parentStyle, parentIdx >= 0, parentIdx < 0);
         int idx = _tree.NewNode(kind, parentIdx, sid, sourceIndex);
         if (idx >= 0)
         {
             _tree.SetComputedSource(idx, cs);
+            if (!sizes.IsEmpty)
+            {
+                (double Width, double Height) own = outer;
+                byte type = _tree.Styles[sid].Ext.ContainerType;
+                if (type != 0 && sourceIndex >= 0 && kind == StyledNodeKind.Element && sizes.TryGetSize(_styles!.Document.GetNode(sourceIndex), out ContainerSize size))
+                {
+                    // inline-size answers the inline axis only (width in horizontal writing); size answers both.
+                    own = type == 2 ? (size.Width, size.Height) : (size.Width, outer.Height);
+                }
+
+                _containerCtx[idx] = own;
+            }
         }
 
         if (idx >= 0 && parentIdx < 0)

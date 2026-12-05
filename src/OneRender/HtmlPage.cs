@@ -314,7 +314,7 @@ public sealed partial class HtmlPage
     internal static HtmlPage CreateWithStyles(Document document, HtmlPageOptions options, out DocumentStyles styles, CancellationToken cancellationToken, bool incremental = false, bool animate = false, double startTime = 0, Func<StyleSourceOptions, StyleSourceOptions>? styleSources = null)
     {
         styles = CreateStyles(document, options, cancellationToken, styleSources);
-        return BuildFromStyles(document, styles, options, null, cancellationToken, incremental, animate, startTime);
+        return BuildFromStyles(document, ref styles, options, null, cancellationToken, incremental, animate, startTime);
     }
 
     // HTML Standard, the base element: the first base element with an href attribute sets the address relative references resolve
@@ -390,6 +390,10 @@ public sealed partial class HtmlPage
         }
     }
 
+    // Media Queries 5 (the resolution feature): a printer's resolution is the device's, not the screen's pixel ratio. Print media reports 300 dpi,
+    // the usual printer resolution, which is also what the browsers' print output answers (`min-resolution: 2dppx` holds, `resolution: 1dppx` does not).
+    private const double PrintResolutionDppx = 300.0 / 96.0;
+
     // The cascade of a document for the given viewport and media; @property initial values are fed back as a user sheet.
     internal static DocumentStyles CreateStyles(Document document, HtmlPageOptions options, CancellationToken cancellationToken, Func<StyleSourceOptions, StyleSourceOptions>? styleSources = null)
     {
@@ -399,7 +403,7 @@ public sealed partial class HtmlPage
         ArgumentOutOfRangeException.ThrowIfLessThan(options.ViewportHeight, 1);
         cancellationToken.ThrowIfCancellationRequested();
         options = WithDocumentBase(document, options);
-        var context = new StyleContext { Media = new MediaFeatures { Width = options.MediaWidth ?? options.ViewportWidth, Height = options.MediaHeight ?? options.ViewportHeight, DevicePixelRatio = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1, Type = options.PrintMedia ? MediaType.Print : MediaType.Screen, ReducedMotion = options.PrefersReducedMotion ? PrefersReduced.Reduce : PrefersReduced.NoPreference, ColorScheme = options.PrefersDarkColorScheme ? PrefersColorScheme.Dark : PrefersColorScheme.Light } };
+        var context = new StyleContext { Media = new MediaFeatures { Width = options.MediaWidth ?? options.ViewportWidth, Height = options.MediaHeight ?? options.ViewportHeight, DevicePixelRatio = options.PrintMedia ? PrintResolutionDppx : options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1, Type = options.PrintMedia ? MediaType.Print : MediaType.Screen, ReducedMotion = options.PrefersReducedMotion ? PrefersReduced.Reduce : PrefersReduced.NoPreference, ColorScheme = options.PrefersDarkColorScheme ? PrefersColorScheme.Dark : PrefersColorScheme.Light } };
         Func<string, byte[]?>? bytes = options.StylesheetBytes;
         StyleSourceOptions MakeOptions(string? registered)
         {
@@ -495,7 +499,11 @@ public sealed partial class HtmlPage
     }
 
     // Builds the trees of a cascaded document; the references carry targets between the passes of a paged document.
-    internal static HtmlPage BuildFromStyles(Document document, DocumentStyles styles, HtmlPageOptions options, ReferenceTable? references, CancellationToken cancellationToken, bool incremental = false, bool animate = false, double startTime = 0)
+    internal static HtmlPage BuildFromStyles(Document document, DocumentStyles styles, HtmlPageOptions options, ReferenceTable? references, CancellationToken cancellationToken, bool incremental = false, bool animate = false, double startTime = 0) =>
+        BuildFromStyles(document, ref styles, options, references, cancellationToken, incremental, animate, startTime);
+
+    // The same, handing back the cascade the page was finally made from: container queries restyle it under the measured container sizes.
+    internal static HtmlPage BuildFromStyles(Document document, ref DocumentStyles styles, HtmlPageOptions options, ReferenceTable? references, CancellationToken cancellationToken, bool incremental = false, bool animate = false, double startTime = 0)
     {
         options = WithDocumentBase(document, options);
         Func<string, byte[]?>? bytes = options.StylesheetBytes;
@@ -513,14 +521,15 @@ public sealed partial class HtmlPage
         try
         {
             AddFontFaces(styles, catalog, media, cancellationToken);
-            Animation.AnimationController? motion = null;
-            if (animate || options.AnimationTime.HasValue)
+            HtmlPage BuildOnce(DocumentStyles cascade)
             {
-                motion = new Animation.AnimationController();
+                Animation.AnimationController? motion = animate || options.AnimationTime.HasValue ? new Animation.AnimationController() : null;
+
+                // Animations and transitions begin at the clock's start; a page rendered once at a later time is that far into them.
+                return Build(document, cascade, options, null, references, cancellationToken, incremental, motion, null, startTime, options.AnimationTime ?? startTime);
             }
 
-            // Animations and transitions begin at the clock's start; a page rendered once at a later time is that far into them.
-            return Build(document, styles, options, null, references, cancellationToken, incremental, motion, null, startTime, options.AnimationTime ?? startTime);
+            return SettleContainers(BuildOnce(styles), ref styles, BuildOnce, cancellationToken);
         }
         finally
         {
@@ -539,6 +548,7 @@ public sealed partial class HtmlPage
         var styled = new StyledTree(table) { Resolver = options.Replaced, DocumentBaseUrl = DocumentBase(document, options.BaseUrl), PositionTryRules = PositionTryRules.Scan(styles, styles.Context.Media, cancellationToken) };
         var front = new HtmlFrontEnd(styled) { ScriptingEnabled = options.ScriptingEnabled, Images = options.Images, References = references, Form = form ??= new Forms.FormState(), TextOverrides = textOverrides, ContentOverrides = contentOverrides };
         front.BuildFor(styles, document, cancellationToken);
+        table.SetContainerContext(double.NaN, double.NaN);
 
         // Transitions and animations are applied to the styled tree before boxes are made from it, so the box tree, layout and paint all see
         // the animated values for this time.

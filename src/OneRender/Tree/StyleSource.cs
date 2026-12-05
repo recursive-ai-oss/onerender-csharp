@@ -35,6 +35,10 @@ internal readonly struct StyleSource
 
     public ComputedStyle GetStyle(Node element) => _live is not null ? _live.GetStyle(element) : _snapshot!.GetStyle(element);
 
+    /// <summary>The style of an element when the caller supplies values for some custom properties (animation and transition origins).</summary>
+    public ComputedStyle GetStyle(Node element, CustomPropertyOverrides overrides) =>
+        _live is not null ? _live.GetStyle(element, overrides) : _snapshot!.GetStyle(element, overrides);
+
     public ComputedStyle? GetPseudoStyle(Node element, PseudoElementKind kind) =>
         _live is not null ? _live.GetPseudoStyle(element, kind) : _snapshot!.GetPseudoStyle(element, kind);
 

@@ -208,6 +208,10 @@ public sealed class StyleTable
     /// <summary>The root font facts that <c>rem</c>, <c>rex</c>, <c>rcap</c>, <c>rch</c> and <c>ric</c> resolve against; it changes with the root's font size, family, weight or style.</summary>
     internal ComputeEnvironment RootEnvironment => _rootEnv;
 
+    // The content-box size of the nearest query containers while a styled tree is built (NaN: none for that axis). It is part of every style
+    // key, so two elements that read cq units in different containers do not share a computed style.
+    internal void SetContainerContext(double width, double height) => _rootEnv = _rootEnv with { ContainerWidth = width, ContainerHeight = height };
+
     internal void NoteRoot(StyleId root)
     {
         _rootFontSize = _rows[root.Index].FontSize;
