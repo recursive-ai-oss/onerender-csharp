@@ -375,6 +375,13 @@ public sealed partial class HtmlPage
             return replaced.TryGetNaturalSize(kind, source.IsEmpty ? source : ResourceAddress.Resolve(baseUrl, source.ToString()).AsSpan(), out width, out height);
         }
 
+        public bool TryGetImageAlpha(ReadOnlySpan<char> address, out int width, out int height, out ReadOnlyMemory<byte> alpha)
+        {
+            width = height = 0;
+            alpha = default;
+            return replaced is not null && replaced.TryGetImageAlpha(address.IsEmpty ? address : ResourceAddress.Resolve(baseUrl, address.ToString()).AsSpan(), out width, out height, out alpha);
+        }
+
         private static bool Fail(out ImageInfo image)
         {
             image = default;

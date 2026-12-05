@@ -21,7 +21,24 @@ For one option:
 
 Boxes without fallbacks allocate nothing in steady state. Options with fallbacks are built once per style and option and cached.
 
+## Anchors under transforms
+
+An anchor is its transformed border box: the bounding rectangle of the four corners after the anchor's own transform and those of its ancestors, measured in the positioned box's containing block (Anchor Positioning 1 §2.2, Transforms 1). Transforms shared by both boxes cancel, so the chain stops at the lowest common ancestor and the containing block's own chain up to it is inverted. 3D transforms compose in 3D and are flattened only when the corners are mapped.
+
+## Order of placement
+
+An anchor must be laid out before the box that uses it (§2.3). The queue of positioned boxes is in discovery order, which differs from tree order when a positioned box sits inside another, so an anchored box first places every queued box that comes earlier in tree order (to a depth of 32 and 4,096 queue entries).
+
+## Overflow of aligned boxes
+
+A box aligned by a position area, `anchor-center` or a single inset stays inside its inset-modified containing block when it fits. When it does not, it covers that block and may overflow it only within the overflow limit rect (Box Alignment 3 §4.4.1.2): the bounding rectangle of that block and the original containing block, opened to infinity in the directions a scroll container can reach (right and down in a left-to-right root, left and down in a right-to-left one). For a grid child the original containing block is the grid container's padding box. A fixed box with default alignment is limited by the root's scrollable overflow area instead. `unsafe` keeps the alignment as written.
+
+The initial containing block takes the root's direction, so an over-wide root of a right-to-left document overflows to the left.
+
 ## Known gaps
 
 - Insets written with `anchor()` are dropped by OneHtml's typed inset parser before the engine sees them, so only `position-area`, `anchor-size()`, `anchor-center`, margins and visibility work until OneHtml accepts them.
-- Anchors under transforms use no transform (the untransformed border box); scroll shift of the anchor's scroll container, scrollable containing blocks, popover invokers as implicit anchors and animation of anchor-dependent lengths are not done.
+- Only horizontal-tb boxes in horizontal-tb containing blocks are anchored; vertical writing modes take the ordinary path.
+- Anchors inside fragmented content (multi-column) are measured before the content is split into columns.
+- Default scroll shift (§3.5), scrollable containing blocks, shadow-tree scoping of anchor names, animation of anchor-dependent lengths, and re-styling of a box's descendants that inherit a property a fallback option changed are not done.
+- Under `transform-style: preserve-3d` the painter flattens each level, so a pair of cancelling 3D rotations still paints skewed (the anchor itself is measured correctly).

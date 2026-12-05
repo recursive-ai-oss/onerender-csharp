@@ -239,6 +239,27 @@ public sealed partial class BlockLayoutEngine
         {
             // A positioned box waiting for a containing block outside this root keeps the static position it had in the root's frame.
             ref AbsEntry a = ref _abs[e];
+            if (a.Parent >= 0 && a.HasArea && !a.StaticInArea && !a.HasGridArea)
+            {
+                // Grid 2 §10.2, Flexbox §4.1: the static-position area of a box whose containing block lies outside this root is in the root's
+                // frame too. The area turns with the root, and its start-to-end fractions follow: the inline axis becomes the page's vertical
+                // one and the block axis the horizontal one, running as the frame says.
+                var area = new Rect(a.AreaX, a.AreaY, a.AreaW, a.AreaH);
+                if (v.OwnFrame != FlowFrame.HorizontalTb && _out.MapStaticArea(r, a.Parent, v.OwnFrame, ref area))
+                {
+                    a.AreaX = area.X;
+                    a.AreaY = area.Y;
+                    a.AreaW = area.Width;
+                    a.AreaH = area.Height;
+                    double inlineFrac = a.FracX, blockFrac = a.FracY;
+                    a.FracX = v.OwnFrame == FlowFrame.VerticalRl ? 1 - blockFrac : blockFrac;
+                    a.FracY = v.OwnFrame == FlowFrame.SidewaysLr ? 1 - inlineFrac : inlineFrac;
+                    a.ParentRtl = false;
+                }
+
+                continue;
+            }
+
             if (a.Parent < 0 || a.StaticInArea || a.HasArea || a.HasGridArea)
             {
                 continue;

@@ -27,6 +27,9 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
 
         // A WPT machine has CJK fonts installed; Chrome sees the same files through the fontconfig file (wpt-fontconfig.sh).
         OneRender.Fonts.Cjk.CjkFonts.Register();
+
+        // Mongolian text in vertical-writing tests needs a Mongolian face too; a test machine with only the default fonts draws nothing for either side.
+        OneRender.Fonts.Noto.NotoMongolianFonts.Register();
     }
 
     public RgbaImage Render(string wptPath)
@@ -62,7 +65,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         HtmlPage page = HtmlPage.Create(document, pageOptions);
         var list = new DisplayList();
         page.Paint(list, null);
-        return DisplayListRasterizer.Render(list, 800, 600, new RasterOptions { Background = PaintColor.White, Images = images });
+        return DisplayListRasterizer.Render(list, 800, 600, new RasterOptions { Background = PaintColor.White, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root) });
     }
 
     private string? HeaderValue(string wptPath, string name)
@@ -122,7 +125,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             ch = Math.Max(ch, (int)Math.Ceiling(r.Bottom));
         }
 
-        var raster = new RasterOptions { Background = PaintColor.Transparent, Images = images };
+        var raster = new RasterOptions { Background = PaintColor.Transparent, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root) };
         RgbaImage content = DisplayListRasterizer.Render(list, cw, ch, raster);
         var backdrops = new Dictionary<uint, RgbaImage>();
         RgbaImage? OnBackdrop(uint rgb)
@@ -138,7 +141,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             }
 
             var colour = PaintColor.FromBytes((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
-            return backdrops[rgb] = DisplayListRasterizer.Render(list, cw, ch, new RasterOptions { Background = colour, Images = images });
+            return backdrops[rgb] = DisplayListRasterizer.Render(list, cw, ch, new RasterOptions { Background = colour, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root) });
         }
 
         var pages = new List<RgbaImage>(doc.PageCount);

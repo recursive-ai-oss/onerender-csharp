@@ -260,7 +260,10 @@ internal sealed class GeneratedContent
         if (!pseudo && _containN < _contain.Length && ContainsStyle(cs))
         {
             // Quotes opened or closed inside a style-contained subtree do not change the depth outside it (CSS Containment 2 section 4.5).
-            _contain[_containN++] = (depth, _quoteDepth, _n);
+            // Until its own counters are made the element still answers to the containment around it (its own counter changes are not scoped
+            // by its own containment, CSS Containment 2 section 4.5); the base moves up once they are.
+            _contain[_containN] = (depth, _quoteDepth, _containN > 0 ? _contain[_containN - 1].StackBase : 0);
+            _containN++;
         }
 
         if (_counters)
@@ -321,6 +324,13 @@ internal sealed class GeneratedContent
             {
                 ImplicitValueSet(cs, owner, depth, set);
             }
+        }
+
+        if (!pseudo && _containN > 0 && _contain[_containN - 1].Depth == depth && _contain[_containN - 1].StackBase <= _n)
+        {
+            // CSS Containment 2 section 4.5: the counters the contained element itself makes belong to its outside, so its descendants
+            // cannot change them and make counters of their own instead.
+            _contain[_containN - 1].StackBase = _n;
         }
 
         if (_targets && !pseudo)

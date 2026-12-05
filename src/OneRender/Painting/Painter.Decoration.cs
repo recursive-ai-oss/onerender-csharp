@@ -189,6 +189,12 @@ public sealed partial class Painter
 
         // CSS UI 4 §6.1: a form control keeps its native look while appearance is auto and its border and background are the defaults.
         NativeLook look = v.Control != ControlKind.None && v.NativeWidget && !sliced ? LookOf(in v, g.BorderRadii.IsZero) : NativeLook.None;
+        if (v.Control is ControlKind.Progress or ControlKind.Meter && !v.NativeWidget && !sliced)
+        {
+            // With appearance: none a bar still shows its value part (HTML rendering, progress and meter): a plain track and fill.
+            look = NativeLook.Overlay;
+        }
+
         if (look == NativeLook.Replace)
         {
             PaintNativeFrame(f, in v, in g);
@@ -1338,7 +1344,7 @@ public sealed partial class Painter
     }
 
     // Images 3 §3.2.1: the ending shape's radii. (cx, cy) is the center relative to the box; the box is bw by bh.
-    private static void RadialRadii(GradientSpec g, double cx, double cy, double bw, double bh, out double rx, out double ry)
+    internal static void RadialRadii(GradientSpec g, double cx, double cy, double bw, double bh, out double rx, out double ry)
     {
         double left = Math.Abs(cx), right = Math.Abs(bw - cx), top = Math.Abs(cy), bottom = Math.Abs(bh - cy);
         double nearX = Math.Min(left, right), farX = Math.Max(left, right), nearY = Math.Min(top, bottom), farY = Math.Max(top, bottom);
