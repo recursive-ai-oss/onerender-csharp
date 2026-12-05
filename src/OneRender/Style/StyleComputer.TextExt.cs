@@ -10,9 +10,60 @@ internal sealed partial class StyleComputer
         {
             case PropertyId.TextDecorationInset:
                 return ParseDecorationInset(v);
+            case PropertyId.WordSpaceTransform:
+                return ParseWordSpaceTransform(v);
             default:
                 return false;
         }
+    }
+
+    // Text 4 word-space-transform: none | [ space | ideographic-space ] && auto-phrase?
+    private bool ParseWordSpaceTransform(ComponentValueList v)
+    {
+        int n = SplitParts(v);
+        if (n is < 1 or > 2)
+        {
+            return false;
+        }
+
+        byte kind = 0;
+        bool phrase = false, none = false;
+        for (int i = 0; i < n; i++)
+        {
+            if (!IsIdentPart(_parts[i], out ReadOnlySpan<char> t))
+            {
+                return false;
+            }
+
+            if (t.Equals("none", StringComparison.OrdinalIgnoreCase) && n == 1)
+            {
+                none = true;
+            }
+            else if (t.Equals("space", StringComparison.OrdinalIgnoreCase) && kind == 0)
+            {
+                kind = 1;
+            }
+            else if (t.Equals("ideographic-space", StringComparison.OrdinalIgnoreCase) && kind == 0)
+            {
+                kind = 2;
+            }
+            else if (t.Equals("auto-phrase", StringComparison.OrdinalIgnoreCase) && !phrase)
+            {
+                phrase = true;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        if (!none && kind == 0)
+        {
+            return false;
+        }
+
+        _r.Ext.WordSpaceTransform = (byte)(kind | (phrase ? TextExt.WordSpaceAutoPhrase : 0));
+        return true;
     }
 
     // Text Decoration 4 §2.9: <length-percentage>{1,2} | auto; one value is both ends.

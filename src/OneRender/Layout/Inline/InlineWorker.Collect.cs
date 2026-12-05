@@ -240,6 +240,11 @@ internal sealed partial class InlineWorker
                     break;
                 case BoxKind.Inline:
                     EmitOpen(ch, fb);
+                    if ((flags & BoxTraits.Wbr) != 0)
+                    {
+                        AddWordBreak(ch);
+                    }
+
                     _bdepth[ch.Index] = _sp;
                     PushFrame(ch.Index, ch.FirstChild.IsNull ? -1 : ch.FirstChild.Index);
                     break;
@@ -485,6 +490,13 @@ internal sealed partial class InlineWorker
                 continue;
             }
 
+            if (c == '\u200B' && (v.Ext.WordSpaceTransform & 3) != 0 && !(_n > 0 && _t[_n - 1] == '\n') && !(keepBreaks && i + 1 < s.Length && s[i + 1] == '\n'))
+            {
+                // Text 4 word-space-transform: an expandable separator becomes a space; not next to a forced line break.
+                PutSeparator(in v, i, collapse, keepFlag);
+                continue;
+            }
+
             _prevSpace = false;
             if (c == '\u00AD')
             {
@@ -561,6 +573,50 @@ internal sealed partial class InlineWorker
         }
 
         return last is '\'' or '\u2019' && _n > 1 && char.IsLetterOrDigit(_t[_n - 2]);
+    }
+
+    // Writes the separator that word-space-transform makes of a U+200B (or of a wbr element): U+0020 or U+3000.
+    private void PutSeparator(in ComputedValues v, int src, bool collapse, byte keepFlag)
+    {
+        if ((v.Ext.WordSpaceTransform & 3) == 2)
+        {
+            Put('\u3000', src, CfWordSep);
+            _prevSpace = false;
+        }
+        else if (!collapse)
+        {
+            Put(' ', src, keepFlag);
+            _prevSpace = false;
+        }
+        else if (!_prevSpace)
+        {
+            Put(' ', src, CfCollapsible | CfWordSep);
+            _prevSpace = true;
+        }
+    }
+
+    // HTML rendering: wbr is a word break opportunity, a zero width space that no text holds. With word-space-transform it is a space.
+    private void AddWordBreak(Box wbr)
+    {
+        ref readonly ComputedValues v = ref wbr.Values;
+        int at = _n;
+        int src = _n > 0 ? _src[_n - 1] : 0;
+        if ((v.Ext.WordSpaceTransform & 3) == 0)
+        {
+            Put('\u200B', src, 0);
+            _prevSpace = false;
+        }
+        else
+        {
+            WhiteSpaceCollapseKind mode = v.WhiteSpaceCollapse;
+            bool collapse = mode is WhiteSpaceCollapseKind.Collapse or WhiteSpaceCollapseKind.PreserveBreaks;
+            PutSeparator(in v, src, collapse, (byte)(CfPreserved | CfWordSep | (mode == WhiteSpaceCollapseKind.BreakSpaces ? CfBreakSpace : 0)));
+        }
+
+        if (_n > at)
+        {
+            AddRaw(EK.Text, wbr.Index, wbr.Index, at, _n - at);
+        }
     }
 
     private void FlushRun(Box tb, int owner, ref int runStart)

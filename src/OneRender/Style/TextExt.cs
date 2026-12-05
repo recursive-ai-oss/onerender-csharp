@@ -12,6 +12,12 @@ internal struct TextExt
     /// <summary><c>text-decoration-inset</c>, end side.</summary>
     public Length InsetEnd;
 
+    /// <summary><c>word-space-transform</c>: 0 none, 1 space, 2 ideographic-space; <see cref="WordSpaceAutoPhrase"/> is added for auto-phrase.</summary>
+    public byte WordSpaceTransform;
+
+    /// <summary>The auto-phrase flag of <see cref="WordSpaceTransform"/>.</summary>
+    public const byte WordSpaceAutoPhrase = 4;
+
     /// <summary>The initial values.</summary>
     public static TextExt Initial => new() { InsetStart = Length.Zero, InsetEnd = Length.Zero };
 
@@ -19,16 +25,17 @@ internal struct TextExt
     public static TextExt Inherited(in TextExt parent)
     {
         TextExt t = Initial;
-        _ = parent;
+        t.WordSpaceTransform = parent.WordSpaceTransform;
         return t;
     }
 
-    public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd);
+    public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform;
 
     public readonly void Add(ref HashCode h)
     {
         h.Add(InsetStart);
         h.Add(InsetEnd);
+        h.Add(WordSpaceTransform);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -37,6 +44,7 @@ internal struct TextExt
         switch (id)
         {
             case PropertyId.TextDecorationInset: d.InsetStart = s.InsetStart; d.InsetEnd = s.InsetEnd; break;
+            case PropertyId.WordSpaceTransform: d.WordSpaceTransform = s.WordSpaceTransform; break;
         }
     }
 
@@ -47,6 +55,13 @@ internal struct TextExt
         {
             case PropertyId.TextDecorationInset:
                 return v.Ext.InsetStart.Equals(v.Ext.InsetEnd) ? v.Ext.InsetStart.ToCss() : v.Ext.InsetStart.ToCss() + " " + v.Ext.InsetEnd.ToCss();
+            case PropertyId.WordSpaceTransform:
+            {
+                int k = v.Ext.WordSpaceTransform & 3;
+                string ap = (v.Ext.WordSpaceTransform & WordSpaceAutoPhrase) != 0 ? " auto-phrase" : string.Empty;
+                return k == 0 ? "none" : (k == 1 ? "space" : "ideographic-space") + ap;
+            }
+
             default:
                 return null;
         }

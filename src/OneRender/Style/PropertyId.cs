@@ -224,12 +224,13 @@ internal enum PropertyId : ushort
     ContainIntrinsicWidth,
     ContainIntrinsicHeight,
     TextDecorationInset,
+    WordSpaceTransform,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.TextDecorationInset + 1;
+    public const int Count = (int)PropertyId.WordSpaceTransform + 1;
 
     private static readonly string[] Names =
     [
@@ -262,7 +263,7 @@ internal static class Properties
         "appearance", "accent-color", "caret-color", "contain", "--host-scope", "color-scheme", "cursor", "scrollbar-width", "scrollbar-color", "scrollbar-gutter", "text-overflow", "font-variation-settings", "font-optical-sizing", "offset-path", "offset-distance", "offset-position", "offset-anchor", "offset-rotate", "will-change",
         "scroll-behavior", "scroll-snap-type", "scroll-snap-align", "scroll-snap-stop", "scroll-margin-top", "scroll-margin-right", "scroll-margin-bottom", "scroll-margin-left", "scroll-padding-top", "scroll-padding-right", "scroll-padding-bottom", "scroll-padding-left",
         "content-visibility", "contain-intrinsic-width", "contain-intrinsic-height",
-        "text-decoration-inset",
+        "text-decoration-inset", "word-space-transform",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
@@ -281,7 +282,7 @@ internal static class Properties
             or PropertyId.TextAlign or PropertyId.TextIndent or PropertyId.LetterSpacing or PropertyId.WordSpacing
             or PropertyId.Direction or PropertyId.Color or PropertyId.ListStyleType or PropertyId.ListStylePosition or PropertyId.Orphans or PropertyId.Widows
             or PropertyId.TextShadow or PropertyId.ImageRendering or PropertyId.ListStyleImage or PropertyId.ImageOrientation
-            or PropertyId.TextUnderlineOffset or PropertyId.TextUnderlinePosition
+            or PropertyId.TextUnderlineOffset or PropertyId.TextUnderlinePosition or PropertyId.WordSpaceTransform
             or PropertyId.WordBreak or PropertyId.OverflowWrap or PropertyId.LineBreak or PropertyId.Hyphens or PropertyId.TabSize
             or PropertyId.TextAlignLast or PropertyId.TextJustify or PropertyId.TextTransform
             or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing => true,

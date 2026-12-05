@@ -126,6 +126,9 @@ public enum BoxTraits : ushort
 
     /// <summary>A block-level box inside an inline box that the engine could not split because the inline nesting passed the limit; it is laid out as an inline-block.</summary>
     UnsplitBlockInInline = 128,
+
+    /// <summary>The box of a <c>wbr</c> element: a word break opportunity (HTML rendering section, <c>wbr</c>).</summary>
+    Wbr = 256,
 }
 
 /// <summary>A handle to a box of a <see cref="BoxTree"/>. Cheap to copy; valid until the tree is rebuilt.</summary>
