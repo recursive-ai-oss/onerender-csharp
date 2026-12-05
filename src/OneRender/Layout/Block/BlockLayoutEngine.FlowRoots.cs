@@ -24,7 +24,7 @@ public sealed partial class BlockLayoutEngine
             // The same axes with the other block direction (vertical-lr inline-level boxes among vertical-rl lines): an ordinary box whose
             // sides are only turned over, so its own size rules apply unchanged.
             FragmentMark m2 = parent.IsNull ? _out.MarkRoot() : _out.Mark(parent);
-            Fragment r2 = RunFlowRoot(c, parent, double.NaN, double.NaN, containing, basisH);
+            Fragment r2 = RunFlowRoot(c, parent, double.NaN, double.NaN, containing, basisH, false);
             Rect b2 = r2.IsNull ? default : r2.BorderBox;
             _out.Truncate(m2);
             width = Math.Max(0, b2.Width - ph);
@@ -53,7 +53,7 @@ public sealed partial class BlockLayoutEngine
         double availBlock = double.IsNaN(basisH) ? IcbBlock(v.Frame) : basisH;
         bool fixedLine = !double.IsNaN(sh);
         FragmentMark mark = parent.IsNull ? _out.MarkRoot() : _out.Mark(parent);
-        Fragment r = RunFlowRoot(c, parent, fixedLine ? ClampTo(sh, minH, maxH) + pv : double.NaN, double.NaN, Math.Max(0, availBlock), double.NaN);
+        Fragment r = RunFlowRoot(c, parent, fixedLine ? ClampTo(sh, minH, maxH) + pv : double.NaN, double.NaN, Math.Max(0, availBlock), double.NaN, false);
         double blockExtent = 0, lineExtent = 0;
         if (!r.IsNull)
         {
@@ -68,8 +68,9 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>Lays a flow root's content out in its own frame and returns the root's fragment, still in that frame. A NaN <paramref name="lineBorder"/> shrinks the box to fit <paramref name="containingLine"/>.</summary>
-    private Fragment RunFlowRoot(Box c, Fragment parent, double lineBorder, double blockContent, double containingLine, double containingBlock)
+    private Fragment RunFlowRoot(Box c, Fragment parent, double lineBorder, double blockContent, double containingLine, double containingBlock, bool resolve)
     {
+        int absBefore = _absCount, fragBefore = _out.Count;
         Fragment savedParent = _rootParent;
         Fragment savedLast = _lastFragment;
         Insets savedMargins = _lastMargins;
@@ -90,6 +91,15 @@ public sealed partial class BlockLayoutEngine
         Fragment r = RunIndependent(c, parent, containingLine, containingBlock, out _);
         _absForce = false;
         _shrinkNext = false;
+        if (resolve)
+        {
+            ResolveAbsolutesFrom(absBefore, fragBefore);
+        }
+        else
+        {
+            _absCount = absBefore;
+        }
+
         _boxes.UseOuterView(c.Index);
         _rootParent = savedParent;
         _lastFragment = savedLast;
@@ -101,7 +111,7 @@ public sealed partial class BlockLayoutEngine
     private Fragment PlaceFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double borderW, double borderH, double contentW, double contentH)
     {
         bool swap = (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb);
-        Fragment r = RunFlowRoot(c, parent, swap ? borderH : borderW, swap ? contentW : contentH, containing, double.NaN);
+        Fragment r = RunFlowRoot(c, parent, swap ? borderH : borderW, swap ? contentW : contentH, containing, double.NaN, true);
         if (r.IsNull)
         {
             return _out.AddBox(parent, c, default);

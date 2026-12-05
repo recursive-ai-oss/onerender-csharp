@@ -346,6 +346,49 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>
+    /// Places the absolutely positioned boxes a flow root's content queued whose containing block is inside that content, while the content
+    /// is still in its own frame. The others stay queued for the outer run.
+    /// </summary>
+    private void ResolveAbsolutesFrom(int from, int firstFragment)
+    {
+        if (_absCount <= from || _out.Count == 0)
+        {
+            return;
+        }
+
+        int n = _out.Count;
+        EnsureOrigins(n);
+        FillOrigins(0, n);
+        bool any = false;
+        for (int e = from; e < _absCount; e++)
+        {
+            if (_abs[e].Cb >= firstFragment)
+            {
+                ResolveOne(e);
+                _abs[e].Cb = int.MinValue;
+                any = true;
+            }
+        }
+
+        if (!any)
+        {
+            return;
+        }
+
+        int keep = from;
+        for (int e = from; e < _absCount; e++)
+        {
+            if (_abs[e].Cb != int.MinValue)
+            {
+                _abs[keep++] = _abs[e];
+            }
+        }
+
+        _absCount = keep;
+        PropagateAbsoluteOverflow();
+    }
+
+    /// <summary>
     /// CSS2 §10.1 item 4: the containing block of a box inside an inline box that was split over lines takes its top and left padding
     /// edges from the first fragment and its bottom and right ones from the last (top and right from the first, bottom and left from the
     /// last when the box's direction is right to left). A last fragment that ends before the first begins gives a block of no width.
