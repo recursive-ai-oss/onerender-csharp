@@ -313,7 +313,7 @@ public sealed partial class Painter
 
     private void PaintDecorations(int f, in GlyphRun run, int decorators, PaintColor textColor, bool under)
     {
-        FontFaceMetrics(run, out double upem, out double asc, out double ulPos, out double ulThick, out double stPos, out double stThick);
+        FontFaceMetrics(run, out double upem, out double asc, out double ulPos, out double ulThick, out _, out _);
         double fsRun = run.FontSize;
         double x = _decoOverride ? _decoX : _absX[f];
         double w = _decoOverride ? _decoW : _tree.BorderBoxOf(f).Width;
@@ -391,9 +391,10 @@ public sealed partial class Painter
 
             if (!under && (lines & TextDecorationLines.LineThrough) != 0)
             {
-                double st = dv.TextDecorationThickness.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? thick : Math.Max(stThick * scale, 1.0 / _dpr);
-                double top = baseline - (stPos * scale) - (st / 2);
-                DrawDecorationLine(f, (d * 3) + 2, lx, top, lw, st, dv.TextDecorationStyle, color);
+                // Chrome 156 measured at 15 and 28 px with Liberation Sans: a line-through has the underline's thickness and its center
+                // lies about 0.36 of the ascent above the baseline; the font's strikeout record is not used.
+                double top = baseline - (asc * scale * 0.36) - (thick / 2);
+                DrawDecorationLine(f, (d * 3) + 2, lx, top, lw, thick, dv.TextDecorationStyle, color);
             }
         }
 
