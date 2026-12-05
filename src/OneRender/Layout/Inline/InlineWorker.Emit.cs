@@ -21,10 +21,22 @@ internal sealed partial class InlineWorker
 
         FontMetricsInfo m = _fonts.GetMetrics(in v);
         // The reference browser works with whole-pixel ascent, descent and line gap; matching it keeps line boxes on its pixel grid
-        // (evidence: the inline lab differential).
-        a = Math.Round(m.Ascent, MidpointRounding.AwayFromZero);
-        d = Math.Round(m.Descent, MidpointRounding.AwayFromZero);
-        gap = Math.Round(m.LineGap, MidpointRounding.AwayFromZero);
+        // (evidence: the inline lab differential). Its pixels are device pixels: it lays out at the scaled font size, so at a ratio of 1.5
+        // the ascent of a 14px font is rounded as a 21px one and is a multiple of 1/1.5 px.
+        double dpr = _boxes.Styled.Styles.DevicePixelRatio;
+        double da = Math.Round(m.Ascent * dpr, MidpointRounding.AwayFromZero);
+        double dd = Math.Round(m.Descent * dpr, MidpointRounding.AwayFromZero);
+        if (dpr != 1 && dd < m.Descent * dpr && da >= 1)
+        {
+            // Measured against Chrome 156 (testdata/raster/chrome-line-metrics.tsv): off a ratio of exactly 1, a descent that rounded
+            // down takes the pixel from the ascent, so the content area keeps its height and the baseline sits one pixel higher.
+            da--;
+            dd++;
+        }
+
+        a = da / dpr;
+        d = dd / dpr;
+        gap = Math.Round(m.LineGap * dpr, MidpointRounding.AwayFromZero) / dpr;
         xh = m.XHeight > 0 ? m.XHeight : v.FontSize * 0.5;
         _mcStyle[slot] = style.Index;
         _mcVersion[slot] = version;
@@ -55,9 +67,10 @@ internal sealed partial class InlineWorker
         m.Stamp = _stamp;
         m.A = a;
         m.D = d;
-        // Half-leading: the top half is rounded down to a whole pixel and the bottom half takes the rest.
+        // Half-leading: the top half is rounded down to a whole device pixel and the bottom half takes the rest.
         double leading = l - (a + d);
-        m.HL = Math.Floor(leading / 2);
+        double dpr = _boxes.Styled.Styles.DevicePixelRatio;
+        m.HL = Math.Floor((leading * dpr / 2) + 1e-9) / dpr;
         m.HB = leading - m.HL;
         m.XH = xh;
         m.Size = v.FontSize;

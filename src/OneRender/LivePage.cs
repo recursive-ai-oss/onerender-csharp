@@ -119,6 +119,9 @@ public sealed class LivePage
         // Computed lengths embed the font metrics and the viewport, so a tree built under others is computed again.
         bool fontsChanged = !ReferenceEquals(tree.Styles.Fonts, options.Fonts);
         bool viewportChanged = tree.Styles.ViewportWidth != vw || tree.Styles.ViewportHeight != vh;
+        double ratioBefore = tree.Styles.DevicePixelRatio;
+        tree.Styles.DevicePixelRatio = options.DevicePixelRatio;
+        viewportChanged |= ratioBefore != tree.Styles.DevicePixelRatio;
         tree.Styles.Fonts = options.Fonts;
         if (fontsChanged)
         {

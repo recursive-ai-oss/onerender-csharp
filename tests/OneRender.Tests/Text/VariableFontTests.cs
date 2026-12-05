@@ -161,15 +161,12 @@ public class VariableFontTests
             _ = shaper.Shape(Text, r);
         }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 100; i++)
+        TestSupport.Allocation.AssertZero(() =>
         {
             _ = list.GetMetrics(18);
             _ = shaper.Shape(Text, r);
             _ = list.PrimaryFace!.At(18);
-        }
-
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        }, "metrics and shaping of a variable instance", warmup: 3, iterations: 100);
     }
 
     [Fact]
