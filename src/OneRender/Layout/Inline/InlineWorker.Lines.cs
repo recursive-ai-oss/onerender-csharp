@@ -269,6 +269,7 @@ internal sealed partial class InlineWorker
 
                 _ellW = 0;
                 _ellAnywhere = false;
+                _ellAll = false;
                 ScanLine(e, c, avail, indent);
                 ee = _endE;
                 ec = _endC;
@@ -281,13 +282,27 @@ internal sealed partial class InlineWorker
                 ellipsize = limitLine && (request.InFlowFollows || MoreContent(ee, ec));
                 if (ellipsize && _ellShaped is not null)
                 {
+                    // CSS Overflow 4 section 4.2: content is displaced from the end of the line as if wrapping, to the last soft wrap
+                    // opportunity that leaves room for the ellipsis. Opportunities that overflow-wrap adds are ignored.
                     _ellW = _ellShaped.Width;
+                    _ellNarrow = true;
                     ScanLine(e, c, Math.Max(0, avail - _ellW), indent);
+                    _ellNarrow = false;
                     if (_lineW + _ellW > avail + Eps)
                     {
-                        // Even the first unbreakable piece leaves no room: break between any two characters instead (section 4.2).
-                        _ellAnywhere = true;
-                        ScanLine(e, c, Math.Max(0, avail - _ellW), indent);
+                        if (HasInteriorOpportunity(e, c, _endE, _endC))
+                        {
+                            // Even the first chunk leaves no room: break between any two characters instead.
+                            _ellAnywhere = true;
+                            ScanLine(e, c, Math.Max(0, avail - _ellW), indent);
+                            _ellAnywhere = false;
+                        }
+                        else
+                        {
+                            // No opportunity to break at: the whole content of the line is displaced by the ellipsis.
+                            SetEnd(e, c, false, false, 0);
+                            _ellAll = true;
+                        }
                     }
 
                     ee = _endE;
@@ -306,7 +321,7 @@ internal sealed partial class InlineWorker
                     continue;
                 }
 
-                if (ee == e && ec == c)
+                if (ee == e && ec == c && !_ellAll)
                 {
                     // A line always consumes something; this only guards against a bug turning into an endless loop.
                     ee = e + 1;
@@ -404,6 +419,8 @@ internal sealed partial class InlineWorker
     private ShapedText? _ellShaped;
     private double _ellW;
     private bool _ellAnywhere;
+    private bool _ellNarrow;
+    private bool _ellAll;
 
     private void PrepareBlockEllipsis(in InlineLayoutRequest request, in ComputedValues cv)
     {
@@ -430,6 +447,65 @@ internal sealed partial class InlineWorker
         }
 
         _ellShaped = st;
+    }
+
+    // Whether the line [(e0, c0), (e1, c1)) has a soft wrap opportunity between two of its characters (the ones nowrap inhibits do not count).
+    private bool HasInteriorOpportunity(int e0, int c0, int e1, int c1)
+    {
+        bool ink = false;
+        for (int e = e0; e < _elN && (e < e1 || (e == e1 && c1 > 0)); e++)
+        {
+            ref Elem el = ref _el[e];
+            switch (el.Kind)
+            {
+                case EK.Open:
+                case EK.Close:
+                case EK.Float:
+                case EK.Newline:
+                    break;
+                case EK.Atomic:
+                case EK.Tab:
+                    if (ink && _opp[el.Start] != OppNone)
+                    {
+                        return true;
+                    }
+
+                    ink = true;
+                    break;
+                default:
+                {
+                    if (el.Leader)
+                    {
+                        ink = true;
+                        break;
+                    }
+
+                    ReadOnlySpan<GlyphCluster> cls = _shaped[e]!.Clusters;
+                    int k = cls.Length;
+                    bool rtl = (el.Flags & EF.Rtl) != 0;
+                    bool wrap = (el.Flags & EF.Wrap) != 0;
+                    int a = e == e0 ? c0 : 0;
+                    int b = e == e1 ? c1 : k;
+                    for (int i = a; i < b; i++)
+                    {
+                        int pos = el.Start + cls[rtl ? k - 1 - i : i].TextStart;
+                        if (ink && wrap && _opp[pos] != OppNone)
+                        {
+                            return true;
+                        }
+
+                        if ((_cf[pos] & CfCollapsible) == 0)
+                        {
+                            ink = true;
+                        }
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        return false;
     }
 
     // Whether anything that gives a line height follows (<paramref name="e"/>, <paramref name="c"/>): collapsible white space, boxes
@@ -817,7 +893,7 @@ internal sealed partial class InlineWorker
             }
 
             PK kind = _pc[m].Kind;
-            if (kind is PK.Text or PK.Atomic or PK.Tab or PK.Br or PK.Hyphen or PK.Leader || (kind is PK.Open or PK.Close && _pc[m].W > 0))
+            if (kind is PK.Text or PK.Atomic or PK.Tab or PK.Br or PK.Hyphen or PK.Leader or PK.Ellipsis || (kind is PK.Open or PK.Close && _pc[m].W > 0))
             {
                 content = true;
             }
