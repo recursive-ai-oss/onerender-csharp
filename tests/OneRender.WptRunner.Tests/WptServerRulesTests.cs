@@ -34,7 +34,7 @@ public class WptServerRulesTests
     [Fact]
     public void HeadersFileGivesOneHeaderPerLine()
     {
-        List<(string Name, string Value)> h = WptServerRules.ParseHeadersFile("Content-Type: text/css;charset=iso-8859-1\n\nbad line\nLink: <a.css>; rel="stylesheet"\n");
-        Assert.Equal([("Content-Type", "text/css;charset=iso-8859-1"), ("Link", "<a.css>; rel="stylesheet"")], h);
+        List<(string Name, string Value)> h = WptServerRules.ParseHeadersFile("Content-Type: text/css;charset=iso-8859-1\n\nbad line\nLink: <a.css>\n");
+        Assert.Equal([("Content-Type", "text/css;charset=iso-8859-1"), ("Link", "<a.css>")], h);
     }
 }
