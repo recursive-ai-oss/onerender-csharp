@@ -17,6 +17,15 @@ public enum PseudoElementTarget : byte
 
     /// <summary><c>::after</c>.</summary>
     After,
+
+    /// <summary><c>::placeholder</c> of an <c>input</c> or <c>textarea</c>: the cascaded style of the placeholder text (CSS Pseudo-Elements 4 §3, HTML rendering §15.5.4).</summary>
+    Placeholder,
+
+    /// <summary><c>::selection</c>: the cascaded highlight style (CSS Pseudo-Elements 4 §3).</summary>
+    Selection,
+
+    /// <summary><c>::marker</c>: the cascaded style of the list marker.</summary>
+    Marker,
 }
 
 /// <summary>The viewport a page is laid out in: what <c>innerWidth</c>, <c>innerHeight</c> and <c>devicePixelRatio</c> report.</summary>
@@ -112,7 +121,7 @@ public sealed partial class InteractivePage
     /// </summary>
     /// <param name="element">An element of the page.</param>
     /// <param name="property">A property name, ASCII case-insensitive (custom properties are case-sensitive).</param>
-    /// <param name="pseudo">The generated box to ask about; default the element itself.</param>
+    /// <param name="pseudo">The generated box or highlight to ask about; default the element itself. Placeholder, selection and marker answer with the cascaded computed value.</param>
     /// <returns>The value; the empty string for an unknown property (as CSSOM does), and null for a node that is not an element of this page.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="property"/> is null.</exception>
     public string? GetResolvedValue(Node element, string property, PseudoElementTarget pseudo = PseudoElementTarget.None)
@@ -125,7 +134,7 @@ public sealed partial class InteractivePage
         }
 
         StyledNode s = _page.Styled.FindBySource(element.Index);
-        if (!s.IsNull && pseudo != PseudoElementTarget.None)
+        if (!s.IsNull && pseudo is PseudoElementTarget.Before or PseudoElementTarget.After)
         {
             StyledNodeKind want = pseudo == PseudoElementTarget.Before ? StyledNodeKind.Before : StyledNodeKind.After;
             StyledNode c = s.FirstChild;
@@ -137,7 +146,7 @@ public sealed partial class InteractivePage
             s = c;
         }
 
-        if (!s.IsNull && _queries.GetResolvedValue(s, property) is { } used)
+        if (!s.IsNull && pseudo is PseudoElementTarget.None or PseudoElementTarget.Before or PseudoElementTarget.After && _queries.GetResolvedValue(s, property) is { } used)
         {
             return used;
         }
@@ -146,7 +155,14 @@ public sealed partial class InteractivePage
         StyleSource styles = _live is not null ? new StyleSource(_live) : new StyleSource(_view);
         ComputedStyle? computed = pseudo == PseudoElementTarget.None
             ? styles.GetStyle(element)
-            : styles.GetPseudoStyle(element, pseudo == PseudoElementTarget.Before ? PseudoElementKind.Before : PseudoElementKind.After);
+            : styles.GetPseudoStyle(element, pseudo switch
+            {
+                PseudoElementTarget.Before => PseudoElementKind.Before,
+                PseudoElementTarget.After => PseudoElementKind.After,
+                PseudoElementTarget.Placeholder => PseudoElementKind.Placeholder,
+                PseudoElementTarget.Selection => PseudoElementKind.Selection,
+                _ => PseudoElementKind.Marker,
+            });
         return computed?.GetComputedValue(property) ?? string.Empty;
     }
 

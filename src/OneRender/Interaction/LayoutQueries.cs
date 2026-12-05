@@ -252,17 +252,56 @@ public sealed partial class LayoutQueries
     public Node OffsetParent(Node element)
     {
         StyledNode s = StyledOf(element);
-        if (s.IsNull || FirstFragment(s).IsNull || IsRoot(s) || FocusRules.IsHtml(element, "body") || s.Values.Position == PositionKind.Fixed)
+        if (s.IsNull || FirstFragment(s).IsNull || IsRoot(s) || FocusRules.IsHtml(element, "body"))
         {
             return default;
         }
 
         bool isStatic = s.Values.Position == PositionKind.Static;
-        // CSSOM View offsetParent: the ancestor is found through the flat tree, so a box inside a shadow root sees its host and slots.
+        // CSSOM View §7.1 offsetParent: a fixed element with no ancestor that is a containing block for fixed descendants has none.
+        if (s.Values.Position == PositionKind.Fixed && !AnyFixedContainingBlockAbove(element))
+        {
+            return default;
+        }
+
+        // The ancestors are found through the flat tree, so a box inside a shadow root sees its host and slots. An ancestor that is not a
+        // shadow-including ancestor of the element (the shadow tree an assigned element is slotted into) is hidden from it: it is never the
+        // answer, and does not make the element sit in a fixed containing block.
+        bool inFixedCb = false;
+        for (Node a = element.FlatParent; s.Values.Position == PositionKind.Fixed && a.IsElement; a = a.FlatParent)
+        {
+            StyledNode sa = StyledOf(a);
+            if (!sa.IsNull && !IsRoot(sa) && (sa.Values.CreatesTransformContext || sa.Values.CreatesFilterContainingBlock) && IsShadowIncludingAncestor(a, element))
+            {
+                inFixedCb = true;
+                break;
+            }
+        }
+
         for (Node a = element.FlatParent; a.IsElement; a = a.FlatParent)
         {
             StyledNode sa = StyledOf(a);
-            if ((!sa.IsNull && sa.Values.Position != PositionKind.Static) || FocusRules.IsHtml(a, "body")
+            bool hidden = !IsShadowIncludingAncestor(a, element);
+            if (hidden)
+            {
+                if (!sa.IsNull && sa.Values.Position == PositionKind.Fixed && !AnyFixedContainingBlockAbove(a))
+                {
+                    return default;
+                }
+
+                continue;
+            }
+
+            bool root = !sa.IsNull && IsRoot(sa);
+            if (inFixedCb)
+            {
+                if (!sa.IsNull && !root && (sa.Values.CreatesTransformContext || sa.Values.CreatesFilterContainingBlock))
+                {
+                    return a;
+                }
+            }
+            else if ((!sa.IsNull && !root && (sa.Values.Position != PositionKind.Static || sa.Values.CreatesTransformContext || sa.Values.CreatesFilterContainingBlock))
+                || FocusRules.IsHtml(a, "body")
                 || (isStatic && (FocusRules.IsHtml(a, "td") || FocusRules.IsHtml(a, "th") || FocusRules.IsHtml(a, "table"))))
             {
                 return a;
@@ -270,6 +309,36 @@ public sealed partial class LayoutQueries
         }
 
         return default;
+    }
+
+    // Whether some ancestor of the node in the flat tree is a containing block for fixed-positioned descendants (a transform, perspective or
+    // filter; the root element is excepted).
+    private bool AnyFixedContainingBlockAbove(Node n)
+    {
+        for (Node a = n.FlatParent; a.IsElement; a = a.FlatParent)
+        {
+            StyledNode sa = StyledOf(a);
+            if (!sa.IsNull && !IsRoot(sa) && (sa.Values.CreatesTransformContext || sa.Values.CreatesFilterContainingBlock))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // DOM §4.8 shadow-including inclusive ancestor: the node's parents, with a shadow root's parent being its host.
+    private static bool IsShadowIncludingAncestor(Node ancestor, Node node)
+    {
+        for (Node n = node; !n.IsNull; n = n.Parent.IsNull && n.IsShadowRoot ? n.Host : n.Parent)
+        {
+            if (n.Equals(ancestor))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary><c>offsetLeft</c>: the distance from the padding edge of <see cref="OffsetParent(Node)"/> (or from the page origin when it is null) to the left border edge of the element's first box, rounded; 0 for the body and elements without a box.</summary>
@@ -450,6 +519,16 @@ public sealed partial class LayoutQueries
         {
             ScrollRange r = _hits.ViewportRange;
             return (r.ClampX(_scroll.ViewportX), r.ClampY(_scroll.ViewportY));
+        }
+
+        if (_owner is not null && !element.IsNull)
+        {
+            // A single-line field being edited scrolls its text inside itself (HTML §15.5.1); that offset is its scrollLeft.
+            double editing = _owner.EditScrollLeft(element);
+            if (editing >= 0)
+            {
+                return (editing, 0);
+            }
         }
 
         Box box = BoxOf(s);
