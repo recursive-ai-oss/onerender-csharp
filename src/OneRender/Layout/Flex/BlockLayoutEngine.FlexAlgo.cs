@@ -5,6 +5,24 @@ namespace OneRender.Layout;
 
 public sealed partial class BlockLayoutEngine
 {
+    // The natural width-to-height ratio of replaced content; 0 when it has none or size containment drops it.
+    private static double NaturalRatioOf(Box k)
+    {
+        if (k.Values.HasSizeContainment)
+        {
+            return 0;
+        }
+
+        StyledNode node = k.Node;
+        double nw = node.NaturalWidth, nh = node.NaturalHeight;
+        if (nw > 0 && nh > 0 && double.IsFinite(nw) && double.IsFinite(nh))
+        {
+            return nw / nh;
+        }
+
+        return node.NaturalRatio > 0 ? node.NaturalRatio : 0;
+    }
+
     private static double GapPx(Length g, double basis)
     {
         switch (g.Kind)
@@ -364,8 +382,14 @@ public sealed partial class BlockLayoutEngine
         }
 
         double ratio = iv.AspectRatio;
+        if (replaced && !(ratio > 0))
+        {
+            // CSS Sizing 4 §5: replaced content brings its natural ratio, which the flex algorithm uses like a preferred ratio (Flexbox §9.2 step 3 B).
+            ratio = NaturalRatioOf(k);
+        }
+
         double crossForRatio = crossS;
-        if (double.IsNaN(crossForRatio) && ratio > 0 && !replaced && it.Align == AlignKind.Stretch && (mask & 12) == 0 && !fx.Wrap)
+        if (double.IsNaN(crossForRatio) && ratio > 0 && it.Align == AlignKind.Stretch && (mask & 12) == 0 && !fx.Wrap)
         {
             // Flexbox §9.8 (definite sizes): the stretched cross size of a single-line container with a definite cross size is definite.
             double contCross = row ? fx.SpecH : cw;
@@ -390,6 +414,11 @@ public sealed partial class BlockLayoutEngine
         if (!double.IsNaN(basis))
         {
             baseSize = basis;
+        }
+        else if (replaced && double.IsNaN(crossS) && ratio > 0 && !double.IsNaN(crossForRatio) && ratio != iv.AspectRatio)
+        {
+            // Flexbox §9.8: a stretched item's cross size is definite, so the natural ratio carries it to the main size.
+            baseSize = Math.Max(0, row ? crossForRatio * ratio : crossForRatio / ratio);
         }
         else if (replaced)
         {

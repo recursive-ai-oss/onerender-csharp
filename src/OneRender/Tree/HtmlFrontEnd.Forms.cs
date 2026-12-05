@@ -130,6 +130,76 @@ public sealed partial class HtmlFrontEnd
         return value > 0;
     }
 
+    // HTML Standard §15.4.1: an img that failed to load. With an empty alt text it represents nothing: it keeps a box only when both of its
+    // dimensions are specified, otherwise it is as wide and as tall as its (absent) content, whatever width or height says on one axis.
+    // With an alt text it is drawn as an inline-block box holding a 16 px icon and the text; the icon is stood for by a text indent, and
+    // width and height attributes (which are not what the box is sized by) are dropped.
+    private StyleId AdjustBrokenImage(Node element, StyleId style)
+    {
+        if (!IsBrokenImage(element, style, out bool hasAlt))
+        {
+            return style;
+        }
+
+        StyleTable table = _tree.Styles;
+        ComputedValues v = table[style];
+        if (hasAlt)
+        {
+            if (v.Display.IsInlineLevel && v.Display.Inside == InnerDisplay.Flow)
+            {
+                v.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+            }
+
+            if (element.GetAttribute("width") is { } wa && TryParseDimension(wa, out double aw) && v.Width.Kind == LengthKind.Px && v.Width.Value == aw)
+            {
+                v.Width = Length.Auto;
+            }
+
+            if (element.GetAttribute("height") is { } ha && TryParseDimension(ha, out double ah) && v.Height.Kind == LengthKind.Px && v.Height.Value == ah)
+            {
+                v.Height = Length.Auto;
+            }
+
+            v.TextIndent = Length.FromPx(16);
+            return table.Derive(style, in v);
+        }
+
+        if ((v.Width.Kind != LengthKind.Auto || element.GetAttribute("width") is { Length: > 0 }) && (v.Height.Kind != LengthKind.Auto || element.GetAttribute("height") is { Length: > 0 }))
+        {
+            return style;
+        }
+
+        v.Width = Length.FromPx(0);
+        v.Height = Length.FromPx(0);
+        return table.Derive(style, in v);
+    }
+
+    // An img whose address the host cannot supply an image for, and that has an alt attribute: hasAlt says whether the text is non-empty.
+    private bool IsBrokenImage(Node element, StyleId style, out bool hasAlt)
+    {
+        hasAlt = false;
+        string? alt = element.GetAttribute("alt");
+        if (alt is null)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref _tree.Styles[style];
+        if (v.Display.IsNone || v.ContentImage.Kind != ImageSourceKind.None)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> src = SourceAttribute(element, ReplacedKind.Image);
+        if (_tree.Resolver is not null && _tree.Resolver.TryGetNaturalSize(ReplacedKind.Image, src, out _, out _))
+        {
+            return false;
+        }
+
+        hasAlt = alt.Length > 0;
+        return true;
+    }
+
     /// <summary>
     /// Returns the style of a control element with its widget size applied: the used width and height Chrome gives an auto-sized
     /// control (probe tables in <c>docs/forms.md</c>), and for a select the room its inner text needs.
@@ -142,6 +212,22 @@ public sealed partial class HtmlFrontEnd
             if (IsHtmlTag(element, "option"))
             {
                 return AdjustOption(element, style);
+            }
+
+            if (IsHtmlTag(element, "img"))
+            {
+                return AdjustBrokenImage(element, style);
+            }
+
+            if ((IsHtmlTag(element, "audio") && element.GetAttribute("controls") is null) || (IsHtmlTag(element, "embed") && element.GetAttribute("src") is not { Length: > 0 }))
+            {
+                // HTML §15.4: audio without controls and embed without an address render nothing.
+                ComputedValues hv = _tree.Styles[style];
+                if (!hv.Display.IsNone)
+                {
+                    hv.Display = DisplayType.None;
+                    return _tree.Styles.Derive(style, in hv);
+                }
             }
 
             return IsRenderedLegend(element) ? AdjustLegend(style, parentStyle) : style;

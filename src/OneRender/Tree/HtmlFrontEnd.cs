@@ -301,6 +301,7 @@ public sealed partial class HtmlFrontEnd
     private void AddSvg(StyleSource styles, Node element, int idx)
     {
         SvgSerializer.ReadSize(element, out double w, out double h, out double ratio);
+        ApplySvgPercentSize(element, idx);
         Func<Node, ComputedStyle, string?>? motion = null;
         if (!styles.IsNull)
         {
@@ -320,6 +321,36 @@ public sealed partial class HtmlFrontEnd
         SvgOffsetShapes.Collect(element, _tree.OffsetShapes, _svgText);
         _tree.SetNatural(idx, w, h);
         _tree.SetNaturalRatio(idx, ratio);
+    }
+
+    // SVG 2 §8.2 (the width and height attributes are presentational hints): a percentage width or height on the outermost svg is a CSS
+    // percentage size, resolved against the containing block, wherever the style leaves the property auto.
+    private void ApplySvgPercentSize(Node element, int idx)
+    {
+        ComputedValues v = _tree.Styles[_tree.StyleOf(idx)];
+        bool changed = false;
+        foreach (Attr a in element.Attributes)
+        {
+            bool isW = a.LocalName.Equals("width", StringComparison.Ordinal);
+            if ((isW || a.LocalName.Equals("height", StringComparison.Ordinal)) && TryParseHintDimension(a.Value, out Length l) && l.Kind == LengthKind.Percent)
+            {
+                if (isW && v.Width.Kind == LengthKind.Auto)
+                {
+                    v.Width = l;
+                    changed = true;
+                }
+                else if (!isW && v.Height.Kind == LengthKind.Auto)
+                {
+                    v.Height = l;
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed)
+        {
+            _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in v));
+        }
     }
 
     private bool ShouldDescend(int idx) =>
@@ -369,6 +400,11 @@ public sealed partial class HtmlFrontEnd
         {
             ApplyTableHints(element, idx, tag);
         }
+        if (element.Namespace == ElementNamespace.Html && tag.Equals("img", StringComparison.Ordinal))
+        {
+            ApplyImageHints(element, idx);
+        }
+
         // CSS Generated Content 3 section 2: an element whose content is an image is replaced by it, as if it were an img.
         ImageSpec contentImage = _tree.Styles[_tree.StyleOf(idx)].ContentImage;
         if (contentImage.Kind != ImageSourceKind.None && element.Namespace == ElementNamespace.Html && control == ControlKind.None && replaced is (ReplacedKind.None or ReplacedKind.Image or ReplacedKind.Video)
@@ -380,6 +416,33 @@ public sealed partial class HtmlFrontEnd
         else
         {
             contentImage = ImageSpec.None;
+        }
+
+        if (element.Namespace == ElementNamespace.Html && tag.Equals("audio", StringComparison.Ordinal) && element.GetAttribute("controls") is not null
+            && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone)
+        {
+            // HTML §15.4.? (audio): with controls the element is a 300 by 54 box (Chrome's control strip); without them it is not rendered.
+            replaced = ReplacedKind.Video;
+            _tree.SetElementInfo(idx, tag, replaced);
+        }
+        else if (replaced == ReplacedKind.Canvas && !(_tree.Resolver?.TryGetNaturalSize(ReplacedKind.Canvas, default, out _, out _) ?? false))
+        {
+            // HTML §15.4.2: where scripting is disabled a canvas is an unknown inline element and its fallback content shows. The engine
+            // draws a canvas only when the host says it has one, by answering for it as a replaced element.
+            replaced = ReplacedKind.None;
+            _tree.SetElementInfo(idx, tag, replaced);
+        }
+
+        if (replaced == ReplacedKind.Image && contentImage.Kind == ImageSourceKind.None && IsBrokenImage(element, _tree.StyleOf(idx), out bool brokenAlt) && brokenAlt)
+        {
+            // The broken image is a box holding its alt text (see AdjustBrokenImage), not replaced content.
+            replaced = ReplacedKind.None;
+            _tree.SetElementInfo(idx, tag, replaced);
+            int at = _tree.NewNode(StyledNodeKind.Text, idx, _tree.Styles.GetAnonymous(_tree.StyleOf(idx), DisplayType.Inline), -1);
+            if (at >= 0)
+            {
+                _tree.SetText(at, element.GetAttribute("alt") ?? string.Empty);
+            }
         }
 
         if (replaced != ReplacedKind.None)
@@ -399,6 +462,11 @@ public sealed partial class HtmlFrontEnd
             _tree.SetDefaultNaturalSize(idx, replaced, src);
             _tree.SetReplacedSource(idx, src);
             ApplySizeAttributes(element, idx, replaced);
+            if (tag.Equals("audio", StringComparison.Ordinal))
+            {
+                _tree.SetNatural(idx, 300, 54);
+            }
+
             return idx;
         }
 
@@ -435,8 +503,37 @@ public sealed partial class HtmlFrontEnd
             }
         }
 
+        if (element.Namespace == ElementNamespace.Html && tag.Equals("details", StringComparison.Ordinal))
+        {
+            AddDefaultSummary(element, idx);
+        }
+
         AddPseudo(styles, element, idx, PseudoElementKind.Before, depth + 1);
         return idx;
+    }
+
+    // HTML Standard §15.5.4: a details element without a summary child shows a user agent summary whose text is "Details".
+    private void AddDefaultSummary(Node element, int idx)
+    {
+        for (Node c = element.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.Namespace == ElementNamespace.Html && c.LocalName.Equals("summary", StringComparison.Ordinal))
+            {
+                return;
+            }
+        }
+
+        StyleTable table = _tree.Styles;
+        if (table[_tree.StyleOf(idx)].Display.IsNone)
+        {
+            return;
+        }
+
+        int t = _tree.NewNode(StyledNodeKind.Text, idx, table.GetAnonymous(_tree.StyleOf(idx), DisplayType.Inline), -1);
+        if (t >= 0)
+        {
+            _tree.SetText(t, "Details");
+        }
     }
 
     // The ordinal of a list item among its parent's items: the start attribute of an ol gives the first, an li's value attribute sets its own
@@ -910,6 +1007,79 @@ public sealed partial class HtmlFrontEnd
             {
                 v.PaddingTop = v.PaddingRight = v.PaddingBottom = v.PaddingLeft = new Length(LengthKind.Px, pad);
                 changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in v));
+        }
+    }
+
+    // HTML Standard §15.4.3: the border, hspace, vspace and align attributes of an img are presentational hints, below any author rule, so
+    // each applies only where the computed value is still the user agent's default.
+    private void ApplyImageHints(Node element, int idx)
+    {
+        ComputedValues v = _tree.Styles[_tree.StyleOf(idx)];
+        bool changed = false;
+        foreach (Attr a in element.Attributes)
+        {
+            ReadOnlySpan<char> name = a.LocalName;
+            if (name.Equals("border", StringComparison.Ordinal))
+            {
+                int n = ParseNonNegative(a.Value, -1);
+                if (n > 0 && v.BorderTopStyle == BorderStyleKind.None && v.BorderRightStyle == BorderStyleKind.None && v.BorderBottomStyle == BorderStyleKind.None && v.BorderLeftStyle == BorderStyleKind.None)
+                {
+                    v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.Solid;
+                    v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = n;
+                    changed = true;
+                }
+            }
+            else if (name.Equals("hspace", StringComparison.Ordinal))
+            {
+                int n = ParseNonNegative(a.Value, 0);
+                if (n > 0 && v.MarginLeft.Kind == LengthKind.Px && v.MarginLeft.Value == 0 && v.MarginRight.Kind == LengthKind.Px && v.MarginRight.Value == 0)
+                {
+                    v.MarginLeft = v.MarginRight = Length.FromPx(n);
+                    changed = true;
+                }
+            }
+            else if (name.Equals("vspace", StringComparison.Ordinal))
+            {
+                int n = ParseNonNegative(a.Value, 0);
+                if (n > 0 && v.MarginTop.Kind == LengthKind.Px && v.MarginTop.Value == 0 && v.MarginBottom.Kind == LengthKind.Px && v.MarginBottom.Value == 0)
+                {
+                    v.MarginTop = v.MarginBottom = Length.FromPx(n);
+                    changed = true;
+                }
+            }
+            else if (name.Equals("align", StringComparison.Ordinal))
+            {
+                ReadOnlySpan<char> value = a.Value.Trim();
+                if (value.Equals("left", StringComparison.OrdinalIgnoreCase) && v.Floating == FloatKind.None)
+                {
+                    v.Floating = FloatKind.Left;
+                    changed = true;
+                }
+                else if (value.Equals("right", StringComparison.OrdinalIgnoreCase) && v.Floating == FloatKind.None)
+                {
+                    v.Floating = FloatKind.Right;
+                    changed = true;
+                }
+                else if (v.VerticalAlign == VerticalAlignKind.Baseline && v.VerticalAlignOffset.Value == 0)
+                {
+                    VerticalAlignKind? k = value.Equals("top", StringComparison.OrdinalIgnoreCase) ? VerticalAlignKind.Top
+                        : value.Equals("middle", StringComparison.OrdinalIgnoreCase) ? VerticalAlignKind.BaselineMiddle
+                        : value.Equals("absmiddle", StringComparison.OrdinalIgnoreCase) || value.Equals("absolutemiddle", StringComparison.OrdinalIgnoreCase) ? VerticalAlignKind.Middle
+                        : value.Equals("texttop", StringComparison.OrdinalIgnoreCase) ? VerticalAlignKind.TextTop
+                        : value.Equals("absbottom", StringComparison.OrdinalIgnoreCase) ? VerticalAlignKind.TextBottom
+                        : null;
+                    if (k is { } kind)
+                    {
+                        v.VerticalAlign = kind;
+                        changed = true;
+                    }
+                }
             }
         }
 

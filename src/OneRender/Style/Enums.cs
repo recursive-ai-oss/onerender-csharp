@@ -247,6 +247,9 @@ public enum VerticalAlignKind : byte
 
     /// <summary>A length or percentage, in <see cref="ComputedValues.VerticalAlignOffset"/>.</summary>
     Length,
+
+    /// <summary>The box's vertical midpoint on the parent's baseline (HTML §15.4.3, <c>align=middle</c> on an <c>img</c>; there is no CSS keyword for it).</summary>
+    BaselineMiddle,
 }
 
 /// <summary>The <c>white-space-collapse</c> property (CSS Text 4 §4.1).</summary>

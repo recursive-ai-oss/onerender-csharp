@@ -1,0 +1,81 @@
+using System;
+using OneRender.Layout;
+using OneRender.Style;
+using OneRender.Tree;
+using Xunit;
+
+namespace OneRender.Tests;
+
+/// <summary>Layout rules of CSS Containment, CSS Overflow 3 §2.2, Flexbox §9.8 and HTML §15.4 that real pages depend on.</summary>
+public class ContainmentAndReplacedTests
+{
+    private sealed class ImageOf(double w, double h) : IResourceResolver
+    {
+        public bool TryGetNaturalSize(ReplacedKind kind, ReadOnlySpan<char> source, out double width, out double height)
+        {
+            width = w;
+            height = h;
+            return source.StartsWith("ok", StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void LayoutContainmentIsAnIndependentFormattingContext()
+    {
+        // CSS Containment 2 §3.2: the child's top margin stays inside the box instead of collapsing through it.
+        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<div id=a style='contain:layout'><div id=b style='margin-top:10px;height:30px'></div></div>");
+        Assert.Equal(0, l["a"].Y, 6);
+        Assert.Equal(40, l["a"].Height, 6);
+        Assert.Equal(10, l["b"].Y, 6);
+    }
+
+    [Fact]
+    public void LayoutContainmentIsTheContainingBlockOfAbsoluteBoxes()
+    {
+        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<div style='height:50px'></div><div id=a style='contain:layout;width:100px;height:60px'><div id=b style='position:absolute;left:3px;top:3px;width:10px;height:10px'></div></div>");
+        Assert.Equal(new Rect(3, 53, 10, 10), l["b"]);
+    }
+
+    [Fact]
+    public void InlineSizeContainmentSizesTheInlineAxisAsIfEmpty()
+    {
+        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<div id=a style='float:left;contain:inline-size'><div style='width:150px;height:20px'></div></div>");
+        Assert.Equal(0, l["a"].Width, 6);
+        Assert.Equal(20, l["a"].Height, 6);
+    }
+
+    [Fact]
+    public void AFloatBelowItsBlockMakesTheBlocksScrollWidthAndHeightReachIt()
+    {
+        // CSS Overflow 3 §2.2: the float's border box is overflow of the block that is its containing block.
+        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<div id=a style='height:20px'><div style='float:left;width:30px;height:50px'></div></div>");
+        Rect o = l.Frag("a").ScrollableOverflow;
+        Assert.Equal(50, o.Bottom, 6);
+    }
+
+    [Fact]
+    public void ABrokenImageWithEmptyAltAndOneDimensionHasNoSize()
+    {
+        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<img id=a src=missing.png alt='' style='width:50px'><img id=b src=missing.png alt='' width=40 height=30>", images: new ImageOf(10, 10));
+        Assert.Equal(0, l["a"].Width, 6);
+        Assert.Equal(0, l["a"].Height, 6);
+        Assert.Equal(40, l["b"].Width, 6);
+        Assert.Equal(30, l["b"].Height, 6);
+    }
+
+    [Fact]
+    public void ImageBorderAndSpaceAttributesAreHints()
+    {
+        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<div style='width:300px'><img id=a src=ok.png border=5 hspace=10 vspace=4 align=left></div>", images: new ImageOf(40, 20));
+        Assert.Equal(new Rect(10, 4, 50, 30), l["a"]);
+    }
+
+    [Fact]
+    public void AStretchedReplacedFlexItemTakesItsMainSizeFromTheNaturalRatio()
+    {
+        // Flexbox §9.8: the stretched cross size is definite, so the ratio carries it to the flex base size.
+        FlexLayoutTests.Lay l = FlexLayoutTests.Run("<div style='display:flex;width:300px;height:80px'><img id=a src=ok.png></div>", images: new ImageOf(40, 20));
+        Assert.Equal(160, l["a"].Width, 6);
+        Assert.Equal(80, l["a"].Height, 6);
+    }
+}

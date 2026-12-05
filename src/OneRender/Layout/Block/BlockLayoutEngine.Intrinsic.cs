@@ -305,7 +305,7 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
-    private static bool NeedsDescent(Box b) => b.Kind == BoxKind.Container && !b.Values.HasSizeContainment && b.ChildLayout == ChildLayout.Block && b.Context is not (FormattingContext.Grid or FormattingContext.Table);
+    private static bool NeedsDescent(Box b) => b.Kind == BoxKind.Container && !b.Values.HasInlineSizeContainment && b.ChildLayout == ChildLayout.Block && b.Context is not (FormattingContext.Grid or FormattingContext.Table);
 
     /// <summary>
     /// CSS Sizing 3 §5.2.1 and CSS2 §10.5: the content height of a box when it is definite without laying anything out: a length, or a
@@ -605,7 +605,7 @@ public sealed partial class BlockLayoutEngine
     private void LeafIntrinsic(Box b)
     {
         double min = 0, max = 0;
-        if (b.Kind == BoxKind.Container && b.Values.HasSizeContainment)
+        if (b.Kind == BoxKind.Container && b.Values.HasInlineSizeContainment)
         {
             // CSS Containment 2 §3.1 and CSS Sizing 4 §6: a box with size containment sizes as if it had no content; its width is
             // contain-intrinsic-width, or 0 for none.

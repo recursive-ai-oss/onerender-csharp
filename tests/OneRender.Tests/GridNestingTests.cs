@@ -16,7 +16,7 @@ public class GridNestingTests
             sb.Append("<div style='display:grid'>");
         }
 
-        sb.Append("<div style='height:7px'>x</div>");
+        sb.Append("<div style='height:7px'></div>");
         for (int i = 0; i < 40; i++)
         {
             sb.Append("</div>");

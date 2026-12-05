@@ -17,6 +17,9 @@ public partial struct ComputedValues
     /// <summary>True when <c>contain</c> includes size containment.</summary>
     public readonly bool HasSizeContainment => (Contain & ContainParts.Size) != 0;
 
+    // CSS Containment 3 §4: inline-size containment (and size containment, which includes it) sizes the box's inline axis as if it had no content.
+    internal readonly bool HasInlineSizeContainment => (Contain & (ContainParts.Size | ContainParts.InlineSize)) != 0;
+
     internal static bool FragmentationEquals(in ComputedValues a, in ComputedValues b) =>
         a.BreakBefore == b.BreakBefore &&
         a.BreakAfter == b.BreakAfter &&
