@@ -9,6 +9,7 @@ public sealed partial class FragmentTree
     private int[] _mapStack = new int[64];
     private double[] _mapW = new double[64];
     private double[] _mapH = new double[64];
+    private byte[] _mapFrame = new byte[64];
 
     /// <summary>
     /// Turns the descendants of a flow root's fragment from its flow frame into physical coordinates, and the root's own edges and
@@ -19,33 +20,33 @@ public sealed partial class FragmentTree
     {
         int r = root.Index;
         double rw = _w[r], rh = _h[r];
-        _border[r] = MapInsets(_border[r], frame);
-        _padding[r] = MapInsets(_padding[r], frame);
-        _overflow[r] = MapRect(_overflow[r], rw, rh, frame);
         int sp = 0;
-        PushMap(ref sp, r, rw, rh);
+        PushMap(ref sp, r, rw, rh, frame);
         while (sp > 0)
         {
             sp--;
             int p = _mapStack[sp];
             double pw = _mapW[sp], ph = _mapH[sp];
+            FlowFrame pf = (FlowFrame)_mapFrame[sp];
+            // Lines of vertical-lr text run with the over side to the right: what a line holds is turned like vertical-rl.
+            FlowFrame cf = frame == FlowFrame.VerticalLr && (FragmentKind)_kind[p] == FragmentKind.Line ? FlowFrame.VerticalRl : pf;
             for (int c = _first[p]; c >= 0; c = _next[c])
             {
                 double cw = _w[c], ch = _h[c];
-                Rect m = MapRect(new Rect(_x[c], _y[c], cw, ch), pw, ph, frame);
+                Rect m = MapRect(new Rect(_x[c], _y[c], cw, ch), pw, ph, cf);
                 _x[c] = m.X;
                 _y[c] = m.Y;
                 _w[c] = m.Width;
                 _h[c] = m.Height;
-                _border[c] = MapInsets(_border[c], frame);
-                _padding[c] = MapInsets(_padding[c], frame);
-                _overflow[c] = MapRect(_overflow[c], cw, ch, frame);
+                _border[c] = MapInsets(_border[c], cf);
+                _padding[c] = MapInsets(_padding[c], cf);
+                _overflow[c] = MapRect(_overflow[c], cw, ch, cf);
                 if (_first[c] < 0 || ((FragmentKind)_kind[c] == FragmentKind.Box && Boxes.IsFlowRootBox(_box[c])))
                 {
                     continue;
                 }
 
-                PushMap(ref sp, c, cw, ch);
+                PushMap(ref sp, c, cw, ch, cf);
             }
         }
     }
@@ -95,14 +96,17 @@ public sealed partial class FragmentTree
         _x[f] = _y[f] = _w[f] = _h[f] = 0;
     }
 
-    private void PushMap(ref int sp, int fragment, double w, double h)
+    private void PushMap(ref int sp, int fragment, double w, double h, FlowFrame frame)
     {
         if (sp == _mapStack.Length)
         {
             Array.Resize(ref _mapStack, sp * 2);
             Array.Resize(ref _mapW, sp * 2);
             Array.Resize(ref _mapH, sp * 2);
+            Array.Resize(ref _mapFrame, sp * 2);
         }
+
+        _mapFrame[sp] = (byte)frame;
 
         _mapStack[sp] = fragment;
         _mapW[sp] = w;

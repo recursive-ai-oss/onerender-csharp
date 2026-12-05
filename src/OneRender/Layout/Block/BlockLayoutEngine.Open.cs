@@ -329,7 +329,7 @@ public sealed partial class BlockLayoutEngine
             {
                 // A box positioned out of flow already has its (empty) fragment; the content lays out under it and moves up.
                 Fragment under = preFragment >= 0 ? new Fragment(_out, preFragment) : FragmentAt(in f);
-                rf = PlaceFlowRoot(c, under, in v, w, bh, replacedW);
+                rf = PlaceFlowRoot(c, under, in v, w, borderW, bh, replacedW, replacedH);
                 if (preFragment >= 0 && !rf.IsNull)
                 {
                     _out.MergeInto(rf, under);

@@ -64,8 +64,7 @@ public sealed partial class BoxTree
         for (int b = 0; b < _count; b++)
         {
             FlowFrame own = styles[new StyleId(_phys[b])].OwnFrame;
-            int p = _parent[b];
-            FlowFrame outer = p < 0 ? FlowFrame.HorizontalTb : styles[new StyleId(_phys[p])].OwnFrame;
+            FlowFrame outer = OuterFrameOf(b);
             if (outer == FlowFrame.HorizontalTb && own == FlowFrame.HorizontalTb)
             {
                 continue;
@@ -102,8 +101,28 @@ public sealed partial class BoxTree
     internal void UseOuterView(int box)
     {
         StyleTable styles = Styled.Styles;
+        _style[box] = ViewRow(styles, _phys[box], OuterFrameOf(box));
+    }
+
+    /// <summary>
+    /// The frame a box's parent lays it out in. Lines of vertical-lr text have their over side to the right although blocks stack to
+    /// the right (CSS Writing Modes 4 §7.5), so what sits in a line is laid out in the frame of vertical-rl lines.
+    /// </summary>
+    private FlowFrame OuterFrameOf(int box)
+    {
         int p = _parent[box];
-        _style[box] = ViewRow(styles, _phys[box], p < 0 ? FlowFrame.HorizontalTb : styles[new StyleId(_phys[p])].OwnFrame);
+        if (p < 0)
+        {
+            return FlowFrame.HorizontalTb;
+        }
+
+        FlowFrame outer = Styled.Styles[new StyleId(_phys[p])].OwnFrame;
+        if (outer == FlowFrame.VerticalLr && ((BoxKind)_kind[box] != BoxKind.Container || (BoxLevel)_level[box] == BoxLevel.Inline))
+        {
+            return FlowFrame.VerticalRl;
+        }
+
+        return outer;
     }
 
     /// <summary>The style row of the box's own (physical) style, also while the views are on.</summary>
@@ -117,9 +136,7 @@ public sealed partial class BoxTree
             return false;
         }
 
-        StyleTable styles = Styled.Styles;
-        int p = _parent[box];
-        return styles[new StyleId(_phys[box])].OwnFrame != (p < 0 ? FlowFrame.HorizontalTb : styles[new StyleId(_phys[p])].OwnFrame);
+        return (BoxKind)_kind[box] == BoxKind.Container && Styled.Styles[new StyleId(_phys[box])].OwnFrame != OuterFrameOf(box);
     }
 
     private int ViewRow(StyleTable styles, int physRow, FlowFrame frame)
