@@ -64,13 +64,16 @@ public sealed partial class BlockLayoutEngine
 
         double x = originX + (visibleCols > 0 ? L.SpacingH : 0);
         double rowX = x;
+        bool anyBefore = false;
         for (int j = L.Rtl ? C - 1 : 0; L.Rtl ? j >= 0 : j < C; j += L.Rtl ? -1 : 1)
         {
             ref TableColumn col = ref L.Columns[j];
-            col.X = x;
+            // A collapsed column sits where the previous column ended and takes no spacing (CSS2 §17.5.5).
+            col.X = col.Collapsed && anyBefore ? x - L.SpacingH : x;
             if (!col.Collapsed)
             {
                 x += col.Width + L.SpacingH;
+                anyBefore = true;
             }
         }
 
@@ -83,7 +86,7 @@ public sealed partial class BlockLayoutEngine
             Box cap = _boxes.Make(L.Captions[i]);
             if (cap.Values.CaptionSide == CaptionSideKind.Top)
             {
-                y = PlaceCaption(ni, tableFragment, cap, borderW, originY, y);
+                y = PlaceCaption(ni, tableFragment, cap, borderW, L.Collapse ? 0 : originY, y);
             }
         }
 
@@ -111,12 +114,6 @@ public sealed partial class BlockLayoutEngine
             }
 
             ref TableRow row = ref L.Rows[r];
-            if (row.Collapsed)
-            {
-                row.Height = 0;
-                continue;
-            }
-
             if (row.Group != curGroup)
             {
                 curGroup = row.Group;
@@ -136,11 +133,6 @@ public sealed partial class BlockLayoutEngine
             for (int k = 0; k < row.CellCount; k++)
             {
                 ref TableCell cell = ref L.Cells[row.FirstCell + k];
-                if (cell.Skip)
-                {
-                    continue;
-                }
-
                 MeasureCell(L, ref cell, rowFrag, contentW);
                 if (cell.Frag < 0)
                 {
@@ -163,7 +155,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             row.Ascent = asc;
-            row.Height = Math.Max(Math.Max(double.IsNaN(row.Spec) ? 0 : row.Spec, h), asc + below);
+            row.Height = row.Collapsed || row.ZeroHeight ? 0 : Math.Max(Math.Max(double.IsNaN(row.Spec) ? 0 : row.Spec, h), asc + below);
         }
 
         // Cells that span rows raise the rows they cover when they are taller than them (CSS2 §17.5.3).
@@ -238,11 +230,22 @@ public sealed partial class BlockLayoutEngine
         {
             double extra = target - rowsTotal;
             // The extra height goes to the rows whose height is not specified, when there are any; all rows share it otherwise.
+            // Header and footer group rows keep their height while body rows can take the extra (CSS2 §17.5.3 leaves it to the UA).
+            bool anyBody = false;
+            for (int r = 0; r < R; r++)
+            {
+                if (!L.Rows[r].Collapsed && !IsHeaderFooterRow(L, r))
+                {
+                    anyBody = true;
+                    break;
+                }
+            }
+
             int autoRows = 0;
             double heights = 0;
             for (int r = 0; r < R; r++)
             {
-                if (!L.Rows[r].Collapsed && !L.Rows[r].SpecifiedHeight)
+                if (!L.Rows[r].Collapsed && !L.Rows[r].SpecifiedHeight && (!anyBody || !IsHeaderFooterRow(L, r)))
                 {
                     autoRows++;
                     heights += L.Rows[r].Height;
@@ -252,15 +255,22 @@ public sealed partial class BlockLayoutEngine
             bool onlyAuto = autoRows > 0;
             if (!onlyAuto)
             {
-                autoRows = visibleRows;
-                heights = rowsTotal - (L.SpacingV * (visibleRows + 1));
+                for (int r = 0; r < R; r++)
+                {
+                    if (!L.Rows[r].Collapsed && (!anyBody || !IsHeaderFooterRow(L, r)))
+                    {
+                        autoRows++;
+                        heights += L.Rows[r].Height;
+                    }
+                }
             }
 
             for (int r = 0; r < R; r++)
             {
-                if (!L.Rows[r].Collapsed && (!onlyAuto || !L.Rows[r].SpecifiedHeight))
+                ref TableRow row = ref L.Rows[r];
+                if (!row.Collapsed && (!anyBody || !IsHeaderFooterRow(L, r)) && (!onlyAuto || !row.SpecifiedHeight))
                 {
-                    L.Rows[r].Height += heights > 0 ? extra * L.Rows[r].Height / heights : extra / autoRows;
+                    row.Height += heights > 0 ? extra * row.Height / heights : extra / autoRows;
                 }
             }
 
@@ -269,13 +279,16 @@ public sealed partial class BlockLayoutEngine
 
         // Positions.
         double ry = gridTop + (visibleRows > 0 ? L.SpacingV : 0);
+        bool anyRowBefore = false;
         for (int r = 0; r < R; r++)
         {
             ref TableRow row = ref L.Rows[r];
-            row.Y = ry;
+            // A collapsed row sits where the previous row ended and takes no spacing (CSS2 §17.5.5).
+            row.Y = row.Collapsed && anyRowBefore ? ry - L.SpacingV : ry;
             if (!row.Collapsed)
             {
                 ry += row.Height + L.SpacingV;
+                anyRowBefore = true;
             }
         }
 
@@ -316,7 +329,7 @@ public sealed partial class BlockLayoutEngine
         for (int r = 0; r < R; r++)
         {
             ref TableRow row = ref L.Rows[r];
-            if (row.Collapsed || row.Frag < 0)
+            if (row.Frag < 0)
             {
                 continue;
             }
@@ -334,7 +347,7 @@ public sealed partial class BlockLayoutEngine
             for (int k = 0; k < row.CellCount; k++)
             {
                 ref TableCell cell = ref L.Cells[row.FirstCell + k];
-                if (cell.Skip || cell.Frag < 0)
+                if (cell.Frag < 0)
                 {
                     continue;
                 }
@@ -359,7 +372,15 @@ public sealed partial class BlockLayoutEngine
             Box cap = _boxes.Make(L.Captions[i]);
             if (cap.Values.CaptionSide == CaptionSideKind.Bottom)
             {
-                bottom = PlaceCaption(ni, tableFragment, cap, borderW, originY, bottom);
+                if (L.Collapse)
+                {
+                    // The collapsed table's half-borders wrap the grid only; a bottom caption sits below them (CSS2 §17.4).
+                    bottom = PlaceCaption(ni, tableFragment, cap, borderW, originY, bottom + L.Bb) - L.Bb;
+                }
+                else
+                {
+                    bottom = PlaceCaption(ni, tableFragment, cap, borderW, originY, bottom);
+                }
             }
         }
 
@@ -423,6 +444,12 @@ public sealed partial class BlockLayoutEngine
         return -1;
     }
 
+    private bool IsHeaderFooterRow(TableLevel L, int r)
+    {
+        int g = L.Rows[r].Group;
+        return g >= 0 && _boxes.Make(L.Groups[g].Box).Context is FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup;
+    }
+
     private static bool IsBaselineAligned(VerticalAlignKind k) => k is not (VerticalAlignKind.Top or VerticalAlignKind.Bottom or VerticalAlignKind.Middle);
 
     private double PlaceCaption(int ni, Fragment tableFragment, Box cap, double tableBorderW, double originY, double y)
@@ -459,7 +486,11 @@ public sealed partial class BlockLayoutEngine
 
         if (n == 0)
         {
-            cell.Frag = -1;
+            // Every column it covers is collapsed: the cell keeps an empty box with no width (CSS2 §17.5.5).
+            cell.Width = 0;
+            cell.Height = 0;
+            cell.Baseline = 0;
+            cell.Frag = _out.AddBox(rowFrag, _boxes.Make(cell.Box), new Rect(0, 0, 0, 0)).Index;
             return;
         }
 
@@ -648,75 +679,93 @@ public sealed partial class BlockLayoutEngine
     private void CreateColumnFragments(TableLevel L, Fragment tableFragment)
     {
         int lastGroup = -1;
+        int lastBox = -2;
         Fragment groupFrag = default;
         for (int j = 0; j < L.ColumnCount; j++)
         {
             ref TableColumn col = ref L.Columns[j];
-            if (col.Collapsed)
-            {
-                continue;
-            }
-
             if (col.GroupBox != lastGroup)
             {
                 lastGroup = col.GroupBox;
+                lastBox = -2;
                 groupFrag = default;
-                if (lastGroup >= 0 && HasBackground(_boxes.Make(lastGroup)))
+                if (lastGroup >= 0)
                 {
                     groupFrag = _out.AddBox(tableFragment, _boxes.Make(lastGroup), new Rect(0, 0, 0, 0));
                 }
             }
 
             col.GroupFrag = groupFrag.IsNull ? -1 : groupFrag.Index;
-            if (col.Box >= 0 && HasBackground(_boxes.Make(col.Box)))
+
+            // Every column and column group has a box, backgrounds or not; the columns a span attribute repeats share one.
+            if (col.Box >= 0 && col.Box != lastBox)
             {
                 col.Frag = _out.AddBox(groupFrag.IsNull ? tableFragment : groupFrag, _boxes.Make(col.Box), new Rect(0, 0, 0, 0)).Index;
             }
+
+            lastBox = col.Box;
         }
     }
 
-    private static bool HasBackground(Box b) => b.Values.BackgroundColor.A > 0 || b.Values.BackgroundColor.IsCurrentColor;
-
     private void FinishColumnFragments(TableLevel L, double originY, double gridTop, double rowsTotal)
     {
-        double top = originY + gridTop;
+        int visibleRows = 0;
+        for (int r = 0; r < L.RowCount; r++)
+        {
+            if (!L.Rows[r].Collapsed)
+            {
+                visibleRows++;
+            }
+        }
+
+        // Column boxes cover the rows only, not the spacing above the first and below the last row (CSS2 §17.5.1).
+        double top = originY + gridTop + (visibleRows > 0 ? L.SpacingV : 0);
+        double height = Math.Max(0, rowsTotal - (visibleRows > 0 ? 2 * L.SpacingV : 0));
         int j = 0;
         while (j < L.ColumnCount)
         {
-            if (L.Columns[j].Collapsed)
-            {
-                j++;
-                continue;
-            }
-
             int groupFrag = L.Columns[j].GroupFrag;
             int groupBox = L.Columns[j].GroupBox;
             int k = j;
-            double gx0 = L.Columns[j].X, gx1 = gx0;
+            double gx0 = L.Columns[j].X, gx1 = gx0 + L.Columns[j].Width;
             while (k < L.ColumnCount && L.Columns[k].GroupBox == groupBox)
             {
-                if (!L.Columns[k].Collapsed)
-                {
-                    gx0 = Math.Min(gx0, L.Columns[k].X);
-                    gx1 = Math.Max(gx1, L.Columns[k].X + L.Columns[k].Width);
-                }
-
+                gx0 = Math.Min(gx0, L.Columns[k].X);
+                gx1 = Math.Max(gx1, L.Columns[k].X + L.Columns[k].Width);
                 k++;
             }
 
             if (groupFrag >= 0)
             {
-                _out.SetBorderBox(new Fragment(_out, groupFrag), new Rect(gx0, top, gx1 - gx0, rowsTotal));
+                _out.SetBorderBox(new Fragment(_out, groupFrag), new Rect(gx0, top, gx1 - gx0, height));
             }
 
-            for (int m = j; m < k; m++)
+            int m = j;
+            while (m < k)
             {
-                ref TableColumn c2 = ref L.Columns[m];
-                if (c2.Frag >= 0 && !c2.Collapsed)
+                int e = m + 1;
+                while (e < k && L.Columns[e].Box == L.Columns[m].Box)
                 {
-                    double px = groupFrag >= 0 ? gx0 : 0, py = groupFrag >= 0 ? top : 0;
-                    _out.SetBorderBox(new Fragment(_out, c2.Frag), new Rect(c2.X - px, top - py, c2.Width, rowsTotal));
+                    e++;
                 }
+
+                if (L.Columns[m].Frag >= 0)
+                {
+                    double cx0 = L.Columns[m].X, cx1 = cx0 + L.Columns[m].Width;
+                    bool allCollapsed = true;
+                    for (int q = m; q < e; q++)
+                    {
+                        cx0 = Math.Min(cx0, L.Columns[q].X);
+                        cx1 = Math.Max(cx1, L.Columns[q].X + L.Columns[q].Width);
+                        allCollapsed &= L.Columns[q].Collapsed;
+                    }
+
+                    double px = groupFrag >= 0 ? gx0 : 0, py = groupFrag >= 0 ? top : 0;
+                    // A collapsed column has no width and no height (CSS2 §17.5.5).
+                    _out.SetBorderBox(new Fragment(_out, L.Columns[m].Frag), new Rect(cx0 - px, top - py, cx1 - cx0, allCollapsed ? 0 : height));
+                }
+
+                m = e;
             }
 
             j = k;

@@ -57,6 +57,7 @@ public sealed partial class BlockLayoutEngine
         L.Rtl = tv.Direction == DirectionKind.Rtl;
         L.SpacingH = L.Collapse ? 0 : tv.BorderSpacingH;
         L.SpacingV = L.Collapse ? 0 : tv.BorderSpacingV;
+        bool seenHead = false, seenFoot = false;
         for (Box ch = table.FirstChild; !ch.IsNull; ch = ch.NextSibling)
         {
             if (ch.Kind != BoxKind.Container)
@@ -82,7 +83,19 @@ public sealed partial class BlockLayoutEngine
                     ref TableUnit u = ref L.AddUnit();
                     u.Box = ch.Index;
                     u.IsGroup = true;
-                    u.Order = ch.Context == FormattingContext.TableHeaderGroup ? 0 : ch.Context == FormattingContext.TableFooterGroup ? 2 : 1;
+                    // CSS2 §17.2.1 and the HTML rendering rules: only the first header group and the first footer group move out of
+                    // source order; later ones lay out as ordinary row groups.
+                    u.Order = 1;
+                    if (ch.Context == FormattingContext.TableHeaderGroup && !seenHead)
+                    {
+                        seenHead = true;
+                        u.Order = 0;
+                    }
+                    else if (ch.Context == FormattingContext.TableFooterGroup && !seenFoot)
+                    {
+                        seenFoot = true;
+                        u.Order = 2;
+                    }
                     break;
                 }
 
@@ -222,7 +235,8 @@ public sealed partial class BlockLayoutEngine
         row.Group = group;
         row.FirstCell = L.CellCount;
         row.Spec = rowBox.Values.Height.Kind == LengthKind.Px ? rowBox.Values.Height.Value : double.NaN;
-        row.Collapsed = rowBox.Values.Visibility == VisibilityKind.Collapse || (group >= 0 && L.Groups[group].Collapsed);
+        row.Collapsed = rowBox.Values.Visibility == VisibilityKind.Collapse;
+        row.ZeroHeight = group >= 0 && L.Groups[group].Collapsed;
         int col = 0;
         for (Box ch = rowBox.FirstChild; !ch.IsNull; ch = ch.NextSibling)
         {
@@ -487,10 +501,11 @@ public sealed partial class BlockLayoutEngine
             cell.Br = HalfBefore(cell.Er.Width);
         }
 
-        L.Tt = StrongestH(L, 0, 0, C);
-        L.Tb = StrongestH(L, R, 0, C);
-        L.Tl = StrongestV(L, 0, R, LineLeft(L, 0, C));
-        L.Tr = StrongestV(L, 0, R, LineRight(L, 0, C));
+        // The table's own border is as wide as the widest piece along its side; a hidden piece contributes nothing but does not cancel the others.
+        L.Tt = StrongestH(L, 0, 0, C, true);
+        L.Tb = StrongestH(L, R, 0, C, true);
+        L.Tl = StrongestV(L, 0, R, LineLeft(L, 0, C), true);
+        L.Tr = StrongestV(L, 0, R, LineRight(L, 0, C), true);
         L.Bt = HalfBefore(L.Tt.Width);
         L.Bb = L.Tb.Width - HalfBefore(L.Tb.Width);
         L.Bl = HalfBefore(L.Tl.Width);
@@ -503,30 +518,30 @@ public sealed partial class BlockLayoutEngine
 
     private static int LineRight(TableLevel L, int col, int span) => L.Rtl ? col : col + span;
 
-    private static TableEdge StrongestH(TableLevel L, int line, int col, int span)
+    private static TableEdge StrongestH(TableLevel L, int line, int col, int span, bool widest = false)
     {
         TableEdge best = default;
         for (int c = col; c < col + span; c++)
         {
-            Merge(ref best, in L.Horizontal[(line * L.ColumnCount) + c]);
+            Merge(ref best, in L.Horizontal[(line * L.ColumnCount) + c], widest);
         }
 
         return best;
     }
 
-    private static TableEdge StrongestV(TableLevel L, int row, int span, int line)
+    private static TableEdge StrongestV(TableLevel L, int row, int span, int line, bool widest = false)
     {
         TableEdge best = default;
         int V = L.ColumnCount + 1;
         for (int r = row; r < row + span; r++)
         {
-            Merge(ref best, in L.Vertical[(r * V) + line]);
+            Merge(ref best, in L.Vertical[(r * V) + line], widest);
         }
 
         return best;
     }
 
-    private static void Merge(ref TableEdge best, in TableEdge e)
+    private static void Merge(ref TableEdge best, in TableEdge e, bool widest)
     {
         if (e.Prio == 0)
         {
@@ -541,7 +556,7 @@ public sealed partial class BlockLayoutEngine
 
         bool eHidden = (BorderStyleKind)e.Style == BorderStyleKind.Hidden, bHidden = (BorderStyleKind)best.Style == BorderStyleKind.Hidden;
         bool take;
-        if (eHidden != bHidden)
+        if (eHidden != bHidden && !widest)
         {
             take = eHidden;
         }
