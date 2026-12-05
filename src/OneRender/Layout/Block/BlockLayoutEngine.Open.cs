@@ -450,8 +450,8 @@ public sealed partial class BlockLayoutEngine
             OvT = scrollC ? bt : 0,
             OvR = scrollC ? double.NegativeInfinity : borderW,
             OvB = scrollC ? double.NegativeInfinity : 0,
-            CbFrag = v.Position != PositionKind.Static || v.CreatesTransformContext ? frag.Index : f.CbFrag,
-            TfFrag = v.CreatesTransformContext ? frag.Index : f.TfFrag,
+            CbFrag = v.Position != PositionKind.Static || v.CreatesTransformContext || (v.CreatesFilterContainingBlock && frag.Index != 0) ? frag.Index : f.CbFrag,
+            TfFrag = v.CreatesTransformContext || (v.CreatesFilterContainingBlock && frag.Index != 0) ? frag.Index : f.TfFrag,
             RelDx = relDx,
             RelDy = relDy,
             Settled = settled,
@@ -493,10 +493,22 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        if (c.ChildLayout == ChildLayout.Inline && c.FirstChild.Kind == BoxKind.Inline && HasOnlyPhantomLines(c))
+        if (c.ChildLayout == ChildLayout.Inline && c.FirstChild.Kind is BoxKind.Inline or BoxKind.Text && HasOnlyPhantomLines(c))
         {
             // CSS Inline 3 §2.2 (phantom line boxes): a line with no text, no atomic inline and no inline box whose margins, borders or
             // padding take up inline-axis room is treated as if it were not there, so the container is empty and its margins collapse through.
+            // The inline boxes still exist, as boxes of no size at the start of the content box.
+            ref Frame pf = ref _frames[ni];
+            var parent = new Fragment(_out, pf.Frag);
+            var empty = new Rect(pf.ContentLeft, pf.ContentTop, 0, 0);
+            for (Box d = c.FirstChild; !d.IsNull; d = NextInSubtree(d, c))
+            {
+                if (d.Kind == BoxKind.Inline)
+                {
+                    _out.AddBox(parent, d, empty);
+                }
+            }
+
             _frames[ni].NextChild = -1;
             return;
         }
@@ -559,7 +571,20 @@ public sealed partial class BlockLayoutEngine
         int visited = 0;
         while (true)
         {
-            if (cur.Kind != BoxKind.Inline || (cur.Flags & BoxTraits.OutOfFlow) != 0 || !ZeroInlineAxisEdges(in cur.Values) || ++visited > 256)
+            if (++visited > 256 || (cur.Flags & BoxTraits.OutOfFlow) != 0)
+            {
+                return false;
+            }
+
+            if (cur.Kind == BoxKind.Text)
+            {
+                // White space that collapses away leaves no text on the line (CSS Text 3 §4.1.1 step 1).
+                if (!IsCollapsibleSpace(cur))
+                {
+                    return false;
+                }
+            }
+            else if (cur.Kind != BoxKind.Inline || !ZeroInlineAxisEdges(in cur.Values))
             {
                 return false;
             }
@@ -582,6 +607,44 @@ public sealed partial class BlockLayoutEngine
 
             cur = cur.NextSibling;
         }
+    }
+
+    private static bool IsCollapsibleSpace(Box text)
+    {
+        if (text.Values.WhiteSpaceCollapse != WhiteSpaceCollapseKind.Collapse)
+        {
+            return false;
+        }
+
+        foreach (char ch in text.Text)
+        {
+            if (ch is not (' ' or '\t' or '\n' or '\r' or '\f'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // The next box in document order below <paramref name="root"/> after <paramref name="d"/>, or the null box at the end.
+    private static Box NextInSubtree(Box d, Box root)
+    {
+        if (!d.FirstChild.IsNull)
+        {
+            return d.FirstChild;
+        }
+
+        while (d.NextSibling.IsNull)
+        {
+            d = d.Parent;
+            if (d.IsNull || d.Index == root.Index)
+            {
+                return default;
+            }
+        }
+
+        return d.NextSibling;
     }
 
     private static bool ZeroInlineAxisEdges(in ComputedValues v) =>

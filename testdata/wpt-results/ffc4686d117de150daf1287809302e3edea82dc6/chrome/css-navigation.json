@@ -1,0 +1,46 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "chrome",
+  "rendererVersion": "Chrome/156.0.8078.47",
+  "module": "css-navigation",
+  "discovered": 23,
+  "sampleStride": 1,
+  "counts": {
+    "total": 23,
+    "pass": 0,
+    "fail": 2,
+    "blank": 0,
+    "skipped": 21
+  },
+  "rate": "0.0000",
+  "pass": [],
+  "blank": [],
+  "fail": {
+    "css/css-navigation/tentative/link-to-002.html": "== ref-filled-green-100px-square.xht differs (max 255, 10000 px)",
+    "css/css-navigation/tentative/link-to-003.html": "== ref-filled-green-100px-square.xht differs (max 255, 10000 px)"
+  },
+  "skipped": {
+    "css/css-navigation/tentative/crossdoc-001.html": "testharness.js test",
+    "css/css-navigation/tentative/crossdoc-002.html": "testharness.js test",
+    "css/css-navigation/tentative/function-001.html": "testharness.js test",
+    "css/css-navigation/tentative/function-002.html": "testharness.js test",
+    "css/css-navigation/tentative/if-001.html": "testharness.js test",
+    "css/css-navigation/tentative/link-to-001.html": "testharness.js test",
+    "css/css-navigation/tentative/link-to-004.html": "script-dependent",
+    "css/css-navigation/tentative/navigation-001.html": "testharness.js test",
+    "css/css-navigation/tentative/navigation-002.html": "testharness.js test",
+    "css/css-navigation/tentative/navigation-003.html": "testharness.js test",
+    "css/css-navigation/tentative/navigation-004.html": "testharness.js test",
+    "css/css-navigation/tentative/navigation-source-001.html": "testharness.js test",
+    "css/css-navigation/tentative/parsing/link-to-invalid.html": "testharness.js test",
+    "css/css-navigation/tentative/parsing/link-to-valid.html": "testharness.js test",
+    "css/css-navigation/tentative/parsing/location-invalid-001.html": "testharness.js test",
+    "css/css-navigation/tentative/parsing/location-invalid-002.html": "testharness.js test",
+    "css/css-navigation/tentative/parsing/location-valid.html": "testharness.js test",
+    "css/css-navigation/tentative/parsing/navigation-rule-invalid.html": "testharness.js test",
+    "css/css-navigation/tentative/parsing/navigation-rule-location-valid.html": "testharness.js test",
+    "css/css-navigation/tentative/parsing/url-pattern-valid.html": "testharness.js test",
+    "css/css-navigation/tentative/parsing/url-valid.html": "testharness.js test"
+  }
+}

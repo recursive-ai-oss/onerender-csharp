@@ -10,6 +10,11 @@ public sealed partial class Painter
     {
         BorderImageSpec bi = v.BorderImage;
         ImageSpec image = bi.Source;
+        if (image.Kind == ImageSourceKind.Filter)
+        {
+            return false; // a filter() image as border-image-source is not painted
+        }
+
         ImageInfo info = default;
         bool isUrl = image.Kind == ImageSourceKind.Url;
         if (isUrl && !TryImage(image.Url!, out info, v.ImageOrientationNone))

@@ -335,7 +335,7 @@ public sealed class HitTester
         }
 
         bool positioned = v.Position != PositionKind.Static;
-        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || v.Opacity < 1.0 || v.HasTransform;
+        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || v.CreatesEffectContext;
         if (stacking)
         {
             int z = positioned && !v.ZIndexAuto ? v.ZIndex : 0;
@@ -503,8 +503,10 @@ public sealed class HitTester
             return 0;
         }
 
-        // The point must lie in the viewport (CSSOM View: elementFromPoint returns null outside it).
-        if ((_vw > 0 && (x < 0 || x >= _vw)) || (_vh > 0 && (y < 0 || y >= _vh)))
+        // The point must lie in the viewport (CSSOM View: elementFromPoint returns null outside it). The reference browser takes the point
+        // to whole CSS pixels, halves away from zero, before it asks: a point within half a pixel of the far edge, or at -0.5, is outside.
+        double wholeX = Math.Round(x, MidpointRounding.AwayFromZero), wholeY = Math.Round(y, MidpointRounding.AwayFromZero);
+        if ((_vw > 0 && (wholeX < 0 || wholeX >= _vw)) || (_vh > 0 && (wholeY < 0 || wholeY >= _vh)))
         {
             return 0;
         }

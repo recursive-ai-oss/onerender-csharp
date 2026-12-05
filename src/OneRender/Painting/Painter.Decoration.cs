@@ -91,6 +91,15 @@ public sealed partial class Painter
         ref readonly ComputedValues v = ref box.Values;
         if (v.Visibility != VisibilityKind.Visible)
         {
+            // SVG 2 §13.4: visibility inherits into the svg and a descendant may be visible again, and a filter on a hidden element
+            // still produces its output; the svg renderer decides, so the element is passed on (its own box paints nothing).
+            Rect hb = _tree.BorderBoxOf(f);
+            if (box.Kind == BoxKind.Replaced && box.Node.Replaced == ReplacedKind.Svg && hb.Width > 0 && hb.Height > 0)
+            {
+                BoxGeometry hg = GeometryOf(f, in v);
+                PaintSvg(f, box, in v, in hg);
+            }
+
             return;
         }
 
@@ -132,7 +141,7 @@ public sealed partial class Painter
         }
         else
         {
-            if (f != _skipBackground && (_skipBox < 0 || _tree.BoxOf(f) != _skipBox) && f != 0 && look != NativeLook.Bare)
+            if (f != _skipBackground && (_skipBox < 0 || _tree.BoxOf(f) != _skipBox) && (f != 0 || _rootPaintsBackground) && look != NativeLook.Bare)
             {
                 PaintBackground(f, in v, in g, cur, false, default);
             }
@@ -392,6 +401,28 @@ public sealed partial class Painter
         return false;
     }
 
+    // Masking 1 §6.5: no-clip lets a layer paint past every box. Only the canvas can show it, and a small tile repeated over a larger area
+    // would pass the tile limit before it reached the box, so the area is the canvas around the box, at most 1024 px past it.
+    private RectF MaskNoClipArea(in BoxGeometry g)
+    {
+        const float Reach = 1024f;
+        RectF b = g.Border;
+        var area = new RectF(b.X - Reach, b.Y - Reach, b.Width + (2 * Reach), b.Height + (2 * Reach));
+        RectF seen = RectF.Intersect(area, RectF.Union(_canvasRect, b));
+        return seen.IsEmpty ? area : seen;
+    }
+
+    private void ClipBoxOf(BackgroundBoxKind k, int f, in ComputedValues v, in BoxGeometry g, out RectF rect, out CornerRadii radii)
+    {
+        if (k == BackgroundBoxKind.MarginBox)
+        {
+            rect = ReferenceBox(GeometryBox.MarginBox, f, in v, in g, out radii);
+            return;
+        }
+
+        ClipBoxOf(k, in g, out rect, out radii);
+    }
+
     private static void ClipBoxOf(BackgroundBoxKind k, in BoxGeometry g, out RectF rect, out CornerRadii radii)
     {
         switch (k)
@@ -433,9 +464,15 @@ public sealed partial class Painter
             clipRect = canvasRect;
             clipRadii = CornerRadii.Zero;
         }
+        else if (clipKind == BackgroundBoxKind.NoClip)
+        {
+            // Masking 1 §6.5: no-clip lets the layer paint beyond every box; the masked content bounds what is seen of it.
+            clipRect = MaskNoClipArea(in g);
+            clipRadii = CornerRadii.Zero;
+        }
         else
         {
-            ClipBoxOf(clipKind, in g, out clipRect, out clipRadii);
+            ClipBoxOf(clipKind, f, in v, in g, out clipRect, out clipRadii);
         }
 
         if (clipRect.IsEmpty)
@@ -443,7 +480,7 @@ public sealed partial class Painter
             return;
         }
 
-        ClipBoxOf(originKind == BackgroundBoxKind.Text ? BackgroundBoxKind.PaddingBox : originKind, in g, out RectF origin, out _);
+        ClipBoxOf(originKind == BackgroundBoxKind.Text ? BackgroundBoxKind.PaddingBox : originKind, f, in v, in g, out RectF origin, out _);
         bool fixedToViewport = attach == BackgroundAttachmentKind.Fixed && _vw > 0 && _vh > 0;
         if (fixedToViewport)
         {
@@ -455,7 +492,13 @@ public sealed partial class Painter
             return;
         }
 
-        // The image and its natural size.
+        // The image and its natural size; for a filter() image the filtered one (Filter Effects 1 §6).
+        FilterSpec? imageFilter = image.Kind == ImageSourceKind.Filter ? image.FilterOps : null;
+        if (imageFilter is not null)
+        {
+            image = image.FilterInner!;
+        }
+
         ImageInfo info = default;
         bool natural = false;
         if (image.Kind == ImageSourceKind.Url)
@@ -530,7 +573,7 @@ public sealed partial class Painter
             _scopes++;
             pushedClip = true;
         }
-        else if (fixedToViewport || (nx == 1 && ny == 1 && image.Kind == ImageSourceKind.Url))
+        else if (fixedToViewport || imageFilter is not null || (nx == 1 && ny == 1 && image.Kind == ImageSourceKind.Url))
         {
             _list.PushClipRect(Id2(f, 4, i), clipRect);
             _scopes++;
@@ -538,6 +581,19 @@ public sealed partial class Painter
         }
 
         bool pushedFixed = fixedToViewport && PushFixedTransform(Id2(f, 5, i));
+
+        // The filter acts on the scaled, tiled image and what it spreads is cut by the painting area (the clip above).
+        bool pushedFilter = false;
+        if (imageFilter is not null && _scopes < MaxScopes - 1)
+        {
+            int fn = FillOps(in v, imageFilter, out _);
+            if (fn > 0)
+            {
+                _list.PushFilter(Id2(f, PartFilter, 1 + i), _ops.AsSpan(0, fn));
+                _scopes++;
+                pushedFilter = true;
+            }
+        }
 
         ImageSampling sampling = SamplingOf(in v);
         if (image.Kind == ImageSourceKind.Url)
@@ -583,6 +639,12 @@ public sealed partial class Painter
         }
 
     done:
+        if (pushedFilter)
+        {
+            _list.PopFilter();
+            _scopes--;
+        }
+
         if (pushedFixed)
         {
             _list.PopTransform();
@@ -1079,11 +1141,6 @@ public sealed partial class Painter
         }
 
         Rect bb = _tree.BorderBoxOf(f);
-        if (!(bb.Width > 0) && !(bb.Height > 0))
-        {
-            return;
-        }
-
         PaintColor cur = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         PaintColor color = ToColor(v.OutlineColor, cur);
         double w = v.OutlineWidth;

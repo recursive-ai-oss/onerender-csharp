@@ -233,6 +233,12 @@ internal static class FocusRules
             return false;
         }
 
+        // HTML §6.6.2: a shadow host whose root delegates focus is not a focusable area itself; its focus delegate is.
+        if (n.IsShadowHost && n.ShadowRoot.DelegatesFocus)
+        {
+            return false;
+        }
+
         for (Node a = n; a.IsElement; a = a.Parent)
         {
             if (HasAttribute(a, "inert"))

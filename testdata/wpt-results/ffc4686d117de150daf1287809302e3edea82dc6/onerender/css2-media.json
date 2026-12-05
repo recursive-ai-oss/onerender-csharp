@@ -1,0 +1,39 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "onerender",
+  "rendererVersion": "OneRender 1.6.4.0",
+  "module": "css2-media",
+  "discovered": 17,
+  "sampleStride": 1,
+  "counts": {
+    "total": 17,
+    "pass": 17,
+    "fail": 0,
+    "blank": 0,
+    "skipped": 0
+  },
+  "rate": "1.0000",
+  "pass": [
+    "css/CSS2/media/media-dependency-001.xht",
+    "css/CSS2/media/media-dependency-002.xht",
+    "css/CSS2/media/media-dependency-003.xht",
+    "css/CSS2/media/media-dependency-004.xht",
+    "css/CSS2/media/media-dependency-005.xht",
+    "css/CSS2/media/media-dependency-006.xht",
+    "css/CSS2/media/media-dependency-007.xht",
+    "css/CSS2/media/media-dependency-008.xht",
+    "css/CSS2/media/media-dependency-009.xht",
+    "css/CSS2/media/media-dependency-010.xht",
+    "css/CSS2/media/media-dependency-011.xht",
+    "css/CSS2/media/media-dependency-012.xht",
+    "css/CSS2/media/media-dependency-013.xht",
+    "css/CSS2/media/media-dependency-014.xht",
+    "css/CSS2/media/media-dependency-015.xht",
+    "css/CSS2/media/media-dependency-016.xht",
+    "css/CSS2/media/media-dependency-017.xht"
+  ],
+  "blank": [],
+  "fail": {},
+  "skipped": {}
+}

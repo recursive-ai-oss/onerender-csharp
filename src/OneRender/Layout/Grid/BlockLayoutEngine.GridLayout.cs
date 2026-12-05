@@ -232,8 +232,8 @@ public sealed partial class BlockLayoutEngine
             _out.SetBaseline(frag, double.NaN);
             ref GCtx child = ref L.Ctx[it.Child];
             child.Frag = frag.Index;
-            child.CbFrag = v.Position != PositionKind.Static || v.CreatesTransformContext ? frag.Index : cx.CbFrag;
-            child.TfFrag = v.CreatesTransformContext ? frag.Index : cx.TfFrag;
+            child.CbFrag = v.Position != PositionKind.Static || v.CreatesTransformContext || (v.CreatesFilterContainingBlock && frag.Index != 0) ? frag.Index : cx.CbFrag;
+            child.TfFrag = v.CreatesTransformContext || (v.CreatesFilterContainingBlock && frag.Index != 0) ? frag.Index : cx.TfFrag;
             if (child.Sub1)
             {
                 child.CH = Math.Max(0, h - child.BpT - child.BpB);

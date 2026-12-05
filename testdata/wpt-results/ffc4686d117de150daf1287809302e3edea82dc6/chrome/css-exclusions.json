@@ -1,0 +1,35 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "chrome",
+  "rendererVersion": "Chrome/156.0.8078.47",
+  "module": "css-exclusions",
+  "discovered": 12,
+  "sampleStride": 1,
+  "counts": {
+    "total": 12,
+    "pass": 0,
+    "fail": 4,
+    "blank": 0,
+    "skipped": 8
+  },
+  "rate": "0.0000",
+  "pass": [],
+  "blank": [],
+  "fail": {
+    "css/css-exclusions/css3-exclusions/exclusions-wrap-flow-01.xht": "== exclusions-wrap-flow-01-ref.xht differs (max 255, 10000 px)",
+    "css/css-exclusions/css3-exclusions/exclusions-wrap-flow-02.xht": "== exclusions-wrap-flow-01-ref.xht differs (max 255, 103109 px)",
+    "css/css-exclusions/css3-exclusions/exclusions-wrap-flow-03.xht": "== exclusions-wrap-flow-01-ref.xht differs (max 255, 98260 px)",
+    "css/css-exclusions/css3-exclusions/exclusions-wrap-flow-04.xht": "== exclusions-wrap-flow-01-ref.xht differs (max 255, 82887 px)"
+  },
+  "skipped": {
+    "css/css-exclusions/inheritance.html": "testharness.js test",
+    "css/css-exclusions/wrap-flow-001.html": "testharness.js test",
+    "css/css-exclusions/wrap-flow-002.html": "testharness.js test",
+    "css/css-exclusions/wrap-flow-003.html": "testharness.js test",
+    "css/css-exclusions/wrap-flow-004.html": "testharness.js test",
+    "css/css-exclusions/wrap-flow-005.html": "testharness.js test",
+    "css/css-exclusions/wrap-flow-006.html": "testharness.js test",
+    "css/css-exclusions/wrap-through-001.html": "testharness.js test"
+  }
+}

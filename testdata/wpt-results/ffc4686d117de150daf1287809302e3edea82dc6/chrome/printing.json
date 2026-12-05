@@ -1,0 +1,64 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "chrome",
+  "rendererVersion": "Chrome/156.0.8078.47",
+  "module": "printing",
+  "discovered": 39,
+  "sampleStride": 1,
+  "counts": {
+    "total": 39,
+    "pass": 26,
+    "fail": 5,
+    "blank": 1,
+    "skipped": 7
+  },
+  "rate": "0.8125",
+  "pass": [
+    "css/printing/animated-image-print-image-orientation-none.html",
+    "css/printing/animated-image-print.html",
+    "css/printing/animations-print.html",
+    "css/printing/conic-gradient-skia-crash-print.html",
+    "css/printing/fixed-container-query-removal-crash-print.html",
+    "css/printing/fixed-generated-content-reconstruct-crash-print.html",
+    "css/printing/fixed-generated-content-whitespace-crash-print.html",
+    "css/printing/fixed-pos-object-pdf-crash-print.html",
+    "css/printing/fragmented-inline-block-001-print.html",
+    "css/printing/huge-font-crash-print.html",
+    "css/printing/input-file-print.html",
+    "css/printing/input-password-print.html",
+    "css/printing/mask-image-print.html",
+    "css/printing/negative-overflow-print.html",
+    "css/printing/number-input-link-crash-print.html",
+    "css/printing/page-overflow-crash-print.html",
+    "css/printing/pseudo-animations-print.html",
+    "css/printing/repeated-generated-content-whitespace-crash-print.html",
+    "css/printing/select-combobox-print.html",
+    "css/printing/table-row-group-container-query-crash-print.html",
+    "css/printing/table-row-group-float-crash-print.html",
+    "css/printing/transition-in-media-print.tentative.html",
+    "css/printing/translucent-content-offset-print.html",
+    "css/printing/zero-size-001-print.tentative.html",
+    "css/printing/zero-size-002-print.tentative.html",
+    "css/printing/zero-size-003-print.tentative.html"
+  ],
+  "blank": [
+    "css/printing/text-shadow-blur-print.html"
+  ],
+  "fail": {
+    "css/printing/background-image-print.html": "== background-image-print-ref.html differs (page 1: max 255, 497 px)",
+    "css/printing/emoji-print.html": "!= blank.html identical",
+    "css/printing/fragmented-inline-block-002-print.html": "== fragmented-inline-block-002-print-ref.html differs (page 2: max 255, 96 px)",
+    "css/printing/mask-and-opacity-offset-print.html": "== mask-and-opacity-offset-print-ref.html differs (page 1: max 255, 175 px)",
+    "css/printing/table-in-flex-overflow-print.html": "== table-in-flex-overflow-print-ref.html differs (page 17: max 87, 2 px)"
+  },
+  "skipped": {
+    "css/printing/animations-shadow-print.html": "script-dependent",
+    "css/printing/destination-backslash-crash-print.html": "script-dependent",
+    "css/printing/existing-transition-in-media-print.tentative.html": "script-dependent",
+    "css/printing/no-resize-event-print.html": "script-dependent",
+    "css/printing/paused-animations-print.html": "script-dependent",
+    "css/printing/table-container-query-crash-print.html": "script-dependent",
+    "css/printing/table-overflow-quirks-frameset-crash-print.html": "script-dependent"
+  }
+}

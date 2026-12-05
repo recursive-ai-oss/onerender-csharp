@@ -30,6 +30,7 @@ internal static partial class ComputedValueText
             case PropertyId.Filter: return v.Filter.Text;
             case PropertyId.BackdropFilter: return v.BackdropFilter.Text;
             case PropertyId.ClipPath: return v.ClipPath.Text;
+            case PropertyId.Clip: return v.ClipRect?.Text ?? "auto";
             case PropertyId.MaskImage: return JoinEach(v.Mask.Images, ImageText);
             case PropertyId.MaskMode: return JoinEach(v.Mask.Modes, m => m == MaskModeKind.Alpha ? "alpha" : m == MaskModeKind.Luminance ? "luminance" : "match-source");
             case PropertyId.MaskRepeat: return JoinEach(v.Mask.Repeats, r => r.X + " " + r.Y);
@@ -50,6 +51,7 @@ internal static partial class ComputedValueText
             case PropertyId.MaskComposite: return JoinEach(v.Mask.Composites, c => c.ToString().ToLowerInvariant());
             case PropertyId.MixBlendMode: return BlendNames[(int)v.MixBlendMode];
             case PropertyId.Isolation: return v.Isolate ? "isolate" : "auto";
+            case PropertyId.WillChange: return v.WillChange ?? "auto";
             case PropertyId.ImageOrientation: return v.ImageOrientationNone ? "none" : "from-image";
             case PropertyId.FontVariationSettings: return v.FontVariationSettings is null ? "normal" : v.FontVariationSettings.ToString();
             case PropertyId.FontOpticalSizing: return v.FontOpticalSizingNone ? "none" : "auto";

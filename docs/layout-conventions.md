@@ -8,6 +8,22 @@ Evidence is Chrome 156 (headless, fonts as in `geometry-differential.md`) measur
 
 **Body margin.** `body { margin: 8px }`, applied as a user-origin rule so author rules and presentational hints override it. HTML §15.3.2 (The page): when no `marginwidth`/`leftmargin`/`marginheight`/`topmargin` attribute gives the body's margins "a default value of 8px is expected to be used". Pages that do not reset it shift every box by 8 px.
 
+**`sub` and `sup` keep the inherited line height.** The shared sheet gives them `line-height: normal` (HTML §15.3.4 sample sheet); the user-origin supplement overrides it with `line-height: inherit`. The reference browser sizes the line around raised and lowered text with the paragraph's own line height (a 20px paragraph with `t<sub>s</sub>t<sup>u</sup>` is 30.52 px tall, the `sup` content area starts 2 px below the line top). Evidence: reference pages `inline/vertical-align`, `inline/line-height-mixed-fonts`, `hit/nested-inline`.
+
+## Inline boxes, static positions and hit testing
+
+**Edges of a split inline box sit on the physical side its direction starts from.** The start edge (margin, border, padding) of a `direction: rtl` box is at its right, the end edge at its left, also where the box holds a left-to-right run (Latin text in an Arabic paragraph). The bidi order alone would put the start edge at the left of such a run, so box edges that land on the wrong side move to the other end of their box's contiguous pieces on the line. A first fragment ends with the start edge and its margin; a last fragment begins with the end edge and its margin. CSS2 §8.1 and §9.4.2 say the margins, borders and padding of a split box have no visual effect where it splits, and CSS Writing Modes 3 §2 ties the sides to the box's direction. Evidence: reference page `inline/inline-boxes-wrapping` and a probe with unequal sides (`margin: 0 20px 0 4px; padding: 2px 6px 2px 10px; border-right-width: 3px`): fragments `(23.77, 216.23)` and `(128.81, 100.05)` on a 260px line.
+
+**Static position in a left-to-right run of a right-to-left block.** An absolutely positioned box in the middle of a line has its static position at the inline position the line has reached. In a `direction: rtl` block the box is right-aligned there when it sits in a right-to-left run, and left-aligned (its left edge at the point) when it sits in a left-to-right run of the line. CSS2 §10.3.7 only fixes the edge by the direction of the containing block; the run is what the reference browser follows. Evidence: reference page `positioning/absolute-in-inline-and-rtl` (left edge 172.83 after `rtl `).
+
+**Containing block of a split inline.** CSS2 §10.1 item 4: for a positioned inline box split over lines, the top and left padding edges are those of its first fragment and the bottom and right ones those of its last (top and right of the first, bottom and left of the last for `direction: rtl`). When the last fragment ends left of where the first begins the block has no width and sits at the first fragment's left edge, so `right: 0` puts a 40px box at `first.left - 40`. Evidence: the same page, `(181.44, 1)`.
+
+**Phantom lines hold a box of no size for each inline.** A block whose inline content is only inline boxes without inline-axis margins, borders or padding and white space that collapses away has no line boxes (CSS Inline 3 §2.2); its margins collapse through it (CSS2 §8.3.1). Each such inline still has a box, of no width and no height, at the start of the block's content box. Evidence: reference page `inline/white-space-collapsing-edges` (`<p><span>  </span></p>`: span `[0, 124, 0, 0]`, body height 118).
+
+**`elementFromPoint` rounds the point.** The point is taken to whole CSS pixels, halves away from zero, before the viewport test: `x` in `[-0.5, width - 0.5)` and `y` likewise are inside; `1279.5` in a 1280px viewport and `-0.5` are outside and give no element. Evidence: reference pages `hit/outside-viewport` and `-mobile`.
+
+**Hit-test stacking contexts are the painter's.** An element forms a stacking context for hit testing exactly when it does for painting: `isolation: isolate`, filters, `clip-path`, masks and blend modes included, not only opacity, transforms and positioned elements with a `z-index`. Evidence: reference page `hit/z-index-negative` (a negative `z-index` child of an `isolation: isolate` parent is painted over the parent's background).
+
 ## Fonts
 
 **Generic `monospace` size.** A `font-family` list that is exactly the generic keyword `monospace` takes a size 13/16 of what the other lists take, wherever the size comes from a keyword (the default `medium` included). `monospace, monospace` and `"Courier New", monospace` are lists and keep the full size. CSS Fonts 4 §2.5 leaves the keyword table to the user agent.
@@ -118,6 +134,22 @@ Interactive pages get classic scrollbars by default (`HtmlPageOptions.Scrollbars
 **Differential.** The geometry differential keeps Chrome's `--hide-scrollbars` and lays the engine out Hidden; `GEOMDIFF_SCROLLBARS=classic` runs Chrome with its bars and the engine Classic. In-tolerance rates at 1280x800 and 390x844, Hidden against Classic: `text-block` 100% / 100% against 100% / 95.918%, `templates` 99.836% both against 99.836% both, `chrome-probes` 100% both against 100% both, `tailwind` 99.593% / 99.581% against 99.593% / 99.302%. The one `text-block` miss under Classic is a list item on `release-notes` at 390 px: the page width matches Chrome's (375 px under a bar), but the engine's text is about 0.01 px narrower per run, and at the narrower content width that crosses a wrap boundary, so one line stays on one line and everything below it shifts by a line. It is the text-advance difference that already exists, not a scrollbar rule.
 
 **Not done.** `::-webkit-scrollbar` and its parts, `scrollbar-gutter` on the viewport, overlay scrollbars, the hover and active looks of the thumb, scroll chaining on bar presses, a bar's rounded-corner clip, and content under a bar that is not painted (a `visibility: hidden` box shows its content under the gutter).
+
+## Effects
+
+**`will-change`.** Naming `opacity`, `filter`, `backdrop-filter`, `transform`, `perspective`, `mix-blend-mode`, `clip-path`, `mask` (or their longhands) has the effects the property itself would have on stacking and containing blocks (Will Change 1 §3): a stacking context, a backdrop root, and for `transform`, `filter` and `perspective` the containing block of absolute and fixed descendants. Nothing else is promoted.
+
+**Filters and containing blocks.** A computed `filter` or `backdrop-filter` other than `none` makes the element the containing block of absolute and fixed descendants (Filter Effects 1 §4), except on the root element.
+
+**Isolation.** A stacking context is an isolated group for the blending of its descendants (Compositing 1 §3.1): a descendant's `mix-blend-mode` sees only what is painted inside that stacking context. The root element's `opacity`, `mix-blend-mode` and `filter` also apply to the canvas background.
+
+**Filter bounding box.** For `filter: url(#id)` with `filterUnits="objectBoundingBox"` (the default), the box the region's fractions and percentages refer to is the element's border box united with the border boxes of its descendants, each mapped through the transforms between it and the element (a filter sees the group it filters; Chrome 156 probes: a filtered parent with a transformed child, and a 0-height parent with positioned children). Descendants of a box that clips are left out. Region lengths accept `px`, `em`/`rem` (the filter element's `font-size`, default 16 px) and `calc()` sums of such terms; in bounding-box units a length is a fraction of the box.
+
+**`data:` images.** A `data:` URL for an image is decoded by the image store itself (RFC 2397, base64 or percent-encoded, at most 64 MiB); the host's resource lookup is asked first, so a host can still override it. `HtmlRender.ToImage` and `HtmlPdf` create the store even without a host lookup.
+
+**Hidden inline svg.** `visibility: hidden` on an inline `<svg>` paints no box decoration but the svg is still handed to the svg renderer, because a descendant can be visible again and a filter on a hidden element still produces its output (SVG 2 §13.4).
+
+**Zero-size svg.** `width="0"` or `height="0"` on an `<svg>` is a size of 0, not the 300 × 150 default (SVG 2 §8.2).
 
 ## Known deviations kept
 

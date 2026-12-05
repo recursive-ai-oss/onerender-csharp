@@ -1,0 +1,48 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "onerender",
+  "rendererVersion": "OneRender 1.6.4.0",
+  "module": "css2-values",
+  "discovered": 25,
+  "sampleStride": 1,
+  "counts": {
+    "total": 25,
+    "pass": 19,
+    "fail": 6,
+    "blank": 0,
+    "skipped": 0
+  },
+  "rate": "0.7600",
+  "pass": [
+    "css/CSS2/values/numbers-units-001.xht",
+    "css/CSS2/values/numbers-units-003.xht",
+    "css/CSS2/values/numbers-units-004.xht",
+    "css/CSS2/values/numbers-units-005.xht",
+    "css/CSS2/values/numbers-units-006.xht",
+    "css/CSS2/values/numbers-units-013.xht",
+    "css/CSS2/values/numbers-units-015.xht",
+    "css/CSS2/values/numbers-units-016.xht",
+    "css/CSS2/values/numbers-units-017.xht",
+    "css/CSS2/values/numbers-units-018.xht",
+    "css/CSS2/values/numbers-units-019.xht",
+    "css/CSS2/values/units-001.xht",
+    "css/CSS2/values/units-002.xht",
+    "css/CSS2/values/units-003.xht",
+    "css/CSS2/values/units-004.xht",
+    "css/CSS2/values/units-005.xht",
+    "css/CSS2/values/units-006.xht",
+    "css/CSS2/values/units-008.xht",
+    "css/CSS2/values/units-009.xht"
+  ],
+  "blank": [],
+  "fail": {
+    "css/CSS2/values/numbers-units-007.xht": "== numbers-units-007-ref.xht differs (max 51, 32 px)",
+    "css/CSS2/values/numbers-units-009.xht": "== numbers-units-009-ref.xht differs (max 102, 64 px)",
+    "css/CSS2/values/numbers-units-010.xht": "== numbers-units-010-ref.xht differs (max 51, 192 px)",
+    "css/CSS2/values/numbers-units-011.xht": "== numbers-units-011-ref.xht differs (max 102, 96 px)",
+    "css/CSS2/values/numbers-units-012.xht": "== numbers-units-012-ref.xht differs (max 51, 192 px)",
+    "css/CSS2/values/numbers-units-021.xht": "== numbers-units-021-ref.xht differs (max 102, 64 px)"
+  },
+  "skipped": {}
+}

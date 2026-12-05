@@ -45,6 +45,9 @@ public sealed class ReftestFile
     /// <summary>The file loads testharness.js.</summary>
     public bool TestHarness { get; init; }
 
+    /// <summary>The tokens of <c>&lt;meta name=flags&gt;</c> (CSS test flags such as <c>paged</c> or <c>font</c>).</summary>
+    public List<string> Flags { get; init; } = [];
+
     /// <summary>The <c>reftest-pages</c> metas (print reftests); a document without an entry is compared on every page.</summary>
     public List<PageRangeSpec> PageRanges { get; init; } = [];
 
@@ -69,6 +72,9 @@ public sealed class ReftestFile
 /// <summary>Reads reftest metadata out of WPT test files.</summary>
 public static partial class ReftestParser
 {
+    /// <summary>The path a <c>&lt;link rel=match href="about:blank"&gt;</c> reference resolves to: the empty document, rendered as a white page.</summary>
+    public const string BlankDocument = "about:blank";
+
     [GeneratedRegex(@"<!--.*?-->", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
     private static partial Regex CommentRegex();
 
@@ -84,6 +90,10 @@ public static partial class ReftestParser
     [GeneratedRegex(@"<script\b([^>]*)>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ScriptRegex();
 
+    // An inline event handler attribute (onload=, onclick=, ...) on a start tag runs script as surely as a script element does.
+    [GeneratedRegex(@"<[a-zA-Z][^>]*\son[a-z]+\s*=", RegexOptions.CultureInvariant)]
+    private static partial Regex EventHandlerRegex();
+
     /// <summary>Parses <paramref name="source"/>, the text of the WPT file at <paramref name="path"/>.</summary>
     public static ReftestFile Parse(string path, string source)
     {
@@ -91,6 +101,7 @@ public static partial class ReftestParser
         var refs = new List<ReferenceLink>();
         var fuzzy = new List<FuzzySpec>();
         var pages = new List<PageRangeSpec>();
+        var flags = new List<string>();
         foreach (Match m in TagRegex().Matches(text))
         {
             Dictionary<string, string> attrs = Attributes(m.Groups[2].Value);
@@ -107,6 +118,12 @@ public static partial class ReftestParser
                         }
                     }
                 }
+            }
+            else if (attrs.TryGetValue("name", out string? fn)
+                     && fn.Equals("flags", StringComparison.OrdinalIgnoreCase)
+                     && attrs.TryGetValue("content", out string? fc))
+            {
+                flags.AddRange(fc.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries));
             }
             else if (attrs.TryGetValue("name", out string? pn)
                      && pn.Equals("reftest-pages", StringComparison.OrdinalIgnoreCase)
@@ -141,11 +158,13 @@ public static partial class ReftestParser
             {
                 harness = true;
             }
-            else
+            else if (IsExecutableScript(attrText))
             {
                 script = true;
             }
         }
+
+        script |= EventHandlerRegex().IsMatch(text);
 
         return new ReftestFile
         {
@@ -156,7 +175,27 @@ public static partial class ReftestParser
             HasScript = script,
             TestHarness = harness,
             PageRanges = pages,
+            Flags = flags,
         };
+    }
+
+    // A script element whose type names a data block (HTML §4.12.1.1: anything that is not a JavaScript MIME type or "module")
+    // is never run, so it does not make a test script-dependent.
+    private static bool IsExecutableScript(string attributes)
+    {
+        if (!Attributes(attributes).TryGetValue("type", out string? type))
+        {
+            return true;
+        }
+
+        type = type.Trim();
+        return type.Length == 0
+               || type.Equals("module", StringComparison.OrdinalIgnoreCase)
+               || type.StartsWith("text/javascript", StringComparison.OrdinalIgnoreCase)
+               || type.StartsWith("application/javascript", StringComparison.OrdinalIgnoreCase)
+               || type.StartsWith("text/ecmascript", StringComparison.OrdinalIgnoreCase)
+               || type.StartsWith("application/ecmascript", StringComparison.OrdinalIgnoreCase)
+               || type.StartsWith("text/jscript", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -246,6 +285,13 @@ public static partial class ReftestParser
     /// <summary>Resolves <paramref name="href"/> against the WPT-relative file <paramref name="from"/>; query and fragment are dropped.</summary>
     public static string Resolve(string from, string href)
     {
+        // WPT strips ASCII whitespace around an href, and a reference may be the empty document "about:blank".
+        href = href.Trim(' ', '\t', '\r', '\n', '\f');
+        if (href.Equals(BlankDocument, StringComparison.OrdinalIgnoreCase))
+        {
+            return BlankDocument;
+        }
+
         int cut = href.IndexOfAny(['?', '#']);
         string h = cut >= 0 ? href[..cut] : href;
         var parts = new List<string>();

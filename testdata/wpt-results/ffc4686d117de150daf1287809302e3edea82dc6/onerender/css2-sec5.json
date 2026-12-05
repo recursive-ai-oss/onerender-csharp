@@ -1,0 +1,46 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "onerender",
+  "rendererVersion": "OneRender 1.6.4.0",
+  "module": "css2-sec5",
+  "discovered": 23,
+  "sampleStride": 1,
+  "counts": {
+    "total": 23,
+    "pass": 22,
+    "fail": 1,
+    "blank": 0,
+    "skipped": 0
+  },
+  "rate": "0.9565",
+  "pass": [
+    "css/CSS2/sec5/adjacent-000.xht",
+    "css/CSS2/sec5/adjacent-001.xht",
+    "css/CSS2/sec5/adjacent-002.xht",
+    "css/CSS2/sec5/attribute-000.xht",
+    "css/CSS2/sec5/attribute-001.xht",
+    "css/CSS2/sec5/attribute-002.xht",
+    "css/CSS2/sec5/attribute-003.xht",
+    "css/CSS2/sec5/attribute-004.xht",
+    "css/CSS2/sec5/attribute-005.xht",
+    "css/CSS2/sec5/attribute-006.xht",
+    "css/CSS2/sec5/attribute-007.xht",
+    "css/CSS2/sec5/class-000.xht",
+    "css/CSS2/sec5/class-001.xht",
+    "css/CSS2/sec5/class-002.xht",
+    "css/CSS2/sec5/descendant-selector-000.xht",
+    "css/CSS2/sec5/descendant-selector-001.xht",
+    "css/CSS2/sec5/first-child-000.xht",
+    "css/CSS2/sec5/first-child-001.xht",
+    "css/CSS2/sec5/grouping-000.xht",
+    "css/CSS2/sec5/grouping-001.xht",
+    "css/CSS2/sec5/id-000.xht",
+    "css/CSS2/sec5/id-001.xht"
+  ],
+  "blank": [],
+  "fail": {
+    "css/CSS2/sec5/first-line-000.xht": "== first-line-000-ref.html differs (max 192, 2767 px)"
+  },
+  "skipped": {}
+}

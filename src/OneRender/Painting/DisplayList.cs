@@ -24,7 +24,7 @@ public sealed partial class DisplayList
     public const int FormatMajor = 1;
 
     /// <summary>Minor version of the format this library writes. Higher minors only add item kinds and fields.</summary>
-    public const int FormatMinor = 3;
+    public const int FormatMinor = 4;
 
     private const int FlagInset = 1;
     private const int FlagTiled = 2;

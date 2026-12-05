@@ -19,10 +19,10 @@ internal static class SvgSerializer
     public const int MaxChars = 1 << 20;
 
     /// <summary>Serializes <paramref name="root"/>; null when the subtree has too many nodes or is too large.</summary>
-    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null)
+    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false)
     {
         sb.Clear();
-        int nodes = 0;
+        int nodes = 0, clips = 0;
         Node n = root;
         while (true)
         {
@@ -34,6 +34,36 @@ internal static class SvgSerializer
             bool descend = false;
             if (n.Kind == NodeKind.Element)
             {
+                // A CSS shape in clip-path on an SVG element becomes a <clipPath> written ahead of it.
+                string? shapeClip = null;
+                ComputedStyle? cascaded = !styles.IsNull && n.Namespace == ElementNamespace.Svg ? styles.GetStyle(n) : null;
+                if (n.Namespace == ElementNamespace.Svg && n.Index != root.Index)
+                {
+                    string? written = null;
+                    if (cascaded is not null && cascaded.IsDeclared("clip-path") && cascaded.GetValue("clip-path") is { IsInitial: false } cv)
+                    {
+                        written = cv.Text;
+                    }
+                    else if (StyleDeclarationValue(n.GetAttribute("style"), "clip-path") is { } inline)
+                    {
+                        written = inline;
+                    }
+                    else if (n.GetAttribute("clip-path") is { } attr)
+                    {
+                        written = attr;
+                    }
+
+                    if (written is not null)
+                    {
+                        var defs = new StringBuilder();
+                        if (SvgShapeClips.TryLower(n, written, ++clips, defs, out string clipId))
+                        {
+                            sb.Append("<defs>").Append(defs).Append("</defs>");
+                            shapeClip = "url(#" + clipId + ")";
+                        }
+                    }
+                }
+
                 sb.Append('<').Append(n.LocalName);
                 // Motion Path 1 §2.7: an svg element with an offset path gets its offset transform as a transform attribute, in front of
                 // the element's own transform (Transforms 2 §6: offset comes before transform).
@@ -49,9 +79,9 @@ internal static class SvgSerializer
                 }
 
                 bool styled = false;
-                if (!styles.IsNull && n.Namespace == ElementNamespace.Svg)
+                if (cascaded is not null)
                 {
-                    styled = AppendCascadedStyle(sb, styles.GetStyle(n), n, n.Index == root.Index, rootColor, dark, offsetTransform is null ? null : "transform-origin:0 0");
+                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == root.Index, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0");
                 }
 
                 foreach (Attr a in n.Attributes)
@@ -65,6 +95,18 @@ internal static class SvgSerializer
                     if (styled && a.QualifiedName == "style")
                     {
                         continue; // merged into the style written above
+                    }
+
+                    // A filter's region is resolved by the painter against the filtered box, then written back in user units.
+                    if (skipFilterRegion && n.Index == root.Index && a.QualifiedName is "x" or "y" or "width" or "height" or "filterUnits")
+                    {
+                        continue;
+                    }
+
+                    if (shapeClip is not null && a.QualifiedName == "clip-path")
+                    {
+                        sb.Append(" clip-path=\"").Append(shapeClip).Append('"');
+                        continue;
                     }
 
                     sb.Append(' ').Append(a.QualifiedName).Append("=\"");
@@ -126,11 +168,48 @@ internal static class SvgSerializer
         }
     }
 
+    // The value of one declaration in a style attribute (the last one wins), or null; parentheses and quotes hide a ';'.
+    private static string? StyleDeclarationValue(string? style, string property)
+    {
+        if (style is null || style.Length > 4096)
+        {
+            return null;
+        }
+
+        string? found = null;
+        int start = 0, depth = 0;
+        for (int i = 0; i <= style.Length; i++)
+        {
+            char c = i < style.Length ? style[i] : ';';
+            if (c == '(')
+            {
+                depth++;
+            }
+            else if (c == ')' && depth > 0)
+            {
+                depth--;
+            }
+            else if (c == ';' && depth == 0)
+            {
+                ReadOnlySpan<char> d = style.AsSpan(start, i - start);
+                int colon = d.IndexOf(':');
+                if (colon > 0 && d[..colon].Trim().Equals(property, StringComparison.OrdinalIgnoreCase))
+                {
+                    found = d[(colon + 1)..].Trim().ToString();
+                }
+
+                start = i + 1;
+            }
+        }
+
+        return found;
+    }
+
     // The properties the SVG renderer reads from a style attribute (SVG 2 section 6.4, presentation attributes). Names OneHtml's
     // property table does not know simply read as null and are skipped.
     private static readonly string[] CascadedProperties =
     [
-        "clip-path", "clip-rule", "color", "color-interpolation", "color-rendering", "direction", "display", "dominant-baseline", "fill", "fill-opacity",
+        "clip-path", "clip-rule", "color", "mask-type", "color-interpolation", "color-rendering", "direction", "display", "dominant-baseline", "fill", "fill-opacity",
         "fill-rule", "filter", "flood-color", "flood-opacity", "font-family", "font-size", "font-stretch", "font-style", "font-variant", "font-weight",
         "image-rendering", "letter-spacing", "lighting-color", "marker-end", "marker-mid", "marker-start", "mask", "opacity", "paint-order",
         "pointer-events", "shape-rendering", "stop-color", "stop-opacity", "stroke", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap",
@@ -143,7 +222,7 @@ internal static class SvgSerializer
     // as a style attribute (written before the element's own style attribute, which therefore still wins ties). The outermost svg
     // also takes what its HTML ancestors pass down (fill, color, font-*), unless it has the attribute of that name; for deeper
     // elements the parent's declared values reach them through the renderer's own inheritance.
-    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? trailer = null)
+    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null)
     {
         bool open = false;
         bool colorWritten = false;
@@ -183,6 +262,10 @@ internal static class SvgSerializer
                     text = Rgb(ToColorValue(in parsed, dark));
                 }
             }
+            else if (clipOverride is not null && name == "clip-path")
+            {
+                text = clipOverride;
+            }
             else
             {
                 text = v.Text;
@@ -209,6 +292,13 @@ internal static class SvgSerializer
             open = true;
         }
 
+        if (clipOverride is not null && !open)
+        {
+            // The shape came from the element's own style attribute, which is written after this, so the override goes last.
+            sb.Append(" style=\"clip-path:").Append(clipOverride);
+            open = true;
+        }
+
         if (!open && trailer is null)
         {
             return false;
@@ -224,6 +314,10 @@ internal static class SvgSerializer
             sb.Append(open ? ";" : string.Empty);
             Escape(sb, own, true);
             open = true;
+            if (clipOverride is not null)
+            {
+                sb.Append(";clip-path:").Append(clipOverride);
+            }
         }
 
         if (trailer is not null)

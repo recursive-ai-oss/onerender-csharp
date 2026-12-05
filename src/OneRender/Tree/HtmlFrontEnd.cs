@@ -80,6 +80,7 @@ public sealed partial class HtmlFrontEnd
         _tableBorder.Clear();
         _styles = styles;
         _gcConfigured = false;
+        HasShadowContent = false;
         _running = GeneratedContent.MentionsRunning(styles);
         References?.Running.Clear();
         if (References is not null || GeneratedContent.Mentions(styles))
@@ -157,7 +158,7 @@ public sealed partial class HtmlFrontEnd
                 continue;
             }
 
-            f.Cursor = child.NextSibling;
+            f.Cursor = child.FlatNextSibling;
             int parentIdx = f.StyledParent;
             switch (child.Kind)
             {
@@ -210,7 +211,7 @@ public sealed partial class HtmlFrontEnd
                             Array.Resize(ref _stack, _stack.Length * 2);
                         }
 
-                        _stack[++top] = new Frame(child.FirstChild, _popupParent, child);
+                        _stack[++top] = new Frame(child.FlatFirstChild, _popupParent, child);
                     }
 
                     _popupParent = -1;
@@ -305,7 +306,8 @@ public sealed partial class HtmlFrontEnd
         }
 
         _tree.SetReplacedSource(idx, markup);
-        SvgClipDefs.Collect(element, _tree.ClipPaths, _svgText);
+        SvgClipDefs.Collect(element, _tree.ClipPaths, _svgText, _tree.SvgDefs, styles, _tree.Styles[_tree.StyleOf(idx)].Color, _tree.Styles[_tree.StyleOf(idx)].DarkScheme);
+        SvgFilterDefs.Collect(element, _tree.FilterDefs, _svgText, styles, _tree.Styles[_tree.StyleOf(idx)].Color, _tree.Styles[_tree.StyleOf(idx)].DarkScheme);
         SvgOffsetShapes.Collect(element, _tree.OffsetShapes, _svgText);
         _tree.SetNatural(idx, w, h);
         _tree.SetNaturalRatio(idx, ratio);
@@ -471,7 +473,7 @@ public sealed partial class HtmlFrontEnd
 
     private static ReadOnlySpan<char> SourceAttribute(Node element, ReplacedKind kind)
     {
-        string name = kind == ReplacedKind.Embedded && element.LocalName == "object" ? "data" : "src";
+        string name = kind == ReplacedKind.Video ? "poster" : kind == ReplacedKind.Embedded && element.LocalName == "object" ? "data" : "src";
         foreach (Attr a in element.Attributes)
         {
             if (a.LocalName.Equals(name, StringComparison.Ordinal))
@@ -825,8 +827,20 @@ public sealed partial class HtmlFrontEnd
             return new Frame(default, styledIndex, element) { Replacement = text };
         }
 
-        return new Frame(element.FirstChild, styledIndex, element);
+        if (!HasShadowContent && (element.IsShadowHost || element.IsSlot))
+        {
+            HasShadowContent = true;
+        }
+
+        return new Frame(element.FlatFirstChild, styledIndex, element);
     }
+
+    /// <summary>
+    /// True when the last build met a shadow host or a slot, so the tree follows the flat tree (CSS Scoping §2.2): the children of a host
+    /// are its shadow root's children, and a slot's are the nodes assigned to it. Edits are applied in place only to light trees; a page with
+    /// shadow content is built again, until slot-assignment changes are consumed incrementally.
+    /// </summary>
+    internal bool HasShadowContent { get; private set; }
 
     private struct Frame(Node cursor, int styledParent, Node owner)
     {

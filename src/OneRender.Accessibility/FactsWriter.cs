@@ -47,6 +47,9 @@ internal sealed class FactsWriter
         public int ParentIndex;
         public StyledNode Styled;
         public StyledNode Cursor;
+
+        // The frame walks a shadow root's children: the host's ::after is added when its light children are done, not here.
+        public bool NoAfter;
     }
 
     public FactsWriter(HtmlPage page, LayoutQueries queries, DisplayList list, PaintTrace trace, FactsOptions options, StyleContext? context)
@@ -354,7 +357,7 @@ internal sealed class FactsWriter
             Node child = f.Next;
             if (child.IsNull)
             {
-                if (!f.Styled.IsNull)
+                if (!f.Styled.IsNull && !f.NoAfter)
                 {
                     StyledNode last = f.Styled.LastChild;
                     if (!last.IsNull && last.Kind == StyledNodeKind.After)
@@ -385,7 +388,21 @@ internal sealed class FactsWriter
                         Array.Resize(ref stack, stack.Length * 2);
                     }
 
-                    stack[++top] = new Frame { Element = child, Next = child.FirstChild, ParentIndex = index, Styled = s, Cursor = s.IsNull ? default : s.FirstChild };
+                    // A shadow host shows its root's children (CSS Scoping 2.2): they are walked first, then the light children, which have
+                    // styled nodes only where a slot took them. The host's own cursor is left empty so a light text node is found by its source.
+                    Node shadow = child.ShadowRoot;
+                    stack[++top] = new Frame { Element = child, Next = child.FirstChild, ParentIndex = index, Styled = s, Cursor = s.IsNull || !shadow.IsNull ? default : s.FirstChild };
+                    if (!shadow.IsNull)
+                    {
+                        int rootIndex = Number(shadow);
+                        if (top + 1 == stack.Length)
+                        {
+                            Array.Resize(ref stack, stack.Length * 2);
+                        }
+
+                        stack[++top] = new Frame { Element = shadow, Next = shadow.FirstChild, ParentIndex = rootIndex, Styled = s, NoAfter = true };
+                    }
+
                     break;
                 }
 
@@ -425,20 +442,38 @@ internal sealed class FactsWriter
             return;
         }
 
-        // The styled tree has one text node for each non-empty text node, in order, among the other styled children.
-        StyledNode c = frame.Cursor;
-        while (!c.IsNull && c.Kind != StyledNodeKind.Text)
-        {
-            c = c.NextSibling;
-        }
-
-        if (c.IsNull)
-        {
-            return;
-        }
-
-        frame.Cursor = c.NextSibling;
+        // A text node knows its styled node (the source index). The styled parent is the DOM parent, except for a node a slot took: then it
+        // is the slot, which is no box of its own.
         StyledNode owner = frame.Styled;
+        StyledNode c = _styled.FindBySource(text.Index);
+        if (!c.IsNull && c.Kind == StyledNodeKind.Text)
+        {
+            if (!text.AssignedSlot.IsNull)
+            {
+                owner = c.Parent;
+            }
+            else if (!frame.Cursor.IsNull && c.Parent.Index == frame.Styled.Index)
+            {
+                frame.Cursor = c.NextSibling;
+            }
+        }
+        else
+        {
+            // The styled tree has one text node for each non-empty text node, in order, among the other styled children.
+            c = frame.Cursor;
+            while (!c.IsNull && c.Kind != StyledNodeKind.Text)
+            {
+                c = c.NextSibling;
+            }
+
+            if (c.IsNull)
+            {
+                return;
+            }
+
+            frame.Cursor = c.NextSibling;
+        }
+
         BoxBounds(owner, out _, out Fragment ownerFragment);
         BoxInput? box = TextBox(c, TextTransforms.Apply(data.ToString(), c.Values.TextTransform), owner, ownerFragment);
         if (box is not null)

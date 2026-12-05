@@ -194,6 +194,78 @@ internal sealed partial class InlineWorker
         return a;
     }
 
+    private const int MaxEdgeFixPieces = 1024;
+
+    /// <summary>
+    /// An inline box's margin, border and padding sit on the physical side its own direction starts from (CSS Writing Modes 3 §2, CSS2 §8.1):
+    /// the start edge of a right-to-left box is at its right, the end edge at its left, even where the box holds a left-to-right run, where
+    /// the bidi order alone would put the start edge at the left. Edges that came out on the wrong side move to the other end of the
+    /// contiguous pieces of their box on this line. Skipped for very long lines, where the order is left as the bidi algorithm gave it.
+    /// </summary>
+    private void PlaceBoxEdges()
+    {
+        if (_pn > MaxEdgeFixPieces)
+        {
+            return;
+        }
+
+        for (int li = 0; li < _pn; li++)
+        {
+            ref Piece p = ref _pc[li];
+            if (p.Kind is not (PK.Open or PK.Close))
+            {
+                continue;
+            }
+
+            int box = _el[p.Elem].Box;
+            bool runRtl = (p.Level & 1) != 0;
+            if ((V(box).Direction == DirectionKind.Rtl) == runRtl)
+            {
+                continue;
+            }
+
+            // The box's content lies after an open edge and before a close edge in the reading direction of the run.
+            int dir = (p.Kind == PK.Open) != runRtl ? 1 : -1;
+            int k = Array.IndexOf(_order, li, 0, _pn);
+            int j = k;
+            while (j + dir >= 0 && j + dir < _pn && InSubtree(_pc[_order[j + dir]].Owner, box))
+            {
+                j += dir;
+            }
+
+            if (j == k)
+            {
+                continue;
+            }
+
+            if (dir > 0)
+            {
+                Array.Copy(_order, k + 1, _order, k, j - k);
+            }
+            else
+            {
+                Array.Copy(_order, j, _order, j + 1, k - j);
+            }
+
+            _order[j] = li;
+        }
+    }
+
+    private bool InSubtree(int owner, int box)
+    {
+        while (owner != box)
+        {
+            if (_bdepth[owner] <= _bdepth[box])
+            {
+                return false;
+            }
+
+            owner = _boxes.Make(owner).Parent.Index;
+        }
+
+        return true;
+    }
+
     // A finished segment widens its parent: an inline box's fragment spans the fragments of the boxes inside it.
     private int CloseSeg(int seg)
     {
@@ -446,6 +518,7 @@ internal sealed partial class InlineWorker
         }
 
         TextShaping.GetVisualOrder(_plv.AsSpan(0, _pn), _order.AsSpan(0, _pn));
+        PlaceBoxEdges();
         double x = x0;
         for (int k = 0; k < _pn; k++)
         {
@@ -593,14 +666,14 @@ internal sealed partial class InlineWorker
                     int cbf = -1;
                     for (int sIdx = p.Seg; sIdx >= 0; sIdx = _sg[sIdx].Parent)
                     {
-                        if (V(_sg[sIdx].Box).Position != PositionKind.Static)
+                        if (V(_sg[sIdx].Box).Position != PositionKind.Static || V(_sg[sIdx].Box).CreatesFilterContainingBlock)
                         {
                             cbf = _segFragIndex[sIdx];
                             break;
                         }
                     }
 
-                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, inkSeen);
+                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, inkSeen, (p.Level & 1) == 0);
                     break;
                 }
 

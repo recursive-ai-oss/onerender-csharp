@@ -356,7 +356,7 @@ internal sealed partial class InlineWorker
     {
         for (Box p = _boxes.Make(box).Parent; !p.IsNull && p.Index != _container.Index; p = p.Parent)
         {
-            if (p.Kind == BoxKind.Inline && p.Values.Position != PositionKind.Static)
+            if (p.Kind == BoxKind.Inline && (p.Values.Position != PositionKind.Static || p.Values.CreatesFilterContainingBlock))
             {
                 return p.Index;
             }
@@ -420,7 +420,7 @@ internal sealed partial class InlineWorker
     /// Hands an absolutely positioned box in the content to the block layout. Its static position (CSS2 §10.3.7, §10.6.4) is where the
     /// box would have been as an inline-level box: at the inline position reached on the line, at the top of the line box.
     /// </summary>
-    private void QueueAbs(in InlineLayoutRequest request, int elem, double x, double lineTop, int containingFrag, bool inkBefore = false)
+    private void QueueAbs(in InlineLayoutRequest request, int elem, double x, double lineTop, int containingFrag, bool inkBefore = false, bool inLeftToRightRun = false)
     {
         Box b = _boxes.Make(_el[elem].Box);
         double end = request.ContentLeft + _availW;
@@ -429,6 +429,14 @@ internal sealed partial class InlineWorker
         {
             // Nothing but out-of-flow boxes before it on the line: the box sits at the container's start edge, not after the floats.
             _host!.QueueAbsolute(b, containingFrag, request.ContentLeft, end, lineTop);
+            return;
+        }
+
+        if (rtl && inLeftToRightRun)
+        {
+            // In a right-to-left container, a box inside a left-to-right run of the line (Latin text, say) sits left to right: its left edge is
+            // at the point reached on the line, as the surrounding text's would be.
+            _host!.QueueAbsolute(b, containingFrag, x, end, lineTop, true);
             return;
         }
 

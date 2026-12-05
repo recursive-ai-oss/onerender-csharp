@@ -2,19 +2,20 @@
   "formatVersion": 1,
   "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
   "renderer": "onerender",
-  "rendererVersion": "OneRender 0.0.1.0",
+  "rendererVersion": "OneRender 1.6.4.0",
   "module": "css2-tables",
   "discovered": 375,
   "sampleStride": 1,
   "counts": {
     "total": 375,
-    "pass": 144,
-    "fail": 105,
+    "pass": 146,
+    "fail": 104,
     "blank": 0,
-    "skipped": 126
+    "skipped": 125
   },
-  "rate": "0.5783",
+  "rate": "0.5840",
   "pass": [
+    "css/CSS2/tables/border-collapse-005.html",
     "css/CSS2/tables/border-collapse-006.html",
     "css/CSS2/tables/border-collapse-applies-to-016.xht",
     "css/CSS2/tables/border-collapse-visibility-collapse-001.tentative.html",
@@ -153,6 +154,7 @@
     "css/CSS2/tables/table-vertical-align-baseline-005.xht",
     "css/CSS2/tables/table-vertical-align-baseline-006.xht",
     "css/CSS2/tables/table-vertical-align-baseline-007.xht",
+    "css/CSS2/tables/table-vertical-align-baseline-008.xht",
     "css/CSS2/tables/table-visual-layout-017.xht",
     "css/CSS2/tables/table-visual-layout-018.xht",
     "css/CSS2/tables/table-visual-layout-026a.xht",
@@ -265,11 +267,9 @@
     "css/CSS2/tables/table-backgrounds-bs-column-001.xht": "== table-backgrounds-bs-column-001-ref.xht differs (max 255, 13452 px)",
     "css/CSS2/tables/table-backgrounds-bs-row-001.xht": "== table-backgrounds-bs-row-001-ref.xht differs (max 255, 504 px)",
     "css/CSS2/tables/table-backgrounds-bs-rowgroup-001.xht": "== table-backgrounds-bs-rowgroup-001-ref.xht differs (max 255, 6966 px)",
-    "css/CSS2/tables/table-vertical-align-baseline-008.xht": "== ref-filled-green-100px-square.xht differs (max 255, 1216 px)",
-    "css/CSS2/tables/table-vertical-align-baseline-009.xht": "== ref-filled-green-100px-square.xht differs (max 255, 3300 px)"
+    "css/CSS2/tables/table-vertical-align-baseline-009.xht": "== ref-filled-green-100px-square.xht differs (max 255, 2500 px)"
   },
   "skipped": {
-    "css/CSS2/tables/border-collapse-005.html": "reference file missing: css/CSS2/tables/border-collapse-005-ref.html ",
     "css/CSS2/tables/border-collapse-dynamic-cell-001.xht": "script-dependent",
     "css/CSS2/tables/border-collapse-dynamic-cell-002.xht": "script-dependent",
     "css/CSS2/tables/border-collapse-dynamic-cell-003.xht": "script-dependent",

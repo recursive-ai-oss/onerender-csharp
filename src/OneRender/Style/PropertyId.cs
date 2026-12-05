@@ -165,6 +165,7 @@ internal enum PropertyId : byte
     MaskOrigin,
     MaskClip,
     MaskComposite,
+    Clip,
     MixBlendMode,
     Isolation,
     BackgroundBlendMode,
@@ -206,12 +207,13 @@ internal enum PropertyId : byte
     OffsetPosition,
     OffsetAnchor,
     OffsetRotate,
+    WillChange,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.OffsetRotate + 1;
+    public const int Count = (int)PropertyId.WillChange + 1;
 
     private static readonly string[] Names =
     [
@@ -236,12 +238,12 @@ internal static class Properties
         "grid-row-start", "grid-row-end", "grid-column-start", "grid-column-end", "justify-items", "justify-self",
         "background-image", "background-repeat", "background-position-x", "background-position-y", "background-size", "background-origin", "background-clip", "background-attachment", "border-image-source", "border-image-slice", "border-image-width", "border-image-outset", "border-image-repeat", "box-shadow", "outline-width", "outline-style", "outline-color", "outline-offset", "text-decoration-line", "text-decoration-style", "text-decoration-color", "text-decoration-thickness", "text-underline-offset", "text-underline-position", "text-shadow", "object-fit", "object-position", "image-rendering", "list-style-image",
         "transform", "transform-origin", "transform-box", "translate", "rotate", "scale", "perspective", "perspective-origin", "transform-style", "backface-visibility",
-        "filter", "backdrop-filter", "clip-path", "mask-image", "mask-mode", "mask-repeat", "mask-position", "mask-size", "mask-origin", "mask-clip", "mask-composite",
+        "filter", "backdrop-filter", "clip-path", "mask-image", "mask-mode", "mask-repeat", "mask-position", "mask-size", "mask-origin", "mask-clip", "mask-composite", "clip",
         "mix-blend-mode", "isolation", "background-blend-mode", "image-orientation",
         "border-collapse", "border-spacing", "empty-cells", "caption-side", "table-layout", "pointer-events",
         "transition-property", "transition-duration", "transition-timing-function", "transition-delay", "transition-behavior",
         "animation-name", "animation-duration", "animation-timing-function", "animation-delay", "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state",
-        "appearance", "accent-color", "caret-color", "contain", "--host-scope", "color-scheme", "cursor", "scrollbar-width", "scrollbar-color", "scrollbar-gutter", "text-overflow", "font-variation-settings", "font-optical-sizing", "offset-path", "offset-distance", "offset-position", "offset-anchor", "offset-rotate",
+        "appearance", "accent-color", "caret-color", "contain", "--host-scope", "color-scheme", "cursor", "scrollbar-width", "scrollbar-color", "scrollbar-gutter", "text-overflow", "font-variation-settings", "font-optical-sizing", "offset-path", "offset-distance", "offset-position", "offset-anchor", "offset-rotate", "will-change",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
