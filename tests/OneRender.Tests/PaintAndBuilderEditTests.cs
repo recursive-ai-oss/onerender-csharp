@@ -188,4 +188,66 @@ public class PaintAndBuilderEditTests
         page.Flush();
         Assert.Equal(60, page.Fragments.FragmentOf(page.Boxes.PrincipalBox(inner)).BorderBox.Width);
     }
+
+    private static int RedRows(RgbaImage img, out int firstRow, out int lastRow)
+    {
+        int n = 0;
+        firstRow = -1;
+        lastRow = -1;
+        for (int y = 0; y < img.Height; y++)
+        {
+            for (int x = 0; x < img.Width; x++)
+            {
+                (int r, int g, int b) = Px(img, x, y);
+                if (r > 200 && g < 80 && b < 80)
+                {
+                    n++;
+                    if (firstRow < 0)
+                    {
+                        firstRow = y;
+                    }
+
+                    lastRow = y;
+                }
+            }
+        }
+
+        return n;
+    }
+
+    // CSS Text Decoration 3 §3: one mark per character, over the text by default, under it with `under`, none for a space.
+    [Fact]
+    public void EmphasisMarksSitOverOrUnderTheTextInTheirColor()
+    {
+        const string text = "<div style='font:20px/1 Liberation Sans;color:#000;text-emphasis-color:#f00;text-emphasis-style:filled dot{0}'>ab c</div>";
+        RgbaImage plain = Render("<div style='font:20px/1 Liberation Sans;color:#000'>ab c</div>", 80, 60);
+        Assert.Equal(0, RedRows(plain, out _, out _));
+
+        RgbaImage over = Render(string.Format(text, string.Empty), 80, 60);
+        Assert.True(RedRows(over, out int overFirst, out int overLast) > 20, "marks were painted");
+        Assert.True(overLast < 14, "over marks lie above the glyphs, in the lane the line grew by");
+
+        RgbaImage under = Render(string.Format(text, ";text-emphasis-position:under"), 80, 60);
+        Assert.True(RedRows(under, out int underFirst, out _) > 20);
+        Assert.True(underFirst > 20, "under marks lie below the glyphs");
+        Assert.True(overFirst >= 0 && overFirst < underFirst);
+    }
+
+    [Fact]
+    public void EmphasisMarksGrowTheLineAndInherit()
+    {
+        var tree = new StyledTree();
+        StyledNode root = tree.AddRoot("div", D("display:block;font:20px/1 Liberation Sans;text-emphasis-style:open circle;"));
+        StyledNode plain = tree.AddElement(root, "p", D("display:block;margin:0;text-emphasis-style:none;"));
+        tree.AddText(plain, "x");
+        StyledNode marked = tree.AddElement(root, "p", D("display:block;margin:0;"));
+        StyledNode span = tree.AddElement(marked, "span", D("display:inline;"));
+        tree.AddText(span, "x");
+        var page = new LivePage(tree, new LivePageOptions(FontProviders.CreateDefault()) { ViewportWidth = 200, ViewportHeight = 200 });
+        page.Flush();
+        double a = page.Fragments.FragmentOf(page.Boxes.PrincipalBox(plain)).BorderBox.Height;
+        double b = page.Fragments.FragmentOf(page.Boxes.PrincipalBox(marked)).BorderBox.Height;
+        Assert.Equal(20, a);
+        Assert.True(b > a + 8, "the mark lane adds to the line");
+    }
 }
