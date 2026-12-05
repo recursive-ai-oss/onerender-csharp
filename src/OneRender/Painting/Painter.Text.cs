@@ -325,10 +325,12 @@ public sealed partial class Painter
             if (under && (lines & TextDecorationLines.Underline) != 0)
             {
                 double top;
+                // Left and right place the underline only in upright or mixed vertical text (CSS Text Decoration 4 section 2.8).
+                ref readonly ComputedValues v0 = ref _boxes.Make(_tree.BoxOf(f)).Values;
                 Length off = dv.TextUnderlineOffset;
                 bool hasOff = off.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc;
                 double offPx = !hasOff ? 0 : off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Value / 100 * fs;
-                if (dv.TextUnderlinePosition is TextUnderlinePositionKind.Right or TextUnderlinePositionKind.UnderRight && _vertWidth >= 0 && _boxes.Make(_tree.BoxOf(f)).Values.OwnFrame != FlowFrame.SidewaysLr)
+                if (_vertWidth >= 0 && InlineWorker.CentralBaseline(in v0) && UnderlineOnRight(f, dv.TextUnderlinePosition))
                 {
                     // Vertical text is drawn in its flow frame, where the over side of the line is the page's right: the underline sits
                     // outside the em box on that side, the offset moving it further out.
@@ -364,6 +366,31 @@ public sealed partial class Painter
         }
 
         _ = textColor;
+    }
+
+    // CSS Text Decoration 4 section 2.8: in upright or mixed vertical text, auto puts the underline on the right for Japanese, Korean and
+    // Mongolian and on the left otherwise (Chinese in particular); left and right say so outright.
+    private bool UnderlineOnRight(int f, TextUnderlinePositionKind kind)
+    {
+        if (kind is TextUnderlinePositionKind.Right or TextUnderlinePositionKind.UnderRight)
+        {
+            return true;
+        }
+
+        if (kind is TextUnderlinePositionKind.Left or TextUnderlinePositionKind.UnderLeft)
+        {
+            return false;
+        }
+
+        StyledNode n = _boxes.Make(_tree.BoxOf(f)).Node;
+        if (n.IsNull)
+        {
+            return false;
+        }
+
+        string lang = n.Tree!.LanguageOf(n.Index);
+        return lang.StartsWith("ja", StringComparison.OrdinalIgnoreCase) || lang.StartsWith("ko", StringComparison.OrdinalIgnoreCase)
+            || lang.StartsWith("mn", StringComparison.OrdinalIgnoreCase);
     }
 
     private double DecoratorBaseline(int f, in GlyphRun run, int decorator)
