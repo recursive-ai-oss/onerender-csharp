@@ -66,7 +66,7 @@ internal sealed partial class StyleComputer
 
                 return false;
             case PropertyId.OutlineColor:
-                if (IsWord(v, "invert"))
+                if (IsWord(v, "invert") || IsWord(v, "auto"))
                 {
                     _r.OutlineColor = ColorValue.CurrentColor;
                     return true;
@@ -74,9 +74,17 @@ internal sealed partial class StyleComputer
 
                 return TryColorList(v, out ColorValue oc) && SetColor(ref _r, id, oc);
             case PropertyId.OutlineOffset:
+                if (IsWord(v, "inset"))
+                {
+                    _r.OutlineOffset = 0;
+                    _r.OutlineOffsetInset = true;
+                    return true;
+                }
+
                 if (Len(v, LengthAllow.Length, out Length off))
                 {
                     _r.OutlineOffset = off.Value;
+                    _r.OutlineOffsetInset = false;
                     return true;
                 }
 
@@ -233,7 +241,7 @@ internal sealed partial class StyleComputer
             case PropertyId.OutlineWidth: d.OutlineWidth = s.OutlineWidth; break;
             case PropertyId.OutlineStyle: d.OutlineStyle = s.OutlineStyle; d.OutlineAuto = s.OutlineAuto; break;
             case PropertyId.OutlineColor: d.OutlineColor = s.OutlineColor; break;
-            case PropertyId.OutlineOffset: d.OutlineOffset = s.OutlineOffset; break;
+            case PropertyId.OutlineOffset: d.OutlineOffset = s.OutlineOffset; d.OutlineOffsetInset = s.OutlineOffsetInset; break;
             case PropertyId.TextDecorationLine: d.TextDecorationLine = s.TextDecorationLine; break;
             case PropertyId.TextDecorationStyle: d.TextDecorationStyle = s.TextDecorationStyle; break;
             case PropertyId.TextDecorationColor: d.TextDecorationColor = s.TextDecorationColor; break;
