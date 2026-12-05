@@ -119,4 +119,13 @@ public class GridSizingAlignRegressionTests
         var m = Lay("<div style='width:100px'><div style='display:table;table-layout:fixed;width:stretch'><div style='display:table-cell;width:100px'><div style='width:200px;height:10px'></div></div></div></div>");
         Assert.Equal(100, m["0/1/0/0"].Width, 6);
     }
+
+    // CSS2 §9.5: the border box of a block formatting context root stays clear of a float's margin box, but its own margin may overlap it.
+    [Fact]
+    public void FlowRootMarginMayOverlapAnAdjacentFloat()
+    {
+        var m = Lay("<div style='width:300px'><div style='float:left;width:100px;height:50px'></div><div style='display:flow-root;margin-left:10px;width:stretch;height:20px'></div></div>");
+        Assert.Equal(100, m["0/1/0/1"].X, 6);
+        Assert.Equal(200, m["0/1/0/1"].Width, 6);
+    }
 }

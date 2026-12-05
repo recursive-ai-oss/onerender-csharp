@@ -993,21 +993,43 @@ public sealed partial class BlockLayoutEngine
         double cbL = fr.BfcLeft, cbR = cbL + containing;
         double mlFixed = mlAuto ? 0 : mlv, mrFixed = mrAuto ? 0 : mrv;
         double bandLeft = cbL;
+        // CSS2 §9.5: the border box may not overlap a float anywhere along its height, so a definite height widens the band that is checked.
+        double bandH = 0;
+        if (v.Height.Kind == LengthKind.Px && v.Height.Value > 0)
+        {
+            bandH = v.Height.Value + (v.BoxSizing == BoxSizingKind.BorderBox ? 0 : v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, containing) + Pad(v.PaddingBottom, containing));
+        }
+
         int limit = _floatCount + 2;
         for (int guard = 0; guard < limit; guard++)
         {
             ref BfcState s = ref _bfcs[_bsp - 1];
             double by = fr.BfcTop + (y - fr.ContentTop);
-            BandAll(ref s, by, 0, cbL, cbR, out bandLeft, out double bandRight, out double next);
+            BandAll(ref s, by, bandH, cbL, cbR, out bandLeft, out double bandRight, out double next);
             bool intrudes = bandLeft != cbL || bandRight != cbR;
             double fill = intrudes ? Math.Max(0, bandRight - bandLeft) : containing;
+            // CSS2 §9.5: only the border box of a box that establishes a block formatting context must stay clear of a float's margin
+            // box; its own margin may overlap the float, so just the part of a margin reaching beyond the float counts.
+            double mlE = mlv, mrE = mrv;
+            if (bandLeft > cbL && !mlAuto)
+            {
+                mlE = Math.Max(0, mlv - (bandLeft - cbL));
+            }
+
+            if (bandRight < cbR && !mrAuto)
+            {
+                mrE = Math.Max(0, mrv - (cbR - bandRight));
+            }
+
+            mlFixed = mlAuto ? 0 : mlE;
+            mrFixed = mrAuto ? 0 : mrE;
             if (replaced && v.Width.Kind == LengthKind.Stretch)
             {
                 // CSS Sizing 4 §4: a stretched replaced box fills the room beside the floats.
                 replacedWidth = Math.Max(0, fill - mlFixed - mrFixed - ph);
             }
 
-            ResolveBoxWidth(c, in v, replaced, replacedWidth, containing, fill, ph, false, rtl, mlAuto, mrAuto, mlv, mrv, double.NaN, 0, double.PositiveInfinity, out borderW, out ml, out mr, out contentW);
+            ResolveBoxWidth(c, in v, replaced, replacedWidth, containing, fill, ph, false, rtl, mlAuto, mrAuto, mlE, mrE, double.NaN, 0, double.PositiveInfinity, out borderW, out ml, out mr, out contentW);
             if (!intrudes || s.Capped)
             {
                 break;
