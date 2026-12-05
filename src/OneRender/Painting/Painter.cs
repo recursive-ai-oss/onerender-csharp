@@ -495,7 +495,7 @@ public sealed partial class Painter
             _noPatch = true;
         }
 
-        if (_frames is not null && !b.IsAnonymous && b.Node.Replaced == ReplacedKind.Embedded)
+        if (_frames is not null && b.Kind == BoxKind.Replaced && !b.IsAnonymous && b.Node.Replaced == ReplacedKind.Embedded)
         {
             // A nested document is painted through a second painter into this list; the patch paths know nothing of it.
             _noPatch = true;

@@ -46,6 +46,14 @@ public class NestedDocumentTests
         return list;
     }
 
+    [Fact]
+    public void ABlockInsideAnInlineBoxPaintsInAPageThatCanHoldFrames()
+    {
+        // The painter looks at every box for an embedded document; boxes made around a block in an inline have no element of their own.
+        DisplayList list = Paint("<style>div::first-line{background:orange}</style><div><span>One<br>Two<div>Block</div>After</span></div>", null);
+        Assert.True(list.Count > 0);
+    }
+
     private static int CountGreenFills(DisplayList list, out RectF area)
     {
         int n = 0;
