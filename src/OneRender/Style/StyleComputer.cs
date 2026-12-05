@@ -560,6 +560,10 @@ internal sealed partial class StyleComputer
         // CSS Backgrounds 4 §4.2 (line width snapping): a border width is a whole number of device pixels, rounded down, and a visible
         // border is at least one device pixel wide. It is part of the computed value, so layout sees the snapped width.
         double dpr = _env.DevicePixelRatio;
+        _r.SpecifiedBorderTopWidth = SnapBorderWidth(_rawBorderWidth[0], dpr);
+        _r.SpecifiedBorderRightWidth = SnapBorderWidth(_rawBorderWidth[1], dpr);
+        _r.SpecifiedBorderBottomWidth = SnapBorderWidth(_rawBorderWidth[2], dpr);
+        _r.SpecifiedBorderLeftWidth = SnapBorderWidth(_rawBorderWidth[3], dpr);
         if (KeepWidthsUnresolved)
         {
             _r.BorderTopWidth = _rawBorderWidth[0];

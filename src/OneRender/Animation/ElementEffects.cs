@@ -105,6 +105,18 @@ internal sealed class PropertyTrack
     public Interaction.AnimationComposite[]? Composites;
 }
 
+/// <summary>One custom property of an animation: its keyframes in offset order with the implicit 0% and 100% filled in.</summary>
+internal sealed class CustomTrack
+{
+    public string Name = string.Empty;
+    public double[] Offsets = [];
+
+    /// <summary>The value text of each keyframe; null is the element's own value of the property, read when sampled.</summary>
+    public string?[] Values = [];
+    public EasingFunction?[] Easings = [];
+    public CustomSyntax? Syntax;
+}
+
 /// <summary>A CSS animation on one element: the keyframes resolved for it and the timing state (CSS Animations 1 §3).</summary>
 internal sealed class AnimationInstance : TimedAnimation
 {
@@ -112,6 +124,9 @@ internal sealed class AnimationInstance : TimedAnimation
     public int ListIndex;
     public PropertyTrack[] Tracks = [];
     public ComputedValues[] KeyframeValues = [];
+
+    /// <summary>The custom properties the keyframes set (CSS Properties and Values API 1 §5), in name order; empty when none.</summary>
+    public CustomTrack[] CustomTracks = [];
     public double Delay;
     public double EndDelay;
     public double IterationStart;

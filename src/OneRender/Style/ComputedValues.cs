@@ -218,6 +218,13 @@ public partial struct ComputedValues
     /// <summary><c>border-right-width</c> in px.</summary>
     public double BorderRightWidth { get; internal set; }
 
+    /// <summary>
+    /// The four border widths as specified (top, right, bottom, left), whatever the border styles: the used widths above are 0 for a none or
+    /// hidden style. Transitions of <c>border-width</c> run between these, so a width changes smoothly when the style changes with it
+    /// (CSS Backgrounds and Borders 4 §4: the style does not change the computed width, only the used one).
+    /// </summary>
+    internal double SpecifiedBorderTopWidth, SpecifiedBorderRightWidth, SpecifiedBorderBottomWidth, SpecifiedBorderLeftWidth;
+
     /// <summary><c>border-bottom-width</c> in px.</summary>
     public double BorderBottomWidth { get; internal set; }
 
@@ -392,6 +399,9 @@ public partial struct ComputedValues
 
     /// <summary><c>content-visibility</c> (CSS Containment 2); not inherited. Only <c>Element.checkVisibility()</c> reads it; the engine does not skip hidden content.</summary>
     public ContentVisibilityKind ContentVisibility { get; internal set; }
+
+    /// <summary><c>touch-action</c>; not inherited. The gestures the element itself allows; the effective set of a touch is the intersection up the ancestors to the scroller.</summary>
+    public TouchActionKinds TouchAction { get; internal set; }
 
     /// <summary><c>scroll-behavior</c>; not inherited.</summary>
     public ScrollBehaviorKind ScrollBehavior { get; internal set; }
