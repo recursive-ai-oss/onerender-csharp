@@ -322,6 +322,19 @@ public sealed class LivePage
         Fonts = _options.Fonts,
         DevicePixelRatio = _options.DevicePixelRatio,
         Editing = Editing,
+        Frames = _nested ??= new NestedFrames(FrameOptions, static () => null, 0),
+    };
+
+    // Documents shown in iframe, object and embed elements of a styled tree come from the tree's resource resolver; there is no markup, so no srcdoc.
+    private NestedFrames? _nested;
+    private HtmlPageOptions? _frameOptions;
+
+    private HtmlPageOptions FrameOptions() => _frameOptions ??= new HtmlPageOptions(_options.Fonts)
+    {
+        Images = _options.Images,
+        Replaced = Styled.Resolver,
+        DevicePixelRatio = _options.DevicePixelRatio,
+        Scrollbars = ScrollbarMode.Hidden,
     };
 
     private void PaintAll(CancellationToken cancellationToken)

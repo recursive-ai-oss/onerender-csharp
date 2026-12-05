@@ -23,8 +23,15 @@ The engine never fetches. The host answers `IResourceResolver.TryGetDocument(add
 - `frameborder="0"` removes the user agent sheet's inset border (an author border is left alone).
 - Color scheme (CSS Color Adjust 1 §2.2): the nested document prefers the scheme of the embedding element; when the element's `color-scheme` is `normal`, the embedding document's root decides. A nested document whose root scheme equals that has a transparent canvas; with another scheme its canvas is opaque in its own scheme.
 
+## Fragments, scrolling and paint order
+
+- A `src` with a fragment (`page.html#target`) opens the document scrolled to the element that has that id: aligned to the top of the scrollport with the element's `scroll-margin` and the container's `scroll-padding`, snapped where `scroll-snap-align` asks (the same code as `InteractivePage.ScrollIntoView`).
+- CSS2 Appendix E: the content of a block-level frame is painted with the foreground (step 7), after the backgrounds of later in-flow blocks; its own background and border stay with step 4. (Other replaced elements still paint their content with their box.)
+- `<meta name="color-scheme">` in the head of a document sets its root `color-scheme` below author rules.
+- Interactive pages: `InteractivePage.Repaint` and `LivePage` paint nested documents (a list that holds one is painted in full each time; pages without frames keep their patch paths and 0 B). `InteractivePage.TryElementFromPointInFrame` returns the deepest element of the nested documents under a point. A `LivePage` has no markup, so it shows documents only for a `src` its tree's resolver answers.
+
 ## Known gaps
 
-- Fragment navigation (`#target`) and the scroll-snap scroll-target features inside a frame; the experimental `frame-sizing` property; `<meta name=color-scheme>` on the embedding document.
-- A block-level frame's content paints with its background (CSS2 Appendix E step 4) instead of in the foreground phase, so a later in-flow block with a negative margin paints over it.
-- Interactive pages (`InteractivePage`, `LivePage`) do not paint nested documents yet, and hit testing does not enter them; PDF and image output through `HtmlPage` and `PagedDocument` do.
+- The experimental `frame-sizing` property and `<meta name=responsive-embedded-sizing>`.
+- Pointer, keyboard and wheel input are not delivered into a nested document, and a nested document's own animations do not run.
+- An absolutely positioned box whose static position lies just before a forced page break is placed on the next page (fragmentation).
