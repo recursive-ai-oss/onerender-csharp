@@ -91,6 +91,7 @@ public readonly struct DisplayType : IEquatable<DisplayType>
             InnerDisplay.Table => block ? "table" : "inline-table",
             InnerDisplay.Flex => block ? "flex" : "inline-flex",
             InnerDisplay.Grid => block ? "grid" : "inline-grid",
+            InnerDisplay.GridLanes => block ? "grid-lanes" : "inline-grid-lanes",
             _ => block ? "block ruby" : "ruby",
         };
     }
@@ -101,6 +102,7 @@ public readonly struct DisplayType : IEquatable<DisplayType>
         InnerDisplay.Table => "table",
         InnerDisplay.Flex => "flex",
         InnerDisplay.Grid => "grid",
+        InnerDisplay.GridLanes => "grid-lanes",
         _ => "flow",
     };
 

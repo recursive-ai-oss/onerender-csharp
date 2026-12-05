@@ -151,6 +151,19 @@ Interactive pages get classic scrollbars by default (`HtmlPageOptions.Scrollbars
 
 **Zero-size svg.** `width="0"` or `height="0"` on an `<svg>` is a size of 0, not the 300 × 150 default (SVG 2 §8.2).
 
+## Gap decorations
+
+Gap decorations (CSS Gaps 1) are resolved by layout and recorded on the container's fragment; the painter draws them. They take no space.
+
+- **Gaps and segments.** A grid gap lies between two adjacent live tracks (collapsed `auto-fit` tracks merge into one gap). Every crossing gap is a junction, so a gap segment is the stretch of a gap beside one crossing track. A segment is *discontiguous* where an item's grid area spans the gap. A flex container has one gap per pair of adjacent items in a line, as tall as the line, and one gap per pair of lines, as wide as the main size; the lines' column gaps are numbered in flow order across all lines. A multi-column container's column gaps run through every row of columns of a run (a spanner ends the run); its row gaps lie between the rows that `column-wrap` makes.
+- **Break.** `none` joins every segment of a gap. `normal` joins segments in a grid unless a segment is discontiguous, behaves as `none` in a flex container and for multicol row rules, and as `intersection` for multicol column rules. `intersection` also breaks at every junction that is not flanked by items spanning the crossing gap on both sides.
+- **Visibility.** `normal` is `all` for grid and `between` for multicol column gaps (`all` for row gaps); `around` needs one occupied neighbour, `between` two. A hidden segment leaves a hole in the decoration that contains it.
+- **Insets.** A start or end offset is a *cap* inset at the container edge, and a *junction* inset at an interior junction where the crossing rule paints. A percentage is of the crossing gap's width (0 at a container edge); `overlap-join` is minus half the sum of the crossing gap and its rule width at a junction, 0 at a cap.
+- **Values.** Each gap takes its width, style and color from its list by position (Gaps 1 section 4.6). Lists are limited to 2048 items after `repeat()` expansion, and a longer list makes the declaration invalid.
+- **Painting.** A rule is a border-style line centered in its gap, snapped as the box edges are. `inset` paints as `ridge` and `outset` as `groove`. Column rules are drawn first and row rules over them (`rule-overlap: row-over-column`). Decorations sit above the container's border and background and below its items, inside the clip and scroll transform of a scroll container so they scroll with the content. A lone dotted or dashed border side (and so a decoration) is stroked as a line from its start, top to bottom or left to right, so the pattern does not depend on which side of a box carries it.
+- **Bounds.** A grid of more than 4 million cells, or items whose areas cover more than 40 million cells in all, gets no decorations and a `LimitExceeded` diagnostic.
+- **Known gaps.** Fragmented containers (paged media, fragmented flex and grid), subgrid decorations, grid lanes containers, `column-wrap` and `column-height` in multi-column, vertical writing modes and `:visited` colors are not done.
+
 ## Known deviations kept
 
 - **Initial quote and a space.** Chrome breaks after `« ` at the start of a text run; UAX #14 (LB15a, Unicode 15.1) does not, and OneFont follows the standard. A `float` whose text starts with `«` is wider in the engine in narrow containers. Pages avoid the pattern.

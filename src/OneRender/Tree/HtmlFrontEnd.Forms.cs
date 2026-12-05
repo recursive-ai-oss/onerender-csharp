@@ -193,7 +193,7 @@ public sealed partial class HtmlFrontEnd
             case ControlKind.Button:
                 // HTML §15.5.2: the button's anonymous content box takes the button's inner display type, so a flex or grid button
                 // aligns its children by align-items and align-content, not by the centring a block-flow button gets.
-                if (v.Display.Inside is not (InnerDisplay.Flex or InnerDisplay.Grid))
+                if (v.Display.Inside is not (InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes))
                 {
                     CenterVertically(ref v, FormMetrics.LineSpacing(fonts, in v, withGap: true), borderBox);
                 }
@@ -409,7 +409,7 @@ public sealed partial class HtmlFrontEnd
         StyleTable table = _tree.Styles;
         ComputedValues v = table[style];
         // A subgrid fieldset keeps its own grid: the parent grid's tracks reach its items only through the fieldset itself (Grid 2 §9).
-        if (v.Display.IsNone || v.Display.Inside is not (InnerDisplay.Flex or InnerDisplay.Grid) || v.GridTemplateRows.IsSubgrid || v.GridTemplateColumns.IsSubgrid)
+        if (v.Display.IsNone || v.Display.Inside is not (InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes) || v.GridTemplateRows.IsSubgrid || v.GridTemplateColumns.IsSubgrid)
         {
             _fieldsetOrig.Remove(idx);
             return style;

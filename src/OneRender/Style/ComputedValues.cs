@@ -601,6 +601,45 @@ public partial struct ComputedValues
     /// <summary><c>grid-auto-rows</c>: the pattern of implicit row sizes; never empty.</summary>
     public GridTrackSize[] GridAutoRows { get; internal set; }
 
+    /// <summary>The <c>column-rule-width</c>, <c>-style</c> and <c>-color</c> lists (CSS Gaps 1 §4).</summary>
+    internal GapRuleSet ColumnRules { get; set; }
+
+    /// <summary>The <c>row-rule-width</c>, <c>-style</c> and <c>-color</c> lists.</summary>
+    internal GapRuleSet RowRules { get; set; }
+
+    internal RuleBreakKind ColumnRuleBreak { get; set; }
+
+    internal RuleBreakKind RowRuleBreak { get; set; }
+
+    internal RuleVisibilityKind ColumnRuleVisibility { get; set; }
+
+    internal RuleVisibilityKind RowRuleVisibility { get; set; }
+
+    internal RuleInsets ColumnRuleInsets { get; set; }
+
+    internal RuleInsets RowRuleInsets { get; set; }
+
+    /// <summary><c>rule-overlap: column-over-row</c>; false for the initial <c>row-over-column</c>.</summary>
+    internal bool RuleColumnOverRow { get; set; }
+
+    /// <summary><c>flow-tolerance</c> / <c>fit-tolerance</c>: <c>normal</c>, a length, or a percentage of the grid-axis content size.</summary>
+    internal Length FlowTolerance { get; set; }
+
+    /// <summary><c>flow-tolerance: infinite</c>.</summary>
+    internal bool FlowToleranceInfinite { get; set; }
+
+    /// <summary>The orientation of a grid lanes container (<c>grid-lanes-direction</c>).</summary>
+    internal LanesAxis GridLanesAxis { get; set; }
+
+    /// <summary><c>fill-reverse</c>: items stack from the end of the stacking axis.</summary>
+    internal bool GridLanesFillReverse { get; set; }
+
+    /// <summary><c>track-reverse</c>: tracks are visited from the end of the grid axis.</summary>
+    internal bool GridLanesTrackReverse { get; set; }
+
+    /// <summary><c>grid-lanes-pack: dense</c>.</summary>
+    internal bool GridLanesDense { get; set; }
+
     /// <summary>The <c>row</c> or <c>column</c> part of <c>grid-auto-flow</c>.</summary>
     public GridAutoFlowKind GridAutoFlow { get; internal set; }
 
@@ -985,6 +1024,7 @@ public partial struct ComputedValues
         v.TabSize = new Length(LengthKind.Number, 8);
         InitFlex(ref v);
         InitFragmentation(ref v);
+        InitGaps(ref v);
         InitGrid(ref v);
         InitPaint(ref v);
         InitInteraction(ref v);

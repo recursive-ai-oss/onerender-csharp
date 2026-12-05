@@ -170,6 +170,7 @@ internal sealed partial class Fragmenter
         }
 
         tree.SetOverflowRaw(root, new Rect(l, t, rr - l, bb - t));
+        RecordMulticolGaps(tree, plan, root);
         if (_repeats.Count > 0)
         {
             ApplyRepeats(tree);

@@ -5,6 +5,7 @@ using IntersectionRule = OneImage.Drawing.IntersectionRule;
 using OBlend = OneImage.BlendMode;
 using Path = OneImage.Drawing.Path;
 using PathBoolean = OneImage.Drawing.PathBoolean;
+using PathBuilder = OneImage.Drawing.PathBuilder;
 using Pen = OneImage.Drawing.Pen;
 using StrokeCap = OneImage.Drawing.StrokeCap;
 using StrokeJoin = OneImage.Drawing.StrokeJoin;
@@ -130,7 +131,7 @@ internal sealed partial class Rasterizer
 
             case BorderStyle.Dashed:
             case BorderStyle.Dotted:
-                StrokeSide(rect, radii, s, wT, wR, wB, wL, wedge);
+                StrokeSide(rect, radii, s, side, wT, wR, wB, wL, wedge);
                 break;
             default:
                 break;
@@ -153,15 +154,46 @@ internal sealed partial class Rasterizer
     // not done, so a black inset border looks like a solid one.
     private static PaintColor Dark(in PaintColor c) => new(c.R * (2f / 3f), c.G * (2f / 3f), c.B * (2f / 3f), c.A);
 
-    private void StrokeSide(in RectF rect, in CornerRadii radii, in BorderSide s, float wT, float wR, float wB, float wL, Path wedge)
+    private void StrokeSide(in RectF rect, in CornerRadii radii, in BorderSide s, int side, float wT, float wR, float wB, float wL, Path wedge)
     {
         // Dashes follow the middle line of the ring and are cut to this side's part of it. Dashed: dash 2w, gap w. Dotted:
         // round dots of diameter w with a gap of w. Patterns start at the top-left corner and are not fitted to the sides.
         float w = s.Width;
-        Path mid = Shapes.Inset(rect, radii, wT / 2, wR / 2, wB / 2, wL / 2, out bool empty);
-        if (empty)
+        Path mid;
+        if (radii == default && (wT > 0f ? 1 : 0) + (wR > 0f ? 1 : 0) + (wB > 0f ? 1 : 0) + (wL > 0f ? 1 : 0) == 1)
         {
-            return;
+            // A lone straight side is a line of its own, drawn from its start (top to bottom, left to right), so the same decoration
+            // looks the same whichever side of a box carries it (gap decorations are such lines).
+            PathBuilder lb = new();
+            switch (side)
+            {
+                case 0:
+                    lb.MoveTo(rect.X, rect.Y + (wT / 2));
+                    lb.LineTo(rect.Right, rect.Y + (wT / 2));
+                    break;
+                case 1:
+                    lb.MoveTo(rect.Right - (wR / 2), rect.Y);
+                    lb.LineTo(rect.Right - (wR / 2), rect.Bottom);
+                    break;
+                case 2:
+                    lb.MoveTo(rect.X, rect.Bottom - (wB / 2));
+                    lb.LineTo(rect.Right, rect.Bottom - (wB / 2));
+                    break;
+                default:
+                    lb.MoveTo(rect.X + (wL / 2), rect.Y);
+                    lb.LineTo(rect.X + (wL / 2), rect.Bottom);
+                    break;
+            }
+
+            mid = lb.Build();
+        }
+        else
+        {
+            mid = Shapes.Inset(rect, radii, wT / 2, wR / 2, wB / 2, wL / 2, out bool empty);
+            if (empty)
+            {
+                return;
+            }
         }
 
         Path ring = RingPath(rect, radii, 0, 0, 0, 0, wT, wR, wB, wL, out IntersectionRule ringRule);

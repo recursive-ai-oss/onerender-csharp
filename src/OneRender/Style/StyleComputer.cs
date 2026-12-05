@@ -145,7 +145,6 @@ internal sealed partial class StyleComputer
         _floatLogical = 0;
         _clearLogical = 0;
         _rawBorderWidth[0] = _rawBorderWidth[1] = _rawBorderWidth[2] = _rawBorderWidth[3] = 3;
-        _rawColumnRuleWidth = 3;
         _parentCtx = LengthContext.Default with
         {
             FontSize = _parent.FontSize,
@@ -214,7 +213,6 @@ internal sealed partial class StyleComputer
         _floatLogical = 0;
         _clearLogical = 0;
         _rawBorderWidth[0] = _rawBorderWidth[1] = _rawBorderWidth[2] = _rawBorderWidth[3] = 3;
-        _rawColumnRuleWidth = 3;
         _parentCtx = LengthContext.Default;
         _ctx = _parentCtx;
         return Apply(id, value);
@@ -511,7 +509,7 @@ internal sealed partial class StyleComputer
             case PropertyId.TextAlignLast: d.TextAlignLast = s.TextAlignLast; break;
             case PropertyId.TextJustify: d.TextJustify = s.TextJustify; break;
             case PropertyId.OverflowClipMargin: d.OverflowClipMarginPx = s.OverflowClipMarginPx; d.OverflowClipMarginBox = s.OverflowClipMarginBox; break;
-            default: CopyFlexProperty(id, ref d, in s, fromParent); CopyGridProperty(id, ref d, in s); CopyPaintProperty(id, ref d, in s); CopyTableProperty(id, ref d, in s); CopyInteractionProperty(id, ref d, in s); CopyMotionProperty(id, ref d, in s); CopyEffectsProperty(id, ref d, in s); break;
+            default: CopyFlexProperty(id, ref d, in s, fromParent); CopyGridProperty(id, ref d, in s); CopyPaintProperty(id, ref d, in s); CopyTableProperty(id, ref d, in s); CopyInteractionProperty(id, ref d, in s); CopyMotionProperty(id, ref d, in s); CopyEffectsProperty(id, ref d, in s); CopyGapProperty(id, ref d, in s); break;
         }
     }
 
@@ -531,7 +529,10 @@ internal sealed partial class StyleComputer
     private void Finalize(bool isRoot)
     {
         // CSS Backgrounds 3 §4.1: a border whose style is none or hidden has a computed width of 0.
-        _r.ColumnRuleWidth = VisibleBorder(_r.ColumnRuleStyle) ? _rawColumnRuleWidth : 0;
+        // The scalar column-rule values are the first item of each list; multi-column layout and its single rule read them.
+        _r.ColumnRuleStyle = _r.ColumnRules.Styles.First;
+        _r.ColumnRuleColor = _r.ColumnRules.Colors.First;
+        _r.ColumnRuleWidth = VisibleBorder(_r.ColumnRuleStyle) ? _r.ColumnRules.Widths.First : 0;
         // CSS Backgrounds 4 §4.2 (line width snapping): a border width is a whole number of device pixels, rounded down, and a visible
         // border is at least one device pixel wide. It is part of the computed value, so layout sees the snapped width.
         double dpr = _env.DevicePixelRatio;
