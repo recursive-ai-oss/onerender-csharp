@@ -387,6 +387,12 @@ public sealed partial class InteractivePage
         }
 
         StyleFormState(count);
+        return ApplyFormChangeStyled(count, ct);
+    }
+
+    // The second half of ApplyFormChange: the live cascade already holds the new state; the page restyles and relays out what it reached.
+    private InputOutcome ApplyFormChangeStyled(int count, CancellationToken ct)
+    {
         LiveDocumentStyles live = _live!;
         var span = new ReadOnlySpan<Node>(_formScratch, 0, count);
         _motionNow = Math.Max(_motionNow, _lastTime);
@@ -530,7 +536,7 @@ public sealed partial class InteractivePage
     private MutableNode _clickBlocked;
     private FormActivation? _formActivation;
 
-    // Brings the mutable twin's `checked` attributes (what OneHtml toggles) in line with what the page shows, and registers the behaviour that
+    // Brings the mutable twin's checkedness (what OneHtml toggles) in line with what the page shows, and registers the behaviour that
     // shows the toggled state back. A parsed page's form state lives in the page, so the twin follows it before each click.
     private void PrepareActivation(Node control, bool isLabel)
     {
@@ -557,18 +563,12 @@ public sealed partial class InteractivePage
 
     private void PushChecked(Node n)
     {
+        // Checkedness lives on the node, not in the `checked` attribute (HTML §4.10.5.4); setting it raises the dirty checkedness flag.
         MutableNode m = _bridge.ToMutable(n);
         bool want = IsChecked(n);
-        if (m.HasAttribute("checked") != want)
+        if (m.Checked != want)
         {
-            if (want)
-            {
-                m.SetAttribute("checked", string.Empty);
-            }
-            else
-            {
-                m.RemoveAttribute("checked");
-            }
+            m.Checked = want;
         }
     }
 
@@ -586,7 +586,7 @@ public sealed partial class InteractivePage
         {
             foreach (Node r in RadioGroup(n))
             {
-                bool attr = _bridge.ToMutable(r).HasAttribute("checked");
+                bool attr = _bridge.ToMutable(r).Checked;
                 if (IsChecked(r) != attr)
                 {
                     _page.Form.SetChecked(r, attr);
@@ -596,7 +596,7 @@ public sealed partial class InteractivePage
         }
         else
         {
-            bool attr = element.HasAttribute("checked");
+            bool attr = element.Checked;
             if (IsChecked(n) != attr)
             {
                 _page.Form.SetChecked(n, attr);

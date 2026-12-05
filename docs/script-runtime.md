@@ -91,3 +91,7 @@ What a script runtime needs for `document.fonts` and `FontFaceSet` (CSS Font Loa
 Checked by `FontFaceStatusTests`.
 
 Checked by `ScriptRuntimeApiTests`, with expectations taken from the sections cited above, and by the script-runtime fuzz target.
+
+## Form state set by a script
+
+`input.checked`, `input.value`, `option.selected` and the validity, popover and modal states a runtime keeps on the `MutableDocument` are not attributes and appear in no change set. The page takes them from the document's form-state feed at `Flush` and at every layout query, so a script sees them in `getBoundingClientRect` and `getComputedStyle` right after setting them. `InteractivePage.SetPopoverOpen` and `SetModal` are the calls for `showPopover()`, `hidePopover()` and `showModal()`. See "State kept on the DOM node" in `docs/forms.md`.
