@@ -428,7 +428,7 @@ internal static partial class ComputedValueText
     // The shortest serialization that parses back to the same value (CSS Values 4 §9.1): proximity is the default and is left out.
     private static string ScrollSnapTypeText(in ComputedValues v)
     {
-        string axis = v.ScrollSnapType switch { ScrollSnapAxis.X => "x", ScrollSnapAxis.Y => "y", ScrollSnapAxis.Block => "block", ScrollSnapAxis.Inline => "inline", ScrollSnapAxis.Both => "both", _ => "none" };
+        string axis = v.ScrollSnapType switch { ScrollSnapAxis.X => "x", ScrollSnapAxis.Y => "y", ScrollSnapAxis.Block => "block", ScrollSnapAxis.Inline => "inline", ScrollSnapAxis.Both => "both", ScrollSnapAxis.Pair => "pair", _ => "none" };
         return v.ScrollSnapType != ScrollSnapAxis.None && v.ScrollSnapStrictness == ScrollSnapStrictness.Mandatory ? axis + " mandatory" : axis;
     }
 

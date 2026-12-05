@@ -124,6 +124,10 @@ public sealed partial class BlockLayoutEngine
         public bool GEnd;
         public bool LastB;
 
+        // Row-axis baseline sharing: 1 when the item's group is aligned at the start of its track, 2 at the end, 0 for none (Box Alignment 3 §9.3).
+        public byte BEdge;
+        public bool Opp;
+
         // A replaced item's natural width-to-height ratio (0 for none), kept to derive its width from a stretched height.
         public double NatRatio;
         public double Shim;
@@ -171,6 +175,7 @@ public sealed partial class BlockLayoutEngine
         public int[] Group = new int[16];
         public double[] GroupBase = new double[16];
         public double[] GroupBaseLast = new double[16];
+        public double[] GroupRow = new double[16];
         public int ColLeaves;
         public bool[] Used = new bool[16];
 
