@@ -181,7 +181,8 @@ public sealed partial class BlockLayoutEngine
             // so it is aligned by text-align inside the container's content box (floats do not narrow it).
             ref readonly ComputedValues pv = ref _boxes.Make(f.Box).Values;
             bool rtl = pv.Direction == DirectionKind.Rtl;
-            _abs[_absCount - 1].StaticAlign = pv.TextAlign switch
+            ref AbsEntry ae = ref _abs[_absCount - 1];
+            ae.StaticAlign = pv.TextAlign switch
             {
                 TextAlignKind.Left => (byte)1,
                 TextAlignKind.Right => (byte)3,
@@ -189,6 +190,19 @@ public sealed partial class BlockLayoutEngine
                 TextAlignKind.End => rtl ? (byte)1 : (byte)3,
                 _ => rtl ? (byte)3 : (byte)1,
             };
+            if (_bsp > 0)
+            {
+                // CSS2 §9.4.2: the line the box would sit on is shortened by the floats beside it, so the range text-align works in is
+                // what they leave at that height.
+                double by = f.BfcTop + (top - f.ContentTop);
+                ((IExclusionSpace)this).Query(by, 0, f.BfcLeft, f.BfcLeft + f.ContentWidth, out double rs, out double re, out _);
+                if (re > rs)
+                {
+                    // A line the floats leave no room on would drop below them; that move is not made here, so the full width stands.
+                    ae.StaticStart = f.ContentLeft + (rs - f.BfcLeft);
+                    ae.StaticEnd = f.ContentLeft + (re - f.BfcLeft);
+                }
+            }
         }
     }
 
@@ -729,7 +743,10 @@ public sealed partial class BlockLayoutEngine
         if (a.StaticAlign != 0 && !a.HasArea && !a.HasGridArea && double.IsNaN(left) && double.IsNaN(right))
         {
             double s0 = px + a.StaticStart - cbx, s1 = px + a.StaticEnd - cbx, w = bb.Width + ml + mr;
-            usedLeft = a.StaticAlign == 1 ? s0 : a.StaticAlign == 3 ? s1 - w : s0 + ((s1 - s0 - w) / 2);
+            // Position 3 §4: the hypothetical box is empty, so text-align picks a point on the line and the box starts there on its
+            // inline-start side: it extends right of the point in a left-to-right container and left of it in a right-to-left one.
+            double point = a.StaticAlign == 1 ? s0 : a.StaticAlign == 3 ? s1 : s0 + ((s1 - s0) / 2);
+            usedLeft = a.ParentRtl ? point - w : point;
         }
 
         double x = cbx + usedLeft + ml - px;
