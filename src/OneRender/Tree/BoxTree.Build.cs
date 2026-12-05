@@ -224,6 +224,21 @@ public sealed partial class BoxTree
             combinedCell = true;
         }
 
+        if (kind == StyledNodeKind.Element && replaced == ReplacedKind.None && v.Control != Forms.ControlKind.None && d.Outside != OuterDisplay.None)
+        {
+            // CSS Display 3 §2.7 and CSS Tables 3 §5.2: a replaced element given a table display type (a form control counts) is handled as block for
+            // table and as inline for every other table value, so it stays an atomic box and never becomes a table part.
+            if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow)
+            {
+                // A control is always an atomic inline-level box, even with display: inline.
+                d = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+            }
+            else if (d.Outside == OuterDisplay.TableInternal || d.Inside == InnerDisplay.Table)
+            {
+                d = d.Outside == OuterDisplay.Block ? new DisplayType(OuterDisplay.Block, InnerDisplay.FlowRoot) : new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+            }
+        }
+
         bool outOfFlow = v.IsOutOfFlow;
         BoxTraits flags = outOfFlow ? BoxTraits.OutOfFlow : BoxTraits.None;
         if (combinedCell)
