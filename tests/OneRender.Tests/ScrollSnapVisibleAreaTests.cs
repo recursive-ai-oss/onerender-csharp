@@ -260,4 +260,21 @@ public class ScrollSnapVisibleAreaTests
         page.Flush();
         Assert.Equal(before, page.Layout.ScrollTop(s));
     }
+    // CSSOM View section 6: scrollLeft runs negative toward the end of a right-to-left block axis, scrollTop toward the end of a bottom-to-top inline axis.
+    [Theory]
+    [InlineData("horizontal-tb", "ltr", 150, 300)]
+    [InlineData("horizontal-tb", "rtl", -150, 300)]
+    [InlineData("vertical-lr", "ltr", 150, 300)]
+    [InlineData("vertical-lr", "rtl", 150, -300)]
+    [InlineData("vertical-rl", "ltr", -150, 300)]
+    [InlineData("vertical-rl", "rtl", -150, -300)]
+    public void ScrollPositionsRunNegativeOnAxesThatFlowBackward(string mode, string dir, int left, int top)
+    {
+        InteractivePage page = OpenHtml("<!DOCTYPE html><html><head><style>body{margin:0}.s{overflow:scroll;width:150px;height:100px;scrollbar-width:none;writing-mode:" + mode + ";direction:" + dir + "}"
+            + ".c{width:300px;height:400px}</style></head><body><div id=s class=s><div class=c></div></div></body></html>", out MutableDocument doc);
+        MutableNode s = Find(doc.Root, "s");
+        page.ScrollTo(s, new ScrollToOptions { Left = left * 4, Top = top * 4 });
+        Assert.Equal(left, page.Layout.ScrollLeft(s), 0.5);
+        Assert.Equal(top, page.Layout.ScrollTop(s), 0.5);
+    }
 }
