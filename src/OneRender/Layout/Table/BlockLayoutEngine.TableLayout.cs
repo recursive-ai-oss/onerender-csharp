@@ -35,6 +35,41 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    // CSS2 §9.3.1 does not let a table part hold boxes of its own: an absolutely positioned child of a table, row group or row is positioned
+    // against its containing block like any other, and its static position is the table's content origin (a box in no column or row has no
+    // better place). Without this the box was dropped from layout altogether.
+    private void QueueTablePartAbsolutes(int ni, Box table, double left, double right, double top)
+    {
+        for (Box a = table.FirstChild; !a.IsNull; a = a.NextSibling)
+        {
+            QueueIfAbsolute(ni, a, left, right, top);
+            if (a.Kind != BoxKind.Container || a.Context is not (FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup or FormattingContext.TableRow))
+            {
+                continue;
+            }
+
+            for (Box b = a.FirstChild; !b.IsNull; b = b.NextSibling)
+            {
+                QueueIfAbsolute(ni, b, left, right, top);
+                if (b.Kind == BoxKind.Container && b.Context == FormattingContext.TableRow)
+                {
+                    for (Box c = b.FirstChild; !c.IsNull; c = c.NextSibling)
+                    {
+                        QueueIfAbsolute(ni, c, left, right, top);
+                    }
+                }
+            }
+        }
+    }
+
+    private void QueueIfAbsolute(int ni, Box b, double left, double right, double top)
+    {
+        if (b.Kind == BoxKind.Container && (b.Flags & BoxTraits.OutOfFlow) != 0 && b.Values.Position is PositionKind.Absolute or PositionKind.Fixed && b.Values.Floating == FloatKind.None && _absCount < MaxAbsolute)
+        {
+            Enqueue(in _frames[ni], b, left, right, top);
+        }
+    }
+
     private void TableLayoutAll(int ni, Box table, TableLevel L, double basis)
     {
         ref readonly ComputedValues tv = ref table.Values;
@@ -99,6 +134,8 @@ public sealed partial class BlockLayoutEngine
                 visibleRows++;
             }
         }
+
+        QueueTablePartAbsolutes(ni, table, originX, originX + contentW, originY + gridTop);
 
         // The six layers (CSS2 §17.5.1) paint in tree order: column groups and columns first, then row groups, rows and cells.
         CreateColumnFragments(L, tableFragment);
