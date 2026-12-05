@@ -128,6 +128,7 @@ public sealed partial class BoxTree
 
         // CSS Writing Modes 3 §3.1: an inline box whose block flow direction differs from its parent's computes to inline-block.
         if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow && parentBox >= 0 && replaced == ReplacedKind.None && !isBr
+            && !v.IsMulticol // columns in a vertical flow are not laid out yet; keep them where they were rather than make an island of them
             && BlockFlowOf(v.WritingMode) != BlockFlowOf(st.Styles[new StyleId(_style[parentBox])].WritingMode))
         {
             d = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot, d.IsListItem);
