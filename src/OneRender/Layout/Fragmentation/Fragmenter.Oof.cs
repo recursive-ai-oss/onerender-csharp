@@ -53,7 +53,7 @@ internal sealed partial class Fragmenter
                 Box b = _boxes.Make(_t.BoxOf(node));
                 ref readonly ComputedValues v = ref b.Values;
                 bool abs = IsAbsolute(b);
-                if (!clip && v.Position != PositionKind.Relative && v.Position != PositionKind.Sticky && ((!abs && _kind == FragmentationKind.Page) || (abs && cb && v.Position != PositionKind.Fixed && !IsMono(node, b) && !ParentIsFlexOrGrid(node))))
+                if (!clip && v.Position != PositionKind.Relative && v.Position != PositionKind.Sticky && ((!abs && _kind == FragmentationKind.Page && b.Level == BoxLevel.Block) || (abs && cb && v.Position != PositionKind.Fixed && !IsMono(node, b) && !ParentIsFlexOrGrid(node))))
                 {
                     // In-flow boxes that overflow a fixed-height parent are printed on the pages after it, like abspos boxes (Break 3 §5.1).
                     double h = r.Height;

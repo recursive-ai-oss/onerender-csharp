@@ -505,14 +505,18 @@ internal sealed partial class Fragmenter
             return;
         }
 
-        if (_kind == FragmentationKind.Page && pi > 0)
+        if (pi > 0 && box.Level == BoxLevel.Block)
         {
             // A box that overflows a fixed-height parent is cut by the pages it reaches, which the parent has no piece on: its pieces
             // hang from the nearest ancestor that has one (CSS Break 3 §5.1, overflow after a fixed-height box continues on the next page).
             int a0 = _af[0].KStart, a1 = _af[0].KEnd;
             int kS2 = FindK(cTop, a0, a1);
             int kE2 = Math.Max(kS2, FindKEnd(cBot, a0, a1));
-            if (kE2 > p.KEnd)
+            // Where the parent's last fragmentainer physically ends: a break chosen early (before a box that must not split) leaves
+            // room below it that overflowing content still occupies there.
+            int pk = _rFk + p.KEnd;
+            double physicalEnd = _pYs[pk] + _rH - _pT[pk];
+            if (kE2 > p.KEnd && (cBot > physicalEnd + Eps || kS2 > p.KEnd))
             {
                 PlaceOutOfFlow(pi, c, in box, r, cTop, cBot, kS2, kE2, kE2);
                 return;
