@@ -10,7 +10,7 @@ namespace OneRender.Tree;
 /// </summary>
 internal static class CounterStyles
 {
-    private enum CounterSystem : byte
+    internal enum CounterSystem : byte
     {
         Cyclic,
         Numeric,
@@ -22,7 +22,7 @@ internal static class CounterStyles
         Special,
     }
 
-    private sealed class Style
+    internal sealed class Style
     {
         public string Name = string.Empty;
         public CounterSystem System = CounterSystem.Symbolic;
@@ -51,24 +51,73 @@ internal static class CounterStyles
     /// Appends <paramref name="value"/> in <paramref name="style"/> without the style's prefix and suffix (CSS Counter Styles 3 section 3.2: range check,
     /// system, negative sign, padding, fallback). An unknown style falls back to decimal, as the spec says for a name that is not a counter style.
     /// </summary>
-    public static void Append(StringBuilder sb, long value, string style)
+    public static void Append(StringBuilder sb, long value, string style, UserSet? user = null)
     {
-        string lowered = style.ToLowerInvariantAscii();
-        if (lowered == "none")
+        if (style.Equals("none", StringComparison.OrdinalIgnoreCase) && (user is null || !user.Map.ContainsKey(style)))
         {
             return;
         }
 
-        Format(sb, value, lowered, 0);
+        Format(sb, value, style, 0, user);
+    }
+
+    /// <summary>
+    /// The counter styles a document's own <c>@counter-style</c> rules define (CSS Counter Styles 3 section 2). Names are case-sensitive and a
+    /// rule with a predefined name (other than <c>decimal</c> and the symbolic markers, which the cascade refuses) replaces the predefined style.
+    /// </summary>
+    internal sealed class UserSet
+    {
+        internal readonly Dictionary<string, Style> Map = new(StringComparer.Ordinal);
+
+        /// <summary>Reads the effective rules of <paramref name="styles"/>; null when the document has none.</summary>
+        public static UserSet? From(RecursiveAI.OneHtml.Css.DocumentStyles? styles)
+        {
+            if (styles is null)
+            {
+                return null;
+            }
+
+            UserSet? set = null;
+            foreach (RecursiveAI.OneHtml.Css.CounterStyleRule rule in styles.GetCounterStyleRules())
+            {
+                var st = new Style { Name = rule.Name };
+                foreach (RecursiveAI.OneHtml.Css.CounterStyleDescriptor d in rule.Descriptors)
+                {
+                    try
+                    {
+                        Declare(st, d.Name, Tokens(d.Value.AsSpan()));
+                    }
+                    catch (Exception e) when (e is FormatException or OverflowException)
+                    {
+                        // A descriptor whose numbers don't fit is ignored like any other invalid descriptor (section 3).
+                    }
+                }
+
+                set ??= new UserSet();
+                set.Map[rule.Name] = st;
+            }
+
+            return set;
+        }
+    }
+
+    private static bool TryFind(string name, UserSet? user, out Style? s)
+    {
+        if (user is not null && user.Map.TryGetValue(name, out s))
+        {
+            return true;
+        }
+
+        return Styles.TryGetValue(name.ToLowerInvariantAscii(), out s);
     }
 
     /// <summary>The prefix the style puts before a marker's representation; empty for every predefined style.</summary>
-    public static string Prefix(string style) => Lookup(style)?.Prefix ?? string.Empty;
+    public static string Prefix(string style, UserSet? user = null) => (TryFind(style, user, out Style? p) ? p : null)?.Prefix ?? string.Empty;
 
     /// <summary>The suffix the style puts after a marker's representation (section 3.1.4); <c>". "</c> where the style gives none, and for an unknown name.</summary>
-    public static string Suffix(string style)
+    public static string Suffix(string style, UserSet? user = null)
     {
-        Style? s = Lookup(style);
+        Style? s = TryFind(style, user, out Style? first) ? first : null;
         for (int guard = 0; s is not null && guard < 8; guard++)
         {
             if (s.Suffix is not null)
@@ -76,17 +125,15 @@ internal static class CounterStyles
                 return s.Suffix;
             }
 
-            s = s.System == CounterSystem.Extends && s.Base is not null ? Lookup(s.Base) : null;
+            s = s.System == CounterSystem.Extends && s.Base is not null && TryFind(s.Base, user, out Style? nb) ? nb : null;
         }
 
         return ". ";
     }
 
-    private static Style? Lookup(string name) => Styles.TryGetValue(name.ToLowerInvariantAscii(), out Style? s) ? s : null;
-
-    private static void Format(StringBuilder sb, long value, string name, int depth)
+    private static void Format(StringBuilder sb, long value, string name, int depth, UserSet? user)
     {
-        if (!Styles.TryGetValue(name, out Style? s) || depth > 8)
+        if (!TryFind(name, user, out Style? s) || s is null || depth > 8)
         {
             sb.Append(value.ToString(CultureInfo.InvariantCulture));
             return;
@@ -97,7 +144,7 @@ internal static class CounterStyles
         CounterSystem sys = s.System;
         for (int guard = 0; sys == CounterSystem.Extends && guard < 8; guard++)
         {
-            if (s.Base is null || !Styles.TryGetValue(s.Base, out Style? b))
+            if (s.Base is null || !TryFind(s.Base, user, out Style? b) || b is null)
             {
                 break;
             }
@@ -110,7 +157,7 @@ internal static class CounterStyles
         (long lo, long hi) = RangeOf(eff, s, sys);
         if (value < lo || value > hi)
         {
-            Fallback(sb, value, eff, s, depth);
+            Fallback(sb, value, eff, s, depth, user);
             return;
         }
 
@@ -120,7 +167,7 @@ internal static class CounterStyles
         if (!Represent(sb, n, value, s, sys, s.Name))
         {
             sb.Length = start;
-            Fallback(sb, value, eff, s, depth);
+            Fallback(sb, value, eff, s, depth, user);
             return;
         }
 
@@ -148,7 +195,7 @@ internal static class CounterStyles
         }
     }
 
-    private static void Fallback(StringBuilder sb, long value, Style eff, Style s, int depth)
+    private static void Fallback(StringBuilder sb, long value, Style eff, Style s, int depth, UserSet? user)
     {
         string fb = eff.Fallback ?? s.Fallback ?? "decimal";
         if (fb.Equals(eff.Name, StringComparison.Ordinal))
@@ -156,7 +203,7 @@ internal static class CounterStyles
             fb = "decimal";
         }
 
-        Format(sb, value, fb, depth + 1);
+        Format(sb, value, fb, depth + 1, user);
     }
 
     // Section 3.1.5: the range a style covers when it gives none depends on its system.

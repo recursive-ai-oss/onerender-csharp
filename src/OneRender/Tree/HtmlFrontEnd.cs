@@ -501,10 +501,10 @@ public sealed partial class HtmlFrontEnd
         return count;
     }
 
-    private static string OrdinalText(int ordinal, string type)
+    private string OrdinalText(int ordinal, string type)
     {
         var sb = new System.Text.StringBuilder(16);
-        CounterStyles.Append(sb, ordinal, type);
+        CounterStyles.Append(sb, ordinal, type, _gcConfigured ? _gc!.User : null);
         return sb.ToString();
     }
 
@@ -622,7 +622,7 @@ public sealed partial class HtmlFrontEnd
                 "disc" => "• ",
                 "circle" => "◦ ",
                 "square" => "▪ ",
-                _ => CounterStyles.Prefix(type) + (counted ? Generated().Evaluate("counter(list-item, " + type + ")", element, false, "auto") : OrdinalText(_listOrdinal, type)) + CounterStyles.Suffix(type),
+                _ => CounterStyles.Prefix(type, _gcConfigured ? _gc!.User : null) + (counted ? Generated().Evaluate("counter(list-item, " + type + ")", element, false, "auto") : OrdinalText(_listOrdinal, type)) + CounterStyles.Suffix(type, _gcConfigured ? _gc!.User : null),
             };
         }
 

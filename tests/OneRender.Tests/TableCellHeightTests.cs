@@ -22,4 +22,13 @@ public class TableCellHeightTests
             "<table id=t><tr><td id=a style='height:50px'><div style='height:40px'></div></table>", "td{padding:0}table{border-spacing:0}");
         Assert.Equal(50, l["a"].Height, 2);
     }
+
+    [Fact]
+    public void AChildPercentageHeightDoesNotGrowTheCell()
+    {
+        // CSS Tables 3 (cyclic percentages): 200% of the cell's own 20px height is not content the cell must grow to hold.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<table id=t><tr><td id=a style='height:20px'><div style='width:5px;height:200%'></div></table>", "td{padding:0}table{border-spacing:0}");
+        Assert.Equal(20, l["a"].Height, 2);
+    }
 }

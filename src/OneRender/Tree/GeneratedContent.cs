@@ -86,6 +86,11 @@ internal sealed class GeneratedContent
     private string _quoteLang = string.Empty; // the language `quotes: auto` takes its marks from
 
     /// <summary>Creates an evaluator; <see cref="Configure"/> readies it for a build.</summary>
+    private CounterStyles.UserSet? _user;
+
+    /// <summary>The counter styles the document's own <c>@counter-style</c> rules define; null when it has none.</summary>
+    internal CounterStyles.UserSet? User => _user;
+
     public GeneratedContent()
     {
     }
@@ -213,6 +218,7 @@ internal sealed class GeneratedContent
     /// <param name="refs">The table shared between passes.</param>
     public void Configure(DocumentStyles styles, ReferenceTable refs)
     {
+        _user = CounterStyles.UserSet.From(styles);
         bool counters = false, strings = false, targets = false;
         IReadOnlyList<StyleSheetInfo> sheets = styles.Sheets;
         for (int i = 0; i < sheets.Count; i++)
@@ -963,12 +969,12 @@ internal sealed class GeneratedContent
                 if (ContentList.IsPageCounter(it.A))
                 {
                     // The page a box lands on is only known after pagination; counter(pages) is the previous pass's count.
-                    CounterStyles.Append(_sb, it.A.Equals("pages", StringComparison.OrdinalIgnoreCase) ? _refs.Pages : _refs.PageNumber, it.B);
+                    CounterStyles.Append(_sb, it.A.Equals("pages", StringComparison.OrdinalIgnoreCase) ? _refs.Pages : _refs.PageNumber, it.B, _user);
                     break;
                 }
 
                 int k = Find(it.A);
-                CounterStyles.Append(_sb, k < 0 ? 0 : _stack[k].Value, it.B);
+                CounterStyles.Append(_sb, k < 0 ? 0 : _stack[k].Value, it.B, _user);
                 break;
             }
 
@@ -984,14 +990,14 @@ internal sealed class GeneratedContent
                             _sb.Append(it.B);
                         }
 
-                        CounterStyles.Append(_sb, _stack[k].Value, it.C);
+                        CounterStyles.Append(_sb, _stack[k].Value, it.C, _user);
                         any = true;
                     }
                 }
 
                 if (!any)
                 {
-                    CounterStyles.Append(_sb, 0, it.C);
+                    CounterStyles.Append(_sb, 0, it.C, _user);
                 }
 
                 break;
@@ -1090,11 +1096,11 @@ internal sealed class GeneratedContent
                         _refs.NeedsPages = true;
                     }
 
-                    CounterStyles.Append(_sb, t.Page, it.C);
+                    CounterStyles.Append(_sb, t.Page, it.C, _user);
                 }
                 else if (it.B.Equals("pages", StringComparison.OrdinalIgnoreCase))
                 {
-                    CounterStyles.Append(_sb, _refs.Pages, it.C);
+                    CounterStyles.Append(_sb, _refs.Pages, it.C, _user);
                 }
                 else
                 {
@@ -1108,7 +1114,7 @@ internal sealed class GeneratedContent
                         }
                     }
 
-                    CounterStyles.Append(_sb, value, it.C);
+                    CounterStyles.Append(_sb, value, it.C, _user);
                 }
 
                 break;
@@ -1126,7 +1132,7 @@ internal sealed class GeneratedContent
                             _sb.Append(it.C);
                         }
 
-                        CounterStyles.Append(_sb, value, it.D);
+                        CounterStyles.Append(_sb, value, it.D, _user);
                         any = true;
                     }
                 }

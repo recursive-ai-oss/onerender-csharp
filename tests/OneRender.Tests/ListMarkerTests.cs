@@ -160,4 +160,19 @@ public class ListMarkerTests
 
         Assert.True(textY >= markerY + 19, "marker y " + markerY + ", text y " + textY);
     }
+
+    [Fact]
+    public void ACounterStyleRuleDefinesTheMarkerText()
+    {
+        // CSS Counter Styles 3 section 3: the rule's system, symbols and suffix give the marker.
+        const string Rule = "@counter-style ab{system:cyclic;symbols:'a' 'b';suffix:') '} ol{list-style-type:ab}";
+        Assert.Equal("a) |x|b) |y|a) |z", Texts("<ol><li>x<li>y<li>z</ol>", Rule));
+    }
+
+    [Fact]
+    public void ACounterStyleRuleMayRedefineAPredefinedStyle()
+    {
+        // Section 2: a rule named like a predefined style other than decimal replaces it.
+        Assert.Equal("Z. |x", Texts("<ol style='list-style-type:lower-alpha'><li>x</ol>", "@counter-style lower-alpha{system:cyclic;symbols:Z}"));
+    }
 }
