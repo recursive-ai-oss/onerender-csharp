@@ -159,6 +159,40 @@ public sealed partial class HtmlPage
         Options = options;
     }
 
+    // HTML Standard §2.5.1 (document base URL): the href of the first <base> element in the head, resolved against the document's address.
+    internal static string? DocumentBase(Document document, string? address)
+    {
+        Node root = document.DocumentElement;
+        if (root.IsNull)
+        {
+            return address;
+        }
+
+        for (Node head = root.FirstChild; !head.IsNull; head = head.NextSibling)
+        {
+            if (!head.IsElement || !head.LocalName.Equals("head", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            for (Node child = head.FirstChild; !child.IsNull; child = child.NextSibling)
+            {
+                if (child.IsElement && child.LocalName.Equals("base", StringComparison.Ordinal))
+                {
+                    foreach (Attr a in child.Attributes)
+                    {
+                        if (a.LocalName.Equals("href", StringComparison.Ordinal))
+                        {
+                            return ResourceAddress.Resolve(address, a.Value.ToString().Trim());
+                        }
+                    }
+                }
+            }
+        }
+
+        return address;
+    }
+
     /// <summary>The parsed document.</summary>
     public Document Document { get; internal set; }
 
@@ -493,7 +527,7 @@ public sealed partial class HtmlPage
         table.PrefersDarkScheme = options.PrefersDarkColorScheme;
         table.DevicePixelRatio = options.DevicePixelRatio;
         table.Fonts = options.Fonts;
-        var styled = new StyledTree(table) { Resolver = options.Replaced };
+        var styled = new StyledTree(table) { Resolver = options.Replaced, DocumentBaseUrl = DocumentBase(document, options.BaseUrl) };
         var front = new HtmlFrontEnd(styled) { ScriptingEnabled = options.ScriptingEnabled, Images = options.Images, References = references, Form = form ??= new Forms.FormState(), TextOverrides = textOverrides, ContentOverrides = contentOverrides };
         front.BuildFor(styles, document, cancellationToken);
 
