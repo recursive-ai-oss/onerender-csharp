@@ -232,7 +232,7 @@ public sealed partial class HtmlPage
             return false;
         }
 
-        _updater.ChangeViewport(options.ViewportWidth, options.ViewportHeight);
+        _updater.ChangeViewport(options.ViewportWidth, options.ViewportHeight, options.DevicePixelRatio);
         return TryRestyle(styles, [], true, cancellationToken, now, checkAllDisplays: true);
     }
 
@@ -335,7 +335,6 @@ public sealed partial class HtmlPage
     }
 
     /// <summary>Takes a new device pixel ratio when no style or layout can depend on it: only painting snaps to device pixels.</summary>
-    internal void SetPaintRatio(HtmlPageOptions options) => Options = options;
 
     // @font-face rules inside @media (or in sheets that come and go with a media condition) can differ when the media features do. The
     // catalog is only touched when a sheet has both a font face and a condition, so a resize of an ordinary page never reloads a font.

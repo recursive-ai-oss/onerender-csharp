@@ -327,6 +327,7 @@ public sealed partial class HtmlPage
         var table = new StyleTable();
         table.SetViewport(options.ViewportWidth, options.ViewportHeight);
         table.PrefersDarkScheme = options.PrefersDarkColorScheme;
+        table.DevicePixelRatio = options.DevicePixelRatio;
         table.Fonts = options.Fonts;
         var styled = new StyledTree(table) { Resolver = options.Replaced };
         var front = new HtmlFrontEnd(styled) { References = references, Form = form ??= new Forms.FormState(), TextOverrides = textOverrides, ContentOverrides = contentOverrides };

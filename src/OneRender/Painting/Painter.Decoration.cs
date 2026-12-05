@@ -241,7 +241,7 @@ public sealed partial class Painter
         }
     }
 
-    private float SnapWidth(double w) => !(w > 0) ? 0f : C(Math.Max(1.0 / _dpr, Math.Floor(w * _dpr) / _dpr));
+    private float SnapWidth(double w) => !(w > 0) ? 0f : C(Math.Max(1.0 / _dpr, Math.Floor((w * _dpr) + 1e-6) / _dpr));
 
     // ------------------------------------------------------------------ ids
 

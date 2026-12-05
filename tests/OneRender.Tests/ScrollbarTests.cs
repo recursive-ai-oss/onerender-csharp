@@ -479,11 +479,14 @@ public class ScrollbarTests
         Box s = page.Boxes.PrincipalBox(page.Styled.FindBySource(page.Document.GetElementById("s").Index));
         painter.PatchScroll(list);
         page.Scroll.SetOffset(s, 0, 100);
-        long before = GC.GetAllocatedBytesForCurrentThread();
         int changed = painter.PatchScroll(list);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.Equal(2, changed);
-        Assert.Equal(0, allocated);
+        int y = 0;
+        TestSupport.Allocation.AssertZero(() =>
+        {
+            page.Scroll.SetOffset(s, 0, 100 + (y++ % 150));
+            painter.PatchScroll(list);
+        }, "patching the scroll bar thumb", warmup: 4, iterations: 50);
         Assert.Equal(runs, layout.Runs);
     }
 

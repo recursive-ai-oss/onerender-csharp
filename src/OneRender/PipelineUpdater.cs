@@ -58,12 +58,14 @@ internal sealed class PipelineUpdater
     }
 
     /// <summary>
-    /// Takes a new viewport size for a restyle the caller marks node by node: the styles that depend on the viewport are computed again
+    /// Takes a new viewport size and device pixel ratio (computed border widths snap to device pixels) for a restyle the caller marks node by node: the styles that depend on the viewport are computed again
     /// when the caller restyles, and the next <see cref="UpdateBoxesAndLayout"/> lays out for the new initial containing block.
     /// </summary>
-    public void ChangeViewport(double width, double height)
+    public void ChangeViewport(double width, double height, double devicePixelRatio)
     {
-        if (width == Width && height == Height)
+        double before = Styled.Styles.DevicePixelRatio;
+        Styled.Styles.DevicePixelRatio = devicePixelRatio;
+        if (width == Width && height == Height && before == Styled.Styles.DevicePixelRatio)
         {
             return;
         }
