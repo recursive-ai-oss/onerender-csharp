@@ -363,7 +363,21 @@ public sealed partial class BlockLayoutEngine
 
         AnchorStyle a = _anStyle!;
         int kind = a.AnchorKind;
-        if (kind == 0)
+        string? anchorName = a.AnchorName;
+        // Anchor Positioning 1 §2.4.2: match-parent takes the parent's computed position-anchor (and so on up through parents that say it too).
+        for (int hops = 0, up = _anQuery; kind == 4 && hops < 64; hops++)
+        {
+            up = _boxes.ParentOf(up);
+            AnchorStyle? pa = up >= 0 ? _boxes.Make(up).Values.AnchorData : null;
+            kind = pa?.AnchorKind ?? 0;
+            anchorName = pa?.AnchorName;
+            if (up < 0)
+            {
+                break;
+            }
+        }
+
+        if (kind == 0 || kind == 4)
         {
             kind = a.Area.IsSet ? 2 : 1;
         }
@@ -371,7 +385,7 @@ public sealed partial class BlockLayoutEngine
         int found = kind switch
         {
             2 => ImplicitAnchorOf(_anQuery),
-            3 => FindAnchor(a.AnchorName!, _anQuery),
+            3 => FindAnchor(anchorName!, _anQuery),
             _ => -1,
         };
         _anDefault = found;
