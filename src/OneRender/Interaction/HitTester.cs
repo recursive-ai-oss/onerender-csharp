@@ -1181,9 +1181,10 @@ public sealed class HitTester
         var cb = new Rect(_absX[p] + pBorder.Left + pPad.Left, _absY[p] + pBorder.Top + pPad.Top, cbRectW, cbH);
         Rect bb = _tree.BorderBoxOf(a);
         var box = new Rect(_absX[a], _absY[a], bb.Width, bb.Height);
+        StickyPositioning.ReversedAxes(in _boxes.Make(_tree.BoxOf(p)).Values, out bool endX, out bool endY);
         StickyPositioning.Offset(
             box.Translate(bx, by), MarginOf(v.MarginTop, cbW), MarginOf(v.MarginRight, cbW), MarginOf(v.MarginBottom, cbW), MarginOf(v.MarginLeft, cbW),
-            cb.Translate(bx, by), port, sx, sy, top, right, bottom, left, out dx, out dy);
+            cb.Translate(bx, by), port, sx, sy, top, right, bottom, left, out dx, out dy, endX, endY);
     }
 
     private static double MarginOf(Length l, double basis)

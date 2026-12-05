@@ -6,6 +6,18 @@ namespace OneRender.Layout;
 /// </summary>
 public static class StickyPositioning
 {
+    /// <summary>Whether a box's flow runs backward on each axis: x right to left, y bottom to top (CSS Writing Modes 4 §3).</summary>
+    /// <param name="v">The containing block's computed values.</param>
+    /// <param name="x">True when the end edge of the horizontal axis is the left one.</param>
+    /// <param name="y">True when the end edge of the vertical axis is the top one.</param>
+    public static void ReversedAxes(in OneRender.Style.ComputedValues v, out bool x, out bool y)
+    {
+        bool vertical = v.WritingMode != OneRender.Style.WritingModeKind.HorizontalTb;
+        bool rtl = v.Direction == OneRender.Style.DirectionKind.Rtl;
+        x = vertical ? v.WritingMode is OneRender.Style.WritingModeKind.VerticalRl or OneRender.Style.WritingModeKind.SidewaysRl : rtl;
+        y = vertical && (rtl != (v.WritingMode == OneRender.Style.WritingModeKind.SidewaysLr));
+    }
+
     /// <summary>
     /// Computes how far a sticky box is shifted, as relative positioning would. On each axis the box is moved inward of the
     /// scrollport edge by its inset when it would otherwise be beyond that edge, but never so far that its margin box leaves its
@@ -26,25 +38,52 @@ public static class StickyPositioning
     /// <param name="left">Resolved <c>left</c> in px, NaN for <c>auto</c>.</param>
     /// <param name="dx">Receives the horizontal shift in px.</param>
     /// <param name="dy">Receives the vertical shift in px.</param>
+    /// <param name="endWinsX">True when the containing block's inline or block flow runs right to left, so its end edge is the left one.</param>
+    /// <param name="endWinsY">True when the containing block's flow runs bottom to top, so its end edge is the top one.</param>
     public static void Offset(
         Rect borderBox, double marginTop, double marginRight, double marginBottom, double marginLeft,
         Rect containingBlock, Rect scrollport, double scrollX, double scrollY,
         double top, double right, double bottom, double left,
-        out double dx, out double dy)
+        out double dx, out double dy, bool endWinsX = false, bool endWinsY = false)
     {
         dy = Axis(
             borderBox.Y, borderBox.Bottom, marginTop, marginBottom,
             containingBlock.Y, containingBlock.Bottom,
-            scrollport.Y + scrollY, scrollport.Bottom + scrollY, top, bottom);
+            scrollport.Y + scrollY, scrollport.Bottom + scrollY, top, bottom, endWinsY);
         dx = Axis(
             borderBox.X, borderBox.Right, marginLeft, marginRight,
             containingBlock.X, containingBlock.Right,
-            scrollport.X + scrollX, scrollport.Right + scrollX, left, right);
+            scrollport.X + scrollX, scrollport.Right + scrollX, left, right, endWinsX);
     }
 
-    private static double Axis(double start, double end, double marginStart, double marginEnd, double cbStart, double cbEnd, double winStart, double winEnd, double insetStart, double insetEnd)
+    private static double Axis(double start, double end, double marginStart, double marginEnd, double cbStart, double cbEnd, double winStart, double winEnd, double insetStart, double insetEnd, bool endWins)
     {
         double d = 0;
+        if (endWins)
+        {
+            // CSS Position 3 §3.4: a view rectangle smaller than the box gives up its end edge, where end is the containing block's flow end;
+            // with the flow reversed that is the physical start edge, so the physical end inset is the one that wins.
+            if (!double.IsNaN(insetStart))
+            {
+                double under = (winStart + insetStart) - start;
+                if (under > 0)
+                {
+                    d = under;
+                }
+            }
+
+            if (!double.IsNaN(insetEnd))
+            {
+                double over = (end + d) - (winEnd - insetEnd);
+                if (over > 0)
+                {
+                    d -= over;
+                }
+            }
+
+            return Clamp(d, start, end, marginStart, marginEnd, cbStart, cbEnd);
+        }
+
         if (!double.IsNaN(insetEnd))
         {
             double over = end - (winEnd - insetEnd);
@@ -63,6 +102,12 @@ public static class StickyPositioning
             }
         }
 
+        return Clamp(d, start, end, marginStart, marginEnd, cbStart, cbEnd);
+    }
+
+    // The margin box stays inside the containing block (the "position box" of §3.4).
+    private static double Clamp(double d, double start, double end, double marginStart, double marginEnd, double cbStart, double cbEnd)
+    {
         // The margin box stays inside the containing block (the "position box" of §3.4). A box that already overflows the containing block
         // (a fixed-height scroller whose content runs past its content box) is not held to an edge it is past: the edge it overflows is
         // taken as the box's own, so it can follow the scrollport back toward the block but not leave it by the other side.

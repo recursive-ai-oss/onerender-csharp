@@ -468,7 +468,8 @@ public sealed partial class InteractivePage
                                 bestX = cx;
                             }
 
-                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cx, fromX, x) && (double.IsNaN(stopX) || Math.Abs(cx - fromX) < Math.Abs(stopX - fromX)))
+                            // A destination inside the stop's own covering range ends the scroll within that area, not past it.
+                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cx, fromX, x) && !(sa.CoverX && x >= sa.CoverLoX - 0.01 && x <= sa.CoverHiX + 0.01) && (double.IsNaN(stopX) || Math.Abs(cx - fromX) < Math.Abs(stopX - fromX)))
                             {
                                 stopX = cx;
                             }
@@ -482,7 +483,8 @@ public sealed partial class InteractivePage
                                 bestY = cy;
                             }
 
-                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cy, fromY, y) && (double.IsNaN(stopY) || Math.Abs(cy - fromY) < Math.Abs(stopY - fromY)))
+                            // A destination inside the stop's own covering range ends the scroll within that area, not past it.
+                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cy, fromY, y) && !(sa.CoverY && y >= sa.CoverLoY - 0.01 && y <= sa.CoverHiY + 0.01) && (double.IsNaN(stopY) || Math.Abs(cy - fromY) < Math.Abs(stopY - fromY)))
                             {
                                 stopY = cy;
                             }
@@ -537,7 +539,34 @@ public sealed partial class InteractivePage
         if (snapX && snapY && !double.IsNaN(bestX) && !double.IsNaN(bestY) && (type == ScrollSnapAxis.Pair || !AnySnapAreaVisibleAt(bestX, bestY, portX, portY, portW, portH, pl, pr, pt, pb, in range)))
         {
             double bestD = double.PositiveInfinity;
-            for (int k = 0; k < _snapAreaCount; k++)
+            // A relative scroll with a direction in both axes prefers the area whose displacement from the start points most the way the scroll
+            // was going (cosine similarity), over the one nearest the intended end point (CSS Scroll Snap 1 §6.2: progress in the intended direction).
+            double sx = x - fromX, sy = y - fromY, bestCos = 0;
+            bool byDirection = directional && sx != 0 && sy != 0;
+            double sLen = Math.Sqrt((sx * sx) + (sy * sy));
+            if (byDirection)
+            {
+                for (int k = 0; k < _snapAreaCount; k++)
+                {
+                    double ax = _snapAreas[k].X - fromX, ay = _snapAreas[k].Y - fromY;
+                    double len = Math.Sqrt((ax * ax) + (ay * ay));
+                    if (len == 0)
+                    {
+                        continue;
+                    }
+
+                    double cos = ((ax * sx) + (ay * sy)) / (len * sLen);
+                    if (cos > bestCos + 1e-9)
+                    {
+                        bestCos = cos;
+                        bestX = _snapAreas[k].X;
+                        bestY = _snapAreas[k].Y;
+                        bestD = 0;
+                    }
+                }
+            }
+
+            for (int k = 0; k < _snapAreaCount && bestD != 0; k++)
             {
                 double dx = _snapAreas[k].X - x, dy = _snapAreas[k].Y - y;
                 double d = (dx * dx) + (dy * dy);
