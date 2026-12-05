@@ -66,4 +66,45 @@ public class AnchorPositioningTests
         Assert.Equal("no-overflow", ComputedValueText.Get(PropertyId.PositionVisibility, in v));
         Assert.Equal("top span-all", ComputedValueText.Get(PropertyId.PositionArea, in v));
     }
+
+    [Fact]
+    public void ATransformedAnchorIsMeasuredByItsTransformedBoundingBox()
+    {
+        // Anchor Positioning 1 §2.2: the anchor is the bounding box of its transformed border box, in the positioned box's containing block.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='padding-left:200px;padding-top:100px'>" +
+            "<div style='width:50px;height:25px;transform:translate(-200px,-100px) scale(2);transform-origin:0 0;anchor-name:--a'></div>" +
+            "<div id=t style='position:absolute;position-anchor:--a;position-area:bottom center;width:anchor-size(width);height:10px'></div></div>");
+        Assert.Equal(new Rect(0, 50, 100, 10), l["t"]);
+    }
+
+    [Fact]
+    public void AnAnchorInsideANestedPositionedBoxIsFoundWhateverTheQueueOrder()
+    {
+        // Anchor Positioning 1 §2.3: the anchor is laid out before the box that uses it, so a positioned box holding it is placed first.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='position:fixed;left:30px;top:20px'><div style='position:fixed;left:40px;top:25px'>" +
+            "<div style='anchor-name:--a;width:100px;height:70px'></div></div></div>" +
+            "<div id=t style='position:fixed;position-anchor:--a;left:0;top:0;width:anchor-size(width);height:anchor-size(height)'></div>");
+        Assert.Equal(new Rect(0, 0, 100, 70), l["t"]);
+    }
+
+    [Fact]
+    public void ABoxTooWideForItsAreaShiftsToStayInsideTheContainingBlock()
+    {
+        // Box Alignment 3 §4.4.1.2: it covers the inset-modified containing block and stays within the original containing block.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='position:relative;width:200px;height:100px'>" +
+            "<div style='anchor-name:--a;position:absolute;left:150px;top:0;width:40px;height:20px'></div>" +
+            "<div id=t style='position:absolute;position-anchor:--a;position-area:bottom right;width:100px;height:10px'></div></div>");
+        Assert.Equal(100, l["t"].X);
+    }
+
+    [Fact]
+    public void SafeNormalIsAValidSelfAlignment()
+    {
+        PositioningTests.Lay l = PositioningTests.Run("<div id=t style='place-self:safe normal'></div>");
+        ComputedValues v = l.P.Boxes.PrincipalBox(l.P.Styled.FindBySource(l.P.Document.GetElementById("t").Index)).Values;
+        Assert.Equal(AlignOverflowKind.Safe, v.AlignSelfOverflow);
+    }
 }
