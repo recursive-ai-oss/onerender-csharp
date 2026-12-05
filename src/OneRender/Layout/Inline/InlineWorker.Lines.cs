@@ -425,9 +425,11 @@ internal sealed partial class InlineWorker
         Box b = _boxes.Make(_el[elem].Box);
         double end = request.ContentLeft + _availW;
         bool rtl = _container.Values.Direction == DirectionKind.Rtl;
-        if (!inkBefore)
+        if (!inkBefore || !b.Values.DisplayWasInlineLevel)
         {
             // Nothing but out-of-flow boxes before it on the line: the box sits at the container's start edge, not after the floats.
+            // A box that was block-level (CSS2 §9.7: its hypothetical box is a block) starts at the start edge whatever precedes it:
+            // the text before it forms its own line and the block begins on the next one (§10.3.7).
             _host!.QueueAbsolute(b, containingFrag, request.ContentLeft, end, lineTop);
             return;
         }
