@@ -45,7 +45,7 @@ public sealed class PageAnimation
     public string? AnimationName => Instance is { IsScript: false } a ? a.Name : null;
 
     /// <summary>For a CSS transition, the longhand property it runs on (<c>opacity</c>, <c>background-color</c>); otherwise null.</summary>
-    public string? TransitionProperty => _core is TransitionInstance t ? Properties.NameOf(t.Property) : null;
+    public string? TransitionProperty => _core is TransitionInstance t ? t.Name : null;
 
     /// <summary>
     /// The element the animation's effect targets; the null node when it is not in the page. Setting it is <c>effect.target = element</c>
