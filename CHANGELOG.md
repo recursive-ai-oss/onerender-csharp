@@ -4,6 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- CSS Motion Path 1: `offset-path` (`ray()`, `path()`, basic shapes, coord-boxes, `url(#id)` to inline SVG shapes), `offset-distance`, `offset-position`, `offset-anchor`, `offset-rotate` and the `offset` shorthand, applied in the Transforms 2 order, interpolated by computed value and patched into the display list without relayout. SVG children with an offset path are moved too. See `docs/motion-path.md`.
+
 ## [1.6.4] - 2026-12-04
 
 Includes the fixes prepared as 1.6.3, which was not published.
