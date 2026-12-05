@@ -266,7 +266,7 @@ public sealed partial class BoxTree
 
     // CSS Containment 2 section 3.2: an element with content-visibility: hidden skips its contents; it is laid out as if it had none, and
     // nothing of them is painted or hit. The styled nodes stay, so the contents come back when the property changes.
-    private bool ContentsSkipped(int s) => (StyledNodeKind)Styled.KindOf(s) == StyledNodeKind.Element && Styled.Styles[Styled.StyleOf(s)].ContentVisibility == ContentVisibilityKind.Hidden;
+    private bool ContentsSkipped(int s) => (StyledNodeKind)Styled.KindOf(s) == StyledNodeKind.Element && Styled.Styles[Styled.StyleOf(s)].SkipsContents;
 
     private static int BlockFlowOf(WritingModeKind m) => m switch
     {

@@ -1387,7 +1387,9 @@ public sealed partial class HtmlFrontEnd
         ComputedValues v = table[sid];
         if (ps is null || !ps.IsDeclared("display"))
         {
-            v.Display = DisplayType.Block;
+            // Without author styling of the pseudo-element, a details element that generates no box of its own passes that on to the wrapper,
+            // so the wrapper adds no line break there (Display 3 §2.5: display: contents).
+            v.Display = ps is null && table[parentStyle].Display.Outside == OuterDisplay.Contents ? table[parentStyle].Display : DisplayType.Block;
         }
 
         if (ps is null || !ps.IsDeclared("content-visibility"))

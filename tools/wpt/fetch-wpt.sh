@@ -10,8 +10,11 @@ cache="${ONERENDER_CACHE:-$HOME/onerender/cache}"
 dest="$cache/wpt/$commit"
 if [ -f "$dest/.complete-2" ]; then echo "$dest"; exit 0; fi
 rm -rf "$dest.partial"; mkdir -p "$dest.partial"
+# GNU tar needs --wildcards for patterns; bsdtar (macOS) takes them as is and rejects the option.
+wild=()
+if tar --version 2>/dev/null | grep -q GNU; then wild=(--wildcards); fi
 curl -fsSL --retry 3 "https://codeload.github.com/web-platform-tests/wpt/tar.gz/$commit" |
-  tar -xz --strip-components=1 -C "$dest.partial" --wildcards \
+  tar -xz --strip-components=1 -C "$dest.partial" ${wild[@]+"${wild[@]}"} \
     '*/css/*' '*/shadow-dom/*' '*/fonts/*' '*/images/*' '*/common/*' '*/resources/*' '*/quirks/*' '*/media/*' '*/LICENSE.md'
 rm -rf "$dest"; mv "$dest.partial" "$dest"
 touch "$dest/.complete-2"

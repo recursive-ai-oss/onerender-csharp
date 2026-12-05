@@ -200,13 +200,13 @@ public sealed partial class HtmlPage
         return buffer;
     }
 
-    private static bool SkipsContents(StyledTree st, StyleId style) => st.Styles[style].ContentVisibility == ContentVisibilityKind.Hidden;
+    private static bool SkipsContents(StyledTree st, StyleId style) => st.Styles[style].SkipsContents;
 
     private static byte KindOf(StyledTree st, int node)
     {
         ref readonly ComputedValues v = ref st.Styles[st.StyleOf(node)];
         DisplayType d = v.Display;
-        return (byte)((d.IsNone ? 1 : 0) | (d.IsListItem ? 2 : 0) | (d.IsContents ? 4 : 0) | (v.ContentVisibility == ContentVisibilityKind.Hidden ? 8 : 0));
+        return (byte)((d.IsNone ? 1 : 0) | (d.IsListItem ? 2 : 0) | (d.IsContents ? 4 : 0) | (v.SkipsContents ? 8 : 0));
     }
 
     private static bool DisplayKindsDiffer(StyledTree st, byte[] before)

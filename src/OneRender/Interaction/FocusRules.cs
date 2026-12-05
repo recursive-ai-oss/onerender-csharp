@@ -233,7 +233,7 @@ internal static class FocusRules
         // CSS Containment 2 section 3.2: what sits inside an element with content-visibility: hidden is not rendered.
         for (StyledNode a = s.Parent; !a.IsNull; a = a.Parent)
         {
-            if (a.Values.ContentVisibility == ContentVisibilityKind.Hidden)
+            if (a.Values.SkipsContents)
             {
                 return false;
             }

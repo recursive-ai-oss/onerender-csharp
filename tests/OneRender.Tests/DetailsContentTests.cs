@@ -73,4 +73,28 @@ public class DetailsContentTests
         InteractivePage p = Ix.Page("<style>details::details-content{font-size:40px;line-height:50px}</style><details open><summary>S</summary><div id=c>Body</div></details>");
         Assert.Equal(50, Height(p, "c"));
     }
+
+    [Fact]
+    public void ContentVisibilityDoesNotApplyToRubyBoxes()
+    {
+        // Containment 2 §3: size containment does not apply to non-atomic inline boxes, so a hidden ruby still shows.
+        InteractivePage p = Ix.Page("<p><ruby id=r style='content-visibility:hidden;font:20px/1 sans-serif'>base<rt>note</rt></ruby></p>");
+        Assert.True(Height(p, "r") > 0);
+    }
+
+    [Fact]
+    public void PaintContainmentClipsHitTestingToThePaddingBox()
+    {
+        InteractivePage p = Ix.Page("<div id=a style='contain:paint;width:100px;height:100px'><div id=b style='width:300px;height:100px'></div></div><div id=c style='height:50px'></div>");
+        Assert.Equal("b", Ix.IdOf(p.ElementFromPoint(50, 50)));
+        Assert.NotEqual("b", Ix.IdOf(p.ElementFromPoint(200, 50)));
+    }
+
+    [Fact]
+    public void ADetailsWithoutABoxPassesThatOnToItsContentWrapper()
+    {
+        // Display 3 §2.5: with display: contents on the details, its content adds no line break between the text around it.
+        InteractivePage p = Ix.Page("<style>details,summary{display:contents}</style><p id=p>P<details open><summary>A</summary><span id=s>S</span></details>S</p>");
+        Assert.True(Height(p, "p") < 2 * Height(p, "s"));
+    }
 }
