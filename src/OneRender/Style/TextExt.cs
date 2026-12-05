@@ -85,6 +85,16 @@ internal struct TextExt
 
     /// <summary><c>shape-image-threshold</c> (CSS Shapes 1 §6.3): the least alpha, 0 to 1, that counts as inside the shape; zero initially.</summary>
     public double ShapeImageThreshold;
+    /// <c>font-size-adjust</c> (CSS Fonts 5 §2.5): the aspect value; 0 is <c>none</c> and -1 is <c>from-font</c>. Inherited. The value is computed and
+    /// reported; the used font size does not follow it yet.
+    /// </summary>
+    public double FontSizeAdjust;
+
+    /// <summary>The metric of <see cref="FontSizeAdjust"/>: 0 ex-height (the default), 1 cap-height, 2 ch-width, 3 ic-width, 4 ic-height.</summary>
+    public byte FontSizeAdjustMetric;
+
+    /// <summary>The metric keywords of <see cref="FontSizeAdjustMetric"/>, in order.</summary>
+    public static readonly string[] AdjustMetrics = ["ex-height", "cap-height", "ch-width", "ic-width", "ic-height"];
 
     /// <summary>The initial values.</summary>
     public static TextExt Initial => new() { InsetStart = Length.Zero, InsetEnd = Length.Zero, ShapeMargin = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true), FillColor = new ColorValue(0, 0, 0, 1, true) };
@@ -101,6 +111,8 @@ internal struct TextExt
         t.EmphasisColor = parent.EmphasisColor;
         t.FillColor = parent.FillColor;
         t.EmphasisPosition = parent.EmphasisPosition;
+        t.FontSizeAdjust = parent.FontSizeAdjust;
+        t.FontSizeAdjustMetric = parent.FontSizeAdjustMetric;
         return t;
     }
 
@@ -109,7 +121,8 @@ internal struct TextExt
         && BlockStepSize.Equals(o.BlockStepSize) && BlockStepInsert == o.BlockStepInsert && BlockStepAlign == o.BlockStepAlign && BlockStepRound == o.BlockStepRound
         && ShapeMargin.Equals(o.ShapeMargin) && ShapeImageThreshold.Equals(o.ShapeImageThreshold) && Equals(ShapeOutline, o.ShapeOutline) && Equals(ShapeImage, o.ShapeImage)
         && EmphasisShape == o.EmphasisShape && EmphasisOpen == o.EmphasisOpen && string.Equals(EmphasisString, o.EmphasisString, StringComparison.Ordinal)
-        && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType;
+        && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
+        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric;
 
     public readonly void Add(ref HashCode h)
     {
@@ -136,6 +149,8 @@ internal struct TextExt
         h.Add(ShapeImage);
         h.Add(ScrollMarkerGroup);
         h.Add(ContainerType);
+        h.Add(FontSizeAdjust);
+        h.Add(FontSizeAdjustMetric);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -161,6 +176,7 @@ internal struct TextExt
             case PropertyId.ShapeImageThreshold: d.ShapeImageThreshold = s.ShapeImageThreshold; break;
             case PropertyId.ScrollMarkerGroup: d.ScrollMarkerGroup = s.ScrollMarkerGroup; break;
             case PropertyId.ContainerType: d.ContainerType = s.ContainerType; break;
+            case PropertyId.FontSizeAdjust: d.FontSizeAdjust = s.FontSizeAdjust; d.FontSizeAdjustMetric = s.FontSizeAdjustMetric; break;
         }
     }
 
@@ -265,6 +281,12 @@ internal struct TextExt
                 return (g & 3) == 0 ? "none" : ((g & 3) == 1 ? "before" : "after") + ((g & 4) != 0 ? " tabs" : " links");
             }
 
+            case PropertyId.FontSizeAdjust:
+            {
+                double a = v.Ext.FontSizeAdjust;
+                string value = a == 0 ? "none" : a < 0 ? "from-font" : CssText.Number(a);
+                return a != 0 && v.Ext.FontSizeAdjustMetric != 0 ? AdjustMetrics[Math.Min((int)v.Ext.FontSizeAdjustMetric, AdjustMetrics.Length - 1)] + " " + value : value;
+            }
             default:
                 return null;
         }

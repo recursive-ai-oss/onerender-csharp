@@ -105,6 +105,12 @@ public sealed class GradientSpec : IEquatable<GradientSpec>
     /// <summary>The direction, shape, position and interpolation words as written (for example <c>to right</c> or <c>circle at 10px 20px in oklch</c>), or null when none were; the computed value keeps them.</summary>
     internal string? Header { get; set; }
 
+    /// <summary>The color space stops are interpolated in (CSS Images 4 §3.5): 0 for sRGB as written by default, else a OneHtml <c>ColorSpace</c> value plus one.</summary>
+    internal byte InterpolationSpace { get; set; }
+
+    /// <summary>The hue interpolation method of a polar space: 0 shorter, 1 longer, 2 increasing, 3 decreasing (CSS Color 4 §12.4).</summary>
+    internal byte HueMethod { get; set; }
+
     /// <summary>Linear: the angle in radians clockwise from "up" (valid when <see cref="CornerKeyword"/> is false). Conic: the <c>from</c> angle.</summary>
     public double Angle { get; internal set; }
 
@@ -141,7 +147,7 @@ public sealed class GradientSpec : IEquatable<GradientSpec>
         if (other is null || Kind != other.Kind || Repeating != other.Repeating || Stops.Length != other.Stops.Length
             || !Angle.Equals(other.Angle) || CornerKeyword != other.CornerKeyword || CornerX != other.CornerX || CornerY != other.CornerY
             || Circle != other.Circle || Extent != other.Extent || !RadiusX.Equals(other.RadiusX) || !RadiusY.Equals(other.RadiusY)
-            || !CenterX.Equals(other.CenterX) || !CenterY.Equals(other.CenterY) || !string.Equals(Header, other.Header, StringComparison.Ordinal))
+            || !CenterX.Equals(other.CenterX) || !CenterY.Equals(other.CenterY) || !string.Equals(Header, other.Header, StringComparison.Ordinal) || InterpolationSpace != other.InterpolationSpace || HueMethod != other.HueMethod)
         {
             return false;
         }

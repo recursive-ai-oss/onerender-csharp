@@ -249,6 +249,7 @@ internal sealed partial class AnimationController : IStyleHolder
     {
         _styles = styles;
         ArgumentNullException.ThrowIfNull(tree);
+        tree.CustomMotion = this;
         now = EffectTiming.ClampTime(now);
         AdvanceClock(now);
         _tree = tree;
@@ -301,6 +302,7 @@ internal sealed partial class AnimationController : IStyleHolder
     public bool RecalcPending(StyledTree tree, double now, StyleSource styles = default)
     {
         ArgumentNullException.ThrowIfNull(tree);
+        tree.CustomMotion = this;
         _styles = styles;
         now = EffectTiming.ClampTime(now);
         AdvanceClock(now);

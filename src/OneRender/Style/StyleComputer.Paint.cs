@@ -676,7 +676,9 @@ internal sealed partial class StyleComputer
         ComponentValue[] head = segs[0];
         string? header = null;
         bool interpolation = false;
-        if (!SplitInterpolation(ref head, out interpolation))
+        byte space = 0;
+        int hueMethod = 0;
+        if (!SplitInterpolation(ref head, out interpolation, out space, out hueMethod))
         {
             return false;
         }
@@ -772,12 +774,37 @@ internal sealed partial class StyleComputer
             CenterX = centerX,
             CenterY = centerY,
             Header = header,
+            InterpolationSpace = space,
+            HueMethod = (byte)hueMethod,
         };
         return true;
     }
 
     private static readonly string[] InterpolationSpaces = ["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "lab", "oklab", "xyz", "xyz-d50", "xyz-d65", "hsl", "hwb", "lch", "oklch"];
     private static readonly string[] HueMethods = ["shorter", "longer", "increasing", "decreasing"];
+
+    // RecursiveAI.OneHtml.Css.ColorSpace values of InterpolationSpaces, in the same order.
+    private static readonly byte[] InterpolationSpaceIds =
+    [
+        (byte)RecursiveAI.OneHtml.Css.ColorSpace.Srgb, (byte)RecursiveAI.OneHtml.Css.ColorSpace.SrgbLinear, (byte)RecursiveAI.OneHtml.Css.ColorSpace.DisplayP3,
+        (byte)RecursiveAI.OneHtml.Css.ColorSpace.A98Rgb, (byte)RecursiveAI.OneHtml.Css.ColorSpace.ProphotoRgb, (byte)RecursiveAI.OneHtml.Css.ColorSpace.Rec2020,
+        (byte)RecursiveAI.OneHtml.Css.ColorSpace.Lab, (byte)RecursiveAI.OneHtml.Css.ColorSpace.Oklab, (byte)RecursiveAI.OneHtml.Css.ColorSpace.XyzD65,
+        (byte)RecursiveAI.OneHtml.Css.ColorSpace.XyzD50, (byte)RecursiveAI.OneHtml.Css.ColorSpace.XyzD65, (byte)RecursiveAI.OneHtml.Css.ColorSpace.Hsl,
+        (byte)RecursiveAI.OneHtml.Css.ColorSpace.Hwb, (byte)RecursiveAI.OneHtml.Css.ColorSpace.Lch, (byte)RecursiveAI.OneHtml.Css.ColorSpace.Oklch,
+    ];
+
+    private static int IndexOfWord(string[] words, ComponentValue cv)
+    {
+        for (int i = 0; i < words.Length; i++)
+        {
+            if (Ident(cv, words[i]))
+            {
+                return i;
+            }
+        }
+
+        return 0;
+    }
 
     private static bool InWords(string[] words, ComponentValue cv)
     {
@@ -792,11 +819,13 @@ internal sealed partial class StyleComputer
         return false;
     }
 
-    // CSS Images 4 §3.5: `in <color-space> [<hue-interpolation-method> hue]?` may stand before or after the direction. The colors are
-    // interpolated in sRGB here; the clause is accepted and kept so the computed value round-trips.
-    private static bool SplitInterpolation(ref ComponentValue[] head, out bool found)
+    // CSS Images 4 §3.5: `in <color-space> [<hue-interpolation-method> hue]?` may stand before or after the direction. The space is
+    // returned as the CSS Color 4 space number + 1 (0 = none written, sRGB) and the hue method as its index in HueMethods.
+    private static bool SplitInterpolation(ref ComponentValue[] head, out bool found, out byte space, out int hueMethod)
     {
         found = false;
+        space = 0;
+        hueMethod = 0;
         for (int i = 0; i < head.Length; i++)
         {
             if (!Ident(head[i], "in"))
@@ -810,10 +839,12 @@ internal sealed partial class StyleComputer
             }
 
             int len = 2;
+            space = (byte)(InterpolationSpaceIds[IndexOfWord(InterpolationSpaces, head[i + 1])] + 1);
             bool polar = Ident(head[i + 1], "hsl") || Ident(head[i + 1], "hwb") || Ident(head[i + 1], "lch") || Ident(head[i + 1], "oklch");
             if (polar && i + 3 < head.Length && InWords(HueMethods, head[i + 2]) && Ident(head[i + 3], "hue"))
             {
                 len = 4;
+                hueMethod = IndexOfWord(HueMethods, head[i + 2]);
             }
 
             var rest = new List<ComponentValue>(head.Length);
