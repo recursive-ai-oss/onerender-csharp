@@ -52,7 +52,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         }
 
         string tag = tree.TagNameOf(node);
-        if (element.Namespace == ElementNamespace.Html && (tag.Equals("table", StringComparison.Ordinal) || tag.Equals("tr", StringComparison.Ordinal) || tag.Equals("td", StringComparison.Ordinal) || tag.Equals("th", StringComparison.Ordinal)))
+        if (element.Namespace == ElementNamespace.Html && (tag.Equals("table", StringComparison.Ordinal) || tag.Equals("tr", StringComparison.Ordinal) || tag.Equals("td", StringComparison.Ordinal) || tag.Equals("th", StringComparison.Ordinal) || tag.Equals("col", StringComparison.Ordinal) || tag.Equals("colgroup", StringComparison.Ordinal)))
         {
             // The presentational hints read the node's current style and may derive a new one; the tree keeps its old style until the caller compares.
             StyleId old = tree.StyleOf(node);

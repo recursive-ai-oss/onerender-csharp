@@ -613,7 +613,8 @@ public sealed class HitTester
 
         Box box = _boxes.Make(boxIndex);
         ref readonly ComputedValues v = ref box.Values;
-        if (v.Visibility != VisibilityKind.Visible || v.PointerEvents == PointerEventsKind.None)
+        // Columns and column groups only carry borders, backgrounds, width and visibility (CSS2 §17.3); the cells above them are the targets.
+        if (v.Visibility != VisibilityKind.Visible || v.PointerEvents == PointerEventsKind.None || box.Context is FormattingContext.TableColumn or FormattingContext.TableColumnGroup)
         {
             return;
         }

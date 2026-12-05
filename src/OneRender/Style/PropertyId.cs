@@ -1,7 +1,7 @@
 namespace OneRender.Style;
 
 /// <summary>The longhand properties the engine computes. The order is the order they are computed in: <c>font-size</c> first, because other lengths use it.</summary>
-internal enum PropertyId : byte
+internal enum PropertyId : ushort
 {
     FontSize,
     Display,
@@ -250,6 +250,9 @@ internal enum PropertyId : byte
     FontSynthesisWeight,
     FontSynthesisStyle,
     FontKerning,
+    TextDecorationInset,
+    WordSpaceTransform,
+    BaselineShift,
     TouchAction,
 }
 
@@ -290,7 +293,8 @@ internal static class Properties
         "scroll-behavior", "scroll-snap-type", "scroll-snap-align", "scroll-snap-stop", "scroll-margin-top", "scroll-margin-right", "scroll-margin-bottom", "scroll-margin-left", "scroll-padding-top", "scroll-padding-right", "scroll-padding-bottom", "scroll-padding-left",
         "content-visibility", "contain-intrinsic-width", "contain-intrinsic-height", "writing-mode", "text-orientation", "text-combine-upright",
         "flow-tolerance", "fit-tolerance", "grid-lanes-direction", "grid-lanes-pack", "column-rule-break", "row-rule-break", "rule-overlap", "column-rule-visibility-items", "row-rule-visibility-items", "row-rule-width", "row-rule-style", "row-rule-color", "column-rule-inset-cap-start", "column-rule-inset-cap-end", "column-rule-inset-junction-start", "column-rule-inset-junction-end", "row-rule-inset-cap-start", "row-rule-inset-cap-end", "row-rule-inset-junction-start", "row-rule-inset-junction-end",
-        "quotes", "font-synthesis-weight", "font-synthesis-style", "font-kerning", "touch-action",
+        "quotes", "font-synthesis-weight", "font-synthesis-style", "font-kerning",
+        "text-decoration-inset", "word-space-transform", "baseline-shift", "touch-action",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
@@ -309,7 +313,7 @@ internal static class Properties
             or PropertyId.TextAlign or PropertyId.TextIndent or PropertyId.LetterSpacing or PropertyId.WordSpacing
             or PropertyId.Direction or PropertyId.Color or PropertyId.ListStyleType or PropertyId.ListStylePosition or PropertyId.Orphans or PropertyId.Widows
             or PropertyId.TextShadow or PropertyId.ImageRendering or PropertyId.ListStyleImage or PropertyId.ImageOrientation
-            or PropertyId.TextUnderlineOffset or PropertyId.TextUnderlinePosition
+            or PropertyId.TextUnderlineOffset or PropertyId.TextUnderlinePosition or PropertyId.WordSpaceTransform
             or PropertyId.WordBreak or PropertyId.OverflowWrap or PropertyId.LineBreak or PropertyId.Hyphens or PropertyId.TabSize
             or PropertyId.TextAlignLast or PropertyId.TextJustify or PropertyId.TextTransform
             or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing or PropertyId.Quotes or PropertyId.FontSynthesisWeight or PropertyId.FontSynthesisStyle or PropertyId.FontKerning or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.TextCombineUpright => true,

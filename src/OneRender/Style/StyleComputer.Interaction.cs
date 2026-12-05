@@ -308,7 +308,7 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
-            default: return false;
+            default: return ApplyTextExt(id, v);
         }
     }
 
@@ -797,6 +797,7 @@ internal sealed partial class StyleComputer
             case PropertyId.AccentColor: d.AccentColor = s.AccentColor; d.AccentColorAuto = s.AccentColorAuto; break;
             case PropertyId.ColorScheme: d.ColorScheme = s.ColorScheme; d.DarkScheme = s.DarkScheme; break;
             case PropertyId.TextOverflow: d.TextOverflow = s.TextOverflow; d.TextOverflowString = s.TextOverflowString; break;
+            default: TextExt.Copy(id, ref d.Ext, in s.Ext); break;
         }
     }
 }

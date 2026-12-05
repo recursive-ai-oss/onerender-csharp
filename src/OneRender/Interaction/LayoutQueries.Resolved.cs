@@ -13,7 +13,7 @@ public sealed partial class LayoutQueries
     /// (CSSOM §9): for a node with a box the used value of <c>width</c>, <c>height</c>, the margins and paddings, the inset properties of a positioned box
     /// (<c>top</c>, <c>right</c>, <c>bottom</c>, <c>left</c>), <c>line-height</c> and colors, the matrix of <c>transform</c>; for anything else the computed value.
     /// The logical names (<c>inline-size</c>, <c>margin-block-start</c>, <c>inset-inline-end</c> and the like) map to the physical property of
-    /// horizontal writing. Numbers have at most six significant digits.
+    /// the element's own writing mode and direction. Numbers have at most six significant digits.
     /// </summary>
     /// <param name="node">The styled node; for <c>::before</c> and <c>::after</c> the generated-content child of the element.</param>
     /// <param name="property">A longhand property name, ASCII case-insensitive.</param>
@@ -29,7 +29,7 @@ public sealed partial class LayoutQueries
         }
 
         string name = property.StartsWith("--", StringComparison.Ordinal) ? property : property.ToLowerInvariant();
-        name = Physical(name, node.Values.Direction == DirectionKind.Rtl);
+        name = Physical(name, node.Values.WritingMode, node.Values.Direction == DirectionKind.Rtl);
         Fragment f = FirstFragment(node);
         switch (name)
         {
@@ -55,33 +55,71 @@ public sealed partial class LayoutQueries
         return ComputedStyleSerializer.Get(node, name, f);
     }
 
-    // CSS Logical Properties 1: the physical property a logical one stands for in horizontal-tb writing.
-    private static string Physical(string name, bool rtl) => name switch
+    // CSS Logical Properties 1 §4: the physical property a logical one stands for, from the element's writing-mode and direction.
+    private static string Physical(string name, WritingModeKind mode, bool rtl)
     {
-        "block-size" => "height",
-        "inline-size" => "width",
-        "min-block-size" => "min-height",
-        "min-inline-size" => "min-width",
-        "max-block-size" => "max-height",
-        "max-inline-size" => "max-width",
-        "margin-block-start" => "margin-top",
-        "margin-block-end" => "margin-bottom",
-        "margin-inline-start" => rtl ? "margin-right" : "margin-left",
-        "margin-inline-end" => rtl ? "margin-left" : "margin-right",
-        "padding-block-start" => "padding-top",
-        "padding-block-end" => "padding-bottom",
-        "padding-inline-start" => rtl ? "padding-right" : "padding-left",
-        "padding-inline-end" => rtl ? "padding-left" : "padding-right",
-        "inset-block-start" => "top",
-        "inset-block-end" => "bottom",
-        "inset-inline-start" => rtl ? "right" : "left",
-        "inset-inline-end" => rtl ? "left" : "right",
-        _ => name,
-    };
+        bool vertical = mode is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr or WritingModeKind.SidewaysRl or WritingModeKind.SidewaysLr;
+        switch (name)
+        {
+            case "block-size": return vertical ? "width" : "height";
+            case "inline-size": return vertical ? "height" : "width";
+            case "min-block-size": return vertical ? "min-width" : "min-height";
+            case "min-inline-size": return vertical ? "min-height" : "min-width";
+            case "max-block-size": return vertical ? "max-width" : "max-height";
+            case "max-inline-size": return vertical ? "max-height" : "max-width";
+        }
 
-    // CSSOM §9: a positioned element's inset resolves to the used value. A relative or sticky box uses its offset (CSS Position 3 §3.4: the opposite
-    // inset negated when this one is auto, 0 when both are; the start side wins when both are given). An absolutely positioned box uses the
-    // distance from its containing block's padding edge to its margin edge, which also resolves auto insets to where the box ended up.
+        string prefix;
+        if (name.StartsWith("margin-", StringComparison.Ordinal))
+        {
+            prefix = "margin-";
+        }
+        else if (name.StartsWith("padding-", StringComparison.Ordinal))
+        {
+            prefix = "padding-";
+        }
+        else if (name.StartsWith("inset-", StringComparison.Ordinal))
+        {
+            prefix = "";
+        }
+        else
+        {
+            return name;
+        }
+
+        string rest = name.Substring(name.StartsWith("inset-", StringComparison.Ordinal) ? 6 : prefix.Length);
+        bool blockSide = rest is "block-start" or "block-end";
+        if (!blockSide && rest is not ("inline-start" or "inline-end"))
+        {
+            return name;
+        }
+
+        bool start = rest.EndsWith("start", StringComparison.Ordinal);
+        string side;
+        if (!vertical)
+        {
+            side = blockSide ? (start ? "top" : "bottom") : (start == rtl ? "right" : "left");
+        }
+        else
+        {
+            // Block axis: vertical-rl and sideways-rl stack from the right, the others from the left.
+            bool blocksFromRight = mode is WritingModeKind.VerticalRl or WritingModeKind.SidewaysRl;
+            // Inline axis: sideways-lr runs upward; the others run downward (and the reverse for rtl).
+            bool inlineDownward = (mode != WritingModeKind.SidewaysLr) != rtl;
+            side = blockSide ? (start == blocksFromRight ? "right" : "left") : (start == inlineDownward ? "top" : "bottom");
+        }
+
+        return prefix + side;
+    }
+
+    // CSSOM §9 "resolved value" special case for top/right/bottom/left: for a positioned box that is not over-constrained the resolved value is
+    // the used value, otherwise the computed value (percentages and relative lengths absolutized into px, as WPT's getComputedStyle-insets-* expects).
+    //  - relative (CSS Position 3 §3.4): the box's offset. With both insets of an axis given they are over-constrained, so each shows its own
+    //    value; with one given the other is its negation; with neither, 0.
+    //  - sticky: the computed value, with auto kept as auto and percentages taken of the scrollport (the nearest clipping ancestor's content box).
+    //  - absolute and fixed: the distance from the containing block's padding edge to the box's margin edge, measured against the containing
+    //    block the layout recorded (the grid area of a grid child, the transformed ancestor of a fixed box). An axis with both insets given is
+    //    over-constrained (CSS2 §10.3.7), and shows the computed values.
     private string? UsedInset(StyledNode node, string name, Fragment f)
     {
         ref readonly ComputedValues v = ref node.Values;
@@ -90,41 +128,72 @@ public sealed partial class LayoutQueries
             return null;
         }
 
-        int c = _hits.ContainingOf(f.Index);
-        Fragment cb = c >= 0 ? _fragments.Make(c) : default;
-        double cbW, cbH, padX, padY;
-        if (cb.IsNull)
-        {
-            cbW = ViewportWidth;
-            cbH = ViewportHeight;
-            padX = padY = 0;
-        }
-        else
-        {
-            Rect cabs = _hits.AbsoluteBox(c);
-            Insets cbd = cb.Border;
-            padX = cabs.X + cbd.Left;
-            padY = cabs.Y + cbd.Top;
-            cbW = Math.Max(0, cabs.Width - cbd.Horizontal);
-            cbH = Math.Max(0, cabs.Height - cbd.Vertical);
-        }
-
-        bool rtl = v.Direction == DirectionKind.Rtl;
+        bool horizontal = name is "left" or "right";
+        Length self = name switch { "top" => v.Top, "bottom" => v.Bottom, "left" => v.Left, _ => v.Right };
+        Length other = name switch { "top" => v.Bottom, "bottom" => v.Top, "left" => v.Right, _ => v.Left };
         if (v.Position is PositionKind.Relative or PositionKind.Sticky)
         {
-            // Percentages of a relative offset are of the containing block's content box.
-            Insets pad = cb.IsNull ? default : cb.Padding;
-            double bw = Math.Max(0, cbW - pad.Horizontal), bh = Math.Max(0, cbH - pad.Vertical);
-            return name switch
+            double bw, bh;
+            if (v.Position == PositionKind.Sticky)
             {
-                "top" => ComputedStyleSerializer.Px(RelativeOffset(v.Top, v.Bottom, bh)),
-                "bottom" => ComputedStyleSerializer.Px(-RelativeOffset(v.Top, v.Bottom, bh)),
-                "left" => ComputedStyleSerializer.Px(RelativeHorizontal(v.Left, v.Right, bw, rtl, leftSide: true)),
-                _ => ComputedStyleSerializer.Px(RelativeHorizontal(v.Left, v.Right, bw, rtl, leftSide: false)),
-            };
+                ScrollportContent(f, out bw, out bh);
+                if (self.IsAuto)
+                {
+                    return "auto";
+                }
+            }
+            else
+            {
+                BlockContainerContent(f, out bw, out bh);
+            }
+
+            double basis = horizontal ? bw : bh;
+            if (!self.IsAuto)
+            {
+                return ComputedStyleSerializer.Px(self.ResolveOr(basis, 0));
+            }
+
+            return ComputedStyleSerializer.Px(other.IsAuto ? 0 : -other.ResolveOr(basis, 0));
         }
 
         Rect abs = _hits.AbsoluteBox(f.Index);
+        Rect own = f.BorderBox;
+        Rect rel = _fragments.ContainingRectOf(f.Index);
+        double padX, padY, cbW, cbH;
+        if (rel.Width >= 0)
+        {
+            padX = abs.X - own.X + rel.X;
+            padY = abs.Y - own.Y + rel.Y;
+            cbW = rel.Width;
+            cbH = rel.Height;
+        }
+        else
+        {
+            // No containing block was recorded (fragmented output): the positioned ancestor's padding box, or the viewport.
+            int c = _hits.ContainingOf(f.Index);
+            Fragment cb = c >= 0 ? _fragments.Make(c) : default;
+            if (cb.IsNull)
+            {
+                cbW = ViewportWidth;
+                cbH = ViewportHeight;
+                padX = padY = 0;
+            }
+            else
+            {
+                Rect cabs = _hits.AbsoluteBox(c);
+                Insets cbd = cb.Border;
+                padX = cabs.X + cbd.Left;
+                padY = cabs.Y + cbd.Top;
+                cbW = Math.Max(0, cabs.Width - cbd.Horizontal);
+                cbH = Math.Max(0, cabs.Height - cbd.Vertical);
+            }
+        }
+
+        if (!self.IsAuto && !other.IsAuto)
+        {
+            return ComputedStyleSerializer.Px(self.ResolveOr(horizontal ? cbW : cbH, 0));
+        }
+
         double mTop = v.MarginTop.ResolveOr(cbW, 0), mRight = v.MarginRight.ResolveOr(cbW, 0), mBottom = v.MarginBottom.ResolveOr(cbW, 0), mLeft = v.MarginLeft.ResolveOr(cbW, 0);
         return name switch
         {
@@ -135,23 +204,51 @@ public sealed partial class LayoutQueries
         };
     }
 
-    private static double RelativeOffset(Length start, Length end, double basis) =>
-        !start.IsAuto ? start.ResolveOr(basis, 0) : (!end.IsAuto ? -end.ResolveOr(basis, 0) : 0);
-
-    private static double RelativeHorizontal(Length left, Length right, double basis, bool rtl, bool leftSide)
+    // The content box of the block container a relatively positioned box's percentages refer to (inline boxes and lines are skipped).
+    private void BlockContainerContent(Fragment f, out double w, out double h)
     {
-        // CSS Position 3 §3.4: when both are given, the inline-start side wins (left for ltr, right for rtl) and the other is its negation.
-        double start;
-        if (!left.IsAuto && !right.IsAuto)
+        w = ViewportWidth;
+        h = ViewportHeight;
+        for (int p = _fragments.ParentOf(f.Index); p >= 0; p = _fragments.ParentOf(p))
         {
-            start = rtl ? -right.ResolveOr(basis, 0) : left.ResolveOr(basis, 0);
+            if ((FragmentKind)_fragments.KindOf(p) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            int box = _fragments.BoxOf(p);
+            if (box >= 0 && _boxes.Make(box).Kind == BoxKind.Inline)
+            {
+                continue;
+            }
+
+            ContentSize(p, out w, out h);
+            return;
         }
-        else
+    }
+
+    // CSS Position 3 §3.5: a sticky box's percentages refer to its scrollport, the content box of the nearest ancestor that clips; the viewport when none does.
+    private void ScrollportContent(Fragment f, out double w, out double h)
+    {
+        for (int c = _hits.ContainingOf(f.Index); c >= 0; c = _hits.ContainingOf(c))
         {
-            start = !left.IsAuto ? left.ResolveOr(basis, 0) : (!right.IsAuto ? -right.ResolveOr(basis, 0) : 0);
+            if (_hits.ClipsContent(c))
+            {
+                ContentSize(c, out w, out h);
+                return;
+            }
         }
 
-        return leftSide ? start : -start;
+        w = ViewportWidth;
+        h = ViewportHeight;
+    }
+
+    private void ContentSize(int fragment, out double w, out double h)
+    {
+        Rect bb = _fragments.BorderBoxOf(fragment);
+        Insets bd = _fragments.BorderOf(fragment), pd = _fragments.PaddingOf(fragment);
+        w = Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal);
+        h = Math.Max(0, bb.Height - bd.Vertical - pd.Vertical);
     }
 
     // CSS Transforms 1 §... resolved value of transform: none, or the matrix() / matrix3d() of the transform list with the reference box of the element.

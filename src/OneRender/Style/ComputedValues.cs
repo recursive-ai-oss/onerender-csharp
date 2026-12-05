@@ -476,6 +476,9 @@ public partial struct ComputedValues
     /// <summary>True when <see cref="Height"/> is the control's widget height filled in for <c>auto</c>, so that stretching and both-inset positioning still apply.</summary>
     internal bool HeightIsIntrinsic { get; set; }
 
+    /// <summary>True for <c>align=middle</c> on an image (HTML §15.4.3): the element's vertical middle sits on the parent's baseline. Set by the HTML front end.</summary>
+    internal bool VerticalAlignBaselineMiddle { get; set; }
+
     /// <summary>CSS Sizing 4 §6 <c>contain-intrinsic-width</c> in px: the width size containment gives the box, NaN for <c>none</c>. <c>auto</c> falls back to the length, as no last-remembered size exists.</summary>
     public double ContainIntrinsicWidth { get; internal set; }
 
@@ -793,6 +796,9 @@ public partial struct ComputedValues
 
     /// <summary><c>text-underline-offset</c>: <see cref="Length.Auto"/> or a length or percentage of 1em.</summary>
     public Length TextUnderlineOffset { get; internal set; }
+
+    /// <summary>The CSS Text 4, Text Decoration 4 and Inline 3 values that are not one of the fields above.</summary>
+    internal TextExt Ext;
 
     /// <summary><c>text-underline-position</c>.</summary>
     public TextUnderlinePositionKind TextUnderlinePosition { get; internal set; }

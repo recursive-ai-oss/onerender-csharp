@@ -89,7 +89,11 @@ public sealed partial class InteractivePage
     /// <param name="cancellationToken">Cancels the work; the next call does it again.</param>
     /// <returns><see cref="InputOutcome.Relaid"/> when the page changed, with the focus and hover outcomes of what the change removed.</returns>
     /// <exception cref="OperationCanceledException">Cancelled.</exception>
-    public InputOutcome Flush(CancellationToken cancellationToken = default) => HasPendingChanges ? FlushMutation(cancellationToken) : InputOutcome.None;
+    public InputOutcome Flush(CancellationToken cancellationToken = default)
+    {
+        InputOutcome outcome = HasPendingChanges ? FlushMutation(cancellationToken) : InputOutcome.None;
+        return outcome | DrainDomFormState(cancellationToken);
+    }
 
     // Called at the start of everything that reads or changes the page.
     private void FlushPending()
@@ -98,6 +102,8 @@ public sealed partial class InteractivePage
         {
             FlushMutation(default);
         }
+
+        DrainDomFormState(default);
     }
 
     /// <summary>
