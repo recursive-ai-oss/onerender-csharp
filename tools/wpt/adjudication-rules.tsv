@@ -1,0 +1,14 @@
+# path-regex	verdict	feature	reason       (first match wins; read by adjudicate.py after the rows it does not decide itself)
+# Each rule was written after looking at the test and Chrome 156's own rendering of the test beside its reference.
+/css-text/letter-spacing/letter-spacing-2	b	letter-spacing trimming	CSS Text 4 letter-spacing: Chrome 156 does not trim or distribute the spacing as the references show (letter-spacing-202 draws the failure colour)
+/selectors/selectors-4/lang-	b	:lang() matching	Selectors 4 §8.1: Chrome 156 does not match :lang() with these arguments (quoted, upper-case or wildcard ranges) and paints the failure colour
+/css-text/line-breaking/line-breaking-atomic-	b	atomic inline line breaking	CSS Text 4 line-break: Chrome 156 paints the failure colour: it breaks at a point the test forbids
+/css-lists/li-value-reversed-	b	ol reversed with li value	HTML ordinal value (reversed lists) and CSS Lists 3 §4: Chrome 156 numbers the items differently from the references
+/css-lists/li-list-item-counter-	b	list-item counter set/increment	CSS Lists 3 §4.4: Chrome 156 shows different numbers from the references where counter-set or counter-increment name list-item
+/css-backgrounds/background-size/vector/	b	SVG background sizing	CSS Images 3 §5.1 default sizing algorithm with an SVG viewBox and omitted dimensions: Chrome 156 sizes the image differently from the references
+/css-text-decor/text-emphasis-position-property-	b	text-emphasis-position	CSS Text Decoration 4 §3.3: Chrome 156 draws the marks where the references do not (checked after the CJK fonts were installed for both)
+/css-text-decor/text-emphasis-style-property-	b	text-emphasis-style	CSS Text Decoration 4 §3.1: Chrome 156 draws the marks differently from the references (checked after the CJK fonts were installed for both)
+/css-text-decor/text-emphasis-line-height-	b	text-emphasis line box	CSS Text Decoration 4 §3.4: Chrome 156 lays the line out differently from the references (checked after the CJK fonts were installed for both)
+/css-page/monolithic-overflow-	b	monolithic overflow at a page break	CSS Break 4 §4.4: Chrome 156 paints one pixel row differently at the continuation of the overflowing box than in the reference (the same row on every page 2)
+/css-page/margin-boxes/dimensions-	b	page margin box dimensions	CSS Page 3 §5.3: remaining differences after the fonts are loaded are at the edges of boxes and glyphs; Chrome 156's sizes differ from the references
+/css-page/page-name-	b	named pages	CSS Page 3 §7.2: Chrome 156 forces a different number of pages than the references
