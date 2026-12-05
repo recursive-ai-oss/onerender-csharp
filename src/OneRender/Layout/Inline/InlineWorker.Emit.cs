@@ -815,7 +815,16 @@ internal sealed partial class InlineWorker
                         // CSS2 §9.4.3: an inline-block or replaced box that is relatively positioned is drawn shifted; the line keeps its place.
                         BlockLayoutEngine.RelativeOffset(in _boxes.Make(el.Box).Values, _availW, ContainerDefiniteHeight(), _container.Values.Direction == DirectionKind.Rtl, out double adx, out double ady);
                         _out.SetBorderBox(af, new Rect(p.X + el.Dx + el.Ml - ox + adx, p.Base - el.Base + el.Mt - oy + ady, bb.Width, bb.Height));
-                        AddOverflow(p.X + el.Dx + el.Ml + adx, p.Base - el.Base + el.Mt + ady, bb.Width, bb.Height);
+                        double ax = p.X + el.Dx + el.Ml + adx, ay = p.Base - el.Base + el.Mt + ady;
+                        AddOverflow(ax, ay, bb.Width, bb.Height);
+                        // CSS Overflow 3 section 2.2: what an inline-block overflows (text of a zero-width box, say) is scrollable overflow of its container too.
+                        Rect aov = af.ScrollableOverflow;
+                        ref readonly ComputedValues atv = ref _boxes.Make(el.Box).Values;
+                        if (atv.OverflowX == OverflowKind.Visible && atv.OverflowY == OverflowKind.Visible && !atv.HasPaintContainment && _boxes.Make(el.Box).Kind == BoxKind.Container
+                            && (aov.X < 0 || aov.Y < 0 || aov.X + aov.Width > bb.Width || aov.Y + aov.Height > bb.Height))
+                        {
+                            AddOverflow(ax + aov.X, ay + aov.Y, aov.Width, aov.Height);
+                        }
                     }
 
                     break;
@@ -960,9 +969,14 @@ internal sealed partial class InlineWorker
         s.OriginY = top;
         if ((bx.Flags & BoxTraits.OutsideRichMarker) == 0)
         {
-            // An outside marker hangs beyond the item's start edge in a box of no inline size (CSS Lists 3 section 3.1): what it
-            // draws there is ink, not scrollable overflow.
             AddOverflow(minX, top, maxX - minX, h);
+        }
+        else if (maxX > 0)
+        {
+            // An outside marker hangs beyond the item's start edge (CSS Lists 3 section 3.1). Where that is before the start of the
+            // scrollable area (left of the item in a left-to-right list) it is ink only; where it runs past the item's far side
+            // (right-to-left) it scrolls like any other overflow (CSS Overflow 3 section 2.2).
+            AddOverflow(0, top, maxX, h);
         }
 
         // CSS2 §9.4.3: a relatively positioned inline box is drawn shifted; its content moves with it and the line does not change.
