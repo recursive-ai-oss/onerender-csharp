@@ -25,6 +25,13 @@ public static class ComputedStyleSerializer
     {
         ref readonly ComputedValues values = ref node.Values;
         ComputedValueText.UrlBase = node.Tree!.DocumentBaseUrl;
+        // --host-scope is an ordinary custom property to a style reader (CSS Variables 1 §2): it reads as written; the engine's number is
+        // only the host's scope id.
+        if (property == "--host-scope" && values.Source is { } hostSource)
+        {
+            return hostSource.TryGetCustomProperty(property, out string hostText) ? hostText : string.Empty;
+        }
+
         string? text;
         try
         {
@@ -41,6 +48,14 @@ public static class ComputedStyleSerializer
 
         if (text is not null)
         {
+            // CSS Display 3 §2.7: the display of an item of a flex or grid container is blockified in the computed value.
+            if (property == "display" && node.Kind == StyledNodeKind.Element && node.Parent is { IsNull: false } container
+                && container.Values.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes
+                && !values.Display.IsNone && !values.Display.IsContents)
+            {
+                text = values.Display.Blockified().ToCss();
+            }
+
             // CSS Content 3 §2: on an element (not a pseudo-element) none computes to normal.
             if (property == "content" && text == "none" && node.Kind == StyledNodeKind.Element)
             {
@@ -114,9 +129,43 @@ public static class ComputedStyleSerializer
         return other.Length == 0 ? null : property switch
         {
             "font-feature-settings" => FeatureSettings(other),
-            "font-size-adjust" => other.StartsWith("ex-height ", StringComparison.Ordinal) ? other.Substring(10) : other,
+            "font-size-adjust" => FontSizeAdjustText(other, node, in values),
             _ => other,
         };
+    }
+
+    // CSS Fonts 5 §2.5: from-font takes the metric's ratio from the first available font, written as the number it is; ex-height is the
+    // default metric and is left out.
+    private static string FontSizeAdjustText(string written, StyledNode node, in ComputedValues values)
+    {
+        if (written.StartsWith("ex-height ", StringComparison.Ordinal))
+        {
+            written = written.Substring(10);
+        }
+
+        if (!written.EndsWith("from-font", StringComparison.Ordinal))
+        {
+            return written;
+        }
+
+        Layout.IFontProvider? fonts = node.Tree!.Styles.Fonts;
+        if (fonts is null || !(values.FontSize > 0))
+        {
+            return written;
+        }
+
+        Text.FontMetricsInfo m = fonts.GetMetrics(in values);
+        string metric = written.Length > 9 ? written.Substring(0, written.Length - 10) : string.Empty;
+        double size = values.FontSize;
+        double basis = metric switch
+        {
+            "cap-height" => m.CapHeight,
+            "ch-width" => m.ZeroAdvance,
+            "ic-width" or "ic-height" => m.IdeographicAdvance,
+            _ => m.XHeight,
+        };
+        string ratio = CssText.Number(basis / size);
+        return metric.Length == 0 ? ratio : metric + " " + ratio;
     }
 
     /// <summary>
@@ -164,6 +213,20 @@ public static class ComputedStyleSerializer
                     }
 
                     return Number(Math.Max(0, used)) + "px";
+                }
+
+                break;
+            case "grid-template-columns":
+            case "grid-template-rows":
+                // CSSOM §7.1: a grid container resolves to its used track sizes; any other element keeps the computed value.
+                if (box && node.Values.Display.Inside == InnerDisplay.Grid)
+                {
+                    bool cols = property[14] == 'c';
+                    GridTrackList template = cols ? node.Values.GridTemplateColumns : node.Values.GridTemplateRows;
+                    if (!template.IsSubgrid && fragment.Tree!.TryGridTracks(fragment.Index, cols ? 0 : 1, out ReadOnlySpan<double> sizes, out int before, out int explicitCount) && sizes.Length > 0)
+                    {
+                        return template.ResolvedText(sizes, before, explicitCount) ?? value;
+                    }
                 }
 
                 break;
@@ -345,6 +408,9 @@ public static class ComputedStyleSerializer
                 return Array.IndexOf(AppearanceWords, source.GetPropertyValue(property)) >= 0 ? source.GetPropertyValue(property) : engine;
             case "pointer-events":
                 return Array.IndexOf(PointerWords, source.GetPropertyValue(property)) >= 0 ? source.GetPropertyValue(property) : engine;
+            case "display":
+                // CSS Ruby 1 §2: the ruby box types are kept as written; layout treats them all as inline ruby.
+                return engine == "ruby" && source.GetPropertyValue(property) is "ruby-text" or "ruby-base" or "ruby-text-container" or "ruby-base-container" ? source.GetPropertyValue(property) : engine;
             case "justify-items":
                 return engine == "normal" && source.GetPropertyValue(property) is { } w && w.StartsWith("legacy ", StringComparison.Ordinal) ? w : engine;
             case "color-scheme":

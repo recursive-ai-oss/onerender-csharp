@@ -233,6 +233,13 @@ internal sealed partial class StyleComputer
                     return true;
                 }
 
+                // HTML 15.3.8 (th): the user agent keyword -internal-center centres unless the parent already set an alignment, which it keeps.
+                if (IsWord(v, "-internal-center"))
+                {
+                    _r.TextAlign = _hasParent && _parent.TextAlign != TextAlignKind.Start ? _parent.TextAlign : TextAlignKind.Center;
+                    return true;
+                }
+
                 if (!Word(v, TextAlignWords, out int k))
                 {
                     return false;

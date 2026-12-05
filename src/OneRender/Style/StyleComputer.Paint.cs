@@ -548,6 +548,11 @@ internal sealed partial class StyleComputer
             return true;
         }
 
+        if (p.IsFunctionNamed("image-set") || p.IsFunctionNamed("-webkit-image-set"))
+        {
+            return TryImageSet(p, out image);
+        }
+
         string name = p.Token.Value;
         GradientKind kind;
         bool repeating = name.StartsWith("repeating-", StringComparison.OrdinalIgnoreCase);
@@ -578,6 +583,74 @@ internal sealed partial class StyleComputer
         return true;
     }
 
+    // CSS Images 4 §2.4: image-set( [ <image> | <string> ] [ <resolution> || type(<string>) ]? , ... ). The chosen candidate is the lowest
+    // resolution that is at least the device pixel ratio, else the highest; the computed value keeps every candidate.
+    private bool TryImageSet(ComponentValue fn, out ImageSpec image)
+    {
+        image = ImageSpec.None;
+        if (!SplitCommas(fn.Children, out List<ComponentValue[]> candidates) || candidates.Count == 0)
+        {
+            return false;
+        }
+
+        var items = new ImageSetItem[candidates.Count];
+        double dpr = _env.DevicePixelRatio > 0 ? _env.DevicePixelRatio : 1;
+        int best = -1;
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            ComponentValue[] c = candidates[i];
+            ImageSpec spec;
+            if (c[0].Kind == ComponentValueKind.Token && c[0].Token.Kind == CssTokenKind.QuotedString)
+            {
+                spec = ImageSpec.FromUrl(ResolveUrl(c[0].Token.Value));
+            }
+            else if (!TryImage(c[0], out spec) || spec.Kind == ImageSourceKind.None)
+            {
+                return false;
+            }
+
+            double resolution = 1;
+            string? type = null;
+            bool haveResolution = false;
+            for (int j = 1; j < c.Length; j++)
+            {
+                ComponentValue part = c[j];
+                if (part.Kind == ComponentValueKind.Token && part.Token.Kind == CssTokenKind.Dimension && !haveResolution)
+                {
+                    string unit = part.Token.Value;
+                    double n = part.Token.NumberValue;
+                    double scale = unit.Equals("x", StringComparison.OrdinalIgnoreCase) || unit.Equals("dppx", StringComparison.OrdinalIgnoreCase) ? 1
+                        : unit.Equals("dpi", StringComparison.OrdinalIgnoreCase) ? 1.0 / 96
+                        : unit.Equals("dpcm", StringComparison.OrdinalIgnoreCase) ? 2.54 / 96 : 0;
+                    if (scale == 0 || !(n > 0) || !double.IsFinite(n))
+                    {
+                        return false;
+                    }
+
+                    resolution = n * scale;
+                    haveResolution = true;
+                }
+                else if (part.IsFunctionNamed("type") && type is null && SinglePart(part.Children, out ComponentValue t) && t.Kind == ComponentValueKind.Token && t.Token.Kind == CssTokenKind.QuotedString)
+                {
+                    type = t.Token.Value;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+
+            items[i] = new ImageSetItem(spec, resolution, type);
+            if (best < 0 || (items[best].Resolution < dpr ? resolution > items[best].Resolution : resolution >= dpr && resolution < items[best].Resolution))
+            {
+                best = i;
+            }
+        }
+
+        image = ImageSpec.FromSet(items[best].Image, items);
+        return true;
+    }
+
     private bool ParseGradient(ComponentValueList args, GradientKind kind, bool repeating, out GradientSpec? gradient)
     {
         gradient = null;
@@ -595,7 +668,19 @@ internal sealed partial class StyleComputer
         Length rx = Length.Zero, ry = Length.Zero;
         PositionAxis centerX = CenterAxis, centerY = CenterAxis;
         ComponentValue[] head = segs[0];
-        switch (kind)
+        string? header = null;
+        bool interpolation = false;
+        if (!SplitInterpolation(ref head, out interpolation))
+        {
+            return false;
+        }
+
+        if (interpolation && head.Length == 0)
+        {
+            first = 1;
+        }
+
+        switch (head.Length == 0 ? (GradientKind)255 : kind)
         {
             case GradientKind.Linear:
                 if (head.Length == 1 && TryAnglePart(head[0], out double a))
@@ -626,6 +711,8 @@ internal sealed partial class StyleComputer
                 }
 
                 break;
+            case (GradientKind)255:
+                break;
             default:
                 if (Ident(head[0], "from") || Ident(head[0], "at"))
                 {
@@ -638,6 +725,17 @@ internal sealed partial class StyleComputer
                 }
 
                 break;
+        }
+
+        if (first == 1)
+        {
+            var text = new System.Text.StringBuilder();
+            foreach (ComponentValue cv in segs[0])
+            {
+                text.Append(text.Length > 0 ? " " : string.Empty).Append(cv.Raw);
+            }
+
+            header = text.ToString();
         }
 
         var stops = new List<GradientStopSpec>();
@@ -667,7 +765,65 @@ internal sealed partial class StyleComputer
             RadiusY = ry,
             CenterX = centerX,
             CenterY = centerY,
+            Header = header,
         };
+        return true;
+    }
+
+    private static readonly string[] InterpolationSpaces = ["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "lab", "oklab", "xyz", "xyz-d50", "xyz-d65", "hsl", "hwb", "lch", "oklch"];
+    private static readonly string[] HueMethods = ["shorter", "longer", "increasing", "decreasing"];
+
+    private static bool InWords(string[] words, ComponentValue cv)
+    {
+        foreach (string w in words)
+        {
+            if (Ident(cv, w))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // CSS Images 4 §3.5: `in <color-space> [<hue-interpolation-method> hue]?` may stand before or after the direction. The colors are
+    // interpolated in sRGB here; the clause is accepted and kept so the computed value round-trips.
+    private static bool SplitInterpolation(ref ComponentValue[] head, out bool found)
+    {
+        found = false;
+        for (int i = 0; i < head.Length; i++)
+        {
+            if (!Ident(head[i], "in"))
+            {
+                continue;
+            }
+
+            if (i + 1 >= head.Length || !InWords(InterpolationSpaces, head[i + 1]))
+            {
+                return false;
+            }
+
+            int len = 2;
+            bool polar = Ident(head[i + 1], "hsl") || Ident(head[i + 1], "hwb") || Ident(head[i + 1], "lch") || Ident(head[i + 1], "oklch");
+            if (polar && i + 3 < head.Length && InWords(HueMethods, head[i + 2]) && Ident(head[i + 3], "hue"))
+            {
+                len = 4;
+            }
+
+            var rest = new List<ComponentValue>(head.Length);
+            for (int k = 0; k < head.Length; k++)
+            {
+                if (k < i || k >= i + len)
+                {
+                    rest.Add(head[k]);
+                }
+            }
+
+            head = rest.ToArray();
+            found = true;
+            return true;
+        }
+
         return true;
     }
 

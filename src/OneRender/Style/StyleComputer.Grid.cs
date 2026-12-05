@@ -400,7 +400,8 @@ internal sealed partial class StyleComputer
             return true;
         }
 
-        bool subgrid = false, first = true, haveAuto = false, autoFit = false;
+        bool subgrid = false, first = true, haveAuto = false, autoFit = false, fixedRepeat = false;
+        var writtenParts = new List<string>();
         var head = new Seg();
         var tail = new Seg();
         var auto = new Seg();
@@ -443,6 +444,7 @@ internal sealed partial class StyleComputer
                 else
                 {
                     cur.AddNames(names);
+                    writtenParts.Add("[" + string.Join(' ', names) + "]");
                 }
 
                 continue;
@@ -490,6 +492,8 @@ internal sealed partial class StyleComputer
                 else
                 {
                     cur.Append(inner, count, ref budget);
+                    fixedRepeat |= count > 1;
+                    writtenParts.Add(count > 1 ? "repeat(" + count.ToString(System.Globalization.CultureInfo.InvariantCulture) + ", " + SegText(inner) + ")" : SegText(inner));
                 }
 
                 continue;
@@ -504,6 +508,7 @@ internal sealed partial class StyleComputer
             {
                 cur.AddTrack(size);
                 budget--;
+                writtenParts.Add(size.ToCss());
             }
         }
 
@@ -542,8 +547,28 @@ internal sealed partial class StyleComputer
             }
         }
 
-        list = new GridTrackList(false, head.S.ToArray(), head.N.ToArray(), auto.S.ToArray(), auto.N.ToArray(), autoFit, tail.S.ToArray(), tail.N.ToArray(), haveAuto);
+        list = new GridTrackList(false, head.S.ToArray(), head.N.ToArray(), auto.S.ToArray(), auto.N.ToArray(), autoFit, tail.S.ToArray(), tail.N.ToArray(), haveAuto, fixedRepeat && !haveAuto ? string.Join(' ', writtenParts) : null);
         return true;
+    }
+
+    // The track list a fixed repeat() repeats, as written text (Grid 2 §7.2.3.2: a repeat() stays a repeat() in the computed value).
+    private static string SegText(Seg s)
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i <= s.S.Count; i++)
+        {
+            if (s.N[i] is { Length: > 0 } names)
+            {
+                sb.Append(sb.Length > 0 ? " [" : "[").Append(string.Join(' ', names)).Append(']');
+            }
+
+            if (i < s.S.Count)
+            {
+                sb.Append(sb.Length > 0 ? " " : string.Empty).Append(s.S[i].ToCss());
+            }
+        }
+
+        return sb.ToString();
     }
 
     private static bool ParseLineNames(ComponentValue block, out string[] names)

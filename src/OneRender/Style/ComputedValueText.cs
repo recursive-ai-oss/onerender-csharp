@@ -228,8 +228,8 @@ internal static partial class ComputedValueText
             case PropertyId.ColumnRuleWidth: return CssText.Px(v.ColumnRuleWidth);
             case PropertyId.ColumnRuleStyle: return BorderStyles[(int)v.ColumnRuleStyle];
             case PropertyId.ColumnRuleColor: return v.ColumnRuleColor.ToCss();
-            case PropertyId.GridTemplateColumns: return v.GridTemplateColumns.ToString();
-            case PropertyId.GridTemplateRows: return v.GridTemplateRows.ToString();
+            case PropertyId.GridTemplateColumns: return v.GridTemplateColumns.Written ?? v.GridTemplateColumns.ToString();
+            case PropertyId.GridTemplateRows: return v.GridTemplateRows.Written ?? v.GridTemplateRows.ToString();
             case PropertyId.GridTemplateAreas: return v.GridTemplateAreas.Text;
             case PropertyId.GridAutoColumns: return string.Join(' ', Array.ConvertAll(v.GridAutoColumns, t => t.ToCss()));
             case PropertyId.GridAutoRows: return string.Join(' ', Array.ConvertAll(v.GridAutoRows, t => t.ToCss()));

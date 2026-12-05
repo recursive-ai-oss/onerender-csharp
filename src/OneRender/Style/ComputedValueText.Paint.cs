@@ -148,7 +148,7 @@ internal static partial class ComputedValueText
         return string.Join(' ', parts);
     }
 
-    private static string ImageText(ImageSpec i) => i.Kind switch
+    private static string ImageText(ImageSpec i) => i.Set is { } set ? SetText(set) : i.Kind switch
     {
         ImageSourceKind.Url => "url(\"" + AbsoluteUrl(i.Url!).Replace("\"", "%22", StringComparison.Ordinal) + "\")",
         ImageSourceKind.Gradient => GradientText(i.Gradient!),
@@ -156,12 +156,34 @@ internal static partial class ComputedValueText
         _ => "none",
     };
 
+    // CSS Images 4 §2.4: each candidate with its resolution in dppx (a candidate written without one is 1dppx).
+    private static string SetText(ImageSetItem[] set)
+    {
+        var sb = new StringBuilder("image-set(");
+        for (int i = 0; i < set.Length; i++)
+        {
+            sb.Append(i > 0 ? ", " : string.Empty).Append(ImageText(set[i].Image)).Append(' ').Append(CssText.Number(set[i].Resolution)).Append("dppx");
+            if (set[i].Type is { } type)
+            {
+                sb.Append(" type(\"").Append(type).Append("\")");
+            }
+        }
+
+        return sb.Append(')').ToString();
+    }
+
     private static string GradientText(GradientSpec g)
     {
         var sb = new StringBuilder();
         sb.Append(g.Repeating ? "repeating-" : string.Empty);
         sb.Append(g.Kind switch { GradientKind.Linear => "linear-gradient(", GradientKind.Radial => "radial-gradient(", _ => "conic-gradient(" });
         bool first = true;
+        if (g.Header is not null)
+        {
+            sb.Append(g.Header);
+            first = false;
+        }
+
         foreach (GradientStopSpec s in g.Stops)
         {
             if (!first)
