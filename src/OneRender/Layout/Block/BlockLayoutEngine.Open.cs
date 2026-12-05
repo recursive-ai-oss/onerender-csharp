@@ -679,7 +679,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         ResolveHeights(in v, basisH, pv, mt, mb, 0, 0, out double specH, out double minH, out double maxH, out _);
-        // `auto <ratio>` always relates the content boxes (WPT block-aspect-ratio-004/-006), a plain ratio the box-sizing box.
+        // CSS Sizing 4 §4.1: with `auto` the size calculations work with the content box dimensions always; a plain <ratio> uses the box-sizing box.
         bool box = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
         double ToW(double h) => box ? Math.Max(0, (h + pv) * ratio - ph) : h * ratio;
         if (!double.IsNaN(specH))

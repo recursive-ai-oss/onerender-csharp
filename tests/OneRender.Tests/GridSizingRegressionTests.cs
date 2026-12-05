@@ -33,7 +33,7 @@ public class GridSizingRegressionTests
     {
         ElementBox[] b = Lay("<div style='height:100px;aspect-ratio:1/1'></div><div style='height:40px;aspect-ratio:auto 4/1;padding:0 10px'></div>");
         Assert.Equal(100, At(b, "0/1/0").Width);
-        // `auto <ratio>` relates the content boxes: 40 * 4 plus the padding.
+        // CSS Sizing 4 §4.1: with `auto`, ratio calculations work with the content box: 40 * 4 plus the padding.
         Assert.Equal(180, At(b, "0/1/1").Width);
     }
 
