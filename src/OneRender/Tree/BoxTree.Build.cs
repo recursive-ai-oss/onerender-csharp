@@ -145,6 +145,11 @@ public sealed partial class BoxTree
 
         bool outOfFlow = v.IsOutOfFlow;
         BoxTraits flags = outOfFlow ? BoxTraits.OutOfFlow : BoxTraits.None;
+        if (kind == StyledNodeKind.Element && replaced == ReplacedKind.None && !isBr && st.TagNameOf(s).Equals("wbr", StringComparison.Ordinal))
+        {
+            flags |= BoxTraits.Wbr;
+        }
+
         bool richMarker = kind == StyledNodeKind.Marker;
         if (richMarker)
         {

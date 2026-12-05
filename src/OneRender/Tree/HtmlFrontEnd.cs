@@ -342,6 +342,15 @@ public sealed partial class HtmlFrontEnd
             _ => ReplacedKind.None,
         };
         _tree.SetElementInfo(idx, tag, replaced);
+        if (element.GetAttribute("lang") is { } lang)
+        {
+            _tree.SetLanguage(idx, lang);
+        }
+        else if (parentIdx < 0 && element.Language is { Length: > 0 } documentLanguage)
+        {
+            _tree.SetLanguage(idx, documentLanguage);
+        }
+
         ControlKind control = Classify(element);
         _noDescend = control is ControlKind.SelectMenu or ControlKind.Progress or ControlKind.Meter or ControlKind.TextArea;
         _tree.ReplaceStyle(idx, AdjustControlStyle(element, SplitFieldset(element, idx, _tree.StyleOf(idx)), parentIdx < 0 ? default : _tree.StyleOf(parentIdx)));
