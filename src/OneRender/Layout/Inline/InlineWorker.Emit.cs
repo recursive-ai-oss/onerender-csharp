@@ -591,6 +591,7 @@ internal sealed partial class InlineWorker
         Fragment line = _out.AddLine(_parent, new Rect(request.ContentLeft + xOff, request.ContentTop + y, lineW, lineH), rb);
         _lineX = request.ContentLeft + xOff;
         _lineY = request.ContentTop + y;
+        _lineH = lineH;
         AddOverflow(0, 0, lineW, lineH);
         AddOverflow(x0, 0, x - x0, lineH); // text that runs past the line end
         int cur = -1;

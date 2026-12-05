@@ -45,6 +45,7 @@ public class PagedBreakRulesTests
         // CSS2 10.3.7 with 9.7: the hypothetical box of a div is a block, so it begins at the container's left edge, not after the text.
         PositioningTests.Lay l = PositioningTests.Run("<div style='position:relative;width:300px'>some text<div id='b' style='position:absolute'>x</div><span id='s' style='position:absolute'>y</span></div>");
         Assert.Equal(0, l["b"].X, 2);
+        Assert.True(l["b"].Y >= 10, "the block begins below the line of text: " + l["b"]);
         Assert.True(l["s"].X > 10, "an inline-level box stays on the line, after the text: " + l["s"]);
     }
 
