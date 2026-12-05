@@ -925,13 +925,13 @@ public sealed partial class BlockLayoutEngine
     {
         length = 0;
         ref GItem it = ref L.Item[ii];
-        GridTrackList rows = _boxes.Make(L.Ctx[it.Ctx].Box).Values.GridTemplateRows;
-        if (rows.IsSubgrid || rows.HasAutoRepeat || it.Span1 <= 0 || it.Pos1 < 0 || it.Pos1 + it.Span1 > rows.Head.Length)
+        GridTrackList rows = _boxes.Make(L.Ctx[L.Ctx[it.Ctx].Owner1].Box).Values.GridTemplateRows;
+        if (rows.IsSubgrid || rows.HasAutoRepeat || it.Span1 <= 0 || it.O1 < 0 || it.O1 + it.Span1 > rows.Head.Length)
         {
             return false;
         }
 
-        for (int r = it.Pos1; r < it.Pos1 + it.Span1; r++)
+        for (int r = it.O1; r < it.O1 + it.Span1; r++)
         {
             GridTrackSize t = rows.Head[r];
             if (t.Min.Kind != GridBreadthKind.Length || t.Max.Kind != GridBreadthKind.Length || !t.Max.Length.IsPx)

@@ -533,6 +533,9 @@ public sealed partial class BlockLayoutEngine
                 {
                     it.Pos1 = it.O1 = start;
                 }
+
+                LanesMoveSubgrid(L, in it, ga, start);
+                LanesSubgridAreas(L, ii, ga);
             }
 
             int s = ga == 0 ? it.O0 : it.O1, sp = ga == 0 ? it.Span0 : it.Span1;
@@ -576,6 +579,9 @@ public sealed partial class BlockLayoutEngine
                     {
                         it.Pos1 = it.O1 = fillLine;
                     }
+
+                    LanesMoveSubgrid(L, in it, ga, fillLine);
+                    LanesSubgridAreas(L, ii, ga);
 
                     s = fillLine;
                     pos = fillPos;
@@ -1021,6 +1027,94 @@ public sealed partial class BlockLayoutEngine
 
         rows.Start[n] = rows.End[n] = n == 0 ? 0 : rows.End[n - 1];
         cx.Count1 = n;
+    }
+
+    /// <summary>
+    /// Percentages of items inside a subgrid of row lanes resolve against the lane the subgrid took, so once it is chosen the subgrid
+    /// is sized again against that lane (Grid 3 section 3.2).
+    /// </summary>
+    private void LanesSubgridAreas(GridLevel L, int ii, int ga)
+    {
+        int child = L.Item[ii].Child;
+        if (ga != 1 || child < 0 || !L.Ctx[child].Sub1)
+        {
+            return;
+        }
+
+        bool changed = false;
+        ref GCtx cx = ref L.Ctx[child];
+        for (int i = 0; i < cx.ItemCount; i++)
+        {
+            changed |= RegisterItemArea(L, cx.FirstItem + i, true);
+        }
+
+        if (changed)
+        {
+            InvalidateIntrinsicSubtree(_boxes.Make(L.Item[ii].Box));
+            ResolveInline(L, ii);
+        }
+    }
+
+    /// <summary>
+    /// An automatically placed subgrid learns its lane only when the stacking chooses one: the lines of everything nested in it move to
+    /// that lane (Grid 3 section 3.2).
+    /// </summary>
+    private static void LanesMoveSubgrid(GridLevel L, in GItem moved, int ga, int start)
+    {
+        if (moved.Child < 0 || !(ga == 0 ? L.Ctx[moved.Child].Sub0 : L.Ctx[moved.Child].Sub1))
+        {
+            return;
+        }
+
+        int delta = start - (ga == 0 ? L.Ctx[moved.Child].Off0 : L.Ctx[moved.Child].Off1);
+        if (delta == 0)
+        {
+            return;
+        }
+
+        if (L.Stack.Length < 4)
+        {
+            L.Stack = new int[16];
+        }
+
+        int sp = 0;
+        L.Stack[sp++] = moved.Child;
+        while (sp > 0)
+        {
+            int c = L.Stack[--sp];
+            ref GCtx cx = ref L.Ctx[c];
+            if (ga == 0)
+            {
+                cx.Off0 += delta;
+            }
+            else
+            {
+                cx.Off1 += delta;
+            }
+
+            for (int i = 0; i < cx.ItemCount; i++)
+            {
+                ref GItem x = ref L.Item[cx.FirstItem + i];
+                if (ga == 0)
+                {
+                    x.O0 += delta;
+                }
+                else
+                {
+                    x.O1 += delta;
+                }
+
+                if (x.Child >= 0 && (ga == 0 ? L.Ctx[x.Child].Sub0 : L.Ctx[x.Child].Sub1))
+                {
+                    if (sp == L.Stack.Length)
+                    {
+                        Array.Resize(ref L.Stack, sp * 2);
+                    }
+
+                    L.Stack[sp++] = x.Child;
+                }
+            }
+        }
     }
 
     /// <summary>
