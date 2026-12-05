@@ -6,6 +6,19 @@ namespace OneRender.Layout;
 public sealed partial class BlockLayoutEngine
 {
     /// <summary>0 while laying out; 1 / 2 while measuring a grid container's min-content / max-content width.</summary>
+    private static bool HasFlexTrack(GridAxis ax)
+    {
+        for (int t = 0; t < ax.Count; t++)
+        {
+            if (ax.MaxKind[t] == TrackKind.Flex)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private int _gridIntrinsicMode;
 
     // ---- final layout: rows, alignment, fragments ----
@@ -305,7 +318,13 @@ public sealed partial class BlockLayoutEngine
                 {
                     ref readonly ComputedValues cv = ref _boxes.Make(child.Box).Values;
                     GridAxis own = L.AxisOf(it.Child, 1);
-                    if (cv.AlignContent is AlignKind.Normal or AlignKind.Stretch)
+                    if (HasFlexTrack(own))
+                    {
+                        // Flexible rows resolve against the height the item ended up with (Grid 2 §11.7).
+                        child.CH = room;
+                        SizeRowsOf(L, it.Child, definiteHeight: true);
+                    }
+                    else if (cv.AlignContent is AlignKind.Normal or AlignKind.Stretch)
                     {
                         GridTrackSizer.StretchAuto(own, room, double.NaN);
                     }

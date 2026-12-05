@@ -626,6 +626,8 @@ internal sealed partial class Fragmenter
             prev = piece;
         }
 
+        SplitGapRules(c, pbase, count, kS, kE, cTop, cBot, in p);
+
         PushFrame(new AFrame
         {
             Src = c,
