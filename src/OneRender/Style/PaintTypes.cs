@@ -11,6 +11,9 @@ public enum ImageSourceKind : byte
 
     /// <summary>A linear, radial or conic gradient, repeating or not.</summary>
     Gradient,
+
+    /// <summary>A <c>filter()</c> image: another image with a filter list applied to it (Filter Effects 1 §6).</summary>
+    Filter,
 }
 
 /// <summary>The shape of a gradient (CSS Images 3 §3).</summary>
@@ -161,11 +164,13 @@ public sealed class GradientSpec : IEquatable<GradientSpec>
 /// <summary>A computed <c>&lt;image&gt;</c>: nothing, a host-resolved address or a gradient. Immutable.</summary>
 public sealed class ImageSpec : IEquatable<ImageSpec>
 {
-    private ImageSpec(ImageSourceKind kind, string? url, GradientSpec? gradient)
+    private ImageSpec(ImageSourceKind kind, string? url, GradientSpec? gradient, ImageSpec? inner = null, FilterSpec? filter = null)
     {
         Kind = kind;
         Url = url;
         Gradient = gradient;
+        FilterInner = inner;
+        FilterOps = filter;
     }
 
     /// <summary><c>none</c>.</summary>
@@ -180,19 +185,28 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
     /// <summary>The gradient, or null.</summary>
     public GradientSpec? Gradient { get; }
 
+    /// <summary>The image a <see cref="ImageSourceKind.Filter"/> image filters, or null.</summary>
+    internal ImageSpec? FilterInner { get; }
+
+    /// <summary>The filter list of a <see cref="ImageSourceKind.Filter"/> image, or null.</summary>
+    internal FilterSpec? FilterOps { get; }
+
+    internal static ImageSpec FromFilter(ImageSpec inner, FilterSpec filter) => new(ImageSourceKind.Filter, null, null, inner, filter);
+
     internal static ImageSpec FromUrl(string url) => new(ImageSourceKind.Url, url, null);
 
     internal static ImageSpec FromGradient(GradientSpec g) => new(ImageSourceKind.Gradient, null, g);
 
     /// <inheritdoc/>
     public bool Equals(ImageSpec? other) =>
-        other is not null && Kind == other.Kind && string.Equals(Url, other.Url, StringComparison.Ordinal) && Equals(Gradient, other.Gradient);
+        other is not null && Kind == other.Kind && string.Equals(Url, other.Url, StringComparison.Ordinal) && Equals(Gradient, other.Gradient)
+        && Equals(FilterInner, other.FilterInner) && Equals(FilterOps, other.FilterOps);
 
     /// <inheritdoc/>
     public override bool Equals(object? obj) => Equals(obj as ImageSpec);
 
     /// <inheritdoc/>
-    public override int GetHashCode() => HashCode.Combine(Kind, Url, Gradient);
+    public override int GetHashCode() => HashCode.Combine(Kind, Url, Gradient, FilterInner, FilterOps);
 }
 
 /// <summary><c>background-repeat</c> for one axis (Backgrounds 3 §3.4).</summary>

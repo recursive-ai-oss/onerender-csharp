@@ -501,6 +501,30 @@ internal sealed partial class StyleComputer
             return false;
         }
 
+        if (p.IsFunctionNamed("filter"))
+        {
+            // Filter Effects 1 §6: filter(<image>, <filter-value-list>).
+            if (!SplitCommas(p.Children, out List<ComponentValue[]> parts) || parts.Count != 2 || parts[0].Length != 1
+                || !TryImage(parts[0][0], out ImageSpec inner) || inner.Kind is ImageSourceKind.None or ImageSourceKind.Filter)
+            {
+                return false;
+            }
+
+            var filterText = new System.Text.StringBuilder();
+            foreach (ComponentValue cv in parts[1])
+            {
+                filterText.Append(cv.Raw).Append(' ');
+            }
+
+            if (!ParseFilterList(CssTree.ParseComponentValueList(filterText.ToString()).Values, out FilterSpec filter) || filter.IsNone)
+            {
+                return false;
+            }
+
+            image = ImageSpec.FromFilter(inner, filter);
+            return true;
+        }
+
         string name = p.Token.Value;
         GradientKind kind;
         bool repeating = name.StartsWith("repeating-", StringComparison.OrdinalIgnoreCase);

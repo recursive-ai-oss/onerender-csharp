@@ -124,6 +124,7 @@ internal static partial class ComputedValueText
     {
         ImageSourceKind.Url => "url(\"" + i.Url + "\")",
         ImageSourceKind.Gradient => GradientText(i.Gradient!),
+        ImageSourceKind.Filter => "filter(" + ImageText(i.FilterInner!) + ", " + i.FilterOps!.Text + ")",
         _ => "none",
     };
 

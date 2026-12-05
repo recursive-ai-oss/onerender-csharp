@@ -455,7 +455,13 @@ public sealed partial class Painter
             return;
         }
 
-        // The image and its natural size.
+        // The image and its natural size; for a filter() image the filtered one (Filter Effects 1 §6).
+        FilterSpec? imageFilter = image.Kind == ImageSourceKind.Filter ? image.FilterOps : null;
+        if (imageFilter is not null)
+        {
+            image = image.FilterInner!;
+        }
+
         ImageInfo info = default;
         bool natural = false;
         if (image.Kind == ImageSourceKind.Url)
@@ -530,7 +536,7 @@ public sealed partial class Painter
             _scopes++;
             pushedClip = true;
         }
-        else if (fixedToViewport || (nx == 1 && ny == 1 && image.Kind == ImageSourceKind.Url))
+        else if (fixedToViewport || imageFilter is not null || (nx == 1 && ny == 1 && image.Kind == ImageSourceKind.Url))
         {
             _list.PushClipRect(Id2(f, 4, i), clipRect);
             _scopes++;
@@ -538,6 +544,19 @@ public sealed partial class Painter
         }
 
         bool pushedFixed = fixedToViewport && PushFixedTransform(Id2(f, 5, i));
+
+        // The filter acts on the scaled, tiled image and what it spreads is cut by the painting area (the clip above).
+        bool pushedFilter = false;
+        if (imageFilter is not null && _scopes < MaxScopes - 1)
+        {
+            int fn = FillOps(in v, imageFilter, out _);
+            if (fn > 0)
+            {
+                _list.PushFilter(Id2(f, PartFilter, 1 + i), _ops.AsSpan(0, fn));
+                _scopes++;
+                pushedFilter = true;
+            }
+        }
 
         ImageSampling sampling = SamplingOf(in v);
         if (image.Kind == ImageSourceKind.Url)
@@ -583,6 +602,12 @@ public sealed partial class Painter
         }
 
     done:
+        if (pushedFilter)
+        {
+            _list.PopFilter();
+            _scopes--;
+        }
+
         if (pushedFixed)
         {
             _list.PopTransform();
