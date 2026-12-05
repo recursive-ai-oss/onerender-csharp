@@ -68,6 +68,7 @@ public class ScrollAnchoringTests
         InteractivePage page = Open(Page, out MutableDocument doc);
         MutableNode html = Find(doc.Root, "changer").Parent.Parent;
         html.SetAttribute("style", "overflow-anchor:none");
+        page.Flush();
         page.ScrollViewportTo(0, 150);
         Find(doc.Root, "changer").SetAttribute("style", "height:200px");
         page.Flush();

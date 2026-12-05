@@ -31,6 +31,17 @@ internal sealed partial class StyleComputer
             case PropertyId.OffsetAnchor:
             case PropertyId.OffsetRotate:
                 return ApplyOffset(id, v);
+            case PropertyId.OverflowAnchor: // appended after the gap and text-extension properties, so it must be matched before their range
+            {
+                if (!Word(v, OverflowAnchorWords, out int oa))
+                {
+                    return false;
+                }
+
+                _r.OverflowAnchor = (OverflowAnchorKind)oa;
+                return true;
+            }
+
             case >= PropertyId.FlowTolerance:
                 return ApplyGaps(id, v);
             case PropertyId.PointerEvents:
@@ -244,17 +255,6 @@ internal sealed partial class StyleComputer
                 }
 
                 _r.ScrollBehavior = (ScrollBehaviorKind)k;
-                return true;
-            }
-
-            case PropertyId.OverflowAnchor:
-            {
-                if (!Word(v, OverflowAnchorWords, out int k))
-                {
-                    return false;
-                }
-
-                _r.OverflowAnchor = (OverflowAnchorKind)k;
                 return true;
             }
 
