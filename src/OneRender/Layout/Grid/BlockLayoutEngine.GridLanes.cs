@@ -11,6 +11,8 @@ public sealed partial class BlockLayoutEngine
     /// <summary>The most (item, start position) pairs the track sizing of one grid lanes container takes; the rest are ignored.</summary>
     private const int MaxLanesSizeEntries = 1 << 21;
 
+    private int[] _collapsedBefore = new int[16];
+    private bool _anyCollapsed;
     private double[] _laneRun = new double[16];
     private double[] _laneMp = new double[16];
     private int[] _laneLeaf = new int[16];
@@ -167,13 +169,11 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        for (int t = 0; t < n && autoSum > 0; t++)
+        // The first N tracks count as occupied whether or not an explicit item already sits in them (css-grid-3 wpt auto-repeat-auto-012,
+        // -017: a track after those N stays collapsed although an automatically placed item could reach it).
+        for (int t = 0; t < n && t < autoSum; t++)
         {
-            if (!_laneUsed[t])
-            {
-                _laneUsed[t] = true;
-                autoSum--;
-            }
+            _laneUsed[t] = true;
         }
 
         int m = 0;
@@ -207,6 +207,30 @@ public sealed partial class BlockLayoutEngine
                 it.BEdge = 0;
                 it.Opp = OppositeBlockFlow(ib.Values.Frame, ib.Values.OwnFrame);
                 MeasureItem(L, _laneLeaf[i], it.Baseline, it.LastB);
+            }
+        }
+
+        _anyCollapsed = false;
+        if (ax.AutoFit)
+        {
+            for (int t = 0; t < n; t++)
+            {
+                if (ax.Collapsed[t])
+                {
+                    _anyCollapsed = true;
+                    if (_collapsedBefore.Length < n + 1)
+                    {
+                        _collapsedBefore = new int[Math.Max(n + 1, _collapsedBefore.Length * 2)];
+                    }
+
+                    _collapsedBefore[0] = 0;
+                    for (int u = 0; u < n; u++)
+                    {
+                        _collapsedBefore[u + 1] = _collapsedBefore[u] + (ax.Collapsed[u] ? 1 : 0);
+                    }
+
+                    break;
+                }
             }
         }
 
@@ -254,6 +278,13 @@ public sealed partial class BlockLayoutEngine
                     GridDiagnostic("grid lanes track sizing reached its work limit; some items were ignored");
                     start = n;
                     break;
+                }
+
+                // Grid 3 section 3.3.1: a collapsed track cannot accept the placement of an automatically placed item, so a span over one
+                // contributes to nothing.
+                if (_anyCollapsed && _collapsedBefore[start + sp] != _collapsedBefore[start])
+                {
+                    continue;
                 }
 
                 EnsureSize(L, total + 1, true);
