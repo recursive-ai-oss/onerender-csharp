@@ -871,6 +871,19 @@ public sealed partial class BlockLayoutEngine
 
             ref readonly ComputedValues iv = ref ib.Values;
             bool s0 = iv.GridTemplateColumns.IsSubgrid, s1 = iv.GridTemplateRows.IsSubgrid;
+            if (pc.LaneAxis >= 0)
+            {
+                // Grid 3 §3.1: the stacking axis of a grid lanes container has no tracks to share, so a subgrid there is an ordinary auto axis.
+                if (pc.LaneAxis == 0)
+                {
+                    s1 = false;
+                }
+                else
+                {
+                    s0 = false;
+                }
+            }
+
             if (!s0 && !s1)
             {
                 continue;
