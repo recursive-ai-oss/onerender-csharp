@@ -756,6 +756,12 @@ public sealed partial class BlockLayoutEngine
 
             // A size that did not come out finite must not poison every container that sums or maximizes over this box.
             min = max = double.IsFinite(w) ? Math.Max(0, w) : 0;
+            if (max == 0 && v.Width.IsPercentage && double.IsNaN(b.Node.NaturalWidth) && v.OwnFrame == v.Frame && !v.HasSizeContainment)
+            {
+                // A percentage width cannot be resolved while the container's width is being found, so the box counts as auto, and an auto
+                // width with only a ratio takes the 300 px default object width (CSS2 section 10.3.2, CSS Sizing 3 section 5.2.2).
+                max = 300;
+            }
             if (v.Width.IsPercentage || (v.MaxWidth.IsPercentage && v.Width.Kind == LengthKind.Auto && v.OwnFrame == v.Frame))
             {
                 // CSS Sizing 3 §5.2.2: a percentage width or maximum width on a replaced box is zero for its min-content contribution.
