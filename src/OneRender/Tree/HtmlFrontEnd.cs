@@ -693,8 +693,47 @@ public sealed partial class HtmlFrontEnd
             }
             else if (v.Content == ContentKind.Other)
             {
-                _tree.SetText(idx, Generated().Evaluate(v.ContentText, owner, false, v.Quotes));
+                string generated = Generated().Evaluate(v.ContentText, owner, false, v.Quotes, keepImages: true);
+                if (generated.Contains(StyleComputer.ImageStart, StringComparison.Ordinal))
+                {
+                    AddContentParts(idx, generated);
+                }
+                else
+                {
+                    _tree.SetText(idx, generated);
+                }
             }
+        }
+    }
+
+    // CSS Generated Content 3 section 2: a content list with images is a run of text pieces and anonymous replaced boxes in the pseudo-element,
+    // in the order written. The style computer marks each image as the start mark, its address, the end mark.
+    private void AddContentParts(int boxIdx, string generated)
+    {
+        _tree.HasSplitText = true;
+        int pos = 0;
+        while (pos < generated.Length)
+        {
+            int open = generated.IndexOf(StyleComputer.ImageStart, pos);
+            if (open < 0)
+            {
+                _tree.AppendText(boxIdx, generated.AsSpan(pos), -1);
+                break;
+            }
+
+            if (open > pos)
+            {
+                _tree.AppendText(boxIdx, generated.AsSpan(pos, open - pos), -1);
+            }
+
+            int close = generated.IndexOf(StyleComputer.ImageEnd, open + 1);
+            if (close < 0)
+            {
+                break;
+            }
+
+            AddContentImage(boxIdx, ImageSpec.FromUrl(generated.Substring(open + 1, close - open - 1)));
+            pos = close + 1;
         }
     }
 

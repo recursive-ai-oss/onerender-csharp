@@ -812,7 +812,8 @@ internal sealed class GeneratedContent
     /// <param name="owner">The element that owns the generated box (its attributes are read by <c>attr()</c>).</param>
     /// <param name="forStringSet">True when evaluating a <c>string-set</c> value, where <c>content()</c> reads the element's own text.</param>
     /// <param name="quotes">The box's computed <c>quotes</c>: <c>auto</c>, <c>none</c> or the strings joined by U+0001.</param>
-    public string Evaluate(string raw, Node owner, bool forStringSet = false, string quotes = "auto")
+    /// <param name="keepImages">True when the caller builds image boxes from the image marks of the list; otherwise the marks and addresses are dropped.</param>
+    public string Evaluate(string raw, Node owner, bool forStringSet = false, string quotes = "auto", bool keepImages = false)
     {
         _quotes = quotes;
         _quoteLang = quotes == "auto" ? LanguageOfContext(owner) : string.Empty;
@@ -836,6 +837,24 @@ internal sealed class GeneratedContent
             }
 
             AppendItem(it, owner);
+        }
+
+        if (!keepImages)
+        {
+            for (int a = 0; a < _sb.Length; a++)
+            {
+                if (_sb[a] == Style.StyleComputer.ImageStart)
+                {
+                    int e = a + 1;
+                    while (e < _sb.Length && _sb[e] != Style.StyleComputer.ImageEnd)
+                    {
+                        e++;
+                    }
+
+                    _sb.Remove(a, Math.Min(_sb.Length, e + 1) - a);
+                    a--;
+                }
+            }
         }
 
         return _sb.ToString();
@@ -962,8 +981,13 @@ internal sealed class GeneratedContent
                 _quoteDepth++;
                 break;
             case GeneratedItemKind.CloseQuote:
-                _quoteDepth = Math.Max(0, _quoteDepth - 1);
-                AppendQuote(_quoteDepth, close: true);
+                // CSS2 section 12.3.1: a close-quote at depth 0 leaves the depth at 0 and draws nothing.
+                if (_quoteDepth > 0)
+                {
+                    _quoteDepth--;
+                    AppendQuote(_quoteDepth, close: true);
+                }
+
                 break;
             case GeneratedItemKind.NoOpenQuote:
                 _quoteDepth++;

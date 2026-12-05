@@ -78,6 +78,19 @@ public class ListMarkerTests
     }
 
     [Fact]
+    public void AContentListMixesStringsAndImagesInOrder()
+    {
+        string t = Texts("<p>x</p>", "p::before{content:'a' url(i.png) 'b'}");
+        Assert.Equal("a|b|x", t);
+    }
+
+    [Fact]
+    public void ACloseQuoteAtDepthZeroDrawsNothing()
+    {
+        Assert.Equal("x", Texts("<p>x</p>", "p::after{content:close-quote}"));
+    }
+
+    [Fact]
     public void ACounterIncrementOnAnotherElementMovesTheListItemCounter()
     {
         Assert.Equal("4. |Four", Texts("<ol start=2><div style='counter-increment: list-item 2'></div><li>Four</ol>"));

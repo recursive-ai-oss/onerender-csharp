@@ -1267,9 +1267,64 @@ internal sealed partial class StyleComputer
             {
                 _r.ContentImage = image;
             }
+            else if (!onlyStrings)
+            {
+                _r.ContentText = MarkContentImages(n, _r.ContentText);
+            }
         }
 
         return true;
+    }
+
+    /// <summary>Marks the start of an image inside the text of a content list; the resolved address follows, then <see cref="ImageEnd"/>.</summary>
+    internal const char ImageStart = '\uE0FA';
+
+    /// <summary>Ends an image mark in the text of a content list.</summary>
+    internal const char ImageEnd = '\uE0FB';
+
+    // CSS Generated Content 3 section 2: a content list may hold images between its strings and counters. Each url() becomes a string item
+    // made of the marks around the address resolved against the sheet, so the list evaluates to text the box builder splits into text and
+    // image boxes. Other image kinds in a list are left as they were (they generate nothing).
+    private string MarkContentImages(int n, string raw)
+    {
+        var sb = new System.Text.StringBuilder(raw.Length + 16);
+        bool any = false;
+        for (int i = 0; i < n; i++)
+        {
+            ComponentValue p = _parts[i];
+            if (IsSlash(p))
+            {
+                break;
+            }
+
+            if (sb.Length > 0)
+            {
+                sb.Append(' ');
+            }
+
+            if (TryImage(p, out ImageSpec image) && image.Kind == ImageSourceKind.Url && image.Url is not null)
+            {
+                any = true;
+                sb.Append('"').Append(ImageStart);
+                foreach (char c in image.Url)
+                {
+                    if (c is '"' or '\\')
+                    {
+                        sb.Append('\\');
+                    }
+
+                    sb.Append(c);
+                }
+
+                sb.Append(ImageEnd).Append('"');
+            }
+            else
+            {
+                sb.Append(p.Raw);
+            }
+        }
+
+        return any ? sb.ToString() : raw;
     }
 
     // CSS Generated Content 3 section 3: quotes: auto | none | [ <string> <string> ]+
