@@ -216,6 +216,12 @@ Edges of backgrounds, borders and clips snap to `round(x * dpr) / dpr` per edge 
 - Bounds: a shape of more than 65,536 edges, more than 32,768 rows or more than 40 million row visits, or 8 million shape rows in one layout, is dropped with a diagnostic and the float wraps by its margin box.
 - Not covered: vertical writing modes (the shape is read in physical coordinates), `shape-outside` on initial letters, and `object-fit`/`object-position` on an image shape.
 
+## Print resolution, computed contain and animated custom properties
+
+- **Computed `contain`.** `container-type` applies containment to the used box only; the computed `contain` stays as written.
+- **Print resolution.** Print media reports 300 dpi (3.125 dppx) to the `resolution` media feature, so `min-resolution: 2dppx` holds and `resolution: 1dppx` does not, as in the browsers' print output.
+- **Custom properties that animate.** A standard property that reads `var(--x)` follows a transitioning or animating `--x` of the same element: each tick the element's declarations are substituted again with the running values (OneHtml's custom property overrides at the animation or transition origin) and every property no effect writes itself takes the result. Descendants that read an inherited animated value through their own `var()` are not re-resolved yet. Pages with custom motion allocate per tick; others are unaffected.
+
 ## Fixed boxes and the clip of a scroller above their stacking context
 
 CSS Position 3 §3: the containing block of a fixed box is the viewport, so the overflow clip and scrolling of an ancestor that does not form it (no transform, perspective, filter, containment or will-change that implies one) do not apply to it. A fixed box inside a stacking context that lies under such a clipping or scrolling ancestor, and that has no effect of its own (opacity, filter, mask, clip-path, blend), is painted and hit-tested in the root stacking context at its own z-index, in tree order among equals. Boxes under an effect keep painting inside it, since the effect applies to them.
