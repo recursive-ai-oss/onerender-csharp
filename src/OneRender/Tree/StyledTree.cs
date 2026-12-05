@@ -551,6 +551,7 @@ public sealed partial class StyledTree : IStyleHolder
         _next[i] = -1;
         _depth[i] = depth;
         _style[i] = style.Index;
+        _custom[i] = null;
         bool isText = kind == StyledNodeKind.Text;
         _source[i] = isText ? -1 : sourceIndex;
         _tsrc[i] = isText ? sourceIndex : -1;
@@ -920,6 +921,8 @@ public sealed partial class StyledTree : IStyleHolder
 
         Array.Resize(ref _textCap, n);
         Array.Resize(ref _oldStyle, n);
+        Array.Resize(ref _custom, n);
+        Array.Resize(ref _oldCustom, n);
         Array.Resize(ref _chg, n);
         if (_focusDecl is not null)
         {

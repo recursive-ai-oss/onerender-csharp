@@ -411,6 +411,7 @@ public sealed partial class HtmlFrontEnd
             return -1;
         }
 
+        _tree.SetCustom(idx, cs.CustomProperties as Dictionary<string, string>);
         string tag = element.LocalName;
         ReplacedKind replaced = element.Namespace switch
         {
