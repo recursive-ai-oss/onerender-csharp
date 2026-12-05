@@ -98,6 +98,22 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(cx.CH))
         {
             double h = total;
+            if (!hasPercent)
+            {
+                // Flexible rows whose factors add up to less than one fill only that fraction of a definite height: with the height just
+                // found, the rows are sized again as against a definite container (Grid 2 §12.7, the same result as for columns).
+                double flexSum = 0;
+                for (int t = 0; t < ax.Count; t++)
+                {
+                    if (ax.MaxKind[t] == TrackKind.Flex && !ax.Collapsed[t])
+                    {
+                        flexSum += ax.Flex[t];
+                    }
+                }
+
+                hasPercent = flexSum > 0 && flexSum < 1;
+            }
+
             if (hasPercent)
             {
                 // Percentages in row sizes were treated as auto to find the height; now they resolve against it (Grid 2 §7.2.1).
