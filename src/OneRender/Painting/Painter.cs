@@ -1614,7 +1614,8 @@ public sealed partial class Painter
             Box box = _boxes.Make(_tree.BoxOf(a));
             ref readonly ComputedValues av = ref box.Values;
             ItemId id = ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(3 | (k << 4)), (ushort)_ordinal[entry]);
-            PushOverflowClip(a, in av, id);
+            // Only an in-flow box (one that is a stacking context for another reason, such as containment) is kept off the scroll bars.
+            PushOverflowClip(a, in av, id, _boxes.Make(_tree.BoxOf(entry)).Values.Position == PositionKind.Static);
             _scopes++;
             int slot = pushed++;
             if ((_flags[a] & FlagScrollable) != 0 && _scopes < MaxScopes)
@@ -1709,7 +1710,7 @@ public sealed partial class Painter
         return -1;
     }
 
-    private void PushOverflowClip(int f, in ComputedValues v, ItemId id)
+    private void PushOverflowClip(int f, in ComputedValues v, ItemId id, bool excludeGutters = false)
     {
         Rect bb = _tree.BorderBoxOf(f);
         Insets border = _tree.BorderOf(f);
@@ -1717,6 +1718,14 @@ public sealed partial class Painter
         double y = _absY[f] + border.Top;
         double w = Math.Max(0, bb.Width - border.Horizontal);
         double h = Math.Max(0, bb.Height - border.Vertical);
+        if (excludeGutters && ScrollbarBits.Applies(in v))
+        {
+            // A box painted after this one's own scope (a stacking context inside it) must not cover the scroll bars the box painted.
+            ScrollbarBits.PhysicalGuttersOf(_boxes, _tree.BoxOf(f), in v, out double gutL, out double gutR, out double gutB);
+            x += gutL;
+            w = Math.Max(0, w - gutL - gutR);
+            h = Math.Max(0, h - gutB);
+        }
 
         // Overflow 4 §3.2: on an axis with overflow: clip the clip edge can sit at another box edge and be pushed outward.
         bool clipX = v.OverflowX == OverflowKind.Clip, clipY = v.OverflowY == OverflowKind.Clip;
