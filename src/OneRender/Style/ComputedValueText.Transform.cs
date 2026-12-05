@@ -105,7 +105,7 @@ internal static partial class ComputedValueText
             return spec.Text;
         }
 
-        string box = spec.Box == GeometryBox.BorderBox ? string.Empty : " " + spec.Text.Substring(spec.Text.LastIndexOf(' ') + 1);
+        string box = spec.Box == GeometryBox.BorderBox ? string.Empty : string.Concat(" ", spec.Text.AsSpan(spec.Text.LastIndexOf(' ') + 1));
         switch (spec.Shape)
         {
             case ShapeKind.Inset:
