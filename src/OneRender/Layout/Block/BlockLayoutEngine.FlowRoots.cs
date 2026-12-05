@@ -14,6 +14,27 @@ public sealed partial class BlockLayoutEngine
     // The inline size of a flow root's containing block, for the percentages on its own margins and padding; NaN when not set.
     private double _pctBasis = double.NaN;
 
+    // The block size of the nearest ancestor whose height is definite: what an orthogonal flow under auto-height boxes may fill
+    // (CSS Writing Modes 4 §7.3.1); NaN when none.
+    private double AncestorDefiniteHeight(int frame)
+    {
+        for (int k = frame; k >= 0; k--)
+        {
+            // Only boxes laid out along the page's own axes: the height of a vertical box is a width in its frame.
+            if (_frames[k].Box < 0 || _boxes.Make(_frames[k].Box).Values.Frame != FlowFrame.HorizontalTb)
+            {
+                continue;
+            }
+
+            if (!double.IsNaN(_frames[k].SpecH) && (_frames[k].Flags & FrameFlags.PercentHeightIndefinite) == 0)
+            {
+                return _frames[k].SpecH;
+            }
+        }
+
+        return double.NaN;
+    }
+
     private double IcbBlock(FlowFrame frame)
     {
         // A document laid out without a viewport height has no line length to fill: its lines are as long as their content.
@@ -28,7 +49,7 @@ public sealed partial class BlockLayoutEngine
     /// of its content, taken from its own <c>height</c> or else the room the containing block's block axis (or the initial containing
     /// block) leaves, shrunk to fit the content; its physical width is the block size of that content unless it has its own.
     /// </summary>
-    private void MeasureFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double basisH, double ph, double pv, double availContent, double forcedWidth, out double width, out double height)
+    private void MeasureFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double basisH, double ph, double pv, double availContent, double forcedWidth, out double width, out double height, double cap = double.NaN)
     {
         if ((v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
         {
@@ -62,6 +83,11 @@ public sealed partial class BlockLayoutEngine
         }
 
         double availBlock = double.IsNaN(basisH) ? IcbBlock(v.Frame) : basisH;
+        if (double.IsNaN(basisH) && !double.IsNaN(cap) && cap < availBlock)
+        {
+            // CSS Writing Modes 4 §7.3.1: with no definite block size to fill, a maximum on the containing block still bounds the lines.
+            availBlock = Math.Max(0, cap);
+        }
         bool fixedLine = !double.IsNaN(sh);
         // A table never ends up narrower than its minimum content width (CSS Tables 3 §3.4, "table width"), so its own width resolution
         // decides the line length instead of the forced one.
