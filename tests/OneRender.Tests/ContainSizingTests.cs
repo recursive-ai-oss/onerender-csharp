@@ -1,0 +1,52 @@
+using OneRender.Layout;
+using Xunit;
+
+namespace OneRender.Tests;
+
+/// <summary>CSS Containment 2 section 3.1: size containment sizes a box as if it had no content, but fixed grid tracks still count.</summary>
+public class ContainSizingTests
+{
+    private static ElementBox[] Lay(string body, ScrollbarMode bars = ScrollbarMode.Hidden) =>
+        [.. GeometryProbe.LayOut(
+            "<!DOCTYPE html><html><head><style>body{margin:0;font:16px/20px Arial,sans-serif}</style></head><body>" + body + "</body></html>",
+            null, null, 800, 600, OneRender.Image.FontProviders.CreateDefault(), bars, null, default)];
+
+    private static ElementBox Find(ElementBox[] boxes, string tag, int nth = 0)
+    {
+        foreach (ElementBox b in boxes)
+        {
+            if (b.Tag == tag && nth-- == 0)
+            {
+                return b;
+            }
+        }
+
+        throw new InvalidOperationException("no " + tag);
+    }
+
+    [Fact]
+    public void AContainedGridIsAsLargeAsItsFixedTracksAndGaps()
+    {
+        ElementBox[] boxes = Lay("<div style='position:absolute;contain:size;display:grid;gap:20px;grid-template-columns:auto 80px;grid-template-rows:40px 40px;font-size:800px'>&nbsp;</div>");
+        ElementBox grid = Find(boxes, "div");
+        Assert.Equal(100, grid.Width, 3);
+        Assert.Equal(100, grid.Height, 3);
+    }
+
+    [Fact]
+    public void AContainedSelectIsAsWideAsAnEmptyOne()
+    {
+        ElementBox[] boxes = Lay("<select style='contain:size'><option>a very long option text that would widen the box</option></select><br><select></select>");
+        Assert.Equal(Find(boxes, "select", 1).Width, Find(boxes, "select", 0).Width, 3);
+    }
+
+    [Fact]
+    public void AContainedScrollContainerKeepsItsScrollbarRoom()
+    {
+        // The scrollbars sit inside the box, so an empty-sized one is as large as the bars (the content overflows into them).
+        ElementBox[] boxes = Lay("<div style='float:left;contain:size;overflow:scroll'><div style='width:100px;height:100px'>x</div></div>", ScrollbarMode.Classic);
+        ElementBox box = Find(boxes, "div");
+        Assert.True(box.Width > 0 && box.Width < 100);
+        Assert.True(box.Height > 0 && box.Height < 100);
+    }
+}
