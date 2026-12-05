@@ -49,8 +49,27 @@ public class ScrollIntoViewNearestTests
         page.ScrollTo(outer, new ScrollToOptions { Left = 0, Top = 100 });
         page.ScrollTo(inner, new ScrollToOptions { Left = 0, Top = 100 });
         double outerTop = page.Layout.ScrollTop(outer), innerTop = page.Layout.ScrollTop(inner);
-        page.ScrollIntoView(Find(doc.Root, "r5"), new ScrollIntoViewOptions { Block = ScrollLogicalPosition.Nearest, Inline = ScrollLogicalPosition.Nearest });
+        page.ScrollIntoView(Find(doc.Root, "r5"), ScrollIntoViewOptions.Nearest);
         Assert.Equal(outerTop, page.Layout.ScrollTop(outer));
         Assert.Equal(innerTop, page.Layout.ScrollTop(inner));
+    }
+
+    // scrollIntoView() with no argument follows CSSOM View's default (block start): the inner scroller moves so the row's top meets its top.
+    [Fact]
+    public void WithoutOptionsTheBlockStartIsAligned()
+    {
+        var sb = new StringBuilder("<!DOCTYPE html><body style='margin:0'><div id=inner style='width:150px;height:100px;overflow:auto'>");
+        for (int i = 0; i < 20; i++)
+        {
+            sb.Append("<div id=r").Append(i).Append(" style='height:25px'>row</div>");
+        }
+
+        sb.Append("</div></body>");
+        MutableDocument doc = MutableDocument.Parse(sb.ToString());
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 400, Scrollbars = ScrollbarMode.Hidden });
+        MutableNode inner = Find(doc.Root, "inner");
+        page.ScrollTo(inner, new ScrollToOptions { Top = 100 });
+        page.ScrollIntoView(Find(doc.Root, "r5"), new ScrollIntoViewOptions());
+        Assert.Equal(125, page.Layout.ScrollTop(inner));
     }
 }

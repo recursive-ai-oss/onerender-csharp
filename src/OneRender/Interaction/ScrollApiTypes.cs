@@ -66,4 +66,10 @@ public readonly struct ScrollIntoViewOptions
 
     /// <summary>Which scrolling boxes move. Default <see cref="ScrollIntoViewContainer.All"/>.</summary>
     public ScrollIntoViewContainer Container { get; init; }
+
+    /// <summary>
+    /// Options that only reveal the element: <see cref="ScrollLogicalPosition.Nearest"/> on both axes, so nothing moves when the element is already
+    /// inside every scrolling box. This is what <c>scrollIntoView()</c> without arguments did before it followed CSSOM View's default of block <c>start</c>.
+    /// </summary>
+    public static ScrollIntoViewOptions Nearest => new() { Block = ScrollLogicalPosition.Nearest, Inline = ScrollLogicalPosition.Nearest };
 }
