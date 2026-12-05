@@ -132,6 +132,8 @@ public class ScrollAnchoringTests
         page.ScrollViewport(new ScrollToOptions { Top = 400 });
         Assert.Equal(400, page.Layout.ScrollTop(Find(doc.Root, "a").Parent.Parent));
         page.ScrollViewport(new ScrollToOptions { Top = 0 });
+        Assert.Equal(100, page.Layout.ScrollTop(Find(doc.Root, "a").Parent.Parent)); // upward, the same stop is passed on the way
+        page.ScrollViewport(new ScrollToOptions { Top = 0 });
         Assert.Equal(0, page.Layout.ScrollTop(Find(doc.Root, "a").Parent.Parent));
     }
 }
