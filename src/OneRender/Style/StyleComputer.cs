@@ -389,6 +389,9 @@ internal sealed partial class StyleComputer
         v.ImageOrientationNone = p.ImageOrientationNone;
         v.FontVariationSettings = p.FontVariationSettings;
         v.FontOpticalSizingNone = p.FontOpticalSizingNone;
+        v.WritingMode = p.WritingMode;
+        v.TextOrientation = p.TextOrientation;
+        v.TextCombineUpright = p.TextCombineUpright;
         v.TextUnderlineOffset = p.TextUnderlineOffset;
         v.TextUnderlinePosition = p.TextUnderlinePosition;
         v.ListStyleImage = p.ListStyleImage;

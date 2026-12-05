@@ -92,6 +92,12 @@ public sealed partial class BlockLayoutEngine
 
         Array.Fill(_minContent, double.NaN, 0, boxCount);
         Array.Fill(_maxContent, double.NaN, 0, boxCount);
+        if (_minInner.Length > 0)
+        {
+            Array.Fill(_minInner, double.NaN);
+            Array.Fill(_maxInner, double.NaN);
+        }
+
         _isp = 0;
     }
 
@@ -114,8 +120,38 @@ public sealed partial class BlockLayoutEngine
         GetIntrinsic(box, out minContent, out maxContent);
     }
 
+    // The sizes of an orthogonal flow root as its own content sees them (its inline axis), apart from the ones its parent sees.
+    private double[] _minInner = [], _maxInner = [];
+
     private void GetIntrinsic(Box box, out double min, out double max)
     {
+        if (box.Values.OwnFrame == box.Values.Frame && _boxes.IsFlowRootBox(box.Index))
+        {
+            // Sized from inside (the nested run of a flow root): its content's own inline sizes, not the width it presents outside.
+            if (_minInner.Length < _minContent.Length)
+            {
+                _minInner = new double[_minContent.Length];
+                _maxInner = new double[_minContent.Length];
+                Array.Fill(_minInner, double.NaN);
+                Array.Fill(_maxInner, double.NaN);
+            }
+
+            if (double.IsNaN(_minInner[box.Index]))
+            {
+                double outerMin = _minContent[box.Index], outerMax = _maxContent[box.Index];
+                _minContent[box.Index] = double.NaN;
+                ComputeIntrinsic(box);
+                _minInner[box.Index] = _minContent[box.Index];
+                _maxInner[box.Index] = _maxContent[box.Index];
+                _minContent[box.Index] = outerMin;
+                _maxContent[box.Index] = outerMax;
+            }
+
+            min = _minInner[box.Index];
+            max = _maxInner[box.Index];
+            return;
+        }
+
         if (double.IsNaN(_minContent[box.Index]))
         {
             ComputeIntrinsic(box);
@@ -164,6 +200,16 @@ public sealed partial class BlockLayoutEngine
     /// <summary>Post-order walk with an explicit stack, so the depth of the tree never reaches the call stack.</summary>
     private void ComputeIntrinsic(Box root)
     {
+        if (root.Kind == BoxKind.Container && root.Values.IsFlowRoot && (root.Values.Frame == FlowFrame.HorizontalTb) != (root.Values.OwnFrame == FlowFrame.HorizontalTb) && IsFlowRootContext(root.Context))
+        {
+            // An orthogonal flow root is as wide as its content is tall (CSS Writing Modes 4 §7.3.1), whatever the room it is given.
+            ref readonly ComputedValues rv = ref root.Values;
+            Fragment under = _out.Count == 0 ? default : _out.Root;
+            MeasureFlowRoot(root, under, in rv, double.NaN, double.NaN, PlainPadding(in rv), 0, double.NaN, double.NaN, out double fw, out _);
+            _minContent[root.Index] = _maxContent[root.Index] = double.IsFinite(fw) ? Math.Max(0, fw) : 0;
+            return;
+        }
+
         int baseSp = _isp;
         if (!NeedsDescent(root))
         {
@@ -193,13 +239,20 @@ public sealed partial class BlockLayoutEngine
 
                 if (double.IsNaN(_minContent[ci]))
                 {
-                    if (NeedsDescent(c))
+                    if (c.Kind == BoxKind.Container && c.Values.IsFlowRoot && (c.Values.Frame == FlowFrame.HorizontalTb) != (c.Values.OwnFrame == FlowFrame.HorizontalTb) && IsFlowRootContext(c.Context))
+                    {
+                        // An orthogonal child is measured by a nested run of its own, not walked as part of this box's content.
+                        ComputeIntrinsic(c);
+                    }
+                    else if (NeedsDescent(c))
                     {
                         PushIntrinsic(c);
                         continue;
                     }
-
-                    LeafIntrinsic(c);
+                    else
+                    {
+                        LeafIntrinsic(c);
+                    }
                 }
 
                 Contribution(c, out double a, out double b);

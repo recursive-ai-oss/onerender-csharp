@@ -16,6 +16,39 @@ public sealed partial class Painter
 
     private void PaintTextCore(int f)
     {
+        FlowFrame frame = _boxes.Make(_tree.BoxOf(f)).Values.OwnFrame;
+        if (frame == FlowFrame.HorizontalTb)
+        {
+            PaintTextHorizontal(f);
+            return;
+        }
+
+        // Vertical text is laid out as horizontal text in the box's flow frame; the whole run is drawn there and turned onto the page by
+        // a transform, so shadows and decorations follow without knowing (CSS Writing Modes 4 §5.1: sideways glyphs are rotated a quarter turn).
+        Rect bb = _tree.BorderBoxOf(f);
+        double baseX = _baseY[f], top = _absY[f];
+        double savedX = _absX[f], savedBase = _baseY[f];
+        System.Numerics.Matrix3x2 m = frame == FlowFrame.SidewaysLr
+            ? new System.Numerics.Matrix3x2(0, -1, 1, 0, C(baseX), C(top + bb.Height))
+            : new System.Numerics.Matrix3x2(0, 1, -1, 0, C(baseX), C(top));
+        _absX[f] = 0;
+        double central = _tree.BaselineOf(f);
+        _baseY[f] = double.IsNaN(central) ? 0 : central;
+        _list.PushTransform(Id2(f, 40, 0), m);
+        _scopes++;
+        _vertWidth = bb.Height;
+        PaintTextHorizontal(f);
+        _vertWidth = -1;
+        _list.PopTransform();
+        _scopes--;
+        _absX[f] = savedX;
+        _baseY[f] = savedBase;
+    }
+
+    private double _vertWidth = -1;
+
+    private void PaintTextHorizontal(int f)
+    {
         Observer?.Content(_tree.Make(f), _list.Count);
         Box box = _boxes.Make(_tree.BoxOf(f));
         ref readonly ComputedValues v = ref box.Values;
@@ -132,9 +165,9 @@ public sealed partial class Painter
         }
 
         int decorators = CollectDecorators(f);
-        _decoOverride = trimmed;
-        _decoX = decoX0;
-        _decoW = decoX1 - decoX0;
+        _decoOverride = trimmed || _vertWidth >= 0;
+        _decoX = trimmed ? decoX0 : 0;
+        _decoW = trimmed ? decoX1 - decoX0 : _vertWidth;
         if (decorators > 0)
         {
             PaintDecorations(f, in run, decorators, color, true);

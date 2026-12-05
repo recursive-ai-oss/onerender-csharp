@@ -370,6 +370,49 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>
+    /// Places the absolutely positioned boxes a flow root's content queued whose containing block is inside that content, while the content
+    /// is still in its own frame. The others stay queued for the outer run.
+    /// </summary>
+    private void ResolveAbsolutesFrom(int from, int firstFragment, bool includeIcb)
+    {
+        if (_absCount <= from || _out.Count == 0)
+        {
+            return;
+        }
+
+        int n = _out.Count;
+        EnsureOrigins(n);
+        FillOrigins(0, n);
+        bool any = false;
+        for (int e = from; e < _absCount; e++)
+        {
+            if (_abs[e].Cb >= firstFragment || (includeIcb && _abs[e].Cb == -1))
+            {
+                ResolveOne(e);
+                _abs[e].Cb = int.MinValue;
+                any = true;
+            }
+        }
+
+        if (!any)
+        {
+            return;
+        }
+
+        int keep = from;
+        for (int e = from; e < _absCount; e++)
+        {
+            if (_abs[e].Cb != int.MinValue)
+            {
+                _abs[keep++] = _abs[e];
+            }
+        }
+
+        _absCount = keep;
+        PropagateAbsoluteOverflow();
+    }
+
+    /// <summary>
     /// CSS2 §10.1 item 4: the containing block of a box inside an inline box that was split over lines takes its top and left padding
     /// edges from the first fragment and its bottom and right ones from the last (top and right from the first, bottom and left from the
     /// last when the box's direction is right to left). A last fragment that ends before the first begins gives a block of no width.
@@ -410,6 +453,13 @@ public sealed partial class BlockLayoutEngine
 
         // The containing block is the padding box of the nearest positioned ancestor, or the initial containing block (CSS2 §10.1).
         double cbx = 0, cby = 0, cbw = _icbW, cbh = _icbH;
+        if (v.Frame != FlowFrame.HorizontalTb)
+        {
+            // The initial containing block takes the root's writing mode (CSS Writing Modes 4 §8.1): its inline size is the viewport's height.
+            cbw = _icbH;
+            cbh = _icbW;
+        }
+
         bool cbRtl = _boxes.Root.Values.Direction == DirectionKind.Rtl;
         if (a.Cb >= 0)
         {
@@ -455,7 +505,8 @@ public sealed partial class BlockLayoutEngine
         double mbv = v.MarginBottom.IsAuto ? double.NaN : MarginPx(v.MarginBottom, cbw);
         double left = InsetPx(v.Left, cbw), right = InsetPx(v.Right, cbw);
         double top = InsetPx(v.Top, cbh), bottom = InsetPx(v.Bottom, cbh);
-        bool replaced = c.Kind == BoxKind.Replaced;
+        bool island = c.Kind == BoxKind.Container && v.IsFlowRoot && IsFlowRootContext(c.Context);
+        bool replaced = c.Kind == BoxKind.Replaced || island;
 
         double availContent = Math.Max(0, cbw - ph - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv));
         double sizeW, minW = 0, maxW = double.PositiveInfinity, fitMin = 0, fitMax = 0, replacedH = double.NaN;
@@ -473,7 +524,25 @@ public sealed partial class BlockLayoutEngine
                 availH = Math.Max(0, cbh - st - (double.IsNaN(top) ? 0 : top) - (double.IsNaN(bottom) ? 0 : bottom) - (double.IsNaN(mtv) ? 0 : mtv) - (double.IsNaN(mbv) ? 0 : mbv) - pv);
             }
 
-            ReplacedContentSize(c, in v, cbw, cbh, ph, pv, availW, out sizeW, out replacedH, availH);
+            if (island)
+            {
+                MeasureFlowRoot(c, new Fragment(_out, a.Frag), in v, cbw, cbh, ph, pv, availContent, double.NaN, out sizeW, out replacedH);
+                // CSS Position 3 §5.3: an auto size with both insets given fills what they leave, whichever way the content flows.
+                if (v.Width.Kind == LengthKind.Auto && !double.IsNaN(left) && !double.IsNaN(right))
+                {
+                    sizeW = Math.Max(0, cbw - left - right - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph);
+                }
+
+                if (v.Height.Kind == LengthKind.Auto && !double.IsNaN(top) && !double.IsNaN(bottom))
+                {
+                    replacedH = Math.Max(0, cbh - top - bottom - (double.IsNaN(mtv) ? 0 : mtv) - (double.IsNaN(mbv) ? 0 : mbv) - pv);
+                }
+            }
+            else
+            {
+                ReplacedContentSize(c, in v, cbw, cbh, ph, pv, availW, out sizeW, out replacedH, availH);
+            }
+
         }
         else
         {
@@ -583,7 +652,7 @@ public sealed partial class BlockLayoutEngine
         int before = _out.Count;
         Fragment parent = a.Parent < 0 ? default : new Fragment(_out, a.Parent);
         _absPre = a.Frag;
-        if (!replaced)
+        if (!replaced || island)
         {
             _absForce = true;
             _absW = usedW + ph;

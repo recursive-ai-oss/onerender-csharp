@@ -610,6 +610,31 @@ public sealed partial class BlockLayoutEngine
         return autoMin && (end - start == 1 || !flex);
     }
 
+    // The summed size of the rows an item spans when the grid has a plain template whose tracks there are all lengths.
+    private bool FixedRowsOf(GridLevel L, int ii, out double length)
+    {
+        length = 0;
+        ref GItem it = ref L.Item[ii];
+        GridTrackList rows = _boxes.Make(L.Ctx[it.Ctx].Box).Values.GridTemplateRows;
+        if (rows.IsSubgrid || rows.HasAutoRepeat || it.Span1 <= 0 || it.Pos1 < 0 || it.Pos1 + it.Span1 > rows.Head.Length)
+        {
+            return false;
+        }
+
+        for (int r = it.Pos1; r < it.Pos1 + it.Span1; r++)
+        {
+            GridTrackSize t = rows.Head[r];
+            if (t.Min.Kind != GridBreadthKind.Length || t.Max.Kind != GridBreadthKind.Length || !t.Max.Length.IsPx)
+            {
+                return false;
+            }
+
+            length += t.Max.Length.Value;
+        }
+
+        return true;
+    }
+
     private void ColumnContribution(GridLevel L, int ii, ref SizeItem si, GridAxis ax)
     {
         ref GItem it = ref L.Item[ii];
@@ -623,6 +648,15 @@ public sealed partial class BlockLayoutEngine
 
         GetIntrinsic(b, out double imin, out double imax);
         Contribution(b, out double minC, out double maxC);
+        if (v.IsFlowRoot && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && FixedRowsOf(L, ii, out double lineLength))
+        {
+            // An orthogonal item's width is its content's block size, which depends on the line length it gets: the rows it spans
+            // when those are fixed (CSS Writing Modes 4 §7.3.1; Grid 2 §6.2).
+            MeasureFlowRoot(b, _out.Count == 0 ? default : _out.Root, in v, double.NaN, lineLength, FixedPadding(b.Index, in v), 0, double.NaN, double.NaN, out double fw, out _);
+            fw = double.IsFinite(fw) ? Math.Max(0, fw) : 0;
+            imin = imax = minC = maxC = fw;
+        }
+
         double extra = it.ES0 + it.EE0;
         // Percent margins and paddings count as zero while the column is unsized (the same simplification as for block children).
         double edges = FixedPadding(b.Index, in v) + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
