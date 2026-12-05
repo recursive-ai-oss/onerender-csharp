@@ -145,8 +145,11 @@ public sealed partial class HtmlFrontEnd
 
         StyleTable table = _tree.Styles;
         ComputedValues v = table[style];
+        bool widthGiven = v.Width.Kind != LengthKind.Auto || element.GetAttribute("width") is { Length: > 0 };
+        bool heightGiven = v.Height.Kind != LengthKind.Auto || element.GetAttribute("height") is { Length: > 0 };
         if (hasAlt)
         {
+            v.BrokenImage = 3;
             if (v.Display.IsInlineLevel && v.Display.Inside == InnerDisplay.Flow)
             {
                 v.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
@@ -170,18 +173,40 @@ public sealed partial class HtmlFrontEnd
                 v.AspectRatioWidth = v.AspectRatioHeight = 0;
             }
 
-            if (v.PaddingLeft.Kind == LengthKind.Px && v.PaddingLeft.Value == 0)
+            // The icon takes 16 px at the start of the content, after the author's own padding (the icon is painted into that room).
+            if (v.PaddingLeft.Kind == LengthKind.Px)
             {
-                v.PaddingLeft = Length.FromPx(16);
+                v.PaddingLeft = Length.FromPx(v.PaddingLeft.Value + 16);
                 v.BoxSizing = BoxSizingKind.BorderBox;
+            }
+            else
+            {
+                v.BrokenImage = 0;
             }
 
             return table.Derive(style, in v);
         }
 
-        if ((v.Width.Kind != LengthKind.Auto || element.GetAttribute("width") is { Length: > 0 }) && (v.Height.Kind != LengthKind.Auto || element.GetAttribute("height") is { Length: > 0 }))
+        // HTML rendering §15.4.1: without alt text a broken image is its own box when both sizes are given, with a 1 px border and the icon
+        // when the box is at least 18 px each way. An axis left open is the icon's 16 px if the author wrote no alt attribute at all (an empty
+        // alt makes it nothing).
+        bool hasSource = element.GetAttribute("src") is { Length: > 0 };
+        if (widthGiven && heightGiven)
         {
+            if (hasSource)
+            {
+                v.BrokenImage = 1;
+                return table.Derive(style, in v);
+            }
+
             return style;
+        }
+
+        if (element.GetAttribute("alt") is null && hasSource)
+        {
+            // The icon's own size is the image's natural size (set where the replaced content is made), so contain: size and max sizes still apply.
+            v.BrokenImage = 2;
+            return table.Derive(style, in v);
         }
 
         v.Width = Length.FromPx(0);
@@ -189,12 +214,13 @@ public sealed partial class HtmlFrontEnd
         return table.Derive(style, in v);
     }
 
-    // An img whose address the host cannot supply an image for, and that has an alt attribute: hasAlt says whether the text is non-empty.
+    // An img whose address the host cannot supply an image for. hasAlt says whether it has non-empty alt text. An img with no alt attribute
+    // counts when it names a resource (an absent src is an image that never started loading).
     private bool IsBrokenImage(Node element, StyleId style, out bool hasAlt)
     {
         hasAlt = false;
         string? alt = element.GetAttribute("alt");
-        if (alt is null)
+        if (alt is null && element.GetAttribute("src") is not { Length: > 0 })
         {
             return false;
         }
@@ -211,7 +237,7 @@ public sealed partial class HtmlFrontEnd
             return false;
         }
 
-        hasAlt = alt.Length > 0;
+        hasAlt = alt is { Length: > 0 };
         return true;
     }
 

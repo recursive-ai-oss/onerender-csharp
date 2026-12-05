@@ -511,6 +511,12 @@ public partial struct ComputedValues
     internal bool NativeFrame { get; set; }
 
     /// <summary>
+    /// What a broken <c>img</c> draws (HTML rendering §15.4.1): 0 nothing, 1 a box of its own size with a 1 px border and the icon, 2 the icon alone
+    /// (an axis was left to the icon's own 16 px), 3 the icon at the start of the box that holds the alt text. Set by the front end.
+    /// </summary>
+    internal byte BrokenImage { get; set; }
+
+    /// <summary>
     /// An author declaration of one of the appearance-disabling properties (CSS UI 4 §6.1.1) won the cascade for this button, text field, text area,
     /// list box, meter or progress element, so it is drawn as a plain box and not with its native look, as if <c>appearance</c> were <c>none</c>.
     /// Set by the front end; not a CSS property, and <see cref="Appearance"/> keeps the declared keyword.

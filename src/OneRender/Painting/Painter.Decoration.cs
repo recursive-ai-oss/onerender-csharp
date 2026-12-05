@@ -275,6 +275,12 @@ public sealed partial class Painter
         {
             PaintMarker(f, box, in v, in g);
         }
+        else if (v.BrokenImage == 3 && !g.Content.IsEmpty)
+        {
+            // The room the front end left at the start of the content, before the alt text.
+            SyncTags(f, true);
+            PaintBrokenIcon(f, g.Content.X - 16, g.Content.Y);
+        }
     }
 
     // CSS Gaps 1 §3: the decoration segments layout resolved for this container, in the order they stack (§3.5). Each is a border-style
