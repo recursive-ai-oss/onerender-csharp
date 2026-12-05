@@ -130,6 +130,20 @@ public class GridLayoutTests
     }
 
     [Fact]
+    public void AnAutoFitRepeatCollapsesTheTrackAfterTheFirstNTracksAndItsGutter()
+    {
+        // Grid 3 section 3.3.1: N is the sum of the auto-placed spans (7), so tracks 1 to 7 count as occupied and track 8 collapses; the
+        // item placed at line 9 then starts one gutter after track 7.
+        Lay l = Run("<div id=g><div id=a style='grid-column:span 4;width:200px'></div><div id=b style='grid-column:4 / span 2;width:100px'></div>"
+            + "<div id=c style='grid-column:9 / span 2;width:100px'></div><div id=d style='grid-column:7'></div>"
+            + "<div id=e style='grid-column:span 2;width:100px'></div><div id=f></div></div>",
+            "#g{display:grid-lanes;flow-tolerance:0;grid-template-columns:repeat(auto-fit,auto);height:200px;width:500px;gap:10px}#g>div{width:50px;height:100px}");
+        Is(l, "d", 360, 0, 50, 100);
+        Is(l, "c", 420, 0, 100, 100);
+        Is(l, "f", 420, 110, 50, 100);
+    }
+
+    [Fact]
     public void AnIntrinsicAutoRepeatOfLanesCountsRepetitionsFromHypotheticalTrackSizes()
     {
         // Grid 3 section 3.1.1: five 100px items and one that spans two tracks size three auto tracks of 100px in a 300px container.

@@ -412,52 +412,58 @@ public sealed partial class BlockLayoutEngine
         bool changed = false;
         for (int i = 0; i < L.ItemCount; i++)
         {
-            ref GItem it = ref L.Item[i];
-            if (it.Box >= _gridRowLength.Length || it.Ctx != 0 || it.Child >= 0)
-            {
-                continue;
-            }
-
-            Box b = _boxes.Make(it.Box);
-            ref readonly ComputedValues v = ref b.Values;
-            double want = double.NaN;
-            bool percent = v.Height.Kind == LengthKind.Percent || (it.Replaced && (v.MaxHeight.Kind == LengthKind.Percent || v.MinHeight.Kind == LengthKind.Percent));
-            bool stretched = !it.Replaced && v.Height.Kind == LengthKind.Auto && !v.MarginTop.IsAuto && !v.MarginBottom.IsAuto
-                && SelfAlign(in v, in _boxes.Make(L.Ctx[0].Box).Values, false, out _) is AlignKind.Normal or AlignKind.Stretch;
-            if (percent || stretched)
-            {
-                double len = double.NaN;
-                if (sized)
-                {
-                    GridAxis ax1 = L.AxisOf(0, 1);
-                    int e1 = it.O1 + Math.Max(it.Span1, 1);
-                    if (it.O1 >= 0 && e1 <= ax1.Count)
-                    {
-                        len = ax1.End[e1 - 1] - ax1.Start[it.O1];
-                    }
-                }
-                else if (FixedRowsOf(L, i, out double fixedLen))
-                {
-                    len = fixedLen;
-                }
-
-                if (double.IsFinite(len))
-                {
-                    want = len;
-                }
-            }
-
-            if (_gridRowLength[it.Box].Equals(want))
-            {
-                continue;
-            }
-
-            _gridRowLength[it.Box] = want;
-            changed = true;
-            InvalidateIntrinsicSubtree(b);
+            changed |= RegisterItemArea(L, i, sized);
         }
 
         return changed;
+    }
+
+    /// <summary>The grid area basis of one item (see <see cref="RegisterItemAreas"/>); items of a subgrid take it from the rows they share.</summary>
+    private bool RegisterItemArea(GridLevel L, int i, bool sized)
+    {
+        ref GItem it = ref L.Item[i];
+        if (it.Box >= _gridRowLength.Length || it.Child >= 0 || (it.Ctx != 0 && !L.Ctx[it.Ctx].Sub1))
+        {
+            return false;
+        }
+
+        Box b = _boxes.Make(it.Box);
+        ref readonly ComputedValues v = ref b.Values;
+        double want = double.NaN;
+        bool percent = v.Height.Kind == LengthKind.Percent || (it.Replaced && (v.MaxHeight.Kind == LengthKind.Percent || v.MinHeight.Kind == LengthKind.Percent));
+        bool stretched = !it.Replaced && v.Height.Kind == LengthKind.Auto && !v.MarginTop.IsAuto && !v.MarginBottom.IsAuto
+            && SelfAlign(in v, in _boxes.Make(L.Ctx[it.Ctx].Box).Values, false, out _) is AlignKind.Normal or AlignKind.Stretch;
+        if (percent || stretched)
+        {
+            double len = double.NaN;
+            if (sized)
+            {
+                GridAxis ax1 = L.AxisOf(L.Ctx[it.Ctx].Owner1, 1);
+                int e1 = it.O1 + Math.Max(it.Span1, 1);
+                if (it.O1 >= 0 && e1 <= ax1.Count)
+                {
+                    len = ax1.End[e1 - 1] - ax1.Start[it.O1];
+                }
+            }
+            else if (FixedRowsOf(L, i, out double fixedLen))
+            {
+                len = fixedLen;
+            }
+
+            if (double.IsFinite(len))
+            {
+                want = len;
+            }
+        }
+
+        if (_gridRowLength[it.Box].Equals(want))
+        {
+            return false;
+        }
+
+        _gridRowLength[it.Box] = want;
+        InvalidateIntrinsicSubtree(b);
+        return true;
     }
 
     private void InvalidateIntrinsicSubtree(Box b)
