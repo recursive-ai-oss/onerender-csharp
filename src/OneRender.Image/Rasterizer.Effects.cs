@@ -1,3 +1,6 @@
+using System.IO;
+using System.Globalization;
+using System.Text;
 using System.Numerics;
 using OneRender.Painting;
 using AlphaComposition = OneImage.AlphaComposition;
@@ -77,6 +80,23 @@ internal sealed partial class Rasterizer
     private RectI RegionOf(int index, int match, bool projection)
     {
         float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+
+        // Filter Effects 1 §15.1: an SVG filter paints inside its filter region, which can lie outside (or without) any content.
+        DisplayItem head = _list[index];
+        if (head.Kind == ItemKind.PushFilter)
+        {
+            for (int k = 0; k < head.FilterOpCount; k++)
+            {
+                if (head.GetFilterReference(k, out RectF fr, out _, out _, out _, out _) is not null && !fr.IsEmpty)
+                {
+                    x0 = Math.Min(x0, fr.X);
+                    y0 = Math.Min(y0, fr.Y);
+                    x1 = Math.Max(x1, fr.Right);
+                    y1 = Math.Max(y1, fr.Bottom);
+                }
+            }
+        }
+
         for (int j = index + 1; j < match; j++)
         {
             RectF b = _list[j].LayerBounds;
@@ -205,7 +225,9 @@ internal sealed partial class Rasterizer
             for (int i = 0; i < n; i++)
             {
                 FilterOp op = push.GetFilterOp(i);
-                px = ApplyOp(px, f.Region.Width, f.Region.Height, op, f.Scale);
+                px = op.Kind == FilterOpKind.Url
+                    ? ApplySvgFilter(px, in f, in push, i)
+                    : ApplyOp(px, f.Region.Width, f.Region.Height, op, f.Scale);
             }
 
             Write(layer, px, f.Region.Width, f.Region.Height);
@@ -566,7 +588,7 @@ internal sealed partial class Rasterizer
                         float a = px[i + 3];
                         for (int c = 0; c < 3; c++)
                         {
-                            px[i + c] = Math.Clamp((k * px[i + c]) + (a * (0.5f - (0.5f * k))), 0f, a);
+                            px[i + c] = Cap((k * px[i + c]) + (a * (0.5f - (0.5f * k))), a);
                         }
                     }
 
@@ -581,7 +603,7 @@ internal sealed partial class Rasterizer
                         float a = px[i + 3];
                         for (int c = 0; c < 3; c++)
                         {
-                            px[i + c] = Math.Clamp(((1f - (2f * k)) * px[i + c]) + (k * a), 0f, a);
+                            px[i + c] = Cap(((1f - (2f * k)) * px[i + c]) + (k * a), a);
                         }
                     }
 
@@ -618,14 +640,102 @@ internal sealed partial class Rasterizer
         }
     }
 
+    // Filter Effects 1 §4.2: a url() step runs the SVG filter element on the layer. The layer becomes the source graphic of a small
+    // SVG document, and OneImage.Svg renders the filter chain over it; user space is the filtered box's, as the spec asks for HTML.
+    private float[] ApplySvgFilter(float[] px, in Frame f, in DisplayItem push, int index)
+    {
+        string? filter = push.GetFilterReference(index, out RectF region, out float ox, out float oy, out float bw, out float bh);
+        int w = f.Region.Width, h = f.Region.Height;
+        if (filter is null || region.IsEmpty || w < 1 || h < 1 || w > 8192 || h > 8192)
+        {
+            return px;
+        }
+
+        int idAt = filter.IndexOf(" id=\"", StringComparison.Ordinal);
+        int idEnd = idAt < 0 ? -1 : filter.IndexOf('"', idAt + 5);
+        Matrix3x2 userToLayer = Matrix3x2.CreateTranslation(ox, oy) * f.Ctm * Matrix3x2.CreateTranslation(-f.Region.X, -f.Region.Y);
+        if (idEnd < 0 || !Matrix3x2.Invert(userToLayer, out Matrix3x2 inv))
+        {
+            return px;
+        }
+
+        string id = filter.Substring(idAt + 5, idEnd - idAt - 5);
+        if (MathF.Abs(userToLayer.M12) > 1e-6f || MathF.Abs(userToLayer.M21) > 1e-6f || MathF.Abs(inv.M11) < 1e-12f || MathF.Abs(inv.M22) < 1e-12f)
+        {
+            return px; // a rotated or skewed filter space: the layer would not map to a user-space rectangle
+        }
+
+        try
+        {
+            string png;
+            using (Canvas tmp = new(w, h, PixelFormat.Rgba8))
+            {
+                Write(tmp, px, w, h);
+                using var ms = new MemoryStream();
+                tmp.Snapshot().Save(ms, OneImage.PngFormat.Instance);
+                png = Convert.ToBase64String(ms.GetBuffer(), 0, (int)ms.Length);
+            }
+
+            // The layer, as the user-space rectangle it covers.
+            Vector2 u0 = Vector2.Transform(Vector2.Zero, inv), u1 = Vector2.Transform(new Vector2(w, h), inv);
+            string doc = SvgFilterDocument(filter, id, png, userToLayer, u0.X, u0.Y, u1.X - u0.X, u1.Y - u0.Y, w, h, bw, bh);
+            OneImage.Image image = OneImage.Image.Load(Encoding.UTF8.GetBytes(doc), SvgLoad);
+            if (image.Width != w || image.Height != h)
+            {
+                image = image.Resize(w, h, OneImage.Fit.Stretch);
+            }
+
+            return ToFloat(image.ToArray<Rgba32>());
+        }
+        catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException)
+        {
+            _diagnostics?.Add(DiagnosticKind.InvalidValue, "filter: the SVG filter could not be applied (" + ex.GetType().Name + ")");
+            return px;
+        }
+    }
+
+    // The source graphic reaches the filter through an feImage, so that the filtered element is only the border box (a rect): the
+    // bounding box that objectBoundingBox units refer to is the box, not the extent of the layer. A first primitive that is not
+    // given an input then reads this image, as it would read SourceGraphic, and SourceGraphic and SourceAlpha name it.
+    private static string SvgFilterDocument(string filter, string id, string png, in Matrix3x2 userToLayer, float ux, float uy, float uw, float uh, int w, int h, float bw, float bh)
+    {
+        static string N(float v) => v.ToString("R", CultureInfo.InvariantCulture);
+        int open = filter.IndexOf('>', StringComparison.Ordinal);
+        bool selfClosed = open > 0 && filter[open - 1] == '/';
+        string head = selfClosed ? filter[..(open - 1)] + ">" : filter[..(open + 1)];
+        string tail = selfClosed ? "</filter>" : filter[(open + 1)..];
+        foreach (string q in new[] { "\"", "'" })
+        {
+            tail = tail.Replace("=" + q + "SourceGraphic" + q, "=" + q + "__src" + q, StringComparison.Ordinal)
+                .Replace("=" + q + "SourceAlpha" + q, "=" + q + "__alpha" + q, StringComparison.Ordinal);
+        }
+
+        bool obb = head.Contains("primitiveUnits=\"objectBoundingBox\"", StringComparison.Ordinal) || head.Contains("primitiveUnits='objectBoundingBox'", StringComparison.Ordinal);
+        float sx = obb && bw > 0 ? 1f / bw : 1f, sy = obb && bh > 0 ? 1f / bh : 1f;
+        string inserted = string.Concat(
+            "<feImage x=\"", N(ux * sx), "\" y=\"", N(uy * sy), "\" width=\"", N(uw * sx), "\" height=\"", N(uh * sy),
+            "\" preserveAspectRatio=\"none\" color-interpolation-filters=\"sRGB\" result=\"__src\" href=\"data:image/png;base64,", png, "\"/>",
+            (tail.Contains("__alpha", StringComparison.Ordinal) ? "<feColorMatrix in=\"__src\" type=\"matrix\" values=\"0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0\" color-interpolation-filters=\"sRGB\" result=\"__alpha\"/>" : string.Empty),
+            // The previous result is what a first primitive without an input reads, so it must be the source again.
+            "<feOffset in=\"__src\" dx=\"0\" dy=\"0\" color-interpolation-filters=\"sRGB\"/>");
+        string m = string.Concat("matrix(", N(userToLayer.M11), " ", N(userToLayer.M12), " ", N(userToLayer.M21), " ", N(userToLayer.M22), " ", N(userToLayer.M31), " ", N(userToLayer.M32), ")");
+        return string.Concat(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"", w.ToString(CultureInfo.InvariantCulture),
+            "\" height=\"", h.ToString(CultureInfo.InvariantCulture), "\" viewBox=\"0 0 ", w.ToString(CultureInfo.InvariantCulture), " ", h.ToString(CultureInfo.InvariantCulture),
+            "\"><g transform=\"", m, "\">", head, inserted, tail, "<g filter=\"url(#", id, ")\"><rect x=\"0\" y=\"0\" width=\"", N(bw), "\" height=\"", N(bh), "\" fill=\"#000\" fill-opacity=\"0\"/></g></g></svg>");
+    }
+
+    // Premultiplied channels lie in [0, alpha]; a blur can leave alpha a hair below zero, which Math.Clamp rejects.
+    private static float Cap(float v, float alpha) => alpha <= 0f ? 0f : Math.Clamp(v, 0f, alpha);
+
     private static void Scale(float[] px, float k)
     {
         for (int i = 0; i < px.Length; i += 4)
         {
             float a = px[i + 3];
-            px[i] = Math.Clamp(px[i] * k, 0f, a);
-            px[i + 1] = Math.Clamp(px[i + 1] * k, 0f, a);
-            px[i + 2] = Math.Clamp(px[i + 2] * k, 0f, a);
+            px[i] = Cap(px[i] * k, a);
+            px[i + 1] = Cap(px[i + 1] * k, a);
+            px[i + 2] = Cap(px[i + 2] * k, a);
         }
     }
 
@@ -634,9 +744,9 @@ internal sealed partial class Rasterizer
         for (int i = 0; i < px.Length; i += 4)
         {
             float r = px[i], gg = px[i + 1], bb = px[i + 2], al = px[i + 3];
-            px[i] = Math.Clamp((a * r) + (b * gg) + (c * bb), 0f, al);
-            px[i + 1] = Math.Clamp((d * r) + (e * gg) + (f * bb), 0f, al);
-            px[i + 2] = Math.Clamp((g * r) + (h * gg) + (i2 * bb), 0f, al);
+            px[i] = Cap((a * r) + (b * gg) + (c * bb), al);
+            px[i + 1] = Cap((d * r) + (e * gg) + (f * bb), al);
+            px[i + 2] = Cap((g * r) + (h * gg) + (i2 * bb), al);
         }
 
         return px;

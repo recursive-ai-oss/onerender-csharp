@@ -27,6 +27,7 @@ public sealed partial class Painter
     private const int PartHostScope = 32;
 
     private FilterOp[] _ops = new FilterOp[DisplayList.MaxFilterOps];
+    private readonly List<FilterReference> _filterRefs = [];
     private readonly PathBuffer _fxPath = new();
     private readonly PathBuffer _scratchPath = new();
 
@@ -197,10 +198,10 @@ public sealed partial class Painter
 
         if (!v.Filter.IsNone && _scopes < MaxScopes - 1)
         {
-            int n = FillOps(in v, v.Filter, out PaintColor _);
+            int n = FillOps(in v, v.Filter, out PaintColor _, f);
             if (n > 0)
             {
-                _list.PushFilter(Id2(f, PartFilter, 0), _ops.AsSpan(0, n));
+                _list.PushFilter(Id2(f, PartFilter, 0), _ops.AsSpan(0, n), CollectionsMarshalSpan(_filterRefs));
                 _scopes++;
                 fx |= FxFilter;
             }
@@ -246,8 +247,9 @@ public sealed partial class Painter
     }
 
     // Filter Effects 1 §5: resolves the computed functions into list operations. Returns the count; url() references are dropped.
-    private int FillOps(in ComputedValues v, FilterSpec spec, out PaintColor cur)
+    private int FillOps(in ComputedValues v, FilterSpec spec, out PaintColor cur, int f = -1)
     {
+        _filterRefs.Clear();
         cur = new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         int n = 0;
         foreach (FilterFunction fn in spec.Functions)
@@ -256,7 +258,16 @@ public sealed partial class Painter
             switch (fn.Kind)
             {
                 case FilterKind.Url:
-                    Diagnostics.Add(DiagnosticKind.Unsupported, "filter: url() references to SVG filters are not rendered");
+                    if (f >= 0 && n < _ops.Length && TryFilterReference(f, in v, fn.Url, out FilterReference reference))
+                    {
+                        _ops[n++] = new FilterOp(FilterOpKind.Url, _filterRefs.Count);
+                        _filterRefs.Add(reference);
+                    }
+                    else
+                    {
+                        Diagnostics.Add(DiagnosticKind.Unsupported, "filter: url() does not name a <filter> of an inline svg in this document, so the reference is ignored");
+                    }
+
                     continue;
                 case FilterKind.Blur:
                     _ops[n++] = new FilterOp(FilterOpKind.Blur, (float)Math.Min(fn.Amount, DisplayList.MaxBlur));
@@ -272,6 +283,74 @@ public sealed partial class Painter
         }
 
         return n;
+    }
+
+    private static ReadOnlySpan<FilterReference> CollectionsMarshalSpan(List<FilterReference> list) => list.Count == 0 ? default : list.ToArray();
+
+    // Filter Effects 1 §4.2 and §15.1: a url(#id) names a <filter> element. Its region is resolved against the filtered element's border
+    // box (the reference box), and the user-space origin of the filter is that box's top-left corner.
+    private bool TryFilterReference(int f, in ComputedValues v, string? url, out FilterReference reference)
+    {
+        reference = default;
+        Tree.StyledTree? tree = _boxes.Make(_tree.BoxOf(f)).Node.Tree;
+        Tree.FilterDef? def = null;
+        if (url is not { Length: > 1 } || url[0] != '#' || tree is null || !tree.FilterDefs.TryGetValue(url[1..], out def))
+        {
+            return false;
+        }
+
+        BoxGeometry g = GeometryOf(f, in v);
+        RectF box = g.Border;
+        double w = box.Width, h = box.Height;
+        double x = FilterUnit(def.X, def.UserSpace, w, -0.1 * w);
+        double y = FilterUnit(def.Y, def.UserSpace, h, -0.1 * h);
+        double rw = FilterUnit(def.Width, def.UserSpace, w, 1.2 * w);
+        double rh = FilterUnit(def.Height, def.UserSpace, h, 1.2 * h);
+        if (!(rw > 0) || !(rh > 0))
+        {
+            // Filter Effects 1 §15.1: a zero-sized region disables the element's rendering; modelled as an empty region.
+            rw = rh = 0;
+        }
+
+        string markup = string.Concat("<filter x=\"", F(x), "\" y=\"", F(y), "\" width=\"", F(rw), "\" height=\"", F(rh), "\" filterUnits=\"userSpaceOnUse\"", def.Markup.Substring(7));
+        var region = new RectF(C(box.X + x), C(box.Y + y), C(rw), C(rh));
+        reference = new FilterReference(markup, region, box.X, box.Y, C(box.Width), C(box.Height));
+        return true;
+
+        static string F(double d) => d.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    // One filter region component: bounding-box units take a number as a fraction and a percentage of the box; user-space units
+    // take a length, and a percentage of the box (the viewport the spec uses is not known to the painter).
+    private static double FilterUnit(string? text, bool userSpace, double extent, double fallback)
+    {
+        if (text is null)
+        {
+            return fallback;
+        }
+
+        ReadOnlySpan<char> t = text.AsSpan().Trim();
+        bool percent = t.EndsWith("%", StringComparison.Ordinal);
+        if (percent)
+        {
+            t = t[..^1];
+        }
+        else if (t.EndsWith("px", StringComparison.Ordinal))
+        {
+            t = t[..^2];
+        }
+
+        if (!double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) || !double.IsFinite(d))
+        {
+            return fallback;
+        }
+
+        if (percent)
+        {
+            return d / 100.0 * extent;
+        }
+
+        return userSpace ? d : d * extent;
     }
 
     // Filter Effects 2 §2: the filtered backdrop is painted before the element, under its border-box shape.

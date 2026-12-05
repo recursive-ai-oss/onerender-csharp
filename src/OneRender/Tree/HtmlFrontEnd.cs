@@ -298,6 +298,7 @@ public sealed partial class HtmlFrontEnd
 
         _tree.SetReplacedSource(idx, markup);
         SvgClipDefs.Collect(element, _tree.ClipPaths, _svgText);
+        SvgFilterDefs.Collect(element, _tree.FilterDefs, _svgText, styles, _tree.Styles[_tree.StyleOf(idx)].Color, _tree.Styles[_tree.StyleOf(idx)].DarkScheme);
         SvgSerializer.ReadSize(element, out double w, out double h, out double ratio);
         _tree.SetNatural(idx, w, h);
         _tree.SetNaturalRatio(idx, ratio);

@@ -129,6 +129,9 @@ public sealed partial class StyledTree : IStyleHolder
     /// <summary>The <c>&lt;clipPath&gt;</c> elements of the document's inline svgs by id, for <c>clip-path: url(#id)</c>.</summary>
     internal Dictionary<string, ClipPathDef> ClipPaths { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>The <c>&lt;filter&gt;</c> elements of the document's inline svgs by id, for <c>filter: url(#id)</c>.</summary>
+    internal Dictionary<string, FilterDef> FilterDefs { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Removes every node and diagnostic; keeps all storage and cached styles.</summary>
     public void Clear()
     {
@@ -167,6 +170,7 @@ public sealed partial class StyledTree : IStyleHolder
         _chgOverflow = false;
         _structureEpoch++;
         ClipPaths.Clear();
+        FilterDefs.Clear();
         _nameToNode.Clear();
         _nodeToName.Clear();
         Styles.Diagnostics.Clear();
