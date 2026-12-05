@@ -721,6 +721,35 @@ public sealed partial class BlockLayoutEngine
         return minIsMin;
     }
 
+    // The side or size of the frame that a property written in the page's terms stands for, and the other way round (the mapping is its own
+    // inverse): a vertical frame turns the page's left into its top or bottom, and its width into its height.
+    private static AnchorSlot MapSlot(FlowFrame frame, AnchorSlot slot)
+    {
+        if (frame == FlowFrame.HorizontalTb)
+        {
+            return slot;
+        }
+
+        switch (slot)
+        {
+            case AnchorSlot.Width: return AnchorSlot.Height;
+            case AnchorSlot.Height: return AnchorSlot.Width;
+            case AnchorSlot.MinWidth: return AnchorSlot.MinHeight;
+            case AnchorSlot.MinHeight: return AnchorSlot.MinWidth;
+            case AnchorSlot.MaxWidth: return AnchorSlot.MaxHeight;
+            case AnchorSlot.MaxHeight: return AnchorSlot.MaxWidth;
+        }
+
+        int baseIndex = slot >= AnchorSlot.MarginTop ? (int)AnchorSlot.MarginTop : (int)AnchorSlot.Top;
+        int side = (int)slot - baseIndex; // 0 top, 1 right, 2 bottom, 3 left
+        int pageAxis = (side & 1) == 1 ? 0 : 1;
+        bool lesser = side is 0 or 3;
+        PageAxisInFrame(frame, pageAxis, out int frameAxis, out bool minIsMin);
+        bool frameMin = lesser == minIsMin;
+        int mapped = frameAxis == 0 ? (frameMin ? 3 : 1) : (frameMin ? 0 : 2);
+        return (AnchorSlot)(baseIndex + mapped);
+    }
+
     private static bool IsHorizontalSlot(AnchorSlot s) => s is AnchorSlot.Left or AnchorSlot.Right or AnchorSlot.Width or AnchorSlot.MinWidth or AnchorSlot.MaxWidth
         or AnchorSlot.MarginLeft or AnchorSlot.MarginRight;
 
@@ -731,20 +760,20 @@ public sealed partial class BlockLayoutEngine
             return double.NaN;
         }
 
-        bool xAxis;
-        switch (slot)
+        // The slot is the property as written (physical, page-named); the fragments and the containing block are in the frame, where that
+        // property's side may be the other axis, or its far end.
+        bool horizontalSlot = slot is AnchorSlot.Left or AnchorSlot.Right;
+        if (!horizontalSlot && slot is not (AnchorSlot.Top or AnchorSlot.Bottom))
         {
-            case AnchorSlot.Left:
-            case AnchorSlot.Right: xAxis = true; break;
-            case AnchorSlot.Top:
-            case AnchorSlot.Bottom: xAxis = false; break;
-            default: return double.NaN; // anchor() is for the inset properties only
+            return double.NaN; // anchor() is for the inset properties only
         }
 
+        PageAxisInFrame(_anFrame, horizontalSlot ? 0 : 1, out int axisIndex, out bool minIsMin);
+        bool xAxis = axisIndex == 0;
+        bool slotIsLesserPageSide = slot is AnchorSlot.Left or AnchorSlot.Top;
+        bool slotMin = slotIsLesserPageSide == minIsMin; // the property's side is the lesser coordinate of the frame axis
         double min = xAxis ? l : t, max = xAxis ? r : b;
         double edge;
-        int axisIndex = xAxis ? 0 : 1;
-        bool slotIsStartSide = slot is AnchorSlot.Left or AnchorSlot.Top;
         switch (e.Side)
         {
             case AnchorSideKind.Left:
@@ -752,10 +781,9 @@ public sealed partial class BlockLayoutEngine
             case AnchorSideKind.Top:
             case AnchorSideKind.Bottom:
             {
-                // A physical side is usable only on the inset of its own axis, which a vertical frame turns around.
+                // A physical side is usable only on the inset of its own axis.
                 bool horizontalSide = e.Side is AnchorSideKind.Left or AnchorSideKind.Right;
-                PageAxisInFrame(_anFrame, horizontalSide ? 0 : 1, out int sideAxis, out bool minIsMin);
-                if (sideAxis != axisIndex)
+                if (horizontalSide != horizontalSlot)
                 {
                     return double.NaN;
                 }
@@ -766,10 +794,10 @@ public sealed partial class BlockLayoutEngine
             }
 
             case AnchorSideKind.Inside:
-                edge = slotIsStartSide ? min : max;
+                edge = slotMin ? min : max;
                 break;
             case AnchorSideKind.Outside:
-                edge = slotIsStartSide ? max : min;
+                edge = slotMin ? max : min;
                 break;
             case AnchorSideKind.Start:
             case AnchorSideKind.End:
@@ -789,20 +817,15 @@ public sealed partial class BlockLayoutEngine
 
             default:
             {
-                bool startMin = LogicalStartIsFrameMin(axisIndex, _anFrame, _anCbRtl);
+                // A percentage runs from the property's own side of the anchor (Anchor Positioning 1 §2.5: 0% is the side the inset is on).
                 double w = max - min;
-                edge = startMin ? min + (w * e.Value / 100) : max - (w * e.Value / 100);
+                edge = slotMin ? min + (w * e.Value / 100) : max - (w * e.Value / 100);
                 break;
             }
         }
 
-        return slot switch
-        {
-            AnchorSlot.Left => edge - _anCbX,
-            AnchorSlot.Right => _anCbX + _anCbW - edge,
-            AnchorSlot.Top => edge - _anCbY,
-            _ => _anCbY + _anCbH - edge,
-        };
+        double cbMin = xAxis ? _anCbX : _anCbY, cbSize = xAxis ? _anCbW : _anCbH;
+        return slotMin ? edge - cbMin : cbMin + cbSize - edge;
     }
 
     private double EvalAnchorSize(AnchorExpr e, AnchorSlot slot)
@@ -823,7 +846,7 @@ public sealed partial class BlockLayoutEngine
             case AnchorSizeKind.Inline: return w;
             case AnchorSizeKind.SelfBlock: return _anSelfFrame == FlowFrame.HorizontalTb ? pageH : pageW;
             case AnchorSizeKind.SelfInline: return _anSelfFrame == FlowFrame.HorizontalTb ? pageW : pageH;
-            default: return IsHorizontalSlot(slot) ? w : h;
+            default: return IsHorizontalSlot(slot) ? pageW : pageH;
         }
     }
 
