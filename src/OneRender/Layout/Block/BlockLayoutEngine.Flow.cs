@@ -35,7 +35,9 @@ public sealed partial class BlockLayoutEngine
         || v.Floating != FloatKind.None
         || (v.IsMulticol && c.Context is FormattingContext.Block or FormattingContext.FlowRoot)
         || v.Position is PositionKind.Absolute or PositionKind.Fixed
-        || (v.IsScrollContainer && c.Index != _vpSource);
+        || (v.IsScrollContainer && c.Index != _vpSource)
+        // CSS Box Alignment 3 §7.1: a block container whose align-content is not normal is an independent formatting context.
+        || (v.AlignContent != AlignKind.Normal && c.Kind == BoxKind.Container);
 
     private Fragment FragmentAt(in Frame f) => f.Frag < 0 ? _rootParent : new Fragment(_out, f.Frag);
 
@@ -214,6 +216,8 @@ public sealed partial class BlockLayoutEngine
 
             t.OvB += dy;
         }
+
+        ShiftForBlockAlignContent(ref t, contentH, cursor, fl);
 
         double bh = t.ContentTop + contentH + t.BottomEdge;
         if ((fl & FrameFlags.Bfc) != 0)
@@ -740,6 +744,62 @@ public sealed partial class BlockLayoutEngine
     }
 
     // A text field keeps its text centered when the box is too short for it as well (the text then overflows evenly at both ends).
+    /// <summary>
+    /// CSS Box Alignment 3 §7.1: the content of a block container is one alignment subject; <c>align-content</c> moves it within the
+    /// content box when that is taller (or, unless <c>safe</c>, shorter) than the content.
+    /// </summary>
+    private void ShiftForBlockAlignContent(ref Frame t, double contentH, double cursor, FrameFlags fl)
+    {
+        if ((fl & (FrameFlags.Multicol | FrameFlags.Flex)) != 0 || t.Box < 0)
+        {
+            return;
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(t.Box).Values;
+        if (v.AlignContent == AlignKind.Normal || v.Control != Forms.ControlKind.None || v.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid || _boxes.Make(t.Box).Context != FormattingContext.Block)
+        {
+            return;
+        }
+
+        double free = contentH - cursor;
+        double dy;
+        switch (v.AlignContent)
+        {
+            case AlignKind.Center or AlignKind.SpaceAround or AlignKind.SpaceEvenly:
+                dy = free / 2;
+                break;
+            case AlignKind.End or AlignKind.FlexEnd:
+                dy = free;
+                break;
+            default:
+                return;
+        }
+
+        if (free < 0 && v.AlignContentOverflow == AlignOverflowKind.Safe)
+        {
+            return;
+        }
+
+        dy = Math.Floor(dy * 64) / 64;
+        if (dy == 0)
+        {
+            return;
+        }
+
+        for (int c = t.MemoHit ? -1 : _out.FirstChildOf(t.Frag); c >= 0; c = _out.NextSiblingOf(c))
+        {
+            Rect cb = _out.BorderBoxOf(c);
+            _out.SetBorderBox(new Fragment(_out, c), new Rect(cb.X, cb.Y + dy, cb.Width, cb.Height));
+        }
+
+        if (!double.IsNaN(t.FirstBaseline))
+        {
+            t.FirstBaseline += dy;
+        }
+
+        t.OvB += dy;
+    }
+
     private static bool CentersItsContent(ControlKind k, bool roomToSpare) =>
         k is ControlKind.TextField or ControlKind.Password || (roomToSpare && k is ControlKind.Button or ControlKind.ButtonInput or ControlKind.SelectMenu);
 }
