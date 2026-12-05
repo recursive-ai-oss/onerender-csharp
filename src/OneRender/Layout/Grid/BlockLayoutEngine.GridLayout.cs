@@ -284,7 +284,7 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        it.Y = areaTop + it.ES1 + ownT + shift + (baselineItem ? it.Shim : 0);
+        it.Y = areaTop + it.ES1 + ownT + shift + (baselineItem ? it.Shim : 0) - (a == AlignKind.LastBaseline && it.LastB ? it.Shim : 0);
         if (!double.IsFinite(it.Y))
         {
             it.Y = areaTop;

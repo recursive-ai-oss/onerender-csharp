@@ -116,6 +116,11 @@ public sealed partial class BlockLayoutEngine
         public double MB;
         public double MeasH;
         public double MeasBase;
+        public double MeasLastBase;
+        public double ShimX;
+        public bool JB;
+        public bool JL;
+        public bool LastB;
 
         // A replaced item's natural width-to-height ratio (0 for none), kept to derive its width from a stretched height.
         public double NatRatio;
@@ -161,6 +166,7 @@ public sealed partial class BlockLayoutEngine
         public long[] OrderKeys = new long[16];
         public int[] Group = new int[16];
         public double[] GroupBase = new double[16];
+        public double[] GroupBaseLast = new double[16];
         public bool[] Used = new bool[16];
 
         public void Reset()
