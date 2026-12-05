@@ -257,8 +257,10 @@ internal sealed partial class Fragmenter
                         int first = (wr.Count - 1) / inp.Columns * inp.Columns;
                         double ys = first == 0 ? rs : _fkYs[first];
                         _fkN = first;
+                        _skipStartForced = first > 0;
                         double hb = Balance(c0, c1, ys, ce, inp.Columns, h);
                         Slice(c0, c1, ys, ce, Math.Min(hb, h), int.MaxValue, true);
+                        _skipStartForced = false;
                         balancedRowH = last ? Math.Min(hb, h) : double.NaN;
                     }
 
