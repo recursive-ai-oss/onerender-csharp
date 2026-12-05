@@ -184,7 +184,7 @@ public sealed partial class HtmlPage
     // The documents shown in this page's iframe, object and embed elements.
     private NestedFrames? _nested;
 
-    internal NestedFrames NestedFrames => _nested ??= new NestedFrames(() => Options, () => Document, Options.FrameDepth);
+    internal NestedFrames NestedFrames => _nested ??= Styled.Frames ?? new NestedFrames(() => Options, () => Document, Options.FrameDepth);
 
     /// <summary>The options the page was created with; for a page owned by an <see cref="Interaction.InteractivePage"/>, the viewport size and device pixel ratio follow its resizes.</summary>
     public HtmlPageOptions Options { get; internal set; }
@@ -424,8 +424,14 @@ public sealed partial class HtmlPage
         // An interactive page keeps what it needs to restyle and lay out only what a state change reaches.
         BlockLayoutEngine? reusing = incremental && options.Layout is null ? new BlockLayoutEngine() : null;
         ILayoutEngine engine = options.Layout ?? reusing ?? new BlockLayoutEngine();
+        if (styled.HasEmbedded)
+        {
+            styled.Frames ??= new NestedFrames(() => options, () => document, options.FrameDepth);
+        }
+
         engine.Layout(boxes, new LayoutInput(options.ViewportWidth, options.ViewportHeight, options.Fonts) { Reuse = reusing is not null, Scrollbars = options.EffectiveScrollbars }, fragments, cancellationToken);
         var page = new HtmlPage(document, styled, boxes, fragments, options) { Motion = motion, UsedPageReferences = front.UsedPageReferences, Form = form, TextOverrides = textOverrides, ContentOverrides = contentOverrides };
+        styled.Frames?.Bind(() => page.Options, () => page.Document);
         page._sliderOnlyDynamic = DynamicPseudoRulesAreSliderOnly(new StyleSource(styles));
         if (reusing is not null)
         {
