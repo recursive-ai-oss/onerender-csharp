@@ -121,24 +121,4 @@ public class FormAssociatedCustomElementTests
         a.SetValidity(ValidationProblems.None);
         Assert.Equal(10, Left(p, md, "a"));
     }
-
-    [Fact]
-    public void ProbeSelect()
-    {
-        const string html = "<!doctype html><body style='margin:0;font:14px sans-serif'><select style='position:absolute;left:10px;top:10px;width:200px;border:1px solid #888;background:#eee'><option>Reader</option></select>";
-        var img = OneRender.Image.HtmlRender.ToImage(html, new OneRender.Image.HtmlRenderOptions { Width = 240, Height = 40 });
-        var sb = new System.Text.StringBuilder();
-        for (int y = 8; y < 36; y++)
-        {
-            for (int x = 150; x < 215; x++)
-            {
-                int o = ((y * img.Width) + x) * 4;
-                sb.Append(img.Pixels[o] < 120 ? '#' : img.Pixels[o] < 200 ? '+' : img.Pixels[o] < 250 ? '.' : ' ');
-            }
-
-            sb.Append('\n');
-        }
-
-        Assert.Fail(sb.ToString());
-    }
 }
