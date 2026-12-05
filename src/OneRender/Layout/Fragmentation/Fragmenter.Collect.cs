@@ -736,7 +736,8 @@ internal sealed partial class Fragmenter
             // Paged Media 3 §7.3: the page property applies to in-flow block-level boxes, not to flex items, so a name inside a flex
             // container does not leak out to the container's neighbours.
             nameFrozen |= box.Context is FormattingContext.Flex or FormattingContext.Grid;
-            if (Monolithic(box))
+            // CSS Containment 2 §3.2: layout containment keeps forced breaks inside the box from reaching its edges.
+            if (Monolithic(box) || ((box.Values.Contain & ContainParts.Layout) != 0 && box.Values.HasLayoutOrPaintContainment))
             {
                 break;
             }

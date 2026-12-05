@@ -9,8 +9,11 @@ namespace OneRender.Interaction;
 /// <summary>What a hit test found at a point.</summary>
 public readonly struct HitResult
 {
-    internal HitResult(StyledNode element, Fragment fragment, double localX, double localY, StyledNode textNode, int textOffset)
+    private readonly Node _svgTarget;
+
+    internal HitResult(StyledNode element, Fragment fragment, double localX, double localY, StyledNode textNode, int textOffset, Node svgTarget = default)
     {
+        _svgTarget = svgTarget;
         Element = element;
         Fragment = fragment;
         LocalX = localX;
@@ -43,11 +46,19 @@ public readonly struct HitResult
     /// <summary>True when the point is on a run of text.</summary>
     public bool IsText => TextOffset >= 0;
 
-    /// <summary>The OneHtml element behind <see cref="Element"/>, or the null node for a node built in C#.</summary>
+    /// <summary>
+    /// The OneHtml element that is the target: the element behind <see cref="Element"/>, or, when the point is on a shape of an inline
+    /// <c>&lt;svg&gt;</c>, that shape (SVG 2 §15.6; for content drawn by a <c>use</c> element, the <c>use</c> element). The null node for a node built in C#.
+    /// </summary>
     public Node Node
     {
         get
         {
+            if (!_svgTarget.IsNull)
+            {
+                return _svgTarget;
+            }
+
             if (Element.IsNull)
             {
                 return default;
@@ -104,6 +115,7 @@ public sealed class HitTester
     private const ushort FlagFixed = 128;
     private const ushort FlagSticky = 256;
     private const ushort FlagClipPath = 512;
+    private const ushort FlagSnap = 1024;
 
     private readonly FragmentTree _tree;
     private readonly BoxTree _boxes;
@@ -299,6 +311,11 @@ public sealed class HitTester
         if (!propagated && v.IsScrollContainer)
         {
             _flags[i] |= FlagScroller;
+            if (v.ScrollSnapType != ScrollSnapAxis.None)
+            {
+                _flags[i] |= FlagSnap;
+            }
+
             ScrollRange r = ScrollRange.Of(_tree, i, in v);
             _range[i] = r;
             if (_scroll is not null && r.CanScroll)
@@ -626,7 +643,7 @@ public sealed class HitTester
     {
         FragmentKind kind = (FragmentKind)_tree.KindOf(f);
         int boxIndex = _tree.BoxOf(f);
-        if (boxIndex < 0)
+        if (boxIndex < 0 || _tree.IsHiddenByPosition(f))
         {
             return;
         }
@@ -674,8 +691,54 @@ public sealed class HitTester
             return;
         }
 
-        results[found++] = new HitResult(element, _tree.Make(f), lx, ly, textNode, textOffset);
+        Node svgTarget = kind != FragmentKind.Text && !box.Node.IsNull && box.Node.Replaced == ReplacedKind.Svg ? SvgTargetAt(f, element, lx, ly) : default;
+        results[found++] = new HitResult(element, _tree.Make(f), lx, ly, textNode, textOffset, svgTarget);
     }
+
+    // SVG 2 §15.6: inside an inline svg the target is the shape under the point, found from the geometry of its markup; a point on no shape
+    // (or a svg that cannot be read) targets the svg element itself.
+    private Node SvgTargetAt(int f, StyledNode svg, double lx, double ly) =>
+        SvgSceneOf(f, svg, out double ox, out double oy) is { } scene && scene.TryHit(lx - ox, ly - oy, out Node target) ? target : default;
+
+    // The shapes of an inline svg and where its content box starts in the fragment's border-box space. Scenes are kept per svg and made again
+    // when its markup, document or size change.
+    internal SvgHitScene? SvgSceneOf(int f, StyledNode svg, out double ox, out double oy)
+    {
+        ox = oy = 0;
+        string? markup = svg.ReplacedSource;
+        Document? doc = svg.Tree?.SourceDocument;
+        int src = svg.SourceIndex;
+        if (markup is null || doc is null || src < 0)
+        {
+            return null;
+        }
+
+        Insets border = _tree.BorderOf(f), pad = _tree.PaddingOf(f);
+        Rect bb = _tree.BorderBoxOf(f);
+        ox = border.Left + pad.Left;
+        oy = border.Top + pad.Top;
+        double cw = Math.Max(0, bb.Width - ox - border.Right - pad.Right), ch = Math.Max(0, bb.Height - oy - border.Bottom - pad.Bottom);
+        if (!(cw > 0) || !(ch > 0))
+        {
+            return null;
+        }
+
+        if (!_svgScenes.TryGetValue(svg.Index, out SvgHitScene? scene) || !ReferenceEquals(scene.Markup, markup) || !ReferenceEquals(scene.Document, doc) || scene.RootIndex != src || scene.Width != cw || scene.Height != ch)
+        {
+            if (_svgScenes.Count >= MaxSvgScenes)
+            {
+                _svgScenes.Clear();
+            }
+
+            scene = SvgHitScene.Build(markup, doc.GetNode(src), cw, ch);
+            _svgScenes[svg.Index] = scene;
+        }
+
+        return scene;
+    }
+
+    private const int MaxSvgScenes = 64;
+    private readonly Dictionary<int, SvgHitScene> _svgScenes = [];
 
     /// <summary>The element a fragment belongs to: its box's element, or the parent element for text, markers and generated content.</summary>
     internal StyledNode ElementOf(int f)
@@ -815,6 +878,27 @@ public sealed class HitTester
                 bx = by = 0;
             }
         }
+
+        _stickyTotalX = bx;
+        _stickyTotalY = by;
+    }
+
+    private double _stickyTotalX, _stickyTotalY;
+
+    /// <summary>The distance sticky positioning (CSS Position 3 §3.4) currently shifts a fragment from where layout put it, counting the sticky boxes it sits in; (0, 0) for one that is not shifted.</summary>
+    internal void StickyShiftOf(int fragment, out double dx, out double dy)
+    {
+        EnsureBuilt();
+        dx = dy = 0;
+        int count = GatherChain(fragment, out _);
+        if (count < 0)
+        {
+            return;
+        }
+
+        ComputeStickyShifts(count);
+        dx = _stickyTotalX;
+        dy = _stickyTotalY;
     }
 
     private void StickyShift(int a, double bx, double by, out double dx, out double dy)
@@ -856,7 +940,10 @@ public sealed class HitTester
         {
             Rect sb = _tree.BorderBoxOf(s);
             Insets si = _tree.BorderOf(s);
-            port = new Rect(_absX[s] + si.Left, _absY[s] + si.Top, Math.Max(0, sb.Width - si.Horizontal), Math.Max(0, sb.Height - si.Vertical));
+            // The insets are measured from the scroll container's content edges: its padding keeps a stuck box clear of the container's border
+            // edge, the way a box that is not stuck is (the interoperable reading of the scrollport in CSS Position 3 section 3.4).
+            Insets sPad = _tree.PaddingOf(s);
+            port = new Rect(_absX[s] + si.Left + sPad.Left, _absY[s] + si.Top + sPad.Top, Math.Max(0, sb.Width - si.Horizontal - sPad.Horizontal), Math.Max(0, sb.Height - si.Vertical - sPad.Vertical));
             if ((_flags[s] & FlagScrollable) != 0)
             {
                 ScrollOffset(s, out sx, out sy);
@@ -870,7 +957,17 @@ public sealed class HitTester
         Insets pBorder = _tree.BorderOf(p);
         Insets pPad = _tree.PaddingOf(p);
         double cbW = Math.Max(0, pb.Width - pBorder.Horizontal - pPad.Horizontal);
-        var cb = new Rect(_absX[p] + pBorder.Left + pPad.Left, _absY[p] + pBorder.Top + pPad.Top, cbW, Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical));
+        double cbH = Math.Max(0, pb.Height - pBorder.Vertical - pPad.Vertical), cbRectW = cbW;
+        if (p == s && s >= 0)
+        {
+            // A box whose containing block is the scroll container itself is held to the container's scrollable overflow, not to the content box
+            // that scrolls away under it (the content box is only the first screenful).
+            ScrollRange pr = _range[s];
+            cbRectW = Math.Max(cbW, port.Width + (pr.MaxX - pr.MinX));
+            cbH = Math.Max(cbH, port.Height + (pr.MaxY - pr.MinY));
+        }
+
+        var cb = new Rect(_absX[p] + pBorder.Left + pPad.Left, _absY[p] + pBorder.Top + pPad.Top, cbRectW, cbH);
         Rect bb = _tree.BorderBoxOf(a);
         var box = new Rect(_absX[a], _absY[a], bb.Width, bb.Height);
         StickyPositioning.Offset(
@@ -1720,6 +1817,9 @@ public sealed class HitTester
         EnsureBuilt();
         return MapToFragment(fragment, x, y, out qx, out qy);
     }
+
+    /// <summary>Whether the fragment's box is a scroll container with a <c>scroll-snap-type</c>.</summary>
+    internal bool IsSnapContainer(int fragment) => (_flags[fragment] & (FlagScroller | FlagSnap)) == (FlagScroller | FlagSnap);
 
     internal bool IsScrollContainer(int fragment) => (_flags[fragment] & FlagScroller) != 0;
 

@@ -215,6 +215,24 @@ public sealed partial class FragmentTree
         return true;
     }
 
+    /// <summary>
+    /// Turns the static-position rectangle of a positioned box (relative to <paramref name="parent"/>'s border box, in the frame of the
+    /// flow root <paramref name="root"/>) into physical axes, like <see cref="MapStaticPoint"/>. Returns false for a parent inside a nested flow root.
+    /// </summary>
+    internal bool MapStaticArea(Fragment root, int parent, FlowFrame frame, ref Rect area)
+    {
+        for (int p = parent; p != root.Index; p = _parent[p])
+        {
+            if (p < 0 || ((FragmentKind)_kind[p] == FragmentKind.Box && Boxes.IsFlowRootBox(_box[p])))
+            {
+                return false;
+            }
+        }
+
+        area = MapRect(area, _w[parent], _h[parent], frame);
+        return true;
+    }
+
     /// <summary>A rectangle of a frame, inside a parent of the given frame size, in physical coordinates.</summary>
     internal static Rect MapRect(Rect r, double parentW, double parentH, FlowFrame frame) => frame switch
     {

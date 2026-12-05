@@ -60,7 +60,7 @@ public sealed partial class InteractivePage
         interaction ??= new InteractionOptions();
         document.Commit();
         WorkingSnapshot snap = document.Snapshot(cancellationToken);
-        HtmlPage page = HtmlPage.CreateWithStyles(snap.Document, options, out DocumentStyles styles, cancellationToken, incremental: true, animate: true, startTime: interaction.AnimationStartTime);
+        HtmlPage page = HtmlPage.CreateWithStyles(snap.Document, options, out DocumentStyles styles, cancellationToken, incremental: true, animate: true, startTime: interaction.AnimationStartTime, styleSources: o => document.CreateStyleSourceOptions(snap, o));
         var created = new InteractivePage(page, styles, options, interaction, document, snap) { _mutable = document, _snap = snap, _seenVersion = snap.Version };
         created._motionNow = interaction.AnimationStartTime;
         return created;
@@ -208,6 +208,17 @@ public sealed partial class InteractivePage
     public MutableNode MutableElementFromPoint(double x, double y)
     {
         Node n = ElementFromPoint(x, y);
+        return n.IsNull || _mutable is null ? default : _snap!.ToMutable(n);
+    }
+
+    /// <summary>The topmost element at a viewport point as a mutable node, retargeted against the shadow root the query is made on (<c>shadowRoot.elementFromPoint</c>); see <see cref="ElementFromPoint(double, double, Node)"/>.</summary>
+    /// <param name="x">Viewport x in CSS px.</param>
+    /// <param name="y">Viewport y in CSS px.</param>
+    /// <param name="root">The shadow root (a mutable node) the query is made on; the null node means the document.</param>
+    /// <returns>The element, or the null node when the point is outside the viewport.</returns>
+    public MutableNode MutableElementFromPoint(double x, double y, MutableNode root)
+    {
+        Node n = ElementFromPoint(x, y, root.IsNull ? default : NodeOf(root));
         return n.IsNull || _mutable is null ? default : _snap!.ToMutable(n);
     }
 

@@ -97,7 +97,16 @@ internal sealed partial class StyleComputer
             case PropertyId.AlignItems:
                 return ParseAlign(v, content: false, self: false, out AlignKind ai, out AlignOverflowKind aio) && SetAlign(ref _r, id, ai, aio);
             case PropertyId.AlignSelf:
-                return ParseAlign(v, content: false, self: true, out AlignKind asf, out AlignOverflowKind aso) && SetAlign(ref _r, id, asf, aso);
+                {
+                if (!ParseAlign(v, content: false, self: true, out AlignKind asf, out AlignOverflowKind aso))
+                {
+                    return false;
+                }
+
+                SetAlign(ref _r, id, asf, aso);
+                NoteAnchorCenter(id);
+                return true;
+            }
 
             case PropertyId.RowGap:
             case PropertyId.ColumnGap:
@@ -145,6 +154,7 @@ internal sealed partial class StyleComputer
     {
         kind = AlignKind.Normal;
         overflow = AlignOverflowKind.Default;
+        _anchorCenterParsed = false;
         int n = SplitParts(v);
         if (n < 1 || n > 2 || !IsIdentPart(_parts[0], out ReadOnlySpan<char> first))
         {
@@ -184,7 +194,8 @@ internal sealed partial class StyleComputer
             }
 
             int w = WordIndex(second, AlignWords);
-            if (w < 0 || !IsPosition((AlignKind)w))
+            // Box Alignment 3 §6.2: the self and items properties take `<overflow-position>? [ normal | <self-position> ]`.
+            if (w < 0 || !(IsPosition((AlignKind)w) || (!content && (AlignKind)w == AlignKind.Normal)))
             {
                 return false;
             }
@@ -197,6 +208,7 @@ internal sealed partial class StyleComputer
         {
             // CSS Anchor Positioning 1 §4.2: without an anchor box the value centers the box in its alignment container, as `center` does.
             kind = AlignKind.Center;
+            _anchorCenterParsed = true;
             return true;
         }
 

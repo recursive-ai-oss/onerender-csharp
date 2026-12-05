@@ -250,6 +250,9 @@ internal enum GeometryBox : byte
     FillBox,
     StrokeBox,
     ViewBox,
+
+    /// <summary>Halfway between the border box and the padding box (CSS Shapes 1 section 5); only <c>shape-outside</c> takes it.</summary>
+    HalfBorderBox,
 }
 
 /// <summary>A computed <c>clip: rect(...)</c> (Masking 1 Appendix A); <c>auto</c> is a null reference. Immutable.</summary>
@@ -311,8 +314,8 @@ internal sealed class ClipPathSpec : IEquatable<ClipPathSpec>
     /// <summary>The <c>at</c> position of circle and ellipse.</summary>
     public PositionSpec Center { get; init; } = PositionSpec.Center;
 
-    /// <summary>True when the circle or ellipse was written with an <c>at</c> position, which the computed value then keeps even when it is the centre.</summary>
-    internal bool CenterWritten { get; init; }
+    /// <summary>True when the author wrote the <c>at</c> position; it is only then serialized.</summary>
+    public bool CenterGiven { get; init; }
 
     /// <summary>Circle/ellipse radius keywords: 0 length, 1 closest-side, 2 farthest-side, 3 closest-corner, 4 farthest-corner.</summary>
     public byte RadiusKeyX { get; init; }
@@ -343,7 +346,27 @@ internal sealed class ClipPathSpec : IEquatable<ClipPathSpec>
     /// <summary>The fragment id of <c>url(#id)</c>.</summary>
     public string? Url { get; init; }
 
-    public bool Equals(ClipPathSpec? other) => other is not null && CenterWritten == other.CenterWritten && string.Equals(Text, other.Text, StringComparison.Ordinal);
+    /// <summary>A copy with another reference box and computed text.</summary>
+    internal ClipPathSpec Rebox(GeometryBox box, string text) => new(Kind, text)
+    {
+        Box = box,
+        CenterGiven = CenterGiven,
+        Shape = Shape,
+        Lengths = Lengths,
+        Center = Center,
+        RadiusKeyX = RadiusKeyX,
+        RadiusKeyY = RadiusKeyY,
+        Radii = Radii,
+        Points = Points,
+        EvenOdd = EvenOdd,
+        PolygonRound = PolygonRound,
+        From = From,
+        Commands = Commands,
+        PathData = PathData,
+        Url = Url,
+    };
+
+    public bool Equals(ClipPathSpec? other) => other is not null && CenterGiven == other.CenterGiven && string.Equals(Text, other.Text, StringComparison.Ordinal);
 
     public override bool Equals(object? obj) => Equals(obj as ClipPathSpec);
 

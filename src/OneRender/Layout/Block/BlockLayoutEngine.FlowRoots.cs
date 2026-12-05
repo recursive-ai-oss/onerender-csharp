@@ -84,6 +84,9 @@ public sealed partial class BlockLayoutEngine
     /// <summary>The first baseline, in the root's own frame, of the box the last <see cref="MeasureFlowRoot"/> laid out (NaN when it has none).</summary>
     private double _measuredRootBaseline = double.NaN;
 
+    /// <summary>Whether that box had no content at all (so its baseline is synthesized, not read from a line).</summary>
+    private bool _measuredRootEmpty;
+
     private void MeasureFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double basisH, double ph, double pv, double availContent, double forcedWidth, out double width, out double height, double cap = double.NaN, double pctBasis = double.NaN, bool blockLevel = false)
     {
         if ((v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
@@ -132,10 +135,12 @@ public sealed partial class BlockLayoutEngine
         Fragment r = RunFlowRoot(c, parent, fixedLine && !tableLine ? ClampTo(sh, minH, maxH) + pv : double.NaN, double.NaN, Math.Max(0, availBlock), double.NaN, false, tableLine, double.IsNaN(pctBasis) ? containing : pctBasis);
         double blockExtent = 0, lineExtent = 0;
         _measuredRootBaseline = double.NaN;
+        _measuredRootEmpty = true;
         if (!r.IsNull)
         {
             Rect rb = r.BorderBox;
             _measuredRootBaseline = r.Baseline;
+            _measuredRootEmpty = r.FirstChild.IsNull;
             lineExtent = rb.Width;
             blockExtent = rb.Height;
         }
@@ -212,7 +217,7 @@ public sealed partial class BlockLayoutEngine
             return _out.AddBox(parent, c, default);
         }
 
-        if (v.Frame == FlowFrame.VerticalRl && v.OwnFrame == FlowFrame.VerticalLr && !double.IsNaN(_out.BaselineOf(r.Index)))
+        if (OppositeBlockFlow(v.Frame, v.OwnFrame) && !double.IsNaN(_out.BaselineOf(r.Index)))
         {
             // The box's lines measured their baseline from the block-start side of its own frame; its parent's blocks stack the other way.
             _out.SetBaseline(r, _out.BorderBoxOf(r.Index).Height - _out.BaselineOf(r.Index));
@@ -234,6 +239,27 @@ public sealed partial class BlockLayoutEngine
         {
             // A positioned box waiting for a containing block outside this root keeps the static position it had in the root's frame.
             ref AbsEntry a = ref _abs[e];
+            if (a.Parent >= 0 && a.HasArea && !a.StaticInArea && !a.HasGridArea)
+            {
+                // Grid 2 §10.2, Flexbox §4.1: the static-position area of a box whose containing block lies outside this root is in the root's
+                // frame too. The area turns with the root, and its start-to-end fractions follow: the inline axis becomes the page's vertical
+                // one and the block axis the horizontal one, running as the frame says.
+                var area = new Rect(a.AreaX, a.AreaY, a.AreaW, a.AreaH);
+                if (v.OwnFrame != FlowFrame.HorizontalTb && _out.MapStaticArea(r, a.Parent, v.OwnFrame, ref area))
+                {
+                    a.AreaX = area.X;
+                    a.AreaY = area.Y;
+                    a.AreaW = area.Width;
+                    a.AreaH = area.Height;
+                    double inlineFrac = a.FracX, blockFrac = a.FracY;
+                    a.FracX = v.OwnFrame == FlowFrame.VerticalRl ? 1 - blockFrac : blockFrac;
+                    a.FracY = v.OwnFrame == FlowFrame.SidewaysLr ? 1 - inlineFrac : inlineFrac;
+                    a.ParentRtl = false;
+                }
+
+                continue;
+            }
+
             if (a.Parent < 0 || a.StaticInArea || a.HasArea || a.HasGridArea)
             {
                 continue;
@@ -253,4 +279,8 @@ public sealed partial class BlockLayoutEngine
         _out.MapFlowRoot(r, v.OwnFrame);
         return r;
     }
+
+    /// <summary>Whether two vertical frames stack their blocks in opposite directions (right to left against left to right).</summary>
+    internal static bool OppositeBlockFlow(FlowFrame a, FlowFrame b) =>
+        a != FlowFrame.HorizontalTb && b != FlowFrame.HorizontalTb && (a == FlowFrame.VerticalRl) != (b == FlowFrame.VerticalRl);
 }

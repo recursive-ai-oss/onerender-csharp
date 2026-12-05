@@ -268,12 +268,25 @@ internal enum PropertyId : ushort
     ColumnWrap,
     OverflowAnchor,
     TextFillColor,
+    AnchorName,
+    AnchorScope,
+    PositionAnchor,
+    PositionArea,
+    PositionTryFallbacks,
+    PositionTryOrder,
+    PositionVisibility,
+    ShapeOutside,
+    ShapeMargin,
+    ShapeImageThreshold,
+    ScrollMarkerGroup,
+    ContainerType,
+    FontSizeAdjust,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.TextFillColor + 1;
+    public const int Count = (int)PropertyId.FontSizeAdjust + 1;
 
     private static readonly string[] Names =
     [
@@ -314,6 +327,10 @@ internal static class Properties
         "column-height", "column-wrap",
         "overflow-anchor",
         "-webkit-text-fill-color",
+        "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility",
+        "shape-outside", "shape-margin", "shape-image-threshold",
+        "scroll-marker-group", "container-type",
+        "font-size-adjust",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
@@ -336,7 +353,7 @@ internal static class Properties
             or PropertyId.TextFillColor or PropertyId.TextEmphasisStyle or PropertyId.TextEmphasisColor or PropertyId.TextEmphasisPosition
             or PropertyId.WordBreak or PropertyId.OverflowWrap or PropertyId.LineBreak or PropertyId.Hyphens or PropertyId.TabSize
             or PropertyId.TextAlignLast or PropertyId.TextJustify or PropertyId.TextTransform
-            or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing or PropertyId.Quotes or PropertyId.FontSynthesisWeight or PropertyId.FontSynthesisStyle or PropertyId.FontKerning or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.TextCombineUpright => true,
+            or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing or PropertyId.Quotes or PropertyId.FontSynthesisWeight or PropertyId.FontSynthesisStyle or PropertyId.FontKerning or PropertyId.FontSizeAdjust or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.TextCombineUpright => true,
         _ => false,
     };
 
