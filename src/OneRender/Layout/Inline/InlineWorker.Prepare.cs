@@ -140,16 +140,19 @@ internal sealed partial class InlineWorker
                     bool wrap = V(e.Owner).TextWrapMode == TextWrapModeKind.Wrap;
                     int p = e.Start;
                     // CSS Text 3 §5.1: a break is allowed before and after an atomic inline, unless a glue or joiner character is adjacent.
+                    // CSS Writing Modes 4 §9.1.2: before and after combined text, breaking follows its actual contents, so a letter beside it
+                    // stays attached the way two letters would.
+                    bool combined = (_boxes.Make(e.Box).Flags & BoxTraits.CombinedText) != 0;
                     if (wrap)
                     {
                         if (p > 0 && !NoBreakNeighbour(_t[p - 1]))
                         {
-                            _opp[p] = OppAllowed;
+                            _opp[p] = combined && IsLetterOrNumber(_t[p - 1]) && !IsCjk(_t[p - 1]) ? OppNone : OppAllowed;
                         }
 
                         if (p + 1 < n && !NoBreakNeighbour(_t[p + 1]))
                         {
-                            _opp[p + 1] = OppAllowed;
+                            _opp[p + 1] = combined && IsLetterOrNumber(_t[p + 1]) && !IsCjk(_t[p + 1]) ? OppNone : OppAllowed;
                         }
                     }
                     else
@@ -649,8 +652,8 @@ internal sealed partial class InlineWorker
             // CSS2 §10.8.1: the baseline of an inline-block is that of its last line box in normal flow; with none, or with a
             // scrolling overflow, it is the bottom margin edge. overflow: clip does not scroll (CSS Overflow 3 §3.1), so the baseline stays
             // on the text; a text field depends on it (probe: the baseline of an input is its text's, not its bottom edge).
-            // CSS2 §17.5.1 (inline-table baseline) and CSS Align 3 §9.1: an inline-table sits on the first baseline of its first row instead.
-            double last = LastLineBaseline(f, b.Context == FormattingContext.Table);
+            // CSS2 §17.5.1: an inline-table sits on the baseline of its first row, which the table layout computed (CSS Align 3 §9.1).
+            double last = b.Context == FormattingContext.Table && !double.IsNaN(f.Baseline) ? f.Baseline : LastLineBaseline(f);
             if (!double.IsNaN(last))
             {
                 e.Base = m.Top + last;
@@ -666,7 +669,7 @@ internal sealed partial class InlineWorker
     }
 
     /// <summary>The y of the baseline of the last in-flow line box inside a fragment, from its border-box top; NaN when there is none.</summary>
-    private double LastLineBaseline(Fragment root, bool first = false)
+    private double LastLineBaseline(Fragment root)
     {
         double best = double.NaN;
         Fragment cur = root.FirstChild;
@@ -684,10 +687,6 @@ internal sealed partial class InlineWorker
             if (cur.Kind == FragmentKind.Line)
             {
                 best = off + r.Y + cur.Baseline;
-                if (first)
-                {
-                    return best;
-                }
             }
             else if (cur.Kind == FragmentKind.Box)
             {

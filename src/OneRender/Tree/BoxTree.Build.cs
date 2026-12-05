@@ -151,7 +151,7 @@ public sealed partial class BoxTree
         }
 
         bool combinedCell = false;
-        if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow && kind == StyledNodeKind.Element && replaced == ReplacedKind.None && !isBr
+        if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow && kind is StyledNodeKind.Element or StyledNodeKind.Before or StyledNodeKind.After && replaced == ReplacedKind.None && !isBr
             && CombinesUpright(st, s, in v))
         {
             // CSS Writing Modes 4 §9.1: text-combine-upright sets the text of the element horizontally in a cell one em wide, which
@@ -165,6 +165,7 @@ public sealed partial class BoxTree
             cv.LineHeight = new Length(LengthKind.Px, v.FontSize);
             cv.TextAlign = TextAlignKind.Center;
             cv.TextWrapMode = TextWrapModeKind.NoWrap;
+            cv.LetterSpacing = Length.Zero;
             sid = st.Styles.Derive(sid, in cv);
             v = ref st.Styles[sid];
             d = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot, d.IsListItem);
