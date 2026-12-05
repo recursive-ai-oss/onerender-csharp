@@ -282,10 +282,9 @@ public sealed partial class BlockLayoutEngine
             int from = ph.Start, to = ph.Start;
             if (!_lanesHypothetical && LanesAutoChain(L, k, pc))
             {
-                int off = a == 0 ? L.Ctx[pc].Off0 : L.Ctx[pc].Off1;
-                int cs = a == 0 ? L.Ctx[pc].Span0 : L.Ctx[pc].Span1;
-                from = ph.Start - off;
-                to = from + n - cs;
+                // An empty edge of an automatically placed subgrid is sized into every track (WG resolution on subgrid margins).
+                from = 0;
+                to = n - 1;
             }
 
             for (int start = from; start <= to && start < n && total < MaxLanesSizeEntries; start++)
