@@ -10,5 +10,6 @@ out="$(mkdir -p "$(dirname "${2:?output file}")" && cd "$(dirname "$2")" && pwd)
 stage="$out.fonts"
 rm -rf "$stage"; mkdir -p "$stage"
 find "$here/../../src/OneRender.Fonts/fonts" -type f \( -name '*.ttf' -o -name '*.otf' \) -exec cp {} "$stage"/ \;
+find "$here/../../src/OneRender.Fonts.Cjk/fonts" -type f -name "*.ttc" -exec cp {} "$stage"/ \;
 cp "$wpt/fonts/Ahem.ttf" "$stage/Ahem.ttf"
 "$here/../geomdiff/scripts/fontconfig.sh" "$stage" "$out" "$out.cache"
