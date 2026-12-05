@@ -50,14 +50,14 @@ public class ShapeOutsideTests
     }
 
     // The x of the first line of #t, with a 100 by 100 left float whose style is `floatStyle`, text lines 20 px high.
-    private static double LineStart(string floatStyle, string css = "", IResourceResolver? resolver = null, string side = "left")
+    private static double LineStart(string floatStyle, string css = "", IResourceResolver? resolver = null, string side = "left", double width = 400)
     {
         string html = "<!DOCTYPE html><html><head><style>body{margin:0}#f{float:" + side + ";width:100px;height:100px;" + floatStyle + "}#t{margin:0;line-height:20px;font-size:16px}" + css
             + "</style></head><body><div id=f></div><p id=t>x</p></body></html>";
-        Pipeline p = Pipeline.FromHtml(html, 400, 600, resolver: resolver);
+        Pipeline p = Pipeline.FromHtml(html, width, 600, resolver: resolver);
         var f = new FragmentTree(p.Boxes);
         var engine = new BlockLayoutEngine(new PlaceholderInlineLayout());
-        engine.Layout(p.Boxes, new LayoutInput(400, double.NaN, new NoFonts()), f);
+        engine.Layout(p.Boxes, new LayoutInput(width, double.NaN, new NoFonts()), f);
         Fragment para = f.FragmentOf(p.Boxes.PrincipalBox(p.Styled.FindBySource(p.Document.GetElementById("t").Index)));
         Fragment line = para.FirstChild;
         while (!line.IsNull && line.Kind != FragmentKind.Line)
@@ -130,6 +130,14 @@ public class ShapeOutsideTests
     {
         // Opaque on the left half of the content box only.
         Assert.Equal(50, LineStart("shape-outside:linear-gradient(to right, black 50%, transparent 50%)"), 0.6);
+    }
+
+    [Fact]
+    public void AMarginGrownPolygonLeavesTheRoomItsExpandedEdgesAllow()
+    {
+        // An L shape in a 200 by 180 margin box; the right bar's inner edge is at 160, grown by 40 to 120.
+        string shape = "shape-outside:polygon(0px 130px, 0px 180px, 200px 180px, 200px 0px, 160px 0px, 160px 130px);shape-margin:40px;width:180px;height:160px;margin:10px";
+        Assert.Equal(220, LineStart(shape, "#t{margin-top:40px}", side: "right", width: 300), 0.3);
     }
 
     [Fact]
