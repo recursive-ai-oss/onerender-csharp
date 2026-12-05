@@ -193,6 +193,14 @@ internal sealed partial class StyleComputer
                 return false;
             }
 
+            if (self && second.Equals("anchor-center", StringComparison.OrdinalIgnoreCase))
+            {
+                // Anchor Positioning 1 §4.2: `anchor-center` takes the overflow keywords like the other positions.
+                kind = AlignKind.Center;
+                _anchorCenterParsed = true;
+                return true;
+            }
+
             int w = AlignWordIndex(second);
             // Box Alignment 3 §6.2: the self and items properties take `<overflow-position>? [ normal | <self-position> ]`.
             if (w < 0 || !(IsPosition((AlignKind)w) || (!content && (AlignKind)w == AlignKind.Normal)))

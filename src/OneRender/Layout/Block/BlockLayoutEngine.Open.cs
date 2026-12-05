@@ -431,6 +431,12 @@ public sealed partial class BlockLayoutEngine
                 minH = 0;
             }
 
+            if (forced && _absLimits)
+            {
+                minH = _absMinH;
+                maxH = _absMaxH;
+            }
+
             if (double.IsNaN(specH) && double.IsNaN(ratioH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
             {
                 // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max; a preferred
