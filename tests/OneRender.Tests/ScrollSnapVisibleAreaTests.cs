@@ -95,4 +95,36 @@ public class ScrollSnapVisibleAreaTests
         Assert.Equal(400, page.Layout.ScrollLeft(s));
         Assert.Equal(400, page.Layout.ScrollTop(s));
     }
+
+    private static InteractivePage OpenHtml(string html, out MutableDocument doc)
+    {
+        doc = MutableDocument.Parse(html);
+        return InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 900, ViewportHeight = 900, Scrollbars = ScrollbarMode.Hidden });
+    }
+
+    // CSS Scroll Snap 1 section 5: the snap area of a box cut by columns is the union of its fragments.
+    [Theory]
+    [InlineData("start", 240)]
+    [InlineData("end", 120)]
+    [InlineData("center", 180)]
+    public void ABoxCutByColumnsIsOneSnapArea(string align, int expected)
+    {
+        InteractivePage page = OpenHtml("<!DOCTYPE html><html><head><style>body{margin:0}</style></head><body><div id=scroller style='overflow:hidden;scroll-snap-type:x mandatory;columns:3;width:340px;column-gap:20px;column-fill:auto;height:100px'>"
+            + "<div style='height:200px'></div><div id=target style='scroll-snap-align:" + align + ";height:120px'></div><div style='height:200px'></div></div></body></html>", out MutableDocument doc);
+        Assert.Equal(expected, page.Layout.ScrollLeft(Find(doc.Root, "scroller")));
+    }
+
+    // CSS Scroll Snap 1 section 5: a transformed snap area is measured where it is drawn.
+    [Theory]
+    [InlineData("start", "translateX(300px)", 350)]
+    [InlineData("end", "translateX(300px)", 50)]
+    [InlineData("start", "translateX(-100px)", 0)]
+    public void ATransformedSnapAreaSnapsWhereItIsDrawn(string align, string transform, int expected)
+    {
+        InteractivePage page = OpenHtml("<!DOCTYPE html><html><head><style>body{margin:0}div{position:absolute}#scroller{overflow:hidden;scroll-snap-type:x mandatory;width:500px;height:500px}.space{width:2000px;height:2000px}"
+            + "#target{height:200px;width:200px;left:50px}</style></head><body><div id=scroller><div class=space></div><div id=target style='scroll-snap-align:" + align + ";transform:" + transform + "'></div></div></body></html>", out MutableDocument doc);
+        MutableNode s = Find(doc.Root, "scroller");
+        page.ScrollTo(s, new ScrollToOptions { Left = 10, Top = 0 });
+        Assert.Equal(expected, page.Layout.ScrollLeft(s));
+    }
 }

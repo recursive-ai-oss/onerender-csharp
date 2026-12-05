@@ -1740,6 +1740,52 @@ public sealed class HitTester
         return new Rect(minX, minY, maxX - minX, maxY - minY);
     }
 
+    /// <summary>
+    /// The border box of a fragment in the layout space of the scroll container that scrolls it (-1: the viewport), with the transforms and
+    /// sticky shifts between them applied and no scroll offset subtracted: where the box sits in the scrolled content.
+    /// </summary>
+    internal Rect BoundsWithinScroller(int fragment, int scroller)
+    {
+        EnsureBuilt();
+        Rect box = AbsoluteBox(fragment);
+        int count = GatherChain(fragment, out _);
+        if (count < 0)
+        {
+            return box;
+        }
+
+        ComputeStickyShifts(count);
+        double minX = double.PositiveInfinity, minY = double.PositiveInfinity, maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+        for (int corner = 0; corner < 4; corner++)
+        {
+            double x = (corner & 1) == 0 ? box.X : box.Right;
+            double y = (corner & 2) == 0 ? box.Y : box.Bottom;
+            for (int k = 0; k < count; k++)
+            {
+                int a = _chain[k];
+                if (a == scroller)
+                {
+                    break;
+                }
+
+                if ((_flags[a] & FlagTransform) != 0)
+                {
+                    ForwardTransform(a, ref x, ref y);
+                }
+
+                x += _chainDx[k];
+                y += _chainDy[k];
+            }
+
+            minX = Math.Min(minX, x);
+            maxX = Math.Max(maxX, x);
+            minY = Math.Min(minY, y);
+            maxY = Math.Max(maxY, y);
+        }
+
+        return new Rect(minX, minY, maxX - minX, maxY - minY);
+    }
+
     private void ForwardTransform(int a, ref double x, ref double y)
     {
         if (TransformOf(a, out System.Numerics.Matrix4x4 m) && TransformGeometry.MapPoint(in m, (float)x, (float)y, out float ox, out float oy))
