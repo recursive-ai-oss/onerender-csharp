@@ -554,7 +554,7 @@ internal sealed partial class Fragmenter
     // Content a clipping ancestor hides needs no fragmentainers of its own (CSS Break 3 section 5.1: overflow is not part of the flow).
     private bool ClippedBetween(FragmentTree tree, int frag, int rootFrag)
     {
-        for (int p = tree.ParentOf(frag), n = 0; p >= 0 && p != rootFrag && n < 100_000; p = tree.ParentOf(p), n++)
+        for (int p = frag, n = 0; p >= 0 && p != rootFrag && n < 100_000; p = tree.ParentOf(p), n++)
         {
             if (tree.KindOf(p) == (byte)FragmentKind.Box && _boxes.Make(tree.BoxOf(p)).Values.OverflowY != OverflowKind.Visible)
             {
@@ -563,6 +563,18 @@ internal sealed partial class Fragmenter
         }
 
         return false;
+    }
+
+    // Flexbox section 8.3: an item whose cross size is definite stays at the start of its line unless align-self puts it at the end.
+    private bool FollowsLineEnd(int container, int item)
+    {
+        AlignKind a = _boxes.Make(_t.BoxOf(item)).Values.AlignSelf;
+        if (a == AlignKind.Auto)
+        {
+            a = _boxes.Make(_t.BoxOf(container)).Values.AlignItems;
+        }
+
+        return a is AlignKind.FlexEnd or AlignKind.End or AlignKind.SelfEnd or AlignKind.LastBaseline;
     }
 
     private struct FlexGrowth
@@ -753,7 +765,7 @@ internal sealed partial class Fragmenter
             {
                 Rect r = tree.BorderBoxOf(_ui[k].Frag);
                 double origBottom = r.Bottom + _ui[k].MBottom;
-                bool flush = Math.Abs(origBottom - lb) <= Eps;
+                bool flush = Math.Abs(origBottom - lb) <= Eps && (_ui[k].AutoHeight || FollowsLineEnd(fFrag, _ui[k].Frag));
                 double newY = _ui[k].Top + s;
                 double newH = _ui[k].Bottom - _ui[k].Top;
                 if (flush)
