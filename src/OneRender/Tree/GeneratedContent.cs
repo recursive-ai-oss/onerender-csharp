@@ -27,7 +27,7 @@ internal sealed class ReferenceTable
         public Node Element;
 
         /// <summary>The counters in scope at the element, in nesting order.</summary>
-        public (string Name, int Value)[] Counters = [];
+        public (string Name, long Value)[] Counters = [];
 
         /// <summary>The 1-based page number the element starts on; 0 until known.</summary>
         public int Page;
@@ -65,7 +65,7 @@ internal sealed class GeneratedContent
     private struct Counter
     {
         public string Name;
-        public int Value;
+        public long Value;
         public int Depth;
         public bool Reversed; // a reversed(name) counter: its default increment is -1 (CSS Lists 3 section 4.4.2)
     }
@@ -401,11 +401,11 @@ internal sealed class GeneratedContent
                 name = close > 0 ? name[(name.IndexOf('(', StringComparison.Ordinal) + 1)..close] : name[(name.IndexOf('(', StringComparison.Ordinal) + 1)..];
             }
 
-            int value = defaultValue;
+            long value = defaultValue;
             bool given = false;
-            if (i < words.Length && int.TryParse(words[i], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int parsed))
+            if (i < words.Length && long.TryParse(words[i], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out long parsed))
             {
-                value = parsed;
+                value = Math.Clamp(parsed, -MaxCounter, MaxCounter);
                 given = true;
                 i++;
             }
@@ -441,7 +441,7 @@ internal sealed class GeneratedContent
                             value = -value;
                         }
 
-                        _stack[k].Value = (int)Math.Clamp((long)_stack[k].Value + value, int.MinValue, int.MaxValue);
+                        _stack[k].Value = Math.Clamp(_stack[k].Value + value, -MaxCounter, MaxCounter);
                     }
 
                     break;
@@ -466,6 +466,9 @@ internal sealed class GeneratedContent
     }
 
     private const int MaxScanNodes = 2_000_000;
+
+    // Counter values stay inside this so that adding to one never overflows (CSS Lists 3 section 4.4: values beyond the implementation's range clamp).
+    private const long MaxCounter = 1L << 60;
 
     // CSS Lists 3 section 4.4.2: a reversed counter without a value starts at the sum of the negated increments of the elements in its
     // scope, plus the last non-zero one, so that the first of them shows the count. Elements in a nested counter of the same name, and
@@ -522,10 +525,10 @@ internal sealed class GeneratedContent
                     st = "list-item " + attrValue.ToString(System.Globalization.CultureInfo.InvariantCulture); // the value attribute sets the counter
                 }
 
-                int inc = 0;
+                long inc = 0;
                 bool incremented = false;
                 string? incText = Declared(cs, "counter-increment");
-                if (incText is not null && MentionsCounter(incText, name, 1, out int incValue))
+                if (incText is not null && MentionsCounter(incText, name, 1, out long incValue))
                 {
                     inc = incValue;
                     incremented = true;
@@ -538,7 +541,7 @@ internal sealed class GeneratedContent
 
                 if (incremented)
                 {
-                    long negated = -(long)inc;
+                    long negated = -inc;
                     if (negated != 0)
                     {
                         lastNonZero = negated;
@@ -547,7 +550,7 @@ internal sealed class GeneratedContent
                     num += negated;
                 }
 
-                if (st is not null && MentionsCounter(st, name, 0, out int setValue))
+                if (st is not null && MentionsCounter(st, name, 0, out long setValue))
                 {
                     return Finish(num + setValue, lastNonZero, inc == 0); // a setter that does not count itself stands in for one more item
                 }
@@ -590,7 +593,7 @@ internal sealed class GeneratedContent
     }
 
     // Whether a counter-reset / -increment / -set list names the counter; value is its integer, or the default.
-    private static bool MentionsCounter(string list, string name, int defaultValue, out int value)
+    private static bool MentionsCounter(string list, string name, int defaultValue, out long value)
     {
         value = defaultValue;
         string[] words = list.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -609,9 +612,9 @@ internal sealed class GeneratedContent
                 continue;
             }
 
-            if (i + 1 < words.Length && int.TryParse(words[i + 1], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int parsed))
+            if (i + 1 < words.Length && long.TryParse(words[i + 1], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out long parsed))
             {
-                value = parsed;
+                value = Math.Clamp(parsed, -MaxCounter, MaxCounter);
             }
 
             return true;
@@ -635,7 +638,7 @@ internal sealed class GeneratedContent
 
     // CSS Lists 3 §4.4.1: instantiating a counter replaces one of the same name made by this element or an earlier sibling, which is
     // the innermost counter of that name when it was made at this depth.
-    private void Push(string name, int value, int depth, bool replaceSibling, bool reversed = false)
+    private void Push(string name, long value, int depth, bool replaceSibling, bool reversed = false)
     {
         if (replaceSibling)
         {
@@ -685,7 +688,7 @@ internal sealed class GeneratedContent
         }
 
         t.Element = element;
-        var snap = new (string, int)[_n];
+        var snap = new (string, long)[_n];
         for (int k = 0; k < _n; k++)
         {
             snap[k] = (_stack[k].Name, _stack[k].Value);
@@ -992,7 +995,7 @@ internal sealed class GeneratedContent
                 }
                 else
                 {
-                    int value = 0;
+                    long value = 0;
                     for (int k = t.Counters.Length - 1; k >= 0; k--)
                     {
                         if (string.Equals(t.Counters[k].Name, it.B, StringComparison.Ordinal))
@@ -1011,7 +1014,7 @@ internal sealed class GeneratedContent
             default:
             {
                 bool any = false;
-                foreach ((string name, int value) in t.Counters)
+                foreach ((string name, long value) in t.Counters)
                 {
                     if (string.Equals(name, it.B, StringComparison.Ordinal))
                     {

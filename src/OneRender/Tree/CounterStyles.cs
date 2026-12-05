@@ -51,7 +51,7 @@ internal static class CounterStyles
     /// Appends <paramref name="value"/> in <paramref name="style"/> without the style's prefix and suffix (CSS Counter Styles 3 section 3.2: range check,
     /// system, negative sign, padding, fallback). An unknown style falls back to decimal, as the spec says for a name that is not a counter style.
     /// </summary>
-    public static void Append(StringBuilder sb, int value, string style)
+    public static void Append(StringBuilder sb, long value, string style)
     {
         string lowered = style.ToLowerInvariantAscii();
         if (lowered == "none")
@@ -331,87 +331,154 @@ internal static class CounterStyles
                 return name switch
                 {
                     "ethiopic-numeric" => Ethiopic(sb, n),
-                    "simp-chinese-informal" => Chinese(sb, n, false, false),
-                    "simp-chinese-formal" => Chinese(sb, n, true, false),
-                    "trad-chinese-informal" => Chinese(sb, n, false, true),
-                    "trad-chinese-formal" => Chinese(sb, n, true, true),
-                    _ => false,
+                    _ => CjkSets.TryGetValue(name, out CjkSet? cs) && Longhand(sb, n, cs),
                 };
             default:
                 return false;
         }
     }
 
-    // CSS Counter Styles 3 section 7.1.3: digits with markers for the tens, hundreds and thousands, in the characters of each style.
-    private static readonly string[] ChineseDigitsInformal = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
-    private static readonly string[] ChineseDigitsSimpFormal = ["零", "壹", "贰", "叁", "肆", "伍", "陆", "柒", "捌", "玖"];
-    private static readonly string[] ChineseDigitsTradFormal = ["零", "壹", "貳", "參", "肆", "伍", "陸", "柒", "捌", "玖"];
+    // CSS Counter Styles 3 section 7.1.2 (extended implementation): the longhand East Asian styles over -10^16 to 10^16, exclusive. The value is split
+    // into groups of four digits; each digit and each group gets its marker; the styles differ in their characters and in which digits they drop.
+    private enum Cjk : byte { Chinese, Japanese, Korean }
 
-    private static bool Chinese(StringBuilder sb, long n, bool formal, bool trad)
+    private sealed class CjkSet
     {
-        string[] digits = !formal ? ChineseDigitsInformal : trad ? ChineseDigitsTradFormal : ChineseDigitsSimpFormal;
+        public required Cjk Kind;
+        public required bool Informal;
+        public required string[] Digits;
+        public required string[] DigitMarkers; // for the tens, hundreds and thousands digits
+        public required string[] GroupMarkers; // for the groups of ten thousands, hundred millions and trillions
+    }
+
+    private static readonly Dictionary<string, CjkSet> CjkSets = new(StringComparer.Ordinal)
+    {
+        ["simp-chinese-informal"] = new CjkSet { Kind = Cjk.Chinese, Informal = true, Digits = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"], DigitMarkers = ["十", "百", "千"], GroupMarkers = ["万", "亿", "万亿"] },
+        ["simp-chinese-formal"] = new CjkSet { Kind = Cjk.Chinese, Informal = false, Digits = ["零", "壹", "贰", "叁", "肆", "伍", "陆", "柒", "捌", "玖"], DigitMarkers = ["拾", "佰", "仟"], GroupMarkers = ["万", "亿", "万亿"] },
+        ["trad-chinese-informal"] = new CjkSet { Kind = Cjk.Chinese, Informal = true, Digits = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"], DigitMarkers = ["十", "百", "千"], GroupMarkers = ["萬", "億", "兆"] },
+        ["trad-chinese-formal"] = new CjkSet { Kind = Cjk.Chinese, Informal = false, Digits = ["零", "壹", "貳", "參", "肆", "伍", "陸", "柒", "捌", "玖"], DigitMarkers = ["拾", "佰", "仟"], GroupMarkers = ["萬", "億", "兆"] },
+        ["japanese-informal"] = new CjkSet { Kind = Cjk.Japanese, Informal = true, Digits = ["〇", "一", "二", "三", "四", "五", "六", "七", "八", "九"], DigitMarkers = ["十", "百", "千"], GroupMarkers = ["万", "億", "兆"] },
+        ["japanese-formal"] = new CjkSet { Kind = Cjk.Japanese, Informal = false, Digits = ["零", "壱", "弐", "参", "四", "伍", "六", "七", "八", "九"], DigitMarkers = ["拾", "百", "阡"], GroupMarkers = ["萬", "億", "兆"] },
+        ["korean-hangul-formal"] = new CjkSet { Kind = Cjk.Korean, Informal = false, Digits = ["영", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"], DigitMarkers = ["십", "백", "천"], GroupMarkers = ["만", "억", "조"] },
+        ["korean-hanja-informal"] = new CjkSet { Kind = Cjk.Korean, Informal = true, Digits = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"], DigitMarkers = ["十", "百", "千"], GroupMarkers = ["萬", "億", "兆"] },
+        ["korean-hanja-formal"] = new CjkSet { Kind = Cjk.Korean, Informal = false, Digits = ["零", "壹", "貳", "參", "四", "五", "六", "七", "八", "九"], DigitMarkers = ["拾", "百", "仟"], GroupMarkers = ["萬", "億", "兆"] },
+    };
+
+    private const long CjkLimit = 10_000_000_000_000_000L;
+
+    private static bool Longhand(StringBuilder sb, long n, CjkSet set)
+    {
         if (n == 0)
         {
-            sb.Append(digits[0]);
+            sb.Append(set.Digits[0]);
             return true;
         }
 
-        if (n > 9999)
+        if (n >= CjkLimit)
         {
             return false;
         }
 
-        string[] markers = formal ? ["", "拾", "佰", "仟"] : ["", "十", "百", "千"];
-        Span<int> d = stackalloc int[4];
-        for (int i = 0, m = (int)n; i < 4; i++, m /= 10)
+        Span<int> groups = stackalloc int[4];
+        int top = 0;
+        for (int i = 0; i < 4; i++)
         {
-            d[i] = m % 10;
-        }
-
-        int top = 3;
-        while (top > 0 && d[top] == 0)
-        {
-            top--;
-        }
-
-        // From the top digit down: a non-zero digit is followed by its marker; informal 10 to 19 leaves out the tens digit.
-        var parts = new List<string>(8);
-        for (int pos = top; pos >= 0; pos--)
-        {
-            int dv = d[pos];
-            if (dv == 0)
+            groups[i] = (int)(n % 10000);
+            n /= 10000;
+            if (groups[i] != 0)
             {
-                parts.Add(digits[0]);
+                top = i;
+            }
+        }
+
+        bool chinese = set.Kind == Cjk.Chinese;
+        string zero = set.Digits[0];
+        var tokens = new List<string>(24);
+        bool firstGroup = true;
+        for (int gi = top; gi >= 0; gi--)
+        {
+            int gv = groups[gi];
+            if (gv == 0)
+            {
+                if (chinese)
+                {
+                    tokens.Add(zero); // a run of zero groups reads as one zero
+                }
+
                 continue;
             }
 
-            if (!formal && pos == 1 && top == 1 && dv == 1)
+            if (set.Kind == Cjk.Korean && !firstGroup)
             {
-                parts.Add(markers[1]);
+                tokens.Add(" ");
+            }
+
+            firstGroup = false;
+            int groupStart = tokens.Count;
+            for (int pos = 3; pos >= 0; pos--)
+            {
+                int dv = (gv / (pos == 3 ? 1000 : pos == 2 ? 100 : pos == 1 ? 10 : 1)) % 10;
+                if (dv == 0)
+                {
+                    if (chinese)
+                    {
+                        tokens.Add(zero);
+                    }
+
+                    continue;
+                }
+
+                // A digit dropped before its marker: the tens digit of 10 to 19 in the Chinese informal styles, and a 1 before a digit
+                // marker in the Japanese and Korean informal styles.
+                bool drop = set.Informal && dv == 1 && ((chinese && pos == 1 && gv is >= 10 and <= 19) || (!chinese && pos > 0));
+                if (!drop)
+                {
+                    tokens.Add(set.Digits[dv]);
+                }
+
+                if (pos > 0)
+                {
+                    tokens.Add(set.DigitMarkers[pos - 1]);
+                }
+            }
+
+            if (chinese)
+            {
+                while (tokens.Count > groupStart && tokens[^1] == zero)
+                {
+                    tokens.RemoveAt(tokens.Count - 1); // trailing zeros of a non-zero group are not read
+                }
+            }
+
+            if (gi > 0)
+            {
+                // The Korean informal styles drop the 1 of the ten-thousands group as well: 10000 is just the marker.
+                if (set.Kind == Cjk.Korean && set.Informal && gi == 1 && gv == 1 && tokens.Count == groupStart + 1 && tokens[groupStart] == set.Digits[1])
+                {
+                    tokens.RemoveAt(groupStart);
+                }
+
+                tokens.Add(set.GroupMarkers[gi - 1]);
+            }
+        }
+
+        bool previousZero = false;
+        int end = tokens.Count;
+        while (chinese && end > 0 && tokens[end - 1] == zero)
+        {
+            end--;
+        }
+
+        for (int i = 0; i < end; i++)
+        {
+            bool isZero = chinese && tokens[i] == zero;
+            if (isZero && previousZero)
+            {
                 continue;
             }
 
-            parts.Add(digits[dv] + markers[pos]);
-        }
-
-        // Trailing zeros are dropped and the zeros left in the middle collapse into one.
-        int last = parts.Count;
-        while (last > 0 && parts[last - 1] == digits[0])
-        {
-            last--;
-        }
-
-        bool prevZero = false;
-        for (int i = 0; i < last; i++)
-        {
-            bool zero = parts[i] == digits[0];
-            if (zero && prevZero)
-            {
-                continue;
-            }
-
-            sb.Append(parts[i]);
-            prevZero = zero;
+            sb.Append(tokens[i]);
+            previousZero = isZero;
         }
 
         return true;
