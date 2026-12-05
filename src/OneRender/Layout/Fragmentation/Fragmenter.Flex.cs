@@ -63,6 +63,7 @@ internal sealed partial class Fragmenter
     private int[] _utrack = new int[16];
     private readonly double[] _sz = new double[2];
     private double _uReach;
+    private int _uColsLeft;
     private double _uL0;
     private double _uH;
     private CancellationToken _uCt;
@@ -399,6 +400,8 @@ internal sealed partial class Fragmenter
             }
 
             int bStart = _ufBN;
+            // Fragmentainers the container may still use: monolithic content too tall for the last one overflows it instead of being cut.
+            _uColsLeft = _maxCols == int.MaxValue ? int.MaxValue : Math.Max(1, _maxCols - (j - row.FkStart));
             int outcome = UnfoldFlex(tree, inp.Frag, in f, l0, h, RowLast(r), out double rootDelta, out int bCount, out double reach);
             if (outcome == 0)
             {
@@ -486,7 +489,7 @@ internal sealed partial class Fragmenter
         _ucN = 0;
         _uReach = 0;
         int savedMax = _maxCols;
-        _maxCols = int.MaxValue;
+        _maxCols = _uColsLeft;
         _monoH = h;
         bool column = fv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
         bool wrap = fv.FlexWrap != FlexWrapKind.NoWrap;
