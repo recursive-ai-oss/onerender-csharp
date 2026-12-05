@@ -1,0 +1,181 @@
+using OneRender.Forms;
+using OneRender.Tree;
+using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
+using RecursiveAI.OneHtml.Selectors;
+
+namespace OneRender.Interaction;
+
+// Form state that lives on the DOM node (HTML §4.10.5.4 checkedness, §4.10.11 value, and the state a host feeds: validity,
+// user interaction, popover and modal). A script runtime or a host changes it through the MutableDocument without touching the
+// attributes, so no change set names it; the page takes it from the document's form-state feed at each flush and restyles only
+// what the state reaches.
+public sealed partial class InteractivePage
+{
+    private readonly List<FormStateChange> _domForm = [];
+    private FormStateChange[] _domFormApply = new FormStateChange[16];
+
+    /// <summary>
+    /// Sets whether a popover is showing, as <c>showPopover()</c> and <c>hidePopover()</c> do. The page has no top layer of its own for
+    /// popovers: this feeds <c>:popover-open</c>, so the user-agent rule that hides an element with a <c>popover</c> attribute stops matching.
+    /// </summary>
+    /// <param name="element">An element with a <c>popover</c> attribute, or a <c>dialog</c> shown as a popover.</param>
+    /// <param name="open">True to show it, false to hide it.</param>
+    /// <param name="cancellationToken">Cancels the restyle and relayout.</param>
+    /// <returns>What changed on the page; nothing when the state was already that.</returns>
+    public InputOutcome SetPopoverOpen(Node element, bool open, CancellationToken cancellationToken = default) =>
+        SetHostFormState(element, FormStateKind.PopoverOpen, open, cancellationToken);
+
+    /// <summary>
+    /// Sets whether an element is in the top layer as a modal (<c>dialog.showModal()</c>, fullscreen). It feeds <c>:modal</c>; the page does
+    /// not draw a backdrop or make the rest of the document inert.
+    /// </summary>
+    /// <param name="element">The element.</param>
+    /// <param name="modal">True when it is modal.</param>
+    /// <param name="cancellationToken">Cancels the restyle and relayout.</param>
+    /// <returns>What changed on the page; nothing when the state was already that.</returns>
+    public InputOutcome SetModal(Node element, bool modal, CancellationToken cancellationToken = default) =>
+        SetHostFormState(element, FormStateKind.Modal, modal, cancellationToken);
+
+    /// <summary>
+    /// Reports the constraint validity of a control, <c>form</c> or <c>fieldset</c> as the host computed it (HTML §4.10.20). It feeds
+    /// <c>:valid</c>, <c>:invalid</c>, <c>:user-valid</c> and <c>:user-invalid</c>; without a report the page uses the attribute-based approximation.
+    /// </summary>
+    /// <param name="element">The element.</param>
+    /// <param name="valid">True for valid, false for invalid, null to go back to the approximation.</param>
+    /// <param name="cancellationToken">Cancels the restyle and relayout.</param>
+    /// <returns>What changed on the page.</returns>
+    public InputOutcome SetValidity(Node element, bool? valid, CancellationToken cancellationToken = default) =>
+        SetHostFormState(element, FormStateKind.Valid, valid, cancellationToken);
+
+    /// <summary>
+    /// Marks a control as edited by the user, or its form as submitted (Selectors 4 §6.3). <c>:user-valid</c> and <c>:user-invalid</c> match
+    /// a control only after this.
+    /// </summary>
+    /// <param name="element">The control.</param>
+    /// <param name="interacted">True when the user interacted with it, null to clear the flag.</param>
+    /// <param name="cancellationToken">Cancels the restyle and relayout.</param>
+    /// <returns>What changed on the page.</returns>
+    public InputOutcome SetUserInteracted(Node element, bool? interacted, CancellationToken cancellationToken = default) =>
+        SetHostFormState(element, FormStateKind.UserInteracted, interacted, cancellationToken);
+
+    private InputOutcome SetHostFormState(Node element, FormStateKind kind, bool? value, CancellationToken ct)
+    {
+        if (element.IsNull || !element.IsElement)
+        {
+            return InputOutcome.None;
+        }
+
+        FlushPending();
+        MutableNode m = _bridge.ToMutable(element);
+        if (m.IsNull)
+        {
+            return InputOutcome.None;
+        }
+
+        MutableDocument doc = _bridge.Doc;
+        if (doc.GetFormState(m, kind) == value)
+        {
+            return InputOutcome.None;
+        }
+
+        doc.SetFormState(m, kind, value);
+        return DrainDomFormState(ct);
+    }
+
+    // Takes what the document's form-state feed holds and shows it. Checkedness and selectedness go to the page's form state, the state a
+    // host feeds goes to the live cascade, and values go to the text sessions. Costs one empty check when nothing is pending.
+    private InputOutcome DrainDomFormState(CancellationToken ct)
+    {
+        if (!_bridge.IsLive || _flushing)
+        {
+            return InputOutcome.None;
+        }
+
+        _domForm.Clear();
+        if (_bridge.Doc.TakeFormStateChanges(_bridge.Snap, _domForm) == 0)
+        {
+            return InputOutcome.None;
+        }
+
+        int scratch = 0, apply = 0;
+        for (int i = 0; i < _domForm.Count; i++)
+        {
+            FormStateChange c = _domForm[i];
+            Node page = _page.Document.GetNode(c.Element.Index);
+            switch (c.Kind)
+            {
+                case FormStateKind.Checked:
+                    if (_mutable is null)
+                    {
+                        // A parsed page is edited through snapshots, so its twin's attributes can lag behind the page's (a fieldset disabled
+                        // after parsing still looks enabled to the twin's click). The page's own state is the truth there.
+                        break;
+                    }
+
+                    if (IsCheckable(page))
+                    {
+                        bool on = c.Value ?? FocusRules.HasAttribute(page, "checked");
+                        if (IsChecked(page) != on)
+                        {
+                            _page.Form.SetChecked(page, on);
+                            AddScratch(ref scratch, page);
+                        }
+                    }
+                    else if (FocusRules.IsHtml(page, "option"))
+                    {
+                        bool on = c.Value ?? FocusRules.HasAttribute(page, "selected");
+                        bool now = _page.Form.TryGetSelected(page, out bool s) ? s : FocusRules.HasAttribute(page, "selected");
+                        if (now != on)
+                        {
+                            _page.Form.SetSelected(page, on);
+                            AddScratch(ref scratch, page);
+                        }
+                    }
+
+                    break;
+                case FormStateKind.Disabled:
+                case FormStateKind.Valid:
+                case FormStateKind.UserInteracted:
+                case FormStateKind.PopoverOpen:
+                case FormStateKind.Modal:
+                    if (apply == _domFormApply.Length)
+                    {
+                        Array.Resize(ref _domFormApply, apply * 2);
+                    }
+
+                    _domFormApply[apply++] = new FormStateChange(InSnapshot(page), c.Kind, c.Value);
+                    break;
+                default:
+                    // Indeterminate is the page's own state (the DOM property is not exposed by a script yet).
+                    if (c.Text is { } text && SessionFor(page, create: true) is { } session && !session.Editor.Text.SequenceEqual(text))
+                    {
+                        session.Editor.SetValue(text);
+                        session.Editor.Select(session.Editor.Text.Length, session.Editor.Text.Length);
+                        session.RebuildDisplay();
+                        AddScratch(ref scratch, page);
+                    }
+
+                    break;
+            }
+        }
+
+        if (scratch == 0 && apply == 0)
+        {
+            return InputOutcome.None;
+        }
+
+        if (apply > 0)
+        {
+            EnsureLive().ApplyFormState(new ReadOnlySpan<FormStateChange>(_domFormApply, 0, apply));
+            _viewStale = true;
+        }
+
+        if (scratch > 0)
+        {
+            StyleFormState(scratch);
+        }
+
+        return ApplyFormChangeStyled(scratch, ct);
+    }
+}

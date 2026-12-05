@@ -383,7 +383,7 @@ public sealed class TextShaper
 
     // Default-ignorable format characters that are not spaces: they take part in bidi and joining but draw nothing.
     private static bool IsFormatControl(int cp) =>
-        cp is 0x061C or 0xFEFF || (cp >= 0x200B && cp <= 0x200F) || (cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2060 && cp <= 0x206F);
+        cp is 0x034F or 0x061C or 0xFEFF || (cp >= 0x180B && cp <= 0x180F) || (cp >= 0x200B && cp <= 0x200F) || (cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2060 && cp <= 0x206F);
 
     // ---- shaping ---------------------------------------------------------------------------------------------------
 

@@ -143,6 +143,7 @@ public sealed partial class StyledTree : IStyleHolder
     {
         _firstLine.Clear();
         _firstLineBackground.Clear();
+        _lang.Clear();
         // Handles from before the call stop being valid.
         for (int i = 0; i < _count; i++)
         {
@@ -424,6 +425,29 @@ public sealed partial class StyledTree : IStyleHolder
     /// <summary>The address relative references in computed values resolve against: the document address, or the <c>&lt;base href&gt;</c> of its head. Null when the page has none.</summary>
     internal string? DocumentBaseUrl { get; set; }
 
+    private readonly Dictionary<int, string> _lang = [];
+
+    internal void SetLanguage(int idx, string language) => _lang[idx] = language;
+
+    /// <summary>The language (a BCP 47 tag) of a node: its own <c>lang</c>, else its nearest ancestor's; empty when none is known.</summary>
+    internal string LanguageOf(int i)
+    {
+        if (_lang.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        for (int steps = 0; i >= 0 && steps < 1 << 20; steps++, i = _parent[i])
+        {
+            if (_lang.TryGetValue(i, out string? l))
+            {
+                return l;
+            }
+        }
+
+        return string.Empty;
+    }
+
     // The index of the document text node a text node was made from, or -1 (generated text, replaced content, a builder tree).
     internal int TextSourceOf(int i) => _tsrc[i];
 
@@ -529,6 +553,11 @@ public sealed partial class StyledTree : IStyleHolder
         _source[i] = isText ? -1 : sourceIndex;
         _tsrc[i] = isText ? sourceIndex : -1;
         _tag[i] = 0;
+        if (_lang.Count > 0)
+        {
+            _lang.Remove(i);
+        }
+
         _textStart[i] = 0;
         _textLength[i] = 0;
         _replaced[i] = 0;

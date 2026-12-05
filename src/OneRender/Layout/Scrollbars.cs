@@ -78,7 +78,8 @@ internal static class ScrollbarBits
         bool stable = v.ScrollbarGutter != ScrollbarGutterKind.Auto && v.OverflowY is OverflowKind.Hidden or OverflowKind.Scroll or OverflowKind.Auto;
         if ((bars & Vertical) != 0 || stable)
         {
-            if (v.Direction == DirectionKind.Rtl)
+            // In a vertical frame the bit stands for the page's bottom bar, which sits at the frame's right edge whatever the direction.
+            if (v.Direction == DirectionKind.Rtl && v.OwnFrame == FlowFrame.HorizontalTb)
             {
                 left = t;
             }

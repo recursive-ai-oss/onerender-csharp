@@ -38,6 +38,9 @@ internal struct TableCell
     public double Baseline;
     public int Frag;
     public bool Skip;
+
+    /// <summary>The border-box height an orthogonal cell must fill, which is the line length of its content; 0 when it takes its own.</summary>
+    public double ForceH;
     public TableEdge Et, Er, Eb, El;
 }
 
@@ -50,6 +53,9 @@ internal struct TableRow
     public double Spec;
     public bool SpecifiedHeight;
     public bool Collapsed;
+
+    /// <summary>The row sits in a <c>visibility: collapse</c> row group: it keeps its place and spacing but is zero high.</summary>
+    public bool ZeroHeight;
     public double Height;
     public double Y;
     public double Ascent;
