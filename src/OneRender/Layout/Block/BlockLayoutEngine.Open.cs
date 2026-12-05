@@ -915,5 +915,6 @@ public sealed partial class BlockLayoutEngine
         return true;
     }
 
-    private static double PercentBasisH(in Frame f) => (f.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : f.SpecH;
+    // CSS Sizing 4 00a75.1: a block size that follows from a preferred aspect ratio and a definite inline size is definite for percentages.
+    private static double PercentBasisH(in Frame f) => (f.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : double.IsNaN(f.SpecH) ? f.RatioH : f.SpecH;
 }

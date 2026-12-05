@@ -544,7 +544,9 @@ public sealed partial class BlockLayoutEngine
         // Grid 2 §10.2: with auto insets the static position rectangle of a box with a grid placement is its grid area.
         double staticTop = a.StaticInArea ? 0 : py + a.StaticTop - cby;
         double usedTop = 0, usedH = double.NaN, mt = 0;
-        bool heightKnown = !double.IsNaN(sizeH) || (!double.IsNaN(top) && !double.IsNaN(bottom));
+        // CSS Sizing 3 §5.1: a min-content, max-content or fit-content height is the content height, never the room between the insets.
+        bool heightKeyword = !replaced && v.Height.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent;
+        bool heightKnown = !double.IsNaN(sizeH) || (!double.IsNaN(top) && !double.IsNaN(bottom) && !heightKeyword);
         if (heightKnown)
         {
             SolveAbsoluteAxis(
@@ -585,7 +587,7 @@ public sealed partial class BlockLayoutEngine
         {
             double contentH = Math.Max(0, bb.Height - pv);
             SolveAbsoluteAxis(
-                cbh, top, bottom, double.NaN, mtv, mbv, pv,
+                cbh, top, bottom, heightKeyword ? contentH : double.NaN, mtv, mbv, pv,
                 staticTop, 0,
                 staticFromStart: true, startWins: true, negativeCenter: true,
                 contentH, contentH, 0, double.PositiveInfinity,

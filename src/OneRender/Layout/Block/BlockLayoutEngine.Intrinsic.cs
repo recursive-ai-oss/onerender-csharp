@@ -257,10 +257,22 @@ public sealed partial class BlockLayoutEngine
         }
 
         ref readonly ComputedValues v = ref b.Values;
+        double padT = 0, padB = 0;
         if (v.PaddingTop.Kind != LengthKind.Px || v.PaddingBottom.Kind != LengthKind.Px)
         {
-            // A percentage padding depends on the containing block's width, which is not known here.
-            return false;
+            // A percentage padding resolves against the containing block's width (CSS2 §8.4), known only through a chain of lengths.
+            if (!ParentContentWidth(b, out double pw))
+            {
+                return false;
+            }
+
+            padT = Pad(v.PaddingTop, pw);
+            padB = Pad(v.PaddingBottom, pw);
+        }
+        else
+        {
+            padT = Pad(v.PaddingTop, 0);
+            padB = Pad(v.PaddingBottom, 0);
         }
 
         double h;
@@ -268,7 +280,7 @@ public sealed partial class BlockLayoutEngine
         {
             h = v.Height.Value;
         }
-        else if (v.Height.Kind == LengthKind.Percent)
+        else if (v.Height.Kind == LengthKind.Percent || StretchedByInsets(in v))
         {
             double basis;
             if (v.Position == PositionKind.Fixed)
@@ -290,7 +302,12 @@ public sealed partial class BlockLayoutEngine
                 else if (DefiniteContentHeight(anc, depth + 1, out double ac))
                 {
                     ref readonly ComputedValues av = ref anc.Values;
-                    basis = ac + Pad(av.PaddingTop, 0) + Pad(av.PaddingBottom, 0);
+                    if (!VerticalPadding(anc, out double ancPad))
+                    {
+                        return false;
+                    }
+
+                    basis = ac + ancPad;
                 }
                 else
                 {
@@ -324,6 +341,14 @@ public sealed partial class BlockLayoutEngine
                 return false;
             }
 
+            if (v.Height.Kind == LengthKind.Auto)
+            {
+                // CSS2 §10.6.4: with both insets given, the border box fills what the insets and margins leave, so the content height is definite.
+                double room = basis - v.Top.Resolve(basis) - v.Bottom.Resolve(basis) - (v.MarginTop.IsPx ? v.MarginTop.Value : 0) - (v.MarginBottom.IsPx ? v.MarginBottom.Value : 0);
+                content = Math.Max(0, room - v.BorderTopWidth - v.BorderBottomWidth - padT - padB);
+                return true;
+            }
+
             h = v.Height.Resolve(basis);
         }
         else
@@ -332,10 +357,82 @@ public sealed partial class BlockLayoutEngine
         }
 
         content = v.BoxSizing == BoxSizingKind.BorderBox
-            ? Math.Max(0, h - v.BorderTopWidth - v.BorderBottomWidth - Pad(v.PaddingTop, 0) - Pad(v.PaddingBottom, 0))
+            ? Math.Max(0, h - v.BorderTopWidth - v.BorderBottomWidth - padT - padB)
             : Math.Max(0, h);
         return true;
     }
+
+    /// <summary>The top and bottom padding of a box, percentages resolved against the width of its containing block when that is known.</summary>
+    private bool VerticalPadding(Box b, out double total)
+    {
+        ref readonly ComputedValues v = ref b.Values;
+        total = 0;
+        double basis = 0;
+        if ((v.PaddingTop.Kind != LengthKind.Px || v.PaddingBottom.Kind != LengthKind.Px) && !ParentContentWidth(b, out basis))
+        {
+            return false;
+        }
+
+        total = Pad(v.PaddingTop, basis) + Pad(v.PaddingBottom, basis);
+        return true;
+    }
+
+    /// <summary>The content width of the containing block of <paramref name="b"/> when it follows from lengths alone (a px width, or a percentage of such a width).</summary>
+    private bool ParentContentWidth(Box b, out double width, int depth = 0)
+    {
+        width = double.NaN;
+        Box p = b.Parent;
+        while (!p.IsNull && (p.IsAnonymous || p.Kind == BoxKind.Inline))
+        {
+            p = p.Parent;
+        }
+
+        return DefiniteContentWidth(p, depth, out width);
+    }
+
+    private bool DefiniteContentWidth(Box p, int depth, out double width)
+    {
+        width = double.NaN;
+        if (depth > 64)
+        {
+            return false;
+        }
+
+        if (p.IsNull)
+        {
+            width = _icbW;
+            return double.IsFinite(width);
+        }
+
+        ref readonly ComputedValues v = ref p.Values;
+        double outer;
+        if (v.Width.Kind == LengthKind.Px)
+        {
+            outer = v.Width.Value;
+        }
+        else if (v.Width.Kind == LengthKind.Percent && ParentContentWidth(p, out double pw, depth + 1))
+        {
+            outer = v.Width.Resolve(pw);
+        }
+        else
+        {
+            return false;
+        }
+
+        if (v.BoxSizing == BoxSizingKind.BorderBox)
+        {
+            outer -= v.BorderLeftWidth + v.BorderRightWidth + PlainPaddingH(in v);
+        }
+
+        width = Math.Max(0, outer);
+        return true;
+    }
+
+    /// <summary>An absolutely positioned box with an auto height and both vertical insets given (CSS2 §10.6.4).</summary>
+    private static bool StretchedByInsets(in ComputedValues v) =>
+        v.Height.Kind == LengthKind.Auto && v.Position is PositionKind.Absolute or PositionKind.Fixed
+        && v.Top.Kind is LengthKind.Px or LengthKind.Percent && v.Bottom.Kind is LengthKind.Px or LengthKind.Percent
+        && v.MarginTop.Kind is LengthKind.Px or LengthKind.Auto && v.MarginBottom.Kind is LengthKind.Px or LengthKind.Auto;
 
     private void LeafIntrinsic(Box b)
     {
@@ -436,6 +533,9 @@ public sealed partial class BlockLayoutEngine
         return left + right;
     }
 
+    private static double PlainPaddingH(in ComputedValues v) =>
+        (v.PaddingLeft.IsPx ? Math.Max(0, v.PaddingLeft.Value) : 0) + (v.PaddingRight.IsPx ? Math.Max(0, v.PaddingRight.Value) : 0);
+
     private static double PlainPadding(in ComputedValues v) =>
         (v.PaddingLeft.IsPx ? Math.Max(0, v.PaddingLeft.Value) : 0)
         + (v.PaddingRight.IsPx ? Math.Max(0, v.PaddingRight.Value) : 0)
@@ -525,7 +625,7 @@ public sealed partial class BlockLayoutEngine
             b = Math.Max(b, mn);
         }
 
-        double edges = ph + (v.MarginLeft.IsPx ? v.MarginLeft.Value : 0) + (v.MarginRight.IsPx ? v.MarginRight.Value : 0);
+        double edges = ph + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
         minC = a + edges;
         maxC = b + edges;
     }

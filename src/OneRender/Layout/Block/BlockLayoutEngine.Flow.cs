@@ -168,6 +168,7 @@ public sealed partial class BlockLayoutEngine
         else if (!double.IsNaN(t.SpecH))
         {
             contentH = t.SpecH;
+            ContentKeywordClamp(in t, ref contentH, cursor + _pos + _neg);
             _pos = _neg = 0;
         }
         else
@@ -194,6 +195,7 @@ public sealed partial class BlockLayoutEngine
                 }
 
                 contentH = Math.Max(t.MinH, Math.Min(t.MaxH, h));
+                ContentKeywordClamp(in t, ref contentH, h);
             }
         }
 
@@ -330,6 +332,25 @@ public sealed partial class BlockLayoutEngine
         }
 
         _sp--;
+    }
+
+    /// <summary>
+    /// CSS Sizing 3 §5.1: in the block axis <c>min-content</c>, <c>max-content</c> and <c>fit-content</c> all mean the box's content height,
+    /// so a <c>min-height</c> or <c>max-height</c> with one of them clamps the height to what the content needs.
+    /// </summary>
+    private void ContentKeywordClamp(in Frame t, ref double contentH, double autoH)
+    {
+        LengthKind mn = _boxes.Make(t.Box).Values.MinHeight.Kind;
+        LengthKind mx = _boxes.Make(t.Box).Values.MaxHeight.Kind;
+        if (mn is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent)
+        {
+            contentH = Math.Max(contentH, autoH);
+        }
+
+        if (mx is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent)
+        {
+            contentH = Math.Min(contentH, autoH);
+        }
     }
 
     /// <summary>CSS2 §10.5, §10.6.3, §10.7 and CSS Sizing 4 §5: the specified, minimum and maximum content heights and the height an aspect ratio asks for.</summary>
