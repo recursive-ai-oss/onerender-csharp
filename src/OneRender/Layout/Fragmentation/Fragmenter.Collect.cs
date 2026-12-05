@@ -562,6 +562,25 @@ internal sealed partial class Fragmenter
             NoteRowChild(cTop, cBot);
         }
 
+        if (_walk[wi].PrevFrag < 0 && _walk[wi].Overlapping && !_walk[wi].IsRoot && !_walk[wi].AvoidUp && !_walk[wi].RowUp)
+        {
+            // Flexbox section 12.1 / Grid section 12: the room before the first item (auto margins, alignment, padding-free offsets)
+            // holds no content, so the first item can move to the next fragmentainer past it.
+            ref Walk gw = ref _walk[wi];
+            Insets gb = _t.BorderOf(gw.Frag), gp = _t.PaddingOf(gw.Frag);
+            double start = gw.Top + gb.Top + gp.Top;
+            bool alone = true;
+            for (int g = _t.NextSiblingOf(c); g >= 0 && alone; g = _t.NextSiblingOf(g))
+            {
+                alone = !InFlowBox(g);
+            }
+
+            if (alone && cTop - start > Eps && !AvoidInside(_boxes.Make(_t.BoxOf(gw.Frag)).Values.BreakInside))
+            {
+                Add(cTop, cTop, in gw, 0, false, false, BreakBits.None);
+            }
+        }
+
         if (_walk[wi].PrevFrag >= 0)
         {
             if (!_walk[wi].Overlapping || cTop >= _walk[wi].PrevBottom - Eps)
