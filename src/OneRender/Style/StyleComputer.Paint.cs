@@ -1536,6 +1536,7 @@ internal sealed partial class StyleComputer
         }
 
         TextUnderlinePositionKind k = TextUnderlinePositionKind.Auto;
+        TextUnderlinePositionKind side = TextUnderlinePositionKind.Auto;
         for (int i = 0; i < n; i++)
         {
             if (Ident(_parts[i], "auto"))
@@ -1558,13 +1559,22 @@ internal sealed partial class StyleComputer
             {
                 k = TextUnderlinePositionKind.Under;
             }
-            else if (!Ident(_parts[i], "left") && !Ident(_parts[i], "right"))
+            else if (Ident(_parts[i], "left"))
+            {
+                side = TextUnderlinePositionKind.Left;
+            }
+            else if (Ident(_parts[i], "right"))
+            {
+                side = TextUnderlinePositionKind.Right;
+            }
+            else
             {
                 return false;
             }
         }
 
-        _r.TextUnderlinePosition = k;
+        // CSS Text Decoration 4 section 2.8: left and right only matter in vertical text, and they take the place of under there.
+        _r.TextUnderlinePosition = side != TextUnderlinePositionKind.Auto ? side : k;
         return true;
     }
 }

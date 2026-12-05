@@ -326,9 +326,17 @@ public sealed partial class Painter
             {
                 double top;
                 Length off = dv.TextUnderlineOffset;
-                if (off.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc)
+                bool hasOff = off.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc;
+                double offPx = !hasOff ? 0 : off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Value / 100 * fs;
+                if (dv.TextUnderlinePosition == TextUnderlinePositionKind.Right && _vertWidth >= 0 && _boxes.Make(_tree.BoxOf(f)).Values.OwnFrame != FlowFrame.SidewaysLr)
                 {
-                    top = baseline + (off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Value / 100 * fs);
+                    // Vertical text is drawn in its flow frame, where the over side of the line is the page's right: the underline sits
+                    // outside the em box on that side, the offset moving it further out.
+                    top = baseline - (fs / 2) - thick - offPx;
+                }
+                else if (hasOff)
+                {
+                    top = baseline + offPx;
                 }
                 else if (dv.TextUnderlinePosition == TextUnderlinePositionKind.Under)
                 {
@@ -364,6 +372,12 @@ public sealed partial class Painter
         // lowered by a descendant's vertical-align.
         if (_boxes.Make(_tree.BoxOf(decorator)).Kind != BoxKind.Inline)
         {
+            // Vertical text is painted in its flow frame, where a line's baseline is the text's own; the line fragment's value is a page x.
+            if (_boxes.Make(_tree.BoxOf(f)).Values.OwnFrame != FlowFrame.HorizontalTb)
+            {
+                return _baseY[f];
+            }
+
             for (int p = _tree.ParentOf(f), steps = 0; p >= 0 && steps < 4096; p = _tree.ParentOf(p), steps++)
             {
                 if ((FragmentKind)_tree.KindOf(p) == FragmentKind.Line)
