@@ -56,7 +56,7 @@ public sealed partial class BlockLayoutEngine
     /// of its content, taken from its own <c>height</c> or else the room the containing block's block axis (or the initial containing
     /// block) leaves, shrunk to fit the content; its physical width is the block size of that content unless it has its own.
     /// </summary>
-    private void MeasureFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double basisH, double ph, double pv, double availContent, double forcedWidth, out double width, out double height, double cap = double.NaN)
+    private void MeasureFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double basisH, double ph, double pv, double availContent, double forcedWidth, out double width, out double height, double cap = double.NaN, double pctBasis = double.NaN)
     {
         if ((v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
         {
@@ -66,6 +66,7 @@ public sealed partial class BlockLayoutEngine
             Fragment r2 = RunFlowRoot(c, parent, double.NaN, double.NaN, containing, basisH, false);
             Rect b2 = r2.IsNull ? default : r2.BorderBox;
             _out.Truncate(m2);
+            _frag.DropPlansFrom(m2.Count);
             width = Math.Max(0, b2.Width - ph);
             height = Math.Max(0, b2.Height - pv);
             return;
@@ -100,7 +101,7 @@ public sealed partial class BlockLayoutEngine
         // decides the line length instead of the forced one.
         bool tableLine = fixedLine && c.Context == FormattingContext.Table;
         FragmentMark mark = parent.IsNull ? _out.MarkRoot() : _out.Mark(parent);
-        Fragment r = RunFlowRoot(c, parent, fixedLine && !tableLine ? ClampTo(sh, minH, maxH) + pv : double.NaN, double.NaN, Math.Max(0, availBlock), double.NaN, false, tableLine, containing);
+        Fragment r = RunFlowRoot(c, parent, fixedLine && !tableLine ? ClampTo(sh, minH, maxH) + pv : double.NaN, double.NaN, Math.Max(0, availBlock), double.NaN, false, tableLine, double.IsNaN(pctBasis) ? containing : pctBasis);
         double blockExtent = 0, lineExtent = 0;
         if (!r.IsNull)
         {
@@ -110,6 +111,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         _out.Truncate(mark);
+        _frag.DropPlansFrom(mark.Count);
         width = ClampTo(double.IsNaN(sw) ? Math.Max(0, blockExtent - ph) : sw, minW, maxW);
         height = c.Context == FormattingContext.Table
             ? Math.Max(0, lineExtent - pv)
@@ -173,6 +175,7 @@ public sealed partial class BlockLayoutEngine
     {
         bool swap = (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb);
         int absBefore = _absCount;
+        int plansBefore = _frag.PlanCount, fragsBefore = _out.Count;
         Fragment r = RunFlowRoot(c, parent, swap ? borderH : borderW, swap ? contentW : contentH, containing, double.NaN, true, c.Context == FormattingContext.Table && swap);
         if (r.IsNull)
         {
@@ -183,6 +186,18 @@ public sealed partial class BlockLayoutEngine
         {
             // The box's lines measured their baseline from the block-start side of its own frame; its parent's blocks stack the other way.
             _out.SetBaseline(r, _out.BorderBoxOf(r.Index).Height - _out.BaselineOf(r.Index));
+        }
+
+        if (_frag.PlanCount > plansBefore)
+        {
+            // Columns inside a flow root are cut in the root's own frame, before it is turned into the page's axes: they run along its
+            // inline axis, which is the page's vertical one in a vertical mode (Multicol 1 §3, Writing Modes 4 §7).
+            for (int i = plansBefore; i < _frag.PlanCount; i++)
+            {
+                _frag.Apply(_out, i, _token);
+            }
+
+            _frag.DropPlansFrom(fragsBefore);
         }
 
         for (int e = absBefore; v.OwnFrame != FlowFrame.HorizontalTb && e < _absCount; e++)
