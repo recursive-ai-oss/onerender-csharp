@@ -220,6 +220,28 @@ internal sealed partial class StyleComputer
         return Apply(id, value);
     }
 
+    /// <summary>
+    /// Parses a <c>clip-path</c> value written outside any element's cascade, for a CSS shape on an SVG element that is lowered into a
+    /// <c>&lt;clipPath&gt;</c>. Lengths keep their units so the caller can resolve them against the reference box.
+    /// </summary>
+    internal bool TryParseClipPath(string text, out ClipPathSpec spec)
+    {
+        spec = ClipPathSpec.None;
+        if (text.Length is 0 or > MaxValueLength)
+        {
+            return false;
+        }
+
+        ComponentValueList list = CssTree.ParseComponentValueList(text).Values;
+        if (list.IsEmpty || !IsValid(PropertyId.ClipPath, list))
+        {
+            return false;
+        }
+
+        spec = _r.ClipPath;
+        return true;
+    }
+
     /// <summary>Applies one property's declared value (or its absence) to the result under construction.</summary>
     private void Step(PropertyId id, bool hasParent)
     {

@@ -66,6 +66,7 @@ internal sealed partial class Rasterizer : IDisposable
         public int Item;
         public float Scale;
         public float[]? Coverage;
+        public bool HasMaskLayer;
         public Matrix4x4 Proj;
     }
 

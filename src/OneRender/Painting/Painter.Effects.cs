@@ -601,7 +601,7 @@ public sealed partial class Painter
                     ClipBoxOf(originKind is BackgroundBoxKind.NoClip ? BackgroundBoxKind.BorderBox : originKind, f, in v, in g, out RectF originBox, out _);
                     _list.PushMaskLayer(Id2(f, PartMaskLayer, i), MaskLayerMode.Alpha, (MaskCompositeOp)(int)comp);
                     _scopes++;
-                    EmitSvgReference(f, maskDef, originBox, mode == MaskModeKind.Alpha ? "alpha" : mode == MaskModeKind.Luminance ? "luminance" : null, Id2(f, PartSvg, 2 + i));
+                    EmitSvgReference(f, in v, maskDef, originBox, mode == MaskModeKind.Alpha ? "alpha" : mode == MaskModeKind.Luminance ? "luminance" : null, Id2(f, PartSvg, 2 + i));
                     _list.PopMaskLayer();
                     _scopes--;
                     continue;

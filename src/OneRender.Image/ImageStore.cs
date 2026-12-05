@@ -114,7 +114,7 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
 
         RgbaImage? decoded = null;
         SvgImage? vector = null;
-        byte[]? bytes = _resources(ResourceAddress.Resolve(_baseUrl, address));
+        byte[]? bytes = _resources(ResourceAddress.Resolve(_baseUrl, address)) ?? ResourceAddress.DecodeDataUrl(address);
         if (bytes is null && storedOrientation && _byAddress.TryGetValue(address, out int upright))
         {
             return upright; // pixels the host registered itself have no orientation to ignore

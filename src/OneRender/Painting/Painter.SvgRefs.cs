@@ -36,11 +36,33 @@ public sealed partial class Painter
     }
 
     // The area the referencing element can paint into: its border box and its overflow, limited to what the raster can hold.
-    private RectF SvgReferenceRegion(int f, RectF box)
+    private RectF SvgReferenceRegion(int f, RectF box, in ComputedValues v)
     {
         Rect ov = _tree.OverflowOf(f);
         float x0 = Math.Min(box.X, C(_absX[f] + ov.X)), y0 = Math.Min(box.Y, C(_absY[f] + ov.Y));
         float x1 = Math.Max(box.Right, C(_absX[f] + ov.Right)), y1 = Math.Max(box.Bottom, C(_absY[f] + ov.Bottom));
+        // Box shadows and outlines are painted outside the border box and are masked with the rest of the element.
+        foreach (ShadowSpec sh in v.BoxShadow.Items)
+        {
+            if (!sh.Inset)
+            {
+                float grow = C(Math.Max(0, sh.Spread) + sh.Blur);
+                x0 = Math.Min(x0, box.X + C(sh.OffsetX) - grow);
+                y0 = Math.Min(y0, box.Y + C(sh.OffsetY) - grow);
+                x1 = Math.Max(x1, box.Right + C(sh.OffsetX) + grow);
+                y1 = Math.Max(y1, box.Bottom + C(sh.OffsetY) + grow);
+            }
+        }
+
+        float outline = C(v.OutlineWidth + Math.Max(0, v.OutlineOffset));
+        if (outline > 0)
+        {
+            x0 = Math.Min(x0, box.X - outline);
+            y0 = Math.Min(y0, box.Y - outline);
+            x1 = Math.Max(x1, box.Right + outline);
+            y1 = Math.Max(y1, box.Bottom + outline);
+        }
+
         const float Reach = 2048f;
         x0 = Math.Max(x0, box.X - Reach);
         y0 = Math.Max(y0, box.Y - Reach);
@@ -52,7 +74,7 @@ public sealed partial class Painter
     // Draws the definition `target` over `box` into the current mask layer: a rectangle filled black (a clip path) or white (a mask),
     // referencing the definition, so what is drawn has the coverage the definition gives. `box` is the reference box (the object
     // bounding box, and the origin of user space); `maskType` overrides the mask's own mask-type (Masking 1 §6.8).
-    private bool EmitSvgReference(int f, SvgDef target, RectF box, string? maskType, ItemId id)
+    private bool EmitSvgReference(int f, in ComputedValues v, SvgDef target, RectF box, string? maskType, ItemId id)
     {
         StyledTree? tree = _boxes.Make(_tree.BoxOf(f)).Node.Tree;
         if (tree is null || box.IsEmpty)
@@ -60,7 +82,7 @@ public sealed partial class Painter
             return false;
         }
 
-        RectF region = target.BoxUnits ? box : SvgReferenceRegion(f, box);
+        RectF region = target.BoxUnits ? box : SvgReferenceRegion(f, box, in v);
         if (region.IsEmpty)
         {
             return false;
@@ -161,7 +183,7 @@ public sealed partial class Painter
         _scopes++;
         _list.PushMaskLayer(Id2(f, PartMaskLayer, 0), MaskLayerMode.Alpha, MaskCompositeOp.Add);
         _scopes++;
-        bool ok = EmitSvgReference(f, def, box, null, Id2(f, PartSvg, 1));
+        bool ok = EmitSvgReference(f, in v, def, box, null, Id2(f, PartSvg, 1));
         _list.PopMaskLayer();
         _scopes--;
         if (!ok)
