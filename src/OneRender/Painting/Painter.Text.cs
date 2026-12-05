@@ -226,7 +226,9 @@ public sealed partial class Painter
                 _decorators[n++] = p;
             }
 
-            if (b.Kind != BoxKind.Inline && !b.IsAnonymous)
+            // Text Decoration 3 §2: a decoration propagates to every in-flow descendant box, block-level ones included, but not into
+            // floats, absolutely positioned boxes or atomic inlines such as inline blocks.
+            if (b.IsAtomicInline || b.Values.Floating != FloatKind.None || b.Values.Position is PositionKind.Absolute or PositionKind.Fixed)
             {
                 break;
             }
@@ -238,11 +240,9 @@ public sealed partial class Painter
     private void PaintDecorations(int f, in GlyphRun run, int decorators, PaintColor textColor, bool under)
     {
         FontFaceMetrics(run, out double upem, out double asc, out double ulPos, out double ulThick, out double stPos, out double stThick);
-        double fs = run.FontSize;
-        double scale = fs / upem;
+        double fsRun = run.FontSize;
         double x = _decoOverride ? _decoX : _absX[f];
         double w = _decoOverride ? _decoW : _tree.BorderBoxOf(f).Width;
-        double baseline = _baseY[f];
         if (!(w > 0))
         {
             return;
@@ -252,6 +252,12 @@ public sealed partial class Painter
         {
             Box b = _boxes.Make(_tree.BoxOf(_decorators[d]));
             ref readonly ComputedValues dv = ref b.Values;
+
+            // Text Decoration 3 §2.2: the decorations of one decorating box share one thickness and position on a line, those of its own
+            // font and baseline, however small or raised the text they run under.
+            double fs = dv.FontSize > 0 ? dv.FontSize : fsRun;
+            double scale = fs / upem;
+            double baseline = DecoratorBaseline(f, in run, _decorators[d]);
             PaintColor color = ToColor(dv.TextDecorationColor, new PaintColor(dv.Color.R, dv.Color.G, dv.Color.B, dv.Color.A));
             if (color.IsTransparent)
             {
@@ -259,6 +265,8 @@ public sealed partial class Painter
             }
 
             TextDecorationLines lines = dv.TextDecorationLine;
+            double lx = x, lw = w;
+            bool inset = !(IsZeroLength(dv.Ext.InsetStart) && IsZeroLength(dv.Ext.InsetEnd));
             double thick = dv.TextDecorationThickness.Kind switch
             {
                 LengthKind.Px => dv.TextDecorationThickness.Value,
@@ -269,6 +277,15 @@ public sealed partial class Painter
             {
                 // auto and from-font: the font's own thickness, at least a device pixel (Text Decoration 4 §2.3).
                 thick = Math.Max(ulThick * scale, 1.0 / _dpr);
+            }
+
+            if (inset)
+            {
+                ApplyDecorationInset(f, _decorators[d], in dv, x, w, thick, out lx, out lw);
+                if (!(lw > 0))
+                {
+                    continue;
+                }
             }
 
             if (under && (lines & TextDecorationLines.Underline) != 0)
@@ -288,24 +305,152 @@ public sealed partial class Painter
                     top = baseline - (ulPos * scale) - (thick / 2);
                 }
 
-                DrawDecorationLine(f, d * 3, x, top, w, thick, dv.TextDecorationStyle, color);
+                DrawDecorationLine(f, d * 3, lx, top, lw, thick, dv.TextDecorationStyle, color);
             }
 
             if (under && (lines & TextDecorationLines.Overline) != 0)
             {
-                DrawDecorationLine(f, (d * 3) + 1, x, baseline - (asc * scale), w, thick, dv.TextDecorationStyle, color);
+                DrawDecorationLine(f, (d * 3) + 1, lx, baseline - (asc * scale), lw, thick, dv.TextDecorationStyle, color);
             }
 
             if (!under && (lines & TextDecorationLines.LineThrough) != 0)
             {
                 double st = dv.TextDecorationThickness.Kind is LengthKind.Px or LengthKind.Percent ? thick : Math.Max(stThick * scale, 1.0 / _dpr);
                 double top = baseline - (stPos * scale) - (st / 2);
-                DrawDecorationLine(f, (d * 3) + 2, x, top, w, st, dv.TextDecorationStyle, color);
+                DrawDecorationLine(f, (d * 3) + 2, lx, top, lw, st, dv.TextDecorationStyle, color);
             }
         }
 
         _ = textColor;
     }
+
+    private double DecoratorBaseline(int f, in GlyphRun run, int decorator)
+    {
+        // A block decorates along the baseline of each line; an inline box along its own, which is the text's unless it is raised or
+        // lowered by a descendant's vertical-align.
+        if (_boxes.Make(_tree.BoxOf(decorator)).Kind != BoxKind.Inline)
+        {
+            for (int p = _tree.ParentOf(f), steps = 0; p >= 0 && steps < 4096; p = _tree.ParentOf(p), steps++)
+            {
+                if ((FragmentKind)_tree.KindOf(p) == FragmentKind.Line)
+                {
+                    return _baseY[p];
+                }
+            }
+
+            return _baseY[f];
+        }
+
+        int best = f;
+        for (int p = _tree.ParentOf(f), steps = 0; p >= 0 && p != decorator && steps < 4096; p = _tree.ParentOf(p), steps++)
+        {
+            if ((FragmentKind)_tree.KindOf(p) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            // The text sits on the baseline of the decorator's own box when no box in between moves it; find the first text fragment
+            // of the decorator that no box in between moves.
+            Box inner = _boxes.Make(_tree.BoxOf(p));
+            if (inner.Values.VerticalAlign != VerticalAlignKind.Baseline)
+            {
+                best = -1;
+                break;
+            }
+        }
+
+        // Glyph positions carry the raise or lowering of the box they belong to, so the first glyph's offset is where the text's own
+        // baseline sits; a box between the text and the decorator that moved it is not the decorator's concern.
+        ReadOnlySpan<double> ys = _tree.GlyphY(in run);
+        return best == f && ys.Length > 0 ? _baseY[f] + ys[0] : _baseY[f];
+    }
+
+    private static bool IsZeroLength(Length l) => l.Kind == LengthKind.Px && l.Value == 0;
+
+    // Text Decoration 4 §2.9: positive insets trim the endpoints of the decorating box's lines and negative ones extend them; with the
+    // default slice only the first fragment's start and the last fragment's end move, with clone every fragment's. The piece being drawn
+    // is the first or last of the box when it touches that edge of the box's content.
+    private void ApplyDecorationInset(int f, int decorator, in ComputedValues dv, double x, double w, double thick, out double lx, out double lw)
+    {
+        lx = x;
+        lw = w;
+
+        // The pieces the box's decoration is drawn over: its whole content when it is an inline box, one line of it when it is a block.
+        int scope = decorator;
+        bool block = _boxes.Make(_tree.BoxOf(decorator)).Kind != BoxKind.Inline;
+        if (block)
+        {
+            int p = _tree.ParentOf(f);
+            while (p >= 0 && p != decorator && (FragmentKind)_tree.KindOf(p) != FragmentKind.Line)
+            {
+                p = _tree.ParentOf(p);
+            }
+
+            scope = p >= 0 ? p : decorator;
+        }
+
+        int first = -1, last = -1;
+        int node = scope;
+        for (int steps = 0; node >= 0 && steps < 1 << 20; steps++)
+        {
+            if ((FragmentKind)_tree.KindOf(node) == FragmentKind.Text)
+            {
+                first = first < 0 ? node : first;
+                last = node;
+            }
+
+            int child = _tree.FirstChildOf(node);
+            if (child >= 0)
+            {
+                node = child;
+                continue;
+            }
+
+            while (node >= 0 && node != scope && _tree.NextSiblingOf(node) < 0)
+            {
+                node = _tree.ParentOf(node);
+            }
+
+            node = node < 0 || node == scope ? -1 : _tree.NextSiblingOf(node);
+        }
+
+        if (first < 0)
+        {
+            return;
+        }
+
+        double cx0 = _absX[first];
+        double cx1 = _absX[last] + _tree.BorderBoxOf(last).Width;
+        var traits = (FragmentTraits)_tree.TraitsOf(decorator);
+        bool clone = block || dv.BoxDecorationBreak == BoxDecorationBreakKind.Clone;
+        double basis = Math.Max(0, cx1 - cx0);
+        double start = InsetPx(dv.Ext.InsetStart, basis, thick), end = InsetPx(dv.Ext.InsetEnd, basis, thick);
+        double insL = dv.Direction == DirectionKind.Rtl ? end : start;
+        double insR = dv.Direction == DirectionKind.Rtl ? start : end;
+        bool firstOfBox = clone || (traits & FragmentTraits.ContinuesBefore) == 0;
+        bool lastOfBox = clone || (traits & FragmentTraits.ContinuesAfter) == 0;
+        double a = x, b = x + w;
+        double lineL = cx0 + insL, lineR = cx1 - insR;
+        if (firstOfBox)
+        {
+            a = f == first ? lineL : Math.Max(a, lineL);
+        }
+
+        if (lastOfBox)
+        {
+            b = f == last ? lineR : Math.Min(b, lineR);
+        }
+
+        lx = a;
+        lw = b - a;
+    }
+
+    private static double InsetPx(Length l, double basis, double thick) => l.Kind switch
+    {
+        LengthKind.Px => l.Value,
+        LengthKind.Auto => thick,
+        _ => l.Resolve(basis),
+    };
 
     private static void FontFaceMetrics(in GlyphRun run, out double upem, out double ascent, out double ulPos, out double ulThick, out double stPos, out double stThick)
     {

@@ -63,7 +63,7 @@ internal static partial class ComputedValueText
             case PropertyId.OffsetAnchor: return v.OffsetAnchor.IsAuto ? "auto" : PositionText(v.OffsetAnchor.Position);
             case PropertyId.OffsetRotate: return v.OffsetRotate.Auto ? (v.OffsetRotate.Degrees == 0 ? "auto" : "auto " + CssText.Number(v.OffsetRotate.Degrees) + "deg") : CssText.Number(v.OffsetRotate.Degrees) + "deg";
             case PropertyId.BackgroundBlendMode: return JoinEach(v.BackgroundBlendModes, b => BlendNames[(int)b]);
-            default: return null;
+            default: return TextExt.Text(id, in v);
         }
     }
 }

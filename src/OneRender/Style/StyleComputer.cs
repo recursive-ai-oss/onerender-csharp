@@ -391,6 +391,7 @@ internal sealed partial class StyleComputer
         v.FontOpticalSizingNone = p.FontOpticalSizingNone;
         v.TextUnderlineOffset = p.TextUnderlineOffset;
         v.TextUnderlinePosition = p.TextUnderlinePosition;
+        v.Ext = TextExt.Inherited(in p.Ext);
         v.ListStyleImage = p.ListStyleImage;
         v.Orphans = p.Orphans;
         v.Widows = p.Widows;
