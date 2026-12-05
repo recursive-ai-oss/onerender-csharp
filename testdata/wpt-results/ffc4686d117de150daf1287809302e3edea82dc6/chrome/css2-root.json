@@ -1,0 +1,35 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "chrome",
+  "rendererVersion": "Chrome/156.0.8078.47",
+  "module": "css2-root",
+  "discovered": 13,
+  "sampleStride": 1,
+  "counts": {
+    "total": 13,
+    "pass": 13,
+    "fail": 0,
+    "blank": 0,
+    "skipped": 0
+  },
+  "rate": "1.0000",
+  "pass": [
+    "css/CSS2/bidi-005.xht",
+    "css/CSS2/bidi-006.xht",
+    "css/CSS2/bidi-007.xht",
+    "css/CSS2/bidi-008.xht",
+    "css/CSS2/bidi-009.xht",
+    "css/CSS2/bidi-010.xht",
+    "css/CSS2/border-seams-001.xht",
+    "css/CSS2/css-e-notation-test-1.html",
+    "css/CSS2/css-e-notation-test-2.html",
+    "css/CSS2/inline-svg-100-percent-in-body.html",
+    "css/CSS2/inline-svg-intrinsic-size-100-percent-1.html",
+    "css/CSS2/inline-svg-intrinsic-size-100-percent-2.html",
+    "css/CSS2/inline-svg-margin-padding-border.html"
+  ],
+  "blank": [],
+  "fail": {},
+  "skipped": {}
+}

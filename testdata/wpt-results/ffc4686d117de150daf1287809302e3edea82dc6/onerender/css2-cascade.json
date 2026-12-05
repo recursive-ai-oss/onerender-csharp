@@ -1,0 +1,56 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "onerender",
+  "rendererVersion": "OneRender 1.6.4.0",
+  "module": "css2-cascade",
+  "discovered": 32,
+  "sampleStride": 1,
+  "counts": {
+    "total": 32,
+    "pass": 22,
+    "fail": 9,
+    "blank": 0,
+    "skipped": 1
+  },
+  "rate": "0.7097",
+  "pass": [
+    "css/CSS2/cascade/at-import-002.xht",
+    "css/CSS2/cascade/at-import-003.xht",
+    "css/CSS2/cascade/at-import-004.xht",
+    "css/CSS2/cascade/at-import-005.xht",
+    "css/CSS2/cascade/at-import-006.xht",
+    "css/CSS2/cascade/at-import-007.xht",
+    "css/CSS2/cascade/at-import-011.xht",
+    "css/CSS2/cascade/cascade-005.xht",
+    "css/CSS2/cascade/cascade-007.xht",
+    "css/CSS2/cascade/cascade-009.xht",
+    "css/CSS2/cascade/cascade-012.xht",
+    "css/CSS2/cascade/html-attribute-009.xht",
+    "css/CSS2/cascade/html-attribute-028.xht",
+    "css/CSS2/cascade/html-precedence-001.xht",
+    "css/CSS2/cascade/sort-by-order-001.xht",
+    "css/CSS2/cascade/specificity-001.xht",
+    "css/CSS2/cascade/specificity-002.xht",
+    "css/CSS2/cascade/specificity-003.xht",
+    "css/CSS2/cascade/specificity-004.xht",
+    "css/CSS2/cascade/specificity-007.xht",
+    "css/CSS2/cascade/specificity-011.xht",
+    "css/CSS2/cascade/specificity-013.xht"
+  ],
+  "blank": [],
+  "fail": {
+    "css/CSS2/cascade/at-import-009.xht": "== ref-this-text-should-be-green.xht differs (max 128, 936 px)",
+    "css/CSS2/cascade/at-import-010.xht": "== ref-this-text-should-be-green.xht differs (max 128, 936 px)",
+    "css/CSS2/cascade/cascade-009a.xht": "== cascade-009a-ref.xht differs (max 128, 1520 px)",
+    "css/CSS2/cascade/cascade-009b.xht": "== cascade-009b-ref.xht differs (max 128, 2659 px)",
+    "css/CSS2/cascade/inherit-computed-001.html": "== inherit-computed-001-ref.html differs (max 255, 8557 px)",
+    "css/CSS2/cascade/inherit-computed-002.html": "== inherit-computed-002-ref.html differs (max 255, 74799 px)",
+    "css/CSS2/cascade/specificity-005.xht": "== filler-text-below-green.xht differs (max 128, 397 px)",
+    "css/CSS2/cascade/specificity-006.xht": "== filler-text-below-green.xht differs (max 255, 398 px)",
+    "css/CSS2/cascade/specificity-008.xht": "== filler-text-below-green.xht differs (max 128, 397 px)"
+  },
+  "skipped": {
+    "css/CSS2/cascade/html-precedence-004.xht": "WPT: manual test (flag userstyle)"
+  }
+}

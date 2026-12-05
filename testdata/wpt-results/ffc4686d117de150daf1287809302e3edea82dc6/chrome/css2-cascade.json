@@ -1,0 +1,56 @@
+{
+  "formatVersion": 1,
+  "wptCommit": "ffc4686d117de150daf1287809302e3edea82dc6",
+  "renderer": "chrome",
+  "rendererVersion": "Chrome/156.0.8078.47",
+  "module": "css2-cascade",
+  "discovered": 32,
+  "sampleStride": 1,
+  "counts": {
+    "total": 32,
+    "pass": 30,
+    "fail": 1,
+    "blank": 0,
+    "skipped": 1
+  },
+  "rate": "0.9677",
+  "pass": [
+    "css/CSS2/cascade/at-import-002.xht",
+    "css/CSS2/cascade/at-import-003.xht",
+    "css/CSS2/cascade/at-import-004.xht",
+    "css/CSS2/cascade/at-import-005.xht",
+    "css/CSS2/cascade/at-import-006.xht",
+    "css/CSS2/cascade/at-import-007.xht",
+    "css/CSS2/cascade/at-import-009.xht",
+    "css/CSS2/cascade/at-import-010.xht",
+    "css/CSS2/cascade/at-import-011.xht",
+    "css/CSS2/cascade/cascade-005.xht",
+    "css/CSS2/cascade/cascade-007.xht",
+    "css/CSS2/cascade/cascade-009.xht",
+    "css/CSS2/cascade/cascade-009a.xht",
+    "css/CSS2/cascade/cascade-009b.xht",
+    "css/CSS2/cascade/cascade-012.xht",
+    "css/CSS2/cascade/html-attribute-009.xht",
+    "css/CSS2/cascade/html-attribute-028.xht",
+    "css/CSS2/cascade/html-precedence-001.xht",
+    "css/CSS2/cascade/inherit-computed-002.html",
+    "css/CSS2/cascade/sort-by-order-001.xht",
+    "css/CSS2/cascade/specificity-001.xht",
+    "css/CSS2/cascade/specificity-002.xht",
+    "css/CSS2/cascade/specificity-003.xht",
+    "css/CSS2/cascade/specificity-004.xht",
+    "css/CSS2/cascade/specificity-005.xht",
+    "css/CSS2/cascade/specificity-006.xht",
+    "css/CSS2/cascade/specificity-007.xht",
+    "css/CSS2/cascade/specificity-008.xht",
+    "css/CSS2/cascade/specificity-011.xht",
+    "css/CSS2/cascade/specificity-013.xht"
+  ],
+  "blank": [],
+  "fail": {
+    "css/CSS2/cascade/inherit-computed-001.html": "== inherit-computed-001-ref.html differs (max 255, 162 px)"
+  },
+  "skipped": {
+    "css/CSS2/cascade/html-precedence-004.xht": "WPT: manual test (flag userstyle)"
+  }
+}
