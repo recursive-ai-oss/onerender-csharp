@@ -338,8 +338,10 @@ public sealed partial class InteractivePage
             return;
         }
 
-        bool snapX = useX && type is ScrollSnapAxis.X or ScrollSnapAxis.Inline or ScrollSnapAxis.Both or ScrollSnapAxis.Pair;
-        bool snapY = useY && type is ScrollSnapAxis.Y or ScrollSnapAxis.Block or ScrollSnapAxis.Both or ScrollSnapAxis.Pair;
+        // A container only establishes snap positions on the axes it scrolls (CSS Scroll Snap 1 §4.1).
+        bool scrollsX = viewport || ScrollsOnAxis(in cv, true), scrollsY = viewport || ScrollsOnAxis(in cv, false);
+        bool snapX = scrollsX && useX && type is ScrollSnapAxis.X or ScrollSnapAxis.Inline or ScrollSnapAxis.Both or ScrollSnapAxis.Pair;
+        bool snapY = scrollsY && useY && type is ScrollSnapAxis.Y or ScrollSnapAxis.Block or ScrollSnapAxis.Both or ScrollSnapAxis.Pair;
         if (!snapX && !snapY)
         {
             return;
@@ -388,7 +390,11 @@ public sealed partial class InteractivePage
                     alignX = alignY = false; // CSS Scroll Snap 1 §4.1.1: with pair, an area that aligns on one axis only is ignored
                 }
 
-                if ((alignX || alignY) && NearestScrollContainer(i) == stop && SnapAreaBounds(i, stop, out Rect a))
+                // §4.1: a single-axis scroll container (overflow clip or visible on one axis) takes snap areas only on its scrollable axis;
+                // the other axis belongs to the next scroll container up.
+                alignX = alignX && NearestScrollContainer(i, true) == stop;
+                alignY = alignY && NearestScrollContainer(i, false) == stop;
+                if ((alignX || alignY) && SnapAreaBounds(i, stop, out Rect a))
                 {
                     double cx = alignX ? range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, range.MinX, av.ScrollSnapAlignInline)) : x;
                     double cy = alignY ? range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, range.MinY, av.ScrollSnapAlignBlock)) : y;
@@ -676,6 +682,22 @@ public sealed partial class InteractivePage
     }
 
     // The scroll container whose scrolling moves a fragment: the first one up its containing block chain, or -1 for the viewport.
+    private static bool ScrollsOnAxis(in ComputedValues v, bool horizontal) =>
+        (horizontal ? v.OverflowX : v.OverflowY) is not (OverflowKind.Visible or OverflowKind.Clip);
+
+    private int NearestScrollContainer(int fragment, bool horizontal)
+    {
+        for (int c = _hits.ContainingOf(fragment); c >= 0; c = _hits.ContainingOf(c))
+        {
+            if (_hits.IsScrollContainer(c) && ScrollsOnAxis(in _page.Boxes.Make(_page.Fragments.BoxOf(c)).Values, horizontal))
+            {
+                return c;
+            }
+        }
+
+        return -1;
+    }
+
     private int NearestScrollContainer(int fragment)
     {
         for (int c = _hits.ContainingOf(fragment); c >= 0; c = _hits.ContainingOf(c))
