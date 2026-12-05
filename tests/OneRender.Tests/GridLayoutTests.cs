@@ -71,6 +71,13 @@ public class GridLayoutTests
         Lay l = Run("<div id=g><i id=a style='height:110px'></i><i id=b></i><i id=c></i><i id=d style='grid-column:1 / span 2'></i>"
             + "<i id=e style='height:60px'></i><i id=f></i><i id=h></i></div>",
             "#g{display:grid-lanes;grid-template-columns:repeat(3,20px);grid-lanes-pack:dense;gap:10px;width:80px}i{display:block;height:40px}");
+        string all = "";
+        foreach (string id in new[] { "a", "b", "c", "d", "e", "f", "h" })
+        {
+            all += " " + id + "=" + l[id];
+        }
+
+        Assert.True(l["e"].Equals(new Rect(30, 50, 20, 60)), all);
         Is(l, "d", 0, 120, 50, 40);
         Is(l, "e", 30, 50, 20, 60);
         Is(l, "f", 60, 50, 20, 40);
