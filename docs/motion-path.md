@@ -8,7 +8,7 @@ CSS Motion Path Module Level 1: `offset-path`, `offset-distance`, `offset-positi
 - `offset-position`: `normal`, `auto`, or a `<position>`. `offset-anchor`: `auto` or a `<position>`. `offset-rotate`: `auto`, `reverse`, an angle, or `auto`/`reverse` followed by an angle. `offset-distance`: a length or percentage.
 - The `offset` shorthand is `[<offset-position>? [<offset-path> [<offset-distance> || <offset-rotate>]?]?]! [/ <offset-anchor>]?`. Longhands it does not name are reset to their initial values.
 - Computed values serialize as the specification's canonical form: `auto 45deg`, `ray(45deg closest-side)`, `path("M 0 0 L 10 10")`. Angles keep their sign; the number part uses at most six decimals.
-- Limits: a `path()` string, a `shape()` command list or a `polygon()` list longer than 4,096 commands (65,536 characters for path data) is dropped. Hostile numbers (1e308) leave the element where it is rather than failing.
+- Limits: a `shape()` holds at most 4,096 commands and path data at most 8,192 segments; a value over a limit is dropped. Hostile numbers (1e308) leave the element where it is rather than failing.
 
 ## The offset transform
 
