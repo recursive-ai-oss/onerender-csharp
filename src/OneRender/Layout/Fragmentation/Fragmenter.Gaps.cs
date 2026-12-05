@@ -276,7 +276,7 @@ internal sealed partial class Fragmenter
                 }
 
                 double g0 = q.Cross - (q.Size / 2), g1 = q.Cross + (q.Size / 2);
-                if (((j > 0 && g0 < lo + 1e-3) || (!last && (g1 > hi - 1e-3 || g1 > nextLo - 1e-3))) && g1 > lo && g0 < hi)
+                if (((j > 0 && g0 < lo + 1e-3) || (!last && (g1 > hi - 1e-3 || g1 > nextLo - 1e-3))) && g1 > lo - 1e-3 && g0 < hi + 1e-3)
                 {
                     if (lost + 2 > _gapLost.Length)
                     {
@@ -299,17 +299,20 @@ internal sealed partial class Fragmenter
                     bool full = flex && column && r.End >= fullEnd - 1e-3;
                     double loA = full ? loF : lo, hiA = full ? hiF : hi;
                     double sS = r.Start, sE = r.End;
+                    bool metS = false, metE = false;
                     RuleInsets jins = r.Axis == 0 ? gv.ColumnRuleInsets : gv.RowRuleInsets;
                     for (int q = 0; q < lost; q += 2)
                     {
                         if (Math.Abs(sE + FixedInset(jins.JunctionEnd) - _gapLost[q]) < 1e-3)
                         {
                             sE = Math.Min(_gapLost[q + 1], hiA);
+                            metE = true;
                         }
 
                         if (Math.Abs(sS - FixedInset(jins.JunctionStart) - _gapLost[q + 1]) < 1e-3)
                         {
                             sS = Math.Max(_gapLost[q], loA);
+                            metS = true;
                         }
                     }
 
@@ -321,7 +324,7 @@ internal sealed partial class Fragmenter
 
                     // A cut is an end of the segment in its fragmentainer, so the cap insets apply there (Gaps 1 §3.3).
                     RuleInsets ins = r.Axis == 0 ? gv.ColumnRuleInsets : gv.RowRuleInsets;
-                    double capS = a > sS ? FixedInset(ins.CapStart) : 0, capE = b < sE ? FixedInset(ins.CapEnd) : 0;
+                    double capS = a > sS || metS ? FixedInset(ins.CapStart) : 0, capE = b < sE || metE ? FixedInset(ins.CapEnd) : 0;
                     r.Start = (float)(a - loA + capS);
                     r.End = (float)(b - loA - capE);
                     if (!(r.End > r.Start))
