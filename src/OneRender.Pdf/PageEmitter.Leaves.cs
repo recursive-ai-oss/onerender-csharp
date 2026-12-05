@@ -542,7 +542,29 @@ internal sealed partial class PageEmitter
         }
 
         _b.SetTextRenderMode(bitmaps ? PdfTextRenderMode.Invisible : bold ? PdfTextRenderMode.FillStroke : PdfTextRenderMode.Fill);
+        // A right-to-left run arrives in visual order, so a reader that takes each glyph's own text gets the word backwards. One
+        // span with the run's source text in logical order makes extraction read it as written (ISO 32000-2 14.9.4, ActualText).
+        bool visualOrder = false;
+        for (int i = 1; i < glyphs.Length; i++)
+        {
+            if (glyphs[i].Cluster < glyphs[i - 1].Cluster)
+            {
+                visualOrder = true;
+                break;
+            }
+        }
+
+        if (visualOrder)
+        {
+            _b.BeginSpan(actualText: source);
+        }
+
         _b.DrawGlyphRun(0, 0, glyphs, source);
+        if (visualOrder)
+        {
+            _b.EndMarkedContent();
+        }
+
         _b.Restore();
         if (bitmaps)
         {

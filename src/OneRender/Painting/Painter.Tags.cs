@@ -176,6 +176,23 @@ public sealed partial class Painter
                 {
                     rowSpan = RowsFrom(_boxes.ParentOf(box));
                 }
+
+                if (role == TagRole.TableHeaderCell)
+                {
+                    // HTML §4.9.10 scope attribute; the display item's text slot carries it for header cells (the backend reads it as the
+                    // cell's scope, not as alternate text).
+                    Node dom = DomNodeOf(_boxes.Make(box));
+                    string? scope = dom.IsNull ? null : dom.GetAttribute("scope")?.Trim();
+                    if (scope is not null)
+                    {
+                        alt = scope.ToLowerInvariant() switch
+                        {
+                            "row" or "rowgroup" => "row",
+                            "col" or "colgroup" => "col",
+                            _ => null,
+                        };
+                    }
+                }
             }
         }
 
