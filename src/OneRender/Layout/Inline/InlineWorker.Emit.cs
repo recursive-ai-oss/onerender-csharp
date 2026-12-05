@@ -727,6 +727,23 @@ internal sealed partial class InlineWorker
             x0 = regionLeft + (ta == 1 ? free : ta == 2 ? free / 2 : 0);
         }
 
+        bool hangInMarker = false;
+        for (int i = _pn - 1; i >= 0 && hang > 0; i--)
+        {
+            if (_pc[i].Kind != PK.Close)
+            {
+                hangInMarker = (_boxes.Make(_pc[i].Owner).Flags & BoxTraits.RichMarker) != 0;
+                break;
+            }
+        }
+
+        if (baseRtl && hang > 0 && hangInMarker)
+        {
+            // CSS Text 3 section 4.1.3: the space after an inside marker hangs past the line end, which in a right-to-left paragraph
+            // is its left; the content keeps its aligned place and the space hangs outside it.
+            x0 -= hang;
+        }
+
         if (extra > 0)
         {
             for (int i = 0; i < _pn; i++)
