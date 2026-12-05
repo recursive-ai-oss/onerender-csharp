@@ -1131,8 +1131,10 @@ public sealed partial class BlockLayoutEngine
         _ = basis;
         double ph = FixedPadding(b.Index, in v);
         double mnVal;
-        if (v.Width.Kind == LengthKind.Px)
+        if (v.Width.Kind is LengthKind.Px or LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContentPx)
         {
+            // Grid 2 §6.6 and §11.5: a preferred size that is not auto and does not depend on the containing block makes the minimum
+            // contribution the min-content contribution, which for these keywords is the size they name.
             si.MinContribution = si.MinContent;
             return;
         }
