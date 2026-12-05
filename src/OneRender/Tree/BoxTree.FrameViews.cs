@@ -199,7 +199,7 @@ public sealed partial class BoxTree
             // A positioned box is laid out against its containing block, whatever lies between (CSS Writing Modes 4 §7.3.2): the
             // initial containing block, which takes the root's writing mode (§8.1), when no ancestor is positioned.
             int cb = p;
-            while (cb > 0 && styles[new StyleId(_phys[cb])].Position == PositionKind.Static)
+            while (cb > 0 && !FormsAbsoluteContainingBlock(in styles[new StyleId(_phys[cb])]))
             {
                 cb = _parent[cb];
             }
@@ -239,6 +239,10 @@ public sealed partial class BoxTree
 
         return (BoxKind)_kind[box] == BoxKind.Container && Styled.Styles[new StyleId(_phys[box])].OwnFrame != OuterFrameOf(box);
     }
+
+    // CSS Position 3 §3: a positioned box, and any box with a transform or a filter, is the containing block of absolutely positioned descendants.
+    private static bool FormsAbsoluteContainingBlock(in ComputedValues v) =>
+        v.Position != PositionKind.Static || v.CreatesTransformContext || v.CreatesFilterContainingBlock;
 
     private int ViewRow(StyleTable styles, int physRow, FlowFrame frame)
     {
