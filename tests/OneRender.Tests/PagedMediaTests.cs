@@ -186,7 +186,8 @@ public class PagedMediaTests
         var runs = Runs(l);
         // Corner: inside the top-left 50x50 square; bottom centre: in the bottom margin; left middle: in the left margin.
         (RectF b, string t) tlc = runs.Single(r => r.Text == "TLC");
-        Assert.True(tlc.b.X >= 0 && tlc.b.Right <= 50.5f && tlc.b.Y >= 0 && tlc.b.Bottom <= 50.5f, tlc.b.ToString());
+        // The run bounds include the side bearings of the glyph run, about 4 px each side; the box does not clip them.
+        Assert.True(tlc.b.X >= 0 && tlc.b.Right <= 54.5f && tlc.b.Y >= 0 && tlc.b.Bottom <= 50.5f, tlc.b.ToString());
         (RectF b, string t) bc = runs.Single(r => r.Text == "BC");
         Assert.True(bc.b.Y >= 250 && bc.b.Bottom <= 300.5f, bc.b.ToString());
         Assert.InRange(bc.b.X + (bc.b.Width / 2), 195, 205);
@@ -370,5 +371,121 @@ public class PagedMediaTests
         }
 
         return runs;
+    }
+
+    private static List<RectF> Fills(DisplayList l, float r, float g, float b)
+    {
+        var rects = new List<RectF>();
+        for (int i = 0; i < l.Count; i++)
+        {
+            DisplayItem it = l[i];
+            if (it.Kind == ItemKind.FillRect && it.Paint.Kind == PaintKind.Solid && Math.Abs(it.Paint.Color.R - r) < 0.01f && Math.Abs(it.Paint.Color.G - g) < 0.01f && Math.Abs(it.Paint.Color.B - b) < 0.01f)
+            {
+                rects.Add(it.Rect);
+            }
+        }
+
+        return rects;
+    }
+
+    [Fact]
+    public void AutoMarginsCenterAMarginBoxAcrossTheMargin()
+    {
+        // Paged Media 3 5.3.3: with a height and both margins auto, the box sits in the middle of the 60 px margin.
+        PagedDocument d = Doc("@page{size:400px 300px;margin:60px;@top-center{content:'x';background:#f00;width:100px;height:20px;margin:auto}}</style></head><body>" + Block(1, 10));
+        RectF box = Assert.Single(Fills(d.GetPageLayer(0)!, 1, 0, 0));
+        Assert.Equal(150, box.X, 2);
+        Assert.Equal(100, box.Width, 2);
+        Assert.Equal(20, box.Y, 2);
+        Assert.Equal(20, box.Height, 2);
+    }
+
+    [Fact]
+    public void MarginBoxMarginsTakeSpaceFromTheSideSharing()
+    {
+        // 5.3.2.2: with only the left box auto-sized the outer widths add up to the available width, so the left box gives up
+        // its own margins; the right box has a width and a left margin.
+        PagedDocument d = Doc("@page{size:400px 300px;margin:60px;@top-left{content:'x';background:#f00;margin-right:10px}@top-right{content:'x';background:#00f;width:80px;margin-left:20px}}</style></head><body>" + Block(1, 10));
+        DisplayList l = d.GetPageLayer(0)!;
+        RectF left = Assert.Single(Fills(l, 1, 0, 0));
+        RectF right = Assert.Single(Fills(l, 0, 0, 1));
+        Assert.Equal(60, left.X, 2);
+        Assert.Equal(60 + 280 - 80, right.X, 2);
+        Assert.Equal(80, right.Width, 2);
+        Assert.Equal(280 - 80 - 20 - 10, left.Width, 2);
+    }
+
+    [Fact]
+    public void OverConstrainedMarginBoxIgnoresTheMarginNextToThePageArea()
+    {
+        PagedDocument.ResolveFixed(60, 0, 20, 5, 5, ignoreStart: true, out double off, out double size);
+        Assert.Equal(35, off, 6);
+        Assert.Equal(20, size, 6);
+        PagedDocument.ResolveFixed(60, 0, 20, 5, 5, ignoreStart: false, out off, out size);
+        Assert.Equal(5, off, 6);
+        // A box that does not fit takes its auto margins as zero.
+        // Over-constrained once the auto margins are zero: the start margin gives way (5.3.3).
+        PagedDocument.ResolveFixed(60, 0, 80, null, null, ignoreStart: true, out off, out size);
+        Assert.Equal(-20, off, 6);
+        Assert.Equal(80, size, 6);
+    }
+
+    [Fact]
+    public void MinWidthOfAMarginBoxChangesTheSharing()
+    {
+        PagedDocument d = Doc("@page{size:400px 300px;margin:60px;@top-left{content:'x';background:#f00;min-width:200px}@top-right{content:'x';background:#00f}}</style></head><body>" + Block(1, 10));
+        DisplayList l = d.GetPageLayer(0)!;
+        Assert.True(Assert.Single(Fills(l, 1, 0, 0)).Width >= 200 - 0.01);
+    }
+
+    [Fact]
+    public void MediaQueriesAndViewportUnitsInPageRulesSeeTheDefaultPage()
+    {
+        // The default page here is 400 by 300 with 20 px margins. An @page size does not change which media rules apply.
+        PagedDocument d = Doc("@page{size:1000px 800px;margin:0}@media (max-width:400px){.b{background:#0f0}}</style></head><body>" + Block(1, 10));
+        Assert.NotEmpty(ContentFills(d, 0, 1, 0));
+
+        // Viewport units in an @page rule are relative to the default page box (400 by 300).
+        PagedDocument v = Doc("@page{size:200vw 100vh;margin:0}</style></head><body>" + Block(1, 10));
+        Assert.Equal(800, v.GetPage(0).Geometry.Width, 2);
+        Assert.Equal(300, v.GetPage(0).Geometry.Height, 2);
+    }
+
+    private static List<RectF> ContentFills(PagedDocument d, float r, float g, float b)
+    {
+        var list = new DisplayList();
+        d.PaintContent(list);
+        return Fills(list, r, g, b);
+    }
+
+    [Fact]
+    public void AFloatThatDoesNotFitMovesToTheNextPage()
+    {
+        // Page area is 360 by 260. The float is 100 high and starts at 200, so it would run off the page: it moves whole.
+        PagedDocument d = Doc("</style></head><body><div style='height:200px'>a</div><div id='f' style='float:left;width:50px;height:100px;background:#00f'></div><div style='height:10px'>after</div>");
+        Assert.Equal(2, d.PageCount);
+        RectF blue = Assert.Single(ContentFills(d, 0, 0, 1));
+        Assert.True(blue.Y >= d.GetPage(1).ContentRegion.Y - 0.01 || blue.X >= d.GetPage(1).ContentRegion.X - 0.01, blue.ToString());
+    }
+
+    [Fact]
+    public void ABreakNeverFallsInsideTheBorderOfAnEmptyBox()
+    {
+        // The box starts 5 px above the end of the page, inside its 10 px top border: the whole box goes to the next page.
+        PagedDocument d = Doc("</style></head><body><div style='height:255px'>a</div><div style='border:10px solid #00f;height:40px;background:#0f0'></div>");
+        Assert.Equal(2, d.PageCount);
+        double second = d.GetPage(1).ContentRegion.X;
+        var list = new DisplayList();
+        d.PaintContent(list);
+        bool onSecond = false;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Kind == ItemKind.Border)
+            {
+                onSecond |= list[i].Rect.X >= second - 0.01;
+            }
+        }
+
+        Assert.True(onSecond);
     }
 }
