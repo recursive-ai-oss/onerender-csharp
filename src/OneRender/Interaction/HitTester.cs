@@ -223,7 +223,7 @@ public sealed class HitTester
             int z = (int)((_sortKeys[k] >> 32) - 0x80000000L);
             int p = _tree.ParentOf(f);
             int context = p < 0 ? f : _context[p];
-            if (IsTopLayer(f))
+            if (IsTopLayer(f) || EscapesClippedContext(f, context))
             {
                 context = 0;
             }
@@ -340,8 +340,13 @@ public sealed class HitTester
             _effectParent[i] = _containing[i] < 0 ? -1 : (IsEffect(_containing[i]) ? _containing[i] : _effectParent[_containing[i]]);
         }
 
-        if (parent > 0 && v.Control == Forms.ControlKind.SelectPopup)
+        if (parent > 0 && (v.Control == Forms.ControlKind.SelectPopup || v.TopLayerOrder > 0))
         {
+            if (v.TopLayerOrder > 0)
+            {
+                _containing[i] = -1;
+            }
+
             // The top layer is outside the scrolling, clipping and transforms of the page below it, but follows the viewport.
             _effectParent[i] = IsEffect(0) ? 0 : -1;
         }
@@ -360,7 +365,7 @@ public sealed class HitTester
         bool item = parentBox >= 0 && v.Position != PositionKind.Absolute && v.Position != PositionKind.Fixed && v.Floating == FloatKind.None
             && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid;
         bool zApplies = positioned || item;
-        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || v.CreatesEffectContext;
+        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || v.CreatesEffectContext || v.TopLayerOrder > 0;
         if (stacking)
         {
             int z = zApplies && !v.ZIndexAuto ? v.ZIndex : 0;
@@ -442,8 +447,48 @@ public sealed class HitTester
         return -1;
     }
 
-    private bool IsTopLayer(int f) =>
-        (FragmentKind)_tree.KindOf(f) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(f)).Values.Control == Forms.ControlKind.SelectPopup;
+    private bool IsTopLayer(int f) => TopLayerRankOf(f) > 0;
+
+    // The ranking of a top-layer box among the others (modal dialogs, popovers, the open drop-down list); 0 for everything else.
+    private int TopLayerRankOf(int f)
+    {
+        if ((FragmentKind)_tree.KindOf(f) != FragmentKind.Box)
+        {
+            return 0;
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(f)).Values;
+        return v.Control == Forms.ControlKind.SelectPopup ? Style.TopLayerRank.Popup : v.TopLayerOrder;
+    }
+
+    // CSS Position 3 §3: the overflow clip of a scroller above the stacking context of a fixed box does not clip it (its containing block is
+    // the viewport), so it takes part in the root context, as the painter does.
+    private bool EscapesClippedContext(int f, int context)
+    {
+        if (context <= 0 || (_flags[f] & FlagFixed) == 0 || _containing[f] >= 0)
+        {
+            return false;
+        }
+
+        bool clipped = false;
+        for (int a = context, steps = 0; a > 0 && steps < 4096; a = _tree.ParentOf(a), steps++)
+        {
+            if ((FragmentKind)_tree.KindOf(a) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
+            if (av.CreatesEffectContext || av.CreatesFilterContainingBlock)
+            {
+                return false;
+            }
+
+            clipped |= (_flags[a] & (FlagClips | FlagScroller)) != 0;
+        }
+
+        return clipped;
+    }
 
     private bool IsEffect(int f) =>
         (_flags[f] & (FlagClips | FlagScrollable | FlagTransform | FlagSticky | FlagClipPath)) != 0 || (f == 0 && _vpRange.CanScroll);
@@ -456,7 +501,16 @@ public sealed class HitTester
             Array.Resize(ref _sortFrags, _sortFrags.Length * 2);
         }
 
-        _sortKeys[_sortCount] = (((long)z + 0x80000000L) << 32) | (uint)_sortCount;
+        uint order = (uint)_sortCount;
+        int rank = TopLayerRankOf(fragment);
+        if (rank > 0)
+        {
+            // The top layer sorts after every z-index, by its own ranking and then tree order.
+            z = int.MaxValue;
+            order = ((uint)rank << 24) | Math.Min(order, 0xFFFFFFu);
+        }
+
+        _sortKeys[_sortCount] = (((long)z + 0x80000000L) << 32) | order;
         _sortFrags[_sortCount] = fragment;
         _sortCount++;
     }
@@ -707,6 +761,19 @@ public sealed class HitTester
         while (!n.IsNull && n.Kind != StyledNodeKind.Element)
         {
             n = n.Parent;
+        }
+
+        if (!n.IsNull && Style.TopLayerRank.IsBackdrop(box.Values.TopLayerOrder))
+        {
+            // CSS Position 4: the originating element of a ::backdrop is the element it backs, and that is its target. The backdrop box is the
+            // sibling made right after it.
+            for (StyledNode s = n.Parent.FirstChild; !s.IsNull; s = s.NextSibling)
+            {
+                if (s.NextSibling.Equals(n))
+                {
+                    return s;
+                }
+            }
         }
 
         return n;
