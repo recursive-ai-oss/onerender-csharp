@@ -129,14 +129,17 @@ public class ShadowFlatTreeTests
         Assert.Equal(10, r.Height);
     }
 
+    // The hit tester's own answer; Ix.At is elementFromPoint, which retargets shadow content to its host (CSSOM View section 6).
+    private static string Deepest(InteractivePage p, double x, double y) => p.Hits.HitTest(x, y, out HitResult r) ? Ix.IdOf(r.Node) : "(none)";
+
     [Fact]
     public void HitTestingFindsTheDeepestNodeInsideAClosedRoot()
     {
         InteractivePage p = Page(
             "<div id=host><template shadowrootmode=closed><div id=a style='" + Box + "'><span id=s style='display:block;width:20px;height:10px'></span></div></template></div>");
-        Assert.Equal("s", Ix.At(p, 5, 5));
-        Assert.Equal("a", Ix.At(p, 30, 5));
-        Assert.Equal("host", Ix.At(p, 200, 5));
+        Assert.Equal("s", Deepest(p, 5, 5));
+        Assert.Equal("a", Deepest(p, 30, 5));
+        Assert.Equal("host", Deepest(p, 200, 5));
     }
 
     [Fact]
@@ -146,7 +149,7 @@ public class ShadowFlatTreeTests
             "<div id=host><template shadowrootmode=open><div style='padding-top:10px'><slot></slot></div></template><div id=light style='" + Box + "'></div></div>");
         Assert.Equal("light", Ix.At(p, 5, 15));
         // The padding of the unnamed wrapper in the root is the deepest node there.
-        Assert.Equal("div", Ix.At(p, 5, 5));
+        Assert.Equal("div", Deepest(p, 5, 5));
     }
 
     [Fact]
