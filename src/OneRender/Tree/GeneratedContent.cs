@@ -469,7 +469,9 @@ internal sealed class GeneratedContent
 
                     if (k >= 0)
                     {
-                        if (!given && _stack[k].Reversed)
+                        // A reversed list-item counter counts down by default; any other reversed counter takes the increment as written (the reference
+                        // browser does not negate it).
+                        if (!given && _stack[k].Reversed && name.Equals("list-item", StringComparison.Ordinal))
                         {
                             value = -value;
                         }
@@ -528,7 +530,27 @@ internal sealed class GeneratedContent
         }
 
         long num = 0, lastNonZero = 0;
-        var stack = new Stack<Node>();
+        var stack = new Stack<(Node N, bool After)>();
+
+        // The increments of an element's ::before and ::after count in tree order, around its children, when they generate a box.
+        void CountPseudo(Node e, PseudoElementKind kind)
+        {
+            ComputedStyle? ps = _styles!.GetPseudoStyle(e, kind);
+            string? content = ps is null ? null : Declared(ps, "content");
+            string? pinc = ps is null ? null : Declared(ps, "counter-increment");
+            if (content is null || content.Equals("normal", StringComparison.OrdinalIgnoreCase) || pinc is null || !MentionsCounter(pinc, name, 1, out long pv))
+            {
+                return;
+            }
+
+            if (-pv != 0)
+            {
+                lastNonZero = -pv;
+            }
+
+            num -= pv;
+        }
+
         bool listOwner = owner.LocalName is "ol" or "ul" or "menu";
         for (Node sib = owner; !sib.IsNull && _scanBudget > 0; sib = sib.NextSibling)
         {
@@ -542,10 +564,16 @@ internal sealed class GeneratedContent
                 break; // the items of a list are its own; the siblings after a list belong to the list around it
             }
 
-            stack.Push(sib);
+            stack.Push((sib, false));
             while (stack.Count > 0 && _scanBudget-- > 0)
             {
-                Node e = stack.Pop();
+                (Node e, bool afterMark) = stack.Pop();
+                if (afterMark)
+                {
+                    CountPseudo(e, PseudoElementKind.After);
+                    continue;
+                }
+
                 ComputedStyle cs = _styles.GetStyle(e);
                 if (IsDisplayNone(cs))
                 {
@@ -607,13 +635,16 @@ internal sealed class GeneratedContent
                     return Finish(num + setValue, lastNonZero, inc == 0); // a setter that does not count itself stands in for one more item
                 }
 
-                // Children are pushed in reverse so they come out in tree order.
+                CountPseudo(e, PseudoElementKind.Before);
+
+                // Children are pushed in reverse so they come out in tree order, the ::after mark below them.
+                stack.Push((e, true));
                 int before = stack.Count;
                 for (Node c = e.LastChild; !c.IsNull; c = c.PreviousSibling)
                 {
                     if (c.Kind == NodeKind.Element)
                     {
-                        stack.Push(c);
+                        stack.Push((c, false));
                     }
                 }
 
