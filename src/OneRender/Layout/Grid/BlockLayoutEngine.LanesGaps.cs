@@ -183,6 +183,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             int gapNo = 0;
+            bool gridFlipped = v.GridLanesTrackReverse != (ga == 0 && cx.Rtl);
             for (int u = 0; u < tracks; u++)
             {
                 if (axG.Collapsed[u])
@@ -192,7 +193,10 @@ public sealed partial class BlockLayoutEngine
 
                 if (prevLive >= 0)
                 {
-                    LanesGridGap(L, first, n, ga, prevLive, u, axG, offGrid, offStack, alongEnd, brk, vis, in gridIns, crossRuleOfGrid, stackGap, gapNo++, liveCount - 1, sLo, sHi, cx.Frag);
+                    // CSS Gaps 1 §3.1.1: values follow the order of the tracks, which runs against the position when track-reverse or rtl flips the grid axis.
+                    int idx = gridFlipped ? liveCount - 2 - gapNo : gapNo;
+                    gapNo++;
+                    LanesGridGap(L, first, n, ga, prevLive, u, axG, offGrid, offStack, alongEnd, brk, vis, in gridIns, crossRuleOfGrid, stackGap, idx, liveCount - 1, sLo, sHi, cx.Frag);
                 }
 
                 prevLive = u;
