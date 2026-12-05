@@ -253,6 +253,35 @@ internal sealed class GeneratedContent
             string? reset = Declared(cs, "counter-reset");
             string? inc = Declared(cs, "counter-increment");
             string? set = Declared(cs, "counter-set");
+            if (!pseudo && ContainsStyle(cs))
+            {
+                // CSS Containment 2 section 4.5 (style containment): counters changed inside the subtree start afresh there and
+                // do not escape it. The fresh instances live one level deeper, so they go out of scope when the element ends.
+                for (int k = _n - 1; k >= 0; k--)
+                {
+                    string n = _stack[k].Name;
+                    bool seen = false;
+                    for (int j = _n - 1; j > k; j--)
+                    {
+                        if (_stack[j].Name == n && _stack[j].Depth > depth)
+                        {
+                            seen = true;
+                            break;
+                        }
+                    }
+
+                    if (!seen)
+                    {
+                        Push(n, 0, depth + 1, false);
+                    }
+                }
+
+                if (Find("list-item") < 0 || _stack[Find("list-item")].Depth <= depth)
+                {
+                    Push("list-item", 0, depth + 1, false);
+                }
+            }
+
             if (!pseudo)
             {
                 ImplicitListItemCounter(cs, owner, depth, reset, inc, set);
@@ -519,6 +548,11 @@ internal sealed class GeneratedContent
                     }
                 }
 
+                if (e.Index != owner.Index && ContainsStyle(cs))
+                {
+                    continue; // style containment: the subtree's counter changes are its own
+                }
+
                 string? st = Declared(cs, "counter-set");
                 if (name == "list-item" && !NamesListItem(st) && IsListItem(cs) && HasValueAttribute(e.LocalName, e, out int attrValue))
                 {
@@ -579,6 +613,19 @@ internal sealed class GeneratedContent
 
     private static int Finish(long num, long lastNonZero, bool addLast = true) =>
         (int)Math.Clamp(addLast ? num + lastNonZero : num, int.MinValue, int.MaxValue);
+
+    // contain: style, content and strict all include style containment.
+    private static bool ContainsStyle(ComputedStyle cs)
+    {
+        StyleValue? v = cs.GetValue("contain");
+        if (v is null || v.IsInitial)
+        {
+            return false;
+        }
+
+        string t = v.Text;
+        return t.Contains("style", StringComparison.OrdinalIgnoreCase) || t.Contains("content", StringComparison.OrdinalIgnoreCase) || t.Contains("strict", StringComparison.OrdinalIgnoreCase);
+    }
 
     private static bool IsDisplayNone(ComputedStyle cs)
     {

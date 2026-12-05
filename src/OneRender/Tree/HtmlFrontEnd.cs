@@ -371,7 +371,7 @@ public sealed partial class HtmlFrontEnd
         }
         // CSS Generated Content 3 section 2: an element whose content is an image is replaced by it, as if it were an img.
         ImageSpec contentImage = _tree.Styles[_tree.StyleOf(idx)].ContentImage;
-        if (contentImage.Kind != ImageSourceKind.None && element.Namespace == ElementNamespace.Html && control == ControlKind.None && replaced is ReplacedKind.None or ReplacedKind.Image or ReplacedKind.Video
+        if (contentImage.Kind != ImageSourceKind.None && element.Namespace == ElementNamespace.Html && control == ControlKind.None && replaced is (ReplacedKind.None or ReplacedKind.Image or ReplacedKind.Video)
             && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone && !_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
         {
             replaced = ReplacedKind.Image;
@@ -720,7 +720,12 @@ public sealed partial class HtmlFrontEnd
 
         _tree.SetElementInfo(child, "img", ReplacedKind.Image);
         ReadOnlySpan<char> src = image.Kind == ImageSourceKind.Url ? image.Url.AsSpan() : default;
-        _tree.SetDefaultNaturalSize(child, ReplacedKind.Image, src);
+        // A url the host cannot size is a missing image: it generates an empty box with no size (CSS Generated Content 3 section 2).
+        if (!_tree.SetDefaultNaturalSize(child, ReplacedKind.Image, src) && image.Kind == ImageSourceKind.Url && _tree.Resolver is not null)
+        {
+            _tree.SetNatural(child, 0, 0);
+        }
+
         _tree.SetReplacedSource(child, src);
     }
 
