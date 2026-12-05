@@ -580,6 +580,29 @@ internal sealed partial class Fragmenter
         return a is AlignKind.FlexEnd or AlignKind.End or AlignKind.SelfEnd or AlignKind.LastBaseline;
     }
 
+    // How far the bottom edge of each fragment moved inside its parent while flex containers were unfolded. Absolutely positioned
+    // boxes keep the static position the block layout gave them, so one that follows a moved sibling is moved the same way.
+    private double[] _bm = [];
+    private bool _bmUsed;
+
+    private void NoteMove(int frag, double d)
+    {
+        if (Math.Abs(d) <= Eps || frag < 0)
+        {
+            return;
+        }
+
+        if (_bm.Length <= frag)
+        {
+            Array.Resize(ref _bm, Math.Max(frag + 1, _bm.Length * 2));
+        }
+
+        _bm[frag] += d;
+        _bmUsed = true;
+    }
+
+    private double MovedBottom(int frag) => frag >= 0 && frag < _bm.Length ? _bm[frag] : 0;
+
     private struct FlexGrowth
     {
         public int Frag;
@@ -1071,6 +1094,7 @@ internal sealed partial class Fragmenter
                 double grow = _boxes.Make(_t.BoxOf(node)).Values.Height.Kind == LengthKind.Auto ? bottom : 0;
                 if (Math.Abs(grow) > Eps)
                 {
+                    NoteMove(node, grow);
                     _t.SetBorderBox(new Fragment(_t, node), new Rect(r.X, r.Y, r.Width, Math.Max(0, r.Height + grow)));
                     Rect ov = _t.OverflowOf(node);
                     if (ov.Bottom >= r.Height - Eps)
@@ -1099,6 +1123,7 @@ internal sealed partial class Fragmenter
             {
                 if (Math.Abs(f.Level) > Eps)
                 {
+                    NoteMove(c, f.Level);
                     _t.SetBorderBox(new Fragment(_t, c), new Rect(cr.X, cr.Y + f.Level, cr.Width, cr.Height));
                 }
 
@@ -1129,6 +1154,7 @@ internal sealed partial class Fragmenter
         double oldBottom = r.Bottom;
         if (Math.Abs(shift) > Eps || Math.Abs(grow) > Eps)
         {
+            NoteMove(n, shift + grow);
             tree.SetBorderBox(new Fragment(tree, n), new Rect(r.X, r.Y + shift, r.Width, Math.Max(0, r.Height + grow)));
         }
 
@@ -1146,6 +1172,7 @@ internal sealed partial class Fragmenter
                 Rect sr = tree.BorderBoxOf(s);
                 if ((blockFlow || sr.Y >= oldBottom - Eps) && !IsOutOfFlowFragment(s))
                 {
+                    NoteMove(s, d);
                     tree.SetBorderBox(new Fragment(tree, s), new Rect(sr.X, sr.Y + d, sr.Width, sr.Height));
                 }
             }
@@ -1164,6 +1191,7 @@ internal sealed partial class Fragmenter
 
             Rect pr = tree.BorderBoxOf(p);
             oldBottom = pr.Bottom;
+            NoteMove(p, d);
             tree.SetBorderBox(new Fragment(tree, p), new Rect(pr.X, pr.Y, pr.Width, Math.Max(0, pr.Height + d)));
             cur = p;
         }

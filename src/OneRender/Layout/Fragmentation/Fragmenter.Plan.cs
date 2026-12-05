@@ -42,6 +42,11 @@ internal sealed partial class Fragmenter
         _spanN = 0;
         _pN = 0;
         _fgN = 0;
+        if (_bmUsed)
+        {
+            Array.Clear(_bm);
+            _bmUsed = false;
+        }
     }
 
     /// <summary>Drops the plans of containers whose fragments were discarded by a trial layout (index at or after <paramref name="fragmentCount"/>).</summary>
@@ -50,6 +55,11 @@ internal sealed partial class Fragmenter
         while (_fgN > 0 && _fg[_fgN - 1].Frag >= fragmentCount)
         {
             _fgN--;
+        }
+
+        if (_bmUsed && fragmentCount < _bm.Length)
+        {
+            Array.Clear(_bm, fragmentCount, _bm.Length - fragmentCount);
         }
 
         while (_planN > 0 && _plans[_planN - 1].Frag >= fragmentCount)

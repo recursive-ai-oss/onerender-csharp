@@ -33,6 +33,9 @@ internal sealed partial class Fragmenter
 
         /// <summary>Strip offset of the bottom of the last in-flow box placed in this frame, when <see cref="HasLast"/>: where a following absolutely positioned box's static position is.</summary>
         public double LastFlowBottom;
+
+        /// <summary>The fragment whose bottom is <see cref="LastFlowBottom"/>, or -1.</summary>
+        public int LastFlow;
         public bool HasLast;
     }
 
@@ -479,10 +482,22 @@ internal sealed partial class Fragmenter
             r = FollowGrowth(_t.ParentOf(c), box, r);
         }
 
+        if (_bmUsed && !box.IsNull && IsAbsolute(box) && box.Values.Position == PositionKind.Absolute && box.Values.Top.Kind == LengthKind.Auto
+            && box.Values.Bottom.Kind == LengthKind.Auto && !ParentIsFlexOrGrid(c))
+        {
+            // CSS Position 3 section 4.1: the static position follows the in-flow box before it, which a break may have moved.
+            double moved = p.HasLast ? MovedBottom(p.LastFlow) : 0;
+            if (moved != 0)
+            {
+                r = new Rect(r.X, r.Y + moved, r.Width, r.Height);
+            }
+        }
+
         double cTop = p.SrcTop + r.Y, cBot = cTop + r.Height;
         if (!box.IsNull && (box.Flags & BoxTraits.OutOfFlow) == 0 && box.Kind != BoxKind.Marker)
         {
             _af[pi].LastFlowBottom = cBot;
+            _af[pi].LastFlow = c;
             _af[pi].HasLast = true;
         }
 
