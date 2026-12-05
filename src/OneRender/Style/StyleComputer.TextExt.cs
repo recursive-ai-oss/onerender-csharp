@@ -146,7 +146,7 @@ internal sealed partial class StyleComputer
             case PropertyId.TextEmphasisPosition:
                 return ParseEmphasisPosition(v);
             default:
-                return false;
+                return ApplyAnchor(id, v);
         }
     }
 

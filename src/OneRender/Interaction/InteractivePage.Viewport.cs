@@ -157,6 +157,7 @@ public sealed partial class InteractivePage
             DispatchMotionEvents(motion);
         }
 
+        ResnapAll(0);
         outcome |= ClampScrollPositions();
 
         // The content moved under a still pointer, as after a scroll: boundary events and :hover follow.

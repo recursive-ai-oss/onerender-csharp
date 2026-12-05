@@ -458,6 +458,12 @@ public sealed partial class Painter
         // lowered by a descendant's vertical-align.
         if (_boxes.Make(_tree.BoxOf(decorator)).Kind != BoxKind.Inline)
         {
+            if (_vertWidth >= 0)
+            {
+                // Vertical text is drawn in its own turned frame, where the line's page-space baseline means nothing; the run's is set.
+                return _baseY[f];
+            }
+
             for (int p = _tree.ParentOf(f), steps = 0; p >= 0 && steps < 4096; p = _tree.ParentOf(p), steps++)
             {
                 if ((FragmentKind)_tree.KindOf(p) == FragmentKind.Line)

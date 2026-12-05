@@ -72,6 +72,9 @@ public enum ScrollSnapAxis : byte
 
     /// <summary><c>both</c>: snaps on both axes.</summary>
     Both,
+
+    /// <summary><c>pair</c>: snaps on both axes together, to one snap area that aligns on both.</summary>
+    Pair,
 }
 
 /// <summary>The strictness of <c>scroll-snap-type</c> (CSS Scroll Snap 1 §4.1).</summary>
