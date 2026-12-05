@@ -130,6 +130,8 @@ public sealed partial class BlockLayoutEngine
         GapRuleSet mine = axis == 0 ? v.ColumnRules : v.RowRules;
         GapRuleSet other = axis == 0 ? v.RowRules : v.ColumnRules;
         bool otherPaints = axis == 0 ? rowPaint : colPaint;
+        RuleVisibilityKind crossVis = axis == 0 ? v.RowRuleVisibility : v.ColumnRuleVisibility;
+        bool crossJoinsThrough = (axis == 0 ? v.RowRuleBreak : v.ColumnRuleBreak) == RuleBreakKind.None;
         RuleBreakKind brk = axis == 0 ? v.ColumnRuleBreak : v.RowRuleBreak;
         RuleVisibilityKind vis = axis == 0 ? v.ColumnRuleVisibility : v.RowRuleVisibility;
         RuleInsets ins = axis == 0 ? v.ColumnRuleInsets : v.RowRuleInsets;
@@ -149,7 +151,10 @@ public sealed partial class BlockLayoutEngine
                 double ruleS = tb > 0 && otherPaints ? other.WidthOf(CrossIndex(axis, rtl, tb - 1, crossGaps), crossGaps) : 0;
                 double ruleE = tb < lb - 1 && otherPaints ? other.WidthOf(CrossIndex(axis, rtl, tb, crossGaps), crossGaps) : 0;
                 double along = axis == 0 ? offY : (rtl ? 0 : offX);
-                s.Add(p0 + along, p1 + along, tb > 0 && otherPaints, tb < lb - 1 && otherPaints, crossS, crossE, ruleS, ruleE);
+                // An endpoint is a junction endpoint when a painted segment of the crossing gap touches it on either side (§3.3).
+                bool startJ = tb > 0 && otherPaints && (CrossSegmentPaints(occ, block, lb, g, tb - 1, crossVis, crossJoinsThrough) || CrossSegmentPaints(occ, block, lb, g + 1, tb - 1, crossVis, crossJoinsThrough));
+                bool endJ = tb < lb - 1 && otherPaints && (CrossSegmentPaints(occ, block, lb, g, tb, crossVis, crossJoinsThrough) || CrossSegmentPaints(occ, block, lb, g + 1, tb, crossVis, crossJoinsThrough));
+                s.Add(p0 + along, p1 + along, startJ, endJ, crossS, crossE, ruleS, ruleE);
                 int k = s.N - 1;
                 s.Discontiguous[k] = spanGap[(g * lb) + tb] != 0;
                 bool left = occ[(g * lb) + tb] != 0, right = occ[((g + 1) * lb) + tb] != 0;
@@ -173,4 +178,22 @@ public sealed partial class BlockLayoutEngine
 
     // The cross-axis gaps' value index for the decoration widths: row gaps count from the top, column gaps from the inline start.
     private static int CrossIndex(int axis, bool rtl, int h, int count) => axis == 1 && rtl ? count - 1 - h : h;
+
+    // Whether the segment of the crossing gap h that lies beside track t of this axis paints: it is hidden by an item spanning the
+    // crossing gap there (unless the crossing gaps join through) or by its visibility value.
+    private static bool CrossSegmentPaints(byte[] occ, byte[] block, int lb, int t, int h, RuleVisibilityKind vis, bool joinsThrough)
+    {
+        if (!joinsThrough && block[(t * lb) + h] != 0)
+        {
+            return false;
+        }
+
+        bool a = occ[(t * lb) + h] != 0, b = occ[(t * lb) + h + 1] != 0;
+        return vis switch
+        {
+            RuleVisibilityKind.Around => a || b,
+            RuleVisibilityKind.Between => a && b,
+            _ => true,
+        };
+    }
 }
