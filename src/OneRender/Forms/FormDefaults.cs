@@ -20,12 +20,12 @@ internal static class FormDefaults
         "textarea,select{display:inline-block;}" +
         "input,textarea{box-sizing:content-box;}" +
         "input:is([type=radio i],[type=checkbox i],[type=reset i],[type=button i],[type=submit i],[type=color i],[type=search i]),select,button{box-sizing:border-box;}" +
-        "input{padding:1px 2px;border:2px inset;border-color:light-dark(#767676,#858585);background-color:Field;}" +
+        "input{padding-block:1px;padding-inline:2px;border:2px inset;border-color:light-dark(#767676,#858585);background-color:Field;}" +
         "input:is([type=checkbox i],[type=radio i]){padding:0;border:0 none;background-color:transparent;margin:3px 3px 3px 4px;}" +
         "input[type=radio i]{margin:3px 3px 0 5px;}" +
         "input[type=range i]{padding:0;border:0 none;background-color:transparent;margin:2px;}" +
         "input:is([type=image i],[type=file i]){padding:0;border:0 none;background-color:transparent;}" +
-        "input:is([type=button i],[type=submit i],[type=reset i]),button{padding:1px 6px;border:2px outset;border-color:light-dark(#767676,#6b6b6b);background-color:ButtonFace;text-align:center;}" +
+        "input:is([type=button i],[type=submit i],[type=reset i]),button{padding-block:1px;padding-inline:6px;border:2px outset;border-color:light-dark(#767676,#6b6b6b);background-color:ButtonFace;text-align:center;}" +
         "textarea{padding:2px;border:1px solid;border-color:light-dark(#767676,#858585);background-color:Field;overflow:auto;white-space:pre-wrap;}" +
         "select{padding:0;border:1px solid;border-color:light-dark(#767676,#858585);background-color:ButtonFace;white-space:pre;text-align:start;overflow:clip;}" +
         "select:is([multiple],[size]:not([size=\"0\"],[size=\"1\"])){background-color:Field;vertical-align:text-bottom;white-space:nowrap;overflow:hidden;}" +
