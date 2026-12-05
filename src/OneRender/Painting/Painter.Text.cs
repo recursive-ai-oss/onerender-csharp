@@ -50,7 +50,9 @@ public sealed partial class Painter
         _list.PushTransform(Id2(f, 40, 0), m);
         _scopes++;
         _vertWidth = bb.Height;
+        _shadowTurn = frame == FlowFrame.SidewaysLr ? 2 : 1;
         PaintTextHorizontal(f);
+        _shadowTurn = 0;
         _vertWidth = -1;
         _list.PopTransform();
         _scopes--;
@@ -59,6 +61,7 @@ public sealed partial class Painter
     }
 
     private double _vertWidth = -1;
+    private int _shadowTurn; // 1 when the text is painted in a frame turned like vertical-rl, 2 like sideways-lr
 
     // The factor that fits a run into the combined-text cell around it (1 when it is not in one, or already fits).
     private double CombinedTextScale(int f)
@@ -206,7 +209,10 @@ public sealed partial class Painter
                 continue;
             }
 
-            DrawRun(Id2(f, 7, s), in run, ox + C(sh.OffsetX), oy + C(sh.OffsetY), sc, kept, text, C(Math.Max(0, sh.Blur)), first);
+            // A shadow's offset is in the page's axes (CSS Text Decoration 4 §4), so inside the turned frame of vertical text it is turned back.
+            double sx = _shadowTurn == 1 ? sh.OffsetY : _shadowTurn == 2 ? -sh.OffsetY : sh.OffsetX;
+            double sy = _shadowTurn == 1 ? -sh.OffsetX : _shadowTurn == 2 ? sh.OffsetX : sh.OffsetY;
+            DrawRun(Id2(f, 7, s), in run, ox + C(sx), oy + C(sy), sc, kept, text, C(Math.Max(0, sh.Blur)), first);
         }
 
         int decorators = CollectDecorators(f);

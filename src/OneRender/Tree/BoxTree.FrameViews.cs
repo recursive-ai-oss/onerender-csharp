@@ -50,6 +50,12 @@ public sealed partial class BoxTree
             {
                 ref readonly ComputedValues body = ref styles[new StyleId(_style[c])];
                 ComputedValues rv = styles[new StyleId(_style[0])];
+                // Containment on the root keeps the body's mode and direction to itself (the same exception as for overflow).
+                if ((rv.Contain & (ContainParts.Layout | ContainParts.Paint)) != 0)
+                {
+                    break;
+                }
+
                 if (rv.WritingMode != body.WritingMode || rv.Direction != body.Direction)
                 {
                     rv.WritingMode = body.WritingMode;
@@ -137,7 +143,7 @@ public sealed partial class BoxTree
         {
             if (_node[c] >= 0 && string.Equals(NodeOf(c).TagName, "body", StringComparison.OrdinalIgnoreCase))
             {
-                return styles[new StyleId(_style[c])].Direction != styles[new StyleId(_style[0])].Direction;
+                return (styles[new StyleId(_style[0])].Contain & (ContainParts.Layout | ContainParts.Paint)) == 0 && styles[new StyleId(_style[c])].Direction != styles[new StyleId(_style[0])].Direction;
             }
         }
 
