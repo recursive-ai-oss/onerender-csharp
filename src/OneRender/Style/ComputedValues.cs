@@ -182,7 +182,11 @@ public partial struct ComputedValues
     public double AspectRatioHeight { get; internal set; }
 
     /// <summary>The preferred ratio of <c>aspect-ratio</c> as width divided by height; 0 when there is none (<c>auto</c> alone, or a ratio with a zero term, which is degenerate and counts as none).</summary>
-    public readonly double AspectRatio => AspectRatioWidth > 0 && AspectRatioHeight > 0 ? AspectRatioWidth / AspectRatioHeight : 0;
+    public readonly double AspectRatio => AspectRatioWidth > 0 && AspectRatioHeight > 0 && !IsInternalTableBox ? AspectRatioWidth / AspectRatioHeight : 0;
+
+    // CSS Sizing 4 §4.1: aspect-ratio does not apply to internal table boxes (rows, cells, groups, columns).
+    private readonly bool IsInternalTableBox => Display.Inside is InnerDisplay.TableRowGroup or InnerDisplay.TableHeaderGroup or InnerDisplay.TableFooterGroup
+        or InnerDisplay.TableRow or InnerDisplay.TableCell or InnerDisplay.TableColumnGroup or InnerDisplay.TableColumn;
 
     /// <summary><c>margin-top</c>.</summary>
     public Length MarginTop { get; internal set; }
