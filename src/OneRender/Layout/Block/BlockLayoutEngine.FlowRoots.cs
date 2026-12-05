@@ -26,9 +26,16 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
+            bool scroller = _boxes.Make(_frames[k].Box).Values.IsScrollContainer;
             if (!double.IsNaN(_frames[k].SpecH) && (_frames[k].Flags & FrameFlags.PercentHeightIndefinite) == 0)
             {
                 return _frames[k].SpecH;
+            }
+
+            if (scroller)
+            {
+                // The search ends at the nearest scroll container, definite or not.
+                return double.NaN;
             }
         }
 

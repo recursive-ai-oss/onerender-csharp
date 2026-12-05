@@ -42,6 +42,23 @@ public class VerticalWritingModeTests
         Assert.Equal(ScrollbarBits.Vertical, ScrollbarBits.Physical(ScrollbarBits.Vertical, default));
     }
 
+    [Fact]
+    public void PercentPaddingOfAVerticalBoxResolvesAgainstTheContainingBlockWidth()
+    {
+        // CSS Writing Modes 4 §7.2: a percentage on padding is taken of the containing block's inline size, here the 200px width.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<div style='width:200px'><div id=v style='writing-mode:vertical-rl;height:50px;padding-left:50%;padding-right:25%'></div></div>");
+        TableLayoutTests.Is(l, "v", 0, 0, 150, 50);
+    }
+
+    [Fact]
+    public void ABodyWithAHorizontalModeKeepsTheRootHorizontalUnderAVerticalHtml()
+    {
+        // CSS Writing Modes 4 §8: the root takes the writing mode of its body.
+        TableLayoutTests.Lay l = TableLayoutTests.Run("<div id=a style='width:30px;height:10px'></div>", "html{writing-mode:vertical-rl}body{writing-mode:horizontal-tb}");
+        TableLayoutTests.Is(l, "a", 0, 0, 30, 10);
+    }
+
     private static OneRender.Style.ComputedValues VerticalValues()
     {
         OneRender.Style.ComputedValues v = default;
