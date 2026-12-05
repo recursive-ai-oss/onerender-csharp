@@ -616,6 +616,20 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private static void ReplacedContentSize(Box c, in ComputedValues v, double containing, double basisH, double ph, double pv, double available, out double width, out double height, double availableH = double.NaN)
     {
+        ReplacedContentSizeCore(c, in v, containing, basisH, ph, pv, available, out width, out height, availableH);
+        if (v.Ext.FrameSizing == 1 && v.Frame == FlowFrame.HorizontalTb && c.Node.Replaced == ReplacedKind.Embedded && c.Node.Tree?.Frames is { } frames
+            && double.IsNaN(ReplacedLengthH(v.Height, basisH, pv, v.BoxSizing == BoxSizingKind.BorderBox, availableH))
+            && width > 0 && frames.TryGetContentHeight(c.Node, width, out double content))
+        {
+            // CSS Sizing 4 section 6 (frame-sizing: content-height): an embedded document that opts in is as tall as its own content at the used width.
+            double minH = ReplacedLengthH(v.MinHeight, basisH, pv, v.BoxSizing == BoxSizingKind.BorderBox, availableH);
+            double maxH = ReplacedLengthH(v.MaxHeight, basisH, pv, v.BoxSizing == BoxSizingKind.BorderBox, availableH);
+            height = Math.Max(double.IsNaN(minH) ? 0 : minH, Math.Min(double.IsNaN(maxH) ? double.PositiveInfinity : maxH, content));
+        }
+    }
+
+    private static void ReplacedContentSizeCore(Box c, in ComputedValues v, double containing, double basisH, double ph, double pv, double available, out double width, out double height, double availableH)
+    {
         StyledNode node = c.Node;
         double nw = node.NaturalWidth, nh = node.NaturalHeight;
         // In a vertical frame the box's width is the page's height, so the natural size turns with it.

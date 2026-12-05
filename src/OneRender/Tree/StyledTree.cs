@@ -811,6 +811,9 @@ public sealed partial class StyledTree : IStyleHolder
     // Whether any element of this tree was an iframe, embed or object; the painter then makes room for their deferred content.
     internal bool HasEmbedded { get; private set; }
 
+    // The documents of this tree's frames, when the tree belongs to a page with markup; layout asks it for the content height of a frame.
+    internal NestedFrames? Frames { get; set; }
+
     internal void SetNatural(int idx, double w, double h)
     {
         _naturalW[idx] = w;

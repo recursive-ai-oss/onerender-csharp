@@ -18,8 +18,8 @@ internal sealed class NestedFrames
     private const int MaxFramesPerPage = 64;
     private const double MaxViewport = 100_000;
 
-    private readonly Func<HtmlPageOptions> _options;
-    private readonly Func<RecursiveAI.OneHtml.Document?> _document;
+    private Func<HtmlPageOptions> _options;
+    private Func<RecursiveAI.OneHtml.Document?> _document;
     private readonly int _depth;
     private readonly Dictionary<int, Entry> _entries = [];
 
@@ -29,6 +29,13 @@ internal sealed class NestedFrames
         _options = options;
         _document = document;
         _depth = depth;
+    }
+
+    // Layout asks for frame heights before the page object exists; once it does, the options and document are read from it.
+    internal void Bind(Func<HtmlPageOptions> options, Func<RecursiveAI.OneHtml.Document?> document)
+    {
+        _options = options;
+        _document = document;
     }
 
     private sealed class Entry
@@ -42,6 +49,54 @@ internal sealed class NestedFrames
         public double Height;
         public HtmlPage? Page;
         public Interaction.HitTester? Hits;
+    }
+
+    /// <summary>
+    /// CSS Sizing 4 section 6: the height of the document shown in the element when it is laid out at <paramref name="width"/> and has opted in
+    /// with <c>&lt;meta name="responsive-embedded-sizing"&gt;</c> in its head; false when there is no document or it has not opted in.
+    /// </summary>
+    internal bool TryGetContentHeight(StyledNode node, double width, out double height)
+    {
+        height = 0;
+        if (!TryGet(node, width, 150, out HtmlPage? page) || page is null || !HasResponsiveMeta(page.Document))
+        {
+            return false;
+        }
+
+        height = Math.Ceiling(Math.Max(0, page.Fragments.OverflowOf(0).Bottom));
+        return true;
+    }
+
+    // HTML Standard section 4.2.5 style: only a meta element in the head counts (one in the body does not).
+    private static bool HasResponsiveMeta(RecursiveAI.OneHtml.Document document)
+    {
+        RecursiveAI.OneHtml.Node root = document.DocumentElement;
+        if (root.IsNull)
+        {
+            return false;
+        }
+
+        for (RecursiveAI.OneHtml.Node head = root.FirstChild; !head.IsNull; head = head.NextSibling)
+        {
+            if (!head.IsElement || !head.LocalName.Equals("head", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            int seen = 0;
+            for (RecursiveAI.OneHtml.Node m = head.FirstChild; !m.IsNull && seen < 4096; m = m.NextSibling, seen++)
+            {
+                if (m.IsElement && m.LocalName.Equals("meta", StringComparison.Ordinal)
+                    && string.Equals(m.GetAttribute("name")?.Trim(), "responsive-embedded-sizing", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return false;
     }
 
     /// <summary>The page shown in the element, laid out for the given content box; false when the element shows no HTML document.</summary>
