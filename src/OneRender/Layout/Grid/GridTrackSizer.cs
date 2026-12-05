@@ -486,7 +486,7 @@ internal sealed class GridTrackSizer
         _fitOk = true;
         for (int t = s; t < e; t++)
         {
-            if (ax.MaxKind[t] is TrackKind.MaxContent or TrackKind.Auto)
+            if (ax.MaxKind[t] == TrackKind.MaxContent)
             {
                 _fitOk = false;
                 break;
