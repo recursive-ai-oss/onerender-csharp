@@ -104,6 +104,7 @@ public sealed class HitTester
     private const ushort FlagFixed = 128;
     private const ushort FlagSticky = 256;
     private const ushort FlagClipPath = 512;
+    private const ushort FlagSnap = 1024;
 
     private readonly FragmentTree _tree;
     private readonly BoxTree _boxes;
@@ -299,6 +300,11 @@ public sealed class HitTester
         if (!propagated && v.IsScrollContainer)
         {
             _flags[i] |= FlagScroller;
+            if (v.ScrollSnapType != ScrollSnapAxis.None)
+            {
+                _flags[i] |= FlagSnap;
+            }
+
             ScrollRange r = ScrollRange.Of(_tree, i, in v);
             _range[i] = r;
             if (_scroll is not null && r.CanScroll)
@@ -1727,6 +1733,9 @@ public sealed class HitTester
         EnsureBuilt();
         return MapToFragment(fragment, x, y, out qx, out qy);
     }
+
+    /// <summary>Whether the fragment's box is a scroll container with a <c>scroll-snap-type</c>.</summary>
+    internal bool IsSnapContainer(int fragment) => (_flags[fragment] & (FlagScroller | FlagSnap)) == (FlagScroller | FlagSnap);
 
     internal bool IsScrollContainer(int fragment) => (_flags[fragment] & FlagScroller) != 0;
 
