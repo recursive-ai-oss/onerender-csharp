@@ -203,8 +203,11 @@ public sealed partial class HtmlFrontEnd
             case ControlKind.Radio:
                 if (native)
                 {
+                    // Grid 2 §6.2 / Box Alignment 3 §6.2: with an auto height the box stretches like any item whose natural size is not a ratio.
+                    bool autoSize = v.Height.IsAuto;
                     SetContentWidth(ref v, 13, borderBox);
                     SetContentHeight(ref v, 13, borderBox);
+                    v.HeightIsIntrinsic = autoSize;
                     v.BaselineAtBorderEdge = true;
                 }
 
