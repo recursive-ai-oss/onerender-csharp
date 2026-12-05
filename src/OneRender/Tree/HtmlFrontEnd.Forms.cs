@@ -256,9 +256,9 @@ public sealed partial class HtmlFrontEnd
                 return AdjustBrokenImage(element, style);
             }
 
-            if ((IsHtmlTag(element, "audio") && element.GetAttribute("controls") is null) || (IsHtmlTag(element, "embed") && element.GetAttribute("src") is not { Length: > 0 }))
+            if ((IsHtmlTag(element, "audio") && element.GetAttribute("controls") is null) || (IsHtmlTag(element, "embed") && element.GetAttribute("src") is not { Length: > 0 } && element.GetAttribute("type") is not { Length: > 0 }))
             {
-                // HTML §15.4: audio without controls and embed without an address render nothing.
+                // HTML §15.4: audio without controls and embed without an address or a type render nothing; an embed that names a type keeps its box.
                 ComputedValues hv = _tree.Styles[style];
                 if (!hv.Display.IsNone)
                 {
@@ -272,7 +272,8 @@ public sealed partial class HtmlFrontEnd
                 return AdjustImageInput(element, style);
             }
 
-            return IsRenderedLegend(element) ? AdjustLegend(style, parentStyle) : style;
+            // HTML §15.3.13: a floated or absolutely positioned legend is out of flow, so it is not the rendered legend.
+            return IsRenderedLegend(element) && !_tree.Styles[style].IsOutOfFlow ? AdjustLegend(style, parentStyle) : style;
         }
 
         StyleTable table = _tree.Styles;
@@ -707,6 +708,29 @@ public sealed partial class HtmlFrontEnd
         v.LegendGap = pad;
         v.Control = ControlKind.Legend;
         return table.Derive(style, in v);
+    }
+
+    // HTML §15.3.13: the rendered legend must be in flow; a floated or absolutely positioned legend is laid out as any other box.
+    private static bool IsFlowLegend(DocumentStyles styles, Node element)
+    {
+        if (!IsRenderedLegend(element))
+        {
+            return false;
+        }
+
+        ComputedStyle cs = styles.GetStyle(element);
+        return !(Declared(cs, "float", "none") || Declared(cs, "position", "absolute", "fixed"));
+    }
+
+    private static bool Declared(ComputedStyle cs, string property, string none, string? other = null)
+    {
+        if (!cs.IsDeclared(property))
+        {
+            return false;
+        }
+
+        string value = cs.GetComputedValue(property);
+        return other is null ? !string.Equals(value, none, StringComparison.Ordinal) : string.Equals(value, none, StringComparison.Ordinal) || string.Equals(value, other, StringComparison.Ordinal);
     }
 
     private static bool IsRenderedLegend(Node element)

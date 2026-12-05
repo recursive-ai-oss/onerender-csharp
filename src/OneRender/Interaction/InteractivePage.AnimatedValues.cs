@@ -16,7 +16,7 @@ public sealed partial class InteractivePage
     /// </summary>
     /// <remarks>A runtime asks this first for each property it reads and uses its own cascade for the rest. The check allocates nothing; the value text is the result.</remarks>
     /// <param name="element">An element of the page.</param>
-    /// <param name="property">A longhand property name, ASCII case-insensitive. Shorthands and custom properties are never driven by an effect and give null.</param>
+    /// <param name="property">A longhand property name, ASCII case-insensitive. A shorthand is never driven by an effect and gives null. A custom property is driven by a running transition (CSS Properties and Values API 1 §5), and a registered inheriting one is seen by the descendants too.</param>
     /// <param name="pseudo">The generated box to ask about; default the element itself.</param>
     /// <returns>The value, or null when no animation or transition drives the property of this element or the engine does not compute it.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="property"/> is null.</exception>
@@ -40,6 +40,11 @@ public sealed partial class InteractivePage
             }
 
             s = c;
+        }
+
+        if (!s.IsNull && pseudo is PseudoElementTarget.None or PseudoElementTarget.Before or PseudoElementTarget.After && property.StartsWith("--", StringComparison.Ordinal))
+        {
+            return motion.TryGetCustomValue(_page.Styled, s.Index, property, out string custom) ? custom : null;
         }
 
         if (s.IsNull || !Properties.TryGet(property.ToLowerInvariant(), out PropertyId id))

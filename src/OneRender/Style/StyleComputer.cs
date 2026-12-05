@@ -509,7 +509,7 @@ internal sealed partial class StyleComputer
             case PropertyId.Color: d.Color = s.Color; break;
             case PropertyId.Opacity: d.Opacity = s.Opacity; break;
             case PropertyId.BackgroundColor: d.BackgroundColor = s.BackgroundColor; break;
-            case PropertyId.Content: d.Content = s.Content; d.ContentText = s.ContentText; d.ContentImage = s.ContentImage; break;
+            case PropertyId.Content: d.Content = s.Content; d.ContentText = s.ContentText; d.ContentAlt = s.ContentAlt; d.ContentImage = s.ContentImage; break;
             case PropertyId.ListStyleType: d.ListStyleType = s.ListStyleType; d.ListStyleTypeIsString = s.ListStyleTypeIsString; break;
             case PropertyId.ListStylePosition: d.ListStylePosition = s.ListStylePosition; break;
             case PropertyId.Quotes: d.Quotes = s.Quotes; break;
@@ -558,6 +558,10 @@ internal sealed partial class StyleComputer
         // CSS Backgrounds 4 §4.2 (line width snapping): a border width is a whole number of device pixels, rounded down, and a visible
         // border is at least one device pixel wide. It is part of the computed value, so layout sees the snapped width.
         double dpr = _env.DevicePixelRatio;
+        _r.SpecifiedBorderTopWidth = SnapBorderWidth(_rawBorderWidth[0], dpr);
+        _r.SpecifiedBorderRightWidth = SnapBorderWidth(_rawBorderWidth[1], dpr);
+        _r.SpecifiedBorderBottomWidth = SnapBorderWidth(_rawBorderWidth[2], dpr);
+        _r.SpecifiedBorderLeftWidth = SnapBorderWidth(_rawBorderWidth[3], dpr);
         if (KeepWidthsUnresolved)
         {
             _r.BorderTopWidth = _rawBorderWidth[0];
