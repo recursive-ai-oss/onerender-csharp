@@ -750,7 +750,8 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private void ShiftForBlockAlignContent(ref Frame t, double contentH, double cursor, FrameFlags fl)
     {
-        if ((fl & (FrameFlags.Multicol | FrameFlags.Flex)) != 0 || t.Box < 0)
+        // Alignment of fragmented content is left undefined by the specification; content inside columns stays at its start.
+        if ((fl & (FrameFlags.Multicol | FrameFlags.Flex)) != 0 || t.Box < 0 || _mcOpen > 0)
         {
             return;
         }
