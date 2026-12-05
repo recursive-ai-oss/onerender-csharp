@@ -988,6 +988,22 @@ public sealed partial class BlockLayoutEngine
             minC = maxC = rw + phBox + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
         }
 
+        if (v.AspectRatio > 0 && b.Kind == BoxKind.Container && v.Width.Kind == LengthKind.Percent && v.Height.Kind == LengthKind.Px)
+        {
+            // Sizing 3 §5.2.1: a percentage width that cannot resolve yet counts as auto for the intrinsic contribution, so a definite height
+            // carries through the preferred aspect ratio (Sizing 4 §5.1).
+            double pvBox = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+            double phBox = FixedPadding(b.Index, in v);
+            ResolveHeights(in v, double.NaN, pvBox, 0, 0, 0, 0, out double specH, out _, out _, out _);
+            if (!double.IsNaN(specH))
+            {
+                bool boxRatio = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
+                double rw = boxRatio ? Math.Max(0, (specH + pvBox) * v.AspectRatio - phBox) : Math.Max(0, specH * v.AspectRatio);
+                imin = imax = rw;
+                minC = maxC = rw + phBox + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
+            }
+        }
+
         if (v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Auto && !v.IsFlowRoot
             && SelfAlign(in v, in _boxes.Make(L.Ctx[it.Ctx].Box).Values, false, out _) == AlignKind.Stretch
             && (SelfAlign(in v, in _boxes.Make(L.Ctx[it.Ctx].Box).Values, true, out _) != AlignKind.Stretch || v.MarginLeft.IsAuto || v.MarginRight.IsAuto) && FixedRowsOf(L, ii, out double stretchLength))
@@ -1319,7 +1335,9 @@ public sealed partial class BlockLayoutEngine
                 // otherwise `normal` stretches it in the inline axis, unless the block axis is explicitly stretched (then the
                 // width follows the final height, see PlaceGridItem).
                 double pvv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, areaW) + Pad(v.PaddingBottom, areaW);
-                RatioTransfer(in v, double.NaN, 0, 0, ph, pvv, out double ratioW, out double tMin, out double tMax);
+                // A percentage block size resolves against the grid area when its rows are fixed (Grid 2 §6.2).
+                double ratioBasis = v.Height.Kind == LengthKind.Percent && FixedRowsOf(L, ii, out double rowsLength) ? rowsLength : double.NaN;
+                RatioTransfer(in v, ratioBasis, it.MT, it.MB, ph, pvv, out double ratioW, out double tMin, out double tMax);
                 minW = double.IsNaN(minW) ? tMin : Math.Max(minW, tMin);
                 maxW = double.IsNaN(maxW) ? (double.IsPositiveInfinity(tMax) ? double.NaN : tMax) : Math.Min(maxW, tMax);
                 if (!double.IsNaN(ratioW) && j != AlignKind.Stretch)
