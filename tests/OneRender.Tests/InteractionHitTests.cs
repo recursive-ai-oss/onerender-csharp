@@ -48,6 +48,22 @@ internal static class Ix
 public class HitTestingTests
 {
     [Fact]
+    public void ClipPathLeavesItsOutsideTransparentToPointerEvents()
+    {
+        InteractivePage p = Ix.Page(
+            "<div id=under style='position:absolute;left:10px;top:10px;width:100px;height:100px'></div>" +
+            "<div id=circle style='position:absolute;left:10px;top:10px;width:100px;height:100px;clip-path:circle(30px at 50% 50%)'></div>" +
+            "<div id=inset style='position:absolute;left:200px;top:10px;width:100px;height:100px;clip-path:inset(20px 40px)'></div>" +
+            "<div id=poly style='position:absolute;left:10px;top:150px;width:100px;height:100px;clip-path:polygon(0 0, 100% 0, 0 100%)'></div>");
+        Assert.Equal("under", Ix.At(p, 15, 15));
+        Assert.Equal("circle", Ix.At(p, 60, 60));
+        Assert.Equal("html", Ix.At(p, 210, 20));
+        Assert.Equal("inset", Ix.At(p, 250, 60));
+        Assert.Equal("poly", Ix.At(p, 20, 160));
+        Assert.Equal("html", Ix.At(p, 100, 240));
+    }
+
+    [Fact]
     public void PositionedBoxesStackByZIndexThenTreeOrder()
     {
         InteractivePage p = Ix.Page(

@@ -72,6 +72,20 @@ public sealed partial class InteractivePage
     /// <exception cref="OperationCanceledException">Cancelled while restyling.</exception>
     public InputOutcome HandlePointer(in PointerInput input, CancellationToken cancellationToken = default)
     {
+        if (input.Action != PointerAction.Cancel || input.X != 0 || input.Y != 0)
+        {
+            return HandlePointerCore(in input, cancellationToken);
+        }
+
+        // A cancel carries no position of its own: the event reports where the pointer last was (Pointer Events §4.1.2).
+        FlushPending();
+        PointerSlot? known = FindSlot(EffectivePointerId(in input));
+        PointerInput located = known is { IsTouch: true } ? input with { X = known.TouchX, Y = known.TouchY } : input with { X = _lastX, Y = _lastY };
+        return HandlePointerCore(in located, cancellationToken);
+    }
+
+    private InputOutcome HandlePointerCore(in PointerInput input, CancellationToken cancellationToken)
+    {
         FlushPending();
         _lastX = input.X;
         _lastY = input.Y;
@@ -674,7 +688,9 @@ public sealed partial class InteractivePage
                 if (!target.IsNull)
                 {
                     FireMouseOnly("mousemove", true, true, target, in p, 0, default);
-                    FireMouseOnly("mousedown", true, true, target, in p, _clickCount, default);
+                    // The tap's press is replayed: the primary button is down for mousedown and up again for mouseup.
+                    PointerInput pressed = p with { Buttons = MouseButtons.Primary };
+                    FireMouseOnly("mousedown", true, true, target, in pressed, _clickCount, default);
                     FireMouseOnly("mouseup", true, true, target, in p, _clickCount, default);
                 }
 
@@ -837,7 +853,7 @@ public sealed partial class InteractivePage
         e.PointerId = EffectivePointerId(in p);
         e.PointerType = p.PointerType ?? "mouse";
         e.IsPrimary = !p.NotPrimary;
-        e.Pressure = p.Pressure > 0 ? p.Pressure : (p.Buttons != MouseButtons.None ? 0.5 : 0);
+        e.Pressure = p.Action == PointerAction.Cancel ? 0 : p.Pressure > 0 ? p.Pressure : (p.Buttons != MouseButtons.None ? 0.5 : 0);
         e.Width = p.Width > 0 ? p.Width : 1;
         e.Height = p.Height > 0 ? p.Height : 1;
         e.TiltX = p.TiltX;
@@ -900,7 +916,8 @@ public sealed partial class InteractivePage
         e.PageX = left ? -1 : px + sx;
         e.PageY = left ? -1 : py + sy;
         e.Button = p.Action is PointerAction.Down or PointerAction.Up ? p.Button : 0;
-        e.Buttons = p.Buttons;
+        // A canceled contact is over: no button is down in the events that report it (Pointer Events §4.1.2, pointercancel).
+        e.Buttons = p.Action == PointerAction.Cancel ? MouseButtons.None : p.Buttons;
         e.Modifiers = p.Modifiers;
         e.RelatedTarget = related.IsNull ? default : EventTarget.Of(related);
     }

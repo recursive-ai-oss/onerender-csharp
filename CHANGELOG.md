@@ -39,6 +39,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - A touch contact reports a pointer id other than 1 (the mouse's): a host id of 1 or none becomes 2. Compatibility mouse events of a touch come only after a tap, and the contact's end sends only pointer events out of the element.
 
 ### Fixed
+- Hit testing follows `clip-path` (CSS Masking 1 section 3): points outside a basic shape (`inset()`, `rect()`, `xywh()`, `circle()`, `ellipse()`, `polygon()`) or a box keyword reach whatever lies below; `path()`, `shape()` and `url()` clips are taken as their reference box.
+- `pointercancel` reports where the contact last was (a cancel input without a position), has no buttons down and zero pressure; the compatibility `mousedown` after a tap has the primary button down; the `:hover` and `:active` states hold before the boundary and `mousedown` listeners run.
 - When the element the pointer was last over is removed or moved, the pointer is over its nearest remaining ancestor: that element gets `pointerover` and `mouseover` (no `enter`, its ancestors stay entered), and the next move leaves it normally. A removal inside a shadow root no longer feeds the shadow root to the style state (an `ArgumentException`).
 - `textContent`/`SetTextContent` with the characters an element already shows is a no-op only when the element holds just that text; child elements are still dropped.
 - A sticky box that already lies past the end of its containing block (content overflowing a fixed-height scroller) follows the scrollport instead of stopping at the block's edge.

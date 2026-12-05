@@ -343,6 +343,8 @@ public sealed partial class InteractivePage
         // A notched wheel (line or page units) scrolls at once, but its scroll events wait for the next frame (CSSOM View: scroll events run at
         // the next update the rendering); a precise (pixel) wheel reports them with the wheel event.
         bool notched = input.Mode != WheelDeltaMode.Pixel;
+        // The wheel event of a notched wheel is sent before the scroll it causes (that animates), so it reports the page as it was.
+        blocking |= notched;
         bool wasDeferred = DeferScrollEvents;
         if (!blocking)
         {

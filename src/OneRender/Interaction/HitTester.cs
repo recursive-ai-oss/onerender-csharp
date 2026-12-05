@@ -103,6 +103,7 @@ public sealed class HitTester
     private const ushort FlagTransform = 64;
     private const ushort FlagFixed = 128;
     private const ushort FlagSticky = 256;
+    private const ushort FlagClipPath = 512;
 
     private readonly FragmentTree _tree;
     private readonly BoxTree _boxes;
@@ -311,6 +312,11 @@ public sealed class HitTester
             _flags[i] |= FlagTransform;
         }
 
+        if (v.ClipPath.Kind != ClipPathKind.None)
+        {
+            _flags[i] |= FlagClipPath;
+        }
+
         if (v.Position == PositionKind.Fixed)
         {
             _flags[i] |= FlagFixed;
@@ -420,7 +426,7 @@ public sealed class HitTester
         (FragmentKind)_tree.KindOf(f) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(f)).Values.Control == Forms.ControlKind.SelectPopup;
 
     private bool IsEffect(int f) =>
-        (_flags[f] & (FlagClips | FlagScrollable | FlagTransform | FlagSticky)) != 0 || (f == 0 && _vpRange.CanScroll);
+        (_flags[f] & (FlagClips | FlagScrollable | FlagTransform | FlagSticky | FlagClipPath)) != 0 || (f == 0 && _vpRange.CanScroll);
 
     private void Defer(int fragment, int z)
     {
@@ -717,6 +723,12 @@ public sealed class HitTester
                 return false;
             }
 
+            // CSS Masking 1 §3: what the clip-path leaves out takes no pointer events, the element itself included.
+            if ((_flags[a] & FlagClipPath) != 0 && !InsideClipPath(a, qx, qy))
+            {
+                return false;
+            }
+
             if (self)
             {
                 continue;
@@ -956,6 +968,146 @@ public sealed class HitTester
     }
 
     // CSS Overflow 3 §3: content is clipped to the padding box (with the rounded inner edge), on the axes that clip.
+    // Whether a point (in the fragment's layout space) is inside its clip-path. Basic shapes and boxes are tested exactly; path(), shape() and
+    // url() references are taken as the whole reference box.
+    private bool InsideClipPath(int a, double qx, double qy)
+    {
+        ClipPathSpec cp = _boxes.Make(_tree.BoxOf(a)).Values.ClipPath;
+        Rect bb = _tree.BorderBoxOf(a);
+        Insets border = _tree.BorderOf(a);
+        Insets pad = _tree.PaddingOf(a);
+        double x = _absX[a], y = _absY[a], w = bb.Width, h = bb.Height;
+        if (cp.Box is GeometryBox.PaddingBox or GeometryBox.ContentBox or GeometryBox.FillBox)
+        {
+            x += border.Left;
+            y += border.Top;
+            w = Math.Max(0, w - border.Horizontal);
+            h = Math.Max(0, h - border.Vertical);
+        }
+
+        if (cp.Box is GeometryBox.ContentBox or GeometryBox.FillBox)
+        {
+            x += pad.Left;
+            y += pad.Top;
+            w = Math.Max(0, w - pad.Horizontal);
+            h = Math.Max(0, h - pad.Vertical);
+        }
+
+        bool InRect(double rx, double ry, double rw, double rh) => qx >= rx && qx < rx + rw && qy >= ry && qy < ry + rh;
+        if (cp.Kind != ClipPathKind.Shape)
+        {
+            return cp.Kind != ClipPathKind.Box || InRect(x, y, w, h);
+        }
+
+        switch (cp.Shape)
+        {
+            case ShapeKind.Inset:
+            {
+                double t = cp.Lengths[0].ResolveOr(h, 0), rt = cp.Lengths[1].ResolveOr(w, 0), b = cp.Lengths[2].ResolveOr(h, 0), l = cp.Lengths[3].ResolveOr(w, 0);
+                if (l + rt > w && l + rt > 0)
+                {
+                    double k = w / (l + rt);
+                    l *= k;
+                    rt *= k;
+                }
+
+                if (t + b > h && t + b > 0)
+                {
+                    double k = h / (t + b);
+                    t *= k;
+                    b *= k;
+                }
+
+                return InRect(x + l, y + t, Math.Max(0, w - l - rt), Math.Max(0, h - t - b));
+            }
+
+            case ShapeKind.Rect:
+            {
+                double t = cp.Lengths[0].IsAuto ? 0 : cp.Lengths[0].ResolveOr(h, 0), l = cp.Lengths[3].IsAuto ? 0 : cp.Lengths[3].ResolveOr(w, 0);
+                double rt = cp.Lengths[1].IsAuto ? w : cp.Lengths[1].ResolveOr(w, 0), b = cp.Lengths[2].IsAuto ? h : cp.Lengths[2].ResolveOr(h, 0);
+                rt = Math.Max(rt, l);
+                b = Math.Max(b, t);
+                return InRect(x + l, y + t, rt - l, b - t);
+            }
+
+            case ShapeKind.Xywh:
+                return InRect(x + cp.Lengths[0].ResolveOr(w, 0), y + cp.Lengths[1].ResolveOr(h, 0), Math.Max(0, cp.Lengths[2].ResolveOr(w, 0)), Math.Max(0, cp.Lengths[3].ResolveOr(h, 0)));
+            case ShapeKind.Circle:
+            case ShapeKind.Ellipse:
+            {
+                double cx = x + cp.Center.X.Resolve(w), cy = y + cp.Center.Y.Resolve(h);
+                double dl = cx - x, dr = x + w - cx, dt = cy - y, db = y + h - cy;
+                double rx, ry;
+                if (cp.Shape == ShapeKind.Circle)
+                {
+                    rx = ry = cp.RadiusKeyX == 0
+                        ? cp.Lengths[0].ResolveOr(Math.Sqrt((w * w) + (h * h)) / Math.Sqrt(2), 0)
+                        : Painter.RadialKeyword(cp.RadiusKeyX, dl, dr, dt, db, 2);
+                }
+                else
+                {
+                    rx = cp.RadiusKeyX == 0 ? cp.Lengths[0].ResolveOr(w, 0) : Painter.RadialKeyword(cp.RadiusKeyX, dl, dr, dt, db, 0);
+                    ry = cp.RadiusKeyY == 0 ? cp.Lengths[1].ResolveOr(h, 0) : Painter.RadialKeyword(cp.RadiusKeyY, dl, dr, dt, db, 1);
+                }
+
+                if (!(rx > 0) || !(ry > 0))
+                {
+                    return false;
+                }
+
+                double ux = (qx - cx) / rx, uy = (qy - cy) / ry;
+                return (ux * ux) + (uy * uy) <= 1;
+            }
+
+            case ShapeKind.Polygon:
+            {
+                int n = cp.Points.Length / 2;
+                if (n < 3)
+                {
+                    return false;
+                }
+
+                // Crossing number for even-odd, winding number for nonzero (CSS Shapes 1 §3.1.2).
+                int crossings = 0, winding = 0;
+                double px = x + cp.Points[(n - 1) * 2].ResolveOr(w, 0), py = y + cp.Points[((n - 1) * 2) + 1].ResolveOr(h, 0);
+                for (int i = 0; i < n; i++)
+                {
+                    double ex = x + cp.Points[i * 2].ResolveOr(w, 0), ey = y + cp.Points[(i * 2) + 1].ResolveOr(h, 0);
+                    if ((py <= qy) != (ey <= qy))
+                    {
+                        double side = ((ex - px) * (qy - py)) - ((qx - px) * (ey - py));
+                        if (ey > py)
+                        {
+                            if (side > 0)
+                            {
+                                winding++;
+                            }
+                        }
+                        else if (side < 0)
+                        {
+                            winding--;
+                        }
+
+                        // The edge crosses the horizontal line through the point: count it when the point is left of the crossing.
+                        double cross = px + ((qy - py) / (ey - py) * (ex - px));
+                        if (qx < cross)
+                        {
+                            crossings++;
+                        }
+                    }
+
+                    px = ex;
+                    py = ey;
+                }
+
+                return cp.EvenOdd ? (crossings & 1) != 0 : winding != 0;
+            }
+
+            default:
+                return InRect(x, y, w, h);
+        }
+    }
+
     private bool InsideClip(int a, double qx, double qy)
     {
         Box box = _boxes.Make(_tree.BoxOf(a));
