@@ -119,6 +119,16 @@ public sealed partial class BoxTree
                         return;
                     }
 
+                    if (st.Styles[sid].SkipsContents)
+                    {
+                        // Text directly in a content-visibility: hidden element shares its style: it stays laid out, but hidden (Containment 2 section 3.2).
+                        ComputedValues hv = st.Styles[sid];
+                        hv.Visibility = VisibilityKind.Hidden;
+                        hv.InSkippedSubtree = true;
+                        hv.ContentVisibility = ContentVisibilityKind.Visible;
+                        sid = st.Styles.Derive(sid, in hv);
+                    }
+
                     int t = NewBox(BoxKind.Text, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, sid, s, parentBox);
                     if (t >= 0)
                     {
@@ -200,6 +210,21 @@ public sealed partial class BoxTree
             v = ref st.Styles[sid];
             d = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot, d.IsListItem);
             combinedCell = true;
+        }
+
+        if (kind == StyledNodeKind.Element && replaced == ReplacedKind.None && v.Control != Forms.ControlKind.None && d.Outside != OuterDisplay.None)
+        {
+            // CSS Display 3 §2.7 and CSS Tables 3 §5.2: a replaced element given a table display type (a form control counts) is handled as block for
+            // table and as inline for every other table value, so it stays an atomic box and never becomes a table part.
+            if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow)
+            {
+                // A control is always an atomic inline-level box, even with display: inline.
+                d = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+            }
+            else if (d.Outside == OuterDisplay.TableInternal || d.Inside == InnerDisplay.Table)
+            {
+                d = d.Outside == OuterDisplay.Block ? new DisplayType(OuterDisplay.Block, InnerDisplay.FlowRoot) : new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+            }
         }
 
         bool outOfFlow = v.IsOutOfFlow;
@@ -315,7 +340,7 @@ public sealed partial class BoxTree
         if (bk is BoxKind.Container or BoxKind.Inline)
         {
             bool hasChildren = kind is StyledNodeKind.Element or StyledNodeKind.SliderContainer or StyledNodeKind.SliderTrack or StyledNodeKind.SliderThumb || st.FirstChildOf(s) >= 0;
-            PushFrame(s, hasChildren && !ContentsSkipped(s) ? st.FirstChildOf(s) : -1, b, splitBase);
+            PushFrame(s, hasChildren ? st.FirstChildOf(s) : -1, b, splitBase);
             if (!hasChildren && !st.TextOf(s).IsEmpty)
             {
                 // The generated string of ::before / ::after is the box's only child.
@@ -327,10 +352,6 @@ public sealed partial class BoxTree
             }
         }
     }
-
-    // CSS Containment 2 section 3.2: an element with content-visibility: hidden skips its contents; it is laid out as if it had none, and
-    // nothing of them is painted or hit. The styled nodes stay, so the contents come back when the property changes.
-    private bool ContentsSkipped(int s) => (StyledNodeKind)Styled.KindOf(s) == StyledNodeKind.Element && Styled.Styles[Styled.StyleOf(s)].SkipsContents;
 
     private static int BlockFlowOf(WritingModeKind m) => m switch
     {

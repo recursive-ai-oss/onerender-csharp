@@ -316,6 +316,16 @@ public sealed partial class HtmlFrontEnd
     /// </summary>
     private StyleId AdjustControlStyle(Node element, StyleId style, StyleId parentStyle)
     {
+        if (_tree.Styles[style].ContentVisibility == ContentVisibilityKind.Hidden && string.Equals(element.GetAttribute("hidden"), "until-found", StringComparison.OrdinalIgnoreCase))
+        {
+            // HTML rendering, hidden=until-found: the contents are not shown but stay laid out (so they can be found and revealed), and the
+            // element is sized by them. They are hidden by visibility, not skipped; a descendant that sets visibility again would show.
+            ComputedValues uv = _tree.Styles[style];
+            uv.ContentVisibility = ContentVisibilityKind.Visible;
+            uv.Visibility = VisibilityKind.Hidden;
+            style = _tree.Styles.Derive(style, in uv);
+        }
+
         ControlKind kind = Classify(element);
         if (kind == ControlKind.None)
         {
@@ -800,6 +810,12 @@ public sealed partial class HtmlFrontEnd
     {
         StyleTable table = _tree.Styles;
         ComputedValues p = table[parentStyle];
+        if (p.SkipsContents)
+        {
+            // Containment 2 section 3.2: the legend is among the skipped contents, so the fieldset is sized and drawn as an empty one.
+            return style;
+        }
+
         ComputedValues v = table[style];
         double pad = FormMetrics.Px(p.PaddingTop);
         v.MarginTop = Length.FromPx(-(p.BorderTopWidth + pad));
@@ -917,8 +933,9 @@ public sealed partial class HtmlFrontEnd
     // height given as a length can be centered here, by moving the extra space into the top padding; the border box does not change.
     private static void CenterVertically(ref ComputedValues v, double lineHeight, bool borderBox)
     {
-        if (v.Height.Kind != LengthKind.Px)
+        if (v.Height.Kind != LengthKind.Px || v.WritingMode != WritingModeKind.HorizontalTb)
         {
+            // In a vertical writing mode the height is the field's inline size, along which text is not centered.
             return;
         }
 

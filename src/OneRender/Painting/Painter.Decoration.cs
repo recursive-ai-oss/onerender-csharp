@@ -1540,7 +1540,20 @@ public sealed partial class Painter
         // Pass 2: write stops, expanding hints into intermediate stops (the midpoint color sits at the hint). A gradient that interpolates in
         // another color space gets intermediate stops in every gap, each mixed in that space (CSS Images 4 §3.5).
         byte space = g.InterpolationSpace;
-        if (space == (byte)RecursiveAI.OneHtml.Css.ColorSpace.Srgb + 1)
+        if (space == 0)
+        {
+            // CSS Images 4 §3.5: with no `in` clause the colors interpolate in Oklab; only a gradient whose stops are all legacy sRGB
+            // colors (hex, named, rgb() and hsl() with commas, no `none`) keeps interpolating in premultiplied sRGB, as browsers do.
+            for (int i = 0; i < m; i++)
+            {
+                if (_stopColor[i].SpaceCode != 0 || _stopColor[i].Missing != 0)
+                {
+                    space = (byte)RecursiveAI.OneHtml.Css.ColorSpace.Oklab + 1;
+                    break;
+                }
+            }
+        }
+        else if (space == (byte)RecursiveAI.OneHtml.Css.ColorSpace.Srgb + 1)
         {
             space = 0;
         }

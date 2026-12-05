@@ -281,6 +281,7 @@ public sealed partial class InteractivePage
         if (!old.IsNull)
         {
             EndEditing(old, _lastTime);
+            EndHostComposition(_lastTime);
         }
 
         // The page's own state is final before the events run, so listeners that query the page see the new focus.
@@ -288,6 +289,8 @@ public sealed partial class InteractivePage
         _focusReason = reason;
         _focusVisible = !target.IsNull && visible;
         MarkDirty();
+        PlaceCaretOnFocus(target);
+        RefreshHostView(_lastTime, restart: true);
         if (!target.IsNull)
         {
             BeginEditing(target, reason, _lastTime);
