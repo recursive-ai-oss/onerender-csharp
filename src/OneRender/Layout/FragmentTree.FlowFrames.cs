@@ -150,6 +150,29 @@ public sealed partial class FragmentTree
         p.ColorLeft = Pick(o.ColorTop, o.ColorRight, o.ColorBottom, o.ColorLeft, l);
     }
 
+    /// <summary>
+    /// Turns the border and padding the content of a flow root recorded for its own frame's sides into the sides of frame
+    /// <paramref name="to"/>. A collapsing table sets its half outer borders itself, so they are not the style's.
+    /// </summary>
+    internal void ConvertRootEdges(Fragment root, FlowFrame from, FlowFrame to)
+    {
+        int r = root.Index;
+        _border[r] = ConvertInsets(_border[r], from, to);
+        _padding[r] = ConvertInsets(_padding[r], from, to);
+    }
+
+    private static Insets ConvertInsets(Insets i, FlowFrame from, FlowFrame to)
+    {
+        Insets p = MapInsets(i, from);
+        return to switch
+        {
+            FlowFrame.VerticalRl => new Insets(p.Right, p.Bottom, p.Left, p.Top),
+            FlowFrame.VerticalLr => new Insets(p.Left, p.Bottom, p.Right, p.Top),
+            FlowFrame.SidewaysLr => new Insets(p.Left, p.Top, p.Right, p.Bottom),
+            _ => p,
+        };
+    }
+
     private static T Pick<T>(T top, T right, T bottom, T left, int side) => side switch { 0 => top, 1 => right, 2 => bottom, _ => left };
 
     /// <summary>A rectangle of a frame, inside a parent of the given frame size, in physical coordinates.</summary>

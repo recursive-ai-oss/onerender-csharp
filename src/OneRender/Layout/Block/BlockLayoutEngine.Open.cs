@@ -460,7 +460,16 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
-            _out.SetEdges(rf, new Insets(bt, br, bb, bl), new Insets(pt, pr, pb, pl));
+            if (island && c.Context == FormattingContext.Table && v.BorderCollapse == BorderCollapseKind.Collapse)
+            {
+                // The collapsing table recorded its half outer borders in its own frame.
+                _out.ConvertRootEdges(rf, v.OwnFrame, v.Frame);
+            }
+            else
+            {
+                _out.SetEdges(rf, new Insets(bt, br, bb, bl), new Insets(pt, pr, pb, pl));
+            }
+
             _out.SetBaseline(rf, double.NaN);
             if (isFloat)
             {
