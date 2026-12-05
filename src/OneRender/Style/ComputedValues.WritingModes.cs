@@ -46,6 +46,13 @@ public partial struct ComputedValues
     {
         ComputedValues r = v;
         r.Frame = frame;
+
+        // CSS Writing Modes 3 §5.1: with text-orientation: upright in a vertical mode the used direction is always ltr.
+        if (v.TextOrientation == TextOrientationKind.Upright && v.Direction == DirectionKind.Rtl && v.WritingMode != WritingModeKind.HorizontalTb)
+        {
+            r.Direction = DirectionKind.Ltr;
+        }
+
         if (frame == FlowFrame.HorizontalTb)
         {
             return r;

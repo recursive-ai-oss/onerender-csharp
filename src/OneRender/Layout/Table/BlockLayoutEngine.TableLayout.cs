@@ -64,17 +64,14 @@ public sealed partial class BlockLayoutEngine
 
         double x = originX + (visibleCols > 0 ? L.SpacingH : 0);
         double rowX = x;
-        for (int j = 0; j < C; j++)
+        for (int j = L.Rtl ? C - 1 : 0; L.Rtl ? j >= 0 : j < C; j += L.Rtl ? -1 : 1)
         {
             ref TableColumn col = ref L.Columns[j];
-            if (col.Collapsed)
-            {
-                col.X = x;
-                continue;
-            }
-
             col.X = x;
-            x += col.Width + L.SpacingH;
+            if (!col.Collapsed)
+            {
+                x += col.Width + L.SpacingH;
+            }
         }
 
         double rowW = visibleCols > 0 ? gridW + (L.SpacingH * (visibleCols - 1)) : 0;
@@ -506,6 +503,14 @@ public sealed partial class BlockLayoutEngine
 
         Rect old = _out.BorderBoxOf(cell.Frag);
         double cx = L.Columns[cell.Col].X;
+        for (int j = cell.Col + 1; j < cell.Col + cell.ColSpan; j++)
+        {
+            if (!L.Columns[j].Collapsed)
+            {
+                cx = L.Columns[cell.Col].Collapsed ? L.Columns[j].X : Math.Min(cx, L.Columns[j].X);
+            }
+        }
+
         _out.SetBorderBox(frag, new Rect(cx - rowX, 0, cell.Width, h));
 
         // CSS2 §17.5.3: the cell's content moves within the cell according to vertical-align.
@@ -626,7 +631,8 @@ public sealed partial class BlockLayoutEngine
             {
                 if (!L.Columns[k].Collapsed)
                 {
-                    gx1 = L.Columns[k].X + L.Columns[k].Width;
+                    gx0 = Math.Min(gx0, L.Columns[k].X);
+                    gx1 = Math.Max(gx1, L.Columns[k].X + L.Columns[k].Width);
                 }
 
                 k++;

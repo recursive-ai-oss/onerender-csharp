@@ -54,6 +54,7 @@ public sealed partial class BlockLayoutEngine
         ref readonly ComputedValues tv = ref table.Values;
         L.BoxIndex = table.Index;
         L.Collapse = tv.BorderCollapse == BorderCollapseKind.Collapse;
+        L.Rtl = tv.Direction == DirectionKind.Rtl;
         L.SpacingH = L.Collapse ? 0 : tv.BorderSpacingH;
         L.SpacingV = L.Collapse ? 0 : tv.BorderSpacingV;
         for (Box ch = table.FirstChild; !ch.IsNull; ch = ch.NextSibling)
