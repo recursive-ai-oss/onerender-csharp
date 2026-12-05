@@ -368,6 +368,16 @@ public sealed partial class InteractivePage
     // Brings the document up to date with the hover, active and focus the inputs left behind. Returns what changed on the page.
     private InputOutcome FlushStates(CancellationToken ct = default)
     {
+        // What an earlier flush inside a boundary run reported goes to whoever flushes next.
+        InputOutcome carried = _carriedStates;
+        _carriedStates = InputOutcome.None;
+        return carried | FlushStatesCore(ct);
+    }
+
+    private InputOutcome _carriedStates;
+
+    private InputOutcome FlushStatesCore(CancellationToken ct)
+    {
         if (!_statesDirty)
         {
             return InputOutcome.None;
