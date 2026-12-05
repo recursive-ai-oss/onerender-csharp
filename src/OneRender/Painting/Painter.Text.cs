@@ -32,7 +32,8 @@ public sealed partial class Painter
             ? new System.Numerics.Matrix3x2(0, -1, 1, 0, C(baseX), C(top + bb.Height))
             : new System.Numerics.Matrix3x2(0, 1, -1, 0, C(baseX), C(top));
         _absX[f] = 0;
-        _baseY[f] = 0;
+        double central = _tree.BaselineOf(f);
+        _baseY[f] = double.IsNaN(central) ? 0 : central;
         _list.PushTransform(Id2(f, 40, 0), m);
         _scopes++;
         _vertWidth = bb.Height;

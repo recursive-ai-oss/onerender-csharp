@@ -9,7 +9,7 @@ namespace OneRender.Layout;
 public sealed partial class BlockLayoutEngine
 {
     private static bool IsFlowRootContext(FormattingContext c) =>
-        c is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid or FormattingContext.Table or FormattingContext.TableCell;
+        c is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid or FormattingContext.Table or FormattingContext.TableCell or FormattingContext.TableCaption;
 
     private double IcbBlock(FlowFrame frame) => frame == FlowFrame.HorizontalTb ? _icbH : _icbW;
 

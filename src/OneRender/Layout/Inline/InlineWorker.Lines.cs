@@ -67,6 +67,7 @@ internal sealed partial class InlineWorker
         public double Shift;
         public double Abs;     // baseline offset from the root inline box's baseline, y down
         public double Base;    // baseline y in line coordinates
+        public double Central; // set in vertical text: how far below the central baseline its glyphs' alphabetic baseline lies
     }
 
     private Piece[] _pc = new Piece[32];
