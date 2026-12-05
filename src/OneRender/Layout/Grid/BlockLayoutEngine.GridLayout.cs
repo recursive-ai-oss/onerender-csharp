@@ -65,6 +65,7 @@ public sealed partial class BlockLayoutEngine
 
         PlaceGridAbsoluteDescendants(L, absLo);
         RecordGridGaps(L);
+        RecordGridTracks(L);
 
         // Scrollable overflow flows from the deepest subgrid up to the container's frame.
         for (int k = L.CtxCount - 1; k >= 1; k--)
@@ -99,6 +100,8 @@ public sealed partial class BlockLayoutEngine
                 Insets rp = _out.PaddingOf(root.Frag);
                 bool tracksEndX = !(root.OvR > x0 + tw + 0.001) || root.OvR < root.OvL;
                 root.OvL = Math.Min(root.OvL, x0);
+                // The tracks' far edge is where the in-flow content ends for the end padding; an item overflowing past it keeps its own extent.
+                f.InflowEndX = Math.Max(f.InflowEndX, x0 + tw);
                 root.OvT = Math.Min(root.OvT, root.PadT);
                 root.OvR = Math.Max(root.OvR, x0 + tw);
                 root.OvB = Math.Max(root.OvB, root.PadT + th);
