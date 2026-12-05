@@ -347,9 +347,9 @@ public sealed partial class BlockLayoutEngine
 
                 if (bfc && !parentIsRoot && _bsp > 0 && _floatCount > _bfcs[_bsp - 1].FloatBase)
                 {
-                    AvoidFloats(pi, c, in v, replaced, replacedW, ph, rtl, mlAuto, mrAuto, mlv, mrv, ref y, ref x, ref borderW, ref ml, ref mr, ref contentW);
+                    AvoidFloats(pi, c, in v, replaced, replacedW, ph, pv, PercentBasisFor(in f, in v), rtl, mlAuto, mrAuto, mlv, mrv, ref y, ref x, ref borderW, ref ml, ref mr, ref contentW);
                     f = ref _frames[pi];
-                    if (replaced && v.Width.Kind == LengthKind.Stretch && double.IsNaN(forceW) && !_gridReplacedForce)
+                    if (replaced && (v.Width.Kind == LengthKind.Stretch || v.MinWidth.Kind == LengthKind.Stretch || v.MaxWidth.Kind == LengthKind.Stretch) && double.IsNaN(forceW) && !_gridReplacedForce)
                     {
                         replacedW = contentW;
                         ReplacedContentSize(c, in v, w, PercentBasisFor(in f, in v), ph, pv, contentW, out replacedW, out replacedH);
@@ -1057,7 +1057,7 @@ public sealed partial class BlockLayoutEngine
     /// (an <c>auto</c> width shrinks to the room between them, but not below its min-content width) and otherwise moves down to
     /// the next float edge. The room is measured at the box's top edge.
     /// </summary>
-    private void AvoidFloats(int pi, Box c, in ComputedValues v, bool replaced, double replacedWidth, double ph, bool rtl, bool mlAuto, bool mrAuto, double mlv, double mrv, ref double y, ref double x, ref double borderW, ref double ml, ref double mr, ref double contentW)
+    private void AvoidFloats(int pi, Box c, in ComputedValues v, bool replaced, double replacedWidth, double ph, double pv, double basisH, bool rtl, bool mlAuto, bool mrAuto, double mlv, double mrv, ref double y, ref double x, ref double borderW, ref double ml, ref double mr, ref double contentW)
     {
         ref Frame fr = ref _frames[pi];
         double containing = fr.ContentWidth;
@@ -1099,10 +1099,18 @@ public sealed partial class BlockLayoutEngine
 
             mlFixed = mlAuto ? 0 : mlE;
             mrFixed = mrAuto ? 0 : mrE;
-            if (replaced && v.Width.Kind == LengthKind.Stretch)
+            if (replaced && (v.Width.Kind == LengthKind.Stretch || v.MinWidth.Kind == LengthKind.Stretch || v.MaxWidth.Kind == LengthKind.Stretch))
             {
-                // CSS Sizing 4 §4: a stretched replaced box fills the room beside the floats.
-                replacedWidth = Math.Max(0, fill - mlFixed - mrFixed - ph);
+                // CSS Sizing 4 §4: a stretched replaced box fills the room beside the floats, and a stretch minimum or maximum is that room too.
+                double room = Math.Max(0, fill - mlFixed - mrFixed - ph);
+                if (v.Width.Kind == LengthKind.Stretch)
+                {
+                    replacedWidth = room;
+                }
+                else
+                {
+                    ReplacedContentSize(c, in v, containing, basisH, ph, pv, room, out replacedWidth, out _);
+                }
             }
 
             ResolveBoxWidth(c, in v, replaced, replacedWidth, containing, fill, ph, 0, false, rtl, mlAuto, mrAuto, mlE, mrE, double.NaN, 0, double.PositiveInfinity, out borderW, out ml, out mr, out contentW);

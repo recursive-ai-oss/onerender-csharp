@@ -943,6 +943,13 @@ public sealed partial class BlockLayoutEngine
             length += t.Max.Length.Value;
         }
 
+        // The gutters between the rows it spans belong to its grid area (Grid 2 §7.5).
+        double gap = L.Ctx[it.Ctx].Eff1;
+        if (it.Span1 > 1 && double.IsFinite(gap) && gap > 0)
+        {
+            length += gap * (it.Span1 - 1);
+        }
+
         return true;
     }
 
@@ -950,6 +957,13 @@ public sealed partial class BlockLayoutEngine
     {
         ReplacedContentSize(b, in v, double.NaN, double.NaN, 0, 0, double.NaN, out double w, out double h);
         return h > 0 && double.IsFinite(w) && w > 0 && !(b.Node.NaturalIsDefault && v.AspectRatio <= 0) ? w / h : 0;
+    }
+
+    // The length of the rows an item stretches across once the rows have been sized (Grid 2 §12.1 step 3 re-resolves the columns with it).
+    private bool SizedRowsOf(Box b, out double length)
+    {
+        length = b.Index < _gridRowLength.Length ? _gridRowLength[b.Index] : double.NaN;
+        return double.IsFinite(length);
     }
 
     private void ColumnContribution(GridLevel L, int ii, ref SizeItem si, GridAxis ax)
@@ -965,7 +979,7 @@ public sealed partial class BlockLayoutEngine
 
         GetIntrinsic(b, out double imin, out double imax);
         Contribution(b, out double minC, out double maxC);
-        if (v.IsFlowRoot && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && FixedRowsOf(L, ii, out double lineLength))
+        if (v.IsFlowRoot && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && (FixedRowsOf(L, ii, out double lineLength) || SizedRowsOf(b, out lineLength)))
         {
             // An orthogonal item's width is its content's block size, which depends on the line length it gets: the rows it spans
             // when those are fixed (CSS Writing Modes 4 §7.3.1; Grid 2 §6.2).
@@ -1089,13 +1103,28 @@ public sealed partial class BlockLayoutEngine
         ref readonly ComputedValues v = ref b.Values;
         double h = it.MeasH;
         double outer = h + it.MT + it.MB + it.ES1 + it.EE1 + it.Shim;
-        si.MinContent = outer;
-        si.MaxContent = outer;
+        double outerMin = outer, outerMax = outer;
+        if (v.IsFlowRoot && v.Height.Kind == LengthKind.Auto && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && it.Child < 0 && !it.Replaced)
+        {
+            // An orthogonal box is as tall as its lines are long: its min-content contribution is the longest unbreakable piece, not the
+            // length of the unbroken line it was measured at (CSS Writing Modes 4 §7.3.1; Grid 2 §6.2).
+            GetOrthogonalInner(b, out double innerMin, out double innerMax);
+            if (double.IsFinite(innerMin) && double.IsFinite(innerMax))
+            {
+                double pvO = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+                double edgesO = pvO + it.MT + it.MB + it.ES1 + it.EE1 + it.Shim;
+                outerMin = innerMin + edgesO;
+                outerMax = innerMax + edgesO;
+            }
+        }
+
+        si.MinContent = outerMin;
+        si.MaxContent = outerMax;
         double pv = it.MT + it.MB;
         _ = pv;
         if (v.Height.Kind == LengthKind.Px)
         {
-            si.MinContribution = outer;
+            si.MinContribution = outerMin;
             return;
         }
 
@@ -1109,7 +1138,7 @@ public sealed partial class BlockLayoutEngine
 
         if (AutomaticMinimumApplies(ax, in v, 1, si.Start, si.End))
         {
-            si.MinContribution = outer;
+            si.MinContribution = outerMin;
             // Grid 2 §6.6: spanning only tracks with a fixed maximum, the automatic minimum is also limited to the room those tracks give.
             bool allFixed = si.End > si.Start;
             double room = ax.GapsBetween(si.Start, si.End);

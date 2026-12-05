@@ -183,4 +183,14 @@ public class GridSizingAlignRegressionTests
         Assert.Equal(0, end["0/1/0/0"].Y, 6);
         Assert.Equal(60 - 8, justifyEnd["0/1/0/0"].Y, 6);
     }
+
+    // Grid 2 §6.2 and Writing Modes 4 §7.3.1: a vertical item in a horizontal grid is as tall as its lines are long, so a fit-content() row
+    // clamps it, its lines then wrap inside that row and the auto column grows by a line.
+    [Fact]
+    public void OrthogonalItemWrapsInAFitContentRow()
+    {
+        var m = Lay("<div style='display:grid;width:100px;height:100px;justify-content:start;align-content:start;grid-template-rows:fit-content(40px)'><div style='writing-mode:vertical-lr;font:10px/1 Liberation Mono'>XXXX XXXX</div></div>");
+        Assert.True(m["0/1/0/0"].Height <= 40 + 1e-6);
+        Assert.True(m["0/1/0/0"].Width > 14);
+    }
 }
