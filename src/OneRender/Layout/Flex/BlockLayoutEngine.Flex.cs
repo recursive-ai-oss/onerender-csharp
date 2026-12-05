@@ -91,6 +91,7 @@ public sealed partial class BlockLayoutEngine
         public double PBMain, PBCross;
         public double Grow, Shrink;
         public double MainSpec;
+        public double RatioMaxMain; // the main size the ratio gives the maximum cross size, +infinity without
         public double RatioMain; // the main size a preferred aspect ratio and a definite cross size give, NaN without
         public double Base;
         public double Hypo;
