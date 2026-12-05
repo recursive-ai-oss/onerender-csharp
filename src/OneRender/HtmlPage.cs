@@ -399,6 +399,10 @@ public sealed partial class HtmlPage
         }
     }
 
+    // Media Queries 5 (the resolution feature): a printer's resolution is the device's, not the screen's pixel ratio. Print media reports 300 dpi,
+    // the usual printer resolution, which is also what the browsers' print output answers (`min-resolution: 2dppx` holds, `resolution: 1dppx` does not).
+    private const double PrintResolutionDppx = 300.0 / 96.0;
+
     // The cascade of a document for the given viewport and media; @property initial values are fed back as a user sheet.
     internal static DocumentStyles CreateStyles(Document document, HtmlPageOptions options, CancellationToken cancellationToken, Func<StyleSourceOptions, StyleSourceOptions>? styleSources = null)
     {
@@ -408,7 +412,7 @@ public sealed partial class HtmlPage
         ArgumentOutOfRangeException.ThrowIfLessThan(options.ViewportHeight, 1);
         cancellationToken.ThrowIfCancellationRequested();
         options = WithDocumentBase(document, options);
-        var context = new StyleContext { Media = new MediaFeatures { Width = options.MediaWidth ?? options.ViewportWidth, Height = options.MediaHeight ?? options.ViewportHeight, DevicePixelRatio = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1, Type = options.PrintMedia ? MediaType.Print : MediaType.Screen, ReducedMotion = options.PrefersReducedMotion ? PrefersReduced.Reduce : PrefersReduced.NoPreference, ColorScheme = options.PrefersDarkColorScheme ? PrefersColorScheme.Dark : PrefersColorScheme.Light } };
+        var context = new StyleContext { Media = new MediaFeatures { Width = options.MediaWidth ?? options.ViewportWidth, Height = options.MediaHeight ?? options.ViewportHeight, DevicePixelRatio = options.PrintMedia ? PrintResolutionDppx : options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1, Type = options.PrintMedia ? MediaType.Print : MediaType.Screen, ReducedMotion = options.PrefersReducedMotion ? PrefersReduced.Reduce : PrefersReduced.NoPreference, ColorScheme = options.PrefersDarkColorScheme ? PrefersColorScheme.Dark : PrefersColorScheme.Light } };
         Func<string, byte[]?>? bytes = options.StylesheetBytes;
         StyleSourceOptions MakeOptions(string? registered)
         {
