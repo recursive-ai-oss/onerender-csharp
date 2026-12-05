@@ -338,8 +338,8 @@ public sealed partial class InteractivePage
             return;
         }
 
-        bool snapX = useX && type is ScrollSnapAxis.X or ScrollSnapAxis.Inline or ScrollSnapAxis.Both;
-        bool snapY = useY && type is ScrollSnapAxis.Y or ScrollSnapAxis.Block or ScrollSnapAxis.Both;
+        bool snapX = useX && type is ScrollSnapAxis.X or ScrollSnapAxis.Inline or ScrollSnapAxis.Both or ScrollSnapAxis.Pair;
+        bool snapY = useY && type is ScrollSnapAxis.Y or ScrollSnapAxis.Block or ScrollSnapAxis.Both or ScrollSnapAxis.Pair;
         if (!snapX && !snapY)
         {
             return;
@@ -383,6 +383,11 @@ public sealed partial class InteractivePage
                 ref readonly ComputedValues av = ref boxes.Make(tree.BoxOf(i)).Values;
                 bool alignX = snapX && av.ScrollSnapAlignInline != ScrollSnapAlignKind.None;
                 bool alignY = snapY && av.ScrollSnapAlignBlock != ScrollSnapAlignKind.None;
+                if (type == ScrollSnapAxis.Pair && !(alignX && alignY))
+                {
+                    alignX = alignY = false; // CSS Scroll Snap 1 §4.1.1: with pair, an area that aligns on one axis only is ignored
+                }
+
                 if ((alignX || alignY) && NearestScrollContainer(i) == stop)
                 {
                     Rect a = _hits.AbsoluteBox(i);
@@ -459,7 +464,7 @@ public sealed partial class InteractivePage
 
         // Both axes snap independently, but when the nearest position of each axis leaves every area outside the snapport the pair is not a snap
         // position; the area whose own pair is nearest in two dimensions is chosen instead (§5.2.1 note).
-        if (snapX && snapY && !double.IsNaN(bestX) && !double.IsNaN(bestY) && !AnySnapAreaVisibleAt(bestX, bestY, portX, portY, portW, portH, pl, pr, pt, pb, in range))
+        if (snapX && snapY && !double.IsNaN(bestX) && !double.IsNaN(bestY) && (type == ScrollSnapAxis.Pair || !AnySnapAreaVisibleAt(bestX, bestY, portX, portY, portW, portH, pl, pr, pt, pb, in range)))
         {
             double bestD = double.PositiveInfinity;
             for (int k = 0; k < _snapAreaCount; k++)

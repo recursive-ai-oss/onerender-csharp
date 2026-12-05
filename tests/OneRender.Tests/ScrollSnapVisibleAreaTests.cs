@@ -81,4 +81,18 @@ public class ScrollSnapVisibleAreaTests
         Assert.Equal(500, page.Layout.ScrollTop(scroller));
         Assert.Equal(100, page.Layout.ScrollLeft(scroller));
     }
+
+    // CSS Scroll Snap 1 section 4.1.1: with pair, an area that aligns on one axis only is ignored.
+    [Fact]
+    public void PairSnapsOnlyToAreasThatAlignOnBothAxes()
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><head><style>html,body{margin:0}.scroller{width:200px;height:200px;overflow:scroll;position:relative;scroll-snap-type:pair mandatory;scrollbar-width:none}"
+            + ".space{width:1000px;height:1000px;position:absolute}.target{position:absolute;width:100px;height:100px}.valid{left:400px;top:400px;scroll-snap-align:start start}"
+            + ".ix{left:200px;top:200px;scroll-snap-align:start none}.iy{left:300px;top:300px;scroll-snap-align:none start}</style></head>"
+            + "<body><div id=scroller class=scroller><div class=space></div><div class='target ix'></div><div class='target iy'></div><div class='target valid'></div></div></body></html>");
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 800, Scrollbars = ScrollbarMode.Hidden });
+        MutableNode s = Find(doc.Root, "scroller");
+        Assert.Equal(400, page.Layout.ScrollLeft(s));
+        Assert.Equal(400, page.Layout.ScrollTop(s));
+    }
 }

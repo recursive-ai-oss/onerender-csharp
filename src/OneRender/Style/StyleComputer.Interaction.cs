@@ -333,7 +333,7 @@ internal sealed partial class StyleComputer
     private static readonly string[] OverflowAnchorWords = ["auto", "none"];
     private static readonly string[] ScrollBehaviorWords = ["auto", "smooth"];
     private static readonly string[] ScrollSnapStopWords = ["normal", "always"];
-    private static readonly string[] ScrollSnapAxisWords = ["none", "x", "y", "block", "inline", "both"];
+    private static readonly string[] ScrollSnapAxisWords = ["none", "x", "y", "block", "inline", "both", "pair"];
     private static readonly string[] ScrollSnapAlignWords = ["none", "start", "end", "center"];
 
     // CSS Scroll Snap 1 §4.1: none | [ x | y | block | inline | both ] [ mandatory | proximity ]?

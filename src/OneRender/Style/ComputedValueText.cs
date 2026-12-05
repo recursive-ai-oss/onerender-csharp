@@ -96,6 +96,12 @@ internal static partial class ComputedValueText
     /// <summary>The serialization of one property of a computed style.</summary>
     public static string Get(PropertyId id, in ComputedValues v)
     {
+        // An inset, size or margin written with anchor() or anchor-size() reads back as the specified expression.
+        if (v.AnchorData?.Exprs is { } exprs && AnchorStyle.SlotOf(id) is { } slot && exprs[(int)slot] is { } expr)
+        {
+            return expr.ToCss();
+        }
+
         switch (id)
         {
             case PropertyId.FontSize: return CssText.Px(v.FontSize);
@@ -422,7 +428,7 @@ internal static partial class ComputedValueText
     // The shortest serialization that parses back to the same value (CSS Values 4 §9.1): proximity is the default and is left out.
     private static string ScrollSnapTypeText(in ComputedValues v)
     {
-        string axis = v.ScrollSnapType switch { ScrollSnapAxis.X => "x", ScrollSnapAxis.Y => "y", ScrollSnapAxis.Block => "block", ScrollSnapAxis.Inline => "inline", ScrollSnapAxis.Both => "both", _ => "none" };
+        string axis = v.ScrollSnapType switch { ScrollSnapAxis.X => "x", ScrollSnapAxis.Y => "y", ScrollSnapAxis.Block => "block", ScrollSnapAxis.Inline => "inline", ScrollSnapAxis.Both => "both", ScrollSnapAxis.Pair => "pair", _ => "none" };
         return v.ScrollSnapType != ScrollSnapAxis.None && v.ScrollSnapStrictness == ScrollSnapStrictness.Mandatory ? axis + " mandatory" : axis;
     }
 
