@@ -691,7 +691,7 @@ internal sealed partial class Fragmenter
     // coordinates mean nothing there.
     private bool SplitsHere(int c, int pi)
     {
-        if (ParentIsFlexOrGrid(c))
+        if (ParentIsFlexOrGrid(c) && !HasBlockOffset(c))
         {
             return false;
         }
@@ -717,6 +717,14 @@ internal sealed partial class Fragmenter
         }
 
         return false;
+    }
+
+    // An absolutely positioned box with an inset in the block axis sits at a fixed offset from its containing block, so unlike one
+    // placed by its static position it does not depend on how a flex or grid parent fragments its items.
+    private bool HasBlockOffset(int c)
+    {
+        Box b = _boxes.Make(_t.BoxOf(c));
+        return IsAbsolute(b) && b.Values.Position == PositionKind.Absolute && b.Values.Top.Kind != LengthKind.Auto;
     }
 
     // Static positions inside flex and grid containers depend on how the container fragments its items, which the strip cut does not
