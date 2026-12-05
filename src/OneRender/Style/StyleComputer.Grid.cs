@@ -461,14 +461,7 @@ internal sealed partial class StyleComputer
                 {
                     haveAuto = true;
                     autoFit = isFit;
-                    foreach (GridTrackSize t in inner.S)
-                    {
-                        if (!IsFixedSize(in t))
-                        {
-                            return false;
-                        }
-                    }
-
+                    // Grid 3 §3.1.1: the tracks of an auto repeat may be intrinsic; layout finds the repetition count from hypothetical sizes.
                     auto = inner;
                     cur = tail;
                     if (subgrid)

@@ -718,7 +718,7 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>The border-box size of a replaced item that the flex algorithm has resized (the ratio carries the other side).</summary>
-    private static void ForceReplaced(double forceW, double forceH, double ph, double pv, ref double w, ref double h)
+    private static void ForceReplaced(double forceW, double forceH, double ph, double pv, ref double w, ref double h, bool heightFollowsWidth = true, bool widthFollowsHeight = true)
     {
         if (!double.IsNaN(forceW))
         {
@@ -727,7 +727,7 @@ public sealed partial class BlockLayoutEngine
             {
                 h = Math.Max(0, forceH - pv);
             }
-            else if (w > 0 && nw != w)
+            else if (heightFollowsWidth && w > 0 && nw != w)
             {
                 h = h * nw / w;
             }
@@ -737,7 +737,7 @@ public sealed partial class BlockLayoutEngine
         else if (!double.IsNaN(forceH) && forceH >= 0)
         {
             double nh = Math.Max(0, forceH - pv);
-            if (h > 0 && nh != h)
+            if (widthFollowsHeight && h > 0 && nh != h)
             {
                 w = w * nh / h;
             }
