@@ -116,7 +116,24 @@ public sealed partial class BoxTree
             return FlowFrame.HorizontalTb;
         }
 
-        FlowFrame outer = Styled.Styles[new StyleId(_phys[p])].OwnFrame;
+        StyleTable styles = Styled.Styles;
+        if (styles[new StyleId(_phys[box])].Position is PositionKind.Absolute or PositionKind.Fixed)
+        {
+            // A positioned box is laid out against its containing block, whatever lies between (CSS Writing Modes 4 §7.3.2): the
+            // initial containing block, which takes the root's writing mode (§8.1), when no ancestor is positioned.
+            int cb = p;
+            while (cb > 0 && styles[new StyleId(_phys[cb])].Position == PositionKind.Static)
+            {
+                cb = _parent[cb];
+            }
+
+            if (cb <= 0)
+            {
+                p = 0;
+            }
+        }
+
+        FlowFrame outer = styles[new StyleId(_phys[p])].OwnFrame;
         if (outer == FlowFrame.VerticalLr && ((BoxKind)_kind[box] != BoxKind.Container || (BoxLevel)_level[box] == BoxLevel.Inline))
         {
             return FlowFrame.VerticalRl;

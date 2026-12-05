@@ -55,8 +55,11 @@ public sealed partial class BlockLayoutEngine
 
         double availBlock = double.IsNaN(basisH) ? IcbBlock(v.Frame) : basisH;
         bool fixedLine = !double.IsNaN(sh);
+        // A table never ends up narrower than its minimum content width (CSS Tables 3 §3.4, "table width"), so its own width resolution
+        // decides the line length instead of the forced one.
+        bool tableLine = fixedLine && c.Context == FormattingContext.Table;
         FragmentMark mark = parent.IsNull ? _out.MarkRoot() : _out.Mark(parent);
-        Fragment r = RunFlowRoot(c, parent, fixedLine ? ClampTo(sh, minH, maxH) + pv : double.NaN, double.NaN, Math.Max(0, availBlock), double.NaN, false);
+        Fragment r = RunFlowRoot(c, parent, fixedLine && !tableLine ? ClampTo(sh, minH, maxH) + pv : double.NaN, double.NaN, Math.Max(0, availBlock), double.NaN, false, tableLine);
         double blockExtent = 0, lineExtent = 0;
         if (!r.IsNull)
         {
@@ -67,18 +70,24 @@ public sealed partial class BlockLayoutEngine
 
         _out.Truncate(mark);
         width = ClampTo(double.IsNaN(sw) ? Math.Max(0, blockExtent - ph) : sw, minW, maxW);
-        height = ClampTo(fixedLine ? sh : Math.Max(0, lineExtent - pv), minH, maxH);
+        height = c.Context == FormattingContext.Table
+            ? Math.Max(0, lineExtent - pv)
+            : ClampTo(fixedLine ? sh : Math.Max(0, lineExtent - pv), minH, maxH);
     }
 
     /// <summary>Lays a flow root's content out in its own frame and returns the root's fragment, still in that frame. A NaN <paramref name="lineBorder"/> shrinks the box to fit <paramref name="containingLine"/>.</summary>
-    private Fragment RunFlowRoot(Box c, Fragment parent, double lineBorder, double blockContent, double containingLine, double containingBlock, bool resolve)
+    private Fragment RunFlowRoot(Box c, Fragment parent, double lineBorder, double blockContent, double containingLine, double containingBlock, bool resolve, bool ordinary = false)
     {
         int absBefore = _absCount, fragBefore = _out.Count;
         Fragment savedParent = _rootParent;
         Fragment savedLast = _lastFragment;
         Insets savedMargins = _lastMargins;
         _boxes.UseInnerView(c.Index);
-        if (double.IsNaN(lineBorder))
+        if (ordinary)
+        {
+            // Sized by the box's own width rules.
+        }
+        else if (double.IsNaN(lineBorder))
         {
             _shrinkNext = true;
         }
@@ -114,7 +123,7 @@ public sealed partial class BlockLayoutEngine
     private Fragment PlaceFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double borderW, double borderH, double contentW, double contentH)
     {
         bool swap = (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb);
-        Fragment r = RunFlowRoot(c, parent, swap ? borderH : borderW, swap ? contentW : contentH, containing, double.NaN, true);
+        Fragment r = RunFlowRoot(c, parent, swap ? borderH : borderW, swap ? contentW : contentH, containing, double.NaN, true, c.Context == FormattingContext.Table && swap);
         if (r.IsNull)
         {
             return _out.AddBox(parent, c, default);

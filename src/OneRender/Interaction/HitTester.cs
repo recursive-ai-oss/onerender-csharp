@@ -855,7 +855,7 @@ public sealed class HitTester
         if (ScrollbarBits.Applies(in v))
         {
             // The scrollbars are not part of what the content shows through: a point on one belongs to the scroll container, not to what is under it.
-            ScrollbarBits.GuttersOf(_boxes, _tree.BoxOf(a), in v, out double gutL, out double gutR, out double gutB);
+            ScrollbarBits.PhysicalGuttersOf(_boxes, _tree.BoxOf(a), in v, out double gutL, out double gutR, out double gutB);
             x += gutL;
             w = Math.Max(0, w - gutL - gutR);
             h = Math.Max(0, h - gutB);

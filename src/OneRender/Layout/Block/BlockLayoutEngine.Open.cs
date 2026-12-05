@@ -747,6 +747,13 @@ public sealed partial class BlockLayoutEngine
             cw = Math.Max(cw, tmin);
         }
 
+        if (c.Context == FormattingContext.Table && !double.IsPositiveInfinity(maxW))
+        {
+            // A maximum width does not shrink a table below its columns' minimum either (CSS Tables 3 §3.4, table width).
+            GetIntrinsic(c, out double tmin2, out _);
+            maxW = Math.Max(maxW, tmin2);
+        }
+
         SolveInline(fill, ph, cw, mlAuto, mrAuto, mlv, mrv, rtl, shrink, out borderW, out ml, out mr);
         if (borderW - ph > maxW)
         {
