@@ -169,7 +169,7 @@ internal sealed partial class AnimationController : IStyleHolder
             if (ev.Key >= 0 || AnimationKeys.IsPseudo(ev.Key))
             {
                 int n = AnimationKeys.Remap(ev.Key, oldToNew);
-                if (n < 0)
+                if (n == -1)
                 {
                     continue;
                 }

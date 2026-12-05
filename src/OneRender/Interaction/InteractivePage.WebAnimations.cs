@@ -79,7 +79,7 @@ public sealed partial class InteractivePage
     /// <param name="play">False makes the animation idle.</param>
     /// <returns>The animation.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="keyframes"/> is null.</exception>
-    /// <exception cref="ArgumentException">The element is not of this page, or keyframes or timing are invalid.</exception>
+    /// <exception cref="ArgumentException">The element is not of this page, <paramref name="pseudo"/> is not the element, <c>::before</c> or <c>::after</c>, or keyframes or timing are invalid.</exception>
     /// <exception cref="AnimationStateException">The page already holds 65,536 script animations.</exception>
     public PageAnimation Animate(Node target, PseudoElementTarget pseudo, IReadOnlyList<AnimationKeyframe> keyframes, AnimationTiming? timing = null, AnimationComposite composite = AnimationComposite.Replace,
         PageTimeline? timeline = null, bool play = true)
@@ -279,8 +279,16 @@ public sealed partial class InteractivePage
         AnimationChanged(core);
     }
 
-    private static int KeyOfTarget(Node target, PseudoElementTarget pseudo) =>
-        target.IsNull ? -1 : pseudo == PseudoElementTarget.None ? target.Index : AnimationKeys.PseudoKey(target.Index, pseudo == PseudoElementTarget.After);
+    // Only the element and its ::before and ::after boxes animate; another pseudo-element must not quietly land on ::before.
+    private static int KeyOfTarget(Node target, PseudoElementTarget pseudo)
+    {
+        if (pseudo is not (PseudoElementTarget.None or PseudoElementTarget.Before or PseudoElementTarget.After))
+        {
+            throw new ArgumentException("Only the element itself, ::before and ::after can be animated.", nameof(pseudo));
+        }
+
+        return target.IsNull ? -1 : pseudo == PseudoElementTarget.None ? target.Index : AnimationKeys.PseudoKey(target.Index, pseudo == PseudoElementTarget.After);
+    }
 
     internal void SetAnimationTarget(TimedAnimation core, Node target, PseudoElementTarget pseudo)
     {
