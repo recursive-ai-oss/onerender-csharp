@@ -634,8 +634,9 @@ public sealed partial class BlockLayoutEngine
         {
             ratio = v.AspectRatio;
         }
-        else if (!double.IsNaN(nw) && !double.IsNaN(nh) && !contained)
+        else if (!double.IsNaN(nw) && !double.IsNaN(nh) && !contained && !(node.Replaced == ReplacedKind.Embedded && node.TagName.Equals("iframe", StringComparison.Ordinal)))
         {
+            // HTML §15.4.?: an iframe is 300 by 150 but has no intrinsic ratio.
             ratio = nw / nh;
         }
         else if (node.NaturalRatio > 0 && !contained)
