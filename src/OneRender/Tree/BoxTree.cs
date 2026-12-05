@@ -135,6 +135,12 @@ public sealed partial class BoxTree : IStyleHolder
     /// <summary>The scrollbars the viewport has after the last layout (bits of <c>ScrollbarBits</c>).</summary>
     internal byte ViewportBars { get; set; }
 
+    /// <summary>The room the viewport keeps at its left and right edges for scrollbars and <c>scrollbar-gutter</c> after the last layout, in px.</summary>
+    internal double ViewportGutterLeft { get; set; }
+
+    /// <summary>See <see cref="ViewportGutterLeft"/>.</summary>
+    internal double ViewportGutterRight { get; set; }
+
     internal int NextPieceOf(int i) => _nextPiece[i];
 
     /// <summary>Creates a box and appends it to <paramref name="parent"/>'s children (no parent for -1). Returns -1 at the box limit.</summary>

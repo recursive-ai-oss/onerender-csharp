@@ -145,6 +145,7 @@ public sealed class RazorRenderer
             Output = options.Output,
             Fonts = options.Fonts,
             Layout = options.Layout,
+            ScriptingEnabled = options.ScriptingEnabled,
             BaseUrl = _options.BaseUrl,
             Resources = Chain(options.Resources, misses),
         };
@@ -178,6 +179,7 @@ public sealed class RazorRenderer
             Fonts = options.Fonts,
             Layout = options.Layout,
             Scrollbars = options.Scrollbars,
+            ScriptingEnabled = options.ScriptingEnabled,
             PageColor = options.PageColor,
             AnimationTime = options.AnimationTime,
             BaseUrl = _options.BaseUrl,
