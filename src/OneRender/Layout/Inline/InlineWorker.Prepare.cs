@@ -451,6 +451,18 @@ internal sealed partial class InlineWorker
         e.W = m.Left + bb.Width + m.Right;
         e.H = m.Top + bb.Height + m.Bottom;
         e.Base = bv.BaselineAtBorderEdge ? m.Top + bb.Height : e.H;
+        if (bv.Frame != FlowFrame.HorizontalTb && CentralBaseline(in _container.Values))
+        {
+            // A replaced or flow-root box among central-baseline text is centred on the line's central baseline (CSS Inline 3 §3.2).
+            e.Base = e.H / 2;
+            return;
+        }
+
+        if (bv.IsFlowRoot)
+        {
+            // The lines of a flow root were turned into the page's axes; the baseline is the margin box's own edge (CSS Writing Modes 4 §4.1).
+            return;
+        }
         if (b.Kind == BoxKind.Container && b.Context is FormattingContext.Flex or FormattingContext.Grid && !double.IsNaN(f.Baseline))
         {
             // Flexbox §8.5 and Grid §11.6: an inline flex or grid container sits on the first baseline set it computed, whatever its

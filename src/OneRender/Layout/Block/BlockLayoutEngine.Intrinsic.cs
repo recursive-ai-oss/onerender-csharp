@@ -92,6 +92,12 @@ public sealed partial class BlockLayoutEngine
 
         Array.Fill(_minContent, double.NaN, 0, boxCount);
         Array.Fill(_maxContent, double.NaN, 0, boxCount);
+        if (_minInner.Length > 0)
+        {
+            Array.Fill(_minInner, double.NaN);
+            Array.Fill(_maxInner, double.NaN);
+        }
+
         _isp = 0;
     }
 
@@ -114,8 +120,38 @@ public sealed partial class BlockLayoutEngine
         GetIntrinsic(box, out minContent, out maxContent);
     }
 
+    // The sizes of an orthogonal flow root as its own content sees them (its inline axis), apart from the ones its parent sees.
+    private double[] _minInner = [], _maxInner = [];
+
     private void GetIntrinsic(Box box, out double min, out double max)
     {
+        if (box.Values.OwnFrame == box.Values.Frame && _boxes.IsFlowRootBox(box.Index))
+        {
+            // Sized from inside (the nested run of a flow root): its content's own inline sizes, not the width it presents outside.
+            if (_minInner.Length < _minContent.Length)
+            {
+                _minInner = new double[_minContent.Length];
+                _maxInner = new double[_minContent.Length];
+                Array.Fill(_minInner, double.NaN);
+                Array.Fill(_maxInner, double.NaN);
+            }
+
+            if (double.IsNaN(_minInner[box.Index]))
+            {
+                double outerMin = _minContent[box.Index], outerMax = _maxContent[box.Index];
+                _minContent[box.Index] = double.NaN;
+                ComputeIntrinsic(box);
+                _minInner[box.Index] = _minContent[box.Index];
+                _maxInner[box.Index] = _maxContent[box.Index];
+                _minContent[box.Index] = outerMin;
+                _maxContent[box.Index] = outerMax;
+            }
+
+            min = _minInner[box.Index];
+            max = _maxInner[box.Index];
+            return;
+        }
+
         if (double.IsNaN(_minContent[box.Index]))
         {
             ComputeIntrinsic(box);
@@ -164,6 +200,16 @@ public sealed partial class BlockLayoutEngine
     /// <summary>Post-order walk with an explicit stack, so the depth of the tree never reaches the call stack.</summary>
     private void ComputeIntrinsic(Box root)
     {
+        if (root.Kind == BoxKind.Container && root.Values.IsFlowRoot && (root.Values.Frame == FlowFrame.HorizontalTb) != (root.Values.OwnFrame == FlowFrame.HorizontalTb) && IsFlowRootContext(root.Context))
+        {
+            // An orthogonal flow root is as wide as its content is tall (CSS Writing Modes 4 §7.3.1), whatever the room it is given.
+            ref readonly ComputedValues rv = ref root.Values;
+            Fragment under = _out.Count == 0 ? default : _out.Root;
+            MeasureFlowRoot(root, under, in rv, double.NaN, double.NaN, PlainPadding(in rv), 0, double.NaN, double.NaN, out double fw, out _);
+            _minContent[root.Index] = _maxContent[root.Index] = double.IsFinite(fw) ? Math.Max(0, fw) : 0;
+            return;
+        }
+
         int baseSp = _isp;
         if (!NeedsDescent(root))
         {
@@ -193,13 +239,20 @@ public sealed partial class BlockLayoutEngine
 
                 if (double.IsNaN(_minContent[ci]))
                 {
-                    if (NeedsDescent(c))
+                    if (c.Kind == BoxKind.Container && c.Values.IsFlowRoot && (c.Values.Frame == FlowFrame.HorizontalTb) != (c.Values.OwnFrame == FlowFrame.HorizontalTb) && IsFlowRootContext(c.Context))
+                    {
+                        // An orthogonal child is measured by a nested run of its own, not walked as part of this box's content.
+                        ComputeIntrinsic(c);
+                    }
+                    else if (NeedsDescent(c))
                     {
                         PushIntrinsic(c);
                         continue;
                     }
-
-                    LeafIntrinsic(c);
+                    else
+                    {
+                        LeafIntrinsic(c);
+                    }
                 }
 
                 Contribution(c, out double a, out double b);
@@ -257,10 +310,22 @@ public sealed partial class BlockLayoutEngine
         }
 
         ref readonly ComputedValues v = ref b.Values;
+        double padT = 0, padB = 0;
         if (v.PaddingTop.Kind != LengthKind.Px || v.PaddingBottom.Kind != LengthKind.Px)
         {
-            // A percentage padding depends on the containing block's width, which is not known here.
-            return false;
+            // A percentage padding resolves against the containing block's width (CSS2 §8.4), known only through a chain of lengths.
+            if (!ParentContentWidth(b, out double pw))
+            {
+                return false;
+            }
+
+            padT = Pad(v.PaddingTop, pw);
+            padB = Pad(v.PaddingBottom, pw);
+        }
+        else
+        {
+            padT = Pad(v.PaddingTop, 0);
+            padB = Pad(v.PaddingBottom, 0);
         }
 
         double h;
@@ -268,7 +333,7 @@ public sealed partial class BlockLayoutEngine
         {
             h = v.Height.Value;
         }
-        else if (v.Height.Kind == LengthKind.Percent)
+        else if (v.Height.Kind == LengthKind.Percent || StretchedByInsets(in v))
         {
             double basis;
             if (v.Position == PositionKind.Fixed)
@@ -290,7 +355,12 @@ public sealed partial class BlockLayoutEngine
                 else if (DefiniteContentHeight(anc, depth + 1, out double ac))
                 {
                     ref readonly ComputedValues av = ref anc.Values;
-                    basis = ac + Pad(av.PaddingTop, 0) + Pad(av.PaddingBottom, 0);
+                    if (!VerticalPadding(anc, out double ancPad))
+                    {
+                        return false;
+                    }
+
+                    basis = ac + ancPad;
                 }
                 else
                 {
@@ -324,7 +394,29 @@ public sealed partial class BlockLayoutEngine
                 return false;
             }
 
+            if (v.Height.Kind == LengthKind.Auto)
+            {
+                // CSS2 §10.6.4: with both insets given, the border box fills what the insets and margins leave, so the content height is definite.
+                double room = basis - v.Top.Resolve(basis) - v.Bottom.Resolve(basis) - (v.MarginTop.IsPx ? v.MarginTop.Value : 0) - (v.MarginBottom.IsPx ? v.MarginBottom.Value : 0);
+                content = Math.Max(0, room - v.BorderTopWidth - v.BorderBottomWidth - padT - padB);
+                return true;
+            }
+
             h = v.Height.Resolve(basis);
+        }
+        else if (v.Height.Kind == LengthKind.Auto && v.AspectRatio > 0 && !v.IsScrollContainer && DefiniteContentWidth(b, 0, out double cw)
+            && v.PaddingLeft.Kind == LengthKind.Px && v.PaddingRight.Kind == LengthKind.Px)
+        {
+            // CSS Sizing 4 §5.1: a block size that follows from the preferred aspect ratio and a definite inline size is definite.
+            double phr = v.BorderLeftWidth + v.BorderRightWidth + PlainPaddingH(in v);
+            double pvr = v.BorderTopWidth + v.BorderBottomWidth + padT + padB;
+            bool ratioBox = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
+            content = Math.Max(0, ratioBox ? (cw + phr) / v.AspectRatio - pvr : cw / v.AspectRatio);
+            return true;
+        }
+        else if (v.Height.Kind == LengthKind.Auto && StretchedFlexItemHeight(b, depth, in v, padT + padB, out content))
+        {
+            return true;
         }
         else
         {
@@ -332,10 +424,108 @@ public sealed partial class BlockLayoutEngine
         }
 
         content = v.BoxSizing == BoxSizingKind.BorderBox
-            ? Math.Max(0, h - v.BorderTopWidth - v.BorderBottomWidth - Pad(v.PaddingTop, 0) - Pad(v.PaddingBottom, 0))
+            ? Math.Max(0, h - v.BorderTopWidth - v.BorderBottomWidth - padT - padB)
             : Math.Max(0, h);
         return true;
     }
+
+    /// <summary>The top and bottom padding of a box, percentages resolved against the width of its containing block when that is known.</summary>
+    private bool VerticalPadding(Box b, out double total)
+    {
+        ref readonly ComputedValues v = ref b.Values;
+        total = 0;
+        double basis = 0;
+        if ((v.PaddingTop.Kind != LengthKind.Px || v.PaddingBottom.Kind != LengthKind.Px) && !ParentContentWidth(b, out basis))
+        {
+            return false;
+        }
+
+        total = Pad(v.PaddingTop, basis) + Pad(v.PaddingBottom, basis);
+        return true;
+    }
+
+    /// <summary>The content width of the containing block of <paramref name="b"/> when it follows from lengths alone (a px width, or a percentage of such a width).</summary>
+    private bool ParentContentWidth(Box b, out double width, int depth = 0)
+    {
+        width = double.NaN;
+        Box p = b.Parent;
+        while (!p.IsNull && (p.IsAnonymous || p.Kind == BoxKind.Inline))
+        {
+            p = p.Parent;
+        }
+
+        return DefiniteContentWidth(p, depth, out width);
+    }
+
+    private bool DefiniteContentWidth(Box p, int depth, out double width)
+    {
+        width = double.NaN;
+        if (depth > 64)
+        {
+            return false;
+        }
+
+        if (p.IsNull)
+        {
+            width = _icbW;
+            return double.IsFinite(width);
+        }
+
+        ref readonly ComputedValues v = ref p.Values;
+        double outer;
+        if (v.Width.Kind == LengthKind.Px)
+        {
+            outer = v.Width.Value;
+        }
+        else if (v.Width.Kind == LengthKind.Percent && ParentContentWidth(p, out double pw, depth + 1))
+        {
+            outer = v.Width.Resolve(pw);
+        }
+        else
+        {
+            return false;
+        }
+
+        if (v.BoxSizing == BoxSizingKind.BorderBox)
+        {
+            outer -= v.BorderLeftWidth + v.BorderRightWidth + PlainPaddingH(in v);
+        }
+
+        width = Math.Max(0, outer);
+        return true;
+    }
+
+    /// <summary>
+    /// Flexbox §9.4 step 11 and §9.8: the item of a single-line row container with a definite height is stretched to it, and a stretched item
+    /// counts as definite, so its percentage-height children resolve against what is left of that height.
+    /// </summary>
+    private bool StretchedFlexItemHeight(Box b, int depth, in ComputedValues v, double padding, out double content)
+    {
+        content = double.NaN;
+        Box p = b.Parent;
+        if (p.IsNull || p.Kind != BoxKind.Container || p.Context != FormattingContext.Flex || (b.Flags & BoxTraits.OutOfFlow) != 0)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues pv = ref p.Values;
+        AlignKind a = v.AlignSelf == AlignKind.Auto ? pv.AlignItems : v.AlignSelf;
+        if (pv.FlexDirection is not (FlexDirectionKind.Row or FlexDirectionKind.RowReverse) || pv.FlexWrap != FlexWrapKind.NoWrap
+            || a is not (AlignKind.Normal or AlignKind.Stretch) || v.MarginTop.Kind != LengthKind.Px || v.MarginBottom.Kind != LengthKind.Px
+            || !DefiniteContentHeight(p, depth + 1, out double pc))
+        {
+            return false;
+        }
+
+        content = Math.Max(0, pc - v.MarginTop.Value - v.MarginBottom.Value - v.BorderTopWidth - v.BorderBottomWidth - padding);
+        return true;
+    }
+
+    /// <summary>An absolutely positioned box with an auto height and both vertical insets given (CSS2 §10.6.4).</summary>
+    private static bool StretchedByInsets(in ComputedValues v) =>
+        v.Height.Kind == LengthKind.Auto && v.Position is PositionKind.Absolute or PositionKind.Fixed
+        && v.Top.Kind is LengthKind.Px or LengthKind.Percent && v.Bottom.Kind is LengthKind.Px or LengthKind.Percent
+        && v.MarginTop.Kind is LengthKind.Px or LengthKind.Auto && v.MarginBottom.Kind is LengthKind.Px or LengthKind.Auto;
 
     private void LeafIntrinsic(Box b)
     {
@@ -391,7 +581,8 @@ public sealed partial class BlockLayoutEngine
                 basisH = dh;
             }
 
-            ReplacedContentSize(b, in v, double.NaN, basisH, ph, 0, double.NaN, out double w, out _);
+            double pvPlain = v.BorderTopWidth + v.BorderBottomWidth + (v.PaddingTop.IsPx ? Math.Max(0, v.PaddingTop.Value) : 0) + (v.PaddingBottom.IsPx ? Math.Max(0, v.PaddingBottom.Value) : 0);
+            ReplacedContentSize(b, in v, double.NaN, basisH, ph, pvPlain, double.NaN, out double w, out _);
             // A size that did not come out finite must not poison every container that sums or maximizes over this box.
             min = max = double.IsFinite(w) ? Math.Max(0, w) : 0;
             if (v.Width.IsPercentage)
@@ -436,10 +627,63 @@ public sealed partial class BlockLayoutEngine
         return left + right;
     }
 
+    private static double PlainPaddingH(in ComputedValues v) =>
+        (v.PaddingLeft.IsPx ? Math.Max(0, v.PaddingLeft.Value) : 0) + (v.PaddingRight.IsPx ? Math.Max(0, v.PaddingRight.Value) : 0);
+
     private static double PlainPadding(in ComputedValues v) =>
         (v.PaddingLeft.IsPx ? Math.Max(0, v.PaddingLeft.Value) : 0)
         + (v.PaddingRight.IsPx ? Math.Max(0, v.PaddingRight.Value) : 0)
         + v.BorderLeftWidth + v.BorderRightWidth;
+
+    /// <summary>
+    /// CSS Sizing 4 §5.1 and §5.2: a definite block size, and a minimum or maximum block size, reach the inline axis through the preferred
+    /// aspect ratio. <paramref name="a"/> and <paramref name="b"/> are the content-box min-content and max-content widths to adjust.
+    /// </summary>
+    private static void RatioContribution(Box c, in ComputedValues v, double ph, bool widthAuto, ref double a, ref double b)
+    {
+        if (!(v.AspectRatio > 0 && c.Kind == BoxKind.Container))
+        {
+            return;
+        }
+
+        bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
+            // CSS Sizing 4 §5.1 and §5.2: a definite block size, and a minimum or maximum block size, reach the inline axis through the preferred
+            // aspect ratio (a plain ratio sizes the border box, `auto` the content box).
+        double pv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+        bool box = borderBox && !v.AspectRatioAuto;
+        double ratio = v.AspectRatio;
+        double ToW(double h) => box ? Math.Max(0, (h + pv) * ratio - ph) : Math.Max(0, h * ratio);
+        double Content(double len) => Math.Max(0, borderBox ? len - pv : len);
+        if (widthAuto && v.Height.Kind == LengthKind.Px)
+        {
+            double rw = ToW(Content(v.Height.Value));
+            if (v.IsScrollContainer)
+            {
+                // A scroll container has no automatic minimum size: its min-content contribution does not hold the ratio width up.
+                a = 0;
+                b = rw;
+            }
+            else
+            {
+                // CSS Sizing 4 §5.2: the automatic minimum size (min-width: auto) is the content's min-content size.
+                a = b = Math.Max(rw, a);
+            }
+        }
+
+        if (v.MaxHeight.IsPx)
+        {
+            double mx = ToW(Content(v.MaxHeight.Value));
+            a = Math.Min(a, mx);
+            b = Math.Min(b, mx);
+        }
+
+        if (v.MinHeight.IsPx && v.MinHeight.Value > 0)
+        {
+            double mn = ToW(Content(v.MinHeight.Value));
+            a = Math.Max(a, mn);
+            b = Math.Max(b, mn);
+        }
+    }
 
     /// <summary>
     /// CSS Sizing 3 §5.1: a block-level child contributes its own intrinsic size, or its definite width, plus its margin, border
@@ -471,44 +715,9 @@ public sealed partial class BlockLayoutEngine
                 break;
         }
 
-        if (v.AspectRatio > 0 && c.Kind == BoxKind.Container && w.Kind is LengthKind.Auto or LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent)
+        if (w.Kind is LengthKind.Auto or LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent)
         {
-            // CSS Sizing 4 §5.1 and §5.2: a definite block size, and a minimum or maximum block size, reach the inline axis through the preferred
-            // aspect ratio (a plain ratio sizes the border box, `auto` the content box).
-            double pv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
-            bool box = borderBox && !v.AspectRatioAuto;
-            double ratio = v.AspectRatio;
-            double ToW(double h) => box ? Math.Max(0, (h + pv) * ratio - ph) : Math.Max(0, h * ratio);
-            double Content(double len) => Math.Max(0, borderBox ? len - pv : len);
-            if (w.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Px)
-            {
-                double rw = ToW(Content(v.Height.Value));
-                if (v.IsScrollContainer)
-                {
-                    // A scroll container has no automatic minimum size: its min-content contribution does not hold the ratio width up.
-                    a = 0;
-                    b = rw;
-                }
-                else
-                {
-                    // CSS Sizing 4 §5.2: the automatic minimum size (min-width: auto) is the content's min-content size.
-                    a = b = Math.Max(rw, a);
-                }
-            }
-
-            if (v.MaxHeight.IsPx)
-            {
-                double mx = ToW(Content(v.MaxHeight.Value));
-                a = Math.Min(a, mx);
-                b = Math.Min(b, mx);
-            }
-
-            if (v.MinHeight.IsPx && v.MinHeight.Value > 0)
-            {
-                double mn = ToW(Content(v.MinHeight.Value));
-                a = Math.Max(a, mn);
-                b = Math.Max(b, mn);
-            }
+            RatioContribution(c, in v, ph, w.Kind == LengthKind.Auto, ref a, ref b);
         }
 
         if (v.MaxWidth.IsPx)
@@ -525,8 +734,54 @@ public sealed partial class BlockLayoutEngine
             b = Math.Max(b, mn);
         }
 
-        double edges = ph + (v.MarginLeft.IsPx ? v.MarginLeft.Value : 0) + (v.MarginRight.IsPx ? v.MarginRight.Value : 0);
+        if (v.MaxWidth.IsIntrinsicKeyword || v.MinWidth.IsIntrinsicKeyword)
+        {
+            // CSS Sizing 3 §5.1: min-width and max-width keywords stand for the box's own intrinsic sizes; fit-content is its min-content
+            // size for a min-content contribution (nothing available) and its max-content size for a max-content contribution.
+            double ia = _minContent[c.Index], ib = _maxContent[c.Index];
+            RatioContribution(c, in v, ph, true, ref ia, ref ib);
+            if (v.MaxWidth.IsIntrinsicKeyword && v.MaxWidth.Kind != LengthKind.Stretch)
+            {
+                KeywordBounds(v.MaxWidth, ia, ib, out double lo, out double hi);
+                a = Math.Min(a, lo);
+                b = Math.Min(b, hi);
+            }
+
+            if (v.MinWidth.IsIntrinsicKeyword && v.MinWidth.Kind != LengthKind.Stretch)
+            {
+                KeywordBounds(v.MinWidth, ia, ib, out double lo, out double hi);
+                a = Math.Max(a, lo);
+                b = Math.Max(b, hi);
+            }
+        }
+
+        double edges = ph + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
         minC = a + edges;
         maxC = b + edges;
+    }
+
+    /// <summary>The size an intrinsic sizing keyword gives for a min-content contribution (<paramref name="low"/>) and a max-content contribution (<paramref name="high"/>).</summary>
+    private static void KeywordBounds(Length l, double minContent, double maxContent, out double low, out double high)
+    {
+        switch (l.Kind)
+        {
+            case LengthKind.MinContent:
+                low = high = minContent;
+                break;
+            case LengthKind.MaxContent:
+                low = high = maxContent;
+                break;
+            case LengthKind.FitContentPx:
+                // fit-content(L) is min(max-content, max(min-content, L)); a percentage is cyclic here and counts as 0.
+                low = high = Math.Min(maxContent, Math.Max(minContent, l.Value));
+                break;
+            case LengthKind.FitContentPercent:
+                low = high = minContent;
+                break;
+            default:
+                low = minContent;
+                high = maxContent;
+                break;
+        }
     }
 }

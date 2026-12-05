@@ -223,6 +223,9 @@ internal enum PropertyId : ushort
     ContentVisibility,
     ContainIntrinsicWidth,
     ContainIntrinsicHeight,
+    WritingMode,
+    TextOrientation,
+    TextCombineUpright,
     TextDecorationInset,
     WordSpaceTransform,
     BaselineShift,
@@ -263,7 +266,7 @@ internal static class Properties
         "animation-name", "animation-duration", "animation-timing-function", "animation-delay", "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state",
         "appearance", "accent-color", "caret-color", "contain", "--host-scope", "color-scheme", "cursor", "scrollbar-width", "scrollbar-color", "scrollbar-gutter", "text-overflow", "font-variation-settings", "font-optical-sizing", "offset-path", "offset-distance", "offset-position", "offset-anchor", "offset-rotate", "will-change",
         "scroll-behavior", "scroll-snap-type", "scroll-snap-align", "scroll-snap-stop", "scroll-margin-top", "scroll-margin-right", "scroll-margin-bottom", "scroll-margin-left", "scroll-padding-top", "scroll-padding-right", "scroll-padding-bottom", "scroll-padding-left",
-        "content-visibility", "contain-intrinsic-width", "contain-intrinsic-height",
+        "content-visibility", "contain-intrinsic-width", "contain-intrinsic-height", "writing-mode", "text-orientation", "text-combine-upright",
         "text-decoration-inset", "word-space-transform", "baseline-shift",
     ];
 
@@ -286,7 +289,7 @@ internal static class Properties
             or PropertyId.TextUnderlineOffset or PropertyId.TextUnderlinePosition or PropertyId.WordSpaceTransform
             or PropertyId.WordBreak or PropertyId.OverflowWrap or PropertyId.LineBreak or PropertyId.Hyphens or PropertyId.TabSize
             or PropertyId.TextAlignLast or PropertyId.TextJustify or PropertyId.TextTransform
-            or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing => true,
+            or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.TextCombineUpright => true,
         _ => false,
     };
 

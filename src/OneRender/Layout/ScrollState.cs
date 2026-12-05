@@ -71,7 +71,7 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
         Rect ov = tree.OverflowOf(fragment);
         double maxX = 0, minX = 0, maxY = 0;
         // The scrollport is the padding box without the scrollbars' gutters (CSS Overflow 3 §3).
-        ScrollbarBits.GuttersOf(tree.Boxes, tree.BoxOf(fragment), in v, out double gutL, out double gutR, out double gutB);
+        ScrollbarBits.PhysicalGuttersOf(tree.Boxes, tree.BoxOf(fragment), in v, out double gutL, out double gutR, out double gutB);
         if (v.OverflowX != OverflowKind.Visible && v.OverflowX != OverflowKind.Clip)
         {
             maxX = Math.Max(0, ov.Right - (bb.Width - border.Right - gutR));

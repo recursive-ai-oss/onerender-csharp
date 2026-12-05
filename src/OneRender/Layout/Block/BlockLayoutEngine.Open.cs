@@ -60,6 +60,8 @@ public sealed partial class BlockLayoutEngine
         double w = (f.Flags & FrameFlags.Multicol) != 0 && v.ColumnSpan == ColumnSpanKind.All && !outOfFlow ? f.McFullW : f.ContentWidth;
         bool rtl = (f.Flags & FrameFlags.Rtl) != 0;
         bool isFloat = outOfFlow;
+        // A box whose writing mode runs along other axes than its parent's is sized like a replaced box and lays its content out in its own frame.
+        bool island = c.Kind == BoxKind.Container && v.IsFlowRoot && IsFlowRootContext(c.Context);
 
         // CSS2 §10.3.5 and §10.3.9: a float or a shrink-to-fit box (inline-block) never has auto margins; they compute to 0.
         if (isFloat)
@@ -71,7 +73,7 @@ public sealed partial class BlockLayoutEngine
         double bl = v.BorderLeftWidth, br = v.BorderRightWidth, bt = v.BorderTopWidth, bb = v.BorderBottomWidth;
         TableLevel? tableLevel = null;
         bool tableCell = false;
-        if (c.Kind == BoxKind.Container && c.Context == FormattingContext.Table)
+        if (c.Kind == BoxKind.Container && c.Context == FormattingContext.Table && !island)
         {
             // CSS2 §17.6.2: a collapsing table's border is half the collapsed border at its edge, and it has no padding.
             tableLevel = TablePrepare(c, w);
@@ -101,7 +103,7 @@ public sealed partial class BlockLayoutEngine
         double ph = pl + pr + bl + br, pv = pt + pb + bt + bb;
         // CSS Overflow 3 §3: the scrollbars of a scroll container take room from its content box, inside the border box.
         double gutL = 0, gutR = 0, gutB = 0;
-        if (_sbOn && tableLevel is null && !tableCell && c.Kind == BoxKind.Container && c.Index != _vpSource && ScrollbarBits.Applies(in v))
+        if (_sbOn && tableLevel is null && !tableCell && c.Kind == BoxKind.Container && !island && c.Index != _vpSource && ScrollbarBits.Applies(in v))
         {
             ScrollbarBits.GuttersOf(_boxes, c.Index, in v, out gutL, out gutR, out gutB);
         }
@@ -123,14 +125,29 @@ public sealed partial class BlockLayoutEngine
         double mlFixed = mlAuto ? 0 : mlv, mrFixed = mrAuto ? 0 : mrv;
         double availContent = Math.Max(0, w - mlFixed - mrFixed - ph);
 
-        bool replaced = c.Kind == BoxKind.Replaced;
+        bool replaced = c.Kind == BoxKind.Replaced || island;
         bool topAdjoinsParent = (f.Flags & (FrameFlags.AnyChild | FrameFlags.TopPending)) == FrameFlags.TopPending;
         double replacedH = double.NaN, replacedW = 0;
         bool bfc;
         if (replaced)
         {
             bfc = true;
-            ReplacedContentSize(c, in v, w, PercentBasisH(in f), ph, pv, availContent, out replacedW, out replacedH);
+            if (island)
+            {
+                MeasureFlowRoot(c, FragmentAt(in f), in v, w, PercentBasisH(in f), ph, pv, availContent, forced && !isFloat ? _absW - ph : double.NaN, out replacedW, out replacedH);
+                if (forced && !isFloat && !double.IsNaN(_absH))
+                {
+                    // The size a grid or positioned box settled on is the root's physical height; its own size rules gave only a first guess.
+                    replacedH = _absH;
+                }
+
+                f = ref _frames[pi];
+            }
+            else
+            {
+                ReplacedContentSize(c, in v, w, PercentBasisH(in f), ph, pv, availContent, out replacedW, out replacedH);
+            }
+
             if (_gridReplacedForce)
             {
                 // A grid item's used size was settled by the grid algorithm.
@@ -168,7 +185,49 @@ public sealed partial class BlockLayoutEngine
                 RatioTransfer(in v, PercentBasisH(in f), mt, mb, ph, pv, out ratioW, out tMinW, out tMaxW);
             }
 
-            ResolveBoxWidth(c, in v, replaced, replacedW, w, w, gutterInWidth ? ph + gutL + gutR : ph, shrink, rtl, mlAuto, mrAuto, mlv, mrv, ratioW, tMinW, tMaxW, out borderW, out ml, out mr, out contentW);
+            // CSS Align 3 §6.2: on a block-level box justify-self other than normal, auto or stretch sizes an auto width as fit-content and
+            // positions the box within the line; auto margins take the free space first.
+            bool selfAligned = !shrink && !isFloat && !forced && !tableCell && tableLevel is null && f.Box >= 0 && (f.Flags & FrameFlags.Flex) == 0
+                && v.JustifySelf is not (AlignKind.Auto or AlignKind.Normal or AlignKind.Stretch)
+                && _boxes.Make(f.Box).Context is FormattingContext.Block or FormattingContext.FlowRoot;
+            if (selfAligned)
+            {
+                ResolveBoxWidth(c, in v, replaced, replacedW, w, w, ph, true, rtl, false, false, MarginPx(v.MarginLeft, w), MarginPx(v.MarginRight, w), ratioW, tMinW, tMaxW, out borderW, out ml, out mr, out contentW);
+                double freeW = w - borderW - ml - mr;
+                bool autoL = v.MarginLeft.IsAuto, autoR = v.MarginRight.IsAuto;
+                if (autoL || autoR)
+                {
+                    double share = Math.Max(0, freeW);
+                    if (autoL && autoR)
+                    {
+                        ml += share / 2;
+                        mr += share / 2;
+                    }
+                    else if (autoL)
+                    {
+                        ml += share;
+                    }
+                    else
+                    {
+                        mr += share;
+                    }
+                }
+                else
+                {
+                    double frac = StaticFraction(v.JustifySelf, rtl, v.Direction == DirectionKind.Rtl);
+                    if (freeW < 0 && v.JustifySelfOverflow == AlignOverflowKind.Safe)
+                    {
+                        frac = rtl ? 1 : 0;
+                    }
+
+                    ml += freeW * frac;
+                    mr += freeW * (1 - frac);
+                }
+            }
+            else
+            {
+                ResolveBoxWidth(c, in v, replaced, replacedW, w, w, gutterInWidth ? ph + gutL + gutR : ph, shrink, rtl, mlAuto, mrAuto, mlv, mrv, ratioW, tMinW, tMaxW, out borderW, out ml, out mr, out contentW);
+            }
         }
 
         if (forced && !isFloat)
@@ -263,7 +322,7 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        double specH, minH, maxH, ratioH = double.NaN;
+        double specH, minH, maxH, ratioH = double.NaN, ownSpecH = double.NaN;
         if (replaced)
         {
             specH = replacedH;
@@ -288,7 +347,7 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
-            ResolveHeights(in v, PercentBasisH(in f), pv, smt, smb, borderW, contentW, out specH, out minH, out maxH, out ratioH);
+            ResolveHeights(in v, PercentBasisH(in f), pv, smt, smb, borderW, gutterInWidth ? contentW : contentW + gutL + gutR, out specH, out minH, out maxH, out ratioH);
             if (double.IsNaN(specH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
             {
                 // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max.
@@ -297,6 +356,7 @@ public sealed partial class BlockLayoutEngine
                 ratioH = double.NaN;
             }
 
+            ownSpecH = specH;
             if (parentIsFlex && !double.IsNaN(forceH))
             {
                 // A negative forced height asks for the content height: height, min-height and max-height are ignored (Flexbox §4.5 content size suggestion).
@@ -349,7 +409,48 @@ public sealed partial class BlockLayoutEngine
         if (replaced)
         {
             double bh = replacedH + pv;
-            Fragment rf = NewFragment(preFragment, in f, c, new Rect(x, y, borderW, bh));
+            Fragment rf;
+            if (island)
+            {
+                // A box positioned out of flow already has its (empty) fragment; the content lays out under it and moves up.
+                Fragment under = preFragment >= 0 ? new Fragment(_out, preFragment) : FragmentAt(in f);
+                rf = PlaceFlowRoot(c, under, in v, w, borderW, bh, replacedW, replacedH);
+                if (preFragment >= 0 && !rf.IsNull)
+                {
+                    _out.MergeInto(rf, under);
+                    rf = under;
+                }
+
+                f = ref _frames[pi];
+                if (c.Index == 0 && v.OwnFrame == FlowFrame.VerticalRl)
+                {
+                    // CSS Writing Modes 4 §8.1: the root of a right-to-left block flow starts at the right edge of the initial containing block.
+                    x = _icbW - borderW;
+                }
+
+                _out.SetBorderBox(rf, new Rect(x, y, borderW, bh));
+            }
+            else
+            {
+                rf = NewFragment(preFragment, in f, c, new Rect(x, y, borderW, bh));
+            }
+
+            double ovL0 = 0, ovT0 = 0, ovR0 = borderW, ovB0 = bh;
+            if (island && !rf.IsNull)
+            {
+                // The content's overflow was found in its own frame; the parent counts it in the parent's.
+                Rect own = _out.BorderBoxOf(rf.Index);
+                Rect ov = FragmentTree.ConvertRect(rf.ScrollableOverflow, own.Width, own.Height, v.OwnFrame, v.Frame);
+                _out.SetScrollableOverflow(rf, ov);
+                if (v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible)
+                {
+                    ovL0 = Math.Min(0, ov.X);
+                    ovT0 = Math.Min(0, ov.Y);
+                    ovR0 = Math.Max(borderW, ov.Right);
+                    ovB0 = Math.Max(bh, ov.Bottom);
+                }
+            }
+
             _out.SetEdges(rf, new Insets(bt, br, bb, bl), new Insets(pt, pr, pb, pl));
             _out.SetBaseline(rf, double.NaN);
             if (isFloat)
@@ -363,7 +464,7 @@ public sealed partial class BlockLayoutEngine
                 _out.SetBorderBox(rf, new Rect(x + relDx, y + relDy, borderW, bh));
             }
 
-            double lOvL = 0, lOvT = 0, lOvR = borderW, lOvB = bh;
+            double lOvL = ovL0, lOvT = ovT0, lOvR = ovR0, lOvB = ovB0;
             TransformOverflow(in v, borderW, bh, ref lOvL, ref lOvT, ref lOvR, ref lOvB);
             Attach(pi, x, y, borderW, bh, mb, double.NaN, lOvL, lOvT, lOvR, lOvB, false, false, relDx, relDy);
             RecordTop(pi, rf, mt, mr, mb, ml);
@@ -374,7 +475,7 @@ public sealed partial class BlockLayoutEngine
         Fragment frag = NewFragment(preFragment, in f, c, new Rect(x, y, borderW, 0));
         _out.SetEdges(frag, new Insets(bt, br, bb, bl), new Insets(pt, pr, pb, pl));
         FrameFlags flags = FrameFlags.None;
-        if (parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && !_fx[f.FlexIndex].Row && double.IsNaN(_fx[f.FlexIndex].SpecH))
+        if (parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && !_fx[f.FlexIndex].Row && double.IsNaN(_fx[f.FlexIndex].SpecH) && (double.IsNaN(ownSpecH) || v.FlexGrow > 0))
         {
             // Flexbox §9.8: a flexed main size is definite only when the container's main size is; an auto-height column's items stay indefinite for percentages.
             flags |= FrameFlags.PercentHeightIndefinite;
@@ -784,6 +885,13 @@ public sealed partial class BlockLayoutEngine
             cw = Math.Max(cw, tmin);
         }
 
+        if (c.Context == FormattingContext.Table && !double.IsPositiveInfinity(maxW))
+        {
+            // A maximum width does not shrink a table below its columns' minimum either (CSS Tables 3 §3.4, table width).
+            GetIntrinsic(c, out double tmin2, out _);
+            maxW = Math.Max(maxW, tmin2);
+        }
+
         SolveInline(fill, ph, cw, mlAuto, mrAuto, mlv, mrv, rtl, shrink, out borderW, out ml, out mr);
         if (borderW - ph > maxW)
         {
@@ -915,5 +1023,6 @@ public sealed partial class BlockLayoutEngine
         return true;
     }
 
-    private static double PercentBasisH(in Frame f) => (f.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : f.SpecH;
+    // CSS Sizing 4 00a75.1: a block size that follows from a preferred aspect ratio and a definite inline size is definite for percentages.
+    private static double PercentBasisH(in Frame f) => (f.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : double.IsNaN(f.SpecH) ? f.RatioH : f.SpecH;
 }

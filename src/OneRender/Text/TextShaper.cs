@@ -381,6 +381,10 @@ public sealed class TextShaper
         || (cp >= 0x180B && cp <= 0x180F) || (cp >= 0x200B && cp <= 0x200F) || (cp >= 0x2028 && cp <= 0x202E)
         || (cp >= 0x2060 && cp <= 0x206F) || (cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0xE0000 && cp <= 0xE0FFF);
 
+    // Default-ignorable format characters that are not spaces: they take part in bidi and joining but draw nothing.
+    private static bool IsFormatControl(int cp) =>
+        cp is 0x061C or 0xFEFF || (cp >= 0x200B && cp <= 0x200F) || (cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2060 && cp <= 0x206F);
+
     // ---- shaping ---------------------------------------------------------------------------------------------------
 
     private void ShapeSegments(ShapedText run, ReadOnlySpan<char> text, ResolvedFontList list, float size, bool rtl)
@@ -411,16 +415,19 @@ public sealed class TextShaper
             {
                 int clusterGlyphStart = run.GlyphCount;
                 float clusterAdvance = 0;
+                // Unicode default-ignorable format characters (bidi controls, joiners, invisible operators) never draw and take no room,
+                // even in a font that has a glyph for them (Unicode 15 §5.21).
+                bool formatChar = c.Length > 0 && IsFormatControl(CodePointAt(text, start + c.Start, out int fl)) && fl == c.Length;
                 foreach (ShapedGlyph g in _shaped.GlyphsOf(c))
                 {
-                    float adv = g.XAdvance * scale;
-                    run.AddGlyph(g.GlyphId, adv, g.XOffset * scale, -g.YOffset * scale, start + c.Start);
+                    float adv = formatChar ? 0 : g.XAdvance * scale;
+                    run.AddGlyph(formatChar ? 0 : g.GlyphId, adv, g.XOffset * scale, -g.YOffset * scale, start + c.Start);
                     clusterAdvance += adv;
                 }
 
                 advance += clusterAdvance;
                 run.AddCluster(start + c.Start, c.Length, clusterGlyphStart, run.GlyphCount - clusterGlyphStart, clusterAdvance, c.HasMissingGlyph);
-                if (c.HasMissingGlyph)
+                if (c.HasMissingGlyph && !formatChar)
                 {
                     ReportMissing(run, text, start + c.Start, c.Length);
                 }
