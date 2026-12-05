@@ -42,6 +42,13 @@ public sealed class PagedOptions
     /// <summary>The layout to run; null uses the engine's default.</summary>
     public ILayoutEngine? Layout { get; init; }
 
+    /// <summary>
+    /// Whether the document is rendered as if scripting were enabled. Default true: a <c>canvas</c> is a replaced element sized by its <c>width</c> and
+    /// <c>height</c> attributes (the engine draws no canvas content). False renders it as with scripting disabled (HTML §15.4.2): a <c>canvas</c> is an
+    /// unknown inline element and its fallback content is shown.
+    /// </summary>
+    public bool ScriptingEnabled { get; init; } = true;
+
     /// <summary>The most pages produced, 1 to 100,000. Past it the rest of the content stays on the last page and <see cref="PagedDocument.Truncated"/> is set. Default 100,000.</summary>
     public int MaxPages { get; init; } = 100_000;
 }
@@ -208,6 +215,7 @@ public sealed partial class PagedDocument
             Images = options.Images,
             DevicePixelRatio = 1,
             Layout = options.Layout,
+            ScriptingEnabled = options.ScriptingEnabled,
             PrintMedia = true,
             // Media queries see the default page area, not the size an @page rule picks, so a rule that sets the size cannot change
             // which rules apply to it (the way shipping browsers evaluate width and height in print).

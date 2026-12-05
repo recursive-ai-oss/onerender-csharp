@@ -75,6 +75,34 @@ public sealed partial class InteractivePage
     }
 
     private bool? _focusVisibleOverride;
+    private bool _autofocusDone;
+
+    // HTML §6.6.4 (autofocus): the first rendering opportunity "flushes the autofocus candidates": the first element, in tree order, that has
+    // the autofocus attribute and can take focus is focused, unless something already has focus. Done once per page, lazily, so a host that
+    // sets its handlers right after Create sees the focus change.
+    private void RunAutofocus()
+    {
+        if (_autofocusDone)
+        {
+            return;
+        }
+
+        _autofocusDone = true;
+        if (!_focused.IsNull)
+        {
+            return;
+        }
+
+        foreach (Node e in Snapshot.Root.DescendantElements)
+        {
+            if (FocusRules.HasAttribute(e, "autofocus") && IsFocusableNode(e))
+            {
+                SetFocus(e, FocusReason.Script, scroll: true);
+                FlushStates();
+                return;
+            }
+        }
+    }
 
     /// <summary>Removes focus from the focused element (<c>blur()</c>).</summary>
     /// <param name="cancellationToken">Cancels a restyle that follows.</param>

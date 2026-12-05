@@ -17,11 +17,16 @@ public partial struct ComputedValues
     /// <summary>True when <c>contain</c> includes size containment.</summary>
     public readonly bool HasSizeContainment => (Contain & ContainParts.Size) != 0;
 
-    // Containment 2 §3: size, layout and paint containment do not apply to non-atomic inline boxes (including ruby) or to internal table
-    // boxes other than cells; content-visibility, which implies them, does not apply there either.
+    // CSS Containment 3 §4: inline-size containment (and size containment, which includes it) sizes the box's inline axis as if it had no content.
+    internal readonly bool HasInlineSizeContainment => (Contain & ContainParts.Size) != 0 || ((Contain & ContainParts.InlineSize) != 0 && Display.Inside != InnerDisplay.Table);
+
+    // CSS Containment 2 §3.2 and §3.3: layout and paint containment do not apply to non-atomic inline boxes, ruby internal boxes or internal table boxes
+    // other than cells. content-visibility, which implies them, does not apply there either.
     private readonly bool ContainmentApplies =>
         !(Display.Outside == OuterDisplay.Inline && Display.Inside is InnerDisplay.Flow or InnerDisplay.Ruby)
-        && (!IsInternalTableBox || Display.Inside == InnerDisplay.TableCell);
+        && !(Display.Outside == OuterDisplay.TableInternal && Display.Inside != InnerDisplay.TableCell);
+
+    internal readonly bool HasLayoutOrPaintContainment => (Contain & (ContainParts.Layout | ContainParts.Paint)) != 0 && ContainmentApplies;
 
     /// <summary>True when paint containment applies: <c>contain</c> includes <c>paint</c> and the box can be contained. Such a box clips its contents to the padding box.</summary>
     public readonly bool HasPaintContainment => (Contain & ContainParts.Paint) != 0 && ContainmentApplies;
