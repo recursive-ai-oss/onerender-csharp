@@ -81,6 +81,9 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    // Grid items whose rows are fixed lengths: the length their percentage heights resolve against (Grid 2 §6.2), NaN elsewhere.
+    private double[] _gridRowLength = [];
+
     private void PrepareIntrinsicCache(int boxCount)
     {
         if (_minContent.Length < boxCount)
@@ -89,6 +92,13 @@ public sealed partial class BlockLayoutEngine
             _minContent = new double[size];
             _maxContent = new double[size];
         }
+
+        if (_gridRowLength.Length < boxCount)
+        {
+            _gridRowLength = new double[Math.Max(boxCount, _minContent.Length)];
+        }
+
+        Array.Fill(_gridRowLength, double.NaN);
 
         Array.Fill(_minContent, double.NaN, 0, boxCount);
         Array.Fill(_maxContent, double.NaN, 0, boxCount);
@@ -301,6 +311,46 @@ public sealed partial class BlockLayoutEngine
     /// CSS Sizing 3 §5.2.1 and CSS2 §10.5: the content height of a box when it is definite without laying anything out: a length, or a
     /// percentage of a containing block whose height is definite in the same way (the initial containing block at the top).
     /// </summary>
+    /// <summary>
+    /// Quirks §3.5: for a box with a percentage height, the nearest ancestor block container that has a height other than <c>auto</c>
+    /// (or is positioned absolutely, or is not a block container), skipping the others. A null box stands for the initial containing block.
+    /// </summary>
+    private static Box QuirkPercentContainingBlock(Box start, out bool indefinite)
+    {
+        Box p = start;
+        indefinite = false;
+        int guard = 0;
+        while (!p.IsNull && guard++ < 4096)
+        {
+            if (p.IsAnonymous || p.Kind == BoxKind.Inline)
+            {
+                p = p.Parent;
+                continue;
+            }
+
+            if (p.Context == FormattingContext.TableCell && p.Index != start.Index)
+            {
+                // Quirks §3.5 leaves what a table cell offers to the user agent: nothing, past a box that only passed it on.
+                indefinite = true;
+                return p;
+            }
+
+            ref readonly ComputedValues pv = ref p.Values;
+            bool blockContainer = p.Context is FormattingContext.Block or FormattingContext.FlowRoot;
+            if (pv.Height.Kind != LengthKind.Auto || pv.Position is PositionKind.Absolute or PositionKind.Fixed || !blockContainer)
+            {
+                return p;
+            }
+
+            p = p.Parent;
+        }
+
+        return p;
+    }
+
+    private bool QuirkAppliesTo(in ComputedValues v) =>
+        _quirks && v.Height.Kind == LengthKind.Percent && (v.Position is PositionKind.Static or PositionKind.Relative or PositionKind.Sticky);
+
     private bool DefiniteContentHeight(Box b, int depth, out double content)
     {
         content = double.NaN;
@@ -375,7 +425,20 @@ public sealed partial class BlockLayoutEngine
                     p = p.Parent;
                 }
 
-                if (p.IsNull)
+                if (QuirkAppliesTo(in v))
+                {
+                    p = QuirkPercentContainingBlock(b.Parent, out bool quirkIndefinite);
+                    if (quirkIndefinite)
+                    {
+                        return false;
+                    }
+                }
+
+                if (b.Index < _gridRowLength.Length && double.IsFinite(_gridRowLength[b.Index]))
+                {
+                    basis = _gridRowLength[b.Index];
+                }
+                else if (p.IsNull)
                 {
                     basis = _icbH;
                 }
@@ -403,6 +466,13 @@ public sealed partial class BlockLayoutEngine
             }
 
             h = v.Height.Resolve(basis);
+        }
+        else if (v.Height.Kind == LengthKind.Auto && b.Index < _gridRowLength.Length && double.IsFinite(_gridRowLength[b.Index]))
+        {
+            // Grid 2 §6.2: a stretched grid item's block size is definite: its area less margins, borders and padding.
+            content = Math.Max(0, _gridRowLength[b.Index] - (v.MarginTop.IsPx ? v.MarginTop.Value : 0) - (v.MarginBottom.IsPx ? v.MarginBottom.Value : 0)
+                - v.BorderTopWidth - v.BorderBottomWidth - padT - padB);
+            return true;
         }
         else if (v.Height.Kind == LengthKind.Auto && v.AspectRatio > 0 && !v.IsScrollContainer && DefiniteContentWidth(b, 0, out double cw)
             && v.PaddingLeft.Kind == LengthKind.Px && v.PaddingRight.Kind == LengthKind.Px)
@@ -576,7 +646,20 @@ public sealed partial class BlockLayoutEngine
                 cb = cb.Parent;
             }
 
-            if (!cb.IsNull && !cb.Values.HasSizeContainment && DefiniteContentHeight(cb, 0, out double dh))
+            if (QuirkAppliesTo(in v))
+            {
+                cb = QuirkPercentContainingBlock(b.Parent, out bool quirkIndefinite);
+                if (quirkIndefinite)
+                {
+                    cb = default;
+                }
+            }
+
+            if (b.Index < _gridRowLength.Length && double.IsFinite(_gridRowLength[b.Index]) && v.Height.Kind == LengthKind.Percent)
+            {
+                basisH = _gridRowLength[b.Index];
+            }
+            else if (!cb.IsNull && !cb.Values.HasSizeContainment && DefiniteContentHeight(cb, 0, out double dh))
             {
                 basisH = dh;
             }
@@ -585,9 +668,9 @@ public sealed partial class BlockLayoutEngine
             ReplacedContentSize(b, in v, double.NaN, basisH, ph, pvPlain, double.NaN, out double w, out _);
             // A size that did not come out finite must not poison every container that sums or maximizes over this box.
             min = max = double.IsFinite(w) ? Math.Max(0, w) : 0;
-            if (v.Width.IsPercentage)
+            if (v.Width.IsPercentage || (v.MaxWidth.IsPercentage && v.Width.Kind == LengthKind.Auto && v.OwnFrame == v.Frame))
             {
-                // CSS Sizing 3 §5.2.2: a percentage width on a replaced box is zero for its min-content contribution.
+                // CSS Sizing 3 §5.2.2: a percentage width or maximum width on a replaced box is zero for its min-content contribution.
                 min = 0;
             }
         }
@@ -639,7 +722,7 @@ public sealed partial class BlockLayoutEngine
     /// CSS Sizing 4 §5.1 and §5.2: a definite block size, and a minimum or maximum block size, reach the inline axis through the preferred
     /// aspect ratio. <paramref name="a"/> and <paramref name="b"/> are the content-box min-content and max-content widths to adjust.
     /// </summary>
-    private static void RatioContribution(Box c, in ComputedValues v, double ph, bool widthAuto, ref double a, ref double b)
+    private void RatioContribution(Box c, in ComputedValues v, double ph, bool widthAuto, ref double a, ref double b)
     {
         if (!(v.AspectRatio > 0 && c.Kind == BoxKind.Container))
         {
@@ -654,9 +737,20 @@ public sealed partial class BlockLayoutEngine
         double ratio = v.AspectRatio;
         double ToW(double h) => box ? Math.Max(0, (h + pv) * ratio - ph) : Math.Max(0, h * ratio);
         double Content(double len) => Math.Max(0, borderBox ? len - pv : len);
-        if (widthAuto && v.Height.Kind == LengthKind.Px)
+        double definiteH = double.NaN;
+        if (v.Height.Kind == LengthKind.Px)
         {
-            double rw = ToW(Content(v.Height.Value));
+            definiteH = Content(v.Height.Value);
+        }
+        else if (v.Height.Kind == LengthKind.Percent && DefiniteContentHeight(c, 0, out double percentH))
+        {
+            // CSS Sizing 3 §5.2.1: a percentage that resolves against a definite containing block is a definite block size here too.
+            definiteH = percentH;
+        }
+
+        if (widthAuto && !double.IsNaN(definiteH))
+        {
+            double rw = ToW(definiteH);
             if (v.IsScrollContainer)
             {
                 // A scroll container has no automatic minimum size: its min-content contribution does not hold the ratio width up.
@@ -725,6 +819,11 @@ public sealed partial class BlockLayoutEngine
             double mx = Math.Max(0, borderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value);
             a = Math.Min(a, mx);
             b = Math.Min(b, mx);
+        }
+        else if (c.Kind == BoxKind.Replaced && v.MaxWidth.Kind == LengthKind.Percent && v.OwnFrame == v.Frame)
+        {
+            // CSS Sizing 3 §5.2.2: a compressible replaced box (percentage maximum width) contributes nothing to a min-content size.
+            a = 0;
         }
 
         if (v.MinWidth.IsPx)

@@ -20,6 +20,7 @@ public sealed partial class FragmentTree
     {
         int r = root.Index;
         double rw = _w[r], rh = _h[r];
+        MapTableBorders(r, frame);
         MapGapRules(r, rw, rh, frame);
         int sp = 0;
         PushMap(ref sp, r, rw, rh, frame);
@@ -47,7 +48,13 @@ public sealed partial class FragmentTree
                 _border[c] = MapInsets(_border[c], cf);
                 _padding[c] = MapInsets(_padding[c], cf);
                 _overflow[c] = MapRect(_overflow[c], cw, ch, cf);
-                if (_first[c] < 0 || ((FragmentKind)_kind[c] == FragmentKind.Box && Boxes.IsFlowRootBox(_box[c])))
+                bool nestedRoot = (FragmentKind)_kind[c] == FragmentKind.Box && Boxes.IsFlowRootBox(_box[c]);
+                if (!nestedRoot)
+                {
+                    MapTableBorders(c, cf);
+                }
+
+                if (_first[c] < 0 || nestedRoot)
                 {
                     continue;
                 }
@@ -119,6 +126,60 @@ public sealed partial class FragmentTree
         _mapH[sp] = h;
         sp++;
     }
+
+    // The collapsed-border winners are recorded for the sides of the frame the table was laid out in; the painter wants the page's.
+    private void MapTableBorders(int fragment, FlowFrame frame)
+    {
+        if (frame == FlowFrame.HorizontalTb || _tbCount == 0 || fragment >= _tbIndex.Length || _tbIndex[fragment] < 0)
+        {
+            return;
+        }
+
+        ref TableBorderPaint p = ref _tb[_tbIndex[fragment]];
+        TableBorderPaint o = p;
+        // Page top, right, bottom, left take the frame side given here (0 top, 1 right, 2 bottom, 3 left); see MapInsets.
+        int t, r, b, l;
+        switch (frame)
+        {
+            case FlowFrame.VerticalRl: t = 3; r = 0; b = 1; l = 2; break;
+            case FlowFrame.VerticalLr: t = 3; r = 2; b = 1; l = 0; break;
+            default: t = 1; r = 2; b = 3; l = 0; break;
+        }
+
+        p.StyleTop = Pick(o.StyleTop, o.StyleRight, o.StyleBottom, o.StyleLeft, t);
+        p.StyleRight = Pick(o.StyleTop, o.StyleRight, o.StyleBottom, o.StyleLeft, r);
+        p.StyleBottom = Pick(o.StyleTop, o.StyleRight, o.StyleBottom, o.StyleLeft, b);
+        p.StyleLeft = Pick(o.StyleTop, o.StyleRight, o.StyleBottom, o.StyleLeft, l);
+        p.ColorTop = Pick(o.ColorTop, o.ColorRight, o.ColorBottom, o.ColorLeft, t);
+        p.ColorRight = Pick(o.ColorTop, o.ColorRight, o.ColorBottom, o.ColorLeft, r);
+        p.ColorBottom = Pick(o.ColorTop, o.ColorRight, o.ColorBottom, o.ColorLeft, b);
+        p.ColorLeft = Pick(o.ColorTop, o.ColorRight, o.ColorBottom, o.ColorLeft, l);
+    }
+
+    /// <summary>
+    /// Turns the border and padding the content of a flow root recorded for its own frame's sides into the sides of frame
+    /// <paramref name="to"/>. A collapsing table sets its half outer borders itself, so they are not the style's.
+    /// </summary>
+    internal void ConvertRootEdges(Fragment root, FlowFrame from, FlowFrame to)
+    {
+        int r = root.Index;
+        _border[r] = ConvertInsets(_border[r], from, to);
+        _padding[r] = ConvertInsets(_padding[r], from, to);
+    }
+
+    private static Insets ConvertInsets(Insets i, FlowFrame from, FlowFrame to)
+    {
+        Insets p = MapInsets(i, from);
+        return to switch
+        {
+            FlowFrame.VerticalRl => new Insets(p.Right, p.Bottom, p.Left, p.Top),
+            FlowFrame.VerticalLr => new Insets(p.Left, p.Bottom, p.Right, p.Top),
+            FlowFrame.SidewaysLr => new Insets(p.Left, p.Top, p.Right, p.Bottom),
+            _ => p,
+        };
+    }
+
+    private static T Pick<T>(T top, T right, T bottom, T left, int side) => side switch { 0 => top, 1 => right, 2 => bottom, _ => left };
 
     /// <summary>A rectangle of a frame, inside a parent of the given frame size, in physical coordinates.</summary>
     internal static Rect MapRect(Rect r, double parentW, double parentH, FlowFrame frame) => frame switch
