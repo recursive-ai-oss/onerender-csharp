@@ -557,6 +557,14 @@ internal sealed partial class InlineWorker
             return true;
         }
 
+        if (char.IsLowSurrogate(last) && _n > 1 && char.IsHighSurrogate(_t[_n - 2]))
+        {
+            // A supplementary letter (a mathematical letter, say) continues the word like a BMP one.
+            System.Globalization.UnicodeCategory cat = System.Globalization.CharUnicodeInfo.GetUnicodeCategory(char.ConvertToUtf32(_t[_n - 2], last));
+            return cat is System.Globalization.UnicodeCategory.UppercaseLetter or System.Globalization.UnicodeCategory.LowercaseLetter or System.Globalization.UnicodeCategory.TitlecaseLetter
+                or System.Globalization.UnicodeCategory.ModifierLetter or System.Globalization.UnicodeCategory.OtherLetter or System.Globalization.UnicodeCategory.DecimalDigitNumber;
+        }
+
         return last is '\'' or '\u2019' && _n > 1 && char.IsLetterOrDigit(_t[_n - 2]);
     }
 

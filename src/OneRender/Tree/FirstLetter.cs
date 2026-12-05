@@ -32,6 +32,7 @@ public sealed partial class HtmlFrontEnd
         }
 
         _letterSegments.Clear();
+        _flDutch = IsDutch(owner);
         FindFirstLetterText(ownerIdx, _letterSegments);
         foreach ((int node, int start, int length) in _letterSegments)
         {
@@ -49,6 +50,22 @@ public sealed partial class HtmlFrontEnd
     }
 
     private readonly List<(int Node, int Start, int Length)> _letterSegments = [];
+    private bool _flDutch;
+
+    // CSS Pseudo-Elements 4 section 2.2: in Dutch the digraph IJ is one letter.
+    private static bool IsDutch(Node element)
+    {
+        for (Node n = element; !n.IsNull && n.IsElement; n = n.Parent)
+        {
+            string? lang = n.GetAttribute("lang");
+            if (lang is not null)
+            {
+                return lang.Equals("nl", StringComparison.OrdinalIgnoreCase) || lang.StartsWith("nl-", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        return false;
+    }
 
     private static bool IsBlockContainer(in ComputedValues v)
     {
@@ -75,6 +92,7 @@ public sealed partial class HtmlFrontEnd
         FirstLetterExtent.Phase phase = FirstLetterExtent.Phase.Start;
         int n = _tree.FirstChildOf(ownerIdx);
         int depth = 0;
+        bool sawLeadingSpace = false;
         while (n >= 0 && phase != FirstLetterExtent.Phase.Done)
         {
             var kind = (StyledNodeKind)_tree.KindOf(n);
@@ -82,9 +100,13 @@ public sealed partial class HtmlFrontEnd
             switch (kind)
             {
                 case StyledNodeKind.Text:
-                    if (FirstLetterExtent.Step(_tree.TextOf(n), ref phase, out int start, out int length))
+                    if (FirstLetterExtent.Step(_tree.TextOf(n), ref phase, out int start, out int length, _flDutch))
                     {
                         found.Add((n, start, length));
+                    }
+                    else if (phase == FirstLetterExtent.Phase.Start)
+                    {
+                        sawLeadingSpace = true;
                     }
 
                     break;
@@ -108,11 +130,17 @@ public sealed partial class HtmlFrontEnd
 
                     if (generatedText)
                     {
-                        if (FirstLetterExtent.Step(_tree.TextOf(n), ref phase, out int gs, out int gl))
+                        if (FirstLetterExtent.Step(_tree.TextOf(n), ref phase, out int gs, out int gl, _flDutch))
                         {
                             found.Add((n, gs, gl));
                         }
 
+                        break;
+                    }
+
+                    if (v.Display.IsBlockLevel && _tree.FirstChildOf(n) < 0)
+                    {
+                        phase = FirstLetterExtent.Phase.Done; // an empty block still ends the first formatted line
                         break;
                     }
 
@@ -124,6 +152,13 @@ public sealed partial class HtmlFrontEnd
                 default:
                     phase = FirstLetterExtent.Phase.Done;
                     break;
+            }
+
+            // Chrome 156 does not carry punctuation over into later text when white space came first (css-pseudo first-letter-with-span,
+            // first-letter-with-quote), though it does when the block starts with the punctuation (CSS2 first-letter-quote-002, -005).
+            if (phase == FirstLetterExtent.Phase.NeedLetter && sawLeadingSpace)
+            {
+                phase = FirstLetterExtent.Phase.Done;
             }
 
             if (phase == FirstLetterExtent.Phase.Done)
@@ -142,6 +177,10 @@ public sealed partial class HtmlFrontEnd
             {
                 n = _tree.ParentOf(n);
                 depth--;
+                if (_tree.Styles[_tree.StyleOf(n)].Display.IsBlockLevel)
+                {
+                    return; // CSS Pseudo-Elements 4 section 2.2: a block box before the text, even an empty one, ends the first formatted line
+                }
             }
 
             n = n >= 0 ? _tree.NextSiblingOf(n) : -1;
@@ -184,7 +223,7 @@ internal static class FirstLetterExtent
     /// (Unicode classes P*) before it and after it; leading white space stays outside. Punctuation that ends the text hands the search on to
     /// the next text. False when nothing of this text is taken.
     /// </summary>
-    public static bool Step(ReadOnlySpan<char> text, ref Phase phase, out int start, out int length)
+    public static bool Step(ReadOnlySpan<char> text, ref Phase phase, out int start, out int length, bool dutch = false)
     {
         int i = 0;
         start = 0;
@@ -214,9 +253,22 @@ internal static class FirstLetterExtent
         start = i;
         if (phase == Phase.Start)
         {
-            while (i < text.Length && IsPunctuationAt(text, i, out int w))
+            // Punctuation before the letter, and the no-break spaces between it and the letter (CSS Pseudo-Elements 4 section 2.2).
+            while (i < text.Length)
             {
-                i += w;
+                int w = PunctuationAt(text, i, out _);
+                if (w > 0)
+                {
+                    i += w;
+                }
+                else if (i > start && IsFixedSpace(text[i]))
+                {
+                    i++;
+                }
+                else
+                {
+                    break;
+                }
             }
 
             if (i >= text.Length)
@@ -234,10 +286,24 @@ internal static class FirstLetterExtent
             }
         }
 
-        i += StringInfo.GetNextTextElementLength(text.Slice(i));
-        while (i < text.Length && IsPunctuationAt(text, i, out int w2))
+        i += dutch && i + 1 < text.Length && text[i] is 'I' or 'i' && text[i + 1] is 'J' or 'j' ? 2 : ElementLength(text.Slice(i));
+        // Punctuation after the letter: everything but opening brackets and dashes (a dash or bracket there starts the next word or group).
+        while (i < text.Length)
         {
-            i += w2;
+            int skip = 0;
+            while (i + skip < text.Length && IsWideSpace(text[i + skip]))
+            {
+                skip++; // a typographic space (not a no-break one) only belongs to the letter when punctuation follows it
+            }
+
+            UnicodeCategory c = default;
+            int w = i + skip < text.Length ? PunctuationAt(text, i + skip, out c) : 0;
+            if (w == 0 || c is UnicodeCategory.OpenPunctuation or UnicodeCategory.DashPunctuation)
+            {
+                break;
+            }
+
+            i += skip + w;
         }
 
         phase = Phase.Done;
@@ -245,20 +311,42 @@ internal static class FirstLetterExtent
         return true;
     }
 
+    // The length of the first grapheme cluster (UAX #29, with the Indic conjunct rule), looking at no more than 64 units.
+    private static int ElementLength(ReadOnlySpan<char> text)
+    {
+        ReadOnlySpan<char> head = text.Length > 64 ? text.Slice(0, 64) : text;
+        Span<byte> starts = stackalloc byte[head.Length + 1];
+        OneFont.TextSegmentation.FillGraphemeStarts(head, starts);
+        for (int j = 1; j <= head.Length; j++)
+        {
+            if (starts[j] != 0)
+            {
+                return j;
+            }
+        }
+
+        return head.Length;
+    }
+
+    private static bool IsWideSpace(char c) => c is >= ' ' and <= ' ' and not ' ' or '　' or ' ' or ' ';
+
+    private static bool IsFixedSpace(char c) => c is '\u00A0' or '\u2007' or '\u202F';
+
     private static bool IsSpace(char c) => c is ' ' or '\t' or '\n' or '\r' or '\f' || (c > 127 && char.IsWhiteSpace(c) && c != '\u00A0' && c != '\u2007' && c != '\u202F');
 
-    private static bool IsPunctuationAt(ReadOnlySpan<char> text, int i, out int width)
+    // The length of the text element at `i` when its first code point is punctuation (any P* class), else 0. A combining mark belongs to
+    // its base, so it travels with the punctuation.
+    private static int PunctuationAt(ReadOnlySpan<char> text, int i, out UnicodeCategory category)
     {
-        width = 1;
         int cp = text[i];
         if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
         {
             cp = char.ConvertToUtf32(text[i], text[i + 1]);
-            width = 2;
         }
 
-        UnicodeCategory c = CharUnicodeInfo.GetUnicodeCategory(cp);
-        return c is UnicodeCategory.OpenPunctuation or UnicodeCategory.ClosePunctuation or UnicodeCategory.InitialQuotePunctuation
+        category = CharUnicodeInfo.GetUnicodeCategory(cp);
+        bool punct = category is UnicodeCategory.OpenPunctuation or UnicodeCategory.ClosePunctuation or UnicodeCategory.InitialQuotePunctuation
             or UnicodeCategory.FinalQuotePunctuation or UnicodeCategory.OtherPunctuation or UnicodeCategory.DashPunctuation or UnicodeCategory.ConnectorPunctuation;
+        return punct ? ElementLength(text.Slice(i)) : 0;
     }
 }

@@ -79,6 +79,7 @@ public partial struct ComputedValues
         string.Equals(a.ContentText, b.ContentText, StringComparison.Ordinal) &&
         string.Equals(a.ListStyleType, b.ListStyleType, StringComparison.Ordinal) &&
         a.ListStyleTypeIsString.Equals(b.ListStyleTypeIsString) &&
+        string.Equals(a.Quotes, b.Quotes, StringComparison.Ordinal) &&
         a.ListStylePosition == b.ListStylePosition &&
         a.WordBreak == b.WordBreak &&
         a.TextTransform == b.TextTransform &&
@@ -175,6 +176,7 @@ public partial struct ComputedValues
         h.Add(v.ContentText, StringComparer.Ordinal);
         h.Add(v.ListStyleType, StringComparer.Ordinal);
         h.Add(v.ListStyleTypeIsString);
+        h.Add(v.Quotes, StringComparer.Ordinal);
         h.Add(v.ListStylePosition);
         h.Add(v.WordBreak);
         h.Add(v.TextTransform);

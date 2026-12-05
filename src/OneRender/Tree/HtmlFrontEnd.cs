@@ -442,7 +442,7 @@ public sealed partial class HtmlFrontEnd
             }
             else if (v.Content == ContentKind.Other)
             {
-                _tree.SetText(idx, Generated().Evaluate(v.ContentText, owner));
+                _tree.SetText(idx, Generated().Evaluate(v.ContentText, owner, false, v.Quotes));
             }
         }
     }

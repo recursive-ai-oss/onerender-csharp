@@ -500,6 +500,9 @@ public partial struct ComputedValues
     /// <summary><c>list-style-position</c>.</summary>
     public ListStylePositionKind ListStylePosition { get; internal set; }
 
+    /// <summary><c>quotes</c> (CSS Generated Content 3 section 3): <c>auto</c>, <c>none</c>, or the string pairs joined by U+0001 (open, close, open, close, ...). Inherited.</summary>
+    public string Quotes { get; internal set; }
+
     /// <summary><c>text-transform</c>; inherited.</summary>
     public TextTransformKind TextTransform { get; internal set; }
 
@@ -919,6 +922,7 @@ public partial struct ComputedValues
         v.BackgroundColor = ColorValue.Transparent;
         v.ContentText = string.Empty;
         v.ListStyleType = "disc";
+        v.Quotes = "auto";
         v.TabSize = new Length(LengthKind.Number, 8);
         InitFlex(ref v);
         InitFragmentation(ref v);

@@ -80,6 +80,7 @@ internal sealed class GeneratedContent
     private Counter[] _stack = new Counter[16];
     private int _n;
     private int _quoteDepth;
+    private string _quotes = "auto"; // the quotes property of the box being evaluated
 
     /// <summary>Creates an evaluator; <see cref="Configure"/> readies it for a build.</summary>
     public GeneratedContent()
@@ -604,8 +605,10 @@ internal sealed class GeneratedContent
     /// <param name="raw">The value as written.</param>
     /// <param name="owner">The element that owns the generated box (its attributes are read by <c>attr()</c>).</param>
     /// <param name="forStringSet">True when evaluating a <c>string-set</c> value, where <c>content()</c> reads the element's own text.</param>
-    public string Evaluate(string raw, Node owner, bool forStringSet = false)
+    /// <param name="quotes">The box's computed <c>quotes</c>: <c>auto</c>, <c>none</c> or the strings joined by U+0001.</param>
+    public string Evaluate(string raw, Node owner, bool forStringSet = false, string quotes = "auto")
     {
+        _quotes = quotes;
         if (!_parsed.TryGetValue(raw, out ContentList? cv))
         {
             cv = ContentList.Parse(raw);
@@ -629,6 +632,49 @@ internal sealed class GeneratedContent
         }
 
         return _sb.ToString();
+    }
+
+    // CSS Generated Content 3 section 3.1: the pair for the nesting level, the last pair for deeper levels; none gives no mark.
+    private void AppendQuote(int depth, bool close)
+    {
+        if (_quotes == "none")
+        {
+            return;
+        }
+
+        if (_quotes == "auto")
+        {
+            _sb.Append(close ? (depth % 2 == 0 ? '\u201D' : '\u2019') : (depth % 2 == 0 ? '\u201C' : '\u2018'));
+            return;
+        }
+
+        ReadOnlySpan<char> all = _quotes;
+        int pairs = 1;
+        foreach (char c in all)
+        {
+            if (c == '\u0001')
+            {
+                pairs++;
+            }
+        }
+
+        int pair = Math.Min(depth, pairs / 2 - 1);
+        int want = pair * 2 + (close ? 1 : 0);
+        int index = 0, start = 0;
+        for (int i = 0; i <= all.Length; i++)
+        {
+            if (i == all.Length || all[i] == '\u0001')
+            {
+                if (index == want)
+                {
+                    _sb.Append(all.Slice(start, i - start));
+                    return;
+                }
+
+                index++;
+                start = i + 1;
+            }
+        }
     }
 
     private void AppendItem(in GeneratedItem it, Node owner)
@@ -685,12 +731,12 @@ internal sealed class GeneratedContent
 
                 break;
             case GeneratedItemKind.OpenQuote:
-                _sb.Append(_quoteDepth % 2 == 0 ? '\u201C' : '\u2018');
+                AppendQuote(_quoteDepth, close: false);
                 _quoteDepth++;
                 break;
             case GeneratedItemKind.CloseQuote:
                 _quoteDepth = Math.Max(0, _quoteDepth - 1);
-                _sb.Append(_quoteDepth % 2 == 0 ? '\u201D' : '\u2019');
+                AppendQuote(_quoteDepth, close: true);
                 break;
             case GeneratedItemKind.NoOpenQuote:
                 _quoteDepth++;
