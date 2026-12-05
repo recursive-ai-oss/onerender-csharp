@@ -63,6 +63,25 @@ internal sealed class TransitionInstance : TimedAnimation
     public int Order;
     public InterpolationScratch Scratch = new();
 
+    /// <summary>The custom property this transition drives (CSS Properties and Values API 1 §5), or null for a standard property. <see cref="Property"/> means nothing then.</summary>
+    public string? CustomName;
+
+    /// <summary>The registered syntax of a custom transition; null when the property is unregistered (its values only switch).</summary>
+    public CustomSyntax? CustomSyntax;
+
+    /// <summary>Start, end and reversing-adjusted start values of a custom transition, as computed text ("" for unset).</summary>
+    public string CustomFrom = string.Empty;
+    public string CustomTo = string.Empty;
+    public string CustomReverseStart = string.Empty;
+
+    /// <summary>The typed start and end values, and whether the pair interpolates; set only for a custom transition.</summary>
+    public CustomValue? CustomFromValue;
+    public CustomValue? CustomToValue;
+    public bool CustomInterpolable;
+
+    /// <summary>The name the transition goes by in events and script: the custom property or the standard one.</summary>
+    public string Name => CustomName ?? Properties.NameOf(Property);
+
     /// <inheritdoc />
     public override double EffectEnd => Math.Max(Delay + Duration, 0);
 
@@ -177,6 +196,9 @@ internal sealed class ElementEffects
     public bool HasRow;
     public int NodeIndex;
     public List<TransitionInstance> Transitions = [];
+
+    /// <summary>The value each running custom transition showed at the last tick, by property name; null until one runs.</summary>
+    public Dictionary<string, string>? CustomNow;
     public List<AnimationInstance> Animations = [];
     public bool ChangedCompositor;
     public bool ChangedOther;
