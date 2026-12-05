@@ -244,6 +244,13 @@ internal sealed partial class StyleComputer
     private void Step(PropertyId id, bool hasParent)
     {
         ValueOrigin origin = _source.Get(id, out ComponentValueList value);
+        // baseline-shift shares vertical-align's computed fields (CSS Inline 3 section 4.3), so a baseline-shift that is not declared must
+        // not reset what vertical-align just set.
+        if (id == PropertyId.BaselineShift && origin is ValueOrigin.Unset or ValueOrigin.Initial)
+        {
+            return;
+        }
+
         switch (origin)
         {
             case ValueOrigin.Unset:
