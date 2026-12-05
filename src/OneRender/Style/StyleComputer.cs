@@ -444,6 +444,7 @@ internal sealed partial class StyleComputer
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/> to <paramref name="d"/>.</summary>
     internal void CopyProperty(PropertyId id, ref ComputedValues d, in ComputedValues s, bool fromParent)
     {
+        CopyAnchorProperty(id, ref d, in s);
         switch (id)
         {
             case PropertyId.FontSize: d.FontSize = s.FontSize; break;

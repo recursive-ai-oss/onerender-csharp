@@ -15,7 +15,7 @@ internal sealed partial class StyleComputer
             case PropertyId.BaselineShift:
                 return ParseBaselineShift(v);
             default:
-                return false;
+                return ApplyAnchor(id, v);
         }
     }
 
