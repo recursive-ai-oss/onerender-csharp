@@ -458,6 +458,18 @@ public class LayoutQueryTests
     }
 
     [Fact]
+    public void APaintContainedScrollContainerScrollsItsAbsolutelyPositionedContent()
+    {
+        // Containment 1 section 3.3: paint containment makes the box the containing block of absolute descendants, whose overflow it scrolls.
+        InteractivePage p = Ix.Page("<div id=c style='width:100px;height:100px;overflow:auto;contain:paint'><div style='position:absolute;height:500%;width:100%'></div></div>", 600, 400);
+        LayoutQueries q = p.Layout;
+        Node c = Ix.Id(p, "c");
+        Assert.True(q.ScrollHeight(c) >= 500);
+        p.ScrollElementTo(c, 0, 100);
+        Assert.Equal(100, q.ScrollTop(c));
+    }
+
+    [Fact]
     public void ScrollMetricsOfAScrollContainer()
     {
         InteractivePage p = Ix.Page(Page, 600, 400);

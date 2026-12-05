@@ -1071,7 +1071,12 @@ public sealed partial class BlockLayoutEngine
             bandH = v.Height.Value + (v.BoxSizing == BoxSizingKind.BorderBox ? 0 : v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, containing) + Pad(v.PaddingBottom, containing));
         }
 
-        int limit = _floatCount + 2;
+        // CSS2 section 9.5: the border box may not overlap a float anywhere along its height, also when the height comes from the content. It is
+        // learned by laying the box out once at the width it would get, and only when a float sits lower than the box's top, so only then
+        // can the height change where the box fits.
+        bool measureHeight = !replaced && v.Height.Kind == LengthKind.Auto && c.Kind == BoxKind.Container && bandH == 0 && v.AspectRatio <= 0;
+        double measuredWidth = double.NaN;
+        int limit = _floatCount + 6;
         for (int guard = 0; guard < limit; guard++)
         {
             ref BfcState s = ref _bfcs[_bsp - 1];
@@ -1128,6 +1133,24 @@ public sealed partial class BlockLayoutEngine
                 fits = hr <= next - by + FitEpsilon;
             }
 
+            if (bandRight < bandLeft)
+            {
+                // Floats from both sides cross somewhere along the box's height: there is no room at all, not even for a box of no width.
+                fits = false;
+            }
+
+            if (fits && measureHeight && measuredWidth != borderW && _floatCount > s.FloatBase && _floats[_floatCount - 1].Top > by)
+            {
+                measuredWidth = borderW;
+                double trial = TrialBorderHeight(pi, c, containing, borderW, ml, mr);
+                fr = ref _frames[pi];
+                if (trial > 0)
+                {
+                    bandH = trial;
+                    continue;
+                }
+            }
+
             if (fits || double.IsPositiveInfinity(next))
             {
                 break;
@@ -1139,6 +1162,38 @@ public sealed partial class BlockLayoutEngine
         // CSS2 section 9.5: only the border box keeps off a float's margin box, so a left margin may lie under a float on the start side; the border
         // box starts at the float's edge or at the margin's own end, whichever is further.
         x = fr.ContentLeft + (!rtl && bandLeft > cbL ? Math.Max(bandLeft - cbL, ml) : (bandLeft - cbL) + ml);
+    }
+
+    // The border-box height a box that starts a formatting context gets at the given width, from a layout that is thrown away again.
+    private double TrialBorderHeight(int pi, Box c, double containing, double borderW, double ml, double mr)
+    {
+        Fragment parent = FragmentAt(in _frames[pi]);
+        FragmentMark mark = parent.IsNull ? _out.MarkRoot() : _out.Mark(parent);
+        int savedAbs = _absCount;
+        double savedAbsW = _absW, savedAbsH = _absH, savedAbsMl = _absMl, savedAbsMr = _absMr;
+        Fragment savedParent = _rootParent, savedLast = _lastFragment;
+        Insets savedMargins = _lastMargins;
+        _shrinkNext = false;
+        _absForce = true;
+        _absW = borderW;
+        _absMl = ml;
+        _absMr = mr;
+        _absH = double.NaN;
+        Fragment f = RunIndependent(c, parent, containing, double.NaN, out _);
+        _absForce = false;
+        double h = f.IsNull ? 0 : _out.BorderBoxOf(f.Index).Height;
+        _out.Truncate(mark);
+        MemoTruncate(mark.Count);
+        _frag.DropPlansFrom(mark.Count);
+        _absCount = savedAbs;
+        _absW = savedAbsW;
+        _absH = savedAbsH;
+        _absMl = savedAbsMl;
+        _absMr = savedAbsMr;
+        _rootParent = savedParent;
+        _lastFragment = savedLast;
+        _lastMargins = savedMargins;
+        return h;
     }
 
     // Whether a box that starts a formatting context has room beside the floats still waiting for their position, taken side by side on one row.

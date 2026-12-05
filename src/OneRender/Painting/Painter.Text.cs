@@ -1020,6 +1020,13 @@ public sealed partial class Painter
             return;
         }
 
+        if (v.ContentImage.Kind == ImageSourceKind.CrossFade && !cr.IsEmpty)
+        {
+            // CSS Images 4 section 2.6.2: each argument is rescaled to the size of the box the image fills.
+            PaintCrossFade(f, 0, v.ContentImage, in cr, new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A), v.ImageOrientationNone, SamplingOf(in v));
+            return;
+        }
+
         ImageInfo info;
         if (box.Node.Replaced == ReplacedKind.Canvas)
         {

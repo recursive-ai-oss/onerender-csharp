@@ -73,6 +73,11 @@ public sealed partial class Painter
 
     private void PaintText(int f)
     {
+        if (_hostEdit is not null && PaintHostText(f))
+        {
+            return;
+        }
+
         if (_edit is null || _editTextBox < 0 || _tree.BoxOf(f) != _editTextBox || _recolor)
         {
             PaintTextCore(f);
@@ -85,6 +90,11 @@ public sealed partial class Painter
     private void PaintBoxDecoration(int f)
     {
         PaintBoxDecorationCore(f);
+        if (_hostEdit is not null)
+        {
+            PaintHostEmptyCaret(f);
+        }
+
         if (_edit is not null && _tree.BoxOf(f) == _editControlBox && _edit.CaretVisible && _editTextNode.Text.IsEmpty)
         {
             PaintEmptyCaret(f);
