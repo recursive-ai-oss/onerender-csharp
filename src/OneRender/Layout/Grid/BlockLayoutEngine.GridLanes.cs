@@ -144,11 +144,13 @@ public sealed partial class BlockLayoutEngine
         }
 
         Array.Clear(_laneUsed, 0, n);
+        int autoSum = 0;
         for (int i = 0; i < leaves; i++)
         {
             ref GItem it = ref L.Item[_laneLeaf[i]];
             if (it.LaneAuto)
             {
+                autoSum = Math.Min(autoSum + (a == 0 ? it.Span0 : it.Span1), n);
                 continue;
             }
 
@@ -159,31 +161,12 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        // An automatically placed item takes the first run of free tracks as wide as its span; one that finds no such run stacks above
-        // tracks that are in use already and occupies nothing new (the items of a lane stack, so they need not be disjoint).
-        long scanBudget = 2_000_000;
-        for (int i = 0; i < leaves && scanBudget > 0; i++)
+        for (int t = 0; t < n && autoSum > 0; t++)
         {
-            ref GItem it = ref L.Item[_laneLeaf[i]];
-            if (!it.LaneAuto)
+            if (!_laneUsed[t])
             {
-                continue;
-            }
-
-            int sp = Math.Max(1, a == 0 ? it.Span0 : it.Span1);
-            int run = 0;
-            for (int t = 0; t < n && scanBudget-- > 0; t++)
-            {
-                run = _laneUsed[t] ? 0 : run + 1;
-                if (run == sp)
-                {
-                    for (int u = t - sp + 1; u <= t; u++)
-                    {
-                        _laneUsed[u] = true;
-                    }
-
-                    break;
-                }
+                _laneUsed[t] = true;
+                autoSum--;
             }
         }
 
