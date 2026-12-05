@@ -100,6 +100,13 @@ public sealed partial class HtmlFrontEnd
             switch (kind)
             {
                 case StyledNodeKind.Text:
+                    if (phase == FirstLetterExtent.Phase.Start && _tree.Styles[_tree.StyleOf(_tree.ParentOf(n))].WhiteSpaceCollapse is WhiteSpaceCollapseKind.Preserve or WhiteSpaceCollapseKind.PreserveBreaks
+                        && LeadsWithNewline(_tree.TextOf(n)))
+                    {
+                        phase = FirstLetterExtent.Phase.Done; // the first formatted line is empty (CSS Pseudo-Elements 4 section 2.2)
+                        break;
+                    }
+
                     if (FirstLetterExtent.Step(_tree.TextOf(n), ref phase, out int start, out int length, _flDutch))
                     {
                         found.Add((n, start, length));
@@ -187,6 +194,24 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
+    private static bool LeadsWithNewline(ReadOnlySpan<char> text)
+    {
+        foreach (char c in text)
+        {
+            if (c == '\n')
+            {
+                return true;
+            }
+
+            if (c is not (' ' or '\t' or '\r' or '\f'))
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
     private bool IsLineBreak(int n) => _tree.TagNameOf(n).Equals("br", StringComparison.Ordinal);
 
     private static bool IsFlowChild(in ComputedValues v)
@@ -238,6 +263,12 @@ internal static class FirstLetterExtent
             if (i >= text.Length)
             {
                 return false; // collapsible space alone has no first letter; look further
+            }
+
+            if (IsFixedSpace(text[i]) || IsWideSpace(text[i]))
+            {
+                phase = Phase.Done; // a space that is not collapsible is not a letter, and nothing before the letter may be
+                return false;
             }
         }
         else if (text.Length == 0)
