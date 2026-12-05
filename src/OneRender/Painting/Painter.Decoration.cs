@@ -51,10 +51,21 @@ public sealed partial class Painter
     // the font request allows, and covers no pixel.
     private const double MinVisible = 1.0 / 16;
 
+    // The far edge of a box. Chrome adds the truncated size to the truncated position, which is what its layout holds; ours is not held
+    // in 1/64, so a neighbour that starts at this box's exact far edge has its near edge snapped from that exact value. Only where the exact
+    // edge sits on a half pixel does the truncated sum decide (the 40.2 + 20.3 case above); anywhere else the far edge is snapped from the
+    // exact edge, as the next box's near edge is, so abutting boxes leave no seam.
+    private static double FarEdge(double near, double nearTrunc, double size, double sizeTrunc)
+    {
+        double exact = near + size;
+        double fromHalf = exact - (Math.Floor(exact) + 0.5);
+        return Math.Abs(fromHalf) < 1e-6 ? RoundHalfUp(nearTrunc + sizeTrunc) : RoundHalfUp(Trunc64(exact));
+    }
+
     private RectF SnapRect(double x, double y, double w, double h)
     {
         double dx = Trunc64(x * _dpr), dy = Trunc64(y * _dpr), dw = Trunc64(w * _dpr), dh = Trunc64(h * _dpr);
-        double l = RoundHalfUp(dx), t = RoundHalfUp(dy), r = RoundHalfUp(dx + dw), b = RoundHalfUp(dy + dh);
+        double l = RoundHalfUp(dx), t = RoundHalfUp(dy), r = FarEdge(x * _dpr, dx, w * _dpr, dw), b = FarEdge(y * _dpr, dy, h * _dpr, dh);
         if (dw >= MinVisible && r <= l)
         {
             r = l + 1;
