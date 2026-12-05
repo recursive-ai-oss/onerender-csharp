@@ -313,7 +313,56 @@ internal static partial class ComputedValueText
     }
 
     /// <summary>The serialization by property name; null for a property the engine does not compute.</summary>
-    public static string? Get(string property, in ComputedValues v) => Properties.TryGet(property, out PropertyId id) ? Get(id, in v) : null;
+    public static string? Get(string property, in ComputedValues v)
+    {
+        if (Properties.TryGet(property, out PropertyId id))
+        {
+            return Get(id, in v);
+        }
+
+        return property switch
+        {
+            "white-space" => WhiteSpaceText(in v),
+            "background-position" => BackgroundPositionText(in v),
+            _ => null,
+        };
+    }
+
+    // CSS Text 4 §3: white-space is the shorthand of white-space-collapse and text-wrap-mode (text-wrap-style stays at its initial value here);
+    // the keywords of the old property are written back, and a combination none of them names is written as the two longhands.
+    private static string WhiteSpaceText(in ComputedValues v)
+    {
+        bool wrap = v.TextWrapMode == TextWrapModeKind.Wrap;
+        switch (v.WhiteSpaceCollapse)
+        {
+            case WhiteSpaceCollapseKind.Collapse: return wrap ? "normal" : "nowrap";
+            case WhiteSpaceCollapseKind.Preserve: return wrap ? "pre-wrap" : "pre";
+            case WhiteSpaceCollapseKind.PreserveBreaks when wrap: return "pre-line";
+            case WhiteSpaceCollapseKind.BreakSpaces when wrap: return "break-spaces";
+        }
+
+        return Collapses[(int)v.WhiteSpaceCollapse] + " " + (wrap ? "wrap" : "nowrap");
+    }
+
+    // CSS Backgrounds 3 §3.6: background-position is the shorthand of the two axes; each layer reads "x y".
+    private static string BackgroundPositionText(in ComputedValues v)
+    {
+        var xs = v.Background.PositionsX;
+        var ys = v.Background.PositionsY;
+        int n = Math.Max(xs.Length, ys.Length);
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < n; i++)
+        {
+            if (i > 0)
+            {
+                sb.Append(", ");
+            }
+
+            sb.Append(AxisText(xs[i % xs.Length])).Append(' ').Append(AxisText(ys[i % ys.Length]));
+        }
+
+        return sb.ToString();
+    }
 
     /// <summary>Lists the properties whose value differs from the initial value, as <c>name: value</c> separated by <c>; </c>.</summary>
     public static string NonInitial(in ComputedValues v)
@@ -343,7 +392,8 @@ internal static partial class ComputedValueText
             return "auto";
         }
 
-        string ratio = CssText.Number(v.AspectRatioWidth) + (v.AspectRatioHeight == 1 ? string.Empty : " / " + CssText.Number(v.AspectRatioHeight));
+        // CSS Sizing 4 §5.1: a ratio serializes as "<number> / <number>", the second number written even when it is 1.
+        string ratio = CssText.Number(v.AspectRatioWidth) + " / " + CssText.Number(v.AspectRatioHeight);
         return v.AspectRatioAuto ? "auto " + ratio : ratio;
     }
 

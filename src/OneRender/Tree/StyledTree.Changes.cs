@@ -73,6 +73,9 @@ public sealed partial class StyledTree
     private Dictionary<string, string>?[] _custom = new Dictionary<string, string>?[64];
     private Dictionary<string, string>?[] _oldCustom = new Dictionary<string, string>?[64];
     private bool _customDirty;
+
+    /// <summary>The motion controller whose running transitions and animations of custom properties override the cascaded values; null when the page has none.</summary>
+    internal Animation.AnimationController? CustomMotion { get; set; }
     private Dictionary<string, string>? _customPrevious;
     private byte[] _chg = new byte[64];
     private int[] _chgList = new int[64];

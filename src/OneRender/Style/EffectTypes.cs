@@ -311,6 +311,9 @@ internal sealed class ClipPathSpec : IEquatable<ClipPathSpec>
     /// <summary>The <c>at</c> position of circle and ellipse.</summary>
     public PositionSpec Center { get; init; } = PositionSpec.Center;
 
+    /// <summary>True when the author wrote the <c>at</c> position; it is only then serialized.</summary>
+    public bool CenterGiven { get; init; }
+
     /// <summary>Circle/ellipse radius keywords: 0 length, 1 closest-side, 2 farthest-side, 3 closest-corner, 4 farthest-corner.</summary>
     public byte RadiusKeyX { get; init; }
 

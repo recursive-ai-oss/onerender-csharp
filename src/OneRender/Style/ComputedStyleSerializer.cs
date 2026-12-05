@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using OneRender.Layout;
 using OneRender.Tree;
@@ -16,7 +17,31 @@ public static class ComputedStyleSerializer
     public static string? Get(StyledNode node, string property)
     {
         ArgumentNullException.ThrowIfNull(property);
+        if (property.StartsWith("--", StringComparison.Ordinal))
+        {
+            return CustomProperty(node, property);
+        }
+
         return !node.IsValid ? null : WithAttributes(node, property, ComputedValueText.Get(property, in node.Values));
+    }
+
+    // CSS Properties and Values API 1 §5: the computed value of a custom property on the node, or what a running transition or animation
+    // shows for it (CSS Transitions 1 §3). Null when the element declares none.
+    private static string? CustomProperty(StyledNode node, string name)
+    {
+        if (!node.IsValid)
+        {
+            return null;
+        }
+
+        StyledTree tree = node.Tree!;
+        int index = node.Index;
+        if (tree.CustomMotion is { } motion && motion.TryGetCustomValue(tree, index, name, out string animated))
+        {
+            return animated;
+        }
+
+        return tree.CustomOf(index) is { } own && own.TryGetValue(name, out string? value) ? value : null;
     }
 
     // CSS Generated Content 3 section 2: attr() in content is replaced by the attribute's value (the fallback, or nothing, when the
@@ -72,6 +97,11 @@ public static class ComputedStyleSerializer
     public static string? Get(StyledNode node, string property, Fragment fragment)
     {
         ArgumentNullException.ThrowIfNull(property);
+        if (property.StartsWith("--", StringComparison.Ordinal))
+        {
+            return CustomProperty(node, property);
+        }
+
         if (!node.IsValid)
         {
             return null;
@@ -145,6 +175,31 @@ public static class ComputedStyleSerializer
                 }
 
                 break;
+            case "top":
+            case "right":
+            case "bottom":
+            case "left":
+                if (box && node.Values.Position == PositionKind.Relative && RelativeInset(node, fragment, property) is { } inset)
+                {
+                    return inset;
+                }
+
+                break;
+            case "transform":
+                if (box)
+                {
+                    return ResolvedTransform(node, fragment);
+                }
+
+                break;
+            case "transform-origin":
+            case "perspective-origin":
+                if (box)
+                {
+                    return ResolvedOrigin(node, fragment, property[0] == 'p');
+                }
+
+                break;
             case "line-height":
                 if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double factor))
                 {
@@ -160,6 +215,104 @@ public static class ComputedStyleSerializer
         }
 
         return Numbers(value);
+    }
+
+    // CSS Transforms 1 §... resolved value of transform: none, or the matrix() / matrix3d() of the transform list with the reference box of the element.
+    internal static string ResolvedTransform(StyledNode node, Fragment f)
+    {
+        ref readonly ComputedValues v = ref node.Values;
+        if (v.Transform.IsNone)
+        {
+            return "none";
+        }
+
+        Rect bb = f.BorderBox;
+        Insets bd = f.Border, pd = f.Padding;
+        double w = v.TransformBox == TransformBoxKind.ContentBox ? Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal) : bb.Width;
+        double h = v.TransformBox == TransformBoxKind.ContentBox ? Math.Max(0, bb.Height - bd.Vertical - pd.Vertical) : bb.Height;
+        Matrix4x4 m = v.Transform.ToMatrix(w, h);
+        bool flat = m.M13 == 0 && m.M14 == 0 && m.M23 == 0 && m.M24 == 0 && m.M31 == 0 && m.M32 == 0 && m.M34 == 0 && m.M43 == 0 && m.M33 == 1 && m.M44 == 1;
+        if (flat)
+        {
+            return "matrix(" + string.Join(", ", Num(m.M11), Num(m.M12), Num(m.M21), Num(m.M22), Num(m.M41), Num(m.M42)) + ")";
+        }
+
+        return "matrix3d(" + string.Join(", ",
+            Num(m.M11), Num(m.M12), Num(m.M13), Num(m.M14),
+            Num(m.M21), Num(m.M22), Num(m.M23), Num(m.M24),
+            Num(m.M31), Num(m.M32), Num(m.M33), Num(m.M34),
+            Num(m.M41), Num(m.M42), Num(m.M43), Num(m.M44)) + ")";
+    }
+
+    // CSS Transforms 1 §... resolved value of transform-origin and perspective-origin: the used offsets from the reference box's top left.
+    private static string ResolvedOrigin(StyledNode node, Fragment f, bool perspective)
+    {
+        ref readonly ComputedValues v = ref node.Values;
+        Rect bb = f.BorderBox;
+        Insets bd = f.Border, pd = f.Padding;
+        bool content = !perspective && v.TransformBox == TransformBoxKind.ContentBox;
+        double w = content ? Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal) : bb.Width;
+        double h = content ? Math.Max(0, bb.Height - bd.Vertical - pd.Vertical) : bb.Height;
+        PositionSpec o = perspective ? v.PerspectiveOrigin : v.TransformOrigin;
+        double x = o.X.Offset.ResolveOr(w, 0), y = o.Y.Offset.ResolveOr(h, 0);
+        if (o.X.FromEnd)
+        {
+            x = w - x;
+        }
+
+        if (o.Y.FromEnd)
+        {
+            y = h - y;
+        }
+
+        string text = Px(x) + " " + Px(y);
+        return !perspective && v.TransformOriginZ != 0 ? text + " " + Px(v.TransformOriginZ) : text;
+    }
+
+    // CSS Position 3 §3.4 and CSSOM §9: the resolved inset of a relatively positioned box is the used offset. With both insets of an axis given they are
+    // over-constrained and each shows its own value; with one given the other is its negation; with neither, 0. Percentages are of the content box of the
+    // block container (inline boxes and lines are skipped). Null when no such container is among the fragment's ancestors.
+    private static string? RelativeInset(StyledNode node, Fragment fragment, string name)
+    {
+        ref readonly ComputedValues v = ref node.Values;
+        bool horizontal = name is "left" or "right";
+        Length self = name switch { "top" => v.Top, "bottom" => v.Bottom, "left" => v.Left, _ => v.Right };
+        Length other = name switch { "top" => v.Bottom, "bottom" => v.Top, "left" => v.Right, _ => v.Left };
+        double basis = 0;
+        if (self.IsAuto && other.IsAuto)
+        {
+            return "0px";
+        }
+
+        if ((!self.IsAuto && self.Kind != LengthKind.Px) || (self.IsAuto && other.Kind != LengthKind.Px))
+        {
+            bool found = false;
+            for (Fragment p = fragment.Parent; !p.IsNull; p = p.Parent)
+            {
+                if (p.Kind != FragmentKind.Box || p.Box.Kind == BoxKind.Inline)
+                {
+                    continue;
+                }
+
+                Rect bb = p.BorderBox;
+                Insets bd = p.Border, pd = p.Padding;
+                basis = horizontal ? Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal) : Math.Max(0, bb.Height - bd.Vertical - pd.Vertical);
+                found = true;
+                break;
+            }
+
+            if (!found)
+            {
+                return null;
+            }
+        }
+
+        if (!self.IsAuto)
+        {
+            return Px(self.ResolveOr(basis, 0));
+        }
+
+        return Px(-other.ResolveOr(basis, 0));
     }
 
     private static bool IsFlexOrGridItem(StyledNode node)

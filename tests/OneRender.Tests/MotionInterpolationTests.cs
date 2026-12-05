@@ -99,7 +99,7 @@ public class MotionInterpolationTests
     [Fact]
     public void ClipPathShapesOfTheSameKindInterpolate()
     {
-        Assert.Contains("inset(5px 5px 5px 5px)", At("clip-path", "inset(0px)", "inset(10px)", 0.5), StringComparison.Ordinal);
+        Assert.Contains("inset(5px)", At("clip-path", "inset(0px)", "inset(10px)", 0.5), StringComparison.Ordinal);
         Assert.Contains("circle(30px", At("clip-path", "circle(20px at 50% 50%)", "circle(40px at 50% 50%)", 0.5), StringComparison.Ordinal);
     }
 
