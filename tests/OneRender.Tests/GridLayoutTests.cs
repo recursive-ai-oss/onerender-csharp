@@ -85,6 +85,18 @@ public class GridLayoutTests
     }
 
     [Fact]
+    public void AGridSubgridInAGridLanesContainerSharesTheLaneTracksAndSizesItsOwnRows()
+    {
+        // Grid 3 section 3.1: the stacking axis has no tracks to share, so the subgrid's rows are its own, and its height is its row.
+        Lay l = Run("<div id=g><i id=s></i><div id=sg><i id=p></i><i id=q></i></div></div>",
+            "#g{display:grid-lanes;grid-template-columns:repeat(3,20px);gap:10px;width:80px}i{display:block;height:20px}"
+            + "#sg{display:grid;grid-template:subgrid / subgrid;grid-column:2 / span 2}");
+        Is(l, "sg", 30, 0, 50, 20);
+        Is(l, "p", 30, 0, 20, 20);
+        Is(l, "q", 60, 0, 20, 20);
+    }
+
+    [Fact]
     public void ExplicitTracksAndFr()
     {
         Lay l = Run("<div id=g><div id=a></div><div id=b></div><div id=c></div></div>",

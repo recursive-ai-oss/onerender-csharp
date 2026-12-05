@@ -289,6 +289,45 @@ public sealed partial class BlockLayoutEngine
         if (ga == 0)
         {
             SizeAxisFor(L, 0, 0, cw, 0, double.NaN, double.NaN);
+            // Lanes children keep the plain path: they are stacked themselves, later.
+            if (L.CtxCount > 1)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    int child = L.Item[first + i].Child;
+                    if (child >= 0 && !_boxes.Make(L.Ctx[child].Box).Values.IsGridLanes)
+                    {
+                        ResolveInline(L, first + i);
+                    }
+                }
+            }
+
+            for (int k = 1; k < L.CtxCount; k++)
+            {
+                ref GCtx sc = ref L.Ctx[k];
+                if (_boxes.Make(sc.Box).Values.IsGridLanes)
+                {
+                    continue;
+                }
+
+                if (!sc.Sub0)
+                {
+                    SizeAxisFor(L, k, 0, sc.CW, 0, double.NaN, double.NaN);
+                }
+
+                for (int i = 0; i < sc.ItemCount; i++)
+                {
+                    ResolveInline(L, sc.FirstItem + i);
+                }
+            }
+
+            for (int k = L.CtxCount - 1; k > 0; k--)
+            {
+                if (!L.Ctx[k].Sub1 && !_boxes.Make(L.Ctx[k].Box).Values.IsGridLanes)
+                {
+                    SizeRowsOf(L, k, definiteHeight: false);
+                }
+            }
         }
         else
         {
@@ -303,6 +342,21 @@ public sealed partial class BlockLayoutEngine
                 it.O0 = 0;
                 it.Span0 = 1;
                 ResolveInline(L, first + i);
+            }
+
+            // Subgrids of the items: their own columns are sized against the width their item resolved to.
+            for (int k = 1; k < L.CtxCount; k++)
+            {
+                ref GCtx sc = ref L.Ctx[k];
+                if (!sc.Sub0)
+                {
+                    SizeAxisFor(L, k, 0, sc.CW, 0, double.NaN, double.NaN);
+                }
+
+                for (int i = 0; i < sc.ItemCount; i++)
+                {
+                    ResolveInline(L, sc.FirstItem + i);
+                }
             }
 
             SizeRowsOf(L, 0, definiteHeight: false);
