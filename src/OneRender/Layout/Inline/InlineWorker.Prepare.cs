@@ -171,12 +171,12 @@ internal sealed partial class InlineWorker
                     {
                         if (p > 0 && !NoBreakNeighbour(_t[p - 1]))
                         {
-                            _opp[p] = combined && IsLetterOrNumber(_t[p - 1]) && !IsCjk(_t[p - 1]) ? OppNone : OppAllowed;
+                            _opp[p] = combined && (IsLetterOrNumber(_t[p - 1]) && !IsCjk(_t[p - 1]) || IsOpeningPunctuation(_t[p - 1])) ? OppNone : OppAllowed; // UAX 14 LB14: no break after an opening bracket
                         }
 
                         if (p + 1 < n && !NoBreakNeighbour(_t[p + 1]))
                         {
-                            _opp[p + 1] = combined && IsLetterOrNumber(_t[p + 1]) && !IsCjk(_t[p + 1]) ? OppNone : OppAllowed;
+                            _opp[p + 1] = combined && (IsLetterOrNumber(_t[p + 1]) && !IsCjk(_t[p + 1]) || IsClosingPunctuation(_t[p + 1])) ? OppNone : OppAllowed; // LB13: no break before a closing bracket
                         }
                     }
                     else
@@ -202,6 +202,12 @@ internal sealed partial class InlineWorker
         _opp[0] = OppNone;
         _opp[n] = OppMandatory;
     }
+
+    private static bool IsOpeningPunctuation(char c) =>
+        System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.OpenPunctuation or System.Globalization.UnicodeCategory.InitialQuotePunctuation;
+
+    private static bool IsClosingPunctuation(char c) =>
+        System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.ClosePunctuation or System.Globalization.UnicodeCategory.FinalQuotePunctuation;
 
     // CSS Text 3 section 5.3 line-break: the strictness of Japanese line breaking. The segmenter gives the strict rules (small kana, the
     // prolonged sound mark, iteration marks and the like stay with the character before them); an explicit normal allows a break before the

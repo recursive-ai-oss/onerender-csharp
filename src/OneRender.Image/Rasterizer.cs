@@ -612,6 +612,9 @@ internal sealed partial class Rasterizer : IDisposable
             // Font units have y up; the screen has y down.
             float baseline = run.OriginY + ys[i];
             Matrix3x2 m = new(scale, 0, 0, -scale, run.OriginX + xs[i], baseline);
+            sink.BeginMeasure();
+            outline.Write(sink, m);
+            sink.EndMeasure();
             sink.SetZones(baseline, ascentUnits * scale, descentUnits * scale);
             outline.Write(sink, m);
         }
@@ -670,41 +673,106 @@ internal sealed partial class Rasterizer : IDisposable
     }
 
     /// <summary>
-    /// Collects outline points. Points lying exactly on the font's ascent or descent line are moved to the whole-pixel distance
-    /// from the baseline that line boxes use (ascent and descent each rounded to a pixel), the way a grid-fitted raster puts a
-    /// full-height glyph's edges on pixel rows: a face whose glyphs fill the em box (the test font Ahem) then covers its line
-    /// box exactly instead of spilling a fraction of a pixel into the border below.
+    /// Collects outline points. A glyph whose outline spans exactly from the font's ascent line to its descent line (the test font
+    /// Ahem draws every glyph as a full em box) is stretched slightly so those two lines fall on the whole-pixel distances from the
+    /// baseline that line boxes use (ascent and descent each rounded to a pixel), the way a grid-fitted raster puts such a glyph's
+    /// edges on pixel rows: it then covers its line box exactly instead of spilling a fraction of a pixel into the border below.
+    /// Other glyphs are left alone.
     /// </summary>
     private sealed class GlyphSink(PathBuilder b) : IOutlineSink
     {
-        private float _top = float.NaN, _topTo, _bottom = float.NaN, _bottomTo;
+        private bool _fit;
+        private float _top, _topTo, _bottom, _bottomTo;
+
+        public float MinY = float.PositiveInfinity, MaxY = float.NegativeInfinity;
+        private bool _measure;
+
+        /// <summary>Starts measuring the vertical extent of the next outline instead of collecting it.</summary>
+        public void BeginMeasure()
+        {
+            _measure = true;
+            MinY = float.PositiveInfinity;
+            MaxY = float.NegativeInfinity;
+        }
+
+        public void EndMeasure() => _measure = false;
 
         public void SetZones(float baseline, float ascent, float descent)
         {
+            _fit = false;
+            if (MathF.Abs(baseline - MathF.Round(baseline)) > 0.25f)
+            {
+                // A baseline half way between pixel rows (a central baseline in vertical text, say) has no grid to fit the glyph to; one
+                // that lies a little off a row (a line box at a fractional offset) is fitted like any other.
+                return;
+            }
+
             _top = baseline - ascent;
-            _topTo = baseline - MathF.Round(ascent, MidpointRounding.AwayFromZero);
             _bottom = baseline + descent;
+            if (MathF.Abs(MinY - _top) > 0.002f || MathF.Abs(MaxY - _bottom) > 0.002f)
+            {
+                return;
+            }
+
+            _topTo = baseline - MathF.Round(ascent, MidpointRounding.AwayFromZero);
             _bottomTo = baseline + MathF.Round(descent, MidpointRounding.AwayFromZero);
+            _fit = _topTo != _top || _bottomTo != _bottom;
         }
 
         private float Y(float y)
         {
-            if (MathF.Abs(y - _top) < 0.002f)
+            if (_measure)
             {
-                return _topTo;
+                MinY = MathF.Min(MinY, y);
+                MaxY = MathF.Max(MaxY, y);
+                return y;
             }
 
-            return MathF.Abs(y - _bottom) < 0.002f ? _bottomTo : y;
+            return _fit ? _topTo + ((y - _top) * (_bottomTo - _topTo) / (_bottom - _top)) : y;
         }
 
-        public void MoveTo(float x, float y) => b.MoveTo(x, Y(y));
+        public void MoveTo(float x, float y)
+        {
+            float t = Y(y);
+            if (!_measure)
+            {
+                b.MoveTo(x, t);
+            }
+        }
 
-        public void LineTo(float x, float y) => b.LineTo(x, Y(y));
+        public void LineTo(float x, float y)
+        {
+            float t = Y(y);
+            if (!_measure)
+            {
+                b.LineTo(x, t);
+            }
+        }
 
-        public void QuadTo(float cx, float cy, float x, float y) => b.QuadraticBezierTo(cx, Y(cy), x, Y(y));
+        public void QuadTo(float cx, float cy, float x, float y)
+        {
+            float c = Y(cy), t = Y(y);
+            if (!_measure)
+            {
+                b.QuadraticBezierTo(cx, c, x, t);
+            }
+        }
 
-        public void CubicTo(float c1x, float c1y, float c2x, float c2y, float x, float y) => b.CubicBezierTo(c1x, Y(c1y), c2x, Y(c2y), x, Y(y));
+        public void CubicTo(float c1x, float c1y, float c2x, float c2y, float x, float y)
+        {
+            float c1 = Y(c1y), c2 = Y(c2y), t = Y(y);
+            if (!_measure)
+            {
+                b.CubicBezierTo(c1x, c1, c2x, c2, x, t);
+            }
+        }
 
-        public void Close() => b.Close();
+        public void Close()
+        {
+            if (!_measure)
+            {
+                b.Close();
+            }
+        }
     }
 }
