@@ -43,4 +43,20 @@ public class StickyOffsetTests
         page.ScrollTo(Find(doc.Root, "scroller"), new ScrollToOptions { Top = scroll });
         Assert.Equal(expected, page.Layout.OffsetTop(Find(doc.Root, "sticky")));
     }
+
+    [Fact]
+    public void BoundingClientRectShowsTheStickyBoxAndFollowsPositionChanges()
+    {
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><head><style>body{margin:0}.container{overflow:scroll;width:200px;height:200px}.spacer{width:2000px;height:2000px}"
+            + ".box{width:100px;height:100px}.sticky{position:sticky;top:50px;left:20px}</style></head><body><div id=scroller class='container'><div id=s class='sticky box'></div><div class=spacer></div></div></body></html>");
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        MutableNode s = Find(doc.Root, "s");
+        Assert.Equal(50, page.Layout.GetBoundingClientRect(s).Y);
+        page.ScrollTo(Find(doc.Root, "scroller"), new ScrollToOptions { Top = 100 });
+        Assert.Equal(50, page.Layout.GetBoundingClientRect(s).Y);
+        s.SetAttribute("style", "position:relative");
+        Assert.Equal(-50, page.Layout.GetBoundingClientRect(s).Y);
+        s.SetAttribute("style", "position:sticky");
+        Assert.Equal(50, page.Layout.GetBoundingClientRect(s).Y);
+    }
 }
