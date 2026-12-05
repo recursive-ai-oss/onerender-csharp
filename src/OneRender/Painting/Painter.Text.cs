@@ -1219,10 +1219,14 @@ public sealed partial class Painter
         double dy = cr.Y + (imageDocument ? (cr.Height - dh) / 2 : v.ObjectPosition.Y.Resolve(cr.Height - dh));
         var dest = new RectF(C(dx), C(dy), C(dw), C(dh));
         bool inside = dest.X >= cr.X - 0.001f && dest.Y >= cr.Y - 0.001f && dest.Right <= cr.Right + 0.001f && dest.Bottom <= cr.Bottom + 0.001f;
-        bool clip = (!inside || !g.ContentRadii.IsZero) && _scopes < MaxScopes;
+        bool clip = (!inside || !g.ContentRadii.IsZero || g.Shape != 0) && _scopes < MaxScopes;
         if (clip)
         {
-            if (g.ContentRadii.IsZero)
+            if (g.Shape != 0)
+            {
+                PushShapeClip(f, in g, EdgeKind.Content, Id2(f, 10, 0));
+            }
+            else if (g.ContentRadii.IsZero)
             {
                 _list.PushClipRect(Id2(f, 10, 0), cr);
             }

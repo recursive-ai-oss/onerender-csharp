@@ -252,7 +252,7 @@ internal sealed partial class StyleComputer
     private delegate bool SegmentParser<T>(ComponentValue[] segment, out T result);
 
     /// <summary>Splits at top-level commas into segments of non-whitespace component values. Empty segments make the value invalid.</summary>
-    private static bool SplitCommas(ComponentValueList v, out List<ComponentValue[]> segments)
+    private static bool SplitCommas(ComponentValueList v, out List<ComponentValue[]> segments, int maxSegments = 64)
     {
         segments = [];
         var cur = new List<ComponentValue>();
@@ -276,7 +276,7 @@ internal sealed partial class StyleComputer
             }
 
             cur.Add(cv);
-            if (segments.Count > 64 || cur.Count > MaxParts)
+            if (segments.Count > maxSegments || cur.Count > MaxParts)
             {
                 return false;
             }

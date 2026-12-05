@@ -615,6 +615,15 @@ public sealed partial class Painter
         BoxGeometry g = GeometryOf(f, in v);
         if (!g.Border.IsEmpty)
         {
+            if (g.Shape != 0 && _scopes < MaxScopes)
+            {
+                // The backdrop is clipped to the shaped border box.
+                PushShapeClip(f, in g, EdgeKind.Border, Id2(f, PartShapeClip, 0x20));
+                _list.BackdropFilter(Id2(f, PartBackdrop, 0), g.Border, CornerRadii.Zero, _ops.AsSpan(0, n), through);
+                _list.PopClip();
+                return;
+            }
+
             _list.BackdropFilter(Id2(f, PartBackdrop, 0), g.Border, g.BorderRadii, _ops.AsSpan(0, n), through);
         }
     }
@@ -970,10 +979,10 @@ public sealed partial class Painter
         }
 
         var cur = new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
-        bool clip = !g.ContentRadii.IsZero && _scopes < MaxScopes;
+        bool clip = (!g.ContentRadii.IsZero || g.Shape != 0) && _scopes < MaxScopes;
         if (clip)
         {
-            _list.PushClipRoundedRect(Id2(f, 10, 0), cr, g.ContentRadii);
+            PushContentClip(f, in g, cr, Id2(f, 10, 0));
             _scopes++;
         }
 

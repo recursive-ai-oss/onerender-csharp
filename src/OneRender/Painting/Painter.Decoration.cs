@@ -31,6 +31,10 @@ public sealed partial class Painter
         public CornerRadii BorderRadii;
         public CornerRadii PaddingRadii;
         public CornerRadii ContentRadii;
+
+        // 0 plain, 1 corner-shape, 2 border-shape; Ks holds the corner parameters of shape 1.
+        public byte Shape;
+        public CornerKs Ks;
     }
 
     // ------------------------------------------------------------------ pixel snapping
@@ -123,6 +127,11 @@ public sealed partial class Painter
         g.BorderRadii = ResolveRadii(in v, bb.Width, bb.Height, open | ((traits & FragmentTraits.BlockContinuesBefore) != 0 ? 4 : 0) | ((traits & FragmentTraits.BlockContinuesAfter) != 0 ? 8 : 0));
         g.PaddingRadii = Inner(g.BorderRadii, bl, br, bt, bb2);
         g.ContentRadii = Inner(g.PaddingRadii, pl, pr, pt, pb);
+        if (v.Ext.BorderShapeOuter is not null || v.Ext.HasCornerShape)
+        {
+            ApplyShape(in v, ref g);
+        }
+
         return g;
     }
 
@@ -211,6 +220,9 @@ public sealed partial class Painter
         bool anyBorder = top > 0 || right > 0 || bottom > 0 || left > 0;
         // Backgrounds 3 §6: a border image replaces the border's style drawing.
         if (anyBorder && v.BorderImage.Source.Kind != ImageSourceKind.None && PaintBorderImage(f, in v, in g, top, right, bottom, left, cur))
+        {
+        }
+        else if (g.Shape != 0 && !legendGap && (anyBorder || g.Shape == 2) && PaintShapedBorder(f, in v, in g, top, right, bottom, left, cur))
         {
         }
         else if (anyBorder)
@@ -391,6 +403,12 @@ public sealed partial class Painter
                 continue;
             }
 
+            if (g.Shape != 0)
+            {
+                PaintShapedShadow(f, in g, s, c, i);
+                continue;
+            }
+
             _list.DrawBoxShadow(Id2(f, 2, i), g.Border, g.BorderRadii, c, C(s.OffsetX), C(s.OffsetY), C(Math.Max(0, s.Blur)), C(s.Spread), false);
         }
 
@@ -420,6 +438,12 @@ public sealed partial class Painter
             PaintColor c = ToColor(s.Color, cur);
             if (c.IsTransparent || g.Padding.IsEmpty)
             {
+                continue;
+            }
+
+            if (g.Shape != 0)
+            {
+                PaintShapedShadow(f, in g, s, c, i);
                 continue;
             }
 
@@ -460,6 +484,12 @@ public sealed partial class Painter
                 if (PaintTableLayerColor(f, in v, in crad, c, cr))
                 {
                     // painted cell by cell
+                }
+                else if (g.Shape != 0 && colorClip != BackgroundBoxKind.MarginBox)
+                {
+                    _shC.Clear();
+                    EdgePath(f, in g, EdgeOf(colorClip), 0, 0, 0, _shC);
+                    _list.FillPath(Id(f, 0), _shC, c);
                 }
                 else if (crad.IsZero)
                 {
@@ -625,7 +655,7 @@ public sealed partial class Painter
     // antialiased pixels where two borders meet at a corner would blend with the background instead of with what is behind the box.
     private void AvoidBleed(BackgroundBoxKind k, int f, in ComputedValues v, in BoxGeometry g, ref RectF rect, in CornerRadii radii)
     {
-        if (k == BackgroundBoxKind.BorderBox && radii.IsZero && OpaqueSolidBorders(f, in v, in g))
+        if (k == BackgroundBoxKind.BorderBox && radii.IsZero && g.Shape == 0 && OpaqueSolidBorders(f, in v, in g))
         {
             rect = g.Padding;
         }
@@ -816,7 +846,8 @@ public sealed partial class Painter
         }
 
         bool pushedClip = false;
-        bool roundedClip = !clipRadii.IsZero && !canvas;
+        bool shapedClip = g.Shape != 0 && !canvas && clipKind is BackgroundBoxKind.BorderBox or BackgroundBoxKind.PaddingBox or BackgroundBoxKind.ContentBox;
+        bool roundedClip = (!clipRadii.IsZero || shapedClip) && !canvas;
         if (_scopes + 5 >= MaxScopes)
         {
             return;
@@ -846,7 +877,15 @@ public sealed partial class Painter
 
         if (roundedClip)
         {
-            _list.PushClipRoundedRect(Id2(f, 4, i), clipRect, clipRadii);
+            if (shapedClip)
+            {
+                PushShapeClip(f, in g, EdgeOf(clipKind), Id2(f, 4, i));
+            }
+            else
+            {
+                _list.PushClipRoundedRect(Id2(f, 4, i), clipRect, clipRadii);
+            }
+
             _scopes++;
             pushedClip = true;
         }
@@ -1728,6 +1767,12 @@ public sealed partial class Painter
         double w = v.OutlineWidth;
         double grow = v.OutlineOffset;
         CornerRadii radii = ResolveRadii(in v, bb.Width, bb.Height, 0);
+        BoxGeometry shaped = default;
+        if (v.Ext.BorderShapeOuter is not null || v.Ext.HasCornerShape)
+        {
+            shaped = GeometryOf(f, in v);
+        }
+
         if (v.OutlineAuto)
         {
             // CSS UI 4 §4.4 leaves the rendering of `auto` to the user agent. Chrome 156 draws a 2 px ring (#101010 under the light scheme,
@@ -1738,8 +1783,21 @@ public sealed partial class Painter
             FormPalette pal = FormPalette.For(v.DarkScheme);
             PaintColor ringColor = v.OutlineColor.IsCurrentColor ? pal.FocusInner : color;
             double edge = grow + (bordered ? 0 : 1);
+            if (shaped.Shape != 0)
+            {
+                PaintShapedRing(f, in shaped, 1, edge, 2, ringColor);
+                PaintShapedRing(f, in shaped, 2, edge + 1, 1, pal.FocusOuter);
+                return;
+            }
+
             DrawOutlineRing(f, 1, edge, 2, ringColor, BorderStyle.Solid, radii, 2);
             DrawOutlineRing(f, 2, edge + 1, 1, pal.FocusOuter, BorderStyle.Solid, radii, 2);
+            return;
+        }
+
+        if (shaped.Shape != 0)
+        {
+            PaintShapedRing(f, in shaped, 0, grow + w, w, color);
             return;
         }
 

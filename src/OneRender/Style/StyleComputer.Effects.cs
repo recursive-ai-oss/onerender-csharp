@@ -1387,7 +1387,8 @@ internal sealed partial class StyleComputer
 
             case "polygon":
                 {
-                    if (!SplitCommas(fn.Children, out List<ComponentValue[]> segs))
+                    // A polygon may have as many points as ClipPathSpec allows, far more than the 64 items a layer list takes.
+                    if (!SplitCommas(fn.Children, out List<ComponentValue[]> segs, ClipPathSpec.MaxPoints + 1))
                     {
                         return false;
                     }
