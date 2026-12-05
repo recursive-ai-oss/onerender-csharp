@@ -29,6 +29,8 @@ public sealed partial class BoxTree
         _freeBoxCount = 0;
         _twin.Clear();
         _twinOrigin.Clear();
+        _spanOverride.Clear();
+        _rubyBoxes = 0;
         _firstLineBackground.Clear();
         if (_nodeBox.Length < st.Count)
         {
@@ -119,6 +121,16 @@ public sealed partial class BoxTree
                         return;
                     }
 
+                    if (st.Styles[sid].SkipsContents)
+                    {
+                        // Text directly in a content-visibility: hidden element shares its style: it stays laid out, but hidden (Containment 2 section 3.2).
+                        ComputedValues hv = st.Styles[sid];
+                        hv.Visibility = VisibilityKind.Hidden;
+                        hv.InSkippedSubtree = true;
+                        hv.ContentVisibility = ContentVisibilityKind.Visible;
+                        sid = st.Styles.Derive(sid, in hv);
+                    }
+
                     int t = NewBox(BoxKind.Text, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, sid, s, parentBox);
                     if (t >= 0)
                     {
@@ -163,6 +175,16 @@ public sealed partial class BoxTree
             return;
         }
 
+        if (d.Outside == OuterDisplay.Block && parentBox >= 0 && !v.IsOutOfFlow && kind == StyledNodeKind.Element)
+        {
+            // CSS Ruby 1 section 2.2: boxes directly inside a ruby container or one of its parts are inlinified (CSS Display 3 section 2.7).
+            DisplayType pd = st.Styles[new StyleId(_style[parentBox])].Display;
+            if (pd.IsRubyInternal || pd is { Outside: OuterDisplay.Inline, Inside: InnerDisplay.Ruby })
+            {
+                d = new DisplayType(OuterDisplay.Inline, d.Inside == InnerDisplay.Flow ? InnerDisplay.FlowRoot : d.Inside, d.IsListItem);
+            }
+        }
+
         if (d.IsContents && s == 0)
         {
             // The root has no parent box to promote its children into, and a tree needs a root box: lay it out as a block.
@@ -200,6 +222,21 @@ public sealed partial class BoxTree
             v = ref st.Styles[sid];
             d = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot, d.IsListItem);
             combinedCell = true;
+        }
+
+        if (kind == StyledNodeKind.Element && replaced == ReplacedKind.None && v.Control != Forms.ControlKind.None && d.Outside != OuterDisplay.None)
+        {
+            // CSS Display 3 §2.7 and CSS Tables 3 §5.2: a replaced element given a table display type (a form control counts) is handled as block for
+            // table and as inline for every other table value, so it stays an atomic box and never becomes a table part.
+            if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow)
+            {
+                // A control is always an atomic inline-level box, even with display: inline.
+                d = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+            }
+            else if (d.Outside == OuterDisplay.TableInternal || d.Inside == InnerDisplay.Table)
+            {
+                d = d.Outside == OuterDisplay.Block ? new DisplayType(OuterDisplay.Block, InnerDisplay.FlowRoot) : new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+            }
         }
 
         bool outOfFlow = v.IsOutOfFlow;
@@ -302,6 +339,11 @@ public sealed partial class BoxTree
         }
 
         _nodeBox[s] = b;
+        if (d.IsRubyInternal && placeParent >= 0 && !InRubyContext(placeParent))
+        {
+            _flags[placeParent] |= (ushort)BoxTraits.RubyOrphans;
+        }
+
         MakeFirstLineTwin(b, st.FirstLineOf(s), s);
         if (bk == BoxKind.Container && !st.FirstLineBackgroundOf(s).IsNone)
         {
@@ -315,7 +357,7 @@ public sealed partial class BoxTree
         if (bk is BoxKind.Container or BoxKind.Inline)
         {
             bool hasChildren = kind is StyledNodeKind.Element or StyledNodeKind.SliderContainer or StyledNodeKind.SliderTrack or StyledNodeKind.SliderThumb || st.FirstChildOf(s) >= 0;
-            PushFrame(s, hasChildren && !ContentsSkipped(s) ? st.FirstChildOf(s) : -1, b, splitBase);
+            PushFrame(s, hasChildren ? st.FirstChildOf(s) : -1, b, splitBase);
             if (!hasChildren && !st.TextOf(s).IsEmpty)
             {
                 // The generated string of ::before / ::after is the box's only child.
@@ -327,10 +369,6 @@ public sealed partial class BoxTree
             }
         }
     }
-
-    // CSS Containment 2 section 3.2: an element with content-visibility: hidden skips its contents; it is laid out as if it had none, and
-    // nothing of them is painted or hit. The styled nodes stay, so the contents come back when the property changes.
-    private bool ContentsSkipped(int s) => (StyledNodeKind)Styled.KindOf(s) == StyledNodeKind.Element && Styled.Styles[Styled.StyleOf(s)].SkipsContents;
 
     private static int BlockFlowOf(WritingModeKind m) => m switch
     {
@@ -407,7 +445,7 @@ public sealed partial class BoxTree
                 return;
             default:
                 level = BoxLevel.Inline;
-                if (d.Inside is InnerDisplay.Flow or InnerDisplay.Ruby)
+                if (d.Inside is InnerDisplay.Flow or InnerDisplay.Ruby || d.IsRubyInternal)
                 {
                     kind = BoxKind.Inline;
                     ctx = FormattingContext.None;
@@ -550,6 +588,11 @@ public sealed partial class BoxTree
         BFrame f = _frames[_top];
         if (f.Box >= 0)
         {
+            if (((BoxTraits)_flags[f.Box] & BoxTraits.RubyOrphans) != 0)
+            {
+                WrapOrphanRuby(f.Box);
+            }
+
             if ((BoxKind)_kind[f.Box] == BoxKind.Container)
             {
                 FinishContainer(f.Box);
@@ -557,6 +600,11 @@ public sealed partial class BoxTree
             else
             {
                 _childLayout[f.Box] = (byte)(_first[f.Box] >= 0 ? ChildLayout.Inline : ChildLayout.Empty);
+                if ((BoxKind)_kind[f.Box] == BoxKind.Inline && (BoxTraits)_flags[f.Box] is var tr && (tr & BoxTraits.Continuation) == 0
+                    && Styled.Styles[new StyleId(_style[f.Box])].Display is { Outside: OuterDisplay.Inline, Inside: InnerDisplay.Ruby })
+                {
+                    FixupRuby(f.Box);
+                }
             }
         }
 

@@ -55,6 +55,9 @@ public readonly struct PaintOptions
     /// <summary>The editing state of the focused text control (selection, caret, preedit), or null when nothing is being edited. See <see cref="OneRender.Forms.TextEditView"/>.</summary>
     public OneRender.Forms.TextEditView? Editing { get; init; }
 
+    /// <summary>The caret, selection and composition of an editing host (an element with <c>contenteditable</c>, or a document in design mode), or null when none is being edited. See <see cref="OneRender.Forms.HostEditView"/>.</summary>
+    public OneRender.Forms.HostEditView? HostEditing { get; init; }
+
     // The nested documents (iframe, object, embed with an HTML resource) of the page being painted; null when the page has none.
     internal NestedFrames? Frames { get; init; }
 
@@ -244,6 +247,7 @@ public sealed partial class Painter
         public bool Bars;
         public bool Host;
         public bool ClipProp;
+        public bool ClampClip;
         public byte FxOuter;
         public byte FxInner;
         public ulong PreMask;
@@ -373,6 +377,7 @@ public sealed partial class Painter
         _vpRange = _scroll is null ? default : ScrollState.GetViewportRange(_tree, _vw, _vh);
 
         ResolveEditing(in options);
+        ResolveHostEditing(in options);
         PrepareTags(in options);
         Prepass(n, ct);
         _canvasStart = _list.Count;
@@ -692,7 +697,8 @@ public sealed partial class Painter
             && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid;
         bool zApplies = positioned || item;
         bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || v.CreatesEffectContext
-            || v.HasLayoutOrPaintContainment; // Containment 2 §3.2, §3.3: layout and paint containment make a stacking context
+            || v.HasLayoutOrPaintContainment // Containment 2 §3.2, §3.3: layout and paint containment make a stacking context
+            || v.TopLayerOrder > 0;
         if (stacking)
         {
             // Compositing 1 §3: opacity below 1 paints like a positioned element with z-index 0 in a stacking context of its own.
@@ -819,6 +825,14 @@ public sealed partial class Painter
             _deferOrder[fragment] = order;
         }
 
+        int rank = TopLayerRankOf(fragment);
+        if (rank > 0)
+        {
+            // The top layer sorts after every z-index, by its own ranking and then tree order.
+            z = int.MaxValue;
+            order = (rank << 24) | Math.Min(order, 0xFFFFFF);
+        }
+
         _sortKeys[_sortCount] = (((long)z + 0x80000000L) << 32) | (uint)order;
         _sortFrags[_sortCount] = fragment;
         _sortCount++;
@@ -840,15 +854,61 @@ public sealed partial class Painter
         {
             int f = _sortFrags[k];
             int z = (int)((_sortKeys[k] >> 32) - 0x80000000L);
-            int context = IsTopLayer(f) ? 0 : ContextOf(f);
+            int context = IsTopLayer(f) || EscapesClippedContext(f) ? 0 : ContextOf(f);
             int phase = z < 0 ? PhaseNegative : (z == 0 ? PhaseZero : PhasePositive);
             AddEntry(context, phase, f);
         }
     }
 
-    // CSS Position 4 top layer (the open drop-down list): painted last in the root stacking context, outside the clips of its ancestors.
-    private bool IsTopLayer(int f) =>
-        (FragmentKind)_tree.KindOf(f) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(f)).Values.Control == Forms.ControlKind.SelectPopup;
+    // CSS Position 4 top layer (a modal dialog, a showing popover, the open drop-down list): painted last in the root stacking context, outside
+    // the clips of its ancestors. The ranking orders them among themselves (TopLayerRank).
+    private bool IsTopLayer(int f) => TopLayerRankOf(f) > 0;
+
+    private int TopLayerRankOf(int f)
+    {
+        if ((FragmentKind)_tree.KindOf(f) != FragmentKind.Box)
+        {
+            return 0;
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(f)).Values;
+        return v.Control == Forms.ControlKind.SelectPopup ? TopLayerRank.Popup : v.TopLayerOrder;
+    }
+
+    // CSS Position 3 §3: a fixed box's containing block is the viewport, so the overflow clip of a scroller above its stacking context does not
+    // clip it. Such a box inside a clipped, effect-free stacking context is painted in the root context instead, at its own z-order.
+    private bool EscapesClippedContext(int f)
+    {
+        if ((FragmentKind)_tree.KindOf(f) != FragmentKind.Box || _boxes.Make(_tree.BoxOf(f)).Values.Position != PositionKind.Fixed)
+        {
+            return false;
+        }
+
+        int context = ContextOf(f);
+        if (context <= 0 || HasTransformedAncestor(f))
+        {
+            return false;
+        }
+
+        bool clipped = false;
+        for (int a = context, steps = 0; a > 0 && steps < MaxClipSteps; a = _tree.ParentOf(a), steps++)
+        {
+            if ((FragmentKind)_tree.KindOf(a) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
+            if (av.CreatesEffectContext || av.CreatesFilterContainingBlock)
+            {
+                return false;
+            }
+
+            clipped |= (_flags[a] & (FlagClips | FlagScroller)) != 0;
+        }
+
+        return clipped;
+    }
 
     // The stacking context a deferred fragment paints in: its parent's context.
     private int ContextOf(int f)
@@ -1115,6 +1175,15 @@ public sealed partial class Painter
             observer.EnterUnit(_tree.Make(f), stackingContext || v.Position != PositionKind.Static || (_flags[f] & FlagClips) != 0, stackingContext, _list.Count);
         }
 
+        // CSS Overflow 4 section 5.3.1: a float in a line-clamp container is clipped to the container's block-end content edge. The clip
+        // is in the container's space, so it goes on before the float's own transform.
+        if (v.Floating != FloatKind.None && _scopes < MaxScopes && ClampContainerBottom(f, out double clampBottom))
+        {
+            _list.PushClipRect(Id2(f, PartClampClip, 0), new RectF(C(-1e6), C(-1e6), C(2e6), C(Snap(clampBottom) + 1e6)));
+            _scopes++;
+            _stack[top].ClampClip = true;
+        }
+
         if (_scroll is not null && PushOuterTransform(f, in v))
         {
             _stack[top].Outer = true;
@@ -1125,7 +1194,11 @@ public sealed partial class Painter
             _stack[top].FxOuter = EnterTransform(f, in v);
         }
 
-        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeEffects || _blendInside[f]) && (_flags[f] & FlagStackingContext) != 0 && ScopeRoom())
+        // Filter Effects 2 §2: an element with a backdrop filter is a backdrop root, so what it contains composites as one unit even when
+        // no descendant reads the backdrop. That is only visible where the element clips what it contains (the antialiased edge of a
+        // rounded overflow clip rasterizes through the group), so the group is made there and a plain backdrop filter keeps drawing directly.
+        bool backdropRoot = !v.BackdropFilter.IsNone && (_flags[f] & FlagClips) != 0 && _tree.FirstChildOf(f) >= 0 && _tree.ParentOf(f) >= 0;
+        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeEffects || _blendInside[f] || backdropRoot) && (_flags[f] & FlagStackingContext) != 0 && ScopeRoom())
         {
             ItemId gid = Id(f, 4);
             _list.PushGroup(gid, (float)Math.Clamp(v.Opacity, 0.0, 1.0), v.MixBlendMode);
@@ -1269,6 +1342,12 @@ public sealed partial class Painter
         if (_stack[top].Outer)
         {
             _list.PopTransform();
+            _scopes--;
+        }
+
+        if (_stack[top].ClampClip)
+        {
+            _list.PopClip();
             _scopes--;
         }
 

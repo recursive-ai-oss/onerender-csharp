@@ -44,7 +44,9 @@ public sealed partial class BlockLayoutEngine
         // CSS Box Alignment 3 §7.1: a block container whose align-content is not normal is an independent formatting context.
         || (v.AlignContent != AlignKind.Normal && c.Kind == BoxKind.Container)
         // CSS Rhythm 1 section 2.1: a block-level box with a block-step-size other than none is an independent formatting context.
-        || (v.Ext.BlockStepSize > 0 && v.Display.IsBlockLevel && c.Kind == BoxKind.Container);
+        || (v.Ext.BlockStepSize > 0 && v.Display.IsBlockLevel && c.Kind == BoxKind.Container)
+        // CSS Overflow 4 section 5.3: continue: collapse makes the box an independent formatting context that is a line-clamp container.
+        || IsLineClamp(c, in v);
 
     private Fragment FragmentAt(in Frame f) => f.Frag < 0 ? _rootParent : new Fragment(_out, f.Frag);
 
@@ -196,6 +198,9 @@ public sealed partial class BlockLayoutEngine
         double endMargin = _pos + _neg;
         double floatEnd = double.NegativeInfinity;
         bool scroll = (fl & FrameFlags.ScrollContainer) != 0;
+        // CSS Containment 2 §3.2: a layout-contained box takes its descendants' overflow in as a scroll container does, so its scrollable overflow
+        // reaches the end padding too whether or not it scrolls.
+        bool padEnd = scroll || (t.Box >= 0 && _boxes.Make(t.Box).Values.HasLayoutOrPaintContainment);
         if ((fl & FrameFlags.Multicol) != 0)
         {
             contentH = MulticolClose(ti);
@@ -229,9 +234,10 @@ public sealed partial class BlockLayoutEngine
             {
                 double h = cursor + _pos + _neg;
                 _pos = _neg = 0;
-                if ((fl & FrameFlags.Bfc) != 0)
+                if ((fl & FrameFlags.Bfc) != 0 && !IsLineClampFrame(in t))
                 {
                     // CSS2 §10.6.7: the auto height of a block formatting context root reaches the bottom margin edge of its lowest float.
+                    // A line-clamp container is the exception: its floats are clipped and add no height (CSS Overflow 4 §5.3.1).
                     h = Math.Max(h, _bfcs[_bsp - 1].MaxBottom);
                 }
                 if (!double.IsNaN(t.RatioH))
@@ -269,7 +275,7 @@ public sealed partial class BlockLayoutEngine
 
         // A block formatting context root contains the bottom margin of its last child, so that margin is part of the content being aligned.
         double alignExtent = cursor;
-        if ((fl & FrameFlags.Bfc) != 0)
+        if ((fl & FrameFlags.Bfc) != 0 && !IsLineClampFrame(in t))
         {
             // ... and so are the floats it contains.
             alignExtent = Math.Max(cursor + endMargin, _bfcs[_bsp - 1].MaxBottom);
@@ -287,8 +293,8 @@ public sealed partial class BlockLayoutEngine
         {
             // Float border boxes are scrollable overflow of the box that contains them; they are tracked per formatting context.
             ref BfcState s = ref _bfcs[_bsp - 1];
-            floatEnd = t.ContentTop + s.MaxBottom;
-            if (s.OvR >= s.OvL && (fl & FrameFlags.Multicol) == 0)
+            floatEnd = IsLineClampFrame(in t) ? double.NegativeInfinity : t.ContentTop + s.MaxBottom;
+            if (s.OvR >= s.OvL && (fl & FrameFlags.Multicol) == 0 && !IsLineClampFrame(in t))
             {
                 t.OvL = Math.Min(t.OvL, s.OvL + t.ContentLeft);
                 t.OvT = Math.Min(t.OvT, s.OvT + t.ContentTop);
@@ -323,7 +329,7 @@ public sealed partial class BlockLayoutEngine
         // CSS Containment 2 §3.2: a box with layout containment has no baseline of its own, whoever asks (flex, grid and inline layout synthesize one).
         _out.SetBaseline(frag, t.Box >= 0 && (_boxes.Make(t.Box).Values.Contain & ContainParts.Layout) != 0 && _boxes.Make(t.Box).Values.HasLayoutOrPaintContainment ? double.NaN : t.FirstBaseline);
         double ovB, ovR = t.OvR;
-        if (scroll)
+        if (padEnd)
         {
             // Overflow 3 §2.2: a scroll container's scrollable overflow is its padding box plus its content, and when the content
             // reaches past the end edge the end padding is added after the in-flow content's bottom margin edge (floats count as
@@ -332,7 +338,7 @@ public sealed partial class BlockLayoutEngine
             Insets border = _out.BorderOf(t.Frag);
             Insets padding = _out.PaddingOf(t.Frag);
             // The scrollport is the padding box without the scrollbars' gutters (Overflow 3 §3), so the area never reaches into them.
-            if (_sbOn)
+            if (_sbOn && scroll)
             {
                 ObserveScrollbars(in t, bh);
             }
@@ -345,6 +351,10 @@ public sealed partial class BlockLayoutEngine
             }
 
             ovR = Math.Max(t.W - border.Right - t.GutR, ovR);
+            if (!scroll)
+            {
+                ovR = Math.Max(ovR, t.W);
+            }
             double inflowEnd = double.IsNaN(t.InflowEnd) ? t.ContentTop + cursor + endMargin : t.InflowEnd;
             ovB = Math.Max(t.OvB, Math.Max(inflowEnd, floatEnd) + padding.Bottom);
 
@@ -770,7 +780,9 @@ public sealed partial class BlockLayoutEngine
             (nw, nh) = (nh, nw);
         }
 
-        bool contained = v.HasSizeContainment;
+        // CSS Containment 2 §4: content-visibility: hidden skips the contents of a replaced element such as the root svg, which then has
+        // no natural size either. (A block's own size stays what its styles give: it is the contents that are skipped.)
+        bool contained = v.HasSizeContainment || (v.ContentVisibility == ContentVisibilityKind.Hidden && c.Node.Replaced == ReplacedKind.Svg);
         if (contained)
         {
             // CSS Sizing 4 §6: size containment replaces the natural size by contain-intrinsic-size (0 for none) and drops the natural ratio.
@@ -792,13 +804,27 @@ public sealed partial class BlockLayoutEngine
             nh = double.NaN;
         }
 
+        if (node.Replaced == ReplacedKind.Svg && !contained && node.NaturalRatio > 0)
+        {
+            // SVG 2 section 8.2: a width or height of zero cannot give a ratio, so the viewBox's does, and the zero side has no size of its own.
+            if (nh == 0 && nw > 0)
+            {
+                nh = double.NaN;
+            }
+            else if (nw == 0 && nh > 0)
+            {
+                nw = double.NaN;
+            }
+        }
+
         double ratio = 0;
         if (v.AspectRatio > 0 && (contained || !(v.AspectRatioAuto && ((!double.IsNaN(nw) && !double.IsNaN(nh) && !node.NaturalIsDefault) || node.NaturalRatio > 0))))
         {
             ratio = v.AspectRatio;
         }
-        else if (!double.IsNaN(nw) && !double.IsNaN(nh) && !contained && !node.NaturalIsDefault)
+        else if (nw > 0 && nh > 0 && !contained && !node.NaturalIsDefault)
         {
+            // A zero side is a degenerate ratio, so the one from the viewBox stands instead (SVG 2 section 8.2).
             // HTML Standard section 15.4: the 300 by 150 of a frame or of an embedded resource with no size of its own is a default size, not an aspect ratio.
             ratio = nw / nh;
         }
@@ -823,9 +849,9 @@ public sealed partial class BlockLayoutEngine
         {
             // CSS Sizing 3 §5.1: min-content, max-content and fit-content are the box's own content size on that axis; for a replaced
             // element that is the size it would have with the other dimension as specified and with no minimum or maximum.
-            double ihr = !double.IsNaN(sh) ? sh : (double.IsNaN(nh) ? 150 : nh);
             double iw = !double.IsNaN(sh) && ratio > 0 ? sh * ratio : (double.IsNaN(nw) ? (ratio > 0 && !double.IsNaN(nh) ? nh * ratio : 300) : nw);
-            double ih = !double.IsNaN(sw) && ratio > 0 ? sw / ratio : ihr;
+            // The block-axis content size never reads the block size it is limiting: with no ratio-derived size it is the natural height.
+            double ih = !double.IsNaN(sw) && ratio > 0 ? sw / ratio : (double.IsNaN(nh) ? 150 : nh);
             if (IsContentKeyword(v.MinWidth))
             {
                 minW = iw;

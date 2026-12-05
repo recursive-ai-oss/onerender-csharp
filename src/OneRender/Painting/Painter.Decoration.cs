@@ -806,7 +806,14 @@ public sealed partial class Painter
             natural = info.Width > 0 && info.Height > 0;
         }
 
-        ComputeTileSize(in size, natural, info.Width / image.Resolution, info.Height / image.Resolution, origin.Width, origin.Height, rx, ry, out double tw, out double th);
+        double naturalW = info.Width / image.Resolution, naturalH = info.Height / image.Resolution;
+        if (image.Kind == ImageSourceKind.CrossFade)
+        {
+            // CSS Images 4 section 2.6.1: the natural size of a cross-fade is the weighted average of its images' sizes.
+            natural = CrossFadeNaturalSize(image, _images, v.ImageOrientationNone, out naturalW, out naturalH);
+        }
+
+        ComputeTileSize(in size, natural, naturalW, naturalH, origin.Width, origin.Height, rx, ry, out double tw, out double th);
         if (!(tw > 0) || !(th > 0))
         {
             return;
@@ -890,7 +897,7 @@ public sealed partial class Painter
             _scopes++;
             pushedClip = true;
         }
-        else if (fixedToViewport || imageFilter is not null || (nx == 1 && ny == 1 && image.Kind == ImageSourceKind.Url))
+        else if (fixedToViewport || imageFilter is not null || (nx == 1 && ny == 1 && image.Kind is ImageSourceKind.Url or ImageSourceKind.CrossFade))
         {
             _list.PushClipRect(Id2(f, 4, i), clipRect);
             _scopes++;
@@ -925,6 +932,29 @@ public sealed partial class Painter
                 // One item for the whole repetition (display list 1.1); the area is limited to the rows or columns that repeat.
                 RectF cover = RectF.Intersect(area, new RectF(C(repX ? area.X : firstX), C(repY ? area.Y : firstY), C(repX ? area.Width : tw), C(repY ? area.Height : th)));
                 _list.DrawImageTiled(Id2(f, 1, i << 12), info.Handle, default, tile, cover, C(gapX), C(gapY), sampling);
+            }
+        }
+        else if (image.Kind == ImageSourceKind.CrossFade)
+        {
+            int count = 0;
+            for (int ty = 0; ty < ny; ty++)
+            {
+                for (int tx = 0; tx < nx; tx++)
+                {
+                    if (count >= MaxTiles)
+                    {
+                        Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many background tiles; the rest are not painted");
+                        goto done;
+                    }
+
+                    var cell = new RectF(C(firstX + (tx * (tw + gapX))), C(firstY + (ty * (th + gapY))), C(tw), C(th));
+                    if (!RectF.Intersect(cell, area).IsEmpty)
+                    {
+                        PaintCrossFade(f, (i << 12) | count, image, in cell, cur, v.ImageOrientationNone, sampling);
+                    }
+
+                    count++;
+                }
             }
         }
         else
@@ -1591,9 +1621,29 @@ public sealed partial class Painter
         // Pass 2: write stops, expanding hints into intermediate stops (the midpoint color sits at the hint). A gradient that interpolates in
         // another color space gets intermediate stops in every gap, each mixed in that space (CSS Images 4 §3.5).
         byte space = g.InterpolationSpace;
-        if (space == (byte)RecursiveAI.OneHtml.Css.ColorSpace.Srgb + 1)
+        if (space == 0)
         {
-            space = 0;
+            // CSS Images 4 §3.5: with no `in` clause the colors interpolate in Oklab; only a gradient whose stops are all legacy sRGB
+            // colors (hex, named, rgb() and hsl() with commas, no `none`) keeps interpolating in premultiplied sRGB, as browsers do.
+            for (int i = 0; i < m; i++)
+            {
+                if (_stopColor[i].SpaceCode != 0 || _stopColor[i].Missing != 0)
+                {
+                    space = (byte)RecursiveAI.OneHtml.Css.ColorSpace.Oklab + 1;
+                    break;
+                }
+            }
+        }
+        else if (space == (byte)RecursiveAI.OneHtml.Css.ColorSpace.Srgb + 1)
+        {
+            // Plain sRGB mixing has no missing components to carry forward; a stop with `none` needs the general path (CSS Color 4 §12.2).
+            bool missingComponent = false;
+            for (int i = 0; i < m; i++)
+            {
+                missingComponent |= (_stopColor[i].Missing & 7) != 0 && (_stopColor[i].Missing & ColorValue.FromHslMask) == 0;
+            }
+
+            space = missingComponent ? space : (byte)0;
         }
 
         ColorValue curValue = new(cur.R, cur.G, cur.B, cur.A);

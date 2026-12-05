@@ -21,6 +21,7 @@ internal sealed partial class InlineWorker
     private const byte CfWordSep = 8;     // a word-separator character, which word-spacing and justification act on (CSS Text 3 §8.1)
     private const byte CfMarkerEnd = 32;  // the last character of an inside marker: no break may follow it (CSS Lists 3 section 3.1)
     private const byte CfBreakSpace = 16; // a preserved space under break-spaces: a break may follow every one
+    private const byte CfNoLs = 64;       // a letter of a cursive script: letter-spacing is not applied after it (CSS Text 3 section 8.2)
 
     // Bounds checked before the work they guard.
     private const int MaxChars = 1 << 22;     // processed characters of one paragraph; more are dropped
@@ -76,6 +77,9 @@ internal sealed partial class InlineWorker
         public double Tail;  // Text: kerning with the first character of the text that follows in another inline box, added to the last cluster's advance
         public bool OutMarker; // Open: an outside list marker, which takes no room in the line (its content ends where the line starts); Atomic: the same for an atomic marker
         public double Dx;    // Atomic outside marker: how far left of its place in the line the box is drawn
+        public double Over;  // Atomic: how much of the box above its base row is annotation, which the line's height ignores (ruby, CSS Ruby 1 section 3.6)
+        public bool NoLine;  // Atomic ruby column whose base row holds no line: it sits on the strut of the box around it
+        public double Under; // Atomic: the same below the base row
         public bool Leader;  // Text: a leader (GCPM 3 section 3), a repeated pattern that fills the room left on its line
     }
 
@@ -251,6 +255,11 @@ internal sealed partial class InlineWorker
         _ => false,
     };
 
+    // CSS Text 3 section 8.2: spacing must not break the joins of cursive scripts, so letters of Arabic, Syriac, N'Ko and Mongolian take none.
+    private static bool IsCursiveLetter(char c) =>
+        c is >= '\u0620' and <= '\u064A' or >= '\u066E' and <= '\u06D3' or >= '\u06FA' and <= '\u06FC' or >= '\u0710' and <= '\u072F'
+        or >= '\u0750' and <= '\u077F' or >= '\u07CA' and <= '\u07EA' or >= '\u08A0' and <= '\u08C9' or >= '\u1820' and <= '\u1878'
+        or >= '\uFB50' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFC';
     private bool _hasMarkerEnd;
 
     private int Put(char c, int src, byte flags)
@@ -263,7 +272,7 @@ internal sealed partial class InlineWorker
         int p = _n++;
         _t[p] = c;
         _src[p] = src;
-        _cf[p] = flags;
+        _cf[p] = IsCursiveLetter(c) ? (byte)(flags | CfNoLs) : flags;
         return p;
     }
 

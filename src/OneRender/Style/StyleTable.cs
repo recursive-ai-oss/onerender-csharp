@@ -94,6 +94,9 @@ public sealed class StyleTable
     /// <summary>True once any row has a <c>writing-mode</c> other than <c>horizontal-tb</c>; layout skips the frame views while it is false.</summary>
     internal bool HasVertical { get; private set; }
 
+    /// <summary>True once a style with a <c>container-type</c> other than normal has been added: only then does a page look for query containers to measure.</summary>
+    internal bool HasContainers { get; private set; }
+
     /// <summary>True for a row that belongs to one node and changes in place (see <see cref="TryAllocatePrivate"/>).</summary>
     internal bool IsPrivateRow(StyleId id) => id.Index > 0 && id.Index < _count && _private[id.Index];
 
@@ -540,6 +543,7 @@ public sealed class StyleTable
 
         _rows[row] = values;
         HasVertical |= values.WritingMode != WritingModeKind.HorizontalTb;
+        HasContainers |= values.Ext.ContainerType != 0;
         _sameHash[row] = 0;
         _private[row] = true;
         id = new StyleId(row);
@@ -687,6 +691,7 @@ public sealed class StyleTable
         }
 
         _rows[slot] = values;
+        HasContainers |= values.Ext.ContainerType != 0;
         if (values.WritingMode != WritingModeKind.HorizontalTb)
         {
             HasVertical = true;

@@ -63,6 +63,9 @@ internal sealed partial class Fragmenter
         /// <summary>The box has size containment: it is only cut when it is taller than a fragmentainer.</summary>
         public bool Mono;
 
+        /// <summary>The box is only cut when too tall because of <c>break-inside: avoid</c>; unlike size containment that does not make it monolithic (CSS Break 3 section 3.3).</summary>
+        public bool Avoidable;
+
         /// <summary>The box is inside a table row: it is cut only when no break between rows is available (CSS Tables 3 §17).</summary>
         public bool InRow;
 
@@ -524,7 +527,7 @@ internal sealed partial class Fragmenter
                     _c[_cn - 1].FloatTop = true;
                 }
 
-                AddMonoFiller(wi, cTop, cBot, in v);
+                AddMonoFiller(wi, cTop, cBot, in v, true);
                 if (_flN == _floats.Length)
                 {
                     Array.Resize(ref _floats, _floats.Length * 2);
@@ -619,6 +622,21 @@ internal sealed partial class Fragmenter
             _walk[wi].NameFrag = c;
         }
 
+        if (IsNested(c))
+        {
+            // A multi-column container in this one is cut between its rows of columns, which were made to end where this one's columns do.
+            PlanRecord np = _plans[_nm[c] - 1];
+            ref Walk nw = ref _walk[wi];
+            int nlevel = nw.AvoidUp || nw.RowUp || AvoidInside(v.BreakInside) ? 2 : 0;
+            for (int j = np.Lead > 0 ? 0 : 1; j < np.SubRows; j++)
+            {
+                double y = cTop + np.ContentTop + np.Lead + (j == 0 ? 0 : np.FirstH + ((j - 1) * np.RestH));
+                Add(y, y, in nw, nlevel, false, false, BreakBits.None);
+            }
+
+            return;
+        }
+
         if (IsMono(c, box))
         {
             if (box.Kind != BoxKind.Marker)
@@ -661,7 +679,10 @@ internal sealed partial class Fragmenter
             // §4.4, applied only when the box is the thing that does not fit).
             ref Walk w = ref _walk[wi];
             bool clone = v.BoxDecorationBreak == BoxDecorationBreakKind.Clone;
-            if (!w.AvoidUp && !AvoidInside(v.BreakInside))
+            // CSS Break 3 section 3.3: break-inside: avoid is honoured only while the box fits a fragmentainer; one that cannot fit is cut
+            // like monolithic content that is too tall, so it is a filler that is used only when it is taller than the fragmentainer.
+            bool avoid = w.AvoidUp || AvoidInside(v.BreakInside);
+            if (!avoid || !w.Overlapping)
             {
                 if (_fn == _fillers.Length)
                 {
@@ -676,7 +697,8 @@ internal sealed partial class Fragmenter
                     Clip = w.ClipBottom,
                     CloneTop = w.CloneTop + (clone ? border.Top + pad.Top : 0),
                     CloneBottom = w.CloneBottom + (clone ? border.Bottom + pad.Bottom : 0),
-                    Mono = v.HasSizeContainment,
+                    Mono = v.HasSizeContainment || avoid,
+                    Avoidable = !v.HasSizeContainment,
                     InRow = w.RowUp,
                     RowBottom = w.RowBottom,
                     EdgeTop = border.Top + pad.Top,
@@ -688,10 +710,10 @@ internal sealed partial class Fragmenter
 
     // Monolithic content (and a float) taller than a page overflows it, and on pages the overflow carries on in the pages after it:
     // the box is a filler that only the page planner may cut, and only when it does not fit a page whole (CSS Break 4 §4.1).
-    private void AddMonoFiller(int wi, double top, double bottom, in ComputedValues v)
+    private void AddMonoFiller(int wi, double top, double bottom, in ComputedValues v, bool floatBox = false)
     {
         ref Walk w = ref _walk[wi];
-        if (_kind != FragmentationKind.Page || bottom - top <= Eps || w.AvoidUp || AvoidInside(v.BreakInside))
+        if ((_kind != FragmentationKind.Page && !(floatBox && _kind == FragmentationKind.Column)) || bottom - top <= Eps || w.AvoidUp || AvoidInside(v.BreakInside))
         {
             return;
         }
@@ -728,6 +750,12 @@ internal sealed partial class Fragmenter
         {
             Box box = _boxes.Make(_t.BoxOf(x));
             bits |= Map(first ? box.Values.BreakBefore : box.Values.BreakAfter);
+            if (first && _kind == FragmentationKind.Column && IsNested(x) && _plans[_nm[x] - 1].PushBefore)
+            {
+                // A nested container whose first row cannot be cut where it stands starts the next outer column (see PlanNested).
+                bits |= BreakBits.ForceColumn;
+            }
+
             if (!nameFrozen)
             {
                 pageName = box.Values.PageName;

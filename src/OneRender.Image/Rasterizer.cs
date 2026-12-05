@@ -34,7 +34,13 @@ internal sealed partial class Rasterizer : IDisposable
     private bool _in3D;
     private int _skip;
     private int _next = -1;
-    private readonly float _dpr;
+    // Device pixels per CSS px of the current plane (the surface's ratio, or the scale a local plane is drawn at).
+    private float _dpr;
+
+    // Inside a local plane (a transformed group drawn flat, then transformed): the map from root space to the plane's CSS px.
+    private bool _plane;
+    private Matrix3x2 _planeInv;
+    private int[]? _blendPrefix;
     private readonly Frame[] _stack = new Frame[DisplayListLimits.MaxNestingDepth + 1];
     private readonly Dictionary<int, RgbaImage?> _images = [];
     private readonly Dictionary<long, RgbaImage?> _svgTiles = [];
@@ -68,6 +74,9 @@ internal sealed partial class Rasterizer : IDisposable
         public float[]? Coverage;
         public bool HasMaskLayer;
         public Matrix4x4 Proj;
+        public float Dpr;
+        public bool Plane;
+        public Matrix3x2 PlaneInv;
     }
 
     // A clip in device pixels. Rectangles are kept as rectangles so that nested rectangular clips need no path booleans.
@@ -276,6 +285,12 @@ internal sealed partial class Rasterizer : IDisposable
                     break;
                 case ItemKind.PushTransform:
                     {
+                        if (NeedsLocalPlane(i, it))
+                        {
+                            PushLocalPlane(i, it);
+                            break;
+                        }
+
                         Save(ItemKind.PushTransform);
                         _ctm = it.Matrix * _ctm;
 
@@ -354,7 +369,7 @@ internal sealed partial class Rasterizer : IDisposable
             return false;
         }
 
-        RectF b = _in3D ? it.LayerBounds : it.RootBounds;
+        RectF b = _plane ? it.LayerBounds.Transform(_planeInv) : _in3D ? it.LayerBounds : it.RootBounds;
         return !b.IsEmpty && !RectF.Intersect(b, _visible).IsEmpty;
     }
 
@@ -400,7 +415,7 @@ internal sealed partial class Rasterizer : IDisposable
             throw new RasterizationException("Nesting is deeper than the display list limit.");
         }
 
-        _stack[_sp++] = new Frame { Kind = kind, Ctm = _ctm, Clip = _clip, Target = _target, Off = _off, W = _width, H = _height, Visible = _visible, In3D = _in3D };
+        _stack[_sp++] = new Frame { Kind = kind, Ctm = _ctm, Clip = _clip, Target = _target, Off = _off, W = _width, H = _height, Visible = _visible, In3D = _in3D, Dpr = _dpr, Plane = _plane, PlaneInv = _planeInv };
     }
 
     private void Restore()

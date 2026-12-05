@@ -192,6 +192,16 @@ public sealed partial class BlockLayoutEngine
         {
             // Grid 3 §6.4: in the stacking axis normal behaves as start, and a baseline falls back to its fallback alignment.
             a = a switch { AlignKind.Normal or AlignKind.Baseline => AlignKind.Start, AlignKind.LastBaseline => AlignKind.End, _ => a };
+            if (_boxes.Make(cx.Box).Values.GridLanesFillReverse)
+            {
+                // The flow-relative positions (flow-start, flow-end) run against the physical direction when the stacking reverses.
+                a = a switch { AlignKind.FlexStart => AlignKind.End, AlignKind.FlexEnd => AlignKind.Start, _ => a };
+            }
+        }
+
+        else if (cx.LaneAxis == 1 && _boxes.Make(cx.Box).Values.GridLanesTrackReverse)
+        {
+            a = a switch { AlignKind.FlexStart => AlignKind.End, AlignKind.FlexEnd => AlignKind.Start, _ => a };
         }
 
         it.A = a;
@@ -800,6 +810,7 @@ public sealed partial class BlockLayoutEngine
                 lc.BpL = lc.BpR = lc.BpT = lc.BpB = 0;
                 // Item heights are measured in trial layouts, which need some fragment to hang from; they are cut off again.
                 lc.Frag = _out.Count > 0 ? 0 : -1;
+                bool outerMeasure = _lanesMeasure;
                 _lanesMeasure = true;
                 try
                 {
@@ -812,7 +823,8 @@ public sealed partial class BlockLayoutEngine
                 }
                 finally
                 {
-                    _lanesMeasure = false;
+                    // Measuring may nest: a lanes container inside the one being measured is measured by this same path.
+                    _lanesMeasure = outerMeasure;
                 }
 
                 max = Math.Max(min, max);

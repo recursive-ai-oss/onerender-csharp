@@ -19,7 +19,7 @@ public partial struct ComputedValues
     /// True when <c>contain</c> includes size containment and it applies: not to table boxes or internal table boxes other than captions,
     /// cells included (Containment 2 §3.1). Non-atomic inlines are not told apart here: a replaced element is also <c>display: inline</c>.
     /// </summary>
-    public readonly bool HasSizeContainment => ((Contain & ContainParts.Size) != 0 || ContentVisibility == ContentVisibilityKind.Hidden)
+    public readonly bool HasSizeContainment => ((Contain & ContainParts.Size) != 0 || SkipsContents)
         && Display.Inside != InnerDisplay.Table
         && !(Display.Outside == OuterDisplay.TableInternal && Display.Inside != InnerDisplay.TableCaption);
 
@@ -29,7 +29,8 @@ public partial struct ComputedValues
     // CSS Containment 2 §3.2 and §3.3: layout and paint containment do not apply to non-atomic inline boxes, ruby internal boxes or internal table boxes
     // other than cells. content-visibility, which implies them, does not apply there either.
     private readonly bool ContainmentApplies =>
-        !(Display.Outside == OuterDisplay.Inline && Display.Inside is InnerDisplay.Flow or InnerDisplay.Ruby)
+        !Display.IsContents && !Display.IsNone
+        && !(Display.Outside == OuterDisplay.Inline && Display.Inside is InnerDisplay.Flow or InnerDisplay.Ruby || Display.IsRubyInternal)
         && !(Display.Outside == OuterDisplay.TableInternal && Display.Inside is not (InnerDisplay.TableCell or InnerDisplay.TableCaption));
 
     /// <summary>True for a query container (<c>container-type</c> other than normal): CSS Containment 3 section 3.1 makes its principal box an independent formatting context.</summary>

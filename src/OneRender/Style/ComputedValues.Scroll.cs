@@ -10,6 +10,7 @@ public partial struct ComputedValues
         v.TouchAction = TouchActionKinds.Auto;
         v.OverflowAnchor = OverflowAnchorKind.Auto;
         v.ContentVisibility = ContentVisibilityKind.Visible;
+        v.ContainerW = v.ContainerH = v.OwnContainerW = v.OwnContainerH = -1;
         v.ScrollSnapType = ScrollSnapAxis.None;
         v.ScrollSnapStrictness = ScrollSnapStrictness.Proximity;
         v.ScrollSnapAlignBlock = ScrollSnapAlignKind.None;
@@ -20,7 +21,7 @@ public partial struct ComputedValues
     }
 
     internal static bool ScrollEquals(in ComputedValues a, in ComputedValues b) =>
-        a.ScrollBehavior == b.ScrollBehavior && a.TouchAction == b.TouchAction && a.OverflowAnchor == b.OverflowAnchor && a.ContentVisibility == b.ContentVisibility && a.ScrollSnapType == b.ScrollSnapType && a.ScrollSnapStrictness == b.ScrollSnapStrictness
+        a.ScrollBehavior == b.ScrollBehavior && a.TouchAction == b.TouchAction && a.OverflowAnchor == b.OverflowAnchor && a.ContentVisibility == b.ContentVisibility && a.InSkippedSubtree == b.InSkippedSubtree && a.ContainerW == b.ContainerW && a.ContainerH == b.ContainerH && a.OwnContainerW == b.OwnContainerW && a.OwnContainerH == b.OwnContainerH && a.ScrollSnapType == b.ScrollSnapType && a.ScrollSnapStrictness == b.ScrollSnapStrictness
         && a.ScrollSnapAlignBlock == b.ScrollSnapAlignBlock && a.ScrollSnapAlignInline == b.ScrollSnapAlignInline && a.ScrollSnapStop == b.ScrollSnapStop
         && a.ScrollMarginTop.Equals(b.ScrollMarginTop) && a.ScrollMarginRight.Equals(b.ScrollMarginRight) && a.ScrollMarginBottom.Equals(b.ScrollMarginBottom) && a.ScrollMarginLeft.Equals(b.ScrollMarginLeft)
         && a.ScrollPaddingTop.Equals(b.ScrollPaddingTop) && a.ScrollPaddingRight.Equals(b.ScrollPaddingRight) && a.ScrollPaddingBottom.Equals(b.ScrollPaddingBottom) && a.ScrollPaddingLeft.Equals(b.ScrollPaddingLeft);
@@ -31,6 +32,11 @@ public partial struct ComputedValues
         h.Add(v.TouchAction);
         h.Add(v.OverflowAnchor);
         h.Add(v.ContentVisibility);
+        h.Add(v.InSkippedSubtree);
+        h.Add(v.ContainerW);
+        h.Add(v.ContainerH);
+        h.Add(v.OwnContainerW);
+        h.Add(v.OwnContainerH);
         h.Add(v.ScrollSnapType);
         h.Add(v.ScrollSnapStrictness);
         h.Add(v.ScrollSnapAlignBlock);

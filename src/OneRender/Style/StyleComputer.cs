@@ -160,6 +160,18 @@ internal sealed partial class StyleComputer
         };
         // font-size itself is computed in the parent's font, so its ex and ch come from the parent's face (CSS Values 4 §6.1.1).
         _parentCtx = WithFontRatios(_parentCtx, in _parent);
+        if (_r.ContainerW >= 0 || _r.ContainerH >= 0)
+        {
+            // CSS Containment 3 section 4.1: cq units use the nearest ancestor container that exposes the axis, else the small viewport.
+            _parentCtx = _parentCtx with
+            {
+                HasContainer = true,
+                ContainerWidth = _r.ContainerW >= 0 ? _r.ContainerW : env.ViewportWidth,
+                ContainerHeight = _r.ContainerH >= 0 ? _r.ContainerH : env.ViewportHeight,
+                VerticalWritingMode = hasParent && _parent.WritingMode != WritingModeKind.HorizontalTb,
+            };
+        }
+
         _ctx = _parentCtx;
         // color-scheme is resolved first because every color keyword and light-dark() below reads the used scheme (CSS Color Adjust 1 §2.2).
         Step(PropertyId.ColorScheme, hasParent);
@@ -355,6 +367,14 @@ internal sealed partial class StyleComputer
     {
         ComputedValues v = ComputedValues.Initial;
         v.Visibility = p.Visibility;
+        v.ContainerW = p.OwnContainerW >= 0 ? p.OwnContainerW : p.ContainerW;
+        v.ContainerH = p.OwnContainerH >= 0 ? p.OwnContainerH : p.ContainerH;
+        if (p.InSkippedSubtree || p.SkipsContents)
+        {
+            v.InSkippedSubtree = true;
+            v.Visibility = VisibilityKind.Hidden;
+        }
+
         v.PointerEvents = p.PointerEvents;
         v.Cursor = p.Cursor;
         v.CursorUrl = p.CursorUrl;
@@ -553,6 +573,14 @@ internal sealed partial class StyleComputer
 
     private void Finalize(bool isRoot)
     {
+        // Containment 2 §3.2: what a content-visibility: hidden element holds stays laid out (so geometry queries answer) but is not shown,
+        // whatever visibility the descendant declares.
+        if (_hasParent && (_parent.InSkippedSubtree || _parent.SkipsContents))
+        {
+            _r.InSkippedSubtree = true;
+            _r.Visibility = VisibilityKind.Hidden;
+        }
+
         // CSS Containment 3 section 3.1: a size container has style and size containment (no layout containment), an inline-size container the
         // inline-size kind in place of size; these come on top of whatever contain says and cannot be switched off by it.
         if (_r.Ext.ContainerType != 0)
