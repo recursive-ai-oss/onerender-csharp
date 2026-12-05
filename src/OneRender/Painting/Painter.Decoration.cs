@@ -477,6 +477,9 @@ public sealed partial class Painter
             return;
         }
 
+        // A row, row group or column of a separated-borders table shows its images under its cells only, like its color; each image is
+        // still positioned against the whole box, so a gradient runs on through the spacing (CSS2 §17.5.1, CSS Tables 3 §17).
+        int cells = canvas ? -1 : CollectTableLayerCells(f, in v, in g.BorderRadii, in g.Border);
         for (int i = layers - 1; i >= 0; i--)
         {
             ImageSpec image = bg.Images[i];
@@ -487,13 +490,13 @@ public sealed partial class Painter
                 {
                     _list.PushGroup(Id2(f, 29, i), 1f, mode);
                     _scopes++;
-                    PaintLayer(f, i, in v, in g, image, cur, canvas, in canvasRect);
+                    PaintLayerInCells(f, i, in v, in g, image, cur, canvas, in canvasRect, cells);
                     _list.PopGroup();
                     _scopes--;
                 }
                 else
                 {
-                    PaintLayer(f, i, in v, in g, image, cur, canvas, in canvasRect);
+                    PaintLayerInCells(f, i, in v, in g, image, cur, canvas, in canvasRect, cells);
                 }
             }
         }
@@ -506,15 +509,16 @@ public sealed partial class Painter
     }
 
     // CSS2 §17.5.1: with separate borders the background of a column, column group, row or row group shows under its cells only; the spacing
-    // between the cells shows the table's own background. Returns false when the box is not such a layer.
-    private bool PaintTableLayerColor(int f, in ComputedValues v, in CornerRadii radii, PaintColor c, in RectF area)
+    // between the cells shows the table's own background. Fills `_cellRects` with the cells of such a layer (a column's cut to its span)
+    // and returns their count, or -1 when the box is not such a layer.
+    private int CollectTableLayerCells(int f, in ComputedValues v, in CornerRadii radii, in RectF area)
     {
         FormattingContext ctx = _boxes.Make(_tree.BoxOf(f)).Context;
         bool column = ctx is FormattingContext.TableColumn or FormattingContext.TableColumnGroup;
         if (!(column || ctx is FormattingContext.TableRow or FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
             || v.BorderCollapse != BorderCollapseKind.Separate || !radii.IsZero || !(v.BorderSpacingH > 0 || v.BorderSpacingV > 0))
         {
-            return false;
+            return -1;
         }
 
         int k = 0;
@@ -534,13 +538,13 @@ public sealed partial class Painter
                     FormattingContext gc = _boxes.Make(_tree.BoxOf(g)).Context;
                     if (gc == FormattingContext.TableRow)
                     {
-                        FillCellColors(f, g, c, ref k, in area);
+                        CollectCells(g, ref k, in area);
                     }
                     else if (gc is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
                     {
                         for (int row = _tree.FirstChildOf(g); row >= 0; row = _tree.NextSiblingOf(row))
                         {
-                            FillCellColors(f, row, c, ref k, in area);
+                            CollectCells(row, ref k, in area);
                         }
                     }
                 }
@@ -548,21 +552,23 @@ public sealed partial class Painter
         }
         else if (ctx == FormattingContext.TableRow)
         {
-            FillCellColors(f, f, c, ref k, RectF.Empty);
+            CollectCells(f, ref k, RectF.Empty);
         }
         else
         {
             for (int row = _tree.FirstChildOf(f); row >= 0; row = _tree.NextSiblingOf(row))
             {
-                FillCellColors(f, row, c, ref k, RectF.Empty);
+                CollectCells(row, ref k, RectF.Empty);
             }
         }
 
-        return true;
+        return k;
     }
 
+    private RectF[] _cellRects = new RectF[16];
+
     // A non-empty clip cuts each cell to it (a column's span); an empty one leaves the cell whole.
-    private void FillCellColors(int owner, int row, PaintColor c, ref int k, in RectF clip)
+    private void CollectCells(int row, ref int k, in RectF clip)
     {
         for (int cell = _tree.FirstChildOf(row); cell >= 0; cell = _tree.NextSiblingOf(cell))
         {
@@ -580,10 +586,26 @@ public sealed partial class Painter
 
             if (!r.IsEmpty)
             {
-                _list.FillRect(k == 0 ? Id(owner, 0) : Id2(owner, 44, k), r, c);
-                k++;
+                if (k == _cellRects.Length)
+                {
+                    Array.Resize(ref _cellRects, k * 2);
+                }
+
+                _cellRects[k++] = r;
             }
         }
+    }
+
+    // Fills the layer color cell by cell; false when the box is not a table layer.
+    private bool PaintTableLayerColor(int f, in ComputedValues v, in CornerRadii radii, PaintColor c, in RectF area)
+    {
+        int n = CollectTableLayerCells(f, in v, in radii, in area);
+        for (int k = 0; k < n; k++)
+        {
+            _list.FillRect(k == 0 ? Id(f, 0) : Id2(f, 44, k), _cellRects[k], c);
+        }
+
+        return n >= 0;
     }
 
     private static bool AnyBlend(BlendMode[] modes)
@@ -665,6 +687,26 @@ public sealed partial class Painter
         }
     }
 
+    private RectF _cellClip = RectF.Empty;
+
+    // Paints one layer once, or once per cell of a table layer (cells: the count from CollectTableLayerCells, -1 for an ordinary box).
+    private void PaintLayerInCells(int f, int i, in ComputedValues v, in BoxGeometry g, ImageSpec image, PaintColor cur, bool canvas, in RectF canvasRect, int cells)
+    {
+        if (cells < 0)
+        {
+            PaintLayer(f, i, in v, in g, image, cur, canvas, in canvasRect);
+            return;
+        }
+
+        for (int k = 0; k < cells; k++)
+        {
+            _cellClip = _cellRects[k];
+            PaintLayer(f, i, in v, in g, image, cur, canvas, in canvasRect);
+        }
+
+        _cellClip = RectF.Empty;
+    }
+
     private void PaintLayer(int f, int i, in ComputedValues v, in BoxGeometry g, ImageSpec image, PaintColor cur, bool canvas, in RectF canvasRect)
     {
         BackgroundSpec bg = v.Background;
@@ -704,6 +746,11 @@ public sealed partial class Painter
         {
             ClipBoxOf(clipKind, f, in v, in g, out clipRect, out clipRadii);
             AvoidBleed(clipKind, f, in v, in g, ref clipRect, in clipRadii);
+        }
+
+        if (!_cellClip.IsEmpty)
+        {
+            clipRect = RectF.Intersect(clipRect, _cellClip);
         }
 
         if (clipRect.IsEmpty)

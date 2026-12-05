@@ -638,6 +638,14 @@ internal sealed partial class Fragmenter
             }
         }
 
+        else if (!_walk[wi].IsRoot && !_walk[wi].Overlapping && _walk[wi].FloatBottom > double.NegativeInfinity && _walk[wi].FloatBottom <= cTop + Eps && cTop - _walk[wi].FloatBottom <= Eps
+            && v.Clear != ClearKind.None && cBot - cTop > Eps)
+        {
+            // Break 3 section 4.1 class C: a box that clears the floats before it (with nothing in flow between) starts below them; the
+            // room the floats occupy can be cut off here, leaving them in the fragmentainer that ends and the box in the next one.
+            Add(_walk[wi].FloatBottom, cTop, in _walk[wi], _walk[wi].AvoidUp || _walk[wi].RowUp ? 2 : 0, false, false, BreakBits.None);
+        }
+
         _walk[wi].FloatBottom = double.NegativeInfinity;
         _walk[wi].PrevBottom = _walk[wi].Overlapping && _walk[wi].PrevFrag >= 0 ? Math.Max(_walk[wi].PrevBottom, cBot) : cBot;
         _walk[wi].PrevFrag = c;
@@ -658,6 +666,12 @@ internal sealed partial class Fragmenter
                 Add(y, y, in nw, nlevel, false, false, BreakBits.None);
             }
 
+            return;
+        }
+
+        if (IsSpanNested(c))
+        {
+            AddSpanNestedPieces(wi, c, cTop);
             return;
         }
 
@@ -734,6 +748,61 @@ internal sealed partial class Fragmenter
 
     // Monolithic content (and a float) taller than a page overflows it, and on pages the overflow carries on in the pages after it:
     // the box is a filler that only the page planner may cut, and only when it does not fit a page whole (CSS Break 4 §4.1).
+    // Multicol 1 section 6.1 inside an outer column: the inner container's rows of columns stay whole (their columns were balanced for
+    // this height), and its spanners are blocks that the outer columns cut like any other. A break may fall between any two of them.
+    private void AddSpanNestedPieces(int wi, int c, double cTop)
+    {
+        PlanRecord np = _plans[-_nm[c] - 1];
+        ref Walk w = ref _walk[wi];
+        int level = w.AvoidUp || w.RowUp ? 2 : 0;
+        double baseY = cTop + np.ContentTop;
+        bool first = true;
+        for (int i = 0; i < np.RowCount; i++)
+        {
+            RowRecord row = _rows[np.RowStart + i];
+            if (row.FkCount > 0 && row.H > Eps && row.H < 1e29)
+            {
+                double top = baseY + row.OutY;
+                if (!first)
+                {
+                    Add(top, top, in w, level, false, false, BreakBits.None);
+                }
+
+                first = false;
+                AddPieceFiller(top, top + row.H, true, in w);
+            }
+
+            if (i < np.SpanCount)
+            {
+                SpannerRecord sp = _spans[np.SpanStart + i];
+                double top = baseY + sp.OutY;
+                if (!first)
+                {
+                    Add(top, top, in w, level, false, false, BreakBits.None);
+                }
+
+                first = false;
+                bool empty = _t.FirstChildOf(sp.Frag) < 0;
+                AddPieceFiller(top, top + (sp.Bottom - sp.Top), !empty, in w);
+            }
+        }
+    }
+
+    private void AddPieceFiller(double top, double bottom, bool mono, in Walk w)
+    {
+        if (bottom - top <= Eps)
+        {
+            return;
+        }
+
+        if (_fn == _fillers.Length)
+        {
+            Array.Resize(ref _fillers, _fillers.Length * 2);
+        }
+
+        _fillers[_fn++] = new Filler { Top = top, Bottom = bottom, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = mono };
+    }
+
     private void AddMonoFiller(int wi, double top, double bottom, in ComputedValues v, bool floatBox = false)
     {
         ref Walk w = ref _walk[wi];

@@ -214,6 +214,9 @@ internal sealed class ElementEffects
 
     /// <summary>The value each running custom transition showed at the last tick, by property name; null until one runs.</summary>
     public Dictionary<string, string>? CustomNow;
+
+    /// <summary>True while the row holds values that standard properties took from a running custom property.</summary>
+    public bool CustomApplied;
     public List<AnimationInstance> Animations = [];
     public bool ChangedCompositor;
     public bool ChangedOther;
