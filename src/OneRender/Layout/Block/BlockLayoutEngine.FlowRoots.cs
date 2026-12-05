@@ -81,6 +81,9 @@ public sealed partial class BlockLayoutEngine
     /// of its content, taken from its own <c>height</c> or else the room the containing block's block axis (or the initial containing
     /// block) leaves, shrunk to fit the content; its physical width is the block size of that content unless it has its own.
     /// </summary>
+    /// <summary>The first baseline, in the root's own frame, of the box the last <see cref="MeasureFlowRoot"/> laid out (NaN when it has none).</summary>
+    private double _measuredRootBaseline = double.NaN;
+
     private void MeasureFlowRoot(Box c, Fragment parent, in ComputedValues v, double containing, double basisH, double ph, double pv, double availContent, double forcedWidth, out double width, out double height, double cap = double.NaN, double pctBasis = double.NaN, bool blockLevel = false)
     {
         if ((v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
@@ -128,9 +131,11 @@ public sealed partial class BlockLayoutEngine
         FragmentMark mark = parent.IsNull ? _out.MarkRoot() : _out.Mark(parent);
         Fragment r = RunFlowRoot(c, parent, fixedLine && !tableLine ? ClampTo(sh, minH, maxH) + pv : double.NaN, double.NaN, Math.Max(0, availBlock), double.NaN, false, tableLine, double.IsNaN(pctBasis) ? containing : pctBasis);
         double blockExtent = 0, lineExtent = 0;
+        _measuredRootBaseline = double.NaN;
         if (!r.IsNull)
         {
             Rect rb = r.BorderBox;
+            _measuredRootBaseline = r.Baseline;
             lineExtent = rb.Width;
             blockExtent = rb.Height;
         }

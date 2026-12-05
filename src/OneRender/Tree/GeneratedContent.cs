@@ -203,7 +203,7 @@ internal sealed class GeneratedContent
             if (info.Origin == StyleOrigin.Author)
             {
                 string text = info.Sheet.Text;
-                if (text.Contains("counter", StringComparison.OrdinalIgnoreCase) || text.Contains("string-set", StringComparison.OrdinalIgnoreCase) || text.Contains("target-", StringComparison.OrdinalIgnoreCase))
+                if (text.Contains("counter", StringComparison.OrdinalIgnoreCase) || text.Contains("list-item", StringComparison.OrdinalIgnoreCase) || text.Contains("string-set", StringComparison.OrdinalIgnoreCase) || text.Contains("target-", StringComparison.OrdinalIgnoreCase))
                 {
                     return true;
                 }
@@ -230,7 +230,8 @@ internal sealed class GeneratedContent
             }
 
             string text = info.Sheet.Text;
-            counters |= text.Contains("counter", StringComparison.OrdinalIgnoreCase);
+            // An author sheet that makes something a list item (display: list-item) needs the counters too: a generated box that is one counts and numbers.
+            counters |= text.Contains("counter", StringComparison.OrdinalIgnoreCase) || text.Contains("list-item", StringComparison.OrdinalIgnoreCase);
             strings |= text.Contains("string-set", StringComparison.OrdinalIgnoreCase);
             targets |= text.Contains("target-", StringComparison.OrdinalIgnoreCase);
         }
@@ -301,9 +302,9 @@ internal sealed class GeneratedContent
                 ForEachCounter(reset, 0, depth, 0, owner);
             }
 
-            if (!pseudo && !noBox)
+            if (!noBox)
             {
-                ImplicitListItemIncrement(cs, owner, depth, inc, set);
+                ImplicitListItemIncrement(cs, owner, depth, inc, set, pseudo);
             }
 
             if (inc is not null)
@@ -343,7 +344,7 @@ internal sealed class GeneratedContent
     private void ImplicitListItemCounter(ComputedStyle cs, Node owner, int depth, string? reset, string? inc, string? set)
     {
         string tag = owner.LocalName;
-        if ((tag is "ol" or "ul" or "menu") && !NamesListItem(reset))
+        if ((tag is "ol" or "ul" or "menu") && reset is null)
         {
             string? start = tag == "ol" ? owner.GetAttribute("start") : null;
             bool hasStart = start is not null && int.TryParse(start.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int s0);
@@ -364,9 +365,9 @@ internal sealed class GeneratedContent
 
     // The list item's own increment of list-item. It comes after the element's counter-reset (CSS Lists 3 section 4.4.1: reset, increment, set),
     // so an item that also resets the counter counts itself.
-    private void ImplicitListItemIncrement(ComputedStyle cs, Node owner, int depth, string? inc, string? set)
+    private void ImplicitListItemIncrement(ComputedStyle cs, Node owner, int depth, string? inc, string? set, bool pseudo)
     {
-        if (IsListItem(cs) && !HasValueAttribute(owner.LocalName, owner, out _) && !NamesListItem(inc) && !NamesListItem(set))
+        if (IsListItem(cs) && (pseudo || !HasValueAttribute(owner.LocalName, owner, out _)) && !NamesListItem(inc) && !NamesListItem(set))
         {
             ForEachCounter("list-item", 1, depth, 1, owner);
         }
@@ -529,6 +530,7 @@ internal sealed class GeneratedContent
             return 0;
         }
 
+        bool listOwner = owner.LocalName is "ol" or "ul" or "menu";
         long num = 0, lastNonZero = 0;
         var stack = new Stack<(Node N, bool After)>();
 
@@ -551,7 +553,6 @@ internal sealed class GeneratedContent
             num -= pv;
         }
 
-        bool listOwner = owner.LocalName is "ol" or "ul" or "menu";
         for (Node sib = owner; !sib.IsNull && _scanBudget > 0; sib = sib.NextSibling)
         {
             if (sib.Kind != NodeKind.Element)
@@ -559,9 +560,9 @@ internal sealed class GeneratedContent
                 continue;
             }
 
-            if (listOwner && sib.Index != owner.Index)
+            if (listOwner && sib.Index != owner.Index && sib.LocalName is not ("ol" or "ul" or "menu"))
             {
-                break; // the items of a list are its own; the siblings after a list belong to the list around it
+                continue; // the items after a nested list belong to the list around it; only a following list can share this list's counter scope
             }
 
             stack.Push((sib, false));
@@ -583,6 +584,8 @@ internal sealed class GeneratedContent
                 if (e.Index != owner.Index)
                 {
                     string? r = Declared(cs, "counter-reset");
+                    // A following sibling list whose author reset names another counter does not start a list-item counter of its own, so its
+                    // items are in the scope of this one (CSS Lists 3 section 4.4.1, sibling scopes).
                     if (r is not null && MentionsCounter(r, name, 0, out _))
                     {
                         if (e.Parent.Index == owner.Parent.Index)
