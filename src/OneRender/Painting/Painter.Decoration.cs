@@ -259,7 +259,7 @@ public sealed partial class Painter
         uint owner = 0x80000000u | (uint)((ordinal >> 10) & 0x3FF) << 21 | ((uint)(_tree.BoxOf(fragment) + 1) & 0x1FFFFF);
         var id = ItemId.Of(owner, (ushort)((kind << 10) | (ordinal & 0x3FF)), (ushort)index);
         // Hostile trees (more than 2M boxes) could alias two ids; the list rejects duplicates, so find a free one.
-        while (_list.TryFind(id, out _))
+        while (_list.IsTaken(id))
         {
             id = new ItemId(id.Value + (1UL << 32));
         }

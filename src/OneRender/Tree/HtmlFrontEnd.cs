@@ -378,6 +378,10 @@ public sealed partial class HtmlFrontEnd
         {
             ApplyTableHints(element, idx, tag);
         }
+        else if (element.Namespace == ElementNamespace.Html && tag.Equals("iframe", StringComparison.Ordinal))
+        {
+            ApplyFrameHints(element, idx);
+        }
         if (element.Namespace == ElementNamespace.Html && tag.Length is 3 or 4 or 8 && (tag.Equals("body", StringComparison.Ordinal) || tag.Equals("img", StringComparison.Ordinal) || tag.Equals("col", StringComparison.Ordinal) || tag.Equals("colgroup", StringComparison.Ordinal)))
         {
             ApplyLegacyHints(element, idx, tag);
@@ -943,6 +947,26 @@ public sealed partial class HtmlFrontEnd
         {
             _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in v));
         }
+    }
+
+    // HTML Standard §15.4.1 (Embedded content): an iframe whose frameborder attribute is 0 has no border; the user agent sheet's inset border
+    // stays for any other value. An author rule that set its own border is left alone.
+    private void ApplyFrameHints(Node element, int idx)
+    {
+        if (element.GetAttribute("frameborder")?.Trim() is not ("0" or "no" or "NO" or "No"))
+        {
+            return;
+        }
+
+        ComputedValues v = _tree.Styles[_tree.StyleOf(idx)];
+        if (v.BorderTopStyle != BorderStyleKind.Inset || v.BorderRightStyle != BorderStyleKind.Inset || v.BorderBottomStyle != BorderStyleKind.Inset || v.BorderLeftStyle != BorderStyleKind.Inset)
+        {
+            return;
+        }
+
+        v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.None;
+        v.BorderTopWidth = v.BorderRightWidth = v.BorderBottomWidth = v.BorderLeftWidth = 0;
+        _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in v));
     }
 
     // HTML Standard §15.3.3 (body margins), §15.3.8 (col width) and §15.4.3 (img align, hspace, vspace, border): presentational hints that

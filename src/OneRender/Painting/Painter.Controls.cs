@@ -197,11 +197,100 @@ public sealed partial class Painter
                 PaintRangeThumb(f, new RectF(C(_absX[f]), C(_absY[f]), C(tb.Width), C(tb.Height)), disabled ? FormPalette.For(v.DarkScheme).DisabledRangeAccent : AccentOf(in v, FormPalette.For(v.DarkScheme)));
                 break;
             case ControlKind.Progress:
-                PaintProgress(f, in v, r);
+                {
+                    RectF pr = r;
+                    bool turned = PushBarAxis(f, in v, ref pr);
+                    if (v.Appearance == AppearanceKind.None)
+                    {
+                        PaintPlainBar(f, in v, pr);
+                    }
+                    else
+                    {
+                        PaintProgress(f, in v, pr);
+                    }
+
+                    PopBarAxis(turned);
+                }
+
                 break;
             case ControlKind.Meter:
-                PaintMeter(f, in v, r);
+                {
+                    RectF mr = r;
+                    bool turned = PushBarAxis(f, in v, ref mr);
+                    if (v.Appearance == AppearanceKind.None)
+                    {
+                        PaintPlainBar(f, in v, mr);
+                    }
+                    else
+                    {
+                        PaintMeter(f, in v, mr);
+                    }
+
+                    PopBarAxis(turned);
+                }
+
                 break;
+        }
+    }
+
+    // A bar control is drawn along its inline axis, starting at the inline-start side (HTML rendering, progress and meter; Writing Modes 4
+    // §5.1). It is painted as a horizontal bar in a local frame that a transform lays along the page: the bar's long side runs down the page in
+    // vertical modes, and a bar whose inline-start side is on the right or at the bottom is mirrored.
+    private bool PushBarAxis(int f, in ComputedValues v, ref RectF r)
+    {
+        bool rtl = v.Direction == DirectionKind.Rtl;
+        bool vertical = v.WritingMode != WritingModeKind.HorizontalTb;
+        if (!vertical && !rtl)
+        {
+            return false;
+        }
+
+        System.Numerics.Matrix3x2 m;
+        if (!vertical)
+        {
+            m = new System.Numerics.Matrix3x2(-1, 0, 0, 1, r.X + r.Width, r.Y);
+        }
+        else
+        {
+            // Inline-start is the top, except in sideways-lr (lines run up) and with the opposite direction.
+            bool startBottom = (v.WritingMode == WritingModeKind.SidewaysLr) != rtl;
+            m = new System.Numerics.Matrix3x2(0, startBottom ? -1 : 1, 1, 0, r.X, r.Y + (startBottom ? r.Height : 0));
+            r = new RectF(0, 0, r.Height, r.Width);
+            _list.PushTransform(Id2(f, 41, 0), m);
+            _scopes++;
+            return true;
+        }
+
+        r = new RectF(0, 0, r.Width, r.Height);
+        _list.PushTransform(Id2(f, 41, 0), m);
+        _scopes++;
+        return true;
+    }
+
+    // appearance: none leaves the bar as plain boxes: a flat track with a flat value part along the inline axis.
+    private void PaintPlainBar(int f, in ComputedValues v, in RectF r)
+    {
+        if (r.IsEmpty)
+        {
+            return;
+        }
+
+        FormPalette pal = FormPalette.For(v.DarkScheme);
+        PaintColor accent = AccentOf(in v, pal);
+        _list.FillRect(ControlId(f, 10), r, v.DarkScheme ? Rgb(60, 60, 60) : Rgb(230, 230, 230));
+        float t = (float)Math.Clamp(v.ControlFraction, 0, 1);
+        if (t > 0)
+        {
+            _list.FillRect(ControlId(f, 11), new RectF(r.X, r.Y, r.Width * t, r.Height), accent);
+        }
+    }
+
+    private void PopBarAxis(bool turned)
+    {
+        if (turned)
+        {
+            _list.PopTransform();
+            _scopes--;
         }
     }
 
