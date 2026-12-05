@@ -510,6 +510,9 @@ public partial struct ComputedValues
     /// </summary>
     internal double ThumbFraction { get; set; }
 
+    /// <summary>A textarea whose <c>resize</c> is <c>none</c> draws no resize handle (CSS UI 4 §6.1).</summary>
+    internal bool ResizeNone { get; set; }
+
     /// <summary>For a range, progress or meter: how far along the track the value is, 0 to 1 (NaN for a progress bar without a value). Set by the front end.</summary>
     internal double ControlFraction { get; set; }
 

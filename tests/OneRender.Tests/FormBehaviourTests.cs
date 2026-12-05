@@ -284,4 +284,38 @@ public class FormBehaviourTests
         Assert.Contains("Writer", GlyphText(retained.Current));
         Assert.DoesNotContain("Reader", GlyphText(retained.Current));
     }
+
+    private static int DarkPixels(RgbaImage img, int x0, int y0, int x1, int y1)
+    {
+        int n = 0;
+        for (int y = y0; y <= y1; y++)
+        {
+            for (int x = x0; x <= x1; x++)
+            {
+                int o = ((y * img.Width) + x) * 4;
+                if (img.Pixels[o] < 200 && img.Pixels[o + 1] < 200)
+                {
+                    n++;
+                }
+            }
+        }
+
+        return n;
+    }
+
+    [Fact]
+    public void AStyledDropDownKeepsItsArrowAndATextareaItsResizeHandleUnlessResizeIsNone()
+    {
+        // CSS UI 4 §6.1: author borders and backgrounds replace the frame, not the arrow of a menu list or the handle of a resizable textarea.
+        const string html = "<!doctype html><body style='margin:0;font:14px sans-serif'>"
+            + "<select style='position:absolute;left:10px;top:10px;width:200px;border:1px solid #888;background:#eee'><option>Reader</option></select>"
+            + "<select style='position:absolute;left:10px;top:40px;width:200px;appearance:none;border:1px solid #888;background:#eee'><option>Reader</option></select>"
+            + "<textarea style='position:absolute;left:10px;top:70px;width:200px;height:50px;border:1px solid #888;background:#eee'></textarea>"
+            + "<textarea style='position:absolute;left:10px;top:130px;width:200px;height:50px;border:1px solid #888;background:#eee;resize:none'></textarea></body>";
+        RgbaImage img = HtmlRender.ToImage(html, new HtmlRenderOptions { Width = 240, Height = 200 });
+        Assert.True(DarkPixels(img, 190, 13, 206, 26) > 10, "arrow of a styled drop-down");
+        Assert.Equal(0, DarkPixels(img, 190, 43, 206, 54));
+        Assert.True(DarkPixels(img, 205, 114, 214, 123) > 4, "handle of a styled textarea");
+        Assert.Equal(0, DarkPixels(img, 205, 174, 214, 183));
+    }
 }

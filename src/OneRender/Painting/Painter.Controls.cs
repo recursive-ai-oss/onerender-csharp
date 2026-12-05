@@ -156,7 +156,7 @@ public sealed partial class Painter
         {
             PaintSelectArrow(f, in v, r, cur);
         }
-        else if (v.Control == ControlKind.TextArea && v.OverflowX is OverflowKind.Visible or OverflowKind.Auto or OverflowKind.Scroll or OverflowKind.Clip)
+        else if (v.Control == ControlKind.TextArea && !v.ResizeNone && v.OverflowX is OverflowKind.Visible or OverflowKind.Auto or OverflowKind.Scroll or OverflowKind.Clip)
         {
             PaintResizer(f, r, FormPalette.For(v.DarkScheme));
         }
