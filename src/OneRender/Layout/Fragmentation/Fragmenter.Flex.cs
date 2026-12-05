@@ -527,7 +527,7 @@ internal sealed partial class Fragmenter
 
         Propagate(tree, fFrag, rootFrag, 0, grow, out rootDelta);
         double bottom = fs + fr.Height + grow;
-        if (f.Bottom >= rowLast - Eps)
+        if (f.Bottom >= rowLast - Eps && !ClippedBetween(tree, fFrag, rootFrag))
         {
             // Nothing follows the container in its row, so what reaches past a fixed height has the fragmentainers to itself.
             bottom = Math.Max(bottom, _uReach);
@@ -549,6 +549,20 @@ internal sealed partial class Fragmenter
         }
 
         return 1;
+    }
+
+    // Content a clipping ancestor hides needs no fragmentainers of its own (CSS Break 3 section 5.1: overflow is not part of the flow).
+    private bool ClippedBetween(FragmentTree tree, int frag, int rootFrag)
+    {
+        for (int p = tree.ParentOf(frag), n = 0; p >= 0 && p != rootFrag && n < 100_000; p = tree.ParentOf(p), n++)
+        {
+            if (tree.KindOf(p) == (byte)FragmentKind.Box && _boxes.Make(tree.BoxOf(p)).Values.OverflowY != OverflowKind.Visible)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private struct FlexGrowth
