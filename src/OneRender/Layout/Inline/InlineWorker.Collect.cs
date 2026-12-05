@@ -418,6 +418,9 @@ internal sealed partial class InlineWorker
         bool keepBreaks = mode is WhiteSpaceCollapseKind.Preserve or WhiteSpaceCollapseKind.PreserveBreaks or WhiteSpaceCollapseKind.BreakSpaces;
         byte keepFlag = (byte)(CfPreserved | CfWordSep | (mode == WhiteSpaceCollapseKind.BreakSpaces ? CfBreakSpace : 0));
         int runStart = _n;
+        CaseMapping.Tailoring? tailoring = null;
+        _greekDialytika = false;
+        _dutchJ = false;
         for (int i = 0; i < s.Length && _n < MaxChars; i++)
         {
             char c = s[i];
@@ -511,51 +514,18 @@ internal sealed partial class InlineWorker
             }
 
             byte flags = c == '\u00A0' ? CfWordSep : (byte)0;
-            if (v.TextTransform == TextTransformKind.None)
+            if (v.TextTransform == TextTransformKind.None && v.Ext.TransformFlags == 0)
             {
                 Put(c, i, flags);
             }
             else
             {
-                PutTransformed(c, i, flags, v.TextTransform);
+                tailoring ??= TailoringOf(tb);
+                PutMapped(s, ref i, flags, in v, tailoring.Value);
             }
         }
 
         FlushRun(tb, owner, ref runStart);
-    }
-
-    /// <summary>
-    /// CSS Text 3 §2.1: <c>text-transform</c> by simple (one-to-one) case mapping, plus the one-to-many mapping of the German sharp s
-    /// to <c>SS</c> for <c>uppercase</c>. Every output character keeps the source index of the character it came from. Mapping is
-    /// per UTF-16 unit with the invariant culture, so it does not depend on the host's locale. <c>capitalize</c> puts the first
-    /// letter of each word in upper case, where a word continues over letters, digits and an apostrophe between them.
-    /// </summary>
-    private void PutTransformed(char c, int src, byte flags, TextTransformKind kind)
-    {
-        switch (kind)
-        {
-            case TextTransformKind.Uppercase:
-                if (c == '\u00DF')
-                {
-                    Put('S', src, flags);
-                    Put('S', src, flags);
-                }
-                else
-                {
-                    Put(char.ToUpperInvariant(c), src, flags);
-                }
-
-                break;
-            case TextTransformKind.Lowercase:
-                Put(char.ToLowerInvariant(c), src, flags);
-                break;
-            case TextTransformKind.Capitalize:
-                Put(char.IsLetter(c) && !InWord() ? char.ToUpperInvariant(c) : c, src, flags);
-                break;
-            default:
-                Put(c, src, flags);
-                break;
-        }
     }
 
     /// <summary>Whether the paragraph text so far ends inside a word: a letter or digit, or an apostrophe that follows one.</summary>
@@ -617,6 +587,12 @@ internal sealed partial class InlineWorker
         {
             AddRaw(EK.Text, wbr.Index, wbr.Index, at, _n - at);
         }
+    }
+
+    private static CaseMapping.Tailoring TailoringOf(Box tb)
+    {
+        StyledNode n = tb.Node;
+        return n.IsNull ? CaseMapping.Tailoring.None : CaseMapping.TailoringOf(n.Tree!.LanguageOf(n.Index));
     }
 
     private void FlushRun(Box tb, int owner, ref int runStart)

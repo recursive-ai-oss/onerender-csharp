@@ -105,7 +105,7 @@ internal static partial class ComputedValueText
             case PropertyId.ListStyleType:
                 return v.ListStyleTypeIsString ? "\"" + v.ListStyleType.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"" : v.ListStyleType;
             case PropertyId.ListStylePosition: return v.ListStylePosition == ListStylePositionKind.Inside ? "inside" : "outside";
-            case PropertyId.TextTransform: return TextTransforms[(int)v.TextTransform];
+            case PropertyId.TextTransform: return TextExt.TransformText(in v);
             case PropertyId.WordBreak: return WordBreaks[(int)v.WordBreak];
             case PropertyId.OverflowWrap: return OverflowWraps[(int)v.OverflowWrap];
             case PropertyId.LineBreak: return LineBreaks[(int)v.LineBreak];

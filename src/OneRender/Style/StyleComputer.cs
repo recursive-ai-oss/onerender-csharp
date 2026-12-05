@@ -501,7 +501,7 @@ internal sealed partial class StyleComputer
             case PropertyId.ListStyleType: d.ListStyleType = s.ListStyleType; d.ListStyleTypeIsString = s.ListStyleTypeIsString; break;
             case PropertyId.ListStylePosition: d.ListStylePosition = s.ListStylePosition; break;
             case PropertyId.WordBreak: d.WordBreak = s.WordBreak; break;
-            case PropertyId.TextTransform: d.TextTransform = s.TextTransform; break;
+            case PropertyId.TextTransform: d.TextTransform = s.TextTransform; d.Ext.TransformFlags = s.Ext.TransformFlags; break;
             case PropertyId.OverflowWrap: d.OverflowWrap = s.OverflowWrap; break;
             case PropertyId.LineBreak: d.LineBreak = s.LineBreak; break;
             case PropertyId.Hyphens: d.Hyphens = s.Hyphens; break;

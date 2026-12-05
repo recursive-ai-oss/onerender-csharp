@@ -18,6 +18,9 @@ internal struct TextExt
     /// <summary>The auto-phrase flag of <see cref="WordSpaceTransform"/>.</summary>
     public const byte WordSpaceAutoPhrase = 4;
 
+    /// <summary><c>text-transform</c> keywords beyond the case ones: 1 full-width, 2 full-size-kana.</summary>
+    public byte TransformFlags;
+
     /// <summary>The initial values.</summary>
     public static TextExt Initial => new() { InsetStart = Length.Zero, InsetEnd = Length.Zero };
 
@@ -26,16 +29,18 @@ internal struct TextExt
     {
         TextExt t = Initial;
         t.WordSpaceTransform = parent.WordSpaceTransform;
+        t.TransformFlags = parent.TransformFlags;
         return t;
     }
 
-    public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform;
+    public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags;
 
     public readonly void Add(ref HashCode h)
     {
         h.Add(InsetStart);
         h.Add(InsetEnd);
         h.Add(WordSpaceTransform);
+        h.Add(TransformFlags);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -46,6 +51,26 @@ internal struct TextExt
             case PropertyId.TextDecorationInset: d.InsetStart = s.InsetStart; d.InsetEnd = s.InsetEnd; break;
             case PropertyId.WordSpaceTransform: d.WordSpaceTransform = s.WordSpaceTransform; break;
         }
+    }
+
+    /// <summary>The serialized <c>text-transform</c>: the case keyword (omitted when none and a flag follows), then the flags.</summary>
+    public static string TransformText(in ComputedValues v)
+    {
+        string kase = v.TextTransform switch
+        {
+            TextTransformKind.Capitalize => "capitalize",
+            TextTransformKind.Uppercase => "uppercase",
+            TextTransformKind.Lowercase => "lowercase",
+            _ => "none",
+        };
+        int f = v.Ext.TransformFlags;
+        if (f == 0)
+        {
+            return kase;
+        }
+
+        string flags = (f & 1) != 0 ? ((f & 2) != 0 ? "full-width full-size-kana" : "full-width") : "full-size-kana";
+        return v.TextTransform == TextTransformKind.None ? flags : kase + " " + flags;
     }
 
     /// <summary>The computed value as CSS text, or null when <paramref name="id"/> is not one of these properties.</summary>

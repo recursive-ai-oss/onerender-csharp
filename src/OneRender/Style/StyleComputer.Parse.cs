@@ -237,10 +237,7 @@ internal sealed partial class StyleComputer
 
             case PropertyId.TextTransform:
             {
-                // The keyword forms only: full-width and full-size-kana are not implemented, and a combination with them is dropped.
-                if (!Word(v, TextTransformWords, out int k)) { return false; }
-                _r.TextTransform = (TextTransformKind)k;
-                return true;
+                return ParseTextTransform(v);
             }
 
             case PropertyId.WordBreak:
