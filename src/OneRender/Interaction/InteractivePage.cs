@@ -2,6 +2,7 @@ using OneRender.Layout;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
 using RecursiveAI.OneHtml.Css;
 using HtmlStateChange = RecursiveAI.OneHtml.Css.ElementStateChange;
 
@@ -28,6 +29,7 @@ public sealed partial class InteractivePage
     private HtmlPageOptions _options;
     private readonly InteractionOptions _io;
     private readonly EventDispatcher _events;
+    private readonly EventBridge _bridge;
     private HtmlPage _page;
     private HitTester _hits;
     private LayoutQueries _queries;
@@ -43,13 +45,15 @@ public sealed partial class InteractivePage
     // Tests set it to compare the in-place restyle with building the page again.
     internal bool DisableInPlaceRestyle { get; set; }
 
-    private InteractivePage(HtmlPage page, DocumentStyles styles, HtmlPageOptions options, InteractionOptions io)
+    private InteractivePage(HtmlPage page, DocumentStyles styles, HtmlPageOptions options, InteractionOptions io, MutableDocument? mutable = null, WorkingSnapshot? snapshot = null)
     {
         _page = page;
         _view = styles;
         _options = options;
         _io = io;
-        _events = new EventDispatcher(page.Document) { ListenerExceptionHandler = io.ListenerExceptionHandler };
+        _bridge = mutable is not null ? new EventBridge(mutable, snapshot!) : new EventBridge(page.Document);
+        _bridge.Page = this;
+        _events = new EventDispatcher(_bridge) { ListenerExceptionHandler = io.ListenerExceptionHandler };
         _hits = NewHitTester(page);
         _queries = new LayoutQueries(page, _hits);
         InitEvents();
@@ -263,7 +267,8 @@ public sealed partial class InteractivePage
 
     private static bool IsInclusiveAncestor(Node ancestor, Node node)
     {
-        for (Node n = node; !n.IsNull; n = n.Parent)
+        // Flat tree ancestors: :hover and :focus-within reach a shadow host through the slot or root the node is in.
+        for (Node n = node; !n.IsNull; n = n.FlatParent)
         {
             if (n.Equals(ancestor))
             {
@@ -406,7 +411,7 @@ public sealed partial class InteractivePage
 
     private void CollectChanges(Node start)
     {
-        for (Node e = start; e.IsElement; e = e.Parent)
+        for (Node e = start; e.IsElement; e = e.FlatParent)
         {
             int idx = e.Index;
             if (_mark[idx] == _markStamp)

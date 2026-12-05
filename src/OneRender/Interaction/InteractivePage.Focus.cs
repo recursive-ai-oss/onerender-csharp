@@ -1,6 +1,8 @@
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
+using H = RecursiveAI.OneHtml.Events;
 
 namespace OneRender.Interaction;
 
@@ -12,7 +14,8 @@ public sealed partial class InteractivePage
     private Node[] _order = new Node[64];
     private int[] _orderOrdinal = new int[64];
     private int[] _orderTab = new int[64];
-    private long[] _sortKeys = new long[64];
+    private readonly List<Node> _tabScratch = [];
+    private Func<Node, bool>? _isFocusableFn;
     private int _orderCount;
     private int _positiveCount;
     private int _startOrdinal;
@@ -27,9 +30,19 @@ public sealed partial class InteractivePage
     public InputOutcome Focus(Node element, FocusReason reason = FocusReason.Script, bool scrollIntoView = true, CancellationToken cancellationToken = default)
     {
         FlushPending();
-        if (!element.IsNull && (!ReferenceEquals(element.Document, _page.Document) || !FocusRules.IsFocusable(element, _page.Styled)))
+        if (!element.IsNull)
         {
-            return InputOutcome.None;
+            if (!ReferenceEquals(element.Document, _page.Document))
+            {
+                return InputOutcome.None;
+            }
+
+            // HTML §6.6.4 the focusing steps: a shadow host whose root delegates focus gives it to its focus delegate.
+            element = ResolveFocusTarget(element, H.FocusTrigger.Other);
+            if (element.IsNull)
+            {
+                return InputOutcome.None;
+            }
         }
 
         InputOutcome outcome = SetFocus(element, reason, scrollIntoView);
@@ -71,13 +84,60 @@ public sealed partial class InteractivePage
         return _order.AsSpan(0, _orderCount).ToArray();
     }
 
+    private bool IsFocusableNode(Node n) => FocusRules.IsFocusable(n, _page.Styled);
+
+    // The element a focus request lands on: the node itself when it is focusable, its focus delegate when it is a shadow host whose root
+    // delegates focus (HTML §6.6.4), and nothing otherwise. A host that already contains the focus keeps it.
+    private Node ResolveFocusTarget(Node n, H.FocusTrigger trigger)
+    {
+        if (n.IsElement && n.IsShadowHost && n.ShadowRoot.DelegatesFocus)
+        {
+            if (!_focused.IsNull && IsShadowIncludingAncestor(n, _focused))
+            {
+                return _focused;
+            }
+
+            Node d = H.ShadowDom.FocusDelegate(DocumentSnapshots.Current(n), trigger, _isFocusableFn ??= IsFocusableNode);
+            return DocumentSnapshots.Original(d, _page.Document);
+        }
+
+        return IsFocusableNode(n) ? n : default;
+    }
+
+    private static bool IsShadowIncludingAncestor(Node ancestor, Node node)
+    {
+        for (Node n = node; !n.IsNull; n = UpTree(n))
+        {
+            if (n.Equals(ancestor))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The parent in the shadow-including tree: a shadow root's parent is its host.
+    private static Node UpTree(Node n)
+    {
+        Node p = n.Parent;
+        return p.IsNull && n.IsShadowRoot ? n.Host : p;
+    }
+
+    // The nearest element, from the node outward through slots and shadow hosts, that can take focus; a delegating host gives its delegate.
     private Node FocusableAncestorOrSelf(Node n)
     {
-        for (Node e = n; e.IsElement; e = e.Parent)
+        for (Node e = n; !e.IsNull; e = e.FlatParent)
         {
-            if (FocusRules.IsFocusable(e, _page.Styled))
+            if (!e.IsElement)
             {
-                return e;
+                continue;
+            }
+
+            Node target = ResolveFocusTarget(e, H.FocusTrigger.Click);
+            if (!target.IsNull)
+            {
+                return target;
             }
         }
 
@@ -104,37 +164,29 @@ public sealed partial class InteractivePage
         int token = ++_focusToken;
         if (!old.IsNull)
         {
-            _focused = default;
-            _focusVisible = false;
-            MarkDirty();
             EndEditing(old, _lastTime);
-            FireFocus("blur", false, old, target);
-            old = Renode(old);
-            target = Renode(target);
-            FireFocus("focusout", true, old, target);
-            target = Renode(target);
-            if (token != _focusToken)
-            {
-                return InputOutcome.FocusChanged;
-            }
         }
 
+        // The page's own state is final before the events run, so listeners that query the page see the new focus.
+        _focused = target;
+        _focusReason = reason;
+        _focusVisible = !target.IsNull && visible;
+        MarkDirty();
         if (!target.IsNull)
         {
-            _focused = target;
-            _focusReason = reason;
-            _focusVisible = visible;
-            MarkDirty();
             BeginEditing(target, reason, _lastTime);
-            FireFocus("focus", false, target, old);
-            target = Renode(target);
-            old = Renode(old);
-            FireFocus("focusin", true, target, old);
-            target = Renode(target);
-            if (token != _focusToken)
-            {
-                return InputOutcome.FocusChanged;
-            }
+        }
+
+        // HTML §6.6.4 focus update steps with the UI Events sequence (blur, focusout, focus, focusin): OneHtml fires them, retargets each
+        // event's relatedTarget for the listener that sees it, and records the focused element in the document.
+        MutableNode oldM = old.IsNull ? default : _bridge.ToMutable(old);
+        MutableNode newM = target.IsNull ? default : _bridge.ToMutable(target);
+        H.Focus.Update(_bridge.Doc, oldM, newM, _lastTime, _bridge);
+        _bridge.ThrowPendingCancel();
+        target = Renode(target);
+        if (token != _focusToken)
+        {
+            return InputOutcome.FocusChanged;
         }
 
         InputOutcome o = InputOutcome.FocusChanged;
@@ -146,123 +198,45 @@ public sealed partial class InteractivePage
         return o;
     }
 
-    private void FireFocus(string type, bool bubbles, Node target, Node related)
-    {
-        FocusEvent e = _fe.IsDispatching ? new FocusEvent("focus") : _fe;
-        e.Reset(type, bubbles, false, _lastTime);
-        e.Detail = 0;
-        e.RelatedTarget = related.IsNull ? default : EventTarget.Of(related);
-        _events.Dispatch(e, EventTarget.Of(target));
-    }
-
     // ------------------------------------------------------------------ sequential navigation order
 
     private void BuildTabOrder(Node startPoint, bool forward)
     {
         _orderCount = 0;
         _positiveCount = 0;
-        _startOrdinal = -1;
-        int zeroBase = 0;
+        _startOrdinal = startPoint.IsNull ? -1 : startPoint.Index;
 
-        // Pass 1 collects every tab stop with its tabindex and tree ordinal into the work arrays; pass 2 orders them.
-        StyledTree styled = _page.Styled;
-        Document doc = _page.Document;
-        int ordinal = 0;
-        Node n = doc.Root.FirstChild;
-        int count = 0;
-        while (!n.IsNull)
+        // HTML §6.6.5: the flattened focus navigation scope of the document (shadow hosts and slots own scopes), positive tabindex values
+        // first in ascending order, then the rest in tree order. OneHtml builds the order; the page says what is focusable in rendering.
+        // (An edited parsed page keeps its edits in a second snapshot with the same node numbering; the order reads that one.)
+        H.ShadowDom.SequentialFocusOrder(Snapshot.Root, _tabScratch, _isFocusableFn ??= IsFocusableNode);
+        int count = _tabScratch.Count;
+        if (_order.Length < count)
         {
-            bool descend = true;
-            if (n.IsElement)
-            {
-                ordinal++;
-                if (!startPoint.IsNull && n.Equals(startPoint))
-                {
-                    _startOrdinal = ordinal;
-                }
-
-                StyledNode s = styled.FindBySource(n.Index);
-                if (s.IsNull || s.Values.Display.IsNone || FocusRules.HasAttribute(n, "inert"))
-                {
-                    descend = false;
-                }
-                else if (IsTabStop(n, in s.Values, out int tab))
-                {
-                    if (count == _order.Length)
-                    {
-                        Array.Resize(ref _order, count * 2);
-                        Array.Resize(ref _orderOrdinal, count * 2);
-                        Array.Resize(ref _orderTab, count * 2);
-                        Array.Resize(ref _sortKeys, count * 2);
-                    }
-
-                    _order[count] = n;
-                    _orderOrdinal[count] = ordinal;
-                    _orderTab[count] = tab;
-                    count++;
-                }
-            }
-
-            // Next node in tree order without recursion.
-            if (descend && !n.FirstChild.IsNull)
-            {
-                n = n.FirstChild;
-                continue;
-            }
-
-            while (!n.IsNull && n.NextSibling.IsNull)
-            {
-                n = n.Parent;
-            }
-
-            n = n.IsNull ? default : n.NextSibling;
+            int size = Math.Max(count, _order.Length * 2);
+            _order = new Node[size];
+            _orderOrdinal = new int[size];
+            _orderTab = new int[size];
         }
 
+        for (int i = 0; i < count; i++)
+        {
+            Node n = DocumentSnapshots.Original(_tabScratch[i], _page.Document);
+            _order[i] = n;
+            _orderOrdinal[i] = n.Index;
+            _orderTab[i] = FocusRules.TryGetTabIndex(n, out int ti) ? ti : 0;
+        }
+
+        _tabScratch.Clear();
         count = CollapseRadioGroups(count, forward);
-
-        // Positive tabindex first, ascending by value then tree order; then the zero group in tree order.
-        int w = 0;
-        for (int i = 0; i < count; i++)
+        _orderCount = count;
+        int positive = 0;
+        while (positive < count && _orderTab[positive] > 0)
         {
-            if (_orderTab[i] > 0)
-            {
-                _sortKeys[w] = ((long)_orderTab[i] << 32) | (uint)i;
-                w++;
-            }
+            positive++;
         }
 
-        _positiveCount = w;
-        Array.Sort(_sortKeys, 0, w);
-        var sorted = new Node[count];
-        var sortedOrd = new int[count];
-        var sortedTab = new int[count];
-        int outIndex = 0;
-        for (int k = 0; k < w; k++)
-        {
-            int src = (int)(_sortKeys[k] & 0xFFFFFFFF);
-            sorted[outIndex] = _order[src];
-            sortedOrd[outIndex] = _orderOrdinal[src];
-            sortedTab[outIndex] = _orderTab[src];
-            outIndex++;
-        }
-
-        zeroBase = outIndex;
-        for (int i = 0; i < count; i++)
-        {
-            if (_orderTab[i] == 0)
-            {
-                sorted[outIndex] = _order[i];
-                sortedOrd[outIndex] = _orderOrdinal[i];
-                sortedTab[outIndex] = 0;
-                outIndex++;
-            }
-        }
-
-        _orderCount = outIndex;
-        _positiveCount = zeroBase;
-        Array.Copy(sorted, _order, outIndex);
-        Array.Copy(sortedOrd, _orderOrdinal, outIndex);
-        Array.Copy(sortedTab, _orderTab, outIndex);
+        _positiveCount = positive;
     }
 
     // HTML "radio button group" and sequential focus navigation: a radio button group is one tab stop. When one of its buttons is checked
@@ -332,30 +306,6 @@ public sealed partial class InteractivePage
         Node owner = FormOwner(radio);
         key = (owner.IsNull ? -1 : owner.Index, name);
         return true;
-    }
-
-    // HTML §6.6.3: sequentially focusable means focusable with a tabindex of 0 or more, or with none and focusable by default.
-    private static bool IsTabStop(Node n, in ComputedValues v, out int tab)
-    {
-        tab = 0;
-        if (v.Display.IsContents || v.Visibility != VisibilityKind.Visible)
-        {
-            return false;
-        }
-
-        bool formControl = FocusRules.IsHtml(n, "button") || FocusRules.IsHtml(n, "input") || FocusRules.IsHtml(n, "select") || FocusRules.IsHtml(n, "textarea");
-        if (FocusRules.TryGetTabIndex(n, out int ti))
-        {
-            if (ti < 0 || (formControl && FocusRules.IsDisabled(n)))
-            {
-                return false;
-            }
-
-            tab = ti;
-            return true;
-        }
-
-        return FocusRules.IsDefaultFocusable(n);
     }
 
     private Node NextTabStop(Node from, bool forward)
