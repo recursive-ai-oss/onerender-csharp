@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text;
 using OnePdf;
 using OneRender.Pdf;
@@ -30,10 +31,10 @@ public class ShadowTreePdfTests
     public void StructureTreeTagsShadowContent()
     {
         string pdf = Encoding.Latin1.GetString(Render());
-        Assert.Contains("/H1", pdf, StringComparison.Ordinal);
+        Assert.Matches(@"/H1\s*<<\s*/MCID", pdf);
+        // The structure tree is in a compressed object stream; the marked content in the page stream names the same tags.
         // Two paragraphs: the slotted one and the one in the root.
-        int paragraphs = System.Text.RegularExpressions.Regex.Matches(pdf, @"/S\s*/P(?![A-Za-z0-9])").Count;
-
+        int paragraphs = System.Text.RegularExpressions.Regex.Count(pdf, @"/P\s*<<\s*/MCID");
         Assert.Equal(2, paragraphs);
     }
 }
