@@ -37,21 +37,57 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             source = XhtmlSource.ToHtml(source);
         }
 
-        // The call HtmlRenderSeam makes, with the WPT system fonts and the window's scrollbars (WPT: "including scroll-bars if present").
+        // What HtmlRenderSeam does, but parsing here so the document carries what the server would send: the content type from the file
+        // extension and the Content-Language from the test's .headers file (WPT serves those).
         string baseUrl = Origin + "/" + wptPath;
         Func<string, byte[]?> resources = url => Load(url.StartsWith(Origin, StringComparison.Ordinal) ? url[Origin.Length..] : url);
-        return HtmlRender.ToImage(
-            source,
-            new HtmlRenderOptions
+        var images = new ImageStore(resources, baseUrl);
+        var parse = new RecursiveAI.OneHtml.ParseOptions
+        {
+            ContentType = XhtmlSource.IsXhtml(wptPath) ? "application/xhtml+xml" : null,
+            ContentLanguage = HeaderValue(wptPath, "Content-Language"),
+        };
+        RecursiveAI.OneHtml.Document document = RecursiveAI.OneHtml.Document.Parse(source, parse);
+        var pageOptions = new HtmlPageOptions(WptSystemFonts.ForCurrentThread(_store.Root))
+        {
+            Images = images,
+            Replaced = images,
+            ViewportWidth = 800,
+            ViewportHeight = 600,
+            BaseUrl = baseUrl,
+            StylesheetBytes = resources,
+            AnimationTime = 0,
+            Scrollbars = _scrollbars,
+        };
+        HtmlPage page = HtmlPage.Create(document, pageOptions);
+        var list = new DisplayList();
+        page.Paint(list, null);
+        return DisplayListRasterizer.Render(list, 800, 600, new RasterOptions { Background = PaintColor.White, Images = images });
+    }
+
+    private string? HeaderValue(string wptPath, string name)
+    {
+        if (wptPath == ReftestParser.BlankDocument)
+        {
+            return null;
+        }
+
+        string file = _store.FullPath(wptPath) + ".headers";
+        if (!File.Exists(file))
+        {
+            return null;
+        }
+
+        foreach (string line in File.ReadAllLines(file))
+        {
+            int colon = line.IndexOf(':', StringComparison.Ordinal);
+            if (colon > 0 && line.AsSpan(0, colon).Trim().Equals(name, StringComparison.OrdinalIgnoreCase))
             {
-                Width = 800,
-                Height = 600,
-                BaseUrl = baseUrl,
-                Resources = resources,
-                AnimationTime = 0,
-                Fonts = WptSystemFonts.ForCurrentThread(_store.Root),
-                Scrollbars = _scrollbars,
-            });
+                return line[(colon + 1)..].Trim();
+            }
+        }
+
+        return null;
     }
 
     public IReadOnlyList<RgbaImage> RenderPages(string wptPath)

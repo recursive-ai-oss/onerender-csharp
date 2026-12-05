@@ -51,6 +51,27 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>CSS Lists 3 §3: a stand-in for an outside marker, one em wide and one line high, just outside the list item's start edge.</summary>
+    // CSS Lists 3 section 3.1: the marker sits in the first line box of its list item, so an item with no content still has that line and
+    // is one line tall (and its margins no longer collapse through it).
+    private void GiveEmptyItemALine(int pi)
+    {
+        ref Frame f = ref _frames[pi];
+        if (f.Box < 0)
+        {
+            return;
+        }
+
+        Box item = _boxes.Make(f.Box);
+        if ((item.Flags & BoxTraits.ListItem) == 0 || item.FirstChild.IsNull || !item.FirstChild.NextSibling.IsNull)
+        {
+            return; // only an item whose sole child is the marker has no line of its own
+        }
+
+        ResolveStrut();
+        f.Cursor = Math.Max(f.Cursor, PlaceholderInlineLayout.LineHeight(in item.Values));
+        f.Flags |= FrameFlags.HasContent | FrameFlags.AnyChild;
+    }
+
     private void PlaceOutsideMarker(int pi, Box marker)
     {
         ref Frame f = ref _frames[pi];
