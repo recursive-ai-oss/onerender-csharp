@@ -243,9 +243,14 @@ public sealed partial class InteractivePage
         ScrollLogicalPosition block = options.Block ?? ScrollLogicalPosition.Start;
         ScrollLogicalPosition inline = options.Inline ?? ScrollLogicalPosition.Nearest;
         Rect target = _queries.ViewportRectOf(element);
+        double mL, mT, mR, mB;
         {
             ref readonly ComputedValues ev = ref _page.Boxes.Make(_page.Fragments.Make(f).Box.Index).Values;
-            target = new Rect(target.X - ev.ScrollMarginLeft, target.Y - ev.ScrollMarginTop, target.Width + ev.ScrollMarginLeft + ev.ScrollMarginRight, target.Height + ev.ScrollMarginTop + ev.ScrollMarginBottom);
+            mL = ev.ScrollMarginLeft;
+            mT = ev.ScrollMarginTop;
+            mR = ev.ScrollMarginRight;
+            mB = ev.ScrollMarginBottom;
+            target = new Rect(target.X - mL, target.Y - mT, target.Width + mL + mR, target.Height + mT + mB);
         }
 
         // A box that sticky positioning holds away from its laid-out place is already where the scroll container wants it: its scroll-padding
@@ -261,6 +266,9 @@ public sealed partial class InteractivePage
             }
 
             any |= AlignInBox(viewport: false, s, ref target, block, inline, in options, stuckX != 0, stuckY != 0);
+            // What an outer box has to show is the part of the element the scroller can show, with the element's scroll-margin around that
+            // part (CSS Scroll Snap 1 §3.1): an element hanging out of the scrollport's start edge is aligned from that edge, not from where it ends.
+            target = ClipToScrollport(target, _queries.ScrollportOf(s), mL, mT, mR, mB);
             done = options.Container == ScrollIntoViewContainer.Nearest;
         }
 
@@ -278,6 +286,24 @@ public sealed partial class InteractivePage
     /// <returns>True when any position changed or a smooth scroll started.</returns>
     /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
     public bool ScrollIntoView(MutableNode element, in ScrollIntoViewOptions options) => ScrollIntoView(NodeOf(element), in options);
+
+    private static Rect ClipToScrollport(Rect grown, Rect port, double mL, double mT, double mR, double mB)
+    {
+        double x = grown.X + mL, y = grown.Y + mT, r = grown.Right - mR, b = grown.Bottom - mB;
+        if (r > port.X && x < port.Right)
+        {
+            x = Math.Max(x, port.X);
+            r = Math.Min(r, port.Right);
+        }
+
+        if (b > port.Y && y < port.Bottom)
+        {
+            y = Math.Max(y, port.Y);
+            b = Math.Min(b, port.Bottom);
+        }
+
+        return new Rect(x - mL, y - mT, r - x + mL + mR, b - y + mT + mB);
+    }
 
     // Aligns `target` (viewport coordinates, already margin-grown) in one scrolling box and moves `target` to where it will be once the box has scrolled.
     private bool AlignInBox(bool viewport, int fragment, ref Rect target, ScrollLogicalPosition block, ScrollLogicalPosition inline, in ScrollIntoViewOptions options, bool stuckX, bool stuckY)

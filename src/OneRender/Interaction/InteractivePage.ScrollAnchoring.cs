@@ -214,12 +214,13 @@ public sealed partial class InteractivePage
             }
 
             AreaPositions(viewport, fragment, in range, i, out double cx, out double cy, out bool ax, out bool ay);
-            if (areaX < 0 && ax && Math.Abs(cx - x) < 0.5)
+            // CSS Scroll Snap 1 §4.1.2: of several areas the container rests on, the focused one is the one to keep.
+            if (ax && Math.Abs(cx - x) < 0.5 && (areaX < 0 || (!IsFocusedArea(areaX) && IsFocusedArea(i))))
             {
                 areaX = i;
             }
 
-            if (areaY < 0 && ay && Math.Abs(cy - y) < 0.5)
+            if (ay && Math.Abs(cy - y) < 0.5 && (areaY < 0 || (!IsFocusedArea(areaY) && IsFocusedArea(i))))
             {
                 areaY = i;
             }
@@ -661,8 +662,17 @@ public sealed partial class InteractivePage
 
         if (haveX && haveY && !AreaShown(r.Viewport, fragment, in range, ax, tx, ty) && !AreaShown(r.Viewport, fragment, in range, ay, tx, ty))
         {
-            haveX = false;
-            tx = ox;
+            // §4.1.2: the focused box is kept in view first; with none focused the block axis wins.
+            if (IsFocusedArea(ax) && !IsFocusedArea(ay))
+            {
+                haveY = false;
+                ty = oy;
+            }
+            else
+            {
+                haveX = false;
+                tx = ox;
+            }
         }
 
         if (!haveX || !haveY)
@@ -671,6 +681,32 @@ public sealed partial class InteractivePage
         }
 
         MoveSnapped(r.Viewport, fragment, ox, oy, tx, ty);
+    }
+
+    // True when the fragment's element is the focused element or contains it.
+    private bool IsFocusedArea(int fragment)
+    {
+        if (fragment < 0 || _focused.IsNull)
+        {
+            return false;
+        }
+
+        StyledNode n = _page.Fragments.Make(fragment).Box.Node;
+        if (n.IsNull || n.SourceIndex < 0)
+        {
+            return false;
+        }
+
+        Node area = _page.Document.GetNode(n.SourceIndex);
+        for (Node f = _focused; !f.IsNull; f = f.Parent)
+        {
+            if (f.Index == area.Index)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private int AreaFragment(MutableNode node)

@@ -509,6 +509,13 @@ public sealed partial class BlockLayoutEngine
         }
 
         double borderW = Math.Max(0, fw) + ph;
+        if (!inVertical && !it.JL && v.OwnFrame == FlowFrame.VerticalRl && InlineWorker.CentralBaseline(in v) && L.Ctx[it.Ctx].LaneAxis >= 0)
+        {
+            // In lanes, a vertical-rl box with mixed text shares no first baseline with the horizontal axis it is aligned in: the lanes
+            // tests expect it where a flex container puts such a box with a synthesized baseline, flush with the start edge.
+            return mStart;
+        }
+
         if (InlineWorker.CentralBaseline(in v) && !_measuredRootEmpty && v.OwnFrame != FlowFrame.VerticalLr)
         {
             // A vertical-rl box with mixed or upright text sits on its central baseline, but the grid's context is horizontal, so the
@@ -1145,8 +1152,10 @@ public sealed partial class BlockLayoutEngine
         _ = basis;
         double ph = FixedPadding(b.Index, in v);
         double mnVal;
-        if (v.Width.Kind == LengthKind.Px)
+        if (v.Width.Kind is LengthKind.Px or LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContentPx)
         {
+            // Grid 2 §6.6 and §11.5: a preferred size that is not auto and does not depend on the containing block makes the minimum
+            // contribution the min-content contribution, which for these keywords is the size they name.
             si.MinContribution = si.MinContent;
             return;
         }

@@ -78,4 +78,34 @@ public class OutlineAndBaseAppearanceTests
         int o = ((12 * img.Width) + 12) * 4;
         Assert.Equal((255, 0, 0), (img.Pixels[o], img.Pixels[o + 1], img.Pixels[o + 2]));
     }
+
+    [Fact]
+    public void ABaseProgressIsATrackHoldingAFillOfTheValue()
+    {
+        InteractivePage p = Ix.Page("<div style='width:300px;color:green;font:16px Arial'><progress id=p value=50 max=100 style='appearance:base;display:block'></progress></div>", 400, 100);
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "p"));
+        Assert.Equal(300, r.Width, 0.01);
+        Assert.Equal(18, r.Height, 0.01);
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        var img = DisplayListRasterizer.Render(list, 400, 100);
+        int Px(int x, int y) => img.Pixels[(((y * img.Width) + x) * 4) + 1];
+        Assert.Equal(128, Px(50, 9));   // inside the fill (half of the 298 px track)
+        Assert.Equal(255, Px(250, 9));  // beyond it: the page
+    }
+
+    [Fact]
+    public void ABaseMeterFillsItsTrackByTheValueAndColorsItByRegion()
+    {
+        InteractivePage p = Ix.Page("<div style='width:300px'><meter id=m min=0 max=100 low=25 high=50 optimum=75 value=20 style='appearance:base;display:block;margin:0'></meter></div>", 400, 100);
+        Layout.Rect r = p.Layout.GetBoundingClientRect(Ix.Id(p, "m"));
+        Assert.Equal(300, r.Width, 0.01);
+        var list = new DisplayList();
+        p.Page.Paint(list);
+        var img = DisplayListRasterizer.Render(list, 400, 100);
+        int o = ((8 * img.Width) + 30) * 4;
+        Assert.Equal((255, 0, 0), (img.Pixels[o], img.Pixels[o + 1], img.Pixels[o + 2]));   // the red fill covers the first fifth
+        o = ((8 * img.Width) + 200) * 4;
+        Assert.Equal((255, 255, 255), (img.Pixels[o], img.Pixels[o + 1], img.Pixels[o + 2]));
+    }
 }
