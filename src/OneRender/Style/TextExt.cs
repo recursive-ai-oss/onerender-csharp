@@ -81,12 +81,12 @@ internal struct TextExt
         h.Add(TransformFlags);
         h.Add(ReadingFlow);
         h.Add(ReadingOrder);
+        h.Add(FrameSizing);
         h.Add(EmphasisShape);
         h.Add(EmphasisOpen);
         h.Add(EmphasisString, StringComparer.Ordinal);
         h.Add(EmphasisColor);
         h.Add(EmphasisPosition);
-        h.Add(FrameSizing);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -98,10 +98,10 @@ internal struct TextExt
             case PropertyId.WordSpaceTransform: d.WordSpaceTransform = s.WordSpaceTransform; break;
             case PropertyId.ReadingFlow: d.ReadingFlow = s.ReadingFlow; break;
             case PropertyId.ReadingOrder: d.ReadingOrder = s.ReadingOrder; break;
+            case PropertyId.FrameSizing: d.FrameSizing = s.FrameSizing; break;
             case PropertyId.TextEmphasisStyle: d.EmphasisShape = s.EmphasisShape; d.EmphasisOpen = s.EmphasisOpen; d.EmphasisString = s.EmphasisString; break;
             case PropertyId.TextEmphasisColor: d.EmphasisColor = s.EmphasisColor; break;
             case PropertyId.TextEmphasisPosition: d.EmphasisPosition = s.EmphasisPosition; break;
-            case PropertyId.FrameSizing: d.FrameSizing = s.FrameSizing; break;
         }
     }
 
@@ -154,6 +154,8 @@ internal struct TextExt
                 return ReadingFlowWords[Math.Min(v.Ext.ReadingFlow, (byte)(ReadingFlowWords.Length - 1))];
             case PropertyId.ReadingOrder:
                 return v.Ext.ReadingOrder.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            case PropertyId.FrameSizing:
+                return v.Ext.FrameSizing == 0 ? "auto" : "content-height";
             case PropertyId.TextEmphasisStyle:
             {
                 byte shape = v.Ext.EmphasisShape;
@@ -180,8 +182,6 @@ internal struct TextExt
                 return (p & EmphasisSideGiven) == 0 ? vert + " right" : vert + ((p & EmphasisLeft) != 0 ? " left" : " right");
             }
 
-            case PropertyId.FrameSizing:
-                return v.Ext.FrameSizing == 0 ? "auto" : "content-height";
             default:
                 return null;
         }
