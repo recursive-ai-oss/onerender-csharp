@@ -405,7 +405,7 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(specH) && ratio > 0)
         {
             // CSS Sizing 4 §5: with a definite inline size, an auto block size follows from the preferred aspect ratio of the box-sizing box.
-            double r = borderBox ? borderW / ratio - pv : contentW / ratio;
+            double r = borderBox && !v.AspectRatioAuto ? borderW / ratio - pv : contentW / ratio;
             ratioH = Math.Max(minH, Math.Min(maxH, Math.Max(0, r)));
         }
     }
@@ -534,8 +534,15 @@ public sealed partial class BlockLayoutEngine
     {
         StyledNode node = c.Node;
         double nw = node.NaturalWidth, nh = node.NaturalHeight;
+        bool contained = v.HasSizeContainment;
+        if (contained)
+        {
+            // CSS Sizing 4 §6: size containment replaces the natural size by contain-intrinsic-size (0 for none) and drops the natural ratio.
+            nw = double.IsNaN(v.ContainIntrinsicWidth) ? 0 : v.ContainIntrinsicWidth;
+            nh = double.IsNaN(v.ContainIntrinsicHeight) ? 0 : v.ContainIntrinsicHeight;
+        }
         // SVG 2 §5.1: width="0" or height="0" on an svg element is a size of zero; for other replaced content a zero size means no natural size.
-        bool svgZero = node.Replaced == ReplacedKind.Svg;
+        bool svgZero = node.Replaced == ReplacedKind.Svg || contained;
         // A document of 100% by 100% (an embedded SVG without a size) takes the available width and the default height.
         bool percentWidth = node.Replaced == ReplacedKind.Embedded && double.IsPositiveInfinity(nw) && double.IsPositiveInfinity(nh);
         if (nw < 0 || (nw == 0 && !svgZero) || double.IsInfinity(nw))
@@ -553,11 +560,11 @@ public sealed partial class BlockLayoutEngine
         {
             ratio = v.AspectRatio;
         }
-        else if (!double.IsNaN(nw) && !double.IsNaN(nh))
+        else if (!double.IsNaN(nw) && !double.IsNaN(nh) && !contained)
         {
             ratio = nw / nh;
         }
-        else if (node.NaturalRatio > 0)
+        else if (node.NaturalRatio > 0 && !contained)
         {
             ratio = node.NaturalRatio;
         }

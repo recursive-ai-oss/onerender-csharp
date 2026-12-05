@@ -168,6 +168,7 @@ public sealed partial class InteractivePage
             outcome |= SetFocus(default, FocusReason.Script, false);
         }
 
+        NoteFontFaces();
         ViewportInfo viewportBefore = _viewportBefore!.Value;
         _viewportBefore = null;
         if (viewportBefore != Viewport)

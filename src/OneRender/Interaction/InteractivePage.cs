@@ -57,6 +57,7 @@ public sealed partial class InteractivePage
         _hits = NewHitTester(page);
         _queries = new LayoutQueries(page, _hits, this);
         InitEvents();
+        NoteFontFaces();
     }
 
     /// <summary>Parses, styles and lays out <paramref name="html"/> and makes it interactive.</summary>

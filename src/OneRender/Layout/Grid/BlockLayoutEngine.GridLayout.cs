@@ -152,10 +152,34 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            ResolveHeights(in v, basisH, padV, mt, mb, it.W, Math.Max(0, it.W - padH), out double specH, out double minH, out double maxH, out _);
+            ResolveHeights(in v, basisH, padV, mt, mb, it.W, Math.Max(0, it.W - padH), out double specH, out double minH, out double maxH, out double ratioH);
             bool heightAuto = v.Height.Kind is LengthKind.Auto or LengthKind.Stretch || v.HeightIsIntrinsic;
             bool stretch = heightAuto && !mtAuto && !mbAuto && (it.Replaced ? a == AlignKind.Stretch : a is AlignKind.Normal or AlignKind.Stretch);
-            if (!it.Replaced && !double.IsNaN(specH) && !v.HeightIsIntrinsic)
+            // Grid 2 §6.2: with a preferred aspect ratio, `normal` in the block axis behaves as `start`: the height follows the width. An
+            // explicit stretch in the block axis wins, unless the inline axis is explicitly stretched too (then the ratio is ignored).
+            bool ratioItem = !it.Replaced && v.AspectRatio > 0 && heightAuto && !v.HeightIsIntrinsic;
+            bool jStretchExplicit = SelfAlign(in v, in _boxes.Make(cx.Box).Values, true, out _) == AlignKind.Stretch;
+            bool widthFromHeight = ratioItem && a == AlignKind.Stretch && !jStretchExplicit && v.Width.Kind == LengthKind.Auto && !double.IsNaN(avail);
+            if (ratioItem && a != AlignKind.Stretch && !double.IsNaN(ratioH))
+            {
+                h = ratioH + padV;
+            }
+            else if (widthFromHeight && !mtAuto && !mbAuto)
+            {
+                h = Math.Max(minH, Math.Min(maxH, Math.Max(0, avail - padV))) + padV;
+                double cw = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto ? Math.Max(0, h * v.AspectRatio) : Math.Max(0, (h - padV) * v.AspectRatio) + padH;
+                double freeW = aw - (cw + it.ML + it.MR);
+                AlignKind ja = SelfAlign(in v, in _boxes.Make(cx.Box).Values, true, out _);
+                double dx = ja switch { AlignKind.End or AlignKind.FlexEnd => freeW, AlignKind.Center => freeW / 2, _ => 0 };
+                if (cx.Rtl)
+                {
+                    dx = ja is AlignKind.End or AlignKind.FlexEnd ? 0 : dx;
+                }
+
+                it.X += dx - (cx.Rtl ? 0 : 0);
+                it.W = cw;
+            }
+            else if (!it.Replaced && !double.IsNaN(specH) && !v.HeightIsIntrinsic)
             {
                 h = Math.Max(minH, Math.Min(maxH, specH)) + padV;
             }
@@ -359,28 +383,50 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
-            if (!areaCb)
-            {
-                continue;
-            }
-
             ref AbsEntry e = ref _abs[_absCount - 1];
-            e.HasGridArea = true;
+            ref readonly ComputedValues gcv = ref _boxes.Make(cx.Box).Values;
             GridAxis ax0 = L.AxisOf(cx.Owner0, 0), ax1 = L.AxisOf(cx.Owner1, 1);
             AbsLines(c.Values.GridColumnStart, c.Values.GridColumnEnd, ax0, cx.Owner0 == k ? cx : L.Ctx[cx.Owner0], 0, out double l0, out double l1);
             AbsLines(c.Values.GridRowStart, c.Values.GridRowEnd, ax1, cx.Owner1 == k ? cx : L.Ctx[cx.Owner1], 1, out double t0, out double t1);
+            double w = double.IsNaN(cx.CW) ? 0 : cx.CW;
+            double a = double.IsNaN(l0) ? double.NaN : l0 - (cx.Sub0 ? cx.Org0 : 0);
+            double z = double.IsNaN(l1) ? double.NaN : l1 - (cx.Sub0 ? cx.Org0 : 0);
+            if (cx.Rtl)
+            {
+                (a, z) = (double.IsNaN(z) ? double.NaN : w - z, double.IsNaN(a) ? double.NaN : w - a);
+            }
+
+            double ta = double.IsNaN(t0) ? double.NaN : t0 - (cx.Sub1 ? cx.Org1 : 0);
+            double tz = double.IsNaN(t1) ? double.NaN : t1 - (cx.Sub1 ? cx.Org1 : 0);
+            if (!areaCb)
+            {
+                // Grid 2 §10.2: a box whose containing block is elsewhere has the static position of a sole grid item in an area that
+                // coincides with the container's content box, whatever grid lines it names.
+                if (av.Position == PositionKind.Fixed)
+                {
+                    // The static position of a fixed box is measured in the viewport; it keeps the content-box start.
+                    continue;
+                }
+
+                e.HasArea = true;
+                e.AreaX = cx.PadL;
+                e.AreaY = cx.PadT;
+                e.AreaW = w;
+                e.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
+                e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl);
+                e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false);
+                continue;
+            }
+
+            e.HasGridArea = true;
+            e.StaticInArea = av.Position != PositionKind.Fixed && (av.GridColumnStart.Kind != GridLineKind.Auto || av.GridColumnEnd.Kind != GridLineKind.Auto)
+                && (av.GridRowStart.Kind != GridLineKind.Auto || av.GridRowEnd.Kind != GridLineKind.Auto);
+            e.FracX = StaticFraction(SelfAlign(in av, in gcv, true, out _), cx.Rtl);
+            e.FracY = StaticFraction(SelfAlign(in av, in gcv, false, out _), false);
             double padL = cx.PadL - border.Left, padT = cx.PadT - border.Top;
             _ = padding;
             if (!double.IsNaN(l0) || !double.IsNaN(l1))
             {
-                double w = double.IsNaN(cx.CW) ? 0 : cx.CW;
-                double a = double.IsNaN(l0) ? double.NaN : l0 - (cx.Sub0 ? cx.Org0 : 0);
-                double z = double.IsNaN(l1) ? double.NaN : l1 - (cx.Sub0 ? cx.Org0 : 0);
-                if (cx.Rtl)
-                {
-                    (a, z) = (double.IsNaN(z) ? double.NaN : w - z, double.IsNaN(a) ? double.NaN : w - a);
-                }
-
                 e.GridAreaL = double.IsNaN(a) ? double.NaN : padL + a;
                 e.GridAreaR = double.IsNaN(z) ? double.NaN : padL + z;
             }
@@ -389,8 +435,8 @@ public sealed partial class BlockLayoutEngine
                 e.GridAreaL = e.GridAreaR = double.NaN;
             }
 
-            e.GridAreaT = double.IsNaN(t0) ? double.NaN : padT + t0 - (cx.Sub1 ? cx.Org1 : 0);
-            e.GridAreaB = double.IsNaN(t1) ? double.NaN : padT + t1 - (cx.Sub1 ? cx.Org1 : 0);
+            e.GridAreaT = double.IsNaN(ta) ? double.NaN : padT + ta;
+            e.GridAreaB = double.IsNaN(tz) ? double.NaN : padT + tz;
         }
     }
 
@@ -410,17 +456,12 @@ public sealed partial class BlockLayoutEngine
         _ = axis;
         p0 = p1 = double.NaN;
         int n = ax.Count;
-        if (n == 0)
-        {
-            return;
-        }
-
         if (start.Kind == GridLineKind.Line)
         {
             int idx = GridPlacer.LineIndex(start, ax.Explicit, ax.Names, false) + ax.Before;
             if (idx >= 0 && idx <= n)
             {
-                p0 = idx == n ? ax.End[n - 1] : ax.Start[idx];
+                p0 = idx == n ? (n == 0 ? 0 : ax.End[n - 1]) : ax.Start[idx];
             }
         }
 
@@ -429,7 +470,7 @@ public sealed partial class BlockLayoutEngine
             int idx = GridPlacer.LineIndex(end, ax.Explicit, ax.Names, true) + ax.Before;
             if (idx >= 0 && idx <= n)
             {
-                p1 = idx == n ? ax.End[n - 1] : ax.Start[idx];
+                p1 = idx == n ? (n == 0 ? 0 : ax.End[n - 1]) : ax.Start[idx];
             }
         }
     }
