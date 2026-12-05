@@ -676,7 +676,7 @@ internal sealed partial class InlineWorker
 
                 p.W = TextWidth(p.Elem, p.Ca, p.Cb, out p.Seps);
                 ref Elem le = ref _el[p.Elem];
-                if (p.Cb < _shaped[p.Elem]!.Clusters.Length || (le.Flags & EF.LsEnd) == 0)
+                if ((ClusterFlags(p.Elem, p.Cb - 1) & CfNoLs) == 0 && (p.Cb < _shaped[p.Elem]!.Clusters.Length || (le.Flags & EF.LsEnd) == 0))
                 {
                     // The line ends inside this text: no letter-spacing after its last character (CSS Text 4).
                     p.W -= le.Ls;
