@@ -677,6 +677,13 @@ public sealed partial class BlockLayoutEngine
                 Array.Resize(ref L.Placeholder, L.Placeholder.Length * 2);
             }
 
+            if (L.PlaceholderCtx.Length < L.Placeholder.Length)
+            {
+                Array.Resize(ref L.PlaceholderCtx, L.Placeholder.Length);
+            }
+
+            L.PlaceholderCtx[L.PlaceholderCount] = c;
+
             double size = es + ee;
             L.Placeholder[L.PlaceholderCount++] = new SizeItem { Start = s, End = s + 1, MinContent = size, MaxContent = size, MinContribution = size };
         }
@@ -1240,6 +1247,12 @@ public sealed partial class BlockLayoutEngine
 
         bool widthAuto = v.Width.Kind is LengthKind.Auto or LengthKind.Stretch || v.WidthIsIntrinsic;
         bool stretch = (isSubgridInline || IsStretchLike(j, it.Replaced) && widthAuto) && !msAuto && !meAuto;
+        if (_lanesFit && !isSubgridInline)
+        {
+            // Grid 3 §4.4: items are stacked at their fit-content size; stretching happens once the alignment containers are known.
+            stretch = false;
+        }
+
         double availContent = Math.Max(0, areaW - ms - me - ph);
         double borderW;
         if (it.Replaced)

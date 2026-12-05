@@ -142,6 +142,7 @@ public sealed partial class BlockLayoutEngine
         // and whether it has an automatic position in the grid axis.
         public double SPos;
         public double SOuter;
+        public double SRaw;
         public double SEnd;
         public bool LaneAuto;
 
@@ -160,6 +161,7 @@ public sealed partial class BlockLayoutEngine
         public GridAxis[] Axis = new GridAxis[8];
         public SizeItem[] Size = new SizeItem[16];
         public SizeItem[] Placeholder = new SizeItem[8]; // Grid 2 §9: the zero-size items standing in for an empty edge of a subgrid
+        public int[] PlaceholderCtx = new int[8];
         public int PlaceholderCount;
         public int[] SizeMap = new int[16];
         public int[] Stack = new int[16];
@@ -251,6 +253,8 @@ public sealed partial class BlockLayoutEngine
 
         GridLevel L = LevelAt(_gridDepth);
         _gridDepth++;
+        bool outerFit = _lanesFit;
+        _lanesFit = false;
         try
         {
             L.Reset();
@@ -315,6 +319,7 @@ public sealed partial class BlockLayoutEngine
         finally
         {
             _gridDepth--;
+            _lanesFit = outerFit;
         }
     }
 

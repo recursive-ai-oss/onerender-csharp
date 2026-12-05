@@ -125,6 +125,17 @@ public class GridLayoutTests
     }
 
     [Fact]
+    public void RowLanesStackAutoWidthItemsAtFitContentAndStretchThemToTheEndOfTheirAlignmentContainer()
+    {
+        // Grid 3 section 4.4 and 6.4: c is stacked at its own size (0 here), then stretched to the end of the container.
+        Lay l = Run("<div id=g><i id=a style='width:70px'></i><i id=b style='width:40px'></i><i id=c></i></div>",
+            "#g{display:grid-lanes;grid-lanes-direction:row;grid-template-rows:repeat(2,20px);width:190px;flow-tolerance:0;justify-items:stretch}i{display:block}");
+        Is(l, "a", 0, 0, 70, 20);
+        Is(l, "b", 0, 20, 40, 20);
+        Is(l, "c", 40, 20, 150, 20);
+    }
+
+    [Fact]
     public void ExplicitTracksAndFr()
     {
         Lay l = Run("<div id=g><div id=a></div><div id=b></div><div id=c></div></div>",
