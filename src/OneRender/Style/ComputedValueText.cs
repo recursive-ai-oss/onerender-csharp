@@ -21,6 +21,12 @@ internal static partial class ComputedValueText
     /// <summary>The serialization of one property of a computed style.</summary>
     public static string Get(PropertyId id, in ComputedValues v)
     {
+        // An inset, size or margin written with anchor() or anchor-size() reads back as the specified expression.
+        if (v.AnchorData?.Exprs is { } exprs && AnchorStyle.SlotOf(id) is { } slot && exprs[(int)slot] is { } expr)
+        {
+            return expr.ToCss();
+        }
+
         switch (id)
         {
             case PropertyId.FontSize: return CssText.Px(v.FontSize);

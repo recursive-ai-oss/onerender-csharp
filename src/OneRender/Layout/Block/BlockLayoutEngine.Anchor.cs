@@ -1,3 +1,4 @@
+using OneRender.Interaction;
 using OneRender.Style;
 using OneRender.Tree;
 
@@ -185,6 +186,12 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        // The containing blocks must agree: the anchor's is the positioned box's, or is itself an acceptable anchor (and so on up).
+        if (!SharesContainingBlockChain(anchor, query))
+        {
+            return false;
+        }
+
         if (name is not null)
         {
             // anchor-scope: a name an element scopes is visible only inside its subtree, and an element that scopes it sees only anchors inside.
@@ -202,6 +209,58 @@ public sealed partial class BlockLayoutEngine
         }
 
         return true;
+    }
+
+    // The box that generates the containing block a box was laid out in: the abs containing block of a positioned box, else the nearest
+    // block container above it. -1 for the initial containing block, which no element generates.
+    private int OriginalCbOf(int box)
+    {
+        if (IsAbsolutelyPositioned(box))
+        {
+            for (int e = 0; e < _absCount; e++)
+            {
+                if (_abs[e].Box == box)
+                {
+                    return _abs[e].Cb >= 0 ? _out.BoxOf(_abs[e].Cb) : -1;
+                }
+            }
+
+            return -1;
+        }
+
+        int p = _boxes.ParentOf(box);
+        while (p >= 0 && _boxes.Make(p).Kind != BoxKind.Container)
+        {
+            p = _boxes.ParentOf(p);
+        }
+
+        return p;
+    }
+
+    // §2.3 "laid out strictly before", second half: same original containing block, or the element generating the anchor's containing block
+    // is itself acceptable for the positioned box. An anchor outside the positioned box's containing block therefore never qualifies
+    // unless the two blocks chain up to a shared one.
+    private bool SharesContainingBlockChain(int anchor, int query)
+    {
+        int qcb = OriginalCbOf(query);
+        int a = anchor;
+        for (int steps = 0; steps <= _boxes.Count; steps++)
+        {
+            int acb = OriginalCbOf(a);
+            if (acb == qcb)
+            {
+                return true;
+            }
+
+            if (acb < 0)
+            {
+                return false;
+            }
+
+            a = acb;
+        }
+
+        return false;
     }
 
     /// <summary>Anchor Positioning 1 §2.3: the nearest ancestor with the name, else the last such element in tree order; -1 for none.</summary>
@@ -244,6 +303,39 @@ public sealed partial class BlockLayoutEngine
             if (!origin.IsNull && AcceptableAnchor(origin.Index, query, null))
             {
                 return origin.Index;
+            }
+        }
+
+        if (kind == StyledNodeKind.Element && _boxes.Styled.SourceDocument is { } doc)
+        {
+            return PopoverInvokerOf(doc, node, query);
+        }
+
+        return -1;
+    }
+
+    // Anchor Positioning 1 §2.4.1: a popover's invoker (the element whose popovertarget names it) is its implicit anchor. The invoker is the
+    // first such element in tree order, which is the one a click on it would use.
+    private int PopoverInvokerOf(RecursiveAI.OneHtml.Document doc, StyledNode node, int query)
+    {
+        RecursiveAI.OneHtml.Node el = doc.GetNode(node.SourceIndex);
+        if (el.IsNull || !el.IsElement || !FocusRules.TryGetAttribute(el, "popover", out _) || !FocusRules.TryGetAttribute(el, "id", out ReadOnlySpan<char> id) || id.IsEmpty)
+        {
+            return -1;
+        }
+
+        for (RecursiveAI.OneHtml.Node n = doc.Root.NextInDocumentOrder(default); !n.IsNull; n = n.NextInDocumentOrder(default))
+        {
+            if (n.IsElement && FocusRules.TryGetAttribute(n, "popovertarget", out ReadOnlySpan<char> target) && target.Equals(id, StringComparison.Ordinal))
+            {
+                StyledNode sn = _boxes.Styled.FindBySource(n.Index);
+                if (sn.IsNull)
+                {
+                    return -1;
+                }
+
+                Box b = _boxes.PrincipalBox(sn);
+                return !b.IsNull && AcceptableAnchor(b.Index, query, null) ? b.Index : -1;
             }
         }
 
