@@ -298,7 +298,8 @@ public sealed partial class BlockLayoutEngine
             return 0;
         }
 
-        double v = g.Kind == LengthKind.Px ? g.Value : double.IsNaN(basis) ? 0 : g.Resolve(basis);
+        // Box Alignment 3 §8.1: a percentage gap against an indefinite size counts as zero for sizing (the lengths of a calc() stay).
+        double v = g.Kind == LengthKind.Px ? g.Value : g.Resolve(double.IsNaN(basis) ? 0 : basis);
         return double.IsNaN(v) || v < 0 ? 0 : v;
     }
 

@@ -98,6 +98,12 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(cx.CH))
         {
             double h = total;
+            bool percentGap = k == 0 && cx.Eff1 >= 0 && v.RowGap.Kind is LengthKind.Percent or LengthKind.Calc && v.RowGap.IsPercentage;
+            if (percentGap)
+            {
+                hasPercent = true;
+            }
+
             if (!hasPercent)
             {
                 // Flexible rows whose factors add up to less than one fill only that fraction of a definite height: with the height just
@@ -118,6 +124,12 @@ public sealed partial class BlockLayoutEngine
             {
                 // Percentages in row sizes were treated as auto to find the height; now they resolve against it (Grid 2 §7.2.1).
                 h = Math.Max(min is var m && !double.IsNaN(m) ? m : 0, Math.Min(double.IsNaN(max) ? double.PositiveInfinity : max, h));
+                if (percentGap)
+                {
+                    // Box Alignment 3 §8.1: the percentage gap resolves against the content box once its height is known.
+                    cx.Eff1 = ResolveGap(v.RowGap, h);
+                }
+
                 SizeAxisFor(L, k, 1, h, 0, min, max);
                 total = ax.Count == 0 ? 0 : ax.End[ax.Count - 1];
             }
