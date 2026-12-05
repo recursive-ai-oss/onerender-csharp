@@ -173,14 +173,24 @@ internal sealed class FloatShapeBuilder
     private int _gridRows, _gridTotal, _gridK0;
     private double _gridRow;
 
+    // The frame the float is laid out in: its shape is written in physical terms (left, top), so edges are turned into the frame's axes (CSS Writing Modes 4 §7.1).
+    private FlowFrame _frame;
+    private double _pw, _ph;
+
     // ------------------------------------------------------------------ basic shapes and boxes
 
-    /// <summary>Builds the shape of a basic shape or box value. False when it needs more than the bounds allow.</summary>
-    public bool Build(FloatShape dst, ClipPathSpec outline, in ShapeFrame f, double shapeMargin)
+    /// <summary>
+    /// Builds the shape of a basic shape or box value. <paramref name="f"/> is in physical terms (its width is the page's width); the rows
+    /// come out in the axes of <paramref name="frame"/>. False when the shape needs more than the bounds allow.
+    /// </summary>
+    public bool Build(FloatShape dst, ClipPathSpec outline, in ShapeFrame f, double shapeMargin, FlowFrame frame)
     {
         _edges = 0;
         _over = false;
         _vn = 0;
+        _frame = frame;
+        _pw = f.Mw;
+        _ph = f.Mh;
         ReferenceBox(outline.Box, in f, out double x, out double y, out double w, out double h, out Corners c);
         if (outline.Kind == ClipPathKind.Box)
         {
@@ -225,7 +235,7 @@ internal sealed class FloatShapeBuilder
             return false;
         }
 
-        return RasterizeEdges(dst, f.Mw, f.Mh, shapeMargin);
+        return frame == FlowFrame.HorizontalTb ? RasterizeEdges(dst, f.Mw, f.Mh, shapeMargin) : RasterizeEdges(dst, f.Mh, f.Mw, shapeMargin);
     }
 
     // CSS Shapes 1 §5: each shape-box is the border box inset by a signed amount, and its curves follow the border radii adjusted by that inset.
@@ -486,6 +496,22 @@ internal sealed class FloatShapeBuilder
         if (!double.IsFinite(x0) || !double.IsFinite(y0) || !double.IsFinite(x1) || !double.IsFinite(y1))
         {
             return;
+        }
+
+        switch (_frame)
+        {
+            case FlowFrame.VerticalRl:
+                (x0, y0) = (y0, _pw - x0);
+                (x1, y1) = (y1, _pw - x1);
+                break;
+            case FlowFrame.VerticalLr:
+                (x0, y0) = (y0, x0);
+                (x1, y1) = (y1, x1);
+                break;
+            case FlowFrame.SidewaysLr:
+                (x0, y0) = (_ph - y0, x0);
+                (x1, y1) = (_ph - y1, x1);
+                break;
         }
 
         if (_edges == _ex0.Length)
