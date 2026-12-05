@@ -608,7 +608,20 @@ public sealed partial class BlockLayoutEngine
         }
 
         bool reverse = v.GridLanesFillReverse;
-        double flipBase = ga == 0 ? (double.IsNaN(cx.CH) ? extent : Math.Max(extent, cx.CH)) : cw;
+        double shiftFwd = shift;
+        // fill-reverse stacks from the far end of the range; the range itself is placed by the physical content alignment, and with
+        // no alignment it hangs from the flow start, which is the far end of the container.
+        double flipBase = extent;
+        if (reverse)
+        {
+            // flex-start and flex-end follow the flow, so they swap under fill-reverse; start and end stay physical.
+            // A safe alignment that would overflow falls back to the flow start.
+            bool safeOverflow = free < 0 && (ga == 0 ? v.AlignContentOverflow : v.JustifyContentOverflow) == AlignOverflowKind.Safe;
+            bool unaligned = safeOverflow || content is AlignKind.Normal or AlignKind.Stretch or AlignKind.Auto or AlignKind.FlexStart;
+            flipBase = extent + (unaligned ? free : content == AlignKind.FlexEnd ? 0 : shift);
+            shift = 0;
+        }
+
         axS.Count = n;
         for (int i = 0; i < n; i++)
         {
@@ -616,7 +629,7 @@ public sealed partial class BlockLayoutEngine
             double a0 = it.SPos + shift, a1 = it.SEnd + shift;
             if (reverse)
             {
-                double edge = flipBase - (it.SPos + shift);
+                double edge = flipBase - it.SPos;
                 (a0, a1) = (flipBase - a1, edge);
                 AlignKind sa = SelfAlign(in _boxes.Make(it.Box).Values, in v, ga == 1, out _);
                 if (sa is AlignKind.Normal or AlignKind.Auto && it.SRaw >= 0)
@@ -666,20 +679,20 @@ public sealed partial class BlockLayoutEngine
 
         LayoutGridItems(L, ni);
         // Gaps cover the stacking range itself (CSS Gaps 1 §3.1 with Grid 3 §6.3): the space the content alignment leaves outside it is not decorated.
-        double alongEnd = extent + shift;
-        _lnRangeLo = shift;
+        double alongEnd = extent + shiftFwd;
+        _lnRangeLo = shiftFwd;
         if (reverse != (ga == 1 && cx.Rtl) || content is AlignKind.Normal or AlignKind.Stretch or AlignKind.Auto)
         {
             // Without a content alignment, or with the range reversed, the gaps keep running over the whole container (css-gaps grid-lanes 021, auto-fit-visibility-items).
             _lnRangeLo = 0;
-            alongEnd = ga == 0 ? (double.IsNaN(cx.CH) ? extent + shift : Math.Max(extent + shift, cx.CH)) : cw;
+            alongEnd = ga == 0 ? (double.IsNaN(cx.CH) ? extent + shiftFwd : Math.Max(extent + shiftFwd, cx.CH)) : cw;
         }
 
         RecordLanesGaps(L, first, n, tracks, ga, stackGap, shift, reverse, flipBase, alongEnd);
         ref Frame f = ref _frames[ni];
         if (ga == 0)
         {
-            f.InflowEnd = f.ContentTop + extent + shift;
+            f.InflowEnd = f.ContentTop + extent + shiftFwd;
             f.FirstBaseline = LanesFirstBaseline(L, first, n, tracks);
         }
     }
