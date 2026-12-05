@@ -58,4 +58,29 @@ public sealed class ShadowCssomViewTests
         InteractivePage p = Ix.Page("<div id=outer style='position:relative;margin:0;padding:0'><div id=host style='margin:0'><template shadowrootmode=closed><div style='position:relative;left:30px'><slot></slot></div></template><i id=lit style='display:block;height:10px'>x</i></div></div>");
         Assert.True(p.Layout.OffsetParent(Ix.Id(p, "lit")).Equals(Ix.Id(p, "outer")));
     }
+
+    [Fact]
+    public void ShadowRootElementFromPointReportsTheNodeInsideAndTheDocumentTheHost()
+    {
+        // CSSOM View 1 section 6.1: the answer is retargeted against the root the query is made on.
+        InteractivePage p = Ix.Page("<style>x-h{display:block;width:100px;height:100px}</style><x-h id=host><template shadowrootmode=open><span id=s>text</span></template></x-h>");
+        Node host = In(p.Page.Document.Root, "host");
+        Assert.Equal("host", Ix.IdOf(p.ElementFromPoint(12, 8)));
+        Assert.Equal("host", Ix.IdOf(p.ElementFromPoint(12, 8, default)));
+        Assert.Equal("s", Ix.IdOf(p.ElementFromPoint(12, 8, host.ShadowRoot)));
+    }
+
+    [Fact]
+    public void ElementFromPointInNestedRootsStopsAtTheRootThatSeesTheNode()
+    {
+        InteractivePage p = Ix.Page(
+            "<style>x-o,x-i{display:block;width:100px;height:100px}</style>" +
+            "<x-o id=outer><template shadowrootmode=open><x-i id=inner><template shadowrootmode=open><b id=deep style='display:block;height:20px'>x</b></template></x-i></template></x-o>");
+        Node outer = In(p.Page.Document.Root, "outer");
+        Node inner = outer.ShadowRoot.FirstChild;
+        Assert.Equal("outer", Ix.IdOf(p.ElementFromPoint(5, 5)));
+        // From the outer root the inner host is the visible node; from the inner root the node itself.
+        Assert.Equal("inner", Ix.IdOf(p.ElementFromPoint(5, 5, outer.ShadowRoot)));
+        Assert.Equal("deep", Ix.IdOf(p.ElementFromPoint(5, 5, inner.ShadowRoot)));
+    }
 }
