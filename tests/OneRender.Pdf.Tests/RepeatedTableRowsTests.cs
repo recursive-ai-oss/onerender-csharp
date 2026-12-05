@@ -78,8 +78,9 @@ public class RepeatedTableRowsTests
         RgbaImage img = DisplayListRasterizer.Render(list, stride * doc.PageCount, 200, new RasterOptions(), default);
         for (int p = 1; p < doc.PageCount - 1; p++)
         {
-            // Ink in the top 20 px (the header) and in the bottom 40 px (the footer follows the last row, within the page).
-            Assert.True(Ink(img, p * stride, 0, 100, 20) > 20, "header ink on page " + (p + 1));
+            // Ink in the top 20 px (the header, whose th text is centred by the HTML default style sheet, so the whole page width is
+            // searched) and in the bottom 40 px (the footer follows the last row, within the page).
+            Assert.True(Ink(img, p * stride, 0, stride, 20) > 20, "header ink on page " + (p + 1));
             Assert.True(Ink(img, p * stride, 150, 100, 50) > 20, "footer ink on page " + (p + 1));
         }
     }
