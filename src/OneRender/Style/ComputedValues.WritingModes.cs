@@ -84,7 +84,6 @@ public partial struct ComputedValues
 
         r.ContainIntrinsicWidth = v.ContainIntrinsicHeight; r.ContainIntrinsicHeight = v.ContainIntrinsicWidth;
         r.OverflowX = v.OverflowY; r.OverflowY = v.OverflowX;
-        r.BorderSpacingH = v.BorderSpacingV; r.BorderSpacingV = v.BorderSpacingH;
         return r;
     }
 
