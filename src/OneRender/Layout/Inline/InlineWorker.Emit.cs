@@ -104,6 +104,7 @@ internal sealed partial class InlineWorker
         m.Size = v.FontSize;
         m.Mode = 0;
         m.Excl = false;
+        m.ExclHard = false;
         m.Shift = 0;
         m.Abs = 0;
         m.Parent = -1;
@@ -127,7 +128,8 @@ internal sealed partial class InlineWorker
         m.Parent = parent;
         ref BM p = ref _bm[parent];
         AlignShift(in v, l, m.A, m.D, m.HL, m.HB, ref p, out m.Mode, out m.Shift);
-        m.Excl = m.Mode != 0 || p.Excl || (bx.Flags & BoxTraits.OutsideRichMarker) != 0;
+        m.ExclHard = m.Mode != 0 || p.ExclHard;
+        m.Excl = m.ExclHard || p.Excl || (bx.Flags & BoxTraits.OutsideRichMarker) != 0;
         m.Abs = p.Abs + m.Shift;
     }
 
@@ -235,6 +237,7 @@ internal sealed partial class InlineWorker
         m.Parent = _container.Index;
         AlignShift(in fv, l, root.A, root.D, root.HL, root.HB, ref root, out m.Mode, out m.Shift);
         m.Excl = m.Mode != 0 || root.Excl;
+        m.ExclHard = m.Mode != 0 || root.ExclHard;
         m.Abs = root.Abs + m.Shift;
         if (_tn == _touched.Length)
         {
@@ -445,8 +448,9 @@ internal sealed partial class InlineWorker
             {
                 tallAligned = Math.Max(tallAligned, el.H);
             }
-            else if (!ob.Excl)
+            else if (!ob.ExclHard)
             {
+                // An outside marker's text does not size the line, but an image or other atomic box in it does (CSS Lists 3 section 3.1).
                 double bs = ob.Abs + shift;
                 minTop = Math.Min(minTop, bs - a);
                 maxBottom = Math.Max(maxBottom, bs + d);
