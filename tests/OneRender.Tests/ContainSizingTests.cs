@@ -87,4 +87,21 @@ public class ContainSizingTests
 
         Assert.True(inked);
     }
+
+    [Fact]
+    public void AnUntilFoundBlockKeepsTheHeightItsTextGives()
+    {
+        // HTML rendering: hidden=until-found skips painting its contents but the element keeps its own size.
+        ElementBox[] boxes = Lay("<div id=a>a</div><div hidden='until-found'>f</div><div>z</div>");
+        Assert.Equal(20, Find(boxes, "div", 1).Height, 3);
+    }
+
+    [Fact]
+    public void AHiddenRootSvgHasNoSize()
+    {
+        ElementBox[] boxes = Lay("<svg viewBox='0 0 200 200' style='content-visibility:hidden'><text x='5' y='16'>Hi</text></svg>");
+        ElementBox svg = Find(boxes, "svg");
+        Assert.Equal(0, svg.Width, 3);
+        Assert.Equal(0, svg.Height, 3);
+    }
 }
