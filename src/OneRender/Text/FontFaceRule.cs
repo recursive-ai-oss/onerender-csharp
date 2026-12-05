@@ -125,6 +125,29 @@ public sealed class FontFaceRule
     /// <summary><c>line-gap-override</c> as a fraction of the em, or NaN.</summary>
     public float LineGapOverride { get; private set; } = float.NaN;
 
+    private Dictionary<string, string>? _texts;
+
+    /// <summary>
+    /// The text of a descriptor as the rule wrote it, trimmed of white space: what <c>FontFace.weight</c> and the other descriptor attributes
+    /// of a face made from a style sheet return (CSS Font Loading 3 §2.1: the descriptor's serialization, so <c>bold</c> stays <c>bold</c>).
+    /// </summary>
+    /// <param name="descriptor">A descriptor name, ASCII case-insensitive: <c>font-family</c>, <c>font-style</c>, <c>font-weight</c>, <c>font-stretch</c>
+    /// (also <c>font-width</c>), <c>unicode-range</c>, <c>font-display</c>, <c>ascent-override</c>, <c>descent-override</c>, <c>line-gap-override</c>,
+    /// <c>size-adjust</c>, <c>font-feature-settings</c> or <c>font-variation-settings</c>.</param>
+    /// <returns>The text of the last declaration of the descriptor that was valid, or null when the rule has none.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="descriptor"/> is null.</exception>
+    public string? GetDescriptorText(string descriptor)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        string name = descriptor.ToLowerInvariant();
+        if (name == "font-width")
+        {
+            name = "font-stretch";
+        }
+
+        return _texts is not null && _texts.TryGetValue(name, out string? text) ? text : null;
+    }
+
     /// <summary>The location of the stylesheet that holds the rule; passed to the resolver beside each <c>url()</c>. May be null.</summary>
     public string? BaseUrl { get; private set; }
 
@@ -142,6 +165,7 @@ public sealed class FontFaceRule
         FontSource[]? sources = null;
         var rule = new FontFaceRule("", []);
         var tokens = new List<Tok>();
+        var texts = new Dictionary<string, string>();
         int count = 0;
         foreach (KeyValuePair<string, string> kv in descriptors)
         {
@@ -203,13 +227,22 @@ public sealed class FontFaceRule
                     ok = ok && ParseOverride(tokens, out gap);
                     rule.LineGapOverride = ok ? gap : rule.LineGapOverride;
                     break;
+                case "font-feature-settings":
+                case "font-variation-settings":
+                    // Not used by the engine yet, so not validated; the text is kept for the face's attributes.
+                    texts[name] = kv.Value.Trim();
+                    continue;
                 default:
-                    continue; // descriptors the engine does not use (font-variation-settings, font-feature-settings, ...) are not errors
+                    continue; // descriptors the engine does not use are not errors
             }
 
             if (!ok)
             {
                 diagnostics?.Report(new TextDiagnostic(TextDiagnosticKind.InvalidDescriptor, Subject: name, Detail: "The value is invalid and was ignored."));
+            }
+            else if (name != "src")
+            {
+                texts[name == "font-width" ? "font-stretch" : name] = kv.Value.Trim();
             }
         }
 
@@ -236,6 +269,7 @@ public sealed class FontFaceRule
             DescentOverride = rule.DescentOverride,
             LineGapOverride = rule.LineGapOverride,
             BaseUrl = baseUrl,
+            _texts = texts,
         };
     }
 

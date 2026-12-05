@@ -150,6 +150,8 @@ public sealed class PageTimeline
         OriginTime = originTime;
     }
 
+    internal InteractivePage Page => _page;
+
     /// <summary>The origin of the timeline in the page's clock, in ms. The default document timeline has 0.</summary>
     public double OriginTime { get; }
 

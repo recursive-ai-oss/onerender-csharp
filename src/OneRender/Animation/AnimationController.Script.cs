@@ -313,6 +313,8 @@ internal sealed partial class AnimationController
 
     // ------------------------------------------------------------------------------------------------------------ attaching script animations
 
+    internal int NodeOf(int key) => NodeOfKey(key);
+
     private int NodeOfKey(int key)
     {
         StyledTree? tree = _tree;
@@ -322,6 +324,24 @@ internal sealed partial class AnimationController
         }
 
         int index;
+        if (AnimationKeys.IsPseudo(key))
+        {
+            StyledNode owner = tree.FindBySource(AnimationKeys.ElementOf(key));
+            if (owner.IsNull)
+            {
+                return -1;
+            }
+
+            StyledNodeKind want = AnimationKeys.IsAfter(key) ? StyledNodeKind.After : StyledNodeKind.Before;
+            StyledNode c = owner.FirstChild;
+            while (!c.IsNull && c.Kind != want)
+            {
+                c = c.NextSibling;
+            }
+
+            return c.IsNull ? -1 : c.Index;
+        }
+
         if (key >= 0)
         {
             StyledNode n = tree.FindBySource(key);
@@ -337,7 +357,7 @@ internal sealed partial class AnimationController
             index = -2 - key;
         }
 
-        return index < tree.Count && tree.KindOf(index) == (byte)StyledNodeKind.Element ? index : -1;
+        return index < tree.Count && IsAnimatable(tree.KindOf(index)) ? index : -1;
     }
 
     /// <summary>
@@ -531,9 +551,9 @@ internal sealed partial class AnimationController
         for (int i = _registry.Count - 1; i >= 0; i--)
         {
             TimedAnimation t = _registry[i];
-            if (t.Key >= 0)
+            if (t.Key >= 0 || AnimationKeys.IsPseudo(t.Key))
             {
-                int n = t.Key < oldToNew.Length ? oldToNew[t.Key] : -1;
+                int n = AnimationKeys.Remap(t.Key, oldToNew);
                 if (n < 0)
                 {
                     if (t is AnimationInstance { IsScript: true } a)
