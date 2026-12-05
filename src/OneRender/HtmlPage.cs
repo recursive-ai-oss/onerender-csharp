@@ -435,7 +435,7 @@ public sealed partial class HtmlPage
         }
     }
 
-    private sealed class PageFontResolver(Func<string, byte[]?> bytes, string? documentBase) : IFontResourceResolver
+    internal sealed class PageFontResolver(Func<string, byte[]?> bytes, string? documentBase) : IFontResourceResolver
     {
         public byte[]? LoadFont(string url, string? baseUrl) => bytes(ResourceAddress.Resolve(baseUrl ?? documentBase, url));
     }

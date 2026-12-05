@@ -167,6 +167,7 @@ internal static partial class ComputedValueText
             case PropertyId.ScrollbarColor: return v.ScrollbarColorAuto ? "auto" : v.ScrollbarThumbColor.ToCss() + " " + v.ScrollbarTrackColor.ToCss();
             case PropertyId.ScrollbarGutter: return v.ScrollbarGutter switch { ScrollbarGutterKind.Stable => "stable", ScrollbarGutterKind.StableBothEdges => "stable both-edges", _ => "auto" };
             case PropertyId.ColorScheme: return ColorSchemeText(v.ColorScheme);
+            case PropertyId.ContentVisibility: return v.ContentVisibility switch { ContentVisibilityKind.Hidden => "hidden", ContentVisibilityKind.Auto => "auto", _ => "visible" };
             case PropertyId.ScrollBehavior: return v.ScrollBehavior == ScrollBehaviorKind.Smooth ? "smooth" : "auto";
             case PropertyId.ScrollSnapType: return ScrollSnapTypeText(in v);
             case PropertyId.ScrollSnapAlign: return v.ScrollSnapAlignBlock == v.ScrollSnapAlignInline ? ScrollAlignWord(v.ScrollSnapAlignBlock) : ScrollAlignWord(v.ScrollSnapAlignBlock) + " " + ScrollAlignWord(v.ScrollSnapAlignInline);

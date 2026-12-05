@@ -374,6 +374,9 @@ public partial struct ComputedValues
     /// <summary><c>scrollbar-gutter</c> (CSS Overflow 4 §3); not inherited.</summary>
     public ScrollbarGutterKind ScrollbarGutter { get; internal set; }
 
+    /// <summary><c>content-visibility</c> (CSS Containment 2); not inherited. Only <c>Element.checkVisibility()</c> reads it; the engine does not skip hidden content.</summary>
+    public ContentVisibilityKind ContentVisibility { get; internal set; }
+
     /// <summary><c>scroll-behavior</c>; not inherited.</summary>
     public ScrollBehaviorKind ScrollBehavior { get; internal set; }
 
@@ -453,6 +456,12 @@ public partial struct ComputedValues
 
     /// <summary>True when <see cref="Height"/> is the control's widget height filled in for <c>auto</c>, so that stretching and both-inset positioning still apply.</summary>
     internal bool HeightIsIntrinsic { get; set; }
+
+    /// <summary>CSS Sizing 4 §6 <c>contain-intrinsic-width</c> in px: the width size containment gives the box, NaN for <c>none</c>. <c>auto</c> falls back to the length, as no last-remembered size exists.</summary>
+    public double ContainIntrinsicWidth { get; internal set; }
+
+    /// <summary>CSS Sizing 4 §6 <c>contain-intrinsic-height</c> in px, NaN for <c>none</c>.</summary>
+    public double ContainIntrinsicHeight { get; internal set; }
 
     /// <summary>True when the extra height of a control was already moved into its top padding to center its text, so layout need not center it again.</summary>
     internal bool ContentCenteredByPadding { get; set; }

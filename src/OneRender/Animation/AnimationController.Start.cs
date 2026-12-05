@@ -30,7 +30,7 @@ internal sealed partial class AnimationController
             AnimationInstance? inst = null;
             foreach (AnimationInstance a in e.Animations)
             {
-                if (!a.Seen && string.Equals(a.Name, name, StringComparison.Ordinal))
+                if (!a.IsScript && !a.Seen && string.Equals(a.Name, name, StringComparison.Ordinal))
                 {
                     inst = a;
                     break;
@@ -56,7 +56,7 @@ internal sealed partial class AnimationController
                     continue;
                 }
 
-                inst = new AnimationInstance { Name = name, StartTime = now, Order = _order++ };
+                inst = new AnimationInstance { Name = name, StartTime = now, Order = _order++, Owner = this, Key = e.Key, CssKeyframes = resolved };
                 ResolveKeyframes(tree, e, node, inst, resolved, cascade!, in after);
                 if (inst.Tracks.Length == 0 && !HasTimingEffect(inst))
                 {
@@ -68,41 +68,79 @@ internal sealed partial class AnimationController
 
             inst.Seen = true;
             inst.ListIndex = i;
-            inst.Delay = delayMs;
-            inst.Duration = durationMs;
-            inst.Iterations = iterations;
-            inst.Direction = direction;
-            inst.Fill = fill;
-            inst.Easing = easing;
-            if (running && inst.Paused)
+            if (!inst.TimingOverridden)
             {
-                inst.Paused = false;
-                inst.StartTime = now - inst.HoldTime;
-            }
-            else if (!running && !inst.Paused)
-            {
-                inst.Paused = true;
-                inst.HoldTime = now - inst.StartTime;
+                inst.Delay = delayMs;
+                inst.Duration = durationMs;
+                inst.Iterations = iterations;
+                inst.Direction = direction;
+                inst.Fill = fill;
+                inst.Easing = easing;
             }
 
-            // A change of timing can bring a finished animation back to life (CSS Animations 1 §3.? "animation-iteration-count changes").
+            if (inst.PlayStateOverridden)
+            {
+                // CSS Animations 2 §2: after a script play() or pause() the style no longer plays or pauses the animation.
+                inst.CssRunning = running;
+            }
+            else if (running != inst.CssRunning)
+            {
+                // CSS Animations 2 §4.5: the procedures to play or pause run when the resolved value is newly running or paused.
+                inst.CssRunning = running;
+                if (!running)
+                {
+                    double current = inst.CurrentTimeAt(now);
+                    if (!double.IsNaN(current))
+                    {
+                        inst.HoldTime = current;
+                        inst.StartTime = double.NaN;
+                    }
+                }
+                else if (!double.IsNaN(inst.HoldTime))
+                {
+                    inst.StartTime = inst.Rate == 0 ? now : now - (inst.HoldTime / inst.Rate);
+                    inst.HoldTime = double.NaN;
+                }
+            }
+
+            // A change of timing can bring a finished animation back to life (CSS Animations 1 §3 (a change of the animation properties)).
             inst.Finished = false;
             inst.EndSent = false;
+            if (inst.Handle is not null)
+            {
+                inst.UpdateFinishedState(false, false);
+            }
         }
 
         for (int i = e.Animations.Count - 1; i >= 0; i--)
         {
             AnimationInstance a = e.Animations[i];
-            if (!a.Seen)
+            if (!a.Seen && !a.IsScript)
             {
                 CancelAnimation(e, a, now);
+                if (a.Handle is not null)
+                {
+                    // The animation object script holds goes idle (Web Animations 1 §4.4.14); the style sheet no longer owns it.
+                    a.Cancel();
+                }
+
                 e.Animations.RemoveAt(i);
             }
         }
 
         // Composite order among animations is the order of animation-name (later wins), so keep them in list order.
-        e.Animations.Sort(static (x, y) => x.ListIndex.CompareTo(y.ListIndex));
+        e.Animations.Sort(CompositeOrder);
     }
+
+    /// <summary>The ListIndex of every script animation: after any CSS animation, which the list order of animation-name sorts below it.</summary>
+    internal const int ScriptListIndex = 1 << 24;
+
+    // Web Animations 1 §5.4.2: CSS animations sort by the order of animation-name, animations without a class after them, in the order created.
+    internal static readonly Comparison<AnimationInstance> CompositeOrder = static (x, y) =>
+    {
+        int c = x.ListIndex.CompareTo(y.ListIndex);
+        return c != 0 ? c : x.Order.CompareTo(y.Order);
+    };
 
     private static bool HasTimingEffect(AnimationInstance inst) => inst.Duration > 0 || inst.Delay != 0;
 
@@ -499,6 +537,8 @@ internal sealed partial class AnimationController
             ReversingAdjustedStart = reversingAdjustedStart,
             ReversingShorteningFactor = shorteningFactor,
             StartTime = now,
+            Owner = this,
+            Key = e.Key,
             Duration = Math.Max(durationMs, 0),
             Delay = delayMs,
             Easing = easing,

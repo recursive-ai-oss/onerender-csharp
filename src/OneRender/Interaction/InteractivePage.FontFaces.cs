@@ -1,0 +1,183 @@
+using OneRender.Text;
+
+namespace OneRender.Interaction;
+
+public sealed partial class InteractivePage
+{
+    private IReadOnlyList<PageFontFace>? _fontFaces;
+    private int _fontStatusSeen = -1;
+    private readonly Queue<FontFaceChange> _fontChanges = new();
+
+    /// <summary>
+    /// Raised, after the operation that caused it, when the page's <c>@font-face</c> faces changed: a face was added or removed (the
+    /// style sheets changed, or a media condition flipped) or a face loaded or failed. Take the details with <see cref="TryDequeueFontFaceChange"/>.
+    /// Checked at the end of <see cref="Advance"/>, <see cref="Flush"/>, a resize and every call of the font face methods.
+    /// </summary>
+    public event EventHandler? FontFacesChanged;
+
+    /// <summary>
+    /// The page's <c>@font-face</c> faces in the order of their rules, with their load status (CSS Font Loading 3 §2: what <c>document.fonts</c>
+    /// holds). Fonts load on the calling thread through the host's resolver, the first time text needs a face, so a face is
+    /// <see cref="FontFaceStatus.Unloaded"/> until then and never <see cref="FontFaceStatus.Loading"/> to any caller.
+    /// </summary>
+    /// <remarks>
+    /// Because loading is synchronous, <c>document.fonts.status</c> is always <c>loaded</c> and <c>document.fonts.ready</c> may resolve at the
+    /// first microtask checkpoint after the flush or frame that laid out the text returned: by then every face that layout needed has loaded or
+    /// failed. The runtime fires <c>loadingdone</c> (and <c>loadingerror</c> for a face that went to <see cref="FontFaceStatus.Error"/>) from
+    /// the <see cref="FontFaceChangeKind.StatusChanged"/> entries of that operation.
+    /// </remarks>
+    /// <returns>A new list.</returns>
+    public IReadOnlyList<PageFontFace> GetFontFaces()
+    {
+        FlushPending();
+        NoteFontFaces();
+        return _fontFaces ?? [];
+    }
+
+    /// <summary>The number of changes waiting for <see cref="TryDequeueFontFaceChange"/>.</summary>
+    public int PendingFontFaceChangeCount => _fontChanges.Count;
+
+    /// <summary>Takes the oldest font face change (<see cref="FontFacesChanged"/> says when there is one).</summary>
+    /// <param name="change">The change.</param>
+    /// <returns>False when none is waiting.</returns>
+    public bool TryDequeueFontFaceChange(out FontFaceChange change)
+    {
+        NoteFontFaces();
+        return _fontChanges.TryDequeue(out change);
+    }
+
+    /// <summary>
+    /// Loads the faces of <paramref name="family"/> that cover a character of <paramref name="text"/> now (<c>document.fonts.load()</c>,
+    /// <c>FontFace.load()</c>) and returns them with their status.
+    /// </summary>
+    /// <param name="family">The family name.</param>
+    /// <param name="text">The text to cover; empty loads every face of the family.</param>
+    /// <returns>The faces that matched.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public IReadOnlyList<PageFontFace> LoadFontFaces(string family, string text)
+    {
+        FlushPending();
+        IFontResourceResolver? saved = EnterFontScope();
+        try
+        {
+            IReadOnlyList<PageFontFace> r = _options.Fonts.Catalog.LoadFontFaces(family, text);
+            NoteFontFaces();
+            return r;
+        }
+        finally
+        {
+            ExitFontScope(saved);
+        }
+    }
+
+    /// <summary>True when every face of <paramref name="family"/> that covers <paramref name="text"/> is loaded or failed (<c>document.fonts.check()</c>); a family with no <c>@font-face</c> rule counts as loaded.</summary>
+    /// <param name="family">The family name.</param>
+    /// <param name="text">The text to cover.</param>
+    /// <returns>Whether nothing would have to load.</returns>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public bool CheckFontFaces(string family, string text) => _options.Fonts.Catalog.CheckFontFaces(family, text);
+
+    private HtmlPage.PageFontResolver? _fontResolver;
+
+    // Faces load the first time layout needs them, which can be long after the page was made; the page's own resolver is in place for the
+    // duration of an operation that may lay out, and the catalog's previous one is put back after, as when the page was built.
+    private IFontResourceResolver? EnterFontScope()
+    {
+        FontCatalog catalog = _options.Fonts.Catalog;
+        IFontResourceResolver? saved = catalog.Resolver;
+        if (_options.StylesheetBytes is { } bytes)
+        {
+            catalog.Resolver = _fontResolver ??= new HtmlPage.PageFontResolver(bytes, _options.BaseUrl);
+        }
+
+        return saved;
+    }
+
+    private void ExitFontScope(IFontResourceResolver? saved) => _options.Fonts.Catalog.Resolver = saved;
+
+    // Compares the catalog with the last list handed out and queues what differs. One int comparison while nothing happened.
+    private void NoteFontFaces()
+    {
+        FontCatalog catalog = _options.Fonts.Catalog;
+        if (_fontFaces is not null && catalog.StatusVersion == _fontStatusSeen)
+        {
+            return;
+        }
+
+        _fontStatusSeen = catalog.StatusVersion;
+        IReadOnlyList<PageFontFace> now = catalog.GetFontFaces();
+        IReadOnlyList<PageFontFace>? before = _fontFaces;
+        _fontFaces = now;
+        if (before is null)
+        {
+            return;
+        }
+
+        int queued = _fontChanges.Count;
+        var matched = new bool[now.Count];
+        foreach (PageFontFace old in before)
+        {
+            int found = -1;
+            for (int i = 0; i < now.Count && found < 0; i++)
+            {
+                if (!matched[i] && SameFace(old, now[i]))
+                {
+                    found = i;
+                }
+            }
+
+            if (found < 0)
+            {
+                _fontChanges.Enqueue(new FontFaceChange(FontFaceChangeKind.Removed, old));
+                continue;
+            }
+
+            matched[found] = true;
+            if (now[found].Status != old.Status)
+            {
+                _fontChanges.Enqueue(new FontFaceChange(FontFaceChangeKind.StatusChanged, now[found]));
+            }
+        }
+
+        for (int i = 0; i < now.Count; i++)
+        {
+            if (!matched[i])
+            {
+                _fontChanges.Enqueue(new FontFaceChange(FontFaceChangeKind.Added, now[i]));
+            }
+        }
+
+        if (_fontChanges.Count > queued)
+        {
+            while (_fontChanges.Count > MaxFontChanges)
+            {
+                _fontChanges.Dequeue();
+            }
+
+            FontFacesChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private const int MaxFontChanges = 4096;
+
+    // Two entries are the same face when their descriptors and sources are: a rebuild of the page makes new entries for the same rules.
+    private static bool SameFace(PageFontFace a, PageFontFace b)
+    {
+        if (!string.Equals(a.Family, b.Family, StringComparison.Ordinal) || !string.Equals(a.Style, b.Style, StringComparison.Ordinal)
+            || !string.Equals(a.Weight, b.Weight, StringComparison.Ordinal) || !string.Equals(a.Stretch, b.Stretch, StringComparison.Ordinal)
+            || !string.Equals(a.UnicodeRange, b.UnicodeRange, StringComparison.Ordinal) || a.Sources.Count != b.Sources.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < a.Sources.Count; i++)
+        {
+            if (a.Sources[i].Kind != b.Sources[i].Kind || !string.Equals(a.Sources[i].Value, b.Sources[i].Value, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}

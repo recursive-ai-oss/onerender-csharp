@@ -60,7 +60,7 @@ internal static class EffectTiming
     /// <summary>Clamps a time in ms into the supported range; NaN becomes 0.</summary>
     public static double ClampTime(double ms) => double.IsNaN(ms) ? 0 : Math.Clamp(ms, -MaxTime, MaxTime);
 
-    /// <summary>The active duration: duration times iteration count, 0 when either is 0 (Web Animations 1 §4.3.? "calculating the active duration").</summary>
+    /// <summary>The active duration: duration times iteration count, 0 when either is 0 (Web Animations 1 §4.8.2).</summary>
     public static double ActiveDuration(double duration, double iterations)
     {
         if (duration <= 0 || iterations <= 0)
@@ -71,29 +71,41 @@ internal static class EffectTiming
         return double.IsPositiveInfinity(iterations) ? double.PositiveInfinity : duration * Math.Min(iterations, MaxIterations);
     }
 
-    /// <summary>The end time of the effect: delay plus active duration, not below 0.</summary>
-    public static double EndTime(double delay, double duration, double iterations) => Math.Max(delay + ActiveDuration(duration, iterations), 0);
+    /// <summary>The end time of the effect: delay plus active duration plus end delay, not below 0 (Web Animations 1 §4.5.3).</summary>
+    public static double EndTime(double delay, double duration, double iterations, double endDelay = 0) => Math.Max(delay + ActiveDuration(duration, iterations) + endDelay, 0);
 
-    /// <summary>Samples an effect.</summary>
-    /// <param name="localTime">The time since the animation started, in ms (may be negative before a start).</param>
+    /// <summary>The sample of an effect with no local time: no phase applies and nothing is in effect.</summary>
+    public static EffectSample IdleSample => new(EffectPhase.Idle, false, 0, 0, false);
+
+    /// <summary>Samples an effect (Web Animations 1 §4.5.4 to §4.9.1).</summary>
+    /// <param name="localTime">The time since the animation started, in ms (may be negative before a start); NaN is unresolved and gives <see cref="EffectPhase.Idle"/>.</param>
     /// <param name="delay">The delay in ms.</param>
     /// <param name="duration">The iteration duration in ms, at least 0.</param>
     /// <param name="iterations">The iteration count, at least 0, infinity allowed.</param>
     /// <param name="direction">The playback direction of each iteration.</param>
     /// <param name="fill">The fill mode.</param>
-    public static EffectSample Sample(double localTime, double delay, double duration, double iterations, AnimationDirectionKind direction, AnimationFillKind fill)
+    /// <param name="endDelay">The end delay in ms; may be negative.</param>
+    /// <param name="iterationStart">The iteration the effect starts at, at least 0.</param>
+    /// <param name="backwards">True when the owning animation's playback rate is below 0 (the phase boundaries then belong to the earlier phase).</param>
+    public static EffectSample Sample(double localTime, double delay, double duration, double iterations, AnimationDirectionKind direction, AnimationFillKind fill,
+        double endDelay = 0, double iterationStart = 0, bool backwards = false)
     {
+        if (double.IsNaN(localTime))
+        {
+            return IdleSample;
+        }
+
         double active = ActiveDuration(duration, iterations);
-        double end = Math.Max(delay + active, 0);
+        double end = Math.Max(delay + active + endDelay, 0);
         double beforeBoundary = Math.Max(Math.Min(delay, end), 0);
         double afterBoundary = Math.Max(Math.Min(delay + active, end), 0);
 
         EffectPhase phase;
-        if (localTime < beforeBoundary)
+        if (localTime < beforeBoundary || (backwards && localTime == beforeBoundary))
         {
             phase = EffectPhase.Before;
         }
-        else if (localTime >= afterBoundary)
+        else if (localTime > afterBoundary || (!backwards && localTime == afterBoundary))
         {
             phase = EffectPhase.After;
         }
@@ -102,7 +114,7 @@ internal static class EffectTiming
             phase = EffectPhase.Active;
         }
 
-        // Active time (Web Animations 1 §4.5.4): unresolved outside the interval without a matching fill.
+        // Active time (Web Animations 1 §4.8.3.1): unresolved outside the interval without a matching fill.
         double activeTime;
         switch (phase)
         {
@@ -127,39 +139,33 @@ internal static class EffectTiming
                 return new EffectSample(phase, false, 0, 0, false);
         }
 
-        // Overall progress (§4.7.? "calculating the overall progress").
+        // Overall progress (§4.8.3.2).
         double overall;
         if (duration <= 0)
         {
-            overall = phase == EffectPhase.Before ? 0 : Math.Min(iterations, MaxIterations);
+            overall = phase == EffectPhase.Before ? 0 : iterations;
         }
         else
         {
             overall = activeTime / duration;
         }
 
-        // Simple iteration progress.
-        double simple;
-        if (double.IsInfinity(overall))
-        {
-            simple = 0;
-        }
-        else
-        {
-            simple = overall - Math.Floor(overall);
-        }
+        overall += iterationStart;
 
+        // Simple iteration progress (§4.8.3.3).
+        double simple = double.IsInfinity(overall) ? iterationStart % 1.0 : overall - Math.Floor(overall);
         if (simple == 0 && phase != EffectPhase.Before && activeTime == active && iterations != 0)
         {
             simple = 1;
         }
 
+        // Current iteration (§4.8.4).
         double iteration;
         if (phase == EffectPhase.After && double.IsPositiveInfinity(iterations))
         {
             iteration = double.PositiveInfinity;
         }
-        else if (simple == 1 && !double.IsInfinity(overall))
+        else if (simple == 1)
         {
             iteration = Math.Floor(overall) - 1;
         }
@@ -173,14 +179,15 @@ internal static class EffectTiming
             iteration = 0;
         }
 
-        // Directed progress (§4.7.?).
+        // Directed progress (§4.9.1): an infinite current iteration runs forwards.
         bool reverseIteration;
-        bool odd = !double.IsInfinity(iteration) && (iteration % 2) == 1;
+        bool infinite = double.IsInfinity(iteration);
+        bool odd = !infinite && (iteration % 2) == 1;
         switch (direction)
         {
             case AnimationDirectionKind.Reverse: reverseIteration = true; break;
             case AnimationDirectionKind.Alternate: reverseIteration = odd; break;
-            case AnimationDirectionKind.AlternateReverse: reverseIteration = !odd; break;
+            case AnimationDirectionKind.AlternateReverse: reverseIteration = !infinite && !odd; break;
             default: reverseIteration = false; break;
         }
 

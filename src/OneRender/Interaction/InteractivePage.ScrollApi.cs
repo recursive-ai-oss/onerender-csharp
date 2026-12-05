@@ -199,7 +199,7 @@ public sealed partial class InteractivePage
         Node node = viewport ? default : NodeOfFragment(fragment);
         if (!smooth)
         {
-            return viewport ? ScrollViewportTo(tx, ty) : SetContainerScroll(fragment, tx, ty);
+            return viewport ? ScrollViewportTo(tx, ty) : SetContainerScroll(fragment, SnapScroll(tx), SnapScroll(ty));
         }
 
         // A smooth scroll to where the box already is does nothing, and ends one that was moving (CSSOM View §7: "abort any ongoing smooth scroll").
@@ -542,14 +542,14 @@ public sealed partial class InteractivePage
             Node endTarget;
             if (s.Viewport)
             {
-                moved = MoveViewport(x, y);
+                moved = MoveViewport(SnapScroll(x), SnapScroll(y));
                 endTarget = _page.Document.Root;
             }
             else
             {
                 int f = FragmentIndexOf(s.Target);
                 endTarget = s.Target;
-                moved = f >= 0 && _hits.IsScrollContainer(f) && MoveContainer(f, x, y);
+                moved = f >= 0 && _hits.IsScrollContainer(f) && MoveContainer(f, SnapScroll(x), SnapScroll(y));
             }
 
             if (moved)

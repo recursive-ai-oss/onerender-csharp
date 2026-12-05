@@ -242,11 +242,20 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
-    private static bool NeedsDescent(Box b) => b.Kind == BoxKind.Container && b.ChildLayout == ChildLayout.Block && b.Context is not (FormattingContext.Grid or FormattingContext.Table);
+    private static bool NeedsDescent(Box b) => b.Kind == BoxKind.Container && !b.Values.HasSizeContainment && b.ChildLayout == ChildLayout.Block && b.Context is not (FormattingContext.Grid or FormattingContext.Table);
 
     private void LeafIntrinsic(Box b)
     {
         double min = 0, max = 0;
+        if (b.Kind == BoxKind.Container && b.Values.HasSizeContainment)
+        {
+            // CSS Containment 2 §3.1 and CSS Sizing 4 §6: a box with size containment sizes as if it had no content; its width is
+            // contain-intrinsic-width, or 0 for none.
+            double cw = b.Values.ContainIntrinsicWidth;
+            _minContent[b.Index] = _maxContent[b.Index] = double.IsNaN(cw) ? 0 : cw;
+            return;
+        }
+
         if (b.Kind == BoxKind.Container && b.Context == FormattingContext.Grid && GridIntrinsicSizes(b, out min, out max))
         {
             _minContent[b.Index] = min;
@@ -276,7 +285,25 @@ public sealed partial class BlockLayoutEngine
         {
             ref readonly ComputedValues v = ref b.Values;
             double ph = PlainPadding(in v);
-            ReplacedContentSize(b, in v, double.NaN, double.NaN, ph, 0, double.NaN, out double w, out _);
+            // CSS Sizing 3 §5.2.1: a percentage height resolves against a containing block whose height is definite (a specified length).
+            double basisH = double.NaN;
+            Box cb = b.Parent;
+            while (!cb.IsNull && cb.IsAnonymous)
+            {
+                cb = cb.Parent;
+            }
+
+            if (!cb.IsNull && cb.Values.Height.Kind == LengthKind.Px && !cb.Values.HasSizeContainment)
+            {
+                ref readonly ComputedValues cv = ref cb.Values;
+                basisH = cv.Height.Value;
+                if (cv.BoxSizing == BoxSizingKind.BorderBox)
+                {
+                    basisH = Math.Max(0, basisH - cv.BorderTopWidth - cv.BorderBottomWidth - Pad(cv.PaddingTop, 0) - Pad(cv.PaddingBottom, 0));
+                }
+            }
+
+            ReplacedContentSize(b, in v, double.NaN, basisH, ph, 0, double.NaN, out double w, out _);
             // A size that did not come out finite must not poison every container that sums or maximizes over this box.
             min = max = double.IsFinite(w) ? Math.Max(0, w) : 0;
             if (v.Width.IsPercentage)
