@@ -62,6 +62,28 @@ public sealed partial class InteractivePage
     public PageAnimation Animate(Node target, IReadOnlyList<AnimationKeyframe> keyframes, AnimationTiming? timing = null, AnimationComposite composite = AnimationComposite.Replace,
         PageTimeline? timeline = null, bool play = true)
     {
+        return Animate(target, PseudoElementTarget.None, keyframes, timing, composite, timeline, play);
+    }
+
+    /// <summary>
+    /// <see cref="Animate(Node, IReadOnlyList{AnimationKeyframe}, AnimationTiming?, AnimationComposite, PageTimeline?, bool)"/> for the <c>::before</c> or
+    /// <c>::after</c> box of an element (<c>element.animate(keyframes, {pseudoElement: '::before'})</c>, Web Animations 1 §6.7). The animation applies
+    /// while the element has that generated box, and starts over where it was when the box comes back.
+    /// </summary>
+    /// <param name="target">The element the generated box belongs to.</param>
+    /// <param name="pseudo">The box; <see cref="PseudoElementTarget.None"/> is the element itself.</param>
+    /// <param name="keyframes">The keyframes in property/value form; may be empty.</param>
+    /// <param name="timing">The timing; null means the specification's defaults.</param>
+    /// <param name="composite">The effect's composite operation.</param>
+    /// <param name="timeline">The timeline; null is the default document timeline.</param>
+    /// <param name="play">False makes the animation idle.</param>
+    /// <returns>The animation.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="keyframes"/> is null.</exception>
+    /// <exception cref="ArgumentException">The element is not of this page, or keyframes or timing are invalid.</exception>
+    /// <exception cref="AnimationStateException">The page already holds 65,536 script animations.</exception>
+    public PageAnimation Animate(Node target, PseudoElementTarget pseudo, IReadOnlyList<AnimationKeyframe> keyframes, AnimationTiming? timing = null, AnimationComposite composite = AnimationComposite.Replace,
+        PageTimeline? timeline = null, bool play = true)
+    {
         ArgumentNullException.ThrowIfNull(keyframes);
         if (target.IsNull || !ReferenceEquals(target.Document, _page.Document) || !target.IsElement)
         {
@@ -80,7 +102,7 @@ public sealed partial class InteractivePage
         {
             IsScript = true,
             Owner = motion,
-            Key = target.Index,
+            Key = KeyOfTarget(target, pseudo),
             Order = motion.NextOrder(),
             ListIndex = AnimationController.ScriptListIndex,
             Composite = composite,
@@ -133,9 +155,14 @@ public sealed partial class InteractivePage
         var keys = new HashSet<int> { target.Index };
         if (subtree)
         {
+            // The generated boxes of the element and of its descendants belong to its subtree (Web Animations 1 section 6.14).
+            keys.Add(AnimationKeys.PseudoKey(target.Index, false));
+            keys.Add(AnimationKeys.PseudoKey(target.Index, true));
             foreach (Node d in target.Descendants)
             {
                 keys.Add(d.Index);
+                keys.Add(AnimationKeys.PseudoKey(d.Index, false));
+                keys.Add(AnimationKeys.PseudoKey(d.Index, true));
             }
         }
 
@@ -252,7 +279,98 @@ public sealed partial class InteractivePage
         AnimationChanged(core);
     }
 
-    internal Node TargetOfAnimation(TimedAnimation core) => core.Key >= 0 ? _page.Document.GetNode(core.Key) : default;
+    private static int KeyOfTarget(Node target, PseudoElementTarget pseudo) =>
+        target.IsNull ? -1 : pseudo == PseudoElementTarget.None ? target.Index : AnimationKeys.PseudoKey(target.Index, pseudo == PseudoElementTarget.After);
+
+    internal void SetAnimationTarget(TimedAnimation core, Node target, PseudoElementTarget pseudo)
+    {
+        if (core is not AnimationInstance { IsScript: true } a)
+        {
+            throw new ArgumentException("Only the effect of a script animation can change its target.", nameof(target));
+        }
+
+        if (!target.IsNull && (!ReferenceEquals(target.Document, _page.Document) || !target.IsElement))
+        {
+            throw new ArgumentException("The target must be an element of this page.", nameof(target));
+        }
+
+        int key = KeyOfTarget(target, pseudo);
+        if (key == a.Key)
+        {
+            return;
+        }
+
+        PrepareAnimationOperation();
+        if (_page.Motion is { } motion)
+        {
+            // Off the old element first, so its style goes back to the cascade, then onto the new one at the animation's current time.
+            motion.DetachScript(a);
+            a.Key = key;
+            a.Resolved = false;
+            AnimationChanged(a);
+        }
+        else
+        {
+            a.Key = key;
+        }
+    }
+
+    internal void SetAnimationTimeline(TimedAnimation core, PageTimeline timeline)
+    {
+        ArgumentNullException.ThrowIfNull(timeline);
+        if (core is not AnimationInstance { IsScript: true } a)
+        {
+            throw new ArgumentException("Only a script animation can change its timeline.", nameof(timeline));
+        }
+
+        if (!ReferenceEquals(timeline.Page, this))
+        {
+            throw new ArgumentException("The timeline belongs to another page.", nameof(timeline));
+        }
+
+        if (ReferenceEquals(timeline, TimelineOf(core)))
+        {
+            return;
+        }
+
+        PrepareAnimationOperation();
+        a.TimelineObject = ReferenceEquals(timeline, DocumentTimeline) ? null : timeline;
+        a.TimelineOrigin = timeline.OriginTime;
+        // §4.4.3: a resolved start time stays and the hold time goes, then the finished state is brought up to date.
+        if (!double.IsNaN(a.StartTime))
+        {
+            a.HoldTime = double.NaN;
+        }
+
+        a.UpdateFinishedState(false, false);
+        AnimationChanged(a);
+    }
+
+    internal IReadOnlyList<KeyValuePair<string, string>> CommitStylesOf(TimedAnimation core)
+    {
+        var result = new List<KeyValuePair<string, string>>();
+        if ((core.Key < 0 && !AnimationKeys.IsPseudo(core.Key)) || _page.Motion is not { } motion)
+        {
+            return result;
+        }
+
+        PrepareAnimationOperation();
+        int node = motion.NodeOf(core.Key);
+        StyledNode s = node < 0 ? default : _page.Styled.Make(node);
+        if (s.IsNull || s.Values.Display.IsNone)
+        {
+            throw new AnimationStateException("The target of the animation is not being rendered.");
+        }
+
+        motion.CommitValues(core, result);
+        return result;
+    }
+
+    internal Node TargetOfAnimation(TimedAnimation core) =>
+        core.Key >= 0 ? _page.Document.GetNode(core.Key) : AnimationKeys.IsPseudo(core.Key) ? _page.Document.GetNode(AnimationKeys.ElementOf(core.Key)) : default;
+
+    internal static PseudoElementTarget PseudoOf(TimedAnimation core) =>
+        !AnimationKeys.IsPseudo(core.Key) ? PseudoElementTarget.None : AnimationKeys.IsAfter(core.Key) ? PseudoElementTarget.After : PseudoElementTarget.Before;
 
     internal PageTimeline TimelineOf(TimedAnimation core) => core.TimelineObject ?? DocumentTimeline;
 

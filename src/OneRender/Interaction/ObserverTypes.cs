@@ -114,7 +114,7 @@ public readonly struct ResizeObservation
     public bool IsActive(ResizeObserverBox box, ObservedSize lastReported) => Of(box) != lastReported;
 }
 
-/// <summary>A length of an <see cref="IntersectionMargin"/> side: pixels, or a percentage of the width of the rectangle it grows.</summary>
+/// <summary>A length of an <see cref="IntersectionMargin"/> side: pixels, or a percentage of the width (left and right) or height (top and bottom) of the rectangle it grows.</summary>
 public readonly struct MarginLength : IEquatable<MarginLength>
 {
     /// <summary>Creates a margin length.</summary>
@@ -132,7 +132,7 @@ public readonly struct MarginLength : IEquatable<MarginLength>
     /// <summary>True when <see cref="Value"/> is a percentage.</summary>
     public bool IsPercent { get; }
 
-    internal double Resolve(double width) => IsPercent ? width * Value / 100 : Value;
+    internal double Resolve(double basis) => IsPercent ? basis * Value / 100 : Value;
 
     /// <inheritdoc />
     public bool Equals(MarginLength other) => Value.Equals(other.Value) && IsPercent == other.IsPercent;
@@ -272,11 +272,13 @@ public readonly struct IntersectionMargin : IEquatable<IntersectionMargin>
         return true;
     }
 
-    // The rectangle grown by the margin; percentages are of the width of the rectangle before it grew.
+    // The rectangle grown by the margin. Chrome matching (docs/script-runtime.md): top and bottom percentages are of the height of the
+    // rectangle before it grew, left and right ones of its width (Intersection Observer §2.2 says the width for every side), and each side's
+    // resolved offset is truncated to a whole pixel toward zero, lengths in px included.
     internal Rect Expand(Rect r)
     {
-        double w = r.Width;
-        double t = Top.Resolve(w), rt = Right.Resolve(w), b = Bottom.Resolve(w), l = Left.Resolve(w);
+        double w = r.Width, h = r.Height;
+        double t = Math.Truncate(Top.Resolve(h)), rt = Math.Truncate(Right.Resolve(w)), b = Math.Truncate(Bottom.Resolve(h)), l = Math.Truncate(Left.Resolve(w));
         return new Rect(r.X - l, r.Y - t, Math.Max(0, r.Width + l + rt), Math.Max(0, r.Height + t + b));
     }
 

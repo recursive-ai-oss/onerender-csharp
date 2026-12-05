@@ -776,13 +776,15 @@ public sealed partial class StyledTree : IStyleHolder
     }
 
     /// <summary>Gives replaced content its natural size: the host's answer, else the HTML defaults.</summary>
-    internal void SetDefaultNaturalSize(int idx, ReplacedKind kind, ReadOnlySpan<char> source)
+    internal bool SetDefaultNaturalSize(int idx, ReplacedKind kind, ReadOnlySpan<char> source)
     {
         double w = double.NaN, h = double.NaN;
+        bool known = false;
         if (Resolver is not null && Resolver.TryGetNaturalSize(kind, source, out double rw, out double rh) && rw >= 0 && rh >= 0)
         {
             w = rw;
             h = rh;
+            known = true;
         }
         else if (kind != ReplacedKind.Image)
         {
@@ -793,6 +795,7 @@ public sealed partial class StyledTree : IStyleHolder
 
         _naturalW[idx] = w;
         _naturalH[idx] = h;
+        return known;
     }
 
     internal int AddMarker(int listItem, StyleId markerStyle)

@@ -27,7 +27,7 @@ internal sealed class ReferenceTable
         public Node Element;
 
         /// <summary>The counters in scope at the element, in nesting order.</summary>
-        public (string Name, int Value)[] Counters = [];
+        public (string Name, long Value)[] Counters = [];
 
         /// <summary>The 1-based page number the element starts on; 0 until known.</summary>
         public int Page;
@@ -65,8 +65,9 @@ internal sealed class GeneratedContent
     private struct Counter
     {
         public string Name;
-        public int Value;
+        public long Value;
         public int Depth;
+        public int CreatorDepth; // the depth of the element that made it (its scope may reach one level deeper)
         public bool Reversed; // a reversed(name) counter: its default increment is -1 (CSS Lists 3 section 4.4.2)
     }
 
@@ -237,6 +238,7 @@ internal sealed class GeneratedContent
         _targets = targets;
         _n = 0;
         _quoteDepth = 0;
+        _containN = 0;
         UsesLeaders = false;
         UsesPageReferences = false;
         _refs.StringSets.Clear();
@@ -248,11 +250,46 @@ internal sealed class GeneratedContent
     /// </summary>
     public void Enter(ComputedStyle cs, Node owner, int depth, bool pseudo)
     {
+        if (!pseudo && _containN < _contain.Length && ContainsStyle(cs))
+        {
+            // Quotes opened or closed inside a style-contained subtree do not change the depth outside it (CSS Containment 2 section 4.5).
+            _contain[_containN++] = (depth, _quoteDepth);
+        }
+
         if (_counters)
         {
             string? reset = Declared(cs, "counter-reset");
             string? inc = Declared(cs, "counter-increment");
             string? set = Declared(cs, "counter-set");
+            if (!pseudo && ContainsStyle(cs))
+            {
+                // CSS Containment 2 section 4.5 (style containment): counters changed inside the subtree start afresh there and
+                // do not escape it. The fresh instances live one level deeper, so they go out of scope when the element ends.
+                for (int k = _n - 1; k >= 0; k--)
+                {
+                    string n = _stack[k].Name;
+                    bool seen = false;
+                    for (int j = _n - 1; j > k; j--)
+                    {
+                        if (_stack[j].Name == n && _stack[j].Depth > depth)
+                        {
+                            seen = true;
+                            break;
+                        }
+                    }
+
+                    if (!seen)
+                    {
+                        Push(n, 0, depth + 1, false);
+                    }
+                }
+
+                if (Find("list-item") < 0 || _stack[Find("list-item")].Depth <= depth)
+                {
+                    Push("list-item", 0, depth + 1, false);
+                }
+            }
+
             if (!pseudo)
             {
                 ImplicitListItemCounter(cs, owner, depth, reset, inc, set);
@@ -277,6 +314,11 @@ internal sealed class GeneratedContent
             if (reset is not null)
             {
                 ForEachCounter(reset, 0, depth, 0, owner);
+            }
+
+            if (!pseudo)
+            {
+                ImplicitListItemIncrement(cs, owner, depth, inc, set);
             }
 
             if (inc is not null)
@@ -333,12 +375,13 @@ internal sealed class GeneratedContent
             }
         }
 
-        if (!IsListItem(cs))
-        {
-            return;
-        }
+    }
 
-        if (!HasValueAttribute(tag, owner, out _) && !NamesListItem(inc) && !NamesListItem(set))
+    // The list item's own increment of list-item. It comes after the element's counter-reset (CSS Lists 3 section 4.4.1: reset, increment, set),
+    // so an item that also resets the counter counts itself.
+    private void ImplicitListItemIncrement(ComputedStyle cs, Node owner, int depth, string? inc, string? set)
+    {
+        if (IsListItem(cs) && !HasValueAttribute(owner.LocalName, owner, out _) && !NamesListItem(inc) && !NamesListItem(set))
         {
             ForEachCounter("list-item", 1, depth, 1, owner);
         }
@@ -366,6 +409,11 @@ internal sealed class GeneratedContent
     /// <summary>An element at nesting depth <paramref name="depth"/> has ended: the counters its children created go out of scope.</summary>
     public void Exit(int depth)
     {
+        while (_containN > 0 && _contain[_containN - 1].Depth >= depth)
+        {
+            _quoteDepth = _contain[--_containN].SavedQuoteDepth;
+        }
+
         while (_n > 0 && _stack[_n - 1].Depth > depth)
         {
             _n--;
@@ -401,11 +449,11 @@ internal sealed class GeneratedContent
                 name = close > 0 ? name[(name.IndexOf('(', StringComparison.Ordinal) + 1)..close] : name[(name.IndexOf('(', StringComparison.Ordinal) + 1)..];
             }
 
-            int value = defaultValue;
+            long value = defaultValue;
             bool given = false;
-            if (i < words.Length && int.TryParse(words[i], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int parsed))
+            if (i < words.Length && long.TryParse(words[i], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out long parsed))
             {
-                value = parsed;
+                value = Math.Clamp(parsed, -MaxCounter, MaxCounter);
                 given = true;
                 i++;
             }
@@ -441,7 +489,7 @@ internal sealed class GeneratedContent
                             value = -value;
                         }
 
-                        _stack[k].Value = (int)Math.Clamp((long)_stack[k].Value + value, int.MinValue, int.MaxValue);
+                        _stack[k].Value = Math.Clamp(_stack[k].Value + value, -MaxCounter, MaxCounter);
                     }
 
                     break;
@@ -465,7 +513,14 @@ internal sealed class GeneratedContent
         }
     }
 
+    // Elements with style containment that are open, with the quote depth to restore when each ends.
+    private readonly (int Depth, int SavedQuoteDepth)[] _contain = new (int, int)[256];
+    private int _containN;
+
     private const int MaxScanNodes = 2_000_000;
+
+    // Counter values stay inside this so that adding to one never overflows (CSS Lists 3 section 4.4: values beyond the implementation's range clamp).
+    private const long MaxCounter = 1L << 60;
 
     // CSS Lists 3 section 4.4.2: a reversed counter without a value starts at the sum of the negated increments of the elements in its
     // scope, plus the last non-zero one, so that the first of them shows the count. Elements in a nested counter of the same name, and
@@ -516,16 +571,21 @@ internal sealed class GeneratedContent
                     }
                 }
 
+                if (e.Index != owner.Index && ContainsStyle(cs))
+                {
+                    continue; // style containment: the subtree's counter changes are its own
+                }
+
                 string? st = Declared(cs, "counter-set");
                 if (name == "list-item" && !NamesListItem(st) && IsListItem(cs) && HasValueAttribute(e.LocalName, e, out int attrValue))
                 {
                     st = "list-item " + attrValue.ToString(System.Globalization.CultureInfo.InvariantCulture); // the value attribute sets the counter
                 }
 
-                int inc = 0;
+                long inc = 0;
                 bool incremented = false;
                 string? incText = Declared(cs, "counter-increment");
-                if (incText is not null && MentionsCounter(incText, name, 1, out int incValue))
+                if (incText is not null && MentionsCounter(incText, name, 1, out long incValue))
                 {
                     inc = incValue;
                     incremented = true;
@@ -538,7 +598,7 @@ internal sealed class GeneratedContent
 
                 if (incremented)
                 {
-                    long negated = -(long)inc;
+                    long negated = -inc;
                     if (negated != 0)
                     {
                         lastNonZero = negated;
@@ -547,7 +607,7 @@ internal sealed class GeneratedContent
                     num += negated;
                 }
 
-                if (st is not null && MentionsCounter(st, name, 0, out int setValue))
+                if (st is not null && MentionsCounter(st, name, 0, out long setValue))
                 {
                     return Finish(num + setValue, lastNonZero, inc == 0); // a setter that does not count itself stands in for one more item
                 }
@@ -577,6 +637,19 @@ internal sealed class GeneratedContent
     private static int Finish(long num, long lastNonZero, bool addLast = true) =>
         (int)Math.Clamp(addLast ? num + lastNonZero : num, int.MinValue, int.MaxValue);
 
+    // contain: style, content and strict all include style containment.
+    private static bool ContainsStyle(ComputedStyle cs)
+    {
+        StyleValue? v = cs.GetValue("contain");
+        if (v is null || v.IsInitial)
+        {
+            return false;
+        }
+
+        string t = v.Text;
+        return t.Contains("style", StringComparison.OrdinalIgnoreCase) || t.Contains("content", StringComparison.OrdinalIgnoreCase) || t.Contains("strict", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool IsDisplayNone(ComputedStyle cs)
     {
         StyleValue? v = cs.GetValue("display");
@@ -590,7 +663,7 @@ internal sealed class GeneratedContent
     }
 
     // Whether a counter-reset / -increment / -set list names the counter; value is its integer, or the default.
-    private static bool MentionsCounter(string list, string name, int defaultValue, out int value)
+    private static bool MentionsCounter(string list, string name, int defaultValue, out long value)
     {
         value = defaultValue;
         string[] words = list.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -609,9 +682,9 @@ internal sealed class GeneratedContent
                 continue;
             }
 
-            if (i + 1 < words.Length && int.TryParse(words[i + 1], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int parsed))
+            if (i + 1 < words.Length && long.TryParse(words[i + 1], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out long parsed))
             {
-                value = parsed;
+                value = Math.Clamp(parsed, -MaxCounter, MaxCounter);
             }
 
             return true;
@@ -635,15 +708,23 @@ internal sealed class GeneratedContent
 
     // CSS Lists 3 §4.4.1: instantiating a counter replaces one of the same name made by this element or an earlier sibling, which is
     // the innermost counter of that name when it was made at this depth.
-    private void Push(string name, int value, int depth, bool replaceSibling, bool reversed = false)
+    private void Push(string name, long value, int depth, bool replaceSibling, bool reversed = false)
     {
         if (replaceSibling)
         {
             int k = Find(name);
-            if (k >= 0 && _stack[k].Depth == depth)
+            if (k >= 0 && _stack[k].Depth == depth && _stack[k].CreatorDepth == depth)
             {
                 _stack[k].Value = value;
                 _stack[k].Reversed = reversed;
+                return;
+            }
+
+            if (k >= 0)
+            {
+                // CSS Lists 3 section 4.4.1: a counter of this name is already inherited from an ancestor, so the new one is added beside it and
+                // the following siblings still inherit the ancestor's. Its scope is this element and its descendants.
+                PushScoped(name, value, depth, depth + 1, reversed);
                 return;
             }
         }
@@ -658,7 +739,22 @@ internal sealed class GeneratedContent
             Array.Resize(ref _stack, _n * 2);
         }
 
-        _stack[_n++] = new Counter { Name = name, Value = value, Depth = depth, Reversed = reversed };
+        _stack[_n++] = new Counter { Name = name, Value = value, Depth = depth, CreatorDepth = depth, Reversed = reversed };
+    }
+
+    private void PushScoped(string name, long value, int creatorDepth, int scopeDepth, bool reversed)
+    {
+        if (_n >= MaxCounters)
+        {
+            return;
+        }
+
+        if (_n == _stack.Length)
+        {
+            Array.Resize(ref _stack, _n * 2);
+        }
+
+        _stack[_n++] = new Counter { Name = name, Value = value, Depth = scopeDepth, CreatorDepth = creatorDepth, Reversed = reversed };
     }
 
     private void RecordTarget(Node element)
@@ -685,7 +781,7 @@ internal sealed class GeneratedContent
         }
 
         t.Element = element;
-        var snap = new (string, int)[_n];
+        var snap = new (string, long)[_n];
         for (int k = 0; k < _n; k++)
         {
             snap[k] = (_stack[k].Name, _stack[k].Value);
@@ -762,7 +858,8 @@ internal sealed class GeneratedContent
     /// <param name="owner">The element that owns the generated box (its attributes are read by <c>attr()</c>).</param>
     /// <param name="forStringSet">True when evaluating a <c>string-set</c> value, where <c>content()</c> reads the element's own text.</param>
     /// <param name="quotes">The box's computed <c>quotes</c>: <c>auto</c>, <c>none</c> or the strings joined by U+0001.</param>
-    public string Evaluate(string raw, Node owner, bool forStringSet = false, string quotes = "auto")
+    /// <param name="keepImages">True when the caller builds image boxes from the image marks of the list; otherwise the marks and addresses are dropped.</param>
+    public string Evaluate(string raw, Node owner, bool forStringSet = false, string quotes = "auto", bool keepImages = false)
     {
         _quotes = quotes;
         _quoteLang = quotes == "auto" ? LanguageOfContext(owner) : string.Empty;
@@ -786,6 +883,24 @@ internal sealed class GeneratedContent
             }
 
             AppendItem(it, owner);
+        }
+
+        if (!keepImages)
+        {
+            for (int a = 0; a < _sb.Length; a++)
+            {
+                if (_sb[a] == Style.StyleComputer.ImageStart)
+                {
+                    int e = a + 1;
+                    while (e < _sb.Length && _sb[e] != Style.StyleComputer.ImageEnd)
+                    {
+                        e++;
+                    }
+
+                    _sb.Remove(a, Math.Min(_sb.Length, e + 1) - a);
+                    a--;
+                }
+            }
         }
 
         return _sb.ToString();
@@ -912,8 +1027,13 @@ internal sealed class GeneratedContent
                 _quoteDepth++;
                 break;
             case GeneratedItemKind.CloseQuote:
-                _quoteDepth = Math.Max(0, _quoteDepth - 1);
-                AppendQuote(_quoteDepth, close: true);
+                // CSS2 section 12.3.1: a close-quote at depth 0 leaves the depth at 0 and draws nothing.
+                if (_quoteDepth > 0)
+                {
+                    _quoteDepth--;
+                    AppendQuote(_quoteDepth, close: true);
+                }
+
                 break;
             case GeneratedItemKind.NoOpenQuote:
                 _quoteDepth++;
@@ -992,7 +1112,7 @@ internal sealed class GeneratedContent
                 }
                 else
                 {
-                    int value = 0;
+                    long value = 0;
                     for (int k = t.Counters.Length - 1; k >= 0; k--)
                     {
                         if (string.Equals(t.Counters[k].Name, it.B, StringComparison.Ordinal))
@@ -1011,7 +1131,7 @@ internal sealed class GeneratedContent
             default:
             {
                 bool any = false;
-                foreach ((string name, int value) in t.Counters)
+                foreach ((string name, long value) in t.Counters)
                 {
                     if (string.Equals(name, it.B, StringComparison.Ordinal))
                     {

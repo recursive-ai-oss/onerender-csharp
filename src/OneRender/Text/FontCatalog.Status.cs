@@ -140,7 +140,7 @@ public sealed partial class FontCatalog
     {
         FontFaceRule? rule = e.Rule;
         return new PageFontFace(index, e.Family, StyleText(e), Range(e.WeightMin, e.WeightMax, string.Empty), Range(e.StretchMin, e.StretchMax, "%"), RangesText(e), e.Display,
-            rule?.Sources ?? [], e.Status);
+            rule?.Sources ?? [], e.Status, rule);
     }
 
     private static string Num(float v) => v.ToString("0.####", CultureInfo.InvariantCulture);
