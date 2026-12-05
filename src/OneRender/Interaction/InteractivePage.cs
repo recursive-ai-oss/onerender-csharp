@@ -191,7 +191,82 @@ public sealed partial class InteractivePage
     public Node ElementFromPoint(double x, double y)
     {
         FlushPending();
-        return _hits.HitTest(x, y, out HitResult r) ? r.Node : default;
+        return _hits.HitTest(x, y, out HitResult r) ? RetargetToDocument(r.Node) : default;
+    }
+
+    // CSSOM View 1 section 5 (elementFromPoint) with DOM 4.2.2 retargeting: an element inside a shadow tree (a slot that holds the text under the
+    // point, or a node of the shadow content itself) is reported as the shadow host that is visible from the document.
+    internal static Node RetargetToDocument(Node n)
+    {
+        while (!n.IsNull)
+        {
+            Node root = n;
+            while (!root.Parent.IsNull)
+            {
+                root = root.Parent;
+            }
+
+            if (!root.IsShadowRoot || root.Host.IsNull)
+            {
+                break;
+            }
+
+            n = root.Host;
+        }
+
+        return n;
+    }
+
+    /// <summary>
+    /// <c>elementFromPoint</c> through nested documents: when the topmost element at the point is an <c>iframe</c>, <c>object</c> or <c>embed</c>
+    /// showing an HTML document, the deepest element of that document under the point (through frames inside frames, to a depth of 4).
+    /// </summary>
+    /// <param name="x">Viewport x in CSS px.</param>
+    /// <param name="y">Viewport y in CSS px.</param>
+    /// <param name="page">Receives the nested page the element belongs to.</param>
+    /// <param name="element">Receives the element in <paramref name="page"/>'s document; the document element when the point is on the page's canvas.</param>
+    /// <returns>False when the point is outside every nested document (<see cref="ElementFromPoint"/> answers it).</returns>
+    public bool TryElementFromPointInFrame(double x, double y, out HtmlPage? page, out Node element)
+    {
+        FlushPending();
+        page = null;
+        element = default;
+        if (!_hits.HitTest(x, y, out HitResult cur))
+        {
+            return false;
+        }
+
+        NestedFrames frames = _page.NestedFrames;
+        for (int depth = 0; depth < 4; depth++)
+        {
+            StyledNode el = cur.Element;
+            Fragment f = cur.Fragment;
+            if (el.IsNull || el.Replaced != ReplacedKind.Embedded || f.IsNull || f.Kind != FragmentKind.Box)
+            {
+                break;
+            }
+
+            Rect bb = f.BorderBox;
+            Insets b = f.Border, p = f.Padding;
+            double w = bb.Width - b.Horizontal - p.Horizontal, h = bb.Height - b.Vertical - p.Vertical;
+            double cx = cur.LocalX - b.Left - p.Left, cy = cur.LocalY - b.Top - p.Top;
+            if (cx < 0 || cy < 0 || cx >= w || cy >= h || !frames.TryGetHits(el, w, h, out HtmlPage? child, out HitTester? tester) || child is null || tester is null)
+            {
+                break;
+            }
+
+            page = child;
+            frames = child.NestedFrames;
+            if (!tester.HitTest(cx, cy, out cur))
+            {
+                element = child.Document.DocumentElement;
+                break;
+            }
+
+            element = cur.Node;
+        }
+
+        return page is not null;
     }
 
     /// <summary>
@@ -231,7 +306,7 @@ public sealed partial class InteractivePage
         FlushPending();
         node = default;
         offset = 0;
-        if (!_hits.HitTest(x, y, out HitResult r) || !r.IsText || r.TextNode.IsNull)
+        if (!_hits.CaretHit(x, y, out HitResult r) || !r.IsText || r.TextNode.IsNull)
         {
             return false;
         }
@@ -299,6 +374,28 @@ public sealed partial class InteractivePage
     // Starts the cascade that moves in place; `_view` must be current.
     private LiveDocumentStyles EnsureLive() => _live ??= LiveDocumentStyles.Create(_view);
 
+    private void MirrorFocusState(Node n, bool focused, bool visible)
+    {
+        if (n.IsNull)
+        {
+            return;
+        }
+
+        StyledNode styled = _page.Styled.FindBySource(n.Index);
+        if (styled.IsNull)
+        {
+            return;
+        }
+
+        ElementStates states = _page.Styled.GetStates(styled) & ~(ElementStates.Focus | ElementStates.FocusVisible);
+        if (focused)
+        {
+            states |= ElementStates.Focus | (visible ? ElementStates.FocusVisible : ElementStates.None);
+        }
+
+        _page.Styled.SetStates(styled, states);
+    }
+
     private static ElementStates StatesOf(Node e, Node hover, Node active, Node focus, bool focusVisible)
     {
         ElementStates s = ElementStates.None;
@@ -346,6 +443,16 @@ public sealed partial class InteractivePage
     // Brings the document up to date with the hover, active and focus the inputs left behind. Returns what changed on the page.
     private InputOutcome FlushStates(CancellationToken ct = default)
     {
+        // What an earlier flush inside a boundary run reported goes to whoever flushes next.
+        InputOutcome carried = _carriedStates;
+        _carriedStates = InputOutcome.None;
+        return carried | FlushStatesCore(ct);
+    }
+
+    private InputOutcome _carriedStates;
+
+    private InputOutcome FlushStatesCore(CancellationToken ct)
+    {
         if (!_statesDirty)
         {
             return InputOutcome.None;
@@ -388,6 +495,9 @@ public sealed partial class InteractivePage
         if (!_appliedFocus.Equals(_focused) || _appliedFocusVisible != _focusVisible)
         {
             change = change.WithFocus(InSnapshot(_focused), source);
+            // The styled tree records which element has focus and whether it shows the ring, so a reader of the tree's states sees them.
+            MirrorFocusState(_appliedFocus, false, false);
+            MirrorFocusState(_focused, true, _focusVisible);
         }
 
         _appliedHover = _hovered;

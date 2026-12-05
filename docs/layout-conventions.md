@@ -97,7 +97,9 @@ Not adjusted: `a--b` (the browser breaks between the hyphens).
 
 ## HTML presentation
 
-**Closed `details`.** Everything in a `details` without `open` except its first `summary` has no box (HTML §15.5.5: the content slot is `content-visibility: hidden`). The engine applies `details:not([open]) > :not(summary:first-of-type) { display: none !important }` as a user-origin rule so an author's `display` on the hidden content cannot reveal it. Evidence: `tailwind/daisy-showcase` (a menu's dropdown `ul`).
+**`details` and `::details-content`.** A `details` element's first `summary` is its own child; every other child, text included, goes into an anonymous block box that is the `::details-content` pseudo-element (HTML §15.5.5: the second slot of the internal shadow tree). The box is `display: block` and has `content-visibility: hidden` while the details has no `open` attribute. Both are user-agent values: an author rule for `::details-content` (including `::slotted(*)::details-content` and `::part()::details-content`) overrides them, so `display: contents` removes the box and `content-visibility: visible` shows a closed details' content. What the box holds inherits from it, not from the `details`. The first summary comes first wherever it is written. A `details` that is itself a shadow host has the author's shadow tree and no such box. The previous rule `details:not([open]) > :not(summary:first-of-type) { display: none !important }` is gone; hidden content now has styled nodes but no boxes. Evidence: `tailwind/daisy-showcase` (a menu's dropdown `ul`) and WPT `css-display/display-contents-details`, `css-shadow/slotted-details-content`.
+
+**`content-visibility: hidden`.** The element's contents are skipped (CSS Containment 2 §3.2): boxes are made for the element and not for what is inside it, nothing inside is painted, hit or focusable, and its size is what an empty box of the same style has. The styled nodes of the contents stay, so a change of the property restores them. `content-visibility: auto` is treated as `visible`. `contain-intrinsic-size` is not applied to a skipped element.
 
 ## Replaced elements
 
@@ -188,3 +190,10 @@ Gap decorations (CSS Gaps 1) are resolved by layout and recorded on the containe
 - *A `double` border is drawn in whole device pixels.* It is solid below 3 device pixels; from 3 each of the two lines is `floor((width + 1) / 3)` device pixels (3 draws 1+1+1, 4 draws 1+2+1, 6 draws 2+2+2), so neither is spread over two pixel rows. Evidence: a Chrome 156 capture at 1.5 of a box with a `3px double` bottom border (lines 1 pixel thick with a 2 pixel gap), kept as `testdata/raster/dpr-1.5-chrome.png`.
 
 Edges of backgrounds, borders and clips snap to `round(x * dpr) / dpr` per edge (see the pixel snapping rules in `architecture.md`); with the rules above, that page scores SSIM 0.9996 against the capture (`FractionalDprTests.BoxesAndTextAtOnePointFiveMatchChrome`).
+
+## Block step sizing (CSS Rhythm 1 section 2)
+
+- `block-step-size` (a length, or none) rounds the outer height of a block-level box in a block flow to a multiple of the step, by `block-step-round` (up by default; an outer height of zero rounds up to one step). The outer height counts the box's own margins only, so margins that collapse are not merged first. A flex item, a grid item, a floated or positioned box is left alone. A step of `0` is treated as none.
+- `block-step-insert: margin-box` adds the difference to the margins; `padding-box` and `content-box` both grow the border box (they look the same; the engine does not tell the added padding from added content height). `block-step-align`: auto and center split the extra, start puts it after the box, end before it. A block-level replaced box takes the margin-box form only.
+- A box with a step other than none is an independent formatting context.
+- An `embed` without `src` but with a `type` keeps its box (Chrome 156 gives it its width and height); one with neither renders nothing.

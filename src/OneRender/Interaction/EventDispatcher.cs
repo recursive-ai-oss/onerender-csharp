@@ -24,6 +24,12 @@ public readonly record struct EventListenerOptions
 
     /// <summary>The listener promises not to call <see cref="DomEvent.PreventDefault"/>; the call is ignored. Default false.</summary>
     public bool Passive { get; init; }
+
+    /// <summary>
+    /// The listener explicitly asks for <c>passive: false</c> (DOM Standard §2.7). Without it, <c>wheel</c>, <c>touchstart</c> and
+    /// <c>touchmove</c> listeners on a window, document or body are passive, as in browsers. <see cref="Passive"/> wins when both are set. Default false.
+    /// </summary>
+    public bool NonPassive { get; init; }
 }
 
 /// <summary>
@@ -90,7 +96,7 @@ public sealed class EventDispatcher
     /// <param name="target">The node or window to listen on.</param>
     /// <param name="type">The event type.</param>
     /// <param name="listener">The callback.</param>
-    /// <param name="options">Capture, once and passive; defaults are all false.</param>
+    /// <param name="options">Capture, once, passive and non-passive; defaults are all false.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentException">The target is null or belongs to another document.</exception>
     public void AddEventListener(EventTarget target, string type, EventListener listener, EventListenerOptions options = default)
@@ -100,7 +106,7 @@ public sealed class EventDispatcher
         H.EventTargetRef r = Resolve(target);
         EventBridge bridge = _bridge;
         var callback = new H.EventCallback(e => listener(bridge.FacadeOf(e)));
-        var o = new H.ListenerOptions { Capture = options.Capture, Once = options.Once, Passive = options.Passive };
+        var o = new H.ListenerOptions { Capture = options.Capture, Once = options.Once, Passive = options.Passive ? true : options.NonPassive ? false : null };
         if (r.IsNode)
         {
             H.NodeEvents.AddEventListener(r.Node, type, callback, o, listener);
@@ -143,6 +149,21 @@ public sealed class EventDispatcher
 
         H.EventTargetRef r = Resolve(target);
         return r.IsNode ? H.NodeEvents.HasEventListeners(r.Node, type) : r.Host!.HasListeners(type);
+    }
+
+    /// <summary>True when a listener that is not passive is registered for the event's type on the path a dispatch at the target would take.</summary>
+    /// <param name="e">The event whose type and composed flag decide the path; it is not dispatched.</param>
+    /// <param name="target">Where the event would be dispatched.</param>
+    /// <returns>False when nothing can be listening yet.</returns>
+    internal bool HasNonPassiveListeners(DomEvent e, EventTarget target)
+    {
+        if (!_bridge.IsLive || e.IsDispatching)
+        {
+            return false;
+        }
+
+        e.Ctx = _bridge;
+        return H.EventDispatcher.HasNonPassiveListeners(Resolve(target), e.Inner);
     }
 
     /// <summary>

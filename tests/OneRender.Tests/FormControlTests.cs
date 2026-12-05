@@ -167,6 +167,16 @@ public class FormControlTests
     }
 
     [Fact]
+    public void AFloatedLegendIsNotTheRenderedLegend()
+    {
+        // HTML 15.3.13: only an in-flow legend sits in the fieldset's border; a floated one is an ordinary float inside the content.
+        InteractivePage p = Page("<fieldset id=f style='margin:0;padding:10px;border:2px solid'><legend id=l style='float:left;margin:0'>L</legend>X</fieldset>");
+        Layout.Rect f = Box(p, "f"), l = Box(p, "l");
+        Assert.Equal(f.Y + 2 + 10, l.Y, 0.01);
+        Assert.Equal(f.X + 2 + 10, l.X, 0.01);
+    }
+
+    [Fact]
     public void InflexibleFlexItemsContributeTheirMinContentToAMinContentWidth()
     {
         // Chrome probe (forms-probes/avatar/b): `flex: none` does not hold the item at its max-content width in a min-content measurement.

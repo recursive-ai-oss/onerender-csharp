@@ -30,7 +30,7 @@ Types live in `RecursiveAI.OneRender`, namespace `OneRender.Painting`: `DisplayL
 
 ## Version
 
-The format has a major and a minor number (`DisplayList.FormatMajor`, `FormatMinor`; now 1.4).
+The format has a major and a minor number (`DisplayList.FormatMajor`, `FormatMinor`; now 1.5).
 
 - A reader of major *N* must refuse lists of any other major.
 - A minor release only **adds**: new item kinds (new numbers), new properties on existing kinds with defaults that mean "as before", new enum members. It never renumbers, repurposes or removes.
@@ -181,6 +181,7 @@ A `GlyphRun` is one run of glyphs of one face, size and color.
 - Glyph *i* has id `GlyphIds[i]` in the face, and its **pen position** is `(OriginX + X[i], OriginY + Y[i])`; `Y` is the offset from the baseline, positive downward. Glyphs are in **visual order**, left to right on screen, whatever the text direction.
 - **Outline:** the face's outline for the glyph id, in font units with y up, scaled by `FontSize / face.UnitsPerEm` and flipped to y down: a font point `(fx, fy)` maps to `(pen.x + fx·s, pen.y − fy·s)` with `s = FontSize / UnitsPerEm`. Fill with the non-zero rule in `Color`.
 - `Text`: the source text of the run in **logical order** (UTF-16), and `Clusters[i]`: the index into `Text` of the first code unit of the cluster that produced glyph *i*. Glyphs of one cluster share a value; for a left-to-right run the values do not decrease along the glyphs, for a right-to-left run (`RightToLeft`) they do not increase. A cluster runs from its index to the next larger distinct index (or to the end). A PDF writer builds `/ToUnicode` from (glyph id → text of its cluster) and emits `/ActualText` when one cluster has several glyphs or a glyph stands for several characters (ligatures); a text extractor reads the clusters back in logical order.
+- `SyntheticBold` (1.5, default false, flag bit 1): the face has no bold and the style asks for one (CSS Fonts 4 §5.2). The backend thickens the outline by `BoldExtra` = size/24 at 9 px and below, falling linearly to size/32 at 36 px and above; advances and text are unchanged, and the run carries the text once. `.Image` draws the outline a second time shifted right by `BoldExtra`; `.Pdf` uses text render mode 2 (fill and stroke) with a line width of `BoldExtra`. Bounds grow by size/24. A list with such a run has `RequiredMinor` 5; a run without is the same item as before.
 - `Blur` (1.1, default 0, CSS px): the standard deviation of a Gaussian blur is `Blur / 2`, as for box shadows. A run with a blur is a `text-shadow`: the glyphs are drawn into a mask, blurred, and filled with `Color`. Bounds grow by `1.5 × Blur`. A list with a blurred run has `RequiredMinor` 1; a run without blur is the same item as in 1.0.
 - Glyph-level details such as hinting are the backend's business; the list never contains hinted outlines.
 

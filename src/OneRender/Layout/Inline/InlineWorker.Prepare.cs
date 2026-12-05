@@ -271,9 +271,63 @@ internal sealed partial class InlineWorker
                 _lv.AsSpan(0, n).Clear();
                 _paraLevel = 0;
             }
+            else if (dir == TextDirection.Auto)
+            {
+                // unicode-bidi: plaintext resolves each paragraph by its own first strong character, and a segment break ends a
+                // paragraph (UAX #9 P1, CSS Writing Modes 4 §2.4), so the lines a <br> or a preserved newline separates differ.
+                int from = 0;
+                bool first = true;
+                if (_paraRtl.Length < n)
+                {
+                    Array.Resize(ref _paraRtl, Math.Max(n, _paraRtl.Length * 2));
+                }
+
+                while (from < n)
+                {
+                    int to = from;
+                    while (to < n && text[to] != '\n')
+                    {
+                        to++;
+                    }
+
+                    int end = to < n ? to + 1 : to;
+                    TextShaping.GetBidiLevels(text.Slice(from, end - from), dir, _lv.AsSpan(from, end - from), out int level);
+                    if (first)
+                    {
+                        _paraLevel = level;
+                        first = false;
+                    }
+
+                    _paraRtl.AsSpan(from, end - from).Fill((level & 1) != 0);
+                    from = end;
+                }
+            }
             else
             {
-                TextShaping.GetBidiLevels(text, dir, _lv.AsSpan(0, n), out _paraLevel);
+                // A forced line break (<br>, a preserved newline) ends a bidi paragraph, so the text after it starts afresh at the
+                // base direction (UAX #9 rule P1: a paragraph separator closes the paragraph; CSS Writing Modes 3 section 2.4).
+                int from = 0;
+                bool first = true;
+                while (from < n)
+                {
+                    // The end-of-text newline closes the last paragraph anyway: leave it to the one resolution so it keeps the level of its run.
+                    int nl = text.Slice(from, n - 1 - from).IndexOf('\n');
+                    int to = nl < 0 ? n : from + nl + 1;
+                    TextShaping.GetBidiLevels(text.Slice(from, to - from), dir, _lv.AsSpan(from, to - from), out int level);
+                    if (first)
+                    {
+                        _paraLevel = level;
+                        first = false;
+                    }
+
+                    // The break itself is not drawn: it stays with the text before it, so the box it ends keeps one level across the line.
+                    if (nl > 0)
+                    {
+                        _lv[to - 1] = _lv[to - 2];
+                    }
+
+                    from = to;
+                }
             }
         }
 
@@ -689,6 +743,20 @@ internal sealed partial class InlineWorker
             return;
         }
 
+        if (bv.Frame != FlowFrame.HorizontalTb && b.Kind == BoxKind.Container && b.Context == FormattingContext.Table && !bv.IsScrollContainer
+            && CentralBaseline(in _container.Values))
+        {
+            // An inline-table among central-baseline text sits on the middle of its first row (CSS Tables 3 §2.5, CSS Inline 3 §3.2): the table's
+            // baseline is its first row's, which in vertical text is the central one. A table of another block direction was turned into the
+            // page's axes, so its first row is measured from the right edge.
+            double centre = FirstRowCentre(f, bv.IsFlowRoot);
+            if (!double.IsNaN(centre))
+            {
+                e.Base = m.Top + (bv.IsFlowRoot ? bb.Height - centre : centre);
+                return;
+            }
+        }
+
         if (bv.Frame != FlowFrame.HorizontalTb && CentralBaseline(in _container.Values)
             && !(b.Kind == BoxKind.Container && !bv.IsFlowRoot && !bv.IsScrollContainer && !double.IsNaN(LastLineBaseline(f))))
         {
@@ -745,6 +813,39 @@ internal sealed partial class InlineWorker
                 e.Base = m.Top + bor.Top + pad.Top + bv.InnerBaseline;
             }
         }
+    }
+
+    // The middle of the first table row inside a table fragment, measured on the block axis from the table's border edge; NaN when it has none.
+    private static double FirstRowCentre(Fragment table, bool pageTerms)
+    {
+        double off = 0;
+        Fragment cur = table.FirstChild;
+        for (int guard = 0; !cur.IsNull && guard < 64; guard++)
+        {
+            Rect r = cur.BorderBox;
+            if (cur.Kind != FragmentKind.Box)
+            {
+                cur = cur.NextSibling;
+                continue;
+            }
+
+            FormattingContext c = cur.Box.Context;
+            if (c == FormattingContext.TableRow)
+            {
+                return pageTerms ? off + r.X + (r.Width / 2) : off + r.Y + (r.Height / 2);
+            }
+
+            if (c is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
+            {
+                off += pageTerms ? r.X : r.Y;
+                cur = cur.FirstChild;
+                continue;
+            }
+
+            cur = cur.NextSibling;
+        }
+
+        return double.NaN;
     }
 
     /// <summary>The y of the baseline of the last in-flow line box inside a fragment, from its border-box top; NaN when there is none.</summary>

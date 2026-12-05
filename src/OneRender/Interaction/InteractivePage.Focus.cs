@@ -1,3 +1,4 @@
+using OneRender.Layout;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
@@ -45,7 +46,8 @@ public sealed partial class InteractivePage
             }
         }
 
-        InputOutcome outcome = SetFocus(element, reason, scrollIntoView);
+        InputOutcome outcome = element.IsNull ? InputOutcome.None : LeaveFrameFocus(cancellationToken);
+        outcome |= SetFocus(element, reason, scrollIntoView);
         return outcome | FlushStates(cancellationToken);
     }
 
@@ -120,14 +122,73 @@ public sealed partial class InteractivePage
         FlushPending();
         _lastInputWasPointer = false;
         Node from = _focused.IsNull ? _navigationStart : _focused;
+        bool wasBlurred = _pageBlurred && _focused.IsNull;
         Node next = NextTabStop(from, forward);
-        InputOutcome o = SetFocus(next, FocusReason.Keyboard, scroll: true);
+        InputOutcome o;
+        if (next.IsNull && !_focused.IsNull && _orderCount > 0 && !_io.WrapTabNavigation)
+        {
+            // HTML §6.6.5 "sequential focus navigation": past the last (or before the first) stop focus leaves the document for the user
+            // agent's own interface, so the element blurs and so does the window. A page with no interface of its own (the default host) gets
+            // the focus straight back when going backwards, at the last stop; going forwards the page stays unfocused until the next Tab.
+            o = SetFocus(default, FocusReason.Keyboard, scroll: false);
+            FireWindowFocus("blur", _lastTime);
+            _pageBlurred = true;
+            if (!forward)
+            {
+                FireWindowFocus("focus", _lastTime);
+                _pageBlurred = false;
+                next = _order[_orderCount - 1];
+                o |= SetFocus(next, FocusReason.Keyboard, scroll: true);
+                _navigationStart = default;
+            }
+
+            return o | FlushStates(cancellationToken);
+        }
+
+        if (wasBlurred && !next.IsNull)
+        {
+            FireWindowFocus("focus", _lastTime);
+        }
+
+        _pageBlurred = false;
+        o = SetFocus(next, FocusReason.Keyboard, scroll: true);
         if (!next.IsNull)
         {
             _navigationStart = default;
         }
 
         return o | FlushStates(cancellationToken);
+    }
+
+    private bool _pageBlurred;
+
+    // True when some listener of the type sits on the event's path (a node up to the root, the document or the window), so nothing is built for
+    // an event nobody hears.
+    private bool IsListenedAt(Node target, string type)
+    {
+        if (_events.HasListeners(EventTarget.Window, type))
+        {
+            return true;
+        }
+
+        for (Node n = target; !n.IsNull; n = n.Parent)
+        {
+            if (_events.HasListeners(EventTarget.Of(n), type))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void FireWindowFocus(string type, double time)
+    {
+        FocusEvent e = _fe.IsDispatching ? new FocusEvent(type) : _fe;
+        e.Ctx ??= _bridge;
+        e.Reset(type, false, false, time);
+        e.RelatedTarget = default;
+        _events.Dispatch(e, EventTarget.Window);
     }
 
     /// <summary>The elements in sequential navigation order right now (copying; for tools and tests, not for frames).</summary>
@@ -208,10 +269,11 @@ public sealed partial class InteractivePage
 
         // Selectors 4 §11 / HTML §6.6.4: keyboard focus shows the ring; pointer focus only on text entry; script focus follows the
         // last kind of user input and whether the previous focus showed.
-        bool visible = _focusVisibleOverride is { } forced ? forced : reason switch
+        // HTML §6.6.4 ("focus-visible"): an element that supports keyboard text entry always matches, however it was focused.
+        bool visible = _focusVisibleOverride is { } forced ? forced : (!target.IsNull && FocusRules.IsTextEntry(target)) || reason switch
         {
             FocusReason.Keyboard => true,
-            FocusReason.PointingDevice => !target.IsNull && FocusRules.IsTextEntry(target),
+            FocusReason.PointingDevice => false,
             _ => !_lastInputWasPointer || _focusVisible,
         };
 
@@ -243,6 +305,23 @@ public sealed partial class InteractivePage
             return InputOutcome.FocusChanged;
         }
 
+        if (!target.IsNull && _edit is not null && _editElement.Equals(target))
+        {
+            // HTML §4.10.5.2 / Selection API: focusing a text control selects its text when focus came from the keyboard (a select event), and
+            // places a selection in it (selectionchange).
+            if (reason == FocusReason.Keyboard && !_edit.Editor.IsCollapsed && IsListenedAt(target, "select"))
+            {
+                FireSimple("select", true, false, target, _lastTime);
+            }
+
+            if (IsListenedAt(target, "selectionchange"))
+            {
+                FireSimple("selectionchange", true, false, target, _lastTime);
+            }
+
+            target = Renode(target);
+        }
+
         InputOutcome o = InputOutcome.FocusChanged;
         if (scroll && !target.IsNull)
         {
@@ -264,6 +343,7 @@ public sealed partial class InteractivePage
         // first in ascending order, then the rest in tree order. OneHtml builds the order; the page says what is focusable in rendering.
         // (An edited parsed page keeps its edits in a second snapshot with the same node numbering; the order reads that one.)
         H.ShadowDom.SequentialFocusOrder(Snapshot.Root, _tabScratch, _isFocusableFn ??= IsFocusableNode);
+        ApplyReadingFlow(_tabScratch);
         int count = _tabScratch.Count;
         if (_order.Length < count)
         {
@@ -291,6 +371,42 @@ public sealed partial class InteractivePage
         }
 
         _positiveCount = positive;
+    }
+
+    // CSS Display 4 section 5: the children of a reading flow container are visited in the order reading-flow and reading-order ask for.
+    // Pages without such a container keep the order HTML gives, at no cost.
+    private void ApplyReadingFlow(List<Node> order)
+    {
+        if (order.Count < 2 || !ReadingFlowOrder.AnyContainer(_page.Styled))
+        {
+            return;
+        }
+
+        var flow = new ReadingFlowOrder(_page.Styled, ReadingRectOf);
+        flow.Build(Snapshot.Root);
+        flow.Reorder(order, static n => FocusRules.TryGetTabIndex(n, out int t) ? t : 0);
+    }
+
+    // The border box of an item relative to the fragment of its container that holds it, and that fragment's number among the container's.
+    private ReadingFlowOrder.ItemRect? ReadingRectOf(StyledNode styled)
+    {
+        Layout.Fragment f = _page.Fragments.FragmentOf(_page.Boxes.PrincipalBox(styled));
+        if (f.IsNull)
+        {
+            return null;
+        }
+
+        int number = 0;
+        Layout.Fragment parent = f.Parent;
+        if (!parent.IsNull)
+        {
+            for (Layout.Fragment q = _page.Fragments.FragmentOf(parent.Box); !q.IsNull && !q.Equals(parent) && number < 100_000; q = q.NextOfBox)
+            {
+                number++;
+            }
+        }
+
+        return new ReadingFlowOrder.ItemRect(f.BorderBox, number);
     }
 
     // HTML "radio button group" and sequential focus navigation: a radio button group is one tab stop. When one of its buttons is checked

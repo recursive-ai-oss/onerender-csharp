@@ -115,6 +115,12 @@ public readonly struct GlyphRun
 
     /// <summary>True when the run is right-to-left (an odd bidi level); glyphs are still stored in visual order.</summary>
     public bool RightToLeft { get; }
+
+    // CSS Fonts 4 §5.2: the family has no bold face (or no italic) for the weight (or style) asked for, so paint fakes it.
+    internal bool SyntheticBold { get; init; }
+
+    // The shear in degrees to the right for synthetic italic or oblique; 0 for none.
+    internal float SyntheticSlant { get; init; }
 }
 
 /// <summary>A handle to a fragment of a <see cref="FragmentTree"/>. Cheap to copy; valid until the tree is cleared.</summary>

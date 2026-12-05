@@ -253,6 +253,17 @@ internal enum PropertyId : ushort
     TextDecorationInset,
     WordSpaceTransform,
     BaselineShift,
+    ReadingFlow,
+    ReadingOrder,
+    FrameSizing,
+    TextEmphasisStyle,
+    TextEmphasisColor,
+    TextEmphasisPosition,
+    TouchAction,
+    BlockStepSize,
+    BlockStepInsert,
+    BlockStepAlign,
+    BlockStepRound,
     AnchorName,
     AnchorScope,
     PositionAnchor,
@@ -300,7 +311,9 @@ internal static class Properties
         "content-visibility", "contain-intrinsic-width", "contain-intrinsic-height", "writing-mode", "text-orientation", "text-combine-upright",
         "flow-tolerance", "fit-tolerance", "grid-lanes-direction", "grid-lanes-pack", "column-rule-break", "row-rule-break", "rule-overlap", "column-rule-visibility-items", "row-rule-visibility-items", "row-rule-width", "row-rule-style", "row-rule-color", "column-rule-inset-cap-start", "column-rule-inset-cap-end", "column-rule-inset-junction-start", "column-rule-inset-junction-end", "row-rule-inset-cap-start", "row-rule-inset-cap-end", "row-rule-inset-junction-start", "row-rule-inset-junction-end",
         "quotes", "font-synthesis-weight", "font-synthesis-style", "font-kerning",
-        "text-decoration-inset", "word-space-transform", "baseline-shift",
+        "text-decoration-inset", "word-space-transform", "baseline-shift", "reading-flow", "reading-order", "frame-sizing",
+        "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "touch-action",
+        "block-step-size", "block-step-insert", "block-step-align", "block-step-round",
         "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility",
     ];
 
@@ -321,6 +334,7 @@ internal static class Properties
             or PropertyId.Direction or PropertyId.Color or PropertyId.ListStyleType or PropertyId.ListStylePosition or PropertyId.Orphans or PropertyId.Widows
             or PropertyId.TextShadow or PropertyId.ImageRendering or PropertyId.ListStyleImage or PropertyId.ImageOrientation
             or PropertyId.TextUnderlineOffset or PropertyId.TextUnderlinePosition or PropertyId.WordSpaceTransform
+            or PropertyId.TextEmphasisStyle or PropertyId.TextEmphasisColor or PropertyId.TextEmphasisPosition
             or PropertyId.WordBreak or PropertyId.OverflowWrap or PropertyId.LineBreak or PropertyId.Hyphens or PropertyId.TabSize
             or PropertyId.TextAlignLast or PropertyId.TextJustify or PropertyId.TextTransform
             or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing or PropertyId.Quotes or PropertyId.FontSynthesisWeight or PropertyId.FontSynthesisStyle or PropertyId.FontKerning or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.TextCombineUpright => true,

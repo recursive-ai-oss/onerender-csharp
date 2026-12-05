@@ -81,6 +81,7 @@ public sealed partial class HtmlFrontEnd
         _cellPadding.Clear();
         _fieldsetOrig.Clear();
         _wrapperOf.Clear();
+        _detailsWrap.Clear();
         _ranges.Clear();
         _alignHint.Clear();
         _tableBorder.Clear();
@@ -160,6 +161,14 @@ public sealed partial class HtmlFrontEnd
             }
 
             Node child = f.Cursor;
+            if (child.IsNull && f.Details >= 0 && !f.PastSummary)
+            {
+                // No summary, or it is done: the rest of the children are the details content.
+                f.PastSummary = true;
+                f.Cursor = f.Owner.FlatFirstChild;
+                continue;
+            }
+
             if (child.IsNull)
             {
                 // Children done: ::after comes last (CSS Pseudo-Elements 4 §4).
@@ -170,14 +179,43 @@ public sealed partial class HtmlFrontEnd
                 continue;
             }
 
-            f.Cursor = child.FlatNextSibling;
             int parentIdx = f.StyledParent;
+            bool inDetailsContent = false;
+            if (f.Details >= 0)
+            {
+                if (!f.PastSummary)
+                {
+                    // The summary slot: the first summary alone, then the content slot starts from the first child.
+                    f.PastSummary = true;
+                    f.Cursor = f.Owner.FlatFirstChild;
+                }
+                else
+                {
+                    f.Cursor = child.FlatNextSibling;
+                    if (child.Equals(f.Summary))
+                    {
+                        continue;
+                    }
+
+                    inDetailsContent = true;
+                }
+            }
+            else
+            {
+                f.Cursor = child.FlatNextSibling;
+            }
+
             switch (child.Kind)
             {
                 case NodeKind.Text:
                     ReadOnlySpan<char> data = TextOverrides is not null && TextOverrides.TryGetValue(child.Index, out string? replaced) ? replaced : child.Data;
                     if (!data.IsEmpty)
                     {
+                        if (inDetailsContent)
+                        {
+                            parentIdx = EnsureDetailsContent(ref f);
+                        }
+
                         if (f.Fieldset >= 0 && !data.IsWhiteSpace())
                         {
                             parentIdx = EnsureFieldsetContent(ref f);
@@ -189,8 +227,13 @@ public sealed partial class HtmlFrontEnd
                     break;
                 case NodeKind.Element:
                 {
+                    if (inDetailsContent)
+                    {
+                        parentIdx = EnsureDetailsContent(ref f);
+                    }
+
                     int childDepth = ChildDepth(top, parentIdx);
-                    if (f.Fieldset >= 0 && !IsRenderedLegend(child))
+                    if (f.Fieldset >= 0 && !IsFlowLegend(styles, child))
                     {
                         parentIdx = EnsureFieldsetContent(ref f);
                     }
@@ -291,7 +334,7 @@ public sealed partial class HtmlFrontEnd
 
     /// <summary>True when the front end keeps side state for the styled node (table hints, fieldset wrappers, slider parts), which a removed node must not leave behind.</summary>
     internal bool HasSideState(int styledIdx) =>
-        _cellPadding.ContainsKey(styledIdx) || _fieldsetOrig.ContainsKey(styledIdx) || _wrapperOf.ContainsKey(styledIdx) || _ranges.Contains(styledIdx) || _alignHint.ContainsKey(styledIdx) || _tableBorder.ContainsKey(styledIdx);
+        _cellPadding.ContainsKey(styledIdx) || _fieldsetOrig.ContainsKey(styledIdx) || _wrapperOf.ContainsKey(styledIdx) || _detailsWrap.ContainsKey(styledIdx) || _ranges.Contains(styledIdx) || _alignHint.ContainsKey(styledIdx) || _tableBorder.ContainsKey(styledIdx);
 
     // Counter scopes ignore elements that generate no box of their own: the children of a display: contents element count as its siblings
     // (CSS Lists 3 section 4.4.2).
@@ -368,6 +411,7 @@ public sealed partial class HtmlFrontEnd
             return -1;
         }
 
+        _tree.SetCustom(idx, cs.CustomProperties as Dictionary<string, string>);
         string tag = element.LocalName;
         ReplacedKind replaced = element.Namespace switch
         {
@@ -423,7 +467,7 @@ public sealed partial class HtmlFrontEnd
 
         // CSS Generated Content 3 section 2: an element whose content is an image is replaced by it, as if it were an img.
         ImageSpec contentImage = _tree.Styles[_tree.StyleOf(idx)].ContentImage;
-        if (contentImage.Kind != ImageSourceKind.None && element.Namespace == ElementNamespace.Html && control == ControlKind.None && replaced is (ReplacedKind.None or ReplacedKind.Image or ReplacedKind.Video)
+        if (contentImage.Kind != ImageSourceKind.None && element.Namespace == ElementNamespace.Html && control == ControlKind.None && replaced is (ReplacedKind.None or ReplacedKind.Image or ReplacedKind.Video or ReplacedKind.Canvas)
             && !_tree.Styles[_tree.StyleOf(idx)].Display.IsNone && !_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
         {
             replaced = ReplacedKind.Image;
@@ -447,6 +491,21 @@ public sealed partial class HtmlFrontEnd
             // HTML §15.4.2: where scripting is disabled a canvas is an unknown inline element and its fallback content shows.
             replaced = ReplacedKind.None;
             _tree.SetElementInfo(idx, tag, replaced);
+        }
+
+        if (replaced == ReplacedKind.Embedded && tag.Equals("object", StringComparison.Ordinal) && element.Namespace == ElementNamespace.Html
+            && element.GetAttribute("data") is not { Length: > 0 })
+        {
+            // HTML Standard section 4.8.7: an object with no resource shows its fallback content, as an element of its own.
+            replaced = ReplacedKind.None;
+            _tree.SetElementInfo(idx, tag, replaced);
+            if (_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
+            {
+                // CSS Display 3 section 2.5 (unbox-html): an object with display: contents computes to none, as every element of its kind does.
+                ComputedValues ov = _tree.Styles[_tree.StyleOf(idx)];
+                ov.Display = DisplayType.None;
+                _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in ov));
+            }
         }
 
         if (replaced == ReplacedKind.Image && contentImage.Kind == ImageSourceKind.None && IsBrokenImage(element, _tree.StyleOf(idx), out bool brokenAlt) && brokenAlt)
@@ -475,11 +534,17 @@ public sealed partial class HtmlFrontEnd
                 return idx;
             }
 
-            ReadOnlySpan<char> src = contentImage.Kind != ImageSourceKind.None ? (contentImage.Kind == ImageSourceKind.Url ? contentImage.Url.AsSpan() : default) : SourceAttribute(element, replaced);
+            ReadOnlySpan<char> src = contentImage.Kind != ImageSourceKind.None ? (contentImage.Kind == ImageSourceKind.Url ? contentImage.Url.AsSpan() : default) : ImageSourceOf(element, replaced);
             _tree.SetDefaultNaturalSize(idx, replaced, src);
             UseStoredOrientationSize(idx, replaced, src);
             _tree.SetReplacedSource(idx, src);
             ApplySizeAttributes(element, idx, replaced);
+            if (replaced == ReplacedKind.Canvas)
+            {
+                // HTML §4.12.5: with scripting the host's bitmap is the canvas's content (see IImageSource.TryGetCanvas).
+                _tree.SetCanvasHandle(idx, Images is not null && Images.TryGetCanvas(element, out Painting.ImageInfo canvas) ? canvas.Handle : null);
+            }
+
             if (tag.Equals("audio", StringComparison.Ordinal))
             {
                 _tree.SetNatural(idx, 300, 54);
@@ -606,10 +671,10 @@ public sealed partial class HtmlFrontEnd
         return count;
     }
 
-    private static string OrdinalText(int ordinal, string type)
+    private string OrdinalText(int ordinal, string type)
     {
         var sb = new System.Text.StringBuilder(16);
-        CounterStyles.Append(sb, ordinal, type);
+        CounterStyles.Append(sb, ordinal, type, _gcConfigured ? _gc!.User : null);
         return sb.ToString();
     }
 
@@ -719,6 +784,11 @@ public sealed partial class HtmlFrontEnd
                 return true;
             }
 
+            if (_gcConfigured && _gc!.User is { } modes)
+            {
+                modes.Mode = (li.Direction == DirectionKind.Rtl ? 1 : 0) | (li.WritingMode != WritingModeKind.HorizontalTb ? 2 : 0) | (li.WritingMode == WritingModeKind.VerticalRl ? 4 : 0);
+            }
+
             // With counters tracked, the list-item counter gives the number (it carries counter-* properties, value and reversed lists).
             bool counted = _gcConfigured && _gc!.CountersOn;
             // The marker of a symbolic style is the symbol and a space; of a counting style, the number and its suffix (Counter Styles 3).
@@ -727,7 +797,7 @@ public sealed partial class HtmlFrontEnd
                 "disc" => "• ",
                 "circle" => "◦ ",
                 "square" => "▪ ",
-                _ => CounterStyles.Prefix(type) + (counted ? Generated().Evaluate("counter(list-item, " + type + ")", element, false, "auto") : OrdinalText(_listOrdinal, type)) + CounterStyles.Suffix(type),
+                _ => CounterStyles.Prefix(type, _gcConfigured ? _gc!.User : null) + (counted ? Generated().Evaluate("counter(list-item, " + type + ")", element, false, "auto") : OrdinalText(_listOrdinal, type)) + CounterStyles.Suffix(type, _gcConfigured ? _gc!.User : null),
             };
         }
 
@@ -792,6 +862,7 @@ public sealed partial class HtmlFrontEnd
         int idx = _tree.NewNode(kind, ownerIdx, sid, -1);
         if (idx >= 0 && kind != StyledNodeKind.Marker)
         {
+            _tree.SetCustom(idx, cs.CustomProperties as Dictionary<string, string>);
             // CSS Generated Content 3 §2: counters change before the box's own content reads them.
             if (_gcConfigured)
             {
@@ -1387,7 +1458,8 @@ public sealed partial class HtmlFrontEnd
         return (int)v;
     }
 
-    // HTML Standard §15.4.2 / §4.12.5: a canvas's size is its width and height attributes (default 300 by 150).
+    // HTML Standard §4.12.5: a canvas's width and height attributes are parsed with the rules for non-negative integers (§2.3.4.1);
+    // a missing or invalid one gives the default, 300 by 150.
     private void ApplySizeAttributes(Node element, int idx, ReplacedKind kind)
     {
         if (kind != ReplacedKind.Canvas)
@@ -1395,16 +1467,16 @@ public sealed partial class HtmlFrontEnd
             return;
         }
 
-        double w = 300, h = 150;
+        int w = 300, h = 150;
         foreach (Attr a in element.Attributes)
         {
-            if (a.LocalName.Equals("width", StringComparison.Ordinal) && TryParseDimension(a.Value, out double pw))
+            if (a.LocalName.Equals("width", StringComparison.Ordinal))
             {
-                w = pw;
+                w = ParseNonNegative(a.Value, 300);
             }
-            else if (a.LocalName.Equals("height", StringComparison.Ordinal) && TryParseDimension(a.Value, out double ph))
+            else if (a.LocalName.Equals("height", StringComparison.Ordinal))
             {
-                h = ph;
+                h = ParseNonNegative(a.Value, 150);
             }
         }
 
@@ -1433,6 +1505,75 @@ public sealed partial class HtmlFrontEnd
         return true;
     }
 
+    // HTML §4.8.4.3: the host may have chosen the image an img shows (srcset, sizes, picture); otherwise the src attribute.
+    private ReadOnlySpan<char> ImageSourceOf(Node element, ReplacedKind kind)
+    {
+        if (kind == ReplacedKind.Image && Images is not null && element.LocalName.Equals("img", StringComparison.Ordinal) && Images.TryGetElementSource(element, out string chosen))
+        {
+            return chosen;
+        }
+
+        return SourceAttribute(element, kind);
+    }
+
+    // HTML §15.5.5: a details element has an internal shadow tree with a slot for its first summary and a slot for everything else, which
+    // is the ::details-content pseudo-element. The second slot is a block box; it skips its contents (content-visibility: hidden) while the
+    // details is closed, and the author's ::details-content rules can restyle it, including those two properties. What it holds inherits
+    // from it, not from the details.
+    private readonly Dictionary<int, int> _detailsWrap = [];
+
+    private StyleId DetailsContentStyle(StyleId parentStyle, int detailsIdx)
+    {
+        StyleTable table = _tree.Styles;
+        StyleSource styles = _current;
+        int source = _tree.SourceIndexOf(detailsIdx);
+        Node details = default;
+        ComputedStyle? ps = null;
+        if (!styles.IsNull && source >= 0)
+        {
+            details = styles.Document.GetNode(source);
+            if (details.IsElement)
+            {
+                ps = styles.GetPseudoStyle(details, PseudoElementKind.DetailsContent);
+            }
+        }
+
+        StyleId sid = ps is null ? table.GetAnonymous(parentStyle, DisplayType.Block) : Resolve(ps, parentStyle, true, false);
+        ComputedValues v = table[sid];
+        if (ps is null || !ps.IsDeclared("display"))
+        {
+            // Without author styling of the pseudo-element, a details element that generates no box of its own passes that on to the wrapper,
+            // so the wrapper adds no line break there (Display 3 §2.5: display: contents).
+            bool open = !details.IsNull && details.HasAttribute("open");
+            // Multicol 1 §6.1: a spanner spans only from the multicol container's own block formatting context, so the wrapper of an open
+            // multicol details must not form a box of its own.
+            v.Display = ps is null && table[parentStyle].Display.Outside == OuterDisplay.Contents ? table[parentStyle].Display
+                : open && table[parentStyle].IsMulticol ? new DisplayType(OuterDisplay.Contents, InnerDisplay.Flow) : DisplayType.Block;
+        }
+
+        if (ps is null || !ps.IsDeclared("content-visibility"))
+        {
+            v.ContentVisibility = !details.IsNull && details.HasAttribute("open") ? ContentVisibilityKind.Visible : ContentVisibilityKind.Hidden;
+        }
+
+        return table.Derive(sid, in v);
+    }
+
+    private int EnsureDetailsContent(ref Frame f)
+    {
+        if (f.Wrap < 0)
+        {
+            StyleId s = DetailsContentStyle(_tree.StyleOf(f.Details), f.Details);
+            f.Wrap = _tree.NewNode(StyledNodeKind.Element, f.Details, s, -1);
+            if (f.Wrap >= 0)
+            {
+                _detailsWrap[f.Wrap] = f.Details;
+            }
+        }
+
+        return f.Wrap >= 0 ? f.Wrap : f.Details;
+    }
+
     private Frame NewFrame(Node element, int styledIndex)
     {
         if (ContentOverrides is not null && ContentOverrides.TryGetValue(element.Index, out string? text))
@@ -1445,7 +1586,23 @@ public sealed partial class HtmlFrontEnd
             HasShadowContent = true;
         }
 
-        return new Frame(element.FlatFirstChild, styledIndex, element);
+        var frame = new Frame(element.FlatFirstChild, styledIndex, element);
+        if (IsHtmlTag(element, "details") && !element.IsShadowHost)
+        {
+            frame.Details = styledIndex;
+            for (Node c = element.FlatFirstChild; !c.IsNull; c = c.FlatNextSibling)
+            {
+                if (c.IsElement && IsHtmlTag(c, "summary"))
+                {
+                    frame.Summary = c;
+                    break;
+                }
+            }
+
+            frame.Cursor = frame.Summary;
+        }
+
+        return frame;
     }
 
     /// <summary>
@@ -1465,6 +1622,12 @@ public sealed partial class HtmlFrontEnd
         // anonymous content box (HTML §15.3.13), made when the first of them arrives.
         public int Fieldset = -1;
         public int Wrap = -1;
+
+        // A details element: its first summary stays a child of the details, and every other child goes into the box of its
+        // ::details-content pseudo-element (HTML §15.5.5), made when the first of them arrives. The summary is taken first wherever it sits.
+        public int Details = -1;
+        public Node Summary;
+        public bool PastSummary;
 
         // The text that stands in for the element's children, when they were replaced; null when the document's children are used.
         public string? Replacement;

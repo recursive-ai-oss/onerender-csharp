@@ -85,6 +85,21 @@ internal sealed partial class InlineWorker
         double dpr = _boxes.Styled.Styles.DevicePixelRatio;
         m.HL = Math.Floor((leading * dpr / 2) + 1e-9) / dpr;
         m.HB = leading - m.HL;
+        if (v.Ext.EmphasisShape != 0)
+        {
+            // CSS Text Decoration 3 §3.3: the marks sit in a lane of the mark font's content height (half the size) on the over or under
+            // side; the line grows when the half-leading on that side cannot hold it.
+            double lane = (a + d) / 2;
+            if (TextExt.EmphasisOver(in v))
+            {
+                m.HL = Math.Max(m.HL, lane);
+            }
+            else
+            {
+                m.HB = Math.Max(m.HB, lane);
+            }
+        }
+
         m.XH = xh;
         m.Size = v.FontSize;
         m.Mode = 0;
@@ -516,6 +531,30 @@ internal sealed partial class InlineWorker
     {
         ref readonly ComputedValues cv = ref _container.Values;
         bool baseRtl = (_paraLevel & 1) != 0;
+        if (cv.UnicodeBidi == UnicodeBidiKind.Plaintext)
+        {
+            // Each paragraph of a plaintext block aligns by its own direction, so the lines a segment break separates may differ.
+            for (int i = 0; i < _pn; i++)
+            {
+                ref Piece pp = ref _pc[i];
+                if (pp.Kind != PK.Text)
+                {
+                    continue;
+                }
+
+                ref Elem pe = ref _el[pp.Elem];
+                ReadOnlySpan<GlyphCluster> pcl = _shaped[pp.Elem]!.Clusters;
+                int ci = (pe.Flags & EF.Rtl) != 0 ? pcl.Length - 1 - pp.Ca : pp.Ca;
+                int pos = ci >= 0 && ci < pcl.Length ? pe.Start + pcl[ci].TextStart : pe.Start;
+                if (pos >= 0 && pos < _n && pos < _paraRtl.Length)
+                {
+                    baseRtl = _paraRtl[pos];
+                }
+
+                break;
+            }
+        }
+
         int root = _container.Index;
         VerticalMetrics(out double rb, out double lineH);
 
@@ -1060,7 +1099,9 @@ internal sealed partial class InlineWorker
                 _gid.AsSpan(gs, ge - gs),
                 _gx.AsSpan(gs, ge - gs),
                 _gy.AsSpan(gs, ge - gs),
-                _gc.AsSpan(gs, ge - gs));
+                _gc.AsSpan(gs, ge - gs),
+                sg.Face.SyntheticBold,
+                sg.Face.SyntheticSlant);
             double ty = ob.Base - ob.A - oy;
             Fragment tf = _out.AddText(parent, tb, tmin, tmax - tmin, new Rect(p.X + x0 - ox, ty, x1 - x0, ob.A + ob.D), run);
             if (ob.Central != 0)

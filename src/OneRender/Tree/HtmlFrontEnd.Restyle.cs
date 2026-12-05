@@ -23,6 +23,11 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         StyleSource styles = _current;
         Document? doc = tree.SourceDocument;
         int source = tree.SourceIndexOf(node);
+        if (source < 0 && !styles.IsNull && _detailsWrap.TryGetValue(node, out int detailsIdx))
+        {
+            return DetailsContentStyle(parentStyle, detailsIdx);
+        }
+
         if (styles.IsNull || doc is null || source < 0)
         {
             return _wrapperOf.TryGetValue(node, out int owner) ? FieldsetContentStyle(tree.StyleOf(owner), owner) : new StyleId(tree.StyleOf(node).Index);
@@ -31,7 +36,9 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         // The cascade may belong to an edited snapshot of the document; node indices are the same in both.
         Node element = styles.Document.GetNode(source);
         int parent = tree.ParentOf(node);
-        StyleId resolved = Resolve(styles.GetStyle(element), parentStyle, parent >= 0, parent < 0);
+        ComputedStyle cascaded = styles.GetStyle(element);
+        tree.RestyleCustom(node, cascaded.CustomProperties as Dictionary<string, string>);
+        StyleId resolved = Resolve(cascaded, parentStyle, parent >= 0, parent < 0);
         resolved = AdjustControlStyle(element, SplitFieldset(element, node, resolved), parent < 0 ? default : tree.StyleOf(parent));
         if (tree.Styles[resolved].Control == Forms.ControlKind.Range)
         {
@@ -121,6 +128,11 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             {
                 var kind = (StyledNodeKind)tree.KindOf(node) == StyledNodeKind.Before ? PseudoElementKind.Before : PseudoElementKind.After;
                 ComputedStyle? ps = styles.GetPseudoStyle(element, kind);
+                if (ps is not null)
+                {
+                    tree.RestyleCustom(node, ps.CustomProperties as Dictionary<string, string>);
+                }
+
                 return ps is null ? tree.StyleOf(node) : Resolve(ps, parentStyle, true, false);
             }
 

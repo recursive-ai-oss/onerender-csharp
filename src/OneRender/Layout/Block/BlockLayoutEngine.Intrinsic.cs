@@ -217,6 +217,8 @@ public sealed partial class BlockLayoutEngine
             Fragment under = _out.Count == 0 ? default : _out.Root;
             // Its line length is the block size of the box it sits in when that is a length (§7.3.1: the available space in the orthogonal
             // flow is the containing block's block size), so text in a fixed-width vertical parent wraps at that width.
+            // CSS Sizing 3 §5.2.1: a percentage padding or margin counts as zero in an intrinsic contribution, so it is resolved against 0, not
+            // against the line length the nested run happens to use.
             double lineBasis = double.NaN;
             Box lineCb = root.Parent;
             while (!lineCb.IsNull && (lineCb.IsAnonymous || lineCb.Kind == BoxKind.Inline))
@@ -229,7 +231,7 @@ public sealed partial class BlockLayoutEngine
                 lineBasis = lineDh;
             }
 
-            MeasureFlowRoot(root, under, in rv, double.NaN, lineBasis, PlainPadding(in rv), PlainPaddingV(in rv), double.NaN, double.NaN, out double fw, out _);
+            MeasureFlowRoot(root, under, in rv, double.NaN, lineBasis, PlainPadding(in rv), PlainPaddingV(in rv), double.NaN, double.NaN, out double fw, out _, double.NaN, 0);
             _minContent[root.Index] = _maxContent[root.Index] = double.IsFinite(fw) ? Math.Max(0, fw) : 0;
             return;
         }
@@ -365,6 +367,47 @@ public sealed partial class BlockLayoutEngine
     private bool QuirkAppliesTo(in ComputedValues v) =>
         _quirks && v.Height.Kind == LengthKind.Percent && (v.Position is PositionKind.Static or PositionKind.Relative or PositionKind.Sticky);
 
+    // The width a percentage block size of an orthogonal flow root resolves against: that of its containing block, when that is a length.
+    private bool OrthogonalPercentBasis(Box b, int depth, out double basis)
+    {
+        basis = double.NaN;
+        if (b.Values.Position == PositionKind.Fixed)
+        {
+            basis = _icbW;
+            return double.IsFinite(basis);
+        }
+
+        Box p = b.Parent;
+        if (b.Values.Position == PositionKind.Absolute)
+        {
+            while (!p.IsNull && p.Values.Position == PositionKind.Static)
+            {
+                p = p.Parent;
+            }
+        }
+        else
+        {
+            while (!p.IsNull && (p.IsAnonymous || p.Kind == BoxKind.Inline))
+            {
+                p = p.Parent;
+            }
+        }
+
+        if (p.IsNull)
+        {
+            basis = _icbW;
+            return double.IsFinite(basis);
+        }
+
+        if (!DefiniteContentWidth(p, depth + 1, out double cw))
+        {
+            return false;
+        }
+
+        basis = b.Values.Position == PositionKind.Absolute ? cw + PlainPaddingH(in p.Values) : cw;
+        return double.IsFinite(basis);
+    }
+
     private bool DefiniteContentHeight(Box b, int depth, out double content)
     {
         content = double.NaN;
@@ -396,6 +439,12 @@ public sealed partial class BlockLayoutEngine
         if (v.Height.Kind == LengthKind.Px)
         {
             h = v.Height.Value;
+        }
+        else if (v.Height.Kind == LengthKind.Percent && _boxes.IsFlowRootBox(b.Index) && OrthogonalPercentBasis(b, depth, out double orthoBasis))
+        {
+            // CSS Writing Modes 4 §7.3.1: the block size of an orthogonal root is its physical width, so a percentage on it resolves against
+            // the containing block's width, not its height.
+            h = v.Height.Resolve(orthoBasis);
         }
         else if (v.Height.Kind == LengthKind.Percent || StretchedByInsets(in v))
         {

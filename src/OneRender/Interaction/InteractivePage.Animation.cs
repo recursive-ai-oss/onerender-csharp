@@ -23,7 +23,7 @@ public sealed partial class InteractivePage
     public double AnimationTime => _motionNow;
 
     /// <summary>True while a transition or animation still changes over time; the host should keep calling <see cref="Advance"/> every frame.</summary>
-    public bool IsAnimating => _page.Motion is { HasLiveEffects: true } or { HasPendingWork: true } || _smoothCount > 0;
+    public bool IsAnimating => _page.Motion is { HasLiveEffects: true } or { HasPendingWork: true } || _smoothCount > 0 || FramesAnimating;
 
     /// <summary>
     /// Moves CSS transitions and animations to <paramref name="nowMs"/> and brings the page up to date. The engine reads no clock: the host
@@ -50,6 +50,13 @@ public sealed partial class InteractivePage
     /// <exception cref="OperationCanceledException">Cancelled while laying out.</exception>
     public InputOutcome Advance(double nowMs, CancellationToken cancellationToken = default)
     {
+        InputOutcome own = AdvanceSelf(nowMs, cancellationToken);
+        // The documents in iframe, object and embed elements run their animations on the same clock.
+        return own | AdvanceFrames(nowMs, cancellationToken);
+    }
+
+    private InputOutcome AdvanceSelf(double nowMs, CancellationToken cancellationToken)
+    {
         FlushPending();
         if (double.IsNaN(nowMs))
         {
@@ -66,6 +73,12 @@ public sealed partial class InteractivePage
 
         _carryPatch = false;
         _lastMotion = MotionLevel.None;
+        // The frame: scroll events that a notched wheel left waiting run now, unless the host runs the update itself.
+        if (!DeferScrollEvents)
+        {
+            DispatchPendingScrollEvents();
+        }
+
         InputOutcome scrolled = TickSmoothScrolls(_motionNow);
         InputOutcome caret = TickCaret(_motionNow) | scrolled;
         if (motion is null)
@@ -187,13 +200,15 @@ public sealed partial class InteractivePage
         ArgumentNullException.ThrowIfNull(list);
         // The paint half of the update: edits that are still pending are laid out first, so the list matches the tree.
         FlushPending();
+        // Documents shown in iframe, object and embed elements are painted by the same painter; a list that holds one is painted in full each time.
+        PaintOptions framed = options with { Frames = _page.NestedFrames };
         FragmentTree fragments = _page.Fragments;
         PipelineUpdater? updater = _page.Updater;
         bool same = ReferenceEquals(painter, _repaintPainter) && ReferenceEquals(list, _repaintList);
         if (same && updater is not null)
         {
             bool layoutRan = fragments.Version != painter.JournalVersion;
-            if (painter.TryPatch(fragments, list, in options, layoutRan ? updater.LayoutDelta : null, layoutRan)
+            if (painter.TryPatch(fragments, list, in framed, layoutRan ? updater.LayoutDelta : null, layoutRan)
                 && (_patchCount == 0 || painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount)) >= 0))
             {
                 _page.Boxes.ClearTouched();
@@ -201,7 +216,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        painter.Paint(fragments, list, in options);
+        painter.Paint(fragments, list, in framed);
         _page.Boxes.ClearTouched();
         _repaintPainter = painter;
         _repaintList = list;
