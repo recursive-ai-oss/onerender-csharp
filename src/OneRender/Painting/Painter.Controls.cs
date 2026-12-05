@@ -30,7 +30,9 @@ public sealed partial class Painter
     private static bool Near(ColorValue c, int r, int g, int b) =>
         Math.Abs((c.R * 255f) - r) < 1.5f && Math.Abs((c.G * 255f) - g) < 1.5f && Math.Abs((c.B * 255f) - b) < 1.5f;
 
-    private static bool IsDefaultBorderColor(ColorValue c, bool dark) =>
+    private static bool IsDefaultBorderColor(ColorValue c, bool dark) => c.IsButtonBorder || IsDefaultBorderShade(c, dark);
+
+    private static bool IsDefaultBorderShade(ColorValue c, bool dark) =>
         dark
             ? c.A > 0.99f && (Near(c, 133, 133, 133) || Near(c, 107, 107, 107) || Near(c, 97, 97, 97) || Near(c, 98, 98, 98) || Near(c, 54, 54, 54) || Near(c, 74, 74, 74) || Near(c, 59, 59, 59))
             : (c.A > 0.99f && (Near(c, 118, 118, 118) || Near(c, 79, 79, 79) || Near(c, 70, 70, 70) || Near(c, 141, 141, 141) || Near(c, 226, 226, 226)))
@@ -56,7 +58,7 @@ public sealed partial class Painter
         {
             case ControlKind.Range:
                 // With appearance: none the input draws no native track; its thumb part still may (see PaintRange).
-                return v.Appearance == AppearanceKind.Auto ? NativeLook.Bare : NativeLook.None;
+                return v.Appearance != AppearanceKind.None ? NativeLook.Bare : NativeLook.None;
             case ControlKind.RangeThumb:
             case ControlKind.Checkbox:
             case ControlKind.Radio:
@@ -132,13 +134,19 @@ public sealed partial class Painter
         PaintColor cur = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         PaintColor fill = ToColor(v.BackgroundColor, cur);
         PaintColor frameLine = ToColor(v.BorderTopColor, cur);
+        if (v.BorderTopColor.IsButtonBorder)
+        {
+            // Chrome computes a button's border color as ButtonBorder but paints its native look with the probe colors (#767676, #6b6b6b dark).
+            frameLine = v.DarkScheme ? Rgb(107, 107, 107) : Rgb(118, 118, 118);
+        }
+
         if (v.NativeFrame)
         {
             NativeFrameColors(in v, out fill, out frameLine);
         }
 
         // Probe: an enabled drop-down's face is the field color (white, #3b3b3b dark) whatever its computed background (#efefef, #6b6b6b) says.
-        if (v.Control == ControlKind.SelectMenu && v.BackgroundColor.A > 0.99f && (v.ControlState & ControlStates.Disabled) == 0)
+        if (v.Control == ControlKind.SelectMenu && !v.MenulistFace && v.BackgroundColor.A > 0.99f && (v.ControlState & ControlStates.Disabled) == 0)
         {
             fill = FormPalette.For(v.DarkScheme).Face;
         }
@@ -256,7 +264,7 @@ public sealed partial class Painter
                 {
                     RectF pr = r;
                     bool turned = PushBarAxis(f, in v, ref pr);
-                    if (v.Appearance == AppearanceKind.None)
+                    if (!v.NativeWidget)
                     {
                         PaintPlainBar(f, in v, pr);
                     }
@@ -273,7 +281,7 @@ public sealed partial class Painter
                 {
                     RectF mr = r;
                     bool turned = PushBarAxis(f, in v, ref mr);
-                    if (v.Appearance == AppearanceKind.None)
+                    if (!v.NativeWidget)
                     {
                         PaintPlainBar(f, in v, mr);
                     }

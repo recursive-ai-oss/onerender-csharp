@@ -79,6 +79,19 @@ public enum ColumnFillKind : byte
     Auto,
 }
 
+/// <summary><c>column-wrap</c> (Multicol 2 §4.4).</summary>
+public enum ColumnWrapKind : byte
+{
+    /// <summary><c>auto</c>: wraps when <c>column-height</c> is set, otherwise does not.</summary>
+    Auto,
+
+    /// <summary><c>nowrap</c>: overflow columns are created in the inline direction.</summary>
+    Nowrap,
+
+    /// <summary><c>wrap</c>: overflow columns make a new row of columns in the block direction.</summary>
+    Wrap,
+}
+
 /// <summary><c>column-span</c> (Multicol 1 §6.1).</summary>
 public enum ColumnSpanKind : byte
 {

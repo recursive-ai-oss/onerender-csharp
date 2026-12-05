@@ -230,7 +230,7 @@ public sealed partial class Painter
             PaintDecorations(f, in run, decorators, color, true);
         }
 
-        DrawRun(Id(f, 2), in run, ox, oy, color, kept, text, 0f, first);
+        DrawRun(Id(f, 2), in run, ox, oy, ToColor(v.Ext.FillColor, color), kept, text, 0f, first);
         PaintControlCharacters(f, v.FontSize, in run, text, kept, first, xs, ox, oy, color);
         if (v.Ext.EmphasisShape != 0)
         {
@@ -719,7 +719,7 @@ public sealed partial class Painter
         }
 
         double baseline = r.Y + ((r.Height - (asc + desc)) / 2) + asc;
-        PaintColor color = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
+        PaintColor color = ToColor(v.Ext.FillColor, new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A));
 
         ImageSpec li = v.ListStyleImage;
         if (li.Kind == ImageSourceKind.Url && TryImage(li.Url!, out ImageInfo info, v.ImageOrientationNone) && info.Width > 0 && info.Height > 0)
