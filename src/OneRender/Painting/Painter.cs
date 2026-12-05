@@ -55,6 +55,9 @@ public readonly struct PaintOptions
     /// <summary>The editing state of the focused text control (selection, caret, preedit), or null when nothing is being edited. See <see cref="OneRender.Forms.TextEditView"/>.</summary>
     public OneRender.Forms.TextEditView? Editing { get; init; }
 
+    /// <summary>The caret, selection and composition of an editing host (an element with <c>contenteditable</c>, or a document in design mode), or null when none is being edited. See <see cref="OneRender.Forms.HostEditView"/>.</summary>
+    public OneRender.Forms.HostEditView? HostEditing { get; init; }
+
     // The nested documents (iframe, object, embed with an HTML resource) of the page being painted; null when the page has none.
     internal NestedFrames? Frames { get; init; }
 
@@ -373,6 +376,7 @@ public sealed partial class Painter
         _vpRange = _scroll is null ? default : ScrollState.GetViewportRange(_tree, _vw, _vh);
 
         ResolveEditing(in options);
+        ResolveHostEditing(in options);
         PrepareTags(in options);
         Prepass(n, ct);
         _canvasStart = _list.Count;

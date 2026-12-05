@@ -87,6 +87,11 @@ public sealed partial class InteractivePage
             return outcome | editOutcome | FlushStates(cancellationToken);
         }
 
+        if (TryHostKey(in input, cancellationToken, out InputOutcome hostOutcome))
+        {
+            return outcome | hostOutcome | FlushStates(cancellationToken);
+        }
+
         if (input.Down && TrySelectKey(key, input.Modifiers, cancellationToken, out InputOutcome selectOutcome))
         {
             return outcome | selectOutcome | FlushStates(cancellationToken);
