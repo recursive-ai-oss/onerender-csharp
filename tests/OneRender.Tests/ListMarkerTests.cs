@@ -175,4 +175,31 @@ public class ListMarkerTests
         // Section 2: a rule named like a predefined style other than decimal replaces it.
         Assert.Equal("Z. |x", Texts("<ol style='list-style-type:lower-alpha'><li>x</ol>", "@counter-style lower-alpha{system:cyclic;symbols:Z}"));
     }
+
+    [Fact]
+    public void AReversedCounterStartsAtTheIncrementsOfItsScopeIncludingPseudoElements()
+    {
+        // CSS Lists 3 section 4.4.2: two items whose ::before and ::after count -1 and -2 start the counter at 3 + 3 + 2.
+        Assert.Equal("B7|A5|B4|A2", Texts(
+            "<div class=list><div class=item></div><div class=item></div></div>",
+            ".list{counter-reset:reversed(foo)}.item::before{counter-increment:foo -1;content:'B' counter(foo)}.item::after{counter-increment:foo -2;content:'A' counter(foo)}"));
+    }
+
+    [Fact]
+    public void AReversedCounterWithAStartValueTakesPlainIncrementsAsWritten()
+    {
+        Assert.Equal("1|2|3", Texts("<div style='counter-reset:reversed(n) 0'><i></i><i></i><i></i></div>", "i{counter-increment:n}i::before{content:counter(n)}"));
+    }
+
+    [Fact]
+    public void CounterPropertiesDoNothingOnDisplayContents()
+    {
+        Assert.Equal("7", Texts("<div><span style='counter-reset:x 6'></span><span style='display:contents;counter-reset:x 666;counter-increment:x'></span><span id=r style='counter-increment:x'></span></div>", "#r::before{content:counter(x)}"));
+    }
+
+    [Fact]
+    public void AnIncrementThatLeavesThe32BitRangeIsNotApplied()
+    {
+        Assert.Equal("2100000000|2100000000", Texts("<div style='counter-reset:c 2050000000'><i></i><i></i><i></i></div>", "i{counter-increment:c 50000000}i:nth-child(n+2)::before{content:counter(c)}"));
+    }
 }
