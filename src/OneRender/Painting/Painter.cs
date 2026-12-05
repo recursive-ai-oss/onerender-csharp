@@ -133,6 +133,8 @@ public sealed partial class Painter
     private int[] _gc = new int[256];
 
     private int _skipBackground = -1;
+    // The root clips its own background (clip-path), so the background is painted with the root's box and not on the canvas.
+    private bool _rootPaintsBackground;
     private int _scopes;
 
     // Scrolling and sticky positioning: the items that move with the host's scroll positions, patched in place.
@@ -292,6 +294,7 @@ public sealed partial class Painter
         Array.Clear(_boxOrdinal, 0, boxCount);
         _sortCount = 0;
         _skipBackground = -1;
+        _rootPaintsBackground = false;
         _scopes = 0;
         _scroll = options.Scroll;
         _images = options.Images;
@@ -719,6 +722,14 @@ public sealed partial class Painter
         ref readonly ComputedValues rv = ref rootBox.Values;
         ColorValue bg = rv.BackgroundColor;
         ComputedValues bgValues = rv;
+        // Masking 1 §5.1 applies clip-path to the element and everything it paints; browsers include the root's background, which then
+        // does not reach the canvas (Backgrounds 3 §2.11.2 leaves the propagation to the canvas for an unclipped root).
+        if (rv.ClipPath.Kind != ClipPathKind.None && (bg.A > 0f || rv.Background.HasImages))
+        {
+            _rootPaintsBackground = true;
+            return;
+        }
+
         // Backgrounds 3 §2.11.2: a transparent HTML root takes the background of its body child.
         if (bg.A <= 0f && !rv.Background.HasImages && string.Equals(rootBox.Node.TagName, "html", StringComparison.Ordinal))
         {

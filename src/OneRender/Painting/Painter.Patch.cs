@@ -428,7 +428,7 @@ public sealed partial class Painter
 
     private bool Reclassify(int x)
     {
-        if (x == 0 || x == _skipBackground)
+        if ((x == 0 && !_rootPaintsBackground) || x == _skipBackground)
         {
             // The canvas background belongs to the root and body boxes and is painted outside any fragment's span.
             return false;

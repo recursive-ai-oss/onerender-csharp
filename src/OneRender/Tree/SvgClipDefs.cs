@@ -156,7 +156,9 @@ internal static class SvgClipDefs
 
                 foreach (Attr a in c.Attributes)
                 {
-                    complex |= !(a.LocalName is "id" or "x" or "y" or "width" or "height" or "cx" or "cy" or "r" or "rx" or "ry" or "points" or "d" or "clip-rule");
+                    // A percentage is a share of the viewport (SVG 2 §8.9), which only the SVG renderer resolves.
+                    complex |= !(a.LocalName is "id" or "x" or "y" or "width" or "height" or "cx" or "cy" or "r" or "rx" or "ry" or "points" or "d" or "clip-rule")
+                        || a.Value.Contains('%');
                 }
             }
 

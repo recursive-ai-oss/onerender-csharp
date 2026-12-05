@@ -132,7 +132,7 @@ public sealed partial class Painter
         }
         else
         {
-            if (f != _skipBackground && f != 0 && look != NativeLook.Bare)
+            if (f != _skipBackground && (f != 0 || _rootPaintsBackground) && look != NativeLook.Bare)
             {
                 PaintBackground(f, in v, in g, cur, false, default);
             }
