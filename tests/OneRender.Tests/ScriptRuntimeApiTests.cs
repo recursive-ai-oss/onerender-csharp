@@ -357,6 +357,23 @@ public class ScriptRuntimeApiTests
     }
 
     [Fact]
+    public void DeferredScrollEventsWaitForTheDrainAndCoalescePerTarget()
+    {
+        InteractivePage p = Ix.Page(Scroller, 300, 200);
+        Node s = Ix.Id(p, "s");
+        List<string> log = Log(p, s, "scroll", "scrollend");
+        p.DeferScrollEvents = true;
+        Assert.True(p.ScrollTo(s, new ScrollToOptions { Top = 100 }));
+        Assert.True(p.ScrollTo(s, new ScrollToOptions { Top = 200 }));
+        Assert.Empty(log);
+        Assert.Equal(2, p.PendingScrollEventCount);
+        Assert.Equal(2, p.DispatchPendingScrollEvents());
+        Assert.Equal(["scroll", "scrollend"], log);
+        Assert.Equal(0, p.PendingScrollEventCount);
+        Assert.Equal(0, p.DispatchPendingScrollEvents());
+    }
+
+    [Fact]
     public void ScrollingTheViewportFiresTheEventsAtTheDocument()
     {
         InteractivePage p = Ix.Page(Scroller, 300, 200);

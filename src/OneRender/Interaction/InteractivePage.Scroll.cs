@@ -141,6 +141,11 @@ public sealed partial class InteractivePage
     // CSSOM View: scroll events do not bubble from elements, and bubble from the document to the window.
     private void FireScroll(Node target)
     {
+        if (DeferScrollEvents && QueueScrollEvent(target, false))
+        {
+            return;
+        }
+
         DomEvent e = _se.IsDispatching ? new DomEvent("scroll") : _se;
         bool isDocument = target.Kind == NodeKind.Document;
         e.Reset("scroll", isDocument, false, _lastTime);
@@ -150,6 +155,11 @@ public sealed partial class InteractivePage
     // CSSOM View, "scrollend": fired once a scroll has finished, at the document (bubbling to the window) or at the element (not bubbling).
     private void FireScrollEnd(Node target)
     {
+        if (DeferScrollEvents && QueueScrollEvent(target, true))
+        {
+            return;
+        }
+
         DomEvent e = _se.IsDispatching ? new DomEvent("scrollend") : _se;
         e.Reset("scrollend", target.Kind == NodeKind.Document, false, _lastTime);
         _events.Dispatch(e, EventTarget.Of(target));
