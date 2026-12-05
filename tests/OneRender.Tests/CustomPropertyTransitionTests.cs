@@ -204,4 +204,18 @@ public class CustomPropertyTransitionTests
         p.Advance(1100);
         Assert.Equal("20px", p.GetResolvedValue(Ix.Id(p, "a"), "border-top-width"));
     }
+
+    [Fact]
+    public void AStandardPropertyThatReadsATransitioningRegisteredPropertyFollowsIt()
+    {
+        // CSS Properties and Values API 1 §3.3: width: var(--w) shows the interpolated value of --w, not the end value.
+        InteractivePage p = Page("@property --w{syntax:'<length>';inherits:false;initial-value:100px}#a{height:50px;--w:100px;width:var(--w)}#a:hover{--w:200px;transition:--w 1s -500ms linear}");
+        p.Advance(0);
+        Assert.Equal("100px", p.GetResolvedValue(Ix.Id(p, "a"), "width"));
+        p.HandlePointer(Ix.Move(10, 10, 100));
+        p.Advance(100);
+        Assert.Equal("150px", p.GetResolvedValue(Ix.Id(p, "a"), "width"));
+        p.Advance(1200);
+        Assert.Equal("200px", p.GetResolvedValue(Ix.Id(p, "a"), "width"));
+    }
 }
