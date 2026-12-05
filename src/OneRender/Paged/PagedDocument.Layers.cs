@@ -43,7 +43,7 @@ public sealed partial class PagedDocument
     {
         PageInfo info = GetPage(index);
         PageStyle style = _rules.Resolve(info.Name, index, info.IsRight, info.IsBlank);
-        bool background = style.Css.Contains("background", StringComparison.Ordinal);
+        bool background = style.Css.Contains("background", StringComparison.Ordinal) || style.BoxCss.Length > 0;
         if (!style.HasBoxes && !background)
         {
             return null;
@@ -209,6 +209,14 @@ public sealed partial class PagedDocument
         string prelude = Prelude(style, pageIndex);
         var sb = new StringBuilder(prelude);
         sb.Append("<div class=\"orpg\">");
+        if (style.BoxCss.Length > 0)
+        {
+            // The page box: its border and padding sit inside the margins; the page area is what is left.
+            sb.Append("<div class=\"orbox\" style=\"left:").Append(Px(g.MarginLeft - g.InsetLeft)).Append(";top:").Append(Px(g.MarginTop - g.InsetTop))
+                .Append(";width:").Append(Px(g.Width - (g.MarginLeft - g.InsetLeft) - (g.MarginRight - g.InsetRight)))
+                .Append(";height:").Append(Px(g.Height - (g.MarginTop - g.InsetTop) - (g.MarginBottom - g.InsetBottom))).Append(';').Append(Attr(style.BoxCss)).Append("\"></div>");
+        }
+
         for (int b = 0; b < 16; b++)
         {
             if (texts[b] is null || rects[b].IsEmpty)
@@ -251,7 +259,7 @@ public sealed partial class PagedDocument
         sb.Append(_fontFaceCss);
         sb.Append(_authorCss);
         sb.Append("html,body{margin:0;padding:0;background:transparent}");
-        sb.Append(".orpg{margin:0;padding:0;border:0;position:relative;overflow:hidden;box-sizing:border-box;width:").Append(Px(style.Geometry.Width)).Append(";height:").Append(Px(style.Geometry.Height)).Append(';');
+        sb.Append(".orbox{position:absolute;box-sizing:border-box;margin:0;border:0 solid;background:transparent;color:inherit}.orpg{margin:0;padding:0;border:0;position:relative;overflow:hidden;box-sizing:border-box;width:").Append(Px(style.Geometry.Width)).Append(";height:").Append(Px(style.Geometry.Height)).Append(';');
         sb.Append(_rootCss);
 
         sb.Append(Attr(style.Css));
@@ -272,7 +280,7 @@ public sealed partial class PagedDocument
 
     private RectF[] ComputeBoxRects(PageStyle style, string?[] texts, int pageIndex, CancellationToken ct)
     {
-        PageGeometry g = style.Geometry;
+        PageGeometry g = style.Geometry.WithoutInsets();
         var rects = new RectF[16];
         double w = g.Width, h = g.Height;
         // Corners are fixed by the margins.
@@ -387,7 +395,7 @@ public sealed partial class PagedDocument
         }
 
         sb.Append("</div></body></html>");
-        PageGeometry g = style.Geometry;
+        PageGeometry g = style.Geometry.WithoutInsets();
         HtmlPage probe = HtmlPage.CreateForLayer(sb.ToString(), LayerOptions(g.Width, g.Height), pageIndex + 1, _pages.Length, ct);
         for (int s = 0; s < 4; s++)
         {
