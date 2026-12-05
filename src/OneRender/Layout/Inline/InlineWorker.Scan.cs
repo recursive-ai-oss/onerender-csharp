@@ -73,6 +73,8 @@ internal sealed partial class InlineWorker
         int candE = -1, candC = 0, candPos = -1;
         double candW = 0;
         bool candHy = false;
+        int softE = -1, softC = 0, softPos = -1;
+        double softW = 0;
         double trailLs = 0; // the letter-spacing inside wTrim after the last character placed: a line has none after its last character
         while (true)
         {
@@ -190,6 +192,11 @@ internal sealed partial class InlineWorker
                             continue; // CSS Text 3 §4.1.2: collapsible spaces at the start of a line are removed
                         }
 
+                        if (placed > 0 && wrap && _soft[pos] != 0 && _opp[pos] == OppNone && pos != softPos)
+                        {
+                            softE = e; softC = i; softPos = pos; softW = wTrim - trailLs;
+                        }
+
                         if (placed > 0 && wrap && _opp[pos] != OppNone && pos != candPos)
                         {
                             bool hy = pos > 0 && (_cf[pos - 1] & CfShy) != 0 && V(el.Box).Hyphens != HyphensKind.None && (_opp[pos] == OppAllowed);
@@ -223,6 +230,12 @@ internal sealed partial class InlineWorker
                             if (candE >= 0)
                             {
                                 SetEnd(candE, candC, false, candHy, candW);
+                                return;
+                            }
+
+                            if (softE >= 0)
+                            {
+                                SetEnd(softE, softC, false, false, softW);
                                 return;
                             }
 

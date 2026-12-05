@@ -112,6 +112,7 @@ internal sealed partial class InlineWorker
                                 if (_opp[p] == OppAllowed && a != '\u3000' && IsCjk(a) && IsCjk(b) && IsLetterOrNumber(a) && IsLetterOrNumber(b))
                                 {
                                     _opp[p] = OppNone;
+                                    _soft[p] = 1; // CSS Text 3 section 5.2: restored when the line has no other break
                                 }
 
                                 break;
@@ -185,6 +186,7 @@ internal sealed partial class InlineWorker
         if (n > 0)
         {
             TextSegmentation.FillLineBreakOpportunities(text, _opp.AsSpan(0, n + 1));
+            _soft.AsSpan(0, n + 1).Clear();
             TextSegmentation.FillGraphemeStarts(text, _gs.AsSpan(0, n + 1));
         }
         else

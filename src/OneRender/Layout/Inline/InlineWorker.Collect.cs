@@ -101,6 +101,7 @@ internal sealed partial class InlineWorker
     private byte[] _cf = new byte[256];
     private byte[] _lv = new byte[256];
     private byte[] _opp = new byte[257];
+    private byte[] _soft = new byte[257]; // 1 where keep-all suppressed a break that may still be used when a line has no other
     private byte[] _gs = new byte[257];
     private int _n;
     private bool _prevSpace;
@@ -152,6 +153,7 @@ internal sealed partial class InlineWorker
         Array.Resize(ref _cf, size);
         Array.Resize(ref _lv, size);
         _opp = new byte[size + 1];
+        _soft = new byte[size + 1];
         _gs = new byte[size + 1];
     }
 
