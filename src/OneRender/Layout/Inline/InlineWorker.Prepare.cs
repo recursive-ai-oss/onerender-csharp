@@ -271,6 +271,37 @@ internal sealed partial class InlineWorker
                 _lv.AsSpan(0, n).Clear();
                 _paraLevel = 0;
             }
+            else if (dir == TextDirection.Auto)
+            {
+                // unicode-bidi: plaintext resolves each paragraph by its own first strong character, and a segment break ends a
+                // paragraph (UAX #9 P1, CSS Writing Modes 4 §2.4), so the lines a <br> or a preserved newline separates differ.
+                int from = 0;
+                bool first = true;
+                if (_paraRtl.Length < n)
+                {
+                    Array.Resize(ref _paraRtl, Math.Max(n, _paraRtl.Length * 2));
+                }
+
+                while (from < n)
+                {
+                    int to = from;
+                    while (to < n && text[to] != '\n')
+                    {
+                        to++;
+                    }
+
+                    int end = to < n ? to + 1 : to;
+                    TextShaping.GetBidiLevels(text.Slice(from, end - from), dir, _lv.AsSpan(from, end - from), out int level);
+                    if (first)
+                    {
+                        _paraLevel = level;
+                        first = false;
+                    }
+
+                    _paraRtl.AsSpan(from, end - from).Fill((level & 1) != 0);
+                    from = end;
+                }
+            }
             else
             {
                 TextShaping.GetBidiLevels(text, dir, _lv.AsSpan(0, n), out _paraLevel);
