@@ -932,11 +932,41 @@ internal sealed class GridTrackSizer
         }
 
         FlexFraction = fr;
+        // Tracks are held in 1/64 px, as Chrome lays out: each flexible track is floored to it and the pixels the flooring lost go back, one
+        // 1/64 each, to the first of them, so the tracks still add up to the grid's size and no seam opens between neighbours when edges are
+        // snapped to device pixels (the "no rounding loss" case of CSS Grid 1 §12.7).
+        double ideal = 0, floored = 0;
+        int flexTracks = 0;
+        if (definite)
+        {
+            for (int t = 0; t < n; t++)
+            {
+                if (ax.MaxKind[t] == TrackKind.Flex && !ax.Collapsed[t] && fr * ax.Flex[t] > ax.Base[t])
+                {
+                    double v = fr * ax.Flex[t];
+                    ideal += v;
+                    floored += Math.Floor((v * 64) + 1e-9) / 64;
+                    flexTracks++;
+                }
+            }
+        }
+
+        long spare = flexTracks > 0 ? (long)Math.Round((ideal - floored) * 64) : 0;
         for (int t = 0; t < n; t++)
         {
             if (ax.MaxKind[t] == TrackKind.Flex && !ax.Collapsed[t])
             {
                 double v = fr * ax.Flex[t];
+                if (flexTracks > 0 && v > ax.Base[t])
+                {
+                    v = Math.Floor((v * 64) + 1e-9) / 64;
+                    if (spare > 0)
+                    {
+                        v += 1.0 / 64;
+                        spare--;
+                    }
+                }
+
                 if (v > ax.Base[t])
                 {
                     ax.Base[t] = v;

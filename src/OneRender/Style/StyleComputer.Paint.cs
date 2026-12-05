@@ -583,7 +583,17 @@ internal sealed partial class StyleComputer
 
                 if (c.Kind == ComponentValueKind.Token && c.Token.Kind == CssTokenKind.QuotedString)
                 {
-                    image = ImageSpec.FromUrl(ResolveUrl(c.Token.Value));
+                    // CSS Values 5 §4.5 (request URL modifiers): cross-origin() makes the fetch a CORS request. The engine fetches nothing and
+                    // is told nothing about CORS headers, so an absolute address with that modifier is a fetch that failed: no image.
+                    // A relative address is the document's own origin and loads as usual.
+                    bool cors = false;
+                    foreach (ComponentValue m in p.Children)
+                    {
+                        cors |= m.Kind == ComponentValueKind.Function && m.IsFunctionNamed("cross-origin");
+                    }
+
+                    string address = ResolveUrl(c.Token.Value);
+                    image = cors && HasScheme(address) ? ImageSpec.None : ImageSpec.FromUrl(address);
                     return true;
                 }
 
