@@ -245,9 +245,8 @@ public sealed partial class BlockLayoutEngine
             {
                 // Grid 3 §3.2 (WG resolution on subgrid margins): a subgrid placed automatically must make room for its margin, border and
                 // padding at every start it could take, and so must everything nested in it.
-                int off = a == 0 ? L.Ctx[ownerCtx].Off0 : L.Ctx[ownerCtx].Off1;
-                int cs = a == 0 ? L.Ctx[ownerCtx].Span0 : L.Ctx[ownerCtx].Span1;
-                for (int start = s - off; start <= s - off + n - cs && start + sp <= n; start++)
+                // Grid 3 §3.4.1: every item of such a subgrid is placed into every track the subgrid could span, ignoring its own placement.
+                for (int start = 0; start + sp <= n; start++)
                 {
                     if (total >= MaxLanesSizeEntries)
                     {
