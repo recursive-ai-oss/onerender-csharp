@@ -27,6 +27,9 @@ public sealed partial class BoxTree
         _structMode = false;
         _regenBox = -1;
         _freeBoxCount = 0;
+        _twin.Clear();
+        _twinOrigin.Clear();
+        _firstLineBackground.Clear();
         if (_nodeBox.Length < st.Count)
         {
             _nodeBox = new int[Math.Max(st.Count, _nodeBox.Length * 2)];
@@ -90,13 +93,19 @@ public sealed partial class BoxTree
                     if (t >= 0)
                     {
                         _nodeBox[s] = t;
+                        MakeFirstLineTwin(t, st.FirstLineOf(st.ParentOf(s)), s);
                     }
                 }
 
                 return;
             case StyledNodeKind.Marker:
-                AddMarker(s, parentBox, sid);
-                return;
+                if (st.TextOf(s).IsEmpty)
+                {
+                    AddMarker(s, parentBox, sid);
+                    return;
+                }
+
+                break; // a marker with text of its own is a box of inline content
         }
 
         ref readonly ComputedValues v = ref st.Styles[sid];
@@ -128,6 +137,22 @@ public sealed partial class BoxTree
 
         bool outOfFlow = v.IsOutOfFlow;
         BoxTraits flags = outOfFlow ? BoxTraits.OutOfFlow : BoxTraits.None;
+        bool richMarker = kind == StyledNodeKind.Marker;
+        if (richMarker)
+        {
+            flags |= BoxTraits.RichMarker;
+            if (parentBox >= 0 && st.Styles[new StyleId(_style[parentBox])].ListStylePosition == ListStylePositionKind.Outside)
+            {
+                flags |= BoxTraits.OutsideRichMarker;
+            }
+
+            if (d.IsBlockLevel)
+            {
+                // The marker sits in a line: a block display makes it an inline-block (CSS Lists 3 section 3.1).
+                d = new DisplayType(OuterDisplay.Inline, d.Inside == InnerDisplay.Flow ? InnerDisplay.FlowRoot : d.Inside);
+            }
+        }
+
         if (d.IsListItem)
         {
             flags |= BoxTraits.ListItem;
@@ -200,17 +225,66 @@ public sealed partial class BoxTree
         }
 
         _nodeBox[s] = b;
+        MakeFirstLineTwin(b, st.FirstLineOf(s), s);
+        if (bk == BoxKind.Container && !st.FirstLineBackgroundOf(s).IsNone)
+        {
+            int bgBox = NewBox(BoxKind.Inline, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, st.FirstLineBackgroundOf(s), s, -1);
+            if (bgBox >= 0)
+            {
+                _firstLineBackground[b] = bgBox;
+                _twinOrigin[bgBox] = b;
+            }
+        }
         if (bk is BoxKind.Container or BoxKind.Inline)
         {
-            bool hasChildren = kind is StyledNodeKind.Element or StyledNodeKind.SliderContainer or StyledNodeKind.SliderTrack or StyledNodeKind.SliderThumb;
+            bool hasChildren = kind is StyledNodeKind.Element or StyledNodeKind.SliderContainer or StyledNodeKind.SliderTrack or StyledNodeKind.SliderThumb || st.FirstChildOf(s) >= 0;
             PushFrame(s, hasChildren ? st.FirstChildOf(s) : -1, b, splitBase);
             if (!hasChildren && !st.TextOf(s).IsEmpty)
             {
                 // The generated string of ::before / ::after is the box's only child.
-                NewBox(BoxKind.Text, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, sid, s, b);
+                int gt = NewBox(BoxKind.Text, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, sid, s, b);
+                if (gt >= 0)
+                {
+                    MakeFirstLineTwin(gt, st.FirstLineOf(s), s);
+                }
             }
         }
     }
+
+    // Boxes on a block container's first line: a copy of the box carrying the first-line style (CSS2 section 5.12.1). It is in no child list;
+    // inline layout uses it for the part of the box that lands on the first line, so the fragments there are the copy's.
+    private readonly Dictionary<int, int> _twin = [];
+    private readonly Dictionary<int, int> _twinOrigin = [];
+    private readonly Dictionary<int, int> _firstLineBackground = [];
+
+    /// <summary>The box that paints the background of a container's first line, or -1.</summary>
+    internal int FirstLineBackgroundOf(int container) => _firstLineBackground.Count > 0 && _firstLineBackground.TryGetValue(container, out int t) ? t : -1;
+
+    private void MakeFirstLineTwin(int box, StyleId firstLine, int node)
+    {
+        if (firstLine.IsNone)
+        {
+            return;
+        }
+
+        int p = _parent[box];
+        int tp = p >= 0 && (BoxKind)_kind[p] != BoxKind.Container && _twin.TryGetValue(p, out int pt) ? pt : p;
+        int t = NewBox((BoxKind)_kind[box], (BoxLevel)_level[box], (FormattingContext)_ctx[box], (BoxTraits)_flags[box], firstLine, node, -1);
+        if (t < 0)
+        {
+            return;
+        }
+
+        _parent[t] = tp;
+        _twin[box] = t;
+        _twinOrigin[t] = box;
+    }
+
+    /// <summary>The first-line twin of a box (see <see cref="Build"/>), or -1.</summary>
+    internal int TwinOf(int box) => _twin.Count > 0 && _twin.TryGetValue(box, out int t) ? t : -1;
+
+    /// <summary>The box a first-line twin copies; any other box is its own.</summary>
+    internal int CanonicalOf(int box) => _twinOrigin.Count > 0 && _twinOrigin.TryGetValue(box, out int o) ? o : box;
 
     private static void Classify(DisplayType d, out BoxKind kind, out BoxLevel level, out FormattingContext ctx)
     {
@@ -412,8 +486,105 @@ public sealed partial class BoxTree
         }
     }
 
+    // CSS Lists 3 section 3.1: the marker belongs to the first line box of the list item. When the item's content starts with blocks, the
+    // line box is the first one in the first block that has any, so the marker moves there (an empty block has no line box).
+    private void MoveMarkerToFirstLine(int item)
+    {
+        int marker = _first[item];
+        if (marker < 0 || (_flags[marker] & (ushort)BoxTraits.RichMarker) == 0)
+        {
+            return;
+        }
+
+        Span<int> stack = stackalloc int[MaxMarkerDepth];
+        int sp = 0;
+        int node = item;
+        int c = _next[marker];
+        int target = -1;
+        while (true)
+        {
+            if (c < 0)
+            {
+                if (sp == 0)
+                {
+                    return;
+                }
+
+                c = _next[stack[--sp]];
+                continue;
+            }
+
+            if (IsNeutral(c))
+            {
+                c = _next[c];
+                continue;
+            }
+
+            if (_level[c] != (byte)BoxLevel.Block || (BoxKind)_kind[c] != BoxKind.Container)
+            {
+                if (IsCollapsibleWhiteSpace(c))
+                {
+                    c = _next[c];
+                    continue;
+                }
+
+                return; // inline content before any block: the marker stays in the item's own first line
+            }
+
+            if (_childLayout[c] == (byte)ChildLayout.Inline)
+            {
+                target = c;
+                break;
+            }
+
+            if (_childLayout[c] == (byte)ChildLayout.Block && sp < stack.Length)
+            {
+                stack[sp++] = c;
+                node = c;
+                c = _first[c];
+                continue;
+            }
+
+            c = _next[c];
+        }
+
+        _ = node;
+        int after = _next[marker];
+        _first[item] = after;
+        if (after >= 0)
+        {
+            _prev[after] = -1;
+        }
+        else
+        {
+            _last[item] = -1;
+        }
+
+        int head = _first[target];
+        _parent[marker] = target;
+        _prev[marker] = -1;
+        _next[marker] = head;
+        if (head >= 0)
+        {
+            _prev[head] = marker;
+        }
+        else
+        {
+            _last[target] = marker;
+        }
+
+        _first[target] = marker;
+    }
+
+    private const int MaxMarkerDepth = 64;
+
     private void FinishFlow(int box)
     {
+        if ((((BoxTraits)_flags[box]) & (BoxTraits.ListItem | BoxTraits.HasBlockChild)) == (BoxTraits.ListItem | BoxTraits.HasBlockChild))
+        {
+            MoveMarkerToFirstLine(box);
+        }
+
         if (((BoxTraits)_flags[box] & BoxTraits.HasBlockChild) == 0)
         {
             // An inline formatting context (or empty): trim the white space that would collapse away at the line edges.
@@ -552,6 +723,45 @@ public sealed partial class BoxTree
         return false;
     }
 
+    // The first line of a container whose content starts with inline-level boxes before a block (the first piece of a block-in-inline, or
+    // text before a child block) is the first line of the anonymous block that wraps them, so that block takes the container's first-line
+    // style (CSS Pseudo-Elements 4 section 2.1: the first formatted line of the box, wherever it sits).
+    private void MakeAnonymousFirstLineTwin(int parent, int anon, int head)
+    {
+        if (_twin.Count == 0 || !_twin.TryGetValue(parent, out int pt))
+        {
+            return;
+        }
+
+        for (int c = _prev[head]; c >= 0; c = _prev[c])
+        {
+            if (!IsNeutral(c))
+            {
+                return;
+            }
+        }
+
+        StyleId style = Styled.Styles.GetAnonymous(new StyleId(_style[pt]), DisplayType.Block);
+        int t = NewBox(BoxKind.Container, BoxLevel.Block, FormattingContext.Block, BoxTraits.Anonymous, style, -1, -1);
+        if (t < 0)
+        {
+            return;
+        }
+
+        _parent[t] = parent;
+        _twin[anon] = t;
+        _twinOrigin[t] = anon;
+        if (_firstLineBackground.TryGetValue(parent, out int bg))
+        {
+            int nbg = NewBox(BoxKind.Inline, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, new StyleId(_style[bg]), -1, -1);
+            if (nbg >= 0)
+            {
+                _firstLineBackground[anon] = nbg;
+                _twinOrigin[nbg] = anon;
+            }
+        }
+    }
+
     private void WrapRun(int parent, int head, int tail)
     {
         StyleId style = Styled.Styles.GetAnonymous(new StyleId(_style[parent]), DisplayType.Block);
@@ -561,6 +771,7 @@ public sealed partial class BoxTree
             return;
         }
 
+        MakeAnonymousFirstLineTwin(parent, anon, head);
         int before = _prev[head];
         int after = _next[tail];
         _parent[anon] = parent;
@@ -591,6 +802,10 @@ public sealed partial class BoxTree
         for (int c = head; c >= 0; c = _next[c])
         {
             _parent[c] = anon;
+            if (_twin.Count > 0 && _twin.TryGetValue(c, out int ct) && _parent[ct] == parent)
+            {
+                _parent[ct] = anon; // a first-line twin keeps the parent chain of its box
+            }
         }
 
         _childLayout[anon] = (byte)ChildLayout.Inline;
