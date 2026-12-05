@@ -349,7 +349,42 @@ public sealed partial class InteractivePage
         return IsEditableText(control) ? HtmlFrontEnd.InitialValue(control, HtmlFrontEnd.Classify(control)) : string.Empty;
     }
 
-    /// <summary>Sets the value of a text control as a script does: no events, the undo history is dropped, the caret goes to the end.</summary>
+    /// <summary>
+    /// The value of a text field or textarea without the preedit of an IME composition in progress: the text that is committed. Outside a
+    /// composition it equals <see cref="GetValue"/>.
+    /// </summary>
+    /// <param name="control">A text field or textarea.</param>
+    /// <returns>The committed value; empty for anything else. A password field gives its text, not bullets.</returns>
+    public string GetCommittedValue(Node control)
+    {
+        TextEditSession? s = SessionFor(control, create: false);
+        return s is not null ? s.Editor.Text.ToString() : GetValue(control);
+    }
+
+    /// <summary>Where the preedit of an IME composition sits inside the string <see cref="GetValue"/> returns.</summary>
+    /// <param name="control">A text field or textarea.</param>
+    /// <param name="start">The UTF-16 offset of the preedit's first character in the displayed value.</param>
+    /// <param name="length">The preedit's length in UTF-16 units; 0 for an empty preedit.</param>
+    /// <returns>False, with both 0, when no composition is in progress in the control.</returns>
+    public bool TryGetPreeditRange(Node control, out int start, out int length)
+    {
+        TextEditSession? s = SessionFor(control, create: false);
+        if (s is { Composing: true })
+        {
+            start = s.ReplaceStart;
+            length = s.PreeditLength;
+            return true;
+        }
+
+        start = length = 0;
+        return false;
+    }
+
+    /// <summary>
+    /// Sets the value of a text control as a script does: no events, the undo history is dropped, the caret goes to the end. A composition in
+    /// progress is canceled, since the text it was editing is replaced, unless <paramref name="value"/> is exactly the displayed value
+    /// <see cref="GetValue"/> returns during it: a host that writes back what it read changes nothing, so the preedit never becomes committed text.
+    /// </summary>
     /// <param name="control">A text field or textarea.</param>
     /// <param name="value">The new value (cut at the control's <c>maxlength</c>).</param>
     /// <param name="cancellationToken">Cancels the relayout.</param>
@@ -359,6 +394,11 @@ public sealed partial class InteractivePage
         ArgumentNullException.ThrowIfNull(value);
         TextEditSession? s = SessionFor(control, create: true);
         if (s is null)
+        {
+            return InputOutcome.None;
+        }
+
+        if (s.Composing && s.Display.SequenceEqual(value))
         {
             return InputOutcome.None;
         }
