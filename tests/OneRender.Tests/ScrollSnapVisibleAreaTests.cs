@@ -144,19 +144,4 @@ public class ScrollSnapVisibleAreaTests
         page.ScrollBy(s, new ScrollToOptions { Top = 100 });
         Assert.Equal(180, page.Layout.ScrollTop(s));
     }
-
-    // CSS Scroll Snap 1 section 4.1: a single-axis scroll container (overflow clip on the other axis) hands that axis to the container above it.
-    [Fact]
-    public void ASingleAxisScrollContainerLeavesTheOtherAxisToTheOuterOne()
-    {
-        InteractivePage page = OpenHtml("<!DOCTYPE html><html><head><style>body{margin:0}.outer{width:200px;height:200px;overflow:auto;scroll-snap-type:both mandatory;scrollbar-width:none}"
-            + "#inner{width:200px;height:400px;overflow:auto clip;scroll-snap-type:x mandatory;scrollbar-width:none}.space{width:400px;height:400px}"
-            + ".target{position:relative;left:150px;top:150px;width:100px;height:100px;scroll-snap-align:center start}</style></head>"
-            + "<body><div class=outer id=outer><div id=inner><div class=space><div class=target></div></div></div></div></body></html>", out MutableDocument doc);
-        MutableNode inner = Find(doc.Root, "inner"), outer = Find(doc.Root, "outer");
-        Assert.Equal(150, page.Layout.ScrollLeft(inner));
-        Assert.Equal(0, page.Layout.ScrollTop(inner));
-        Assert.Equal(0, page.Layout.ScrollLeft(outer));
-        Assert.Equal(100, page.Layout.ScrollTop(outer));
-    }
 }

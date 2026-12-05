@@ -128,7 +128,8 @@ public sealed partial class InteractivePage
             useY |= y != oy;
         }
 
-        return ScrollBoxTo(viewport, fragment, x, y, useX, useY, options.Behavior, snap: true, out _, out _);
+        // CSS Scroll Snap 1 §6.1: scrollBy has an intended direction as well as an intended end position; scrollTo only the end position.
+        return ScrollBoxTo(viewport, fragment, x, y, useX, useY, options.Behavior, snap: true, out _, out _, directional: relative);
     }
 
     private static double Finite(double v) => double.IsFinite(v) ? v : 0;
@@ -184,13 +185,13 @@ public sealed partial class InteractivePage
         ref viewport ? ref _page.Boxes.Root.Values : ref _page.Boxes.Make(_page.Fragments.Make(fragment).Box.Index).Values;
 
     // Moves one scrolling box to (x, y): clamp, snap, then jump or start a smooth scroll. destX and destY are where the box ends up.
-    private bool ScrollBoxTo(bool viewport, int fragment, double x, double y, bool useX, bool useY, ScrollBehavior behavior, bool snap, out double destX, out double destY)
+    private bool ScrollBoxTo(bool viewport, int fragment, double x, double y, bool useX, bool useY, ScrollBehavior behavior, bool snap, out double destX, out double destY, bool directional = false)
     {
         BoxScrollState(viewport, fragment, out double ox, out double oy, out ScrollRange r);
         double tx = useX ? r.ClampX(x) : ox, ty = useY ? r.ClampY(y) : oy;
         if (snap)
         {
-            SnapDestination(viewport, fragment, in r, useX, useY, ref tx, ref ty, directional: false, ox, oy, stops: true);
+            SnapDestination(viewport, fragment, in r, useX, useY, ref tx, ref ty, directional, ox, oy, stops: true);
         }
 
         destX = tx;
