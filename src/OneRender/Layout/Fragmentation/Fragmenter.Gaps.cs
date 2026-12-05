@@ -226,24 +226,34 @@ internal sealed partial class Fragmenter
         }
 
         ref readonly ComputedValues gv = ref _boxes.Make(_t.BoxOf(c)).Values;
-        double prevHi = 0;
+        double fullEnd = cBot - cTop - _t.BorderOf(_pieces[pbase + count - 1]).Bottom - _t.PaddingOf(_pieces[pbase + count - 1]).Bottom;
+        bool flex = gv.Display.Inside == InnerDisplay.Flex && !gv.Height.IsAuto;
+        bool column = gv.FlexDirection is FlexDirectionKind.Column or FlexDirectionKind.ColumnReverse;
+        double used = 0;
         for (int j = 0; j < count; j++)
         {
             int k = kS + j;
             int piece = _pieces[pbase + j];
             // The box-relative position that is the top of the piece: what a break trims off the top of a fragmentainer is not in it.
             double lo = j == 0 ? 0 : YsV(k, in p) - TV(k, in p) + _pcTop[piece] - cTop;
-            double hi = k == kE ? cBot - cTop : lo + _t.BorderBoxOf(piece).Height;
-            // Segments along the break axis are measured in the box's block size, not in what the fragments hold: when a break trims a
-            // gap and moves the items up, the last fragmentainer of a flex container with a definite block size still owes the trimmed part, so a
-            // segment that runs to the end of the content follows it (it can reach past the last piece; Break 3 §5.1).
-            double endShift = 0, contentEnd = hi - _t.BorderOf(piece).Bottom - _t.PaddingOf(piece).Bottom;
-            if (k == kE && !gv.Height.IsAuto && gv.Display.Inside == InnerDisplay.Flex)
+            double hi = k == kE ? double.MaxValue : lo + _t.BorderBoxOf(piece).Height;
+            // A flex container with a definite height measures its segments along the break axis in the block sizes the fragments consumed, not in where their
+            // items sit: a break that trims a gap moves the items up, and a monolithic item that overflows its fragmentainer makes that
+            // fragment longer, yet the segments run on from where the previous fragment's size ended (Break 3 §5.1).
+            double loF = lo, hiF = hi;
+            if (flex)
             {
-                endShift = Math.Max(0, lo - prevHi);
+                double h = _t.BorderBoxOf(piece).Height;
+                for (int ch = _t.FirstChildOf(piece); ch >= 0; ch = _t.NextSiblingOf(ch))
+                {
+                    h = Math.Max(h, _t.BorderBoxOf(ch).Bottom);
+                }
+
+                loF = used;
+                hiF = k == kE ? double.MaxValue : used + h;
+                used += h;
             }
 
-            prevHi = lo + _t.BorderBoxOf(piece).Height;
             // Where the next piece's content starts: a gap that reaches it is followed by the break, even when the piece is padded
             // to the end of its fragmentainer.
             double nextLo = double.MaxValue;
@@ -259,12 +269,10 @@ internal sealed partial class Fragmenter
                 bool alongY = r.Axis == 0 != r.Turned;
                 if (alongY)
                 {
-                    double a = Math.Max(r.Start, lo), b = Math.Min(r.End, hi);
-                    if (endShift > 0 && r.End >= contentEnd - 1e-3)
-                    {
-                        b += endShift;
-                    }
-
+                    // Only a segment that runs to the end of the content (a rule between the lines of a column flex container) follows the consumed sizes.
+                    bool full = flex && column && r.End >= fullEnd - 1e-3;
+                    double loA = full ? loF : lo, hiA = full ? hiF : hi;
+                    double a = Math.Max(r.Start, loA), b = Math.Min(r.End, hiA);
                     if (!(b > a))
                     {
                         continue;
@@ -273,8 +281,8 @@ internal sealed partial class Fragmenter
                     // A cut is an end of the segment in its fragmentainer, so the cap insets apply there (Gaps 1 §3.3).
                     RuleInsets ins = r.Axis == 0 ? gv.ColumnRuleInsets : gv.RowRuleInsets;
                     double capS = a > r.Start ? FixedInset(ins.CapStart) : 0, capE = b < r.End ? FixedInset(ins.CapEnd) : 0;
-                    r.Start = (float)(a - lo + capS);
-                    r.End = (float)(b - lo - capE);
+                    r.Start = (float)(a - loA + capS);
+                    r.End = (float)(b - loA - capE);
                     if (!(r.End > r.Start))
                     {
                         continue;
