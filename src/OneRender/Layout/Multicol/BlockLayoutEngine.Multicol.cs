@@ -197,11 +197,6 @@ public sealed partial class BlockLayoutEngine
 
         ref Frame o = ref _frames[m];
         ref readonly ComputedValues ov = ref _boxes.Make(o.Box).Values;
-        if (ov.ColumnFill != ColumnFillKind.Auto)
-        {
-            return false;
-        }
-
         double h = double.NaN;
         if (ov.ColumnHeight.Kind == LengthKind.Px)
         {
