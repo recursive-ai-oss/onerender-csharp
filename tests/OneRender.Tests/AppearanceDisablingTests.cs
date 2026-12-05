@@ -83,4 +83,18 @@ public class AppearanceDisablingTests
         Assert.True(plain.AsSpan().SequenceEqual(Pixels(control, "color:rgb(0,0,0);margin-top:0;background-repeat:repeat")), "unrelated");
         Assert.False(plain.AsSpan().SequenceEqual(Pixels(control, "appearance:none")), "native look differs from none");
     }
+
+    /// <summary>
+    /// CSS UI 4 section 6.1.2: menulist-button is not an alias of auto on a drop-down select, because the computed background and border are
+    /// not disregarded: the face is the button colour (#efefef) where auto draws the field colour.
+    /// </summary>
+    [Fact]
+    public void MenulistButtonOnADropDownKeepsTheButtonFaceWhereAutoDrawsTheFieldColour()
+    {
+        const string Select = "<select><option>select</option></select>";
+        byte[] auto = Pixels(Select, "appearance:auto");
+        byte[] button = Pixels(Select, "appearance:none;appearance:menulist-button");
+        Assert.False(auto.AsSpan().SequenceEqual(button));
+        Assert.True(auto.AsSpan().SequenceEqual(Pixels(Select, "appearance:menulist")));
+    }
 }

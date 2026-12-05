@@ -58,12 +58,12 @@ internal sealed partial class StyleComputer
                     return true;
                 }
 
-                if (!Word(v, AppearanceWords, out _))
+                if (!Word(v, AppearanceWords, out int kw))
                 {
                     return false;
                 }
 
-                _r.Appearance = AppearanceKind.Auto;
+                _r.Appearance = AppearanceWords[kw] == "menulist-button" ? AppearanceKind.MenulistButton : AppearanceKind.Auto;
                 return true;
             }
 
