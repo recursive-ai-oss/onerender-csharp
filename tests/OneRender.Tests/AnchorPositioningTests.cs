@@ -107,4 +107,19 @@ public class AnchorPositioningTests
         ComputedValues v = l.P.Boxes.PrincipalBox(l.P.Styled.FindBySource(l.P.Document.GetElementById("t").Index)).Values;
         Assert.Equal(AlignOverflowKind.Safe, v.AlignSelfOverflow);
     }
+
+    [Fact]
+    public void RelayoutOfAnchoredBoxesAllocatesNothingAndRepeatsTheResult()
+    {
+        // Anchors under a transform, a position area and anchor-size(), none with fallbacks, as a steady-state frame of an anchored page.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='position:relative;width:300px;height:200px'><div style='transform:scale(2);transform-origin:0 0;width:30px;height:20px'>" +
+            "<div style='anchor-name:--a;width:30px;height:20px'></div></div>" +
+            "<div style='position:absolute;position-anchor:--a;position-area:bottom right;width:anchor-size(width);height:10px'></div>" +
+            "<div style='position:absolute;position-anchor:--a;position-area:top;place-self:anchor-center;width:20px;height:10px'></div></div>");
+        var input = new LayoutInput(800, 600, OneRender.Image.FontProviders.ForCurrentThread());
+        string dump = l.F.Dump();
+        TestSupport.Allocation.AssertZero(() => l.Engine.Layout(l.P.Boxes, input, l.F), "relayout of anchored boxes");
+        Assert.Equal(dump, l.F.Dump());
+    }
 }
