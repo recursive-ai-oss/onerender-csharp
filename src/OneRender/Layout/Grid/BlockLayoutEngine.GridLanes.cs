@@ -289,6 +289,50 @@ public sealed partial class BlockLayoutEngine
         if (ga == 0)
         {
             SizeAxisFor(L, 0, 0, cw, 0, double.NaN, double.NaN);
+            // Grid children and lanes children that share the columns are sized here; other lanes children keep the plain path.
+            if (L.CtxCount > 1)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    int child = L.Item[first + i].Child;
+                    if (child >= 0 && (!_boxes.Make(L.Ctx[child].Box).Values.IsGridLanes || IsLanesSubgrid(L, child)))
+                    {
+                        ResolveInline(L, first + i);
+                    }
+                }
+            }
+
+            for (int k = 1; k < L.CtxCount; k++)
+            {
+                ref GCtx sc = ref L.Ctx[k];
+                if (_boxes.Make(sc.Box).Values.IsGridLanes)
+                {
+                    if (IsLanesSubgrid(L, k))
+                    {
+                        LanesStackSub(L, k);
+                    }
+
+                    continue;
+                }
+
+                if (!sc.Sub0)
+                {
+                    SizeAxisFor(L, k, 0, sc.CW, 0, double.NaN, double.NaN);
+                }
+
+                for (int i = 0; i < sc.ItemCount; i++)
+                {
+                    ResolveInline(L, sc.FirstItem + i);
+                }
+            }
+
+            for (int k = L.CtxCount - 1; k > 0; k--)
+            {
+                if (!L.Ctx[k].Sub1 && !_boxes.Make(L.Ctx[k].Box).Values.IsGridLanes)
+                {
+                    SizeRowsOf(L, k, definiteHeight: false);
+                }
+            }
         }
         else
         {
@@ -303,6 +347,21 @@ public sealed partial class BlockLayoutEngine
                 it.O0 = 0;
                 it.Span0 = 1;
                 ResolveInline(L, first + i);
+            }
+
+            // Subgrids of the items: their own columns are sized against the width their item resolved to.
+            for (int k = 1; k < L.CtxCount; k++)
+            {
+                ref GCtx sc = ref L.Ctx[k];
+                if (!sc.Sub0)
+                {
+                    SizeAxisFor(L, k, 0, sc.CW, 0, double.NaN, double.NaN);
+                }
+
+                for (int i = 0; i < sc.ItemCount; i++)
+                {
+                    ResolveInline(L, sc.FirstItem + i);
+                }
             }
 
             SizeRowsOf(L, 0, definiteHeight: false);
@@ -539,6 +598,87 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    /// <summary>Whether the context is a grid lanes container whose lanes are the columns of its parent (Grid 3 §3.5, column lanes only).</summary>
+    private bool IsLanesSubgrid(GridLevel L, int k)
+    {
+        ref GCtx c = ref L.Ctx[k];
+        return c.Sub0 && !c.Sub1 && c.Parent == 0 && L.Ctx[0].LaneAxis == 0 && LanesGridAxis(in _boxes.Make(c.Box).Values) == 0;
+    }
+
+    /// <summary>
+    /// Grid 3 §3.5: a lanes container with subgridded columns stacks its items in the lanes of its parent, as the parent stacks its own
+    /// items; its height is where the stacking ends. Normal placement only: the item is put in the lane the tolerance picks.
+    /// </summary>
+    private void LanesStackSub(GridLevel L, int k)
+    {
+        ref GCtx cx = ref L.Ctx[k];
+        ref readonly ComputedValues v = ref _boxes.Make(cx.Box).Values;
+        int n = cx.ItemCount, first = cx.FirstItem, tracks = Math.Max(1, cx.Span0);
+        GridAxis owner = L.AxisOf(cx.Owner0, 0);
+        GridAxis names = L.AxisOf(k, 0);
+        double gap = cx.Eff1 < 0 || double.IsNaN(cx.Eff1) ? 0 : cx.Eff1;
+        if (_laneRun.Length < tracks + 1)
+        {
+            _laneRun = new double[Math.Max(tracks + 1, _laneRun.Length * 2)];
+            _laneMp = new double[_laneRun.Length];
+        }
+
+        Array.Clear(_laneRun, 0, tracks + 1);
+        double tol = LanesTolerance(in v, cx.CW);
+        bool infinite = v.FlowToleranceInfinite, reverse = v.GridLanesTrackReverse;
+        int cursor = 0;
+        double extent = 0;
+        for (int i = 0; i < n; i++)
+        {
+            int ii = first + i;
+            ref GItem it = ref L.Item[ii];
+            ref GridPlaceItem pl = ref L.Place[ii];
+            GridPlacer.ResolveAxis(pl.ColStart, pl.ColEnd, tracks, names.Names, out bool def, out int pos, out int span);
+            span = Math.Clamp(span, 1, tracks);
+            int rel = def ? Math.Clamp(pos, 0, tracks - span) : LanesChooseLine(L, owner, span, tracks, tol, infinite, reverse, ref cursor, cx.Off0);
+            it.LaneAuto = !def;
+            it.Pos0 = rel;
+            it.O0 = cx.Off0 + rel;
+            it.Span0 = span;
+            it.Pos1 = it.O1 = i;
+            it.Span1 = 1;
+            ResolveInline(L, ii);
+            MeasureItem(L, ii, false);
+            double outer = Math.Max(0, it.MT + it.MeasH + it.MB);
+            double at = 0;
+            for (int t = rel; t < rel + span; t++)
+            {
+                at = Math.Max(at, _laneRun[t]);
+            }
+
+            it.SPos = at;
+            it.SOuter = outer;
+            for (int t = rel; t < rel + span; t++)
+            {
+                _laneRun[t] = at + outer + gap;
+            }
+
+            extent = Math.Max(extent, at + outer);
+        }
+
+        ResolveHeights(in v, double.NaN, cx.BpT + cx.BpB, 0, 0, cx.CW + cx.BpL + cx.BpR, cx.CW, out double specH, out double minH, out double maxH, out _);
+        cx.CH = double.IsNaN(specH) ? Math.Max(minH, Math.Min(maxH, extent)) : specH;
+        cx.SizedH = cx.CH;
+        GridAxis rows = L.AxisOf(k, 1);
+        rows.Ensure(n + 2);
+        rows.Count = n;
+        rows.Before = 0;
+        for (int i = 0; i < n; i++)
+        {
+            ref GItem it = ref L.Item[first + i];
+            rows.Start[i] = it.SPos;
+            rows.End[i] = it.SPos + it.SOuter;
+        }
+
+        rows.Start[n] = rows.End[n] = n == 0 ? 0 : rows.End[n - 1];
+        cx.Count1 = n;
+    }
+
     // The highest position, over every line where the spanned tracks have the same total size as the item's, at which the item fits
     // between the items already placed (with the gap on both sides) and above where normal placement would put it.
     private static bool LanesBackfill(GridAxis ax, List<(double Lo, double Hi)>[] occ, int tracks, int s, int sp, bool fixedLine, double outer, double normalPos, double gap, double tol, ref long budget, out int line, out double y)
@@ -711,7 +851,7 @@ public sealed partial class BlockLayoutEngine
     /// Grid 3 §4.4 step 2: the start line, among those where the item fits and no collapsed track lies under it, whose highest running
     /// position is lowest; lines within the tolerance of it tie, and of the tied ones the first at or after the cursor wins.
     /// </summary>
-    private int LanesChooseLine(GridLevel L, GridAxis ax, int span, int tracks, double tol, bool infinite, bool reverse, ref int cursor)
+    private int LanesChooseLine(GridLevel L, GridAxis ax, int span, int tracks, double tol, bool infinite, bool reverse, ref int cursor, int trackBase = 0)
     {
         span = Math.Clamp(span, 1, Math.Max(1, tracks));
         int last = tracks - span;
@@ -724,7 +864,7 @@ public sealed partial class BlockLayoutEngine
             bool blocked = false;
             for (int t = a; t < a + span; t++)
             {
-                if (ax.Collapsed[t])
+                if (ax.Collapsed[trackBase + t])
                 {
                     blocked = true;
                     break;

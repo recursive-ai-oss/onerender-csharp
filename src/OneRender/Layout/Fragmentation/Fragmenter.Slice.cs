@@ -18,6 +18,9 @@ internal sealed partial class Fragmenter
     private int _cap = MaxFragmentainers;
     private int _maxCols = int.MaxValue;
 
+    // The size of a whole fragmentainer when the first one being sliced is only part of one (a flex item that starts part way down a column): monolithic content that fits a whole fragmentainer moves instead of being cut.
+    private double _monoH;
+
     // Where the in-flow content of the row being sliced ends; the row's end may lie beyond it when absolutely positioned boxes reach further.
     private double _inEnd = double.PositiveInfinity;
     private readonly double[] _one = new double[1];
@@ -97,7 +100,7 @@ internal sealed partial class Fragmenter
             double cut = limit - f.CloneBottom;
             // Monolithic content that is too tall for the last column overflows it instead of making another one; on pages, and in
             // earlier columns, it is cut where the fragmentainer ends. Content that fits a fragmentainer is moved, never cut.
-            if (f.Mono && (_kind == FragmentationKind.Column && k + 1 >= _maxCols || f.Bottom - f.Top <= h + Eps))
+            if (f.Mono && (_kind == FragmentationKind.Column && k + 1 >= _maxCols || f.Bottom - f.Top <= Math.Max(h, _monoH) + Eps))
             {
                 continue;
             }

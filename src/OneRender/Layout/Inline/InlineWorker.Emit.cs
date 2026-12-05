@@ -531,6 +531,30 @@ internal sealed partial class InlineWorker
     {
         ref readonly ComputedValues cv = ref _container.Values;
         bool baseRtl = (_paraLevel & 1) != 0;
+        if (cv.UnicodeBidi == UnicodeBidiKind.Plaintext)
+        {
+            // Each paragraph of a plaintext block aligns by its own direction, so the lines a segment break separates may differ.
+            for (int i = 0; i < _pn; i++)
+            {
+                ref Piece pp = ref _pc[i];
+                if (pp.Kind != PK.Text)
+                {
+                    continue;
+                }
+
+                ref Elem pe = ref _el[pp.Elem];
+                ReadOnlySpan<GlyphCluster> pcl = _shaped[pp.Elem]!.Clusters;
+                int ci = (pe.Flags & EF.Rtl) != 0 ? pcl.Length - 1 - pp.Ca : pp.Ca;
+                int pos = ci >= 0 && ci < pcl.Length ? pe.Start + pcl[ci].TextStart : pe.Start;
+                if (pos >= 0 && pos < _n && pos < _paraRtl.Length)
+                {
+                    baseRtl = _paraRtl[pos];
+                }
+
+                break;
+            }
+        }
+
         int root = _container.Index;
         VerticalMetrics(out double rb, out double lineH);
 

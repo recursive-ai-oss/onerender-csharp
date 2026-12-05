@@ -48,6 +48,9 @@ internal struct TextExt
     public const byte EmphasisLeft = 2;
     public const byte EmphasisSideGiven = 4;
 
+    /// <summary><c>frame-sizing</c> (CSS Sizing 4 section 6): 0 is <c>auto</c>, 1 is <c>content-height</c>.</summary>
+    public byte FrameSizing;
+
     /// <summary>The initial values.</summary>
     public static TextExt Initial => new() { InsetStart = Length.Zero, InsetEnd = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true) };
 
@@ -66,7 +69,7 @@ internal struct TextExt
     }
 
     public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags
-        && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder
+        && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder && FrameSizing == o.FrameSizing
         && EmphasisShape == o.EmphasisShape && EmphasisOpen == o.EmphasisOpen && string.Equals(EmphasisString, o.EmphasisString, StringComparison.Ordinal)
         && EmphasisColor.Equals(o.EmphasisColor) && EmphasisPosition == o.EmphasisPosition;
 
@@ -83,6 +86,7 @@ internal struct TextExt
         h.Add(EmphasisString, StringComparer.Ordinal);
         h.Add(EmphasisColor);
         h.Add(EmphasisPosition);
+        h.Add(FrameSizing);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -97,6 +101,7 @@ internal struct TextExt
             case PropertyId.TextEmphasisStyle: d.EmphasisShape = s.EmphasisShape; d.EmphasisOpen = s.EmphasisOpen; d.EmphasisString = s.EmphasisString; break;
             case PropertyId.TextEmphasisColor: d.EmphasisColor = s.EmphasisColor; break;
             case PropertyId.TextEmphasisPosition: d.EmphasisPosition = s.EmphasisPosition; break;
+            case PropertyId.FrameSizing: d.FrameSizing = s.FrameSizing; break;
         }
     }
 
@@ -175,6 +180,8 @@ internal struct TextExt
                 return (p & EmphasisSideGiven) == 0 ? vert + " right" : vert + ((p & EmphasisLeft) != 0 ? " left" : " right");
             }
 
+            case PropertyId.FrameSizing:
+                return v.Ext.FrameSizing == 0 ? "auto" : "content-height";
             default:
                 return null;
         }

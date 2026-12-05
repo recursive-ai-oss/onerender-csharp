@@ -68,30 +68,50 @@ public sealed partial class Painter
         return new RectF(C(l / _dpr), C(t / _dpr), C((r - l) / _dpr), C((b - t) / _dpr));
     }
 
+    // The page sides of an inline box's piece that box-decoration-break: slice leaves open (bit 1 left, 2 right, 4 top, 8 bottom). The
+    // inline axis runs along the page's horizontal sides in a horizontal mode and along its vertical sides in the vertical ones, and
+    // right-to-left (or sideways-lr) turns its start to the far side (CSS Writing Modes 4 §6.2, CSS Break 4 §5.4).
+    private static int OpenSides(in ComputedValues v, FragmentTraits traits)
+    {
+        bool before = (traits & FragmentTraits.ContinuesBefore) != 0, after = (traits & FragmentTraits.ContinuesAfter) != 0;
+        if (!before && !after)
+        {
+            return 0;
+        }
+
+        bool startFirst = (v.Direction != DirectionKind.Rtl) != (v.OwnFrame == FlowFrame.SidewaysLr);
+        bool horizontal = v.OwnFrame == FlowFrame.HorizontalTb;
+        // Sides the start and the end of the inline axis lie on, in page order: left/right across, top/bottom down.
+        int first = horizontal ? 1 : 4, last = horizontal ? 2 : 8;
+        int s = startFirst ? first : last, e = startFirst ? last : first;
+        return (before ? s : 0) | (after ? e : 0);
+    }
+
     private BoxGeometry GeometryOf(int f, in ComputedValues v)
     {
         Rect bb = _tree.BorderBoxOf(f);
         Insets border = _tree.BorderOf(f);
         Insets pad = _tree.PaddingOf(f);
         FragmentTraits traits = (FragmentTraits)_tree.TraitsOf(f);
-        bool sliceStart = (traits & FragmentTraits.ContinuesBefore) != 0;
-        bool sliceEnd = (traits & FragmentTraits.ContinuesAfter) != 0;
-        double bl = sliceStart ? 0 : border.Left, br = sliceEnd ? 0 : border.Right;
-        double pl = sliceStart ? 0 : pad.Left, pr = sliceEnd ? 0 : pad.Right;
+        int open = OpenSides(in v, traits);
+        double bl = (open & 1) != 0 ? 0 : border.Left, br = (open & 2) != 0 ? 0 : border.Right;
+        double bt = (open & 4) != 0 ? 0 : border.Top, bb2 = (open & 8) != 0 ? 0 : border.Bottom;
+        double pl = (open & 1) != 0 ? 0 : pad.Left, pr = (open & 2) != 0 ? 0 : pad.Right;
+        double pt = (open & 4) != 0 ? 0 : pad.Top, pb = (open & 8) != 0 ? 0 : pad.Bottom;
         double ax = _absX[f], ay = _absY[f];
         var g = new BoxGeometry
         {
             Border = SnapRect(ax, ay, bb.Width, bb.Height),
-            Padding = SnapRect(ax + bl, ay + border.Top, Math.Max(0, bb.Width - bl - br), Math.Max(0, bb.Height - border.Top - border.Bottom)),
+            Padding = SnapRect(ax + bl, ay + bt, Math.Max(0, bb.Width - bl - br), Math.Max(0, bb.Height - bt - bb2)),
             Content = SnapRect(
                 ax + bl + pl,
-                ay + border.Top + pad.Top,
+                ay + bt + pt,
                 Math.Max(0, bb.Width - bl - br - pl - pr),
-                Math.Max(0, bb.Height - border.Top - border.Bottom - pad.Top - pad.Bottom)),
+                Math.Max(0, bb.Height - bt - bb2 - pt - pb)),
         };
-        g.BorderRadii = ResolveRadii(in v, bb.Width, bb.Height, (sliceStart ? 1 : 0) | (sliceEnd ? 2 : 0) | ((traits & FragmentTraits.BlockContinuesBefore) != 0 ? 4 : 0) | ((traits & FragmentTraits.BlockContinuesAfter) != 0 ? 8 : 0));
-        g.PaddingRadii = Inner(g.BorderRadii, bl, br, border.Top, border.Bottom);
-        g.ContentRadii = Inner(g.PaddingRadii, pl, pr, pad.Top, pad.Bottom);
+        g.BorderRadii = ResolveRadii(in v, bb.Width, bb.Height, open | ((traits & FragmentTraits.BlockContinuesBefore) != 0 ? 4 : 0) | ((traits & FragmentTraits.BlockContinuesAfter) != 0 ? 8 : 0));
+        g.PaddingRadii = Inner(g.BorderRadii, bl, br, bt, bb2);
+        g.ContentRadii = Inner(g.PaddingRadii, pl, pr, pt, pb);
         return g;
     }
 
@@ -150,14 +170,14 @@ public sealed partial class Painter
         }
 
         FragmentTraits traits = (FragmentTraits)_tree.TraitsOf(f);
-        bool sliceStart = (traits & FragmentTraits.ContinuesBefore) != 0;
-        bool sliceEnd = (traits & FragmentTraits.ContinuesAfter) != 0;
+        int open = OpenSides(in v, traits);
+        bool sliced = open != 0;
         PaintColor cur = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
 
         PaintOuterShadows(f, in v, in g, cur);
 
         // CSS UI 4 §6.1: a form control keeps its native look while appearance is auto and its border and background are the defaults.
-        NativeLook look = v.Control != ControlKind.None && v.Appearance == AppearanceKind.Auto && !sliceStart && !sliceEnd ? LookOf(in v, g.BorderRadii.IsZero) : NativeLook.None;
+        NativeLook look = v.Control != ControlKind.None && v.Appearance == AppearanceKind.Auto && !sliced ? LookOf(in v, g.BorderRadii.IsZero) : NativeLook.None;
         if (look == NativeLook.Replace)
         {
             PaintNativeFrame(f, in v, in g);
@@ -173,10 +193,10 @@ public sealed partial class Painter
         }
 
         Insets border = look is NativeLook.Replace or NativeLook.Bare ? default : PaintTableBorders(f, g.Border) ? default : _tree.BorderOf(f);
-        double top = SideWidth(border.Top, v.BorderTopStyle);
-        double right = sliceEnd ? 0 : SideWidth(border.Right, v.BorderRightStyle);
-        double bottom = SideWidth(border.Bottom, v.BorderBottomStyle);
-        double left = sliceStart ? 0 : SideWidth(border.Left, v.BorderLeftStyle);
+        double top = (open & 4) != 0 ? 0 : SideWidth(border.Top, v.BorderTopStyle);
+        double right = (open & 2) != 0 ? 0 : SideWidth(border.Right, v.BorderRightStyle);
+        double bottom = (open & 8) != 0 ? 0 : SideWidth(border.Bottom, v.BorderBottomStyle);
+        double left = (open & 1) != 0 ? 0 : SideWidth(border.Left, v.BorderLeftStyle);
         bool anyBorder = top > 0 || right > 0 || bottom > 0 || left > 0;
         // Backgrounds 3 §6: a border image replaces the border's style drawing.
         if (anyBorder && v.BorderImage.Source.Kind != ImageSourceKind.None && PaintBorderImage(f, in v, in g, top, right, bottom, left, cur))
@@ -209,7 +229,7 @@ public sealed partial class Painter
         }
 
         // CSS UI 4 §6.1: an author's border and background replace the frame of a drop-down or textarea, not its arrow or resize handle.
-        if (look == NativeLook.None && v.Appearance == AppearanceKind.Auto && !sliceStart && !sliceEnd && !g.Border.IsEmpty)
+        if (look == NativeLook.None && v.Appearance == AppearanceKind.Auto && !sliced && !g.Border.IsEmpty)
         {
             if (v.Control == ControlKind.SelectMenu)
             {
@@ -234,7 +254,10 @@ public sealed partial class Painter
 
         if (box.Kind == BoxKind.Replaced)
         {
-            PaintReplaced(f, box, in v, in g);
+            if (!_contentLater[f])
+            {
+                PaintReplaced(f, box, in v, in g);
+            }
         }
         else if (box.Kind == BoxKind.Marker)
         {

@@ -33,6 +33,9 @@ internal sealed partial class Fragmenter
 
         /// <summary>Strip offset of the bottom of the last in-flow box placed in this frame, when <see cref="HasLast"/>: where a following absolutely positioned box's static position is.</summary>
         public double LastFlowBottom;
+
+        /// <summary>The fragment whose bottom is <see cref="LastFlowBottom"/>, or -1.</summary>
+        public int LastFlow;
         public bool HasLast;
     }
 
@@ -473,11 +476,28 @@ internal sealed partial class Fragmenter
     {
         AFrame p = _af[pi];
         Rect r = _t.BorderBoxOf(c);
-        double cTop = p.SrcTop + r.Y, cBot = cTop + r.Height;
         bool leaf = IsLeaf(c, out Box box);
+        if (_fgN > 0 && !box.IsNull && IsAbsolute(box) && box.Values.Position == PositionKind.Absolute)
+        {
+            r = FollowGrowth(_t.ParentOf(c), box, r);
+        }
+
+        if (_bmUsed && !box.IsNull && IsAbsolute(box) && box.Values.Position == PositionKind.Absolute && box.Values.Top.Kind == LengthKind.Auto
+            && box.Values.Bottom.Kind == LengthKind.Auto && !ParentIsFlexOrGrid(c))
+        {
+            // CSS Position 3 section 4.1: the static position follows the in-flow box before it, which a break may have moved.
+            double moved = p.HasLast ? MovedBottom(p.LastFlow) : 0;
+            if (moved != 0)
+            {
+                r = new Rect(r.X, r.Y + moved, r.Width, r.Height);
+            }
+        }
+
+        double cTop = p.SrcTop + r.Y, cBot = cTop + r.Height;
         if (!box.IsNull && (box.Flags & BoxTraits.OutOfFlow) == 0 && box.Kind != BoxKind.Marker)
         {
             _af[pi].LastFlowBottom = cBot;
+            _af[pi].LastFlow = c;
             _af[pi].HasLast = true;
         }
 
@@ -503,7 +523,7 @@ internal sealed partial class Fragmenter
             // CSS Position 3 §4.1 / Break 3 §5.1: an absolutely positioned box whose containing block is the fragmented container
             // itself and whose offset is not given is positioned where it would sit in the flow: after the previous in-flow sibling,
             // which is in the fragmentainer where that sibling ends, even when the next content was pushed to a later one.
-            bool staticAbs = _kind == FragmentationKind.Column && p.HasLast && !box.IsNull && IsAbsolute(box) && box.Values.Position == PositionKind.Absolute
+            bool staticAbs = p.HasLast && !box.IsNull && IsAbsolute(box) && box.Values.Position == PositionKind.Absolute
                 && !ParentIsFlexOrGrid(c) && !SplitsHere(c, pi);
             if (staticAbs && box.Values.Top.Kind == LengthKind.Auto && box.Values.Bottom.Kind == LengthKind.Auto)
             {
@@ -564,11 +584,31 @@ internal sealed partial class Fragmenter
         int rs = oof ? _af[0].KStart : p.KStart, re = oof ? _af[0].KEnd : p.KEnd;
         AFrame rangeFrame = oof ? default : p;
         int kS = FindK(cTop, rs, re, in rangeFrame);
+        bool staticMoved = false;
+        if (oof && p.HasLast && box.Values.Position == PositionKind.Absolute && box.Values.Top.Kind == LengthKind.Auto && box.Values.Bottom.Kind == LengthKind.Auto
+            && !ParentIsFlexOrGrid(c) && cTop >= p.LastFlowBottom - Eps)
+        {
+            // CSS Position 3 section 4.1 with Break 3 section 5.1: a box with no block offset sits where it would in the flow, after
+            // the previous in-flow sibling, so a break before the next sibling does not take it along.
+            int kStatic = FindKEnd(p.LastFlowBottom, rs, re, in rangeFrame);
+            if (kStatic < kS)
+            {
+                kS = kStatic;
+                // The box lies in the fragmentainer it is placed in, as far as that one reaches; only a forced break cuts the flow there.
+                staticMoved = true;
+            }
+        }
+
         int kE = Math.Max(kS, FindKEnd(cBot, rs, re, in rangeFrame));
+        bool staticFits = staticMoved && _rH >= 1 && _rH < 1e29 && cBot - YsV(kS, in rangeFrame) <= _rH + Eps;
+        if (staticFits)
+        {
+            kE = kS;
+        }
         if (oof)
         {
             int kOv = kE;
-            if (box.Values.OverflowY == OverflowKind.Visible)
+            if (box.Values.OverflowY == OverflowKind.Visible && !staticFits)
             {
                 kOv = Math.Max(kE, FindKEnd(cTop + Math.Max(r.Height, _t.OverflowOf(c).Bottom), rs, re));
             }
@@ -691,7 +731,7 @@ internal sealed partial class Fragmenter
     // coordinates mean nothing there.
     private bool SplitsHere(int c, int pi)
     {
-        if (ParentIsFlexOrGrid(c))
+        if (ParentIsFlexOrGrid(c) && !HasBlockOffset(c))
         {
             return false;
         }
@@ -717,6 +757,14 @@ internal sealed partial class Fragmenter
         }
 
         return false;
+    }
+
+    // An absolutely positioned box with an inset in the block axis sits at a fixed offset from its containing block, so unlike one
+    // placed by its static position it does not depend on how a flex or grid parent fragments its items.
+    private bool HasBlockOffset(int c)
+    {
+        Box b = _boxes.Make(_t.BoxOf(c));
+        return IsAbsolute(b) && b.Values.Position == PositionKind.Absolute && b.Values.Top.Kind != LengthKind.Auto;
     }
 
     // Static positions inside flex and grid containers depend on how the container fragments its items, which the strip cut does not
