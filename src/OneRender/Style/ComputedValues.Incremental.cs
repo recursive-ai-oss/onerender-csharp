@@ -24,6 +24,7 @@ public partial struct ComputedValues
         t.OutlineAuto = b.OutlineAuto;
         t.OutlineColor = b.OutlineColor;
         t.OutlineOffset = b.OutlineOffset;
+        t.OutlineOffsetInset = b.OutlineOffsetInset;
         t.TextDecorationLine = b.TextDecorationLine;
         t.TextDecorationStyle = b.TextDecorationStyle;
         t.TextDecorationColor = b.TextDecorationColor;
