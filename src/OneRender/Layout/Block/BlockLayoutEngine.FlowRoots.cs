@@ -27,19 +27,44 @@ public sealed partial class BlockLayoutEngine
             }
 
             bool scroller = _boxes.Make(_frames[k].Box).Values.IsScrollContainer;
-            if (!double.IsNaN(_frames[k].SpecH) && (_frames[k].Flags & FrameFlags.PercentHeightIndefinite) == 0)
+            if (k < frame && !scroller && _boxes.IsFlowRootBox(_frames[k].Box))
             {
-                return _frames[k].SpecH;
+                // The search does not leave the nested run of an orthogonal root: the height it was given is the length of its own
+                // lines in the page, not room for what is inside it (CSS Writing Modes 4 §7.3.1, only the containing block counts).
+                return double.NaN;
+            }
+
+            // The block size an orthogonal root was settled on (forced when it is placed) is not a size its style gave it: an auto height
+            // stays indefinite for what is inside, whichever of the measuring and placing runs this is.
+            double spec = _frames[k].SpecH;
+            if (k < frame && _boxes.IsFlowRootBox(_frames[k].Box) && _boxes.Make(_frames[k].Box).Values.Height.Kind == LengthKind.Auto)
+            {
+                spec = double.NaN;
+            }
+
+            if (!double.IsNaN(spec) && (_frames[k].Flags & FrameFlags.PercentHeightIndefinite) == 0 && !SizeContainedAuto(_frames[k].Box))
+            {
+                return spec;
             }
 
             if (scroller)
             {
-                // The search ends at the nearest scroll container, definite or not.
-                return double.NaN;
+                // The search ends at the nearest scroll container, definite or not; an auto-height one still bounds what is inside by its
+                // maximum height, floored by its minimum.
+                double mx = _frames[k].MaxH;
+                return double.IsPositiveInfinity(mx) ? double.NaN : Math.Max(mx, _frames[k].MinH);
             }
         }
 
         return double.NaN;
+    }
+
+    // Size containment gives an auto height its contained size (0), which is not a size the box was given: an orthogonal flow inside
+    // it is offered only the box's own limits, or else the initial containing block (CSS Writing Modes 4 §7.3.1).
+    private bool SizeContainedAuto(int box)
+    {
+        ref readonly ComputedValues v = ref _boxes.Make(box).Values;
+        return v.HasSizeContainment && v.Height.Kind == LengthKind.Auto;
     }
 
     private double IcbBlock(FlowFrame frame)

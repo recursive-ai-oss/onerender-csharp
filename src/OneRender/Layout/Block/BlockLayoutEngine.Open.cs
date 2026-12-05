@@ -144,7 +144,7 @@ public sealed partial class BlockLayoutEngine
             bfc = true;
             if (island)
             {
-                MeasureFlowRoot(c, FragmentAt(in f), in v, w, PercentBasisFor(in f, in v), ph, pv, availContent, forced && !isFloat ? _absW - ph : double.NaN, out replacedW, out replacedH, FlowCap(pi, in f));
+                MeasureFlowRoot(c, FragmentAt(in f), in v, w, f.Box >= 0 && SizeContainedAuto(f.Box) ? double.NaN : PercentBasisFor(in f, in v), ph, pv, availContent, forced && !isFloat ? _absW - ph : double.NaN, out replacedW, out replacedH, FlowCap(pi, in f));
                 if (forced && !isFloat && !double.IsNaN(_absH))
                 {
                     // The size a grid or positioned box settled on is the root's physical height; its own size rules gave only a first guess.
