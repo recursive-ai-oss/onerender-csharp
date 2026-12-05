@@ -784,10 +784,6 @@ internal sealed partial class Fragmenter
                 {
                     AddPieceBreak(top, in w, level, carry | before);
                 }
-                else if ((before & ForcedMask) != 0)
-                {
-                    AddPieceBreak(top, in w, level, before);
-                }
 
                 carry = ChainBits(sp.Frag, false, out _);
                 first = false;
