@@ -523,7 +523,7 @@ internal sealed partial class Fragmenter
             // CSS Position 3 §4.1 / Break 3 §5.1: an absolutely positioned box whose containing block is the fragmented container
             // itself and whose offset is not given is positioned where it would sit in the flow: after the previous in-flow sibling,
             // which is in the fragmentainer where that sibling ends, even when the next content was pushed to a later one.
-            bool staticAbs = _kind == FragmentationKind.Column && p.HasLast && !box.IsNull && IsAbsolute(box) && box.Values.Position == PositionKind.Absolute
+            bool staticAbs = p.HasLast && !box.IsNull && IsAbsolute(box) && box.Values.Position == PositionKind.Absolute
                 && !ParentIsFlexOrGrid(c) && !SplitsHere(c, pi);
             if (staticAbs && box.Values.Top.Kind == LengthKind.Auto && box.Values.Bottom.Kind == LengthKind.Auto)
             {
@@ -584,11 +584,31 @@ internal sealed partial class Fragmenter
         int rs = oof ? _af[0].KStart : p.KStart, re = oof ? _af[0].KEnd : p.KEnd;
         AFrame rangeFrame = oof ? default : p;
         int kS = FindK(cTop, rs, re, in rangeFrame);
+        bool staticMoved = false;
+        if (oof && p.HasLast && box.Values.Position == PositionKind.Absolute && box.Values.Top.Kind == LengthKind.Auto && box.Values.Bottom.Kind == LengthKind.Auto
+            && !ParentIsFlexOrGrid(c) && cTop >= p.LastFlowBottom - Eps)
+        {
+            // CSS Position 3 section 4.1 with Break 3 section 5.1: a box with no block offset sits where it would in the flow, after
+            // the previous in-flow sibling, so a break before the next sibling does not take it along.
+            int kStatic = FindKEnd(p.LastFlowBottom, rs, re, in rangeFrame);
+            if (kStatic < kS)
+            {
+                kS = kStatic;
+                // The box lies in the fragmentainer it is placed in, as far as that one reaches; only a forced break cuts the flow there.
+                staticMoved = true;
+            }
+        }
+
         int kE = Math.Max(kS, FindKEnd(cBot, rs, re, in rangeFrame));
+        bool staticFits = staticMoved && _rH >= 1 && _rH < 1e29 && cBot - YsV(kS, in rangeFrame) <= _rH + Eps;
+        if (staticFits)
+        {
+            kE = kS;
+        }
         if (oof)
         {
             int kOv = kE;
-            if (box.Values.OverflowY == OverflowKind.Visible)
+            if (box.Values.OverflowY == OverflowKind.Visible && !staticFits)
             {
                 kOv = Math.Max(kE, FindKEnd(cTop + Math.Max(r.Height, _t.OverflowOf(c).Bottom), rs, re));
             }

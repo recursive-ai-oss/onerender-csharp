@@ -32,6 +32,6 @@ The engine never fetches. The host answers `IResourceResolver.TryGetDocument(add
 
 ## Known gaps
 
-- The experimental `frame-sizing` property and `<meta name=responsive-embedded-sizing>`.
+- `frame-sizing: content-height` (CSS Sizing 4 section 6) is done for documents with a `<meta name=responsive-embedded-sizing>` in the head: the frame is as tall as the document laid out at the frame's used width (the root's scrollable overflow, rounded up), within min and max height, unless `height` is set. The origin check of `allow-origins` is not made, and changes to the meta made by script are out of scope.
 - Pointer, keyboard and wheel input are not delivered into a nested document, and a nested document's own animations do not run.
 - An absolutely positioned box whose static position lies just before a forced page break is placed on the next page (fragmentation).

@@ -523,6 +523,15 @@ public sealed partial class BlockLayoutEngine
                 int span = a == 0 ? cx.Span0 : cx.Span1;
                 ax.Explicit = span;
                 AddSubgridNames(L, k, a, ax, list, span);
+                // Grid 2 §9: a subgrid's own grid-template-areas still name implicit lines (-start/-end); an area reaching past the
+                // spanned tracks is clamped to the subgrid's last line, since the subgrid has no tracks beyond its span.
+                for (int ar = 0; ar < areas.Names.Length; ar++)
+                {
+                    int s = Math.Min(Math.Max(0, (a == 0 ? areas.ColumnStart[ar] : areas.RowStart[ar]) - 1), span);
+                    int e = Math.Min(Math.Max(0, (a == 0 ? areas.ColumnEnd[ar] : areas.RowEnd[ar]) - 1), span);
+                    ax.Names.AddArea(areas.Names[ar], s, e);
+                }
+
                 continue;
             }
 
@@ -871,6 +880,19 @@ public sealed partial class BlockLayoutEngine
 
             ref readonly ComputedValues iv = ref ib.Values;
             bool s0 = iv.GridTemplateColumns.IsSubgrid, s1 = iv.GridTemplateRows.IsSubgrid;
+            if (pc.LaneAxis >= 0)
+            {
+                // Grid 3 §3.1: the stacking axis of a grid lanes container has no tracks to share, so a subgrid there is an ordinary auto axis.
+                if (pc.LaneAxis == 0)
+                {
+                    s1 = false;
+                }
+                else
+                {
+                    s0 = false;
+                }
+            }
+
             if (!s0 && !s1)
             {
                 continue;
