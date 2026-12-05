@@ -209,6 +209,10 @@ public sealed partial class PagedDocument
             DevicePixelRatio = 1,
             Layout = options.Layout,
             PrintMedia = true,
+            // Media queries see the default page area, not the size an @page rule picks, so a rule that sets the size cannot change
+            // which rules apply to it (the way shipping browsers evaluate width and height in print).
+            MediaWidth = options.DefaultPage.ContentWidth,
+            MediaHeight = options.DefaultPage.ContentHeight,
         };
 
         HtmlPageOptions layoutOptions = Layout(def.ContentWidth, def.ContentHeight);
