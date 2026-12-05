@@ -85,6 +85,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
 
         var raster = new RasterOptions { Background = PaintColor.Transparent, Images = images };
         RgbaImage content = DisplayListRasterizer.Render(list, cw, ch, raster);
+        RgbaImage contentOnWhite = DisplayListRasterizer.Render(list, cw, ch, new RasterOptions { Background = PaintColor.White, Images = images });
         var pages = new List<RgbaImage>(doc.PageCount);
         for (int i = 0; i < doc.PageCount; i++)
         {
@@ -100,7 +101,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
 
             RectF r = p.ContentRegion;
             int w = (int)Math.Round(Math.Min(r.Width, g.ContentWidth)), h = (int)Math.Round(Math.Min(r.Height, g.ContentHeight));
-            PageCompositor.Over(page, content, (int)Math.Round(r.X), (int)Math.Round(r.Y), w, h, (int)Math.Round(g.MarginLeft), (int)Math.Round(g.MarginTop));
+            PageCompositor.Over(page, content, (int)Math.Round(r.X), (int)Math.Round(r.Y), w, h, (int)Math.Round(g.MarginLeft), (int)Math.Round(g.MarginTop), contentOnWhite);
             pages.Add(page);
         }
 

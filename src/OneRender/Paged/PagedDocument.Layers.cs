@@ -263,7 +263,7 @@ public sealed partial class PagedDocument
         sb.Append(_rootCss);
 
         sb.Append(Attr(style.Css));
-        sb.Append("}.ormb{margin:0;padding:0;border:0;position:absolute;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden}</style></head><body>");
+        sb.Append("}.ormb{margin:0;padding:0;border:0;position:absolute;box-sizing:border-box;display:flex;flex-direction:column}</style></head><body>");
         return sb.ToString();
     }
 
@@ -278,118 +278,275 @@ public sealed partial class PagedDocument
 
     // ---- CSS Paged Media 3 §4.2 and §5.3: where the margin boxes go and how big they are ----
 
+    // Resolves a length of a margin box against a basis; null when absent, auto or not a length.
+    private static double? Len(string? raw, double basis) =>
+        raw is not null && PageRuleSet.TryParseLength(raw, 16, basis, out double px) ? px : null;
+
+    // A margin: absent is zero, auto is null.
+    private static double? MarginOf(string? raw, double basis) =>
+        raw is null ? 0 : raw.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase) ? null : Len(raw, basis) ?? 0;
+
+    /// <summary>
+    /// Paged Media 3 §5.3.3, the fixed dimension of a margin box: <c>margin-start + border + padding + size + margin-end = avail</c>.
+    /// Auto margins become zero when the box does not fit; a fully specified box is over-constrained and the margin at
+    /// <paramref name="ignoreStart"/> is dropped in favour of the equality; an auto size absorbs the rest; two auto margins are equal.
+    /// </summary>
+    internal static void ResolveFixed(double avail, double borderPadding, double? size, double? marginStart, double? marginEnd, bool ignoreStart, out double offset, out double borderBoxSize)
+    {
+        double sum = borderPadding + (size ?? 0) + (marginStart ?? 0) + (marginEnd ?? 0);
+        if (sum > avail)
+        {
+            marginStart ??= 0;
+            marginEnd ??= 0;
+        }
+
+        if (size is not null && marginStart is not null && marginEnd is not null)
+        {
+            if (ignoreStart)
+            {
+                marginStart = null;
+            }
+            else
+            {
+                marginEnd = null;
+            }
+        }
+
+        double s;
+        if (size is null)
+        {
+            marginStart ??= 0;
+            marginEnd ??= 0;
+            s = Math.Max(0, avail - borderPadding - marginStart.Value - marginEnd.Value);
+        }
+        else
+        {
+            s = size.Value;
+            if (marginStart is null && marginEnd is null)
+            {
+                marginStart = marginEnd = (avail - borderPadding - s) / 2;
+            }
+            else if (marginStart is null)
+            {
+                marginStart = avail - borderPadding - s - marginEnd!.Value;
+            }
+        }
+
+        offset = marginStart ?? (avail - borderPadding - s - (marginEnd ?? 0));
+        borderBoxSize = borderPadding + s;
+    }
+
     private RectF[] ComputeBoxRects(PageStyle style, string?[] texts, int pageIndex, CancellationToken ct)
     {
         PageGeometry g = style.Geometry.WithoutInsets();
         var rects = new RectF[16];
         double w = g.Width, h = g.Height;
-        // Corners are fixed by the margins.
-        Corner(rects, texts, 0, 0, 0, g.MarginLeft, g.MarginTop);
-        Corner(rects, texts, 4, w - g.MarginRight, 0, g.MarginRight, g.MarginTop);
-        Corner(rects, texts, 8, w - g.MarginRight, h - g.MarginBottom, g.MarginRight, g.MarginBottom);
-        Corner(rects, texts, 12, 0, h - g.MarginBottom, g.MarginLeft, g.MarginBottom);
 
-        // Sides: (first box index, start x, start y, cross size, available extent, horizontal). Top and bottom run left to right, the
-        // sides top to bottom.
-        bool anyAuto = false;
-        var sides = new (int First, bool Horizontal, double Fixed, double Avail, double Origin, double Cross)[]
+        // Corners: the rectangle where two margins meet; both dimensions follow the fixed-dimension rules.
+        (int Box, double X, double Y, double W, double H)[] corners =
+        [
+            (0, 0, 0, g.MarginLeft, g.MarginTop),
+            (4, w - g.MarginRight, 0, g.MarginRight, g.MarginTop),
+            (8, w - g.MarginRight, h - g.MarginBottom, g.MarginRight, g.MarginBottom),
+            (12, 0, h - g.MarginBottom, g.MarginLeft, g.MarginBottom),
+        ];
+        foreach ((int box, double cx, double cy, double cw, double ch) in corners)
         {
-            (1, true, g.MarginTop, g.ContentWidth, g.MarginLeft, 0),
-            (9, true, g.MarginBottom, g.ContentWidth, g.MarginLeft, h - g.MarginBottom),
-            (5, false, g.MarginRight, g.ContentHeight, g.MarginTop, w - g.MarginRight),
-            (13, false, g.MarginLeft, g.ContentHeight, g.MarginTop, 0),
+            if (texts[box] is null || !(cw > 0) || !(ch > 0))
+            {
+                continue;
+            }
+
+            MarginBoxStyle mb = style.Boxes[box]!;
+            ResolveFixed(cw, mb.BoxH, Len(mb.Width, cw), MarginOf(mb.Margin[3], cw), MarginOf(mb.Margin[1], cw), box is 0 or 12, out double ox, out double bw);
+            ResolveFixed(ch, mb.BoxV, Len(mb.Height, ch), MarginOf(mb.Margin[0], ch), MarginOf(mb.Margin[2], ch), box is 0 or 4, out double oy, out double bh);
+            if (bw > 0 && bh > 0)
+            {
+                rects[box] = new RectF((float)(cx + ox), (float)(cy + oy), (float)bw, (float)bh);
+            }
+        }
+
+        // Sides: top and bottom run left to right, the sides top to bottom. Bottom boxes are listed right to left in BoxNames, so a side's
+        // three slots (start, middle, end) map to box indices below.
+        var sides = new (bool Horizontal, double Fixed, double Avail, double Origin, double Cross, bool IgnoreStart)[]
+        {
+            (true, g.MarginTop, g.ContentWidth, g.MarginLeft, 0, true),
+            (true, g.MarginBottom, g.ContentWidth, g.MarginLeft, h - g.MarginBottom, false),
+            (false, g.MarginRight, g.ContentHeight, g.MarginTop, w - g.MarginRight, false),
+            (false, g.MarginLeft, g.ContentHeight, g.MarginTop, 0, true),
         };
-
-        // Bottom boxes are listed right to left in BoxNames; map a side's three slots (start, middle, end) to box indices.
         int[][] slots = [[1, 2, 3], [11, 10, 9], [5, 6, 7], [15, 14, 13]];
-        double[][] measured = new double[4][];
+
+        // The cross dimension first: a side box wraps its text to its own width, so the measurement needs it.
+        var crossOff = new double[16];
+        var crossSize = new double[16];
+        bool anyGenerated = false;
         for (int s = 0; s < 4; s++)
         {
-            measured[s] = new double[3];
-            for (int k = 0; k < 3; k++)
-            {
-                if (texts[slots[s][k]] is not null && IsAuto(style, slots[s][k], sides[s].Avail))
-                {
-                    anyAuto = true;
-                }
-            }
-        }
-
-        if (anyAuto)
-        {
-            var cross = new double[4];
-            for (int s = 0; s < 4; s++)
-            {
-                cross[s] = sides[s].Fixed;
-            }
-
-            Measure(style, texts, pageIndex, slots, cross, measured, ct);
-        }
-
-        for (int s = 0; s < 4; s++)
-        {
-            var gen = new bool[3];
-            var fixedSize = new double?[3];
             for (int k = 0; k < 3; k++)
             {
                 int bi = slots[s][k];
-                gen[k] = texts[bi] is not null;
-                if (gen[k] && style.Boxes[bi]!.Size is { } sz && PageRuleSet.TryParseLength(sz, 16, sides[s].Avail, out double px) && px >= 0)
-                {
-                    // The authored size is the content box's (the UA sheet leaves box-sizing alone); border and padding come on top.
-                    fixedSize[k] = Math.Min(px + style.Boxes[bi]!.BoxMain, sides[s].Avail);
-                }
-            }
-
-            var extent = new double[3];
-            Distribute(sides[s].Avail, gen, measured[s], fixedSize, extent);
-            double[] pos = [0, (sides[s].Avail - extent[1]) / 2, sides[s].Avail - extent[2]];
-            for (int k = 0; k < 3; k++)
-            {
-                if (!gen[k] || !(extent[k] > 0))
+                if (texts[bi] is null)
                 {
                     continue;
                 }
 
+                anyGenerated = true;
+                MarginBoxStyle mb = style.Boxes[bi]!;
+                (string? size, string? min, string? max, double bp, string? m0, string? m1) = sides[s].Horizontal
+                    ? (mb.Height, mb.MinHeight, mb.MaxHeight, mb.BoxV, mb.Margin[0], mb.Margin[2])
+                    : (mb.Width, mb.MinWidth, mb.MaxWidth, mb.BoxH, mb.Margin[3], mb.Margin[1]);
+                double fx = sides[s].Fixed;
+                double? mS = MarginOf(m0, fx), mE = MarginOf(m1, fx);
+                double? sz = Len(size, fx);
+                ResolveFixed(fx, bp, sz, mS, mE, sides[s].IgnoreStart, out double off, out double bb);
+                // min-height / max-height (or the widths of side boxes) clamp the content size and the equality is solved again.
+                if (Len(max, fx) is { } mx && bb - bp > mx)
+                {
+                    ResolveFixed(fx, bp, mx, mS, mE, sides[s].IgnoreStart, out off, out bb);
+                }
+
+                if (Len(min, fx) is { } mn && bb - bp < mn)
+                {
+                    ResolveFixed(fx, bp, mn, mS, mE, sides[s].IgnoreStart, out off, out bb);
+                }
+
+                crossOff[bi] = off;
+                crossSize[bi] = Math.Max(0, bb);
+            }
+        }
+
+        if (!anyGenerated)
+        {
+            return rects;
+        }
+
+        // Content sizes of the boxes whose main size is auto.
+        var maxContent = new double[16];
+        var minContent = new double[16];
+        bool needMeasure = false;
+        for (int s = 0; s < 4 && !needMeasure; s++)
+        {
+            for (int k = 0; k < 3; k++)
+            {
                 int bi = slots[s][k];
-                // Paged Media 3 section 5.3: a box with an authored size across the margin sits against the page area edge: the bottom
-                // of a top margin, the top of a bottom margin, the left of a right margin and the right of a left one.
-                double across = sides[s].Fixed;
-                MarginBoxStyle mbs = style.Boxes[bi]!;
-                if (mbs.Cross is { } cs && PageRuleSet.TryParseLength(cs, 16, across, out double cpx) && cpx >= 0)
+                MarginBoxStyle? mb = style.Boxes[bi];
+                if (texts[bi] is not null && mb is not null && (sides[s].Horizontal ? mb.Width : mb.Height) is null ||
+                    texts[bi] is not null && mb is not null && (sides[s].Horizontal ? mb.MinWidth ?? mb.MaxWidth : mb.MinHeight ?? mb.MaxHeight) is not null)
                 {
-                    across = Math.Min(cpx + mbs.BoxCross, sides[s].Fixed);
+                    needMeasure = true;
+                    break;
+                }
+            }
+        }
+
+        if (needMeasure)
+        {
+            Measure(style, texts, pageIndex, slots, [true, true, false, false], crossSize, maxContent, minContent, ct);
+        }
+
+        for (int s = 0; s < 4; s++)
+        {
+            double avail = sides[s].Avail;
+            var gen = new bool[3];
+            var auto = new bool[3];
+            var oMin = new double[3];
+            var oMax = new double[3];
+            var oFix = new double[3];
+            var ov = new double?[3];
+            var bpMain = new double[3];
+            var mS = new double[3];
+            var mE = new double[3];
+            var cmin = new double?[3];
+            var cmax = new double?[3];
+            double?[] declared = new double?[3];
+            for (int k = 0; k < 3; k++)
+            {
+                int bi = slots[s][k];
+                if (texts[bi] is null)
+                {
+                    continue;
                 }
 
-                double crossPos = sides[s].Cross;
-                if (s == 0 || s == 3)
+                gen[k] = true;
+                MarginBoxStyle mb = style.Boxes[bi]!;
+                bool hz = sides[s].Horizontal;
+                bpMain[k] = hz ? mb.BoxH : mb.BoxV;
+                mS[k] = MarginOf(hz ? mb.Margin[3] : mb.Margin[0], avail) ?? 0;
+                mE[k] = MarginOf(hz ? mb.Margin[1] : mb.Margin[2], avail) ?? 0;
+                declared[k] = Len(hz ? mb.Width : mb.Height, avail);
+                cmin[k] = Len(hz ? mb.MinWidth : mb.MinHeight, avail);
+                cmax[k] = Len(hz ? mb.MaxWidth : mb.MaxHeight, avail);
+                oMin[k] = minContent[bi] + mS[k] + mE[k];
+                oMax[k] = maxContent[bi] + mS[k] + mE[k];
+            }
+
+            var outer = new double[3];
+            void Solve()
+            {
+                for (int k = 0; k < 3; k++)
                 {
-                    crossPos += sides[s].Fixed - across;
+                    double? size = ov[k] ?? declared[k];
+                    auto[k] = size is null;
+                    oFix[k] = (size ?? 0) + bpMain[k] + mS[k] + mE[k];
                 }
 
+                Distribute(avail, gen, auto, oMin, oMax, oFix, outer);
+            }
+
+            // §5.3.2.3: a used width over max-width is resolved again with max-width as the width; then one under min-width with min-width.
+            bool Clamp(bool upper)
+            {
+                bool changed = false;
+                for (int k = 0; k < 3; k++)
+                {
+                    double content = outer[k] - mS[k] - mE[k] - bpMain[k];
+                    double? lim = upper ? cmax[k] : cmin[k];
+                    if (gen[k] && lim is { } l && (upper ? content > l : content < l))
+                    {
+                        ov[k] = l;
+                        changed = true;
+                    }
+                }
+
+                return changed;
+            }
+
+            Solve();
+            if (Clamp(true))
+            {
+                Solve();
+            }
+
+            if (Clamp(false))
+            {
+                Solve();
+            }
+
+            double[] pos = [0, (avail - outer[1]) / 2, avail - outer[2]];
+            for (int k = 0; k < 3; k++)
+            {
+                int bi = slots[s][k];
+                double ext = outer[k] - mS[k] - mE[k];
+                if (!gen[k] || !(ext > 0) || !(crossSize[bi] > 0))
+                {
+                    continue;
+                }
+
+                double along = sides[s].Origin + pos[k] + mS[k];
+                double across = sides[s].Cross + crossOff[bi];
                 rects[bi] = sides[s].Horizontal
-                    ? new RectF((float)(sides[s].Origin + pos[k]), (float)crossPos, (float)extent[k], (float)across)
-                    : new RectF((float)crossPos, (float)(sides[s].Origin + pos[k]), (float)across, (float)extent[k]);
+                    ? new RectF((float)along, (float)across, (float)ext, (float)crossSize[bi])
+                    : new RectF((float)across, (float)along, (float)crossSize[bi], (float)ext);
             }
         }
 
         return rects;
     }
 
-    private static void Corner(RectF[] rects, string?[] texts, int index, double x, double y, double w, double h)
-    {
-        if (texts[index] is not null && w > 0 && h > 0)
-        {
-            rects[index] = new RectF((float)x, (float)y, (float)w, (float)h);
-        }
-    }
-
-    private static bool IsAuto(PageStyle style, int box, double avail) =>
-        style.Boxes[box]!.Size is not { } sz || !PageRuleSet.TryParseLength(sz, 16, avail, out _);
-
-    // Max-content extent of each auto-sized box in a probe document: widths of top and bottom boxes at max-content, heights of side
-    // boxes when wrapped to the margin's width.
-    private void Measure(PageStyle style, string?[] texts, int pageIndex, int[][] slots, double[] crossSizes, double[][] measured, CancellationToken ct)
+    // Min- and max-content main extents (border box) of each box with a generated text: widths of top and bottom boxes, and for side boxes
+    // the height when wrapped to the box's width, which is the same for both.
+    private void Measure(PageStyle style, string?[] texts, int pageIndex, int[][] slots, bool[] horizontal, double[] crossSize, double[] maxContent, double[] minContent, CancellationToken ct)
     {
         var sb = new StringBuilder(Prelude(style, pageIndex));
         sb.Append("<div class=\"orpg\">");
@@ -404,9 +561,13 @@ public sealed partial class PagedDocument
                 }
 
                 MarginBoxStyle mb = style.Boxes[bi]!;
-                string size = s < 2 ? "width:max-content" : "width:" + Px(crossSizes[s]) + ";height:auto";
-                sb.Append("<div id=\"m").Append(bi.ToString(CultureInfo.InvariantCulture)).Append("\" style=\"position:absolute;left:0;top:0;box-sizing:border-box;").Append(size)
-                    .Append(";text-align:").Append(DefaultTextAlign[bi]).Append(';').Append(Attr(mb.Css)).Append("\">").Append(texts[bi]!).Append("</div>");
+                string id = bi.ToString(CultureInfo.InvariantCulture);
+                string[] sizes = horizontal[s] ? ["width:max-content", "width:min-content"] : ["width:" + Px(crossSize[bi]) + ";height:max-content", "width:" + Px(crossSize[bi]) + ";height:min-content"];
+                for (int v = 0; v < 2; v++)
+                {
+                    sb.Append("<div id=\"").Append(v == 0 ? 'm' : 'n').Append(id).Append("\" style=\"position:absolute;left:0;top:0;box-sizing:border-box;").Append(sizes[v])
+                        .Append(";text-align:").Append(DefaultTextAlign[bi]).Append(';').Append(Attr(mb.Css)).Append("\">").Append(texts[bi]!).Append("</div>");
+                }
             }
         }
 
@@ -423,95 +584,123 @@ public sealed partial class PagedDocument
                     continue;
                 }
 
-                Node n = probe.Document.GetElementById("m" + bi.ToString(CultureInfo.InvariantCulture));
+                string id = bi.ToString(CultureInfo.InvariantCulture);
+                Node n = probe.Document.GetElementById("m" + id);
                 if (!n.IsNull && probe.Fragments.TryGetBorderBox(n, out Rect r))
                 {
-                    measured[s][k] = s < 2 ? r.Width : r.Height;
+                    maxContent[bi] = horizontal[s] ? r.Width : r.Height;
+                }
+
+                Node n2 = probe.Document.GetElementById("n" + id);
+                if (!n2.IsNull && probe.Fragments.TryGetBorderBox(n2, out Rect r2))
+                {
+                    minContent[bi] = horizontal[s] ? r2.Width : r2.Height;
                 }
             }
         }
     }
 
     /// <summary>
-    /// Paged Media 3 §5.3.2 and §5.3.3: shares <paramref name="avail"/> among the three boxes of a side (start, middle, end). The middle box
-    /// stays centred, so the outer two get equal extents; free space goes to the auto boxes in proportion to their max-content extents,
-    /// and when the boxes do not fit they shrink in that proportion. A box with an authored extent keeps it.
+    /// Paged Media 3 §5.3.2.2: shares <paramref name="avail"/> among the three boxes of a side (start, middle, end), in outer extents
+    /// (margins included). Boxes with a size keep it. With a middle box, its extent comes from sharing against an imaginary box twice
+    /// the larger of the other two, which keeps it centred, and each auto side box then takes half of what is left. Without one, two
+    /// auto boxes share by max-content when the space is enough, else by min-content, else shrink in proportion to min-content.
     /// </summary>
-    internal static void Distribute(double avail, bool[] gen, double[] maxContent, double?[] fixedSize, double[] extent)
+    internal static void Distribute(double avail, bool[] gen, bool[] auto, double[] outerMin, double[] outerMax, double[] fixedOuter, double[] outer)
     {
-        extent[0] = extent[1] = extent[2] = 0;
-        if (gen[1])
+        outer[0] = outer[1] = outer[2] = 0;
+        for (int k = 0; k < 3; k++)
         {
-            double wb;
-            if (fixedSize[1] is { } fb)
+            if (gen[k] && !auto[k])
             {
-                wb = fb;
+                outer[k] = fixedOuter[k];
             }
-            else
-            {
-                double a = gen[0] ? fixedSize[0] ?? maxContent[0] : 0;
-                double c = gen[2] ? fixedSize[2] ?? maxContent[2] : 0;
-                double b = maxContent[1];
-                double ac = Math.Max(a, c);
-                double total = b + (2 * ac);
-                wb = total <= 0 ? avail : total <= avail ? b + ((avail - total) * b / total) : avail * b / total;
-            }
-
-            wb = Math.Clamp(wb, 0, avail);
-            double side = (avail - wb) / 2;
-            extent[1] = wb;
-            extent[0] = gen[0] ? Math.Min(fixedSize[0] ?? side, avail) : 0;
-            extent[2] = gen[2] ? Math.Min(fixedSize[2] ?? side, avail) : 0;
-            return;
         }
 
-        if (gen[0] && gen[2])
+        if (gen[1])
         {
-            if (fixedSize[0] is { } fa && fixedSize[2] is { } fc)
+            if (auto[1])
             {
-                extent[0] = fa;
-                extent[2] = fc;
-            }
-            else if (fixedSize[0] is { } fa2)
-            {
-                extent[0] = fa2;
-                extent[2] = Math.Max(0, avail - fa2);
-            }
-            else if (fixedSize[2] is { } fc2)
-            {
-                extent[2] = fc2;
-                extent[0] = Math.Max(0, avail - fc2);
-            }
-            else
-            {
-                double a = maxContent[0], c = maxContent[2];
-                double total = a + c;
-                if (total <= 0)
+                double aMax = gen[0] ? (auto[0] ? outerMax[0] : fixedOuter[0]) : 0;
+                double cMax = gen[2] ? (auto[2] ? outerMax[2] : fixedOuter[2]) : 0;
+                double aMin = gen[0] ? (auto[0] ? outerMin[0] : fixedOuter[0]) : 0;
+                double cMin = gen[2] ? (auto[2] ? outerMin[2] : fixedOuter[2]) : 0;
+                if (gen[0] && auto[0] || gen[2] && auto[2])
                 {
-                    extent[0] = extent[2] = avail / 2;
-                }
-                else if (total <= avail)
-                {
-                    extent[0] = a + ((avail - total) * a / total);
-                    extent[2] = c + ((avail - total) * c / total);
+                    Share(avail, outerMin[1], outerMax[1], 2 * Math.Max(aMin, cMin), 2 * Math.Max(aMax, cMax), out outer[1], out _);
                 }
                 else
                 {
-                    extent[0] = avail * a / total;
-                    extent[2] = avail * c / total;
+                    // Both side boxes have a size, so the imaginary box is fixed and the middle box is the only auto one (5.3.2.2, first case).
+                    outer[1] = Math.Max(0, avail - (2 * Math.Max(aMax, cMax)));
                 }
+            }
+
+            double side = (avail - outer[1]) / 2;
+            if (gen[0] && auto[0])
+            {
+                outer[0] = side;
+            }
+
+            if (gen[2] && auto[2])
+            {
+                outer[2] = side;
             }
 
             return;
         }
 
-        if (gen[0])
+        bool aAuto = gen[0] && auto[0], cAuto = gen[2] && auto[2];
+        if (aAuto && cAuto)
         {
-            extent[0] = Math.Min(fixedSize[0] ?? avail, avail);
+            Share(avail, outerMin[0], outerMax[0], outerMin[2], outerMax[2], out outer[0], out outer[2]);
         }
-        else if (gen[2])
+        else if (aAuto)
         {
-            extent[2] = Math.Min(fixedSize[2] ?? avail, avail);
+            outer[0] = avail - outer[2];
         }
+        else if (cAuto)
+        {
+            outer[2] = avail - outer[0];
+        }
+    }
+
+    private static void Share(double avail, double minA, double maxA, double minB, double maxB, out double a, out double b)
+    {
+        double baseA, baseB, space, fa, fb;
+        if (maxA + maxB < avail)
+        {
+            baseA = maxA;
+            baseB = maxB;
+            space = avail - maxA - maxB;
+            fa = maxA;
+            fb = maxB;
+        }
+        else if (minA + minB < avail)
+        {
+            baseA = minA;
+            baseB = minB;
+            space = avail - minA - minB;
+            fa = maxA - minA;
+            fb = maxB - minB;
+        }
+        else
+        {
+            baseA = minA;
+            baseB = minB;
+            space = avail - minA - minB;
+            fa = minA;
+            fb = minB;
+        }
+
+        double sum = fa + fb;
+        if (!(sum > 0))
+        {
+            fa = fb = 1;
+            sum = 2;
+        }
+
+        a = baseA + (space * fa / sum);
+        b = baseB + (space * fb / sum);
     }
 }

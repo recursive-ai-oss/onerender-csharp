@@ -59,17 +59,17 @@ internal sealed class MarginBoxStyle
     /// <summary>The value of <c>content</c> as written, or null when it is absent, <c>none</c> or <c>normal</c> (the box is not generated).</summary>
     public string? Content;
 
-    /// <summary>The value of <c>height</c> (top and bottom boxes) or <c>width</c> (side boxes) when authored: the box's size across the margin.</summary>
-    public string? Cross;
+    /// <summary>Border plus padding left and right, in px.</summary>
+    public double BoxH;
 
-    /// <summary>Border and padding of the box along the margin (left and right of a top or bottom box, top and bottom of a side box), in px.</summary>
-    public double BoxMain;
+    /// <summary>Border plus padding top and bottom, in px.</summary>
+    public double BoxV;
 
-    /// <summary>Border and padding of the box across the margin, in px.</summary>
-    public double BoxCross;
+    /// <summary>The authored <c>width</c>, <c>height</c>, <c>min-*</c> and <c>max-*</c> as written, or null when absent or <c>auto</c>/<c>none</c>.</summary>
+    public string? Width, Height, MinWidth, MinHeight, MaxWidth, MaxHeight;
 
-    /// <summary>The value of <c>width</c> (top and bottom boxes) or <c>height</c> (side boxes) when authored.</summary>
-    public string? Size;
+    /// <summary>The authored margins (top, right, bottom, left) as written; null when not declared (zero), <c>auto</c> for auto.</summary>
+    public string?[] Margin = new string?[4];
 
     /// <summary>The value of <c>vertical-align</c>, or null.</summary>
     public string? VerticalAlign;
@@ -248,6 +248,11 @@ internal sealed class PageRuleSet
         var decls = new List<(string, string)>();
         var boxes = new List<(string, List<(string, string)>)>();
         ParseBlock(text, decls, boxes);
+        ResolveViewportUnits(decls);
+        foreach ((string _, List<(string, string)> bd) in boxes)
+        {
+            ResolveViewportUnits(bd);
+        }
 
         // §4.1: a selector list gives each selector the same declarations.
         foreach (string part in SplitCommas(node.PreludeText.ToString()))
@@ -261,6 +266,77 @@ internal sealed class PageRuleSet
 
             HasNamedRules |= sel.Name is not null;
             _rules.Add(new Rule { Selector = sel, Order = order++, Decls = decls, Boxes = boxes });
+        }
+    }
+
+    // Viewport units in a page rule are relative to the default page box (the size the user agent was given), not to the page the
+    // rule describes, which would be circular (CSS Values 4 §6.1.2; CSS Paged Media 3 §7.1 leaves the size of the initial containing block open).
+    private void ResolveViewportUnits(List<(string Name, string Value)> decls)
+    {
+        for (int d = 0; d < decls.Count; d++)
+        {
+            string v = decls[d].Value;
+            if (v.IndexOf('v') < 0 && v.IndexOf('V') < 0)
+            {
+                continue;
+            }
+
+            var sb = new StringBuilder(v.Length + 8);
+            int i = 0;
+            bool changed = false;
+            while (i < v.Length)
+            {
+                int s = i;
+                bool prevOk = i == 0 || !(char.IsAsciiLetterOrDigit(v[i - 1]) || v[i - 1] is '.' or '_' or '-');
+                if (prevOk && i < v.Length && v[i] is '+' or '-')
+                {
+                    i++;
+                }
+
+                while (i < v.Length && (char.IsAsciiDigit(v[i]) || v[i] == '.'))
+                {
+                    i++;
+                }
+
+                if (i > s && i < v.Length && double.TryParse(v.AsSpan(s, i - s), NumberStyles.Float, CultureInfo.InvariantCulture, out double num))
+                {
+                    int u = i;
+                    while (u < v.Length && char.IsAsciiLetter(v[u]))
+                    {
+                        u++;
+                    }
+
+                    string unit = v[i..u].ToLowerInvariantAscii();
+                    double w = _defaults.Width, h = _defaults.Height;
+                    double? k = unit switch { "vw" => w, "vh" => h, "vmin" => Math.Min(w, h), "vmax" => Math.Max(w, h), _ => null };
+                    if (k is { } basis)
+                    {
+                        sb.Append((num * basis / 100).ToString("0.####", CultureInfo.InvariantCulture)).Append("px");
+                        i = u;
+                        changed = true;
+                        continue;
+                    }
+
+                    sb.Append(v, s, u - s);
+                    i = u;
+                    continue;
+                }
+
+                if (i == s)
+                {
+                    sb.Append(v[i]);
+                    i++;
+                }
+                else
+                {
+                    sb.Append(v, s, i - s);
+                }
+            }
+
+            if (changed)
+            {
+                decls[d] = (decls[d].Name, sb.ToString());
+            }
         }
     }
 
@@ -713,14 +789,17 @@ internal sealed class PageRuleSet
                     case "content":
                         mb.Content = v.Equals("none", StringComparison.OrdinalIgnoreCase) || v.Equals("normal", StringComparison.OrdinalIgnoreCase) ? null : v;
                         break;
-                    case "width" when b is 1 or 2 or 3 or 9 or 10 or 11:
-                    case "height" when b is 5 or 6 or 7 or 13 or 14 or 15:
-                        mb.Size = v.Equals("auto", StringComparison.OrdinalIgnoreCase) ? null : v;
-                        break;
-                    case "height" when b is 1 or 2 or 3 or 9 or 10 or 11:
-                    case "width" when b is 5 or 6 or 7 or 13 or 14 or 15:
-                        mb.Cross = v.Equals("auto", StringComparison.OrdinalIgnoreCase) ? null : v;
-                        break;
+                    case "width": mb.Width = NoneOrAuto(v); break;
+                    case "height": mb.Height = NoneOrAuto(v); break;
+                    case "min-width": mb.MinWidth = NoneOrAuto(v); break;
+                    case "min-height": mb.MinHeight = NoneOrAuto(v); break;
+                    case "max-width": mb.MaxWidth = NoneOrAuto(v); break;
+                    case "max-height": mb.MaxHeight = NoneOrAuto(v); break;
+                    case "margin": SetMargins(mb.Margin, v); break;
+                    case "margin-top": mb.Margin[0] = v; break;
+                    case "margin-right": mb.Margin[1] = v; break;
+                    case "margin-bottom": mb.Margin[2] = v; break;
+                    case "margin-left": mb.Margin[3] = v; break;
                     case "vertical-align":
                         mb.VerticalAlign = v.ToLowerInvariantAscii();
                         break;
@@ -738,10 +817,8 @@ internal sealed class PageRuleSet
             var bw = new double[4];
             var bp = new double[4];
             ResolveBox(map, boxOrder[BoxNames[b]], style.Geometry.Width, style.Geometry.Height, bw, bp, new StringBuilder());
-            bool topBottom = b is 1 or 2 or 3 or 9 or 10 or 11;
-            double horizontal = bw[1] + bw[3] + bp[1] + bp[3], vertical = bw[0] + bw[2] + bp[0] + bp[2];
-            mb.BoxMain = topBottom ? horizontal : vertical;
-            mb.BoxCross = topBottom ? vertical : horizontal;
+            mb.BoxH = bw[1] + bw[3] + bp[1] + bp[3];
+            mb.BoxV = bw[0] + bw[2] + bp[0] + bp[2];
             style.Boxes[b] = mb;
             style.HasBoxes |= mb.Content is not null;
         }
@@ -749,6 +826,9 @@ internal sealed class PageRuleSet
         _cache[key] = style;
         return style;
     }
+
+    private static string? NoneOrAuto(string v) =>
+        v.Equals("auto", StringComparison.OrdinalIgnoreCase) || v.Equals("none", StringComparison.OrdinalIgnoreCase) ? null : v;
 
     // Properties that would break the geometry of a margin box or the page context are not copied to the generated markup.
     private static bool IsForwardable(string name)

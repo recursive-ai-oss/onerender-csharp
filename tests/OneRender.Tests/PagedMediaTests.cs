@@ -130,36 +130,50 @@ public class PagedMediaTests
         Assert.Contains("Page 2 of 2", t1);
     }
 
+    // Min-content zero and no margins: the sizes are the old max-content ones.
+    private static void Share(double avail, bool[] gen, double[] max, double?[] fixedSize, double[] outer)
+    {
+        var auto = new bool[3];
+        var fix = new double[3];
+        for (int k = 0; k < 3; k++)
+        {
+            auto[k] = fixedSize[k] is null;
+            fix[k] = fixedSize[k] ?? 0;
+        }
+
+        PagedDocument.Distribute(avail, gen, auto, [0, 0, 0], max, fix, outer);
+    }
+
     [Fact]
     public void MarginBoxGeometryFollowsTheSpecAlgorithm()
     {
         // top-left, top-center and top-right share the page width; the centre box stays centred.
         var gen = new[] { true, true, true };
         var w = new double[3];
-        PagedDocument.Distribute(300, gen, [50, 100, 30], [null, null, null], w);
+        Share(300, gen, [50, 100, 30], [null, null, null], w);
         Assert.Equal(300, w[0] + w[1] + w[2], 6);
         Assert.Equal(w[0], w[2], 6);
         Assert.True(w[1] > 100);
 
         // Not enough room: they shrink in proportion.
-        PagedDocument.Distribute(100, gen, [100, 200, 100], [null, null, null], w);
+        Share(100, gen, [100, 200, 100], [null, null, null], w);
         Assert.Equal(100, w[0] + w[1] + w[2], 6);
         Assert.Equal(w[0], w[2], 6);
         Assert.Equal(50, w[1], 6);
 
         // A lone centre box takes the whole side; a lone start box too.
-        PagedDocument.Distribute(300, [false, true, false], [0, 40, 0], [null, null, null], w);
+        Share(300, [false, true, false], [0, 40, 0], [null, null, null], w);
         Assert.Equal(300, w[1], 6);
-        PagedDocument.Distribute(300, [true, false, false], [40, 0, 0], [null, null, null], w);
+        Share(300, [true, false, false], [40, 0, 0], [null, null, null], w);
         Assert.Equal(300, w[0], 6);
 
         // Start and end share in proportion to their content.
-        PagedDocument.Distribute(300, [true, false, true], [60, 0, 120], [null, null, null], w);
+        Share(300, [true, false, true], [60, 0, 120], [null, null, null], w);
         Assert.Equal(100, w[0], 6);
         Assert.Equal(200, w[2], 6);
 
         // An authored extent is kept; the other box takes the rest.
-        PagedDocument.Distribute(300, [true, false, true], [60, 0, 120], [80, null, null], w);
+        Share(300, [true, false, true], [60, 0, 120], [80, null, null], w);
         Assert.Equal(80, w[0], 6);
         Assert.Equal(220, w[2], 6);
     }

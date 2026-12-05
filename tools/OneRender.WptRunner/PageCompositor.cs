@@ -18,7 +18,12 @@ public static class PageCompositor
     /// over <paramref name="dst"/> with its top-left at (<paramref name="dx"/>, <paramref name="dy"/>), blending by the source's straight alpha.
     /// Parts outside either image are skipped.
     /// </summary>
-    public static void Over(RgbaImage dst, RgbaImage src, int sx, int sy, int w, int h, int dx, int dy)
+    /// <remarks>
+    /// <paramref name="srcOnWhite"/> is the same source drawn straight onto an opaque white surface. Where the destination is still pure
+    /// white the result of drawing over it is exactly that pixel, so it is used as is: converting anti-aliased edges to straight alpha and
+    /// blending them again would round them differently from a renderer that drew onto the page directly.
+    /// </remarks>
+    public static void Over(RgbaImage dst, RgbaImage src, int sx, int sy, int w, int h, int dx, int dy, RgbaImage? srcOnWhite = null)
     {
         for (int y = 0; y < h; y++)
         {
@@ -40,6 +45,16 @@ public static class PageCompositor
                 int a = src.Pixels[s + 3];
                 if (a == 0)
                 {
+                    continue;
+                }
+
+                if (srcOnWhite is not null && dst.Pixels[d] == 255 && dst.Pixels[d + 1] == 255 && dst.Pixels[d + 2] == 255 && dst.Pixels[d + 3] == 255)
+                {
+                    for (int c = 0; c < 4; c++)
+                    {
+                        dst.Pixels[d + c] = srcOnWhite.Pixels[s + c];
+                    }
+
                     continue;
                 }
 
