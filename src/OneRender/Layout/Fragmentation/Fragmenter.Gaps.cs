@@ -201,6 +201,7 @@ internal sealed partial class Fragmenter
     private static double FixedInset(RuleInset i) => i.OverlapJoin || i.Percent ? 0 : i.Value;
 
     private GapRuleRecord[] _gapSplit = new GapRuleRecord[16];
+    private const int MaxLostGaps = 64;
     private double[] _gapLost = new double[16];
 
     /// <summary>
@@ -278,6 +279,11 @@ internal sealed partial class Fragmenter
                 double g0 = q.Cross - (q.Size / 2), g1 = q.Cross + (q.Size / 2);
                 if (((j > 0 && g0 < lo + 1e-3) || (!last && (g1 > hi - 1e-3 || g1 > nextLo - 1e-3))) && g1 > lo - 1e-3 && g0 < hi + 1e-3)
                 {
+                    if (lost >= MaxLostGaps)
+                    {
+                        break; // bounded so that matching stays linear for hostile gap counts
+                    }
+
                     if (lost + 2 > _gapLost.Length)
                     {
                         Array.Resize(ref _gapLost, _gapLost.Length * 2);
