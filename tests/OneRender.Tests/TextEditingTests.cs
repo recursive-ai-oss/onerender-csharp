@@ -299,7 +299,7 @@ public class TextEditingTests
         p.CompositionStart();
         p.CompositionUpdate("n");
         Assert.Equal("anb", Shown(p));
-        Assert.Equal("ab", p.GetValue(Field(p)));
+        Assert.Equal("anb", p.GetValue(Field(p))); // the value read while composing includes the preedit
         p.CompositionUpdate("ni", targetStart: 0, targetEnd: 2);
         Assert.Equal("anib", Shown(p));
         Assert.True(p.IsComposing);
