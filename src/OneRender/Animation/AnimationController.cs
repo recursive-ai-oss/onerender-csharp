@@ -24,7 +24,7 @@ internal enum MotionLevel : byte
 /// <summary>
 /// CSS Transitions 1 and CSS Animations 1 for one document, driven by a time the host passes in (milliseconds on any monotonic
 /// clock the host chooses; the engine never reads a clock). After a style recalculation, <see cref="Recalc"/> starts, retargets and
-/// cancels transitions and animations against the fresh cascade; <see cref="Tick"/> then moves them to a new time, writing the animated
+/// cancels transitions and animations against the fresh cascade; <see cref="Tick(double)"/> then moves them to a new time, writing the animated
 /// values into rows of the style table that belong to the animated elements.
 /// </summary>
 /// <remarks>
@@ -89,6 +89,11 @@ internal sealed partial class AnimationController : IStyleHolder
             {
                 table.Mark(row.Index);
             }
+
+            foreach (StyleId original in e.FollowerOriginals)
+            {
+                table.Mark(original.Index);
+            }
         }
     }
     private bool _sameTable;
@@ -96,6 +101,9 @@ internal sealed partial class AnimationController : IStyleHolder
     private int _propStampValue;
 
     private StyleSource _styles;
+
+    // The level of changes made outside a tick (script operations); the next tick reports it with its own.
+    private MotionLevel _opsLevel;
 
     // Keyframes one animation keeps; OneHtml merges blocks of the same offset, so only a hostile rule gets near this.
     private const int MaxKeyframes = 1024;
@@ -112,11 +120,11 @@ internal sealed partial class AnimationController : IStyleHolder
     /// <summary>Forgets the queued events (call after dispatching them).</summary>
     public void ClearEvents() => _eventCount = 0;
 
-    /// <summary>The node indexes of the styled tree whose styles the last <see cref="Tick"/> or <see cref="Recalc"/> changed.</summary>
+    /// <summary>The node indexes of the styled tree whose styles the last <see cref="Tick(double)"/> or <see cref="Recalc"/> changed.</summary>
     public ReadOnlySpan<int> ChangedNodes => new(_changedNodes, 0, _changedCount);
 
     /// <summary>
-    /// After a <see cref="Tick"/> that also changed paint or layout properties: the nodes whose only change was transform or opacity.
+    /// After a <see cref="Tick(double)"/> that also changed paint or layout properties: the nodes whose only change was transform or opacity.
     /// They are not in <see cref="ChangedNodes"/> then, because the display list patches them without painting or laying out again. Empty
     /// after a tick that changed nothing else (those nodes are <see cref="ChangedNodes"/> itself).
     /// </summary>
@@ -153,6 +161,7 @@ internal sealed partial class AnimationController : IStyleHolder
             }
         }
 
+        RemapScripts(oldToNew);
         int w = 0;
         for (int i = 0; i < _eventCount; i++)
         {
@@ -228,6 +237,7 @@ internal sealed partial class AnimationController : IStyleHolder
         _styles = styles;
         ArgumentNullException.ThrowIfNull(tree);
         now = EffectTiming.ClampTime(now);
+        AdvanceClock(now);
         _tree = tree;
         StyleTable table = tree.Styles;
         bool sameTable = ReferenceEquals(_table, table);
@@ -258,6 +268,11 @@ internal sealed partial class AnimationController : IStyleHolder
         }
 
         _pendingRemoval.Clear();
+        if (ScriptAnimationCount > 0)
+        {
+            AttachMissingScripts();
+        }
+
         SortEvents();
     }
 
@@ -275,6 +290,7 @@ internal sealed partial class AnimationController : IStyleHolder
         ArgumentNullException.ThrowIfNull(tree);
         _styles = styles;
         now = EffectTiming.ClampTime(now);
+        AdvanceClock(now);
         _tree = tree;
         _sameTable = true;
         _table = tree.Styles;
@@ -444,6 +460,7 @@ internal sealed partial class AnimationController : IStyleHolder
 
         e.FollowerRows = [];
         e.FollowerNodes = [];
+        e.FollowerOriginals = [];
     }
 
     private static void ReleaseRows(StyleTable table, ElementEffects e)
@@ -468,12 +485,24 @@ internal sealed partial class AnimationController : IStyleHolder
     /// Moves every live transition and animation to <paramref name="now"/>, updates the animated style rows in place and queues events.
     /// </summary>
     /// <returns>The most expensive kind of change made; <see cref="ChangedNodes"/> lists the elements.</returns>
-    public MotionLevel Tick(double now)
+    public MotionLevel Tick(double now) => Tick(now, true);
+
+    /// <summary>
+    /// Moves every live transition and animation to <paramref name="now"/>. A <paramref name="frame"/> is a step of the page's frame
+    /// loop: tasks that waited for the first frame run and finished states update first (Web Animations 1 §4.4.18). Without it the
+    /// animations are only sampled again, which is how a change made by script shows at once.
+    /// </summary>
+    public MotionLevel Tick(double now, bool frame)
     {
         now = EffectTiming.ClampTime(now);
-        _changedCount = 0;
-        _compositorCount = 0;
-        MotionLevel level = MotionLevel.None;
+        AdvanceClock(now);
+        if (frame)
+        {
+            _changedCount = 0;
+            _compositorCount = 0;
+        }
+
+        MotionLevel level = frame ? RunFrameStep() : MotionLevel.None;
         for (int a = _active.Count - 1; a >= 0; a--)
         {
             ElementEffects e = _active[a];
@@ -516,6 +545,14 @@ internal sealed partial class AnimationController : IStyleHolder
             }
         }
 
+        if (_opsLevel > level)
+        {
+            // Script attached or detached an animation (or the frame step did): those elements changed in more than transform and opacity.
+            level = _opsLevel;
+        }
+
+        _opsLevel = MotionLevel.None;
+
         if (level == MotionLevel.Compositor)
         {
             // Only transform and opacity moved: they are the changed nodes.
@@ -537,7 +574,7 @@ internal sealed partial class AnimationController : IStyleHolder
 
         foreach (AnimationInstance a in e.Animations)
         {
-            if (!a.Finished)
+            if (a.Progressing)
             {
                 return true;
             }

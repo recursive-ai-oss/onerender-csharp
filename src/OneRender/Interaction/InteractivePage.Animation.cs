@@ -23,7 +23,7 @@ public sealed partial class InteractivePage
     public double AnimationTime => _motionNow;
 
     /// <summary>True while a transition or animation still changes over time; the host should keep calling <see cref="Advance"/> every frame.</summary>
-    public bool IsAnimating => _page.Motion is { HasLiveEffects: true } || _smoothCount > 0;
+    public bool IsAnimating => _page.Motion is { HasLiveEffects: true } or { HasPendingWork: true } || _smoothCount > 0;
 
     /// <summary>
     /// Moves CSS transitions and animations to <paramref name="nowMs"/> and brings the page up to date. The engine reads no clock: the host
@@ -59,7 +59,12 @@ public sealed partial class InteractivePage
         _motionNow = Math.Max(_motionNow, EffectTiming.ClampTime(nowMs));
         _lastTime = Math.Max(_lastTime, _motionNow);
         AnimationController? motion = _page.Motion;
-        _patchCount = 0;
+        if (!_carryPatch)
+        {
+            _patchCount = 0;
+        }
+
+        _carryPatch = false;
         _lastMotion = MotionLevel.None;
         InputOutcome scrolled = TickSmoothScrolls(_motionNow);
         InputOutcome caret = TickCaret(_motionNow) | scrolled;
@@ -69,30 +74,35 @@ public sealed partial class InteractivePage
         }
 
         MotionLevel level = motion.Tick(_motionNow);
+        InputOutcome outcome = caret | ApplyMotionLevel(motion, level, cancellationToken) | _carryOutcome;
+        _carryOutcome = InputOutcome.None;
+        DispatchMotionEvents(motion);
+        NoteFontFaces();
+        return outcome | scrolled;
+    }
+
+    // What a tick changed in the page: patch boxes for transform and opacity, a repaint for paint properties, a relayout for the rest.
+    private InputOutcome ApplyMotionLevel(AnimationController motion, MotionLevel level, CancellationToken cancellationToken)
+    {
         _lastMotion = level;
-        InputOutcome outcome = caret;
         switch (level)
         {
             case MotionLevel.Compositor:
                 CollectPatchBoxes(motion);
-                outcome = InputOutcome.Animated;
-                break;
+                return InputOutcome.Animated;
             case MotionLevel.Paint:
                 // Anonymous boxes below the animated ones take the new values; nothing is laid out.
                 _page.Boxes.ApplyAnimatedRows(motion.ChangedNodes, false);
                 CollectPatchBoxes(motion.CompositorNodes);
-                outcome = InputOutcome.Animated | InputOutcome.Relaid;
                 _generation++;
-                break;
+                return InputOutcome.Animated | InputOutcome.Relaid;
             case MotionLevel.Layout:
                 RelayoutAnimated(motion, cancellationToken);
                 CollectPatchBoxes(motion.CompositorNodes);
-                outcome = InputOutcome.Animated | InputOutcome.Relaid;
-                break;
+                return InputOutcome.Animated | InputOutcome.Relaid;
+            default:
+                return InputOutcome.None;
         }
-
-        DispatchMotionEvents(motion);
-        return outcome | scrolled;
     }
 
     // Rows of the animated elements (and the descendants that follow them) were rewritten under their ids. Those elements' boxes are marked
@@ -123,9 +133,9 @@ public sealed partial class InteractivePage
 
     private void CollectPatchBoxes(ReadOnlySpan<int> nodes)
     {
-        if (_patchBoxes.Length < nodes.Length)
+        if (_patchBoxes.Length < _patchCount + nodes.Length)
         {
-            _patchBoxes = new int[Math.Max(nodes.Length, _patchBoxes.Length * 2)];
+            Array.Resize(ref _patchBoxes, Math.Max(_patchCount + nodes.Length, _patchBoxes.Length * 2));
         }
 
         BoxTree boxes = _page.Boxes;
