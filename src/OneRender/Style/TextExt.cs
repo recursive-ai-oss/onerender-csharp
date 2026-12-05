@@ -85,6 +85,8 @@ internal struct TextExt
 
     /// <summary><c>shape-image-threshold</c> (CSS Shapes 1 §6.3): the least alpha, 0 to 1, that counts as inside the shape; zero initially.</summary>
     public double ShapeImageThreshold;
+
+    /// <summary>
     /// <c>font-size-adjust</c> (CSS Fonts 5 §2.5): the aspect value; 0 is <c>none</c> and -1 is <c>from-font</c>. Inherited. The value is computed and
     /// reported; the used font size does not follow it yet.
     /// </summary>
