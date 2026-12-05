@@ -386,98 +386,6 @@ internal sealed partial class StyleComputer
 
     private bool TryLengthPart(ComponentValue p, LengthAllow allow, out Length l) => Len(ListOf(p), allow, out l);
 
-    // Images 4 §2.4: image-set() offers the same image at several resolutions. The candidate used is the smallest one at or above the
-    // device pixel ratio, else the largest; the image is then drawn at its natural size divided by that resolution.
-    private bool TryImageSet(ComponentValue fn, out ImageSpec image)
-    {
-        image = ImageSpec.None;
-        if (!SplitCommas(fn.Children, out List<ComponentValue[]> parts) || parts.Count == 0 || parts.Count > 64)
-        {
-            return false;
-        }
-
-        double dpr = _env.DevicePixelRatio > 0 ? _env.DevicePixelRatio : 1;
-        ImageSpec best = ImageSpec.None;
-        double bestRes = 0;
-        foreach (ComponentValue[] part in parts)
-        {
-            ImageSpec cand = ImageSpec.None;
-            bool haveImage = false;
-            double res = 1;
-            foreach (ComponentValue c in part)
-            {
-                if (c.IsWhitespace)
-                {
-                    continue;
-                }
-
-                if (!haveImage)
-                {
-                    if (c.Kind == ComponentValueKind.Token && c.Token.Kind == CssTokenKind.QuotedString)
-                    {
-                        cand = ImageSpec.FromUrl(ResolveUrl(c.Token.Value));
-                    }
-                    else if (!TryImage(c, out cand) || cand.Kind == ImageSourceKind.None)
-                    {
-                        return false;
-                    }
-
-                    haveImage = true;
-                }
-                else if (c.Kind == ComponentValueKind.Function && c.IsFunctionNamed("type"))
-                {
-                    continue;
-                }
-                else if (c.Kind == ComponentValueKind.Token && c.Token.Kind == CssTokenKind.Dimension)
-                {
-                    string u = c.Token.Value;
-                    double n = c.Token.NumberValue;
-                    if (u.Equals("x", StringComparison.OrdinalIgnoreCase) || u.Equals("dppx", StringComparison.OrdinalIgnoreCase))
-                    {
-                        res = n;
-                    }
-                    else if (u.Equals("dpi", StringComparison.OrdinalIgnoreCase))
-                    {
-                        res = n / 96;
-                    }
-                    else if (u.Equals("dpcm", StringComparison.OrdinalIgnoreCase))
-                    {
-                        res = n * 2.54 / 96;
-                    }
-                    else
-                    {
-                        return false;
-                    }
-
-                    if (!(res > 0) || !double.IsFinite(res))
-                    {
-                        return false;
-                    }
-                }
-                else
-                {
-                    return false;
-                }
-            }
-
-            if (!haveImage)
-            {
-                return false;
-            }
-
-            bool better = best.Kind == ImageSourceKind.None
-                || (bestRes < dpr ? res > bestRes : res >= dpr && res < bestRes);
-            if (better)
-            {
-                best = cand;
-                bestRes = res;
-            }
-        }
-
-        image = best.Kind == ImageSourceKind.Url ? ImageSpec.FromUrl(best.Url!, bestRes) : best;
-        return true;
-    }
-
     private static bool TryAnglePart(ComponentValue p, out double radians)
     {
         radians = 0;
@@ -744,7 +652,7 @@ internal sealed partial class StyleComputer
             }
         }
 
-        image = ImageSpec.FromSet(items[best].Image, items);
+        image = ImageSpec.FromSet(items[best].Image, items[best].Resolution, items);
         return true;
     }
 
