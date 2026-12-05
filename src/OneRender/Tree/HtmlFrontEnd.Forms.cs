@@ -171,11 +171,8 @@ public sealed partial class HtmlFrontEnd
 
                 double line = FormMetrics.UsedLineHeight(fonts, in v);
                 SetContentWidth(ref v, FormMetrics.TextFieldWidth(fonts, in v, size), borderBox);
-                if (v.MinHeight.IsAuto && v.Height.IsAuto)
-                {
-                    v.MinHeight = Length.FromPx(line + (borderBox ? FormMetrics.Extra(in v, false) : 0));
-                }
-
+                // The inner editor gives a text field its height whatever min-height says, and the box still stretches in a grid or flex line.
+                SetContentHeight(ref v, line, borderBox, stretchable: true);
                 SingleLine(ref v);
                 CenterVertically(ref v, line, borderBox);
                 break;
