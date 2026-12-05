@@ -29,6 +29,8 @@
     { "id": "css-ui", "dirs": ["css/css-ui"] },
     { "id": "css-masking", "dirs": ["css/css-masking"] },
     { "id": "filter-effects", "dirs": ["css/filter-effects"] },
-    { "id": "compositing", "dirs": ["css/compositing"] }
+    { "id": "compositing", "dirs": ["css/compositing"] },
+    { "id": "css-scoping", "dirs": ["css/css-shadow"] },
+    { "id": "shadow-dom", "dirs": ["shadow-dom"] }
   ]
 }

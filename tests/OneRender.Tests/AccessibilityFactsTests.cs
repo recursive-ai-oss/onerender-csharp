@@ -20,6 +20,23 @@ public class AccessibilityFactsTests
 
     private static NodeFacts Of(RenderedPage r, string id) => r.Facts[r.Document.GetElementById(id)];
 
+    // ------------------------------------------------------------------ shadow trees
+
+    [Fact]
+    public void FactsCoverBoxesAndTextInsideAShadowRootAndSlottedNodes()
+    {
+        RenderedPage r = Render(
+            "<div id=host><template shadowrootmode=closed><div id=wrap style='padding-top:7px'><slot></slot><p id=inroot>Inside</p></div></template>" +
+            "<div id=slotted style='height:10px'>Slotted</div><div id=orphan slot=none style='height:10px'>Orphan</div></div>");
+        Node host = r.Document.GetElementById("host");
+        Node wrap = host.ShadowRoot.GetElementById("wrap");
+        Node inRoot = host.ShadowRoot.GetElementById("inroot");
+        Assert.Equal(r.Facts[host].Layout.BorderBox.Y, r.Facts[wrap].Layout.BorderBox.Y);
+        Assert.Equal(7, r.Facts[r.Document.GetElementById("slotted")].Layout.BorderBox.Y - r.Facts[wrap].Layout.BorderBox.Y);
+        Assert.True(r.Facts[inRoot].Layout.BorderBox.Y >= 17);
+        Assert.False(r.Facts[r.Document.GetElementById("orphan")].Layout.IsValid);
+    }
+
     // ------------------------------------------------------------------ geometry
 
     [Fact]

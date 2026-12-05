@@ -80,6 +80,7 @@ public sealed partial class HtmlFrontEnd
         _tableBorder.Clear();
         _styles = styles;
         _gcConfigured = false;
+        HasShadowContent = false;
         _running = GeneratedContent.MentionsRunning(styles);
         References?.Running.Clear();
         if (References is not null || GeneratedContent.Mentions(styles))
@@ -157,7 +158,7 @@ public sealed partial class HtmlFrontEnd
                 continue;
             }
 
-            f.Cursor = child.NextSibling;
+            f.Cursor = child.FlatNextSibling;
             int parentIdx = f.StyledParent;
             switch (child.Kind)
             {
@@ -210,7 +211,7 @@ public sealed partial class HtmlFrontEnd
                             Array.Resize(ref _stack, _stack.Length * 2);
                         }
 
-                        _stack[++top] = new Frame(child.FirstChild, _popupParent, child);
+                        _stack[++top] = new Frame(child.FlatFirstChild, _popupParent, child);
                     }
 
                     _popupParent = -1;
@@ -825,8 +826,20 @@ public sealed partial class HtmlFrontEnd
             return new Frame(default, styledIndex, element) { Replacement = text };
         }
 
-        return new Frame(element.FirstChild, styledIndex, element);
+        if (!HasShadowContent && (element.IsShadowHost || element.IsSlot))
+        {
+            HasShadowContent = true;
+        }
+
+        return new Frame(element.FlatFirstChild, styledIndex, element);
     }
+
+    /// <summary>
+    /// True when the last build met a shadow host or a slot, so the tree follows the flat tree (CSS Scoping §2.2): the children of a host
+    /// are its shadow root's children, and a slot's are the nodes assigned to it. Edits are applied in place only to light trees; a page with
+    /// shadow content is built again, until slot-assignment changes are consumed incrementally.
+    /// </summary>
+    internal bool HasShadowContent { get; private set; }
 
     private struct Frame(Node cursor, int styledParent, Node owner)
     {

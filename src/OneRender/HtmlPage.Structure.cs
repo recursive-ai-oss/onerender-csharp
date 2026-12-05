@@ -119,6 +119,32 @@ public sealed partial class HtmlPage
             return Fail("counters");
         }
 
+        // Edits to the light tree under a host or slot are placed through the flat tree, which the placement code below does not follow:
+        // those batches build the page again. A batch that only changes which nodes a host or slot shows (attach, assign, fallback) is
+        // applied by building those elements again, below.
+        // The lists also name ordinary parents of inserted nodes; only hosts and slots change what the flat tree holds.
+        var again = new SortedSet<int>();
+        foreach (MutableNode m in changes.FlatChildrenChanged)
+        {
+            AddFlatChange(again, to.ToNode(m));
+        }
+
+        foreach (MutableNode m in changes.SlotsChanged)
+        {
+            AddFlatChange(again, to.ToNode(m));
+        }
+
+        foreach (MutableNode m in changes.ShadowRootsAttached)
+        {
+            AddFlatChange(again, to.ToNode(m));
+        }
+
+        bool flatChanged = again.Count > 0;
+        if ((flatChanged || _front.HasShadowContent) && (changes.Inserted.Count > 0 || changes.Removed.Count > 0 || changes.Moved.Count > 0 || changes.ChildListChanged.Count > 0))
+        {
+            return Fail("shadow content");
+        }
+
         StyledNode root = st.Root;
         if (root.IsNull || doc.DocumentElement.IsNull || st.SourceIndexOf(root.Index) != doc.DocumentElement.Index)
         {
@@ -242,6 +268,41 @@ public sealed partial class HtmlPage
             }
         }
 
+        // Elements whose flat children changed are made again where they stand (CSS Scoping 2.2): a host that got a root, a slot that was
+        // assigned other nodes or switched to its fallback. The new styled subtree is what a full build makes for the element.
+        if (flatChanged)
+        {
+            foreach (int index in again)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                Node el = doc.GetNode(index);
+                StyledNode sn = el.IsNull ? default : st.FindBySource(index);
+                if (!el.IsElement && !sn.IsNull)
+                {
+                    return Fail("flat change of a node that is not an element");
+                }
+
+                if (sn.IsNull || st.KindOf(sn.Index) != (byte)StyledNodeKind.Element)
+                {
+                    continue; // not rendered: inside display: none or content built specially
+                }
+
+                int parent = st.ParentOf(sn.Index);
+                if (parent < 0 || SubtreeHasSideState(st, sn.Index))
+                {
+                    return Fail("flat change under a table, fieldset or the root");
+                }
+
+                int next = st.NextSiblingOf(sn.Index);
+                st.Remove(sn);
+                int made = _front.BuildSubtree(view, el, parent, cancellationToken);
+                if (made >= 0 && next >= 0)
+                {
+                    st.Move(st.Make(made), st.Make(parent), st.Make(next));
+                }
+            }
+        }
+
         // Changed characters.
         foreach ((int styled, MutableNode m) in textStyled)
         {
@@ -265,6 +326,11 @@ public sealed partial class HtmlPage
             }
             else if (!data.IsEmpty && TextStyledOf(st, n.Index) < 0 && !insertedRoot.Contains(n.Index) && !InsideInserted(n, insertedRoot))
             {
+                if (_front.HasShadowContent)
+                {
+                    return Fail("text placed in shadow content");
+                }
+
                 if (!PlaceNode(st, view, n, -1, cancellationToken))
                 {
                     return false;
@@ -310,6 +376,14 @@ public sealed partial class HtmlPage
 
         _updater.UpdateBoxesAndLayout(cancellationToken);
         return true;
+    }
+
+    private static void AddFlatChange(SortedSet<int> set, Node node)
+    {
+        if (!node.IsNull && (node.IsShadowHost || node.IsSlot || node.IsShadowRoot))
+        {
+            set.Add(node.IsShadowRoot ? node.Host.Index : node.Index);
+        }
     }
 
     private bool Fail(string reason)
