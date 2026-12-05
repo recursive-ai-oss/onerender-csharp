@@ -93,6 +93,33 @@ public sealed partial class InteractivePage
     /// <summary>The listener registry; its dispatcher is the one that delivers the engine's own input events.</summary>
     public EventDispatcher Events => _events;
 
+    /// <summary>
+    /// The mutable document OneHtml's event system dispatches in: the page's own document for a page made from a <see cref="MutableDocument"/>,
+    /// otherwise a twin of the parsed document made the first time it is asked for (about a millisecond for 7,000 nodes). Listeners added to its
+    /// nodes with OneHtml's <c>AddEventListener</c> see this page's events, and events dispatched at its nodes run the page's activation and
+    /// focus hooks. A script runtime attaches here; C# code can use <see cref="Events"/> instead.
+    /// </summary>
+    public MutableDocument EventDocument
+    {
+        get
+        {
+            MutableDocument d = _bridge.Doc;
+            d.EventHooks ??= _bridge;
+            return d;
+        }
+    }
+
+    /// <summary>The node of <see cref="EventDocument"/> for a node of the current page.</summary>
+    /// <param name="node">A node of the current <see cref="Page"/> document, or of the snapshot a flush just replaced.</param>
+    /// <returns>The event document's node; the null node for the null node.</returns>
+    /// <exception cref="ArgumentException">The node is from another document.</exception>
+    public MutableNode EventNodeOf(Node node) => _bridge.ToMutable(node);
+
+    /// <summary>The node of the current page for a node of <see cref="EventDocument"/>.</summary>
+    /// <param name="node">A node of the event document.</param>
+    /// <returns>The page's node; the null node when it is not part of the page (removed, or not yet flushed).</returns>
+    public Node NodeOfEventNode(MutableNode node) => _bridge.ToNode(node);
+
     /// <summary>The hit tester for the current page.</summary>
     public HitTester Hits
     {
