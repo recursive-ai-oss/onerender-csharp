@@ -695,7 +695,8 @@ public sealed partial class BlockLayoutEngine
         tMin = 0;
         tMax = double.PositiveInfinity;
         double ratio = v.AspectRatio;
-        if (ratio <= 0 || v.Width.Kind != LengthKind.Auto)
+        bool keywordWidth = v.Width.IsIntrinsicKeyword && v.Width.Kind != LengthKind.Stretch;
+        if (ratio <= 0 || (v.Width.Kind != LengthKind.Auto && !keywordWidth))
         {
             return;
         }
@@ -704,7 +705,7 @@ public sealed partial class BlockLayoutEngine
         // CSS Sizing 4 §4.1: with `auto` the size calculations work with the content box dimensions always; a plain <ratio> uses the box-sizing box.
         bool box = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
         double ToW(double h) => box ? Math.Max(0, (h + pv) * ratio - ph) : h * ratio;
-        if (!double.IsNaN(specH))
+        if (!double.IsNaN(specH) && !keywordWidth)
         {
             ratioW = ToW(specH);
         }

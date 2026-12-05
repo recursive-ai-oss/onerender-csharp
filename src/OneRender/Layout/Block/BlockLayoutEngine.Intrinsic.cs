@@ -465,6 +465,35 @@ public sealed partial class BlockLayoutEngine
                 break;
         }
 
+        if (v.AspectRatio > 0 && c.Kind == BoxKind.Container && w.Kind is LengthKind.Auto or LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent)
+        {
+            // CSS Sizing 4 §5.1 and §5.2: a definite block size, and a minimum or maximum block size, reach the inline axis through the preferred
+            // aspect ratio (a plain ratio sizes the border box, `auto` the content box).
+            double pv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+            bool box = borderBox && !v.AspectRatioAuto;
+            double ratio = v.AspectRatio;
+            double ToW(double h) => box ? Math.Max(0, (h + pv) * ratio - ph) : Math.Max(0, h * ratio);
+            double Content(double len) => Math.Max(0, borderBox ? len - pv : len);
+            if (w.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Px)
+            {
+                a = b = ToW(Content(v.Height.Value));
+            }
+
+            if (v.MaxHeight.IsPx)
+            {
+                double mx = ToW(Content(v.MaxHeight.Value));
+                a = Math.Min(a, mx);
+                b = Math.Min(b, mx);
+            }
+
+            if (v.MinHeight.IsPx && v.MinHeight.Value > 0)
+            {
+                double mn = ToW(Content(v.MinHeight.Value));
+                a = Math.Max(a, mn);
+                b = Math.Max(b, mn);
+            }
+        }
+
         if (v.MaxWidth.IsPx)
         {
             double mx = Math.Max(0, borderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value);
