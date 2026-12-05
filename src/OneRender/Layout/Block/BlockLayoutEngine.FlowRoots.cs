@@ -11,6 +11,9 @@ public sealed partial class BlockLayoutEngine
     private static bool IsFlowRootContext(FormattingContext c) =>
         c is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid or FormattingContext.Table or FormattingContext.TableCell or FormattingContext.TableCaption;
 
+    // The inline size of a flow root's containing block, for the percentages on its own margins and padding; NaN when not set.
+    private double _pctBasis = double.NaN;
+
     private double IcbBlock(FlowFrame frame)
     {
         // A document laid out without a viewport height has no line length to fill: its lines are as long as their content.
@@ -64,7 +67,7 @@ public sealed partial class BlockLayoutEngine
         // decides the line length instead of the forced one.
         bool tableLine = fixedLine && c.Context == FormattingContext.Table;
         FragmentMark mark = parent.IsNull ? _out.MarkRoot() : _out.Mark(parent);
-        Fragment r = RunFlowRoot(c, parent, fixedLine && !tableLine ? ClampTo(sh, minH, maxH) + pv : double.NaN, double.NaN, Math.Max(0, availBlock), double.NaN, false, tableLine);
+        Fragment r = RunFlowRoot(c, parent, fixedLine && !tableLine ? ClampTo(sh, minH, maxH) + pv : double.NaN, double.NaN, Math.Max(0, availBlock), double.NaN, false, tableLine, containing);
         double blockExtent = 0, lineExtent = 0;
         if (!r.IsNull)
         {
@@ -81,7 +84,7 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>Lays a flow root's content out in its own frame and returns the root's fragment, still in that frame. A NaN <paramref name="lineBorder"/> shrinks the box to fit <paramref name="containingLine"/>.</summary>
-    private Fragment RunFlowRoot(Box c, Fragment parent, double lineBorder, double blockContent, double containingLine, double containingBlock, bool resolve, bool ordinary = false)
+    private Fragment RunFlowRoot(Box c, Fragment parent, double lineBorder, double blockContent, double containingLine, double containingBlock, bool resolve, bool ordinary = false, double pctBasis = double.NaN)
     {
         int absBefore = _absCount, fragBefore = _out.Count;
         Fragment savedParent = _rootParent;
@@ -105,7 +108,9 @@ public sealed partial class BlockLayoutEngine
             _absH = blockContent;
         }
 
+        _pctBasis = pctBasis;
         Fragment r = RunIndependent(c, parent, containingLine, containingBlock, out _);
+        _pctBasis = double.NaN;
         _absForce = false;
         _shrinkNext = false;
         if (resolve)
