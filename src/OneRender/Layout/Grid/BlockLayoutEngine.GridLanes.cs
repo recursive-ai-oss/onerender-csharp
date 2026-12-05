@@ -11,6 +11,8 @@ public sealed partial class BlockLayoutEngine
     /// <summary>The most (item, start position) pairs the track sizing of one grid lanes container takes; the rest are ignored.</summary>
     private const int MaxLanesSizeEntries = 1 << 21;
 
+    private int[] _collapsedBefore = new int[16];
+    private bool _anyCollapsed;
     private double[] _laneRun = new double[16];
     private double[] _laneMp = new double[16];
     private int[] _laneLeaf = new int[16];
@@ -167,13 +169,11 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        for (int t = 0; t < n && autoSum > 0; t++)
+        // The first N tracks count as occupied whether or not an explicit item already sits in them (css-grid-3 wpt auto-repeat-auto-012,
+        // -017: a track after those N stays collapsed although an automatically placed item could reach it).
+        for (int t = 0; t < n && t < autoSum; t++)
         {
-            if (!_laneUsed[t])
-            {
-                _laneUsed[t] = true;
-                autoSum--;
-            }
+            _laneUsed[t] = true;
         }
 
         int m = 0;
@@ -207,6 +207,30 @@ public sealed partial class BlockLayoutEngine
                 it.BEdge = 0;
                 it.Opp = OppositeBlockFlow(ib.Values.Frame, ib.Values.OwnFrame);
                 MeasureItem(L, _laneLeaf[i], it.Baseline, it.LastB);
+            }
+        }
+
+        _anyCollapsed = false;
+        if (ax.AutoFit)
+        {
+            for (int t = 0; t < n; t++)
+            {
+                if (ax.Collapsed[t])
+                {
+                    _anyCollapsed = true;
+                    if (_collapsedBefore.Length < n + 1)
+                    {
+                        _collapsedBefore = new int[Math.Max(n + 1, _collapsedBefore.Length * 2)];
+                    }
+
+                    _collapsedBefore[0] = 0;
+                    for (int u = 0; u < n; u++)
+                    {
+                        _collapsedBefore[u + 1] = _collapsedBefore[u] + (ax.Collapsed[u] ? 1 : 0);
+                    }
+
+                    break;
+                }
             }
         }
 
@@ -254,6 +278,13 @@ public sealed partial class BlockLayoutEngine
                     GridDiagnostic("grid lanes track sizing reached its work limit; some items were ignored");
                     start = n;
                     break;
+                }
+
+                // Grid 3 section 3.3.1: a collapsed track cannot accept the placement of an automatically placed item, so a span over one
+                // contributes to nothing.
+                if (_anyCollapsed && _collapsedBefore[start + sp] != _collapsedBefore[start])
+                {
+                    continue;
                 }
 
                 EnsureSize(L, total + 1, true);
@@ -360,6 +391,41 @@ public sealed partial class BlockLayoutEngine
     private double _lanesExtent;
     private double _lanesWidest;
 
+    // Every lane of the template is the same fixed px length (lanes in `grid-template-rows` for a row-lanes container).
+    private static bool UniformFixedLanes(in ComputedValues v, out double length)
+    {
+        length = 0;
+        GridTrackList rows = v.GridTemplateRows;
+        if (rows.IsSubgrid || (rows.Head.Length + rows.Auto.Length + rows.Tail.Length) == 0)
+        {
+            return false;
+        }
+
+        bool first = true;
+        foreach (GridTrackSize[] list in (ReadOnlySpan<GridTrackSize[]>)[rows.Head, rows.Auto, rows.Tail])
+        {
+            foreach (GridTrackSize t in list)
+            {
+                if (t.Min.Kind != GridBreadthKind.Length || t.Max.Kind != GridBreadthKind.Length || !t.Max.Length.IsPx || !t.Min.Length.IsPx || t.Min.Length.Value != t.Max.Length.Value)
+                {
+                    return false;
+                }
+
+                if (first)
+                {
+                    length = t.Max.Length.Value;
+                    first = false;
+                }
+                else if (length != t.Max.Length.Value)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return !first;
+    }
+
     private void LanesLayout(GridLevel L, int ni, Box c)
     {
         ref GCtx cx = ref L.Ctx[0];
@@ -397,7 +463,7 @@ public sealed partial class BlockLayoutEngine
                 {
                     if (IsLanesSubgrid(L, k))
                     {
-                        LanesStackSub(L, k);
+                        LanesPrepSub(L, k);
                     }
 
                     continue;
@@ -414,11 +480,19 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
+            // Heights come from the inside out: the grids nested in a lanes subgrid are sized before it stacks them.
             for (int k = L.CtxCount - 1; k > 0; k--)
             {
-                if (!L.Ctx[k].Sub1 && !_boxes.Make(L.Ctx[k].Box).Values.IsGridLanes)
+                if (!_boxes.Make(L.Ctx[k].Box).Values.IsGridLanes)
                 {
-                    SizeRowsOf(L, k, definiteHeight: false);
+                    if (!L.Ctx[k].Sub1)
+                    {
+                        SizeRowsOf(L, k, definiteHeight: false);
+                    }
+                }
+                else if (IsLanesSubgrid(L, k))
+                {
+                    LanesStackSub(L, k);
                 }
             }
         }
@@ -428,6 +502,7 @@ public sealed partial class BlockLayoutEngine
             axS.Count = 1;
             axS.Start[0] = 0;
             axS.End[0] = cw;
+            bool uniformLanes = UniformFixedLanes(in v, out double laneLength);
             _lanesFit = true;
             try
             {
@@ -437,6 +512,13 @@ public sealed partial class BlockLayoutEngine
                     it.UseForceW = false;
                     it.O0 = 0;
                     it.Span0 = 1;
+                    if (uniformLanes && it.Span1 == 1 && it.Box < _gridRowLength.Length && it.Ctx == 0 && it.Child < 0)
+                    {
+                        // Grid 3 §6: a percentage height on a lane item resolves against its lane, and the lanes are all one fixed length, so the
+                        // length is known before the item picks its lane (an image with a ratio takes its width from it).
+                        _gridRowLength[it.Box] = laneLength;
+                    }
+
                     ResolveInline(L, first + i);
                 }
             }
@@ -502,6 +584,9 @@ public sealed partial class BlockLayoutEngine
                 {
                     it.Pos1 = it.O1 = start;
                 }
+
+                LanesMoveSubgrid(L, in it, ga, start);
+                LanesSubgridAreas(L, ii, ga);
             }
 
             int s = ga == 0 ? it.O0 : it.O1, sp = ga == 0 ? it.Span0 : it.Span1;
@@ -545,6 +630,9 @@ public sealed partial class BlockLayoutEngine
                     {
                         it.Pos1 = it.O1 = fillLine;
                     }
+
+                    LanesMoveSubgrid(L, in it, ga, fillLine);
+                    LanesSubgridAreas(L, ii, ga);
 
                     s = fillLine;
                     pos = fillPos;
@@ -914,8 +1002,57 @@ public sealed partial class BlockLayoutEngine
     /// <summary>Whether the context is a grid lanes container whose lanes are the columns of its parent (Grid 3 §3.5, column lanes only).</summary>
     private bool IsLanesSubgrid(GridLevel L, int k)
     {
-        ref GCtx c = ref L.Ctx[k];
-        return c.Sub0 && !c.Sub1 && c.Parent == 0 && L.Ctx[0].LaneAxis == 0 && LanesGridAxis(in _boxes.Make(c.Box).Values) == 0;
+        // Every ancestor up to the lanes container is a lanes subgrid of the same lanes, so the chain shares the lanes of the root.
+        for (int guard = 0; guard < 4096; guard++)
+        {
+            ref GCtx c = ref L.Ctx[k];
+            if (!c.Sub0 || c.Sub1 || LanesGridAxis(in _boxes.Make(c.Box).Values) != 0 || !_boxes.Make(c.Box).Values.IsGridLanes)
+            {
+                return false;
+            }
+
+            if (c.Parent == 0)
+            {
+                return L.Ctx[0].LaneAxis == 0;
+            }
+
+            k = c.Parent;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The inline sizes of a lanes subgrid's explicitly placed items that hold nested grids, found before anything is stacked: widths come
+    /// from the outside in, heights from the inside out.
+    /// </summary>
+    private void LanesPrepSub(GridLevel L, int k)
+    {
+        ref GCtx cx = ref L.Ctx[k];
+        int tracks = Math.Max(1, cx.Span0);
+        GridAxis names = L.AxisOf(k, 0);
+        for (int i = 0; i < cx.ItemCount; i++)
+        {
+            int ii = cx.FirstItem + i;
+            ref GItem it = ref L.Item[ii];
+            if (it.Child < 0)
+            {
+                continue;
+            }
+
+            ref GridPlaceItem pl = ref L.Place[ii];
+            GridPlacer.ResolveAxis(pl.ColStart, pl.ColEnd, tracks, names.Names, out bool def, out int pos, out int span);
+            if (!def)
+            {
+                continue;
+            }
+
+            span = Math.Clamp(span, 1, tracks);
+            it.Pos0 = Math.Clamp(pos, 0, tracks - span);
+            it.O0 = cx.Off0 + it.Pos0;
+            it.Span0 = span;
+            ResolveInline(L, ii);
+        }
     }
 
     /// <summary>
@@ -990,6 +1127,149 @@ public sealed partial class BlockLayoutEngine
 
         rows.Start[n] = rows.End[n] = n == 0 ? 0 : rows.End[n - 1];
         cx.Count1 = n;
+    }
+
+    /// <summary>
+    /// Percentages of items inside a subgrid of row lanes resolve against the lane the subgrid took, so once it is chosen the subgrid
+    /// is sized again against that lane (Grid 3 section 3.2).
+    /// </summary>
+    private void LanesSubgridAreas(GridLevel L, int ii, int ga)
+    {
+        int child = L.Item[ii].Child;
+        if (ga != 1 || child < 0 || !L.Ctx[child].Sub1)
+        {
+            return;
+        }
+
+        if (L.Stack.Length < 4)
+        {
+            L.Stack = new int[16];
+        }
+
+        // The areas of everything nested in the subgrid that shares the rows.
+        bool changed = false;
+        int sp = 0;
+        L.Stack[sp++] = child;
+        while (sp > 0)
+        {
+            int c = L.Stack[--sp];
+            ref GCtx sc = ref L.Ctx[c];
+            for (int i = 0; i < sc.ItemCount; i++)
+            {
+                changed |= RegisterItemArea(L, sc.FirstItem + i, true);
+            }
+
+            for (int ch = sc.FirstChild; ch >= 0; ch = L.Ctx[ch].NextSibling)
+            {
+                if (L.Ctx[ch].Sub1)
+                {
+                    if (sp == L.Stack.Length)
+                    {
+                        Array.Resize(ref L.Stack, sp * 2);
+                    }
+
+                    L.Stack[sp++] = ch;
+                }
+            }
+        }
+
+        if (!changed)
+        {
+            return;
+        }
+
+        InvalidateIntrinsicSubtree(_boxes.Make(L.Item[ii].Box));
+        // The subgrid's own columns were sized against the rows of the lane it was first measured in: size them again, outer
+        // contexts first, so that the item's own width follows from them.
+        L.Stack[sp++] = child;
+        while (sp > 0)
+        {
+            int c = L.Stack[--sp];
+            ref GCtx sc = ref L.Ctx[c];
+            if (!sc.Sub0)
+            {
+                SizeAxisFor(L, c, 0, sc.CW, 0, double.NaN, double.NaN);
+            }
+
+            for (int i = 0; i < sc.ItemCount; i++)
+            {
+                ResolveInline(L, sc.FirstItem + i);
+            }
+
+            for (int ch = sc.FirstChild; ch >= 0; ch = L.Ctx[ch].NextSibling)
+            {
+                if (sp == L.Stack.Length)
+                {
+                    Array.Resize(ref L.Stack, sp * 2);
+                }
+
+                L.Stack[sp++] = ch;
+            }
+        }
+
+        ResolveInline(L, ii);
+    }
+
+    /// <summary>
+    /// An automatically placed subgrid learns its lane only when the stacking chooses one: the lines of everything nested in it move to
+    /// that lane (Grid 3 section 3.2).
+    /// </summary>
+    private static void LanesMoveSubgrid(GridLevel L, in GItem moved, int ga, int start)
+    {
+        if (moved.Child < 0 || !(ga == 0 ? L.Ctx[moved.Child].Sub0 : L.Ctx[moved.Child].Sub1))
+        {
+            return;
+        }
+
+        int delta = start - (ga == 0 ? L.Ctx[moved.Child].Off0 : L.Ctx[moved.Child].Off1);
+        if (delta == 0)
+        {
+            return;
+        }
+
+        if (L.Stack.Length < 4)
+        {
+            L.Stack = new int[16];
+        }
+
+        int sp = 0;
+        L.Stack[sp++] = moved.Child;
+        while (sp > 0)
+        {
+            int c = L.Stack[--sp];
+            ref GCtx cx = ref L.Ctx[c];
+            if (ga == 0)
+            {
+                cx.Off0 += delta;
+            }
+            else
+            {
+                cx.Off1 += delta;
+            }
+
+            for (int i = 0; i < cx.ItemCount; i++)
+            {
+                ref GItem x = ref L.Item[cx.FirstItem + i];
+                if (ga == 0)
+                {
+                    x.O0 += delta;
+                }
+                else
+                {
+                    x.O1 += delta;
+                }
+
+                if (x.Child >= 0 && (ga == 0 ? L.Ctx[x.Child].Sub0 : L.Ctx[x.Child].Sub1))
+                {
+                    if (sp == L.Stack.Length)
+                    {
+                        Array.Resize(ref L.Stack, sp * 2);
+                    }
+
+                    L.Stack[sp++] = x.Child;
+                }
+            }
+        }
     }
 
     /// <summary>

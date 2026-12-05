@@ -169,62 +169,60 @@ css/css-color/parsing/contrast-color-function-calc-container.html	valid	backgrou
 css/css-content/parsing/content-computed.html	computed	content	linear-gradient(to top right, red calc(10% + 2em), blue	images in content are kept as raw text; their computed serialization is not modelled
 css/css-content/parsing/content-computed.html	computed	content	radial-gradient(ellipse 50% 40% at calc(2em + 10px) 30%, red, blue)	images in content are kept as raw text; their computed serialization is not modelled
 css/css-content/parsing/content-computed.html	computed	content	conic-gradient(from 1.5708rad, red 0deg, blue calc(180deg - 10deg))	images in content are kept as raw text; their computed serialization is not modelled
-css/css-display/parsing/display-computed.html	computed	display	run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	ruby-base	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	ruby-text	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	run-in flow	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	flow run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	flow-root run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	run-in flow-root	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	flex run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	run-in flex	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	grid run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	run-in grid	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	table run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	run-in table	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	run-in ruby	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	ruby run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	run-in list-item	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	list-item run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	flow run-in list-item	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	run-in flow list-item	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	flow list-item run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	run-in list-item flow	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	list-item run-in flow	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	list-item flow run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	flow-root run-in list-item	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	run-in flow-root list-item	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	flow-root list-item run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	run-in list-item flow-root	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	list-item run-in flow-root	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-computed.html	computed	display	list-item flow-root run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	run-in flow	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	flow run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	flow-root run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	run-in flow-root	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	flex run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	run-in flex	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	grid run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	run-in grid	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	table run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	run-in table	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	run-in ruby	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	ruby run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	run-in list-item	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	list-item run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	flow run-in list-item	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	run-in flow list-item	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	flow list-item run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	run-in list-item flow	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	list-item run-in flow	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	list-item flow run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	flow-root run-in list-item	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	run-in flow-root list-item	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	flow-root list-item run-in	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	run-in list-item flow-root	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	list-item run-in flow-root	run-in and ruby-base/ruby-text display types are not modelled
-css/css-display/parsing/display-valid.html	valid	display	list-item flow-root run-in	run-in and ruby-base/ruby-text display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	run-in	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	run-in flow	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	flow run-in	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	flow-root run-in	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	run-in flow-root	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	flex run-in	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	run-in flex	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	grid run-in	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	run-in grid	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	table run-in	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	run-in table	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	run-in ruby	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	ruby run-in	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	run-in list-item	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	list-item run-in	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	flow run-in list-item	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	run-in flow list-item	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	flow list-item run-in	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	run-in list-item flow	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	list-item run-in flow	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	list-item flow run-in	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	flow-root run-in list-item	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	run-in flow-root list-item	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	flow-root list-item run-in	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	run-in list-item flow-root	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	list-item run-in flow-root	run-in display types are not modelled
+css/css-display/parsing/display-computed.html	computed	display	list-item flow-root run-in	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	run-in	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	run-in flow	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	flow run-in	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	flow-root run-in	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	run-in flow-root	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	flex run-in	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	run-in flex	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	grid run-in	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	run-in grid	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	table run-in	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	run-in table	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	run-in ruby	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	ruby run-in	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	run-in list-item	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	list-item run-in	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	flow run-in list-item	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	run-in flow list-item	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	flow list-item run-in	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	run-in list-item flow	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	list-item run-in flow	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	list-item flow run-in	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	flow-root run-in list-item	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	run-in flow-root list-item	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	flow-root list-item run-in	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	run-in list-item flow-root	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	list-item run-in flow-root	run-in display types are not modelled
+css/css-display/parsing/display-valid.html	valid	display	list-item flow-root run-in	run-in display types are not modelled
 css/css-fonts/parsing/font-family-computed.html	computed	font-family	"inherit", "serif"	font-family serialization does not keep quotes around generic-looking names, and cursive/serif pairs are not rejected
 css/css-fonts/parsing/font-family-invalid.html	invalid	font-family	cursive serif	font-family serialization does not keep quotes around generic-looking names, and cursive/serif pairs are not rejected
 css/css-fonts/parsing/font-invalid.html	invalid	font	100% larger / 2 fantasy	the font shorthand is expanded by OneHtml, which accepts this combination

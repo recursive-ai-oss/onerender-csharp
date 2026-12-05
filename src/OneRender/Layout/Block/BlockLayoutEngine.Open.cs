@@ -55,6 +55,17 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        if (!parentIsRoot && (c.Flags & BoxTraits.OutOfFlow) == 0)
+        {
+            // Auto clamp: with the lines that fit all placed, the clamp point is before the first block that has lines of its own.
+            int autoClamp = ClampFrameOf(pi);
+            if (autoClamp >= 0 && _frames[autoClamp].ClampAuto && _frames[autoClamp].ClampLeft <= 0 && BlockHasLines(c))
+            {
+                ClampReached(autoClamp, pi);
+                return;
+            }
+        }
+
         ref readonly ComputedValues v = ref c.Values;
         ref Frame f = ref _frames[pi];
         // Multicol 1 §6: a column-span: all box is as wide as the whole container, not one column.
@@ -76,6 +87,15 @@ public sealed partial class BlockLayoutEngine
                 w = _frames[mcIndex].McFullW;
                 spanShift = f.BfcLeft;
             }
+        }
+        // CSS Overflow 4 section 5.3.1: a line-clamp container shows the lines up to its clamp point (BlockLayoutEngine.LineClamp.cs).
+        bool clampBox = IsLineClamp(c, in v);
+        int clampLimit = -1;
+        bool clampFromFit = false;
+        if (clampBox)
+        {
+            clampLimit = ClampLimit(c, FragmentAt(in f), shrink || outOfFlow, w, PercentBasisFor(in f, in v), out clampFromFit);
+            f = ref _frames[pi];
         }
         bool rtl = (f.Flags & FrameFlags.Rtl) != 0;
         bool isFloat = outOfFlow;
@@ -414,6 +434,12 @@ public sealed partial class BlockLayoutEngine
                 minH = 0;
             }
 
+            if (forced && _absLimits)
+            {
+                minH = _absMinH;
+                maxH = _absMaxH;
+            }
+
             if (double.IsNaN(specH) && double.IsNaN(ratioH) && v.HasSizeContainment && c.Kind == BoxKind.Container)
             {
                 // CSS Sizing 4 §6: an auto height under size containment is contain-intrinsic-height (0 for none), within min and max; a preferred
@@ -675,9 +701,18 @@ public sealed partial class BlockLayoutEngine
             _pos = _neg = 0;
         }
 
+        if (_probeBox == c.Index)
+        {
+            // The block size the box would have if its automatic block size were unbounded (CSS Overflow 4 section 5.2, max-lines: auto).
+            _probeH = Math.Max(minH, Math.Min(double.IsNaN(specH) ? double.PositiveInfinity : specH, maxH));
+        }
+
         // Percentage heights of children resolve against this box's height when it is specified (CSS2 §10.5).
         var nf = new Frame
         {
+            Clamp = clampBox && _probeBox != c.Index && clampLimit >= 0,
+            ClampLeft = clampLimit,
+            ClampAuto = clampFromFit,
             Box = c.Index,
             Frag = frag.Index,
             NextChild = c.FirstChild.IsNull ? -1 : c.FirstChild.Index,
@@ -733,6 +768,12 @@ public sealed partial class BlockLayoutEngine
 
         PushFrame(in nf);
         int ni = _sp - 1;
+        if (nf.Clamp && nf.ClampLeft == 0 && c.ChildLayout != ChildLayout.Inline)
+        {
+            // The clamp point is the start of the container: all its content is visually suppressed.
+            _frames[ni].NextChild = -1;
+        }
+
         if (bfc)
         {
             PushBfc();
@@ -792,6 +833,12 @@ public sealed partial class BlockLayoutEngine
             ResolveStrut();
             ref Frame t = ref _frames[ni];
             var req = new InlineLayoutRequest(c, t.ContentWidth, t.ContentLeft, t.ContentTop, t.BfcLeft, t.BfcTop, _fonts, this);
+            int clampFrame = ClampFrameOf(ni);
+            if (clampFrame >= 0)
+            {
+                req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = InFlowFollows(c, _frames[clampFrame].Box, true), ClampAtNextLine = _frames[clampFrame].ClampAuto };
+            }
+
             // CSS2 §10.5: the percentage height of an inline-block resolves against the height of the block container it sits in.
             double savedAtomicCb = _atomicCbHeight, savedAtomicStretch = _atomicStretchBasis;
             _atomicCbHeight = double.IsNaN(t.SpecH) && t.Box >= 0 && _boxes.Make(t.Box).IsAnonymous ? PercentBasisThroughAnonymous(in t) : t.SpecH;
@@ -815,6 +862,15 @@ public sealed partial class BlockLayoutEngine
             }
 
             t = ref _frames[ni];
+            if (clampFrame >= 0)
+            {
+                _frames[clampFrame].ClampLeft -= r.LineCount;
+                if (r.ClampReached)
+                {
+                    ClampReached(clampFrame, ni);
+                }
+            }
+
             t.Cursor = r.Height;
             if (r.LineCount > 0)
             {
@@ -1179,7 +1235,10 @@ public sealed partial class BlockLayoutEngine
 
         // CSS2 section 9.5: only the border box keeps off a float's margin box, so a left margin may lie under a float on the start side; the border
         // box starts at the float's edge or at the margin's own end, whichever is further.
-        x = fr.ContentLeft + (!rtl && bandLeft > cbL ? Math.Max(bandLeft - cbL, ml) : (bandLeft - cbL) + ml);
+        // A table wrapper box (CSS2 section 17.4) and a box whose start margin is auto (centred in the room left, section 10.3.3) keep their whole
+        // margin box clear of the floats, so their margin is laid out inside the room beside them.
+        bool marginBoxClear = mlAuto || c.Context == FormattingContext.Table;
+        x = fr.ContentLeft + (!rtl && bandLeft > cbL && !marginBoxClear ? Math.Max(bandLeft - cbL, ml) : (bandLeft - cbL) + ml);
     }
 
     // The border-box height a box that starts a formatting context gets at the given width, from a layout that is thrown away again.

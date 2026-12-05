@@ -412,7 +412,7 @@ public sealed partial class BlockLayoutEngine
             row.Collapsed = row.WasCollapsed;
             if (row.Collapsed)
             {
-                removedRows += row.Height + L.SpacingV;
+                removedRows += row.Height + (KeepsGroupSlot(L, r) ? 0 : L.SpacingV);
                 row.Height = 0;
             }
             else
@@ -432,9 +432,10 @@ public sealed partial class BlockLayoutEngine
         for (int r = 0; r < R; r++)
         {
             ref TableRow row = ref L.Rows[r];
-            // A collapsed row sits where the previous row ended and takes no spacing (CSS2 §17.5.5).
+            // A collapsed row sits where the previous row ended and takes no spacing (CSS2 §17.5.5). A collapsed row group is one empty
+            // row of zero height that keeps its spacing, however many rows it holds; they all sit at that slot.
             row.Y = row.Collapsed && anyRowBefore ? ry - L.SpacingV : ry;
-            if (!row.Collapsed)
+            if (!row.Collapsed || KeepsGroupSlot(L, r))
             {
                 ry += row.Height + L.SpacingV;
                 anyRowBefore = true;
@@ -469,8 +470,9 @@ public sealed partial class BlockLayoutEngine
             {
                 // A group with no visible row is an empty box where its rows would have begun: the next row's place, or the grid's end.
                 int next = grp.FirstRow + grp.RowCount;
-                double ey = next < R ? L.Rows[next].Y : ry - (anyRowBefore ? L.SpacingV : 0);
-                _out.SetBorderBox(new Fragment(_out, grp.Frag), new Rect(rowX, originY + ey, 0, 0));
+                double ey = grp.RowCount > 0 ? L.Rows[grp.FirstRow].Y : next < R ? L.Rows[next].Y : ry - (anyRowBefore ? L.SpacingV : 0);
+                // A collapsed group keeps its width and has no height; a group with no rows at all has neither.
+                _out.SetBorderBox(new Fragment(_out, grp.Frag), new Rect(rowX, originY + ey, grp.RowCount > 0 ? rowW : 0, 0));
                 continue;
             }
 
@@ -588,6 +590,12 @@ public sealed partial class BlockLayoutEngine
         ref readonly ComputedValues v = ref _boxes.Make(e.Box).Values;
         ColorValue c = e.Side switch { 0 => v.BorderTopColor, 1 => v.BorderRightColor, 2 => v.BorderBottomColor, _ => v.BorderLeftColor };
         return c.Resolve(v.Color);
+    }
+
+    private static bool KeepsGroupSlot(TableLevel L, int r)
+    {
+        int g = L.Rows[r].Group;
+        return g >= 0 && L.Groups[g].Collapsed && L.Groups[g].FirstRow == r;
     }
 
     private static int FirstVisibleRow(TableLevel L)

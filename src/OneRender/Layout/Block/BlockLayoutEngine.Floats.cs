@@ -421,10 +421,14 @@ public sealed partial class BlockLayoutEngine
         }
 
         double borderLeft = x + r.Ml, borderTop = y + r.Mt;
-        s.OvL = Math.Min(s.OvL, borderLeft + r.Dx);
-        s.OvT = Math.Min(s.OvT, borderTop + r.Dy);
-        s.OvR = Math.Max(s.OvR, borderLeft + r.Dx + r.Bw);
-        s.OvB = Math.Max(s.OvB, borderTop + r.Dy + r.Bh);
+        // CSS Overflow 3 section 2.2: a float adds what it overflows, not only its border box (a clipping float's own is its border box).
+        Rect fo = new Fragment(_out, r.Frag).ScrollableOverflow;
+        double fx = Math.Min(0, fo.X), fy = Math.Min(0, fo.Y);
+        double fr = Math.Max(r.Bw, fo.X + fo.Width), fb = Math.Max(r.Bh, fo.Y + fo.Height);
+        s.OvL = Math.Min(s.OvL, borderLeft + r.Dx + fx);
+        s.OvT = Math.Min(s.OvT, borderTop + r.Dy + fy);
+        s.OvR = Math.Max(s.OvR, borderLeft + r.Dx + fr);
+        s.OvB = Math.Max(s.OvB, borderTop + r.Dy + fb);
         _out.SetBorderBox(new Fragment(_out, r.Frag), new Rect(r.OwnerContentLeft + (borderLeft - r.OwnerBfcLeft) + r.Dx, r.OwnerContentTop + (borderTop - ownerBfcTop) + r.Dy, r.Bw, r.Bh));
         return new Rect(x, y, w, h);
     }
@@ -538,6 +542,9 @@ public sealed partial class BlockLayoutEngine
         }
 
         Rect bb = frag.BorderBox;
+        // CSS2 section 9.4.3: a relatively positioned float is moved after it is placed; the space it took stays where it was.
+        bool containerRtl = !floatBox.Parent.IsNull && floatBox.Parent.Values.Direction == DirectionKind.Rtl;
+        RelativeOffset(in floatBox.Values, request.AvailableWidth, double.NaN, containerRtl, out double relDx, out double relDy, bb.Width);
         var rec = new PendingFloat
         {
             Frag = frag.Index,
@@ -553,6 +560,8 @@ public sealed partial class BlockLayoutEngine
             OwnerWidth = request.AvailableWidth,
             OwnerContentLeft = request.ContentLeft,
             OwnerContentTop = request.ContentTop,
+            Dx = relDx,
+            Dy = relDy,
             Shape = MakeShape(in floatBox.Values, frag.Index, bb.Width, bb.Height, m.Top, m.Right, m.Bottom, m.Left, request.AvailableWidth),
         };
         marginBox = PlaceFloatRecord(in rec, request.BfcTop, minBfcTop);
