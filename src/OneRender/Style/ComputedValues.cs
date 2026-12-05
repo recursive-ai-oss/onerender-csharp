@@ -403,6 +403,9 @@ public partial struct ComputedValues
     /// <summary>True for an element, text or generated box inside the contents of a <c>content-visibility: hidden</c> element (Containment 2 §3.2): it is laid out so geometry can be read, but is never painted, hit or focused, so its visibility is forced to hidden.</summary>
     internal bool InSkippedSubtree { get; set; }
 
+    /// <summary>True for the content box of a closed <c>details</c> element (HTML rendering section 15.5.4): its contents are not rendered at all, so they get no boxes, unlike <c>content-visibility: hidden</c> set by an author, which keeps them laid out.</summary>
+    internal bool DetailsClosed { get; set; }
+
     /// <summary>The content-box width in px of the nearest ancestor query container that exposes its width, which <c>cqw</c> and <c>cqi</c> resolve against; -1 when none is known. Inherited through the container chain, not through the cascade.</summary>
     internal double ContainerW { get; set; }
 

@@ -340,7 +340,7 @@ public sealed partial class BoxTree
         if (bk is BoxKind.Container or BoxKind.Inline)
         {
             bool hasChildren = kind is StyledNodeKind.Element or StyledNodeKind.SliderContainer or StyledNodeKind.SliderTrack or StyledNodeKind.SliderThumb || st.FirstChildOf(s) >= 0;
-            PushFrame(s, hasChildren ? st.FirstChildOf(s) : -1, b, splitBase);
+            PushFrame(s, hasChildren && !ContentsNotRendered(s) ? st.FirstChildOf(s) : -1, b, splitBase);
             if (!hasChildren && !st.TextOf(s).IsEmpty)
             {
                 // The generated string of ::before / ::after is the box's only child.
@@ -352,6 +352,10 @@ public sealed partial class BoxTree
             }
         }
     }
+
+    // HTML rendering section 15.5.4: the contents of a closed details element are not rendered, so they have no boxes and every query for
+    // them answers with an empty rectangle. (An author's content-visibility: hidden keeps its contents laid out; see ComputedValues.SkipsContents.)
+    private bool ContentsNotRendered(int s) => (StyledNodeKind)Styled.KindOf(s) == StyledNodeKind.Element && Styled.Styles[Styled.StyleOf(s)] is { DetailsClosed: true, SkipsContents: true };
 
     private static int BlockFlowOf(WritingModeKind m) => m switch
     {

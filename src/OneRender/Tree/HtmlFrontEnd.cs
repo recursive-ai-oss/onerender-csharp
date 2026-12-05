@@ -1603,7 +1603,9 @@ public sealed partial class HtmlFrontEnd
 
         if (ps is null || !ps.IsDeclared("content-visibility"))
         {
-            v.ContentVisibility = !details.IsNull && details.HasAttribute("open") ? ContentVisibilityKind.Visible : ContentVisibilityKind.Hidden;
+            bool closed = details.IsNull || !details.HasAttribute("open");
+            v.ContentVisibility = closed ? ContentVisibilityKind.Hidden : ContentVisibilityKind.Visible;
+            v.DetailsClosed = closed;
         }
 
         return table.Derive(sid, in v);
