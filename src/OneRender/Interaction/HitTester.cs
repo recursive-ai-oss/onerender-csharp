@@ -632,7 +632,7 @@ public sealed class HitTester
     {
         FragmentKind kind = (FragmentKind)_tree.KindOf(f);
         int boxIndex = _tree.BoxOf(f);
-        if (boxIndex < 0)
+        if (boxIndex < 0 || _tree.IsHiddenByPosition(f))
         {
             return;
         }

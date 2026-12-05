@@ -208,6 +208,7 @@ internal sealed partial class StyleComputer
 
                 _r.JustifySelf = k;
                 _r.JustifySelfOverflow = o;
+                NoteAnchorCenter(id);
                 return true;
             }
 
