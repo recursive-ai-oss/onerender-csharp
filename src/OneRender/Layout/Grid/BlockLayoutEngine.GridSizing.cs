@@ -1200,7 +1200,11 @@ public sealed partial class BlockLayoutEngine
 
         // A measurement depends on the box's subtree, its inline size and the grid area width, so each is made once per layout:
         // without the memo every grid nested in a grid is laid out twice per level (measure, then place), doubling per level.
-        if (MemoLookup(b.Index, it.W, double.NaN, areaW, double.NaN, out double memoH, out double memoBase))
+        // Besides the box, its inline size and the area width, the layout reads the margins it is given, the intrinsic mode (the measuring
+        // convention) and the row length a percentage height resolves against (the grid sizes items a second time against another one).
+        double memoX = 0.0009765625 + it.ML + (it.MR * 4194304.0) + (_gridIntrinsicMode * 1099511627776.0);
+        double memoY = b.Index < _gridRowLength.Length ? _gridRowLength[b.Index] : double.NaN;
+        if (MemoLookup(b.Index, it.W, double.NaN, areaW, double.NaN, out double memoH, out double memoBase, memoX, memoY))
         {
             it.MeasH = memoH;
             it.MeasBase = memoBase;
@@ -1230,7 +1234,7 @@ public sealed partial class BlockLayoutEngine
             Rect r = _out.BorderBoxOf(f.Index);
             it.MeasH = r.Height;
             it.MeasBase = _out.BaselineOf(f.Index);
-            MemoStore(b.Index, it.W, double.NaN, areaW, double.NaN, it.MeasH, it.MeasBase);
+            MemoStore(b.Index, it.W, double.NaN, areaW, double.NaN, it.MeasH, it.MeasBase, memoX, memoY);
         }
 
         _out.Truncate(mark);
