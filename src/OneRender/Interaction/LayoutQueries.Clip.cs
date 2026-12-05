@@ -158,8 +158,8 @@ public sealed partial class LayoutQueries
         bool clipX = true, clipY = true;
         if (overflow)
         {
-            clipX = v.OverflowX != OverflowKind.Visible;
-            clipY = v.OverflowY != OverflowKind.Visible;
+            clipX = v.OverflowX != OverflowKind.Visible || v.HasPaintContainment;
+            clipY = v.OverflowY != OverflowKind.Visible || v.HasPaintContainment;
             bool marginX = v.OverflowX == OverflowKind.Clip, marginY = v.OverflowY == OverflowKind.Clip;
             if ((marginX || marginY) && (v.OverflowClipMarginPx > 0 || v.OverflowClipMarginBox != ClipMarginBoxKind.PaddingBox))
             {

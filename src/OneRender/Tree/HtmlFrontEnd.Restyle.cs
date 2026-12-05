@@ -23,6 +23,11 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         StyleSource styles = _current;
         Document? doc = tree.SourceDocument;
         int source = tree.SourceIndexOf(node);
+        if (source < 0 && !styles.IsNull && _detailsWrap.TryGetValue(node, out int detailsIdx))
+        {
+            return DetailsContentStyle(parentStyle, detailsIdx);
+        }
+
         if (styles.IsNull || doc is null || source < 0)
         {
             return _wrapperOf.TryGetValue(node, out int owner) ? FieldsetContentStyle(tree.StyleOf(owner), owner) : new StyleId(tree.StyleOf(node).Index);
