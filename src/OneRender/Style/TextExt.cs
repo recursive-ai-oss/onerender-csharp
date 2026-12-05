@@ -30,6 +30,18 @@ internal struct TextExt
     /// <summary><c>frame-sizing</c> (CSS Sizing 4 section 6): 0 is <c>auto</c>, 1 is <c>content-height</c>.</summary>
     public byte FrameSizing;
 
+    /// <summary><c>block-step-size</c> (CSS Rhythm 1 section 2.1): the step unit in px; 0 is <c>none</c> (a zero length changes nothing either).</summary>
+    public double BlockStepSize;
+
+    /// <summary><c>block-step-insert</c> (section 2.2): 0 margin-box, 1 padding-box, 2 content-box.</summary>
+    public byte BlockStepInsert;
+
+    /// <summary><c>block-step-align</c> (section 2.3): 0 auto, 1 center, 2 start, 3 end.</summary>
+    public byte BlockStepAlign;
+
+    /// <summary><c>block-step-round</c> (section 2.4): 0 up, 1 down, 2 nearest.</summary>
+    public byte BlockStepRound;
+
     /// <summary>The initial values.</summary>
     public static TextExt Initial => new() { InsetStart = Length.Zero, InsetEnd = Length.Zero };
 
@@ -43,7 +55,8 @@ internal struct TextExt
     }
 
     public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags
-        && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder && FrameSizing == o.FrameSizing;
+        && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder && FrameSizing == o.FrameSizing
+        && BlockStepSize.Equals(o.BlockStepSize) && BlockStepInsert == o.BlockStepInsert && BlockStepAlign == o.BlockStepAlign && BlockStepRound == o.BlockStepRound;
 
     public readonly void Add(ref HashCode h)
     {
@@ -54,6 +67,10 @@ internal struct TextExt
         h.Add(ReadingFlow);
         h.Add(ReadingOrder);
         h.Add(FrameSizing);
+        h.Add(BlockStepSize);
+        h.Add(BlockStepInsert);
+        h.Add(BlockStepAlign);
+        h.Add(BlockStepRound);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -66,6 +83,10 @@ internal struct TextExt
             case PropertyId.ReadingFlow: d.ReadingFlow = s.ReadingFlow; break;
             case PropertyId.ReadingOrder: d.ReadingOrder = s.ReadingOrder; break;
             case PropertyId.FrameSizing: d.FrameSizing = s.FrameSizing; break;
+            case PropertyId.BlockStepSize: d.BlockStepSize = s.BlockStepSize; break;
+            case PropertyId.BlockStepInsert: d.BlockStepInsert = s.BlockStepInsert; break;
+            case PropertyId.BlockStepAlign: d.BlockStepAlign = s.BlockStepAlign; break;
+            case PropertyId.BlockStepRound: d.BlockStepRound = s.BlockStepRound; break;
         }
     }
 
@@ -120,10 +141,22 @@ internal struct TextExt
                 return v.Ext.ReadingOrder.ToString(System.Globalization.CultureInfo.InvariantCulture);
             case PropertyId.FrameSizing:
                 return v.Ext.FrameSizing == 0 ? "auto" : "content-height";
+            case PropertyId.BlockStepSize:
+                return v.Ext.BlockStepSize > 0 ? Length.FromPx(v.Ext.BlockStepSize).ToCss() : "none";
+            case PropertyId.BlockStepInsert:
+                return BlockStepInsertWords[Math.Min(v.Ext.BlockStepInsert, (byte)2)];
+            case PropertyId.BlockStepAlign:
+                return BlockStepAlignWords[Math.Min(v.Ext.BlockStepAlign, (byte)3)];
+            case PropertyId.BlockStepRound:
+                return BlockStepRoundWords[Math.Min(v.Ext.BlockStepRound, (byte)2)];
             default:
                 return null;
         }
     }
+
+    internal static readonly string[] BlockStepInsertWords = ["margin-box", "padding-box", "content-box"];
+    internal static readonly string[] BlockStepAlignWords = ["auto", "center", "start", "end"];
+    internal static readonly string[] BlockStepRoundWords = ["up", "down", "nearest"];
 
     /// <summary>The keywords of <c>reading-flow</c>, indexed by <see cref="ReadingFlowKind"/>.</summary>
     internal static readonly string[] ReadingFlowWords = ["normal", "source-order", "flex-visual", "flex-flow", "grid-rows", "grid-columns", "grid-order"];
