@@ -65,4 +65,12 @@ public class ContainmentTextTests
         Assert.Equal(40, Box(p, "c").Height, 6);
         Assert.Equal(60, Box(p, "c").Width, 6);
     }
+
+    [Fact]
+    public void ALayoutContainedButtonAlignsLikeAPlainOne()
+    {
+        // CSS Containment 2 §3.2 does not change how a form control is aligned: an empty button and a contained one share a baseline.
+        InteractivePage p = Open("<div style='width:300px'><button id=a style='border:5px solid;padding:10px;width:20px;height:20px'></button> <button id=b style='contain:layout;border:5px solid;padding:10px;width:20px;height:20px'></button></div>");
+        Assert.Equal(Box(p, "a").Y, Box(p, "b").Y, 6);
+    }
 }

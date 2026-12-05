@@ -84,7 +84,7 @@ public sealed partial class LayoutQueries
                 return false;
             }
 
-            if (v.ContentVisibility == ContentVisibilityKind.Hidden)
+            if (v.SkipsContents)
             {
                 return false;
             }

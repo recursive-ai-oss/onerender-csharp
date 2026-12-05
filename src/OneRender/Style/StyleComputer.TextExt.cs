@@ -14,6 +14,30 @@ internal sealed partial class StyleComputer
                 return ParseWordSpaceTransform(v);
             case PropertyId.BaselineShift:
                 return ParseBaselineShift(v);
+            case PropertyId.ReadingFlow:
+            {
+                if (!Word(v, TextExt.ReadingFlowWords, out int rf))
+                {
+                    return false;
+                }
+
+                _r.Ext.ReadingFlow = (byte)rf;
+                return true;
+            }
+
+            case PropertyId.ReadingOrder:
+            {
+                // CSS Display 4 section 5.1: <integer>.
+                if (!SinglePart(v, out ComponentValue ro) || ro.Kind != ComponentValueKind.Token || ro.Token.Kind != CssTokenKind.Number
+                    || double.IsInfinity(ro.Token.NumberValue) || ro.Token.NumberValue != Math.Floor(ro.Token.NumberValue))
+                {
+                    return false;
+                }
+
+                _r.Ext.ReadingOrder = (int)Math.Clamp(ro.Token.NumberValue, int.MinValue, int.MaxValue);
+                return true;
+            }
+
             default:
                 return false;
         }
