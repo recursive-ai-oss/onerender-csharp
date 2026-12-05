@@ -183,7 +183,18 @@ public class ListMarkerTests
             }
         }
 
-        Assert.True(textY >= markerY + 19, "marker y " + markerY + ", text y " + textY);
+        Assert.True(textY >= markerY + 19, "marker y " + markerY + ", text y " + textY + "\n" + p.Page.Fragments.Dump());
+    }
+
+    [Fact]
+    public void AnInlineListItemKeepsItsMarkerInsideAndOnTheLineOfItsFirstWord()
+    {
+        // CSS Lists 3 section 3.1: an inline-level item has no block to hang an outside marker from, so the marker is its first
+        // inline, and no line break may separate it from the content that follows: the item moves to the next line as a whole.
+        InteractivePage p = Ix.Page("<div style='width:100px;margin:0;font:20px/20px Liberation Mono'>aaaa <ol style='display:inline;margin:0;padding:0'><li style='display:inline list-item'>bb</li></ol></div>", 400, 300, "body{margin:0}");
+        string frags = p.Page.Fragments.Dump();
+        Assert.Contains("box marker [0, 0, 36.01 x 23]", frags);
+        Assert.Contains("text [0..2] [36.01, 0, 24 x 23]", frags);
     }
 
     [Fact]
