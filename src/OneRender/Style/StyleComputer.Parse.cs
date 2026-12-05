@@ -30,7 +30,7 @@ internal sealed partial class StyleComputer
     private static readonly string[] WrapModeWords = ["wrap", "nowrap"];
     private static readonly string[] TextAlignWords = ["start", "end", "left", "right", "center", "justify", "match-parent", "justify-all"];
     private static readonly string[] TextTransformWords = ["none", "capitalize", "uppercase", "lowercase"];
-    private static readonly string[] WordBreakWords = ["normal", "break-all", "keep-all", "break-word"];
+    private static readonly string[] WordBreakWords = ["normal", "break-all", "keep-all", "break-word", "auto-phrase", "manual"];
     private static readonly string[] OverflowWrapWords = ["normal", "break-word", "anywhere"];
     private static readonly string[] LineBreakWords = ["auto", "loose", "normal", "strict", "anywhere"];
     private static readonly string[] HyphensWords = ["manual", "none", "auto"];
@@ -749,8 +749,11 @@ internal sealed partial class StyleComputer
                     case "table-column-group": inner = InnerDisplay.TableColumnGroup; break;
                     case "table-column": inner = InnerDisplay.TableColumn; break;
                     case "table-caption": inner = InnerDisplay.TableCaption; break;
+                    case "ruby-base": _r.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.RubyBase); return true;
+                    case "ruby-text": _r.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.RubyText); return true;
+                    case "ruby-base-container": _r.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.RubyBaseContainer); return true;
+                    case "ruby-text-container": _r.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.RubyTextContainer); return true;
                     default:
-                        // ruby-base, ruby-text and friends: boxes are generated like inline ruby; ruby layout is a later feature.
                         _r.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.Ruby);
                         return true;
                 }

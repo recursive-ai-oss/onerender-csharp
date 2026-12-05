@@ -189,12 +189,6 @@ public sealed partial class Painter
 
         // CSS UI 4 §6.1: a form control keeps its native look while appearance is auto and its border and background are the defaults.
         NativeLook look = v.Control != ControlKind.None && v.NativeWidget && !sliced ? LookOf(in v, g.BorderRadii.IsZero) : NativeLook.None;
-        if (v.Control is ControlKind.Progress or ControlKind.Meter && !v.NativeWidget && !sliced)
-        {
-            // With appearance: none a bar still shows its value part (HTML rendering, progress and meter): a plain track and fill.
-            look = NativeLook.Overlay;
-        }
-
         if (look == NativeLook.Replace)
         {
             PaintNativeFrame(f, in v, in g);
@@ -269,6 +263,10 @@ public sealed partial class Painter
         {
             PaintNativeParts(f, in v, in g);
         }
+        else if (v.Control is ControlKind.Progress or ControlKind.Meter && !v.NativeWidget && !sliced && !g.Content.IsEmpty)
+        {
+            PaintFallbackBar(f, in v, g.Content);
+        }
 
         if (box.Kind == BoxKind.Replaced)
         {
@@ -280,6 +278,12 @@ public sealed partial class Painter
         else if (box.Kind == BoxKind.Marker)
         {
             PaintMarker(f, box, in v, in g);
+        }
+        else if (v.BrokenImage == 3 && !g.Content.IsEmpty)
+        {
+            // The room the front end left at the start of the content, before the alt text.
+            SyncTags(f, true);
+            PaintBrokenIcon(f, g.Content.X - 16, g.Content.Y);
         }
     }
 
@@ -1591,7 +1595,14 @@ public sealed partial class Painter
         }
         else if (space == (byte)RecursiveAI.OneHtml.Css.ColorSpace.Srgb + 1)
         {
-            space = 0;
+            // Plain sRGB mixing has no missing components to carry forward; a stop with `none` needs the general path (CSS Color 4 §12.2).
+            bool missingComponent = false;
+            for (int i = 0; i < m; i++)
+            {
+                missingComponent |= (_stopColor[i].Missing & 7) != 0 && (_stopColor[i].Missing & ColorValue.FromHslMask) == 0;
+            }
+
+            space = missingComponent ? space : (byte)0;
         }
 
         ColorValue curValue = new(cur.R, cur.G, cur.B, cur.A);

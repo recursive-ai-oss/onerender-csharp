@@ -2,6 +2,7 @@ using OneRender.Layout;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Css;
 using RecursiveAI.OneHtml.Mutation;
 using H = RecursiveAI.OneHtml.Events;
 
@@ -282,6 +283,10 @@ public sealed partial class InteractivePage
         {
             EndEditing(old, _lastTime);
             EndHostComposition(_lastTime);
+
+            // The field's change event (and a committed host composition) ran listeners, which may have edited the document and committed (a layout query does). The page was
+            // renumbered then, so the target is looked up again; keeping the old number would focus, and scroll into view, another element.
+            target = Renode(target);
         }
 
         // The page's own state is final before the events run, so listeners that query the page see the new focus.
@@ -300,7 +305,27 @@ public sealed partial class InteractivePage
         // event's relatedTarget for the listener that sees it, and records the focused element in the document.
         MutableNode oldM = old.IsNull ? default : _bridge.ToMutable(old);
         MutableNode newM = target.IsNull ? default : _bridge.ToMutable(target);
-        H.Focus.Update(_bridge.Doc, oldM, newM, _lastTime, _bridge);
+        MutableDocument doc = _bridge.Doc;
+
+        // Script reads :focus-visible from the document (the host decides it, HTML §6.6.4 "focus-visible" heuristics), so it is written before
+        // any event of this move runs.
+        doc.FocusSource = _focusVisible || reason == FocusReason.Keyboard ? FocusSource.Keyboard : FocusSource.PointingDevice;
+        doc.FocusVisible = _focusVisible;
+        // HTML §6.6.4 focus update steps: while blur and focusout run the old element is no longer the focused one, so a listener that asks
+        // document.activeElement or :focus sees the new state. OneHtml records the new focus after the old element's events; its first one
+        // is caught by a capturing listener on the document that leaves the document with nothing focused (the new element takes focus
+        // when its own events run).
+        HookFocusUpdate(doc);
+        _focusLeaving = !oldM.IsNull;
+        try
+        {
+            H.Focus.Update(doc, oldM, newM, _lastTime, _bridge);
+        }
+        finally
+        {
+            _focusLeaving = false;
+        }
+
         _bridge.ThrowPendingCancel();
         target = Renode(target);
         if (token != _focusToken)
@@ -332,6 +357,30 @@ public sealed partial class InteractivePage
         }
 
         return o;
+    }
+
+    private bool _focusLeaving;
+    private MutableDocument? _focusHookedOn;
+
+    private void HookFocusUpdate(MutableDocument doc)
+    {
+        if (ReferenceEquals(_focusHookedOn, doc))
+        {
+            return;
+        }
+
+        _focusHookedOn = doc;
+        var callback = new H.EventCallback(_ =>
+        {
+            if (_focusLeaving)
+            {
+                _focusLeaving = false;
+                H.Focus.Update(doc, default, default, _lastTime, _bridge);
+            }
+        });
+        var capture = new H.ListenerOptions { Capture = true };
+        H.NodeEvents.AddEventListener(doc.Root, "blur", callback, capture);
+        H.NodeEvents.AddEventListener(doc.Root, "focusout", callback, capture);
     }
 
     // ------------------------------------------------------------------ sequential navigation order

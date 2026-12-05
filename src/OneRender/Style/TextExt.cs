@@ -71,6 +71,38 @@ internal struct TextExt
     /// <summary><c>block-step-round</c> (section 2.4): 0 up, 1 down, 2 nearest.</summary>
     public byte BlockStepRound;
 
+    /// <summary><c>text-decoration-skip-ink</c> (Text Decoration 4 section 3.2): 0 auto, 1 none, 2 all.</summary>
+    public byte SkipInk;
+
+    /// <summary><c>ruby-align</c> (CSS Ruby 1 section 4.2): 0 space-around (initial), 1 start, 2 center, 3 space-between.</summary>
+    public byte RubyAlign;
+
+    /// <summary><c>ruby-position</c> (section 4.1): 0 alternate, 1 alternate under, 2 over, 3 under, 4 inter-character.</summary>
+    public byte RubyPosition;
+
+    /// <summary><c>ruby-overhang</c> (section 4.4): 0 auto, 1 none, 2 spaces.</summary>
+    public byte RubyOverhang;
+
+    /// <summary><c>ruby-merge</c> (section 4.3): 0 separate, 1 merge, 2 auto.</summary>
+    public byte RubyMerge;
+
+    /// <summary><c>max-lines</c> (CSS Overflow 4 section 5.2): the integer, or 0 when none was given.</summary>
+    public int MaxLines;
+
+    /// <summary>Whether <c>max-lines</c> includes <c>auto</c> (the initial value is <c>auto</c> alone).</summary>
+    public bool MaxLinesAuto;
+
+    /// <summary><c>block-ellipsis</c> (section 4.2): 0 no-ellipsis, 1 ellipsis, 2 a string. Inherited.</summary>
+    public byte BlockEllipsisKind;
+
+    /// <summary>The string of <c>block-ellipsis</c> when <see cref="BlockEllipsisKind"/> is 2.</summary>
+    public string? BlockEllipsisString;
+
+    /// <summary><c>continue</c> (section 5.3): 0 normal, 1 discard, 2 collapse, 3 -webkit-legacy.</summary>
+    public byte Continue;
+
+    /// <summary>Whether <c>-webkit-box-orient</c> is <c>vertical</c> or <c>block-axis</c>.</summary>
+    public bool BoxOrientVertical;
     /// <summary>
     /// <c>shape-outside</c> when it names a basic shape or a box (CSS Shapes 1 §6.1): the shape or box with its reference box, or null. The reference box
     /// is <see cref="GeometryBox.MarginBox"/> unless one was written.
@@ -105,7 +137,7 @@ internal struct TextExt
     public double EffZoom;
 
     /// <summary>The initial values.</summary>
-    public static TextExt Initial => new() { OwnZoom = 1, EffZoom = 1, InsetStart = Length.Zero, InsetEnd = Length.Zero, ShapeMargin = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true), FillColor = new ColorValue(0, 0, 0, 1, true) };
+    public static TextExt Initial => new() { MaxLinesAuto = true, OwnZoom = 1, EffZoom = 1, InsetStart = Length.Zero, InsetEnd = Length.Zero, ShapeMargin = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true), FillColor = new ColorValue(0, 0, 0, 1, true) };
 
     /// <summary>The values a child gets from its parent without declaring anything: the inherited properties only.</summary>
     public static TextExt Inherited(in TextExt parent)
@@ -119,16 +151,25 @@ internal struct TextExt
         t.EmphasisColor = parent.EmphasisColor;
         t.FillColor = parent.FillColor;
         t.EmphasisPosition = parent.EmphasisPosition;
+        t.SkipInk = parent.SkipInk;
+        t.RubyAlign = parent.RubyAlign;
+        t.RubyPosition = parent.RubyPosition;
+        t.RubyOverhang = parent.RubyOverhang;
+        t.RubyMerge = parent.RubyMerge;
+        t.BlockEllipsisKind = parent.BlockEllipsisKind;
+        t.BlockEllipsisString = parent.BlockEllipsisString;
         t.FontSizeAdjust = parent.FontSizeAdjust;
         t.FontSizeAdjustMetric = parent.FontSizeAdjustMetric;
         return t;
     }
 
-    public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags
+    public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags && SkipInk == o.SkipInk && RubyAlign == o.RubyAlign && RubyPosition == o.RubyPosition && RubyOverhang == o.RubyOverhang && RubyMerge == o.RubyMerge
         && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder && FrameSizing == o.FrameSizing
         && BlockStepSize.Equals(o.BlockStepSize) && BlockStepInsert == o.BlockStepInsert && BlockStepAlign == o.BlockStepAlign && BlockStepRound == o.BlockStepRound
         && ShapeMargin.Equals(o.ShapeMargin) && ShapeImageThreshold.Equals(o.ShapeImageThreshold) && Equals(ShapeOutline, o.ShapeOutline) && Equals(ShapeImage, o.ShapeImage)
         && EmphasisShape == o.EmphasisShape && EmphasisOpen == o.EmphasisOpen && string.Equals(EmphasisString, o.EmphasisString, StringComparison.Ordinal)
+        && MaxLines == o.MaxLines && MaxLinesAuto == o.MaxLinesAuto && BlockEllipsisKind == o.BlockEllipsisKind && string.Equals(BlockEllipsisString, o.BlockEllipsisString, StringComparison.Ordinal)
+        && Continue == o.Continue && BoxOrientVertical == o.BoxOrientVertical
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
         && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric
         && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom);
@@ -139,6 +180,11 @@ internal struct TextExt
         h.Add(InsetEnd);
         h.Add(WordSpaceTransform);
         h.Add(TransformFlags);
+        h.Add(SkipInk);
+        h.Add(RubyAlign);
+        h.Add(RubyPosition);
+        h.Add(RubyOverhang);
+        h.Add(RubyMerge);
         h.Add(ReadingFlow);
         h.Add(ReadingOrder);
         h.Add(FrameSizing);
@@ -152,6 +198,12 @@ internal struct TextExt
         h.Add(BlockStepInsert);
         h.Add(BlockStepAlign);
         h.Add(BlockStepRound);
+        h.Add(MaxLines);
+        h.Add(MaxLinesAuto);
+        h.Add(BlockEllipsisKind);
+        h.Add(BlockEllipsisString, StringComparer.Ordinal);
+        h.Add(Continue);
+        h.Add(BoxOrientVertical);
         h.Add(ShapeMargin);
         h.Add(ShapeImageThreshold);
         h.Add(ShapeOutline);
@@ -170,6 +222,11 @@ internal struct TextExt
         {
             case PropertyId.TextDecorationInset: d.InsetStart = s.InsetStart; d.InsetEnd = s.InsetEnd; break;
             case PropertyId.WordSpaceTransform: d.WordSpaceTransform = s.WordSpaceTransform; break;
+            case PropertyId.TextDecorationSkipInk: d.SkipInk = s.SkipInk; break;
+            case PropertyId.RubyAlign: d.RubyAlign = s.RubyAlign; break;
+            case PropertyId.RubyPosition: d.RubyPosition = s.RubyPosition; break;
+            case PropertyId.RubyOverhang: d.RubyOverhang = s.RubyOverhang; break;
+            case PropertyId.RubyMerge: d.RubyMerge = s.RubyMerge; break;
             case PropertyId.ReadingFlow: d.ReadingFlow = s.ReadingFlow; break;
             case PropertyId.ReadingOrder: d.ReadingOrder = s.ReadingOrder; break;
             case PropertyId.FrameSizing: d.FrameSizing = s.FrameSizing; break;
@@ -181,6 +238,10 @@ internal struct TextExt
             case PropertyId.BlockStepInsert: d.BlockStepInsert = s.BlockStepInsert; break;
             case PropertyId.BlockStepAlign: d.BlockStepAlign = s.BlockStepAlign; break;
             case PropertyId.BlockStepRound: d.BlockStepRound = s.BlockStepRound; break;
+            case PropertyId.MaxLines: d.MaxLines = s.MaxLines; d.MaxLinesAuto = s.MaxLinesAuto; break;
+            case PropertyId.BlockEllipsis: d.BlockEllipsisKind = s.BlockEllipsisKind; d.BlockEllipsisString = s.BlockEllipsisString; break;
+            case PropertyId.Continue: d.Continue = s.Continue; break;
+            case PropertyId.WebkitBoxOrient: d.BoxOrientVertical = s.BoxOrientVertical; break;
             case PropertyId.ShapeOutside: d.ShapeOutline = s.ShapeOutline; d.ShapeImage = s.ShapeImage; break;
             case PropertyId.ShapeMargin: d.ShapeMargin = s.ShapeMargin; break;
             case PropertyId.ShapeImageThreshold: d.ShapeImageThreshold = s.ShapeImageThreshold; break;
@@ -236,6 +297,16 @@ internal struct TextExt
                 return k == 0 ? "none" : (k == 1 ? "space" : "ideographic-space") + ap;
             }
 
+            case PropertyId.TextDecorationSkipInk:
+                return SkipInkWords[Math.Min(v.Ext.SkipInk, (byte)2)];
+            case PropertyId.RubyAlign:
+                return RubyAlignWords[Math.Min(v.Ext.RubyAlign, (byte)3)];
+            case PropertyId.RubyPosition:
+                return RubyPositionWords[Math.Min(v.Ext.RubyPosition, (byte)4)];
+            case PropertyId.RubyOverhang:
+                return RubyOverhangWords[Math.Min(v.Ext.RubyOverhang, (byte)2)];
+            case PropertyId.RubyMerge:
+                return RubyMergeWords[Math.Min(v.Ext.RubyMerge, (byte)2)];
             case PropertyId.ReadingFlow:
                 return ReadingFlowWords[Math.Min(v.Ext.ReadingFlow, (byte)(ReadingFlowWords.Length - 1))];
             case PropertyId.ReadingOrder:
@@ -278,6 +349,14 @@ internal struct TextExt
                 return BlockStepAlignWords[Math.Min(v.Ext.BlockStepAlign, (byte)3)];
             case PropertyId.BlockStepRound:
                 return BlockStepRoundWords[Math.Min(v.Ext.BlockStepRound, (byte)2)];
+            case PropertyId.MaxLines:
+                return v.Ext.MaxLines == 0 ? "auto" : v.Ext.MaxLinesAuto ? v.Ext.MaxLines.ToString(System.Globalization.CultureInfo.InvariantCulture) + " auto" : v.Ext.MaxLines.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            case PropertyId.BlockEllipsis:
+                return v.Ext.BlockEllipsisKind == 0 ? "no-ellipsis" : v.Ext.BlockEllipsisKind == 1 ? "ellipsis" : "\"" + (v.Ext.BlockEllipsisString ?? string.Empty).Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+            case PropertyId.Continue:
+                return ContinueWords[Math.Min(v.Ext.Continue, (byte)3)];
+            case PropertyId.WebkitBoxOrient:
+                return v.Ext.BoxOrientVertical ? "vertical" : "horizontal";
             case PropertyId.ShapeOutside:
                 return v.Ext.ShapeOutline is { } outline ? outline.Text : v.Ext.ShapeImage is { } image ? ComputedValueText.ImageText(image) : "none";
             case PropertyId.ShapeMargin:
@@ -307,7 +386,13 @@ internal struct TextExt
 
     internal static readonly string[] BlockStepInsertWords = ["margin-box", "padding-box", "content-box"];
     internal static readonly string[] BlockStepAlignWords = ["auto", "center", "start", "end"];
+    internal static readonly string[] ContinueWords = ["normal", "discard", "collapse", "-webkit-legacy"];
     internal static readonly string[] BlockStepRoundWords = ["up", "down", "nearest"];
+    internal static readonly string[] SkipInkWords = ["auto", "none", "all"];
+    internal static readonly string[] RubyAlignWords = ["space-around", "start", "center", "space-between"];
+    internal static readonly string[] RubyPositionWords = ["alternate", "alternate under", "over", "under", "inter-character"];
+    internal static readonly string[] RubyOverhangWords = ["auto", "none", "spaces"];
+    internal static readonly string[] RubyMergeWords = ["separate", "merge", "auto"];
 
     /// <summary>The keywords of <c>reading-flow</c>, indexed by <see cref="ReadingFlowKind"/>.</summary>
     internal static readonly string[] ReadingFlowWords = ["normal", "source-order", "flex-visual", "flex-flow", "grid-rows", "grid-columns", "grid-order"];

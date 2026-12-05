@@ -263,7 +263,14 @@ public sealed partial class HtmlPage
     /// </summary>
     // sub and sup keep the line-height they inherit: the reference browser's default sheet has no `line-height: normal` for them, so a
     // fixed line height on the paragraph also sizes the line around raised and lowered text.
-    internal const string UserAgentSupplement = "body { margin: 8px; } sub, sup { line-height: inherit; } " + OneRender.Forms.FormDefaults.Css;
+    internal const string UserAgentSupplement = "body { margin: 8px; } sub, sup { line-height: inherit; } " + RubyDefaults + OneRender.Forms.FormDefaults.Css;
+
+    // CSS Ruby 1 appendix A.1 (the default style sheet for HTML ruby markup), with the annotation font size and the white-space rule the
+    // reference browser applies; rp is hidden as the HTML rendering section asks.
+    private const string RubyDefaults = "rp { display: none; } rbc { display: ruby-base-container; } rtc { display: ruby-text-container; } rb { display: ruby-base; white-space: nowrap; } "
+        + "ruby, rb, rt, rbc, rtc { unicode-bidi: isolate; } "
+        + "rtc, rt { font-variant-east-asian: ruby; text-emphasis: none; white-space: nowrap; line-height: 1; } "
+        + "rtc, :not(rtc) > rt { font-size: 50%; } ";
 
     /// <summary>Parses <paramref name="html"/>, cascades, builds the box tree and lays it out.</summary>
     /// <param name="html">The document source, decoded to text.</param>
@@ -314,7 +321,9 @@ public sealed partial class HtmlPage
     internal static HtmlPage CreateWithStyles(Document document, HtmlPageOptions options, out DocumentStyles styles, CancellationToken cancellationToken, bool incremental = false, bool animate = false, double startTime = 0, Func<StyleSourceOptions, StyleSourceOptions>? styleSources = null)
     {
         styles = CreateStyles(document, options, cancellationToken, styleSources);
-        return BuildFromStyles(document, styles, options, null, cancellationToken, incremental, animate, startTime);
+        HtmlPage page = BuildFromStyles(document, styles, options, null, cancellationToken, incremental, animate, startTime);
+        styles = page.ContainerStyles ?? styles;
+        return page;
     }
 
     // HTML Standard, the base element: the first base element with an href attribute sets the address relative references resolve
@@ -528,7 +537,32 @@ public sealed partial class HtmlPage
         }
     }
 
+    // Builds the page, and lays it out again under the container sizes it measured until the container queries settle (CSS Conditional 5
+    // section 5: the cascade has no layout, so the page hands it the sizes). A page with no query container is built once.
     private static HtmlPage Build(Document document, DocumentStyles styles, HtmlPageOptions options, ScrollState? scroll, ReferenceTable? references, CancellationToken cancellationToken,
+        bool incremental = false, Animation.AnimationController? motion = null, StyledTree? previous = null, double now = 0, double sampleAt = double.NaN, Forms.FormState? form = null, Dictionary<int, string>? textOverrides = null, Dictionary<int, string>? contentOverrides = null)
+    {
+        HtmlPage page = BuildOnce(document, styles, options, scroll, references, cancellationToken, incremental, motion, previous, now, sampleAt, form, textOverrides, contentOverrides);
+        for (int pass = 0; pass < MaxContainerPasses && page.MayHaveContainers && page.MeasureContainers(); pass++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            styles = styles.WithContext(styles.Context.WithContainerSizes(page.RememberedContainerSizes()), cancellationToken);
+            HtmlPage next = BuildOnce(document, styles, options, scroll, references, cancellationToken, incremental, motion, previous, now, sampleAt, form, textOverrides, contentOverrides);
+            next._cqNode = page._cqNode;
+            next._cqW = page._cqW;
+            next._cqH = page._cqH;
+            next._cqCount = page._cqCount;
+            page = next;
+            page.ContainerStyles = styles;
+        }
+
+        return page;
+    }
+
+    /// <summary>The cascade the page was finally built from when container sizes changed it (the one to restyle from), or null when the page was built from the one it was given.</summary>
+    internal DocumentStyles? ContainerStyles { get; private set; }
+
+    private static HtmlPage BuildOnce(Document document, DocumentStyles styles, HtmlPageOptions options, ScrollState? scroll, ReferenceTable? references, CancellationToken cancellationToken,
         bool incremental = false, Animation.AnimationController? motion = null, StyledTree? previous = null, double now = 0, double sampleAt = double.NaN, Forms.FormState? form = null, Dictionary<int, string>? textOverrides = null, Dictionary<int, string>? contentOverrides = null)
     {
         var table = new StyleTable();

@@ -9,7 +9,7 @@ public class AnchorPositioningTests
 {
     private const string Anchor = "<div id=anc style='anchor-name:--a;position:absolute;left:100px;top:50px;width:60px;height:40px'></div>";
 
-    [Fact(Skip = "OneHtml's typed inset parsing rejects anchor() at parse time, so the declaration never reaches the engine")]
+    [Fact]
     public void AnchorFunctionsPlaceTheBoxAgainstTheAnchorEdges()
     {
         PositioningTests.Lay l = PositioningTests.Run(Anchor + "<div id=t style='position:absolute;position-anchor:--a;left:anchor(right);bottom:anchor(top);width:20px;height:10px'></div>");
@@ -121,5 +121,112 @@ public class AnchorPositioningTests
         string dump = l.F.Dump();
         TestSupport.Allocation.AssertZero(() => l.Engine.Layout(l.P.Boxes, input, l.F), "relayout of anchored boxes");
         Assert.Equal(dump, l.F.Dump());
+    }
+
+    [Fact]
+    public void APositionAreaInAVerticalContainerNamesPageSides()
+    {
+        // Anchor Positioning 1 §3.1: `top left` are the page's sides, whatever way the containing block flows. The box is aligned toward the
+        // anchor, so it ends at the anchor's left and top edges.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='position:relative;writing-mode:vertical-rl;width:300px;height:300px'>" +
+            "<div style='anchor-name:--a;position:absolute;left:100px;top:50px;width:60px;height:40px'></div>" +
+            "<div id=t style='position:absolute;position-anchor:--a;position-area:top left;width:20px;height:10px'></div></div>");
+        Assert.Equal(new Rect(80, 40, 20, 10), l["t"]);
+    }
+
+    [Fact]
+    public void LogicalPositionAreaKeywordsFollowTheContainingBlocksFlow()
+    {
+        // In vertical-rl the block axis runs from the right edge to the left, so `block-start` is the right-hand side and `inline-end` the bottom.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='position:relative;writing-mode:vertical-rl;width:300px;height:300px'>" +
+            "<div style='anchor-name:--a;position:absolute;left:100px;top:50px;width:60px;height:40px'></div>" +
+            "<div id=t style='position:absolute;position-anchor:--a;position-area:block-start inline-end;width:20px;height:10px'></div></div>");
+        Assert.Equal(160, l["t"].X);
+        Assert.Equal(90, l["t"].Y);
+    }
+
+    [Fact]
+    public void MatchParentFollowsTheParentOnlyWhenPositionAnchorAppliesToIt()
+    {
+        const string Anchor = "<div style='anchor-name:--a;position:absolute;left:100px;top:50px;width:60px;height:40px'></div>";
+        const string Probe = "<div id=t style='position:fixed;position-anchor:match-parent;position-area:bottom right;width:20px;height:10px'></div>";
+        PositioningTests.Lay applies = PositioningTests.Run(Anchor + "<div style='position:fixed;inset:0;position-anchor:--a'>" + Probe + "</div>");
+        Assert.Equal(new Rect(160, 90, 20, 10), applies["t"]);
+
+        // A relatively positioned parent is not a box position-anchor applies to, so there is no anchor to match.
+        PositioningTests.Lay none = PositioningTests.Run(Anchor + "<div style='position:relative;position-anchor:--a'>" + Probe + "</div>");
+        Assert.NotEqual(160, none["t"].X);
+    }
+
+    [Fact]
+    public void AnInlineAnchorSplitByABlockCoversTheBlocksAndTheContainerWidth()
+    {
+        // The pieces of the inline box and the anonymous block holding the block between them make one anchor box, as wide as the container.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='position:relative;width:200px'>aa <span style='anchor-name:--a'>x<div style='width:50px;height:30px'>b</div>y</span>" +
+            "<div id=t style='position:absolute;position-anchor:--a;position-area:bottom center;width:10px;height:10px'></div></div>");
+        Assert.Equal(95, l["t"].X);
+    }
+
+    [Fact]
+    public void ABoxInsideAnInlineContainingBlockFindsAnAnchorInsideTheInline()
+    {
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='width:100px'><span style='position:relative'><div><div style='anchor-name:--a;width:50px;height:20px'></div></div>" +
+            "<div id=t style='position:absolute;position-anchor:--a;left:anchor(right);top:anchor(top);width:10px;height:10px'></div></span></div>");
+        Assert.Equal(new Rect(50, 0, 10, 10), l["t"]);
+    }
+
+    [Fact]
+    public void ADeclaredUnsetInATryRuleRemovesTheBoxsOwnInset()
+    {
+        // `left: unset` in the rule drops the inset that pushed the box out of its area; the box then fits and is aligned toward the anchor.
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0}" +
+            "@position-try --noinset{left:unset}" +
+            "#c{position:relative;width:100px;height:100px}" +
+            "#a{position:absolute;anchor-name:--a;left:50px;top:25px;width:25px;height:25px}" +
+            "#t{position:absolute;position-anchor:--a;position-area:top left;left:100px;position-try-fallbacks:--noinset;width:15px;height:15px}" +
+            "</style></head><body><div id=c><div id=a></div><div id=t></div></div></body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("t"), out Rect r));
+        Assert.Equal(new Rect(35, 10, 15, 15), r);
+    }
+
+    [Fact]
+    public void ATryRuleCanChangeMinHeightOfAnAutoHeightBox()
+    {
+        // The box is laid out from the style of the option that is used, so a smaller min-height lets it fit the room above the anchor.
+        HtmlPage page = HtmlPage.Create(
+            "<!DOCTYPE html><html><head><style>body{margin:0}" +
+            "@position-try --small{min-height:50px}" +
+            "#c{position:relative;width:100px;height:100px}" +
+            "#a{position:absolute;anchor-name:--a;left:0;top:60px;width:100px;height:20px}" +
+            "#t{position:absolute;position-anchor:--a;position-area:top;width:100px;min-height:150px;position-try-fallbacks:--small}" +
+            "</style></head><body><div id=c><div id=a></div><div id=t></div></div></body></html>",
+            new HtmlPageOptions(OneRender.Image.FontProviders.CreateDefault()) { ViewportWidth = 300, ViewportHeight = 300 });
+        Assert.True(page.Fragments.TryGetBorderBox(page.Document.GetElementById("t"), out Rect r));
+        Assert.Equal(50, r.Height);
+    }
+
+    [Fact]
+    public void SelfAlignmentOtherThanStretchMakesAnAutoSizeFitTheContent()
+    {
+        // Position 3 §5.3: with both insets given, `normal` stretches the box and `center` fits it and centres it in the room between them.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='position:relative;width:100px;height:100px'>" +
+            "<div id=s style='position:absolute;inset:0;border:5px solid'></div>" +
+            "<div id=c style='position:absolute;inset:0;border:5px solid;place-self:center'></div></div>");
+        Assert.Equal(new Rect(0, 0, 100, 100), l["s"]);
+        Assert.Equal(new Rect(45, 45, 10, 10), l["c"]);
+    }
+
+    [Fact]
+    public void OverflowPastTheStartEdgeOfARightToLeftRootIsNotScrollable()
+    {
+        PositioningTests.Lay l = PositioningTests.Run("<div style='position:absolute;left:700px;width:300px;height:10px'></div>", "body{direction:rtl}");
+        Assert.True(l.F.OverflowOf(0).Right <= 800);
     }
 }

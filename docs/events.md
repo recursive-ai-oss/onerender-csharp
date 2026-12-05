@@ -57,6 +57,9 @@ Order, presence and trust follow UI Events and Pointer Events and were compared 
 
 Focus moves through OneHtml's focus update steps (`blur`, `focusout`, `focus`, `focusin`, related targets retargeted per listener). The page decides when: pointer press, Tab, `Focus`. It sets its own state before the events run, so a `blur` listener already sees the new `FocusedElement`.
 
+- While `blur` and `focusout` run the document has nothing focused (`document.activeElement` is the body, `:focus` matches nothing); the new element takes focus before its own `focus` and `focusin`. The page leaves the document that way itself, with a capturing listener on the document that runs first, because OneHtml records the new focus after the old element's events.
+- `MutableDocument.FocusSource` and `FocusVisible` are written before any event of the move runs, from the `:focus-visible` heuristics (keyboard focus shows the ring, pointer focus only on text entry, script focus follows the last input and whether the previous focus showed it).
+
 - Focusable means a rendered focusable area that is not inert; a shadow host whose root delegates focus is not one, its focus delegate is (HTML §6.6.4). Programmatic focus on a delegating host, and a press on any non-focusable part inside it, focus the delegate; a host that already holds the focus keeps it.
 - Tab order is HTML §6.6.5 over the flattened scopes of the document: shadow hosts and slots own scopes, a positive `tabindex` orders only within its scope. A radio group is one stop.
 - `:hover`, `:active`, `:focus-within`, the click target and the `mouseenter`/`mouseleave` chains use flat-tree ancestors.
