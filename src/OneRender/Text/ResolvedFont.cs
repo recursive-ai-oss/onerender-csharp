@@ -137,7 +137,7 @@ public sealed class ResolvedFace
         _request = request;
         _instance = instance;
         Entry = entry;
-        SyntheticBold = syntheticBold;
+        _syntheticBold = syntheticBold;
         SyntheticItalic = syntheticItalic;
         SyntheticSlant = syntheticItalic ? slant : 0;
     }
@@ -158,7 +158,31 @@ public sealed class ResolvedFace
     public (float Min, float Max) WeightRange => (Entry.WeightMin, Entry.WeightMax);
 
     /// <summary>True when the request asked for bold and the face is lighter: the painter should embolden the outlines.</summary>
-    public bool SyntheticBold { get; }
+    /// <remarks>
+    /// Not when the file is bold itself (a bold web font declared without a weight is not emboldened twice, CSS Fonts 4 §5.2.1) or has a
+    /// weight axis (an out-of-range weight is clamped to the axis, CSS Fonts 4 §5.2 and the resolution of csswg-drafts issue 7999).
+    /// </remarks>
+    public bool SyntheticBold => _syntheticBold && !(Entry.Face is { } f && (f.IsBold || f.Weight >= 600 || HasWeightAxis(f)));
+
+    private readonly bool _syntheticBold;
+
+    private static bool HasWeightAxis(FontFace f)
+    {
+        if (!f.IsVariable)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < f.Axes.Count; i++)
+        {
+            if (f.Axes[i].Tag == "wght")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>True when the request asked for italic or oblique and the face is upright: the painter should shear the outlines.</summary>
     public bool SyntheticItalic { get; }
@@ -250,7 +274,7 @@ public sealed class ResolvedFace
 
     // The same choice made by the same request, over an instance's outlines. Weight and slant the axes provide are not faked again.
     internal ResolvedFace WithInstance(FontFace instance, bool italicFromAxis) =>
-        new(Entry, SyntheticBold, SyntheticItalic && !italicFromAxis, _request?.SyntheticSlant ?? SyntheticSlant, _request, instance);
+        new(Entry, _syntheticBold, SyntheticItalic && !italicFromAxis, _request?.SyntheticSlant ?? SyntheticSlant, _request, instance);
 }
 
 /// <summary>
