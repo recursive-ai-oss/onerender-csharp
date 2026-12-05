@@ -18,6 +18,11 @@ internal sealed partial class AnimationController
             case PropertyId.Scale:
             case PropertyId.Opacity:
             case PropertyId.TransformOrigin:
+            case PropertyId.OffsetPath:
+            case PropertyId.OffsetDistance:
+            case PropertyId.OffsetPosition:
+            case PropertyId.OffsetAnchor:
+            case PropertyId.OffsetRotate:
                 return MotionLevel.Compositor;
             case PropertyId.Color:
             case PropertyId.BackgroundColor:
@@ -54,7 +59,8 @@ internal sealed partial class AnimationController
         }
     }
 
-    private static bool IsTransformProperty(PropertyId id) => id is PropertyId.Transform or PropertyId.Translate or PropertyId.Rotate or PropertyId.Scale or PropertyId.TransformOrigin;
+    private static bool IsTransformProperty(PropertyId id) => id is PropertyId.Transform or PropertyId.Translate or PropertyId.Rotate or PropertyId.Scale or PropertyId.TransformOrigin
+        or PropertyId.OffsetPath or PropertyId.OffsetDistance or PropertyId.OffsetPosition or PropertyId.OffsetAnchor or PropertyId.OffsetRotate;
 
     private void RebuildTouched(ElementEffects e)
     {
@@ -90,7 +96,8 @@ internal sealed partial class AnimationController
         bool tr = false, op = false;
         foreach (PropertyId p in e.Touched)
         {
-            tr |= p is PropertyId.Transform or PropertyId.Translate or PropertyId.Rotate or PropertyId.Scale;
+            tr |= p is PropertyId.Transform or PropertyId.Translate or PropertyId.Rotate or PropertyId.Scale
+                or PropertyId.OffsetPath or PropertyId.OffsetDistance or PropertyId.OffsetPosition or PropertyId.OffsetAnchor or PropertyId.OffsetRotate;
             op |= p == PropertyId.Opacity;
         }
 

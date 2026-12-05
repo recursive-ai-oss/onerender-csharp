@@ -273,26 +273,13 @@ public class FormStateStyleTests
         var none = new HashSet<string>();
         InteractivePage p = Make(none, none);
         Node box = Ix.Id(p, "c5"), other = Ix.Id(p, "c4");
-        long Round(int count)
+        int n = 0;
+        Allocation.AssertZero(() =>
         {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < count; i++)
-            {
-                p.SetChecked(box, (i & 1) == 0);
-                p.SetChecked(other, (i & 1) == 0);
-            }
-
-            return GC.GetAllocatedBytesForCurrentThread() - before;
-        }
-
-        Round(300);
-        long best = long.MaxValue;
-        for (int pass = 0; pass < 3 && best != 0; pass++)
-        {
-            best = Math.Min(best, Round(100));
-        }
-
-        Assert.True(best == 0, "bytes per 200 form state changes: " + best);
+            p.SetChecked(box, (n & 1) == 0);
+            p.SetChecked(other, (n & 1) == 0);
+            n++;
+        }, "form state changes on a styled checkbox", warmup: 300, iterations: 100);
     }
 
     // Hover and focus on the HTML path go through the live cascade too.
@@ -308,28 +295,13 @@ public class FormStateStyleTests
         (double ax, double ay) = Center(p, "h1");
         (double bx, double by) = Center(p, "h2");
         (double cx, double cy) = Center(p, "c1");
-        long Round(int count, ref double t)
-        {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < count; i++)
-            {
-                p.HandlePointer(Ix.Move(ax, ay, t += 1));
-                p.HandlePointer(Ix.Move(bx, by, t += 1));
-                p.HandlePointer(Ix.Move(cx, cy, t += 1));
-            }
-
-            return GC.GetAllocatedBytesForCurrentThread() - before;
-        }
-
         double time = 0;
-        Round(300, ref time);
-        long best = long.MaxValue;
-        for (int pass = 0; pass < 3 && best != 0; pass++)
+        Allocation.AssertZero(() =>
         {
-            best = Math.Min(best, Round(100, ref time));
-        }
-
-        Assert.True(best == 0, "bytes per 300 hover changes: " + best);
+            p.HandlePointer(Ix.Move(ax, ay, time += 1));
+            p.HandlePointer(Ix.Move(bx, by, time += 1));
+            p.HandlePointer(Ix.Move(cx, cy, time += 1));
+        }, "hover changes on an HTML page", warmup: 300, iterations: 100);
     }
 
     [Fact]
@@ -346,27 +318,13 @@ public class FormStateStyleTests
             points[i] = Center(p, ids[i]);
         }
 
-        long Round(int count, ref double t)
-        {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < count; i++)
-            {
-                (double x, double y) = points[i % points.Length];
-                p.HandlePointer(Ix.Move(x, y, t += 1));
-            }
-
-            return GC.GetAllocatedBytesForCurrentThread() - before;
-        }
-
         double time = 0;
-        Round(500, ref time);
-        long best = long.MaxValue;
-        for (int pass = 0; pass < 3 && best != 0; pass++)
+        int n = 0;
+        Allocation.AssertZero(() =>
         {
-            best = Math.Min(best, Round(200, ref time));
-        }
-
-        Assert.True(best == 0, "bytes per 200 hover changes on the HUD page: " + best);
+            (double x, double y) = points[n++ % points.Length];
+            p.HandlePointer(Ix.Move(x, y, time += 1));
+        }, "hover changes on the HUD page", warmup: 500, iterations: 200);
     }
 
     [Fact]

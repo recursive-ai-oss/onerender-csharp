@@ -368,7 +368,7 @@ internal static class PathDataParser
     }
 
     // SVG 2 Appendix B.2.4: endpoint to center parameterization, then up to four cubic pieces.
-    private static void Arc(PathBuffer dst, double x1, double y1, double rx, double ry, double rotDeg, bool large, bool sweep, double x2, double y2, float ox, float oy)
+    internal static void Arc(PathBuffer dst, double x1, double y1, double rx, double ry, double rotDeg, bool large, bool sweep, double x2, double y2, float ox, float oy)
     {
         if (x1 == x2 && y1 == y2)
         {

@@ -197,6 +197,50 @@ public sealed partial class InteractivePage
         return n.IsNull || _mutable is null ? default : _snap!.ToMutable(n);
     }
 
+    /// <summary>The elements at a viewport point as mutable nodes, topmost first (<c>document.elementsFromPoint</c>), after showing pending edits; see <see cref="ElementsFromPoint"/>.</summary>
+    /// <param name="x">Viewport x in CSS px.</param>
+    /// <param name="y">Viewport y in CSS px.</param>
+    /// <param name="results">Receives the elements.</param>
+    /// <returns>How many were written; 0 for a page that follows no mutable document.</returns>
+    public int MutableElementsFromPoint(double x, double y, Span<MutableNode> results)
+    {
+        FlushPending();
+        if (_mutable is null)
+        {
+            return 0;
+        }
+
+        HitResult[] buffer = _hitBuffer;
+        int n = _hits.HitTestAll(x, y, buffer.AsSpan(0, Math.Min(buffer.Length, results.Length)));
+        for (int i = 0; i < n; i++)
+        {
+            Node node = buffer[i].Node;
+            results[i] = node.IsNull ? default : _snap!.ToMutable(node);
+            buffer[i] = default;
+        }
+
+        return n;
+    }
+
+    /// <summary>The text position under a viewport point as a mutable node and offset; see <see cref="CaretPositionFromPoint"/>.</summary>
+    /// <param name="x">Viewport x in CSS px.</param>
+    /// <param name="y">Viewport y in CSS px.</param>
+    /// <param name="node">The text node, or the null node.</param>
+    /// <param name="offset">The offset into its data.</param>
+    /// <returns>True when the point is on text.</returns>
+    public bool MutableCaretPositionFromPoint(double x, double y, out MutableNode node, out int offset)
+    {
+        node = default;
+        if (!CaretPositionFromPoint(x, y, out Node n, out offset) || _mutable is null)
+        {
+            offset = 0;
+            return false;
+        }
+
+        node = _snap!.ToMutable(n);
+        return !node.IsNull;
+    }
+
     /// <summary>The focused element as a mutable node, or the null node when nothing is focused or the page follows no mutable document.</summary>
     public MutableNode FocusedMutableNode => _mutable is null || _focused.IsNull ? default : _snap!.ToMutable(_focused);
 
@@ -228,6 +272,44 @@ public sealed partial class InteractivePage
 
         FlushPending();
         return Focus(element.IsNull ? default : _snap!.ToNode(element), reason, scrollIntoView, cancellationToken);
+    }
+
+    // The page's node for a mutable node after showing pending edits, without throwing: false for the null node, a node of another document
+    // and a page that follows no mutable document. The node is the null node when it is not attached.
+    internal bool TryNodeOf(MutableNode node, out Node result)
+    {
+        result = default;
+        if (_mutable is null || node.IsNull || !ReferenceEquals(node.Document, _mutable))
+        {
+            return false;
+        }
+
+        FlushPending();
+        result = _snap!.ToNode(node);
+        return true;
+    }
+
+    // The queries of the current page; `_queries` is replaced when a flush builds the page again.
+    internal LayoutQueries CurrentQueries => _queries;
+
+    /// <summary><c>element.focus(options)</c> for a node of the mutable document; see <see cref="Focus(Node, bool, bool?, CancellationToken)"/>. Pending edits are shown first.</summary>
+    /// <param name="element">A focusable element, or the null node to clear focus.</param>
+    /// <param name="preventScroll">True to leave the scroll positions alone.</param>
+    /// <param name="focusVisible">Forces <c>:focus-visible</c> on or off; null uses the HTML heuristics.</param>
+    /// <param name="cancellationToken">Cancels a restyle that follows.</param>
+    /// <returns>What happened; <see cref="InputOutcome.None"/> when not focusable, not attached, of another document, or already focused.</returns>
+    /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
+    public InputOutcome Focus(MutableNode element, bool preventScroll, bool? focusVisible, CancellationToken cancellationToken = default)
+    {
+        _focusVisibleOverride = focusVisible;
+        try
+        {
+            return Focus(element, FocusReason.Script, !preventScroll, cancellationToken);
+        }
+        finally
+        {
+            _focusVisibleOverride = null;
+        }
     }
 
     private void CheckMutableNode(MutableNode node)
@@ -401,7 +483,7 @@ public sealed partial class InteractivePage
             _page = old.Rebuild(source.ToSnapshot(), ct, _motionNow);
             _page.Scroll.Remap(old.Styled, _page.Styled);
             _hits = NewHitTester(_page);
-            _queries = new LayoutQueries(_page, _hits);
+            _queries = new LayoutQueries(_page, _hits, this);
         }
 
         _generation++;

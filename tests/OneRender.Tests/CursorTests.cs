@@ -1,6 +1,7 @@
 using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.Style;
+using OneRender.TestSupport;
 using RecursiveAI.OneHtml;
 using RecursiveAI.OneHtml.Mutation;
 using Xunit;
@@ -222,24 +223,7 @@ public class CursorTests
             sink = p.GetCursor(-1, 75).Kind;
         }
 
-        for (int i = 0; i < 500; i++)
-        {
-            Body();
-        }
-
-        long best = long.MaxValue;
-        for (int pass = 0; pass < 3 && best != 0; pass++)
-        {
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 200; i++)
-            {
-                Body();
-            }
-
-            best = Math.Min(best, GC.GetAllocatedBytesForCurrentThread() - before);
-        }
-
-        Assert.Equal(0, best);
+        Allocation.AssertZero(Body, "reading the cursor", warmup: 500, iterations: 200);
         Assert.Equal(CursorKind.Default, sink);
     }
 }
