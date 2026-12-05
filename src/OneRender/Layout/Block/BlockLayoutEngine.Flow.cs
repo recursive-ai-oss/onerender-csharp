@@ -772,7 +772,7 @@ public sealed partial class BlockLayoutEngine
     private static void ReplacedContentSizeCore(Box c, in ComputedValues v, double containing, double basisH, double ph, double pv, double available, out double width, out double height, double availableH)
     {
         StyledNode node = c.Node;
-        double nw = node.NaturalWidth, nh = node.NaturalHeight;
+        double nw = node.ScaledNaturalWidth, nh = node.ScaledNaturalHeight;
         // In a vertical frame the box's width is the page's height, so the natural size turns with it.
         bool turned = v.Frame != FlowFrame.HorizontalTb;
         if (turned)
