@@ -144,4 +144,36 @@ public class ScrollSnapVisibleAreaTests
         page.ScrollBy(s, new ScrollToOptions { Top = 100 });
         Assert.Equal(180, page.Layout.ScrollTop(s));
     }
+    // CSS Scroll Snap 1 section 4.1.2: of several areas the container rests on, a layout change keeps the focused one.
+    [Theory]
+    [InlineData("f1", 200)]
+    [InlineData("f2", 300)]
+    public void AResnapKeepsTheFocusedAreaAmongSeveralAlignedOnes(string focus, int expected)
+    {
+        InteractivePage page = OpenHtml("<!DOCTYPE html><html><head><style>body{margin:0}#snapper{width:200px;height:100px;overflow:hidden;scroll-snap-type:block mandatory}"
+            + ".c{width:100px;height:100px;float:left}.f{scroll-snap-align:center}</style></head><body><div id=snapper><div class=c tabindex=-1></div><div class=c></div>"
+            + "<div id=f1 class='c f' tabindex=-1></div><div id=f2 class='c f' tabindex=-1></div><div class=c></div><div class=c></div></div></body></html>", out MutableDocument doc);
+        MutableNode snapper = Find(doc.Root, "snapper");
+        Assert.Equal(100, page.Layout.ScrollTop(snapper));
+        page.Focus(Find(doc.Root, focus), FocusReason.Script, scrollIntoView: false);
+        snapper.SetAttribute("style", "width:100px");
+        page.Flush();
+        Assert.Equal(expected, page.Layout.ScrollTop(snapper));
+    }
+    // CSS Scroll Snap 1 section 3.1: an outer box aligns the part of the element an inner scroller shows, with the element's scroll-margin around it.
+    [Theory]
+    [InlineData("top:0", 0, 960)]
+    [InlineData("top:400px", 360, 1000)]
+    [InlineData("top:20px", 0, 980)]
+    [InlineData("top:-20px", 0, 960)]
+    public void AnElementHangingOutOfAnInnerScrollerGetsItsMarginFromTheScrollersEdge(string offset, int inner, int outer)
+    {
+        InteractivePage page = OpenHtml("<!DOCTYPE html><html><head><style>body{margin:0}.s{overflow:auto;position:relative;height:200px;width:100px;border:1px solid black}.s::after{content:'';display:block;height:2000px}"
+            + "#o>#i{position:relative;top:999px;height:150px;width:90px;margin:0 auto;overflow:auto}"
+            + "#t{height:40px;width:40px;margin:0 auto;position:relative;scroll-margin-top:40px;" + offset + "}</style></head>"
+            + "<body><div id=o class=s><div id=i class=s><div id=t></div></div></div></body></html>", out MutableDocument doc);
+        Assert.True(page.ScrollIntoView(Find(doc.Root, "t"), new ScrollIntoViewOptions { Block = ScrollLogicalPosition.Start }));
+        Assert.Equal(inner, page.Layout.ScrollTop(Find(doc.Root, "i")));
+        Assert.Equal(outer, page.Layout.ScrollTop(Find(doc.Root, "o")));
+    }
 }
