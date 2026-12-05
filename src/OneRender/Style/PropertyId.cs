@@ -268,8 +268,6 @@ internal enum PropertyId : ushort
     ColumnWrap,
     OverflowAnchor,
     TextFillColor,
-    ScrollMarkerGroup,
-    ContainerType,
     AnchorName,
     AnchorScope,
     PositionAnchor,
@@ -277,12 +275,14 @@ internal enum PropertyId : ushort
     PositionTryFallbacks,
     PositionTryOrder,
     PositionVisibility,
+    ScrollMarkerGroup,
+    ContainerType,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.PositionVisibility + 1;
+    public const int Count = (int)PropertyId.ContainerType + 1;
 
     private static readonly string[] Names =
     [
@@ -321,8 +321,8 @@ internal static class Properties
         "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "touch-action",
         "block-step-size", "block-step-insert", "block-step-align", "block-step-round",
         "column-height", "column-wrap", "overflow-anchor", "-webkit-text-fill-color",
-        "scroll-marker-group", "container-type",
         "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility",
+        "scroll-marker-group", "container-type",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
