@@ -25,6 +25,17 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.FrameSizing:
+            {
+                if (!Word(v, ["auto", "content-height"], out int fs))
+                {
+                    return false;
+                }
+
+                _r.Ext.FrameSizing = (byte)fs;
+                return true;
+            }
+
             case PropertyId.ReadingOrder:
             {
                 // CSS Display 4 section 5.1: <integer>.

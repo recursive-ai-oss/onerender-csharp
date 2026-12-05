@@ -880,7 +880,7 @@ public sealed partial class Painter
 
         // HTML Standard §4.8.6-§4.8.7: an embed or object whose resource is an image document shows it like an img; a video with no
         // frame yet shows its poster the same way (§4.8.9, §15.4.2).
-        if (box.Node.Replaced != ReplacedKind.Image && box.Node.Replaced != ReplacedKind.Embedded && box.Node.Replaced != ReplacedKind.Video)
+        if (box.Node.Replaced != ReplacedKind.Image && box.Node.Replaced != ReplacedKind.Canvas && box.Node.Replaced != ReplacedKind.Embedded && box.Node.Replaced != ReplacedKind.Video)
         {
             return;
         }
@@ -900,7 +900,18 @@ public sealed partial class Painter
             return;
         }
 
-        if (string.IsNullOrEmpty(src) || cr.IsEmpty || !TryImage(src, out ImageInfo info, v.ImageOrientationNone && box.Node.Replaced == ReplacedKind.Image))
+        ImageInfo info;
+        if (box.Node.Replaced == ReplacedKind.Canvas)
+        {
+            // HTML §4.12.5: the bitmap is as large as the width and height attributes say, which is the canvas's natural size.
+            if (cr.IsEmpty || box.Node.Tree is not { } styled || !styled.TryGetCanvasHandle(box.Node.Index, out ImageHandle bitmap))
+            {
+                return;
+            }
+
+            info = new ImageInfo(bitmap, box.Node.NaturalWidth, box.Node.NaturalHeight);
+        }
+        else if (string.IsNullOrEmpty(src) || cr.IsEmpty || !TryImage(src, out info, v.ImageOrientationNone && box.Node.Replaced == ReplacedKind.Image))
         {
             return;
         }

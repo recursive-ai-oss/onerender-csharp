@@ -33,6 +33,9 @@ public sealed partial class BlockLayoutEngine
         parentIsRoot
         || c.Context != FormattingContext.Block
         || v.Floating != FloatKind.None
+        // CSS Writing Modes 4 §3.1: a box whose writing-mode differs from its containing block's is an independent formatting context,
+        // also when the two modes share a frame (vertical-rl and sideways-rl).
+        || (c.Kind == BoxKind.Container && !c.Parent.IsNull && c.Parent.Values.WritingMode != v.WritingMode)
         || (v.IsMulticol && c.Context is FormattingContext.Block or FormattingContext.FlowRoot)
         || v.Position is PositionKind.Absolute or PositionKind.Fixed
         // CSS Containment 2 §3.2 and §3.3: layout and paint containment make the box an independent formatting context.
@@ -618,6 +621,20 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private static void ReplacedContentSize(Box c, in ComputedValues v, double containing, double basisH, double ph, double pv, double available, out double width, out double height, double availableH = double.NaN)
     {
+        ReplacedContentSizeCore(c, in v, containing, basisH, ph, pv, available, out width, out height, availableH);
+        if (v.Ext.FrameSizing == 1 && v.Frame == FlowFrame.HorizontalTb && c.Node.Replaced == ReplacedKind.Embedded && c.Node.Tree?.Frames is { } frames
+            && double.IsNaN(ReplacedLengthH(v.Height, basisH, pv, v.BoxSizing == BoxSizingKind.BorderBox, availableH))
+            && width > 0 && frames.TryGetContentHeight(c.Node, width, out double content))
+        {
+            // CSS Sizing 4 section 6 (frame-sizing: content-height): an embedded document that opts in is as tall as its own content at the used width.
+            double minH = ReplacedLengthH(v.MinHeight, basisH, pv, v.BoxSizing == BoxSizingKind.BorderBox, availableH);
+            double maxH = ReplacedLengthH(v.MaxHeight, basisH, pv, v.BoxSizing == BoxSizingKind.BorderBox, availableH);
+            height = Math.Max(double.IsNaN(minH) ? 0 : minH, Math.Min(double.IsNaN(maxH) ? double.PositiveInfinity : maxH, content));
+        }
+    }
+
+    private static void ReplacedContentSizeCore(Box c, in ComputedValues v, double containing, double basisH, double ph, double pv, double available, out double width, out double height, double availableH)
+    {
         StyledNode node = c.Node;
         double nw = node.NaturalWidth, nh = node.NaturalHeight;
         // In a vertical frame the box's width is the page's height, so the natural size turns with it.
@@ -635,7 +652,8 @@ public sealed partial class BlockLayoutEngine
             nh = double.IsNaN(v.ContainIntrinsicHeight) ? 0 : v.ContainIntrinsicHeight;
         }
         // SVG 2 §5.1: width="0" or height="0" on an svg element is a size of zero; for other replaced content a zero size means no natural size.
-        bool svgZero = node.Replaced == ReplacedKind.Svg || contained;
+        // HTML §4.12.5: a canvas whose width or height attribute is 0 is that size, too.
+        bool svgZero = node.Replaced == ReplacedKind.Svg || node.Replaced == ReplacedKind.Canvas || contained;
         // A document of 100% by 100% (an embedded SVG without a size) takes the available width and the default height.
         bool percentWidth = node.Replaced == ReplacedKind.Embedded && double.IsPositiveInfinity(nw) && double.IsPositiveInfinity(nh);
         if (nw < 0 || (nw == 0 && !svgZero) || double.IsInfinity(nw))
@@ -661,6 +679,11 @@ public sealed partial class BlockLayoutEngine
         else if (node.NaturalRatio > 0 && !contained)
         {
             ratio = turned ? 1 / node.NaturalRatio : node.NaturalRatio;
+        }
+
+        if (node.Replaced == ReplacedKind.Canvas && !(double.IsFinite(ratio) && ratio > 0))
+        {
+            ratio = 0; // a zero side leaves no ratio to keep
         }
 
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;

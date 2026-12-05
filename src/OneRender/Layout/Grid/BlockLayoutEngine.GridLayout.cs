@@ -542,8 +542,9 @@ public sealed partial class BlockLayoutEngine
     private static void GridAreaLines(GridLevel L, int k, ref GCtx cx, Box c, out double l0, out double l1, out double t0, out double t1, out double a, out double z, out double ta, out double tz, out double w)
     {
         GridAxis ax0 = L.AxisOf(cx.Owner0, 0), ax1 = L.AxisOf(cx.Owner1, 1);
-        AbsLines(c.Values.GridColumnStart, c.Values.GridColumnEnd, ax0, cx.Owner0 == k ? cx : L.Ctx[cx.Owner0], 0, out l0, out l1);
-        AbsLines(c.Values.GridRowStart, c.Values.GridRowEnd, ax1, cx.Owner1 == k ? cx : L.Ctx[cx.Owner1], 1, out t0, out t1);
+        // Grid 2 section 9: in a subgrid, line numbers and names are the subgrid's own; its first line is the parent grid line at Off.
+        AbsLines(c.Values.GridColumnStart, c.Values.GridColumnEnd, ax0, cx.Sub0 ? L.AxisOf(k, 0) : ax0, cx.Sub0 ? cx.Off0 : 0, cx.Sub0 ? cx.Span0 : -1, cx.Rtl ? cx.BpR : cx.BpL, cx.Rtl ? cx.BpL : cx.BpR, cx.LaneAxis < 0, out l0, out l1);
+        AbsLines(c.Values.GridRowStart, c.Values.GridRowEnd, ax1, cx.Sub1 ? L.AxisOf(k, 1) : ax1, cx.Sub1 ? cx.Off1 : 0, cx.Sub1 ? cx.Span1 : -1, cx.BpT, cx.BpB, cx.LaneAxis < 0, out t0, out t1);
         w = double.IsNaN(cx.CW) ? 0 : cx.CW;
         a = double.IsNaN(l0) ? double.NaN : l0 - (cx.Sub0 ? cx.Org0 : 0);
         z = double.IsNaN(l1) ? double.NaN : l1 - (cx.Sub0 ? cx.Org0 : 0);
@@ -572,27 +573,45 @@ public sealed partial class BlockLayoutEngine
     };
 
     /// <summary>Track-space positions of an absolutely positioned child's start and end lines; NaN for <c>auto</c> or a line outside the grid (the padding edge).</summary>
-    private static void AbsLines(GridLine start, GridLine end, GridAxis ax, in GCtx owner, int axis, out double p0, out double p1)
+    // Grid 2 section 9: the outer lines of a subgrid lie inside its own border and padding, which the subgrid adds as extra margin to its first and last tracks.
+    private static double EdgeInset(int rel, int subSpan, double insetStart, double insetEnd) =>
+        subSpan < 0 ? 0 : rel == 0 ? insetStart : rel == subSpan ? -insetEnd : 0;
+
+    private static void AbsLines(GridLine start, GridLine end, GridAxis ax, GridAxis nameAx, int offset, int subSpan, double insetStart, double insetEnd, bool countSpans, out double p0, out double p1)
     {
-        _ = owner;
-        _ = axis;
         p0 = p1 = double.NaN;
         int n = ax.Count;
-        if (start.Kind == GridLineKind.Line)
+        bool sLine = start.Kind == GridLineKind.Line, eLine = end.Kind == GridLineKind.Line;
+        int s = sLine ? GridPlacer.LineIndex(start, nameAx.Explicit, nameAx.Names, false) : 0;
+        int e = eLine ? GridPlacer.LineIndex(end, nameAx.Explicit, nameAx.Names, true) : 0;
+        // Grid 2 §8.3.1 (only a span that counts a named line, and not in a grid-lanes container: other spans leave the padding edge): a span next to a definite line is counted from that line, as for an in-flow item.
+        bool endIsSpan = countSpans && end.Kind == GridLineKind.Span && end.Name is not null && sLine, startIsSpan = countSpans && start.Kind == GridLineKind.Span && start.Name is not null && eLine;
+        if (endIsSpan)
         {
-            int idx = GridPlacer.LineIndex(start, ax.Explicit, ax.Names, false) + ax.Before;
-            if (idx >= 0 && idx <= n)
+            e = GridPlacer.EndForSpan(s, end, nameAx.Explicit, nameAx.Names);
+        }
+        else if (startIsSpan)
+        {
+            s = GridPlacer.StartForSpan(e, start, nameAx.Explicit, nameAx.Names);
+        }
+
+        if (sLine || startIsSpan)
+        {
+            int rel = s + nameAx.Before;
+            int idx = rel + offset;
+            if (rel >= 0 && (subSpan < 0 || rel <= subSpan) && idx >= 0 && idx <= n)
             {
-                p0 = idx == n ? (n == 0 ? 0 : ax.End[n - 1]) : ax.Start[idx];
+                p0 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1]) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
             }
         }
 
-        if (end.Kind == GridLineKind.Line)
+        if (eLine || endIsSpan)
         {
-            int idx = GridPlacer.LineIndex(end, ax.Explicit, ax.Names, true) + ax.Before;
-            if (idx >= 0 && idx <= n)
+            int rel = e + nameAx.Before;
+            int idx = rel + offset;
+            if (rel >= 0 && (subSpan < 0 || rel <= subSpan) && idx >= 0 && idx <= n)
             {
-                p1 = idx == n ? (n == 0 ? 0 : ax.End[n - 1]) : ax.Start[idx];
+                p1 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1]) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
             }
         }
     }

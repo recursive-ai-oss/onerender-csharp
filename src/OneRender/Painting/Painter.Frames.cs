@@ -1,4 +1,5 @@
 using System.Numerics;
+using OneRender.Layout;
 using OneRender.Style;
 using OneRender.Tree;
 
@@ -14,6 +15,21 @@ public sealed partial class Painter
     private NestedFrames? _frames;
     private Painter? _childPainter;
     private bool? _embedderDark;
+
+    // The content of a block-level replaced box, painted in the foreground phase; the same visibility and size rules as its decoration.
+    private void PaintDeferredContent(int f)
+    {
+        Box box = _boxes.Make(_tree.BoxOf(f));
+        ref readonly ComputedValues v = ref box.Values;
+        Rect bb = _tree.BorderBoxOf(f);
+        if (v.Visibility != VisibilityKind.Visible || !(bb.Width > 0) || !(bb.Height > 0))
+        {
+            return;
+        }
+
+        BoxGeometry g = GeometryOf(f, in v);
+        PaintReplaced(f, box, in v, in g);
+    }
 
     // Returns true when the element showed a document (so nothing else is drawn for it).
     private bool PaintNestedFrame(int f, Box box, in ComputedValues v, in BoxGeometry g)
