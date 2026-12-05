@@ -22,7 +22,8 @@ public class DetailsContentTests
     {
         InteractivePage closed = Ix.Page("<details id=d><summary id=s>Title</summary><div id=c style='height:50px'>Body</div></details>");
         Assert.True(Height(closed, "s") > 0);
-        Assert.Equal(0, Height(closed, "c"));
+        // The skipped content stays laid out (its geometry can be read) but adds nothing to the details' height.
+        Assert.Equal(50, Height(closed, "c"));
         Assert.Equal(Height(closed, "s"), Height(closed, "d"));
 
         InteractivePage open = Ix.Page("<details id=d open><summary id=s>Title</summary><div id=c style='height:50px'>Body</div></details>");
@@ -50,7 +51,7 @@ public class DetailsContentTests
     public void ContentVisibilityHiddenSkipsTheContentsOfAnyElement()
     {
         InteractivePage p = Ix.Page("<div id=h style='content-visibility:hidden'><div id=c style='height:40px'></div><button id=b>x</button></div><div id=v style='content-visibility:visible'><div id=w style='height:40px'></div></div>");
-        Assert.Equal(0, Height(p, "c"));
+        Assert.Equal(40, Height(p, "c"));
         Assert.Equal(0, Height(p, "h"));
         Assert.Equal(40, Height(p, "w"));
         Assert.Empty(p.GetTabOrder());
@@ -98,7 +99,7 @@ public class DetailsContentTests
     public void ADetailsWithoutASummaryShowsTheDefaultSummaryAndHidesItsContentWhileClosed()
     {
         InteractivePage p = Ix.Page("<details id=d><div id=c style='height:50px'>Body</div></details>");
-        Assert.Equal(0, Height(p, "c"));
+        Assert.Equal(50, Height(p, "c"));
         Assert.True(Height(p, "d") > 0);
         InteractivePage open = Ix.Page("<details id=d open><div id=c style='height:50px'>Body</div></details>");
         Assert.Equal(50, Height(open, "c"));
