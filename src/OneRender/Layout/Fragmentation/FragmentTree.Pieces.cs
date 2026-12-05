@@ -70,6 +70,26 @@ public sealed partial class FragmentTree
         }
     }
 
+    /// <summary>Unlinks <paramref name="child"/> from <paramref name="parent"/>'s list; <paramref name="prev"/> is the sibling before it, or -1.</summary>
+    internal void UnlinkChild(int parent, int prev, int child)
+    {
+        _copyShifted = true;
+        int next = _next[child];
+        if (prev < 0)
+        {
+            _first[parent] = next;
+        }
+        else
+        {
+            _next[prev] = next;
+        }
+
+        if (_last[parent] == child)
+        {
+            _last[parent] = prev;
+        }
+    }
+
     /// <summary>Appends an existing fragment (detached, or a fresh piece) as the last child of <paramref name="parent"/>.</summary>
     internal void AppendChild(int parent, int child)
     {
