@@ -562,6 +562,8 @@ public sealed partial class HtmlFrontEnd
             return idx;
         }
 
+        AddBackdrop(styles, element, idx, parentIdx);
+
         if (control == ControlKind.None && IsFileInput(element))
         {
             AddFileInputParts(element, idx);
@@ -600,6 +602,32 @@ public sealed partial class HtmlFrontEnd
 
         AddPseudo(styles, element, idx, PseudoElementKind.Before, depth + 1);
         return idx;
+    }
+
+    // CSS Position 4 (top layer): the ::backdrop of an element in the top layer is a fixed box over the viewport, painted just below the element
+    // and above everything under it. It is a sibling after the element, so it never takes part in the element's own overflow, clip or scroll.
+    private void AddBackdrop(DocumentStyles styles, Node element, int idx, int parentIdx)
+    {
+        int rank = _tree.Styles[_tree.StyleOf(idx)].TopLayerOrder;
+        if (rank <= 0 || parentIdx < 0 || styles.GetPseudoStyle(element, PseudoElementKind.Backdrop) is not { } backdrop)
+        {
+            return;
+        }
+
+        StyleId sid = Resolve(backdrop, _tree.StyleOf(idx), true, false);
+        ComputedValues v = _tree.Styles[sid];
+        if (v.Display.IsNone)
+        {
+            return;
+        }
+
+        v.Display = new DisplayType(OuterDisplay.Block, InnerDisplay.Flow);
+        v.Position = PositionKind.Fixed;
+        v.Left = v.Top = v.Right = v.Bottom = Length.FromPx(0);
+        v.Width = v.Height = Length.Auto;
+        v.MarginTop = v.MarginRight = v.MarginBottom = v.MarginLeft = Length.FromPx(0);
+        v.TopLayerOrder = rank - 1;
+        _ = _tree.NewNode(StyledNodeKind.Element, parentIdx, _tree.Styles.Derive(sid, in v), -1);
     }
 
     // HTML Standard §15.5.4: a details element without a summary child shows a user agent summary whose text is "Details".

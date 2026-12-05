@@ -556,6 +556,13 @@ public partial struct ComputedValues
     /// </summary>
     internal double ControlInnerPadding { get; set; }
 
+    /// <summary>
+    /// 0 for an element outside the top layer. For an element in the top layer (a modal <c>dialog</c>, a showing popover; HTML §6.12.1 and
+    /// CSS Position 4 §top layer) its place among them, 1 for the one added first: higher numbers paint and hit-test above lower ones, and all
+    /// above the page. Set by the front end from the host-fed form state; never from a style declaration.
+    /// </summary>
+    internal int TopLayerOrder { get; set; }
+
     /// <summary><c>appearance</c> (CSS UI 4 §6.1): <see cref="AppearanceKind.None"/> draws a form control as an ordinary box; every other keyword is the native look. Not inherited.</summary>
     public AppearanceKind Appearance { get; internal set; }
 

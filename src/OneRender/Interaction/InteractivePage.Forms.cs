@@ -439,12 +439,12 @@ public sealed partial class InteractivePage
     }
 
     // The second half of ApplyFormChange: the live cascade already holds the new state; the page restyles and relays out what it reached.
-    private InputOutcome ApplyFormChangeStyled(int count, CancellationToken ct)
+    private InputOutcome ApplyFormChangeStyled(int count, CancellationToken ct, bool rebuild = false)
     {
         LiveDocumentStyles live = _live!;
         var span = new ReadOnlySpan<Node>(_formScratch, 0, count);
         _motionNow = Math.Max(_motionNow, _lastTime);
-        if (_page.NeedsRebuildForPseudoRules(new StyleSource(live)) || !_page.TryApplyFormChange(span, new StyleSource(live), live.ChangedElementIndices, ct))
+        if (rebuild || _page.NeedsRebuildForPseudoRules(new StyleSource(live)) || !_page.TryApplyFormChange(span, new StyleSource(live), live.ChangedElementIndices, ct))
         {
             _page = _page.Rebuild(CurrentView(), ct, _motionNow);
             _hits = NewHitTester(_page);
