@@ -368,6 +368,7 @@ public sealed partial class BlockLayoutEngine
 
             double mid = (p0 + p1) / 2;
             bool left = false, right = false;
+            double endT = double.NegativeInfinity, endU = double.NegativeInfinity;
             for (int i = 0; i < n; i++)
             {
                 ref GItem it = ref L.Item[first + i];
@@ -390,7 +391,48 @@ public sealed partial class BlockLayoutEngine
                     left |= onT;
                     right |= onU;
                 }
+
+                // Only an item of the lane alone sets where its free space starts; a spanner ends that space.
+                if (onT && !onU)
+                {
+                    endT = Math.Max(endT, hi);
+                }
+
+                if (onU && !onT)
+                {
+                    endU = Math.Max(endU, hi);
+                }
             }
+
+            double stopT = double.PositiveInfinity, stopU = double.PositiveInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                ref GItem it = ref L.Item[first + i];
+                if (it.Frag < 0)
+                {
+                    continue;
+                }
+
+                int s0 = ga == 0 ? it.O0 : it.O1, sp = Math.Max(1, ga == 0 ? it.Span0 : it.Span1);
+                if (s0 <= t && s0 + sp > t && s0 <= u && s0 + sp > u)
+                {
+                    Rect r = _out.BorderBoxOf(it.Frag);
+                    double lo = (ga == 0 ? r.Y : r.X) - offStack;
+                    if (lo >= endT - 1e-6)
+                    {
+                        stopT = Math.Min(stopT, lo);
+                    }
+
+                    if (lo >= endU - 1e-6)
+                    {
+                        stopU = Math.Min(stopU, lo);
+                    }
+                }
+            }
+
+            // CSS Gaps 1 §3.4 (grid lanes): the free space after a lane's last item, up to the next spanner, counts as occupied.
+            left |= mid >= endT && mid < stopT && !double.IsNegativeInfinity(endT);
+            right |= mid >= endU && mid < stopU && !double.IsNegativeInfinity(endU);
 
             s.Add(p0 + offStack, p1 + offStack, p == 0 && startJ, p + 2 == pc && endJ, p == 0 ? startW : 0, p + 2 == pc ? endW : 0, crossRule, crossRule);
             int k = s.N - 1;
