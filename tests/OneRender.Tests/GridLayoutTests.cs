@@ -194,6 +194,24 @@ public class GridLayoutTests
     }
 
     [Fact]
+    public void RowLanesResolveAPercentageHeightAgainstTheStretchedLane()
+    {
+        // Grid 2 section 12.1 step 3 with Grid 3: the lane is 100px once stretched, so a 50% high box is 50px.
+        Lay l = Run("<div id=g><i id=a></i></div>",
+            "#g{display:grid-lanes;grid-template-rows:auto;height:100px;width:200px}i{display:block;height:50%;width:20px}");
+        Is(l, "a", 0, 0, 20, 50);
+    }
+
+    [Fact]
+    public void ColumnLanesResolveAPercentageHeightAgainstTheContainerContentBox()
+    {
+        // Grid 3 section 6.6: the stacking axis has no tracks, so the percentage is of the container's 80px content height.
+        Lay l = Run("<div id=g><i id=a></i></div>",
+            "#g{display:grid-lanes;grid-template-columns:50px;height:80px;width:200px}i{display:block;height:25%;max-height:100%;width:20px}");
+        Is(l, "a", 0, 0, 20, 20);
+    }
+
+    [Fact]
     public void AnAutoPlacedRowSubgridNestedInASubgridMeasuresAgainstTheLaneToo()
     {
         Lay l = Run("<div id=lanes><div id=k></div><div id=s><div id=n><div id=p></div></div></div></div>",
