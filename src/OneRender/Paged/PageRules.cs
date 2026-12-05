@@ -59,6 +59,15 @@ internal sealed class MarginBoxStyle
     /// <summary>The value of <c>content</c> as written, or null when it is absent, <c>none</c> or <c>normal</c> (the box is not generated).</summary>
     public string? Content;
 
+    /// <summary>The value of <c>height</c> (top and bottom boxes) or <c>width</c> (side boxes) when authored: the box's size across the margin.</summary>
+    public string? Cross;
+
+    /// <summary>Border and padding of the box along the margin (left and right of a top or bottom box, top and bottom of a side box), in px.</summary>
+    public double BoxMain;
+
+    /// <summary>Border and padding of the box across the margin, in px.</summary>
+    public double BoxCross;
+
     /// <summary>The value of <c>width</c> (top and bottom boxes) or <c>height</c> (side boxes) when authored.</summary>
     public string? Size;
 
@@ -708,6 +717,10 @@ internal sealed class PageRuleSet
                     case "height" when b is 5 or 6 or 7 or 13 or 14 or 15:
                         mb.Size = v.Equals("auto", StringComparison.OrdinalIgnoreCase) ? null : v;
                         break;
+                    case "height" when b is 1 or 2 or 3 or 9 or 10 or 11:
+                    case "width" when b is 5 or 6 or 7 or 13 or 14 or 15:
+                        mb.Cross = v.Equals("auto", StringComparison.OrdinalIgnoreCase) ? null : v;
+                        break;
                     case "vertical-align":
                         mb.VerticalAlign = v.ToLowerInvariantAscii();
                         break;
@@ -722,6 +735,13 @@ internal sealed class PageRuleSet
             }
 
             mb.Css = bcss.ToString();
+            var bw = new double[4];
+            var bp = new double[4];
+            ResolveBox(map, boxOrder[BoxNames[b]], style.Geometry.Width, style.Geometry.Height, bw, bp, new StringBuilder());
+            bool topBottom = b is 1 or 2 or 3 or 9 or 10 or 11;
+            double horizontal = bw[1] + bw[3] + bp[1] + bp[3], vertical = bw[0] + bw[2] + bp[0] + bp[2];
+            mb.BoxMain = topBottom ? horizontal : vertical;
+            mb.BoxCross = topBottom ? vertical : horizontal;
             style.Boxes[b] = mb;
             style.HasBoxes |= mb.Content is not null;
         }

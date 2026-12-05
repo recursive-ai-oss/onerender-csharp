@@ -336,7 +336,8 @@ public sealed partial class PagedDocument
                 gen[k] = texts[bi] is not null;
                 if (gen[k] && style.Boxes[bi]!.Size is { } sz && PageRuleSet.TryParseLength(sz, 16, sides[s].Avail, out double px) && px >= 0)
                 {
-                    fixedSize[k] = Math.Min(px, sides[s].Avail);
+                    // The authored size is the content box's (the UA sheet leaves box-sizing alone); border and padding come on top.
+                    fixedSize[k] = Math.Min(px + style.Boxes[bi]!.BoxMain, sides[s].Avail);
                 }
             }
 
@@ -351,9 +352,24 @@ public sealed partial class PagedDocument
                 }
 
                 int bi = slots[s][k];
+                // Paged Media 3 section 5.3: a box with an authored size across the margin sits against the page area edge: the bottom
+                // of a top margin, the top of a bottom margin, the left of a right margin and the right of a left one.
+                double across = sides[s].Fixed;
+                MarginBoxStyle mbs = style.Boxes[bi]!;
+                if (mbs.Cross is { } cs && PageRuleSet.TryParseLength(cs, 16, across, out double cpx) && cpx >= 0)
+                {
+                    across = Math.Min(cpx + mbs.BoxCross, sides[s].Fixed);
+                }
+
+                double crossPos = sides[s].Cross;
+                if (s == 0 || s == 3)
+                {
+                    crossPos += sides[s].Fixed - across;
+                }
+
                 rects[bi] = sides[s].Horizontal
-                    ? new RectF((float)(sides[s].Origin + pos[k]), (float)sides[s].Cross, (float)extent[k], (float)sides[s].Fixed)
-                    : new RectF((float)sides[s].Cross, (float)(sides[s].Origin + pos[k]), (float)sides[s].Fixed, (float)extent[k]);
+                    ? new RectF((float)(sides[s].Origin + pos[k]), (float)crossPos, (float)extent[k], (float)across)
+                    : new RectF((float)crossPos, (float)(sides[s].Origin + pos[k]), (float)across, (float)extent[k]);
             }
         }
 
