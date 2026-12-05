@@ -308,9 +308,12 @@ public sealed partial class BlockLayoutEngine
             bool junction = (kinds & 1) != 0;
             // The crossing gap is the stacking gutters themselves, not a spanner that may be merged with them.
             double w = junction ? Math.Min(gHi, mhi) - Math.Max(gLo, mlo) : 0;
+            // Beside a spanner the gutter is a junction only on the side where it touches the segment (CSS Gaps 1 §3.3).
+            bool junctionAtStart = junction && (kinds & 2) == 0 || junction && gLo <= mlo + 1e-6;
+            bool junctionAtEnd = junction && (kinds & 2) == 0 || junction && gHi >= mhi - 1e-6;
             if (mlo > at + 1e-6)
             {
-                AddLanesSegment(L, first, n, ga, t, u, at, mlo, vis, prevJunction, junction, prevW, w, crossRule, offStack, false);
+                AddLanesSegment(L, first, n, ga, t, u, at, mlo, vis, prevJunction, junctionAtStart, prevW, w, crossRule, offStack, false);
                 segCount++;
             }
 
@@ -318,8 +321,8 @@ public sealed partial class BlockLayoutEngine
             {
                 AddLanesSegment(L, first, n, ga, t, u, mlo, mhi, vis, false, false, 0, 0, crossRule, offStack, true);
                 segCount++;
-                prevJunction = false;
-                prevW = 0;
+                prevJunction = junctionAtEnd;
+                prevW = junctionAtEnd ? w : 0;
             }
             else
             {
