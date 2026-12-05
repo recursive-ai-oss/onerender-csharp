@@ -187,7 +187,7 @@ internal static partial class Program
     private const string Usage = """
         usage: OneRender.WptRunner run --wpt <checkout> --renderer onerender|chrome|images [options]
         OneRender.WptRunner list --wpt <checkout> [--module <ids>] [--screen-only] [--set core|css]
-        OneRender.WptRunner report --results <dir>/<commit> [--renderers chrome,onerender] --out <dir> [--set core|css]
+        OneRender.WptRunner report --results <dir>/<commit> [--renderers chrome,onerender] --out <dir> [--set core|css] [--exclusions <tsv>]
 
           --wpt <dir>         WPT checkout (fetch-wpt.sh prints it); its folder name is the commit, or pass --commit
           --commit <sha>      commit to record when the folder is not named after it
@@ -242,7 +242,8 @@ internal static partial class Program
                     (Opt(opts, "renderers") ?? "chrome,onerender").Split(',', StringSplitOptions.RemoveEmptyEntries),
                     Opt(opts, "out") ?? throw new ArgumentException("--out is required"),
                     Opt(opts, "set"),
-                    Opt(opts, "modules") ?? "tools/wpt/modules.json"),
+                    Opt(opts, "modules") ?? "tools/wpt/modules.json",
+                    Opt(opts, "exclusions") ?? "testdata/wpt-results/exclusions.tsv"),
                 _ => Run(opts),
             };
         }

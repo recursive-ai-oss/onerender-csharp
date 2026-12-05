@@ -105,6 +105,9 @@ public sealed partial class Painter
     private BoxTree _boxes = null!;
 
     private byte[] _flags = new byte[64];
+
+    // Compositing 1 §3: a stacking context is an isolated group, which only shows when a descendant blends (mix-blend-mode).
+    private bool[] _blendInside = new bool[64];
     private int[] _ownerFor = new int[64];
     private int[] _contextFor = new int[64];
     private int[] _head = new int[64 * PhaseCount];
@@ -312,7 +315,17 @@ public sealed partial class Painter
         PrepareTags(in options);
         Prepass(n, ct);
         _canvasStart = _list.Count;
-        PaintCanvas(options);
+        _canvasInRoot = RootGroupsCanvas();
+        if (_canvasInRoot)
+        {
+            // Compositing 1 §3 and Filter Effects 1 §5: opacity, a blend mode or a filter on the root element applies to the canvas background too.
+            _canvasRect = CanvasRect(options.ViewportWidth, options.ViewportHeight);
+        }
+        else
+        {
+            PaintCanvas(options);
+        }
+
         _canvasCount = _list.Count - _canvasStart;
         LinkSorted();
         Execute(ct);
@@ -335,6 +348,7 @@ public sealed partial class Painter
 
         int size = Math.Max(n, _flags.Length * 2);
         _flags = new byte[size];
+        _blendInside = new bool[size];
         _ownerFor = new int[size];
         _contextFor = new int[size];
         _head = new int[size * PhaseCount];
@@ -468,6 +482,7 @@ public sealed partial class Painter
         }
 
         _flags[i] = 0;
+        _blendInside[i] = false;
         _phaseOf[i] = 0;
         if (link)
         {
@@ -552,6 +567,16 @@ public sealed partial class Painter
             {
                 _flags[i] |= FlagScrollable;
             }
+        }
+
+        if (v.MixBlendMode != BlendMode.Normal && context >= 0)
+        {
+            _blendInside[context] = true;
+        }
+
+        if (!v.BackdropFilter.IsNone)
+        {
+            MarkBackdropRoot(parent);
         }
 
         if (parent < 0)
@@ -708,6 +733,55 @@ public sealed partial class Painter
         return new RectF(C(left), C(top), C(right - left), C(bottom - top));
     }
 
+    // Filter Effects 2 §2: the backdrop of a backdrop-filter stops at the nearest ancestor that is a backdrop root (opacity below 1, a filter,
+    // a mask, a clip path, blending or a backdrop filter of its own). Those with a layer of their own already stop it; the others get one.
+    private void MarkBackdropRoot(int parent)
+    {
+        for (int p = parent; p > 0; p = _tree.ParentOf(p))
+        {
+            if ((FragmentKind)_tree.KindOf(p) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            Box b = _boxes.Make(_tree.BoxOf(p));
+            if (b.IsAnonymous)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues pv = ref b.Values;
+            if (pv.CreatesEffectContext && (pv.ClipPath.Kind != ClipPathKind.None || !pv.BackdropFilter.IsNone))
+            {
+                _blendInside[p] = true;
+                return;
+            }
+
+            if (pv.Opacity < 1.0 || !pv.Filter.IsNone || pv.Mask.HasImages || pv.MixBlendMode != BlendMode.Normal || pv.WillChangeEffects)
+            {
+                return;
+            }
+        }
+    }
+
+    private bool RootGroupsCanvas()
+    {
+        Box rootBox = _boxes.Make(_tree.BoxOf(0));
+        if (rootBox.IsNull)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues rv = ref rootBox.Values;
+        // The root group has a transparent backdrop (Compositing 1 §3): blends of its descendants meet the canvas background inside it.
+        if (_blendInside[0])
+        {
+            return true;
+        }
+
+        return rv.CreatesEffectContext && (rv.Opacity < 1.0 || rv.AnimatesOpacity || rv.MixBlendMode != BlendMode.Normal || !rv.Filter.IsNone);
+    }
+
     private void PaintCanvas(in PaintOptions options)
     {
         int root = 0;
@@ -717,7 +791,7 @@ public sealed partial class Painter
             return;
         }
 
-        _canvasRect = CanvasRect(options.ViewportWidth, options.ViewportHeight);
+        _canvasRect = CanvasRect(_vw, _vh);
 
         ref readonly ComputedValues rv = ref rootBox.Values;
         ColorValue bg = rv.BackgroundColor;
@@ -892,13 +966,9 @@ public sealed partial class Painter
         if (v.CreatesEffectContext && (_flags[f] & FlagStackingContext) != 0)
         {
             _stack[top].FxOuter = EnterTransform(f, in v);
-            if (!v.BackdropFilter.IsNone && _scopes < MaxScopes - 1)
-            {
-                PaintBackdropFilter(f, in v);
-            }
         }
 
-        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate) && (_flags[f] & FlagStackingContext) != 0 && _scopes < MaxScopes)
+        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeEffects || _blendInside[f]) && (_flags[f] & FlagStackingContext) != 0 && _scopes < MaxScopes)
         {
             ItemId gid = Id(f, 4);
             _list.PushGroup(gid, (float)Math.Clamp(v.Opacity, 0.0, 1.0), v.MixBlendMode);
@@ -922,7 +992,37 @@ public sealed partial class Painter
 
         if (v.CreatesEffectContext && (_flags[f] & FlagStackingContext) != 0)
         {
-            _stack[top].FxInner = EnterFx(f, in v, 0);
+            byte inner = EnterFx(f, in v, 0);
+            _stack[top].FxInner = inner;
+            if (!v.BackdropFilter.IsNone && _scopes < MaxScopes - 1 && _tree.ParentOf(f) >= 0)
+            {
+                // Filter Effects 2 §2: the element's group, filter and mask apply to the filtered backdrop, which lies below them.
+                int through = (_stack[top].Group ? 1 : 0) + ((inner & FxMask) != 0 ? 1 : 0) + ((inner & FxFilter) != 0 ? 1 : 0);
+                for (int k = top - 1; k >= 0 && through < 8; k--)
+                {
+                    // Ancestors whose group exists only to isolate blending (isolation, a blending descendant) are not backdrop roots: look through.
+                    ref Frame af = ref _stack[k];
+                    if ((af.FxInner & (FxMask | FxFilter)) != 0)
+                    {
+                        break;
+                    }
+
+                    if (!af.Group)
+                    {
+                        continue;
+                    }
+
+                    ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(af.Fragment)).Values;
+                    if (af.Fragment == 0 || av.Opacity < 1.0 || av.AnimatesOpacity || av.MixBlendMode != BlendMode.Normal || av.WillChangeEffects
+                        || av.ClipPath.Kind != ClipPathKind.None || !av.BackdropFilter.IsNone)
+                    {
+                        break;
+                    }
+
+                    through++;
+                }
+                PaintBackdropFilter(f, in v, through);
+            }
         }
 
         // The host scope sits inside the element's transform, opacity group, mask and filter and around its own box decoration, overflow
@@ -932,6 +1032,11 @@ public sealed partial class Painter
             _list.PushHostScope(Id2(f, PartHostScope, 0), v.HostScope);
             _scopes++;
             _stack[top].Host = true;
+        }
+
+        if (f == 0 && _canvasInRoot)
+        {
+            PaintCanvas(_journalOptions);
         }
 
         // The root's background went to the canvas (Backgrounds 3 §2.11.2); its border is its own.
@@ -1467,13 +1572,20 @@ public sealed partial class Painter
     {
         for (int a = _tree.ParentOf(f); a >= 0; a = _tree.ParentOf(a))
         {
-            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(a)).Values.CreatesTransformContext)
+            if ((FragmentKind)_tree.KindOf(a) == FragmentKind.Box && FormsFixedBlock(a))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    // A transform, perspective or filter makes its box the containing block of fixed (and absolute) descendants; the root is excepted for filters.
+    private bool FormsFixedBlock(int a)
+    {
+        ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
+        return av.CreatesTransformContext || (av.CreatesFilterContainingBlock && a != 0);
     }
 
     private int ContainingBlockOf(int f)
@@ -1492,13 +1604,13 @@ public sealed partial class Painter
             {
                 if (p == PositionKind.Fixed)
                 {
-                    if (_boxes.Make(_tree.BoxOf(a)).Values.CreatesTransformContext)
+                    if (FormsFixedBlock(a))
                     {
                         return a;
                     }
                 }
                 else if (p != PositionKind.Absolute || _boxes.Make(_tree.BoxOf(a)).Values.Position != PositionKind.Static
-                    || _boxes.Make(_tree.BoxOf(a)).Values.CreatesTransformContext || a == 0)
+                    || FormsFixedBlock(a) || a == 0)
                 {
                     return a;
                 }

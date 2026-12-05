@@ -34,7 +34,23 @@ public enum FilterOpKind : byte
 
     /// <summary>A blurred, offset, colored copy of the alpha under the content: A is dx, B is dy, C is the blur standard deviation, in CSS px.</summary>
     DropShadow = 9,
+
+    /// <summary>
+    /// A reference to an SVG filter element (<c>filter: url(#id)</c>, Filter Effects 1 §4.2). <see cref="FilterOp.A"/> is the index of its
+    /// <see cref="FilterReference"/> when the op is passed to <see cref="DisplayList.PushFilter(ItemId, ReadOnlySpan{FilterOp}, ReadOnlySpan{FilterReference})"/>.
+    /// </summary>
+    Url = 10,
 }
+
+/// <summary>An SVG <c>&lt;filter&gt;</c> element a <see cref="FilterOpKind.Url"/> step applies.</summary>
+/// <param name="Markup">The element and its children as XML, with <c>x</c>, <c>y</c>, <c>width</c>, <c>height</c> and <c>filterUnits</c> left off;
+/// the backend supplies the filter region. At most <see cref="DisplayList.MaxSvgChars"/> characters.</param>
+/// <param name="Region">The filter region in CSS px of the list's root space.</param>
+/// <param name="OriginX">X of the user-space origin (the border box's top-left corner), in root space.</param>
+/// <param name="OriginY">Y of the user-space origin, in root space.</param>
+/// <param name="BoxWidth">Width of the filtered border box, the bounding box of <c>objectBoundingBox</c> units.</param>
+/// <param name="BoxHeight">Height of the filtered border box.</param>
+public readonly record struct FilterReference(string Markup, RectF Region, float OriginX, float OriginY, float BoxWidth, float BoxHeight);
 
 /// <summary>One step of a filter chain.</summary>
 /// <param name="Kind">The function.</param>
@@ -92,6 +108,7 @@ public sealed partial class DisplayList
     public const int MaxSvgChars = 1 << 20;
 
     private const int FilterStride = 8;
+    private const int UrlTrailer = 8;
 
     // ---------------------------------------------------------------- bounds helpers used by the core
 
@@ -151,15 +168,98 @@ public sealed partial class DisplayList
     /// <param name="id">The item's stable id.</param>
     /// <param name="ops">One to <see cref="MaxFilterOps"/> operations.</param>
     /// <exception cref="DisplayListLimitException">The chain is too long or a blur is larger than <see cref="MaxBlur"/>.</exception>
-    public void PushFilter(ItemId id, ReadOnlySpan<FilterOp> ops)
+    public void PushFilter(ItemId id, ReadOnlySpan<FilterOp> ops) => PushFilter(id, ops, default);
+
+    /// <summary>
+    /// Starts a filter scope whose chain may hold <see cref="FilterOpKind.Url"/> steps. Each such step names, in <see cref="FilterOp.A"/>,
+    /// an entry of <paramref name="references"/>. Uses format 1.4.
+    /// </summary>
+    /// <param name="id">The item's stable id.</param>
+    /// <param name="ops">One to <see cref="MaxFilterOps"/> operations.</param>
+    /// <param name="references">The SVG filters the url steps use.</param>
+    /// <exception cref="DisplayListLimitException">The chain is too long, a blur is too large or the markup exceeds the limit.</exception>
+    public void PushFilter(ItemId id, ReadOnlySpan<FilterOp> ops, ReadOnlySpan<FilterReference> references)
     {
         CheckOps(ops);
+        int urls = 0;
+        foreach (FilterOp op in ops)
+        {
+            if (op.Kind != FilterOpKind.Url)
+            {
+                continue;
+            }
+
+            urls++;
+            if ((uint)(int)op.A >= (uint)references.Length)
+            {
+                throw new ArgumentOutOfRangeException(nameof(ops), "A url step names a filter reference that was not passed.");
+            }
+
+            FilterReference r = references[(int)op.A];
+            ArgumentNullException.ThrowIfNull(r.Markup);
+            CheckRect(r.Region);
+            Coord(r.OriginX);
+            Coord(r.OriginY);
+            Coord(r.BoxWidth);
+            Coord(r.BoxHeight);
+            if (r.Markup.Length > MaxSvgChars)
+            {
+                throw new DisplayListLimitException("SVG markup is limited to " + MaxSvgChars + " characters.");
+            }
+
+            if (_stringCount + urls > DisplayListLimits.MaxStrings)
+            {
+                throw new DisplayListLimitException("Too many strings in one list.");
+            }
+        }
+
         float outset = OutsetOf(ops);
-        Begin(ItemKind.PushFilter, id, RectF.Empty, 0, 2 + (ops.Length * FilterStride));
+        Begin(ItemKind.PushFilter, id, RectF.Empty, 0, 2 + (ops.Length * FilterStride) + (urls * UrlTrailer));
         PutF(outset);
         PutF(ops.Length);
-        PutOps(ops);
-        _requiredMinor = Math.Max(_requiredMinor, 2);
+        if (urls == 0)
+        {
+            PutOps(ops);
+        }
+        else
+        {
+            // A url step stores the markup's string handle in place of the reference index; its geometry follows the chain.
+            foreach (FilterOp op in ops)
+            {
+                if (op.Kind == FilterOpKind.Url)
+                {
+                    PutF((float)FilterOpKind.Url);
+                    PutF(StoreString(references[(int)op.A].Markup));
+                    PutF(0f);
+                    PutF(0f);
+                    PutColor(default);
+                }
+                else
+                {
+                    PutOps(new ReadOnlySpan<FilterOp>(in op));
+                }
+            }
+
+            foreach (FilterOp op in ops)
+            {
+                if (op.Kind != FilterOpKind.Url)
+                {
+                    continue;
+                }
+
+                FilterReference r = references[(int)op.A];
+                PutF(r.Region.X);
+                PutF(r.Region.Y);
+                PutF(r.Region.Width);
+                PutF(r.Region.Height);
+                PutF(r.OriginX);
+                PutF(r.OriginY);
+                PutF(r.BoxWidth);
+                PutF(r.BoxHeight);
+            }
+        }
+
+        _requiredMinor = Math.Max(_requiredMinor, urls > 0 ? 4 : 2);
         FinishPush(_count - 1);
     }
 
@@ -175,17 +275,32 @@ public sealed partial class DisplayList
     /// <param name="rect">The area, usually the border box.</param>
     /// <param name="radii">Corner radii of the area.</param>
     /// <param name="ops">One to <see cref="MaxFilterOps"/> operations.</param>
-    public void BackdropFilter(ItemId id, in RectF rect, in CornerRadii radii, ReadOnlySpan<FilterOp> ops)
+    public void BackdropFilter(ItemId id, in RectF rect, in CornerRadii radii, ReadOnlySpan<FilterOp> ops) => BackdropFilter(id, rect, radii, ops, 0);
+
+    /// <summary>
+    /// Filters what is already painted under a shape, reading it from the layer <paramref name="through"/> layer scopes out. The element's own
+    /// opacity, filter and mask scopes are opened before this item so that they apply to the filtered backdrop too (Filter Effects 2 §2);
+    /// the backdrop is what lies below them. Uses format 1.4 when <paramref name="through"/> is above 0.
+    /// </summary>
+    /// <param name="id">The item's stable id.</param>
+    /// <param name="rect">The area, usually the border box.</param>
+    /// <param name="radii">Corner radii of the area.</param>
+    /// <param name="ops">One to <see cref="MaxFilterOps"/> operations.</param>
+    /// <param name="through">How many enclosing group, filter and mask layers to look through for the backdrop (0 to 8).</param>
+    public void BackdropFilter(ItemId id, in RectF rect, in CornerRadii radii, ReadOnlySpan<FilterOp> ops, int through)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(through);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(through, 8);
         CheckRect(rect);
         CheckOps(ops);
         CornerRadii r = ConstrainRadii(rect, radii);
-        Begin(ItemKind.BackdropFilter, id, rect, 0, 14 + (ops.Length * FilterStride));
+        Begin(ItemKind.BackdropFilter, id, rect, 0, 15 + (ops.Length * FilterStride));
         PutRect(rect);
         PutRadii(r);
         PutF(ops.Length);
         PutOps(ops);
-        _requiredMinor = Math.Max(_requiredMinor, 2);
+        PutF(through);
+        _requiredMinor = Math.Max(_requiredMinor, through > 0 ? 4 : 2);
         Finish(_count - 1);
     }
 
@@ -198,7 +313,7 @@ public sealed partial class DisplayList
 
         foreach (FilterOp op in ops)
         {
-            if ((int)op.Kind > (int)FilterOpKind.DropShadow)
+            if ((int)op.Kind > (int)FilterOpKind.Url)
             {
                 throw new ArgumentOutOfRangeException(nameof(ops), "Unknown filter operation.");
             }
@@ -441,6 +556,12 @@ public readonly partial struct DisplayItem
     /// <summary>Number of operations in the chain of a <see cref="ItemKind.PushFilter"/> or <see cref="ItemKind.BackdropFilter"/>; 0 otherwise.</summary>
     public int FilterOpCount => Rec.Kind == ItemKind.PushFilter ? (int)Num[1] : Rec.Kind == ItemKind.BackdropFilter ? (int)Num[12] : 0;
 
+    /// <summary>How far a <see cref="ItemKind.PushFilter"/> spreads ink beyond its content, in CSS px (blur and shadow reach); 0 for other items.</summary>
+    public float FilterOutset => Rec.Kind == ItemKind.PushFilter ? Num[0] : 0f;
+
+    /// <summary>The number of layer scopes a <see cref="ItemKind.BackdropFilter"/> looks through for its backdrop; 0 for other items.</summary>
+    public int BackdropThrough => Rec.Kind == ItemKind.BackdropFilter && Rec.NumN > 13 + (FilterOpCount * 8) ? (int)Num[13 + (FilterOpCount * 8)] : 0;
+
     /// <summary>The operation at <paramref name="index"/> of a filter chain.</summary>
     /// <param name="index">0 to <see cref="FilterOpCount"/> - 1.</param>
     /// <returns>The operation.</returns>
@@ -450,6 +571,43 @@ public readonly partial struct DisplayItem
         int at = (Rec.Kind == ItemKind.PushFilter ? 2 : 13) + (index * 8);
         ReadOnlySpan<float> n = Num;
         return new FilterOp((FilterOpKind)(int)n[at], n[at + 1], n[at + 2], n[at + 3], new PaintColor(n[at + 4], n[at + 5], n[at + 6], n[at + 7]));
+    }
+
+    /// <summary>The SVG filter markup of the <see cref="FilterOpKind.Url"/> step at <paramref name="index"/> of a filter chain.</summary>
+    /// <param name="index">0 to <see cref="FilterOpCount"/> - 1.</param>
+    /// <param name="region">The filter region in root space.</param>
+    /// <param name="originX">The user-space origin's x.</param>
+    /// <param name="originY">The user-space origin's y.</param>
+    /// <param name="boxWidth">The filtered box's width.</param>
+    /// <param name="boxHeight">The filtered box's height.</param>
+    /// <returns>The markup, or null when the step is not a url step.</returns>
+    public string? GetFilterReference(int index, out RectF region, out float originX, out float originY, out float boxWidth, out float boxHeight)
+    {
+        region = RectF.Empty;
+        originX = originY = boxWidth = boxHeight = 0f;
+        FilterOp op = GetFilterOp(index);
+        if (op.Kind != FilterOpKind.Url || Rec.Kind != ItemKind.PushFilter)
+        {
+            return null;
+        }
+
+        int n = FilterOpCount, urlsBefore = 0;
+        for (int i = 0; i < index; i++)
+        {
+            if (GetFilterOp(i).Kind == FilterOpKind.Url)
+            {
+                urlsBefore++;
+            }
+        }
+
+        ReadOnlySpan<float> num = Num;
+        int at = 2 + (n * 8) + (urlsBefore * 8);
+        region = new RectF(num[at], num[at + 1], num[at + 2], num[at + 3]);
+        originX = num[at + 4];
+        originY = num[at + 5];
+        boxWidth = num[at + 6];
+        boxHeight = num[at + 7];
+        return _list.StringAt((int)op.A);
     }
 
     /// <summary>How a <see cref="ItemKind.PushMaskLayer"/> turns pixels into coverage.</summary>

@@ -69,6 +69,10 @@ Skip reasons: `testharness.js test`, `script-dependent` (script in the test or a
 
 Rate = pass / (total - skipped), or 0 when nothing was runnable. The module files and `summary.md` keep `blank` apart (as above). The `report` below counts a blank as a pass when the reference renderer (Chrome) is blank on that test too: WPT passes a test whose correct rendering is empty, and a renderer that draws nothing still cannot pass a test Chrome paints. Floors and the rates in this document are the `report` rates.
 
+## Exclusions
+
+`testdata/wpt-results/exclusions.tsv` lists the only tests that are left out of the rates: tests shown to be wrong against the specification. Columns, tab separated, `#` for comments: the WPT path, the spec and clause, and the reason in one line (the arithmetic or the reference value that contradicts the clause). `report` reads it (`--exclusions <file>`, that path by default), takes each listed test out of its module's total, passes and failures for every renderer, so it also leaves the denominator, and writes the rows that matched to `excluded.tsv` beside `rates.md`. A row with a missing column is an error. "Not implemented" and "hard" are never reasons; "the reference renderer fails it too" is not evidence either.
+
 ## Module list
 
 `tools/wpt/modules.json` maps each module id to WPT directories, in two sets. **core** is the original thirty modules (their ids and directories never change, so old numbers stay comparable); **css** is every other directory under `css/` that holds a reftest, one module each (`css-writing-modes`, `css-sizing`, `motion`, `selectors`, `css2-fonts`, ...; `css/motion` and `css/css-motion-path` are both there: `motion` and `css-motion-path` is absent because the latter has no reftest at this commit), plus `css2-root` for the files directly in `css/CSS2` (a directory written `<dir>/.` means its own files only). `tools/wpt/gen-modules.py <checkout>` regenerates the css set. The core modules: module ids are the `css/` directory names, except CSS 2 which is split:

@@ -666,7 +666,7 @@ internal sealed partial class InlineWorker
                     int cbf = -1;
                     for (int sIdx = p.Seg; sIdx >= 0; sIdx = _sg[sIdx].Parent)
                     {
-                        if (V(_sg[sIdx].Box).Position != PositionKind.Static)
+                        if (V(_sg[sIdx].Box).Position != PositionKind.Static || V(_sg[sIdx].Box).CreatesFilterContainingBlock)
                         {
                             cbf = _segFragIndex[sIdx];
                             break;

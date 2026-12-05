@@ -25,8 +25,9 @@ internal static class Report
         public SortedDictionary<string, string> Skipped = new(StringComparer.Ordinal);
     }
 
-    public static int Run(string dir, string[] renderers, string outDir, string? setName, string? modulesFile)
+    public static int Run(string dir, string[] renderers, string outDir, string? setName, string? modulesFile, string? exclusionsFile = null)
     {
+        Dictionary<string, (string Clause, string Reason)> exclusions = LoadExclusions(exclusionsFile);
         var order = new List<string>();
         if (modulesFile is not null)
         {
@@ -43,6 +44,28 @@ internal static class Report
         foreach (string r in renderers)
         {
             data[r] = Load(Path.Combine(dir, r));
+        }
+
+        // An excluded test leaves the denominator for every renderer; it is listed in excluded.tsv instead.
+        var excludedRows = new StringBuilder("module\ttest\tspec\treason\n");
+        foreach (var byModule in data.Values)
+        {
+            foreach (ModuleFile mf in byModule.Values)
+            {
+                foreach (var (path, why) in exclusions)
+                {
+                    bool skippedHere = mf.Skipped.Remove(path);
+                    bool known = mf.Pass.Remove(path) | mf.Blank.Remove(path) | mf.Fail.Remove(path) | skippedHere;
+                    if (known)
+                    {
+                        mf.Total--;
+                        if (ReferenceEquals(byModule, data[renderers[0]]))
+                        {
+                            excludedRows.Append(mf.Module).Append('\t').Append(path).Append('\t').Append(why.Clause).Append('\t').Append(why.Reason).Append('\n');
+                        }
+                    }
+                }
+            }
         }
 
         foreach (string id in data.Values.SelectMany(d => d.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
@@ -147,6 +170,7 @@ internal static class Report
             sb.Append("| ").Append(kv.Key).Append(" | ").Append(kv.Value).Append(" |\n");
         }
 
+        File.WriteAllText(Path.Combine(outDir, "excluded.tsv"), excludedRows.ToString());
         File.WriteAllText(Path.Combine(outDir, "rates.md"), sb.ToString());
         File.WriteAllText(Path.Combine(outDir, "rates.tsv"), tsv.ToString());
         for (int i = 0; i < renderers.Length; i++)
@@ -156,6 +180,34 @@ internal static class Report
 
         Console.WriteLine(sb.ToString());
         return 0;
+    }
+
+    // path <TAB> spec and clause <TAB> reason; '#' starts a comment line. A malformed row is an error, so a typo cannot silently widen the exclusions.
+    private static Dictionary<string, (string Clause, string Reason)> LoadExclusions(string? file)
+    {
+        var result = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
+        if (file is null || !File.Exists(file))
+        {
+            return result;
+        }
+
+        foreach (string line in File.ReadAllLines(file))
+        {
+            if (line.Length == 0 || line[0] == '#')
+            {
+                continue;
+            }
+
+            string[] cols = line.Split('\t');
+            if (cols.Length != 3 || cols.Any(c => c.Length == 0))
+            {
+                throw new ArgumentException("exclusions: a row needs a path, a spec clause and a reason: " + line);
+            }
+
+            result[cols[0]] = (cols[1], cols[2]);
+        }
+
+        return result;
     }
 
     private static IEnumerable<(string Reason, int Count)> Buckets(SortedDictionary<string, string> skipped)

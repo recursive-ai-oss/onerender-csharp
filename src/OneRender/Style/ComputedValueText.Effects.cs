@@ -51,6 +51,7 @@ internal static partial class ComputedValueText
             case PropertyId.MaskComposite: return JoinEach(v.Mask.Composites, c => c.ToString().ToLowerInvariant());
             case PropertyId.MixBlendMode: return BlendNames[(int)v.MixBlendMode];
             case PropertyId.Isolation: return v.Isolate ? "isolate" : "auto";
+            case PropertyId.WillChange: return v.WillChange ?? "auto";
             case PropertyId.ImageOrientation: return v.ImageOrientationNone ? "none" : "from-image";
             case PropertyId.FontVariationSettings: return v.FontVariationSettings is null ? "normal" : v.FontVariationSettings.ToString();
             case PropertyId.FontOpticalSizing: return v.FontOpticalSizingNone ? "none" : "auto";

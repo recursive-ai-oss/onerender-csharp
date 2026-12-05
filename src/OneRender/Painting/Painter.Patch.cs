@@ -46,6 +46,7 @@ public sealed partial class Painter
     private RectF _canvasRect;
     private int _canvasStart;
     private int _canvasCount;
+    private bool _canvasInRoot;
     private bool _noPatch;
     private bool _journalPending;
     private bool _journalValid;
@@ -277,6 +278,11 @@ public sealed partial class Painter
                     return false;
                 }
             }
+        }
+
+        if (canvasMoved && _canvasInRoot)
+        {
+            return false; // the canvas is painted inside the root's effect scopes: paint everything again
         }
 
         if (canvasMoved)

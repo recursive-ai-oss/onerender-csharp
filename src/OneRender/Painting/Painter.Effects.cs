@@ -28,6 +28,7 @@ public sealed partial class Painter
     private const int PartClipProperty = 35;
 
     private FilterOp[] _ops = new FilterOp[DisplayList.MaxFilterOps];
+    private readonly List<FilterReference> _filterRefs = [];
     private readonly PathBuffer _fxPath = new();
     private readonly PathBuffer _scratchPath = new();
     private bool _clipViaMask;
@@ -201,10 +202,10 @@ public sealed partial class Painter
 
         if (!v.Filter.IsNone && _scopes < MaxScopes - 1)
         {
-            int n = FillOps(in v, v.Filter, out PaintColor _);
+            int n = FillOps(in v, v.Filter, out PaintColor _, f);
             if (n > 0)
             {
-                _list.PushFilter(Id2(f, PartFilter, 0), _ops.AsSpan(0, n));
+                _list.PushFilter(Id2(f, PartFilter, 0), _ops.AsSpan(0, n), CollectionsMarshalSpan(_filterRefs));
                 _scopes++;
                 fx |= FxFilter;
             }
@@ -256,8 +257,9 @@ public sealed partial class Painter
     }
 
     // Filter Effects 1 §5: resolves the computed functions into list operations. Returns the count; url() references are dropped.
-    private int FillOps(in ComputedValues v, FilterSpec spec, out PaintColor cur)
+    private int FillOps(in ComputedValues v, FilterSpec spec, out PaintColor cur, int f = -1)
     {
+        _filterRefs.Clear();
         cur = new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         int n = 0;
         foreach (FilterFunction fn in spec.Functions)
@@ -266,7 +268,16 @@ public sealed partial class Painter
             switch (fn.Kind)
             {
                 case FilterKind.Url:
-                    Diagnostics.Add(DiagnosticKind.Unsupported, "filter: url() references to SVG filters are not rendered");
+                    if (f >= 0 && n < _ops.Length && TryFilterReference(f, in v, fn.Url, out FilterReference reference))
+                    {
+                        _ops[n++] = new FilterOp(FilterOpKind.Url, _filterRefs.Count);
+                        _filterRefs.Add(reference);
+                    }
+                    else
+                    {
+                        Diagnostics.Add(DiagnosticKind.Unsupported, "filter: url() does not name a <filter> of an inline svg in this document, so the reference is ignored");
+                    }
+
                     continue;
                 case FilterKind.Blur:
                     _ops[n++] = new FilterOp(FilterOpKind.Blur, (float)Math.Min(fn.Amount, DisplayList.MaxBlur));
@@ -284,8 +295,240 @@ public sealed partial class Painter
         return n;
     }
 
+    private static ReadOnlySpan<FilterReference> CollectionsMarshalSpan(List<FilterReference> list) => list.Count == 0 ? default : list.ToArray();
+
+    // Filter Effects 1 §4.2 and §15.1: a url(#id) names a <filter> element. Its region is resolved against the filtered element's border
+    // box (the reference box), and the user-space origin of the filter is that box's top-left corner.
+    private bool TryFilterReference(int f, in ComputedValues v, string? url, out FilterReference reference)
+    {
+        reference = default;
+        Tree.StyledTree? tree = _boxes.Make(_tree.BoxOf(f)).Node.Tree;
+        Tree.FilterDef? def = null;
+        if (url is not { Length: > 1 } || url[0] != '#' || tree is null || !tree.FilterDefs.TryGetValue(url[1..], out def))
+        {
+            return false;
+        }
+
+        BoxGeometry g = GeometryOf(f, in v);
+        RectF border = g.Border;
+        // The bounding box the region's fractions refer to is the box together with what its descendants paint outside it, including
+        // their own transforms (a filter sees the whole group it filters).
+        RectF box = def.UserSpace ? border : InkBox(f, border);
+        double w = box.Width, h = box.Height;
+        double x = box.X - border.X + FilterUnit(def.X, def.UserSpace, def.FontSize, w, -0.1 * w);
+        double y = box.Y - border.Y + FilterUnit(def.Y, def.UserSpace, def.FontSize, h, -0.1 * h);
+        double rw = FilterUnit(def.Width, def.UserSpace, def.FontSize, w, 1.2 * w);
+        double rh = FilterUnit(def.Height, def.UserSpace, def.FontSize, h, 1.2 * h);
+        if (!(rw > 0) || !(rh > 0))
+        {
+            // Filter Effects 1 §15.1: a zero-sized region disables the element's rendering; modelled as an empty region.
+            rw = rh = 0;
+        }
+
+        string markup = string.Concat("<filter x=\"", F(x), "\" y=\"", F(y), "\" width=\"", F(rw), "\" height=\"", F(rh), "\" filterUnits=\"userSpaceOnUse\"", def.Markup.Substring(7));
+        var region = new RectF(C(border.X + x), C(border.Y + y), C(rw), C(rh));
+        reference = new FilterReference(markup, region, box.X, box.Y, C(box.Width), C(box.Height));
+        return true;
+
+        static string F(double d) => d.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private readonly List<int> _inkFragments = [];
+    private readonly List<Matrix4x4> _inkMatrices = [];
+    private const int MaxInkNodes = 1 << 16;
+
+    // The union of a box and the boxes of its descendants, each mapped through the transforms between it and the box. Descendants of a box
+    // that clips are not looked at: what they paint outside it is not painted at all.
+    private RectF InkBox(int f, RectF border)
+    {
+        double x0 = border.X, y0 = border.Y, x1 = border.X + border.Width, y1 = border.Y + border.Height;
+        if ((_flags[f] & FlagClips) == 0)
+        {
+            _inkFragments.Clear();
+            _inkMatrices.Clear();
+            for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+            {
+                _inkFragments.Add(c);
+                _inkMatrices.Add(Matrix4x4.Identity);
+            }
+
+            int visited = 0;
+            while (_inkFragments.Count > 0 && ++visited < MaxInkNodes)
+            {
+                int last = _inkFragments.Count - 1;
+                int d = _inkFragments[last];
+                Matrix4x4 acc = _inkMatrices[last];
+                _inkFragments.RemoveAt(last);
+                _inkMatrices.RemoveAt(last);
+                if ((FragmentKind)_tree.KindOf(d) == FragmentKind.Box)
+                {
+                    Box b = _boxes.Make(_tree.BoxOf(d));
+                    ref readonly ComputedValues dv = ref b.Values;
+                    Rect bb = _tree.BorderBoxOf(d);
+                    if (dv.CreatesTransformContext && ComputeBoxMatrix(d, in dv, out Matrix4x4 m))
+                    {
+                        acc = m * acc;
+                    }
+
+                    if (bb.Width > 0 && bb.Height > 0)
+                    {
+                        float ax = C(_absX[d]), ay = C(_absY[d]), aw = C(bb.Width), ah = C(bb.Height);
+                        ReadOnlySpan<Vector2> corners = [new(ax, ay), new(ax + aw, ay), new(ax, ay + ah), new(ax + aw, ay + ah)];
+                        foreach (Vector2 c in corners)
+                        {
+                            Vector2 t = Vector2.Transform(c, acc);
+                            if (float.IsFinite(t.X) && float.IsFinite(t.Y))
+                            {
+                                x0 = Math.Min(x0, t.X);
+                                y0 = Math.Min(y0, t.Y);
+                                x1 = Math.Max(x1, t.X);
+                                y1 = Math.Max(y1, t.Y);
+                            }
+                        }
+                    }
+
+                    if ((_flags[d] & FlagClips) != 0)
+                    {
+                        continue;
+                    }
+                }
+
+                for (int c = _tree.FirstChildOf(d); c >= 0; c = _tree.NextSiblingOf(c))
+                {
+                    _inkFragments.Add(c);
+                    _inkMatrices.Add(acc);
+                }
+            }
+        }
+
+        return new RectF(C(x0), C(y0), C(x1 - x0), C(y1 - y0));
+    }
+
+    // One filter region component (Filter Effects 1 §15.1; CSS Values 4 §10 for calc()). A length is converted to px (em from the filter's
+    // font size) and a number or px length is a fraction of the box in bounding-box units, a user-space length otherwise. A percentage is
+    // a fraction of the box in bounding-box units, and of the box extent in user-space units (the viewport the spec names is not known
+    // to the painter). A calc() of sums and differences of such terms, with products and quotients by numbers, is evaluated; anything
+    // else is invalid and the default applies.
+    private static double FilterUnit(string? text, bool userSpace, double fontSize, double extent, double fallback)
+    {
+        if (text is null)
+        {
+            return fallback;
+        }
+
+        ReadOnlySpan<char> t = text.AsSpan().Trim();
+        if (t.Length > 7 && t[..5].Equals("calc(", StringComparison.OrdinalIgnoreCase) && t[^1] == ')')
+        {
+            t = t[5..^1];
+        }
+
+        double total = 0, term = 0;
+        int sign = 1, pos = 0;
+        bool haveTerm = false;
+        char op = '+';
+        while (true)
+        {
+            while (pos < t.Length && t[pos] == ' ')
+            {
+                pos++;
+            }
+
+            if (pos >= t.Length)
+            {
+                break;
+            }
+
+            // A number with an optional unit.
+            int start = pos;
+            if (t[pos] is '+' or '-')
+            {
+                pos++;
+            }
+
+            while (pos < t.Length && (char.IsAsciiDigit(t[pos]) || t[pos] == '.' || t[pos] is 'e' or 'E' && pos + 1 < t.Length && (char.IsAsciiDigit(t[pos + 1]) || t[pos + 1] is '-' or '+')))
+            {
+                pos += t[pos] is 'e' or 'E' ? 2 : 1;
+            }
+
+            if (!double.TryParse(t[start..pos], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d) || !double.IsFinite(d))
+            {
+                return fallback;
+            }
+
+            int us = pos;
+            while (pos < t.Length && char.IsAsciiLetter(t[pos]))
+            {
+                pos++;
+            }
+
+            bool percent = false;
+            if (pos < t.Length && t[pos] == '%')
+            {
+                percent = true;
+                pos++;
+            }
+
+            ReadOnlySpan<char> unit = t[us..pos];
+            if (percent)
+            {
+                d = userSpace ? d / 100.0 * extent : d / 100.0;
+            }
+            else if (unit.Length == 0 || unit.Equals("px", StringComparison.OrdinalIgnoreCase))
+            {
+            }
+            else if (unit.Equals("em", StringComparison.OrdinalIgnoreCase) || unit.Equals("rem", StringComparison.OrdinalIgnoreCase))
+            {
+                d *= fontSize;
+            }
+            else
+            {
+                return fallback;
+            }
+
+            if (haveTerm && (op is '*' or '/'))
+            {
+                term = op == '*' ? term * d : (d == 0 ? double.NaN : term / d);
+                haveTerm = true;
+            }
+            else
+            {
+                total += sign * term;
+                term = d;
+                haveTerm = true;
+                sign = op == '-' ? -1 : 1;
+            }
+
+            while (pos < t.Length && t[pos] == ' ')
+            {
+                pos++;
+            }
+
+            if (pos >= t.Length)
+            {
+                break;
+            }
+
+            op = t[pos];
+            if (op is not ('+' or '-' or '*' or '/'))
+            {
+                return fallback;
+            }
+
+            pos++;
+        }
+
+        total += sign * term;
+        if (!double.IsFinite(total) || !haveTerm)
+        {
+            return fallback;
+        }
+
+        // Number and px terms were summed without a unit; in bounding-box units they are fractions of the box.
+        return userSpace ? total : total * extent;
+    }
+
     // Filter Effects 2 §2: the filtered backdrop is painted before the element, under its border-box shape.
-    private void PaintBackdropFilter(int f, in ComputedValues v)
+    private void PaintBackdropFilter(int f, in ComputedValues v, int through)
     {
         int n = FillOps(in v, v.BackdropFilter, out _);
         if (n == 0)
@@ -296,7 +539,7 @@ public sealed partial class Painter
         BoxGeometry g = GeometryOf(f, in v);
         if (!g.Border.IsEmpty)
         {
-            _list.BackdropFilter(Id2(f, PartBackdrop, 0), g.Border, g.BorderRadii, _ops.AsSpan(0, n));
+            _list.BackdropFilter(Id2(f, PartBackdrop, 0), g.Border, g.BorderRadii, _ops.AsSpan(0, n), through);
         }
     }
 

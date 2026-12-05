@@ -207,12 +207,13 @@ internal enum PropertyId : byte
     OffsetPosition,
     OffsetAnchor,
     OffsetRotate,
+    WillChange,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.OffsetRotate + 1;
+    public const int Count = (int)PropertyId.WillChange + 1;
 
     private static readonly string[] Names =
     [
@@ -242,7 +243,7 @@ internal static class Properties
         "border-collapse", "border-spacing", "empty-cells", "caption-side", "table-layout", "pointer-events",
         "transition-property", "transition-duration", "transition-timing-function", "transition-delay", "transition-behavior",
         "animation-name", "animation-duration", "animation-timing-function", "animation-delay", "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state",
-        "appearance", "accent-color", "caret-color", "contain", "--host-scope", "color-scheme", "cursor", "scrollbar-width", "scrollbar-color", "scrollbar-gutter", "text-overflow", "font-variation-settings", "font-optical-sizing", "offset-path", "offset-distance", "offset-position", "offset-anchor", "offset-rotate",
+        "appearance", "accent-color", "caret-color", "contain", "--host-scope", "color-scheme", "cursor", "scrollbar-width", "scrollbar-color", "scrollbar-gutter", "text-overflow", "font-variation-settings", "font-optical-sizing", "offset-path", "offset-distance", "offset-position", "offset-anchor", "offset-rotate", "will-change",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();

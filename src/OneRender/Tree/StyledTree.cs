@@ -129,6 +129,9 @@ public sealed partial class StyledTree : IStyleHolder
     /// <summary>The <c>&lt;clipPath&gt;</c> elements of the document's inline svgs by id, for <c>clip-path: url(#id)</c>.</summary>
     internal Dictionary<string, ClipPathDef> ClipPaths { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>The <c>&lt;filter&gt;</c> elements of the document's inline svgs by id, for <c>filter: url(#id)</c>.</summary>
+    internal Dictionary<string, FilterDef> FilterDefs { get; } = new(StringComparer.Ordinal);
+
     /// <summary>Every clip path, mask and dependency of the document's inline svgs, in document order; the first definition of an id wins.</summary>
     internal List<SvgDef> SvgDefs { get; } = [];
 
@@ -173,6 +176,7 @@ public sealed partial class StyledTree : IStyleHolder
         _chgOverflow = false;
         _structureEpoch++;
         ClipPaths.Clear();
+        FilterDefs.Clear();
         SvgDefs.Clear();
         OffsetShapes.Clear();
         _nameToNode.Clear();

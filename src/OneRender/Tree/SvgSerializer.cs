@@ -19,7 +19,7 @@ internal static class SvgSerializer
     public const int MaxChars = 1 << 20;
 
     /// <summary>Serializes <paramref name="root"/>; null when the subtree has too many nodes or is too large.</summary>
-    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null)
+    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false)
     {
         sb.Clear();
         int nodes = 0, clips = 0;
@@ -95,6 +95,12 @@ internal static class SvgSerializer
                     if (styled && a.QualifiedName == "style")
                     {
                         continue; // merged into the style written above
+                    }
+
+                    // A filter's region is resolved by the painter against the filtered box, then written back in user units.
+                    if (skipFilterRegion && n.Index == root.Index && a.QualifiedName is "x" or "y" or "width" or "height" or "filterUnits")
+                    {
+                        continue;
                     }
 
                     if (shapeClip is not null && a.QualifiedName == "clip-path")

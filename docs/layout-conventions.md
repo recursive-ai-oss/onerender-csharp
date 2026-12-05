@@ -135,6 +135,22 @@ Interactive pages get classic scrollbars by default (`HtmlPageOptions.Scrollbars
 
 **Not done.** `::-webkit-scrollbar` and its parts, `scrollbar-gutter` on the viewport, overlay scrollbars, the hover and active looks of the thumb, scroll chaining on bar presses, a bar's rounded-corner clip, and content under a bar that is not painted (a `visibility: hidden` box shows its content under the gutter).
 
+## Effects
+
+**`will-change`.** Naming `opacity`, `filter`, `backdrop-filter`, `transform`, `perspective`, `mix-blend-mode`, `clip-path`, `mask` (or their longhands) has the effects the property itself would have on stacking and containing blocks (Will Change 1 §3): a stacking context, a backdrop root, and for `transform`, `filter` and `perspective` the containing block of absolute and fixed descendants. Nothing else is promoted.
+
+**Filters and containing blocks.** A computed `filter` or `backdrop-filter` other than `none` makes the element the containing block of absolute and fixed descendants (Filter Effects 1 §4), except on the root element.
+
+**Isolation.** A stacking context is an isolated group for the blending of its descendants (Compositing 1 §3.1): a descendant's `mix-blend-mode` sees only what is painted inside that stacking context. The root element's `opacity`, `mix-blend-mode` and `filter` also apply to the canvas background.
+
+**Filter bounding box.** For `filter: url(#id)` with `filterUnits="objectBoundingBox"` (the default), the box the region's fractions and percentages refer to is the element's border box united with the border boxes of its descendants, each mapped through the transforms between it and the element (a filter sees the group it filters; Chrome 156 probes: a filtered parent with a transformed child, and a 0-height parent with positioned children). Descendants of a box that clips are left out. Region lengths accept `px`, `em`/`rem` (the filter element's `font-size`, default 16 px) and `calc()` sums of such terms; in bounding-box units a length is a fraction of the box.
+
+**`data:` images.** A `data:` URL for an image is decoded by the image store itself (RFC 2397, base64 or percent-encoded, at most 64 MiB); the host's resource lookup is asked first, so a host can still override it. `HtmlRender.ToImage` and `HtmlPdf` create the store even without a host lookup.
+
+**Hidden inline svg.** `visibility: hidden` on an inline `<svg>` paints no box decoration but the svg is still handed to the svg renderer, because a descendant can be visible again and a filter on a hidden element still produces its output (SVG 2 §13.4).
+
+**Zero-size svg.** `width="0"` or `height="0"` on an `<svg>` is a size of 0, not the 300 × 150 default (SVG 2 §8.2).
+
 ## Known deviations kept
 
 - **Initial quote and a space.** Chrome breaks after `« ` at the start of a text run; UAX #14 (LB15a, Unicode 15.1) does not, and OneFont follows the standard. A `float` whose text starts with `«` is wider in the engine in narrow containers. Pages avoid the pattern.
