@@ -335,10 +335,15 @@ public sealed class HitTester
         }
 
         bool positioned = v.Position != PositionKind.Static;
-        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || v.CreatesEffectContext;
+        // Flexbox §4.3 and Grid 2 §9.1: flex and grid items paint like inline blocks, and z-index applies to them although they are not positioned.
+        int parentBox = _tree.BoxOf(parent);
+        bool item = parentBox >= 0 && v.Position != PositionKind.Absolute && v.Position != PositionKind.Fixed && v.Floating == FloatKind.None
+            && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid;
+        bool zApplies = positioned || item;
+        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || v.CreatesEffectContext;
         if (stacking)
         {
-            int z = positioned && !v.ZIndexAuto ? v.ZIndex : 0;
+            int z = zApplies && !v.ZIndexAuto ? v.ZIndex : 0;
             _flags[i] |= FlagAtomic | FlagStacking;
             _owner[i] = i;
             _context[i] = i;
@@ -362,9 +367,9 @@ public sealed class HitTester
             return;
         }
 
-        if (box.Level == BoxLevel.Inline)
+        if (box.Level == BoxLevel.Inline || item)
         {
-            if (box.IsAtomicInline)
+            if (item || box.IsAtomicInline)
             {
                 _flags[i] |= FlagAtomic;
                 _owner[i] = i;

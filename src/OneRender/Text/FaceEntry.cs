@@ -243,10 +243,20 @@ internal sealed class FaceEntry
 
         Face = face;
         _state = LoadState.Loaded;
+        owner.NoteFaceLoaded();
         return true;
     }
 
     public bool IsFailed => _state == LoadState.Failed;
+
+    public FontFaceRule? Rule => _rule;
+
+    public FontFaceStatus Status => _state switch
+    {
+        LoadState.Loaded => FontFaceStatus.Loaded,
+        LoadState.Failed => FontFaceStatus.Error,
+        _ => FontFaceStatus.Unloaded,
+    };
 
     private Dictionary<string, FontFace>? _instances;
 
