@@ -180,8 +180,77 @@ internal sealed partial class AnimationController
             }
         }
 
+        MotionLevel custom = ApplyCustomDependents(table, e, ref row);
+        if (custom > level)
+        {
+            level = custom;
+        }
+
         table.ResolveAnimatedWidths(ref row);
         PropagateToFollowers(table, e);
+        return level;
+    }
+
+    // CSS Properties and Values API 1 §3.3 and CSS Variables 1 §3: a standard property whose value reads var(--x) follows the animated or
+    // transitioning value of --x. OneHtml re-substitutes the element's declarations with the running values placed at the animation (or
+    // transition) origin; every property the effects do not write themselves then takes the result. Only pages with custom motion pay for
+    // this, and they allocate (the overrides and a computed style per tick); other pages never reach it. Descendants that read an inherited
+    // animated value through their own var() are not re-resolved.
+    private MotionLevel ApplyCustomDependents(StyleTable table, ElementEffects e, ref ComputedValues row)
+    {
+        bool running = e.CustomNow is { Count: > 0 };
+        if (!running && !e.CustomApplied)
+        {
+            return MotionLevel.None;
+        }
+
+        ComputedValues source = e.Base;
+        if (running)
+        {
+            StyledTree? tree = _tree;
+            int sourceIndex = tree is null ? -1 : tree.SourceIndexOf(e.NodeIndex);
+            RecursiveAI.OneHtml.Node node = sourceIndex < 0 || _styles.IsNull ? default : _styles.Document.GetNode(sourceIndex);
+            if (tree is null || node.IsNull || !node.IsElement)
+            {
+                return MotionLevel.None;
+            }
+
+            var overrides = new RecursiveAI.OneHtml.Css.CustomPropertyOverrides();
+            foreach (KeyValuePair<string, string> kv in e.CustomNow!)
+            {
+                bool transition = false;
+                for (int i = 0; i < e.Transitions.Count && !transition; i++)
+                {
+                    transition = string.Equals(e.Transitions[i].CustomName, kv.Key, StringComparison.Ordinal);
+                }
+
+                overrides.Set(node, kv.Key, kv.Value, transition ? RecursiveAI.OneHtml.Css.CustomPropertyOverrideOrigin.Transition : RecursiveAI.OneHtml.Css.CustomPropertyOverrideOrigin.Animation);
+            }
+
+            int parent = tree.ParentOf(e.NodeIndex);
+            var declarations = new OneHtmlSource();
+            declarations.Reset(_styles.GetStyle(node, overrides));
+            source = table.ComputeDetached(declarations, parent < 0 ? default : tree.StyleOf(parent), parent >= 0);
+        }
+
+        e.CustomApplied = running;
+        MotionLevel level = MotionLevel.None;
+        for (int i = 0; i < Properties.Count; i++)
+        {
+            var id = (PropertyId)i;
+            if (Array.IndexOf(e.Touched, id) >= 0 || PropertyAnimator.ValuesEqual(table, id, in row, in source))
+            {
+                continue;
+            }
+
+            table.CopyProperty(id, ref row, in source);
+            MotionLevel l = LevelOf(id);
+            if (l > level)
+            {
+                level = l;
+            }
+        }
+
         return level;
     }
 

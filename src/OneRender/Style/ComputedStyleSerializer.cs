@@ -57,6 +57,14 @@ public static class ComputedStyleSerializer
 
         if (text is not null)
         {
+            // CSS Containment 3 §3.1: container-type applies layout, style and size containment to the box, but only as used values;
+            // the computed `contain` stays what was written.
+            if (property == "contain" && values.Ext.ContainerType != 0 && sourceStyle is { } containWritten)
+            {
+                string writtenContain = containWritten.GetPropertyValue("contain");
+                return writtenContain.Length == 0 ? "none" : writtenContain;
+            }
+
             // CSS Display 3 §2.7: the display of an item of a flex or grid container is blockified in the computed value.
             if (property == "display" && node.Kind == StyledNodeKind.Element && node.Parent is { IsNull: false } container
                 && container.Values.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes

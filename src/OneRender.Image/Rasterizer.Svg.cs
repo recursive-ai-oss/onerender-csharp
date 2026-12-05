@@ -275,7 +275,7 @@ internal static class SvgRaster
 internal static class SvgMarkup
 {
     /// <summary>
-    /// The background color the root <c>svg</c> element's <c>style</c> attribute gives (<c>background</c> or <c>background-color</c> with a
+    /// The background color the root <c>svg</c> element's <c>style</c> attribute gives (the <c>background</c> shorthand with a
     /// plain color), as straight 0 to 1 components. False when there is none.
     /// </summary>
     public static bool RootBackground(string markup, out float r, out float g, out float b, out float a)
@@ -322,7 +322,9 @@ internal static class SvgMarkup
             }
 
             ReadOnlySpan<char> name = decl.Slice(0, colon).Trim();
-            if (!name.Equals("background", StringComparison.OrdinalIgnoreCase) && !name.Equals("background-color", StringComparison.OrdinalIgnoreCase))
+            // Only the shorthand: the SVG renderer already paints background-color on the root, and filling it again would composite a
+            // translucent background twice (it matters to a float shape, which reads the image's alpha, CSS Shapes 1 section 6.2).
+            if (!name.Equals("background", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }

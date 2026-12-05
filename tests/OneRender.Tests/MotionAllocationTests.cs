@@ -84,4 +84,25 @@ public class MotionAllocationTests
             Assert.Equal(fresh[i].ContentHash, patched[i].ContentHash);
         }
     }
+
+    [Fact]
+    public void MixingColorsInOklabAllocatesNothing()
+    {
+        // The per-frame sampler mixes an oklab() pair and an sRGB-to-color() pair in Oklab (CSS Color 4 §12) without touching the heap.
+        var a = new OneRender.Style.ColorValue(0.2f, 0.4f, 0.6f, 1, (byte)((int)RecursiveAI.OneHtml.Css.ColorSpace.Oklab + 1), 0.5f, 0.05f, -0.1f, 0);
+        var b = new OneRender.Style.ColorValue(0.9f, 0.1f, 0.3f, 0.5f, (byte)((int)RecursiveAI.OneHtml.Css.ColorSpace.Oklab + 1), 0.7f, 0.1f, 0.1f, 1);
+        var c = new OneRender.Style.ColorValue(0, 0, 0, 1, (byte)((int)RecursiveAI.OneHtml.Css.ColorSpace.Srgb + 1), 0, 0, 0, 0);
+        double t = 0;
+        float sink = 0;
+
+        void Frame()
+        {
+            t = (t + 0.01) % 1;
+            sink += OneRender.Style.ColorInterpolation.Lerp(in a, in b, t).R + OneRender.Style.ColorInterpolation.Lerp(in c, in a, t).G;
+        }
+
+        Frame();
+        Allocation.AssertZero(Frame, "mixing colors in Oklab", warmup: 20, iterations: 200);
+        Assert.True(sink >= 0);
+    }
 }
