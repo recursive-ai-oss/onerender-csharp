@@ -369,7 +369,7 @@ public sealed partial class BlockLayoutEngine
             clipX = clipY = false;
         }
 
-        if (!clipX && tv.MarginLeft.Kind == LengthKind.Px && tv.MarginLeft.Value > 0 && pi >= 0 && x + ovL < _frames[pi].ContentLeft)
+        if (!clipX && tv.MarginLeft.Kind == LengthKind.Px && tv.MarginLeft.Value > 0 && pi >= 0 && _frames[pi].Box >= 0 && x + ovL < _frames[pi].ContentLeft)
         {
             // A right-to-left scroll container's scrollable area extends to the left margin edge of an in-flow box that overflows its start edge
             // (the margin on the overflow side counts, as for the bottom edge; observed in Chrome 156, see docs/layout-conventions.md).
@@ -647,13 +647,13 @@ public sealed partial class BlockLayoutEngine
         }
 
         double ratio = 0;
-        if (v.AspectRatio > 0 && !(v.AspectRatioAuto && ((!double.IsNaN(nw) && !double.IsNaN(nh)) || (node.NaturalRatio > 0 && !contained))))
+        if (v.AspectRatio > 0 && !(v.AspectRatioAuto && ((!double.IsNaN(nw) && !double.IsNaN(nh) && (!node.NaturalIsDefault || contained)) || (node.NaturalRatio > 0 && !contained))))
         {
             ratio = v.AspectRatio;
         }
-        else if (!double.IsNaN(nw) && !double.IsNaN(nh) && !contained && !(node.Replaced == ReplacedKind.Embedded && node.TagName.Equals("iframe", StringComparison.Ordinal)))
+        else if (!double.IsNaN(nw) && !double.IsNaN(nh) && !contained && !node.NaturalIsDefault)
         {
-            // HTML §15.4.?: an iframe is 300 by 150 but has no intrinsic ratio.
+            // HTML Standard section 15.4: the 300 by 150 of a frame or of an embedded resource with no size of its own is a default size, not an aspect ratio.
             ratio = nw / nh;
         }
         else if (node.NaturalRatio > 0 && !contained)
