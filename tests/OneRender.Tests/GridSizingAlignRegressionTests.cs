@@ -128,4 +128,24 @@ public class GridSizingAlignRegressionTests
         Assert.Equal(100, m["0/1/0/1"].X, 6);
         Assert.Equal(200, m["0/1/0/1"].Width, 6);
     }
+
+    // Box Alignment 3 §9.1, §9.2: boxes with no baseline in the inline axis take their start margin edge as it, so those in one column line up.
+    [Fact]
+    public void ParallelBoxesWithJustifyBaselineAlignAtTheirBorderEdges()
+    {
+        var m = Lay("<div style='display:grid;justify-items:baseline;width:200px;justify-content:start'><div style='width:50px;height:10px;margin-left:0'></div><div style='width:50px;height:10px;margin-left:10px'></div></div>");
+        Assert.Equal(m["0/1/0/0"].X, m["0/1/0/1"].X, 6);
+        Assert.Equal(10, m["0/1/0/0"].X, 6);
+    }
+
+    // Grid 2 §11.5: items that end in the same row and align on their last baseline share a group, and the shim counts toward the row.
+    [Fact]
+    public void LastBaselineItemsShareTheirBaselineInARow()
+    {
+        var m = Lay("<div style='display:grid;grid-template-columns:50px 50px;font:10px/1 Ahem'><div style='align-self:last baseline'>x<br>x</div><div style='align-self:last baseline;font-size:20px'>x<br>x</div></div>");
+        // The descent below the last baseline is about a fifth of the font size, so the baselines meet when the box bottoms differ by it.
+        double b0 = m["0/1/0/0"].Y + m["0/1/0/0"].Height - 2;
+        double b1 = m["0/1/0/1"].Y + m["0/1/0/1"].Height - 4;
+        Assert.True(System.Math.Abs(b0 - b1) < 0.6, "last baselines differ: " + b0 + " vs " + b1);
+    }
 }

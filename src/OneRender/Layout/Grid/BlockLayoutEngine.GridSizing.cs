@@ -29,6 +29,8 @@ public sealed partial class BlockLayoutEngine
                 bi.ShimX = 0;
             }
 
+            L.ColLeaves = 0;
+
             if (!L.Ctx[k].Sub0)
             {
                 double avail = _gridIntrinsicMode != 0 ? double.NaN : L.Ctx[k].CW;
@@ -44,6 +46,16 @@ public sealed partial class BlockLayoutEngine
             for (int i = 0; i < cx.ItemCount; i++)
             {
                 ResolveInline(L, cx.FirstItem + i);
+            }
+
+            // Items of subgrids were placed before this grid knew its baseline shims: place those that take part again.
+            for (int i = 0; i < L.ColLeaves; i++)
+            {
+                int ii = L.SizeMap[i];
+                if (L.Item[ii].Ctx != k && (L.Item[ii].JB | L.Item[ii].JL))
+                {
+                    ResolveInline(L, ii);
+                }
             }
 
             PlaceBaselineGroupsAtEnd(L, k);
@@ -227,6 +239,7 @@ public sealed partial class BlockLayoutEngine
         else
         {
             MeasureColumnBaselines(L, k, leaves, n);
+            L.ColLeaves = leaves;
         }
 
         int total = leaves + L.PlaceholderCount;
@@ -374,7 +387,7 @@ public sealed partial class BlockLayoutEngine
             it.ShimX = 0;
             it.JB = false;
             it.JL = false;
-            if (L.Ctx[it.Ctx].LaneAxis >= 0 || it.Child >= 0)
+            if (L.Ctx[it.Ctx].LaneAxis == 1 || it.Child >= 0)
             {
                 continue;
             }
@@ -1217,7 +1230,7 @@ public sealed partial class BlockLayoutEngine
         if (j == AlignKind.Baseline || j == AlignKind.LastBaseline)
         {
             // Box Alignment 3 §9.3: a baseline in the inline axis falls back to start (first) or end (last).
-            j = j == AlignKind.LastBaseline && cx.LaneAxis < 0 ? AlignKind.End : AlignKind.Start;
+            j = j == AlignKind.LastBaseline && cx.LaneAxis != 1 ? AlignKind.End : AlignKind.Start;
         }
 
         if (cx.LaneAxis == 1 && j == AlignKind.Normal)

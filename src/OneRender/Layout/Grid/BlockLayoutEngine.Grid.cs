@@ -169,6 +169,7 @@ public sealed partial class BlockLayoutEngine
         public int[] Group = new int[16];
         public double[] GroupBase = new double[16];
         public double[] GroupBaseLast = new double[16];
+        public int ColLeaves;
         public bool[] Used = new bool[16];
 
         public void Reset()
