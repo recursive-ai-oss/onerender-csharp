@@ -59,7 +59,6 @@ The initial containing block takes the root's direction, so an over-wide root of
 
 ## Known gaps
 
-- Insets written with `anchor()` are dropped by OneHtml's typed inset parser before the engine sees them, so only `position-area`, `anchor-size()`, `anchor-center`, margins and visibility work until OneHtml accepts them.
 - A positioned box whose anchor sits inside an orthogonal flow root between them is measured in the wrong frame; such boxes are not anchored.
 - `flip-start` and the logical names inside `@position-try` rules (`inset-block-start`, ...) are written for horizontal-tb.
 - Anchors inside fragmented content (multi-column) are measured before the content is split into columns, so a box outside the multi-column container that anchors to something inside it sees the stacked position, not the final one.

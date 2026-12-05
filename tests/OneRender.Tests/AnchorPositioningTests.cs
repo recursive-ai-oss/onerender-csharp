@@ -9,7 +9,7 @@ public class AnchorPositioningTests
 {
     private const string Anchor = "<div id=anc style='anchor-name:--a;position:absolute;left:100px;top:50px;width:60px;height:40px'></div>";
 
-    [Fact(Skip = "OneHtml's typed inset parsing rejects anchor() at parse time, so the declaration never reaches the engine")]
+    [Fact]
     public void AnchorFunctionsPlaceTheBoxAgainstTheAnchorEdges()
     {
         PositioningTests.Lay l = PositioningTests.Run(Anchor + "<div id=t style='position:absolute;position-anchor:--a;left:anchor(right);bottom:anchor(top);width:20px;height:10px'></div>");
