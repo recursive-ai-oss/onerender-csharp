@@ -134,7 +134,10 @@ public enum BoxTraits : ushort
     OutsideRichMarker = 512,
 
     /// <summary>The inline-block cell that <c>text-combine-upright</c> turns the text of an element into (CSS Writing Modes 4 §9.1); text wider than the cell is squeezed to it.</summary>
-    CombinedText = 1024,
+    CombinedText = 2048,
+
+    /// <summary>The box of a <c>wbr</c> element: a word break opportunity (HTML rendering section, <c>wbr</c>).</summary>
+    Wbr = 1024,
 }
 
 /// <summary>A handle to a box of a <see cref="BoxTree"/>. Cheap to copy; valid until the tree is rebuilt.</summary>
