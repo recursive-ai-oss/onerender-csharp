@@ -267,6 +267,18 @@ public sealed class ChromeRenderer : IDisposable
         public async Task<byte[]> PrintAsync(string url)
         {
             await LoadAsync(url).ConfigureAwait(false);
+
+            // Page margin boxes use fonts no element on the screen page names, so a web font they need is only requested once the page is
+            // printed, too late for the PDF. Loading every declared face first gives the print what the reftest's own page layout would have.
+            await _cdp.SendAsync(
+                "Runtime.evaluate",
+                new JsonObject
+                {
+                    ["expression"] = "Promise.all([...document.fonts].map(f => f.load().catch(() => null))).then(() => true)",
+                    ["awaitPromise"] = true,
+                },
+                _session,
+                CommandTimeout).ConfigureAwait(false);
             JsonElement pdf = await _cdp.SendAsync(
                 "Page.printToPDF",
                 new JsonObject

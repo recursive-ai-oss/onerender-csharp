@@ -61,6 +61,24 @@ public sealed partial class BoxTree
             }
         }
 
+        _style[0] = _phys[0];
+        for (int b = 1; b < _count; b++)
+        {
+            // CSS Writing Modes 3 §7.1 / Tables 3: writing-mode and direction do not apply to rows, row groups, columns and column groups.
+            if ((FormattingContext)_ctx[b] is FormattingContext.TableRow or FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup
+                or FormattingContext.TableFooterGroup or FormattingContext.TableColumnGroup && _parent[b] >= 0)
+            {
+                ref readonly ComputedValues pv = ref styles[new StyleId(_phys[_parent[b]])];
+                ComputedValues cv = styles[new StyleId(_phys[b])];
+                if (cv.WritingMode != pv.WritingMode || cv.Direction != pv.Direction)
+                {
+                    cv.WritingMode = pv.WritingMode;
+                    cv.Direction = pv.Direction;
+                    _phys[b] = styles.Derive(new StyleId(_phys[b]), in cv).Index;
+                }
+            }
+        }
+
         for (int b = 0; b < _count; b++)
         {
             FlowFrame own = styles[new StyleId(_phys[b])].OwnFrame;

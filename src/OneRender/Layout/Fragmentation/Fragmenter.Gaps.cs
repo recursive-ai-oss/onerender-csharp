@@ -149,7 +149,7 @@ internal sealed partial class Fragmenter
                     }
 
                     double cx = McGapLeft(in plan, g) + (gapW / 2);
-                    s.Emit(tree, 0, plan.Rtl ? n - 2 - g : g, n - 1, cx, brk, in ins, false, 0);
+                    s.Emit(tree, 0, plan.Rtl ? n - 2 - g : g, n - 1, cx, brk, in ins, false, 0, gapW);
                 }
 
                 r0 = r1 + 1;
@@ -188,7 +188,7 @@ internal sealed partial class Fragmenter
 
             s.Add(at, contentR, hadJ, false, prevW, 0, other.ValueWidthOf(0, n - 1), 0);
             double cross = (_mcBottom[r] + _mcTop[r + 1]) / 2;
-            s.Emit(tree, 1, _mcOrd[r], totalRowGaps, cross, brk, in ins, false, 0);
+            s.Emit(tree, 1, _mcOrd[r], totalRowGaps, cross, brk, in ins, false, 0, _mcTop[r + 1] - _mcBottom[r]);
         }
     }
 
@@ -196,4 +196,83 @@ internal sealed partial class Fragmenter
     private static double McGapLeft(in PlanRecord plan, int g) => plan.Rtl
         ? plan.ContentLeft + plan.ContentW - plan.ColW - ((g + 1) * plan.Stride) + plan.ColW
         : plan.ContentLeft + (g * plan.Stride) + plan.ColW;
+
+    // Percentage insets resolve against a gap that a break cuts off; they count as none here.
+    private static double FixedInset(RuleInset i) => i.OverlapJoin || i.Percent ? 0 : i.Value;
+
+    private GapRuleRecord[] _gapSplit = new GapRuleRecord[16];
+
+    /// <summary>
+    /// CSS Gaps 1 §3 with CSS Break 3: the decorations of a grid or flex container were resolved on the unsplit box; each piece keeps the
+    /// part that lies in its fragmentainer. A segment is cut where the break falls (no rule crosses a break), and a gap decoration across
+    /// the other axis stays with the piece that holds its center line. Gap numbers are kept, so a gap lost to a break still uses up its value.
+    /// </summary>
+    private void SplitGapRules(int c, int pbase, int count, int kS, int kE, double cTop, double cBot, in AFrame p)
+    {
+        int n = _t.GapRulesOf(c, out int first);
+        if (n == 0 || count < 2)
+        {
+            return;
+        }
+
+        if (_gapSplit.Length < n)
+        {
+            _gapSplit = new GapRuleRecord[Math.Max(n, _gapSplit.Length * 2)];
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            _gapSplit[i] = _t.GapRuleAt(first + i);
+        }
+
+        ref readonly ComputedValues gv = ref _boxes.Make(_t.BoxOf(c)).Values;
+        for (int j = 0; j < count; j++)
+        {
+            int k = kS + j;
+            int piece = _pieces[pbase + j];
+            // The box-relative position that is the top of the piece: what a break trims off the top of a fragmentainer is not in it.
+            double lo = j == 0 ? 0 : YsV(k, in p) - TV(k, in p) + _pcTop[piece] - cTop;
+            double hi = k == kE ? cBot - cTop : lo + _t.BorderBoxOf(piece).Height;
+            _t.BeginGapRules(piece);
+            for (int i = 0; i < n; i++)
+            {
+                GapRuleRecord r = _gapSplit[i];
+                bool alongY = r.Axis == 0 != r.Turned;
+                if (alongY)
+                {
+                    double a = Math.Max(r.Start, lo), b = Math.Min(r.End, hi);
+                    if (!(b > a))
+                    {
+                        continue;
+                    }
+
+                    // A cut is an end of the segment in its fragmentainer, so the cap insets apply there (Gaps 1 §3.3).
+                    RuleInsets ins = r.Axis == 0 ? gv.ColumnRuleInsets : gv.RowRuleInsets;
+                    double capS = a > r.Start ? FixedInset(ins.CapStart) : 0, capE = b < r.End ? FixedInset(ins.CapEnd) : 0;
+                    r.Start = (float)(a - lo + capS);
+                    r.End = (float)(b - lo - capE);
+                    if (!(r.End > r.Start))
+                    {
+                        continue;
+                    }
+                }
+                else
+                {
+                    // A gap cut by a break, or against one, has no decoration (Break 3 §5.1: gaps truncate like margins).
+                    bool last = j == count - 1;
+                    double g0 = r.Cross - (r.Size / 2), g1 = r.Cross + (r.Size / 2);
+                    if ((j > 0 && g0 < lo + 1e-3) || (!last && g1 > hi - 1e-3) || (j == 0 && g0 < -1e-3))
+                    {
+                        continue;
+                    }
+
+                    r.Cross = (float)(r.Cross - lo);
+                }
+
+                _t.AddGapRule(in r);
+            }
+
+            _t.EndGapRules();
+        }
+    }
 }

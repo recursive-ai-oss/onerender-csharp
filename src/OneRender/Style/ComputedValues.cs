@@ -567,6 +567,15 @@ public partial struct ComputedValues
     /// <summary><c>list-style-position</c>.</summary>
     public ListStylePositionKind ListStylePosition { get; internal set; }
 
+    /// <summary><c>quotes</c> (CSS Generated Content 3 section 3): <c>auto</c>, <c>none</c>, or the string pairs joined by U+0001 (open, close, open, close, ...). Inherited.</summary>
+    public string Quotes { get; internal set; }
+
+    /// <summary>Bit 0: <c>font-synthesis-weight: none</c>; bit 1: <c>font-synthesis-style: none</c> (CSS Fonts 4 section 2.5). Both faking modes are on in the initial value. Inherited.</summary>
+    public byte FontSynthesisOff { get; internal set; }
+
+    /// <summary>True for <c>font-kerning: none</c> (CSS Fonts 4 section 6.2); <c>auto</c> and <c>normal</c> both apply the font's pair kerning. Inherited.</summary>
+    public bool FontKerningNone { get; internal set; }
+
     /// <summary><c>text-transform</c>; inherited.</summary>
     public TextTransformKind TextTransform { get; internal set; }
 
@@ -1025,6 +1034,7 @@ public partial struct ComputedValues
         v.BackgroundColor = ColorValue.Transparent;
         v.ContentText = string.Empty;
         v.ListStyleType = "disc";
+        v.Quotes = "auto";
         v.TabSize = new Length(LengthKind.Number, 8);
         InitFlex(ref v);
         InitFragmentation(ref v);

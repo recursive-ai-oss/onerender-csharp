@@ -24,36 +24,75 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
     {
         _store = store;
         _scrollbars = scrollbars;
+
+        // A WPT machine has CJK fonts installed; Chrome sees the same files through the fontconfig file (wpt-fontconfig.sh).
+        OneRender.Fonts.Cjk.CjkFonts.Register();
     }
 
     public RgbaImage Render(string wptPath)
     {
-        string source = wptPath == ReftestParser.BlankDocument ? string.Empty : File.ReadAllText(_store.FullPath(wptPath));
+        string source = ReadSource(wptPath);
         if (XhtmlSource.IsXhtml(wptPath))
         {
             source = XhtmlSource.ToHtml(source);
         }
 
-        // The call HtmlRenderSeam makes, with the WPT system fonts and the window's scrollbars (WPT: "including scroll-bars if present").
+        // What HtmlRenderSeam does, but parsing here so the document carries what the server would send: the content type from the file
+        // extension and the Content-Language from the test's .headers file (WPT serves those).
         string baseUrl = Origin + "/" + wptPath;
         Func<string, byte[]?> resources = url => Load(url.StartsWith(Origin, StringComparison.Ordinal) ? url[Origin.Length..] : url);
-        return HtmlRender.ToImage(
-            source,
-            new HtmlRenderOptions
+        var images = new ImageStore(resources, baseUrl);
+        var parse = new RecursiveAI.OneHtml.ParseOptions
+        {
+            ContentType = XhtmlSource.IsXhtml(wptPath) ? "application/xhtml+xml" : null,
+            ContentLanguage = HeaderValue(wptPath, "Content-Language"),
+        };
+        RecursiveAI.OneHtml.Document document = RecursiveAI.OneHtml.Document.Parse(source, parse);
+        var pageOptions = new HtmlPageOptions(WptSystemFonts.ForCurrentThread(_store.Root))
+        {
+            Images = images,
+            Replaced = images,
+            ViewportWidth = 800,
+            ViewportHeight = 600,
+            BaseUrl = baseUrl,
+            StylesheetBytes = resources,
+            AnimationTime = 0,
+            Scrollbars = _scrollbars,
+        };
+        HtmlPage page = HtmlPage.Create(document, pageOptions);
+        var list = new DisplayList();
+        page.Paint(list, null);
+        return DisplayListRasterizer.Render(list, 800, 600, new RasterOptions { Background = PaintColor.White, Images = images });
+    }
+
+    private string? HeaderValue(string wptPath, string name)
+    {
+        if (wptPath == ReftestParser.BlankDocument)
+        {
+            return null;
+        }
+
+        string file = _store.FullPath(wptPath) + ".headers";
+        if (!File.Exists(file))
+        {
+            return null;
+        }
+
+        foreach (string line in File.ReadAllLines(file))
+        {
+            int colon = line.IndexOf(':', StringComparison.Ordinal);
+            if (colon > 0 && line.AsSpan(0, colon).Trim().Equals(name, StringComparison.OrdinalIgnoreCase))
             {
-                Width = 800,
-                Height = 600,
-                BaseUrl = baseUrl,
-                Resources = resources,
-                AnimationTime = 0,
-                Fonts = WptSystemFonts.ForCurrentThread(_store.Root),
-                Scrollbars = _scrollbars,
-            });
+                return line[(colon + 1)..].Trim();
+            }
+        }
+
+        return null;
     }
 
     public IReadOnlyList<RgbaImage> RenderPages(string wptPath)
     {
-        string source = wptPath == ReftestParser.BlankDocument ? string.Empty : File.ReadAllText(_store.FullPath(wptPath));
+        string source = ReadSource(wptPath);
         if (XhtmlSource.IsXhtml(wptPath))
         {
             source = XhtmlSource.ToHtml(source);
@@ -124,8 +163,28 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         return pages;
     }
 
+    // A .sub file is substituted as the suite's server would, with the server's port fixed (the engine has no server).
+    private string ReadSource(string wptPath)
+    {
+        if (wptPath == ReftestParser.BlankDocument)
+        {
+            return string.Empty;
+        }
+
+        string text = File.ReadAllText(_store.FullPath(wptPath));
+        return WptServerRules.IsSubstituted(wptPath) ? WptServerRules.Substitute(text, 8000, wptPath) : text;
+    }
+
     private byte[]? Load(string uri)
     {
+        // An absolute URL names a host of the suite's server (the alternate origin included); every host serves the same files.
+        int scheme = uri.IndexOf("://", StringComparison.Ordinal);
+        if (scheme > 0 && scheme <= 5)
+        {
+            int slash = uri.IndexOf('/', scheme + 3);
+            uri = slash < 0 ? "/" : uri[slash..];
+        }
+
         string p = ReftestParser.Resolve("/", uri);
         string full = _store.FullPath(p);
         return File.Exists(full) ? File.ReadAllBytes(full) : null;
@@ -223,6 +282,7 @@ internal static partial class Program
           --module <ids>      comma-separated module ids (default all)
           --filter <text>     only tests whose path contains the text
           --test <path>       run one WPT-relative test path (repeatable); prints the verdict
+          --tests-file <file> run the WPT-relative test paths listed in the file (one per line), in parallel; prints the verdicts
           --sample <n>        run at most about n tests per module, taking every Nth in path order
           --timeout <sec>     fail a test with "error: timeout" when judging it (rendering all its documents) takes longer (default: no limit)
           --parallel <n>      concurrent tests (default 8 for onerender, 6 for chrome)
@@ -564,12 +624,28 @@ internal static partial class Program
             var evaluator = new ReftestEvaluator(store, impl) { IncludeManualFlagged = includeManual };
             string? outDir = outRoot is null ? null : Path.Combine(outRoot, commit, name);
 
-            if (o.TryGetValue("test", out List<string>? single))
+            // --test names tests one by one; --tests-file lists them, one per line, and judges them in parallel (output in list order).
+            if (o.TryGetValue("test", out List<string>? single) || o.ContainsKey("tests-file"))
             {
-                foreach (string t in single)
+                var named = new List<string>(single ?? []);
+                if (Opt(o, "tests-file") is { } listFile)
                 {
-                    Verdict v = evaluator.Run(t);
-                    Console.WriteLine($"{v.Outcome.ToString().ToUpperInvariant()} {t} {v.Reason}");
+                    named.AddRange(File.ReadAllLines(listFile).Select(l => l.Trim()).Where(l => l.Length > 0));
+                }
+
+                var lines = new string[named.Count];
+                Parallel.For(
+                    0,
+                    named.Count,
+                    new ParallelOptions { MaxDegreeOfParallelism = parallel },
+                    i =>
+                    {
+                        Verdict v = timeoutSeconds > 0 ? RunWithTimeout(evaluator, named[i], timeoutSeconds) : evaluator.Run(named[i]);
+                        lines[i] = $"{v.Outcome.ToString().ToUpperInvariant()} {named[i]} {v.Reason}";
+                    });
+                foreach (string line in lines)
+                {
+                    Console.WriteLine(line);
                 }
 
                 return 0;

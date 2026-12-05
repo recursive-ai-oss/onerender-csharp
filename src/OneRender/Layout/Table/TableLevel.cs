@@ -93,6 +93,9 @@ internal sealed class TableLevel
 {
     public int BoxIndex;
     public bool Collapse;
+
+    /// <summary>The table's inline direction is right to left: column 0 sits at the inline-end side (CSS Tables 3 §3.1, Writing Modes 3 §2.1).</summary>
+    public bool Rtl;
     public double SpacingH;
     public double SpacingV;
     public int CellCount;
