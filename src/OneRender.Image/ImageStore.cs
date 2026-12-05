@@ -92,7 +92,7 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     public bool TryGetNaturalSize(ReplacedKind kind, ReadOnlySpan<char> source, out double width, out double height)
     {
         width = height = 0;
-        if (kind != ReplacedKind.Image || source.IsEmpty || !TryGetImage(source.ToString(), out ImageInfo info))
+        if ((kind != ReplacedKind.Image && kind != ReplacedKind.Embedded && kind != ReplacedKind.Video) || source.IsEmpty || !TryGetImage(source.ToString(), out ImageInfo info))
         {
             return false;
         }

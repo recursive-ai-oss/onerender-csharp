@@ -463,7 +463,7 @@ public sealed partial class HtmlFrontEnd
 
     private static ReadOnlySpan<char> SourceAttribute(Node element, ReplacedKind kind)
     {
-        string name = kind == ReplacedKind.Embedded && element.LocalName == "object" ? "data" : "src";
+        string name = kind == ReplacedKind.Video ? "poster" : kind == ReplacedKind.Embedded && element.LocalName == "object" ? "data" : "src";
         foreach (Attr a in element.Attributes)
         {
             if (a.LocalName.Equals(name, StringComparison.Ordinal))
