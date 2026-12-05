@@ -397,7 +397,7 @@ public partial struct ComputedValues
     /// <summary><c>scrollbar-gutter</c> (CSS Overflow 4 §3); not inherited.</summary>
     public ScrollbarGutterKind ScrollbarGutter { get; internal set; }
 
-    /// <summary><c>content-visibility</c> (CSS Containment 2); not inherited. Only <c>Element.checkVisibility()</c> reads it; the engine does not skip hidden content.</summary>
+    /// <summary><c>content-visibility</c> (CSS Containment 2); not inherited. <c>hidden</c> keeps the contents laid out but sizes the box as empty and never shows them.</summary>
     public ContentVisibilityKind ContentVisibility { get; internal set; }
 
     /// <summary>True for an element, text or generated box inside the contents of a <c>content-visibility: hidden</c> element (Containment 2 §3.2): it is laid out so geometry can be read, but is never painted, hit or focused, so its visibility is forced to hidden.</summary>
