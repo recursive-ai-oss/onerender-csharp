@@ -51,6 +51,9 @@ internal struct BreakCandidate
 
     public bool Forced;
     public bool IsLine;
+
+    /// <summary>The candidate sits before a float that follows an in-flow sibling; it takes the strictest level of the candidates at the same place.</summary>
+    public bool FloatTop;
     public BreakBits Bits;
 }
 

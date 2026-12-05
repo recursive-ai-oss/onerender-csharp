@@ -51,6 +51,10 @@ public sealed partial class FragmentTree
         (_tbIndex, other._tbIndex) = (other._tbIndex, _tbIndex);
         (_tb, other._tb) = (other._tb, _tb);
         (_tbCount, other._tbCount) = (other._tbCount, _tbCount);
+        (_grFirst, other._grFirst) = (other._grFirst, _grFirst);
+        (_grCount, other._grCount) = (other._grCount, _grCount);
+        (_gr, other._gr) = (other._gr, _gr);
+        (_grTotal, other._grTotal) = (other._grTotal, _grTotal);
     }
 
     internal int BoxColumnOf(int fragment) => _box[fragment];
@@ -173,12 +177,14 @@ public sealed partial class FragmentTree
         for (int k = d0; k < need; k++)
         {
             DropTableBorders(k);
+            DropGapRules(k);
         }
 
         _count = need;
         _copyShifted |= delta != 0;
 
         CopyRuns(source, s0, d0, n);
+        CopyGapRules(source, s0, d0, n);
         for (int k = 0; k < n; k++)
         {
             int i = d0 + k;

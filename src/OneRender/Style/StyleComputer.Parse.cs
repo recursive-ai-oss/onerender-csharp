@@ -661,6 +661,37 @@ internal sealed partial class StyleComputer
 
     private bool ParseDisplay(ComponentValueList v)
     {
+        // CSS Grid 3 §2.2: grid-lanes and inline-grid-lanes, and the two-keyword forms `block grid-lanes` and `inline grid-lanes`.
+        int words = SplitParts(v);
+        if (words is 1 or 2 && IsIdentPart(_parts[words - 1], out ReadOnlySpan<char> last))
+        {
+            bool lanes = last.Equals("grid-lanes", StringComparison.OrdinalIgnoreCase);
+            bool inlineLanes = last.Equals("inline-grid-lanes", StringComparison.OrdinalIgnoreCase) && words == 1;
+            if (lanes || inlineLanes)
+            {
+                OuterDisplay outer = inlineLanes ? OuterDisplay.Inline : OuterDisplay.Block;
+                if (words == 2)
+                {
+                    if (!IsIdentPart(_parts[0], out ReadOnlySpan<char> first))
+                    {
+                        return false;
+                    }
+
+                    if (first.Equals("inline", StringComparison.OrdinalIgnoreCase))
+                    {
+                        outer = OuterDisplay.Inline;
+                    }
+                    else if (!first.Equals("block", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
+                }
+
+                _r.Display = new DisplayType(outer, InnerDisplay.GridLanes);
+                return true;
+            }
+        }
+
         if (!DisplayValue.TryParse(v, out DisplayValue d))
         {
             return false;

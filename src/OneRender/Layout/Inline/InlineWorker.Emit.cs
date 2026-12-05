@@ -604,6 +604,7 @@ internal sealed partial class InlineWorker
         Fragment line = _out.AddLine(_parent, new Rect(request.ContentLeft + xOff, request.ContentTop + y, lineW, lineH), rb);
         _lineX = request.ContentLeft + xOff;
         _lineY = request.ContentTop + y;
+        _lineH = lineH;
         AddOverflow(0, 0, lineW, lineH);
         if (_flOn && _boxes.FirstLineBackgroundOf(root) is int bgBox and >= 0 && x > x0)
         {

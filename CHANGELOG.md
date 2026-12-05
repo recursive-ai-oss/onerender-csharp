@@ -20,6 +20,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Page margin boxes follow Paged Media 3 section 5.3: margins, borders and padding take part in the sharing of an edge, `min-` and `max-` sizes apply, and a corner's size comes from the fixed-dimension rules. Media queries and viewport units in `@page` rules see the default page. Negative page margins and `page-orientation` (as `PageGeometry.Rotation`) work, and boxes with content but no height no longer force page-name breaks.
+- Fragmentation: a float that does not fit moves whole to the next page or column, no break falls inside the border of an empty box, and an absolutely positioned box with a `top` against a multi-column container lands in the column at that offset. The static position of a block-level absolute box after text is the start edge of its container.
 - `change` fired when a text control commits on blur, and the `change` of a select pick, are trusted events.
 - A related target set on a reused pointer or mouse event was lost on the first dispatch that had listeners.
 

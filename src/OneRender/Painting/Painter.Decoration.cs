@@ -185,9 +185,10 @@ public sealed partial class Painter
             }
         }
 
-        if (v.IsMulticol && v.ColumnRuleWidth > 0)
+        // A box that opens a scope (clip, scroll, effects) draws its gap decorations from Enter, inside them; others draw them here.
+        if (_tree.HasGapRules && (_flags[f] & FlagAtomic) == 0)
         {
-            PaintColumnRules(f, in v);
+            PaintGapRules(f, in v);
         }
 
         if (look is NativeLook.Overlay or NativeLook.Bare)
@@ -205,48 +206,45 @@ public sealed partial class Painter
         }
     }
 
-    // Multicol 1 §4: a rule is drawn in the middle of the gap between two adjacent columns of a row, as high as the columns, above the
-    // container's background and border and below its content. Rules separate columns that exist, so a row with fewer filled
-    // columns than the count has fewer rules, and a spanning box ends the run (§4.1).
-    private void PaintColumnRules(int f, in ComputedValues v)
+    // CSS Gaps 1 §3: the decoration segments layout resolved for this container, in the order they stack (§3.5). Each is a border-style
+    // line centered in its gap, so dotted and dashed segments match a border of the same width.
+    private void PaintGapRules(int f, in ComputedValues v)
     {
-        if (v.ColumnRuleStyle is BorderStyleKind.None or BorderStyleKind.Hidden)
+        int count = _tree.GapRulesOf(f, out int first);
+        if (count == 0)
         {
             return;
         }
 
         PaintColor cur = ToColor(v.Color, v.Color);
-        PaintColor color = ToColor(v.ColumnRuleColor, cur);
-        float w = C(v.ColumnRuleWidth);
-        BorderStyle style = MapStyle(v.ColumnRuleStyle);
-        int prev = -1;
-        int ruleNo = 0;
-        for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+        for (int i = 0; i < count; i++)
         {
-            if ((FragmentKind)_tree.KindOf(c) != FragmentKind.Column)
+            GapRuleRecord r = _tree.GapRuleAt(first + i);
+            GapRuleSet set = r.Axis == 0 ? v.ColumnRules : v.RowRules;
+            double wd = set.WidthOf(r.Gap, r.Count);
+            if (!(wd > 0))
             {
-                prev = -1;
                 continue;
             }
 
-            if (prev >= 0)
+            float w = SnapWidth(wd);
+            // Inset paints as ridge and outset as groove, as in the table border conflict rules (CSS2 §17.6.2) and multicol rules (Multicol 1 §4).
+            BorderStyleKind sk = set.Styles.Get(r.Gap, r.Count);
+            BorderStyle style = MapStyle(sk == BorderStyleKind.Inset ? BorderStyleKind.Ridge : sk == BorderStyleKind.Outset ? BorderStyleKind.Groove : sk);
+            PaintColor color = ToColor(set.Colors.Get(r.Gap, r.Count), cur);
+            var none = new BorderSide(0f, BorderStyle.None, color);
+            var line = new BorderSide(w, style, color);
+            ItemId id = Id2(f, 17, i);
+            if (r.Axis == 0)
             {
-                Rect a = _tree.BorderBoxOf(prev), b = _tree.BorderBoxOf(c);
-                if (Math.Abs(a.Y - b.Y) < 0.01)
-                {
-                    double gapStart = b.X >= a.X ? a.Right : b.Right;
-                    double gapEnd = b.X >= a.X ? b.X : a.X;
-                    double x = ((gapStart + gapEnd) / 2) - (w / 2);
-                    var rect = new RectF(C(_absX[prev] - a.X + x), C(_absY[prev]), w, C(a.Height));
-                    // The rule's number among the container's rules keys its id, in the per-fragment id space. A nested container's
-                    // columns all carry the outer column's fragmentainer index, so that index can't tell two rules apart.
-                    ItemId id = Id2(f, 16, ruleNo++);
-                    var none = new BorderSide(0f, BorderStyle.None, color);
-                    _list.DrawBorder(id, rect, default, none, none, none, new BorderSide(w, style, color));
-                }
+                RectF rect = SnapRect(_absX[f] + r.Cross - (w / 2), _absY[f] + r.Start, w, r.End - r.Start);
+                _list.DrawBorder(id, rect, default, none, line, none, none);
             }
-
-            prev = c;
+            else
+            {
+                RectF rect = SnapRect(_absX[f] + r.Start, _absY[f] + r.Cross - (w / 2), r.End - r.Start, w);
+                _list.DrawBorder(id, rect, default, none, none, line, none);
+            }
         }
     }
 
