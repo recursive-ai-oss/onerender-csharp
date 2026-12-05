@@ -130,6 +130,9 @@ public sealed partial class Painter
 
     private byte[] _flags = new byte[64];
 
+    // Block-level replaced boxes whose content is painted by a later entry (see VisitCore).
+    private bool[] _contentLater = new bool[64];
+
     // Compositing 1 §3: a stacking context is an isolated group, which only shows when a descendant blends (mix-blend-mode).
     private bool[] _blendInside = new bool[64];
     private int[] _ownerFor = new int[64];
@@ -327,6 +330,11 @@ public sealed partial class Painter
         int n = _tree.Count;
         _n = n;
         EnsureCapacity(options.Tags ? n * 2 : n);
+        if (options.Frames is not null && _boxes.Styled.HasEmbedded)
+        {
+            EnsureCapacity(n * 3);
+        }
+
         _noPatch = options.Tags || Observer is not null || _tree.HasTableBorders || _tree.HasGapRules;
         _journalPending = false;
         _elAny = false;
@@ -399,6 +407,7 @@ public sealed partial class Painter
 
         int size = Math.Max(n, _flags.Length * 2);
         _flags = new byte[size];
+        _contentLater = new bool[size];
         _blendInside = new bool[size];
         _ownerFor = new int[size];
         _contextFor = new int[size];
@@ -486,6 +495,12 @@ public sealed partial class Painter
             _noPatch = true;
         }
 
+        if (_frames is not null && b.Kind == BoxKind.Replaced && !b.IsAnonymous && b.Node.Replaced == ReplacedKind.Embedded)
+        {
+            // A nested document is painted through a second painter into this list; the patch paths know nothing of it.
+            _noPatch = true;
+        }
+
         _jflags[i] = JournalFlagsOf(b, in v);
         AddAnchor(i);
         if (v.OutlineWidth > 0 && (v.OutlineStyle != BorderStyleKind.None || v.OutlineAuto) && v.Visibility == VisibilityKind.Visible)
@@ -533,6 +548,7 @@ public sealed partial class Painter
         }
 
         _flags[i] = 0;
+        _contentLater[i] = false;
         _blendInside[i] = false;
         _phaseOf[i] = 0;
         if (link)
@@ -613,7 +629,7 @@ public sealed partial class Painter
         ref readonly ComputedValues v = ref box.Values;
         // CSS Overflow 3 §3.3: the box whose overflow went to the viewport neither clips nor scrolls.
         bool propagated = boxIndex == _vpSource;
-        bool clips = !propagated && (v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible);
+        bool clips = !propagated && (v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible || v.HasPaintContainment);
         if (clips)
         {
             _flags[i] |= FlagClips;
@@ -730,6 +746,16 @@ public sealed partial class Painter
         if (link)
         {
             AddEntry(owner, PhaseBlocks, i);
+            if (_frames is not null && box.Kind == BoxKind.Replaced && box.Node.Replaced == ReplacedKind.Embedded)
+            {
+                // CSS2 Appendix E step 7: the content of a block-level replaced element is painted with the foreground, after the backgrounds
+                // of later in-flow blocks, while its own background and border stay with step 4. Its content gets an entry of its own.
+                int content = (2 * _n) + i;
+                _contentLater[i] = true;
+                _flags[content] = 0;
+                _nextEntry[content] = -1;
+                AddEntry(owner, PhaseInlines, content);
+            }
         }
     }
 
@@ -991,6 +1017,10 @@ public sealed partial class Painter
                 int clips = phaseNow is PhaseNegative or PhaseZero or PhasePositive && !IsTopLayer(entry) ? PushDeferredClips(entry, _stack[top].Fragment, out mask) : 0;
                 PushFrame(ref sp, entry, clips);
                 _stack[sp - 1].PreMask = mask;
+            }
+            else if (entry >= 2 * _n)
+            {
+                PaintDeferredContent(entry - (2 * _n));
             }
             else if ((_flags[entry] & FlagAnchor) != 0)
             {
@@ -1762,13 +1792,13 @@ public sealed partial class Painter
         }
 
         // Only the axes that clip are bounded; a visible axis stays open (Overflow 3 §3.1, overflow: clip with a visible other axis).
-        if (v.OverflowX == OverflowKind.Visible)
+        if (v.OverflowX == OverflowKind.Visible && !v.HasPaintContainment)
         {
             x = -1e6;
             w = 2e6;
         }
 
-        if (v.OverflowY == OverflowKind.Visible)
+        if (v.OverflowY == OverflowKind.Visible && !v.HasPaintContainment)
         {
             y = -1e6;
             h = 2e6;

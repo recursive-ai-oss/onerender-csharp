@@ -21,10 +21,18 @@ public partial struct ComputedValues
     internal readonly bool HasInlineSizeContainment => (Contain & ContainParts.Size) != 0 || ((Contain & ContainParts.InlineSize) != 0 && Display.Inside != InnerDisplay.Table);
 
     // CSS Containment 2 §3.2 and §3.3: layout and paint containment do not apply to non-atomic inline boxes, ruby internal boxes or internal table boxes
-    // other than cells.
-    internal readonly bool HasLayoutOrPaintContainment => (Contain & (ContainParts.Layout | ContainParts.Paint)) != 0
-        && !(Display.Outside == OuterDisplay.Inline && Display.Inside is InnerDisplay.Flow or InnerDisplay.Ruby)
+    // other than cells. content-visibility, which implies them, does not apply there either.
+    private readonly bool ContainmentApplies =>
+        !(Display.Outside == OuterDisplay.Inline && Display.Inside is InnerDisplay.Flow or InnerDisplay.Ruby)
         && !(Display.Outside == OuterDisplay.TableInternal && Display.Inside != InnerDisplay.TableCell);
+
+    internal readonly bool HasLayoutOrPaintContainment => (Contain & (ContainParts.Layout | ContainParts.Paint)) != 0 && ContainmentApplies;
+
+    /// <summary>True when paint containment applies: <c>contain</c> includes <c>paint</c> or <c>content-visibility</c> is <c>hidden</c> or <c>auto</c> (Containment 2 §3.3, both imply it), and the box can be contained. Such a box clips its contents to the padding box.</summary>
+    public readonly bool HasPaintContainment => ((Contain & ContainParts.Paint) != 0 || ContentVisibility != ContentVisibilityKind.Visible) && ContainmentApplies;
+
+    /// <summary>True when <c>content-visibility: hidden</c> applies, so the box's contents are skipped.</summary>
+    public readonly bool SkipsContents => ContentVisibility == ContentVisibilityKind.Hidden && ContainmentApplies;
 
     internal static bool FragmentationEquals(in ComputedValues a, in ComputedValues b) =>
         a.BreakBefore == b.BreakBefore &&
