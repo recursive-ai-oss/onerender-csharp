@@ -279,6 +279,11 @@ internal enum PropertyId : ushort
     PositionTryFallbacks,
     PositionTryOrder,
     PositionVisibility,
+    ShapeOutside,
+    ShapeMargin,
+    ShapeImageThreshold,
+    ScrollMarkerGroup,
+    ContainerType,
     FontSizeAdjust,
 }
 
@@ -326,6 +331,7 @@ internal static class Properties
         "column-height", "column-wrap", "overflow-anchor", "-webkit-text-fill-color",
         "max-lines", "block-ellipsis", "continue", "-webkit-box-orient",
         "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility", "font-size-adjust",
+        "shape-outside", "shape-margin", "shape-image-threshold", "scroll-marker-group", "container-type",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();

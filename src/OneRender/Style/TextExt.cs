@@ -53,6 +53,11 @@ internal struct TextExt
 
     /// <summary><c>frame-sizing</c> (CSS Sizing 4 section 6): 0 is <c>auto</c>, 1 is <c>content-height</c>.</summary>
     public byte FrameSizing;
+    /// <summary><c>scroll-marker-group</c> (CSS Overflow 5 section 3.2): 0 none, 1 before, 2 after; 4 is added for tabs, 0 for links.</summary>
+    public byte ScrollMarkerGroup;
+
+    /// <summary><c>container-type</c> (CSS Containment 3 section 3.1): 0 normal, 1 inline-size, 2 size.</summary>
+    public byte ContainerType;
 
     /// <summary><c>block-step-size</c> (CSS Rhythm 1 section 2.1): the step unit in px; 0 is <c>none</c> (a zero length changes nothing either).</summary>
     public double BlockStepSize;
@@ -84,6 +89,21 @@ internal struct TextExt
     /// <summary>Whether <c>-webkit-box-orient</c> is <c>vertical</c> or <c>block-axis</c>.</summary>
     public bool BoxOrientVertical;
     /// <summary>
+    /// <c>shape-outside</c> when it names a basic shape or a box (CSS Shapes 1 §6.1): the shape or box with its reference box, or null. The reference box
+    /// is <see cref="GeometryBox.MarginBox"/> unless one was written.
+    /// </summary>
+    public ClipPathSpec? ShapeOutline;
+
+    /// <summary><c>shape-outside</c> when it names an image: the image, or null.</summary>
+    public ImageSpec? ShapeImage;
+
+    /// <summary><c>shape-margin</c> (CSS Shapes 1 §6.2): a length or percentage of the containing block's inline size; zero initially.</summary>
+    public Length ShapeMargin;
+
+    /// <summary><c>shape-image-threshold</c> (CSS Shapes 1 §6.3): the least alpha, 0 to 1, that counts as inside the shape; zero initially.</summary>
+    public double ShapeImageThreshold;
+
+    /// <summary>
     /// <c>font-size-adjust</c> (CSS Fonts 5 §2.5): the aspect value; 0 is <c>none</c> and -1 is <c>from-font</c>. Inherited. The value is computed and
     /// reported; the used font size does not follow it yet.
     /// </summary>
@@ -96,7 +116,7 @@ internal struct TextExt
     public static readonly string[] AdjustMetrics = ["ex-height", "cap-height", "ch-width", "ic-width", "ic-height"];
 
     /// <summary>The initial values.</summary>
-    public static TextExt Initial => new() { MaxLinesAuto = true, InsetStart = Length.Zero, InsetEnd = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true), FillColor = new ColorValue(0, 0, 0, 1, true) };
+    public static TextExt Initial => new() { MaxLinesAuto = true, InsetStart = Length.Zero, InsetEnd = Length.Zero, ShapeMargin = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true), FillColor = new ColorValue(0, 0, 0, 1, true) };
 
     /// <summary>The values a child gets from its parent without declaring anything: the inherited properties only.</summary>
     public static TextExt Inherited(in TextExt parent)
@@ -120,10 +140,11 @@ internal struct TextExt
     public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags
         && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder && FrameSizing == o.FrameSizing
         && BlockStepSize.Equals(o.BlockStepSize) && BlockStepInsert == o.BlockStepInsert && BlockStepAlign == o.BlockStepAlign && BlockStepRound == o.BlockStepRound
+        && ShapeMargin.Equals(o.ShapeMargin) && ShapeImageThreshold.Equals(o.ShapeImageThreshold) && Equals(ShapeOutline, o.ShapeOutline) && Equals(ShapeImage, o.ShapeImage)
         && EmphasisShape == o.EmphasisShape && EmphasisOpen == o.EmphasisOpen && string.Equals(EmphasisString, o.EmphasisString, StringComparison.Ordinal)
-        && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition
         && MaxLines == o.MaxLines && MaxLinesAuto == o.MaxLinesAuto && BlockEllipsisKind == o.BlockEllipsisKind && string.Equals(BlockEllipsisString, o.BlockEllipsisString, StringComparison.Ordinal)
         && Continue == o.Continue && BoxOrientVertical == o.BoxOrientVertical
+        && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
         && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric;
 
     public readonly void Add(ref HashCode h)
@@ -151,6 +172,12 @@ internal struct TextExt
         h.Add(BlockEllipsisString, StringComparer.Ordinal);
         h.Add(Continue);
         h.Add(BoxOrientVertical);
+        h.Add(ShapeMargin);
+        h.Add(ShapeImageThreshold);
+        h.Add(ShapeOutline);
+        h.Add(ShapeImage);
+        h.Add(ScrollMarkerGroup);
+        h.Add(ContainerType);
         h.Add(FontSizeAdjust);
         h.Add(FontSizeAdjustMetric);
     }
@@ -177,6 +204,11 @@ internal struct TextExt
             case PropertyId.BlockEllipsis: d.BlockEllipsisKind = s.BlockEllipsisKind; d.BlockEllipsisString = s.BlockEllipsisString; break;
             case PropertyId.Continue: d.Continue = s.Continue; break;
             case PropertyId.WebkitBoxOrient: d.BoxOrientVertical = s.BoxOrientVertical; break;
+            case PropertyId.ShapeOutside: d.ShapeOutline = s.ShapeOutline; d.ShapeImage = s.ShapeImage; break;
+            case PropertyId.ShapeMargin: d.ShapeMargin = s.ShapeMargin; break;
+            case PropertyId.ShapeImageThreshold: d.ShapeImageThreshold = s.ShapeImageThreshold; break;
+            case PropertyId.ScrollMarkerGroup: d.ScrollMarkerGroup = s.ScrollMarkerGroup; break;
+            case PropertyId.ContainerType: d.ContainerType = s.ContainerType; break;
             case PropertyId.FontSizeAdjust: d.FontSizeAdjust = s.FontSizeAdjust; d.FontSizeAdjustMetric = s.FontSizeAdjustMetric; break;
         }
     }
@@ -276,6 +308,20 @@ internal struct TextExt
                 return ContinueWords[Math.Min(v.Ext.Continue, (byte)3)];
             case PropertyId.WebkitBoxOrient:
                 return v.Ext.BoxOrientVertical ? "vertical" : "horizontal";
+            case PropertyId.ShapeOutside:
+                return v.Ext.ShapeOutline is { } outline ? outline.Text : v.Ext.ShapeImage is { } image ? ComputedValueText.ImageText(image) : "none";
+            case PropertyId.ShapeMargin:
+                return v.Ext.ShapeMargin.ToCss();
+            case PropertyId.ShapeImageThreshold:
+                return v.Ext.ShapeImageThreshold.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+            case PropertyId.ContainerType:
+                return v.Ext.ContainerType == 2 ? "size" : (v.Ext.ContainerType == 1 ? "inline-size" : "normal");
+            case PropertyId.ScrollMarkerGroup:
+            {
+                int g = v.Ext.ScrollMarkerGroup;
+                return (g & 3) == 0 ? "none" : ((g & 3) == 1 ? "before" : "after") + ((g & 4) != 0 ? " tabs" : " links");
+            }
+
             case PropertyId.FontSizeAdjust:
             {
                 double a = v.Ext.FontSizeAdjust;
