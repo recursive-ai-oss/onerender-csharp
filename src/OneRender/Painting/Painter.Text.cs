@@ -1125,6 +1125,11 @@ public sealed partial class Painter
         }
         else if (string.IsNullOrEmpty(src) || cr.IsEmpty || !TryImage(src, out info, v.ImageOrientationNone && box.Node.Replaced == ReplacedKind.Image))
         {
+            if (v.BrokenImage is 1 or 2 && !cr.IsEmpty)
+            {
+                PaintBrokenImage(f, in v, cr);
+            }
+
             return;
         }
 

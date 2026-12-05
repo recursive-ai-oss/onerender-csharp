@@ -538,6 +538,12 @@ public sealed partial class HtmlFrontEnd
 
             ReadOnlySpan<char> src = contentImage.Kind != ImageSourceKind.None ? (contentImage.Kind == ImageSourceKind.Url ? contentImage.Url.AsSpan() : default) : ImageSourceOf(element, replaced);
             _tree.SetDefaultNaturalSize(idx, replaced, src);
+            if (replaced == ReplacedKind.Image && _tree.Styles[_tree.StyleOf(idx)].BrokenImage == 2)
+            {
+                // HTML rendering §15.4.1: a broken image with no alt attribute is as large as its icon.
+                _tree.SetNatural(idx, 16, 16);
+            }
+
             UseStoredOrientationSize(idx, replaced, src);
             _tree.SetReplacedSource(idx, src);
             ApplySizeAttributes(element, idx, replaced);

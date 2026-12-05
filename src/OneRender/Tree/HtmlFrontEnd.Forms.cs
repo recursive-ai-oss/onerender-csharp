@@ -145,43 +145,67 @@ public sealed partial class HtmlFrontEnd
 
         StyleTable table = _tree.Styles;
         ComputedValues v = table[style];
+        bool widthGiven = v.Width.Kind != LengthKind.Auto || !AttributeSpan(element, "width").IsEmpty;
+        bool heightGiven = v.Height.Kind != LengthKind.Auto || !AttributeSpan(element, "height").IsEmpty;
         if (hasAlt)
         {
+            v.BrokenImage = 3;
             if (v.Display.IsInlineLevel && v.Display.Inside == InnerDisplay.Flow)
             {
                 v.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
             }
 
-            if (element.GetAttribute("width") is { } wa && TryParseDimension(wa, out double aw) && v.Width.Kind == LengthKind.Px && v.Width.Value == aw)
+            if (TryAttributeDimension(element, "width", out double aw) && v.Width.Kind == LengthKind.Px && v.Width.Value == aw)
             {
                 v.Width = Length.Auto;
             }
 
-            if (element.GetAttribute("height") is { } ha && TryParseDimension(ha, out double ah) && v.Height.Kind == LengthKind.Px && v.Height.Value == ah)
+            if (TryAttributeDimension(element, "height", out double ah) && v.Height.Kind == LengthKind.Px && v.Height.Value == ah)
             {
                 v.Height = Length.Auto;
             }
 
-            if (v.AspectRatioAuto && element.GetAttribute("width") is { } wr && TryParseDimension(wr, out double rw) && element.GetAttribute("height") is { } hr
-                && TryParseDimension(hr, out double rh) && v.AspectRatioWidth == rw && v.AspectRatioHeight == rh)
+            if (v.AspectRatioAuto && TryAttributeDimension(element, "width", out double rw) && TryAttributeDimension(element, "height", out double rh) && v.AspectRatioWidth == rw && v.AspectRatioHeight == rh)
             {
                 // The ratio the size attributes map to belongs to the image, not to the box holding its alt text.
                 v.AspectRatioAuto = false;
                 v.AspectRatioWidth = v.AspectRatioHeight = 0;
             }
 
-            if (v.PaddingLeft.Kind == LengthKind.Px && v.PaddingLeft.Value == 0)
+            // The icon takes 16 px at the start of the content, after the author's own padding (the icon is painted into that room).
+            if (v.PaddingLeft.Kind == LengthKind.Px)
             {
-                v.PaddingLeft = Length.FromPx(16);
+                v.PaddingLeft = Length.FromPx(v.PaddingLeft.Value + 16);
                 v.BoxSizing = BoxSizingKind.BorderBox;
+            }
+            else
+            {
+                v.BrokenImage = 0;
             }
 
             return table.Derive(style, in v);
         }
 
-        if ((v.Width.Kind != LengthKind.Auto || element.GetAttribute("width") is { Length: > 0 }) && (v.Height.Kind != LengthKind.Auto || element.GetAttribute("height") is { Length: > 0 }))
+        // HTML rendering §15.4.1: without alt text a broken image is its own box when both sizes are given, with a 1 px border and the icon
+        // when the box is at least 18 px each way. An axis left open is the icon's 16 px if the author wrote no alt attribute at all (an empty
+        // alt makes it nothing).
+        bool hasSource = NamesAnImage(element);
+        if (widthGiven && heightGiven)
         {
+            if (hasSource)
+            {
+                v.BrokenImage = 1;
+                return table.Derive(style, in v);
+            }
+
             return style;
+        }
+
+        if (!HasAttributeNamed(element, "alt") && hasSource)
+        {
+            // The icon's own size is the image's natural size (set where the replaced content is made), so contain: size and max sizes still apply.
+            v.BrokenImage = 2;
+            return table.Derive(style, in v);
         }
 
         v.Width = Length.FromPx(0);
@@ -189,12 +213,13 @@ public sealed partial class HtmlFrontEnd
         return table.Derive(style, in v);
     }
 
-    // An img whose address the host cannot supply an image for, and that has an alt attribute: hasAlt says whether the text is non-empty.
+    // An img whose address the host cannot supply an image for. hasAlt says whether it has non-empty alt text. An img with no alt attribute
+    // counts when it names a resource (an absent src is an image that never started loading).
     private bool IsBrokenImage(Node element, StyleId style, out bool hasAlt)
     {
         hasAlt = false;
-        string? alt = element.GetAttribute("alt");
-        if (alt is null)
+        bool hasAltAttribute = HasAttributeNamed(element, "alt");
+        if (!hasAltAttribute && !NamesAnImage(element))
         {
             return false;
         }
@@ -211,9 +236,26 @@ public sealed partial class HtmlFrontEnd
             return false;
         }
 
-        hasAlt = alt.Length > 0;
+        hasAlt = !AttributeSpan(element, "alt").IsEmpty;
         return true;
     }
+
+    // HTML §4.8.4.3: an img names a resource through src, srcset or the choice the host made for it (sizes, picture).
+    private bool NamesAnImage(Node element) =>
+        !AttributeSpan(element, "src").IsEmpty || !AttributeSpan(element, "srcset").IsEmpty || !ImageSourceOf(element, ReplacedKind.Image).IsEmpty;
+
+    // Attribute reads as spans: GetAttribute makes a string each time, and a rebuild must allocate nothing.
+    private static ReadOnlySpan<char> AttributeSpan(Node element, string name) =>
+        FocusRules.TryGetAttribute(element, name, out ReadOnlySpan<char> value) ? value : default;
+
+    private static bool TryAttributeDimension(Node element, string name, out double value)
+    {
+        ReadOnlySpan<char> text = AttributeSpan(element, name);
+        value = 0;
+        return !text.IsEmpty && TryParseDimension(text, out value);
+    }
+
+    private static bool HasAttributeNamed(Node element, string name) => FocusRules.TryGetAttribute(element, name, out _);
 
     private static bool IsFileInput(Node element) =>
         IsHtmlTag(element, "input") && FocusRules.TryGetAttribute(element, "type", out ReadOnlySpan<char> t) && t.Equals("file", StringComparison.OrdinalIgnoreCase);
