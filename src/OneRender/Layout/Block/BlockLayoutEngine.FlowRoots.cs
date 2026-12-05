@@ -217,7 +217,7 @@ public sealed partial class BlockLayoutEngine
             return _out.AddBox(parent, c, default);
         }
 
-        if (v.Frame == FlowFrame.VerticalRl && v.OwnFrame == FlowFrame.VerticalLr && !double.IsNaN(_out.BaselineOf(r.Index)))
+        if (OppositeBlockFlow(v.Frame, v.OwnFrame) && !double.IsNaN(_out.BaselineOf(r.Index)))
         {
             // The box's lines measured their baseline from the block-start side of its own frame; its parent's blocks stack the other way.
             _out.SetBaseline(r, _out.BorderBoxOf(r.Index).Height - _out.BaselineOf(r.Index));
@@ -258,4 +258,8 @@ public sealed partial class BlockLayoutEngine
         _out.MapFlowRoot(r, v.OwnFrame);
         return r;
     }
+
+    /// <summary>Whether two vertical frames stack their blocks in opposite directions (right to left against left to right).</summary>
+    internal static bool OppositeBlockFlow(FlowFrame a, FlowFrame b) =>
+        a != FlowFrame.HorizontalTb && b != FlowFrame.HorizontalTb && (a == FlowFrame.VerticalRl) != (b == FlowFrame.VerticalRl);
 }

@@ -196,7 +196,10 @@ public sealed partial class BlockLayoutEngine
 
         it.A = a;
         it.AO = ao;
-        bool baselineItem = a == AlignKind.Baseline && it.Baseline;
+        // Grids size the row axis's baseline groups in MeasureRowItems; grid lanes set their own shims and leave the edge unset.
+        bool firstPref = a == AlignKind.Baseline && it.Baseline, lastPref = a == AlignKind.LastBaseline && it.LastB;
+        bool baselineItem = cx.LaneAxis != 0 && (it.BEdge == 1 ? firstPref || lastPref : it.BEdge == 0 && firstPref);
+        bool endBaseline = cx.LaneAxis != 0 && (it.BEdge == 2 ? firstPref || lastPref : it.BEdge == 0 && lastPref);
         double h;
         if (sub1)
         {
@@ -276,18 +279,21 @@ public sealed partial class BlockLayoutEngine
                 case AlignKind.LastBaseline:
                     shift = free;
                     break;
+                case AlignKind.Baseline when endBaseline:
+                    shift = free;
+                    break;
                 case AlignKind.Center:
                     shift = free / 2;
                     break;
             }
 
-            if (ao == AlignOverflowKind.Safe && free < 0)
+            if (baselineItem || (ao == AlignOverflowKind.Safe && free < 0))
             {
                 shift = 0;
             }
         }
 
-        it.Y = areaTop + it.ES1 + ownT + shift + (baselineItem ? it.Shim : 0) - (a == AlignKind.LastBaseline && it.LastB ? it.Shim : 0);
+        it.Y = areaTop + it.ES1 + ownT + shift + (baselineItem ? it.Shim : 0) - (endBaseline ? it.Shim : 0);
         if (!double.IsFinite(it.Y))
         {
             it.Y = areaTop;
