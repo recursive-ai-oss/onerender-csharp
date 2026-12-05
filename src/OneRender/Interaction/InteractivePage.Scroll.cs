@@ -373,6 +373,10 @@ public sealed partial class InteractivePage
             }
         }
 
+        // The page coordinates are those of the page after the scroll that already happened (none yet when a listener may cancel it).
+        ViewportOffset(out vx, out vy);
+        e.PageX = input.X + vx;
+        e.PageY = input.Y + vy;
         bool notCanceled = _events.Dispatch(e, EventTarget.Of(target));
         if (!blocking && !wasDeferred && !notched)
         {
