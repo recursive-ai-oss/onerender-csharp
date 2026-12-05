@@ -136,6 +136,8 @@ public sealed partial class Painter
     private int[] _gc = new int[256];
 
     private int _skipBackground = -1;
+    private int _skipBox = -1;
+
     // The root clips its own background (clip-path), so the background is painted with the root's box and not on the canvas.
     private bool _rootPaintsBackground;
     private int _scopes;
@@ -297,6 +299,7 @@ public sealed partial class Painter
         Array.Clear(_boxOrdinal, 0, boxCount);
         _sortCount = 0;
         _skipBackground = -1;
+        _skipBox = -1;
         _rootPaintsBackground = false;
         _scopes = 0;
         _scroll = options.Scroll;
@@ -812,7 +815,14 @@ public sealed partial class Painter
         // Backgrounds 3 §2.11.2: a transparent HTML root takes the background of its body child.
         if (bg.A <= 0f && !rv.Background.HasImages && string.Equals(rootBox.Node.TagName, "html", StringComparison.Ordinal))
         {
-            for (int c = _tree.FirstChildOf(root); c >= 0; c = _tree.NextSiblingOf(c))
+            // A paginated tree holds the root's content in page fragments; the body is on the first of them.
+            int scan = _tree.FirstChildOf(root);
+            if (scan >= 0 && (FragmentKind)_tree.KindOf(scan) == FragmentKind.Column)
+            {
+                scan = _tree.FirstChildOf(scan);
+            }
+
+            for (int c = scan; c >= 0; c = _tree.NextSiblingOf(c))
             {
                 if ((FragmentKind)_tree.KindOf(c) != FragmentKind.Box)
                 {
@@ -825,6 +835,7 @@ public sealed partial class Painter
                     bgValues = b.Values;
                     bg = b.Values.BackgroundColor.Resolve(b.Values.Color);
                     _skipBackground = c;
+                    _skipBox = _tree.BoxOf(c);
                     break;
                 }
             }

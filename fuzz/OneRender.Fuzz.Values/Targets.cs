@@ -28,6 +28,7 @@ internal static class Targets
         ["inline"] = Inline,
         ["paint"] = Paint,
         ["motion"] = MotionTarget.Run,
+        ["script"] = ScriptTarget.Run,
     };
 
     private static readonly string[] PropertyNames =
@@ -46,6 +47,7 @@ internal static class Targets
         "list-style-type", "list-style-position", "list-style",
         "flex-direction", "flex-wrap", "flex-grow", "flex-shrink", "flex-basis", "flex", "flex-flow", "order", "justify-content", "align-items", "align-self", "align-content",
         "row-gap", "column-gap", "gap", "place-items", "place-content",
+        "scroll-behavior", "scroll-snap-type", "scroll-snap-align", "scroll-snap-stop", "scroll-margin-top", "scroll-margin", "scroll-padding-top", "scroll-padding",
     ];
 
     private static readonly string[] Displays =
@@ -469,7 +471,7 @@ internal static class Targets
         return b.IsNull ? boxes.Root : b;
     }
 
-    private static string Decode(ReadOnlySpan<byte> data)
+    internal static string Decode(ReadOnlySpan<byte> data)
     {
         ReadOnlySpan<byte> body = data[1..];
         if ((data[0] & 1) == 1)

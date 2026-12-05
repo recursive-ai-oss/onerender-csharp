@@ -8,6 +8,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [layout-conventions.md](layout-conventions.md) | Choices made where the specifications allow several results, each with the browser evidence and the spec text, and the user agent style sheet. |
 | [text.md](text.md) | The text service: font resolution and fallback, shaping, `@font-face`, limits on hostile font data. |
 | [display-list.md](display-list.md) | The versioned display list format: items, ids, scopes, damage, in-place patching. What a backend or a GPU adapter consumes. |
+| [script-runtime.md](script-runtime.md) | The page APIs a script runtime needs: resize and intersection observer inputs, scroll APIs with smooth scrolling and snapping, viewport and DPR notification, resolved values, the document selection, and where each sits in the frame order. |
 | [forms.md](forms.md) | Form controls, their metrics and states, text editing and IME composition. |
 | [animations.md](animations.md) | CSS Transitions and Animations on the host's clock, and where they deviate from the specifications. |
 | [motion-path.md](motion-path.md) | CSS Motion Path 1: values, the offset transform and its order, where path coordinates start, SVG shapes by `url()`, animation, known gaps. |
