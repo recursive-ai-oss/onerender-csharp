@@ -22,6 +22,7 @@ public sealed partial class BlockLayoutEngine
         public AnchorStyle An = AnchorStyle.Default;
         public byte[] Tactics = NoTactics;
         public PositionTryRules? Rules;
+        public uint Declared; // bits of TryProperties the option's @position-try rule sets
     }
 
     private readonly Dictionary<(int Style, int Option), OptionStyle?> _optionCache = new();
@@ -483,7 +484,9 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
+            int overrides = os.Declared != 0 ? OverrideInheritingDescendants(c, os) : 0;
             ResolveCore(e, in os.V, os.An, os.Tactics);
+            RestoreOverrides(overrides);
         }
 
         _trialNesting--;
@@ -498,6 +501,100 @@ public sealed partial class BlockLayoutEngine
         _frag.DropPlansFrom(mark.Count);
         _absCount = absMark;
         return fit;
+    }
+
+    private static readonly string[] TryPropertyNames =
+    [
+        "top", "right", "bottom", "left", "margin-top", "margin-right", "margin-bottom", "margin-left",
+        "width", "height", "min-width", "min-height", "max-width", "max-height",
+        "align-self", "justify-self", "position-anchor", "position-area",
+    ];
+
+    private int[] _ovBox = new int[8];
+    private int[] _ovOld = new int[8];
+    private int _ovCount;
+    private int[] _ovWork = new int[8];
+
+    // CSS Cascade 5 §7.3: a descendant that sets a property to `inherit` takes the value of its parent, which under a fallback option is
+    // the option's value. The cascade ran before layout chose the option, so the boxes that say `inherit` for a property the option's
+    // rule sets get styles with the option's value for the duration of the trial. Returns the mark for RestoreOverrides.
+    private int OverrideInheritingDescendants(Box c, OptionStyle os)
+    {
+        int mark = _ovCount;
+        StyledTree st = _boxes.Styled;
+        int work = 0;
+        PushWork(ref work, c.Index);
+        // _ovWork holds boxes whose children are still to be visited; each carries the style (as a row) their children inherit from.
+        while (work > 0)
+        {
+            int p = _ovWork[--work];
+            ComputedValues pv = p == c.Index ? os.V : _boxes.Styled.Styles[_boxes.StyleOf(p)];
+            for (int ch = _boxes.FirstChildOf(p); ch >= 0; ch = _boxes.NextSiblingOf(ch))
+            {
+                int ni = _boxes.NodeIndexOf(ch);
+                if (ni < 0)
+                {
+                    // An anonymous box passes the parent's values on to the boxes inside it.
+                    PushWork(ref work, ch);
+                    continue;
+                }
+
+                RecursiveAI.OneHtml.Css.ComputedStyle? cs = st.ComputedSourceOf(ni);
+                if (cs is null)
+                {
+                    continue;
+                }
+
+                ComputedValues cv = _boxes.Styled.Styles[_boxes.StyleOf(ch)];
+                bool any = false;
+                for (int pi = 0; pi < TryProperties.Length; pi++)
+                {
+                    if ((os.Declared & (1u << pi)) != 0 && cs.IsExplicitInherit(TryPropertyNames[pi]))
+                    {
+                        _boxes.Styled.Styles.CopyProperty(TryProperties[pi], ref cv, in pv);
+                        any = true;
+                    }
+                }
+
+                if (!any)
+                {
+                    continue;
+                }
+
+                StyleId ns = _boxes.Styled.Styles.Derive(_boxes.StyleOf(ch), in cv);
+                if (_ovCount == _ovBox.Length)
+                {
+                    Array.Resize(ref _ovBox, _ovCount * 2);
+                    Array.Resize(ref _ovOld, _ovCount * 2);
+                }
+
+                _ovBox[_ovCount] = ch;
+                _ovOld[_ovCount++] = _boxes.StyleOf(ch).Index;
+                _boxes.SetStyleRow(ch, ns);
+                PushWork(ref work, ch);
+            }
+        }
+
+        return mark;
+    }
+
+    private void PushWork(ref int work, int box)
+    {
+        if (work == _ovWork.Length)
+        {
+            Array.Resize(ref _ovWork, work * 2);
+        }
+
+        _ovWork[work++] = box;
+    }
+
+    private void RestoreOverrides(int mark)
+    {
+        while (_ovCount > mark)
+        {
+            _ovCount--;
+            _boxes.SetStyleRow(_ovBox[_ovCount], new StyleId(_ovOld[_ovCount]));
+        }
     }
 
     private OptionStyle? OptionFor(Box c, AnchorStyle an, int index)
@@ -525,6 +622,7 @@ public sealed partial class BlockLayoutEngine
         ComputedValues v = c.Values;
         AnchorStyle an = baseAn.Clone();
         byte[] tactics = NoTactics;
+        uint declared = 0;
         if (opt.IsArea)
         {
             an.Area = opt.Area;
@@ -544,10 +642,12 @@ public sealed partial class BlockLayoutEngine
                 // style and the frame view is made again.
                 bool framed = _boxes.ViewsOn;
                 ComputedValues target = framed ? _boxes.Styled.Styles[_boxes.PhysicalStyleOf(c.Index)] : v;
-                foreach (PropertyId id in TryProperties)
+                for (int pi = 0; pi < TryProperties.Length; pi++)
                 {
+                    PropertyId id = TryProperties[pi];
                     if (rule.Declares(id))
                     {
+                        declared |= 1u << pi;
                         _boxes.Styled.Styles.CopyProperty(id, ref target, in cv);
                     }
                 }
@@ -565,7 +665,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         v.AnchorData = an;
-        return new OptionStyle { Base = c.Values, V = v, An = an, Tactics = tactics, Rules = rules };
+        return new OptionStyle { Base = c.Values, V = v, An = an, Tactics = tactics, Rules = rules, Declared = declared };
     }
 
     private static bool ContainingRtl(Box c)

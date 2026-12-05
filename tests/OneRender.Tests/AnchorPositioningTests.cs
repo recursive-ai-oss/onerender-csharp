@@ -229,4 +229,16 @@ public class AnchorPositioningTests
         PositioningTests.Lay l = PositioningTests.Run("<div style='position:absolute;left:700px;width:300px;height:10px'></div>", "body{direction:rtl}");
         Assert.True(l.F.OverflowOf(0).Right <= 800);
     }
+
+    [Fact]
+    public void ADescendantThatInheritsASizeSeesTheFallbackOptionsValue()
+    {
+        // Cascade 5 §7.3: `height: inherit` takes the parent's value, which under a fallback option is the option's.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='position:relative'><div id=a style='anchor-name:--a;width:0;height:100px'></div>" +
+            "<div style='position:absolute;position-area:left center;position-anchor:--a;position-try-fallbacks:--f;width:100px'>" +
+            "<div id=c style='height:inherit'></div></div></div>",
+            "@position-try --f{position-area:right center;height:100px}");
+        Assert.Equal(100, l["c"].Height);
+    }
 }
