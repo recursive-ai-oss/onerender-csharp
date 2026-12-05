@@ -405,6 +405,30 @@ public class MulticolTests
         Assert.Equal(50, l["m"].Height, 2);
     }
 
+    // ---------------------------------------------------------------- balancing edge cases (Multicol 1 section 7)
+
+    [Fact]
+    public void AColumnBreakAfterAnUnbreakableBlockBalancesAtItsHeight()
+    {
+        Lay l = Run("<div id=mc style='columns:10;width:800px'><div><div style='height:100px;contain:size'></div><div style='break-before:column'></div></div></div>");
+        Assert.Equal(100, l["mc"].Height, 2);
+    }
+
+    [Fact]
+    public void AFloatMakesRoomInTheFirstColumnWhenItDoesNotFit()
+    {
+        Lay l = Run("<div id=mc style='columns:2;width:200px'><div style='height:60px'></div><div style='float:left;width:100%;contain:size;height:40px'></div><div style='clear:left;height:90px'></div></div>");
+        Assert.Equal(100, l["mc"].Height, 2);
+    }
+
+    [Fact]
+    public void NestedBalancingGivesTheOuterTheInnersHeight()
+    {
+        Lay l = Run("<div id=outer style='columns:2;width:400px'><div id=inner style='columns:2;border-top:solid 3px'><div style='height:97px;contain:size'></div></div></div>");
+        Assert.Equal(100, l["inner"].Height, 2);
+        Assert.Equal(100, l["outer"].Height, 2);
+    }
+
     // ---------------------------------------------------------------- slice and clone
 
     [Fact]
