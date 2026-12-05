@@ -271,6 +271,11 @@ public sealed partial class Painter
 
     private void PaintOuterShadows(int f, in ComputedValues v, in BoxGeometry g, PaintColor cur)
     {
+        if (IsColumnBox(f))
+        {
+            return; // CSS2 §17.3
+        }
+
         ShadowList shadows = v.BoxShadow;
         if (shadows.Count == 0)
         {
@@ -317,6 +322,11 @@ public sealed partial class Painter
 
     private void PaintInsetShadows(int f, in ComputedValues v, in BoxGeometry g, PaintColor cur)
     {
+        if (IsColumnBox(f))
+        {
+            return; // CSS2 §17.3
+        }
+
         ShadowList shadows = v.BoxShadow;
         for (int i = shadows.Count - 1; i >= 0; i--)
         {
@@ -1225,10 +1235,17 @@ public sealed partial class Painter
         }
     }
 
+    private bool IsColumnBox(int f) => _boxes.Make(_tree.BoxOf(f)).Context is FormattingContext.TableColumn or FormattingContext.TableColumnGroup;
+
     private void PaintOutline(int f)
     {
         Box box = _boxes.Make(_tree.BoxOf(f));
         ref readonly ComputedValues v = ref box.Values;
+        if (box.Context is FormattingContext.TableColumn or FormattingContext.TableColumnGroup)
+        {
+            return; // CSS2 §17.3: columns take only border, background, width and visibility
+        }
+
         if (v.Visibility != VisibilityKind.Visible || !(v.OutlineWidth > 0) || (v.OutlineStyle == BorderStyleKind.None && !v.OutlineAuto))
         {
             return;
