@@ -917,8 +917,9 @@ public sealed partial class HtmlFrontEnd
     // height given as a length can be centered here, by moving the extra space into the top padding; the border box does not change.
     private static void CenterVertically(ref ComputedValues v, double lineHeight, bool borderBox)
     {
-        if (v.Height.Kind != LengthKind.Px)
+        if (v.Height.Kind != LengthKind.Px || v.WritingMode != WritingModeKind.HorizontalTb)
         {
+            // In a vertical writing mode the height is the field's inline size, along which text is not centered.
             return;
         }
 
