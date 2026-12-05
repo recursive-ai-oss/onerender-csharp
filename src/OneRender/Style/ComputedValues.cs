@@ -512,6 +512,22 @@ public partial struct ComputedValues
     /// </summary>
     internal bool NativeFrame { get; set; }
 
+    /// <summary>
+    /// An author declaration of one of the appearance-disabling properties (CSS UI 4 §6.1.1) won the cascade for this button, text field, text area,
+    /// list box, meter or progress element, so it is drawn as a plain box and not with its native look, as if <c>appearance</c> were <c>none</c>.
+    /// Set by the front end; not a CSS property, and <see cref="Appearance"/> keeps the declared keyword.
+    /// </summary>
+    internal bool AppearanceDisabled { get; set; }
+
+    /// <summary>True when the element is drawn with its native widget look: <c>appearance</c> is not <c>none</c> and no author declaration disabled it.</summary>
+    internal bool NativeWidget => Appearance != AppearanceKind.None && (!AppearanceDisabled || Control == Forms.ControlKind.SelectMenu);
+
+    /// <summary>
+    /// Whether a drop-down select is drawn as <c>menulist-button</c>: it asked for it, or an author declaration of an appearance-disabling
+    /// property took it off the plain <c>auto</c> look (CSS UI 4 §6.1.1: a drop-down falls back to menulist-button, not to a plain box).
+    /// </summary>
+    internal bool MenulistFace => Appearance == AppearanceKind.MenulistButton || (AppearanceDisabled && Control == Forms.ControlKind.SelectMenu);
+
     /// <summary>The state flags of the control that its native look depends on. Set by the front end; not a CSS property.</summary>
     internal Forms.ControlStates ControlState { get; set; }
 
@@ -955,6 +971,12 @@ public partial struct ComputedValues
 
     /// <summary><c>column-width</c>: <c>auto</c> or a length in px.</summary>
     public Length ColumnWidth { get; internal set; }
+
+    /// <summary><c>column-height</c> (Multicol 2 §4.2): <c>auto</c> or a length in px.</summary>
+    public Length ColumnHeight { get; internal set; }
+
+    /// <summary><c>column-wrap</c> (Multicol 2 §4.4).</summary>
+    public ColumnWrapKind ColumnWrap { get; internal set; }
 
     /// <summary><c>column-fill</c>.</summary>
     public ColumnFillKind ColumnFill { get; internal set; }

@@ -83,6 +83,33 @@ public sealed partial class BlockLayoutEngine
             height = t.MaxH;
         }
 
+        // Multicol 2 section 4.2 and 4.4: a set column-height fixes the columns' block size and column-wrap (auto: wrap) puts overflow
+        // columns in new rows below; without column-height a wrapping container with a definite height uses that height for its
+        // columns (the open question in section 4.4 resolves to the available space).
+        double colHeight = double.NaN;
+        bool wrap = false;
+        if (v.ColumnHeight.Kind == LengthKind.Px)
+        {
+            colHeight = Math.Max(0, v.ColumnHeight.Value);
+            wrap = v.ColumnWrap != ColumnWrapKind.Nowrap;
+        }
+        else if (v.ColumnWrap == ColumnWrapKind.Wrap && !double.IsNaN(height) && !double.IsInfinity(height))
+        {
+            colHeight = height;
+            wrap = true;
+        }
+
+        double rowGap = v.RowGap.Kind switch
+        {
+            LengthKind.Normal => v.FontSize,
+            LengthKind.Px or LengthKind.Percent or LengthKind.Calc => v.RowGap.Resolve(double.NaN),
+            _ => 0,
+        };
+        if (double.IsNaN(rowGap) || rowGap < 0)
+        {
+            rowGap = 0;
+        }
+
         bool rtl = (t.Flags & FrameFlags.Rtl) != 0;
         var input = new PlanInput
         {
@@ -97,6 +124,9 @@ public sealed partial class BlockLayoutEngine
             Balance = v.ColumnFill == ColumnFillKind.Balance,
             Height = height,
             StripH = strip,
+            ColHeight = colHeight,
+            Wrap = wrap,
+            RowGap = rowGap,
         };
         double outH = _frag.Plan(_out, in input, _token);
         PlanRecord plan = _frag.PlanAt(_frag.PlanCount - 1);
@@ -107,7 +137,7 @@ public sealed partial class BlockLayoutEngine
         t.OvB = 0;
         t.OvL = 0;
         t.OvR = t.W;
-        int cols = Math.Max(plan.Columns, 1);
+        int cols = Math.Max(plan.Wrap ? Math.Min(plan.Columns, t.McCount) : plan.Columns, 1);
         if (rtl)
         {
             t.OvL = Math.Min(0, t.ContentLeft + t.McFullW - t.McColW - ((cols - 1) * (t.McColW + t.McGap)));

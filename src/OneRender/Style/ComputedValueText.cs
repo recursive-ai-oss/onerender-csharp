@@ -227,6 +227,8 @@ internal static partial class ComputedValueText
             case PropertyId.BoxDecorationBreak: return v.BoxDecorationBreak == BoxDecorationBreakKind.Clone ? "clone" : "slice";
             case PropertyId.ColumnCount: return v.ColumnCount == 0 ? "auto" : v.ColumnCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
             case PropertyId.ColumnWidth: return v.ColumnWidth.ToCss();
+            case PropertyId.ColumnHeight: return v.ColumnHeight.ToCss();
+            case PropertyId.ColumnWrap: return v.ColumnWrap == ColumnWrapKind.Auto ? "auto" : v.ColumnWrap == ColumnWrapKind.Nowrap ? "nowrap" : "wrap";
             case PropertyId.ColumnFill: return v.ColumnFill == ColumnFillKind.Auto ? "auto" : "balance";
             case PropertyId.ColumnSpan: return v.ColumnSpan == ColumnSpanKind.All ? "all" : "none";
             case PropertyId.ColumnRuleWidth: return CssText.Px(v.ColumnRuleWidth);
@@ -251,7 +253,7 @@ internal static partial class ComputedValueText
             case PropertyId.TableLayout: return v.TableLayout == TableLayoutKind.Fixed ? "fixed" : "auto";
             case PropertyId.Page: return v.PageName ?? "auto";
             case PropertyId.PointerEvents: return v.PointerEvents == PointerEventsKind.None ? "none" : "auto";
-            case PropertyId.Appearance: return v.Appearance == AppearanceKind.None ? "none" : "auto";
+            case PropertyId.Appearance: return v.Appearance == AppearanceKind.None ? "none" : v.Appearance == AppearanceKind.MenulistButton ? "menulist-button" : "auto";
             // CSS UI 4 §5.2: auto is currentColor for the caret, and that is what getComputedStyle reports.
             case PropertyId.CaretColor: return v.CaretColorAuto ? v.Color.ToCss() : v.CaretColor.Resolve(v.Color).ToCss();
             case PropertyId.HostScope: return v.HasHostScope ? v.HostScope.ToString(System.Globalization.CultureInfo.InvariantCulture) : "none";

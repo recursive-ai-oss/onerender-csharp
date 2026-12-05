@@ -31,6 +31,9 @@ internal sealed partial class StyleComputer
             case PropertyId.OffsetAnchor:
             case PropertyId.OffsetRotate:
                 return ApplyOffset(id, v);
+            case PropertyId.ColumnHeight:
+            case PropertyId.ColumnWrap:
+                return ApplyFragmentation(id, v);
             case PropertyId.TouchAction:
                 return ParseTouchAction(v);
             case PropertyId.OverflowAnchor: // appended after the gap and text-extension properties, so it must be matched before their range
@@ -66,12 +69,12 @@ internal sealed partial class StyleComputer
                     return true;
                 }
 
-                if (!Word(v, AppearanceWords, out _))
+                if (!Word(v, AppearanceWords, out int kw))
                 {
                     return false;
                 }
 
-                _r.Appearance = AppearanceKind.Auto;
+                _r.Appearance = AppearanceWords[kw] == "menulist-button" ? AppearanceKind.MenulistButton : AppearanceKind.Auto;
                 return true;
             }
 
