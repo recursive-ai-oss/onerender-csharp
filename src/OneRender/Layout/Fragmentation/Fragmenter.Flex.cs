@@ -79,8 +79,11 @@ internal sealed partial class Fragmenter
         bits = BreakBits.None;
         Box fb = _boxes.Make(_t.BoxOf(f));
         ref readonly ComputedValues fv = ref fb.Values;
-        if (fv.WritingMode != WritingModeKind.HorizontalTb)
+        if (fv.WritingMode != WritingModeKind.HorizontalTb
+            || (fv.FlexWrap == FlexWrapKind.WrapReverse && fv.FlexDirection is FlexDirectionKind.Row or FlexDirectionKind.RowReverse))
         {
+            // The lines of a wrap-reverse row container stack from the bottom, so the first line in block order is the last one in the
+            // source and the break values of its items are left to the plain cut.
             return false;
         }
 
@@ -438,7 +441,7 @@ internal sealed partial class Fragmenter
         int fFrag = f.Frag;
         Box fb = _boxes.Make(tree.BoxOf(fFrag));
         ref readonly ComputedValues fv = ref fb.Values;
-        if (fv.WritingMode != WritingModeKind.HorizontalTb || AvoidInside(fv.BreakInside))
+        if (fv.WritingMode != WritingModeKind.HorizontalTb || fv.FlexWrap == FlexWrapKind.WrapReverse || AvoidInside(fv.BreakInside))
         {
             return 0;
         }
