@@ -205,7 +205,8 @@ internal sealed partial class Fragmenter
         for (int r = 0; r <= spans; r++)
         {
             bool last = r == spans;
-            var row = new RowRecord { FkStart = _pN, ColBase = colBase };
+            var row = new RowRecord { FkStart = _pN, ColBase = colBase, LastH = double.NaN, Room = double.NaN };
+            double balancedRowH = double.NaN;
             if (RowHasChildren(r))
             {
                 double cs = RowFirst(r), ce = Math.Max(cs, RowLast(r));
@@ -248,13 +249,14 @@ internal sealed partial class Fragmenter
                     h = inp.ColHeight;
                     ClearRecord();
                     SliceResult wr = Slice(c0, c1, rs, ce, h, int.MaxValue, true);
-                    if (inp.Balance && wr.Count > 0)
+                    if (balance && wr.Count > 0)
                     {
                         int first = (wr.Count - 1) / inp.Columns * inp.Columns;
                         double ys = first == 0 ? rs : _fkYs[first];
                         _fkN = first;
                         double hb = Balance(c0, c1, ys, ce, inp.Columns, h);
                         Slice(c0, c1, ys, ce, Math.Min(hb, h), int.MaxValue, true);
+                        balancedRowH = last ? Math.Min(hb, h) : double.NaN;
                     }
 
                     count = _fkN;
@@ -321,6 +323,7 @@ internal sealed partial class Fragmenter
                 ClearRecord();
                 row.FkCount = count;
                 row.H = h;
+                row.LastH = balancedRowH;
                 row.OutY = cursor;
                 colBase += count;
                 plan.MaxRowColumns = Math.Max(plan.MaxRowColumns, count);
@@ -336,6 +339,21 @@ internal sealed partial class Fragmenter
                     cursor += h;
                     stripPos = balancedLast ? inp.StripH : ce;
                 }
+
+                if (!wrap && (!last || spans > 0) && !inp.Nested && h < 1 && ce - cs < 1 && !double.IsInfinity(avail) && avail >= 1)
+                {
+                    // A row with no in-flow height: positioned boxes in it may still reach into columns as tall as the room left in the
+                    // container (Multicol 1 section 7.1; Break 3 section 5.1), which the fragmenter opens once it sees where they end.
+                    row.Room = avail;
+                    row.RoomStart = _pYs[row.FkStart];
+                }
+            }
+            else if (last && spans > 0 && !wrap && !inp.Nested && !double.IsNaN(inp.Height) && !double.IsInfinity(inp.Height) && inp.Height - cursor >= 1)
+            {
+                // The last row has no in-flow content; a positioned box in it may reach on into columns as tall as the room left.
+                row.Room = inp.Height - cursor;
+                row.RoomStart = stripPos;
+                row.OutY = cursor;
             }
 
             if (_rowN == _rows.Length)
