@@ -6,6 +6,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
+- Pins RecursiveAI.OneImage and RecursiveAI.OneImage.Svg 1.11.5-preview.1 (were 1.11.3): filling a path gives the same coverage after any whole-pixel move.
 - Pins OneHtml and OneHtml.Accessibility 1.8.0. `::details-content` author styling is served through `PseudoElementKind.DetailsContent`; registered `light-dark()` colours resolve correctly, `color-scheme: normal` means light and a dark scheme applies the dark system palette; popover contents follow their invoker in sequential focus order; form controls take the current Chrome user-agent style (font, borders, padding, background and cursor), and `textarea`, `meter` and `progress` are `inline-block`.
 
 ### Fixed
