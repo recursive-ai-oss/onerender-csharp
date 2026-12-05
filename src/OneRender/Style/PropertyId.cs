@@ -264,6 +264,9 @@ internal enum PropertyId : ushort
     BlockStepInsert,
     BlockStepAlign,
     BlockStepRound,
+    ColumnHeight,
+    ColumnWrap,
+    OverflowAnchor,
     TextFillColor,
 }
 
@@ -308,6 +311,8 @@ internal static class Properties
         "text-decoration-inset", "word-space-transform", "baseline-shift", "reading-flow", "reading-order", "frame-sizing",
         "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "touch-action",
         "block-step-size", "block-step-insert", "block-step-align", "block-step-round",
+        "column-height", "column-wrap",
+        "overflow-anchor",
         "-webkit-text-fill-color",
     ];
 

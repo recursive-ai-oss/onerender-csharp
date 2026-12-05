@@ -60,6 +60,9 @@ internal struct TableRow
 
     /// <summary>The row sits in a <c>visibility: collapse</c> row group: it keeps its place and spacing but is zero high.</summary>
     public bool ZeroHeight;
+
+    /// <summary>The height a collapsed row would have had; spanning cells are sized as if the row were there (Chrome), then lose its room.</summary>
+    public double CollapsedNatural;
     public double Height;
     public double Y;
     public double Ascent;

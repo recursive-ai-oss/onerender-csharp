@@ -1,3 +1,4 @@
+using System.Text;
 using RecursiveAI.OneHtml.Css;
 
 namespace OneRender.Style;
@@ -168,7 +169,64 @@ internal sealed class CalcValue(CssQuantity quantity, in LengthContext context) 
         return double.IsNaN(v) ? 0 : v;
     }
 
-    public string Text => _quantity.ToCss();
+    // CSS Values 4 §10.10 / CSSOM: a font- or viewport-relative term is absolute in the computed value, so it is written in px.
+    public string Text => AbsoluteTerms(_quantity.ToCss(), in _context);
+
+    private static string AbsoluteTerms(string text, in LengthContext context)
+    {
+        StringBuilder? sb = null;
+        int copied = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (!(char.IsAsciiDigit(c) || (c == '.' && i + 1 < text.Length && char.IsAsciiDigit(text[i + 1]))) || (i > 0 && (char.IsAsciiLetter(text[i - 1]) || text[i - 1] == '-' && i > 1 && char.IsAsciiLetter(text[i - 2]))))
+            {
+                continue;
+            }
+
+            int numEnd = i;
+            while (numEnd < text.Length && (char.IsAsciiDigit(text[numEnd]) || text[numEnd] == '.'))
+            {
+                numEnd++;
+            }
+
+            if (numEnd + 1 < text.Length && text[numEnd] is 'e' or 'E' && (char.IsAsciiDigit(text[numEnd + 1]) || text[numEnd + 1] is '+' or '-' && numEnd + 2 < text.Length && char.IsAsciiDigit(text[numEnd + 2])))
+            {
+                numEnd += 2;
+                while (numEnd < text.Length && char.IsAsciiDigit(text[numEnd]))
+                {
+                    numEnd++;
+                }
+            }
+
+            int unitEnd = numEnd;
+            while (unitEnd < text.Length && char.IsAsciiLetter(text[unitEnd]))
+            {
+                unitEnd++;
+            }
+
+            if (unitEnd > numEnd && CssUnits.TryParse(text.AsSpan(numEnd, unitEnd - numEnd), out CssUnit unit) && (CssUnits.IsFontRelative(unit) || CssUnits.IsViewportRelative(unit))
+                && double.TryParse(text.AsSpan(i, numEnd - i), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double number))
+            {
+                double px = context.ToPx(number, unit);
+                if (double.IsFinite(px))
+                {
+                    sb ??= new StringBuilder(text.Length + 8);
+                    sb.Append(text, copied, i - copied).Append(CssText.Px(px));
+                    copied = unitEnd;
+                }
+            }
+
+            i = unitEnd - 1;
+        }
+
+        if (sb is null)
+        {
+            return text;
+        }
+
+        return sb.Append(text, copied, text.Length - copied).ToString();
+    }
 
     /// <summary>Two calculations are the same when they print the same and were written in the same font and viewport context.</summary>
     public bool Equals(CalcValue? other) => other is not null && _context.Equals(other._context) && string.Equals(Text, other.Text, StringComparison.Ordinal);
@@ -181,6 +239,50 @@ internal sealed class CalcValue(CssQuantity quantity, in LengthContext context) 
 /// <summary>Number formatting for serialized values: invariant, shortest round-trip, no exponent for ordinary sizes.</summary>
 internal static class CssText
 {
+    /// <summary>CSSOM §2.1 "serialize an identifier": characters that cannot stand in an identifier are escaped (a leading digit as <c>\31 </c>).</summary>
+    public static string Ident(string name)
+    {
+        bool plain = name.Length > 0;
+        for (int i = 0; i < name.Length && plain; i++)
+        {
+            char c = name[i];
+            plain = c >= 0x80 || c == '_' || char.IsAsciiLetter(c) || (i > 0 && char.IsAsciiDigit(c)) || (c == '-' && name.Length > 1);
+        }
+
+        if (plain && !(name.Length == 1 && name[0] == '-') && !(name.Length > 1 && name[0] == '-' && char.IsAsciiDigit(name[1])))
+        {
+            return name;
+        }
+
+        var sb = new StringBuilder();
+        for (int i = 0; i < name.Length; i++)
+        {
+            char c = name[i];
+            if (c == '\0')
+            {
+                sb.Append('\uFFFD');
+            }
+            else if (c is < ' ' or '\u007F' || (i == 0 && char.IsAsciiDigit(c)) || (i == 1 && name[0] == '-' && char.IsAsciiDigit(c)))
+            {
+                sb.Append('\\').Append(((int)c).ToString("x", System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
+            }
+            else if (i == 0 && c == '-' && name.Length == 1)
+            {
+                sb.Append("\\-");
+            }
+            else if (c >= 0x80 || c == '_' || c == '-' || char.IsAsciiLetterOrDigit(c))
+            {
+                sb.Append(c);
+            }
+            else
+            {
+                sb.Append('\\').Append(c);
+            }
+        }
+
+        return sb.ToString();
+    }
+
     public static string Number(double v)
     {
         if (double.IsNaN(v))
@@ -202,5 +304,6 @@ internal static class CssText
         return r.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    public static string Px(double v) => Number(v) + "px";
+    // Layout lengths saturate at 2^25 - 1/64 px (33554431.98): an infinite or larger length reads as that limit, six digits long.
+    public static string Px(double v) => double.IsInfinity(v) || Math.Abs(v) >= 33554428 ? (v < 0 ? "-3.35544e+07px" : "3.35544e+07px") : Number(v) + "px";
 }

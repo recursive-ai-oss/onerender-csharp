@@ -834,7 +834,21 @@ internal sealed partial class InlineWorker
                         }
                     }
 
-                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, p.InkBefore, (p.Level & 1) == 0);
+                    // CSS2 §9.4.3: a relatively positioned inline box is drawn shifted with what it holds, and a box that has no position yet
+                    // sits where its place in that content would be drawn: the static position moves by the shift of every such box around it.
+                    double sdx = 0, sdy = 0;
+                    for (int sIdx = p.Seg; sIdx >= 0; sIdx = _sg[sIdx].Parent)
+                    {
+                        ref readonly ComputedValues sv = ref V(_sg[sIdx].Box);
+                        if (sv.Position == PositionKind.Relative)
+                        {
+                            BlockLayoutEngine.RelativeOffset(in sv, _availW, ContainerDefiniteHeight(), _container.Values.Direction == DirectionKind.Rtl, out double rdx, out double rdy);
+                            sdx += rdx;
+                            sdy += rdy;
+                        }
+                    }
+
+                    QueueAbs(in request, p.Elem, _lineX + p.X, _lineY, cbf, p.InkBefore, (p.Level & 1) == 0, sdx, _container.Values.OwnFrame == FlowFrame.HorizontalTb ? sdy : 0);
                     break;
                 }
 

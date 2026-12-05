@@ -146,14 +146,14 @@ public sealed partial class HtmlFrontEnd
 
         // The thumb. The input's values are read first: deriving may move the table's rows.
         ComputedValues iv = table[_tree.StyleOf(input)];
-        bool inputNative = iv.Appearance == AppearanceKind.Auto;
+        bool inputNative = iv.Appearance != AppearanceKind.None;
         double fraction = Math.Clamp(iv.ControlFraction, 0, 1);
         ControlStates disabled = iv.ControlState & ControlStates.Disabled;
         bool rtl = iv.Direction == DirectionKind.Rtl;
         ComputedValues v = table[resolved];
         v.ThumbFraction = rtl ? 1 - fraction : fraction;
         v.ControlState = disabled;
-        if (inputNative || v.Appearance == AppearanceKind.Auto)
+        if (inputNative || v.Appearance != AppearanceKind.None)
         {
             // Probe (Chrome 156): while the input is native the thumb's own appearance and size are ignored, and so is its paint.
             v.Control = ControlKind.RangeThumb;

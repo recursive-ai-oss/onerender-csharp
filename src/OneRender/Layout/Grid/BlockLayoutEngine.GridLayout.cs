@@ -65,6 +65,7 @@ public sealed partial class BlockLayoutEngine
 
         PlaceGridAbsoluteDescendants(L, absLo);
         RecordGridGaps(L);
+        RecordGridTracks(L);
 
         // Scrollable overflow flows from the deepest subgrid up to the container's frame.
         for (int k = L.CtxCount - 1; k >= 1; k--)
@@ -87,10 +88,12 @@ public sealed partial class BlockLayoutEngine
         ref GCtx root = ref L.Ctx[0];
         ref Frame f = ref _frames[ni];
         {
-            // CSS Overflow 3 §2.2 (scrollable overflow of a grid container): the tracks themselves are scrollable overflow, items or not.
+            // CSS Overflow 3 §2.2 and Grid 2 §5.3: the tracks themselves are scrollable overflow of a grid that is a scroll container, items or not.
+            // A grid that scrolls nothing itself only passes its items up, so empty tracks past the viewport add no scroll range.
             GridAxis tcols = L.AxisOf(0, 0), trows = L.AxisOf(0, 1);
             double tw = tcols.Count == 0 ? 0 : tcols.End[tcols.Count - 1], th = trows.Count == 0 ? 0 : trows.End[trows.Count - 1];
-            if (tw > 0 || th > 0)
+            ref readonly ComputedValues rootV = ref _boxes.Make(root.Box).Values;
+            if ((tw > 0 || th > 0) && (rootV.OverflowX != OverflowKind.Visible || rootV.OverflowY != OverflowKind.Visible))
             {
                 double cwid = double.IsNaN(root.CW) ? 0 : root.CW;
                 double x0 = root.Rtl ? root.PadL + cwid - tw : root.PadL;
@@ -99,6 +102,8 @@ public sealed partial class BlockLayoutEngine
                 Insets rp = _out.PaddingOf(root.Frag);
                 bool tracksEndX = !(root.OvR > x0 + tw + 0.001) || root.OvR < root.OvL;
                 root.OvL = Math.Min(root.OvL, x0);
+                // The tracks' far edge is where the in-flow content ends for the end padding; an item overflowing past it keeps its own extent.
+                f.InflowEndX = Math.Max(f.InflowEndX, x0 + tw);
                 root.OvT = Math.Min(root.OvT, root.PadT);
                 root.OvR = Math.Max(root.OvR, x0 + tw);
                 root.OvB = Math.Max(root.OvB, root.PadT + th);
@@ -282,7 +287,7 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        it.Y = areaTop + it.ES1 + ownT + shift + (baselineItem ? it.Shim : 0);
+        it.Y = areaTop + it.ES1 + ownT + shift + (baselineItem ? it.Shim : 0) - (a == AlignKind.LastBaseline && it.LastB ? it.Shim : 0);
         if (!double.IsFinite(it.Y))
         {
             it.Y = areaTop;
