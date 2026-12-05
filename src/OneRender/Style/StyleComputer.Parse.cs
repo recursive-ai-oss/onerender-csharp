@@ -1391,8 +1391,15 @@ internal sealed partial class StyleComputer
 
         if (p.Kind == ComponentValueKind.Function)
         {
-            // symbols() and friends: kept as written until the marker support understands them.
-            _r.ListStyleType = p.Raw.ToString();
+            // CSS Counter Styles 3 section 8: symbols() is the one function a counter style may be written as; the marker
+            // code reads it from the text, and an invalid one makes the declaration invalid.
+            string raw = p.Raw.ToString();
+            if (!OneRender.Tree.CounterStyles.TryParseSymbols(raw, out _))
+            {
+                return false;
+            }
+
+            _r.ListStyleType = raw;
             _r.ListStyleTypeIsString = false;
             return true;
         }
