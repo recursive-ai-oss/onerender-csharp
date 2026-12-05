@@ -449,7 +449,9 @@ public sealed partial class BlockLayoutEngine
             {
                 // The content's overflow was found in its own frame; the parent counts it in the parent's.
                 Rect own = _out.BorderBoxOf(rf.Index);
-                Rect ov = FragmentTree.ConvertRect(rf.ScrollableOverflow, own.Width, own.Height, v.OwnFrame, v.Frame);
+                // The border box is in the parent's frame; the overflow rect is turned from the root's own frame, whose axes swap with orthogonal flow.
+                bool orth = (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb);
+                Rect ov = FragmentTree.ConvertRect(rf.ScrollableOverflow, orth ? own.Height : own.Width, orth ? own.Width : own.Height, v.OwnFrame, v.Frame);
                 _out.SetScrollableOverflow(rf, ov);
                 if (v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible)
                 {
