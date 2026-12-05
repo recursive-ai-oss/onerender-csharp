@@ -168,6 +168,19 @@ internal static class CaseMapping
     /// <summary>The ordinary kana a small kana stands for, or <paramref name="cp"/>.</summary>
     internal static int FullSizeKana(int cp)
     {
+        switch (cp)
+        {
+            // Halfwidth small katakana (U+FF67..U+FF6F) stand for their ordinary halfwidth forms, and the small kana of Unicode 15
+            // that the generated table lacks.
+            case >= 0xFF67 and <= 0xFF6B: return cp - 0xFF67 + 0xFF71;
+            case 0xFF6C: return 0xFF94;
+            case 0xFF6D: return 0xFF95;
+            case 0xFF6E: return 0xFF96;
+            case 0xFF6F: return 0xFF82;
+            case 0x1B155: return 0x30B3;
+            default: break;
+        }
+
         int i = Lookup(CaseTables.FullSizeKanaKeys, cp);
         return i >= 0 ? CaseTables.FullSizeKanaValues[i] : cp;
     }

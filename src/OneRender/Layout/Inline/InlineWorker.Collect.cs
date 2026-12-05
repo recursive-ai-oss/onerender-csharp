@@ -654,7 +654,7 @@ internal sealed partial class InlineWorker
         }
 
         char last = _t[_n - 1];
-        if (char.IsLetterOrDigit(last))
+        if (char.IsLetterOrDigit(last) || char.GetUnicodeCategory(last) == System.Globalization.UnicodeCategory.LetterNumber)
         {
             return true;
         }

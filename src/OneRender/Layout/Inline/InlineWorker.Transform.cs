@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using OneRender.Style;
 using OneRender.Text;
@@ -42,7 +43,7 @@ internal sealed partial class InlineWorker
                     _dutchJ = false;
                     n = CaseMapping.Upper(cp, tailoring, buf);
                 }
-                else if (Rune.IsValid(cp) && Rune.IsLetter(new Rune(cp)) && !InWord())
+                else if (Rune.IsValid(cp) && (Rune.IsLetter(new Rune(cp)) || Rune.GetUnicodeCategory(new Rune(cp)) == UnicodeCategory.LetterNumber) && !InWord())
                 {
                     n = CaseMapping.Title(cp, tailoring, buf);
                     _dutchJ = tailoring == CaseMapping.Tailoring.Dutch && cp is 'i' or 'I' && next is 'j' or 'J';
