@@ -167,4 +167,40 @@ internal sealed partial class AnimationController
             }
         }
     }
+
+    /// <summary>
+    /// True when an effect currently writes <paramref name="id"/> into the style of the element: a transition, a CSS animation or a script animation
+    /// on that property, or, for an inherited property, on an ancestor whose value this node follows. A query; it allocates nothing.
+    /// </summary>
+    /// <param name="tree">The styled tree.</param>
+    /// <param name="node">The styled node index.</param>
+    /// <param name="id">The property.</param>
+    internal bool AffectsProperty(StyledTree tree, int node, PropertyId id)
+    {
+        if (_effects.Count == 0)
+        {
+            return false;
+        }
+
+        if (_effects.TryGetValue(KeyOf(tree, node), out ElementEffects? own) && Array.IndexOf(own.Touched, id) >= 0)
+        {
+            return true;
+        }
+
+        if (!Properties.IsInherited(id))
+        {
+            return false;
+        }
+
+        foreach (KeyValuePair<int, ElementEffects> kv in _effects)
+        {
+            ElementEffects e = kv.Value;
+            if (e.FollowerNodes.Length != 0 && Array.IndexOf(e.Inherited, id) >= 0 && Array.IndexOf(e.FollowerNodes, node) >= 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

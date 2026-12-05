@@ -288,12 +288,31 @@ public class ScriptRuntimeApiTests
     }
 
     [Fact]
-    public void PercentRootMarginIsOfTheRootWidth()
+    public void PercentRootMarginIsOfTheRootWidthOnTheSidesAndTheHeightOnTopAndBottom()
     {
         Assert.True(IntersectionMargin.TryParse("10%", out IntersectionMargin m));
         InteractivePage p = Ix.Page(Tall, 300, 200);
         IntersectionResult r = Intersect(p, Ix.Id(p, "t"), default, m);
-        Assert.Equal(new Rect(-30, -30, 360, 260), r.RootBounds);
+        Assert.Equal(new Rect(-30, -20, 360, 240), r.RootBounds);
+    }
+
+    // Values read from Chrome 149 (headless, a 800 x 257 viewport) for the same margins; the specification text says width for every side,
+    // Chrome uses the height for top and bottom and truncates each resolved side to whole pixels toward zero.
+    [Theory]
+    [InlineData("0px 0px 50% 0px", 0, 0, 800, 385)]
+    [InlineData("50% 0px 0px 0px", 0, -128, 800, 385)]
+    [InlineData("0px 50% 0px 0px", 0, 0, 1200, 257)]
+    [InlineData("10%", -80, -25, 960, 307)]
+    [InlineData("-50% 0px 0px 0px", 0, 128, 800, 129)]
+    [InlineData("0.5px 0px 0px 0px", 0, 0, 800, 257)]
+    [InlineData("0px 0px 0px -33.3%", 266, 0, 534, 257)]
+    [InlineData("0px 0px 10.7px 0px", 0, 0, 800, 267)]
+    [InlineData("10.5%", -84, -26, 968, 309)]
+    public void RootMarginMatchesTheReferenceBrowser(string text, double x, double y, double w, double h)
+    {
+        Assert.True(IntersectionMargin.TryParse(text, out IntersectionMargin m));
+        InteractivePage p = Ix.Page("<div id=t style='height:100px;width:200px;margin-top:50px'></div>", 800, 257);
+        Assert.Equal(new Rect(x, y, w, h), Intersect(p, Ix.Id(p, "t"), default, m).RootBounds);
     }
 
     [Fact]

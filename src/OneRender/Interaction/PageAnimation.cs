@@ -47,11 +47,39 @@ public sealed class PageAnimation
     /// <summary>For a CSS transition, the longhand property it runs on (<c>opacity</c>, <c>background-color</c>); otherwise null.</summary>
     public string? TransitionProperty => _core is TransitionInstance t ? Properties.NameOf(t.Property) : null;
 
-    /// <summary>The element the animation's effect targets; the null node when it is not in the page.</summary>
-    public Node Target => _page.TargetOfAnimation(_core);
+    /// <summary>
+    /// The element the animation's effect targets; the null node when it is not in the page. Setting it is <c>effect.target = element</c>
+    /// (Web Animations 1 §6.1.3): the animation stops applying to the old element and applies to the new one from the current time, at
+    /// once. The null node leaves the animation without a target. Script animations only.
+    /// </summary>
+    /// <exception cref="ArgumentException">The animation is a CSS animation or transition, or the node is not an element of this page.</exception>
+    public Node Target
+    {
+        get => _page.TargetOfAnimation(_core);
+        set => _page.SetAnimationTarget(_core, value, PseudoElementTarget.None);
+    }
 
-    /// <summary>The timeline of the animation: the page's default document timeline unless one was passed to <c>Animate</c>.</summary>
-    public PageTimeline Timeline => _page.TimelineOf(_core);
+    /// <summary>The generated box of <see cref="Target"/> the effect targets: <c>::before</c> or <c>::after</c>, or <see cref="PseudoElementTarget.None"/> for the element itself.</summary>
+    public PseudoElementTarget PseudoElement => InteractivePage.PseudoOf(_core);
+
+    /// <summary>Sets the element and generated box the effect targets, as <c>effect.target</c> and <c>effect.pseudoElement</c> do together (Web Animations 1 section 6.1.3). Script animations only.</summary>
+    /// <param name="target">The element; the null node leaves the animation without a target.</param>
+    /// <param name="pseudo">The generated box of the element, or <see cref="PseudoElementTarget.None"/>.</param>
+    /// <exception cref="ArgumentException">The animation is a CSS animation or transition, or the node is not an element of this page.</exception>
+    public void SetTarget(Node target, PseudoElementTarget pseudo) => _page.SetAnimationTarget(_core, target, pseudo);
+
+    /// <summary>
+    /// The timeline of the animation: the page's default document timeline unless one was passed to <c>Animate</c>. Setting it follows
+    /// Web Animations 1 §4.4.3: a resolved start time is kept and now counts on the new timeline, so the current time can jump; the hold time
+    /// of a paused animation stays. Script animations only.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">Set to null; the page has no inactive timeline.</exception>
+    /// <exception cref="ArgumentException">The animation is a CSS animation or transition, or the timeline belongs to another page.</exception>
+    public PageTimeline Timeline
+    {
+        get => _page.TimelineOf(_core);
+        set => _page.SetAnimationTimeline(_core, value);
+    }
 
     /// <summary>
     /// The current time in ms, NaN when unresolved. Setting it seeks the animation (§4.4.4); NaN is accepted only when the current time
@@ -238,6 +266,16 @@ public sealed class PageAnimation
             }
         }
     }
+
+    /// <summary>
+    /// What <c>commitStyles()</c> would write into the target's inline style (Web Animations 1 §6.4): each property the animation drives with
+    /// its computed value from the effect stack at the page's current time, counting this animation and the ones below it in composite
+    /// order, over the cascaded value. The page is not changed; the caller writes the declarations. Empty for an animation without a target
+    /// that is in the page.
+    /// </summary>
+    /// <returns>A new list of property names and values, in the order the effect lists its properties.</returns>
+    /// <exception cref="AnimationStateException">The target is not being rendered (<c>display: none</c> or not in the page), where <c>commitStyles()</c> throws <c>InvalidStateError</c>.</exception>
+    public IReadOnlyList<KeyValuePair<string, string>> ComputeCommitStyles() => _page.CommitStylesOf(_core);
 
     /// <summary>The effect's timing as it was set (<c>getTiming()</c>): the CSS values for a CSS animation or transition.</summary>
     public AnimationTiming GetTiming() => InteractivePage.TimingOf(_core);
