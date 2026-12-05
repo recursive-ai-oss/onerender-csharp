@@ -3,13 +3,14 @@ namespace OneRender.Style;
 public partial struct ComputedValues
 {
     /// <summary>True when the box is a multi-column container: <c>column-count</c> or <c>column-width</c> is not <c>auto</c> (Multicol 1 §2).</summary>
-    public readonly bool IsMulticol => ColumnCount > 0 || ColumnWidth.Kind != LengthKind.Auto;
+    public readonly bool IsMulticol => ColumnCount > 0 || ColumnWidth.Kind != LengthKind.Auto || ColumnHeight.Kind != LengthKind.Auto;
 
     private static void InitFragmentation(ref ComputedValues v)
     {
         v.Orphans = 2;
         v.Widows = 2;
         v.ColumnWidth = Length.Auto;
+        v.ColumnHeight = Length.Auto;
         v.ColumnRuleWidth = 0;
         v.ColumnRuleColor = ColorValue.CurrentColor;
     }
@@ -54,6 +55,8 @@ public partial struct ComputedValues
         a.ColumnCount == b.ColumnCount &&
         a.ColumnWidth.Equals(b.ColumnWidth) &&
         a.ColumnFill == b.ColumnFill &&
+        a.ColumnHeight.Equals(b.ColumnHeight) &&
+        a.ColumnWrap == b.ColumnWrap &&
         a.ColumnSpan == b.ColumnSpan &&
         a.ColumnRuleWidth.Equals(b.ColumnRuleWidth) &&
         a.ColumnRuleStyle == b.ColumnRuleStyle &&
@@ -72,6 +75,8 @@ public partial struct ComputedValues
         h.Add(v.ColumnCount);
         h.Add(v.ColumnWidth);
         h.Add(v.ColumnFill);
+        h.Add(v.ColumnHeight);
+        h.Add(v.ColumnWrap);
         h.Add(v.ColumnSpan);
         h.Add(v.ColumnRuleWidth);
         h.Add(v.ColumnRuleStyle);

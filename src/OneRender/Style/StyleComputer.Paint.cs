@@ -349,8 +349,20 @@ internal sealed partial class StyleComputer
         }
 
         (double r, double g, double b, double a) = c.ToSrgb();
+        if (!c.IsLegacy && c.Space is not (ColorSpace.Hsl or ColorSpace.Hwb) && !(_legacyFunction && c.MissingMask != 0))
+        {
+            // CSS Color 4 §15: a color written in a modern space keeps its components in the serialization.
+            return new ColorValue((float)r, (float)g, (float)b, (float)a, (byte)((int)c.Space + 1), (float)c.C1, (float)c.C2, (float)c.C3, c.MissingMask);
+        }
+
         return new ColorValue((float)r, (float)g, (float)b, (float)a);
     }
+
+    // CSS Color 4 §15.1: rgb() with a none component still serializes as the legacy rgb(), as hsl() and hwb() always do.
+    private bool _legacyFunction;
+
+    private static bool IsLegacyFunction(ComponentValue p) =>
+        p.Kind == ComponentValueKind.Function && (p.IsFunctionNamed("rgb") || p.IsFunctionNamed("rgba"));
 
     private bool TryColorPart(ComponentValue p, out ColorValue color)
     {
@@ -360,7 +372,9 @@ internal sealed partial class StyleComputer
             return false;
         }
 
+        _legacyFunction = IsLegacyFunction(p);
         color = c.IsCurrentColor ? ColorValue.CurrentColor : ToColorValue(in c);
+        _legacyFunction = false;
         return true;
     }
 
@@ -372,101 +386,18 @@ internal sealed partial class StyleComputer
 
     private bool TryLengthPart(ComponentValue p, LengthAllow allow, out Length l) => Len(ListOf(p), allow, out l);
 
-    // Images 4 §2.4: image-set() offers the same image at several resolutions. The candidate used is the smallest one at or above the
-    // device pixel ratio, else the largest; the image is then drawn at its natural size divided by that resolution.
-    private bool TryImageSet(ComponentValue fn, out ImageSpec image)
-    {
-        image = ImageSpec.None;
-        if (!SplitCommas(fn.Children, out List<ComponentValue[]> parts) || parts.Count == 0 || parts.Count > 64)
-        {
-            return false;
-        }
-
-        double dpr = _env.DevicePixelRatio > 0 ? _env.DevicePixelRatio : 1;
-        ImageSpec best = ImageSpec.None;
-        double bestRes = 0;
-        foreach (ComponentValue[] part in parts)
-        {
-            ImageSpec cand = ImageSpec.None;
-            bool haveImage = false;
-            double res = 1;
-            foreach (ComponentValue c in part)
-            {
-                if (c.IsWhitespace)
-                {
-                    continue;
-                }
-
-                if (!haveImage)
-                {
-                    if (c.Kind == ComponentValueKind.Token && c.Token.Kind == CssTokenKind.QuotedString)
-                    {
-                        cand = ImageSpec.FromUrl(ResolveUrl(c.Token.Value));
-                    }
-                    else if (!TryImage(c, out cand) || cand.Kind == ImageSourceKind.None)
-                    {
-                        return false;
-                    }
-
-                    haveImage = true;
-                }
-                else if (c.Kind == ComponentValueKind.Function && c.IsFunctionNamed("type"))
-                {
-                    continue;
-                }
-                else if (c.Kind == ComponentValueKind.Token && c.Token.Kind == CssTokenKind.Dimension)
-                {
-                    string u = c.Token.Value;
-                    double n = c.Token.NumberValue;
-                    if (u.Equals("x", StringComparison.OrdinalIgnoreCase) || u.Equals("dppx", StringComparison.OrdinalIgnoreCase))
-                    {
-                        res = n;
-                    }
-                    else if (u.Equals("dpi", StringComparison.OrdinalIgnoreCase))
-                    {
-                        res = n / 96;
-                    }
-                    else if (u.Equals("dpcm", StringComparison.OrdinalIgnoreCase))
-                    {
-                        res = n * 2.54 / 96;
-                    }
-                    else
-                    {
-                        return false;
-                    }
-
-                    if (!(res > 0) || !double.IsFinite(res))
-                    {
-                        return false;
-                    }
-                }
-                else
-                {
-                    return false;
-                }
-            }
-
-            if (!haveImage)
-            {
-                return false;
-            }
-
-            bool better = best.Kind == ImageSourceKind.None
-                || (bestRes < dpr ? res > bestRes : res >= dpr && res < bestRes);
-            if (better)
-            {
-                best = cand;
-                bestRes = res;
-            }
-        }
-
-        image = best.Kind == ImageSourceKind.Url ? ImageSpec.FromUrl(best.Url!, bestRes) : best;
-        return true;
-    }
-
     private static bool TryAnglePart(ComponentValue p, out double radians)
     {
         radians = 0;
+        if (p.Kind == ComponentValueKind.Function && CssQuantity.TryParse(ListOf(p), QuantityKinds.Angle, out CssQuantity math))
+        {
+            // CSS Values 4 §10: calc(), min(), max(), clamp(), round() and the trigonometric functions can make an angle. Angles carry
+            // no font or viewport units, so no length context is needed; the result is in degrees.
+            LengthContext none = default;
+            radians = math.Resolve(in none) * Math.PI / 180;
+            return double.IsFinite(radians);
+        }
+
         if (p.Kind != ComponentValueKind.Token)
         {
             return false;
@@ -622,6 +553,11 @@ internal sealed partial class StyleComputer
             return true;
         }
 
+        if (p.IsFunctionNamed("image-set") || p.IsFunctionNamed("-webkit-image-set"))
+        {
+            return TryImageSet(p, out image);
+        }
+
         string name = p.Token.Value;
         GradientKind kind;
         bool repeating = name.StartsWith("repeating-", StringComparison.OrdinalIgnoreCase);
@@ -652,6 +588,74 @@ internal sealed partial class StyleComputer
         return true;
     }
 
+    // CSS Images 4 §2.4: image-set( [ <image> | <string> ] [ <resolution> || type(<string>) ]? , ... ). The chosen candidate is the lowest
+    // resolution that is at least the device pixel ratio, else the highest; the computed value keeps every candidate.
+    private bool TryImageSet(ComponentValue fn, out ImageSpec image)
+    {
+        image = ImageSpec.None;
+        if (!SplitCommas(fn.Children, out List<ComponentValue[]> candidates) || candidates.Count == 0)
+        {
+            return false;
+        }
+
+        var items = new ImageSetItem[candidates.Count];
+        double dpr = _env.DevicePixelRatio > 0 ? _env.DevicePixelRatio : 1;
+        int best = -1;
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            ComponentValue[] c = candidates[i];
+            ImageSpec spec;
+            if (c[0].Kind == ComponentValueKind.Token && c[0].Token.Kind == CssTokenKind.QuotedString)
+            {
+                spec = ImageSpec.FromUrl(ResolveUrl(c[0].Token.Value));
+            }
+            else if (!TryImage(c[0], out spec) || spec.Kind == ImageSourceKind.None)
+            {
+                return false;
+            }
+
+            double resolution = 1;
+            string? type = null;
+            bool haveResolution = false;
+            for (int j = 1; j < c.Length; j++)
+            {
+                ComponentValue part = c[j];
+                if (part.Kind == ComponentValueKind.Token && part.Token.Kind == CssTokenKind.Dimension && !haveResolution)
+                {
+                    string unit = part.Token.Value;
+                    double n = part.Token.NumberValue;
+                    double scale = unit.Equals("x", StringComparison.OrdinalIgnoreCase) || unit.Equals("dppx", StringComparison.OrdinalIgnoreCase) ? 1
+                        : unit.Equals("dpi", StringComparison.OrdinalIgnoreCase) ? 1.0 / 96
+                        : unit.Equals("dpcm", StringComparison.OrdinalIgnoreCase) ? 2.54 / 96 : 0;
+                    if (scale == 0 || !(n > 0) || !double.IsFinite(n))
+                    {
+                        return false;
+                    }
+
+                    resolution = n * scale;
+                    haveResolution = true;
+                }
+                else if (part.IsFunctionNamed("type") && type is null && SinglePart(part.Children, out ComponentValue t) && t.Kind == ComponentValueKind.Token && t.Token.Kind == CssTokenKind.QuotedString)
+                {
+                    type = t.Token.Value;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+
+            items[i] = new ImageSetItem(spec, resolution, type);
+            if (best < 0 || (items[best].Resolution < dpr ? resolution > items[best].Resolution : resolution >= dpr && resolution < items[best].Resolution))
+            {
+                best = i;
+            }
+        }
+
+        image = ImageSpec.FromSet(items[best].Image, items[best].Resolution, items);
+        return true;
+    }
+
     private bool ParseGradient(ComponentValueList args, GradientKind kind, bool repeating, out GradientSpec? gradient)
     {
         gradient = null;
@@ -670,7 +674,19 @@ internal sealed partial class StyleComputer
         Length rx = Length.Zero, ry = Length.Zero;
         PositionAxis centerX = CenterAxis, centerY = CenterAxis;
         ComponentValue[] head = segs[0];
-        switch (kind)
+        string? header = null;
+        bool interpolation = false;
+        if (!SplitInterpolation(ref head, out interpolation))
+        {
+            return false;
+        }
+
+        if (interpolation && head.Length == 0)
+        {
+            first = 1;
+        }
+
+        switch (head.Length == 0 ? (GradientKind)255 : kind)
         {
             case GradientKind.Linear:
                 if (head.Length == 1 && TryAnglePart(head[0], out double a))
@@ -701,6 +717,8 @@ internal sealed partial class StyleComputer
                 }
 
                 break;
+            case (GradientKind)255:
+                break;
             default:
                 if (Ident(head[0], "from") || Ident(head[0], "at"))
                 {
@@ -713,6 +731,17 @@ internal sealed partial class StyleComputer
                 }
 
                 break;
+        }
+
+        if (first == 1)
+        {
+            var text = new System.Text.StringBuilder();
+            foreach (ComponentValue cv in segs[0])
+            {
+                text.Append(text.Length > 0 ? " " : string.Empty).Append(cv.Raw);
+            }
+
+            header = text.ToString();
         }
 
         var stops = new List<GradientStopSpec>();
@@ -742,7 +771,65 @@ internal sealed partial class StyleComputer
             RadiusY = ry,
             CenterX = centerX,
             CenterY = centerY,
+            Header = header,
         };
+        return true;
+    }
+
+    private static readonly string[] InterpolationSpaces = ["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "lab", "oklab", "xyz", "xyz-d50", "xyz-d65", "hsl", "hwb", "lch", "oklch"];
+    private static readonly string[] HueMethods = ["shorter", "longer", "increasing", "decreasing"];
+
+    private static bool InWords(string[] words, ComponentValue cv)
+    {
+        foreach (string w in words)
+        {
+            if (Ident(cv, w))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // CSS Images 4 §3.5: `in <color-space> [<hue-interpolation-method> hue]?` may stand before or after the direction. The colors are
+    // interpolated in sRGB here; the clause is accepted and kept so the computed value round-trips.
+    private static bool SplitInterpolation(ref ComponentValue[] head, out bool found)
+    {
+        found = false;
+        for (int i = 0; i < head.Length; i++)
+        {
+            if (!Ident(head[i], "in"))
+            {
+                continue;
+            }
+
+            if (i + 1 >= head.Length || !InWords(InterpolationSpaces, head[i + 1]))
+            {
+                return false;
+            }
+
+            int len = 2;
+            bool polar = Ident(head[i + 1], "hsl") || Ident(head[i + 1], "hwb") || Ident(head[i + 1], "lch") || Ident(head[i + 1], "oklch");
+            if (polar && i + 3 < head.Length && InWords(HueMethods, head[i + 2]) && Ident(head[i + 3], "hue"))
+            {
+                len = 4;
+            }
+
+            var rest = new List<ComponentValue>(head.Length);
+            for (int k = 0; k < head.Length; k++)
+            {
+                if (k < i || k >= i + len)
+                {
+                    rest.Add(head[k]);
+                }
+            }
+
+            head = rest.ToArray();
+            found = true;
+            return true;
+        }
+
         return true;
     }
 
@@ -1645,7 +1732,8 @@ internal sealed partial class StyleComputer
             }
             else if (Ident(_parts[i], "from-font"))
             {
-                if (n != 1)
+                // CSS Text Decoration 4 §3.3: [ from-font | under ] || [ left | right ]; from-font cannot pair with under.
+                if (n == 2 && !Ident(_parts[1 - i], "left") && !Ident(_parts[1 - i], "right"))
                 {
                     return false;
                 }

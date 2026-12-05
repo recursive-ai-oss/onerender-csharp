@@ -125,7 +125,11 @@ public readonly struct DisplayType : IEquatable<DisplayType>
     public override string ToString() => ToCss();
 }
 
-/// <summary>A computed color in gamma-encoded sRGB, or the keyword <c>currentcolor</c> (CSS Color 4 §4.5: it stays a keyword in the computed value).</summary>
+/// <summary>
+/// A computed color: gamma-encoded sRGB for painting, or the keyword <c>currentcolor</c> (CSS Color 4 §4.5: it stays a keyword in the
+/// computed value). A color written in a modern space (<c>lab()</c>, <c>oklch()</c>, <c>color()</c>, <c>color-mix()</c>, relative colors)
+/// also remembers its components in that space, because its serialization keeps them (CSS Color 4 §15, serializing a color).
+/// </summary>
 public readonly struct ColorValue : IEquatable<ColorValue>
 {
     /// <summary>Creates a color.</summary>
@@ -143,6 +147,26 @@ public readonly struct ColorValue : IEquatable<ColorValue>
         IsCurrentColor = isCurrentColor;
     }
 
+    // The system color ButtonBorder (CSS Color 4 §6.2): the form-control look recognises it as the user agent's default border color.
+    private ColorValue(float r, float g, float b, float a, bool isCurrentColor, bool isButtonBorder)
+        : this(r, g, b, a, isCurrentColor)
+    {
+        IsButtonBorder = isButtonBorder;
+    }
+
+    internal static ColorValue SystemButtonBorder(float r, float g, float b) => new(r, g, b, 1, false, true);
+
+    // A color that serializes in its own space: the sRGB channels paint, the components in space (code - 1) serialize.
+    internal ColorValue(float r, float g, float b, float a, byte spaceCode, float c1, float c2, float c3, byte missing)
+        : this(r, g, b, a)
+    {
+        SpaceCode = spaceCode;
+        Missing = missing;
+        C1 = c1;
+        C2 = c2;
+        C3 = c3;
+    }
+
     /// <summary>Red, 0 to 1.</summary>
     public float R { get; }
 
@@ -158,6 +182,22 @@ public readonly struct ColorValue : IEquatable<ColorValue>
     /// <summary>True for the keyword <c>currentcolor</c>.</summary>
     public bool IsCurrentColor { get; }
 
+    // 0 for a color serialized as rgb() / rgba(); otherwise the OneHtml color space plus one, with the components below.
+    internal byte SpaceCode { get; }
+
+    // Bit i set: component i was written as `none` (CSS Color 4 §4.4), kept so the serialization says so.
+    internal byte Missing { get; }
+
+    internal float C1 { get; }
+
+    internal float C2 { get; }
+
+    internal float C3 { get; }
+
+    // Whether the color came from the system color keyword ButtonBorder. Its value is black or white, so the value alone cannot tell a
+    // button's default border from an author's black one.
+    internal bool IsButtonBorder { get; }
+
     /// <summary>Opaque black.</summary>
     public static ColorValue Black => new(0, 0, 0, 1);
 
@@ -171,7 +211,11 @@ public readonly struct ColorValue : IEquatable<ColorValue>
     /// <param name="current">The element's <c>color</c>.</param>
     public ColorValue Resolve(ColorValue current) => IsCurrentColor ? current : this;
 
-    /// <summary>The color in the form <c>getComputedStyle</c> serializes: <c>rgb(r, g, b)</c> or <c>rgba(r, g, b, a)</c>, or <c>currentcolor</c>.</summary>
+    /// <summary>
+    /// The color in the form <c>getComputedStyle</c> serializes: <c>rgb(r, g, b)</c> or <c>rgba(r, g, b, a)</c> (alpha to three decimals,
+    /// CSS Color 4 §16.1.1), the color's own function for a modern space (<c>lab(50 40 59.5)</c>, <c>color(srgb 1 0 0)</c>), or
+    /// <c>currentcolor</c>.
+    /// </summary>
     public string ToCss()
     {
         if (IsCurrentColor)
@@ -179,20 +223,46 @@ public readonly struct ColorValue : IEquatable<ColorValue>
             return "currentcolor";
         }
 
-        string rgb = Channel(R) + ", " + Channel(G) + ", " + Channel(B);
-        return A >= 1 ? "rgb(" + rgb + ")" : "rgba(" + rgb + ", " + CssText.Number(Math.Round(A, 2)) + ")";
+        if (SpaceCode != 0)
+        {
+            string text = RecursiveAI.OneHtml.Css.CssColor.Create((RecursiveAI.OneHtml.Css.ColorSpace)(SpaceCode - 1), C1, C2, C3, A).ToCss();
+            return Missing == 0 ? text : WithNone(text, Missing);
+        }
+
+        return RecursiveAI.OneHtml.Css.CssColor.FromRgb(Channel(R), Channel(G), Channel(B), A).ToCss();
     }
 
-    private static string Channel(float v) => ((int)Math.Round(Math.Clamp(v, 0f, 1f) * 255, MidpointRounding.AwayFromZero)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    // Replaces the components flagged in <paramref name="missing"/> by the keyword none in "lab(a b c / alpha)" or "color(space a b c)".
+    private static string WithNone(string text, byte missing)
+    {
+        int open = text.IndexOf('(', StringComparison.Ordinal);
+        int slash = text.IndexOf(" / ", StringComparison.Ordinal);
+        int end = slash >= 0 ? slash : text.Length - 1;
+        string[] parts = text.Substring(open + 1, end - open - 1).Split(' ');
+        int offset = parts.Length == 4 ? 1 : 0;
+        for (int i = 0; i < 3 && offset + i < parts.Length; i++)
+        {
+            if ((missing & (1 << i)) != 0)
+            {
+                parts[offset + i] = "none";
+            }
+        }
+
+        return string.Concat(text.AsSpan(0, open + 1), string.Join(' ', parts), text.AsSpan(end));
+    }
+
+    private static int Channel(float v) => (int)Math.Round(Math.Clamp(v, 0f, 1f) * 255, MidpointRounding.AwayFromZero);
 
     /// <inheritdoc />
-    public bool Equals(ColorValue other) => R.Equals(other.R) && G.Equals(other.G) && B.Equals(other.B) && A.Equals(other.A) && IsCurrentColor == other.IsCurrentColor;
+    public bool Equals(ColorValue other) => R.Equals(other.R) && G.Equals(other.G) && B.Equals(other.B) && A.Equals(other.A) && IsCurrentColor == other.IsCurrentColor
+        && SpaceCode == other.SpaceCode && Missing == other.Missing && C1.Equals(other.C1) && C2.Equals(other.C2) && C3.Equals(other.C3)
+        && IsButtonBorder == other.IsButtonBorder;
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is ColorValue c && Equals(c);
 
     /// <inheritdoc />
-    public override int GetHashCode() => HashCode.Combine(R, G, B, A, IsCurrentColor);
+    public override int GetHashCode() => HashCode.Combine(R, G, B, A, IsCurrentColor, IsButtonBorder);
 
     /// <summary>Equality.</summary>
     public static bool operator ==(ColorValue left, ColorValue right) => left.Equals(right);

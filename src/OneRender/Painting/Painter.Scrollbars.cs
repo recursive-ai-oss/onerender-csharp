@@ -93,7 +93,7 @@ public sealed partial class Painter
         ScrollRange range = ScrollState.GetViewportRange(_tree, _vw, _vh);
         double t = ScrollbarBits.Thickness(in v);
         bool rtl = v.Direction == DirectionKind.Rtl;
-        ScrollbarGeometry.Place(bars, rtl, t, 0, 0, _vw, _vh, 0, 0, (bars & ScrollbarBits.Horizontal) != 0 ? t : 0, in range, out ScrollbarAxis vertical, out ScrollbarAxis horizontal);
+        ScrollbarGeometry.Place(bars, rtl, t, 0, 0, _vw, _vh, (bars & ScrollbarBits.Vertical) != 0 && rtl ? t : 0, (bars & ScrollbarBits.Vertical) != 0 && !rtl ? t : 0, (bars & ScrollbarBits.Horizontal) != 0 ? t : 0, in range, out ScrollbarAxis vertical, out ScrollbarAxis horizontal);
         BarColors(in v, out PaintColor track, out PaintColor thumb);
         if ((bars & ScrollbarBits.Vertical) != 0)
         {
