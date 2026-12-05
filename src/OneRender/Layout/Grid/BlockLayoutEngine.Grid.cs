@@ -553,13 +553,13 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>Expands <c>repeat()</c> of a track list into the explicit tracks and line names of an axis (Grid 2 §7.2.3).</summary>
-    private static void ExpandExplicit(GridTrackList list, GridAxis ax, double size, double gap, double minSize)
+    private void ExpandExplicit(GridTrackList list, GridAxis ax, double size, double gap, double minSize)
     {
         int h = list.Head.Length, kk = list.Auto.Length, t = list.Tail.Length;
         int reps = 0;
         if (kk > 0)
         {
-            reps = AutoRepetitions(list, size, gap, minSize);
+            reps = _forcedReps >= 0 ? _forcedReps : AutoRepetitions(list, size, gap, minSize);
             reps = Math.Min(reps, Math.Max(1, (GridTrackList.MaxTracks - h - t) / kk));
         }
 
@@ -633,6 +633,13 @@ public sealed partial class BlockLayoutEngine
         double autoSum = 0;
         for (int i = 0; i < kk; i++)
         {
+            if (list.Auto[i].Min.Kind != GridBreadthKind.Length && list.Auto[i].Max.Kind != GridBreadthKind.Length)
+            {
+                // Grid 3 §3.1.1: an intrinsic track has no size to count with; lanes containers find the count from hypothetical sizes
+                // before this runs, and everything else falls back to one repetition.
+                return 1;
+            }
+
             autoSum += Math.Max(1, RepeatTrackSize(in list.Auto[i], size));
         }
 
