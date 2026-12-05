@@ -945,15 +945,20 @@ internal sealed class PageRuleSet
             padding[k] = pad[k];
         }
 
+        bool any = false;
         foreach (string pn in order)
         {
-            if (pn.StartsWith("border", StringComparison.Ordinal) || pn.StartsWith("outline", StringComparison.Ordinal))
+            if (IsBoxProperty(pn))
             {
-                AppendDeclaration(boxCss, pn, ctx[pn]);
+                any = true;
+                if (!pn.StartsWith("padding", StringComparison.Ordinal))
+                {
+                    AppendDeclaration(boxCss, pn, ctx[pn]);
+                }
             }
         }
 
-        for (int k = 0; k < 4; k++)
+        for (int k = 0; any && k < 4; k++)
         {
             AppendDeclaration(boxCss, "padding-" + sides[k], Math.Round(pad[k], 4).ToString("0.####", CultureInfo.InvariantCulture) + "px");
         }
