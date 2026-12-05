@@ -270,6 +270,10 @@ public sealed partial class BlockLayoutEngine
 
     // ---- the stacking pass (Grid 3 §4.4) ----
 
+    private bool _lanesMeasure;
+    private double _lanesExtent;
+    private double _lanesWidest;
+
     private void LanesLayout(GridLevel L, int ni, Box c)
     {
         ref GCtx cx = ref L.Ctx[0];
@@ -316,7 +320,7 @@ public sealed partial class BlockLayoutEngine
         bool infinite = v.FlowToleranceInfinite;
         bool trackReverse = v.GridLanesTrackReverse;
         int cursor = 0;
-        double extent = 0;
+        double extent = 0, widest = 0;
         for (int i = 0; i < n; i++)
         {
             if ((i & 255) == 255)
@@ -367,6 +371,14 @@ public sealed partial class BlockLayoutEngine
             }
 
             extent = Math.Max(extent, pos + outer);
+            widest = Math.Max(widest, outer);
+        }
+
+        if (_lanesMeasure)
+        {
+            _lanesExtent = extent;
+            _lanesWidest = widest;
+            return;
         }
 
         // The size of the container in the stacking axis, and the room the stacking range may be aligned in.
