@@ -11,6 +11,7 @@ public sealed partial class Painter
     private const int MaxDecorators = 16;
     private static readonly string[] RomanSymbols = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"];
     private readonly int[] _decorators = new int[MaxDecorators];
+    private readonly int[] _decoratorBoxes = new int[MaxDecorators]; // the box whose style declares decorator d; its fragment is not always an ancestor of the text
     private byte[] _wavVerbs = new byte[64];
     private float[] _wavCoords = new float[256];
 
@@ -348,7 +349,31 @@ public sealed partial class Painter
             Box b = _boxes.Make(_tree.BoxOf(p));
             if (b.Values.TextDecorationLine != TextDecorationLines.None)
             {
+                _decoratorBoxes[n] = b.Index;
                 _decorators[n++] = p;
+            }
+
+            // A block inside an inline box splits the inline around it; the inline's fragments are not ancestors of the block's, but its
+            // decoration still reaches the block's text (Text Decoration 3 section 2: every in-flow child of the decorating box).
+            if (b.Kind == BoxKind.Container && !b.IsAtomicInline && b.Values.Floating == FloatKind.None && b.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))
+            {
+                // Walk the styled parents: the inline elements the block sits in, whose pieces are in sibling anonymous blocks.
+                StyledNode boxParent = b.Parent.IsNull ? default : b.Parent.Node;
+                StyledNode sn = b.Node.IsNull ? default : b.Node.Parent;
+                for (int up = 0; !sn.IsNull && (boxParent.IsNull || sn.Index != boxParent.Index) && up < 256 && n < MaxDecorators; up++, sn = sn.Parent)
+                {
+                    Box a = _boxes.PrincipalBox(sn);
+                    if (a.IsNull || a.Kind != BoxKind.Inline)
+                    {
+                        break;
+                    }
+
+                    if (a.Values.TextDecorationLine != TextDecorationLines.None)
+                    {
+                        _decoratorBoxes[n] = a.Index;
+                        _decorators[n++] = p;
+                    }
+                }
             }
 
             // Text Decoration 3 §2: a decoration propagates to every in-flow descendant box, block-level ones included, but not into
@@ -375,7 +400,7 @@ public sealed partial class Painter
 
         for (int d = 0; d < decorators; d++)
         {
-            Box b = _boxes.Make(_tree.BoxOf(_decorators[d]));
+            Box b = _boxes.Make(_decoratorBoxes[d]);
             ref readonly ComputedValues dv = ref b.Values;
 
             // Text Decoration 3 §2.2: the decorations of one decorating box share one thickness and position on a line, those of its own
@@ -426,7 +451,7 @@ public sealed partial class Painter
                 TextUnderlinePositionKind sideWanted = dv.TextUnderlinePosition & (TextUnderlinePositionKind.Left | TextUnderlinePositionKind.Right);
                 if (sideWanted == TextUnderlinePositionKind.Auto)
                 {
-                    string lang = _boxes.Styled.LanguageOf(_boxes.Make(_tree.BoxOf(_decorators[d])).Node.Index);
+                    string lang = _boxes.Styled.LanguageOf(_boxes.Make(_decoratorBoxes[d]).Node.Index);
                     bool rightHanded = lang.StartsWith("ja", StringComparison.OrdinalIgnoreCase) || lang.StartsWith("ko", StringComparison.OrdinalIgnoreCase) || lang.StartsWith("mn", StringComparison.OrdinalIgnoreCase);
                     sideWanted = rightHanded ? TextUnderlinePositionKind.Right : TextUnderlinePositionKind.Left;
                 }
