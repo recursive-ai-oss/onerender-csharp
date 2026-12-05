@@ -139,6 +139,7 @@ internal sealed class NestedFrames
     {
         HtmlPageOptions parent = _options();
         string? html;
+        string? fragment = null;
         string? baseUrl = parent.BaseUrl;
         if (srcDoc is not null)
         {
@@ -151,6 +152,7 @@ internal sealed class NestedFrames
             int hash = address.IndexOf('#', StringComparison.Ordinal);
             if (hash >= 0 && !address.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
             {
+                fragment = address[(hash + 1)..];
                 address = address[..hash];
             }
 
@@ -207,6 +209,20 @@ internal sealed class NestedFrames
             AnimationTime = parent.AnimationTime,
             FrameDepth = _depth + 1,
         };
+        if (!string.IsNullOrEmpty(fragment))
+        {
+            // HTML Standard section 7.4.6 (scroll to the fragment): the document opens scrolled to the element the fragment names, aligned to the top
+            // of the scrollport with the element's scroll-margin and the container's scroll-padding, and snapped where scroll-snap-align asks.
+            var interactive = Interaction.InteractivePage.Create(html, options);
+            RecursiveAI.OneHtml.Node target = interactive.Page.Document.GetElementById(Uri.UnescapeDataString(fragment));
+            if (!target.IsNull)
+            {
+                interactive.ScrollIntoView(target, new Interaction.ScrollIntoViewOptions { Behavior = Interaction.ScrollBehavior.Instant });
+            }
+
+            return interactive.Page;
+        }
+
         return HtmlPage.Create(html, options);
     }
 
