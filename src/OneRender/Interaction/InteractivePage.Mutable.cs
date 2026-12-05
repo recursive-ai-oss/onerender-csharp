@@ -388,6 +388,7 @@ public sealed partial class InteractivePage
         }
 
         _flushing = true;
+        OneRender.Text.IFontResourceResolver? savedResolver = EnterFontScope();
         try
         {
             return FlushMutationCore(ct);
@@ -395,6 +396,8 @@ public sealed partial class InteractivePage
         finally
         {
             _flushing = false;
+            ExitFontScope(savedResolver);
+            NoteFontFaces();
         }
     }
 

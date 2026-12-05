@@ -18,6 +18,7 @@ internal sealed partial class AnimationController
     {
         e.FollowerNodes = [];
         e.FollowerRows = [];
+        e.FollowerOriginals = [];
         PropertyId[] touched = e.Touched;
         int inheritedCount = 0;
         for (int i = 0; i < touched.Length; i++)
@@ -48,17 +49,20 @@ internal sealed partial class AnimationController
         StyleTable table = tree.Styles;
         var nodes = new List<int>();
         var rows = new List<StyleId>();
+        var originals = new List<StyleId>();
 
         // Preorder over the subtree without recursion; `next` skips the subtree below a node that does not follow.
         int d = tree.FirstChildOf(node);
         while (d >= 0 && nodes.Count < MaxFollowers)
         {
             bool follows = FollowsParent(tree, table, d, e, inherited);
-            if (follows && AllocateRow(table, in table[tree.StyleOf(d)], out StyleId row))
+            StyleId original = tree.StyleOf(d);
+            if (follows && AllocateRow(table, in table[original], out StyleId row))
             {
                 tree.ReplaceStyle(d, row);
                 nodes.Add(d);
                 rows.Add(row);
+                originals.Add(original);
             }
             else
             {
@@ -96,6 +100,25 @@ internal sealed partial class AnimationController
 
         e.FollowerNodes = nodes.ToArray();
         e.FollowerRows = rows.ToArray();
+        e.FollowerOriginals = originals.ToArray();
+    }
+
+    // Puts the descendants that followed an animated inherited value back on the styles they had, then frees their private rows. A
+    // descendant whose style was replaced since (by a restyle) keeps the newer one.
+    private static void RestoreFollowers(StyledTree tree, ElementEffects e)
+    {
+        StyleTable table = tree.Styles;
+        for (int i = 0; i < e.FollowerNodes.Length; i++)
+        {
+            int node = e.FollowerNodes[i];
+            if (node < tree.Count && tree.StyleOf(node).Equals(e.FollowerRows[i]))
+            {
+                tree.ReplaceStyle(node, e.FollowerOriginals[i]);
+            }
+        }
+
+        ReleaseFollowerRows(table, e);
+        e.Inherited = [];
     }
 
     private static bool FollowsParent(StyledTree tree, StyleTable table, int d, ElementEffects e, PropertyId[] inherited)

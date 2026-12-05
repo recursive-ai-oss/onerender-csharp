@@ -1,0 +1,406 @@
+using OneRender.Animation;
+using OneRender.Style;
+using OneRender.Tree;
+using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Mutation;
+
+namespace OneRender.Interaction;
+
+public sealed partial class InteractivePage
+{
+    private PageTimeline? _documentTimeline;
+    private List<PageTimeline>? _timelines;
+    private InputOutcome _carryOutcome;
+    private bool _carryPatch;
+
+    /// <summary>
+    /// The default document timeline (Web Animations 1 §6.3): its current time is <see cref="AnimationTime"/>, the clock the host drives
+    /// with <see cref="Advance"/>.
+    /// </summary>
+    public PageTimeline DocumentTimeline => _documentTimeline ??= new PageTimeline(this, 0);
+
+    /// <summary>Makes a document timeline that starts at <paramref name="originTime"/> of the page's clock (<c>new DocumentTimeline({originTime})</c>).</summary>
+    /// <param name="originTime">The origin in ms; a time that is not finite counts as 0.</param>
+    /// <returns>The timeline.</returns>
+    public PageTimeline CreateTimeline(double originTime)
+    {
+        double origin = double.IsFinite(originTime) ? EffectTiming.ClampTime(originTime) : 0;
+        if (origin == 0)
+        {
+            return DocumentTimeline;
+        }
+
+        _timelines ??= [];
+        foreach (PageTimeline t in _timelines)
+        {
+            if (t.OriginTime == origin)
+            {
+                return t;
+            }
+        }
+
+        var made = new PageTimeline(this, origin);
+        _timelines.Add(made);
+        return made;
+    }
+
+    /// <summary>
+    /// Makes an animation of <paramref name="target"/> (<c>element.animate()</c>, Web Animations 1 §6.7) and plays it. Play starts at the
+    /// next frame (<see cref="PageAnimation.Pending"/> is true until then), and the effect already applies at time 0.
+    /// </summary>
+    /// <param name="target">An element of the page.</param>
+    /// <param name="keyframes">The keyframes in property/value form; may be empty. Values come out of the style system, so <c>var()</c> is not available in them.</param>
+    /// <param name="timing">The timing; null means the specification's defaults (duration auto = 0, one iteration, no fill).</param>
+    /// <param name="composite">The effect's composite operation; keyframes may override it.</param>
+    /// <param name="timeline">The timeline; null is the default document timeline.</param>
+    /// <param name="play">False makes the animation idle, as <c>new Animation(effect)</c> does; call <see cref="PageAnimation.Play"/> to start it.</param>
+    /// <returns>The animation.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="keyframes"/> is null.</exception>
+    /// <exception cref="ArgumentException">The element is not of this page; keyframes or timing are invalid (offsets outside 0 to 1 or decreasing, an easing that does not parse, negative iterations or duration).</exception>
+    /// <exception cref="AnimationStateException">The page already holds 65,536 script animations.</exception>
+    public PageAnimation Animate(Node target, IReadOnlyList<AnimationKeyframe> keyframes, AnimationTiming? timing = null, AnimationComposite composite = AnimationComposite.Replace,
+        PageTimeline? timeline = null, bool play = true)
+    {
+        ArgumentNullException.ThrowIfNull(keyframes);
+        if (target.IsNull || !ReferenceEquals(target.Document, _page.Document) || !target.IsElement)
+        {
+            throw new ArgumentException("The target must be an element of this page.", nameof(target));
+        }
+
+        AnimationController motion = _page.Motion ?? throw new AnimationStateException("The page does not animate.");
+        PrepareAnimationOperation();
+        if (motion.ScriptAnimationCount >= AnimationController.MaxScriptAnimations)
+        {
+            throw new AnimationStateException("The page holds the most script animations it takes.");
+        }
+
+        ScriptKeyframe[] frames = ScriptEffects.Prepare(keyframes, out AnimationKeyframe[] clones);
+        var inst = new AnimationInstance
+        {
+            IsScript = true,
+            Owner = motion,
+            Key = target.Index,
+            Order = motion.NextOrder(),
+            ListIndex = AnimationController.ScriptListIndex,
+            Composite = composite,
+            ScriptFrames = frames,
+            Keyframes = clones,
+            Easing = EasingFunction.Linear,
+            TimelineObject = timeline is not null && !ReferenceEquals(timeline, DocumentTimeline) ? timeline : null,
+            TimelineOrigin = timeline?.OriginTime ?? 0,
+        };
+        ScriptEffects.ApplyTiming(inst, timing ?? new AnimationTiming());
+        inst.Handle = new PageAnimation(this, inst);
+        if (play)
+        {
+            inst.Play(true);
+        }
+
+        AnimationChanged(inst);
+        return inst.Handle;
+    }
+
+    /// <summary>The same as <see cref="Animate(Node, IReadOnlyList{AnimationKeyframe}, AnimationTiming?, AnimationComposite, PageTimeline?, bool)"/> for an element of the mutable document.</summary>
+    /// <param name="target">An element of the page's mutable document.</param>
+    /// <param name="keyframes">The keyframes.</param>
+    /// <param name="timing">The timing.</param>
+    /// <param name="composite">The effect's composite operation.</param>
+    /// <param name="timeline">The timeline.</param>
+    /// <param name="play">False makes the animation idle.</param>
+    /// <returns>The animation.</returns>
+    public PageAnimation Animate(MutableNode target, IReadOnlyList<AnimationKeyframe> keyframes, AnimationTiming? timing = null, AnimationComposite composite = AnimationComposite.Replace,
+        PageTimeline? timeline = null, bool play = true) => Animate(NodeOf(target), keyframes, timing, composite, timeline, play);
+
+    /// <summary>
+    /// Every relevant animation of the page (<c>document.getAnimations()</c>, Web Animations 1 §6.? ): animations whose effect is current or in
+    /// effect and that were not replaced, in composite order: CSS transitions, CSS animations, then script animations in creation order.
+    /// </summary>
+    /// <returns>A new list.</returns>
+    public IReadOnlyList<PageAnimation> GetAnimations() => CollectAnimations(null);
+
+    /// <summary>The relevant animations whose effect targets <paramref name="target"/>, or with <paramref name="subtree"/> any of its descendants too (<c>element.getAnimations({subtree})</c>).</summary>
+    /// <param name="target">An element.</param>
+    /// <param name="subtree">True to include the descendants' animations.</param>
+    /// <returns>A new list in composite order; empty for a node that is not of this page.</returns>
+    public IReadOnlyList<PageAnimation> GetAnimations(Node target, bool subtree = false)
+    {
+        if (target.IsNull || !ReferenceEquals(target.Document, _page.Document))
+        {
+            return [];
+        }
+
+        var keys = new HashSet<int> { target.Index };
+        if (subtree)
+        {
+            foreach (Node d in target.Descendants)
+            {
+                keys.Add(d.Index);
+            }
+        }
+
+        return CollectAnimations(keys);
+    }
+
+    /// <summary>The same as <see cref="GetAnimations(Node, bool)"/> for an element of the mutable document.</summary>
+    /// <param name="target">An element.</param>
+    /// <param name="subtree">True to include the descendants' animations.</param>
+    /// <returns>A new list in composite order.</returns>
+    public IReadOnlyList<PageAnimation> GetAnimations(MutableNode target, bool subtree = false) => GetAnimations(NodeOf(target), subtree);
+
+    private List<PageAnimation> CollectAnimations(HashSet<int>? keys)
+    {
+        var result = new List<PageAnimation>();
+        if (_page.Motion is not { } motion)
+        {
+            return result;
+        }
+
+        PrepareAnimationOperation();
+        var cores = new List<TimedAnimation>();
+        motion.CollectAnimations(keys, cores);
+        foreach (TimedAnimation core in cores)
+        {
+            result.Add(HandleOf(core));
+        }
+
+        return result;
+    }
+
+    private PageAnimation HandleOf(TimedAnimation core)
+    {
+        if (core.Handle is { } h)
+        {
+            return h;
+        }
+
+        // A CSS animation or transition gets its object the first time script asks; its finished state starts from what it is now, so a
+        // finished one does not announce itself later.
+        h = new PageAnimation(this, core);
+        core.Handle = h;
+        core.FinishNotified = core.PlayState == PlayStateKind.Finished;
+        core.PreviousCurrentTime = core.CurrentTime;
+        _page.Motion!.Register(core);
+        return h;
+    }
+
+    /// <summary>The number of animation notifications waiting for <see cref="TryDequeueAnimationEvent"/>.</summary>
+    public int PendingAnimationEventCount => _page.Motion?.NotificationCount ?? 0;
+
+    /// <summary>
+    /// Takes the next animation playback notification (Web Animations 1 §4.4.18): <c>finish</c>, <c>cancel</c> and <c>remove</c> events, and
+    /// the settling of <c>ready</c> promises, ordered by the time they were scheduled for. Call it in a loop as a task after
+    /// <see cref="Advance"/>; it runs the microtask checkpoint that finish notifications wait for first. Animations whose handle script never
+    /// asked for (CSS animations and transitions nobody enumerated) queue nothing; their DOM events go through <see cref="Events"/> as before.
+    /// </summary>
+    /// <param name="animationEvent">The notification.</param>
+    /// <returns>False when none is waiting.</returns>
+    public bool TryDequeueAnimationEvent(out AnimationPlaybackEvent animationEvent)
+    {
+        if (_page.Motion is { } motion)
+        {
+            while (motion.TryDequeueNotification(out PlaybackNotification n))
+            {
+                if (n.Animation.Handle is { } h)
+                {
+                    animationEvent = new AnimationPlaybackEvent((AnimationPlaybackEventKind)(byte)n.Kind, h, n.CurrentTime, n.TimelineTime, n.ScheduledTime);
+                    return true;
+                }
+            }
+        }
+
+        animationEvent = default;
+        return false;
+    }
+
+    // ------------------------------------------------------------------ what the handle needs
+
+    internal void PrepareAnimationOperation()
+    {
+        FlushPending();
+        _page.Motion?.AdvanceClock(_motionNow);
+    }
+
+    // The page's reaction to a change of an animation: attach or detach it, sample the element again and bring the page up to date, as
+    // a frame would. The patch boxes and outcome wait for the next Advance or Repaint, so the host paints them.
+    internal void AnimationChanged(TimedAnimation core)
+    {
+        if (_page.Motion is not { } motion)
+        {
+            return;
+        }
+
+        motion.Reconcile(core);
+        MotionLevel level = motion.Tick(_motionNow, false);
+        InputOutcome outcome = ApplyMotionLevel(motion, level, default);
+        motion.ClearChanges();
+        if (outcome != InputOutcome.None)
+        {
+            _carryOutcome |= outcome;
+            _carryPatch = true;
+        }
+    }
+
+    internal void CancelAnimation(TimedAnimation core)
+    {
+        if (_page.Motion is not { } motion)
+        {
+            return;
+        }
+
+        motion.ScriptCancel(core);
+        AnimationChanged(core);
+    }
+
+    internal Node TargetOfAnimation(TimedAnimation core) => core.Key >= 0 ? _page.Document.GetNode(core.Key) : default;
+
+    internal PageTimeline TimelineOf(TimedAnimation core) => core.TimelineObject ?? DocumentTimeline;
+
+    internal static AnimationTiming TimingOf(TimedAnimation core)
+    {
+        switch (core)
+        {
+            case AnimationInstance a:
+                return new AnimationTiming
+                {
+                    Delay = a.Delay,
+                    EndDelay = a.EndDelay,
+                    Fill = a.IsScript && a.FillAuto ? AnimationFill.Auto : a.Fill switch
+                    {
+                        AnimationFillKind.Forwards => AnimationFill.Forwards,
+                        AnimationFillKind.Backwards => AnimationFill.Backwards,
+                        AnimationFillKind.Both => AnimationFill.Both,
+                        _ => AnimationFill.None,
+                    },
+                    IterationStart = a.IterationStart,
+                    Iterations = a.Iterations,
+                    Duration = a.DurationAuto ? double.NaN : a.Duration,
+                    Direction = (AnimationPlaybackDirection)(byte)a.Direction,
+                    Easing = a.EffectEasingText,
+                };
+            case TransitionInstance t:
+                return new AnimationTiming { Delay = t.Delay, Fill = AnimationFill.Backwards, Duration = t.Duration, Easing = t.Easing.Text };
+            default:
+                return new AnimationTiming();
+        }
+    }
+
+    internal void SetAnimationTiming(TimedAnimation core, AnimationTiming timing)
+    {
+        switch (core)
+        {
+            case AnimationInstance a:
+                ScriptEffects.ApplyTiming(a, timing);
+                a.TimingOverridden = !a.IsScript;
+                break;
+            case TransitionInstance t:
+                if (!double.IsFinite(timing.Delay) || (!double.IsNaN(timing.Duration) && timing.Duration < 0))
+                {
+                    throw new ArgumentException("The delay must be finite and the duration 0 or more.", nameof(timing));
+                }
+
+                EasingFunction easing = StyleComputer.ParseEasing(timing.Easing ?? string.Empty) ?? throw new ArgumentException("The easing does not parse.", nameof(timing));
+                t.Delay = EffectTiming.ClampTime(timing.Delay);
+                t.Duration = double.IsNaN(timing.Duration) ? 0 : EffectTiming.ClampTime(timing.Duration);
+                t.Easing = easing;
+                break;
+        }
+
+        core.UpdateFinishedState(false, false);
+        AnimationChanged(core);
+    }
+
+    internal static ComputedAnimationTiming ComputedTimingOf(TimedAnimation core)
+    {
+        double local = core.CurrentTime;
+        switch (core)
+        {
+            case AnimationInstance a:
+            {
+                EffectSample s = EffectTiming.Sample(local, a.Delay, a.Duration, a.Iterations, a.Direction, a.Fill, a.EndDelay, a.IterationStart, a.Rate < 0);
+                double progress = s.InEffect ? (a.EffectEasing is { } ee ? ee.Evaluate(s.Progress, s.Reversed) : s.Progress) : double.NaN;
+                AnimationTiming t = TimingOf(a);
+                return new ComputedAnimationTiming(a.Delay, a.EndDelay, t.Fill == AnimationFill.Auto ? AnimationFill.None : t.Fill, a.IterationStart, a.Iterations, a.Duration,
+                    t.Direction, a.EffectEasingText, a.EffectEnd, EffectTiming.ActiveDuration(a.Duration, a.Iterations), local, progress, s.InEffect ? s.Iteration : double.NaN, PhaseOf(s.Phase));
+            }
+
+            case TransitionInstance tr:
+            {
+                EffectSample s = EffectTiming.Sample(local, tr.Delay, tr.Duration, 1, AnimationDirectionKind.Normal, AnimationFillKind.Both, 0, 0, tr.Rate < 0);
+                double progress = s.InEffect ? tr.Easing.Evaluate(s.Progress, s.Reversed) : double.NaN;
+                return new ComputedAnimationTiming(tr.Delay, 0, AnimationFill.Backwards, 0, 1, tr.Duration, AnimationPlaybackDirection.Normal, tr.Easing.Text, tr.EffectEnd,
+                    tr.Duration, local, progress, s.InEffect ? s.Iteration : double.NaN, PhaseOf(s.Phase));
+            }
+
+            default:
+                return default;
+        }
+    }
+
+    private static AnimationPhase PhaseOf(EffectPhase p) => p switch
+    {
+        EffectPhase.Before => AnimationPhase.Before,
+        EffectPhase.Active => AnimationPhase.Active,
+        EffectPhase.After => AnimationPhase.After,
+        _ => AnimationPhase.Idle,
+    };
+
+    internal static IReadOnlyList<AnimationKeyframe> KeyframesOf(TimedAnimation core)
+    {
+        var result = new List<AnimationKeyframe>();
+        switch (core)
+        {
+            case AnimationInstance { IsScript: true } a:
+                foreach (AnimationKeyframe k in a.Keyframes)
+                {
+                    result.Add(k.Clone());
+                }
+
+                break;
+            case AnimationInstance { CssKeyframes: { } css }:
+                foreach (ResolvedKeyframe frame in css.Keyframes)
+                {
+                    if (frame.IsImplicit)
+                    {
+                        continue;
+                    }
+
+                    var k = new AnimationKeyframe { Offset = frame.Offset, ComputedOffset = frame.Offset, Easing = frame.TimingFunction };
+                    foreach (KeyframeValue v in frame.Values)
+                    {
+                        k.Set(v.Property, v.Value);
+                    }
+
+                    result.Add(k);
+                }
+
+                break;
+            case TransitionInstance t:
+            {
+                string name = Properties.NameOf(t.Property);
+                result.Add(new AnimationKeyframe { Offset = 0, ComputedOffset = 0, Easing = t.Easing.Text }.Set(name, ComputedValueText.Get(name, in t.From) ?? string.Empty));
+                result.Add(new AnimationKeyframe { Offset = 1, ComputedOffset = 1 }.Set(name, ComputedValueText.Get(name, in t.To) ?? string.Empty));
+                break;
+            }
+        }
+
+        return result;
+    }
+
+    internal void SetScriptKeyframes(AnimationInstance a, IReadOnlyList<AnimationKeyframe> keyframes)
+    {
+        ScriptKeyframe[] frames = ScriptEffects.Prepare(keyframes, out AnimationKeyframe[] clones);
+        a.ScriptFrames = frames;
+        a.Keyframes = clones;
+        RebuildScriptEffect(a);
+    }
+
+    internal void RebuildScriptEffect(AnimationInstance a)
+    {
+        if (_page.Motion is { } motion)
+        {
+            motion.RebuildScript(a);
+            AnimationChanged(a);
+        }
+    }
+}
