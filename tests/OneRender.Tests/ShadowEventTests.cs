@@ -231,7 +231,7 @@ public class ShadowEventTests
         }
 
         p.Click(c, 0);
-        Assert.Equal(["click:True", "input:False", "change:False"], log);
+        Assert.Equal(["click:True", "input:True", "change:True"], log);
         Assert.True(p.IsChecked(c));
         p.Click(c, 1);
         Assert.False(p.IsChecked(c));

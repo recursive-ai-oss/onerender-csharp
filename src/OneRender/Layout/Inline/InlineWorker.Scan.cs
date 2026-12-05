@@ -32,13 +32,17 @@ internal sealed partial class InlineWorker
         return w <= Eps ? unit : w;
     }
 
-    private static double ClusterAdvance(in Elem e, in GlyphCluster cl, byte flags)
+    // CSS Text 4 letter-spacing: the spacing goes between characters of one element, so the last character of a text has none after it.
+    private static double SpacingAfter(in Elem e, bool lastOfText) => lastOfText && (e.Flags & EF.LsEnd) != 0 ? 0 : e.Ls;
+
+    private static double ClusterAdvance(in Elem e, in GlyphCluster cl, byte flags, bool lastOfText = false)
     {
-        double adv = cl.Advance + e.Ls;
+        double adv = cl.Advance + SpacingAfter(in e, lastOfText);
         if (e.Tail != 0 && cl.TextStart + cl.TextLength >= e.Len)
         {
             adv += e.Tail;
         }
+
         if ((flags & CfWordSep) != 0)
         {
             adv += (e.Flags & EF.WsPercent) != 0 ? e.Ws * cl.Advance : e.Ws;
@@ -69,6 +73,9 @@ internal sealed partial class InlineWorker
         int candE = -1, candC = 0, candPos = -1;
         double candW = 0;
         bool candHy = false;
+        int softE = -1, softC = 0, softPos = -1;
+        double softW = 0;
+        double trailLs = 0; // the letter-spacing inside wTrim after the last character placed: a line has none after its last character
         while (true)
         {
             if ((++_tick & 1023) == 0)
@@ -78,7 +85,7 @@ internal sealed partial class InlineWorker
 
             if (e >= _elN)
             {
-                SetEnd(e, 0, true, false, wTrim);
+                SetEnd(e, 0, true, false, wTrim - trailLs);
                 return;
             }
 
@@ -88,11 +95,12 @@ internal sealed partial class InlineWorker
                 case EK.Open:
                     if (ink && placed > 0 && _opp[el.Start] != OppNone && el.Start != candPos)
                     {
-                        candE = e; candC = 0; candPos = el.Start; candW = wTrim; candHy = false;
+                        candE = e; candC = 0; candPos = el.Start; candW = wTrim - trailLs; candHy = false;
                     }
 
                     w += el.W;
                     wTrim = w;
+                    trailLs = 0;
                     if (el.OutMarker)
                     {
                         tabBase = w;
@@ -110,6 +118,7 @@ internal sealed partial class InlineWorker
 
                     w += el.W;
                     wTrim += el.W;
+                    trailLs = 0;
                     e++;
                     c = 0;
                     break;
@@ -117,7 +126,7 @@ internal sealed partial class InlineWorker
                 {
                     if (placed > 0 && _opp[el.Start] != OppNone && el.Start != candPos)
                     {
-                        candE = e; candC = 0; candPos = el.Start; candW = wTrim; candHy = false;
+                        candE = e; candC = 0; candPos = el.Start; candW = wTrim - trailLs; candHy = false;
                     }
 
                     double aw = AtomicWidth(in el);
@@ -129,6 +138,7 @@ internal sealed partial class InlineWorker
 
                     w += aw;
                     wTrim = w;
+                    trailLs = 0;
                     ink = true;
                     placed++;
                     e++;
@@ -144,13 +154,14 @@ internal sealed partial class InlineWorker
                 case EK.Tab:
                     w += TabAdvance(in el, w - tabBase);
                     wTrim = w;
+                    trailLs = 0;
                     ink = true;
                     placed++;
                     e++;
                     c = 0;
                     break;
                 case EK.Newline:
-                    SetEnd(e + 1, 0, true, false, wTrim);
+                    SetEnd(e + 1, 0, true, false, wTrim - trailLs);
                     return;
                 default:
                 {
@@ -181,18 +192,27 @@ internal sealed partial class InlineWorker
                             continue; // CSS Text 3 §4.1.2: collapsible spaces at the start of a line are removed
                         }
 
+                        if (placed > 0 && wrap && _soft[pos] != 0 && _opp[pos] == OppNone && pos != softPos)
+                        {
+                            softE = e; softC = i; softPos = pos; softW = wTrim - trailLs;
+                        }
+
                         if (placed > 0 && wrap && _opp[pos] != OppNone && pos != candPos)
                         {
                             bool hy = pos > 0 && (_cf[pos - 1] & CfShy) != 0 && V(el.Box).Hyphens != HyphensKind.None && (_opp[pos] == OppAllowed);
                             double hyW = hy ? HyphenWidth(in el) : 0;
                             if (!hy || wTrim + hyW <= avail + Eps)
                             {
-                                candE = e; candC = i; candPos = pos; candW = wTrim + hyW; candHy = hy;
+                                candE = e; candC = i; candPos = pos; candW = wTrim - trailLs + hyW; candHy = hy;
                             }
                         }
 
-                        double adv = ClusterAdvance(in el, in cl, fl);
-                        bool hang = collapsible || ((fl & CfPreserved) != 0 && wrap && (fl & CfBreakSpace) == 0);
+                        bool lastOfText = i == k - 1;
+                        double adv = ClusterAdvance(in el, in cl, fl, lastOfText);
+                        double ownLs = SpacingAfter(in el, lastOfText);
+                        // CSS Text 4 section 4.1.3: an ideographic space hangs at the end of a wrapped line, whatever the white-space value.
+                        bool hang = collapsible || ((fl & CfPreserved) != 0 && wrap && (fl & CfBreakSpace) == 0)
+                            || (wrap && _t[pos] == '\u3000' && V(el.Box).WhiteSpaceCollapse != WhiteSpaceCollapseKind.BreakSpaces);
                         if (hang)
                         {
                             w += adv;
@@ -205,7 +225,7 @@ internal sealed partial class InlineWorker
                             continue;
                         }
 
-                        if (placed > 0 && w + adv > avail + Eps)
+                        if (placed > 0 && w + adv - ownLs > avail + Eps)
                         {
                             if (candE >= 0)
                             {
@@ -213,15 +233,22 @@ internal sealed partial class InlineWorker
                                 return;
                             }
 
+                            if (softE >= 0)
+                            {
+                                SetEnd(softE, softC, false, false, softW);
+                                return;
+                            }
+
                             if (emergency)
                             {
-                                SetEnd(e, i, false, false, wTrim);
+                                SetEnd(e, i, false, false, wTrim - trailLs);
                                 return;
                             }
                         }
 
                         w += adv;
                         wTrim = w;
+                        trailLs = ownLs;
                         ink = true;
                         placed++;
                     }
