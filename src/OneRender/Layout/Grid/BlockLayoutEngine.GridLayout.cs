@@ -205,8 +205,9 @@ public sealed partial class BlockLayoutEngine
             // Grid 2 §6.2: with a preferred aspect ratio, `normal` in the block axis behaves as `start`: the height follows the width. An
             // explicit stretch in the block axis wins, unless the inline axis is explicitly stretched too (then the ratio is ignored).
             bool ratioItem = !it.Replaced && v.AspectRatio > 0 && heightAuto && !v.HeightIsIntrinsic;
-            bool jStretchExplicit = SelfAlign(in v, in _boxes.Make(cx.Box).Values, true, out _) == AlignKind.Stretch;
-            bool widthFromHeight = ratioItem && a == AlignKind.Stretch && !jStretchExplicit && v.Width.Kind == LengthKind.Auto && !double.IsNaN(avail);
+            bool jStretchExplicit = SelfAlign(in v, in _boxes.Make(cx.Box).Values, true, out _) == AlignKind.Stretch && !v.MarginLeft.IsAuto && !v.MarginRight.IsAuto;
+            bool replRatio = it.Replaced && it.NatRatio > 0 && a == AlignKind.Stretch && heightAuto;
+            bool widthFromHeight = (ratioItem || replRatio) && a == AlignKind.Stretch && !jStretchExplicit && v.Width.Kind == LengthKind.Auto && !double.IsNaN(avail);
             if (ratioItem && a != AlignKind.Stretch && !double.IsNaN(ratioH))
             {
                 h = ratioH + padV;
@@ -214,7 +215,7 @@ public sealed partial class BlockLayoutEngine
             else if (widthFromHeight && !mtAuto && !mbAuto)
             {
                 h = Math.Max(minH, Math.Min(maxH, Math.Max(0, avail - padV))) + padV;
-                double cw = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto ? Math.Max(0, h * v.AspectRatio) : Math.Max(0, (h - padV) * v.AspectRatio) + padH;
+                double cw = replRatio ? Math.Max(0, (h - padV) * it.NatRatio) + padH : v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto ? Math.Max(0, h * v.AspectRatio) : Math.Max(0, (h - padV) * v.AspectRatio) + padH;
                 double freeW = aw - (cw + it.ML + it.MR);
                 AlignKind ja = SelfAlign(in v, in _boxes.Make(cx.Box).Values, true, out _);
                 double dx = ja switch { AlignKind.End or AlignKind.FlexEnd => freeW, AlignKind.Center => freeW / 2, _ => 0 };

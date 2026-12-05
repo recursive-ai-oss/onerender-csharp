@@ -116,6 +116,9 @@ public sealed partial class BlockLayoutEngine
         public double MB;
         public double MeasH;
         public double MeasBase;
+
+        // A replaced item's natural width-to-height ratio (0 for none), kept to derive its width from a stretched height.
+        public double NatRatio;
         public double Shim;
         public AlignKind J;
         public AlignKind A;
@@ -257,6 +260,21 @@ public sealed partial class BlockLayoutEngine
             rc.CH = specH;
             rc.MinCH = _frames[ni].MinH;
             rc.MaxCH = _frames[ni].MaxH;
+            double ratioH = _frames[ni].RatioH;
+            if (double.IsNaN(specH) && !double.IsNaN(ratioH))
+            {
+                // CSS Sizing 4 §5.1: an auto height with a definite width follows the preferred aspect ratio, and the content size is
+                // its automatic minimum unless the box scrolls or has a min-height. The rows are sized inside that height, so the
+                // ratio height acts as a minimum (a clamp when the content may not push it).
+                bool contentMin = (_frames[ni].Flags & FrameFlags.ScrollContainer) == 0 && c.Values.MinHeight.Kind == LengthKind.Auto;
+                double clamped = Math.Max(rc.MinCH, Math.Min(rc.MaxCH, ratioH));
+                rc.MinCH = contentMin ? Math.Max(rc.MinCH, Math.Min(rc.MaxCH, ratioH)) : clamped;
+                if (!contentMin)
+                {
+                    rc.MaxCH = clamped;
+                }
+            }
+
             rc.Rtl = c.Values.Direction == DirectionKind.Rtl;
             rc.PadL = _frames[ni].ContentLeft;
             rc.PadT = _frames[ni].ContentTop;
@@ -549,14 +567,41 @@ public sealed partial class BlockLayoutEngine
                 size = max;
             }
 
+            if (a == 0 && double.IsNaN(size) && list.HasAutoRepeat)
+            {
+                // Grid 2 §7.2.3.2: with an indefinite inline size, a definite max-width gives the space to fill, else a definite
+                // min-width (also one carried over from min-height by a preferred aspect ratio) the least space to cover.
+                ColumnRepeatBounds(in _boxes.Make(cx.Box).Values, cx.Box, out min, out max);
+                if (!double.IsNaN(max))
+                {
+                    size = max;
+                }
+            }
+
             double gap = a == 0 ? cx.Eff0 : cx.Eff1;
-            ExpandExplicit(list, ax, size, gap, a == 1 ? min : double.NaN);
+            ExpandExplicit(list, ax, size, gap, min);
             ax.Explicit = Math.Max(ax.ExpCount, Math.Min(areaCount, GridTrackList.MaxTracks));
             for (int ar = 0; ar < areas.Names.Length; ar++)
             {
                 int s = a == 0 ? areas.ColumnStart[ar] - 1 : areas.RowStart[ar] - 1;
                 int e = a == 0 ? areas.ColumnEnd[ar] - 1 : areas.RowEnd[ar] - 1;
                 ax.Names.AddArea(areas.Names[ar], s, e);
+            }
+        }
+    }
+
+    private void ColumnRepeatBounds(in ComputedValues v, int boxIndex, out double min, out double max)
+    {
+        double ph = FixedPadding(boxIndex, in v);
+        double pv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+        min = v.MinWidth.Kind == LengthKind.Px ? Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MinWidth.Value - ph : v.MinWidth.Value) : double.NaN;
+        max = v.MaxWidth.Kind == LengthKind.Px ? Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value) : double.NaN;
+        if (v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto)
+        {
+            RatioTransfer(in v, double.NaN, 0, 0, ph, pv, out _, out double tMin, out _);
+            if (tMin > 0)
+            {
+                min = double.IsNaN(min) ? tMin : Math.Max(min, tMin);
             }
         }
     }

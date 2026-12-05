@@ -672,6 +672,12 @@ public sealed partial class BlockLayoutEngine
         return true;
     }
 
+    private static double NaturalRatioOf(Box b, in ComputedValues v)
+    {
+        ReplacedContentSize(b, in v, double.NaN, double.NaN, 0, 0, double.NaN, out double w, out double h);
+        return h > 0 && double.IsFinite(w) && w > 0 && !(b.Node.NaturalIsDefault && v.AspectRatio <= 0) ? w / h : 0;
+    }
+
     private void ColumnContribution(GridLevel L, int ii, ref SizeItem si, GridAxis ax)
     {
         ref GItem it = ref L.Item[ii];
@@ -707,6 +713,25 @@ public sealed partial class BlockLayoutEngine
             double rw = boxRatio ? Math.Max(0, (hContent + pvBox) * v.AspectRatio - phBox) : Math.Max(0, hContent * v.AspectRatio);
             imin = imax = rw;
             minC = maxC = rw + phBox + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
+        }
+
+        if (v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Auto && !v.IsFlowRoot
+            && SelfAlign(in v, in _boxes.Make(L.Ctx[it.Ctx].Box).Values, false, out _) == AlignKind.Stretch
+            && (SelfAlign(in v, in _boxes.Make(L.Ctx[it.Ctx].Box).Values, true, out _) != AlignKind.Stretch || v.MarginLeft.IsAuto || v.MarginRight.IsAuto) && FixedRowsOf(L, ii, out double stretchLength))
+        {
+            // Grid 2 §6.2 with Sizing 4 §5.1: a box with a preferred aspect ratio that is stretched in the block axis to a definite
+            // grid area takes its inline size from that height.
+            double ratioS = it.Replaced ? NaturalRatioOf(b, in v) : v.AspectRatio;
+            if (ratioS > 0)
+            {
+                double pvS = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+                double phS = FixedPadding(b.Index, in v);
+                double hs = Math.Max(0, stretchLength - it.MT - it.MB);
+                bool boxS = !it.Replaced && v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
+                double rwS = boxS ? Math.Max(0, hs * ratioS - phS) : Math.Max(0, (hs - pvS) * ratioS);
+                imin = imax = rwS;
+                minC = maxC = rwS + phS + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
+            }
         }
 
         double extra = it.ES0 + it.EE0;
@@ -985,9 +1010,12 @@ public sealed partial class BlockLayoutEngine
         {
             double rowBasis = (v.Height.Kind == LengthKind.Percent || v.MaxHeight.Kind == LengthKind.Percent || v.MinHeight.Kind == LengthKind.Percent) && b.Index < _gridRowLength.Length ? _gridRowLength[b.Index] : double.NaN;
             ReplacedContentSize(b, in v, areaW, rowBasis, ph, v.BorderTopWidth + v.BorderBottomWidth, availContent, out double rw, out double rh);
+            // HTML 15.4: the 300 by 150 default of a replaced box with no size or ratio of its own is not an aspect ratio.
+            bool hasRatio = rh > 0 && double.IsFinite(rw) && !(b.Node.NaturalIsDefault && v.AspectRatio <= 0);
+            it.NatRatio = hasRatio && v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Auto ? rw / rh : 0;
             if (stretch && j == AlignKind.Stretch)
             {
-                double ratio = rh > 0 ? rw / rh : 0;
+                double ratio = hasRatio ? rw / rh : 0;
                 rw = availContent;
                 rh = ratio > 0 ? rw / ratio : rh;
             }
