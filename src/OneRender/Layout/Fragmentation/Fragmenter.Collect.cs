@@ -470,7 +470,15 @@ internal sealed partial class Fragmenter
             bool isFloat = v.Floating != FloatKind.None;
             if (isRoot)
             {
-                NoteRowChild(cTop, isFloat ? cBot : cTop);
+                // CSS2 section 9.5: a float's margin box must fit, so its bottom margin counts towards the extent of the content.
+                double floatMargin = 0;
+                if (isFloat && v.MarginBottom.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc)
+                {
+                    floatMargin = v.MarginBottom.Resolve(_walk[wi].ContentW);
+                    floatMargin = double.IsNaN(floatMargin) ? 0 : Math.Max(0, floatMargin);
+                }
+
+                NoteRowChild(cTop, isFloat ? cBot + floatMargin : cTop);
             }
 
             if (isFloat)

@@ -104,6 +104,9 @@ public sealed partial class BlockLayoutEngine
         CreateColumnFragments(L, tableFragment);
 
         // Rows, cells: lay each cell out at its column width to learn its height.
+        FragmentMark rowsMark = _out.Mark(tableFragment);
+        bool redone = false;
+    RedoRows:
         int curGroup = -2;
         Fragment groupFrag = default;
         for (int r = 0; r < R; r++)
@@ -275,6 +278,46 @@ public sealed partial class BlockLayoutEngine
             }
 
             rowsTotal = target;
+        }
+
+        // An orthogonal cell's lines are as long as the row is tall (Writing Modes 4 §7.3.1), which is known only now: lay such cells
+        // out again at the height they will have so that text-align and the like see the real line length.
+        if (!redone)
+        {
+            bool again = false;
+            for (int i = 0; i < L.CellCount; i++)
+            {
+                ref TableCell cell = ref L.Cells[i];
+                if (cell.Skip || cell.Frag < 0 || !IsOrthogonalCell(L, in _boxes.Make(cell.Box).Values))
+                {
+                    continue;
+                }
+
+                double spanH = 0;
+                int spanN = 0;
+                for (int r = cell.Row; r < cell.Row + cell.RowSpan; r++)
+                {
+                    if (!L.Rows[r].Collapsed)
+                    {
+                        spanH += L.Rows[r].Height;
+                        spanN++;
+                    }
+                }
+
+                spanH += L.SpacingV * Math.Max(0, spanN - 1);
+                if (spanH > cell.Height + 0.001)
+                {
+                    cell.ForceH = spanH;
+                    again = true;
+                }
+            }
+
+            if (again)
+            {
+                redone = true;
+                _out.Truncate(rowsMark);
+                goto RedoRows;
+            }
         }
 
         // Positions.
@@ -450,6 +493,10 @@ public sealed partial class BlockLayoutEngine
         return g >= 0 && _boxes.Make(L.Groups[g].Box).Context is FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup;
     }
 
+    // A cell whose writing mode is orthogonal to the table's.
+    private bool IsOrthogonalCell(TableLevel L, in ComputedValues cv) =>
+        cv.IsFlowRoot && (cv.OwnFrame == FlowFrame.HorizontalTb) != (_boxes.Make(L.BoxIndex).Values.OwnFrame == FlowFrame.HorizontalTb);
+
     private static bool IsBaselineAligned(VerticalAlignKind k) => k is not (VerticalAlignKind.Top or VerticalAlignKind.Bottom or VerticalAlignKind.Middle);
 
     private double PlaceCaption(int ni, Fragment tableFragment, Box cap, double tableBorderW, double originY, double y)
@@ -508,6 +555,12 @@ public sealed partial class BlockLayoutEngine
         _absMr = 0;
         _absH = double.NaN;
         Box cb = _boxes.Make(cell.Box);
+        if (cell.ForceH > 0)
+        {
+            ref readonly ComputedValues fv = ref cb.Values;
+            _absH = Math.Max(0, cell.ForceH - cell.Bt - cell.Bb - Pad(fv.PaddingTop, tableContentW) - Pad(fv.PaddingBottom, tableContentW));
+        }
+
         int savedAbs = _absCount;
         Fragment f = RunIndependent(cb, rowFrag, tableContentW, double.NaN, out _);
         _absForce = false;

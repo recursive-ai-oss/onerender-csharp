@@ -794,6 +794,9 @@ public partial struct ComputedValues
     /// <summary><c>text-underline-offset</c>: <see cref="Length.Auto"/> or a length or percentage of 1em.</summary>
     public Length TextUnderlineOffset { get; internal set; }
 
+    /// <summary>The CSS Text 4, Text Decoration 4 and Inline 3 values that are not one of the fields above.</summary>
+    internal TextExt Ext;
+
     /// <summary><c>text-underline-position</c>.</summary>
     public TextUnderlinePositionKind TextUnderlinePosition { get; internal set; }
 

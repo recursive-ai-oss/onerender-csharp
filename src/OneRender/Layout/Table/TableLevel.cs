@@ -38,6 +38,9 @@ internal struct TableCell
     public double Baseline;
     public int Frag;
     public bool Skip;
+
+    /// <summary>The border-box height an orthogonal cell must fill, which is the line length of its content; 0 when it takes its own.</summary>
+    public double ForceH;
     public TableEdge Et, Er, Eb, El;
 }
 

@@ -66,7 +66,7 @@ public sealed partial class Painter
                 Math.Max(0, bb.Width - bl - br - pl - pr),
                 Math.Max(0, bb.Height - border.Top - border.Bottom - pad.Top - pad.Bottom)),
         };
-        g.BorderRadii = ResolveRadii(in v, bb.Width, bb.Height, (sliceStart ? 1 : 0) | (sliceEnd ? 2 : 0));
+        g.BorderRadii = ResolveRadii(in v, bb.Width, bb.Height, (sliceStart ? 1 : 0) | (sliceEnd ? 2 : 0) | ((traits & FragmentTraits.BlockContinuesBefore) != 0 ? 4 : 0) | ((traits & FragmentTraits.BlockContinuesAfter) != 0 ? 8 : 0));
         g.PaddingRadii = Inner(g.BorderRadii, bl, br, border.Top, border.Bottom);
         g.ContentRadii = Inner(g.PaddingRadii, pl, pr, pad.Top, pad.Bottom);
         return g;
@@ -277,6 +277,19 @@ public sealed partial class Painter
             return;
         }
 
+        // CSS Break 3 §5.4 (box-decoration-break: slice): the shadow is drawn as if the box were whole, so it is not painted across the
+        // edge of a fragment that faces a break.
+        FragmentTraits traits = (FragmentTraits)_tree.TraitsOf(f);
+        bool clipBreak = (traits & (FragmentTraits.BlockContinuesBefore | FragmentTraits.BlockContinuesAfter)) != 0;
+        if (clipBreak)
+        {
+            const float Far = 1e6f;
+            float top = (traits & FragmentTraits.BlockContinuesBefore) != 0 ? g.Border.Y : -Far;
+            float bottom = (traits & FragmentTraits.BlockContinuesAfter) != 0 ? g.Border.Y + g.Border.Height : Far;
+            _list.PushClipRect(Id2(f, 30, 0), new RectF(-Far, top, 2 * Far, bottom - top));
+            _scopes++;
+        }
+
         // Backgrounds 3 §7.1: the first shadow is on top, so they are drawn last to first.
         for (int i = shadows.Count - 1; i >= 0; i--)
         {
@@ -293,6 +306,12 @@ public sealed partial class Painter
             }
 
             _list.DrawBoxShadow(Id2(f, 2, i), g.Border, g.BorderRadii, c, C(s.OffsetX), C(s.OffsetY), C(Math.Max(0, s.Blur)), C(s.Spread), false);
+        }
+
+        if (clipBreak)
+        {
+            _list.PopClip();
+            _scopes--;
         }
     }
 
@@ -338,7 +357,8 @@ public sealed partial class Painter
         {
             // The color is clipped like the bottom (last) layer (Backgrounds 3 §3.10).
             BackgroundBoxKind colorClip = bg.Clips[(bg.LayerCount - 1) % bg.Clips.Length];
-            ClipBoxOf(colorClip, in g, out RectF cr, out CornerRadii crad);
+            ClipBoxOf(colorClip, f, in v, in g, out RectF cr, out CornerRadii crad);
+            AvoidBleed(colorClip, f, in v, in g, ref cr, in crad);
             PaintColor c = ToColor(v.BackgroundColor, cur);
             if (!cr.IsEmpty)
             {
@@ -471,6 +491,31 @@ public sealed partial class Painter
         ClipBoxOf(k, in g, out rect, out radii);
     }
 
+    // Opaque borders hide what lies under them, so a background clipped to the border box stops at their inner edge: otherwise the
+    // antialiased pixels where two borders meet at a corner would blend with the background instead of with what is behind the box.
+    private void AvoidBleed(BackgroundBoxKind k, int f, in ComputedValues v, in BoxGeometry g, ref RectF rect, in CornerRadii radii)
+    {
+        if (k == BackgroundBoxKind.BorderBox && radii.IsZero && OpaqueSolidBorders(f, in v, in g))
+        {
+            rect = g.Padding;
+        }
+    }
+
+    private bool OpaqueSolidBorders(int f, in ComputedValues v, in BoxGeometry g)
+    {
+        if (v.BorderTopWidth <= 0 || v.BorderRightWidth <= 0 || v.BorderBottomWidth <= 0 || v.BorderLeftWidth <= 0
+            || v.BorderImage.Source.Kind != ImageSourceKind.None || v.Mask.HasImages || _tree.TryGetTableBorders(f, out _))
+        {
+            return false;
+        }
+
+        return OpaqueSolid(v.BorderTopStyle, v.BorderTopColor) && OpaqueSolid(v.BorderRightStyle, v.BorderRightColor)
+            && OpaqueSolid(v.BorderBottomStyle, v.BorderBottomColor) && OpaqueSolid(v.BorderLeftStyle, v.BorderLeftColor);
+
+        static bool OpaqueSolid(BorderStyleKind s, ColorValue c) =>
+            s is BorderStyleKind.Solid or BorderStyleKind.Inset or BorderStyleKind.Outset && (c.IsCurrentColor || c.A >= 1f);
+    }
+
     private static void ClipBoxOf(BackgroundBoxKind k, in BoxGeometry g, out RectF rect, out CornerRadii radii)
     {
         switch (k)
@@ -521,6 +566,7 @@ public sealed partial class Painter
         else
         {
             ClipBoxOf(clipKind, f, in v, in g, out clipRect, out clipRadii);
+            AvoidBleed(clipKind, f, in v, in g, ref clipRect, in clipRadii);
         }
 
         if (clipRect.IsEmpty)
