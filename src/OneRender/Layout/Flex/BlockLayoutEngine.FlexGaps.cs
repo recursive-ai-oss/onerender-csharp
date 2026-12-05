@@ -183,7 +183,9 @@ public sealed partial class BlockLayoutEngine
 
             s.Add(at + along, fx.MainSize + along, hadJ, false, prevW, 0, ruleW, 0);
             double cross = axis == 1 ? offY + physMid : offX + physMid;
-            _gaps.Emit(_out, axis, l, lineGaps, cross, brk, in ins, false, 0);
+            // The segments are in page coordinates, so with a reversed main axis the start side of the insets is the far end.
+            RuleInsets lineIns = fx.MainRev ? new RuleInsets(ins.CapEnd, ins.CapStart, ins.JunctionEnd, ins.JunctionStart) : ins;
+            _gaps.Emit(_out, axis, l, lineGaps, cross, brk, in lineIns, false, 0);
         }
     }
 }

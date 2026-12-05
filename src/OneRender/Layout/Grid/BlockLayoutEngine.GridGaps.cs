@@ -185,8 +185,8 @@ public sealed partial class BlockLayoutEngine
                 double p0 = bx.Start[tt] - orgB, p1 = bx.End[tt] - orgB;
                 double crossS = tb > 0 ? p0 - bx.End[s.LiveB[tb - 1]] : 0;
                 double crossE = tb < lb - 1 ? bx.Start[s.LiveB[tb + 1]] - p1 : 0;
-                double ruleS = tb > 0 ? other.ValueWidthOf(CrossIndex(axis, rtl, tb - 1, crossGaps), crossGaps) : 0;
-                double ruleE = tb < lb - 1 ? other.ValueWidthOf(CrossIndex(axis, rtl, tb, crossGaps), crossGaps) : 0;
+                double ruleS = tb > 0 ? other.ValueWidthOf(tb - 1, crossGaps) : 0;
+                double ruleE = tb < lb - 1 ? other.ValueWidthOf(tb, crossGaps) : 0;
                 double along = axis == 0 ? offY : (rtl ? 0 : offX);
                 // An endpoint is a junction endpoint when a painted segment of the crossing gap touches it on either side (§3.3).
                 bool startJ = tb > 0 && (CrossSegmentPaints(occ, block, lb, g, tb - 1, crossVis, crossJoinsThrough) || CrossSegmentPaints(occ, block, lb, g + 1, tb - 1, crossVis, crossJoinsThrough));
@@ -206,15 +206,12 @@ public sealed partial class BlockLayoutEngine
 
             int ta = s.Live[g], tn = s.Live[g + 1];
             double center = ((ax.End[ta] + ax.Start[tn]) / 2) - orgA;
-            int idx = axis == 0 && rtl ? la - 2 - g : g;
+            int idx = g;
             double cross = axis == 0 ? offX + (rtl ? cw - center : center) : offY + center;
             bool flip = axis == 1 && rtl;
             _gaps.Emit(_out, axis, idx, la - 1, cross, brk, in ins, flip, offX + cw);
         }
     }
-
-    // The cross-axis gaps' value index for the decoration widths: row gaps count from the top, column gaps from the inline start.
-    private static int CrossIndex(int axis, bool rtl, int h, int count) => axis == 1 && rtl ? count - 1 - h : h;
 
     // Whether the segment of the crossing gap h that lies beside track t of this axis paints: it is hidden by an item spanning the
     // crossing gap there (unless the crossing gaps join through) or by its visibility value.
