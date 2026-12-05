@@ -369,14 +369,14 @@ public sealed partial class BlockLayoutEngine
             clipX = clipY = false;
         }
 
-        if (!clipX && t.MarginLeft > 0 && pi >= 0 && x + ovL < _frames[pi].ContentLeft)
+        if (!clipX && tv.MarginLeft.Kind == LengthKind.Px && tv.MarginLeft.Value > 0 && pi >= 0 && x + ovL < _frames[pi].ContentLeft)
         {
             // A right-to-left scroll container's scrollable area extends to the left margin edge of an in-flow box that overflows its start edge
             // (the margin on the overflow side counts, as for the bottom edge; observed in Chrome 156, see docs/layout-conventions.md).
             ref readonly ComputedValues pv = ref _boxes.Make(_frames[pi].Box).Values;
             if (pv.Direction == DirectionKind.Rtl && pv.IsScrollContainer)
             {
-                ovL -= t.MarginLeft;
+                ovL -= tv.MarginLeft.Value;
             }
         }
 
