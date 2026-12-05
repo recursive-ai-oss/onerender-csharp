@@ -58,7 +58,7 @@ public readonly struct ScrollIntoViewOptions
     /// <summary>How the positions change. Default <see cref="ScrollBehavior.Auto"/>.</summary>
     public ScrollBehavior Behavior { get; init; }
 
-    /// <summary>The block-axis alignment; null (the default) means <see cref="ScrollLogicalPosition.Start"/>. <c>scrollIntoView(false)</c> is <see cref="ScrollLogicalPosition.End"/>.</summary>
+    /// <summary>The block-axis alignment; null (the default) means CSSOM View's default, <see cref="ScrollLogicalPosition.Start"/>. <c>scrollIntoView(false)</c> is <see cref="ScrollLogicalPosition.End"/>.</summary>
     public ScrollLogicalPosition? Block { get; init; }
 
     /// <summary>The inline-axis alignment; null (the default) means <see cref="ScrollLogicalPosition.Nearest"/>.</summary>
@@ -66,4 +66,10 @@ public readonly struct ScrollIntoViewOptions
 
     /// <summary>Which scrolling boxes move. Default <see cref="ScrollIntoViewContainer.All"/>.</summary>
     public ScrollIntoViewContainer Container { get; init; }
+
+    /// <summary>
+    /// Options that only reveal the element: <see cref="ScrollLogicalPosition.Nearest"/> on both axes, so nothing moves when the element is already
+    /// inside every scrolling box. This is what <see cref="InteractivePage.ScrollIntoView(RecursiveAI.OneHtml.Node)"/> uses.
+    /// </summary>
+    public static ScrollIntoViewOptions Nearest => new() { Block = ScrollLogicalPosition.Nearest, Inline = ScrollLogicalPosition.Nearest };
 }

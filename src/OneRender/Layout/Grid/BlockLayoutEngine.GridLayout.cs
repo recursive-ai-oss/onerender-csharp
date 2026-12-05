@@ -192,6 +192,16 @@ public sealed partial class BlockLayoutEngine
         {
             // Grid 3 §6.4: in the stacking axis normal behaves as start, and a baseline falls back to its fallback alignment.
             a = a switch { AlignKind.Normal or AlignKind.Baseline => AlignKind.Start, AlignKind.LastBaseline => AlignKind.End, _ => a };
+            if (_boxes.Make(cx.Box).Values.GridLanesFillReverse)
+            {
+                // The flow-relative positions (flow-start, flow-end) run against the physical direction when the stacking reverses.
+                a = a switch { AlignKind.FlexStart => AlignKind.End, AlignKind.FlexEnd => AlignKind.Start, _ => a };
+            }
+        }
+
+        else if (cx.LaneAxis == 1 && _boxes.Make(cx.Box).Values.GridLanesTrackReverse)
+        {
+            a = a switch { AlignKind.FlexStart => AlignKind.End, AlignKind.FlexEnd => AlignKind.Start, _ => a };
         }
 
         it.A = a;

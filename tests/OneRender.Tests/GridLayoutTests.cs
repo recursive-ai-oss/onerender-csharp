@@ -111,6 +111,25 @@ public class GridLayoutTests
     }
 
     [Fact]
+    public void RowLanesAlignTheFirstBaselinesOfTheItemsOfALane()
+    {
+        // Box Alignment 3 section 9.3: boxes without a line box take their bottom edge as the baseline, so the lower edges meet.
+        Lay l = Run("<div id=g><i id=a style='height:10px'></i><i id=b style='height:30px'></i></div>",
+            "#g{display:grid-lanes;grid-template-rows:100px;width:100px;align-items:baseline;flow-tolerance:0}i{display:block;width:30px}");
+        Is(l, "a", 0, 20, 30, 10);
+        Is(l, "b", 30, 0, 30, 30);
+    }
+
+    [Fact]
+    public void FlowEndFollowsTheTrackReversedPlacementOfLanes()
+    {
+        // Grid 3 section 6.2: with track-reverse the flow starts at the right, so flow-end is the left edge of the track.
+        Lay l = Run("<div id=g><i id=a></i></div>",
+            "#g{display:grid-lanes;grid-lanes-direction:column track-reverse;grid-template-columns:repeat(2,60px);width:120px;justify-items:flow-end}i{display:block;width:20px;height:10px}");
+        Is(l, "a", 60, 0, 20, 10);
+    }
+
+    [Fact]
     public void AnIntrinsicAutoRepeatOfLanesCountsRepetitionsFromHypotheticalTrackSizes()
     {
         // Grid 3 section 3.1.1: five 100px items and one that spans two tracks size three auto tracks of 100px in a 300px container.
