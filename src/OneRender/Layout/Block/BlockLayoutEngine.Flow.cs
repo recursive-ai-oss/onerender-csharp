@@ -656,6 +656,8 @@ public sealed partial class BlockLayoutEngine
             maxH = double.PositiveInfinity;
         }
 
+        // CSS Sizing 4 §4.1: a plain <ratio> relates the box-sizing boxes, so with border-box sizing the borders and padding count on both sides.
+        bool ratioBorderBox = borderBox && v.AspectRatio > 0 && !v.AspectRatioAuto && ratio == v.AspectRatio;
         double w, h;
         if (!double.IsNaN(sw) && !double.IsNaN(sh))
         {
@@ -667,7 +669,7 @@ public sealed partial class BlockLayoutEngine
         if (!double.IsNaN(sw))
         {
             w = Math.Max(minW, Math.Min(maxW, sw));
-            h = ratio > 0 ? w / ratio : (double.IsNaN(nh) ? (turned ? 300 : 150) : nh);
+            h = ratio > 0 ? (ratioBorderBox ? Math.Max(0, (w + ph) / ratio - pv) : w / ratio) : (double.IsNaN(nh) ? (turned ? 300 : 150) : nh);
             width = w;
             height = Math.Max(minH, Math.Min(maxH, h));
             return;
@@ -676,7 +678,7 @@ public sealed partial class BlockLayoutEngine
         if (!double.IsNaN(sh))
         {
             h = Math.Max(minH, Math.Min(maxH, sh));
-            w = ratio > 0 ? h * ratio : (double.IsNaN(nw) ? (turned ? 150 : 300) : nw);
+            w = ratio > 0 ? (ratioBorderBox ? Math.Max(0, (h + pv) * ratio - ph) : h * ratio) : (double.IsNaN(nw) ? (turned ? 150 : 300) : nw);
             height = h;
             width = Math.Max(minW, Math.Min(maxW, w));
             return;

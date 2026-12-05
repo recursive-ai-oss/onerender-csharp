@@ -849,6 +849,13 @@ public sealed partial class BlockLayoutEngine
         double cw = ResolveWidthLength(c, v.Width, containing, ph, v.BoxSizing, availContent, isMin: false);
         double minW = ResolveWidthLength(c, v.MinWidth, containing, ph, v.BoxSizing, availContent, isMin: true);
         double maxW = ResolveWidthLength(c, v.MaxWidth, containing, ph, v.BoxSizing, availContent, isMin: false);
+        if (v.MinWidth.Kind == LengthKind.MinContent && double.IsNaN(cw) && !double.IsNaN(ratioW) && v.Width.Kind == LengthKind.Auto)
+        {
+            // CSS Sizing 4 §5.1: the min-content inline size of a box with a preferred ratio and a definite block size is the size the
+            // ratio gives, not its content's.
+            minW = ratioW;
+        }
+
         if (double.IsNaN(minW))
         {
             minW = 0;
