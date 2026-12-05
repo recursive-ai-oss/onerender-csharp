@@ -706,7 +706,7 @@ public sealed partial class BlockLayoutEngine
     /// CSS Sizing 4 §5.1 and §5.2: a definite block size, and a minimum or maximum block size, reach the inline axis through the preferred
     /// aspect ratio. <paramref name="a"/> and <paramref name="b"/> are the content-box min-content and max-content widths to adjust.
     /// </summary>
-    private static void RatioContribution(Box c, in ComputedValues v, double ph, bool widthAuto, ref double a, ref double b)
+    private void RatioContribution(Box c, in ComputedValues v, double ph, bool widthAuto, ref double a, ref double b)
     {
         if (!(v.AspectRatio > 0 && c.Kind == BoxKind.Container))
         {
@@ -721,9 +721,20 @@ public sealed partial class BlockLayoutEngine
         double ratio = v.AspectRatio;
         double ToW(double h) => box ? Math.Max(0, (h + pv) * ratio - ph) : Math.Max(0, h * ratio);
         double Content(double len) => Math.Max(0, borderBox ? len - pv : len);
-        if (widthAuto && v.Height.Kind == LengthKind.Px)
+        double definiteH = double.NaN;
+        if (v.Height.Kind == LengthKind.Px)
         {
-            double rw = ToW(Content(v.Height.Value));
+            definiteH = Content(v.Height.Value);
+        }
+        else if (v.Height.Kind == LengthKind.Percent && DefiniteContentHeight(c, 0, out double percentH))
+        {
+            // CSS Sizing 3 §5.2.1: a percentage that resolves against a definite containing block is a definite block size here too.
+            definiteH = percentH;
+        }
+
+        if (widthAuto && !double.IsNaN(definiteH))
+        {
+            double rw = ToW(definiteH);
             if (v.IsScrollContainer)
             {
                 // A scroll container has no automatic minimum size: its min-content contribution does not hold the ratio width up.

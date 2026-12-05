@@ -588,7 +588,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         double ratio = 0;
-        if (v.AspectRatio > 0 && !(v.AspectRatioAuto && !double.IsNaN(nw) && !double.IsNaN(nh)))
+        if (v.AspectRatio > 0 && !(v.AspectRatioAuto && ((!double.IsNaN(nw) && !double.IsNaN(nh)) || (node.NaturalRatio > 0 && !contained))))
         {
             ratio = v.AspectRatio;
         }
@@ -683,7 +683,13 @@ public sealed partial class BlockLayoutEngine
         }
 
         // Neither is specified: natural size, else ratio, else the 300 x 150 default (CSS2 §10.3.2).
-        if (!double.IsNaN(nw) && !double.IsNaN(nh))
+        if (node.Replaced == ReplacedKind.Svg && !v.AspectRatioAuto && v.AspectRatio > 0 && !double.IsNaN(nw))
+        {
+            // CSS Sizing 4 §5.1: an explicit ratio replaces the natural one, which an svg's height came from.
+            w = nw;
+            h = nw / ratio;
+        }
+        else if (!double.IsNaN(nw) && !double.IsNaN(nh))
         {
             w = nw;
             h = nh;
