@@ -18,14 +18,24 @@ internal sealed class NestedFrames
     private const int MaxFramesPerPage = 64;
     private const double MaxViewport = 100_000;
 
-    private readonly HtmlPage _owner;
+    private Func<HtmlPageOptions> _options;
+    private Func<RecursiveAI.OneHtml.Document?> _document;
     private readonly int _depth;
     private readonly Dictionary<int, Entry> _entries = [];
 
-    internal NestedFrames(HtmlPage owner, int depth)
+    // The options of the embedding page and its document (null for a page built from a styled tree, which has no markup), read when a frame is made.
+    internal NestedFrames(Func<HtmlPageOptions> options, Func<RecursiveAI.OneHtml.Document?> document, int depth)
     {
-        _owner = owner;
+        _options = options;
+        _document = document;
         _depth = depth;
+    }
+
+    // Layout asks for frame heights before the page object exists; once it does, the options and document are read from it.
+    internal void Bind(Func<HtmlPageOptions> options, Func<RecursiveAI.OneHtml.Document?> document)
+    {
+        _options = options;
+        _document = document;
     }
 
     private sealed class Entry
@@ -38,6 +48,55 @@ internal sealed class NestedFrames
         public double Width;
         public double Height;
         public HtmlPage? Page;
+        public Interaction.HitTester? Hits;
+    }
+
+    /// <summary>
+    /// CSS Sizing 4 section 6: the height of the document shown in the element when it is laid out at <paramref name="width"/> and has opted in
+    /// with <c>&lt;meta name="responsive-embedded-sizing"&gt;</c> in its head; false when there is no document or it has not opted in.
+    /// </summary>
+    internal bool TryGetContentHeight(StyledNode node, double width, out double height)
+    {
+        height = 0;
+        if (!TryGet(node, width, 150, out HtmlPage? page) || page is null || !HasResponsiveMeta(page.Document))
+        {
+            return false;
+        }
+
+        height = Math.Ceiling(Math.Max(0, page.Fragments.OverflowOf(0).Bottom));
+        return true;
+    }
+
+    // HTML Standard section 4.2.5 style: only a meta element in the head counts (one in the body does not).
+    private static bool HasResponsiveMeta(RecursiveAI.OneHtml.Document document)
+    {
+        RecursiveAI.OneHtml.Node root = document.DocumentElement;
+        if (root.IsNull)
+        {
+            return false;
+        }
+
+        for (RecursiveAI.OneHtml.Node head = root.FirstChild; !head.IsNull; head = head.NextSibling)
+        {
+            if (!head.IsElement || !head.LocalName.Equals("head", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            int seen = 0;
+            for (RecursiveAI.OneHtml.Node m = head.FirstChild; !m.IsNull && seen < 4096; m = m.NextSibling, seen++)
+            {
+                if (m.IsElement && m.LocalName.Equals("meta", StringComparison.Ordinal)
+                    && string.Equals(m.GetAttribute("name")?.Trim(), "responsive-embedded-sizing", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return false;
     }
 
     /// <summary>The page shown in the element, laid out for the given content box; false when the element shows no HTML document.</summary>
@@ -55,7 +114,7 @@ internal sealed class NestedFrames
         string? srcDoc = null;
         bool noScroll = false;
         int source = node.SourceIndex;
-        if (source >= 0 && _owner.Document.GetNode(source) is { IsNull: false } element)
+        if (source >= 0 && _document() is { } document && document.GetNode(source) is { IsNull: false } element)
         {
             if (element.LocalName.Equals("iframe", StringComparison.Ordinal))
             {
@@ -113,14 +172,29 @@ internal sealed class NestedFrames
         e.Width = width;
         e.Height = height;
         e.Page = Make(src, srcDoc, noScroll, dark, width, height);
+        e.Hits = null;
         page = e.Page;
         return page is not null;
     }
 
+    /// <summary>The page shown in the element and a hit tester over it, for a content box of the given size.</summary>
+    internal bool TryGetHits(StyledNode node, double width, double height, out HtmlPage? page, out Interaction.HitTester? hits)
+    {
+        hits = null;
+        if (!TryGet(node, width, height, out page) || page is null || !_entries.TryGetValue(node.Index, out Entry? e))
+        {
+            return false;
+        }
+
+        hits = e.Hits ??= new Interaction.HitTester(page.Fragments, page.Scroll, Math.Min(width, MaxViewport), Math.Min(height, MaxViewport));
+        return true;
+    }
+
     private HtmlPage? Make(string? src, string? srcDoc, bool noScroll, bool dark, double width, double height)
     {
-        HtmlPageOptions parent = _owner.Options;
+        HtmlPageOptions parent = _options();
         string? html;
+        string? fragment = null;
         string? baseUrl = parent.BaseUrl;
         if (srcDoc is not null)
         {
@@ -133,6 +207,7 @@ internal sealed class NestedFrames
             int hash = address.IndexOf('#', StringComparison.Ordinal);
             if (hash >= 0 && !address.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
             {
+                fragment = address[(hash + 1)..];
                 address = address[..hash];
             }
 
@@ -189,6 +264,20 @@ internal sealed class NestedFrames
             AnimationTime = parent.AnimationTime,
             FrameDepth = _depth + 1,
         };
+        if (!string.IsNullOrEmpty(fragment))
+        {
+            // HTML Standard section 7.4.6 (scroll to the fragment): the document opens scrolled to the element the fragment names, aligned to the top
+            // of the scrollport with the element's scroll-margin and the container's scroll-padding, and snapped where scroll-snap-align asks.
+            var interactive = Interaction.InteractivePage.Create(html, options);
+            RecursiveAI.OneHtml.Node target = interactive.Page.Document.GetElementById(Uri.UnescapeDataString(fragment));
+            if (!target.IsNull)
+            {
+                interactive.ScrollIntoView(target, new Interaction.ScrollIntoViewOptions { Behavior = Interaction.ScrollBehavior.Instant });
+            }
+
+            return interactive.Page;
+        }
+
         return HtmlPage.Create(html, options);
     }
 
