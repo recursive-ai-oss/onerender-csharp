@@ -12,7 +12,7 @@ public sealed partial class InteractivePage
     // One pooled event object per event type, so an event kept past its dispatch (a host reading defaultPrevented once the input call has
     // returned) is not overwritten by a different type fired later in the same call.
     private readonly MouseEvent[] _meByType = new MouseEvent[8];
-    private readonly PointerEvent[] _peByType = new PointerEvent[11];
+    private readonly PointerEvent[] _peByType = new PointerEvent[12];
     private WheelEvent _we = null!;
     private KeyboardEvent _ke = null!;
     private KeyboardEvent _kp = null!;
@@ -117,6 +117,7 @@ public sealed partial class InteractivePage
             return outcome | FlushStates(cancellationToken);
         }
 
+        TrackTouch(slot, target, in input);
         if (input.NotPrimary)
         {
             return outcome | HandleSecondaryPointer(slot, target, in input) | FlushStates(cancellationToken);
@@ -180,6 +181,13 @@ public sealed partial class InteractivePage
         switch (input.Action)
         {
             case PointerAction.Move:
+                // Pointer Events 3 §4.1.2: pointerrawupdate carries each raw position change, ahead of the pointermove that the frame coalesces
+                // them into. It is only built when something on the path listens.
+                if (HasListenerAlongPath(target, "pointerrawupdate"))
+                {
+                    FirePointerOnly("pointerrawupdate", true, false, target, in input, default);
+                }
+
                 if (touch)
                 {
                     if (slot is not null && TryStartTouchPan(slot, target, in input, ref outcome))
@@ -188,6 +196,10 @@ public sealed partial class InteractivePage
                     }
 
                     FirePointerOnly("pointermove", true, true, target, in input, default);
+                    if (!FireTouch("touchmove", slot, in input) && slot is not null)
+                    {
+                        slot.PanBlocked = true;
+                    }
                 }
                 else
                 {
@@ -201,6 +213,14 @@ public sealed partial class InteractivePage
                 outcome |= PointerDown(target, in input);
                 if (touch && slot is not null)
                 {
+                    if (!FireTouch("touchstart", slot, in input))
+                    {
+                        // Touch Events §4.1: a canceled touchstart keeps the browser's gestures and the legacy mouse events away.
+                        slot.PanBlocked = true;
+                        slot.TouchCanceled = true;
+                        _touchMouse = false;
+                    }
+
                     slot.DownX = slot.LastX = input.X;
                     slot.DownY = slot.LastY = input.Y;
                     slot.Panning = false;
@@ -218,6 +238,7 @@ public sealed partial class InteractivePage
                 break;
             case PointerAction.Cancel:
                 FirePointerOnly("pointercancel", true, false, target, in input, default);
+                FireTouch("touchcancel", slot, in input);
                 outcome |= FinishPress(in input, target);
                 _suppressMouse = false;
                 outcome |= ReleaseImplicitCapture(slot, touch ? default : realHit, in input);
@@ -268,7 +289,7 @@ public sealed partial class InteractivePage
     private bool TryStartTouchPan(PointerSlot slot, Node target, in PointerInput input, ref InputOutcome outcome)
     {
         double dx = input.X - slot.DownX, dy = input.Y - slot.DownY;
-        if (!slot.Active || (dx * dx) + (dy * dy) <= _io.TouchSlop * _io.TouchSlop)
+        if (!slot.Active || slot.PanBlocked || (dx * dx) + (dy * dy) <= _io.TouchSlop * _io.TouchSlop)
         {
             return false;
         }
@@ -295,6 +316,7 @@ public sealed partial class InteractivePage
         slot.LastX = input.X;
         slot.LastY = input.Y;
         FirePointerOnly("pointercancel", true, false, target, in input, default);
+        FireTouch("touchcancel", slot, in input);
         outcome |= FinishPress(in input, target);
         _suppressMouse = false;
         outcome |= ReleaseImplicitCapture(slot, default, in input);
@@ -349,6 +371,7 @@ public sealed partial class InteractivePage
         {
             case PointerAction.Move:
                 FirePointerOnly("pointermove", true, true, target, in input, default);
+                FireTouch("touchmove", slot, in input);
                 break;
             case PointerAction.Down:
                 if (slot is not null && IsTouch(in input))
@@ -357,14 +380,17 @@ public sealed partial class InteractivePage
                 }
 
                 FirePointerOnly("pointerdown", true, true, target, in input, default);
+                FireTouch("touchstart", slot, in input);
                 break;
             case PointerAction.Up:
                 FirePointerOnly("pointerup", true, true, target, in input, default);
+                FireTouch("touchend", slot, in input);
                 outcome |= ReleaseImplicitCapture(slot, default, in input);
                 EndContact(slot, in input);
                 break;
             case PointerAction.Cancel:
                 FirePointerOnly("pointercancel", true, false, target, in input, default);
+                FireTouch("touchcancel", slot, in input);
                 outcome |= ReleaseImplicitCapture(slot, default, in input);
                 EndContact(slot, in input);
                 break;
@@ -603,6 +629,12 @@ public sealed partial class InteractivePage
     {
         int button = Math.Clamp(p.Button, 0, 4);
         FirePointerOnly("pointerup", true, true, target, in p, default);
+        bool touchEndCanceled = touch && !FireTouch("touchend", slot, in p);
+        if (touchEndCanceled || (touch && slot is { PanBlocked: true } && slot.TouchCanceled))
+        {
+            _touchMouse = false;
+        }
+
         if (!_suppressMouse)
         {
             FireMouseOnly("mouseup", true, true, target, in p, _clickCount, default);
@@ -647,7 +679,7 @@ public sealed partial class InteractivePage
         }
 
         // Click goes to the nearest common inclusive ancestor of the press and release targets (UI Events, click).
-        if (!down.IsNull)
+        if (!down.IsNull && !touchEndCanceled && !(touch && slot is { TouchCanceled: true }))
         {
             Node clickTarget = CommonAncestor(down, target);
             if (!clickTarget.IsNull)
@@ -767,6 +799,7 @@ public sealed partial class InteractivePage
         "pointercancel" => 7,
         "auxclick" => 8,
         "contextmenu" => 9,
+        "pointerrawupdate" => 11,
         _ => 10,
     };
 

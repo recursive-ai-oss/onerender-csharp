@@ -26,6 +26,11 @@ public sealed partial class InteractivePage
         public double DownX, DownY, LastX, LastY;
         public TouchActionKinds Allowed;
         public bool Panning;
+
+        // Touch events: where the contact started, where it is, and whether a touch listener has taken the gesture (touchstart or touchmove canceled).
+        public Node TouchTarget;
+        public double TouchX, TouchY, Width, Height, Force;
+        public bool PanBlocked, TouchCanceled;
     }
 
     private readonly PointerSlot?[] _slots = new PointerSlot?[MaxPointers];

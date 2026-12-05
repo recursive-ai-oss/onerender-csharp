@@ -120,4 +120,69 @@ public class TouchAndWheelTests
         p.HandleWheel(new WheelInput { X = 5, Y = 5, DeltaY = 10, Mode = WheelDeltaMode.Pixel, Time = 1001 });
         Assert.Equal(130, p.Scroll.ViewportY);
     }
+
+    private static List<string> Tap(InteractivePage p, Func<string, bool>? cancel = null)
+    {
+        var log = new List<string>();
+        foreach (string type in new[] { "pointerdown", "pointerup", "touchstart", "touchmove", "touchend", "touchcancel", "mousedown", "mouseup", "click" })
+        {
+            p.Events.AddEventListener(EventTarget.Window, type, e =>
+            {
+                log.Add(e.Type + (e is TouchEvent t ? ":" + t.Touches.Count + "/" + t.TargetTouches.Count + "/" + t.ChangedTouches.Count : ""));
+                if (cancel is not null && cancel(e.Type))
+                {
+                    e.PreventDefault();
+                }
+            }, new EventListenerOptions { Passive = false });
+        }
+
+        p.HandlePointer(Touch(PointerAction.Down, 10, 10, 0));
+        p.HandlePointer(Touch(PointerAction.Up, 10, 10, 8));
+        return log;
+    }
+
+    [Fact]
+    public void TouchEventsFollowTheirPointerEventsAndComeBeforeTheLegacyMouseEvents()
+    {
+        InteractivePage p = Ix.Page("<div style='height:100px'></div>", 300, 200);
+        Assert.Equal(["pointerdown", "touchstart:1/1/1", "pointerup", "touchend:0/0/1", "mousedown", "mouseup", "click"], Tap(p));
+    }
+
+    [Fact]
+    public void ACanceledTouchEndSuppressesTheMouseEventsAndTheClick()
+    {
+        InteractivePage p = Ix.Page("<div style='height:100px'></div>", 300, 200);
+        Assert.Equal(["pointerdown", "touchstart:1/1/1", "pointerup", "touchend:0/0/1"], Tap(p, t => t == "touchend"));
+    }
+
+    [Fact]
+    public void ACanceledTouchStartKeepsTheBrowserFromPanning()
+    {
+        InteractivePage p = Ix.Page(Tall, 300, 200);
+        List<string> log = Drag(p, 0, -60);
+        Assert.Contains("pointercancel", log);
+        p.ScrollViewportTo(0, 0);
+        var seen = new List<string>();
+        p.Events.AddEventListener(EventTarget.Window, "touchstart", e => e.PreventDefault(), new EventListenerOptions { Passive = false });
+        p.Events.AddEventListener(EventTarget.Window, "pointercancel", e => seen.Add("cancel"));
+        p.HandlePointer(Touch(PointerAction.Down, 50, 50, 100));
+        p.HandlePointer(Touch(PointerAction.Move, 50, -20, 108));
+        p.HandlePointer(Touch(PointerAction.Up, 50, -20, 116));
+        Assert.Empty(seen);
+        Assert.Equal(0, p.Scroll.ViewportY);
+    }
+
+    [Fact]
+    public void PointerRawUpdateComesBeforePointerMoveAndOnlyWhenListened()
+    {
+        InteractivePage p = Ix.Page("<div id=a style='height:100px'></div>", 300, 200);
+        var log = new List<string>();
+        p.HandlePointer(Ix.Move(5, 5, 0));
+        p.Events.AddEventListener(EventTarget.Window, "pointermove", e => log.Add("move"));
+        p.HandlePointer(Ix.Move(6, 6, 1));
+        Assert.Equal(["move"], log);
+        p.Events.AddEventListener(EventTarget.Window, "pointerrawupdate", e => log.Add("raw:" + e.Cancelable));
+        p.HandlePointer(Ix.Move(7, 7, 2));
+        Assert.Equal(["move", "raw:False", "move"], log);
+    }
 }
