@@ -128,10 +128,10 @@ public class ScrollAnchoringTests
     {
         InteractivePage page = Open(SnapPage, out MutableDocument doc);
         page.ScrollViewport(new ScrollToOptions { Top = 250 });
-        Assert.Equal(100, ViewportTop(page, doc));
+        Assert.Equal(100, page.Layout.ScrollTop(Find(doc.Root, "a").Parent.Parent));
         page.ScrollViewport(new ScrollToOptions { Top = 400 });
-        Assert.Equal(400, ViewportTop(page, doc));
+        Assert.Equal(400, page.Layout.ScrollTop(Find(doc.Root, "a").Parent.Parent));
         page.ScrollViewport(new ScrollToOptions { Top = 0 });
-        Assert.Equal(0, ViewportTop(page, doc));
+        Assert.Equal(0, page.Layout.ScrollTop(Find(doc.Root, "a").Parent.Parent));
     }
 }
