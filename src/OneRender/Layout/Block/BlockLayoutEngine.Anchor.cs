@@ -86,7 +86,7 @@ public sealed partial class BlockLayoutEngine
         int n = _boxes.Count;
         for (int i = 0; i < n; i++)
         {
-            if (_boxes.Make(i).Values.AnchorData?.Names is null)
+            if (_boxes.Make(i).Values.AnchorData?.Names is null || (_boxes.Make(i).Flags & BoxTraits.Continuation) != 0)
             {
                 continue;
             }
@@ -464,15 +464,26 @@ public sealed partial class BlockLayoutEngine
         l = t = double.PositiveInfinity;
         r = b = double.NegativeInfinity;
         bool any = false;
-        for (int f = _out.FirstFragmentOfBox(box); f >= 0; f = _out.NextOfBoxOf(f))
+        // An inline box that blocks inside it split into pieces is one anchor: its rectangle covers every piece and, for the blocks between
+        // two pieces, the full width of the container, as the anonymous block that holds each of them does.
+        for (int piece = box, guard = 0; piece >= 0 && guard < 1024; piece = _boxes.NextPieceOf(piece), guard++)
         {
-            Rect bb = _out.BorderBoxOf(f);
-            double x = _ox[f], y = _oy[f];
-            l = Math.Min(l, x);
-            t = Math.Min(t, y);
-            r = Math.Max(r, x + bb.Width);
-            b = Math.Max(b, y + bb.Height);
-            any = true;
+            for (int f = _out.FirstFragmentOfBox(piece); f >= 0; f = _out.NextOfBoxOf(f))
+            {
+                Rect bb = _out.BorderBoxOf(f);
+                double x = _ox[f], y = _oy[f];
+                l = Math.Min(l, x);
+                t = Math.Min(t, y);
+                r = Math.Max(r, x + bb.Width);
+                b = Math.Max(b, y + bb.Height);
+                any = true;
+            }
+
+            int nextPiece = _boxes.NextPieceOf(piece);
+            if (nextPiece >= 0 && any)
+            {
+                UnionSplitBlocks(piece, nextPiece, ref l, ref t, ref r, ref b);
+            }
         }
 
         if (any && _anCbFrag != -2)
@@ -481,6 +492,57 @@ public sealed partial class BlockLayoutEngine
         }
 
         return any;
+    }
+
+    // The blocks laid out between two pieces of a split inline box sit beside the pieces' outermost ancestors under one block container.
+    private void UnionSplitBlocks(int first, int second, ref double l, ref double t, ref double r, ref double b)
+    {
+        int ta = first, tb = second;
+        while (_boxes.ParentOf(ta) >= 0 && _boxes.Make(_boxes.ParentOf(ta)).Kind == BoxKind.Inline)
+        {
+            ta = _boxes.ParentOf(ta);
+        }
+
+        while (_boxes.ParentOf(tb) >= 0 && _boxes.Make(_boxes.ParentOf(tb)).Kind == BoxKind.Inline)
+        {
+            tb = _boxes.ParentOf(tb);
+        }
+
+        // The pieces share a block container, or sit in two anonymous blocks of one; the blocks between them are the siblings in between.
+        int sa = ta, sb = tb;
+        if (_boxes.ParentOf(sa) != _boxes.ParentOf(sb))
+        {
+            sa = _boxes.ParentOf(ta);
+            sb = _boxes.ParentOf(tb);
+        }
+
+        int container = _boxes.ParentOf(sa);
+        int cf = container >= 0 ? _out.FirstFragmentOfBox(container) : -1;
+        if (cf < 0 || container != _boxes.ParentOf(sb))
+        {
+            return;
+        }
+
+        Rect cbb = _out.BorderBoxOf(cf);
+        Insets cbd = _out.BorderOf(cf);
+        ref readonly ComputedValues cv = ref _boxes.Make(container).Values;
+        double left = _ox[cf] + cbd.Left + Pad(cv.PaddingLeft, cbb.Width), right = _ox[cf] + cbb.Width - cbd.Right - Pad(cv.PaddingRight, cbb.Width);
+        for (int s = _boxes.NextSiblingOf(sa), n = 0; s >= 0 && s != sb && n < 4096; s = _boxes.NextSiblingOf(s), n++)
+        {
+            if (_boxes.Make(s).Level != BoxLevel.Block || IsAbsolutelyPositioned(s))
+            {
+                continue;
+            }
+
+            for (int f = _out.FirstFragmentOfBox(s); f >= 0; f = _out.NextOfBoxOf(f))
+            {
+                Rect bb = _out.BorderBoxOf(f);
+                l = Math.Min(l, Math.Min(left, _ox[f]));
+                t = Math.Min(t, _oy[f]);
+                r = Math.Max(r, Math.Max(right, _ox[f] + bb.Width));
+                b = Math.Max(b, _oy[f] + bb.Height);
+            }
+        }
     }
 
     // Anchor Positioning 1 §2.2 / Transforms 1: an anchor's position is where its transformed border box lies, as the axis-aligned bounding
