@@ -87,10 +87,12 @@ public sealed partial class BlockLayoutEngine
         ref GCtx root = ref L.Ctx[0];
         ref Frame f = ref _frames[ni];
         {
-            // CSS Overflow 3 §2.2 (scrollable overflow of a grid container): the tracks themselves are scrollable overflow, items or not.
+            // CSS Overflow 3 §2.2 and Grid 2 §5.3: the tracks themselves are scrollable overflow of a grid that is a scroll container, items or not.
+            // A grid that scrolls nothing itself only passes its items up, so empty tracks past the viewport add no scroll range.
             GridAxis tcols = L.AxisOf(0, 0), trows = L.AxisOf(0, 1);
             double tw = tcols.Count == 0 ? 0 : tcols.End[tcols.Count - 1], th = trows.Count == 0 ? 0 : trows.End[trows.Count - 1];
-            if (tw > 0 || th > 0)
+            ref readonly ComputedValues rootV = ref _boxes.Make(root.Box).Values;
+            if ((tw > 0 || th > 0) && (rootV.OverflowX != OverflowKind.Visible || rootV.OverflowY != OverflowKind.Visible))
             {
                 double cwid = double.IsNaN(root.CW) ? 0 : root.CW;
                 double x0 = root.Rtl ? root.PadL + cwid - tw : root.PadL;

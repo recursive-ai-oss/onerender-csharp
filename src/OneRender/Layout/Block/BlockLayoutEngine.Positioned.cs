@@ -565,6 +565,23 @@ public sealed partial class BlockLayoutEngine
                 {
                     replacedH = Math.Max(0, cbh - top - bottom - (double.IsNaN(mtv) ? 0 : mtv) - (double.IsNaN(mbv) ? 0 : mbv) - pv);
                 }
+
+                if (v.AspectRatio > 0 && v.Width.Kind is LengthKind.Auto or LengthKind.Px && v.Height.Kind is LengthKind.Auto or LengthKind.Px)
+                {
+                    // CSS Sizing 4 §5.1 and CSS Position 3 §5.3: of an orthogonal root's two axes, the one the insets or the style left
+                    // definite gives the other through the preferred ratio (physical, width over height).
+                    bool wDef = v.Width.Kind == LengthKind.Px || (v.Width.Kind == LengthKind.Auto && !double.IsNaN(left) && !double.IsNaN(right));
+                    bool hDef = v.Height.Kind == LengthKind.Px || (v.Height.Kind == LengthKind.Auto && !double.IsNaN(top) && !double.IsNaN(bottom));
+                    bool boxRatio = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
+                    if (wDef && !hDef)
+                    {
+                        replacedH = Math.Max(0, boxRatio ? (sizeW + ph) / v.AspectRatio - pv : sizeW / v.AspectRatio);
+                    }
+                    else if (hDef && !wDef)
+                    {
+                        sizeW = Math.Max(0, boxRatio ? (replacedH + pv) * v.AspectRatio - ph : replacedH * v.AspectRatio);
+                    }
+                }
             }
             else
             {
@@ -654,7 +671,7 @@ public sealed partial class BlockLayoutEngine
 
         // Vertical: the height can come from the box, from an aspect ratio, from the insets, or from its content.
         double sizeH = replacedH, minH = 0, maxH = double.PositiveInfinity;
-        bool heightFromRatio = false;
+        bool heightFromRatio = false, stretchIndefinite = false;
         if (!replaced)
         {
             // CSS Position 3 §5.3: a stretch size is the containing block less the insets and margins that are given.
@@ -662,6 +679,13 @@ public sealed partial class BlockLayoutEngine
             ResolveHeights(in v, cbh, pv, (double.IsNaN(mtv) ? 0 : mtv) + (double.IsNaN(top) ? 0 : top) + staticInsetH, (double.IsNaN(mbv) ? 0 : mbv) + (double.IsNaN(bottom) ? 0 : bottom), usedW + ph, usedW, out double specH, out minH, out maxH, out double ratioH);
             if (v.HeightIsIntrinsic && !double.IsNaN(top) && !double.IsNaN(bottom))
             {
+                specH = double.NaN;
+            }
+
+            if (v.Height.Kind == LengthKind.Stretch && a.Cb >= 0 && !a.HasArea && IndefiniteContainingBlockHeight(_boxes.Make(_out.BoxOf(a.Cb))))
+            {
+                stretchIndefinite = true;
+                // CSS Sizing 4 §4.2: a stretch size against a containing block whose height depends on its content behaves as auto.
                 specH = double.NaN;
             }
 
@@ -708,7 +732,7 @@ public sealed partial class BlockLayoutEngine
             _absRepH = double.IsNaN(usedH) ? replacedH : usedH;
         }
 
-        RunIndependent(c, parent, cbw, cbh, out _);
+        RunIndependent(c, parent, cbw, stretchIndefinite ? double.NaN : cbh, out _);
         _absPre = -1;
         _absForce = false;
         _gridReplacedForce = false;
@@ -1076,4 +1100,9 @@ public sealed partial class BlockLayoutEngine
             _dirty[target] = 1;
         }
     }
+
+    private static bool IndefiniteContainingBlockHeight(Box cb) =>
+        cb.Kind == BoxKind.Container && cb.Values.Height.Kind == LengthKind.Auto
+        && !(cb.Values.Position is PositionKind.Absolute or PositionKind.Fixed && !cb.Values.Top.IsAuto && !cb.Values.Bottom.IsAuto)
+        && cb.Values.Position is PositionKind.Absolute or PositionKind.Fixed;
 }
