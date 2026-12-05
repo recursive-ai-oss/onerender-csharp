@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 
 namespace OneRender.WptRunner.Chrome;
 
@@ -10,6 +11,7 @@ public sealed class StaticFileServer : IDisposable
     private readonly HttpListener _listener = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _loop;
+    private readonly int _port;
 
     /// <summary>Starts serving <paramref name="root"/> on a free loopback port.</summary>
     public StaticFileServer(string root)
@@ -20,7 +22,14 @@ public sealed class StaticFileServer : IDisposable
         int port = ((IPEndPoint)probe.LocalEndpoint).Port;
         probe.Stop();
         BaseUri = $"http://127.0.0.1:{port}";
+        _port = port;
         _listener.Prefixes.Add(BaseUri + "/");
+        // The alternate host and its subdomains reach the same files, so a test can name a second origin (WPT's hosts[alt]).
+        foreach (string h in new[] { WptServerRules.AlternateHost, "www." + WptServerRules.AlternateHost, "www1." + WptServerRules.AlternateHost, "www2." + WptServerRules.AlternateHost })
+        {
+            _listener.Prefixes.Add($"http://{h}:{port}/");
+        }
+
         _listener.Start();
         _loop = Task.Run(AcceptLoopAsync);
     }
@@ -59,7 +68,37 @@ public sealed class StaticFileServer : IDisposable
             else
             {
                 byte[] body = File.ReadAllBytes(full);
-                ctx.Response.ContentType = MimeType(full);
+                if (WptServerRules.IsSubstituted(rel))
+                {
+                    body = Encoding.UTF8.GetBytes(WptServerRules.Substitute(Encoding.UTF8.GetString(body), _port, rel));
+                }
+
+                (List<(string Name, string Value)> headers, int status) = WptServerRules.ParsePipe(ctx.Request.Url!.Query, _port);
+
+                // A file's own headers sit beside it as <file>.headers, one "Name: value" per line, as the suite's server reads them.
+                if (File.Exists(full + ".headers"))
+                {
+                    headers.InsertRange(0, WptServerRules.ParseHeadersFile(File.ReadAllText(full + ".headers")));
+                }
+
+                ctx.Response.StatusCode = status;
+                foreach ((string name, string value) in headers)
+                {
+                    if (string.Equals(name, "Content-Type", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ctx.Response.ContentType = value;
+                    }
+                    else
+                    {
+                        ctx.Response.AddHeader(name, value);
+                    }
+                }
+
+                if (ctx.Response.ContentType is null)
+                {
+                    ctx.Response.ContentType = MimeType(full);
+                }
+
                 ctx.Response.ContentLength64 = body.Length;
                 ctx.Response.OutputStream.Write(body, 0, body.Length);
             }
