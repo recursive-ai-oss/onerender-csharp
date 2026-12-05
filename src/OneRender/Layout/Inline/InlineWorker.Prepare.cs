@@ -260,6 +260,18 @@ internal sealed partial class InlineWorker
         }
 
         AdjustOpportunities();
+        if (_hasMarkerEnd)
+        {
+            // CSS Lists 3 section 3.1: an inside marker stays with the first content of its item, so no break follows it.
+            for (int i = 0; i < n; i++)
+            {
+                if ((_cf[i] & CfMarkerEnd) != 0 && _opp[i + 1] == OppAllowed)
+                {
+                    _opp[i + 1] = OppNone;
+                }
+            }
+        }
+
         TextDirection dir = cv.UnicodeBidi == UnicodeBidiKind.Plaintext ? TextDirection.Auto : rtl ? TextDirection.RightToLeft : TextDirection.LeftToRight;
         _paraLevel = rtl ? 1 : 0;
         if (n > 0)
