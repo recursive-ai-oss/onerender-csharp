@@ -145,10 +145,17 @@ public sealed partial class BoxTree
                 cb = _parent[cb];
             }
 
-            if (cb <= 0)
+            // What lies between the box and its containing block is laid out in frames of its own when one of those boxes is a flow root: its
+            // content (this box included) is in the page's axes once that root is turned, so the box is placed in them.
+            for (int a = p; a > 0 && a != cb; a = _parent[a])
             {
-                p = 0;
+                if (_parent[a] >= 0 && (BoxKind)_kind[a] == BoxKind.Container && styles[new StyleId(_phys[a])].OwnFrame != styles[new StyleId(_phys[_parent[a]])].OwnFrame)
+                {
+                    return FlowFrame.HorizontalTb;
+                }
             }
+
+            p = cb <= 0 ? 0 : cb;
         }
 
         FlowFrame outer = styles[new StyleId(_phys[p])].OwnFrame;
