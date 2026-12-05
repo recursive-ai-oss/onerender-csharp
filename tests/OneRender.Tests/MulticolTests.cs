@@ -524,6 +524,29 @@ public class MulticolTests
     }
 
     [Fact]
+    public void ASpannerInsideABlockSpansTheContainerAndSplitsTheBlock()
+    {
+        // Multicol 1 section 6.1: the spanner is as wide as the container whatever padding the blocks around it have, and the block is
+        // cut in two pieces, one in each row of columns.
+        Lay l = Run("<div id=m style='column-count:2;column-gap:0;width:200px'><div id=w style='padding:0 10px'>" + Block("a", 40) + Block("s", 30, "column-span:all") + Block("b", 40) + "</div></div>");
+        Assert.Equal(new Rect(0, 40, 200, 30), l["s"]);
+        Assert.Equal(2, l.Pieces("w").Length);
+        Assert.Equal(40, l["a"].Y + l["a"].Height, 2);
+        Assert.Equal(70, l["b"].Y, 2);
+    }
+
+    [Fact]
+    public void ABlockOfAGivenHeightKeepsItAcrossASpanner()
+    {
+        // The spanner takes none of the block's 100px: 40px before it, 60px after it, and what follows the block moves down by the spanner.
+        Lay l = Run("<div id=m style='column-count:1;width:200px'><div id=w style='height:100px'>" + Block("a", 40) + Block("s", 30, "column-span:all") + Block("b", 60) + "</div>" + Block("z", 10) + "</div>");
+        Assert.Equal(40, l["a"].Height, 2);
+        Assert.Equal(40, l["s"].Y, 2);
+        Assert.Equal(70, l["b"].Y, 2);
+        Assert.Equal(130, l["z"].Y, 2);
+    }
+
+    [Fact]
     public void ColumnGapSeparatesTheColumns()
     {
         Lay l = Run("<div id=m style='column-count:3;column-gap:30px;width:360px'>" + Block("a", 20, "break-after:column") + Block("b", 20, "break-after:column") + Block("c", 20) + "</div>");
