@@ -47,16 +47,20 @@ public sealed partial class Painter
 
     private static double RoundHalfUp(double device) => Math.Floor(device + 0.5 + 1e-9);
 
+    // Below this (device pixels) a size is layout rounding noise, such as the width text of font-size 0 picks up from the smallest size
+    // the font request allows, and covers no pixel.
+    private const double MinVisible = 1.0 / 16;
+
     private RectF SnapRect(double x, double y, double w, double h)
     {
         double dx = Trunc64(x * _dpr), dy = Trunc64(y * _dpr), dw = Trunc64(w * _dpr), dh = Trunc64(h * _dpr);
         double l = RoundHalfUp(dx), t = RoundHalfUp(dy), r = RoundHalfUp(dx + dw), b = RoundHalfUp(dy + dh);
-        if (dw > 0 && r <= l)
+        if (dw >= MinVisible && r <= l)
         {
             r = l + 1;
         }
 
-        if (dh > 0 && b <= t)
+        if (dh >= MinVisible && b <= t)
         {
             b = t + 1;
         }
