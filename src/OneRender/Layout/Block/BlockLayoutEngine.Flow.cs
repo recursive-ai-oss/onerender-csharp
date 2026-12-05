@@ -33,6 +33,9 @@ public sealed partial class BlockLayoutEngine
         parentIsRoot
         || c.Context != FormattingContext.Block
         || v.Floating != FloatKind.None
+        // CSS Writing Modes 4 §3.1: a box whose writing-mode differs from its containing block's is an independent formatting context,
+        // also when the two modes share a frame (vertical-rl and sideways-rl).
+        || (c.Kind == BoxKind.Container && !c.Parent.IsNull && c.Parent.Values.WritingMode != v.WritingMode)
         || (v.IsMulticol && c.Context is FormattingContext.Block or FormattingContext.FlowRoot)
         || v.Position is PositionKind.Absolute or PositionKind.Fixed
         // CSS Containment 2 §3.2 and §3.3: layout and paint containment make the box an independent formatting context.
