@@ -378,6 +378,8 @@ public sealed partial class BlockLayoutEngine
                     if (ga == 0)
                     {
                         it.Pos0 = it.O0 = fillLine;
+                        // The inline position was resolved for the lane normal placement chose; the backfilled lane has its own.
+                        ResolveInline(L, ii);
                     }
                     else
                     {
