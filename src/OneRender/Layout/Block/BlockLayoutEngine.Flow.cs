@@ -513,12 +513,23 @@ public sealed partial class BlockLayoutEngine
     {
         StyledNode node = c.Node;
         double nw = node.NaturalWidth, nh = node.NaturalHeight;
+        // In a vertical frame the box's width is the page's height, so the natural size turns with it.
+        bool turned = v.Frame != FlowFrame.HorizontalTb;
+        if (turned)
+        {
+            (nw, nh) = (nh, nw);
+        }
+
         bool contained = v.HasSizeContainment;
         if (contained)
         {
             // CSS Sizing 4 §6: size containment replaces the natural size by contain-intrinsic-size (0 for none) and drops the natural ratio.
             nw = double.IsNaN(v.ContainIntrinsicWidth) ? 0 : v.ContainIntrinsicWidth;
             nh = double.IsNaN(v.ContainIntrinsicHeight) ? 0 : v.ContainIntrinsicHeight;
+            if (turned)
+            {
+                (nw, nh) = (nh, nw);
+            }
         }
         // SVG 2 §5.1: width="0" or height="0" on an svg element is a size of zero; for other replaced content a zero size means no natural size.
         bool svgZero = node.Replaced == ReplacedKind.Svg || contained;
@@ -545,7 +556,7 @@ public sealed partial class BlockLayoutEngine
         }
         else if (node.NaturalRatio > 0 && !contained)
         {
-            ratio = node.NaturalRatio;
+            ratio = turned ? 1 / node.NaturalRatio : node.NaturalRatio;
         }
 
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
@@ -586,7 +597,7 @@ public sealed partial class BlockLayoutEngine
         if (!double.IsNaN(sw))
         {
             w = Math.Max(minW, Math.Min(maxW, sw));
-            h = ratio > 0 ? w / ratio : (double.IsNaN(nh) ? 150 : nh);
+            h = ratio > 0 ? w / ratio : (double.IsNaN(nh) ? (turned ? 300 : 150) : nh);
             width = w;
             height = Math.Max(minH, Math.Min(maxH, h));
             return;
@@ -595,7 +606,7 @@ public sealed partial class BlockLayoutEngine
         if (!double.IsNaN(sh))
         {
             h = Math.Max(minH, Math.Min(maxH, sh));
-            w = ratio > 0 ? h * ratio : (double.IsNaN(nw) ? 300 : nw);
+            w = ratio > 0 ? h * ratio : (double.IsNaN(nw) ? (turned ? 150 : 300) : nw);
             height = h;
             width = Math.Max(minW, Math.Min(maxW, w));
             return;
@@ -610,17 +621,17 @@ public sealed partial class BlockLayoutEngine
         else if (percentWidth && !double.IsNaN(available) && available > 0)
         {
             w = available;
-            h = 150;
+            h = turned ? 300 : 150;
         }
         else if (!double.IsNaN(nw))
         {
             w = nw;
-            h = ratio > 0 ? nw / ratio : 150;
+            h = ratio > 0 ? nw / ratio : (turned ? 300 : 150);
         }
         else if (!double.IsNaN(nh))
         {
             h = nh;
-            w = ratio > 0 ? nh * ratio : 300;
+            w = ratio > 0 ? nh * ratio : (turned ? 150 : 300);
         }
         else if (ratio > 0)
         {
@@ -629,8 +640,8 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            w = 300;
-            h = 150;
+            w = turned ? 150 : 300;
+            h = turned ? 300 : 150;
         }
 
         // CSS2 §10.4: the nine cases of the constraint table. The table works with the proportion w/h. A box with no width to take
