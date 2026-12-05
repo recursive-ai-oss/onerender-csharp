@@ -142,6 +142,7 @@ public sealed partial class StyledTree : IStyleHolder
     public void Clear()
     {
         _firstLine.Clear();
+        _firstLineBackground.Clear();
         // Handles from before the call stop being valid.
         for (int i = 0; i < _count; i++)
         {
@@ -669,6 +670,12 @@ public sealed partial class StyledTree : IStyleHolder
     }
 
     private readonly Dictionary<int, int> _firstLine = [];
+    private readonly Dictionary<int, int> _firstLineBackground = [];
+
+    /// <summary>The style of the anonymous inline box that paints the background of a container's first line, or the default value.</summary>
+    internal StyleId FirstLineBackgroundOf(int i) => _firstLineBackground.TryGetValue(i, out int s) ? new StyleId(s) : default;
+
+    internal void SetFirstLineBackground(int i, StyleId style) => _firstLineBackground[i] = style.Index;
 
     internal bool HasFirstLine(int i) => _firstLine.ContainsKey(i);
 

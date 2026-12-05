@@ -592,6 +592,12 @@ internal sealed partial class InlineWorker
         _lineX = request.ContentLeft + xOff;
         _lineY = request.ContentTop + y;
         AddOverflow(0, 0, lineW, lineH);
+        if (_flOn && _boxes.FirstLineBackgroundOf(root) is int bgBox and >= 0 && x > x0)
+        {
+            // CSS2 section 5.12.1: the background of ::first-line covers the content area of the line's text.
+            _out.AddBox(line, _boxes.Make(bgBox), new Rect(x0, rb - _bm[root].A, x - x0, _bm[root].A + _bm[root].D));
+        }
+
         AddOverflow(x0, 0, x - x0, lineH); // text that runs past the line end
         int cur = -1;
         Fragment curFrag = line;

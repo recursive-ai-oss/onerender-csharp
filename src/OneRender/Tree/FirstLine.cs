@@ -57,9 +57,52 @@ public sealed partial class HtmlFrontEnd
             StyleId resolved = Resolve(own ?? styles.GetStyle(node), parentFirstLine.IsNone ? owner : parentFirstLine, true, false);
             StyleId first = FirstLineOnly(owner, resolved);
             _tree.SetFirstLine(container, first);
+            ref readonly ComputedValues fv = ref _tree.Styles[first];
+            if (fv.BackgroundColor.A > 0 || !fv.Background.Equals(ComputedValues.Initial.Background))
+            {
+                // The background of the line goes behind its content, on an anonymous inline box that carries nothing else of the container.
+                ComputedValues bg = _tree.Styles[_tree.Styles.GetAnonymous(first, DisplayType.Inline)];
+                bg.BackgroundColor = fv.BackgroundColor;
+                bg.Background = fv.Background;
+                _tree.SetFirstLineBackground(container, _tree.Styles.Derive(_tree.Styles.GetAnonymous(first, DisplayType.Inline), in bg));
+            }
+
             container = AssignInlineVariants(styles, container, first);
             parentFirstLine = container >= 0 ? first : default;
         }
+    }
+
+    // The cascade hands an element the value its parent had in the normal flow, so a property the element does not declare would keep that
+    // value instead of the first-line one: the inherited properties a first line changes are taken from the parent's first-line style.
+    // True when the element does not set the property itself, or sets it to inherit.
+    private static bool Takes(ComputedStyle cs, string property)
+    {
+        if (!cs.IsDeclared(property))
+        {
+            return true;
+        }
+
+        StyleValue? sv = cs.GetValue(property);
+        return sv is not null && (sv.IsInherited || (sv.Source is { } src && src.Declaration.ValueText.Trim().Equals("inherit", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private StyleId InheritUndeclared(ComputedStyle cs, StyleId resolved, StyleId parent)
+    {
+        StyleTable table = _tree.Styles;
+        ComputedValues v = table[resolved];
+        ref readonly ComputedValues p = ref table[parent];
+        if (Takes(cs, "color")) { v.Color = p.Color; }
+        if (Takes(cs, "font-family")) { v.FontFamily = p.FontFamily; }
+        if (Takes(cs, "font-size")) { v.FontSize = p.FontSize; }
+        if (Takes(cs, "font-weight")) { v.FontWeight = p.FontWeight; }
+        if (Takes(cs, "font-style")) { v.FontStyle = p.FontStyle; }
+        if (Takes(cs, "font-stretch")) { v.FontStretch = p.FontStretch; }
+        if (Takes(cs, "line-height")) { v.LineHeight = p.LineHeight; }
+        if (Takes(cs, "letter-spacing")) { v.LetterSpacing = p.LetterSpacing; }
+        if (Takes(cs, "word-spacing")) { v.WordSpacing = p.WordSpacing; }
+        if (Takes(cs, "text-transform")) { v.TextTransform = p.TextTransform; }
+        if (Takes(cs, "text-shadow")) { v.TextShadow = p.TextShadow; }
+        return table.Derive(resolved, in v);
     }
 
     // CSS Pseudo-Elements 4 section 2.1: font properties, color, opacity, background, word and letter spacing, text decoration and shadow,
@@ -157,7 +200,7 @@ public sealed partial class HtmlFrontEnd
                         break;
                     }
 
-                    _tree.SetFirstLine(n, Resolve(cs, parent, true, false));
+                    _tree.SetFirstLine(n, InheritUndeclared(cs, Resolve(cs, parent, true, false), parent));
                     descend = kind == StyledNodeKind.Element && _tree.FirstChildOf(n) >= 0;
                     break;
                 }

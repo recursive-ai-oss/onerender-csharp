@@ -29,6 +29,7 @@ public sealed partial class BoxTree
         _freeBoxCount = 0;
         _twin.Clear();
         _twinOrigin.Clear();
+        _firstLineBackground.Clear();
         if (_nodeBox.Length < st.Count)
         {
             _nodeBox = new int[Math.Max(st.Count, _nodeBox.Length * 2)];
@@ -204,6 +205,15 @@ public sealed partial class BoxTree
 
         _nodeBox[s] = b;
         MakeFirstLineTwin(b, st.FirstLineOf(s), s);
+        if (bk == BoxKind.Container && !st.FirstLineBackgroundOf(s).IsNone)
+        {
+            int bgBox = NewBox(BoxKind.Inline, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, st.FirstLineBackgroundOf(s), s, -1);
+            if (bgBox >= 0)
+            {
+                _firstLineBackground[b] = bgBox;
+                _twinOrigin[bgBox] = b;
+            }
+        }
         if (bk is BoxKind.Container or BoxKind.Inline)
         {
             bool hasChildren = kind is StyledNodeKind.Element or StyledNodeKind.SliderContainer or StyledNodeKind.SliderTrack or StyledNodeKind.SliderThumb || st.FirstChildOf(s) >= 0;
@@ -224,6 +234,10 @@ public sealed partial class BoxTree
     // inline layout uses it for the part of the box that lands on the first line, so the fragments there are the copy's.
     private readonly Dictionary<int, int> _twin = [];
     private readonly Dictionary<int, int> _twinOrigin = [];
+    private readonly Dictionary<int, int> _firstLineBackground = [];
+
+    /// <summary>The box that paints the background of a container's first line, or -1.</summary>
+    internal int FirstLineBackgroundOf(int container) => _firstLineBackground.Count > 0 && _firstLineBackground.TryGetValue(container, out int t) ? t : -1;
 
     private void MakeFirstLineTwin(int box, StyleId firstLine, int node)
     {
