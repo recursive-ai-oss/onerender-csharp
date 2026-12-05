@@ -654,6 +654,14 @@ public sealed partial class Painter
 
         string? src = box.Node.ReplacedSource;
         RectF cr = g.Content;
+        if (v.ContentImage.Kind == ImageSourceKind.Gradient && !cr.IsEmpty)
+        {
+            // content: <gradient> has no size of its own and fills the content box (CSS Generated Content 3 section 2, CSS Images 3 section 5.3).
+            PaintColor curColor = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
+            _list.FillRect(Id2(f, 12, 0), cr, MakeGradient(v.ContentImage.Gradient!, cr.X, cr.Y, cr.Width, cr.Height, curColor));
+            return;
+        }
+
         if (string.IsNullOrEmpty(src) || cr.IsEmpty || !TryImage(src, out ImageInfo info, v.ImageOrientationNone && box.Node.Replaced == ReplacedKind.Image))
         {
             return;
