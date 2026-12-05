@@ -321,6 +321,9 @@ public sealed partial class BlockLayoutEngine
         bool trackReverse = v.GridLanesTrackReverse;
         int cursor = 0;
         double extent = 0, widest = 0;
+        bool dense = v.GridLanesDense;
+        List<(double Lo, double Hi)>[]? occ = dense ? new List<(double, double)>[tracks] : null;
+        long budgetDense = 4_000_000;
         for (int i = 0; i < n; i++)
         {
             if ((i & 255) == 255)
@@ -330,6 +333,7 @@ public sealed partial class BlockLayoutEngine
 
             int ii = first + i;
             ref GItem it = ref L.Item[ii];
+            int cursorBefore = cursor;
             if (it.LaneAuto)
             {
                 int start = LanesChooseLine(L, axG, ga == 0 ? it.Span0 : it.Span1, tracks, tol, infinite, trackReverse, ref cursor);
@@ -363,11 +367,45 @@ public sealed partial class BlockLayoutEngine
                 pos = Math.Max(pos, _laneRun[t]);
             }
 
+            bool filled = false;
+            if (dense && !_lanesMeasure)
+            {
+                filled = LanesBackfill(axG, occ!, tracks, s, sp, outer, pos, stackGap, tol, ref budgetDense, out int fillLine, out double fillPos);
+                if (filled)
+                {
+                    // Grid 3 section 4.3: the item goes into the highest empty slot of tracks of the same total size; the cursor and
+                    // the running positions stay as they were.
+                    if (ga == 0)
+                    {
+                        it.Pos0 = it.O0 = fillLine;
+                    }
+                    else
+                    {
+                        it.Pos1 = it.O1 = fillLine;
+                    }
+
+                    s = fillLine;
+                    pos = fillPos;
+                    cursor = cursorBefore;
+                }
+            }
+
             it.SPos = pos;
             it.SOuter = outer;
-            for (int t = s; t < s + sp; t++)
+            if (dense && !_lanesMeasure)
             {
-                _laneRun[t] = pos + outer + stackGap;
+                for (int t = s; t < s + sp; t++)
+                {
+                    (occ![t] ??= new List<(double, double)>()).Add((pos, pos + outer));
+                }
+            }
+
+            if (!filled)
+            {
+                for (int t = s; t < s + sp; t++)
+                {
+                    _laneRun[t] = pos + outer + stackGap;
+                }
             }
 
             extent = Math.Max(extent, pos + outer);
@@ -488,6 +526,107 @@ public sealed partial class BlockLayoutEngine
             f.InflowEnd = f.ContentTop + extent + shift;
             f.FirstBaseline = LanesFirstBaseline(L, first, n, tracks);
         }
+    }
+
+    // The highest position, over every line where the spanned tracks have the same total size as the item's, at which the item fits
+    // between the items already placed (with the gap on both sides) and above where normal placement would put it.
+    private static bool LanesBackfill(GridAxis ax, List<(double Lo, double Hi)>[] occ, int tracks, int s, int sp, double outer, double normalPos, double gap, double tol, ref long budget, out int line, out double y)
+    {
+        line = -1;
+        y = normalPos;
+        double size = ax.End[s + sp - 1] - ax.Start[s];
+        double minY = double.PositiveInfinity;
+        double[] bestY = new double[tracks - sp + 1];
+        for (int l = 0; l + sp <= tracks; l++)
+        {
+            bestY[l] = double.PositiveInfinity;
+            if (Math.Abs((ax.End[l + sp - 1] - ax.Start[l]) - size) > 1e-6)
+            {
+                continue;
+            }
+
+            // Candidate positions: the top, and just under each placed item of these tracks.
+            for (int c = -1; ; c++)
+            {
+                double cand = 0;
+                if (c >= 0)
+                {
+                    int idx = c;
+                    bool found = false;
+                    for (int t = l; t < l + sp && !found; t++)
+                    {
+                        int cnt = occ[t]?.Count ?? 0;
+                        if (idx < cnt)
+                        {
+                            cand = occ[t]![idx].Hi + gap;
+                            found = true;
+                        }
+                        else
+                        {
+                            idx -= cnt;
+                        }
+                    }
+
+                    if (!found)
+                    {
+                        break;
+                    }
+                }
+
+                if (--budget < 0)
+                {
+                    return false;
+                }
+
+                if (cand + 1e-6 >= bestY[l] || cand + 1e-6 >= normalPos)
+                {
+                    continue;
+                }
+
+                bool ok = true;
+                for (int t = l; t < l + sp && ok; t++)
+                {
+                    List<(double Lo, double Hi)>? list = occ[t];
+                    if (list is null)
+                    {
+                        continue;
+                    }
+
+                    foreach ((double lo, double hi) in list)
+                    {
+                        if (cand < hi + gap - 1e-6 && cand + outer + gap > lo + 1e-6)
+                        {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+
+                if (ok)
+                {
+                    bestY[l] = cand;
+                }
+            }
+
+            minY = Math.Min(minY, bestY[l]);
+        }
+
+        if (double.IsInfinity(minY))
+        {
+            return false;
+        }
+
+        for (int l = 0; l + sp <= tracks; l++)
+        {
+            if (bestY[l] <= minY + tol + 1e-6)
+            {
+                line = l;
+                y = bestY[l];
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Grid 3 §6.5: the first baseline set is the highest alignment baseline among the items placed first in each track.</summary>
