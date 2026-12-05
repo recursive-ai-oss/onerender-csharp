@@ -808,7 +808,9 @@ public sealed partial class InteractivePage
 
     private void FireSimple(string type, bool bubbles, bool cancelable, Node target, double time)
     {
+        // Events the engine fires for the user's action (change after a commit or a pick) are trusted (DOM Standard §2.2 isTrusted; HTML §4.10.5.5).
         var e = new DomEvent(type, bubbles, cancelable);
+        e.Reset(type, bubbles, cancelable, time);
         _events.Dispatch(e, EventTarget.Of(target));
     }
 }

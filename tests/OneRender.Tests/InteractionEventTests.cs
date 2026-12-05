@@ -284,7 +284,8 @@ public class PointerEventOrderTests
         }
 
         p.HandlePointer(Ix.Move(10, 150, 1));
-        Assert.Equal(["pointerover", "mouseover", "pointerenter", "mouseenter", "pointermove", "mousemove"], log);
+        // Grouped by device: the pointer events of a boundary run, then the mouse events.
+        Assert.Equal(["pointerover", "pointerenter", "mouseover", "mouseenter", "pointermove", "mousemove"], log);
     }
 
     [Fact]
@@ -345,7 +346,8 @@ public class PointerEventOrderTests
         p.HandlePointer(Ix.Up(10, 150, 2, button: 1));
         p.HandlePointer(Ix.Down(10, 150, 3, button: 2));
         p.HandlePointer(Ix.Up(10, 150, 4, button: 2));
-        Assert.Equal(["auxclick1", "contextmenu2"], log);
+        // The secondary button asks for its menu at the press and sends auxclick at the release.
+        Assert.Equal(["auxclick1", "contextmenu2", "auxclick2"], log);
     }
 
     [Fact]

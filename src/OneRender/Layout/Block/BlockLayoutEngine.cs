@@ -79,6 +79,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
 
         // A flex item whose flexed height is not definite for its children's percentages (Flexbox §9.8: the container's main size is indefinite).
         PercentHeightIndefinite = 16384,
+
+        // The scrollable overflow already holds the end padding after the box's tracks (a grid container), so layout adds none.
+        EndPaddingInOverflow = 32768,
     }
 
     private struct Frame

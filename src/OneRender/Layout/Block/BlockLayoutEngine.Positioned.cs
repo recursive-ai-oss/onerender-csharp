@@ -490,14 +490,26 @@ public sealed partial class BlockLayoutEngine
         if (replaced)
         {
             // CSS2 §10.3.8 / §10.6.5: a replaced box has its used width and height before the insets are looked at.
+            double availW = availContent, availH = double.NaN;
+            if (v.Width.Kind == LengthKind.Stretch || v.Height.Kind == LengthKind.Stretch)
+            {
+                // The stretch size of a positioned box is the containing block less its insets and margins; a static position is the inset
+                // when both insets are auto.
+                double sl = double.IsNaN(left) && double.IsNaN(right) && !a.StaticInArea && !a.HasArea ? (a.ParentRtl ? Math.Max(0, (cbx + cbw) - (px + a.StaticEnd)) : Math.Max(0, px + a.StaticStart - cbx)) : 0;
+                double st = double.IsNaN(top) && double.IsNaN(bottom) && !a.StaticInArea && !a.HasArea ? Math.Max(0, py + a.StaticTop - cby) : 0;
+                availW = Math.Max(0, cbw - sl - (double.IsNaN(left) ? 0 : left) - (double.IsNaN(right) ? 0 : right) - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph);
+                availH = Math.Max(0, cbh - st - (double.IsNaN(top) ? 0 : top) - (double.IsNaN(bottom) ? 0 : bottom) - (double.IsNaN(mtv) ? 0 : mtv) - (double.IsNaN(mbv) ? 0 : mbv) - pv);
+            }
+
             if (island)
             {
                 MeasureFlowRoot(c, new Fragment(_out, a.Frag), in v, cbw, cbh, ph, pv, availContent, double.NaN, out sizeW, out replacedH);
             }
             else
             {
-                ReplacedContentSize(c, in v, cbw, cbh, ph, pv, availContent, out sizeW, out replacedH);
+                ReplacedContentSize(c, in v, cbw, cbh, ph, pv, availW, out sizeW, out replacedH, availH);
             }
+
         }
         else
         {
@@ -505,7 +517,14 @@ public sealed partial class BlockLayoutEngine
             // widget width only stands in for auto).
             if (v.Width.Kind == LengthKind.Stretch || (v.WidthIsIntrinsic && !double.IsNaN(left) && !double.IsNaN(right)))
             {
-                sizeW = Math.Max(0, cbw - (double.IsNaN(left) ? 0 : left) - (double.IsNaN(right) ? 0 : right) - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph);
+                // With both insets auto the static position stands in for the start inset (or the end inset in a right-to-left parent).
+                double staticInset = 0;
+                if (double.IsNaN(left) && double.IsNaN(right) && v.Width.Kind == LengthKind.Stretch && !a.StaticInArea && !a.HasArea)
+                {
+                    staticInset = a.ParentRtl ? Math.Max(0, (cbx + cbw) - (px + a.StaticEnd)) : Math.Max(0, px + a.StaticStart - cbx);
+                }
+
+                sizeW = Math.Max(0, cbw - staticInset - (double.IsNaN(left) ? 0 : left) - (double.IsNaN(right) ? 0 : right) - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph);
             }
             else
             {
@@ -570,7 +589,9 @@ public sealed partial class BlockLayoutEngine
         double sizeH = replacedH, minH = 0, maxH = double.PositiveInfinity;
         if (!replaced)
         {
-            ResolveHeights(in v, cbh, pv, double.IsNaN(mtv) ? 0 : mtv, double.IsNaN(mbv) ? 0 : mbv, usedW + ph, usedW, out double specH, out minH, out maxH, out double ratioH);
+            // CSS Position 3 §5.3: a stretch size is the containing block less the insets and margins that are given.
+            double staticInsetH = double.IsNaN(top) && double.IsNaN(bottom) && !a.StaticInArea && !a.HasArea ? Math.Max(0, py + a.StaticTop - cby) : 0;
+            ResolveHeights(in v, cbh, pv, (double.IsNaN(mtv) ? 0 : mtv) + (double.IsNaN(top) ? 0 : top) + staticInsetH, (double.IsNaN(mbv) ? 0 : mbv) + (double.IsNaN(bottom) ? 0 : bottom), usedW + ph, usedW, out double specH, out minH, out maxH, out double ratioH);
             if (v.HeightIsIntrinsic && !double.IsNaN(top) && !double.IsNaN(bottom))
             {
                 specH = double.NaN;
@@ -604,10 +625,18 @@ public sealed partial class BlockLayoutEngine
             _absMr = mr;
             _absH = usedH;
         }
+        else if (v.Width.Kind == LengthKind.Stretch || v.Height.Kind == LengthKind.Stretch)
+        {
+            // A stretched replaced box is sized from the insets here; the box layout takes the size as given.
+            _gridReplacedForce = true;
+            _absRepW = usedW;
+            _absRepH = double.IsNaN(usedH) ? replacedH : usedH;
+        }
 
         RunIndependent(c, parent, cbw, cbh, out _);
         _absPre = -1;
         _absForce = false;
+        _gridReplacedForce = false;
 
         var frag = new Fragment(_out, a.Frag);
         Rect bb = _out.BorderBoxOf(a.Frag);

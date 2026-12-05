@@ -290,6 +290,99 @@ public sealed partial class BlockLayoutEngine
 
     private static bool NeedsDescent(Box b) => b.Kind == BoxKind.Container && !b.Values.HasSizeContainment && b.ChildLayout == ChildLayout.Block && b.Context is not (FormattingContext.Grid or FormattingContext.Table);
 
+    /// <summary>
+    /// CSS Sizing 3 §5.2.1 and CSS2 §10.5: the content height of a box when it is definite without laying anything out: a length, or a
+    /// percentage of a containing block whose height is definite in the same way (the initial containing block at the top).
+    /// </summary>
+    private bool DefiniteContentHeight(Box b, int depth, out double content)
+    {
+        content = double.NaN;
+        if (depth > 64 || b.IsNull)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref b.Values;
+        if (v.PaddingTop.Kind != LengthKind.Px || v.PaddingBottom.Kind != LengthKind.Px)
+        {
+            // A percentage padding depends on the containing block's width, which is not known here.
+            return false;
+        }
+
+        double h;
+        if (v.Height.Kind == LengthKind.Px)
+        {
+            h = v.Height.Value;
+        }
+        else if (v.Height.Kind == LengthKind.Percent)
+        {
+            double basis;
+            if (v.Position == PositionKind.Fixed)
+            {
+                basis = _icbH;
+            }
+            else if (v.Position == PositionKind.Absolute)
+            {
+                Box anc = b.Parent;
+                while (!anc.IsNull && anc.Values.Position == PositionKind.Static)
+                {
+                    anc = anc.Parent;
+                }
+
+                if (anc.IsNull)
+                {
+                    basis = _icbH;
+                }
+                else if (DefiniteContentHeight(anc, depth + 1, out double ac))
+                {
+                    ref readonly ComputedValues av = ref anc.Values;
+                    basis = ac + Pad(av.PaddingTop, 0) + Pad(av.PaddingBottom, 0);
+                }
+                else
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                Box p = b.Parent;
+                while (!p.IsNull && (p.IsAnonymous || p.Kind == BoxKind.Inline))
+                {
+                    p = p.Parent;
+                }
+
+                if (p.IsNull)
+                {
+                    basis = _icbH;
+                }
+                else if (!p.Values.HasSizeContainment && DefiniteContentHeight(p, depth + 1, out double pc))
+                {
+                    basis = pc;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+
+            if (!double.IsFinite(basis))
+            {
+                return false;
+            }
+
+            h = v.Height.Resolve(basis);
+        }
+        else
+        {
+            return false;
+        }
+
+        content = v.BoxSizing == BoxSizingKind.BorderBox
+            ? Math.Max(0, h - v.BorderTopWidth - v.BorderBottomWidth - Pad(v.PaddingTop, 0) - Pad(v.PaddingBottom, 0))
+            : Math.Max(0, h);
+        return true;
+    }
+
     private void LeafIntrinsic(Box b)
     {
         double min = 0, max = 0;
@@ -334,19 +427,14 @@ public sealed partial class BlockLayoutEngine
             // CSS Sizing 3 §5.2.1: a percentage height resolves against a containing block whose height is definite (a specified length).
             double basisH = double.NaN;
             Box cb = b.Parent;
-            while (!cb.IsNull && cb.IsAnonymous)
+            while (!cb.IsNull && (cb.IsAnonymous || cb.Kind == BoxKind.Inline))
             {
                 cb = cb.Parent;
             }
 
-            if (!cb.IsNull && cb.Values.Height.Kind == LengthKind.Px && !cb.Values.HasSizeContainment)
+            if (!cb.IsNull && !cb.Values.HasSizeContainment && DefiniteContentHeight(cb, 0, out double dh))
             {
-                ref readonly ComputedValues cv = ref cb.Values;
-                basisH = cv.Height.Value;
-                if (cv.BoxSizing == BoxSizingKind.BorderBox)
-                {
-                    basisH = Math.Max(0, basisH - cv.BorderTopWidth - cv.BorderBottomWidth - Pad(cv.PaddingTop, 0) - Pad(cv.PaddingBottom, 0));
-                }
+                basisH = dh;
             }
 
             ReplacedContentSize(b, in v, double.NaN, basisH, ph, 0, double.NaN, out double w, out _);
@@ -427,6 +515,46 @@ public sealed partial class BlockLayoutEngine
             case LengthKind.MaxContent:
                 a = b;
                 break;
+        }
+
+        if (v.AspectRatio > 0 && c.Kind == BoxKind.Container && w.Kind is LengthKind.Auto or LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent)
+        {
+            // CSS Sizing 4 §5.1 and §5.2: a definite block size, and a minimum or maximum block size, reach the inline axis through the preferred
+            // aspect ratio (a plain ratio sizes the border box, `auto` the content box).
+            double pv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+            bool box = borderBox && !v.AspectRatioAuto;
+            double ratio = v.AspectRatio;
+            double ToW(double h) => box ? Math.Max(0, (h + pv) * ratio - ph) : Math.Max(0, h * ratio);
+            double Content(double len) => Math.Max(0, borderBox ? len - pv : len);
+            if (w.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Px)
+            {
+                double rw = ToW(Content(v.Height.Value));
+                if (v.IsScrollContainer)
+                {
+                    // A scroll container has no automatic minimum size: its min-content contribution does not hold the ratio width up.
+                    a = 0;
+                    b = rw;
+                }
+                else
+                {
+                    // CSS Sizing 4 §5.2: the automatic minimum size (min-width: auto) is the content's min-content size.
+                    a = b = Math.Max(rw, a);
+                }
+            }
+
+            if (v.MaxHeight.IsPx)
+            {
+                double mx = ToW(Content(v.MaxHeight.Value));
+                a = Math.Min(a, mx);
+                b = Math.Min(b, mx);
+            }
+
+            if (v.MinHeight.IsPx && v.MinHeight.Value > 0)
+            {
+                double mn = ToW(Content(v.MinHeight.Value));
+                a = Math.Max(a, mn);
+                b = Math.Max(b, mn);
+            }
         }
 
         if (v.MaxWidth.IsPx)

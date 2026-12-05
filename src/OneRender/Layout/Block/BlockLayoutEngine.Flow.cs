@@ -35,7 +35,9 @@ public sealed partial class BlockLayoutEngine
         || v.Floating != FloatKind.None
         || (v.IsMulticol && c.Context is FormattingContext.Block or FormattingContext.FlowRoot)
         || v.Position is PositionKind.Absolute or PositionKind.Fixed
-        || (v.IsScrollContainer && c.Index != _vpSource);
+        || (v.IsScrollContainer && c.Index != _vpSource)
+        // CSS Box Alignment 3 §7.1: a block container whose align-content is not normal is an independent formatting context.
+        || (v.AlignContent != AlignKind.Normal && c.Kind == BoxKind.Container);
 
     private Fragment FragmentAt(in Frame f) => f.Frag < 0 ? _rootParent : new Fragment(_out, f.Frag);
 
@@ -215,6 +217,8 @@ public sealed partial class BlockLayoutEngine
             t.OvB += dy;
         }
 
+        ShiftForBlockAlignContent(ref t, contentH, cursor, fl);
+
         double bh = t.ContentTop + contentH + t.BottomEdge;
         if ((fl & FrameFlags.Bfc) != 0)
         {
@@ -250,7 +254,7 @@ public sealed partial class BlockLayoutEngine
                 ObserveScrollbars(in t, bh);
             }
 
-            if (ovR > t.W - border.Right - padding.Right - t.GutR)
+            if (ovR > t.W - border.Right - padding.Right - t.GutR && (fl & FrameFlags.EndPaddingInOverflow) == 0)
             {
                 ovR += padding.Right;
             }
@@ -366,14 +370,22 @@ public sealed partial class BlockLayoutEngine
 
         minH = 0;
         Length mnl = v.MinHeight;
-        if (mnl.Kind is LengthKind.Px || (mnl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
+        if (mnl.Kind == LengthKind.Stretch)
+        {
+            minH = definite ? Math.Max(0, basis - mt - mb - (borderBox ? 0 : pv)) : 0;
+        }
+        else if (mnl.Kind is LengthKind.Px || (mnl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
         {
             minH = Math.Max(0, mnl.Resolve(basis) - (borderBox ? pv : 0));
         }
 
         maxH = double.PositiveInfinity;
         Length mxl = v.MaxHeight;
-        if (mxl.Kind is LengthKind.Px || (mxl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
+        if (mxl.Kind == LengthKind.Stretch)
+        {
+            maxH = definite ? Math.Max(0, basis - mt - mb - (borderBox ? 0 : pv)) : double.PositiveInfinity;
+        }
+        else if (mxl.Kind is LengthKind.Px || (mxl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
         {
             maxH = Math.Max(0, mxl.Resolve(basis) - (borderBox ? pv : 0));
         }
@@ -509,7 +521,7 @@ public sealed partial class BlockLayoutEngine
     /// CSS2 §10.3.2 and §10.6.2 with the constraint table of §10.4, and CSS Sizing 4 §5 for the preferred aspect ratio: the used
     /// content size of a replaced box. <paramref name="containing"/> may be NaN when only intrinsic sizes are wanted.
     /// </summary>
-    private static void ReplacedContentSize(Box c, in ComputedValues v, double containing, double basisH, double ph, double pv, double available, out double width, out double height)
+    private static void ReplacedContentSize(Box c, in ComputedValues v, double containing, double basisH, double ph, double pv, double available, out double width, out double height, double availableH = double.NaN)
     {
         StyledNode node = c.Node;
         double nw = node.NaturalWidth, nh = node.NaturalHeight;
@@ -561,11 +573,11 @@ public sealed partial class BlockLayoutEngine
 
         bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
         double sw = ReplacedLength(v.Width, containing, ph, borderBox, available);
-        double sh = ReplacedLengthH(v.Height, basisH, pv, borderBox);
+        double sh = ReplacedLengthH(v.Height, basisH, pv, borderBox, availableH);
         double minW = ReplacedLength(v.MinWidth, containing, ph, borderBox, available);
         double maxW = ReplacedLength(v.MaxWidth, containing, ph, borderBox, available);
-        double minH = ReplacedLengthH(v.MinHeight, basisH, pv, borderBox);
-        double maxH = ReplacedLengthH(v.MaxHeight, basisH, pv, borderBox);
+        double minH = ReplacedLengthH(v.MinHeight, basisH, pv, borderBox, availableH);
+        double maxH = ReplacedLengthH(v.MaxHeight, basisH, pv, borderBox, availableH);
         if (double.IsNaN(minW))
         {
             minW = 0;
@@ -726,8 +738,13 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
-    private static double ReplacedLengthH(Length l, double basis, double pv, bool borderBox)
+    private static double ReplacedLengthH(Length l, double basis, double pv, bool borderBox, double availableH = double.NaN)
     {
+        if (l.Kind == LengthKind.Stretch)
+        {
+            return availableH;
+        }
+
         if (l.Kind == LengthKind.Px || (l.Kind is LengthKind.Percent or LengthKind.Calc && !double.IsNaN(basis)))
         {
             double v = l.Resolve(basis);
@@ -738,6 +755,63 @@ public sealed partial class BlockLayoutEngine
     }
 
     // A text field keeps its text centered when the box is too short for it as well (the text then overflows evenly at both ends).
+    /// <summary>
+    /// CSS Box Alignment 3 §7.1: the content of a block container is one alignment subject; <c>align-content</c> moves it within the
+    /// content box when that is taller (or, unless <c>safe</c>, shorter) than the content.
+    /// </summary>
+    private void ShiftForBlockAlignContent(ref Frame t, double contentH, double cursor, FrameFlags fl)
+    {
+        // Alignment of fragmented content is left undefined by the specification; content inside columns stays at its start.
+        if ((fl & (FrameFlags.Multicol | FrameFlags.Flex)) != 0 || t.Box < 0 || _mcOpen > 0)
+        {
+            return;
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(t.Box).Values;
+        if (v.AlignContent == AlignKind.Normal || v.Control != Forms.ControlKind.None || v.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid || _boxes.Make(t.Box).Context != FormattingContext.Block)
+        {
+            return;
+        }
+
+        double free = contentH - cursor;
+        double dy;
+        switch (v.AlignContent)
+        {
+            case AlignKind.Center or AlignKind.SpaceAround or AlignKind.SpaceEvenly:
+                dy = free / 2;
+                break;
+            case AlignKind.End or AlignKind.FlexEnd:
+                dy = free;
+                break;
+            default:
+                return;
+        }
+
+        if (free < 0 && v.AlignContentOverflow == AlignOverflowKind.Safe)
+        {
+            return;
+        }
+
+        dy = Math.Floor(dy * 64) / 64;
+        if (dy == 0)
+        {
+            return;
+        }
+
+        for (int c = t.MemoHit ? -1 : _out.FirstChildOf(t.Frag); c >= 0; c = _out.NextSiblingOf(c))
+        {
+            Rect cb = _out.BorderBoxOf(c);
+            _out.SetBorderBox(new Fragment(_out, c), new Rect(cb.X, cb.Y + dy, cb.Width, cb.Height));
+        }
+
+        if (!double.IsNaN(t.FirstBaseline))
+        {
+            t.FirstBaseline += dy;
+        }
+
+        t.OvB += dy;
+    }
+
     private static bool CentersItsContent(ControlKind k, bool roomToSpare) =>
         k is ControlKind.TextField or ControlKind.Password || (roomToSpare && k is ControlKind.Button or ControlKind.ButtonInput or ControlKind.SelectMenu);
 }

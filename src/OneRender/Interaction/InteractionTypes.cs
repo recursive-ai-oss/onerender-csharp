@@ -181,11 +181,63 @@ public readonly struct PointerInput
     /// <summary>The pointer id; 1 for the mouse.</summary>
     public int PointerId { get; init; }
 
-    /// <summary><c>mouse</c> (default), <c>pen</c> or <c>touch</c>. Null means <c>mouse</c>.</summary>
+    /// <summary>
+    /// <c>mouse</c> (default), <c>pen</c> or <c>touch</c>. Null means <c>mouse</c>. A pen hovers like a mouse; a touch contact does not: its
+    /// boundary events come with the press and release, its compatibility mouse events follow Pointer Events §11.3, and a press is captured by
+    /// the element it lands on (Pointer Events §9.4).
+    /// </summary>
     public string? PointerType { get; init; }
 
     /// <summary>Pressure 0 to 1; 0.5 while a button is down and 0 otherwise when left at 0 for a mouse.</summary>
     public double Pressure { get; init; }
+
+    /// <summary>
+    /// The click count the system reports for a <see cref="PointerAction.Down"/> (1 for a single press, 2 for a double press, and so on), as an
+    /// operating system gives it. It becomes <c>detail</c> of <c>mousedown</c>, <c>mouseup</c> and <c>click</c>; a count of 2 also fires
+    /// <c>dblclick</c> (UI Events §3.5). 0, the default, means the host gives none: the page counts presses of the same button that stay
+    /// within <see cref="InteractionOptions.DoubleClickInterval"/> and <see cref="InteractionOptions.DoubleClickDistance"/>.
+    /// </summary>
+    public int ClickCount { get; init; }
+
+    /// <summary>The width of the contact geometry in CSS px; 0, the default, means 1 (a mouse). A touch contact reports its size here.</summary>
+    public double Width { get; init; }
+
+    /// <summary>The height of the contact geometry in CSS px; 0, the default, means 1.</summary>
+    public double Height { get; init; }
+
+    /// <summary>Pen tilt in degrees from -90 to 90 around the Y axis (Pointer Events §4.1). Default 0.</summary>
+    public double TiltX { get; init; }
+
+    /// <summary>Pen tilt in degrees from -90 to 90 around the X axis. Default 0.</summary>
+    public double TiltY { get; init; }
+
+    /// <summary>Pen rotation around its own axis in degrees, 0 to 359. Default 0.</summary>
+    public double Twist { get; init; }
+
+    /// <summary>Pen barrel pressure, -1 to 1. Default 0.</summary>
+    public double TangentialPressure { get; init; }
+
+    /// <summary>
+    /// True when the pointer is not the primary pointer of its type (the second finger of a multi-touch gesture). Only a primary pointer
+    /// produces compatibility mouse events (Pointer Events §4.1.2). Default false: the pointer is primary.
+    /// </summary>
+    public bool NotPrimary { get; init; }
+}
+
+/// <summary>What <see cref="InteractivePage.SetPointerCapture"/> and <see cref="InteractivePage.ReleasePointerCapture"/> did (Pointer Events §9.2, §9.3).</summary>
+public enum PointerCaptureResult : byte
+{
+    /// <summary>The call took effect. For release: capture was pending or active for the element and is now cleared.</summary>
+    Applied,
+
+    /// <summary>Nothing happened and nothing is wrong: the pointer has no button down (set), or the element did not hold the capture (release).</summary>
+    NoEffect,
+
+    /// <summary>The pointer id names no active pointer; script reports a <c>NotFoundError</c>.</summary>
+    InvalidPointerId,
+
+    /// <summary>The element is not in the document; script reports an <c>InvalidStateError</c>.</summary>
+    NotConnected,
 }
 
 /// <summary>A wheel input from the host.</summary>
