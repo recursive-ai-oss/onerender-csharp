@@ -91,6 +91,15 @@ public sealed partial class Painter
         ref readonly ComputedValues v = ref box.Values;
         if (v.Visibility != VisibilityKind.Visible)
         {
+            // SVG 2 §13.4: visibility inherits into the svg and a descendant may be visible again, and a filter on a hidden element
+            // still produces its output; the svg renderer decides, so the element is passed on (its own box paints nothing).
+            Rect hb = _tree.BorderBoxOf(f);
+            if (box.Kind == BoxKind.Replaced && box.Node.Replaced == ReplacedKind.Svg && hb.Width > 0 && hb.Height > 0)
+            {
+                BoxGeometry hg = GeometryOf(f, in v);
+                PaintSvg(f, box, in v, in hg);
+            }
+
             return;
         }
 
