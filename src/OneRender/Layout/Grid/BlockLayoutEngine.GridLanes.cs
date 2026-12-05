@@ -232,6 +232,12 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        if (a == 0)
+        {
+            MeasureColumnBaselines(L, k, total, n);
+            L.ColLeaves = total;
+        }
+
         for (int i = 0; i < total; i++)
         {
             if ((i & 255) == 255)
