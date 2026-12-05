@@ -576,7 +576,7 @@ internal sealed partial class StyleComputer
         }
     }
 
-    private bool ParseDashedList(ComponentValueList v, out string[]? names)
+    private static bool ParseDashedList(ComponentValueList v, out string[]? names)
     {
         names = null;
         var list = new List<string>();

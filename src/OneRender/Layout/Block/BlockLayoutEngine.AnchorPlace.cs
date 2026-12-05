@@ -47,7 +47,6 @@ public sealed partial class BlockLayoutEngine
         _anSelfFrame = lv.OwnFrame;
         _anDefault = -2;
         _anDefaultMissing = false;
-        _anAnyAnchorUsed = false;
         _anEnv ??= new AnchorEvalEnv(this);
         Array.Clear(_anInsetSet);
         _anShrinkX = _anShrinkY = _anZeroX = _anZeroY = false;
@@ -485,7 +484,7 @@ public sealed partial class BlockLayoutEngine
         return new OptionStyle { Base = c.Values, V = v, An = an, Tactics = tactics, Rules = rules };
     }
 
-    private bool ContainingRtl(Box c)
+    private static bool ContainingRtl(Box c)
     {
         Box p = c.Parent;
         return !p.IsNull && p.Values.Direction == DirectionKind.Rtl;

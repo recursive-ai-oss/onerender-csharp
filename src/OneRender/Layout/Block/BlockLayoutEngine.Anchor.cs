@@ -36,14 +36,12 @@ public sealed partial class BlockLayoutEngine
     private FlowFrame _anSelfFrame;
     private int _anDefault = -2; // -2 not looked up yet, -1 none
     private double _anDefL, _anDefT, _anDefR, _anDefB;
-    private bool _anAnyAnchorUsed;
     private bool _anDefaultMissing;
 
     // What the resolution of one box leaves for the fallback loop and for position-visibility.
     private double _anFitL, _anFitT, _anFitR, _anFitB; // margin box, document space
     private double _anImL, _anImT, _anImR, _anImB; // inset-modified containing block, document space
     private bool _anImNegative;
-    private bool _anHidden;
 
     private void BeginAnchors(int boxCount)
     {
@@ -311,7 +309,6 @@ public sealed partial class BlockLayoutEngine
     private bool AnchorRectFor(string? name, out double l, out double t, out double r, out double b)
     {
         l = t = r = b = 0;
-        _anAnyAnchorUsed = true;
         int target;
         if (name is null)
         {
@@ -473,7 +470,7 @@ public sealed partial class BlockLayoutEngine
     }
 
     // The physical axis a keyword names (0 horizontal, 1 vertical), or -1 when it is ambiguous.
-    private int AreaAxisOf(in AreaKeyword k)
+    private int AreaAxisOf(AreaKeyword k)
     {
         switch (k.Axis)
         {
@@ -497,7 +494,7 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private void AreaTracks(in PositionAreaSpec area, byte[] tactics, out int x0, out int x1, out int y0, out int y1)
     {
-        int a1 = AreaAxisOf(in area.First), a2 = AreaAxisOf(in area.Second);
+        int a1 = AreaAxisOf(area.First), a2 = AreaAxisOf(area.Second);
         if (a1 < 0 && a2 < 0)
         {
             a1 = 1; // the first ambiguous keyword is the containing block's block axis

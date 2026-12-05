@@ -451,11 +451,15 @@ public sealed partial class BlockLayoutEngine
     {
         AbsEntry a = _abs[e];
         Box c = _boxes.Make(a.Box);
-        ref readonly ComputedValues v = ref vIn;
+        // An anchored box works on its own copy of the style: the anchor functions and the position area rewrite insets and alignment.
+        ComputedValues anchoredCopy = default;
         if (an is not null)
         {
+            anchoredCopy = vIn;
             ResetFit();
         }
+
+        ref readonly ComputedValues v = ref (an is not null ? ref anchoredCopy : ref vIn);
         double px = a.Parent < 0 ? 0 : _ox[a.Parent], py = a.Parent < 0 ? 0 : _oy[a.Parent];
 
         // The containing block is the padding box of the nearest positioned ancestor, or the initial containing block (CSS2 §10.1).
@@ -531,14 +535,11 @@ public sealed partial class BlockLayoutEngine
 
         // CSS Anchor Positioning 1: the anchor functions, the position area and the alignment that goes with it are settled against the
         // containing block before any size is read.
-        ComputedValues anchoredCopy = default;
         double cb0x = cbx, cb0y = cby, cb0w = cbw, cb0h = cbh;
         bool anchored = an is not null && cbFrame == FlowFrame.HorizontalTb && v.Frame == FlowFrame.HorizontalTb;
         if (anchored)
         {
-            anchoredCopy = v;
             AnchorBegin(a.Box, an!, tactics, ref anchoredCopy, ref cbx, ref cby, ref cbw, ref cbh, cbRtl);
-            v = ref anchoredCopy;
         }
 
         double pl = Pad(v.PaddingLeft, cbw), pr = Pad(v.PaddingRight, cbw), pt = Pad(v.PaddingTop, cbw), pb = Pad(v.PaddingBottom, cbw);
