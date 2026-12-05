@@ -54,6 +54,9 @@ public sealed class HtmlPageOptions
     /// </summary>
     public ScrollbarMode Scrollbars { get; init; } = ScrollbarMode.Classic;
 
+    // How deep inside other documents this page is shown (0 for a top-level page); bounds nesting.
+    internal int FrameDepth { get; init; }
+
     internal ScrollbarMode EffectiveScrollbars => PrintMedia ? ScrollbarMode.Hidden : Scrollbars;
 
     /// <summary>The layout to run; null uses <see cref="BlockLayoutEngine"/>.</summary>
@@ -106,6 +109,7 @@ public sealed class HtmlPageOptions
         PrefersReducedMotion = PrefersReducedMotion,
         PrefersDarkColorScheme = PrefersDarkColorScheme,
         AnimationTime = AnimationTime,
+        FrameDepth = FrameDepth,
     };
 }
 
@@ -168,6 +172,11 @@ public sealed partial class HtmlPage
 
     /// <summary>The fragment tree produced by layout.</summary>
     public FragmentTree Fragments { get; }
+
+    // The documents shown in this page's iframe, object and embed elements.
+    private NestedFrames? _nested;
+
+    internal NestedFrames NestedFrames => _nested ??= new NestedFrames(this, Options.FrameDepth);
 
     /// <summary>The options the page was created with; for a page owned by an <see cref="Interaction.InteractivePage"/>, the viewport size and device pixel ratio follow its resizes.</summary>
     public HtmlPageOptions Options { get; internal set; }
@@ -447,7 +456,7 @@ public sealed partial class HtmlPage
     public void Paint(DisplayList list, Painter? painter = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(list);
-        (painter ?? new Painter()).Paint(Fragments, list, new PaintOptions(Options.ViewportWidth, Options.ViewportHeight) { Scroll = Scroll, Images = Options.Images, Fonts = Options.Fonts, DevicePixelRatio = Options.DevicePixelRatio, Editing = Form.ActiveView }, cancellationToken);
+        (painter ?? new Painter()).Paint(Fragments, list, new PaintOptions(Options.ViewportWidth, Options.ViewportHeight) { Scroll = Scroll, Images = Options.Images, Fonts = Options.Fonts, DevicePixelRatio = Options.DevicePixelRatio, Editing = Form.ActiveView, Frames = NestedFrames }, cancellationToken);
     }
 
     /// <summary>

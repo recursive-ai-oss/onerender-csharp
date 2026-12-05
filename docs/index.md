@@ -12,6 +12,7 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [vertical-writing-modes.md](vertical-writing-modes.md) | `writing-mode` other than `horizontal-tb`: flow frames, orthogonal flow roots, positioned boxes, scroll bars and text in vertical flows, and what is not done yet. |
 | [lists-and-markers.md](lists-and-markers.md) | List item numbering (`start`, `reversed`, `value`, counter properties), markers as text boxes, `::first-line`/`::first-letter` splitting, `quotes`, and kerning across inline boxes. |
 | [reading-order.md](reading-order.md) | `reading-flow` and `reading-order`: which elements are items, the sort keys of each keyword, out-of-flow items, `display: contents` groups, slots, and how focus navigation uses the order. |
+| [nested-documents.md](nested-documents.md) | `iframe`, `object` and `embed` showing HTML documents: how the host supplies them, layout, paint, defaults and known gaps. |
 | [forms.md](forms.md) | Form controls, their metrics and states, text editing and IME composition. |
 | [animations.md](animations.md) | CSS Transitions and Animations on the host's clock, and where they deviate from the specifications. |
 | [motion-path.md](motion-path.md) | CSS Motion Path 1: values, the offset transform and its order, where path coordinates start, SVG shapes by `url()`, animation, known gaps. |

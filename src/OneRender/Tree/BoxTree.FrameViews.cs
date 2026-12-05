@@ -25,7 +25,7 @@ public sealed partial class BoxTree
         }
 
         StyleTable styles = Styled.Styles;
-        if (!styles.HasVertical || _count == 0)
+        if (_count == 0 || (!styles.HasVertical && !BodyChangesRootDirection(styles)))
         {
             return false;
         }
@@ -50,11 +50,36 @@ public sealed partial class BoxTree
             {
                 ref readonly ComputedValues body = ref styles[new StyleId(_style[c])];
                 ComputedValues rv = styles[new StyleId(_style[0])];
+                // Containment on the root or on the body keeps the body's mode and direction to itself (CSS Contain 2: size, layout, paint
+                // and style containment each stop the propagation).
+                if (((rv.Contain | body.Contain) & PropagationBlockers) != 0)
+                {
+                    break;
+                }
+
                 if (rv.WritingMode != body.WritingMode || rv.Direction != body.Direction)
                 {
                     rv.WritingMode = body.WritingMode;
                     rv.Direction = body.Direction;
+                    WritingModeKind inherited = styles[new StyleId(_style[0])].WritingMode;
                     _phys[0] = styles.Derive(new StyleId(_style[0]), in rv).Index;
+                    int originalRoot = _style[0];
+                    for (int g = _first[0]; g >= 0; g = _next[g])
+                    {
+                        if (_node[g] < 0 && _style[g] == originalRoot)
+                        {
+                            // A block the root's content was wrapped in is the root's own style, so it lays its lines out in the used mode.
+                            _phys[g] = _phys[0];
+                            for (int h = _first[g]; h >= 0; h = _next[h])
+                            {
+                                FollowBodyMode(styles, h, inherited, body.WritingMode);
+                            }
+                        }
+                        else
+                        {
+                            FollowBodyMode(styles, g, inherited, body.WritingMode);
+                        }
+                    }
                 }
 
                 break;
@@ -93,6 +118,40 @@ public sealed partial class BoxTree
 
         _viewsOn = true;
         return true;
+    }
+
+    // An inline box takes its writing mode from the block that holds it, so the root's generated inline boxes follow the body's mode.
+    private void FollowBodyMode(StyleTable styles, int g, WritingModeKind inherited, WritingModeKind used)
+    {
+        if (_node[g] >= 0 && (BoxLevel)_level[g] == BoxLevel.Inline && (StyledNodeKind)Styled.KindOf(_node[g]) is StyledNodeKind.Before or StyledNodeKind.After
+            && styles[new StyleId(_style[g])].WritingMode == inherited)
+        {
+            ComputedValues gv = styles[new StyleId(_style[g])];
+            gv.WritingMode = used;
+            _phys[g] = styles.Derive(new StyleId(_style[g]), in gv).Index;
+        }
+    }
+
+    private const ContainParts PropagationBlockers = ContainParts.Size | ContainParts.Layout | ContainParts.Paint | ContainParts.Style;
+
+    // CSS Writing Modes 4 §8: the root element takes the direction of its body child, which matters even with no vertical box.
+    private bool BodyChangesRootDirection(StyleTable styles)
+    {
+        if (_first[0] < 0)
+        {
+            return false;
+        }
+
+        for (int c = _first[0]; c >= 0; c = _next[c])
+        {
+            if (_node[c] >= 0 && string.Equals(NodeOf(c).TagName, "body", StringComparison.OrdinalIgnoreCase))
+            {
+                return ((styles[new StyleId(_style[0])].Contain | styles[new StyleId(_style[c])].Contain) & PropagationBlockers) == 0
+                    && styles[new StyleId(_style[c])].Direction != styles[new StyleId(_style[0])].Direction;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Puts every box's own style row back.</summary>
@@ -145,10 +204,17 @@ public sealed partial class BoxTree
                 cb = _parent[cb];
             }
 
-            if (cb <= 0)
+            // What lies between the box and its containing block is laid out in frames of its own when one of those boxes is a flow root: its
+            // content (this box included) is in the page's axes once that root is turned, so the box is placed in them.
+            for (int a = p; a > 0 && a != cb; a = _parent[a])
             {
-                p = 0;
+                if (_parent[a] >= 0 && (BoxKind)_kind[a] == BoxKind.Container && styles[new StyleId(_phys[a])].OwnFrame != styles[new StyleId(_phys[_parent[a]])].OwnFrame)
+                {
+                    return FlowFrame.HorizontalTb;
+                }
             }
+
+            p = cb <= 0 ? 0 : cb;
         }
 
         FlowFrame outer = styles[new StyleId(_phys[p])].OwnFrame;

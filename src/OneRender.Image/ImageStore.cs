@@ -108,6 +108,37 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         return true;
     }
 
+    /// <summary>Answers the engine's request for the source of a nested HTML document from the host's lookup; images and vector images are not documents.</summary>
+    /// <param name="address">The absolute address.</param>
+    /// <param name="html">The document source, decoded as UTF-8 (a byte order mark is dropped).</param>
+    /// <returns>True when the host has bytes at the address that are not an image.</returns>
+    public bool TryGetDocument(string address, out string? html)
+    {
+        html = null;
+        ArgumentNullException.ThrowIfNull(address);
+        byte[]? bytes = _resources(address);
+        if (bytes is null || bytes.Length == 0 || SvgMarkup.LooksLikeSvg(bytes) || !IsText(bytes))
+        {
+            return false;
+        }
+
+        int start = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+        html = System.Text.Encoding.UTF8.GetString(bytes, start, bytes.Length - start);
+        return true;
+    }
+
+    // Not one of the image formats the store decodes, and no NUL bytes.
+    private static bool IsText(byte[] b)
+    {
+        if (b.Length >= 4 && ((b[0] == 0x89 && b[1] == (byte)'P') || (b[0] == 0xFF && b[1] == 0xD8) || (b[0] == (byte)'G' && b[1] == (byte)'I' && b[2] == (byte)'F')
+            || (b[0] == (byte)'R' && b[1] == (byte)'I' && b[2] == (byte)'F' && b[3] == (byte)'F') || (b[0] == (byte)'B' && b[1] == (byte)'M')))
+        {
+            return false;
+        }
+
+        return Array.IndexOf(b, (byte)0) < 0;
+    }
+
     private int Lookup(string address, bool storedOrientation = false)
     {
         // A second entry per address holds the pixels as stored in the file, for image-orientation: none. It is only made when asked for
