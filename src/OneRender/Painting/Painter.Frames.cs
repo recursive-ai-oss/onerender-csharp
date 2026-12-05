@@ -13,6 +13,7 @@ public sealed partial class Painter
 
     private NestedFrames? _frames;
     private Painter? _childPainter;
+    private bool? _embedderDark;
 
     // Returns true when the element showed a document (so nothing else is drawn for it).
     private bool PaintNestedFrame(int f, Box box, in ComputedValues v, in BoxGeometry g)
@@ -47,6 +48,7 @@ public sealed partial class Painter
             Tags = _tags,
             BaseUrl = child.Options.BaseUrl,
             Frames = child.NestedFrames,
+            EmbedderDarkScheme = v.DarkScheme,
         };
         ulong serial = (ulong)++_list.FrameSerial;
         ulong salt = _list.IdSalt ^ (serial * 0x9E3779B97F4A7C15UL);

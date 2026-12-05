@@ -57,6 +57,9 @@ public readonly struct PaintOptions
 
     // The nested documents (iframe, object, embed with an HTML resource) of the page being painted; null when the page has none.
     internal NestedFrames? Frames { get; init; }
+
+    // For a nested document: whether the element it is shown in uses a dark color scheme; null for a top-level page.
+    internal bool? EmbedderDarkScheme { get; init; }
 }
 
 /// <summary>
@@ -330,6 +333,7 @@ public sealed partial class Painter
         _images = options.Images;
         _fonts = options.Fonts;
         _frames = options.Frames;
+        _embedderDark = options.EmbedderDarkScheme;
         _dpr = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1;
         Diagnostics.Clear();
         _vw = options.ViewportWidth;
@@ -884,9 +888,11 @@ public sealed partial class Painter
         {
             // CSS Color Adjust 1 §2.3 (and Backgrounds 3 §2.11.2): a canvas with no background of its own takes the user agent's canvas color, which
             // follows the root's used color scheme. The light canvas is the surface the host draws on, so nothing is painted for it.
-            if (rv.DarkScheme)
+            // CSS Color Adjust 1 section 2.2: a document shown in an element of the same used color scheme has a transparent canvas; with
+            // another scheme its canvas is opaque in its own scheme.
+            if (_embedderDark is bool embedderDark ? embedderDark != rv.DarkScheme : rv.DarkScheme)
             {
-                _list.FillRect(ItemId.Of(0, 5, 0), _canvasRect, ToColor(Style.SystemColors.Canvas(true), rv.Color));
+                _list.FillRect(ItemId.Of(0, 5, 0), _canvasRect, ToColor(Style.SystemColors.Canvas(rv.DarkScheme), rv.Color));
             }
 
             return;

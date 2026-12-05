@@ -34,6 +34,7 @@ internal sealed class NestedFrames
         public string? Src;
         public string? SrcDoc;
         public bool NoScroll;
+        public bool Dark;
         public double Width;
         public double Height;
         public HtmlPage? Page;
@@ -65,13 +66,15 @@ internal sealed class NestedFrames
             }
         }
 
+        // CSS Color Adjust 1 section 2.2: the document inside prefers the color scheme the embedding element uses.
+        bool dark = node.Tree!.Styles[node.Tree.StyleOf(node.Index)].DarkScheme;
         if (srcDoc is null && string.IsNullOrWhiteSpace(src))
         {
             return false;
         }
 
         if (_entries.TryGetValue(node.Index, out Entry? e) && e.Generation == node.Generation && e.Width == width && e.Height == height
-            && e.NoScroll == noScroll && string.Equals(e.Src, src, StringComparison.Ordinal) && string.Equals(e.SrcDoc, srcDoc, StringComparison.Ordinal))
+            && e.NoScroll == noScroll && e.Dark == dark && string.Equals(e.Src, src, StringComparison.Ordinal) && string.Equals(e.SrcDoc, srcDoc, StringComparison.Ordinal))
         {
             page = e.Page;
             return page is not null;
@@ -92,14 +95,15 @@ internal sealed class NestedFrames
         e.Src = src;
         e.SrcDoc = srcDoc;
         e.NoScroll = noScroll;
+        e.Dark = dark;
         e.Width = width;
         e.Height = height;
-        e.Page = Make(src, srcDoc, noScroll, width, height);
+        e.Page = Make(src, srcDoc, noScroll, dark, width, height);
         page = e.Page;
         return page is not null;
     }
 
-    private HtmlPage? Make(string? src, string? srcDoc, bool noScroll, double width, double height)
+    private HtmlPage? Make(string? src, string? srcDoc, bool noScroll, bool dark, double width, double height)
     {
         HtmlPageOptions parent = _owner.Options;
         string? html;
@@ -126,6 +130,11 @@ internal sealed class NestedFrames
             html = null;
             if (address.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
             {
+                if (!IsHtmlDataUrl(address))
+                {
+                    return null;
+                }
+
                 byte[]? bytes = ResourceAddress.DecodeDataUrl(address, 4 << 20);
                 if (bytes is not null && LooksLikeHtml(bytes))
                 {
@@ -162,11 +171,20 @@ internal sealed class NestedFrames
             UserAgentStyles = parent.UserAgentStyles,
             PrintMedia = parent.PrintMedia,
             PrefersReducedMotion = parent.PrefersReducedMotion,
-            PrefersDarkColorScheme = parent.PrefersDarkColorScheme,
+            PrefersDarkColorScheme = dark,
             AnimationTime = parent.AnimationTime,
             FrameDepth = _depth + 1,
         };
         return HtmlPage.Create(html, options);
+    }
+
+    // A data: address shows a document only for an HTML media type; images (SVG included) are drawn as images.
+    private static bool IsHtmlDataUrl(string address)
+    {
+        ReadOnlySpan<char> head = address.AsSpan(5);
+        int end = head.IndexOfAny(';', ',');
+        ReadOnlySpan<char> mime = (end < 0 ? head : head[..end]).Trim();
+        return mime.Equals("text/html", StringComparison.OrdinalIgnoreCase) || mime.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase);
     }
 
     // A resource that is not text a document can be: the magic numbers of the image formats the host decodes.

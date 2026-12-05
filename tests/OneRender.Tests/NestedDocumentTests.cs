@@ -1,4 +1,6 @@
+using OneRender.Image;
 using OneRender.Painting;
+using OneRender.Style;
 using OneRender.TestSupport;
 using OneRender.Tree;
 using Xunit;
@@ -51,7 +53,7 @@ public class NestedDocumentTests
         for (int i = 0; i < list.Count; i++)
         {
             DisplayItem it = list[i];
-            if (it.Kind == ItemKind.FillRect && it.Color.G > 0.4f && it.Color.R < 0.1f && it.Color.B < 0.1f)
+            if (it.Kind == ItemKind.FillRect && it.Paint.Color.G > 0.4f && it.Paint.Color.R < 0.1f && it.Paint.Color.B < 0.1f)
             {
                 n++;
                 area = it.RootBounds;
