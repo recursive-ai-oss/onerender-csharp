@@ -397,8 +397,14 @@ public sealed partial class BlockLayoutEngine
             if (forced && !double.IsNaN(_absH))
             {
                 specH = _absH;
-                minH = 0;
-                maxH = double.PositiveInfinity;
+                if (!(v.Height.Kind == LengthKind.Auto && _boxes.IsFlowRootBox(c.Index)))
+                {
+                    // An orthogonal root forced to the size its lines settled on still bounds what is inside it by its own limits
+                    // (CSS Writing Modes 4 §7.3.1), so those stay in the frame.
+                    minH = 0;
+                    maxH = double.PositiveInfinity;
+                }
+
                 ratioH = double.NaN;
             }
         }
