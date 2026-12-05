@@ -134,6 +134,7 @@ internal sealed partial class Fragmenter
     internal double Plan(FragmentTree tree, in PlanInput input, CancellationToken ct)
     {
         PlanInput inp = input;
+        LiftSpanners(tree, inp.Frag);
         int planMark = _planN, rowMark = _rowN, spanMark = _spanN, pMark = _pN;
         _ufN = 0;
         _ufBN = 0;
@@ -225,9 +226,11 @@ internal sealed partial class Fragmenter
                 }
 
                 double avail = double.PositiveInfinity;
-                if (last && !double.IsNaN(inp.Height) && !double.IsInfinity(inp.Height))
+                if (!double.IsNaN(inp.Height) && !double.IsInfinity(inp.Height))
                 {
-                    avail = Math.Max(0, inp.Height - cursor - (inp.Balance ? Math.Max(0, inp.StripH - ce) : 0));
+                    // Multicol 1 section 8: the columns of a row before a spanner are balanced too, but no taller than what is left
+                    // of the container's height; the columns that do not fit overflow sideways.
+                    avail = Math.Max(0, inp.Height - cursor - (last && inp.Balance ? Math.Max(0, inp.StripH - ce) : 0));
                 }
 
                 bool balance = inp.Balance || !last;

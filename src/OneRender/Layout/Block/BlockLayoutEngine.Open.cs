@@ -58,7 +58,22 @@ public sealed partial class BlockLayoutEngine
         ref readonly ComputedValues v = ref c.Values;
         ref Frame f = ref _frames[pi];
         // Multicol 1 §6: a column-span: all box is as wide as the whole container, not one column.
-        double w = (f.Flags & FrameFlags.Multicol) != 0 && v.ColumnSpan == ColumnSpanKind.All && !outOfFlow ? f.McFullW : f.ContentWidth;
+        double w = f.ContentWidth;
+        double spanShift = 0;
+        if (v.ColumnSpan == ColumnSpanKind.All && !outOfFlow)
+        {
+            if ((f.Flags & FrameFlags.Multicol) != 0)
+            {
+                w = f.McFullW;
+            }
+            else if (SpannerContainer(pi, out int mcIndex))
+            {
+                // Multicol 1 section 6.1: a spanner deeper in the container's flow is as wide as the container's content box and starts at
+                // its edge, however the blocks around it are inset.
+                w = _frames[mcIndex].McFullW;
+                spanShift = f.BfcLeft;
+            }
+        }
         bool rtl = (f.Flags & FrameFlags.Rtl) != 0;
         bool isFloat = outOfFlow;
         // A box whose writing mode runs along other axes than its parent's is sized like a replaced box and lays its content out in its own frame.
@@ -334,7 +349,7 @@ public sealed partial class BlockLayoutEngine
             pending = !bfc && bt == 0 && pt == 0;
             clearedPending = clearing && pending;
             clearedEdge = clearEdge;
-            x = f.ContentLeft + ml;
+            x = f.ContentLeft + ml - spanShift;
             if (!pending)
             {
                 double off = ResolveStrut();
