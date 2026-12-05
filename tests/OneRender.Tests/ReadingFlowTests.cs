@@ -115,8 +115,16 @@ public class ReadingFlowTests
     }
 
     [Fact]
-    public void PositiveTabindexGroupsStayAheadOfTheRest()
+    public void PositiveTabindexDoesNotLiftAnItemOutOfTheReadingOrderButOrdersWhatIsInsideOne()
     {
-        Assert.Equal(["p", "b", "a"], Order(Grid + "<div class=g><button id=a style='order:2'></button><button id=b style='order:1'></button><button id=p tabindex=1 style='order:3'></button></div>"));
+        // The container is a scope: c has tabindex 1 and still comes where its order puts it. Inside item h, the positive value goes first.
+        Assert.Equal(["b", "a", "c"], Order(Grid + "<div class=g><button id=a style='order:2'></button><button id=b style='order:1'></button><button id=c tabindex=1 style='order:3'></button></div>"));
+        Assert.Equal(["h", "h2", "h1"], Order(Grid + "<div class=g><div id=h tabindex=0><button id=h1></button><button id=h2 tabindex=1></button></div></div>"));
+    }
+
+    [Fact]
+    public void ElementsOutsideAnyContainerKeepTheOrderHtmlGives()
+    {
+        Assert.Equal(["p", "x", "b", "a", "y"], Order(Grid + "<button id=x></button><div class=g><button id=a style='order:2'></button><button id=b style='order:1'></button></div><button id=y></button><button id=p tabindex=1></button>"));
     }
 }

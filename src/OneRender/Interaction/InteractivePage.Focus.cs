@@ -281,10 +281,26 @@ public sealed partial class InteractivePage
         flow.Reorder(order, static n => FocusRules.TryGetTabIndex(n, out int t) ? t : 0);
     }
 
-    private Rect? ReadingRectOf(StyledNode styled)
+    // The border box of an item relative to the fragment of its container that holds it, and that fragment's number among the container's.
+    private ReadingFlowOrder.ItemRect? ReadingRectOf(StyledNode styled)
     {
-        Span<Rect> one = stackalloc Rect[1];
-        return _queries.GetClientRects(styled, one) > 0 ? one[0] : null;
+        Layout.Fragment f = _page.Fragments.FragmentOf(_page.Boxes.PrincipalBox(styled));
+        if (f.IsNull)
+        {
+            return null;
+        }
+
+        int number = 0;
+        Layout.Fragment parent = f.Parent;
+        if (!parent.IsNull)
+        {
+            for (Layout.Fragment q = _page.Fragments.FragmentOf(parent.Box); !q.IsNull && !q.Equals(parent) && number < 100_000; q = q.NextOfBox)
+            {
+                number++;
+            }
+        }
+
+        return new ReadingFlowOrder.ItemRect(f.BorderBox, number);
     }
 
     // HTML "radio button group" and sequential focus navigation: a radio button group is one tab stop. When one of its buttons is checked

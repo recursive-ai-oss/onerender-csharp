@@ -78,6 +78,7 @@ public sealed partial class HtmlFrontEnd
         _cellPadding.Clear();
         _fieldsetOrig.Clear();
         _wrapperOf.Clear();
+        _detailsWrap.Clear();
         _ranges.Clear();
         _alignHint.Clear();
         _tableBorder.Clear();
@@ -157,6 +158,14 @@ public sealed partial class HtmlFrontEnd
             }
 
             Node child = f.Cursor;
+            if (child.IsNull && f.Details >= 0 && !f.PastSummary)
+            {
+                // No summary, or it is done: the rest of the children are the details content.
+                f.PastSummary = true;
+                f.Cursor = f.Owner.FlatFirstChild;
+                continue;
+            }
+
             if (child.IsNull)
             {
                 // Children done: ::after comes last (CSS Pseudo-Elements 4 §4).
@@ -167,14 +176,43 @@ public sealed partial class HtmlFrontEnd
                 continue;
             }
 
-            f.Cursor = child.FlatNextSibling;
             int parentIdx = f.StyledParent;
+            bool inDetailsContent = false;
+            if (f.Details >= 0)
+            {
+                if (!f.PastSummary)
+                {
+                    // The summary slot: the first summary alone, then the content slot starts from the first child.
+                    f.PastSummary = true;
+                    f.Cursor = f.Owner.FlatFirstChild;
+                }
+                else
+                {
+                    f.Cursor = child.FlatNextSibling;
+                    if (child.Equals(f.Summary))
+                    {
+                        continue;
+                    }
+
+                    inDetailsContent = true;
+                }
+            }
+            else
+            {
+                f.Cursor = child.FlatNextSibling;
+            }
+
             switch (child.Kind)
             {
                 case NodeKind.Text:
                     ReadOnlySpan<char> data = TextOverrides is not null && TextOverrides.TryGetValue(child.Index, out string? replaced) ? replaced : child.Data;
                     if (!data.IsEmpty)
                     {
+                        if (inDetailsContent)
+                        {
+                            parentIdx = EnsureDetailsContent(ref f);
+                        }
+
                         if (f.Fieldset >= 0 && !data.IsWhiteSpace())
                         {
                             parentIdx = EnsureFieldsetContent(ref f);
@@ -186,6 +224,11 @@ public sealed partial class HtmlFrontEnd
                     break;
                 case NodeKind.Element:
                 {
+                    if (inDetailsContent)
+                    {
+                        parentIdx = EnsureDetailsContent(ref f);
+                    }
+
                     int childDepth = ChildDepth(top, parentIdx);
                     if (f.Fieldset >= 0 && !IsRenderedLegend(child))
                     {
@@ -288,7 +331,7 @@ public sealed partial class HtmlFrontEnd
 
     /// <summary>True when the front end keeps side state for the styled node (table hints, fieldset wrappers, slider parts), which a removed node must not leave behind.</summary>
     internal bool HasSideState(int styledIdx) =>
-        _cellPadding.ContainsKey(styledIdx) || _fieldsetOrig.ContainsKey(styledIdx) || _wrapperOf.ContainsKey(styledIdx) || _ranges.Contains(styledIdx) || _alignHint.ContainsKey(styledIdx) || _tableBorder.ContainsKey(styledIdx);
+        _cellPadding.ContainsKey(styledIdx) || _fieldsetOrig.ContainsKey(styledIdx) || _wrapperOf.ContainsKey(styledIdx) || _detailsWrap.ContainsKey(styledIdx) || _ranges.Contains(styledIdx) || _alignHint.ContainsKey(styledIdx) || _tableBorder.ContainsKey(styledIdx);
 
     // Counter scopes ignore elements that generate no box of their own: the children of a display: contents element count as its siblings
     // (CSS Lists 3 section 4.4.2).
@@ -1169,6 +1212,63 @@ public sealed partial class HtmlFrontEnd
         return true;
     }
 
+    // HTML §15.5.5: a details element has an internal shadow tree with a slot for its first summary and a slot for everything else, which
+    // is the ::details-content pseudo-element. The second slot is a block box; it skips its contents (content-visibility: hidden) while the
+    // details is closed, and the author's ::details-content rules can restyle it, including those two properties. What it holds inherits
+    // from it, not from the details.
+    private readonly Dictionary<int, int> _detailsWrap = [];
+
+    // OneHtml serves ::details-content from the release that added PseudoElementKind.DetailsContent (24); with an older one the box is made
+    // from the user-agent rules alone.
+    private const PseudoElementKind DetailsContentKind = (PseudoElementKind)24;
+    private static readonly bool DetailsContentServed = Enum.IsDefined(DetailsContentKind);
+
+    private StyleId DetailsContentStyle(StyleId parentStyle, int detailsIdx)
+    {
+        StyleTable table = _tree.Styles;
+        StyleSource styles = _current;
+        int source = _tree.SourceIndexOf(detailsIdx);
+        Node details = default;
+        ComputedStyle? ps = null;
+        if (!styles.IsNull && source >= 0)
+        {
+            details = styles.Document.GetNode(source);
+            if (DetailsContentServed && details.IsElement)
+            {
+                ps = styles.GetPseudoStyle(details, DetailsContentKind);
+            }
+        }
+
+        StyleId sid = ps is null ? table.GetAnonymous(parentStyle, DisplayType.Block) : Resolve(ps, parentStyle, true, false);
+        ComputedValues v = table[sid];
+        if (ps is null || !ps.IsDeclared("display"))
+        {
+            v.Display = DisplayType.Block;
+        }
+
+        if (ps is null || !ps.IsDeclared("content-visibility"))
+        {
+            v.ContentVisibility = !details.IsNull && details.HasAttribute("open") ? ContentVisibilityKind.Visible : ContentVisibilityKind.Hidden;
+        }
+
+        return table.Derive(sid, in v);
+    }
+
+    private int EnsureDetailsContent(ref Frame f)
+    {
+        if (f.Wrap < 0)
+        {
+            StyleId s = DetailsContentStyle(_tree.StyleOf(f.Details), f.Details);
+            f.Wrap = _tree.NewNode(StyledNodeKind.Element, f.Details, s, -1);
+            if (f.Wrap >= 0)
+            {
+                _detailsWrap[f.Wrap] = f.Details;
+            }
+        }
+
+        return f.Wrap >= 0 ? f.Wrap : f.Details;
+    }
+
     private Frame NewFrame(Node element, int styledIndex)
     {
         if (ContentOverrides is not null && ContentOverrides.TryGetValue(element.Index, out string? text))
@@ -1181,7 +1281,23 @@ public sealed partial class HtmlFrontEnd
             HasShadowContent = true;
         }
 
-        return new Frame(element.FlatFirstChild, styledIndex, element);
+        var frame = new Frame(element.FlatFirstChild, styledIndex, element);
+        if (IsHtmlTag(element, "details") && !element.IsShadowHost)
+        {
+            frame.Details = styledIndex;
+            for (Node c = element.FlatFirstChild; !c.IsNull; c = c.FlatNextSibling)
+            {
+                if (c.IsElement && IsHtmlTag(c, "summary"))
+                {
+                    frame.Summary = c;
+                    break;
+                }
+            }
+
+            frame.Cursor = frame.Summary;
+        }
+
+        return frame;
     }
 
     /// <summary>
@@ -1201,6 +1317,12 @@ public sealed partial class HtmlFrontEnd
         // anonymous content box (HTML §15.3.13), made when the first of them arrives.
         public int Fieldset = -1;
         public int Wrap = -1;
+
+        // A details element: its first summary stays a child of the details, and every other child goes into the box of its
+        // ::details-content pseudo-element (HTML §15.5.5), made when the first of them arrives. The summary is taken first wherever it sits.
+        public int Details = -1;
+        public Node Summary;
+        public bool PastSummary;
 
         // The text that stands in for the element's children, when they were replaced; null when the document's children are used.
         public string? Replacement;

@@ -97,7 +97,9 @@ Not adjusted: `a--b` (the browser breaks between the hyphens).
 
 ## HTML presentation
 
-**Closed `details`.** Everything in a `details` without `open` except its first `summary` has no box (HTML §15.5.5: the content slot is `content-visibility: hidden`). The engine applies `details:not([open]) > :not(summary:first-of-type) { display: none !important }` as a user-origin rule so an author's `display` on the hidden content cannot reveal it. Evidence: `tailwind/daisy-showcase` (a menu's dropdown `ul`).
+**`details` and `::details-content`.** A `details` element's first `summary` is its own child; every other child, text included, goes into an anonymous block box that is the `::details-content` pseudo-element (HTML §15.5.5: the second slot of the internal shadow tree). The box is `display: block` and has `content-visibility: hidden` while the details has no `open` attribute. Both are user-agent values: an author rule for `::details-content` (including `::slotted(*)::details-content` and `::part()::details-content`) overrides them, so `display: contents` removes the box and `content-visibility: visible` shows a closed details' content. What the box holds inherits from it, not from the `details`. The first summary comes first wherever it is written. A `details` that is itself a shadow host has the author's shadow tree and no such box. The previous rule `details:not([open]) > :not(summary:first-of-type) { display: none !important }` is gone; hidden content now has styled nodes but no boxes. Evidence: `tailwind/daisy-showcase` (a menu's dropdown `ul`) and WPT `css-display/display-contents-details`, `css-shadow/slotted-details-content`.
+
+**`content-visibility: hidden`.** The element's contents are skipped (CSS Containment 2 §3.2): boxes are made for the element and not for what is inside it, nothing inside is painted, hit or focusable, and its size is what an empty box of the same style has. The styled nodes of the contents stay, so a change of the property restores them. `content-visibility: auto` is treated as `visible`. `contain-intrinsic-size` is not applied to a skipped element.
 
 ## Replaced elements
 

@@ -188,12 +188,12 @@ public sealed partial class HtmlPage
     /// user-origin sheet, so author rules and presentational hints override it and the user-agent sheet does not.
     /// <para>HTML §15.3.2 (The page): when no <c>marginwidth</c>/<c>leftmargin</c>/<c>marginheight</c>/<c>topmargin</c> attribute gives
     /// the body's margins, "a default value of 8px is expected to be used".</para>
-    /// <para>HTML §15.5.5 (The details and summary elements): a closed <c>details</c> shows its first <c>summary</c> and nothing else. The
-    /// rule is important so that an author's <c>display</c> on the hidden content does not reveal it.</para>
+    /// <para>HTML §15.5.5 (The details and summary elements) is not here: the front end builds the <c>::details-content</c> box itself, with
+    /// <c>content-visibility: hidden</c> while the details is closed.</para>
     /// </summary>
     // sub and sup keep the line-height they inherit: the reference browser's default sheet has no `line-height: normal` for them, so a
     // fixed line height on the paragraph also sizes the line around raised and lowered text.
-    internal const string UserAgentSupplement = "body { margin: 8px; } sub, sup { line-height: inherit; } details:not([open]) > :not(summary:first-of-type) { display: none !important; }" + OneRender.Forms.FormDefaults.Css;
+    internal const string UserAgentSupplement = "body { margin: 8px; } sub, sup { line-height: inherit; } " + OneRender.Forms.FormDefaults.Css;
 
     /// <summary>Parses <paramref name="html"/>, cascades, builds the box tree and lays it out.</summary>
     /// <param name="html">The document source, decoded to text.</param>

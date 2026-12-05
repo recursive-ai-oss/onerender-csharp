@@ -28,14 +28,21 @@ internal sealed class ReadingFlowOrder
     private const double Epsilon = 0.5;
 
     private readonly StyledTree _styled;
-    private readonly Func<StyledNode, Rect?> _rectOf;
+    private readonly Func<StyledNode, ItemRect?> _rectOf;
     private readonly Dictionary<int, int> _rank = [];
     private readonly Dictionary<int, List<Node>> _sorted = [];
     private readonly Dictionary<int, Key> _groupKey = [];
     private readonly List<Node> _gather = [];
     private readonly Stack<Node> _slotStack = new();
+    private readonly Dictionary<int, int> _entryContainer = [];
+    private readonly Dictionary<int, Node> _containerNode = [];
 
     private readonly record struct Key(int Ro, long Sec);
+
+    /// <summary>An item's border box relative to the fragment of its container that holds it, and that fragment's position among the container's fragments (0 unless the container is split across columns or pages).</summary>
+    /// <param name="Rect">The border box.</param>
+    /// <param name="Fragment">The container fragment's position.</param>
+    internal readonly record struct ItemRect(Rect Rect, int Fragment);
 
     private sealed class Context
     {
@@ -51,8 +58,8 @@ internal sealed class ReadingFlowOrder
 
     /// <summary>Creates an order builder over a styled tree.</summary>
     /// <param name="styled">The page's styled tree (its nodes are matched to the document's by source index).</param>
-    /// <param name="rectOf">The border box of a styled node in one coordinate space, or null when it has none.</param>
-    public ReadingFlowOrder(StyledTree styled, Func<StyledNode, Rect?> rectOf)
+    /// <param name="rectOf">The border box of a styled node, relative to the fragment of its container that holds it, and the position of that fragment among the container's, or null when it has none.</param>
+    public ReadingFlowOrder(StyledTree styled, Func<StyledNode, ItemRect?> rectOf)
     {
         _styled = styled;
         _rectOf = rectOf;
@@ -82,6 +89,8 @@ internal sealed class ReadingFlowOrder
         _rank.Clear();
         _sorted.Clear();
         _groupKey.Clear();
+        _entryContainer.Clear();
+        _containerNode.Clear();
         int counter = 0;
         var stack = new Stack<Frame>();
         stack.Push(new Frame(root, null));
@@ -208,6 +217,7 @@ internal sealed class ReadingFlowOrder
     private Context MakeContext(Node container, StyledNode containerStyled)
     {
         var ctx = new Context { Kind = (ReadingFlowKind)containerStyled.Values.Ext.ReadingFlow };
+        _containerNode[container.Index] = container;
 
         // The leaves are the boxes the container's order applies to: every box reached through slots and display: contents elements.
         var groups = new List<Node>();
@@ -220,6 +230,7 @@ internal sealed class ReadingFlowOrder
             Gather(work[w], entries);
             foreach (Node e in entries)
             {
+                _entryContainer[e.Index] = container.Index;
                 StyledNode s = _styled.FindBySource(e.Index);
                 if (s.Values.Display.IsContents)
                 {
@@ -330,29 +341,33 @@ internal sealed class ReadingFlowOrder
     private readonly record struct Box(int Index, double I0, double I1, double B0, double B1);
 
     // The item's border box in the container's writing mode: inline position in the reading direction, block position in block progression.
+    // A container split across fragments reads its fragments one after the other, so the block position grows with the fragment's number.
     private Box? LogicalBox(Node n, in ComputedValues container)
     {
-        Rect? rect = _rectOf(_styled.FindBySource(n.Index));
-        if (rect is not { } r)
+        if (_rectOf(_styled.FindBySource(n.Index)) is not { } item)
         {
             return null;
         }
 
+        Rect r = item.Rect;
+        double shift = item.Fragment * FragmentSpan;
         bool rtl = container.Direction == DirectionKind.Rtl;
         double x0 = r.X, x1 = r.X + r.Width, y0 = r.Y, y1 = r.Y + r.Height;
         switch (container.WritingMode)
         {
             case WritingModeKind.VerticalRl:
             case WritingModeKind.SidewaysRl:
-                return rtl ? new Box(n.Index, -y1, -y0, -x1, -x0) : new Box(n.Index, y0, y1, -x1, -x0);
+                return rtl ? new Box(n.Index, -y1, -y0, -x1 + shift, -x0 + shift) : new Box(n.Index, y0, y1, -x1 + shift, -x0 + shift);
             case WritingModeKind.VerticalLr:
-                return rtl ? new Box(n.Index, -y1, -y0, x0, x1) : new Box(n.Index, y0, y1, x0, x1);
+                return rtl ? new Box(n.Index, -y1, -y0, x0 + shift, x1 + shift) : new Box(n.Index, y0, y1, x0 + shift, x1 + shift);
             case WritingModeKind.SidewaysLr:
-                return rtl ? new Box(n.Index, y0, y1, x0, x1) : new Box(n.Index, -y1, -y0, x0, x1);
+                return rtl ? new Box(n.Index, y0, y1, x0 + shift, x1 + shift) : new Box(n.Index, -y1, -y0, x0 + shift, x1 + shift);
             default:
-                return rtl ? new Box(n.Index, -x1, -x0, y0, y1) : new Box(n.Index, x0, x1, y0, y1);
+                return rtl ? new Box(n.Index, -x1, -x0, y0 + shift, y1 + shift) : new Box(n.Index, x0, x1, y0 + shift, y1 + shift);
         }
     }
+
+    private const double FragmentSpan = 1e7;
 
     private void AssignVisual(Context ctx, in ComputedValues container, List<Node> leaves)
     {
@@ -398,6 +413,12 @@ internal sealed class ReadingFlowOrder
             return;
         }
 
+        if (container.Display.Inside == InnerDisplay.GridLanes)
+        {
+            AssignLanes(ctx, in container, boxes);
+            return;
+        }
+
         // Grid: rows are distinct block starts, columns distinct inline starts, in reading order.
         var rows = DistinctStarts(boxes, inline: false);
         var cols = DistinctStarts(boxes, inline: true);
@@ -405,6 +426,94 @@ internal sealed class ReadingFlowOrder
         {
             long row = RankIn(rows, b.B0), col = RankIn(cols, b.I0);
             ctx.Secondary[b.Index] = ctx.Kind == ReadingFlowKind.GridRows ? (row << 24) + col : (col << 24) + row;
+        }
+    }
+
+    // A grid lanes container has no rows and columns to read by: its items stack in lanes at all sorts of offsets. The lanes are the tracks
+    // of the grid axis (columns of the template are lanes along the inline axis and items stack down the block axis; rows are the mirror).
+    // Reading along the lanes (grid-columns over column lanes, grid-rows over row lanes) is lane by lane, down each stack. Reading across
+    // them starts a reading row at the first unread item of every lane: the row is the range those items cover, and it takes every item
+    // that has at least two thirds of its length in the stacking axis inside that range. Within a row the order is lane by lane, then down.
+    private static void AssignLanes(Context ctx, in ComputedValues container, List<Box> boxes)
+    {
+        bool lanesAreInline = container.GridLanesAxis switch
+        {
+            LanesAxis.Row => false,
+            LanesAxis.Column => true,
+            _ => !(container.GridTemplateColumns.IsEmpty && !container.GridTemplateRows.IsEmpty),
+        };
+        bool readsAcross = ctx.Kind == ReadingFlowKind.GridRows == lanesAreInline;
+        // The stacking axis is the block one when the lanes run along the inline one.
+        double Lane(Box b) => lanesAreInline ? b.I0 : b.B0;
+        double Stack0(Box b) => lanesAreInline ? b.B0 : b.I0;
+        double Stack1(Box b) => lanesAreInline ? b.B1 : b.I1;
+        int Compare(Box a, Box b)
+        {
+            int c = Lane(a).CompareTo(Lane(b));
+            if (c != 0)
+            {
+                return c;
+            }
+
+            c = Stack0(a).CompareTo(Stack0(b));
+            return c != 0 ? c : a.Index.CompareTo(b.Index);
+        }
+
+        var remaining = new List<Box>(boxes);
+        long rank = 0;
+        if (!readsAcross)
+        {
+            remaining.Sort(Compare);
+            foreach (Box b in remaining)
+            {
+                ctx.Secondary[b.Index] = rank++;
+            }
+
+            return;
+        }
+
+        while (remaining.Count > 0)
+        {
+            // The first unread item of each lane: lanes are items that start at the same place across the stacking axis.
+            double lo = double.MaxValue, hi = double.MinValue;
+            var laneStart = new List<double>();
+            var byLane = new List<Box>(remaining);
+            byLane.Sort(Compare);
+            double current = double.NaN;
+            foreach (Box b in byLane)
+            {
+                if (double.IsNaN(current) || Lane(b) - current > Epsilon)
+                {
+                    current = Lane(b);
+                    laneStart.Add(current);
+                    lo = Math.Min(lo, Stack0(b));
+                    hi = Math.Max(hi, Stack1(b));
+                }
+            }
+
+            var members = new List<Box>();
+            var rest = new List<Box>(remaining.Count);
+            foreach (Box b in remaining)
+            {
+                double length = Stack1(b) - Stack0(b);
+                double inside = Math.Min(hi, Stack1(b)) - Math.Max(lo, Stack0(b));
+                if (length <= Epsilon ? Stack0(b) >= lo - Epsilon && Stack0(b) <= hi : inside >= (length * 2 / 3) - Epsilon)
+                {
+                    members.Add(b);
+                }
+                else
+                {
+                    rest.Add(b);
+                }
+            }
+
+            members.Sort(Compare);
+            foreach (Box b in members)
+            {
+                ctx.Secondary[b.Index] = rank++;
+            }
+
+            remaining = rest;
         }
     }
 
@@ -447,53 +556,190 @@ internal sealed class ReadingFlowOrder
         return best;
     }
 
+    private const long PositiveCeiling = 1L << 40;
+
+    // The place of an element inside the scope of a reading flow container, as numbers compared one after another: for each container
+    // from the outermost, the reading position of the item that holds the element, then the element's place among the others inside that
+    // item (positive tabindex values first, in ascending order, then the rest by reading position). Null when no container encloses it.
+    private long[]? KeyOf(Node e, Func<Node, int> tabIndexOf, out int topContainer)
+    {
+        topContainer = -1;
+        var chain = new List<(int Container, Node Item)>();
+        var seen = new HashSet<int>();
+        for (Node a = e; !a.IsNull; a = a.FlatParent)
+        {
+            if (_entryContainer.TryGetValue(a.Index, out int c) && seen.Add(c))
+            {
+                chain.Add((c, a));
+            }
+        }
+
+        if (chain.Count == 0)
+        {
+            return null;
+        }
+
+        chain.Reverse();
+        topContainer = chain[0].Container;
+        var key = new List<long>(chain.Count * 3);
+        for (int j = 0; j < chain.Count; j++)
+        {
+            Node item = chain[j].Item;
+            key.Add(RankOf(item));
+            Node inner = j == chain.Count - 1 ? e : _containerNode[chain[j + 1].Container];
+            if (inner.Equals(item))
+            {
+                continue;
+            }
+
+            int t = tabIndexOf(inner);
+            key.Add(t > 0 ? t : PositiveCeiling);
+            key.Add(RankOf(inner));
+        }
+
+        return [.. key];
+    }
+
+    private static int CompareKeys(long[] a, long[] b)
+    {
+        for (int i = 0; i < a.Length && i < b.Length; i++)
+        {
+            int c = a[i].CompareTo(b[i]);
+            if (c != 0)
+            {
+                return c;
+            }
+        }
+
+        return a.Length.CompareTo(b.Length);
+    }
+
     /// <summary>
-    /// Puts <paramref name="order"/> (focusable elements in tree order within their navigation scopes) into reading order. Elements with equal
-    /// <c>tabindex</c> change places only among themselves, so the positive-tabindex groups stay ahead of the rest.
+    /// Puts <paramref name="order"/> (focusable elements in the order HTML gives, tree order within navigation scopes) into reading order.
+    /// A reading flow container is a scope of its own: positive <c>tabindex</c> values do not lift its items out of the reading order, and
+    /// only reorder what is inside one item. The elements inside such a scope are taken out and put back after the last element that
+    /// precedes the container in reading order; every other element keeps its place.
     /// </summary>
     /// <param name="order">The elements; rewritten in place.</param>
     /// <param name="tabIndexOf">The valid tabindex of an element, or 0 when it has none.</param>
     public void Reorder(List<Node> order, Func<Node, int> tabIndexOf)
     {
-        int n = order.Count;
-        if (n < 2)
+        var outer = new List<Node>(order.Count);
+        var blocks = new Dictionary<int, List<(Node Node, long[] Key)>>();
+        foreach (Node n in order)
+        {
+            long[]? key = KeyOf(n, tabIndexOf, out int top);
+            if (key is null)
+            {
+                outer.Add(n);
+                continue;
+            }
+
+            if (!blocks.TryGetValue(top, out List<(Node Node, long[] Key)>? list))
+            {
+                blocks[top] = list = [];
+            }
+
+            list.Add((n, key));
+        }
+
+        if (blocks.Count == 0)
         {
             return;
         }
 
-        var items = new (int Class, int Position, int Rank)[n];
-        for (int i = 0; i < n; i++)
+        // Where each block goes: right after its container when that is a tab stop with a positive tabindex; otherwise after the last
+        // outer element with no positive tabindex that comes before the container in reading order; failing that, at the start of the
+        // elements without a positive tabindex.
+        var after = new Dictionary<int, List<int>>();
+        var atStart = new List<int>();
+        var containers = new List<int>(blocks.Keys);
+        containers.Sort((x, y) => RankOf(_containerNode[x]).CompareTo(RankOf(_containerNode[y])));
+        foreach (int c in containers)
         {
-            int t = tabIndexOf(order[i]);
-            items[i] = (t > 0 ? t : 0, i, RankOf(order[i]));
-        }
-
-        // Positions of each class in ascending order, and the class's elements by rank (ties keep their current order).
-        var byPosition = new (int Class, int Position, int Rank)[n];
-        Array.Copy(items, byPosition, n);
-        Array.Sort(byPosition, (a, b) => a.Class != b.Class ? a.Class.CompareTo(b.Class) : a.Position.CompareTo(b.Position));
-        var byRank = new (int Class, int Position, int Rank)[n];
-        Array.Copy(items, byRank, n);
-        Array.Sort(byRank, (a, b) =>
-        {
-            if (a.Class != b.Class)
+            Node cn = _containerNode[c];
+            int rc = RankOf(cn);
+            Node anchor = default;
+            int anchorRank = int.MinValue;
+            foreach (Node n in outer)
             {
-                return a.Class.CompareTo(b.Class);
+                int r = RankOf(n);
+                bool positive = tabIndexOf(n) > 0;
+                if (n.Equals(cn) && positive)
+                {
+                    anchor = n;
+                    anchorRank = int.MaxValue;
+                    break;
+                }
+
+                if (!positive && r <= rc && r >= anchorRank)
+                {
+                    anchor = n;
+                    anchorRank = r;
+                }
             }
 
-            int c = a.Rank.CompareTo(b.Rank);
-            return c != 0 ? c : a.Position.CompareTo(b.Position);
-        });
+            if (anchor.IsNull)
+            {
+                atStart.Add(c);
+            }
+            else
+            {
+                if (!after.TryGetValue(anchor.Index, out List<int>? l))
+                {
+                    after[anchor.Index] = l = [];
+                }
 
-        var result = new Node[n];
-        for (int i = 0; i < n; i++)
-        {
-            result[byPosition[i].Position] = order[byRank[i].Position];
+                l.Add(c);
+            }
         }
 
-        for (int i = 0; i < n; i++)
+        var result = new List<Node>(order.Count);
+        void EmitBlock(int c)
         {
-            order[i] = result[i];
+            List<(Node Node, long[] Key)> block = blocks[c];
+            block.Sort((x, y) =>
+            {
+                int k = CompareKeys(x.Key, y.Key);
+                return k != 0 ? k : x.Node.Index.CompareTo(y.Node.Index);
+            });
+            foreach (var item in block)
+            {
+                result.Add(item.Node);
+            }
         }
+
+        bool startDone = false;
+        foreach (Node n in outer)
+        {
+            if (!startDone && tabIndexOf(n) <= 0)
+            {
+                startDone = true;
+                foreach (int c in atStart)
+                {
+                    EmitBlock(c);
+                }
+            }
+
+            result.Add(n);
+            if (after.TryGetValue(n.Index, out List<int>? following))
+            {
+                foreach (int c in following)
+                {
+                    EmitBlock(c);
+                }
+            }
+        }
+
+        if (!startDone)
+        {
+            foreach (int c in atStart)
+            {
+                EmitBlock(c);
+            }
+        }
+
+        order.Clear();
+        order.AddRange(result);
     }
 }

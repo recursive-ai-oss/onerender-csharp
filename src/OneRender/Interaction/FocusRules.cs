@@ -225,7 +225,21 @@ internal static class FocusRules
         }
 
         ref readonly ComputedValues v = ref s.Values;
-        return !v.Display.IsNone && v.Visibility == VisibilityKind.Visible;
+        if (v.Display.IsNone || v.Visibility != VisibilityKind.Visible)
+        {
+            return false;
+        }
+
+        // CSS Containment 2 section 3.2: what sits inside an element with content-visibility: hidden is not rendered.
+        for (StyledNode a = s.Parent; !a.IsNull; a = a.Parent)
+        {
+            if (a.Values.ContentVisibility == ContentVisibilityKind.Hidden)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>The element can be focused by a script or a click: HTML §6.6.3's focusable areas that are rendered and not inert.</summary>
