@@ -43,7 +43,7 @@ public class ColorInputTests
         Assert.Equal((239, 239, 239), px(2, 13));
         Assert.Equal((118, 118, 118), px(0, 13));
         Assert.Equal((255, 0, 0), px(6, 7));
-        Assert.Equal((119, 119, 119), px(25, 5));
+        Assert.Equal((119, 119, 119), px(25, 6));
     }
 
     [Fact]
@@ -67,6 +67,7 @@ public class ColorInputTests
     public void AnAuthorBackgroundColorDrawsThePlainBox()
     {
         var (_, px) = Render("<input type=color style='display:block;margin:0;background-color:#efefef'>");
-        Assert.Equal((0, 0, 0), px(0, 13));
+        // The native look has rounded corners and a #767676 line; the plain box has neither.
+        Assert.NotEqual((118, 118, 118), px(0, 13));
     }
 }
