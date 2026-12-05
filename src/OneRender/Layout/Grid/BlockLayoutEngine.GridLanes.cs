@@ -1041,18 +1041,73 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        bool changed = false;
-        ref GCtx cx = ref L.Ctx[child];
-        for (int i = 0; i < cx.ItemCount; i++)
+        if (L.Stack.Length < 4)
         {
-            changed |= RegisterItemArea(L, cx.FirstItem + i, true);
+            L.Stack = new int[16];
         }
 
-        if (changed)
+        // The areas of everything nested in the subgrid that shares the rows.
+        bool changed = false;
+        int sp = 0;
+        L.Stack[sp++] = child;
+        while (sp > 0)
         {
-            InvalidateIntrinsicSubtree(_boxes.Make(L.Item[ii].Box));
-            ResolveInline(L, ii);
+            int c = L.Stack[--sp];
+            ref GCtx sc = ref L.Ctx[c];
+            for (int i = 0; i < sc.ItemCount; i++)
+            {
+                changed |= RegisterItemArea(L, sc.FirstItem + i, true);
+            }
+
+            for (int ch = sc.FirstChild; ch >= 0; ch = L.Ctx[ch].NextSibling)
+            {
+                if (L.Ctx[ch].Sub1)
+                {
+                    if (sp == L.Stack.Length)
+                    {
+                        Array.Resize(ref L.Stack, sp * 2);
+                    }
+
+                    L.Stack[sp++] = ch;
+                }
+            }
         }
+
+        if (!changed)
+        {
+            return;
+        }
+
+        InvalidateIntrinsicSubtree(_boxes.Make(L.Item[ii].Box));
+        // The subgrid's own columns were sized against the rows of the lane it was first measured in: size them again, outer
+        // contexts first, so that the item's own width follows from them.
+        L.Stack[sp++] = child;
+        while (sp > 0)
+        {
+            int c = L.Stack[--sp];
+            ref GCtx sc = ref L.Ctx[c];
+            if (!sc.Sub0)
+            {
+                SizeAxisFor(L, c, 0, sc.CW, 0, double.NaN, double.NaN);
+            }
+
+            for (int i = 0; i < sc.ItemCount; i++)
+            {
+                ResolveInline(L, sc.FirstItem + i);
+            }
+
+            for (int ch = sc.FirstChild; ch >= 0; ch = L.Ctx[ch].NextSibling)
+            {
+                if (sp == L.Stack.Length)
+                {
+                    Array.Resize(ref L.Stack, sp * 2);
+                }
+
+                L.Stack[sp++] = ch;
+            }
+        }
+
+        ResolveInline(L, ii);
     }
 
     /// <summary>
