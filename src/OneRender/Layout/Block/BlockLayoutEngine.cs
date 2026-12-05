@@ -355,7 +355,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
             Box = -1,
             Frag = parent.IsNull ? -1 : parent.Index,
             NextChild = -1,
-            Flags = FrameFlags.Bfc,
+            // The initial containing block takes the root's direction (CSS Writing Modes 4 §8.1), so an over-wide root overflows to the left of an
+            // rtl viewport.
+            Flags = parent.IsNull && box.Index == 0 && box.Values.Direction == DirectionKind.Rtl && box.Values.OwnFrame == FlowFrame.HorizontalTb ? FrameFlags.Bfc | FrameFlags.Rtl : FrameFlags.Bfc,
             ContentWidth = containingWidth,
             SpecH = containingHeight,
             MinH = 0,

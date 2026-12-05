@@ -1,4 +1,6 @@
+using System.Numerics;
 using OneRender.Interaction;
+using OneRender.Painting;
 using OneRender.Style;
 using OneRender.Tree;
 
@@ -26,10 +28,13 @@ public sealed partial class BlockLayoutEngine
 
     // Per box: the pass in which its absolutely positioned box was resolved (an anchor that is itself positioned counts only once placed).
     private int[] _anDone = new int[64];
+    private int[] _anCbBox = new int[64]; // for a box placed in this pass: the box generating its containing block, -1 for the initial one
     private int _anGen = 1;
 
     // The box being resolved and what its anchor expressions are measured against.
     private int _anQuery = -1;
+    private bool _anIsFixed;
+    private int _anCbFrag = -2; // the fragment of the containing block of the box being resolved (-1 initial containing block, -2 none)
     private AnchorStyle? _anStyle;
     private double _anCbX, _anCbY, _anCbW, _anCbH;
     private bool _anCbRtl;
@@ -49,6 +54,7 @@ public sealed partial class BlockLayoutEngine
         if (_anDone.Length < boxCount)
         {
             _anDone = new int[Math.Max(boxCount, _anDone.Length * 2)];
+            _anCbBox = new int[_anDone.Length];
         }
 
         _anIndexBuilt = false;
@@ -73,6 +79,7 @@ public sealed partial class BlockLayoutEngine
         if (_anDone.Length < _boxes.Count)
         {
             _anDone = new int[Math.Max(_boxes.Count, _anDone.Length * 2)];
+            _anCbBox = new int[_anDone.Length];
         }
 
         int n = _boxes.Count;
@@ -217,6 +224,11 @@ public sealed partial class BlockLayoutEngine
     {
         if (IsAbsolutelyPositioned(box))
         {
+            if ((uint)box < (uint)_anDone.Length && _anDone[box] == _anGen)
+            {
+                return _anCbBox[box];
+            }
+
             for (int e = 0; e < _absCount; e++)
             {
                 if (_abs[e].Box == box)
@@ -351,7 +363,21 @@ public sealed partial class BlockLayoutEngine
 
         AnchorStyle a = _anStyle!;
         int kind = a.AnchorKind;
-        if (kind == 0)
+        string? anchorName = a.AnchorName;
+        // Anchor Positioning 1 §2.4.2: match-parent takes the parent's computed position-anchor (and so on up through parents that say it too).
+        for (int hops = 0, up = _anQuery; kind == 4 && hops < 64; hops++)
+        {
+            up = _boxes.ParentOf(up);
+            AnchorStyle? pa = up >= 0 ? _boxes.Make(up).Values.AnchorData : null;
+            kind = pa?.AnchorKind ?? 0;
+            anchorName = pa?.AnchorName;
+            if (up < 0)
+            {
+                break;
+            }
+        }
+
+        if (kind == 0 || kind == 4)
         {
             kind = a.Area.IsSet ? 2 : 1;
         }
@@ -359,7 +385,7 @@ public sealed partial class BlockLayoutEngine
         int found = kind switch
         {
             2 => ImplicitAnchorOf(_anQuery),
-            3 => FindAnchor(a.AnchorName!, _anQuery),
+            3 => FindAnchor(anchorName!, _anQuery),
             _ => -1,
         };
         _anDefault = found;
@@ -393,6 +419,106 @@ public sealed partial class BlockLayoutEngine
             r = Math.Max(r, x + bb.Width);
             b = Math.Max(b, y + bb.Height);
             any = true;
+        }
+
+        if (any && _anCbFrag != -2)
+        {
+            TransformToContainingBlock(box, ref l, ref t, ref r, ref b);
+        }
+
+        return any;
+    }
+
+    // Anchor Positioning 1 §2.2 / Transforms 1: an anchor's position is where its transformed border box lies, as the axis-aligned bounding
+    // rectangle, measured in the positioned box's containing block. Transforms shared by both boxes cancel, so only the anchor's chain up to the
+    // lowest common ancestor is applied, followed by the inverse of the containing block's own chain up to it.
+    private void TransformToContainingBlock(int anchor, ref double l, ref double t, ref double r, ref double b)
+    {
+        int cbBox = _anCbFrag >= 0 ? _out.BoxOf(_anCbFrag) : -1;
+        int stop = -1;
+        if (cbBox >= 0)
+        {
+            stop = cbBox;
+            if (!IsDescendantOrSelf(anchor, cbBox))
+            {
+                stop = -1;
+                for (int x = _boxes.ParentOf(cbBox); x >= 0; x = _boxes.ParentOf(x))
+                {
+                    if (IsDescendantOrSelf(anchor, x))
+                    {
+                        stop = x;
+                        break;
+                    }
+                }
+            }
+        }
+
+        bool anyA = ChainMatrix(anchor, stop, out Matrix4x4 ma);
+        Matrix4x4 mc = Matrix4x4.Identity;
+        bool anyC = cbBox >= 0 && cbBox != stop && ChainMatrix(cbBox, stop, out mc);
+        if (!anyA && !anyC)
+        {
+            return;
+        }
+
+        Matrix4x4 total = ma;
+        if (anyC)
+        {
+            if (!Matrix4x4.Invert(mc, out Matrix4x4 inv))
+            {
+                return;
+            }
+
+            total = ma * inv;
+        }
+
+        double minX = double.PositiveInfinity, minY = double.PositiveInfinity, maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+        for (int i = 0; i < 4; i++)
+        {
+            float cx = (float)((i & 1) == 0 ? l : r), cy = (float)((i & 2) == 0 ? t : b);
+            if (!TransformGeometry.MapPoint(in total, cx, cy, out float ox, out float oy))
+            {
+                return;
+            }
+
+            minX = Math.Min(minX, ox);
+            minY = Math.Min(minY, oy);
+            maxX = Math.Max(maxX, ox);
+            maxY = Math.Max(maxY, oy);
+        }
+
+        l = minX;
+        t = minY;
+        r = maxX;
+        b = maxY;
+    }
+
+    // The product of the transforms of a box and its ancestors up to (not including) stop, innermost first; false when none applies.
+    private bool ChainMatrix(int from, int stop, out Matrix4x4 m)
+    {
+        m = Matrix4x4.Identity;
+        bool any = false;
+        for (int x = from; x >= 0 && x != stop; x = _boxes.ParentOf(x))
+        {
+            Box bx = _boxes.Make(x);
+            if (!bx.Values.HasTransform || bx.Kind == BoxKind.Inline)
+            {
+                continue;
+            }
+
+            int f = _out.FirstFragmentOfBox(x);
+            if (f < 0)
+            {
+                continue;
+            }
+
+            Rect bb = _out.BorderBoxOf(f);
+            var rect = new RectF((float)_ox[f], (float)_oy[f], (float)bb.Width, (float)bb.Height);
+            if (TransformGeometry.Compute(in bx.Values, in rect, in rect, out Matrix4x4 tm))
+            {
+                m *= tm;
+                any = true;
+            }
         }
 
         return any;
