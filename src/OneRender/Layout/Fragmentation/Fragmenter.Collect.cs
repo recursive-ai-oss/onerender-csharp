@@ -47,6 +47,10 @@ internal sealed partial class Fragmenter
         public double CloneTop;
         public double CloneBottom;
 
+        /// <summary>Border plus padding at the top and bottom of an empty box: a break cannot fall inside them (Fragmentation 3 section 4.1).</summary>
+        public double EdgeTop;
+        public double EdgeBottom;
+
         /// <summary>The box has size containment: it is only cut when it is taller than a fragmentainer.</summary>
         public bool Mono;
 
@@ -460,6 +464,16 @@ internal sealed partial class Fragmenter
 
             if (isFloat)
             {
+                // A float is never cut (it is monolithic here), so the only way to move one that does not fit is to break before it.
+                // That break exists only where the float follows an in-flow sibling and nothing else overlaps its top (Fragmentation 3
+                // section 5.1: floats move to the next fragmentainer as a whole when they do not fit).
+                ref Walk fw = ref _walk[wi];
+                if (fw.PrevFrag >= 0 && !fw.Overlapping && cTop >= fw.PrevBottom - Eps && cBot - cTop > Eps)
+                {
+                    Add(Math.Min(fw.PrevBottom, cTop), cTop, in fw, fw.AvoidUp || fw.RowUp ? 2 : 0, false, false, BreakBits.None);
+                    _c[_cn - 1].FloatTop = true;
+                }
+
                 AddMonoFiller(wi, cTop, cBot, in v);
                 if (_flN == _floats.Length)
                 {
@@ -577,6 +591,8 @@ internal sealed partial class Fragmenter
                     Mono = v.HasSizeContainment,
                     InRow = w.RowUp,
                     RowBottom = w.RowBottom,
+                    EdgeTop = border.Top + pad.Top,
+                    EdgeBottom = border.Bottom + pad.Bottom,
                 };
             }
         }
@@ -742,6 +758,35 @@ internal sealed partial class Fragmenter
         if (!sorted)
         {
             new Span<BreakCandidate>(_c, 0, _cn).Sort(ByPosition);
+        }
+
+        // A break before a float is the same place as the break between its in-flow neighbours and obeys their avoid rules: the
+        // strictest candidate at that position decides.
+        for (int i = 0; i < _cn; i++)
+        {
+            if (!_c[i].FloatTop || _c[i].Forced)
+            {
+                continue;
+            }
+
+            byte lvl = _c[i].Level;
+            for (int j = i - 1; j >= 0 && _c[i].Ye - _c[j].Ye <= Eps; j--)
+            {
+                if (!_c[j].FloatTop)
+                {
+                    lvl = Math.Max(lvl, _c[j].Level);
+                }
+            }
+
+            for (int j = i + 1; j < _cn && _c[j].Ye - _c[i].Ye <= Eps; j++)
+            {
+                if (!_c[j].FloatTop)
+                {
+                    lvl = Math.Max(lvl, _c[j].Level);
+                }
+            }
+
+            _c[i].Level = lvl;
         }
 
         // A break that would cut through a float is a last resort: the float stays whole in the earlier fragmentainer.

@@ -99,7 +99,7 @@ internal sealed partial class Fragmenter
                 continue;
             }
 
-            if (cut > f.Top + Eps && cut < f.Bottom - Eps && cut > start + Eps)
+            if (cut > f.Top + f.EdgeTop + Eps && cut < f.Bottom - f.EdgeBottom - Eps && cut > start + Eps)
             {
                 y = cut;
                 inRow = f.InRow;
