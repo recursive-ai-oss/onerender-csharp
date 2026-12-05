@@ -72,6 +72,12 @@ public sealed partial class InteractivePage
             for (int i = 0; i < n; i++)
             {
                 PendingScrollEvent p = _pendingScroll[i];
+                if (!ReferenceEquals(p.Target.Document, _bridge.Document))
+                {
+                    // Never throw out of the rendering update: a target of an older numbering that no remap reached is dropped.
+                    continue;
+                }
+
                 if (p.End)
                 {
                     FireScrollEnd(p.Target);
@@ -89,6 +95,39 @@ public sealed partial class InteractivePage
         }
 
         return n;
+    }
+
+    // CSSOM View "run the scroll steps": a pending target is the node itself, so after a commit renumbered the page it is the same node in the
+    // new snapshot, or gone (the event is dropped, as for a node that left the document).
+    private void RemapPendingScroll(Func<Node, Node> remap)
+    {
+        int kept = 0;
+        for (int i = 0; i < _pendingScroll.Count; i++)
+        {
+            PendingScrollEvent p = _pendingScroll[i];
+            Node now = remap(p.Target);
+            if (now.IsNull)
+            {
+                continue;
+            }
+
+            bool duplicate = false;
+            for (int j = 0; j < kept; j++)
+            {
+                if (_pendingScroll[j].End == p.End && _pendingScroll[j].Target.Equals(now))
+                {
+                    duplicate = true;
+                    break;
+                }
+            }
+
+            if (!duplicate)
+            {
+                _pendingScroll[kept++] = new PendingScrollEvent(now, p.End);
+            }
+        }
+
+        _pendingScroll.RemoveRange(kept, _pendingScroll.Count - kept);
     }
 
     private bool QueueScrollEvent(Node target, bool end)
