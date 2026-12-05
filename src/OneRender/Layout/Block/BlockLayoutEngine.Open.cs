@@ -254,6 +254,11 @@ public sealed partial class BlockLayoutEngine
                 {
                     AvoidFloats(pi, c, in v, replaced, replacedW, ph, rtl, mlAuto, mrAuto, mlv, mrv, ref y, ref x, ref borderW, ref ml, ref mr, ref contentW);
                     f = ref _frames[pi];
+                    if (replaced && v.Width.Kind == LengthKind.Stretch && double.IsNaN(forceW) && !_gridReplacedForce)
+                    {
+                        replacedW = contentW;
+                        ReplacedContentSize(c, in v, w, PercentBasisH(in f), ph, pv, contentW, out replacedW, out replacedH);
+                    }
                 }
             }
         }
@@ -813,6 +818,12 @@ public sealed partial class BlockLayoutEngine
             BandAll(ref s, by, 0, cbL, cbR, out bandLeft, out double bandRight, out double next);
             bool intrudes = bandLeft != cbL || bandRight != cbR;
             double fill = intrudes ? Math.Max(0, bandRight - bandLeft) : containing;
+            if (replaced && v.Width.Kind == LengthKind.Stretch)
+            {
+                // CSS Sizing 4 §4: a stretched replaced box fills the room beside the floats.
+                replacedWidth = Math.Max(0, fill - mlFixed - mrFixed - ph);
+            }
+
             ResolveBoxWidth(c, in v, replaced, replacedWidth, containing, fill, ph, false, rtl, mlAuto, mrAuto, mlv, mrv, double.NaN, 0, double.PositiveInfinity, out borderW, out ml, out mr, out contentW);
             if (!intrudes || s.Capped)
             {
