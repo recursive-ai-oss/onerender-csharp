@@ -59,6 +59,18 @@ internal sealed partial class InlineWorker
                     ref readonly ComputedValues v = ref V(e.Box);
                     bool wrap = v.TextWrapMode == TextWrapModeKind.Wrap;
                     int end = e.Start + e.Len;
+                    byte[]? phrases = null;
+                    if (wrap && v.WordBreak == WordBreakKind.AutoPhrase)
+                    {
+                        StyledNode pn = _boxes.Make(e.Box).Node;
+                        string lang = pn.IsNull ? string.Empty : pn.Tree!.LanguageOf(pn.Index);
+                        if (lang.StartsWith("ja", StringComparison.OrdinalIgnoreCase))
+                        {
+                            phrases = new byte[e.Len + 1];
+                            TextSegmentation.FillPhraseStarts(_t.AsSpan(e.Start, e.Len), lang, phrases);
+                        }
+                    }
+
                     for (int p = e.Start + 1; p <= end && p <= n; p++)
                     {
                         if (!wrap)
@@ -113,6 +125,15 @@ internal sealed partial class InlineWorker
                                 {
                                     _opp[p] = OppNone;
                                     _soft[p] = 1; // CSS Text 3 section 5.2: restored when the line has no other break
+                                }
+
+                                break;
+                            case WordBreakKind.AutoPhrase:
+                                // CSS Text 4 word-break: auto-phrase: in Japanese text a line breaks only at phrase starts. Without a Japanese
+                                // language there is no segmentation and the text breaks as normal.
+                                if (_opp[p] == OppAllowed && phrases is not null && IsCjk(a) && IsCjk(b) && phrases[p - e.Start] == 0)
+                                {
+                                    _opp[p] = OppNone;
                                 }
 
                                 break;
@@ -238,6 +259,8 @@ internal sealed partial class InlineWorker
 
     // ------------------------------------------------------------------ elements: bidi, split, shape
 
+    private static readonly LineBreakOptions DictionaryBreaks = new() { Dictionary = true };
+
     private void Prepare()
     {
         int n = _n;
@@ -246,7 +269,8 @@ internal sealed partial class InlineWorker
         bool rtl = cv.Direction == DirectionKind.Rtl;
         if (n > 0)
         {
-            TextSegmentation.FillLineBreakOpportunities(text, _opp.AsSpan(0, n + 1));
+            // Thai, Lao, Khmer and Burmese break between dictionary words, as the reference browser does.
+            TextSegmentation.FillLineBreakOpportunities(text, _opp.AsSpan(0, n + 1), DictionaryBreaks);
             _soft.AsSpan(0, n + 1).Clear();
             TextSegmentation.FillGraphemeStarts(text, _gs.AsSpan(0, n + 1));
         }

@@ -419,6 +419,9 @@ public enum WordBreakKind : byte
 
     /// <summary><c>break-word</c>: <c>normal</c> plus <c>overflow-wrap: anywhere</c>.</summary>
     BreakWord,
+
+    /// <summary><c>auto-phrase</c> (CSS Text 4): in Japanese text a line breaks only between phrases.</summary>
+    AutoPhrase,
 }
 
 /// <summary>The <c>overflow-wrap</c> property (CSS Text 3 §5.5).</summary>
