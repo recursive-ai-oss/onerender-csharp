@@ -144,6 +144,10 @@ internal sealed partial class AnimationController
             {
                 e.Transitions.RemoveAt(i--);
                 structural = true;
+                if (t.Registered)
+                {
+                    Unregister(t);
+                }
             }
         }
 
@@ -232,11 +236,58 @@ internal sealed partial class AnimationController
 
     private MotionLevel SampleAnimation(StyleTable table, ElementEffects e, AnimationInstance a, double now, ref ComputedValues row, in InterpolationContext ctx)
     {
-        double local = a.LocalTime(now);
-        EffectSample s = EffectTiming.Sample(local, a.Delay, a.Duration, a.Iterations, a.Direction, a.Fill);
+        double local = a.CurrentTimeAt(now);
+        EffectSample s = EffectTiming.Sample(local, a.Delay, a.Duration, a.Iterations, a.Direction, a.Fill, a.EndDelay, a.IterationStart, a.Rate < 0);
+        if (!a.IsScript)
+        {
+            EmitCssAnimationEvents(e, a, in s);
+        }
+
+        double progress = s.Progress;
+        if (s.InEffect && a.EffectEasing is { } effectEasing)
+        {
+            // Web Animations 1 §4.10.1: the effect's timing function turns the directed progress into the transformed progress.
+            progress = effectEasing.Evaluate(progress, s.Reversed);
+        }
+
+        MotionLevel level = MotionLevel.None;
+        bool inEffect = s.InEffect;
+        bool changed = !a.LastProgress.Equals(inEffect ? progress : double.NaN) || a.LastPhase != s.Phase;
+        a.LastProgress = inEffect ? progress : double.NaN;
+        a.LastPhase = s.Phase;
+        if (!inEffect)
+        {
+            // Leaving the effect (an animation without fill that ended or was cancelled) takes its values off the element.
+            bool was = a.WasInEffect;
+            a.WasInEffect = false;
+            return was ? a.Level : MotionLevel.None;
+        }
+
+        if (changed || !a.WasInEffect)
+        {
+            level = a.Level;
+        }
+
+        a.WasInEffect = true;
+        var sample = new EffectSample(s.Phase, true, progress, s.Iteration, s.Reversed);
+        for (int i = 0; i < a.Tracks.Length; i++)
+        {
+            SampleTrack(table, e, a, a.Tracks[i], in sample, ref row, in ctx);
+        }
+
+        return level;
+    }
+
+    private void EmitCssAnimationEvents(ElementEffects e, AnimationInstance a, in EffectSample s)
+    {
         double active = EffectTiming.ActiveDuration(a.Duration, a.Iterations);
-        double startAt = a.StartTime + a.Delay;
-        if (s.Phase != EffectPhase.Before && !a.StartSent)
+        if (!double.IsNaN(a.StartTime))
+        {
+            a.LastStart = a.StartTime;
+        }
+
+        double startAt = a.LastStart + a.Delay;
+        if (s.Phase != EffectPhase.Before && s.Phase != EffectPhase.Idle && !a.StartSent)
         {
             a.StartSent = true;
             Emit(MotionEventKind.AnimationStart, e.Key, a.Name, Math.Max(Math.Min(-a.Delay, active), 0), startAt, a.Order);
@@ -244,7 +295,7 @@ internal sealed partial class AnimationController
         }
         else if (s.Phase == EffectPhase.Active && a.StartSent && !double.IsNaN(a.LastIteration) && s.Iteration != a.LastIteration)
         {
-            // CSS Animations 1 §4.? : animationiteration when the current iteration changes while active; elapsed time is the iteration boundary.
+            // CSS Animations 1 §4.2: animationiteration when the current iteration changes while active; elapsed time is the iteration boundary.
             Emit(MotionEventKind.AnimationIteration, e.Key, a.Name, s.Iteration * a.Duration, startAt + (s.Iteration * a.Duration), a.Order);
             a.LastIteration = s.Iteration;
         }
@@ -259,40 +310,7 @@ internal sealed partial class AnimationController
             Emit(MotionEventKind.AnimationEnd, e.Key, a.Name, active, startAt + active, a.Order);
         }
 
-        if (s.Phase == EffectPhase.After)
-        {
-            a.Finished = true;
-        }
-        else
-        {
-            a.Finished = false;
-        }
-
-        MotionLevel level = MotionLevel.None;
-        bool changed = !a.LastProgress.Equals(s.Progress) || a.LastPhase != s.Phase || !s.InEffect;
-        if (s.InEffect)
-        {
-            changed = !a.LastProgress.Equals(s.Progress) || a.LastPhase != s.Phase;
-        }
-
-        a.LastProgress = s.InEffect ? s.Progress : double.NaN;
-        a.LastPhase = s.Phase;
-        if (!s.InEffect)
-        {
-            return changed && !double.IsNaN(a.LastProgress) ? a.Level : MotionLevel.None;
-        }
-
-        if (changed)
-        {
-            level = a.Level;
-        }
-
-        for (int i = 0; i < a.Tracks.Length; i++)
-        {
-            SampleTrack(table, e, a, a.Tracks[i], s, ref row, in ctx);
-        }
-
-        return level;
+        a.Finished = s.Phase is EffectPhase.After or EffectPhase.Idle;
     }
 
     private static void SampleTrack(StyleTable table, ElementEffects e, AnimationInstance a, PropertyTrack track, in EffectSample s, ref ComputedValues row, in InterpolationContext ctx)
@@ -313,6 +331,25 @@ internal sealed partial class AnimationController
         int fi = track.Values[i], ti = track.Values[i + 1];
         ref readonly ComputedValues from = ref (fi < 0 ? ref e.Base : ref a.KeyframeValues[fi]);
         ref readonly ComputedValues to = ref (ti < 0 ? ref e.Base : ref a.KeyframeValues[ti]);
+        if (track.Composites is { } composites && (composites[i] != Interaction.AnimationComposite.Replace || composites[i + 1] != Interaction.AnimationComposite.Replace))
+        {
+            // Web Animations 1 §5.4.4: each keyframe value is combined with the value underneath (the row as the earlier effects left it)
+            // before the two are interpolated; the replace operation leaves the keyframe's own value.
+            ComputedValues f = row, t = row;
+            if (fi >= 0)
+            {
+                PropertyAnimator.Combine(table, track.Property, in row, in from, composites[i], ref f);
+            }
+
+            if (ti >= 0)
+            {
+                PropertyAnimator.Combine(table, track.Property, in row, in to, composites[i + 1], ref t);
+            }
+
+            PropertyAnimator.Interpolate(table, track.Property, in f, in t, eased, ref row, in ctx, a.Scratch);
+            return;
+        }
+
         PropertyAnimator.Interpolate(table, track.Property, in from, in to, eased, ref row, in ctx, a.Scratch);
     }
 
@@ -320,6 +357,8 @@ internal sealed partial class AnimationController
 
     // ------------------------------------------------------------------------------------------------------------ cancel
 
+    // Script animations are not the style sheet's to cancel: when the element is gone they only lose their place in its effect list and
+    // attach again if the element comes back (Web Animations 1 §5.5: an animation lives as long as script holds it or it is relevant).
     private void CancelAll(ElementEffects e, double now)
     {
         foreach (TransitionInstance t in e.Transitions)
@@ -330,7 +369,14 @@ internal sealed partial class AnimationController
         e.Transitions.Clear();
         foreach (AnimationInstance a in e.Animations)
         {
-            CancelAnimation(e, a, now);
+            if (a.IsScript)
+            {
+                a.Attached = false;
+            }
+            else
+            {
+                CancelAnimation(e, a, now);
+            }
         }
 
         e.Animations.Clear();
@@ -351,12 +397,15 @@ internal sealed partial class AnimationController
             }
         }
 
-        foreach (AnimationInstance a in e.Animations)
+        for (int i = e.Animations.Count - 1; i >= 0; i--)
         {
-            CancelAnimation(e, a, now);
+            if (!e.Animations[i].IsScript)
+            {
+                CancelAnimation(e, e.Animations[i], now);
+                e.Animations.RemoveAt(i);
+            }
         }
 
-        e.Animations.Clear();
         e.Touched = [];
     }
 
@@ -367,15 +416,32 @@ internal sealed partial class AnimationController
             double local = t.LocalTime(now);
             Emit(MotionEventKind.TransitionCancel, e.Key, PropertyIdName(t.Property), Math.Max(Math.Min(local - t.Delay, t.Duration), 0), now, t.Order);
         }
+
+        if (t.Handle is not null && t.PlayState != PlayStateKind.Idle)
+        {
+            t.Cancel();
+        }
+
+        Unregister(t);
     }
 
     private void CancelAnimation(ElementEffects e, AnimationInstance a, double now)
     {
         if (a.LastPhase != EffectPhase.Idle && !a.EndSent)
         {
-            double local = a.LocalTime(now);
+            double local = a.CurrentTimeAt(now);
             double active = EffectTiming.ActiveDuration(a.Duration, a.Iterations);
-            Emit(MotionEventKind.AnimationCancel, e.Key, a.Name, Math.Max(Math.Min(local - a.Delay, active), 0), now, a.Order);
+            Emit(MotionEventKind.AnimationCancel, e.Key, a.Name, Math.Max(Math.Min((double.IsNaN(local) ? 0 : local) - a.Delay, active), 0), now, a.Order);
+        }
+
+        if (a.Handle is not null && !a.IsScript)
+        {
+            if (a.PlayState != PlayStateKind.Idle)
+            {
+                a.Cancel();
+            }
+
+            Unregister(a);
         }
     }
 }

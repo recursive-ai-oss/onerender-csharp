@@ -1,4 +1,5 @@
 using OneRender.Style;
+using RecursiveAI.OneHtml.Css;
 
 namespace OneRender.Animation;
 
@@ -42,14 +43,13 @@ internal struct PendingMotionEvent
 }
 
 /// <summary>A running or delayed CSS transition on one property of one element (CSS Transitions 1 §3).</summary>
-internal sealed class TransitionInstance
+internal sealed class TransitionInstance : TimedAnimation
 {
     public PropertyId Property;
     public ComputedValues From;
     public ComputedValues To;
     public ComputedValues ReversingAdjustedStart;
     public double ReversingShorteningFactor = 1;
-    public double StartTime;
     public double Duration; // ms
     public double Delay; // ms
     public EasingFunction Easing = EasingFunction.Ease;
@@ -63,8 +63,15 @@ internal sealed class TransitionInstance
     public int Order;
     public InterpolationScratch Scratch = new();
 
-    /// <summary>The time since the transition's start time.</summary>
-    public double LocalTime(double now) => now - StartTime;
+    /// <inheritdoc />
+    public override double EffectEnd => Math.Max(Delay + Duration, 0);
+
+    /// <summary>The time since the transition's start time; 0 for a transition that was cancelled.</summary>
+    public double LocalTime(double now)
+    {
+        double t = CurrentTimeAt(now);
+        return double.IsNaN(t) ? 0 : t;
+    }
 }
 
 /// <summary>One property of an animation: its keyframes in offset order (CSS Animations 1 §4.2, with the implicit 0% and 100% filled in).</summary>
@@ -74,28 +81,75 @@ internal sealed class PropertyTrack
     public double[] Offsets = [];
     public int[] Values = []; // index into the animation's keyframe values, or -1 for the element's underlying value
     public EasingFunction?[] Easings = [];
+
+    /// <summary>The composite operation of each keyframe of the track; null when every one replaces.</summary>
+    public Interaction.AnimationComposite[]? Composites;
 }
 
 /// <summary>A CSS animation on one element: the keyframes resolved for it and the timing state (CSS Animations 1 §3).</summary>
-internal sealed class AnimationInstance
+internal sealed class AnimationInstance : TimedAnimation
 {
     public string Name = string.Empty;
     public int ListIndex;
     public PropertyTrack[] Tracks = [];
     public ComputedValues[] KeyframeValues = [];
-    public double StartTime;
     public double Delay;
+    public double EndDelay;
+    public double IterationStart;
     public double Duration;
     public double Iterations = 1;
     public AnimationDirectionKind Direction;
     public AnimationFillKind Fill;
     public EasingFunction Easing = EasingFunction.Ease;
-    public bool Paused;
-    public double HoldTime;
+
+    /// <summary>True for an animation made through the script API; false for a CSS animation.</summary>
+    public bool IsScript;
+
+    /// <summary>True while the animation is in its element's effect list (script animations only).</summary>
+    public bool Attached;
+
+    /// <summary>The play state last applied from <c>animation-play-state</c> (true is running).</summary>
+    public bool CssRunning = true;
+
+    /// <summary>True after a script call to <c>play()</c> or <c>pause()</c> (or one that moved the animation to or from paused): the style sheet no longer plays or pauses it (CSS Animations 2 §2).</summary>
+    public bool PlayStateOverridden;
+
+    /// <summary>True after a script updated the timing of a CSS animation: later changes to the animation properties are not reflected in it (CSS Animations 2 §2).</summary>
+    public bool TimingOverridden;
+
+    /// <summary>The easing of the whole iteration (script effects); null for CSS animations, whose easing applies between keyframes.</summary>
+    public EasingFunction? EffectEasing;
+
+    /// <summary>The effect easing as text (what the script gave, in canonical form).</summary>
+    public string EffectEasingText = "linear";
+
+    /// <summary>The effect's composite operation.</summary>
+    public Interaction.AnimationComposite Composite;
+
+    /// <summary>The keyframes as the script gave them (script animations) or as the style sheet declares them (CSS animations).</summary>
+    public Interaction.AnimationKeyframe[] Keyframes = [];
+
+    /// <summary>True when the duration was <c>auto</c>.</summary>
+    public bool DurationAuto;
+
+    /// <summary>True when the fill mode was <c>auto</c> (it behaves as <c>none</c>).</summary>
+    public bool FillAuto;
+
+    /// <summary>True when the effect's tracks are built for the element this animation is attached to.</summary>
+    public bool Resolved;
+
+    /// <summary>The rule a CSS animation was started from, for reading the keyframes back.</summary>
+    public ResolvedKeyframes? CssKeyframes;
+
+    /// <summary>The keyframes of a script animation after offset processing.</summary>
+    public ScriptKeyframe[] ScriptFrames = [];
+
     public bool Seen;
     public bool StartSent;
     public bool EndSent;
     public double LastIteration = double.NaN;
+    public double LastStart;
+    public bool WasInEffect;
     public double LastProgress = double.NaN;
     public EffectPhase LastPhase = EffectPhase.Idle;
     public bool Finished;
@@ -104,8 +158,13 @@ internal sealed class AnimationInstance
     public MotionLevel Level = MotionLevel.Layout;
     public int Order;
 
-    /// <summary>The local time of the animation at <paramref name="now"/>, frozen while paused.</summary>
-    public double LocalTime(double now) => Paused ? HoldTime : now - StartTime;
+    /// <inheritdoc />
+    public override double EffectEnd => EffectTiming.EndTime(Delay, Duration, Iterations, EndDelay);
+
+    /// <summary>True while the animation's value can still change with time without any call from script.</summary>
+    public bool Progressing => IsScript
+        ? Pending != PendingKind.None || (!double.IsNaN(StartTime) && double.IsNaN(HoldTime) && Rate != 0)
+        : !Finished;
 }
 
 /// <summary>Everything the animation controller tracks for one element.</summary>
@@ -127,8 +186,14 @@ internal sealed class ElementEffects
     public PropertyId[] Inherited = [];
     public int[] FollowerNodes = [];
     public StyleId[] FollowerRows = [];
+
+    /// <summary>The shared styles of <see cref="FollowerNodes"/> before they got private rows, so a follower can go back to its cascaded style.</summary>
+    public StyleId[] FollowerOriginals = [];
     public double ReferenceWidth;
     public double ReferenceHeight;
+
+    /// <summary>True when the element is in the list of elements whose replaced animations are to be looked for.</summary>
+    public bool ReplaceDirty;
 
     public bool IsEmpty => Transitions.Count == 0 && Animations.Count == 0;
 }
