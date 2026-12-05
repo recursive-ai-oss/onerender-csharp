@@ -199,7 +199,15 @@ public sealed partial class HtmlFrontEnd
                 }
 
                 double line = FormMetrics.UsedLineHeight(fonts, in v);
-                SetContentWidth(ref v, FormMetrics.TextFieldWidth(fonts, in v, size), borderBox);
+                double fieldWidth = FormMetrics.TextFieldWidth(fonts, in v, size);
+                if (kind == ControlKind.TextField && string.Equals(element.GetAttribute("type"), "number", StringComparison.OrdinalIgnoreCase)
+                    && FormValues.NumberFieldCharacters(element.GetAttribute("min"), element.GetAttribute("max"), element.GetAttribute("step")) is int chars and > 0)
+                {
+                    // A number input with a range is sized for the widest bound plus its spin button (15 px), not for 20 characters (measured from Chrome).
+                    fieldWidth = FormMetrics.TextFieldWidth(fonts, in v, chars) + 15;
+                }
+
+                SetContentWidth(ref v, fieldWidth, borderBox);
                 // The inner editor gives a text field its height whatever min-height says, and the box still stretches in a grid or flex line.
                 SetContentHeight(ref v, line, borderBox, stretchable: true);
                 SingleLine(ref v);

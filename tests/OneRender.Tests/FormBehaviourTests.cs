@@ -191,4 +191,16 @@ public class FormBehaviourTests
         p.HandleKey(Ix.Key("Enter"));
         Assert.Equal(["insertLineBreak", "submit"], log);
     }
+
+    [Fact]
+    public void ANumberInputWithARangeIsAsWideAsItsWidestBoundPlusTheSpinButton()
+    {
+        // Widths measured from Chrome (Liberation Sans 13.33 px): 8 px per character, 40 px of padding, border and spin button.
+        InteractivePage p = Page("<input id=a type=number min=5 max=10><input id=b type=number min=-100 max=5><input id=c type=number min=0 max=100 step=0.1><input id=d type=number min=0 max=9 step=any><input id=e type=number min=5>");
+        Assert.Equal(56, p.Layout.GetBoundingClientRect(Ix.Id(p, "a")).Width, 0.5);
+        Assert.Equal(72, p.Layout.GetBoundingClientRect(Ix.Id(p, "b")).Width, 0.5);
+        Assert.Equal(80, p.Layout.GetBoundingClientRect(Ix.Id(p, "c")).Width, 0.5);
+        Assert.Equal(185, p.Layout.GetBoundingClientRect(Ix.Id(p, "d")).Width, 0.5);
+        Assert.Equal(185, p.Layout.GetBoundingClientRect(Ix.Id(p, "e")).Width, 0.5);
+    }
 }
