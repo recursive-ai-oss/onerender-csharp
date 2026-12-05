@@ -64,6 +64,35 @@ public class GridLayoutTests
     }
 
     [Fact]
+    public void DenseGridLanesBackfillsTheStartMostOfEquallyHighSpaces()
+    {
+        // Grid 3 section 4.4: item e fits the space left in lane two at the same height where normal placement would put it in lane
+        // three, and the start-most of them wins; f then takes lane three, and g follows it.
+        Lay l = Run("<div id=g><i id=a style='height:110px'></i><i id=b></i><i id=c></i><i id=d style='grid-column:1 / span 2'></i>"
+            + "<i id=e style='height:60px'></i><i id=f></i><i id=h></i></div>",
+            "#g{display:grid-lanes;grid-template-columns:repeat(3,20px);grid-lanes-pack:dense;gap:10px;width:80px}i{display:block;height:40px}");
+        Is(l, "d", 0, 120, 50, 40);
+        Is(l, "e", 30, 50, 20, 60);
+        Is(l, "f", 60, 50, 20, 40);
+        Is(l, "h", 60, 100, 20, 40);
+    }
+
+    [Fact]
+    public void AutoFitRepeatOfAutoTracksPlacesLikeTheEquivalentExplicitTracks()
+    {
+        const string Items = "<div id=g><div id=a style='grid-column:span 4;width:200px'></div><div id=b style='grid-column:4 / span 2;width:100px'></div>"
+            + "<div id=c style='grid-column:%C%/ span 2;width:100px'></div><div id=d style='grid-column:7'></div>"
+            + "<div id=e style='grid-column:span 2;width:100px'></div><div id=f></div></div>";
+        const string Css = "#g{display:grid-lanes;height:200px;width:500px;gap:10px;%T%}#g>div{width:50px;height:100px}";
+        Lay t = Run(Items.Replace("%C%", "9"), Css.Replace("%T%", "flow-tolerance:0;grid-template-columns:50px repeat(5,50px) repeat(auto-fit,auto)"));
+        Lay r = Run(Items.Replace("%C%", "8"), Css.Replace("%T%", "grid-template-columns:repeat(9,auto)"));
+        foreach (string id in new[] { "a", "b", "c", "d", "e", "f" })
+        {
+            Assert.True(t[id] == r[id], "#" + id + " " + t[id] + " vs reference " + r[id]);
+        }
+    }
+
+    [Fact]
     public void ExplicitTracksAndFr()
     {
         Lay l = Run("<div id=g><div id=a></div><div id=b></div><div id=c></div></div>",
