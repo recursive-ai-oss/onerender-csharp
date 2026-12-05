@@ -378,6 +378,19 @@ public class BlockLayoutTests
         Assert.Equal(40, l["a"].X);
     }
 
+    [Theory]
+    [InlineData("item")]
+    [InlineData("")]
+    public void AnOutsideMarkerBesideAFloatSitsAtTheShortenedFirstLine(string text)
+    {
+        // CSS Lists 3 section 3.1 with CSS2 9.4.2: the first line starts after the float, and the marker hangs before that start.
+        Lay l = Run("<div style='float:left;width:96px;height:96px'></div><div id=a style='display:list-item;font-size:10px'>" + text + "</div>");
+        Fragment li = l.F.FragmentOf(l.P.Boxes.PrincipalBox(l.P.Styled.FindBySource(l.P.Document.GetElementById("a").Index)));
+        Fragment marker = li.FirstChild;
+        Assert.Equal(BoxKind.Marker, marker.Box.Kind);
+        Assert.Equal(86, marker.BorderBox.X);
+    }
+
     // ---- dumps are stable and deterministic ----
 
     [Fact]

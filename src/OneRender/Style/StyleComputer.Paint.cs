@@ -1751,7 +1751,7 @@ internal sealed partial class StyleComputer
             return false;
         }
 
-        TextUnderlinePositionKind k = TextUnderlinePositionKind.Auto;
+        TextUnderlinePositionKind k = TextUnderlinePositionKind.Auto, side = TextUnderlinePositionKind.Auto;
         for (int i = 0; i < n; i++)
         {
             if (Ident(_parts[i], "auto"))
@@ -1775,13 +1775,21 @@ internal sealed partial class StyleComputer
             {
                 k = TextUnderlinePositionKind.Under;
             }
-            else if (!Ident(_parts[i], "left") && !Ident(_parts[i], "right"))
+            else if (Ident(_parts[i], "left"))
+            {
+                side |= TextUnderlinePositionKind.Left;
+            }
+            else if (Ident(_parts[i], "right"))
+            {
+                side |= TextUnderlinePositionKind.Right;
+            }
+            else
             {
                 return false;
             }
         }
 
-        _r.TextUnderlinePosition = k;
+        _r.TextUnderlinePosition = k | side;
         return true;
     }
 }

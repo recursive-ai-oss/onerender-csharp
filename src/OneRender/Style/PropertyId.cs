@@ -275,15 +275,18 @@ internal enum PropertyId : ushort
     PositionTryFallbacks,
     PositionTryOrder,
     PositionVisibility,
-    FontSizeAdjust,
+    ShapeOutside,
+    ShapeMargin,
+    ShapeImageThreshold,
     ScrollMarkerGroup,
     ContainerType,
+    FontSizeAdjust,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.ContainerType + 1;
+    public const int Count = (int)PropertyId.FontSizeAdjust + 1;
 
     private static readonly string[] Names =
     [
@@ -321,10 +324,13 @@ internal static class Properties
         "text-decoration-inset", "word-space-transform", "baseline-shift", "reading-flow", "reading-order", "frame-sizing",
         "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "touch-action",
         "block-step-size", "block-step-insert", "block-step-align", "block-step-round",
-        "column-height", "column-wrap", "overflow-anchor", "-webkit-text-fill-color",
+        "column-height", "column-wrap",
+        "overflow-anchor",
+        "-webkit-text-fill-color",
         "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility",
-        "font-size-adjust",
+        "shape-outside", "shape-margin", "shape-image-threshold",
         "scroll-marker-group", "container-type",
+        "font-size-adjust",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();

@@ -449,6 +449,20 @@ public sealed partial class HtmlFrontEnd
             {
                 // Probe (Chrome 156): a range is 129 px wide with either appearance, and as high as its track, which is as high as its thumb
                 // unless the author sizes it; its parts are boxes inside it (HtmlFrontEnd.Range.cs).
+                if (v.WritingMode != WritingModeKind.HorizontalTb)
+                {
+                    // HTML rendering, range: the slider runs along the inline axis, so in a vertical writing mode it is 129 px high and as
+                    // wide as its track.
+                    SetContentHeight(ref v, 129, borderBox);
+                    if (!v.Width.IsAuto)
+                    {
+                        SetContentWidth(ref v, 16, borderBox);
+                    }
+
+                    v.BaselineAtBorderEdge = true;
+                    break;
+                }
+
                 SetContentWidth(ref v, 129, borderBox);
                 bool autoHeight = v.Height.IsAuto;
                 if (!autoHeight)

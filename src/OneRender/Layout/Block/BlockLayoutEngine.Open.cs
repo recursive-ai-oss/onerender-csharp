@@ -32,8 +32,8 @@ public sealed partial class BlockLayoutEngine
         {
             if ((c.Flags & BoxTraits.OutsideMarker) != 0)
             {
-                PlaceOutsideMarker(pi, c);
                 GiveEmptyItemALine(pi);
+                PlaceOutsideMarker(pi, c); // after the line exists, so floats beside the item have been placed
             }
 
             return;
@@ -762,6 +762,7 @@ public sealed partial class BlockLayoutEngine
         if (c.ChildLayout == ChildLayout.Inline && c.FirstChild.Kind == BoxKind.Marker && (c.FirstChild.Flags & BoxTraits.OutsideMarker) != 0)
         {
             // The block loop never visits the children of a container with inline content, so the marker is placed here.
+            ResolveStrut(); // the item has a line, so its margins stop collapsing through it, and floats beside it are placed
             PlaceOutsideMarker(ni, c.FirstChild);
         }
 

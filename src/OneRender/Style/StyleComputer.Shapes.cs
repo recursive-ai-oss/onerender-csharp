@@ -616,3 +616,84 @@ internal sealed partial class StyleComputer
         return haveOf; // `of` is required: without a radius the arc has no size
     }
 }
+
+// shape-outside (CSS Shapes 1 section 6.1): none | [ <basic-shape> || <shape-box> ] | <image>.
+internal sealed partial class StyleComputer
+{
+    private static readonly string[] ShapeBoxWords = ["border-box", "padding-box", "content-box", "margin-box", "half-border-box"];
+
+    private static readonly GeometryBox[] ShapeBoxKinds = [GeometryBox.BorderBox, GeometryBox.PaddingBox, GeometryBox.ContentBox, GeometryBox.MarginBox, GeometryBox.HalfBorderBox];
+
+    private static readonly string[] BasicShapeFunctions = ["inset", "circle", "ellipse", "polygon", "path", "rect", "xywh", "shape"];
+
+    private bool ParseShapeOutside(ComponentValueList v)
+    {
+        if (IsWord(v, "none"))
+        {
+            _r.Ext.ShapeOutline = null;
+            _r.Ext.ShapeImage = null;
+            return true;
+        }
+
+        int n = SplitParts(v);
+        if (n is < 1 or > 2)
+        {
+            return false;
+        }
+
+        bool haveBox = false, haveShape = false;
+        int boxIndex = 3;
+        ComponentValue shapePart = default;
+        for (int i = 0; i < n; i++)
+        {
+            ComponentValue p = _parts[i];
+            if (IsIdentPart(p, out ReadOnlySpan<char> w))
+            {
+                int bi = WordIndex(w, ShapeBoxWords);
+                if (bi < 0 || haveBox)
+                {
+                    return false;
+                }
+
+                boxIndex = bi;
+                haveBox = true;
+            }
+            else if (p.Kind == ComponentValueKind.Function && !haveShape && WordIndex(p.Token.Value, BasicShapeFunctions) >= 0)
+            {
+                shapePart = p;
+                haveShape = true;
+            }
+            else if (n == 1 && TryImage(p, out ImageSpec image) && image.Kind != ImageSourceKind.None)
+            {
+                _r.Ext.ShapeOutline = null;
+                _r.Ext.ShapeImage = image;
+                return true;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        GeometryBox box = ShapeBoxKinds[boxIndex];
+        ClipPathSpec outline;
+        if (!haveShape)
+        {
+            outline = new ClipPathSpec(ClipPathKind.Box, ShapeBoxWords[boxIndex]) { Box = box };
+        }
+        else
+        {
+            if (!ParseBasicShape(shapePart, GeometryBox.BorderBox, out ClipPathSpec shape))
+            {
+                return false;
+            }
+
+            // The computed value writes the box after the shape only when one was written (CSS Shapes 1 section 6.1).
+            outline = shape.Rebox(box, haveBox ? shape.Text + " " + ShapeBoxWords[boxIndex] : shape.Text);
+        }
+
+        _r.Ext.ShapeOutline = outline;
+        _r.Ext.ShapeImage = null;
+        return true;
+    }
+}
