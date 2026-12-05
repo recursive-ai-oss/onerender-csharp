@@ -48,6 +48,30 @@ public class FontFaceStatusTests
     }
 
     [Fact]
+    public void DescriptorTextIsWhatTheRuleWroteAndTheInitialValueForTheRest()
+    {
+        string html = "<!DOCTYPE html><html><head><style>@font-face{font-family:'Q Face';src:url(sans.woff2);font-weight:bold;font-style:Oblique 10deg;font-display:SWAP;" +
+            "ascent-override:90%;font-variation-settings:'wght' 500;font-width:75%}@font-face{font-family:R;src:url(sans.woff2)}</style></head><body></body></html>";
+        InteractivePage p = InteractivePage.Create(html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, BaseUrl = "http://host/", StylesheetBytes = Load });
+        IReadOnlyList<PageFontFace> faces = p.GetFontFaces();
+        PageFontFace q = faces[0];
+        // CSS Font Loading 3 §2.1: a face connected to a rule reports the descriptor's serialization, not a number.
+        Assert.Equal("bold", q.GetDescriptorText("font-weight"));
+        Assert.Equal("700", q.Weight);
+        Assert.Equal("Oblique 10deg", q.GetDescriptorText("FONT-STYLE"));
+        Assert.Equal("SWAP", q.GetDescriptorText("font-display"));
+        Assert.Equal("90%", q.GetDescriptorText("ascent-override"));
+        Assert.Equal("'wght' 500", q.GetDescriptorText("font-variation-settings"));
+        Assert.Equal("75%", q.GetDescriptorText("font-stretch"));
+        Assert.Equal("normal", q.GetDescriptorText("descent-override"));
+        PageFontFace r = faces[1];
+        Assert.Equal("400", r.GetDescriptorText("font-weight"));
+        Assert.Equal("auto", r.GetDescriptorText("font-display"));
+        Assert.Equal("normal", r.GetDescriptorText("line-gap-override"));
+        Assert.Null(r.GetDescriptorText("color"));
+    }
+
+    [Fact]
     public void LayoutThatUsesAFaceLoadsItAndANotificationFollows()
     {
         InteractivePage p = Page("<p id=t style='font-family:V'>Hello</p>");

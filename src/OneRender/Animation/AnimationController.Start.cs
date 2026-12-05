@@ -154,6 +154,16 @@ internal sealed partial class AnimationController
             return null;
         }
 
+        byte kind = tree.KindOf(node);
+        if (kind is (byte)StyledNodeKind.Before or (byte)StyledNodeKind.After)
+        {
+            // A generated box takes the cascade of the pseudo-element of the element it belongs to.
+            int owner = tree.ParentOf(node);
+            int os = owner < 0 ? -1 : tree.SourceIndexOf(owner);
+            RecursiveAI.OneHtml.Node on = os < 0 ? default : _styles.Document.GetNode(os);
+            return on.IsNull ? null : _styles.GetPseudoStyle(on, kind == (byte)StyledNodeKind.After ? PseudoElementKind.After : PseudoElementKind.Before);
+        }
+
         int source = tree.SourceIndexOf(node);
         RecursiveAI.OneHtml.Node n = source < 0 ? default : _styles.Document.GetNode(source);
         return n.IsNull ? null : _styles.GetStyle(n);
