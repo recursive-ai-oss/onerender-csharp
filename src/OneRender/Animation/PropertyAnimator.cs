@@ -87,6 +87,8 @@ internal static partial class PropertyAnimator
         k[(int)PropertyId.UnicodeBidi] = Kind.None;
         k[(int)PropertyId.ReadingFlow] = Kind.None; // CSS Display 4 section 5: not animatable
         k[(int)PropertyId.FrameSizing] = Kind.None; // CSS Sizing 4 section 6: discrete, and only read by layout of a frame
+        // CSS Rhythm 1 section 2: block-step-size animates by computed value in the spec; the engine treats all four as discrete.
+        k[(int)PropertyId.BlockStepSize] = k[(int)PropertyId.BlockStepInsert] = k[(int)PropertyId.BlockStepAlign] = k[(int)PropertyId.BlockStepRound] = Kind.None;
         k[(int)PropertyId.ReadingOrder] = Kind.None; // animatable by computed value in the spec; it only orders focus navigation, so the engine does not interpolate it
 
         void Set(Kind kind, params PropertyId[] ids)

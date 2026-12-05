@@ -86,6 +86,11 @@ internal sealed class GeneratedContent
     private string _quoteLang = string.Empty; // the language `quotes: auto` takes its marks from
 
     /// <summary>Creates an evaluator; <see cref="Configure"/> readies it for a build.</summary>
+    private CounterStyles.UserSet? _user;
+
+    /// <summary>The counter styles the document's own <c>@counter-style</c> rules define; null when it has none.</summary>
+    internal CounterStyles.UserSet? User => _user;
+
     public GeneratedContent()
     {
     }
@@ -213,6 +218,7 @@ internal sealed class GeneratedContent
     /// <param name="refs">The table shared between passes.</param>
     public void Configure(DocumentStyles styles, ReferenceTable refs)
     {
+        _user = CounterStyles.UserSet.From(styles);
         bool counters = false, strings = false, targets = false;
         IReadOnlyList<StyleSheetInfo> sheets = styles.Sheets;
         for (int i = 0; i < sheets.Count; i++)
@@ -261,7 +267,15 @@ internal sealed class GeneratedContent
             string? reset = Declared(cs, "counter-reset");
             string? inc = Declared(cs, "counter-increment");
             string? set = Declared(cs, "counter-set");
-            if (!pseudo)
+
+            // CSS Lists 3 section 4: counter properties act on elements that generate a box; display: contents generates none.
+            bool noBox = !pseudo && IsDisplayContents(cs);
+            if (noBox)
+            {
+                reset = inc = set = null;
+            }
+
+            if (!pseudo && !noBox)
             {
                 ImplicitListItemCounter(cs, owner, depth, reset, inc, set);
             }
@@ -287,7 +301,7 @@ internal sealed class GeneratedContent
                 ForEachCounter(reset, 0, depth, 0, owner);
             }
 
-            if (!pseudo)
+            if (!pseudo && !noBox)
             {
                 ImplicitListItemIncrement(cs, owner, depth, inc, set);
             }
@@ -455,12 +469,24 @@ internal sealed class GeneratedContent
 
                     if (k >= 0)
                     {
-                        if (!given && _stack[k].Reversed)
+                        // A reversed list-item counter counts down by default; any other reversed counter takes the increment as written (the reference
+                        // browser does not negate it).
+                        if (!given && _stack[k].Reversed && name.Equals("list-item", StringComparison.Ordinal))
                         {
                             value = -value;
                         }
 
-                        _stack[k].Value = Math.Clamp(_stack[k].Value + value, -MaxCounter, MaxCounter);
+                        // CSS Lists 3 section 4.2: a counter is a 32-bit integer in the reference browser; an increment that would leave that
+                        // range is not applied (css-lists counter-reset-increment-overflow-underflow).
+                        long sum = _stack[k].Value + value;
+                        if (sum >= int.MinValue && sum <= int.MaxValue)
+                        {
+                            _stack[k].Value = sum;
+                        }
+                        else if (Math.Abs(_stack[k].Value) > int.MaxValue)
+                        {
+                            _stack[k].Value = Math.Clamp(sum, -MaxCounter, MaxCounter);
+                        }
                     }
 
                     break;
@@ -504,7 +530,27 @@ internal sealed class GeneratedContent
         }
 
         long num = 0, lastNonZero = 0;
-        var stack = new Stack<Node>();
+        var stack = new Stack<(Node N, bool After)>();
+
+        // The increments of an element's ::before and ::after count in tree order, around its children, when they generate a box.
+        void CountPseudo(Node e, PseudoElementKind kind)
+        {
+            ComputedStyle? ps = _styles!.GetPseudoStyle(e, kind);
+            string? content = ps is null ? null : Declared(ps, "content");
+            string? pinc = ps is null ? null : Declared(ps, "counter-increment");
+            if (content is null || content.Equals("normal", StringComparison.OrdinalIgnoreCase) || pinc is null || !MentionsCounter(pinc, name, 1, out long pv))
+            {
+                return;
+            }
+
+            if (-pv != 0)
+            {
+                lastNonZero = -pv;
+            }
+
+            num -= pv;
+        }
+
         bool listOwner = owner.LocalName is "ol" or "ul" or "menu";
         for (Node sib = owner; !sib.IsNull && _scanBudget > 0; sib = sib.NextSibling)
         {
@@ -518,10 +564,16 @@ internal sealed class GeneratedContent
                 break; // the items of a list are its own; the siblings after a list belong to the list around it
             }
 
-            stack.Push(sib);
+            stack.Push((sib, false));
             while (stack.Count > 0 && _scanBudget-- > 0)
             {
-                Node e = stack.Pop();
+                (Node e, bool afterMark) = stack.Pop();
+                if (afterMark)
+                {
+                    CountPseudo(e, PseudoElementKind.After);
+                    continue;
+                }
+
                 ComputedStyle cs = _styles.GetStyle(e);
                 if (IsDisplayNone(cs))
                 {
@@ -583,13 +635,16 @@ internal sealed class GeneratedContent
                     return Finish(num + setValue, lastNonZero, inc == 0); // a setter that does not count itself stands in for one more item
                 }
 
-                // Children are pushed in reverse so they come out in tree order.
+                CountPseudo(e, PseudoElementKind.Before);
+
+                // Children are pushed in reverse so they come out in tree order, the ::after mark below them.
+                stack.Push((e, true));
                 int before = stack.Count;
                 for (Node c = e.LastChild; !c.IsNull; c = c.PreviousSibling)
                 {
                     if (c.Kind == NodeKind.Element)
                     {
-                        stack.Push(c);
+                        stack.Push((c, false));
                     }
                 }
 
@@ -626,6 +681,12 @@ internal sealed class GeneratedContent
 
         string t = v.Text;
         return t.Contains("style", StringComparison.OrdinalIgnoreCase) || t.Contains("content", StringComparison.OrdinalIgnoreCase) || t.Contains("strict", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsDisplayContents(ComputedStyle cs)
+    {
+        StyleValue? v = cs.GetValue("display");
+        return v is not null && !v.IsInitial && v.Text.Contains("contents", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsDisplayNone(ComputedStyle cs)
@@ -849,6 +910,11 @@ internal sealed class GeneratedContent
     {
         _quotes = quotes;
         _quoteLang = quotes == "auto" ? LanguageOfContext(owner) : string.Empty;
+        if (_user is not null && !owner.IsNull && (_user.NeedsMode || raw.Contains("disclosure", StringComparison.OrdinalIgnoreCase)))
+        {
+            _user.Mode = ModeOf(owner);
+        }
+
         if (!_parsed.TryGetValue(raw, out ContentList? cv))
         {
             cv = ContentList.Parse(raw);
@@ -894,6 +960,23 @@ internal sealed class GeneratedContent
 
     // The marks of a quote come from the language of the element the quote sits in, so a quote with its own lang inside another quote
     // still uses the surrounding language's pair for its level (css-content quotes-030).
+    private int ModeOf(Node owner)
+    {
+        ComputedStyle cs = _styles!.GetStyle(owner);
+        int mode = cs.GetValue("direction")?.Text.Equals("rtl", StringComparison.OrdinalIgnoreCase) == true ? 1 : 0;
+        string wm = cs.GetValue("writing-mode")?.Text ?? string.Empty;
+        if (wm.StartsWith("vertical", StringComparison.OrdinalIgnoreCase) || wm.StartsWith("sideways", StringComparison.OrdinalIgnoreCase))
+        {
+            mode |= 2;
+            if (wm.EndsWith("-rl", StringComparison.OrdinalIgnoreCase))
+            {
+                mode |= 4;
+            }
+        }
+
+        return mode;
+    }
+
     private static string LanguageOfContext(Node owner)
     {
         for (Node n = owner.IsNull ? owner : owner.Parent; !n.IsNull && n.IsElement; n = n.Parent)
@@ -963,12 +1046,12 @@ internal sealed class GeneratedContent
                 if (ContentList.IsPageCounter(it.A))
                 {
                     // The page a box lands on is only known after pagination; counter(pages) is the previous pass's count.
-                    CounterStyles.Append(_sb, it.A.Equals("pages", StringComparison.OrdinalIgnoreCase) ? _refs.Pages : _refs.PageNumber, it.B);
+                    CounterStyles.Append(_sb, it.A.Equals("pages", StringComparison.OrdinalIgnoreCase) ? _refs.Pages : _refs.PageNumber, it.B, _user);
                     break;
                 }
 
                 int k = Find(it.A);
-                CounterStyles.Append(_sb, k < 0 ? 0 : _stack[k].Value, it.B);
+                CounterStyles.Append(_sb, k < 0 ? 0 : _stack[k].Value, it.B, _user);
                 break;
             }
 
@@ -984,14 +1067,14 @@ internal sealed class GeneratedContent
                             _sb.Append(it.B);
                         }
 
-                        CounterStyles.Append(_sb, _stack[k].Value, it.C);
+                        CounterStyles.Append(_sb, _stack[k].Value, it.C, _user);
                         any = true;
                     }
                 }
 
                 if (!any)
                 {
-                    CounterStyles.Append(_sb, 0, it.C);
+                    CounterStyles.Append(_sb, 0, it.C, _user);
                 }
 
                 break;
@@ -1090,11 +1173,11 @@ internal sealed class GeneratedContent
                         _refs.NeedsPages = true;
                     }
 
-                    CounterStyles.Append(_sb, t.Page, it.C);
+                    CounterStyles.Append(_sb, t.Page, it.C, _user);
                 }
                 else if (it.B.Equals("pages", StringComparison.OrdinalIgnoreCase))
                 {
-                    CounterStyles.Append(_sb, _refs.Pages, it.C);
+                    CounterStyles.Append(_sb, _refs.Pages, it.C, _user);
                 }
                 else
                 {
@@ -1108,7 +1191,7 @@ internal sealed class GeneratedContent
                         }
                     }
 
-                    CounterStyles.Append(_sb, value, it.C);
+                    CounterStyles.Append(_sb, value, it.C, _user);
                 }
 
                 break;
@@ -1126,7 +1209,7 @@ internal sealed class GeneratedContent
                             _sb.Append(it.C);
                         }
 
-                        CounterStyles.Append(_sb, value, it.D);
+                        CounterStyles.Append(_sb, value, it.D, _user);
                         any = true;
                     }
                 }

@@ -98,7 +98,7 @@ internal static partial class ComputedValueText
                 return v.Content switch
                 {
                     ContentKind.None => "none",
-                    ContentKind.Text => "\"" + v.ContentText.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal).Replace("\n", "\\a ", StringComparison.Ordinal) + "\"",
+                    ContentKind.Text => "\"" + v.ContentText.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal).Replace("\n", "\\a ", StringComparison.Ordinal) + "\"" + (v.ContentAlt.Length > 0 ? " / " + v.ContentAlt : string.Empty),
                     ContentKind.Other => v.ContentText,
                     _ => "normal",
                 };

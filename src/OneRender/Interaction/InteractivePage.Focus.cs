@@ -46,7 +46,8 @@ public sealed partial class InteractivePage
             }
         }
 
-        InputOutcome outcome = SetFocus(element, reason, scrollIntoView);
+        InputOutcome outcome = element.IsNull ? InputOutcome.None : LeaveFrameFocus(cancellationToken);
+        outcome |= SetFocus(element, reason, scrollIntoView);
         return outcome | FlushStates(cancellationToken);
     }
 

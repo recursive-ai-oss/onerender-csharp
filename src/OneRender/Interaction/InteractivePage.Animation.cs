@@ -23,7 +23,7 @@ public sealed partial class InteractivePage
     public double AnimationTime => _motionNow;
 
     /// <summary>True while a transition or animation still changes over time; the host should keep calling <see cref="Advance"/> every frame.</summary>
-    public bool IsAnimating => _page.Motion is { HasLiveEffects: true } or { HasPendingWork: true } || _smoothCount > 0;
+    public bool IsAnimating => _page.Motion is { HasLiveEffects: true } or { HasPendingWork: true } || _smoothCount > 0 || FramesAnimating;
 
     /// <summary>
     /// Moves CSS transitions and animations to <paramref name="nowMs"/> and brings the page up to date. The engine reads no clock: the host
@@ -49,6 +49,13 @@ public sealed partial class InteractivePage
     /// <returns>What changed on the page.</returns>
     /// <exception cref="OperationCanceledException">Cancelled while laying out.</exception>
     public InputOutcome Advance(double nowMs, CancellationToken cancellationToken = default)
+    {
+        InputOutcome own = AdvanceSelf(nowMs, cancellationToken);
+        // The documents in iframe, object and embed elements run their animations on the same clock.
+        return own | AdvanceFrames(nowMs, cancellationToken);
+    }
+
+    private InputOutcome AdvanceSelf(double nowMs, CancellationToken cancellationToken)
     {
         FlushPending();
         if (double.IsNaN(nowMs))

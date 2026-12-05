@@ -143,6 +143,16 @@ public sealed partial class BoxTree
             ComputedValues gv = styles[new StyleId(_style[g])];
             gv.WritingMode = used;
             _phys[g] = styles.Derive(new StyleId(_style[g]), in gv).Index;
+            // The text inside the generated box sets its glyphs in the same mode, with the orientation the box declares.
+            for (int t = _first[g]; t >= 0; t = _next[t])
+            {
+                if (styles[new StyleId(_style[t])].WritingMode == inherited)
+                {
+                    ComputedValues tv = styles[new StyleId(_style[t])];
+                    tv.WritingMode = used;
+                    _phys[t] = styles.Derive(new StyleId(_style[t]), in tv).Index;
+                }
+            }
         }
     }
 
