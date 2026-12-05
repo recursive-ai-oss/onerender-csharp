@@ -351,6 +351,20 @@ public sealed partial class BlockLayoutEngine
 
             h = v.Height.Resolve(basis);
         }
+        else if (v.Height.Kind == LengthKind.Auto && v.AspectRatio > 0 && !v.IsScrollContainer && DefiniteContentWidth(b, 0, out double cw)
+            && v.PaddingLeft.Kind == LengthKind.Px && v.PaddingRight.Kind == LengthKind.Px)
+        {
+            // CSS Sizing 4 §5.1: a block size that follows from the preferred aspect ratio and a definite inline size is definite.
+            double phr = v.BorderLeftWidth + v.BorderRightWidth + PlainPaddingH(in v);
+            double pvr = v.BorderTopWidth + v.BorderBottomWidth + padT + padB;
+            bool ratioBox = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
+            content = Math.Max(0, ratioBox ? (cw + phr) / v.AspectRatio - pvr : cw / v.AspectRatio);
+            return true;
+        }
+        else if (v.Height.Kind == LengthKind.Auto && StretchedFlexItemHeight(b, depth, in v, padT + padB, out content))
+        {
+            return true;
+        }
         else
         {
             return false;
@@ -425,6 +439,32 @@ public sealed partial class BlockLayoutEngine
         }
 
         width = Math.Max(0, outer);
+        return true;
+    }
+
+    /// <summary>
+    /// Flexbox §9.4 step 11 and §9.8: the item of a single-line row container with a definite height is stretched to it, and a stretched item
+    /// counts as definite, so its percentage-height children resolve against what is left of that height.
+    /// </summary>
+    private bool StretchedFlexItemHeight(Box b, int depth, in ComputedValues v, double padding, out double content)
+    {
+        content = double.NaN;
+        Box p = b.Parent;
+        if (p.IsNull || p.Kind != BoxKind.Container || p.Context != FormattingContext.Flex || (b.Flags & BoxTraits.OutOfFlow) != 0)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues pv = ref p.Values;
+        AlignKind a = v.AlignSelf == AlignKind.Auto ? pv.AlignItems : v.AlignSelf;
+        if (pv.FlexDirection is not (FlexDirectionKind.Row or FlexDirectionKind.RowReverse) || pv.FlexWrap != FlexWrapKind.NoWrap
+            || a is not (AlignKind.Normal or AlignKind.Stretch) || v.MarginTop.Kind != LengthKind.Px || v.MarginBottom.Kind != LengthKind.Px
+            || !DefiniteContentHeight(p, depth + 1, out double pc))
+        {
+            return false;
+        }
+
+        content = Math.Max(0, pc - v.MarginTop.Value - v.MarginBottom.Value - v.BorderTopWidth - v.BorderBottomWidth - padding);
         return true;
     }
 

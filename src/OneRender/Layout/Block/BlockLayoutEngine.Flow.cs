@@ -591,6 +591,34 @@ public sealed partial class BlockLayoutEngine
         double maxW = ReplacedLength(v.MaxWidth, containing, ph, borderBox, available);
         double minH = ReplacedLengthH(v.MinHeight, basisH, pv, borderBox, availableH);
         double maxH = ReplacedLengthH(v.MaxHeight, basisH, pv, borderBox, availableH);
+        if (IsContentKeyword(v.MinWidth) || IsContentKeyword(v.MaxWidth) || IsContentKeyword(v.MinHeight) || IsContentKeyword(v.MaxHeight))
+        {
+            // CSS Sizing 3 §5.1: min-content, max-content and fit-content are the box's own content size on that axis; for a replaced
+            // element that is the size it would have with the other dimension as specified and with no minimum or maximum.
+            double ihr = !double.IsNaN(sh) ? sh : (double.IsNaN(nh) ? 150 : nh);
+            double iw = !double.IsNaN(sh) && ratio > 0 ? sh * ratio : (double.IsNaN(nw) ? (ratio > 0 && !double.IsNaN(nh) ? nh * ratio : 300) : nw);
+            double ih = !double.IsNaN(sw) && ratio > 0 ? sw / ratio : ihr;
+            if (IsContentKeyword(v.MinWidth))
+            {
+                minW = iw;
+            }
+
+            if (IsContentKeyword(v.MaxWidth))
+            {
+                maxW = iw;
+            }
+
+            if (IsContentKeyword(v.MinHeight))
+            {
+                minH = ih;
+            }
+
+            if (IsContentKeyword(v.MaxHeight))
+            {
+                maxH = ih;
+            }
+        }
+
         if (double.IsNaN(minW))
         {
             minW = 0;
@@ -750,6 +778,8 @@ public sealed partial class BlockLayoutEngine
                 return double.NaN;
         }
     }
+
+    private static bool IsContentKeyword(Length l) => l.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent;
 
     private static double ReplacedLengthH(Length l, double basis, double pv, bool borderBox, double availableH = double.NaN)
     {

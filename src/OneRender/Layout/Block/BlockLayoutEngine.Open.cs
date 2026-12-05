@@ -263,7 +263,7 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
-        double specH, minH, maxH, ratioH = double.NaN;
+        double specH, minH, maxH, ratioH = double.NaN, ownSpecH = double.NaN;
         if (replaced)
         {
             specH = replacedH;
@@ -297,6 +297,7 @@ public sealed partial class BlockLayoutEngine
                 ratioH = double.NaN;
             }
 
+            ownSpecH = specH;
             if (parentIsFlex && !double.IsNaN(forceH))
             {
                 // A negative forced height asks for the content height: height, min-height and max-height are ignored (Flexbox §4.5 content size suggestion).
@@ -374,7 +375,7 @@ public sealed partial class BlockLayoutEngine
         Fragment frag = NewFragment(preFragment, in f, c, new Rect(x, y, borderW, 0));
         _out.SetEdges(frag, new Insets(bt, br, bb, bl), new Insets(pt, pr, pb, pl));
         FrameFlags flags = FrameFlags.None;
-        if (parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && !_fx[f.FlexIndex].Row && double.IsNaN(_fx[f.FlexIndex].SpecH))
+        if (parentIsFlex && !double.IsNaN(forceH) && forceH >= 0 && !_fx[f.FlexIndex].Row && double.IsNaN(_fx[f.FlexIndex].SpecH) && double.IsNaN(ownSpecH))
         {
             // Flexbox §9.8: a flexed main size is definite only when the container's main size is; an auto-height column's items stay indefinite for percentages.
             flags |= FrameFlags.PercentHeightIndefinite;
