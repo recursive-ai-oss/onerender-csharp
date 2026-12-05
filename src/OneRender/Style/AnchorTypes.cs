@@ -418,7 +418,7 @@ internal sealed class AnchorStyle : IEquatable<AnchorStyle>
     }
 
     /// <summary>True when layout has anything to do for a box with this style: it has a default anchor, a position area or an anchor function.</summary>
-    public bool UsesAnchors => AnchorKind is 2 or 3 or 4 || Area.IsSet || Exprs is not null || JustifyAnchorCenter || AlignAnchorCenter
+    public bool UsesAnchors => AnchorKind is 2 or 3 or 4 || Area.IsSet || Exprs is not null || JustifyAnchorCenter || AlignAnchorCenter || Visibility != VisAnchorVisible
         || (AnchorKind == 0 && Area.IsSet);
 
     public static AnchorSlot? SlotOf(PropertyId id) => id switch
