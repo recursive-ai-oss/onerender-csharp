@@ -33,11 +33,86 @@ internal sealed partial class Rasterizer
         MaxTextCharacters = 20_000,
     };
 
-    internal static readonly OneImage.LoadOptions SvgLoadOptions = new()
+    private static readonly Lock s_svgLock = new();
+    private static OneImage.LoadOptions? s_svgLoad;
+    private static int s_svgLoadVersion = -1;
+
+    /// <summary>
+    /// How inline SVG documents are loaded. Text in them is drawn with the packaged fonts and those of every opt-in fonts package
+    /// registered when the options were made (the generic families map to Liberation Sans, Serif and Mono); the machine's own fonts are never used,
+    /// so output does not depend on where it is made. The options are made again when a fonts package registers later.
+    /// </summary>
+    internal static OneImage.LoadOptions SvgLoadOptions
     {
-        Configuration = new OneImage.ImageConfiguration().Add(new SvgFormat(SvgBounds, null, new SvgFontOptions { UseSystemFonts = false })),
-        Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = 8192 },
-    };
+        get
+        {
+            lock (s_svgLock)
+            {
+                int version = OneRender.Fonts.OptionalFonts.Version;
+                if (s_svgLoad is null || s_svgLoadVersion != version)
+                {
+                    s_svgLoad = new OneImage.LoadOptions
+                    {
+                        Configuration = new OneImage.ImageConfiguration().Add(new SvgFormat(SvgBounds, null, MakeSvgFonts())),
+                        Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = 8192 },
+                    };
+                    s_svgLoadVersion = version;
+                }
+
+                return s_svgLoad;
+            }
+        }
+    }
+
+    private static SvgFontOptions MakeSvgFonts()
+    {
+        var fonts = new SvgFontOptions { UseSystemFonts = false };
+        foreach (OneRender.Fonts.FontFaceInfo info in OneRender.Fonts.DefaultFonts.Faces)
+        {
+            TryAddSvgFont(fonts, info.ReadAllBytes());
+        }
+
+        fonts.SetGenericFamily("sans-serif", "Liberation Sans");
+        fonts.SetGenericFamily("serif", "Liberation Serif");
+        fonts.SetGenericFamily("monospace", "Liberation Mono");
+        fonts.SetGenericFamily("cursive", "Liberation Serif");
+        fonts.SetGenericFamily("fantasy", "Liberation Serif");
+
+        // Opt-in packages supply characters the default fonts lack, so they come after the default faces; a collection file is read once.
+        foreach (OneRender.Fonts.OptionalFontPackage package in OneRender.Fonts.OptionalFonts.Packages)
+        {
+            string? lastFile = null;
+            foreach (OneRender.Fonts.FontFaceInfo info in package.Faces)
+            {
+                if (string.Equals(lastFile, info.FileName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                lastFile = info.FileName;
+                TryAddSvgFont(fonts, info.ReadAllBytes());
+            }
+        }
+
+        foreach (OneRender.Fonts.FontFaceInfo info in OneRender.Fonts.DefaultFonts.FallbackFaces)
+        {
+            TryAddSvgFont(fonts, info.ReadAllBytes());
+        }
+
+        return fonts;
+    }
+
+    // A face the SVG text engine cannot read is skipped: the other faces still draw.
+    private static void TryAddSvgFont(SvgFontOptions fonts, byte[] bytes)
+    {
+        try
+        {
+            fonts.AddFont(bytes);
+        }
+        catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException or NotSupportedException)
+        {
+        }
+    }
 
     private static readonly Lazy<OneImage.LoadOptions> s_svgTextOptions = new(() => BuildSvgTextOptions(null), LazyThreadSafetyMode.ExecutionAndPublication);
 
