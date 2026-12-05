@@ -532,7 +532,9 @@ public sealed partial class HtmlFrontEnd
                                                     type0.Equals("square", StringComparison.OrdinalIgnoreCase) || type0.Equals("none", StringComparison.OrdinalIgnoreCase));
         rich |= !symbol;
         bool imageUsable = li.ListStyleImage.Kind == ImageSourceKind.Url && Images is not null && Images.TryGetImage(li.ListStyleImage.Url!, out _);
-        if (!rich || imageUsable || li.ListStyleImage.Kind is ImageSourceKind.Gradient or ImageSourceKind.Filter)
+        // content on ::marker replaces whatever list-style-image would draw (CSS Lists 3 section 3.1).
+        bool contentGiven = marker is not null && marker.IsDeclared("content");
+        if (!rich || (!contentGiven && (imageUsable || li.ListStyleImage.Kind is ImageSourceKind.Gradient or ImageSourceKind.Filter)))
         {
             return false; // the plain marker draws a symbol, a number or an image
         }
@@ -583,7 +585,7 @@ public sealed partial class HtmlFrontEnd
                 "disc" => "• ",
                 "circle" => "◦ ",
                 "square" => "▪ ",
-                _ => (counted ? Generated().Evaluate("counter(list-item, " + type + ")", element, false, "auto") : OrdinalText(_listOrdinal, type)) + ". ",
+                _ => CounterStyles.Prefix(type) + (counted ? Generated().Evaluate("counter(list-item, " + type + ")", element, false, "auto") : OrdinalText(_listOrdinal, type)) + CounterStyles.Suffix(type),
             };
         }
 
@@ -604,6 +606,11 @@ public sealed partial class HtmlFrontEnd
         if (marker is null || (!marker.IsDeclared("white-space") && !marker.IsDeclared("text-wrap-mode")))
         {
             mv.TextWrapMode = TextWrapModeKind.Wrap;
+        }
+
+        if (marker is null || !marker.IsDeclared("unicode-bidi"))
+        {
+            mv.UnicodeBidi = UnicodeBidiKind.Isolate; // the UA style of ::marker (CSS Lists 3 section 3.1): the marker's text does not mix into the item's bidi run
         }
 
         if (marker is null || !marker.IsDeclared("text-transform"))

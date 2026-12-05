@@ -3,126 +3,715 @@ using System.Text;
 
 namespace OneRender.Tree;
 
-/// <summary>Formats counter values in the predefined counter styles that <c>counter()</c> and <c>counters()</c> name (CSS Counter Styles 3 §6).</summary>
+/// <summary>
+/// Formats counter values in the predefined counter styles that <c>counter()</c>, <c>counters()</c> and <c>list-style-type</c> name
+/// (CSS Counter Styles 3). The styles are the spec's own <c>@counter-style</c> rules, read once from <see cref="CounterStyleDefinitions"/>,
+/// plus the algorithms the spec describes in prose (section 7.1.3 Chinese longhand, section 7.2 Ethiopic).
+/// </summary>
 internal static class CounterStyles
 {
-    /// <summary>Appends <paramref name="value"/> in <paramref name="style"/>. An unknown style, or a value the style cannot represent, falls back to decimal as §3.2 says.</summary>
+    private enum CounterSystem : byte
+    {
+        Cyclic,
+        Numeric,
+        Alphabetic,
+        Symbolic,
+        Additive,
+        Fixed,
+        Extends,
+        Special,
+    }
+
+    private sealed class Style
+    {
+        public string Name = string.Empty;
+        public CounterSystem System = CounterSystem.Symbolic;
+        public int FirstSymbolValue = 1;
+        public string? Base;           // extends: the style whose algorithm this one reuses
+        public string[]? Symbols;
+        public int[]? Weights;         // additive: the weights, largest first, beside Symbols
+        public string? NegativePrefix;
+        public string? NegativeSuffix;
+        public string? Prefix;
+        public string? Suffix;
+        public bool HasRange;
+        public long Lower;
+        public long Upper;
+        public int PadLength = -1;
+        public string? PadSymbol;
+        public string? Fallback;
+    }
+
+    private static Dictionary<string, Style>? _styles;
+    private const int MaxLength = 256; // a representation longer than this is cut off: bounds additive and symbolic output for huge values
+
+    private static Dictionary<string, Style> Styles => _styles ??= Parse(CounterStyleDefinitions.Text);
+
+    /// <summary>
+    /// Appends <paramref name="value"/> in <paramref name="style"/> without the style's prefix and suffix (CSS Counter Styles 3 section 3.2: range check,
+    /// system, negative sign, padding, fallback). An unknown style falls back to decimal, as the spec says for a name that is not a counter style.
+    /// </summary>
     public static void Append(StringBuilder sb, int value, string style)
     {
-        switch (style.ToLowerInvariantAscii())
+        string lowered = style.ToLowerInvariantAscii();
+        if (lowered == "none")
         {
-            case "none":
-                return;
-            case "disc":
-                sb.Append('\u2022');
-                return;
-            case "circle":
-                sb.Append('\u25E6');
-                return;
-            case "square":
-                sb.Append('\u25AA');
-                return;
-            case "decimal-leading-zero":
-                if (value is > -10 and < 10)
-                {
-                    if (value < 0)
-                    {
-                        sb.Append('-');
-                    }
-
-                    sb.Append('0').Append(Math.Abs(value).ToString(CultureInfo.InvariantCulture));
-                    return;
-                }
-
-                break;
-            case "lower-alpha":
-            case "lower-latin":
-                if (value > 0)
-                {
-                    Alpha(sb, value, 'a');
-                    return;
-                }
-
-                break;
-            case "upper-alpha":
-            case "upper-latin":
-                if (value > 0)
-                {
-                    Alpha(sb, value, 'A');
-                    return;
-                }
-
-                break;
-            case "lower-roman":
-                if (value is > 0 and < 4000)
-                {
-                    Roman(sb, value, false);
-                    return;
-                }
-
-                break;
-            case "upper-roman":
-                if (value is > 0 and < 4000)
-                {
-                    Roman(sb, value, true);
-                    return;
-                }
-
-                break;
-            case "lower-greek":
-                if (value > 0)
-                {
-                    // 24 letters, skipping the final sigma: alpha .. omega.
-                    int n = value - 1;
-                    var tmp = new StringBuilder();
-                    do
-                    {
-                        tmp.Insert(0, (char)(0x03B1 + (n % 24) + (n % 24 >= 17 ? 1 : 0)));
-                        n = (n / 24) - 1;
-                    }
-                    while (n >= 0 && tmp.Length < 16);
-                    sb.Append(tmp);
-                    return;
-                }
-
-                break;
+            return;
         }
 
-        sb.Append(value.ToString(CultureInfo.InvariantCulture));
+        Format(sb, value, lowered, 0);
     }
 
-    // CSS Counter Styles 3 §6.2.4 (alphabetic): bijective base 26.
-    private static void Alpha(StringBuilder sb, int value, char a)
+    /// <summary>The prefix the style puts before a marker's representation; empty for every predefined style.</summary>
+    public static string Prefix(string style) => Lookup(style)?.Prefix ?? string.Empty;
+
+    /// <summary>The suffix the style puts after a marker's representation (section 3.1.4); <c>". "</c> where the style gives none, and for an unknown name.</summary>
+    public static string Suffix(string style)
     {
-        Span<char> buf = stackalloc char[8];
-        int len = 0;
-        int n = value;
-        while (n > 0 && len < buf.Length)
+        Style? s = Lookup(style);
+        for (int guard = 0; s is not null && guard < 8; guard++)
         {
-            n--;
-            buf[len++] = (char)(a + (n % 26));
-            n /= 26;
-        }
-
-        for (int i = len - 1; i >= 0; i--)
-        {
-            sb.Append(buf[i]);
-        }
-    }
-
-    private static readonly int[] RomanValues = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1];
-    private static readonly string[] RomanUpper = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"];
-
-    private static void Roman(StringBuilder sb, int value, bool upper)
-    {
-        int n = value;
-        for (int i = 0; i < RomanValues.Length; i++)
-        {
-            while (n >= RomanValues[i])
+            if (s.Suffix is not null)
             {
-                sb.Append(upper ? RomanUpper[i] : RomanUpper[i].ToLowerInvariantAscii());
-                n -= RomanValues[i];
+                return s.Suffix;
+            }
+
+            s = s.System == CounterSystem.Extends && s.Base is not null ? Lookup(s.Base) : null;
+        }
+
+        return ". ";
+    }
+
+    private static Style? Lookup(string name) => Styles.TryGetValue(name.ToLowerInvariantAscii(), out Style? s) ? s : null;
+
+    private static void Format(StringBuilder sb, long value, string name, int depth)
+    {
+        if (!Styles.TryGetValue(name, out Style? s) || depth > 8)
+        {
+            sb.Append(value.ToString(CultureInfo.InvariantCulture));
+            return;
+        }
+
+        // Descriptors the style leaves out come from the style it extends (section 3.1.7).
+        Style eff = s;
+        CounterSystem sys = s.System;
+        for (int guard = 0; sys == CounterSystem.Extends && guard < 8; guard++)
+        {
+            if (s.Base is null || !Styles.TryGetValue(s.Base, out Style? b))
+            {
+                break;
+            }
+
+            s = b;
+            sys = s.System;
+        }
+
+        // `s` is now the style that holds the algorithm; `eff` the one asked for.
+        (long lo, long hi) = RangeOf(eff, s, sys);
+        if (value < lo || value > hi)
+        {
+            Fallback(sb, value, eff, s, depth);
+            return;
+        }
+
+        int start = sb.Length;
+        bool negative = value < 0 && sys is CounterSystem.Symbolic or CounterSystem.Alphabetic or CounterSystem.Numeric or CounterSystem.Additive or CounterSystem.Special;
+        long n = negative ? -value : value;
+        if (!Represent(sb, n, value, s, sys, s.Name))
+        {
+            sb.Length = start;
+            Fallback(sb, value, eff, s, depth);
+            return;
+        }
+
+        if (negative)
+        {
+            string np = eff.NegativePrefix ?? s.NegativePrefix ?? "-";
+            string ns = eff.NegativeSuffix ?? s.NegativeSuffix ?? string.Empty;
+            sb.Insert(start, np);
+            sb.Append(ns);
+        }
+
+        int padLen = eff.PadLength >= 0 ? eff.PadLength : s.PadLength;
+        if (padLen > 0)
+        {
+            string pad = eff.PadSymbol ?? s.PadSymbol ?? string.Empty;
+            int length = new StringInfo(sb.ToString(start, sb.Length - start)).LengthInTextElements;
+            int need = Math.Min(padLen, MaxLength) - length;
+            if (pad.Length > 0)
+            {
+                for (int i = 0; i < need; i++)
+                {
+                    sb.Insert(start, pad);
+                }
             }
         }
+    }
+
+    private static void Fallback(StringBuilder sb, long value, Style eff, Style s, int depth)
+    {
+        string fb = eff.Fallback ?? s.Fallback ?? "decimal";
+        if (fb.Equals(eff.Name, StringComparison.Ordinal))
+        {
+            fb = "decimal";
+        }
+
+        Format(sb, value, fb, depth + 1);
+    }
+
+    // Section 3.1.5: the range a style covers when it gives none depends on its system.
+    private static (long Lower, long Upper) RangeOf(Style eff, Style s, CounterSystem sys)
+    {
+        if (eff.HasRange)
+        {
+            return (eff.Lower, eff.Upper);
+        }
+
+        if (s.HasRange)
+        {
+            return (s.Lower, s.Upper);
+        }
+
+        return sys switch
+        {
+            CounterSystem.Cyclic or CounterSystem.Numeric or CounterSystem.Fixed => (long.MinValue, long.MaxValue),
+            CounterSystem.Alphabetic or CounterSystem.Symbolic => (1, long.MaxValue),
+            CounterSystem.Additive => (0, long.MaxValue),
+            _ => (long.MinValue, long.MaxValue),
+        };
+    }
+
+    // The initial representation of a non-negative `n` (section 3.1 for each system); false when the style cannot represent it.
+    private static bool Represent(StringBuilder sb, long n, long signed, Style s, CounterSystem sys, string name)
+    {
+        string[]? sym = s.Symbols;
+        switch (sys)
+        {
+            case CounterSystem.Cyclic:
+                if (sym is null || sym.Length == 0)
+                {
+                    return false;
+                }
+
+                sb.Append(sym[(int)(((signed - 1) % sym.Length + sym.Length) % sym.Length)]);
+                return true;
+            case CounterSystem.Fixed:
+            {
+                if (sym is null)
+                {
+                    return false;
+                }
+
+                long k = signed - s.FirstSymbolValue;
+                if (k < 0 || k >= sym.Length)
+                {
+                    return false;
+                }
+
+                sb.Append(sym[k]);
+                return true;
+            }
+
+            case CounterSystem.Symbolic:
+            {
+                if (sym is null || sym.Length == 0 || n < 1)
+                {
+                    return false;
+                }
+
+                long idx = (n - 1) % sym.Length;
+                long reps = ((n - 1) / sym.Length) + 1;
+                if (reps > MaxLength)
+                {
+                    return false;
+                }
+
+                for (long i = 0; i < reps; i++)
+                {
+                    sb.Append(sym[idx]);
+                }
+
+                return true;
+            }
+
+            case CounterSystem.Alphabetic:
+            {
+                if (sym is null || sym.Length < 2 || n < 1)
+                {
+                    return false;
+                }
+
+                int start = sb.Length;
+                long m = n;
+                int count = 0;
+                while (m > 0 && count++ < MaxLength)
+                {
+                    m--;
+                    sb.Insert(start, sym[m % sym.Length]);
+                    m /= sym.Length;
+                }
+
+                return true;
+            }
+
+            case CounterSystem.Numeric:
+            {
+                if (sym is null || sym.Length < 2)
+                {
+                    return false;
+                }
+
+                if (n == 0)
+                {
+                    sb.Append(sym[0]);
+                    return true;
+                }
+
+                int start = sb.Length;
+                long m = n;
+                int count = 0;
+                while (m > 0 && count++ < MaxLength)
+                {
+                    sb.Insert(start, sym[m % sym.Length]);
+                    m /= sym.Length;
+                }
+
+                return true;
+            }
+
+            case CounterSystem.Additive:
+            {
+                if (sym is null || s.Weights is null)
+                {
+                    return false;
+                }
+
+                if (n == 0)
+                {
+                    for (int i = 0; i < s.Weights.Length; i++)
+                    {
+                        if (s.Weights[i] == 0)
+                        {
+                            sb.Append(sym[i]);
+                            return true;
+                        }
+                    }
+
+                    return false;
+                }
+
+                long rest = n;
+                int start = sb.Length;
+                for (int i = 0; i < s.Weights.Length && rest > 0; i++)
+                {
+                    int w = s.Weights[i];
+                    if (w <= 0 || w > rest)
+                    {
+                        continue;
+                    }
+
+                    long times = rest / w;
+                    if (sb.Length - start + (times * sym[i].Length) > MaxLength)
+                    {
+                        return false;
+                    }
+
+                    for (long t = 0; t < times; t++)
+                    {
+                        sb.Append(sym[i]);
+                    }
+
+                    rest -= times * w;
+                }
+
+                return rest == 0;
+            }
+
+            case CounterSystem.Special:
+                return name switch
+                {
+                    "ethiopic-numeric" => Ethiopic(sb, n),
+                    "simp-chinese-informal" => Chinese(sb, n, false, false),
+                    "simp-chinese-formal" => Chinese(sb, n, true, false),
+                    "trad-chinese-informal" => Chinese(sb, n, false, true),
+                    "trad-chinese-formal" => Chinese(sb, n, true, true),
+                    _ => false,
+                };
+            default:
+                return false;
+        }
+    }
+
+    // CSS Counter Styles 3 section 7.1.3: digits with markers for the tens, hundreds and thousands, in the characters of each style.
+    private static readonly string[] ChineseDigitsInformal = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+    private static readonly string[] ChineseDigitsSimpFormal = ["零", "壹", "贰", "叁", "肆", "伍", "陆", "柒", "捌", "玖"];
+    private static readonly string[] ChineseDigitsTradFormal = ["零", "壹", "貳", "參", "肆", "伍", "陸", "柒", "捌", "玖"];
+
+    private static bool Chinese(StringBuilder sb, long n, bool formal, bool trad)
+    {
+        string[] digits = !formal ? ChineseDigitsInformal : trad ? ChineseDigitsTradFormal : ChineseDigitsSimpFormal;
+        if (n == 0)
+        {
+            sb.Append(digits[0]);
+            return true;
+        }
+
+        if (n > 9999)
+        {
+            return false;
+        }
+
+        string[] markers = formal ? ["", "拾", "佰", "仟"] : ["", "十", "百", "千"];
+        Span<int> d = stackalloc int[4];
+        for (int i = 0, m = (int)n; i < 4; i++, m /= 10)
+        {
+            d[i] = m % 10;
+        }
+
+        int top = 3;
+        while (top > 0 && d[top] == 0)
+        {
+            top--;
+        }
+
+        // From the top digit down: a non-zero digit is followed by its marker; informal 10 to 19 leaves out the tens digit.
+        var parts = new List<string>(8);
+        for (int pos = top; pos >= 0; pos--)
+        {
+            int dv = d[pos];
+            if (dv == 0)
+            {
+                parts.Add(digits[0]);
+                continue;
+            }
+
+            if (!formal && pos == 1 && top == 1 && dv == 1)
+            {
+                parts.Add(markers[1]);
+                continue;
+            }
+
+            parts.Add(digits[dv] + markers[pos]);
+        }
+
+        // Trailing zeros are dropped and the zeros left in the middle collapse into one.
+        int last = parts.Count;
+        while (last > 0 && parts[last - 1] == digits[0])
+        {
+            last--;
+        }
+
+        bool prevZero = false;
+        for (int i = 0; i < last; i++)
+        {
+            bool zero = parts[i] == digits[0];
+            if (zero && prevZero)
+            {
+                continue;
+            }
+
+            sb.Append(parts[i]);
+            prevZero = zero;
+        }
+
+        return true;
+    }
+
+    // CSS Counter Styles 3 section 7.2: two-digit groups, each with its tens and units characters, joined by the 100 and 10000 marks.
+    private static bool Ethiopic(StringBuilder sb, long n)
+    {
+        if (n < 1)
+        {
+            return false;
+        }
+
+        if (n == 1)
+        {
+            sb.Append('\u1369');
+            return true;
+        }
+
+        Span<int> groups = stackalloc int[12];
+        int count = 0;
+        long m = n;
+        while (m > 0 && count < groups.Length)
+        {
+            groups[count++] = (int)(m % 100);
+            m /= 100;
+        }
+
+        for (int i = count - 1; i >= 0; i--)
+        {
+            int g = groups[i];
+            bool odd = (i & 1) == 1;
+            bool dropDigits = g == 0 || (i == count - 1 && g == 1) || (odd && g == 1);
+            if (!dropDigits)
+            {
+                int tens = g / 10, units = g % 10;
+                if (tens > 0)
+                {
+                    sb.Append((char)(0x1371 + tens));
+                }
+
+                if (units > 0)
+                {
+                    sb.Append((char)(0x1368 + units));
+                }
+            }
+
+            if (odd && g != 0)
+            {
+                sb.Append('\u137B');
+            }
+            else if (!odd && i != 0)
+            {
+                sb.Append('\u137C');
+            }
+        }
+
+        return true;
+    }
+
+    // ------------------------------------------------------------------ reading the rules
+
+    private static Dictionary<string, Style> Parse(string text)
+    {
+        var styles = new Dictionary<string, Style>(StringComparer.Ordinal);
+        int i = 0;
+        const string Rule = "@counter-style";
+        while (true)
+        {
+            int at = text.IndexOf(Rule, i, StringComparison.Ordinal);
+            if (at < 0)
+            {
+                break;
+            }
+
+            int open = text.IndexOf('{', at);
+            int close = open < 0 ? -1 : text.IndexOf('}', open);
+            if (open < 0 || close < 0)
+            {
+                break;
+            }
+
+            var s = new Style { Name = text.Substring(at + Rule.Length, open - at - Rule.Length).Trim() };
+            int pos = open + 1;
+            while (pos < close)
+            {
+                int colon = text.IndexOf(':', pos);
+                if (colon < 0 || colon > close)
+                {
+                    break;
+                }
+
+                string prop = text.Substring(pos, colon - pos).Trim();
+                int end = DeclarationEnd(text, colon + 1, close);
+                Declare(s, prop, Tokens(text.AsSpan(colon + 1, end - colon - 1)));
+                pos = end + 1;
+            }
+
+            styles[s.Name] = s;
+            i = close + 1;
+        }
+
+        return styles;
+    }
+
+    // The ';' that ends a declaration, skipping any inside a string.
+    private static int DeclarationEnd(string text, int from, int limit)
+    {
+        char quote = '\0';
+        for (int k = from; k < limit; k++)
+        {
+            char c = text[k];
+            if (quote != '\0')
+            {
+                if (c == '\\')
+                {
+                    k++;
+                }
+                else if (c == quote)
+                {
+                    quote = '\0';
+                }
+            }
+            else if (c is '"' or '\'')
+            {
+                quote = c;
+            }
+            else if (c == ';')
+            {
+                return k;
+            }
+        }
+
+        return limit;
+    }
+
+    private static void Declare(Style s, string prop, List<string> t)
+    {
+        switch (prop)
+        {
+            case "system":
+                if (t.Count > 0)
+                {
+                    switch (t[0])
+                    {
+                        case "cyclic": s.System = CounterSystem.Cyclic; break;
+                        case "numeric": s.System = CounterSystem.Numeric; break;
+                        case "alphabetic": s.System = CounterSystem.Alphabetic; break;
+                        case "symbolic": s.System = CounterSystem.Symbolic; break;
+                        case "additive": s.System = CounterSystem.Additive; break;
+                        case "special": s.System = CounterSystem.Special; break;
+                        case "fixed":
+                            s.System = CounterSystem.Fixed;
+                            if (t.Count > 1 && int.TryParse(t[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int first))
+                            {
+                                s.FirstSymbolValue = first;
+                            }
+
+                            break;
+                        case "extends":
+                            s.System = CounterSystem.Extends;
+                            s.Base = t.Count > 1 ? t[1] : null;
+                            break;
+                        default: break;
+                    }
+                }
+
+                break;
+            case "symbols":
+                s.Symbols = [.. t];
+                break;
+            case "additive-symbols":
+            {
+                int pairs = t.Count / 2;
+                s.Weights = new int[pairs];
+                s.Symbols = new string[pairs];
+                for (int k = 0; k < pairs; k++)
+                {
+                    s.Weights[k] = int.Parse(t[2 * k], CultureInfo.InvariantCulture);
+                    s.Symbols[k] = t[(2 * k) + 1];
+                }
+
+                break;
+            }
+
+            case "negative":
+                s.NegativePrefix = t.Count > 0 ? t[0] : null;
+                s.NegativeSuffix = t.Count > 1 ? t[1] : null;
+                break;
+            case "prefix":
+                s.Prefix = t.Count > 0 ? t[0] : null;
+                break;
+            case "suffix":
+                s.Suffix = t.Count > 0 ? t[0] : null;
+                break;
+            case "range":
+                if (t.Count >= 2)
+                {
+                    s.HasRange = true;
+                    s.Lower = t[0] == "infinite" ? long.MinValue : long.Parse(t[0], CultureInfo.InvariantCulture);
+                    s.Upper = t[1] == "infinite" ? long.MaxValue : long.Parse(t[1], CultureInfo.InvariantCulture);
+                }
+
+                break;
+            case "pad":
+                if (t.Count >= 2)
+                {
+                    s.PadLength = int.Parse(t[0], CultureInfo.InvariantCulture);
+                    s.PadSymbol = t[1];
+                }
+
+                break;
+            case "fallback":
+                s.Fallback = t.Count > 0 ? t[0] : null;
+                break;
+            default:
+                break;
+        }
+    }
+
+    // Splits a descriptor value into its strings, identifiers and numbers. Strings and identifiers have their CSS escapes resolved.
+    private static List<string> Tokens(ReadOnlySpan<char> v)
+    {
+        var list = new List<string>();
+        var sb = new StringBuilder();
+        int i = 0;
+        while (i < v.Length)
+        {
+            char c = v[i];
+            if (char.IsWhiteSpace(c) || c == ',')
+            {
+                i++;
+                continue;
+            }
+
+            sb.Clear();
+            if (c is '"' or '\'')
+            {
+                i++;
+                while (i < v.Length && v[i] != c)
+                {
+                    if (v[i] == '\\')
+                    {
+                        i = Escape(v, i, sb);
+                    }
+                    else
+                    {
+                        sb.Append(v[i++]);
+                    }
+                }
+
+                i++;
+            }
+            else
+            {
+                while (i < v.Length && !char.IsWhiteSpace(v[i]) && v[i] != ',')
+                {
+                    if (v[i] == '\\')
+                    {
+                        i = Escape(v, i, sb);
+                    }
+                    else
+                    {
+                        sb.Append(v[i++]);
+                    }
+                }
+            }
+
+            list.Add(sb.ToString());
+        }
+
+        return list;
+    }
+
+    // A CSS escape at v[i] == '\\': up to six hex digits and one white space after them, or the next character itself.
+    private static int Escape(ReadOnlySpan<char> v, int i, StringBuilder sb)
+    {
+        i++;
+        int code = 0, digits = 0;
+        while (i < v.Length && digits < 6 && Uri.IsHexDigit(v[i]))
+        {
+            code = (code * 16) + Convert.ToInt32(v[i].ToString(), 16);
+            i++;
+            digits++;
+        }
+
+        if (digits > 0)
+        {
+            if (i < v.Length && char.IsWhiteSpace(v[i]))
+            {
+                i++;
+            }
+
+            sb.Append(char.ConvertFromUtf32(code));
+        }
+        else if (i < v.Length)
+        {
+            sb.Append(v[i++]);
+        }
+
+        return i;
     }
 }
