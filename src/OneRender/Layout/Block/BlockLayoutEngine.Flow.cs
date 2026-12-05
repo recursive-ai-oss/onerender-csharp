@@ -329,7 +329,9 @@ public sealed partial class BlockLayoutEngine
 
             if (ovR > t.W - border.Right - padding.Right - t.GutR && (fl & FrameFlags.EndPaddingInOverflow) == 0)
             {
-                ovR += padding.Right;
+                // The end padding follows the in-flow content's margin edge; overflow beyond that edge (a negative margin pulling a box out
+                // past it) keeps its own extent without the padding.
+                ovR = double.IsNegativeInfinity(t.InflowEndX) || ovR <= t.InflowEndX ? ovR + padding.Right : Math.Max(ovR, t.InflowEndX + padding.Right);
             }
 
             ovR = Math.Max(t.W - border.Right - t.GutR, ovR);
@@ -337,6 +339,20 @@ public sealed partial class BlockLayoutEngine
             ovB = Math.Max(t.OvB, Math.Max(inflowEnd, floatEnd) + padding.Bottom);
 
             ovB = Math.Max(bh - border.Bottom - t.GutB, ovB);
+            Box sb = _boxes.Make(t.Box);
+            if (sb.Context == FormattingContext.Flex && sb.Values.WritingMode == WritingModeKind.HorizontalTb)
+            {
+                // Overflow 3 §2.2 with Flexbox 1 §5.1: in a reversed flex container the start edge is the end of the main axis, so items that
+                // overflow past the content box's start edge get that side's padding added too, as items overflowing the end edge do elsewhere.
+                if (sb.Values.FlexDirection == FlexDirectionKind.ColumnReverse && t.InflowStartY < t.ContentTop)
+                {
+                    t.OvT = Math.Min(t.OvT, t.InflowStartY - padding.Top);
+                }
+                else if (sb.Values.FlexDirection == FlexDirectionKind.RowReverse && sb.Values.Direction == DirectionKind.Ltr && t.InflowStartX < t.ContentLeft)
+                {
+                    t.OvL = Math.Min(t.OvL, t.InflowStartX - padding.Left);
+                }
+            }
         }
         else
         {
@@ -391,6 +407,11 @@ public sealed partial class BlockLayoutEngine
             {
                 ovL -= tv.MarginLeft.Value;
             }
+        }
+
+        if (pi >= 0)
+        {
+            _frames[pi].InflowEndX = Math.Max(_frames[pi].InflowEndX, x + rdx + wd + (tv.MarginRight.Kind == LengthKind.Px ? tv.MarginRight.Value : 0));
         }
 
         Attach(pi, x, y2, wd, bh, mb, baseline, ovL, ovT, ovR, ovB, clipX, clipY, rdx, rdy);
@@ -528,11 +549,9 @@ public sealed partial class BlockLayoutEngine
                 val = definite ? hl.Resolve(basis) : double.NaN;
                 break;
             case LengthKind.Stretch:
-                val = definite ? basis - mt - mb : double.NaN;
-                if (!double.IsNaN(val) && !borderBox)
-                {
-                    val -= pv;
-                }
+                // CSS Sizing 4 section 4.2: the margin box fills the containing block, so the content box is what is left after margins, borders and
+                // padding whatever box-sizing says (the result here is a content height).
+                val = definite ? basis - mt - mb - pv : double.NaN;
 
                 break;
         }
@@ -551,7 +570,7 @@ public sealed partial class BlockLayoutEngine
         Length mnl = v.MinHeight;
         if (mnl.Kind == LengthKind.Stretch)
         {
-            minH = definite ? Math.Max(0, basis - mt - mb - (borderBox ? 0 : pv)) : 0;
+            minH = definite ? Math.Max(0, basis - mt - mb - pv) : 0;
         }
         else if (mnl.Kind is LengthKind.Px || (mnl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
         {
@@ -562,7 +581,7 @@ public sealed partial class BlockLayoutEngine
         Length mxl = v.MaxHeight;
         if (mxl.Kind == LengthKind.Stretch)
         {
-            maxH = definite ? Math.Max(0, basis - mt - mb - (borderBox ? 0 : pv)) : double.PositiveInfinity;
+            maxH = definite ? Math.Max(0, basis - mt - mb - pv) : double.PositiveInfinity;
         }
         else if (mxl.Kind is LengthKind.Px || (mxl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
         {

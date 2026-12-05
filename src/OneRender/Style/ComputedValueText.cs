@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace OneRender.Style;
 
 /// <summary>Serializes computed values the way <c>getComputedStyle</c> does, for tests and debug dumps.</summary>
@@ -17,6 +19,79 @@ internal static partial class ComputedValueText
     private static readonly string[] Justifies = ["auto", "none", "inter-word", "inter-character"];
     private static readonly string[] Aligns = ["start", "end", "left", "right", "center", "justify", "match-parent", "justify-all"];
     private static readonly string[] Bidis = ["normal", "embed", "isolate", "bidi-override", "isolate-override", "plaintext"];
+
+    /// <summary>
+    /// The address that <c>url()</c> values are made absolute against while one property is serialized (CSS Values 4 §4.5.1, resolved value of a
+    /// url); set by the caller around <see cref="Get(string, in ComputedValues)"/>, null when the serialization should keep the text as written.
+    /// </summary>
+    [ThreadStatic]
+    internal static string? UrlBase;
+
+    /// <summary>The OneHtml computed style of the node being read back, or null (builder-made or none). Set around a read, like <see cref="UrlBase"/>.</summary>
+    [ThreadStatic]
+    internal static RecursiveAI.OneHtml.Css.ComputedStyle? CurrentSource;
+
+    internal static string AbsoluteUrl(string url) => UrlBase is null || url.Length == 0 || url[0] == '#' ? url : ResourceAddress.Resolve(UrlBase, url);
+
+    // Rewrites every url(...) in a serialized value to a quoted absolute address.
+    internal static string AbsoluteUrls(string text)
+    {
+        if (UrlBase is null || !text.Contains("url(", StringComparison.Ordinal))
+        {
+            return text;
+        }
+
+        var sb = new StringBuilder(text.Length + 32);
+        int i = 0;
+        while (i < text.Length)
+        {
+            int at = text.IndexOf("url(", i, StringComparison.Ordinal);
+            if (at < 0)
+            {
+                sb.Append(text, i, text.Length - i);
+                break;
+            }
+
+            sb.Append(text, i, at - i);
+            int p = at + 4;
+            while (p < text.Length && text[p] == ' ')
+            {
+                p++;
+            }
+
+            string url;
+            int end;
+            if (p < text.Length && text[p] is '"' or '\'')
+            {
+                char q = text[p];
+                int close = text.IndexOf(q, p + 1);
+                if (close < 0)
+                {
+                    sb.Append(text, at, text.Length - at);
+                    break;
+                }
+
+                url = text.Substring(p + 1, close - p - 1);
+                end = text.IndexOf(')', close);
+            }
+            else
+            {
+                end = text.IndexOf(')', p);
+                url = end < 0 ? string.Empty : text.Substring(p, end - p).Trim();
+            }
+
+            if (end < 0)
+            {
+                sb.Append(text, at, text.Length - at);
+                break;
+            }
+
+            sb.Append("url(\"").Append(AbsoluteUrl(url).Replace("\"", "%22", StringComparison.Ordinal)).Append("\")");
+            i = end + 1;
+        }
+
+        return sb.ToString();
+    }
 
     /// <summary>The serialization of one property of a computed style.</summary>
     public static string Get(PropertyId id, in ComputedValues v)
@@ -73,7 +148,7 @@ internal static partial class ComputedValueText
             case PropertyId.OverflowX: return Overflows[(int)v.OverflowX];
             case PropertyId.OverflowY: return Overflows[(int)v.OverflowY];
             case PropertyId.OverflowClipMargin:
-                return ClipMarginBoxes[(int)v.OverflowClipMarginBox] + " " + CssText.Number(v.OverflowClipMarginPx) + "px";
+                return OverflowClipMarginText(in v);
             case PropertyId.ZIndex: return v.ZIndexAuto ? "auto" : v.ZIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
             case PropertyId.Visibility: return v.Visibility.ToString().ToLowerInvariant();
             case PropertyId.FontFamily: return v.FontFamily.ToCss();
@@ -93,7 +168,7 @@ internal static partial class ComputedValueText
             case PropertyId.TextAlign: return Aligns[(int)v.TextAlign];
             case PropertyId.TextIndent:
                 return v.TextIndent.ToCss() + (v.TextIndentHanging ? " hanging" : string.Empty) + (v.TextIndentEachLine ? " each-line" : string.Empty);
-            case PropertyId.LetterSpacing: return v.LetterSpacing.ToCss();
+            case PropertyId.LetterSpacing: return v.LetterSpacing is { Kind: LengthKind.Px, Value: 0 } ? "normal" : v.LetterSpacing.ToCss();
             case PropertyId.WordSpacing: return v.WordSpacing.ToCss();
             case PropertyId.Direction: return v.Direction == DirectionKind.Rtl ? "rtl" : "ltr";
             case PropertyId.UnicodeBidi: return Bidis[(int)v.UnicodeBidi];
@@ -104,8 +179,8 @@ internal static partial class ComputedValueText
                 return v.Content switch
                 {
                     ContentKind.None => "none",
-                    ContentKind.Text => "\"" + v.ContentText.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal).Replace("\n", "\\a ", StringComparison.Ordinal) + "\"" + (v.ContentAlt.Length > 0 ? " / " + v.ContentAlt : string.Empty),
-                    ContentKind.Other => v.ContentText,
+                    ContentKind.Text => ContentString(v.ContentText) + (v.ContentAlt.Length > 0 ? " / " + v.ContentAlt : string.Empty),
+                    ContentKind.Other => Requote(AbsoluteUrls(v.ContentText)),
                     _ => "normal",
                 };
             case PropertyId.ListStyleType:
@@ -163,12 +238,12 @@ internal static partial class ComputedValueText
             case PropertyId.ColumnRuleWidth: return CssText.Px(v.ColumnRuleWidth);
             case PropertyId.ColumnRuleStyle: return BorderStyles[(int)v.ColumnRuleStyle];
             case PropertyId.ColumnRuleColor: return v.ColumnRuleColor.ToCss();
-            case PropertyId.GridTemplateColumns: return v.GridTemplateColumns.ToString();
-            case PropertyId.GridTemplateRows: return v.GridTemplateRows.ToString();
+            case PropertyId.GridTemplateColumns: return v.GridTemplateColumns.Written ?? v.GridTemplateColumns.ToString();
+            case PropertyId.GridTemplateRows: return v.GridTemplateRows.Written ?? v.GridTemplateRows.ToString();
             case PropertyId.GridTemplateAreas: return v.GridTemplateAreas.Text;
             case PropertyId.GridAutoColumns: return string.Join(' ', Array.ConvertAll(v.GridAutoColumns, t => t.ToCss()));
             case PropertyId.GridAutoRows: return string.Join(' ', Array.ConvertAll(v.GridAutoRows, t => t.ToCss()));
-            case PropertyId.GridAutoFlow: return (v.GridAutoFlow == GridAutoFlowKind.Column ? "column" : "row") + (v.GridAutoFlowDense ? " dense" : string.Empty);
+            case PropertyId.GridAutoFlow: return (v.GridAutoFlow == GridAutoFlowKind.Column ? "column" + (v.GridAutoFlowDense ? " dense" : string.Empty) : v.GridAutoFlowDense ? "dense" : "row");
             case PropertyId.GridRowStart: return v.GridRowStart.ToCss();
             case PropertyId.GridRowEnd: return v.GridRowEnd.ToCss();
             case PropertyId.GridColumnStart: return v.GridColumnStart.ToCss();
@@ -176,7 +251,7 @@ internal static partial class ComputedValueText
             case PropertyId.JustifyItems: return AlignText(v.JustifyItems, v.JustifyItemsOverflow);
             case PropertyId.JustifySelf: return AlignText(v.JustifySelf, v.JustifySelfOverflow);
             case PropertyId.BorderCollapse: return v.BorderCollapse == BorderCollapseKind.Collapse ? "collapse" : "separate";
-            case PropertyId.BorderSpacing: return CssText.Px(v.BorderSpacingH) + " " + CssText.Px(v.BorderSpacingV);
+            case PropertyId.BorderSpacing: return v.BorderSpacingH.Equals(v.BorderSpacingV) ? CssText.Px(v.BorderSpacingH) : CssText.Px(v.BorderSpacingH) + " " + CssText.Px(v.BorderSpacingV);
             case PropertyId.EmptyCells: return v.EmptyCells == EmptyCellsKind.Hide ? "hide" : "show";
             case PropertyId.CaptionSide: return v.CaptionSide == CaptionSideKind.Bottom ? "bottom" : "top";
             case PropertyId.TableLayout: return v.TableLayout == TableLayoutKind.Fixed ? "fixed" : "auto";
@@ -184,12 +259,12 @@ internal static partial class ComputedValueText
             case PropertyId.PointerEvents: return v.PointerEvents == PointerEventsKind.None ? "none" : "auto";
             case PropertyId.Appearance: return v.Appearance == AppearanceKind.None ? "none" : "auto";
             // CSS UI 4 §5.2: auto is currentColor for the caret, and that is what getComputedStyle reports.
-            case PropertyId.CaretColor: return v.CaretColorAuto ? v.Color.ToCss() : v.CaretColor.ToCss();
+            case PropertyId.CaretColor: return v.CaretColorAuto ? v.Color.ToCss() : v.CaretColor.Resolve(v.Color).ToCss();
             case PropertyId.HostScope: return v.HasHostScope ? v.HostScope.ToString(System.Globalization.CultureInfo.InvariantCulture) : "none";
             case PropertyId.AccentColor: return v.AccentColorAuto ? "auto" : v.AccentColor.ToCss();
             case PropertyId.Cursor: return CursorText(in v);
             case PropertyId.ScrollbarWidth: return v.ScrollbarWidth switch { ScrollbarWidthKind.Thin => "thin", ScrollbarWidthKind.None => "none", _ => "auto" };
-            case PropertyId.ScrollbarColor: return v.ScrollbarColorAuto ? "auto" : v.ScrollbarThumbColor.ToCss() + " " + v.ScrollbarTrackColor.ToCss();
+            case PropertyId.ScrollbarColor: return v.ScrollbarColorAuto ? "auto" : v.ScrollbarThumbColor.Resolve(v.Color).ToCss() + " " + v.ScrollbarTrackColor.Resolve(v.Color).ToCss();
             case PropertyId.ScrollbarGutter: return v.ScrollbarGutter switch { ScrollbarGutterKind.Stable => "stable", ScrollbarGutterKind.StableBothEdges => "stable both-edges", _ => "auto" };
             case PropertyId.ColorScheme: return ColorSchemeText(v.ColorScheme);
             case PropertyId.ContentVisibility: return v.ContentVisibility switch { ContentVisibilityKind.Hidden => "hidden", ContentVisibilityKind.Auto => "auto", _ => "visible" };
@@ -209,6 +284,102 @@ internal static partial class ComputedValueText
             case PropertyId.TextOverflow: return v.TextOverflow switch { TextOverflowKind.Ellipsis => "ellipsis", TextOverflowKind.Custom => QuoteCssString(v.TextOverflowString ?? string.Empty), _ => "clip" };
             default: return (id >= PropertyId.TransitionProperty && id <= PropertyId.AnimationPlayState ? MotionText(id, in v) : PaintText(id, in v)) ?? string.Empty;
         }
+    }
+
+    // CSS Overflow 4 §3.2: the box is left out when it is the default (padding-box), and the length when it is zero, unless nothing else would remain.
+    private static string OverflowClipMarginText(in ComputedValues v)
+    {
+        bool defaultBox = v.OverflowClipMarginBox == ClipMarginBoxKind.PaddingBox;
+        string length = CssText.Number(v.OverflowClipMarginPx) + "px";
+        if (defaultBox)
+        {
+            return length;
+        }
+
+        return v.OverflowClipMarginPx == 0 ? ClipMarginBoxes[(int)v.OverflowClipMarginBox] : ClipMarginBoxes[(int)v.OverflowClipMarginBox] + " " + length;
+    }
+
+    // CSSOM §2.2 (serialize a string): double quotes, backslash and quote escaped, control characters as hex escapes ending in a space.
+    private static string ContentString(string s)
+    {
+        var sb = new StringBuilder(s.Length + 2).Append('"');
+        foreach (char c in s)
+        {
+            if (c is '"' or '\\')
+            {
+                sb.Append('\\').Append(c);
+            }
+            else if (c < 0x20 || c == 0x7f)
+            {
+                sb.Append('\\').Append(((int)c).ToString("x", System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
+            }
+            else
+            {
+                sb.Append(c);
+            }
+        }
+
+        return sb.Append('"').ToString();
+    }
+
+    // Strings written with single quotes come back with double quotes.
+    private static string Requote(string text)
+    {
+        if (!text.Contains('\'', StringComparison.Ordinal))
+        {
+            return text;
+        }
+
+        var sb = new StringBuilder(text.Length);
+        int i = 0;
+        while (i < text.Length)
+        {
+            char c = text[i];
+            if (c == '"')
+            {
+                int close = i + 1;
+                while (close < text.Length && text[close] != '"')
+                {
+                    close += text[close] == '\\' ? 2 : 1;
+                }
+
+                close = Math.Min(close, text.Length - 1);
+                sb.Append(text, i, close - i + 1);
+                i = close + 1;
+            }
+            else if (c == '\'')
+            {
+                var inner = new StringBuilder();
+                int j = i + 1;
+                for (; j < text.Length && text[j] != '\''; j++)
+                {
+                    if (text[j] == '\\' && j + 1 < text.Length)
+                    {
+                        j++;
+                        if (text[j] != '\'')
+                        {
+                            inner.Append('\\');
+                        }
+
+                        inner.Append(text[j]);
+                    }
+                    else
+                    {
+                        inner.Append(text[j] == '"' ? "\\\"" : text[j].ToString());
+                    }
+                }
+
+                sb.Append('"').Append(inner).Append('"');
+                i = j + 1;
+            }
+            else
+            {
+                sb.Append(c);
+                i++;
+            }
+        }
+
+        return sb.ToString();
     }
 
     private static string TouchActionText(TouchActionKinds k)
@@ -266,13 +437,19 @@ internal static partial class ComputedValueText
             return keyword;
         }
 
-        string url = "url(\"" + v.CursorUrl + "\")";
+        // The engine keeps the first image only; the computed value lists every one that was written (UI 4 §6.1).
+        if (CurrentSource is { } source && source.GetPropertyValue("cursor") is { Length: > 0 } written && written.Contains("url(", StringComparison.Ordinal))
+        {
+            return AbsoluteUrls(written);
+        }
+
+        string url = "url(\"" + AbsoluteUrl(v.CursorUrl) + "\")";
         return v.CursorHasHotspot ? url + " " + CssText.Number(v.CursorHotspotX) + " " + CssText.Number(v.CursorHotspotY) + ", " + keyword : url + ", " + keyword;
     }
 
     private static string ContainText(ContainParts f)
     {
-        const ContainParts Strict = ContainParts.Size | ContainParts.Layout | ContainParts.Paint;
+        const ContainParts Strict = ContainParts.Size | ContainParts.Layout | ContainParts.Paint | ContainParts.Style;
         const ContainParts Content = ContainParts.Layout | ContainParts.Paint | ContainParts.Style;
         if (f == ContainParts.None)
         {
@@ -349,7 +526,7 @@ internal static partial class ComputedValueText
             return "auto";
         }
 
-        string ratio = CssText.Number(v.AspectRatioWidth) + (v.AspectRatioHeight == 1 ? string.Empty : " / " + CssText.Number(v.AspectRatioHeight));
+        string ratio = CssText.Number(v.AspectRatioWidth) + " / " + CssText.Number(v.AspectRatioHeight);
         return v.AspectRatioAuto ? "auto " + ratio : ratio;
     }
 
