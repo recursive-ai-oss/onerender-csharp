@@ -111,6 +111,11 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         public double MaxH;
         public double RatioH;
 
+        // Quirks mode (Quirks §3.5): whether percentage heights of children skip this box (a block container with an auto height) and the
+        // basis they resolve against instead.
+        public bool QuirkPass;
+        public double QuirkH;
+
         // Offset of the end of the last in-flow child's border box from the content-box top.
         public double Cursor;
         public double FirstBaseline;
@@ -332,6 +337,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
             MinH = 0,
             MaxH = double.PositiveInfinity,
             RatioH = double.NaN,
+            // The frame stands for the box whose content this is, so percentage heights see what that box's children would (Quirks §3.5).
+            QuirkPass = _quirks && _sp > 0 && _frames[_sp - 1].QuirkPass,
+            QuirkH = _quirks && _sp > 0 ? _frames[_sp - 1].QuirkH : double.NaN,
             FirstBaseline = double.NaN,
         });
         _rootParent = parent;
