@@ -176,6 +176,7 @@ internal sealed partial class AnimationController
             }
         }
 
+        table.ResolveAnimatedWidths(ref row);
         PropagateToFollowers(table, e);
         return level;
     }
@@ -212,7 +213,7 @@ internal sealed partial class AnimationController
         }
         else
         {
-            eased = t.Easing.Evaluate(s.Phase == EffectPhase.Before ? 0 : s.Progress, s.Reversed);
+            eased = t.Easing.Evaluate(s.Phase == EffectPhase.Before ? 0 : s.Progress, s.BeforeFlag);
         }
 
         MotionLevel level = MotionLevel.None;
@@ -247,7 +248,7 @@ internal sealed partial class AnimationController
         if (s.InEffect && a.EffectEasing is { } effectEasing)
         {
             // Web Animations 1 §4.10.1: the effect's timing function turns the directed progress into the transformed progress.
-            progress = effectEasing.Evaluate(progress, s.Reversed);
+            progress = effectEasing.Evaluate(progress, s.BeforeFlag);
         }
 
         MotionLevel level = MotionLevel.None;
@@ -327,7 +328,7 @@ internal sealed partial class AnimationController
         double o0 = offsets[i], o1 = offsets[i + 1];
         double local = o1 > o0 ? (p - o0) / (o1 - o0) : 1;
         EasingFunction easing = track.Easings[i] ?? a.Easing;
-        double eased = easing.Evaluate(local, s.Reversed);
+        double eased = easing.Evaluate(local, s.BeforeFlag);
         int fi = track.Values[i], ti = track.Values[i + 1];
         ref readonly ComputedValues from = ref (fi < 0 ? ref e.Base : ref a.KeyframeValues[fi]);
         ref readonly ComputedValues to = ref (ti < 0 ? ref e.Base : ref a.KeyframeValues[ti]);
