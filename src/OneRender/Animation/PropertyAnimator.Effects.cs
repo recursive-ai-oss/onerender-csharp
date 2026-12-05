@@ -397,14 +397,7 @@ internal static partial class PropertyAnimator
             {
                 Length[] l = LerpAll(a.Lengths, b.Lengths, t, false);
                 Length[] r = LerpAll(a.Radii, b.Radii, t, true);
-                sb.Append("inset(").Append(l[0].ToCss()).Append(' ').Append(l[1].ToCss()).Append(' ').Append(l[2].ToCss()).Append(' ').Append(l[3].ToCss());
-                foreach (Length rl in r)
-                {
-                    sb.Append(' ').Append(rl.ToCss());
-                }
-
-                sb.Append(')');
-                return new ClipPathSpec(ClipPathKind.Shape, sb.ToString()) { Shape = ShapeKind.Inset, Box = a.Box, Lengths = l, Radii = r };
+                return new ClipPathSpec(ClipPathKind.Shape, ShapeText.Inset(l, r)) { Shape = ShapeKind.Inset, Box = a.Box, Lengths = l, Radii = r };
             }
 
             case ShapeKind.Circle:
@@ -414,14 +407,13 @@ internal static partial class PropertyAnimator
                 var center = new PositionSpec(
                     new PositionAxis(LerpLength(a.Center.X.Offset, b.Center.X.Offset, t, false), a.Center.X.FromEnd),
                     new PositionAxis(LerpLength(a.Center.Y.Offset, b.Center.Y.Offset, t, false), a.Center.Y.FromEnd));
-                sb.Append(a.Shape == ShapeKind.Circle ? "circle(" : "ellipse(");
                 for (int k = 0; k < radii.Length; k++)
                 {
                     sb.Append(k > 0 ? " " : string.Empty).Append(radii[k].ToCss());
                 }
 
-                sb.Append(" at ").Append(center.X.Offset.ToCss()).Append(' ').Append(center.Y.Offset.ToCss()).Append(')');
-                return new ClipPathSpec(ClipPathKind.Shape, sb.ToString()) { Shape = a.Shape, Box = a.Box, Lengths = radii, Center = center };
+                bool given = a.CenterGiven || b.CenterGiven;
+                return new ClipPathSpec(ClipPathKind.Shape, ShapeText.Round(a.Shape == ShapeKind.Circle, sb.ToString(), center, given)) { Shape = a.Shape, Box = a.Box, Lengths = radii, Center = center, CenterGiven = given };
             }
 
             default:

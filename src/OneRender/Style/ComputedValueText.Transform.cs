@@ -145,7 +145,7 @@ internal static partial class ComputedValueText
                 }
 
                 // A position that was written stays, even when it is the default centre (Chrome writes `at 50% 50%`).
-                bool centered = spec.Center.Equals(PositionSpec.Center) && !spec.CenterWritten;
+                bool centered = spec.Center.Equals(PositionSpec.Center) && !spec.CenterGiven;
                 string at = centered ? string.Empty : (radius.Length > 0 ? " " : string.Empty) + "at " + PositionText(spec.Center);
                 return (circle ? "circle(" : "ellipse(") + radius + at + ")" + box;
             }
