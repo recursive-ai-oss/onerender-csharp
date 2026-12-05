@@ -558,6 +558,33 @@ public sealed partial class BlockLayoutEngine
             ResolveFlexibleLengths(ref fx, lineStart + l);
         }
 
+        if (!fx.Row)
+        {
+            // Flexbox §9.4 step 7 with CSS Sizing 4 §5.1: a column item with a preferred ratio and an auto width takes its width from the
+            // main size flexing gave it, unless a stretch to a definite single-line cross size decides it.
+            for (int i = s; i < s + n; i++)
+            {
+                ref FlexItem it = ref _items[i];
+                ref readonly ComputedValues iv = ref _boxes.Make(it.Box).Values;
+                double ratio = iv.AspectRatio;
+                if (!(ratio > 0) || !double.IsNaN(it.CrossStyle) || (it.AutoMask & 12) != 0)
+                {
+                    continue;
+                }
+
+                if (it.Align == AlignKind.Stretch && !fx.Wrap)
+                {
+                    continue;
+                }
+
+                bool bb = iv.BoxSizing == BoxSizingKind.BorderBox && !iv.AspectRatioAuto;
+                double cross = bb ? (it.Target + it.PBMain) * ratio - it.PBCross : it.Target * ratio;
+                cross = Clamp(Math.Max(0, cross), it.MinC, it.MaxC);
+                it.Cross = cross + it.PBCross;
+                it.HypoCross = it.Cross;
+            }
+        }
+
         // Which items still need a layout to learn their cross size (row containers only; a column item's width is known).
         for (int i = s; i < s + n; i++)
         {
