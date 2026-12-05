@@ -50,11 +50,11 @@ public sealed partial class HtmlFrontEnd
         return _gc;
     }
 
-    /// <summary>Creates a front end that writes into <paramref name="tree"/>.</summary>
-    /// <param name="tree">The tree to fill; <see cref="Build"/> clears it first.</param>
     /// <summary>False renders a <c>canvas</c> as an unknown inline element showing its fallback content (HTML §15.4.2). Default true.</summary>
     public bool ScriptingEnabled { get; init; } = true;
 
+    /// <summary>Creates a front end that writes into <paramref name="tree"/>.</summary>
+    /// <param name="tree">The tree to fill; <see cref="Build"/> clears it first.</param>
     public HtmlFrontEnd(StyledTree tree)
     {
         ArgumentNullException.ThrowIfNull(tree);
