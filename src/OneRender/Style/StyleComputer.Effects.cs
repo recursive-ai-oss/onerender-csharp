@@ -222,7 +222,7 @@ internal sealed partial class StyleComputer
 
                 return false;
             case PropertyId.MaskOrigin:
-                if (LayerSegments(v, ParseMaskBox, out BackgroundBoxKind[] origins))
+                if (LayerSegments(v, (ComponentValue[] sg, out BackgroundBoxKind bk) => ParseMaskBox(sg, false, out bk), out BackgroundBoxKind[] origins))
                 {
                     MaskSpec m = _r.Mask.Copy();
                     m.Origins = origins;
@@ -232,7 +232,7 @@ internal sealed partial class StyleComputer
 
                 return false;
             case PropertyId.MaskClip:
-                if (LayerSegments(v, ParseMaskBox, out BackgroundBoxKind[] clips))
+                if (LayerSegments(v, (ComponentValue[] sg, out BackgroundBoxKind bk) => ParseMaskBox(sg, true, out bk), out BackgroundBoxKind[] clips))
                 {
                     MaskSpec m = _r.Mask.Copy();
                     m.Clips = clips;
@@ -1495,7 +1495,9 @@ internal sealed partial class StyleComputer
     }
 
     // mask-origin and mask-clip: <geometry-box> | no-clip. The SVG boxes (fill-box and the like) act as the border box on HTML elements.
-    private static bool ParseMaskBox(ComponentValue[] seg, out BackgroundBoxKind k)
+    // Masking 1 §6.4 and §6.5: for an element with a CSS layout box, fill-box, stroke-box and view-box compute to content-box, border-box and
+    // border-box for mask-clip, and to the initial border-box for mask-origin.
+    private static bool ParseMaskBox(ComponentValue[] seg, bool clip, out BackgroundBoxKind k)
     {
         k = BackgroundBoxKind.BorderBox;
         if (seg.Length != 1 || !IsIdentPart(seg[0], out ReadOnlySpan<char> w))
@@ -1503,11 +1505,21 @@ internal sealed partial class StyleComputer
             return false;
         }
 
-        if (w.Equals("no-clip", StringComparison.OrdinalIgnoreCase) || w.Equals("fill-box", StringComparison.OrdinalIgnoreCase)
-            || w.Equals("stroke-box", StringComparison.OrdinalIgnoreCase) || w.Equals("view-box", StringComparison.OrdinalIgnoreCase)
-            || w.Equals("margin-box", StringComparison.OrdinalIgnoreCase) || w.Equals("border-box", StringComparison.OrdinalIgnoreCase))
+        if (w.Equals("border-box", StringComparison.OrdinalIgnoreCase) || w.Equals("stroke-box", StringComparison.OrdinalIgnoreCase) || w.Equals("view-box", StringComparison.OrdinalIgnoreCase))
         {
             return true;
+        }
+
+        if (w.Equals("margin-box", StringComparison.OrdinalIgnoreCase))
+        {
+            k = BackgroundBoxKind.MarginBox;
+            return true;
+        }
+
+        if (w.Equals("no-clip", StringComparison.OrdinalIgnoreCase))
+        {
+            k = BackgroundBoxKind.NoClip;
+            return clip;
         }
 
         if (w.Equals("padding-box", StringComparison.OrdinalIgnoreCase))
@@ -1519,6 +1531,12 @@ internal sealed partial class StyleComputer
         if (w.Equals("content-box", StringComparison.OrdinalIgnoreCase))
         {
             k = BackgroundBoxKind.ContentBox;
+            return true;
+        }
+
+        if (w.Equals("fill-box", StringComparison.OrdinalIgnoreCase))
+        {
+            k = clip ? BackgroundBoxKind.ContentBox : BackgroundBoxKind.BorderBox;
             return true;
         }
 

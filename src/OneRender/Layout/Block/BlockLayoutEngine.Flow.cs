@@ -513,12 +513,14 @@ public sealed partial class BlockLayoutEngine
     {
         StyledNode node = c.Node;
         double nw = node.NaturalWidth, nh = node.NaturalHeight;
-        if (nw <= 0 || double.IsInfinity(nw))
+        // SVG 2 §5.1: width="0" or height="0" on an svg element is a size of zero; for other replaced content a zero size means no natural size.
+        bool svgZero = node.Replaced == ReplacedKind.Svg;
+        if (nw < 0 || (nw == 0 && !svgZero) || double.IsInfinity(nw))
         {
             nw = double.NaN;
         }
 
-        if (nh <= 0 || double.IsInfinity(nh))
+        if (nh < 0 || (nh == 0 && !svgZero) || double.IsInfinity(nh))
         {
             nh = double.NaN;
         }

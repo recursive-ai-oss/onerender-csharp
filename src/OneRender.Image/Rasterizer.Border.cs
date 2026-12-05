@@ -28,14 +28,35 @@ internal sealed partial class Rasterizer
 
         float wT = top.Width, wR = right.Width, wB = bottom.Width, wL = left.Width;
 
-        // Fast path: four solid sides of one color are one ring, which also avoids anti-aliasing seams along the diagonals.
-        if (top.Style == BorderStyle.Solid && right.Style == BorderStyle.Solid && bottom.Style == BorderStyle.Solid && left.Style == BorderStyle.Solid &&
-            top.Color == right.Color && top.Color == bottom.Color && top.Color == left.Color)
+        // Fast path: the sides that show are all solid and of one color: they are one ring, which also avoids the anti-aliased seams
+        // along the diagonals between them (a side that shows nothing owns no part of the ring).
+        bool uniform = true, any = false;
+        PaintColor first = default;
+        for (int side = 0; side < 4 && uniform; side++)
         {
-            if (!top.Color.IsTransparent)
+            BorderSide s = side switch { 0 => top, 1 => right, 2 => bottom, _ => left };
+            if (s.Width <= 0f || s.Style is BorderStyle.None or BorderStyle.Hidden)
             {
-                Brush brush = Brush.Solid(ToRgba(top.Color));
-                FillRing(brush, rect, radii, 0, 0, 0, 0, wT, wR, wB, wL);
+                continue;
+            }
+
+            if (s.Style != BorderStyle.Solid || (any && s.Color != first))
+            {
+                uniform = false;
+                break;
+            }
+
+            first = s.Color;
+            any = true;
+        }
+
+        if (uniform && any)
+        {
+            if (!first.IsTransparent)
+            {
+                float aT = top.Style is BorderStyle.None or BorderStyle.Hidden ? 0f : wT, aR = right.Style is BorderStyle.None or BorderStyle.Hidden ? 0f : wR;
+                float aB = bottom.Style is BorderStyle.None or BorderStyle.Hidden ? 0f : wB, aL = left.Style is BorderStyle.None or BorderStyle.Hidden ? 0f : wL;
+                FillRing(Brush.Solid(ToRgba(first)), rect, radii, 0, 0, 0, 0, aT, aR, aB, aL);
             }
 
             return;

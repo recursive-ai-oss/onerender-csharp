@@ -228,6 +228,12 @@ public enum BackgroundBoxKind : byte
 
     /// <summary><c>border-area</c> (clip only): the border itself, without the padding box.</summary>
     BorderArea,
+
+    /// <summary><c>margin-box</c> (<c>mask-origin</c> and <c>mask-clip</c> only).</summary>
+    MarginBox,
+
+    /// <summary><c>no-clip</c> (<c>mask-clip</c> only): the mask paints beyond every box.</summary>
+    NoClip,
 }
 
 /// <summary><c>background-attachment</c> (Backgrounds 3 §3.8).</summary>

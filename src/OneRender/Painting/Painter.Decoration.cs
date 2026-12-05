@@ -392,6 +392,24 @@ public sealed partial class Painter
         return false;
     }
 
+    private static RectF MaskNoClipArea(in BoxGeometry g)
+    {
+        const float Reach = 8192f;
+        RectF b = g.Border;
+        return new RectF(b.X - Reach, b.Y - Reach, b.Width + (2 * Reach), b.Height + (2 * Reach));
+    }
+
+    private void ClipBoxOf(BackgroundBoxKind k, int f, in ComputedValues v, in BoxGeometry g, out RectF rect, out CornerRadii radii)
+    {
+        if (k == BackgroundBoxKind.MarginBox)
+        {
+            rect = ReferenceBox(GeometryBox.MarginBox, f, in v, in g, out radii);
+            return;
+        }
+
+        ClipBoxOf(k, in g, out rect, out radii);
+    }
+
     private static void ClipBoxOf(BackgroundBoxKind k, in BoxGeometry g, out RectF rect, out CornerRadii radii)
     {
         switch (k)
@@ -433,9 +451,15 @@ public sealed partial class Painter
             clipRect = canvasRect;
             clipRadii = CornerRadii.Zero;
         }
+        else if (clipKind == BackgroundBoxKind.NoClip)
+        {
+            // Masking 1 §6.5: no-clip lets the layer paint beyond every box; the masked content bounds what is seen of it.
+            clipRect = MaskNoClipArea(in g);
+            clipRadii = CornerRadii.Zero;
+        }
         else
         {
-            ClipBoxOf(clipKind, in g, out clipRect, out clipRadii);
+            ClipBoxOf(clipKind, f, in v, in g, out clipRect, out clipRadii);
         }
 
         if (clipRect.IsEmpty)
@@ -443,7 +467,7 @@ public sealed partial class Painter
             return;
         }
 
-        ClipBoxOf(originKind == BackgroundBoxKind.Text ? BackgroundBoxKind.PaddingBox : originKind, in g, out RectF origin, out _);
+        ClipBoxOf(originKind == BackgroundBoxKind.Text ? BackgroundBoxKind.PaddingBox : originKind, f, in v, in g, out RectF origin, out _);
         bool fixedToViewport = attach == BackgroundAttachmentKind.Fixed && _vw > 0 && _vh > 0;
         if (fixedToViewport)
         {
@@ -1079,11 +1103,6 @@ public sealed partial class Painter
         }
 
         Rect bb = _tree.BorderBoxOf(f);
-        if (!(bb.Width > 0) && !(bb.Height > 0))
-        {
-            return;
-        }
-
         PaintColor cur = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         PaintColor color = ToColor(v.OutlineColor, cur);
         double w = v.OutlineWidth;

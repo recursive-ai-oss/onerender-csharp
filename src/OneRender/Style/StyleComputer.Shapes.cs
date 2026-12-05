@@ -292,6 +292,7 @@ internal sealed partial class StyleComputer
 
                     c.To = new PositionSpec(axis, axis);
                     text.Append(' ').Append(axis.Offset.ToCss());
+                    i = s.Length;
                     break;
                 }
 

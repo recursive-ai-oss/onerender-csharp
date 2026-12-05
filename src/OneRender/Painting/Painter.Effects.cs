@@ -30,6 +30,7 @@ public sealed partial class Painter
     private FilterOp[] _ops = new FilterOp[DisplayList.MaxFilterOps];
     private readonly PathBuffer _fxPath = new();
     private readonly PathBuffer _scratchPath = new();
+    private bool _clipViaMask;
 
     // ------------------------------------------------------------------ transform
 
@@ -190,9 +191,10 @@ public sealed partial class Painter
         if (v.ClipPath.Kind != ClipPathKind.None && _scopes < MaxScopes - 1)
         {
             BoxGeometry g = GeometryOf(f, in v);
+            _clipViaMask = false;
             if (PushClipPathScope(f, in v, in g))
             {
-                fx |= FxClip;
+                fx |= _clipViaMask ? FxClipMask : FxClip;
             }
         }
 
@@ -221,6 +223,12 @@ public sealed partial class Painter
         if ((fx & FxClip) != 0)
         {
             _list.PopClip();
+            _scopes--;
+        }
+
+        if ((fx & FxClipMask) != 0)
+        {
+            _list.PopMask();
             _scopes--;
         }
 
@@ -487,6 +495,11 @@ public sealed partial class Painter
         string? url = cp.Url;
         Tree.StyledTree? tree = _boxes.Make(_tree.BoxOf(f)).Node.Tree;
         string key = url is { Length: > 1 } && url[0] == '#' ? url.Substring(1) : string.Empty;
+        if (FindSvgDef(f, url, 1) is { } svgDef && (svgDef.Complex || tree is null || !tree.ClipPaths.ContainsKey(key)))
+        {
+            return PushClipViaSvg(f, svgDef, in g, in _boxes.Make(_tree.BoxOf(f)).Values, id);
+        }
+
         if (tree is null || key.Length == 0 || !tree.ClipPaths.TryGetValue(key, out Tree.ClipPathDef? def))
         {
             Diagnostics.Add(DiagnosticKind.Unsupported, "clip-path: url() must name a <clipPath> in an inline svg of this document; it is ignored");
@@ -576,13 +589,28 @@ public sealed partial class Painter
                 continue;
             }
 
-            if (image.Kind == ImageSourceKind.Url && image.Url is { Length: > 0 } u && u[0] == '#')
-            {
-                Diagnostics.Add(DiagnosticKind.Unsupported, "mask-image: url() references to <mask> elements are not rendered");
-            }
-
             MaskModeKind mode = mask.Modes[i % mask.Modes.Length];
             MaskCompositeKind comp = mask.Composites[i % mask.Composites.Length];
+            if (image.Kind == ImageSourceKind.Url && image.Url is { Length: > 0 } u && u[0] == '#')
+            {
+                // Masking 1 §6.3: a <mask> element is its own mask layer; position, size, repeat, origin-clip are the element's own, and
+                // mask-mode, when not match-source, overrides the element's mask-type.
+                if (FindSvgDef(f, u, 2) is { } maskDef)
+                {
+                    BackgroundBoxKind originKind = mask.Origins[i % mask.Origins.Length];
+                    ClipBoxOf(originKind is BackgroundBoxKind.NoClip ? BackgroundBoxKind.BorderBox : originKind, f, in v, in g, out RectF originBox, out _);
+                    _list.PushMaskLayer(Id2(f, PartMaskLayer, i), MaskLayerMode.Alpha, (MaskCompositeOp)(int)comp);
+                    _scopes++;
+                    EmitSvgReference(f, maskDef, originBox, mode == MaskModeKind.Alpha ? "alpha" : mode == MaskModeKind.Luminance ? "luminance" : null, Id2(f, PartSvg, 2 + i));
+                    _list.PopMaskLayer();
+                    _scopes--;
+                    continue;
+                }
+
+                // Masking 1 §6.3: a reference that is not a mask element counts as an image layer of transparent black.
+                Diagnostics.Add(DiagnosticKind.Unsupported, "mask-image: url(#id) does not name a <mask> of an inline svg of this document");
+            }
+
             _list.PushMaskLayer(Id2(f, PartMaskLayer, i), mode == MaskModeKind.Luminance ? MaskLayerMode.Luminance : MaskLayerMode.Alpha, (MaskCompositeOp)(int)comp);
             _scopes++;
             PaintLayer(f, i, in layerValues, in g, image, cur, false, default);
