@@ -338,6 +338,10 @@ public sealed partial class BlockLayoutEngine
             }
 
             ovR = Math.Max(t.W - border.Right - t.GutR, ovR);
+            if (!scroll)
+            {
+                ovR = Math.Max(ovR, t.W);
+            }
             double inflowEnd = double.IsNaN(t.InflowEnd) ? t.ContentTop + cursor + endMargin : t.InflowEnd;
             ovB = Math.Max(t.OvB, Math.Max(inflowEnd, floatEnd) + padding.Bottom);
 
