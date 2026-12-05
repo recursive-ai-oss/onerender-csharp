@@ -96,7 +96,7 @@ public sealed partial class BlockLayoutEngine
         _shrinkNext = false;
         if (resolve)
         {
-            ResolveAbsolutesFrom(absBefore, fragBefore);
+            ResolveAbsolutesFrom(absBefore, fragBefore, c.Index == 0);
         }
         else
         {

@@ -349,7 +349,7 @@ public sealed partial class BlockLayoutEngine
     /// Places the absolutely positioned boxes a flow root's content queued whose containing block is inside that content, while the content
     /// is still in its own frame. The others stay queued for the outer run.
     /// </summary>
-    private void ResolveAbsolutesFrom(int from, int firstFragment)
+    private void ResolveAbsolutesFrom(int from, int firstFragment, bool includeIcb)
     {
         if (_absCount <= from || _out.Count == 0)
         {
@@ -362,7 +362,7 @@ public sealed partial class BlockLayoutEngine
         bool any = false;
         for (int e = from; e < _absCount; e++)
         {
-            if (_abs[e].Cb >= firstFragment)
+            if (_abs[e].Cb >= firstFragment || (includeIcb && _abs[e].Cb == -1))
             {
                 ResolveOne(e);
                 _abs[e].Cb = int.MinValue;
@@ -429,6 +429,13 @@ public sealed partial class BlockLayoutEngine
 
         // The containing block is the padding box of the nearest positioned ancestor, or the initial containing block (CSS2 §10.1).
         double cbx = 0, cby = 0, cbw = _icbW, cbh = _icbH;
+        if (v.Frame != FlowFrame.HorizontalTb)
+        {
+            // The initial containing block takes the root's writing mode (CSS Writing Modes 4 §8.1): its inline size is the viewport's height.
+            cbw = _icbH;
+            cbh = _icbW;
+        }
+
         bool cbRtl = _boxes.Root.Values.Direction == DirectionKind.Rtl;
         if (a.Cb >= 0)
         {
