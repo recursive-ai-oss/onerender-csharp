@@ -84,8 +84,11 @@ public sealed partial class HtmlFrontEnd
         HasShadowContent = false;
         _running = GeneratedContent.MentionsRunning(styles);
         References?.Running.Clear();
-        if (References is not null || GeneratedContent.Mentions(styles))
+        bool markup = GeneratedContent.MentionsInMarkup(doc);
+        if (References is not null || markup || GeneratedContent.Mentions(styles))
         {
+            _gc ??= new GeneratedContent();
+            _gc.ForceCounters = markup;
             Generated();
         }
 
@@ -422,25 +425,47 @@ public sealed partial class HtmlFrontEnd
 
     private int NextListOrdinal(Node element, int parentIdx)
     {
+        Node parent = parentIdx >= 0 ? element.Parent : default;
+        bool reversed = !parent.IsNull && parent.LocalName == "ol" && parent.HasAttribute("reversed");
+        int step = reversed ? -1 : 1;
         if (!_listCounts.TryGetValue(parentIdx, out int count))
         {
             count = 0;
-            if (parentIdx >= 0)
+            if (!parent.IsNull && parent.LocalName == "ol")
             {
-                Node parent = element.Parent;
-                if (!parent.IsNull && parent.LocalName == "ol" && int.TryParse(parent.GetAttribute("start")?.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int start))
+                if (int.TryParse(parent.GetAttribute("start")?.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int start))
                 {
-                    count = Math.Clamp(start, -1_000_000, 1_000_000) - 1;
+                    count = Math.Clamp(start, -1_000_000, 1_000_000) - step;
+                }
+                else if (reversed)
+                {
+                    // HTML Standard section 4.4.5: a reversed list starts at the number of its list items, or, when an item sets its
+                    // value (CSS Lists 3 section 4.4.2), at the number that makes that item come out as set.
+                    int items = 0, first = int.MinValue;
+                    for (Node c = parent.FirstChild; !c.IsNull && items < 1_000_000; c = c.NextSibling)
+                    {
+                        if (c.IsElement && c.LocalName == "li")
+                        {
+                            if (first == int.MinValue && int.TryParse(c.GetAttribute("value")?.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int v))
+                            {
+                                first = Math.Clamp(v, -1_000_000, 1_000_000) + items;
+                            }
+
+                            items++;
+                        }
+                    }
+
+                    count = (first == int.MinValue ? items : first) + 1;
                 }
             }
         }
 
         if (element.LocalName == "li" && int.TryParse(element.GetAttribute("value")?.Trim(), System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int value))
         {
-            count = Math.Clamp(value, -1_000_000, 1_000_000) - 1;
+            count = Math.Clamp(value, -1_000_000, 1_000_000) - step;
         }
 
-        count++;
+        count += step;
         _listCounts[parentIdx] = count;
         return count;
     }
@@ -476,8 +501,12 @@ public sealed partial class HtmlFrontEnd
 
         StyleTable table = _tree.Styles;
         ref readonly ComputedValues li = ref table[_tree.StyleOf(listItemIdx)];
-        // Only string markers use the text path unless the author styles ::marker: making counting styles text too moved css-lists tests (see handoff).
-        rich |= li.ListStyleTypeIsString;
+        // A string or a counting style is text laid out with the line, so the properties the marker inherits from its item (spacing, shadow, case,
+        // break rules) and its line-height apply (CSS Lists 3 section 3.1). The three symbols stay shapes drawn from the font size, like browsers.
+        string type0 = li.ListStyleType;
+        bool symbol = !li.ListStyleTypeIsString && (type0.Equals("disc", StringComparison.OrdinalIgnoreCase) || type0.Equals("circle", StringComparison.OrdinalIgnoreCase) ||
+                                                    type0.Equals("square", StringComparison.OrdinalIgnoreCase) || type0.Equals("none", StringComparison.OrdinalIgnoreCase));
+        rich |= !symbol;
         if (!rich || li.ListStyleImage.Kind == ImageSourceKind.Url)
         {
             return false; // the plain marker draws a symbol, a number or an image
@@ -521,13 +550,15 @@ public sealed partial class HtmlFrontEnd
                 return true;
             }
 
+            // With counters tracked, the list-item counter gives the number (it carries counter-* properties, value and reversed lists).
+            bool counted = _gcConfigured && _gc!.CountersOn;
             // The marker of a symbolic style is the symbol and a space; of a counting style, the number and its suffix (Counter Styles 3).
             text = type.ToLowerInvariant() switch
             {
                 "disc" => "• ",
                 "circle" => "◦ ",
                 "square" => "▪ ",
-                _ => OrdinalText(_listOrdinal, type) + ". ",
+                _ => (counted ? Generated().Evaluate("counter(list-item, " + type + ")", element, false, "auto") : OrdinalText(_listOrdinal, type)) + ". ",
             };
         }
 
@@ -541,6 +572,11 @@ public sealed partial class HtmlFrontEnd
         if (marker is null || (!marker.IsDeclared("white-space") && !marker.IsDeclared("text-wrap-mode")))
         {
             mv.TextWrapMode = TextWrapModeKind.Wrap;
+        }
+
+        if (marker is null || !marker.IsDeclared("text-transform"))
+        {
+            mv.TextTransform = TextTransformKind.None; // the UA style of ::marker (CSS Pseudo 4 section 4.1) does not take the item's case change
         }
 
         StyleId finalStyle = table.Derive(sid, in mv);
