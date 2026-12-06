@@ -81,6 +81,9 @@ internal sealed class MarginBoxStyle
     /// <summary>The authored margins (top, right, bottom, left) as written; null when not declared (zero), <c>auto</c> for auto.</summary>
     public string?[] Margin = new string?[4];
 
+    /// <summary>The box's <c>page-margin-safety</c>: 0 none or auto, 1 clamp, 2 add (Paged Media 3 section 7.6).</summary>
+    public int Safety;
+
     /// <summary>The value of <c>vertical-align</c>, or null.</summary>
     public string? VerticalAlign;
 
@@ -161,11 +164,18 @@ internal sealed class PageRuleSet
     private readonly PageGeometry _defaults;
     private readonly double _em;
 
-    private PageRuleSet(PageGeometry defaults, double em)
+    private PageRuleSet(PageGeometry defaults, double em, double safeInset)
     {
         _defaults = defaults;
         _em = em;
+        SafeInset = safeInset;
     }
+
+    /// <summary>The safe printable inset in px that <c>page-margin-safety</c> adds to margins at the sheet's edges (Paged Media 3 section 7.6); 0 when unknown.</summary>
+    internal double SafeInset { get; }
+
+    // 0 none (and auto, which leaves margins alone), 1 clamp, 2 add.
+    internal static int ParseSafety(string? value) => value?.Trim().ToLowerInvariantAscii() switch { "clamp" => 1, "add" => 2, _ => 0 };
 
     /// <summary>The number of page rules read (a rule with a selector list counts once per selector).</summary>
     public int RuleCount => _rules.Count;
@@ -213,9 +223,13 @@ internal sealed class PageRuleSet
     /// <param name="defaults">The geometry used where the rules say nothing.</param>
     /// <param name="emPx">The size of <c>em</c> for lengths in page rules (the root font size).</param>
     /// <param name="cancellationToken">Cancels the scan.</param>
-    public static PageRuleSet Parse(DocumentStyles styles, MediaFeatures media, PageGeometry defaults, double emPx, CancellationToken cancellationToken)
+    public static PageRuleSet Parse(DocumentStyles styles, MediaFeatures media, PageGeometry defaults, double emPx, CancellationToken cancellationToken) =>
+        Parse(styles, media, defaults, emPx, 0, cancellationToken);
+
+    /// <summary>Reads the <c>@page</c> rules as the other overload does, with the safe printable inset <c>page-margin-safety</c> works from.</summary>
+    public static PageRuleSet Parse(DocumentStyles styles, MediaFeatures media, PageGeometry defaults, double emPx, double safeInset, CancellationToken cancellationToken)
     {
-        var set = new PageRuleSet(defaults, emPx > 0 ? emPx : 16);
+        var set = new PageRuleSet(defaults, emPx > 0 ? emPx : 16, double.IsFinite(safeInset) ? Math.Clamp(safeInset, 0, 14400) : 0);
         var stack = new Stack<IEnumerator<CssNode>>();
         var layerOf = new Stack<string?>();
         var layerRank = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -916,6 +930,7 @@ internal sealed class PageRuleSet
                     case "vertical-align":
                         mb.VerticalAlign = v.ToLowerInvariantAscii();
                         break;
+                    case "page-margin-safety": mb.Safety = ParseSafety(v); break;
                     case "counter-reset": mb.CounterReset = v; break;
                     case "counter-increment": mb.CounterIncrement = v; break;
                     case "counter-set": mb.CounterSet = v; break;
@@ -972,6 +987,7 @@ internal sealed class PageRuleSet
             case "display":
             case "float":
             case "clear":
+            case "page-margin-safety":
             case "columns":
             case "column-count":
             case "column-width":
@@ -1261,6 +1277,16 @@ internal sealed class PageRuleSet
         double? areaW = AreaSize(ctx, "width", w), areaH = AreaSize(ctx, "height", h);
         (ml, mr, w) = SolveAxis(w, il + ir, ml, mr, areaW);
         (mt, mb, h) = SolveAxis(h, it + ib, mt, mb, areaH);
+
+        // Paged Media 3 section 7.6: page-margin-safety keeps the margins at the sheet's edges clear of the unprintable area.
+        if (SafeInset > 0 && ParseSafety(ctx.GetValueOrDefault("page-margin-safety")) is int safety and > 0)
+        {
+            double Safe(double m) => safety == 2 ? m + SafeInset : Math.Max(m, SafeInset);
+            mt = Safe(mt);
+            mr = Safe(mr);
+            mb = Safe(mb);
+            ml = Safe(ml);
+        }
 
         // The page area keeps at least 1 px; an oversized margin pair is cut back evenly.
         if (w - ml - mr < 1)
