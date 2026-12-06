@@ -75,6 +75,23 @@ internal sealed partial class StyleComputer
         }
     }
 
+    // The mask list a property of the mask shorthand family copied from the parent: only that property's part is rescaled.
+    private static MaskSpec ScaledMask(MaskSpec m, double f, int part)
+    {
+        MaskSpec c = m.Copy();
+        switch (part)
+        {
+            case 0: c.Images = BackgroundSpec.MapAll(m.Images, f, static (i, k) => i.Scaled(k)); break;
+            case 1:
+                c.PositionsX = BackgroundSpec.MapAll(m.PositionsX, f, static (a, k) => a.Scaled(k));
+                c.PositionsY = BackgroundSpec.MapAll(m.PositionsY, f, static (a, k) => a.Scaled(k));
+                break;
+            default: c.Sizes = BackgroundSpec.MapAll(m.Sizes, f, static (z, k) => z.Scaled(k)); break;
+        }
+
+        return c;
+    }
+
     private static RuleList<double> ScaledWidths(RuleList<double> w, double f) => new(ScaledArray(w.Lead, f), ScaledArray(w.Auto, f), ScaledArray(w.Trail, f));
 
     private static double[] ScaledArray(double[] a, double f)
@@ -151,6 +168,48 @@ internal sealed partial class StyleComputer
             case PropertyId.FlexBasis: d.FlexBasis = d.FlexBasis.Scaled(f); break;
             case PropertyId.OverflowClipMargin: d.OverflowClipMarginPx *= f; break;
             case PropertyId.Perspective: d.Perspective *= f; break;
+            case PropertyId.PerspectiveOrigin: d.PerspectiveOrigin = d.PerspectiveOrigin.Scaled(f); break;
+            case PropertyId.TransformOrigin: d.TransformOrigin = d.TransformOrigin.Scaled(f); d.TransformOriginZ *= f; break;
+            case PropertyId.Transform: d.Transform = d.Transform.Scaled(f); break;
+            case PropertyId.Translate: d.Translate = d.Translate.Scaled(f); break;
+            case PropertyId.Filter: d.Filter = d.Filter.Scaled(f); break;
+            case PropertyId.BackdropFilter: d.BackdropFilter = d.BackdropFilter.Scaled(f); break;
+            case PropertyId.ClipPath: d.ClipPath = d.ClipPath.Scaled(f); break;
+            case PropertyId.Clip: d.ClipRect = d.ClipRect?.Scaled(f); break;
+            case PropertyId.OffsetPath: d.OffsetPath = d.OffsetPath.Scaled(f); break;
+            case PropertyId.OffsetDistance: d.OffsetDistance = d.OffsetDistance.Scaled(f); break;
+            case PropertyId.OffsetPosition: d.OffsetPosition = new OffsetPositionSpec(d.OffsetPosition.Kind, d.OffsetPosition.Position.Scaled(f)); break;
+            case PropertyId.OffsetAnchor: d.OffsetAnchor = new OffsetAnchorSpec(d.OffsetAnchor.IsAuto, d.OffsetAnchor.Position.Scaled(f)); break;
+            case PropertyId.ObjectPosition: d.ObjectPosition = d.ObjectPosition.Scaled(f); break;
+            case PropertyId.VerticalAlign:
+            case PropertyId.BaselineShift: d.VerticalAlignOffset = d.VerticalAlignOffset.Scaled(f); break;
+            case PropertyId.BackgroundImage: d.Background = d.Background.With(images: BackgroundSpec.MapAll(d.Background.Images, f, static (i, k) => i.Scaled(k))); break;
+            case PropertyId.BackgroundPositionX: d.Background = d.Background.With(positionsX: BackgroundSpec.MapAll(d.Background.PositionsX, f, static (a, k) => a.Scaled(k))); break;
+            case PropertyId.BackgroundPositionY: d.Background = d.Background.With(positionsY: BackgroundSpec.MapAll(d.Background.PositionsY, f, static (a, k) => a.Scaled(k))); break;
+            case PropertyId.BackgroundSize: d.Background = d.Background.With(sizes: BackgroundSpec.MapAll(d.Background.Sizes, f, static (z, k) => z.Scaled(k))); break;
+            case PropertyId.BorderImageSource: d.BorderImage = d.BorderImage.With(source: d.BorderImage.Source.Scaled(f)); break;
+            case PropertyId.BorderImageWidth: d.BorderImage = d.BorderImage.With(width: ClipPathSpec.ScaleAll(d.BorderImage.Width, f)); break;
+            case PropertyId.BorderImageOutset: d.BorderImage = d.BorderImage.With(outset: ClipPathSpec.ScaleAll(d.BorderImage.Outset, f)); break;
+            case PropertyId.MaskImage: d.Mask = ScaledMask(d.Mask, f, 0); break;
+            case PropertyId.MaskPosition: d.Mask = ScaledMask(d.Mask, f, 1); break;
+            case PropertyId.MaskSize: d.Mask = ScaledMask(d.Mask, f, 2); break;
+            case PropertyId.ListStyleImage: d.ListStyleImage = d.ListStyleImage.Scaled(f); break;
+            case PropertyId.ScrollMarginTop: d.ScrollMarginTop *= f; break;
+            case PropertyId.ScrollMarginRight: d.ScrollMarginRight *= f; break;
+            case PropertyId.ScrollMarginBottom: d.ScrollMarginBottom *= f; break;
+            case PropertyId.ScrollMarginLeft: d.ScrollMarginLeft *= f; break;
+            case PropertyId.ScrollPaddingTop: d.ScrollPaddingTop = d.ScrollPaddingTop.Scaled(f); break;
+            case PropertyId.ScrollPaddingRight: d.ScrollPaddingRight = d.ScrollPaddingRight.Scaled(f); break;
+            case PropertyId.ScrollPaddingBottom: d.ScrollPaddingBottom = d.ScrollPaddingBottom.Scaled(f); break;
+            case PropertyId.ScrollPaddingLeft: d.ScrollPaddingLeft = d.ScrollPaddingLeft.Scaled(f); break;
+            case PropertyId.ContainIntrinsicWidth: d.ContainIntrinsicWidth *= f; break;
+            case PropertyId.ContainIntrinsicHeight: d.ContainIntrinsicHeight *= f; break;
+            case PropertyId.TextDecorationThickness: d.TextDecorationThickness = d.TextDecorationThickness.Scaled(f); break;
+            case PropertyId.TextDecorationInset: d.Ext.InsetStart = d.Ext.InsetStart.Scaled(f); d.Ext.InsetEnd = d.Ext.InsetEnd.Scaled(f); break;
+            case PropertyId.ShapeOutside: d.Ext.ShapeOutline = d.Ext.ShapeOutline?.Scaled(f); d.Ext.ShapeImage = d.Ext.ShapeImage?.Scaled(f); break;
+            case PropertyId.ShapeMargin: d.Ext.ShapeMargin = d.Ext.ShapeMargin.Scaled(f); break;
+            case PropertyId.BorderShape: d.Ext.BorderShapeOuter = d.Ext.BorderShapeOuter?.Scaled(f); d.Ext.BorderShapeInner = d.Ext.BorderShapeInner?.Scaled(f); break;
+            case PropertyId.BlockStepSize: d.Ext.BlockStepSize *= f; break;
             case PropertyId.OutlineWidth: d.OutlineWidth *= f; break;
             case PropertyId.ColumnRuleWidth: d.ColumnRules = d.ColumnRules.WithWidths(ScaledWidths(d.ColumnRules.Widths, f)); break;
             case PropertyId.RowRuleWidth: d.RowRules = d.RowRules.WithWidths(ScaledWidths(d.RowRules.Widths, f)); break;
