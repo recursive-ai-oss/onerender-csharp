@@ -301,7 +301,7 @@ public sealed class ShapedText
     /// contextual forms the neighbours give; the piece keeps them while the caller lays it out apart from them. Null when a cluster
     /// crosses either edge (a ligature spanning the boundary) or a glyph of the piece is missing.
     /// </summary>
-    internal ShapedText? Slice(int textStart, int textEnd, ReadOnlySpan<char> pieceText)
+    internal ShapedText? Slice(int textStart, int textEnd, ReadOnlySpan<char> pieceText, bool allowJoiners = false)
     {
         if (pieceText.Length != textEnd - textStart || MissingGlyphCount > 0)
         {
@@ -319,7 +319,18 @@ public sealed class ShapedText
             }
             else if (k.TextStart < textEnd && kEnd > textStart)
             {
-                return null;
+                // A cluster that reaches past the piece only by zero width joiners (put there to give the piece its joining forms) still
+                // belongs to it, cut to the piece's own characters.
+                if (!allowJoiners || !OnlyJoinersOutside(k, textStart, textEnd))
+                {
+                    return null;
+                }
+
+                covered += Math.Min(kEnd, textEnd) - Math.Max(k.TextStart, textStart);
+            }
+            else if (allowJoiners && k.TextLength == 1 && _text[k.TextStart] == '\u200D')
+            {
+                continue;
             }
         }
 
@@ -336,7 +347,8 @@ public sealed class ShapedText
         for (int c = 0; c < _clusterCount; c++)
         {
             GlyphCluster k = _clusters[c];
-            if (k.TextStart < textStart || k.TextStart + k.TextLength > textEnd)
+            int cs = Math.Max(k.TextStart, textStart), ce = Math.Min(k.TextStart + k.TextLength, textEnd);
+            if (cs >= ce)
             {
                 continue;
             }
@@ -366,13 +378,13 @@ public sealed class ShapedText
             int newGlyphStart = piece._glyphCount;
             for (int g = k.GlyphStart; g < k.GlyphStart + k.GlyphCount; g++)
             {
-                piece.AddGlyph(_glyphIds[g], _advance[g], _xOffset[g], _y[g], k.TextStart - textStart);
+                piece.AddGlyph(_glyphIds[g], _advance[g], _xOffset[g], _y[g], cs - textStart);
                 segAdvance += _advance[g];
             }
 
-            piece.AddCluster(k.TextStart - textStart, k.TextLength, newGlyphStart, k.GlyphCount, k.Advance, k.HasMissingGlyph);
-            segMin = Math.Min(segMin, k.TextStart - textStart);
-            segMax = Math.Max(segMax, k.TextStart - textStart + k.TextLength);
+            piece.AddCluster(cs - textStart, ce - cs, newGlyphStart, k.GlyphCount, k.Advance, k.HasMissingGlyph);
+            segMin = Math.Min(segMin, cs - textStart);
+            segMax = Math.Max(segMax, ce - textStart);
         }
 
         if (srcSeg >= 0)
@@ -383,6 +395,19 @@ public sealed class ShapedText
 
         piece.Finish(false);
         return piece;
+    }
+
+    private bool OnlyJoinersOutside(GlyphCluster k, int textStart, int textEnd)
+    {
+        for (int i = k.TextStart; i < k.TextStart + k.TextLength; i++)
+        {
+            if ((i < textStart || i >= textEnd) && _text[i] != '\u200D')
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static int Grow(int needed, int min)
