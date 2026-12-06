@@ -382,8 +382,9 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
-            bool t = top && it.O1 == 0, b = bottom && it.O1 + it.Span1 >= lastRow;
-            bool l = left && it.O0 == 0, r = right && it.O0 + it.Span0 >= lastCol;
+            // Grid 2 section 7.2.3.2 and Box 4 section 3.3: collapsed auto-fit tracks do not count, so an item beside only collapsed tracks is at the edge.
+            bool t = top && CollapsedRun(L, 1, 0, it.O1), b = bottom && CollapsedRun(L, 1, it.O1 + it.Span1, lastRow);
+            bool l = left && CollapsedRun(L, 0, 0, it.O0), r = right && CollapsedRun(L, 0, it.O0 + it.Span0, lastCol);
             if (!(t || b || l || r))
             {
                 continue;
@@ -403,6 +404,38 @@ public sealed partial class BlockLayoutEngine
                 _boxes.SetStyleRow(it.Box, trimmed);
             }
         }
+    }
+
+    // Whether every track of the axis from <from> up to <to> is an auto-fit repetition that no item occupies (so it collapses to nothing).
+    private static bool CollapsedRun(GridLevel L, int axis, int from, int to)
+    {
+        if (from >= to)
+        {
+            return true;
+        }
+
+        GridAxis ax = L.AxisOf(0, axis);
+        if (!ax.AutoFit || ax.AutoTo <= ax.AutoFrom || from < ax.Before + ax.AutoFrom || to > ax.Before + ax.AutoTo)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < L.ItemCount; i++)
+        {
+            ref GItem it = ref L.Item[i];
+            if (it.Ctx != 0 || it.Child >= 0)
+            {
+                continue;
+            }
+
+            int s = axis == 0 ? it.O0 : it.O1, e = s + (axis == 0 ? it.Span0 : it.Span1);
+            if (s < to && e > from)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private void RestoreTrimmedMargins(int mark)

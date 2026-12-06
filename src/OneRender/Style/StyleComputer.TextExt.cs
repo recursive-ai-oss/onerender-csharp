@@ -94,6 +94,11 @@ internal sealed partial class StyleComputer
                 bool normal = false, scrollState = false;
                 foreach (ComponentValue c in v)
                 {
+                    if (c.IsWhitespace)
+                    {
+                        continue;
+                    }
+
                     if (!IsIdent(c) || ++seen > 2)
                     {
                         return false;
@@ -413,6 +418,11 @@ internal sealed partial class StyleComputer
         bool none = false;
         foreach (ComponentValue c in v)
         {
+            if (c.IsWhitespace)
+            {
+                continue;
+            }
+
             if (!IsIdent(c) || ++seen > 2)
             {
                 return false;
