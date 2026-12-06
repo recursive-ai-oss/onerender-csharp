@@ -36,7 +36,7 @@ internal static class FormDefaults
         "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])){background-color:Field;vertical-align:text-bottom;white-space:nowrap;overflow:hidden;}" +
         // The HTML standard's customizable-select rules in the family sheet (rounded corners, 24 px minimums, hover tints, flex options)
         // are not what a default select looks like in Chrome: put the classic box model back.
-        "select{border-radius:0;min-height:0;gap:0;block-size:auto;}" +
+        "select{border-radius:0;min-height:0;min-block-size:0;min-inline-size:0;gap:0;block-size:auto;}" +
         "select:enabled:hover,select:enabled:active{background-color:ButtonFace;}" +
         "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])):enabled:hover{background-color:Field;}" +
         "option{display:block;padding:0 2px 1px;white-space:nowrap;min-width:0;min-height:1.2em;align-items:normal;gap:0;}" +

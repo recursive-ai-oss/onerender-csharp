@@ -411,8 +411,10 @@ internal sealed partial class InlineWorker
                     ec = _endC;
                 }
 
+                _letterPush = 0;
                 if (PlaceLineFloats(in request, ex, e, c, ee, ec, avail, top))
                 {
+                    top += _letterPush;
                     continue; // a float joined this line: it is narrower now
                 }
 
@@ -747,6 +749,8 @@ internal sealed partial class InlineWorker
     /// Floats that fit are placed now (the caller scans the line again, since they narrow it); the others wait for the line's height.
     /// </summary>
     /// <returns>True when a float was placed on this line.</returns>
+    private double _letterPush;
+
     private bool PlaceLineFloats(in InlineLayoutRequest request, IExclusionSpace ex, int e0, int c0, int e1, int c1, double avail, double top)
     {
         _deferredN = 0;
@@ -768,9 +772,15 @@ internal sealed partial class InlineWorker
 
             if (el.W2 <= Eps || el.W2 + fw <= avail + Eps)
             {
-                Fragment f = ex.PlaceFloat(in request, _parent, _boxes.Make(el.Box), request.BfcTop + top, out _);
+                Box fb = _boxes.Make(el.Box);
+                Fragment f = ex.PlaceFloat(in request, _parent, fb, request.BfcTop + top, out Rect margin);
                 el.Frag = f.IsNull ? int.MaxValue : f.Index;
                 placed = true;
+                if (!f.IsNull && fb.Values.Ext.InitialLetterSize >= 1 && margin.Y > request.BfcTop + top + Eps)
+                {
+                    // An initial letter that had to go below an earlier letter takes the first line down with it.
+                    _letterPush = margin.Y - (request.BfcTop + top);
+                }
                 // CSS2 §9.5.1 rule 6: the next float on this line must fit beside this one as well as beside the content.
                 avail -= fw;
             }
@@ -870,6 +880,14 @@ internal sealed partial class InlineWorker
         }
 
         return true;
+    }
+
+    private char ClusterChar(int e, int i)
+    {
+        ref Elem el = ref _el[e];
+        ReadOnlySpan<GlyphCluster> cls = _shaped[e]!.Clusters;
+        int k = cls.Length;
+        return _t[el.Start + cls[(el.Flags & EF.Rtl) != 0 ? k - 1 - i : i].TextStart];
     }
 
     private byte ClusterFlags(int e, int i)
@@ -1033,7 +1051,12 @@ internal sealed partial class InlineWorker
             if (p.Kind == PK.Text)
             {
                 // A wbr produces no visible content, so the collapsible spaces before it are still at the end of the line.
-                while (p.Cb > p.Ca && (ClusterFlags(p.Elem, p.Cb - 1) & (CfCollapsible | CfWbr)) != 0)
+                // CSS Overflow 4 section 4.2: a block overflow ellipsis is placed where hanging preserved spaces would have been, and those
+                // spaces are removed before it.
+                byte removable = _ellW > 0 && V(_el[p.Elem].Box).TextWrapMode == TextWrapModeKind.Wrap ? (byte)(CfCollapsible | CfWbr | CfPreserved) : (byte)(CfCollapsible | CfWbr);
+                // CSS Text 3 section 4.1.3 phase II: a trailing U+1680 OGHAM SPACE MARK is removed along with the collapsible spaces.
+                bool collapsing = V(_el[p.Elem].Box).WhiteSpaceCollapse == WhiteSpaceCollapseKind.Collapse;
+                while (p.Cb > p.Ca && (((ClusterFlags(p.Elem, p.Cb - 1) & removable) != 0 && (ClusterFlags(p.Elem, p.Cb - 1) & CfBreakSpace) == 0) || (collapsing && ClusterChar(p.Elem, p.Cb - 1) == '\u1680')))
                 {
                     p.Cb--;
                 }

@@ -923,4 +923,34 @@ public class MulticolTests
         Assert.Equal(200, l["m"].Height, 2);
         Assert.Equal(100, l["b"].X, 2);
     }
+
+    // CSS Overflow 4 section 5.3.3: continue: discard keeps the columns that fit the container and drops the rest; the columns
+    // before the overflow still fill to the container height.
+    [Fact]
+    public void DiscardKeepsFullColumnsAndDropsOverflow()
+    {
+        Lay l = Run("<div id=m style='column-count:3;column-gap:0;height:40px;width:300px;continue:discard'>" + Block("a", 20) + Block("b", 20) + Block("c", 20) + Block("d", 20) + Block("e", 20) + Block("f", 20) + Block("g", 20) + "</div>");
+        Assert.Equal(new Rect(0, 0, 100, 20), l["a"]);
+        Assert.Equal(new Rect(0, 20, 100, 20), l["b"]);
+        Assert.Equal(new Rect(100, 0, 100, 20), l["c"]);
+        Assert.Equal(new Rect(100, 20, 100, 20), l["d"]);
+        Assert.Equal(new Rect(200, 0, 100, 20), l["e"]);
+        Assert.Equal(new Rect(200, 20, 100, 20), l["f"]);
+        Assert.Equal(40, l["m"].Height, 2);
+        Assert.Equal(3, l.Columns("m").Length);
+    }
+
+    [Fact]
+    public void DiscardIgnoresWidowsInTheLastKeptColumn()
+    {
+        Lay l = Run("<div id=m style='column-count:3;column-gap:0;height:2px;width:300px;continue:discard;font-size:1px;line-height:1px'>1234567</div>");
+        Assert.Equal(3, l.Columns("m").Length);
+        int lines = 0;
+        for (Fragment c = l.Columns("m")[2].FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            lines += c.Kind == FragmentKind.Line ? 1 : 0;
+        }
+
+        Assert.Equal(2, lines);
+    }
 }

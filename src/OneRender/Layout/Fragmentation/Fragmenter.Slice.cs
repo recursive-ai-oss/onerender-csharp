@@ -14,6 +14,9 @@ internal sealed partial class Fragmenter
     // Page planning: the block sizes of the first fragmentainers repeat their last two entries alternately when set, so a left/right
     // pattern continues past the explicit entries; and a forced break to a left or right page may insert a blank page.
     private bool _cyclic;
+
+    /// <summary>Whether an inset on the block-end side also fixes a box's block position (a vertical root, whose physical right or left inset is its block-end or block-start one).</summary>
+    internal bool BlockEndOffsets { get; set; }
     private bool _sidesOn;
     private bool _firstRight = true;
     private int _cap = MaxFragmentainers;
@@ -443,6 +446,34 @@ internal sealed partial class Fragmenter
             }
 
             return hiU / 64.0;
+        }
+
+        // Forced breaks can need more columns than the container has at any block size. The columns then run on past the last one
+        // (Multicol 1 section 8), and the row is as tall as the least height that needs no more columns than the forced breaks do.
+        int needed = Slice(c0, c1, rowStart, rowEnd, hi, int.MaxValue, false).Count;
+        if (needed > columns && double.IsInfinity(upper))
+        {
+            long lo2 = 63;
+            long hi2 = (long)Math.Ceiling(hi * 64);
+            if (lo2 >= hi2)
+            {
+                lo2 = hi2 - 1;
+            }
+
+            for (int it = 0; it < 40 && hi2 - lo2 > 1; it++)
+            {
+                long mid = lo2 + ((hi2 - lo2) >> 1);
+                if (Fits(c0, c1, rowStart, rowEnd, mid / 64.0, needed, false))
+                {
+                    hi2 = mid;
+                }
+                else
+                {
+                    lo2 = mid;
+                }
+            }
+
+            return hi2 / 64.0;
         }
 
         return hi;
