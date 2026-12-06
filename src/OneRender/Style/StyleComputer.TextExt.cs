@@ -273,6 +273,45 @@ internal sealed partial class StyleComputer
                 return ParseFontFeatureText(FontFeatureSet.Alternates, v);
             case PropertyId.FontVariantPosition:
                 return ParseFontFeatureText(FontFeatureSet.Position, v);
+            case PropertyId.FontPalette:
+            {
+                // CSS Fonts 4 §9.2: normal | light | dark | <palette-identifier> | <palette-mix()>. A dashed identifier names a @font-palette-values rule.
+                if (!SinglePart(v, out ComponentValue pp))
+                {
+                    return false;
+                }
+
+                if (pp.Kind == ComponentValueKind.Function)
+                {
+                    // palette-mix() is not drawn; the font's normal palette stands in for it.
+                    _r.Ext.FontPalette = null;
+                    return pp.IsFunctionNamed("palette-mix");
+                }
+
+                if (!IsIdentPart(pp, out ReadOnlySpan<char> word))
+                {
+                    return false;
+                }
+
+                if (word.Equals("normal", StringComparison.OrdinalIgnoreCase))
+                {
+                    _r.Ext.FontPalette = null;
+                }
+                else if (word.Equals("light", StringComparison.OrdinalIgnoreCase) || word.Equals("dark", StringComparison.OrdinalIgnoreCase))
+                {
+                    _r.Ext.FontPalette = word.ToString().ToLowerInvariant();
+                }
+                else if (word.Length > 2 && word[0] == '-' && word[1] == '-')
+                {
+                    _r.Ext.FontPalette = word.ToString();
+                }
+                else
+                {
+                    return false;
+                }
+
+                return true;
+            }
             case PropertyId.FontLanguageOverride:
             {
                 if (IsWord(v, "normal"))

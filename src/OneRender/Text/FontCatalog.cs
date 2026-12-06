@@ -206,6 +206,29 @@ public sealed partial class FontCatalog
     /// <summary>The <c>@font-feature-values</c> rules of the document being laid out; null when it has none. Replaced with the faces.</summary>
     internal FontFeatureValues? FeatureValues { get; set; }
 
+    /// <summary>The <c>@font-palette-values</c> rules of the document being laid out, in source order; null when it has none. Replaced with the faces.</summary>
+    internal List<PaletteRule>? PaletteRules { get; set; }
+
+    /// <summary>The last rule named <paramref name="name"/> that applies to a family of the list, or null.</summary>
+    internal PaletteRule? FindPaletteRule(string name, Style.FontFamilyList? families)
+    {
+        if (PaletteRules is null)
+        {
+            return null;
+        }
+
+        for (int i = PaletteRules.Count - 1; i >= 0; i--)
+        {
+            PaletteRule r = PaletteRules[i];
+            if (string.Equals(r.Name, name, StringComparison.Ordinal) && r.AppliesTo(families))
+            {
+                return r;
+            }
+        }
+
+        return null;
+    }
+
     internal void NoteFaceFailed() => Changed();
 
     /// <summary>
@@ -215,6 +238,7 @@ public sealed partial class FontCatalog
     public void ClearFontFaces()
     {
         FeatureValues = null;
+        PaletteRules = null;
         int removed = 0;
         foreach (List<FaceEntry> l in _web.Values)
         {

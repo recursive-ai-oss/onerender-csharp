@@ -677,6 +677,10 @@ public sealed partial class HtmlPage
                         {
                             AddFeatureValues(node, catalog);
                         }
+                        else if (node.HasBlock && node.NameEqualsIgnoreCase("font-palette-values"))
+                        {
+                            AddPaletteValues(node, catalog);
+                        }
 
                         break;
                     case AtRuleKind.Media:
@@ -697,6 +701,109 @@ public sealed partial class HtmlPage
                 }
             }
         }
+    }
+
+    private const int MaxPaletteRules = 1024;
+    private const int MaxPaletteOverrides = 4096;
+
+    // CSS Fonts 4 §9.3: @font-palette-values <dashed-ident> { font-family: <family-name>#; base-palette: <integer> | light | dark;
+    // override-colors: [<integer> <color>]#; }. A rule without a dashed name or a font-family does nothing.
+    private static void AddPaletteValues(CssNode node, FontCatalog catalog)
+    {
+        string name = node.PreludeText.ToString().Trim();
+        if (name.Length < 3 || !name.StartsWith("--", StringComparison.Ordinal) || name.AsSpan().IndexOfAny(" \t\n,") >= 0)
+        {
+            return;
+        }
+
+        var rule = new PaletteRule { Name = name };
+        bool hasFamily = false;
+        foreach (CssNode decl in node.Declarations)
+        {
+            if (decl.Kind != CssNodeKind.Declaration)
+            {
+                continue;
+            }
+
+            string value = decl.ValueText.ToString().Trim();
+            switch (decl.Name.ToLowerInvariant())
+            {
+                case "font-family":
+                    if (FontFeatureValues.ParseFamilies(value) is { } families)
+                    {
+                        rule.Families = families.ConvertAll(static f => f.ToLowerInvariant()).ToArray();
+                        hasFamily = true;
+                    }
+
+                    break;
+                case "base-palette":
+                    if (value.Equals("light", StringComparison.OrdinalIgnoreCase))
+                    {
+                        rule.BasePalette = PaletteRule.BaseLight;
+                    }
+                    else if (value.Equals("dark", StringComparison.OrdinalIgnoreCase))
+                    {
+                        rule.BasePalette = PaletteRule.BaseDark;
+                    }
+                    else if (int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int index))
+                    {
+                        rule.BasePalette = index;
+                    }
+
+                    break;
+                case "override-colors":
+                    ParseOverrideColors(value, rule.Overrides);
+                    break;
+            }
+        }
+
+        if (!hasFamily)
+        {
+            return;
+        }
+
+        List<PaletteRule> rules = catalog.PaletteRules ??= [];
+        if (rules.Count < MaxPaletteRules)
+        {
+            rules.Add(rule);
+        }
+    }
+
+    // <integer [0,inf)> <color>, separated by top-level commas; an invalid pair makes the whole descriptor invalid.
+    private static void ParseOverrideColors(string text, List<(int Entry, PaintColor Color)> into)
+    {
+        var found = new List<(int, PaintColor)>();
+        int depth = 0, start = 0;
+        for (int i = 0; i <= text.Length; i++)
+        {
+            char c = i < text.Length ? text[i] : ',';
+            if (c == '(')
+            {
+                depth++;
+            }
+            else if (c == ')')
+            {
+                depth--;
+            }
+            else if (c == ',' && depth == 0)
+            {
+                string pair = text.Substring(start, i - start).Trim();
+                start = i + 1;
+                int space = pair.IndexOf(' ', StringComparison.Ordinal);
+                if (space < 0 || !int.TryParse(pair.AsSpan(0, space), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int entry)
+                    || !CssColor.TryParse(CssTree.ParseComponentValueList(pair.Substring(space + 1)).Values, out CssColor color, ColorParseOptions.Default) || color.IsCurrentColor
+                    || found.Count >= MaxPaletteOverrides)
+                {
+                    return;
+                }
+
+                (double r, double g, double b, double a) = color.ToSrgb();
+                found.Add((entry, new PaintColor((float)r, (float)g, (float)b, (float)a)));
+            }
+        }
+
+        into.Clear();
+        into.AddRange(found);
     }
 
     // CSS Fonts 4 section 6.4.2: @font-feature-values <family>#  { @styleset { name: n n; } @swash { ... } ... }.

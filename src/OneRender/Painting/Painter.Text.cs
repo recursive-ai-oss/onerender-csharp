@@ -128,6 +128,20 @@ public sealed partial class Painter
 
     private void PaintTextHorizontal(int f)
     {
+        Box own = _boxes.Make(_tree.BoxOf(f));
+        _paletteName = own.Values.Ext.FontPalette;
+        _paletteFamilies = own.Values.FontFamily;
+        PaintTextHorizontalCore(f);
+        _paletteName = null;
+        _paletteFamilies = null;
+    }
+
+    private string? _paletteName;
+    private FontFamilyList? _paletteFamilies;
+    private readonly int[] _layerGlyph = new int[1];
+
+    private void PaintTextHorizontalCore(int f)
+    {
         Observer?.Content(_tree.Make(f), _list.Count);
         Box box = _boxes.Make(_tree.BoxOf(f));
         ref readonly ComputedValues v = ref box.Values;
@@ -348,6 +362,13 @@ public sealed partial class Painter
             return;
         }
 
+        // A face with colour layers (COLR version 0) draws each glyph as its layers, in the palette font-palette selects.
+        if (blur <= 0f && ColorGlyphLayers.For(run.Face) is { } layers)
+        {
+            DrawColorRun(id, in run, layers, ox, oy, color, count, text, firstGlyph);
+            return;
+        }
+
         // The list refuses a blur beyond its coordinate range; a blur that wide paints nothing visible anyway, so it is cut to the limit.
         blur = Math.Min(blur, 1e6f);
         if (run.Upright && _shadowTurn == 1 && _scopes + 2 < MaxScopes)
@@ -377,6 +398,96 @@ public sealed partial class Painter
             run.RightToLeft,
             blur,
             run.SyntheticBold);
+    }
+
+    // CSS Fonts 4 §9: the palette a text run uses. normal is the font's first palette; light and dark the first it marks for that background;
+    // a dashed name the base-palette of the @font-palette-values rule for the family, with its override-colors laid over it.
+    private int ResolvePalette(ColorGlyphLayers layers, out PaletteRule? rule)
+    {
+        rule = null;
+        string? name = _paletteName;
+        if (name is null)
+        {
+            return 0;
+        }
+
+        if (name == "light" || name == "dark")
+        {
+            return layers.FirstPaletteFor(name == "dark");
+        }
+
+        rule = _fonts?.Catalog.FindPaletteRule(name, _paletteFamilies);
+        if (rule is null)
+        {
+            return 0;
+        }
+
+        int b = rule.BasePalette;
+        if (b == PaletteRule.BaseLight || b == PaletteRule.BaseDark)
+        {
+            return layers.FirstPaletteFor(b == PaletteRule.BaseDark);
+        }
+
+        return b >= 0 && b < layers.PaletteCount ? b : 0;
+    }
+
+    private void DrawColorRun(ItemId id, in GlyphRun run, ColorGlyphLayers layers, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, int firstGlyph)
+    {
+        int palette = ResolvePalette(layers, out PaletteRule? rule);
+        ReadOnlySpan<int> ids = _tree.GlyphIds(in run).Slice(firstGlyph, count);
+        if (_zeroClusters.Length < 1)
+        {
+            _zeroClusters = new int[64];
+        }
+
+        for (int j = 0; j < count; j++)
+        {
+            // The glyph's own text, so extraction still reads it once; the layers after the first carry none.
+            int from = _gc[j];
+            int to = j + 1 < count ? _gc[j + 1] : text.Length;
+            ReadOnlySpan<char> own = from >= 0 && to >= from && to <= text.Length ? text.Slice(from, to - from) : default;
+            bool baseLayers = layers.TryGetLayers(ids[j], out int first, out int n);
+            for (int k = 0; k < (baseLayers ? n : 1); k++)
+            {
+                int glyph = ids[j];
+                PaintColor c = color;
+                if (baseLayers)
+                {
+                    layers.GetLayer(first + k, out glyph, out int entry);
+                    if (entry != 0xFFFF)
+                    {
+                        c = PaletteColor(layers, palette, rule, entry, color);
+                    }
+                }
+
+                if (c.IsTransparent)
+                {
+                    continue;
+                }
+
+                _layerGlyph[0] = glyph;
+                var layerId = new ItemId(id.Value ^ 0x5C00000000000000UL ^ ((ulong)(uint)j << 8) ^ (uint)(k & 0xFF));
+                _list.DrawGlyphRun(layerId, run.Face, (float)run.FontSize, ox, oy, c, _layerGlyph, _gx.AsSpan(j, 1), _gy.AsSpan(j, 1), _zeroClusters.AsSpan(0, 1), k == 0 ? own : default, run.RightToLeft, 0f, run.SyntheticBold);
+            }
+        }
+    }
+
+    private static PaintColor PaletteColor(ColorGlyphLayers layers, int palette, PaletteRule? rule, int entry, PaintColor fallback)
+    {
+        if (rule is not null)
+        {
+            for (int i = rule.Overrides.Count - 1; i >= 0; i--)
+            {
+                if (rule.Overrides[i].Entry == entry)
+                {
+                    return rule.Overrides[i].Color;
+                }
+            }
+        }
+
+        return layers.TryGetColor(palette, entry, out byte r, out byte g, out byte b, out byte a)
+            ? new PaintColor(r / 255f, g / 255f, b / 255f, a / 255f)
+            : fallback;
     }
 
     private int[] _zeroClusters = new int[64];
