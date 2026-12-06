@@ -499,6 +499,18 @@ public class InlineLayoutTests
     }
 
     [Fact]
+    public void ABottomAlignedBoxTallerThanTheLineGrowsTheLineUpward()
+    {
+        // The rest of the line sits on the bottom of the taller box, so its baseline is below where it would be in a short line; a
+        // top-aligned box grows the line downward and leaves the baseline where it was.
+        double plain = Run("<div id=a>x</div>").Lines("a")[0].Baseline;
+        double bottom = Run("<div id=a>x<span style='display:inline-block;height:50px;vertical-align:bottom'></span></div>").Lines("a")[0].Baseline;
+        double top = Run("<div id=a>x<span style='display:inline-block;height:50px;vertical-align:top'></span></div>").Lines("a")[0].Baseline;
+        Assert.Equal(plain, top, 3);
+        Assert.Equal(plain + 50 - Run("<div id=a>x</div>")["a"].Height, bottom, 3);
+    }
+
+    [Fact]
     public void MiddleCentresTheBoxOnTheBaselinePlusHalfTheXHeight()
     {
         Lay l = Run("<div id=a>x<span id=b style='display:inline-block;width:10px;height:10px;vertical-align:middle'></span></div>");
