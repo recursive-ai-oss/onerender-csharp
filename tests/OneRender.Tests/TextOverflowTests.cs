@@ -218,6 +218,6 @@ public class TextOverflowTests
         // block ellipsis cut to the cluster boundary that leaves room, never the whole string and never nothing.
         var runs = Runs(Paint(p));
         Assert.Equal("\u2026", runs[^2].Text);
-        Assert.True(runs[^3].Right - runs[^3].Left > 50f && runs[^3].Right - runs[^3].Left < 80f, runs[^3].Left + ".." + runs[^3].Right);
+        Assert.True(runs[^3].Right - runs[^3].Left > 50f && runs[^3].Right - runs[^3].Left < 80f && runs[^2].Left > 190f, runs[^3].Left + ".." + runs[^3].Right + " ell " + runs[^2].Left + ".." + runs[^2].Right);
     }
 }

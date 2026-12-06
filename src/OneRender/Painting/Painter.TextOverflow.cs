@@ -294,7 +294,7 @@ public sealed partial class Painter
             double edge;
             if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Text)
             {
-                if (!TextKeep(i, out int first, out int end, out edge) || end <= first)
+                if (right - left <= 0 || !TextKeep(i, out int first, out int end, out edge) || end <= first)
                 {
                     continue;
                 }
