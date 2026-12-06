@@ -308,12 +308,13 @@ internal enum PropertyId : ushort
     BorderShape,
     TextBoxTrim,
     TextBoxEdge,
+    MarginTrim,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.TextBoxEdge + 1;
+    public const int Count = (int)PropertyId.MarginTrim + 1;
 
     private static readonly string[] Names =
     [
@@ -359,6 +360,7 @@ internal static class Properties
         "font-variant-ligatures", "font-variant-caps", "font-variant-numeric", "font-variant-east-asian", "font-variant-position", "font-feature-settings", "font-synthesis-position", "text-wrap-style", "font-language-override", "font-variant-alternates",
         "corner-top-left-shape", "corner-top-right-shape", "corner-bottom-right-shape", "corner-bottom-left-shape", "border-shape",
         "text-box-trim", "text-box-edge",
+        "margin-trim",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();

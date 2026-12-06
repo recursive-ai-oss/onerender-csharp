@@ -349,7 +349,7 @@ public sealed partial class BlockLayoutEngine
         for (int steps = 0; !cur.IsNull && steps < 4096; steps++)
         {
             ref readonly ComputedValues v = ref cur.Values;
-            if ((!fixedBox && v.Position != PositionKind.Static) || v.CreatesTransformContext || v.CreatesFilterContainingBlock)
+            if ((!fixedBox && (v.Position != PositionKind.Static || v.WillChangePosition)) || v.CreatesTransformContext || v.CreatesFilterContainingBlock)
             {
                 return true;
             }

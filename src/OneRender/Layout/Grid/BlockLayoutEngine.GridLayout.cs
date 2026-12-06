@@ -360,7 +360,7 @@ public sealed partial class BlockLayoutEngine
             _out.SetBaseline(frag, double.NaN);
             ref GCtx child = ref L.Ctx[it.Child];
             child.Frag = frag.Index;
-            child.CbFrag = v.Position != PositionKind.Static || v.CreatesTransformContext || (v.CreatesFilterContainingBlock && frag.Index != 0) ? frag.Index : cx.CbFrag;
+            child.CbFrag = v.Position != PositionKind.Static || v.WillChangePosition || v.CreatesTransformContext || (v.CreatesFilterContainingBlock && frag.Index != 0) ? frag.Index : cx.CbFrag;
             child.TfFrag = v.CreatesTransformContext || (v.CreatesFilterContainingBlock && frag.Index != 0) ? frag.Index : cx.TfFrag;
             if (child.Sub1)
             {
@@ -826,6 +826,7 @@ public sealed partial class BlockLayoutEngine
         GridLevel L = LevelAt(_gridDepth);
         _gridDepth++;
         int savedMode = _gridIntrinsicMode;
+        int trimMark = _trimSaved.Count;
         try
         {
             L.Reset();
@@ -867,6 +868,11 @@ public sealed partial class BlockLayoutEngine
             rc.Eff0 = ResolveGap(b.Values.ColumnGap, double.NaN);
             rc.Eff1 = ResolveGap(b.Values.RowGap, double.NaN);
             BuildGrid(L);
+            if (b.Values.Ext.MarginTrim != 0 && rc.LaneAxis < 0)
+            {
+                TrimGridItemMargins(L, in b.Values);
+            }
+
             if (rc.LaneAxis == 1)
             {
                 // Grid 3 §5: with the lanes running along the rows the stacking axis is the inline one. Its min-content size is the widest
@@ -916,6 +922,7 @@ public sealed partial class BlockLayoutEngine
         }
         finally
         {
+            RestoreTrimmedMargins(trimMark);
             _gridIntrinsicMode = savedMode;
             _gridDepth--;
         }
