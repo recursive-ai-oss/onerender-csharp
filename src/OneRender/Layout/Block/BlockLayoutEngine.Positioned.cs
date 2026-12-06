@@ -532,6 +532,19 @@ public sealed partial class BlockLayoutEngine
 
         double left = rtl ? _ox[last] + li.Left : _ox[first] + fi.Left;
         double right = rtl ? _ox[first] + fb.Width - fi.Right : _ox[last] + lb.Width - li.Right;
+        Box owner = _boxes.Make(box).Parent;
+        while (!owner.IsNull && owner.Kind == BoxKind.Inline)
+        {
+            owner = owner.Parent;
+        }
+
+        if (!owner.IsNull && (owner.Values.Direction == DirectionKind.Rtl) != rtl)
+        {
+            // The inline box runs against its line's direction (an ltr span in an rtl paragraph): the bidi algorithm puts its first fragment
+            // visually after its last, so the edges are the extremes of the two in visual order (CSS2 §10.1 item 4).
+            left = Math.Min(_ox[first] + fi.Left, _ox[last] + li.Left);
+            right = Math.Max(_ox[first] + fb.Width - fi.Right, _ox[last] + lb.Width - li.Right);
+        }
         cbx = left;
         cbw = Math.Max(0, right - left);
         cby = top;
@@ -1032,6 +1045,40 @@ public sealed partial class BlockLayoutEngine
         _oy[a.Frag] = oy + y;
         FillOrigins(Math.Max(before, 0), _out.Count);
         _cbOf[a.Frag] = a.Fixed ? -2 : (a.Cb >= 0 ? a.Cb : 0);
+        MoveToEffectInline(a, frag);
+    }
+
+    // CSS2 Appendix E and CSS Will Change 1 section 3: an inline box that makes a stacking context (will-change: opacity, say) paints what is
+    // inside it, an absolutely positioned descendant included, in that context. The box was queued under its parent block's fragment, which
+    // is right for coordinates and containing block but puts it in the wrong stacking context, so it moves under the fragment of the
+    // nearest such inline box between it and the block. Its rectangle becomes relative to the new parent; the origins columns stay absolute.
+    private void MoveToEffectInline(in AbsEntry a, Fragment frag)
+    {
+        if (a.Fixed)
+        {
+            return;
+        }
+
+        for (Box p = _boxes.Make(a.Box).Parent; !p.IsNull && p.Kind == BoxKind.Inline; p = p.Parent)
+        {
+            if (!p.Values.CreatesEffectContextOnInline)
+            {
+                continue;
+            }
+
+            Fragment pf = _out.FragmentOf(p);
+            if (pf.IsNull || pf.Index == frag.Index || pf.Index == a.Parent)
+            {
+                return;
+            }
+
+            Rect r = _out.BorderBoxOf(frag.Index);
+            Rect cr = _out.ContainingRectOf(frag.Index);
+            _out.Reparent(frag, pf);
+            _out.SetBorderBox(frag, new Rect(r.X + _ox[a.Parent] - _ox[pf.Index], r.Y + _oy[a.Parent] - _oy[pf.Index], r.Width, r.Height));
+            _out.SetContainingRect(frag, new Rect(cr.X + _ox[a.Parent] - _ox[pf.Index], cr.Y + _oy[a.Parent] - _oy[pf.Index], cr.Width, cr.Height));
+            return;
+        }
     }
 
     /// <summary>

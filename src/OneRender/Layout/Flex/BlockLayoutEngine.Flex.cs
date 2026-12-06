@@ -479,9 +479,19 @@ public sealed partial class BlockLayoutEngine
     /// (CSS Box Alignment 3 section 9.1: the last in-flow child that has a baseline), and in a multi-column container is the last
     /// column's that has one. NaN when the box has no line. The walk is iterative and bounded, so tree depth cannot overflow the stack.
     /// </summary>
-    private static double LastBaselineFromFragment(Fragment frag, double height)
+    private double LastBaselineFromFragment(Fragment frag, double height)
     {
         _ = height;
+        int plan = _frag.PlanOf(frag.Index);
+        if (plan >= 0)
+        {
+            // Multicol 1 with Box Alignment 3 section 9.1: a multi-column container is still one tall strip here; its last baseline is the
+            // columns', in the container's content box.
+            PlanRecord pr = _frag.PlanAt(plan);
+            double cb = _frag.LastBaseline(_out, in pr);
+            return double.IsNaN(cb) ? double.NaN : pr.ContentTop + cb;
+        }
+
         double best = double.NaN, off = 0;
         Fragment cur = frag.FirstChild;
         for (int guard = 0; guard < 1_000_000 && !cur.IsNull; guard++)
@@ -532,8 +542,20 @@ public sealed partial class BlockLayoutEngine
             contentH = 0;
         }
 
+        if (fx.ItemCount == 0 && IsEditingHostBox(fx.BoxIdx))
+        {
+            // Flexbox §3 / HTML §6.8: an editing host with no in-flow content still has a line, so its block size is one line's height
+            // along the flow's block axis (this runs in flow coordinates, so a vertical container gets the line's width).
+            contentH = Math.Max(contentH, Forms.FormMetrics.UsedLineHeight(_fonts, in _boxes.Make(fx.BoxIdx).Values));
+        }
+
         double baseline = fx.Baseline;
         ref Frame t = ref _frames[top];
+        if (fx.Row && HasCalcSizeHeight(in _boxes.Make(t.Box).Values) && double.IsNaN(fx.SpecH))
+        {
+            CalcSizeHeights(in t, ref contentH, contentH, 0);
+        }
+
         if (!double.IsNaN(t.RatioH))
         {
             // CSS Sizing 4 §5: an auto block size with a definite inline size follows the preferred aspect ratio; unless the box scrolls or
@@ -559,6 +581,18 @@ public sealed partial class BlockLayoutEngine
         _absTop = fx.AbsStart;
         _fxCount = fi;
         CloseTop();
+    }
+
+    private bool IsEditingHostBox(int boxIdx)
+    {
+        StyledNode sn = _boxes.Make(boxIdx).Node;
+        if (sn.IsNull || sn.SourceIndex < 0 || _boxes.Styled.SourceDocument is not { } doc)
+        {
+            return false;
+        }
+
+        RecursiveAI.OneHtml.Node el = doc.GetNode(sn.SourceIndex);
+        return !el.IsNull && el.IsElement && Interaction.FocusRules.IsEditingHost(el);
     }
 
     // ---- memo of measurements ----

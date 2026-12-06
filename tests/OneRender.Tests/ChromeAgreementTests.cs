@@ -175,4 +175,13 @@ public class ChromeAgreementTests
         Dictionary<string, ElementBox> m = Lay("<div style='width:100px'><div style='columns:2;line-height:20px'><div style='float:left;width:100%;height:20px;margin:40px 0'></div></div></div>");
         Assert.Equal(100, m["0/1/0/0"].Height, 3);
     }
+
+    // CSS2 §9.5.1 rule 5: a float is no higher than an earlier float. The first float does not fit beside the text and goes below the line,
+    // so the small ones after it on the same line go below it too instead of taking the line's top.
+    [Fact]
+    public void FloatsAfterOneThatWentBelowTheLineStayBelowIt()
+    {
+        Dictionary<string, ElementBox> m = Lay("<div style='width:100px'>H<div style='float:left;width:100px;height:100px'></div><div style='float:left;width:30px;height:30px'></div></div>");
+        Assert.True(m["0/1/0/1"].Y >= m["0/1/0/0"].Y + 100 - 0.001);
+    }
 }

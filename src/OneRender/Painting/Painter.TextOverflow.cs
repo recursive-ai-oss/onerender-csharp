@@ -19,15 +19,36 @@ public sealed partial class Painter
     private int _elStart = -1;
     private bool _elActive;
     private bool _elDrawn;
+    private bool _elHiddenBlock;
     private bool _elRtl;
     private int _elBlock;
     private double _elCut;
     private double _elAnchor;
     private double _elBase;
     private double _elWidth;
+    private readonly List<ShapedText> _elRuns = new();
+    private List<BidiRun>? _elBidi;
+    private byte[]? _elLevels;
+    private bool _elVert;
+    private bool _elFlip;
     private bool _decoOverride;
     private double _decoX;
     private double _decoW;
+
+    // Position of a fragment's inline-start (physical-left) edge on the line's axis, and its extent. Horizontal text runs along x. Vertical
+    // text runs down the page, so the axis is y; sideways-lr runs up, so it is negated (CSS Writing Modes 4 section 7.1) and the axis keeps
+    // increasing along the text's own x in the frame it is drawn in.
+    private double ElPos(int i)
+    {
+        if (!_elVert)
+        {
+            return _absX[i];
+        }
+
+        return _elFlip ? -(_absY[i] + _tree.BorderBoxOf(i).Height) : _absY[i];
+    }
+
+    private double ElExt(int i) => _elVert ? _tree.BorderBoxOf(i).Height : _tree.BorderBoxOf(i).Width;
 
     // The line a fragment sits on, or -1 when an atomic inline box or a block lies between (their own lines answer for their text).
     private int LineOf(int f)
@@ -168,6 +189,47 @@ public sealed partial class Painter
         return sb.ToString();
     }
 
+    // The ellipsis string as shaped runs in visual order, and their total width. CSS Overflow 3 §3.1 puts a custom string in an isolate
+    // inside the line's paragraph, so its own right-to-left text (Hebrew, Arabic) is reordered by UAX #9 on the block's direction.
+    private double ShapeEllipsis(string text, in ComputedValues v, bool rtl)
+    {
+        _elRuns.Clear();
+        if (text.Length == 0 || _fonts is null)
+        {
+            return 0;
+        }
+
+        if (v.TextOverflow == TextOverflowKind.Ellipsis)
+        {
+            ShapedText one = _fonts.Shape(text, in v, rtl);
+            if (one.MissingGlyphCount > 0)
+            {
+                one = _fonts.Shape("...", in v, rtl);
+            }
+
+            _elRuns.Add(one);
+            return one.Width;
+        }
+
+        _elBidi ??= new List<BidiRun>();
+        _elBidi.Clear();
+        TextAnalysis.GetBidiRuns(text, rtl ? OneFont.TextDirection.RightToLeft : OneFont.TextDirection.LeftToRight, _elBidi, ref _elLevels, out _);
+        BidiRun[] bruns = _elBidi.ToArray();
+        var order = new int[bruns.Length];
+        var scratch = new byte[bruns.Length];
+        TextAnalysis.GetVisualOrder(bruns, order, scratch);
+        double total = 0;
+        for (int i = 0; i < order.Length; i++)
+        {
+            BidiRun br = bruns[order[i]];
+            ShapedText st = _fonts.Shape(text.AsSpan(br.Start, br.Length), in v, br.RightToLeft);
+            _elRuns.Add(st);
+            total += st.Width;
+        }
+
+        return total;
+    }
+
     private bool EllipsisFor(int line)
     {
         if (line != _elLine)
@@ -220,31 +282,55 @@ public sealed partial class Painter
 
         Box blk = _boxes.Make(_tree.BoxOf(p));
         ref readonly ComputedValues v = ref blk.Values;
-        if (v.TextOverflow == TextOverflowKind.Clip || v.OverflowX == OverflowKind.Visible || blk.Kind == BoxKind.Inline || v.Visibility != VisibilityKind.Visible)
+        FlowFrame bframe = v.OwnFrame;
+        _elVert = bframe != FlowFrame.HorizontalTb;
+        _elFlip = bframe == FlowFrame.SidewaysLr;
+        OverflowKind inlineOverflow = _elVert ? v.OverflowY : v.OverflowX;
+        if (v.TextOverflow == TextOverflowKind.Clip || inlineOverflow == OverflowKind.Visible || blk.Kind == BoxKind.Inline)
         {
             return;
         }
 
         Rect bb = _tree.BorderBoxOf(p);
         Insets bd = _tree.BorderOf(p), pd = _tree.PaddingOf(p);
-        double cl = _absX[p] + bd.Left + pd.Left;
-        double cr = _absX[p] + bb.Width - bd.Right - pd.Right;
+        double cl, cr;
+        if (!_elVert)
+        {
+            cl = _absX[p] + bd.Left + pd.Left;
+            cr = _absX[p] + bb.Width - bd.Right - pd.Right;
+        }
+        else if (!_elFlip)
+        {
+            cl = _absY[p] + bd.Top + pd.Top;
+            cr = _absY[p] + bb.Height - bd.Bottom - pd.Bottom;
+        }
+        else
+        {
+            cl = -(_absY[p] + bb.Height - bd.Bottom - pd.Bottom);
+            cr = -(_absY[p] + bd.Top + pd.Top);
+        }
+
         bool rtl = v.Direction == DirectionKind.Rtl;
 
         // Does any item pass the inline-end edge?
         bool over = false;
         double minLeft = double.MaxValue, maxRight = double.MinValue;
-        int firstItem = -1;
+        int firstItem = -1, lastWide = -1;
         for (int i = NextInLine(line, line); i >= 0; i = NextInLine(line, i))
         {
             _elLast = i;
-            if (firstItem < 0)
+            double left = ElPos(i);
+            double right = left + ElExt(i);
+            // A run with no width (the collapsed content a block overflow ellipsis left behind) is not the line's first character.
+            if (ElExt(i) > 0)
             {
-                firstItem = i;
+                lastWide = i;
+                if (firstItem < 0)
+                {
+                    firstItem = i;
+                }
             }
 
-            double left = _absX[i];
-            double right = left + _tree.BorderBoxOf(i).Width;
             minLeft = Math.Min(minLeft, left);
             maxRight = Math.Max(maxRight, right);
             over |= rtl ? left < cl - EllipsisEpsilon : right > cr + EllipsisEpsilon;
@@ -258,21 +344,13 @@ public sealed partial class Painter
 
         // The string: U+2026, or three full stops when no face has it (CSS Overflow 3 §3.1).
         string text = v.TextOverflow == TextOverflowKind.Custom ? EllipsisString(v.TextOverflowString ?? string.Empty, in v) : "\u2026";
-        double w = 0;
-        if (text.Length > 0)
-        {
-            ShapedText st = _fonts.Shape(text, in v, rtl);
-            if (v.TextOverflow == TextOverflowKind.Ellipsis && st.MissingGlyphCount > 0)
-            {
-                st = _fonts.Shape("...", in v, rtl);
-            }
-
-            w = st.Width;
-        }
+        double w = ShapeEllipsis(text, in v, rtl);
 
         // CSS Overflow 3 §3.1: the first character or atomic inline of a line is clipped, never replaced by the ellipsis.
-        _elStart = rtl ? _elLast : firstItem;
+        _elStart = rtl ? lastWide : firstItem;
         _elBlock = p;
+        // CSS Overflow 3 §3.1: the ellipsis is part of the block's own rendering, so with visibility other than visible it still takes room but isn't drawn.
+        _elHiddenBlock = v.Visibility != VisibilityKind.Visible;
         _elRtl = rtl;
         _elWidth = w;
         _elBase = _baseY[line];
@@ -284,12 +362,12 @@ public sealed partial class Painter
         bool any = false;
         for (int i = NextInLine(line, line); i >= 0; i = NextInLine(line, i))
         {
-            double left = _absX[i];
-            double right = left + _tree.BorderBoxOf(i).Width;
+            double left = ElPos(i);
+            double right = left + ElExt(i);
             double edge;
             if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Text)
             {
-                if (!TextKeep(i, out int first, out int end, out edge) || end <= first)
+                if (right - left <= 0 || !TextKeep(i, out int first, out int end, out edge) || end <= first)
                 {
                     continue;
                 }
@@ -318,8 +396,8 @@ public sealed partial class Painter
         int count = run.GlyphCount;
         ReadOnlySpan<double> xs = _tree.GlyphX(in run);
         ReadOnlySpan<int> cl = _tree.GlyphClusters(in run);
-        double left = _absX[f];
-        double w = _tree.BorderBoxOf(f).Width;
+        double left = ElPos(f);
+        double w = ElExt(f);
         first = 0;
         end = count;
         edge = _elRtl ? left : left + w;
@@ -417,9 +495,8 @@ public sealed partial class Painter
             return false;
         }
 
-        Rect bb = _tree.BorderBoxOf(f);
-        double left = _absX[f];
-        bool hidden = f != _elStart && (_elRtl ? left < _elCut - EllipsisEpsilon : left + bb.Width > _elCut + EllipsisEpsilon);
+        double left = ElPos(f);
+        bool hidden = f != _elStart && (_elRtl ? left < _elCut - EllipsisEpsilon : left + ElExt(f) > _elCut + EllipsisEpsilon);
         if (hidden || f == _elLast)
         {
             DrawEllipsisOnce(f);
@@ -438,79 +515,135 @@ public sealed partial class Painter
         _elDrawn = true;
         Box blk = _boxes.Make(_tree.BoxOf(_elBlock));
         ref readonly ComputedValues v = ref blk.Values;
-        string text = v.TextOverflow == TextOverflowKind.Custom ? EllipsisString(v.TextOverflowString ?? string.Empty, in v) : "\u2026";
-        if (text.Length == 0 || _fonts is null)
+        if (_elRuns.Count == 0 || _fonts is null || _elHiddenBlock)
         {
             return;
         }
 
-        ShapedText st = _fonts.Shape(text, in v, _elRtl);
-        if (v.TextOverflow == TextOverflowKind.Ellipsis && st.MissingGlyphCount > 0)
-        {
-            st = _fonts.Shape("...", in v, _elRtl);
-        }
-
         PaintColor color = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
-        double originX = _elRtl ? _elAnchor - st.Width : _elAnchor;
-        ReadOnlySpan<ShapedTextSegment> segs = st.Segments;
         OneFont.FontFace? face = null;
-        for (int s = 0; s < segs.Length; s++)
+        // Vertical lines: the ellipsis is drawn in the frame the line's text is drawn in (turned onto the page by a transform), at the
+        // text's own x offset along the axis. Inside a text run's frame already, that frame is used; otherwise one is set up from a text
+        // run of the line (a line of only atomic inlines has none and shows no ellipsis).
+        bool pushed = false;
+        double shift = 0, baseline = _elBase;
+        double savedVert = _vertWidth;
+        int savedTurn = _shadowTurn;
+        int refF = f;
+        if (_elVert)
         {
-            ShapedTextSegment seg = segs[s];
-            int count = seg.GlyphCount;
-            if (count == 0)
+            if (_vertWidth < 0)
             {
-                continue;
+                refF = -1;
+                for (int i = NextInLine(_elLine, _elLine); i >= 0; i = NextInLine(_elLine, i))
+                {
+                    if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Text)
+                    {
+                        refF = i;
+                        break;
+                    }
+                }
+
+                if (refF < 0)
+                {
+                    return;
+                }
+
+                Rect rb = _tree.BorderBoxOf(refF);
+                double central = _tree.BaselineOf(refF);
+                System.Numerics.Matrix3x2 m = _elFlip
+                    ? new System.Numerics.Matrix3x2(0, -1, 1, 0, C(_baseY[refF]), C(_absY[refF] + rb.Height))
+                    : new System.Numerics.Matrix3x2(0, 1, -1, 0, C(_baseY[refF]), C(_absY[refF]));
+                _list.PushTransform(Id2(refF, 43, 0), m);
+                _scopes++;
+                pushed = true;
+                _vertWidth = rb.Height;
+                _shadowTurn = _elFlip ? 2 : 1;
+                baseline = double.IsNaN(central) ? 0 : central;
+            }
+            else
+            {
+                baseline = _baseY[f];
             }
 
-            face ??= seg.Face.Face;
-            if (_gx.Length < count)
-            {
-                int size = Math.Max(count, _gx.Length * 2);
-                _gx = new float[size];
-                _gy = new float[size];
-                _gc = new int[size];
-            }
-
-            ReadOnlySpan<float> sx = st.X, sy = st.Y;
-            ReadOnlySpan<int> cl = st.GlyphClusters;
-            float x0 = sx[seg.GlyphStart];
-            // The same 1/4096 px grid as ordinary text runs, so a glyph's page position is the float sum of two exact parts.
-            double gridOrigin = Q4096(originX + x0);
-            for (int k = 0; k < count; k++)
-            {
-                _gx[k] = C(Q4096(originX + sx[seg.GlyphStart + k]) - gridOrigin);
-                _gy[k] = sy[seg.GlyphStart + k];
-                _gc[k] = Math.Clamp(cl[seg.GlyphStart + k] - seg.TextStart, 0, seg.TextLength);
-            }
-
-            _list.DrawGlyphRun(
-                Id2(f, PartEllipsis, s),
-                seg.Face.Face,
-                st.Size,
-                C(gridOrigin),
-                C(_elBase),
-                color,
-                st.GlyphIds.Slice(seg.GlyphStart, count),
-                _gx.AsSpan(0, count),
-                _gy.AsSpan(0, count),
-                _gc.AsSpan(0, count),
-                st.Text.Slice(seg.TextStart, seg.TextLength),
-                st.RightToLeft);
+            shift = ElPos(refF);
         }
 
+        double startX = (_elRtl ? _elAnchor - _elWidth : _elAnchor) - shift;
+        double runOffset = 0;
+        for (int r = 0; r < _elRuns.Count; r++)
+        {
+            ShapedText st = _elRuns[r];
+            double originX = startX + runOffset;
+            runOffset += st.Width;
+            ReadOnlySpan<ShapedTextSegment> segs = st.Segments;
+            for (int s = 0; s < segs.Length; s++)
+            {
+                ShapedTextSegment seg = segs[s];
+                int count = seg.GlyphCount;
+                if (count == 0)
+                {
+                    continue;
+                }
+
+                face ??= seg.Face.Face;
+                if (_gx.Length < count)
+                {
+                    int size = Math.Max(count, _gx.Length * 2);
+                    _gx = new float[size];
+                    _gy = new float[size];
+                    _gc = new int[size];
+                }
+
+                ReadOnlySpan<float> sx = st.X, sy = st.Y;
+                ReadOnlySpan<int> cl = st.GlyphClusters;
+                float x0 = sx[seg.GlyphStart];
+                // The same 1/4096 px grid as ordinary text runs, so a glyph's page position is the float sum of two exact parts.
+                double gridOrigin = Q4096(originX + x0);
+                for (int k = 0; k < count; k++)
+                {
+                    _gx[k] = C(Q4096(originX + sx[seg.GlyphStart + k]) - gridOrigin);
+                    _gy[k] = sy[seg.GlyphStart + k];
+                    _gc[k] = Math.Clamp(cl[seg.GlyphStart + k] - seg.TextStart, 0, seg.TextLength);
+                }
+
+                _list.DrawGlyphRun(
+                    Id2(f, PartEllipsis, (r * 16) + s),
+                    seg.Face.Face,
+                    st.Size,
+                    C(gridOrigin),
+                    C(baseline),
+                    color,
+                    st.GlyphIds.Slice(seg.GlyphStart, count),
+                    _gx.AsSpan(0, count),
+                    _gy.AsSpan(0, count),
+                    _gc.AsSpan(0, count),
+                    st.Text.Slice(seg.TextStart, seg.TextLength),
+                    st.RightToLeft);
+            }
+        }
+
+        double originX0 = startX;
         // Text Decoration 4 §2.1: the block container's own decorations run under the ellipsis too.
         if (face is not null && v.TextDecorationLine != TextDecorationLines.None)
         {
-            var run = new GlyphRun(face, st.Size, 0, 0, 0, 0, _elRtl);
+            var run = new GlyphRun(face, _elRuns[0].Size, 0, 0, 0, 0, _elRtl);
             _decorators[0] = _elBlock;
             _decoratorBoxes[0] = _tree.BoxOf(_elBlock);
             _decoOverride = true;
-            _decoX = originX;
-            _decoW = st.Width;
-            PaintDecorations(f, in run, 1, color, true);
-            PaintDecorations(f, in run, 1, color, false);
+            _decoX = originX0;
+            _decoW = _elWidth;
+            PaintDecorations(refF, in run, 1, color, true);
+            PaintDecorations(refF, in run, 1, color, false);
             _decoOverride = false;
+        }
+
+        if (pushed)
+        {
+            _list.PopTransform();
+            _scopes--;
+            _vertWidth = savedVert;
+            _shadowTurn = savedTurn;
         }
     }
 }

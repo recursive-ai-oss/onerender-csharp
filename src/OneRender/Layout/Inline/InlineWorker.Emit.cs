@@ -1257,7 +1257,8 @@ internal sealed partial class InlineWorker
                 _gid[j] = ids[g];
                 _gx[j] = cx + (gxs[g] - pen);
                 _gy[j] = gys[g] + ob.Abs;
-                _gc[j] = 0;
+                // The ellipsis has no source text; each cluster gets its own ordinal so text-overflow can cut it between clusters.
+                _gc[j] = v;
             }
 
             cx += cl.Advance;
@@ -1311,7 +1312,13 @@ internal sealed partial class InlineWorker
         ref Elem el = ref _el[p.Elem];
         ref BM ob = ref _bm[BmOf(p.Owner)];
         Box tb = _boxes.Make(el.Box);
-        ShapedText st = hyphen ? _fonts.Shape("-", in tb.Values, (el.Flags & EF.Rtl) != 0) : _shaped[p.Elem]!;
+        string hyphenText = HyphenText(in el);
+        if (hyphen && hyphenText.Length == 0)
+        {
+            return;
+        }
+
+        ShapedText st = hyphen ? _fonts.Shape(hyphenText, in tb.Values, (el.Flags & EF.Rtl) != 0) : _shaped[p.Elem]!;
         ReadOnlySpan<GlyphCluster> cls = st.Clusters;
         ReadOnlySpan<ShapedTextSegment> segs = st.Segments;
         ReadOnlySpan<int> ids = st.GlyphIds;
