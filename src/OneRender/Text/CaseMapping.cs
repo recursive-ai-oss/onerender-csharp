@@ -107,6 +107,21 @@ internal static class CaseMapping
             return WriteString(CaseTables.UpperMultiValues[i], dest);
         }
 
+        // The simple uppercase mappings the runtime's invariant casing leaves out (UnicodeData.txt): dotless i, long s, micro sign and
+        // the combining ypogegrammeni, and the letters whose mapping crosses the Latin and Greek blocks.
+        switch (cp)
+        {
+            case 0x131: return Write('I', dest);
+            case 0x17F: return Write('S', dest);
+            case 0xB5: return Write(0x39C, dest);
+            case 0x345: return Write(0x399, dest);
+            case 0x3C2: return Write(0x3A3, dest);
+            case 0x1C5 or 0x1C6: return Write(0x1C4, dest);
+            case 0x1C8 or 0x1C9: return Write(0x1C7, dest);
+            case 0x1CB or 0x1CC: return Write(0x1CA, dest);
+            case 0x1F2 or 0x1F3: return Write(0x1F1, dest);
+        }
+
         return Write(IsValid(cp) ? Rune.ToUpperInvariant(new Rune(cp)).Value : cp, dest);
     }
 
