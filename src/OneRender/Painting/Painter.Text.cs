@@ -1480,6 +1480,14 @@ public sealed partial class Painter
             return;
         }
 
+        if (box.Node.Replaced != ReplacedKind.Canvas && src is not null && _images is not null && _images.TryGetImageRatio(src, out double onlyRatio) && onlyRatio > 0)
+        {
+            // CSS Images 3 §5.3: an image with a ratio and no size of its own has the concrete size of the largest box of that ratio the
+            // element's content box holds; the size the host reported for it only stands for the ratio.
+            double fit = Math.Min(cr.Width / onlyRatio, cr.Height);
+            info = info with { Width = fit * onlyRatio, Height = fit };
+        }
+
         double nw = info.Width > 0 ? info.Width : cr.Width, nh = info.Height > 0 ? info.Height : cr.Height;
         double dw, dh;
         double sx = cr.Width / nw, sy = cr.Height / nh;

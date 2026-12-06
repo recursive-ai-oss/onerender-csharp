@@ -197,8 +197,9 @@ public class FontMatchingTests
     [InlineData("system-ui", "Liberation Sans")]
     [InlineData("ui-sans-serif", "Liberation Sans")]
     [InlineData("serif", "Liberation Serif")]
-    // ui-serif is the metric-compatible serif that differs from the default serif, so it is distinguishable from an unstyled page.
-    [InlineData("ui-serif", "Caladea")]
+    // The ui-serif keyword is the default serif, as Chrome draws it on Linux; the quoted name "ui-serif" is the alias table's Caladea.
+    [InlineData("ui-serif", "Liberation Serif")]
+    [InlineData("'ui-serif'", "Caladea")]
     [InlineData("ui-rounded", "Carlito")]
     [InlineData("monospace", "Liberation Mono")]
     [InlineData("ui-monospace", "Liberation Mono")]

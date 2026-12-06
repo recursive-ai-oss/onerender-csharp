@@ -200,6 +200,19 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         return true;
     }
 
+    /// <inheritdoc/>
+    public bool TryGetImageRatio(string address, out double ratio)
+    {
+        ratio = 0;
+        if (!TryGetImage(address, out ImageInfo info) || GetSvg(info.Handle) is not { RatioOnly: true, Height: > 0 } svg)
+        {
+            return false;
+        }
+
+        ratio = svg.Width / svg.Height;
+        return true;
+    }
+
     private readonly Dictionary<int, byte[]> _alpha = [];
 
     /// <inheritdoc/>
