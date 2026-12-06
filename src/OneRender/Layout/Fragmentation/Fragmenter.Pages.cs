@@ -1,3 +1,4 @@
+using OneRender.Style;
 using OneRender.Tree;
 
 namespace OneRender.Layout;
@@ -171,6 +172,13 @@ internal sealed partial class Fragmenter
             name = b.Values.PageName;
             if (IsMono(next, b))
             {
+                return name;
+            }
+
+            if (node != root && (b.Values.WritingMode == WritingModeKind.HorizontalTb) != (_boxes.Make(tree.BoxOf(node)).Values.WritingMode == WritingModeKind.HorizontalTb)
+                && (_boxes.Make(tree.BoxOf(root)).Values.WritingMode == WritingModeKind.HorizontalTb) != (b.Values.WritingMode == WritingModeKind.HorizontalTb))
+            {
+                // The names inside a flow orthogonal to the root's are ignored (Paged Media 3 section 7.3).
                 return name;
             }
 

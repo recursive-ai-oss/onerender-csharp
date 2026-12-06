@@ -589,19 +589,6 @@ internal sealed partial class Fragmenter
         FragmentKind k = (FragmentKind)_t.KindOf(c);
         Rect r = _t.BorderBoxOf(c);
         double cTop = _walk[wi].Top + r.Y, cBot = cTop + r.Height;
-        if (k == FragmentKind.Box && _t.BoxOf(c) >= 0)
-        {
-            // CSS Position 3 section 3.1: a relative offset moves the box after layout, so breaks fall where the box would be unshifted;
-            // the piece that starts a fragmentainer keeps its offset from that start.
-            ref readonly ComputedValues rv = ref _boxes.Make(_t.BoxOf(c)).Values;
-            if (rv.Position == PositionKind.Relative)
-            {
-                double dy = rv.Top.Kind == LengthKind.Px ? rv.Top.Value : rv.Bottom.Kind == LengthKind.Px ? -rv.Bottom.Value : 0;
-                cTop -= dy;
-                cBot -= dy;
-            }
-        }
-
         if (k == FragmentKind.Line)
         {
             ref Walk lw = ref _walk[wi];
@@ -1062,6 +1049,26 @@ internal sealed partial class Fragmenter
         return bits;
     }
 
+    // Paged Media 3 section 7.3: the page property reaches only boxes that take part in the page's own block flow; a box that lives in a
+    // flow orthogonal to the root's (a vertical box in a horizontal document or the reverse) has its names ignored, while a box inside
+    // that one which is turned back to the root's orientation counts again.
+    private bool InOrthogonalFlow(int c)
+    {
+        int n = _t.ParentOf(c);
+        while (n >= 0 && (FragmentKind)_t.KindOf(n) != FragmentKind.Box)
+        {
+            n = _t.ParentOf(n);
+        }
+
+        if (n < 0 || (FragmentKind)_t.KindOf(0) != FragmentKind.Box)
+        {
+            return false;
+        }
+
+        bool rootHorizontal = _boxes.Make(_t.BoxOf(0)).Values.WritingMode == WritingModeKind.HorizontalTb;
+        return (_boxes.Make(_t.BoxOf(n)).Values.WritingMode == WritingModeKind.HorizontalTb) != rootHorizontal;
+    }
+
     private void ClassA(int wi, int c, double cTop, in ComputedValues cv)
     {
         ref Walk w = ref _walk[wi];
@@ -1074,7 +1081,7 @@ internal sealed partial class Fragmenter
         // Paged Media 3 section 7.2 counts boxes that have a page: one with content but no block size takes up none, so it does not
         // force a break by its name; the next box that has height is compared with the last one that had.
         bool emptyNext = _t.BorderBoxOf(c).Height <= Eps && _t.FirstChildOf(c) >= 0;
-        if (_kind == FragmentationKind.Page && !w.Overlapping && !emptyNext && !string.Equals(prevName, nextName, StringComparison.Ordinal))
+        if (_kind == FragmentationKind.Page && !w.Overlapping && !emptyNext && !string.Equals(prevName, nextName, StringComparison.Ordinal) && !InOrthogonalFlow(c))
         {
             // Paged Media 3 §7.2: a change of used page name between consecutive boxes forces a page break.
             bits |= BreakBits.ForcePage;
@@ -1108,7 +1115,59 @@ internal sealed partial class Fragmenter
             level = 2; // a break right after a repeated header would leave a page of header and nothing else
         }
 
+        // Text-box-trim: the lines on either side of a break between blocks lose their trimmed edges to the break, as lines do at one
+        // between lines (css-inline text-box-trim multicol-012: orphans push the lines after a block into the next column).
+        if ((w.TrimBits & 1) != 0 && EdgeLine(c, true) is int nextLine and >= 0)
+        {
+            ys += _t.LineEdgeOf(nextLine).Over;
+        }
+
+        if ((w.TrimBits & 2) != 0 && w.PrevFrag >= 0 && EdgeLine(w.PrevFrag, false) is int prevLine and >= 0)
+        {
+            ye -= _t.LineEdgeOf(prevLine).Under;
+        }
+
         Add(ye, ys, in w, level, forced, false, bits);
+    }
+
+    // The first (or last) line box of a block through blocks with no border or padding on that side, or -1.
+    private int EdgeLine(int frag, bool first)
+    {
+        int cur = frag;
+        for (int depth = 0; depth < 64 && cur >= 0; depth++)
+        {
+            if ((FragmentKind)_t.KindOf(cur) == FragmentKind.Line)
+            {
+                return cur;
+            }
+
+            if ((FragmentKind)_t.KindOf(cur) != FragmentKind.Box || _t.BoxOf(cur) < 0)
+            {
+                return -1;
+            }
+
+            Box b = _boxes.Make(_t.BoxOf(cur));
+            if (b.Kind != BoxKind.Container || (b.Flags & BoxTraits.OutOfFlow) != 0)
+            {
+                return -1;
+            }
+
+            Insets bo = _t.BorderOf(cur), pa = _t.PaddingOf(cur);
+            if (first ? bo.Top + pa.Top != 0 : bo.Bottom + pa.Bottom != 0)
+            {
+                return -1;
+            }
+
+            int next = first ? _t.FirstChildOf(cur) : _t.LastChildOf(cur);
+            while (next >= 0 && (FragmentKind)_t.KindOf(next) == FragmentKind.Box && _t.BoxOf(next) >= 0 && (_boxes.Make(_t.BoxOf(next)).Flags & BoxTraits.OutOfFlow) != 0)
+            {
+                next = first ? _t.NextSiblingOf(next) : _t.PreviousSiblingOf(next);
+            }
+
+            cur = next;
+        }
+
+        return -1;
     }
 
     private void Add(double ye, double ys, in Walk w, int level, bool forced, bool isLine, BreakBits bits)
