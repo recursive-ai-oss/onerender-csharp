@@ -53,7 +53,7 @@ public class RepaintEditingTests
         AssertSame(plain, retained.Current, id + (select ? " selection" : " caret"));
         if (select)
         {
-            Assert.False(p.IsCaretVisible); // a non-collapsed selection hides the caret
+            Assert.False(p.Page.Form.ActiveView!.CaretVisible); // a non-collapsed selection hides the caret
         }
 
         var without = new DisplayList();
@@ -77,7 +77,7 @@ public class RepaintEditingTests
             t += 250;
             p.Advance(t);
             p.Repaint(painter, retained, o);
-            if (p.IsCaretVisible) { sawOn = true; } else { sawOff = true; }
+            if (p.Page.Form.ActiveView!.CaretVisible) { sawOn = true; } else { sawOff = true; }
             var plain = new DisplayList();
             p.Page.Paint(plain);
             AssertSame(plain, retained.Current, "blink " + i);
