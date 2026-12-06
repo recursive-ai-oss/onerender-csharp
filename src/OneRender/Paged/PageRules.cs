@@ -604,6 +604,7 @@ internal sealed class PageRuleSet
 
     private static void ParseDeclarations(string text, List<(string, string)> decls)
     {
+        text = StripComments(text);
         int i = 0;
         int n = text.Length;
         while (i < n)
@@ -971,7 +972,16 @@ internal sealed class PageRuleSet
             case "display":
             case "float":
             case "clear":
-            case "z-index":
+            case "columns":
+            case "column-count":
+            case "column-width":
+            case "column-gap":
+            case "column-rule":
+            case "column-fill":
+            case "column-span":
+            case "rotate":
+            case "scale":
+            case "translate":
             case "vertical-align":
             case "transform":
             case "margin":
