@@ -664,6 +664,12 @@ internal sealed partial class StyleComputer
     private bool ParseEmphasisPosition(ComponentValueList v)
     {
         int n = SplitParts(v);
+        if (n == 1 && IsIdentPart(_parts[0], out ReadOnlySpan<char> autoWord) && autoWord.Equals("auto", StringComparison.OrdinalIgnoreCase))
+        {
+            _r.Ext.EmphasisPosition = TextExt.EmphasisAuto;
+            return true;
+        }
+
         if (n is < 1 or > 2)
         {
             return false;

@@ -51,6 +51,9 @@ internal struct TextExt
     public const byte EmphasisLeft = 2;
     public const byte EmphasisSideGiven = 4;
 
+    /// <summary><c>text-emphasis-position: auto</c>: under for Chinese text, over otherwise; the side is right.</summary>
+    public const byte EmphasisAuto = 8;
+
     /// <summary><c>frame-sizing</c> (CSS Sizing 4 section 6): 0 is <c>auto</c>, 1 is <c>content-height</c>.</summary>
     public byte FrameSizing;
     /// <summary><c>scroll-marker-group</c> (CSS Overflow 5 section 3.2): 0 none, 1 before, 2 after; 4 is added for tabs, 0 for links.</summary>
@@ -373,6 +376,11 @@ internal struct TextExt
             case PropertyId.TextEmphasisPosition:
             {
                 int p = v.Ext.EmphasisPosition;
+                if ((p & EmphasisAuto) != 0)
+                {
+                    return "auto";
+                }
+
                 string vert = (p & EmphasisUnder) != 0 ? "under" : "over";
                 return (p & EmphasisSideGiven) == 0 ? vert + " right" : vert + ((p & EmphasisLeft) != 0 ? " left" : " right");
             }
@@ -441,20 +449,20 @@ internal struct TextExt
 
     /// <summary>
     /// Whether the marks of the style sit on the flow-frame "over" side (CSS Text Decoration 3 §3.3). Horizontal text uses over and under;
-    /// vertical text uses right and left, with <c>over</c> meaning right and <c>under</c> left when no side keyword is given. Sideways-lr
+    /// vertical text uses right and left, with the side defaulting to right when no side keyword is given. Sideways-lr
     /// text is turned a quarter turn the other way, so its right side is the flow frame's under side.
     /// </summary>
-    public static bool EmphasisOver(in ComputedValues v)
+    public static bool EmphasisOver(in ComputedValues v, bool chinese = false)
     {
         int p = v.Ext.EmphasisPosition;
-        bool under = (p & EmphasisUnder) != 0;
+        bool under = (p & EmphasisAuto) != 0 ? chinese : (p & EmphasisUnder) != 0;
         FlowFrame frame = v.OwnFrame;
         if (frame == FlowFrame.HorizontalTb)
         {
             return !under;
         }
 
-        bool left = (p & EmphasisSideGiven) != 0 ? (p & EmphasisLeft) != 0 : under;
+        bool left = (p & EmphasisSideGiven) != 0 && (p & EmphasisLeft) != 0; // CSS Text Decoration 4 section 3.4: right when no side keyword is given
         return frame == FlowFrame.SidewaysLr ? left : !left;
     }
 }

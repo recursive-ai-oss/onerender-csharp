@@ -42,10 +42,27 @@ public sealed partial class Painter
         FontMetricsInfo m = _fonts.GetMetrics(in v);
         double a = Math.Round(m.Ascent * _dpr, MidpointRounding.AwayFromZero) / _dpr;
         double d = Math.Round(m.Descent * _dpr, MidpointRounding.AwayFromZero) / _dpr;
-        bool over = TextExt.EmphasisOver(in v);
-        // The lane lies outside the text's content area: its inner edge is the ascent line (over) or the descent line (under); the mark
-        // font's own ascent or descent then puts the marks' baseline inside the lane.
-        double markBaseline = over ? oy - a - (d / 2) : oy + d + (a / 2);
+        bool chinese = (ext.EmphasisPosition & TextExt.EmphasisAuto) != 0 && _boxes.Styled.LanguageOf(_boxes.Make(_tree.BoxOf(f)).Node.Index).StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+        bool over = TextExt.EmphasisOver(in v, chinese);
+        // CSS Text Decoration 4 section 3.4: the marks are drawn as if each character had the mark as its ruby annotation. The annotation
+        // row lies outside the box's inline box (its line-height, half-leading included), has the mark font's line-height of 1 and
+        // centers the mark's own ascent and descent in it.
+        FontMetricsInfo mm = _fonts.GetMetrics(in mv);
+        double ma = Math.Round(mm.Ascent * _dpr, MidpointRounding.AwayFromZero) / _dpr, md = Math.Round(mm.Descent * _dpr, MidpointRounding.AwayFromZero) / _dpr;
+        double rowHeight = mv.FontSize;
+        double lineHeight = v.LineHeight.Kind switch
+        {
+            LengthKind.Number => Math.Floor(v.LineHeight.Value * v.FontSize),
+            LengthKind.Px => Math.Floor(v.LineHeight.Value),
+            LengthKind.Percent => Math.Floor(v.LineHeight.Value / 100 * v.FontSize),
+            LengthKind.Calc => Math.Floor(v.LineHeight.Resolve(v.FontSize)),
+            _ => a + d + m.LineGap,
+        };
+        double leading = lineHeight - (a + d);
+        double halfTop = Math.Floor((leading * _dpr / 2) + 1e-9) / _dpr;
+        double halfBottom = leading - halfTop;
+        double inRow = (Math.Floor(((rowHeight - (ma + md)) * _dpr / 2) + 1e-9) / _dpr) + ma;
+        double markBaseline = over ? oy - a - halfTop - rowHeight + inRow : oy + d + halfBottom + inRow;
         PaintColor color = ToColor(ext.EmphasisColor, textColor);
         if (color.IsTransparent)
         {
@@ -54,6 +71,7 @@ public sealed partial class Painter
 
         _emphasisSink ??= new ClipPathSink();
         ClipPathSink sink = _emphasisSink;
+        double letterSpacing = v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : v.LetterSpacing.Kind == LengthKind.Percent ? v.LetterSpacing.Value / 100 * v.FontSize : 0;
         int index = 0;
         int count = first + kept;
         int k = first;
@@ -67,7 +85,7 @@ public sealed partial class Painter
             }
 
             double x0 = xs[k];
-            double x1 = k2 < xs.Length ? xs[k2] : _tree.BorderBoxOf(f).Width;
+            double x1 = k2 < xs.Length ? xs[k2] - letterSpacing : _tree.BorderBoxOf(f).Width; // CSS Text Decoration 4 section 3.1: marks center on the character, not on the character and its letter-spacing
             bool draw = (uint)cluster < (uint)text.Length && Rune.DecodeFromUtf16(text.Slice(cluster), out Rune r, out _) == System.Buffers.OperationStatus.Done && !(Rune.IsWhiteSpace(r) || Rune.IsControl(r) || Rune.IsSeparator(r) || Rune.IsPunctuation(r));
             if (draw)
             {
