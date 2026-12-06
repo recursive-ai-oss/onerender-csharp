@@ -38,6 +38,7 @@ public sealed partial class FragmentTree
     private double[] _w = new double[64];
     private double[] _h = new double[64];
     private double[] _baseline = new double[64];
+    private (double Over, double Under)[] _lineEdge = new (double, double)[64];
     private Insets[] _border = new Insets[64];
     private Insets[] _padding = new Insets[64];
     private Rect[] _overflow = new Rect[64];
@@ -777,6 +778,8 @@ public sealed partial class FragmentTree
 
     internal int NextSiblingOf(int i) => _next[i];
 
+    internal int PreviousSiblingOf(int i) => _prev[i];
+
     internal int NextOfBoxOf(int i) => _nextOfBox[i];
 
     /// <summary>The index of the last fragment of a box, or -1 when it has none.</summary>
@@ -801,6 +804,20 @@ public sealed partial class FragmentTree
     }
 
     internal double BaselineOf(int i) => _baseline[i];
+
+    /// <summary>
+    /// For a line fragment: how far its root inline box's text-box-edge metrics lie inside it (CSS Inline 3 section 6.3). Over is the distance
+    /// from the top of the line to the over edge and Under the distance from the under edge to the bottom of the line, both measured
+    /// with the font the line's root inline box uses (::first-line included).
+    /// </summary>
+    internal (double Over, double Under) LineEdgeOf(int i) => _lineEdge[i];
+
+    internal void SetLineEdge(Fragment line, double over, double under)
+    {
+        Check(line);
+        _srcOf[line.Index] = -1;
+        _lineEdge[line.Index] = (over, under);
+    }
 
     internal int TextStartOf(int i) => _textStart[i];
 
@@ -864,6 +881,7 @@ public sealed partial class FragmentTree
         _w[i] = rect.Width;
         _h[i] = rect.Height;
         _baseline[i] = 0;
+        _lineEdge[i] = default;
         _border[i] = default;
         _padding[i] = default;
         _overflow[i] = new Rect(0, 0, rect.Width, rect.Height);
@@ -910,6 +928,7 @@ public sealed partial class FragmentTree
         Array.Resize(ref _w, n);
         Array.Resize(ref _h, n);
         Array.Resize(ref _baseline, n);
+        Array.Resize(ref _lineEdge, n);
         Array.Resize(ref _border, n);
         Array.Resize(ref _padding, n);
         Array.Resize(ref _overflow, n);
