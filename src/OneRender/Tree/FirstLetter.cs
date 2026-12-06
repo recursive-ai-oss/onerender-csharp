@@ -150,8 +150,17 @@ public sealed partial class HtmlFrontEnd
         double padEnd = Px(startOnRight ? l.PaddingLeft : vertical ? l.PaddingRight : l.PaddingBottom);
         double borderStart = startOnRight ? l.BorderRightWidth : vertical ? l.BorderLeftWidth : l.BorderTopWidth;
         double borderEnd = startOnRight ? l.BorderLeftWidth : vertical ? l.BorderRightWidth : l.BorderBottomWidth;
-        double borderBottom = capTop0 + userStart + borderStart + padStart + boxH + padEnd + borderEnd;
-        Length marginStart = Length.FromPx(capTop0 + userStart - shift);
+        double startOffset = capTop0 + userStart - shift;
+        if (vertical && n > sink)
+        {
+            // Measured against the reference renderings of the css-inline sunk tests in vertical modes: the letter sits centred on the
+            // lines it covers, counted from the start of the pushed first line (the float is placed at that line's start, so the push is
+            // already in its position).
+            startOffset = userStart - (centered ? 0 : shift) + ((centered ? sink : n) * lineH - boxH) / 2;
+        }
+
+        double borderBottom = startOffset + shift + borderStart + padStart + boxH + padEnd + borderEnd;
+        Length marginStart = Length.FromPx(startOffset);
         Length marginEnd = Length.FromPx(Math.Max(userEnd, shift + (sink * lineH) - borderBottom));
         if (startOnRight)
         {
