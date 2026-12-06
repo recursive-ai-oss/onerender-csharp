@@ -4,11 +4,18 @@ public partial struct ComputedValues
 {
     /// <summary>
     /// True when two styles differ at most in values that only paint reads (colors, backgrounds, shadows, outlines, text decoration,
-    /// and opacity; transforms, filters and masks can make containing blocks or ink overflow, so they take the layout path), so a change from one to the other needs a repaint and no layout. Layout reads none of these; anything
+    /// and opacity that stays on one side of 1; transforms, filters and masks can make containing blocks or ink overflow, so they take the layout path), so a change from one to the other needs a repaint and no layout. Layout reads none of these; anything
     /// not listed here is assumed to matter to layout.
     /// </summary>
     internal static bool DiffersOnlyInPaint(in ComputedValues a, in ComputedValues b)
     {
+        // An inline box with opacity below 1 makes a stacking context, and the absolutely positioned boxes inside it are placed under its
+        // fragment (CSS Will Change 1 section 3), so crossing 1 changes the fragment tree and takes the layout path.
+        if ((a.Opacity < 1.0) != (b.Opacity < 1.0))
+        {
+            return false;
+        }
+
         ComputedValues t = a;
         t.Color = b.Color;
         t.BackgroundColor = b.BackgroundColor;
