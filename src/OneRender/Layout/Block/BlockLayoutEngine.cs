@@ -19,7 +19,7 @@ namespace OneRender.Layout;
 /// instance is not thread-safe; use one per thread.
 /// </para>
 /// </remarks>
-public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, IAtomicInlineHost
+public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, IAtomicInlineHost, IColumnBaselines
 {
     private const int MaxDepth = 1 << 18;
     private const int MaxReentrancy = 32;

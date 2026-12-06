@@ -70,3 +70,10 @@ public interface IAtomicInlineHostAware
     /// <param name="host">The block layout.</param>
     void SetHost(IAtomicInlineHost host);
 }
+
+/// <summary>Lets the inline layout ask the block layout for the baselines of a multi-column container's columns, which the fragment tree still holds as one tall strip while a line is being placed.</summary>
+internal interface IColumnBaselines
+{
+    /// <summary>The last baseline of the columns of a multi-column container, from its border-box top; NaN when <paramref name="container"/> is not one or has no line.</summary>
+    double ColumnLastBaseline(Fragment container);
+}
