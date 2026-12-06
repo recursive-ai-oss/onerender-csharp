@@ -532,6 +532,13 @@ public sealed partial class BlockLayoutEngine
             contentH = 0;
         }
 
+        if (fx.ItemCount == 0 && IsEditingHostBox(fx.BoxIdx))
+        {
+            // Flexbox §3 / HTML §6.8: an editing host with no in-flow content still has a line, so its block size is one line's height
+            // along the flow's block axis (this runs in flow coordinates, so a vertical container gets the line's width).
+            contentH = Math.Max(contentH, Forms.FormMetrics.UsedLineHeight(_fonts, in _boxes.Make(fx.BoxIdx).Values));
+        }
+
         double baseline = fx.Baseline;
         ref Frame t = ref _frames[top];
         if (fx.Row && HasCalcSizeHeight(in _boxes.Make(t.Box).Values) && double.IsNaN(fx.SpecH))
@@ -564,6 +571,18 @@ public sealed partial class BlockLayoutEngine
         _absTop = fx.AbsStart;
         _fxCount = fi;
         CloseTop();
+    }
+
+    private bool IsEditingHostBox(int boxIdx)
+    {
+        StyledNode sn = _boxes.Make(boxIdx).Node;
+        if (sn.IsNull || sn.SourceIndex < 0 || _boxes.Styled.SourceDocument is not { } doc)
+        {
+            return false;
+        }
+
+        RecursiveAI.OneHtml.Node el = doc.GetNode(sn.SourceIndex);
+        return !el.IsNull && el.IsElement && Interaction.FocusRules.IsEditingHost(el);
     }
 
     // ---- memo of measurements ----

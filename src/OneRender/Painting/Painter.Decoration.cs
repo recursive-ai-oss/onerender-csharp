@@ -140,7 +140,10 @@ public sealed partial class Painter
     private BoxGeometry WithoutCaptions(int f, in BoxGeometry g)
     {
         Rect bb = _tree.BorderBoxOf(f);
-        double cutTop = 0, cutBottom = 0;
+        // Captions sit above and below the grid in horizontal writing modes and to its left and right in vertical ones (they stack in the
+        // block direction), so the cut is along the block axis of the table.
+        bool vertical = _boxes.Make(_tree.BoxOf(f)).Values.WritingMode != WritingModeKind.HorizontalTb;
+        double cutStart = 0, cutEnd = 0;
         for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
         {
             if ((FragmentKind)_tree.KindOf(c) != FragmentKind.Box || _boxes.Make(_tree.BoxOf(c)).Context != FormattingContext.TableCaption)
@@ -149,23 +152,36 @@ public sealed partial class Painter
             }
 
             Rect cb = _tree.BorderBoxOf(c);
-            if (cb.Y + (cb.Height / 2) < bb.Height / 2)
+            double pos = vertical ? cb.X : cb.Y, len = vertical ? cb.Width : cb.Height, total = vertical ? bb.Width : bb.Height;
+            if (pos + (len / 2) < total / 2)
             {
-                cutTop = Math.Max(cutTop, cb.Y + cb.Height);
+                cutStart = Math.Max(cutStart, pos + len);
             }
             else
             {
-                cutBottom = Math.Max(cutBottom, bb.Height - cb.Y);
+                cutEnd = Math.Max(cutEnd, total - pos);
             }
         }
 
-        if (cutTop <= 0 && cutBottom <= 0)
+        if (cutStart <= 0 && cutEnd <= 0)
         {
             return g;
         }
 
         BoxGeometry r = g;
-        double top = _absY[f] + cutTop, height = Math.Max(0, bb.Height - cutTop - cutBottom);
+        if (vertical)
+        {
+            double left = _absX[f] + cutStart, width = Math.Max(0, bb.Width - cutStart - cutEnd);
+            r.Border = SnapRect(left, _absY[f], width, bb.Height);
+            float l = Math.Max(r.Border.X, g.Padding.X), rt = Math.Min(r.Border.Right, g.Padding.Right);
+            r.Padding = new RectF(l, g.Padding.Y, Math.Max(0, rt - l), g.Padding.Height);
+            l = Math.Max(r.Border.X, g.Content.X);
+            rt = Math.Min(r.Border.Right, g.Content.Right);
+            r.Content = new RectF(l, g.Content.Y, Math.Max(0, rt - l), g.Content.Height);
+            return r;
+        }
+
+        double top = _absY[f] + cutStart, height = Math.Max(0, bb.Height - cutStart - cutEnd);
         r.Border = SnapRect(_absX[f], top, bb.Width, height);
         float t = Math.Max(r.Border.Y, g.Padding.Y), b = Math.Min(r.Border.Bottom, g.Padding.Bottom);
         r.Padding = new RectF(g.Padding.X, t, g.Padding.Width, Math.Max(0, b - t));
