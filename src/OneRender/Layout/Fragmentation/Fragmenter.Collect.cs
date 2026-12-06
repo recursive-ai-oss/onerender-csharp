@@ -1097,6 +1097,26 @@ internal sealed partial class Fragmenter
         return bits;
     }
 
+    // Paged Media 3 section 7.3: the page property reaches only boxes that take part in the page's own block flow; a box that lives in a
+    // flow orthogonal to the root's (a vertical box in a horizontal document or the reverse) has its names ignored, while a box inside
+    // that one which is turned back to the root's orientation counts again.
+    private bool InOrthogonalFlow(int c)
+    {
+        int n = _t.ParentOf(c);
+        while (n >= 0 && (FragmentKind)_t.KindOf(n) != FragmentKind.Box)
+        {
+            n = _t.ParentOf(n);
+        }
+
+        if (n < 0 || (FragmentKind)_t.KindOf(0) != FragmentKind.Box)
+        {
+            return false;
+        }
+
+        bool rootHorizontal = _boxes.Make(_t.BoxOf(0)).Values.WritingMode == WritingModeKind.HorizontalTb;
+        return (_boxes.Make(_t.BoxOf(n)).Values.WritingMode == WritingModeKind.HorizontalTb) != rootHorizontal;
+    }
+
     private void ClassA(int wi, int c, double cTop, in ComputedValues cv)
     {
         ref Walk w = ref _walk[wi];
@@ -1109,7 +1129,7 @@ internal sealed partial class Fragmenter
         // Paged Media 3 section 7.2 counts boxes that have a page: one with content but no block size takes up none, so it does not
         // force a break by its name; the next box that has height is compared with the last one that had.
         bool emptyNext = _t.BorderBoxOf(c).Height <= Eps && _t.FirstChildOf(c) >= 0;
-        if (_kind == FragmentationKind.Page && !w.Overlapping && !emptyNext && !string.Equals(prevName, nextName, StringComparison.Ordinal))
+        if (_kind == FragmentationKind.Page && !w.Overlapping && !emptyNext && !string.Equals(prevName, nextName, StringComparison.Ordinal) && !InOrthogonalFlow(c))
         {
             // Paged Media 3 §7.2: a change of used page name between consecutive boxes forces a page break.
             bits |= BreakBits.ForcePage;

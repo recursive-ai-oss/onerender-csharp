@@ -31,6 +31,49 @@ public class GridSizingAlignRegressionTests
         Assert.Equal(60, m["0/1/0"].Height, 6);
     }
 
+    // Grid 2 §9.1: a horizontal subgrid inside a vertical grid places its items in the owner's frame, so they come out where the same
+    // items do in a plain nested grid.
+    [Theory]
+    [InlineData("h")]
+    [InlineData("v")]
+    public void HorizontalSubgridInVerticalGridMatchesAPlainNestedGrid(string item)
+    {
+        string css = "body{display:grid;place-items:start}.grid{display:grid;padding:5px}.h{writing-mode:horizontal-tb}.v{writing-mode:vertical-rl}.i.h{width:80px;height:20px}.i.v{width:20px;height:80px}";
+        string inner = "<div class='grid v'><div class='grid h' style='X'><div class='i " + item + "'></div></div></div>";
+        var plain = Lay(inner.Replace(" style='X'", ""), css);
+        var sub = Lay(inner.Replace("X", "grid-template:subgrid/subgrid"), css);
+        foreach (string path in new[] { "0/1/0", "0/1/0/0", "0/1/0/0/0" })
+        {
+            Assert.Equal(plain[path].Width, sub[path].Width, 6);
+            Assert.Equal(plain[path].Height, sub[path].Height, 6);
+            Assert.Equal(plain[path].X, sub[path].X, 6);
+            Assert.Equal(plain[path].Y, sub[path].Y, 6);
+        }
+    }
+
+    // Writing Modes 4 §7.3 with Grid 2 §9.1: the own tracks of a vertical subgrid with direction rtl start at the bottom of the level.
+    [Fact]
+    public void OrthogonalSubgridOwnTracksFollowItsInlineDirection()
+    {
+        var m = Lay("<div class='g'><div class='s'><div style='width:40px;height:30px'></div></div></div>",
+            ".g{display:inline-grid;grid:100px auto/200px auto;border:3px solid;width:300px;height:400px}.s{display:grid;grid:subgrid/50px;grid-area:span 2/span 2;writing-mode:vertical-lr;direction:rtl}");
+        Assert.Equal(3 + 400 - 30, m["0/1/0/0/0"].Y, 6);
+    }
+
+    // Writing Modes 4 §7.3.1: a vertical grid in a horizontal grid is as wide as its block-axis tracks plus its padding.
+    [Fact]
+    public void OrthogonalPlainGridIsAsWideAsItsBlockTracks()
+    {
+        string all = "";
+        foreach (string[] p in new[] { new[] { "5", "5" }, new[] { "0", "0" }, new[] { "0", "5" }, new[] { "5", "0" } })
+        {
+            var m = Lay("<div style='display:inline-grid;padding:" + p[0] + "px'><div style='display:grid;writing-mode:vertical-rl;padding:" + p[1] + "px'><div style='width:20px;height:40px'></div></div></div>");
+            all += p[0] + "/" + p[1] + ": " + m["0/1/0/0"].Width + "x" + m["0/1/0/0"].Height + " " + m["0/1/0"].Width + "x" + m["0/1/0"].Height + "; ";
+        }
+
+        Assert.Equal("5/5: 30x50 40x60; 0/0: 20x40 20x40; 0/5: 30x50 30x50; 5/0: 20x40 30x50; ", all);
+    }
+
     // CSS Sizing 4 stretch-fit: the bottom margin of a last child and the top margin that collapses through the parent are ignored.
     [Fact]
     public void StretchHeightIgnoresMarginsAtTheParentEdges()
@@ -183,6 +226,15 @@ public class GridSizingAlignRegressionTests
         var m = Lay("<div style='display:grid;width:100px;grid-template-rows:0 100px'><div style='display:grid-lanes;grid-template-rows:subgrid;grid-row:1/3;width:100px;height:100px;contain:layout'><div style='grid-row:1'></div></div></div>");
         Assert.Equal(100, m["0/1/0/0/0"].Width, 6);
         Assert.Equal(100, m["0/1/0/0/0"].Height, 6);
+    }
+
+    // Multicol 1 with Box Alignment 3 §9.1: a multi-column container's first baseline is the highest first baseline among its columns, so a line in
+    // the second column aligns with a neighbour's line when the first column holds only an empty block.
+    [Fact]
+    public void MulticolBaselineIsTheHighestOfItsColumns()
+    {
+        var m = Lay("<div style='display:flex;align-items:baseline;font:16px/1 Ahem'><div style='width:50px'><br></div><div style='columns:2;column-fill:auto;height:100px;width:50px'><div style='height:100px'></div><br></div></div>");
+        Assert.Equal(m["0/1/0/0"].Y, m["0/1/0/1"].Y, 6);
     }
 
     // Flexbox §8.3: flex items aligned on their last baseline share the baseline of their last line, so a wrapped item and a one-line item end together.

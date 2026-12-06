@@ -1,4 +1,5 @@
 using System.Text;
+using OneRender.Style;
 using OneRender.Tree;
 using OneFont;
 using RecursiveAI.OneHtml;
@@ -86,6 +87,7 @@ public sealed partial class FragmentTree
         _version++;
         _count = 0;
         _copyShifted = false;
+        DeferredRootFrame = FlowFrame.HorizontalTb;
         _runCount = 0;
         _glyphCount = 0;
         ClearTableBorders();

@@ -7,8 +7,8 @@ namespace OneRender.Text;
 /// with OneFont and returns <see cref="ShapedText"/>s, caching them by text, font, size, direction and features.
 /// </summary>
 /// <remarks>
-/// A shaper belongs to one thread at a time. Frame-path use is allocation-free: <see cref="Shape"/> returns a cached run
-/// without allocating, and <see cref="ShapeInto"/> reuses the caller's run once its buffers have grown to fit.
+/// A shaper belongs to one thread at a time. Frame-path use is allocation-free: <see cref="Shape(System.ReadOnlySpan{char}, FontRequest, bool, VerticalTextMode)"/> returns a cached run
+/// without allocating, and <see cref="ShapeInto(ShapedText, System.ReadOnlySpan{char}, FontRequest, bool, VerticalTextMode)"/> reuses the caller's run once its buffers have grown to fit.
 /// </remarks>
 public sealed class TextShaper
 {
@@ -92,10 +92,18 @@ public sealed class TextShaper
     /// <param name="text">The text of one directional run (the caller splits paragraphs by bidi level; see <see cref="TextAnalysis"/>).</param>
     /// <param name="request">The computed font properties, including the size.</param>
     /// <param name="rightToLeft">Whether the run is right to left.</param>
-    /// <param name="vertical">How the characters stand in a vertical line; <see cref="VerticalTextMode.None"/> (default) shapes a horizontal run.</param>
     /// <returns>The shared run; do not change it. An empty text gives an empty run.</returns>
     /// <exception cref="ArgumentException">The text is longer than <see cref="MaxRunLength"/>.</exception>
-    public ShapedText Shape(ReadOnlySpan<char> text, FontRequest request, bool rightToLeft = false, VerticalTextMode vertical = VerticalTextMode.None)
+    public ShapedText Shape(ReadOnlySpan<char> text, FontRequest request, bool rightToLeft = false) => Shape(text, request, rightToLeft, VerticalTextMode.None);
+
+    /// <summary>Shapes a run that may stand in a vertical line; see <see cref="Shape(ReadOnlySpan{char}, FontRequest, bool)"/>.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="request">The computed font properties, including the size.</param>
+    /// <param name="rightToLeft">Whether the run is right to left.</param>
+    /// <param name="vertical">How the characters stand in a vertical line; <see cref="VerticalTextMode.None"/> shapes a horizontal run.</param>
+    /// <returns>The shared run; do not change it. An empty text gives an empty run.</returns>
+    /// <exception cref="ArgumentException">The text is longer than <see cref="MaxRunLength"/>.</exception>
+    public ShapedText Shape(ReadOnlySpan<char> text, FontRequest request, bool rightToLeft, VerticalTextMode vertical)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (text.Length > MaxCachedLength)
@@ -107,14 +115,21 @@ public sealed class TextShaper
 
         ResolvedFontList list = _fonts.Resolve(request);
         int hash = Hash(text, list.Id, request.Size, rightToLeft, vertical);
+        // Two candidate sets from independent bits of the hash: a word whose first set is full goes to the second, so a cache that is
+        // far from full does not evict (one set alone overflows by chance, with 1000 words in 4096 slots).
         int baseIndex = hash & _mask & ~(Ways - 1);
-        for (int k = 0; k < Ways; k++)
+        int altIndex = (int)((((uint)hash * 2654435761u) >> 11) & (uint)_mask) & ~(Ways - 1);
+        for (int set = 0; set < 2; set++)
         {
-            ref CacheEntry e = ref _cache[baseIndex + k];
-            if (e.Run is not null && e.Hash == hash && ReferenceEquals(e.List, list) && e.Size == request.Size && e.Rtl == rightToLeft && e.Vertical == vertical && text.SequenceEqual(e.Run.Text))
+            int at = set == 0 ? baseIndex : altIndex;
+            for (int k = 0; k < Ways; k++)
             {
-                e.Tick = ++_tick;
-                return e.Run;
+                ref CacheEntry e = ref _cache[at + k];
+                if (e.Run is not null && e.Hash == hash && ReferenceEquals(e.List, list) && e.Size == request.Size && e.Rtl == rightToLeft && e.Vertical == vertical && text.SequenceEqual(e.Run.Text))
+                {
+                    e.Tick = ++_tick;
+                    return e.Run;
+                }
             }
         }
 
@@ -122,19 +137,34 @@ public sealed class TextShaper
         ShapeInto(run, text, request, rightToLeft, vertical);
         list = _fonts.Resolve(request); // a font that failed to load while shaping makes the first list stale
 
-        int victim = baseIndex;
-        for (int k = 0; k < Ways; k++)
+        int victim = -1;
+        for (int set = 0; set < 2 && victim < 0; set++)
         {
-            ref CacheEntry e = ref _cache[baseIndex + k];
-            if (e.Run is null)
+            int at = set == 0 ? baseIndex : altIndex;
+            for (int k = 0; k < Ways; k++)
             {
-                victim = baseIndex + k;
-                break;
+                if (_cache[at + k].Run is null)
+                {
+                    victim = at + k;
+                    break;
+                }
             }
+        }
 
-            if (e.Tick < _cache[victim].Tick)
+        if (victim < 0)
+        {
+            // Both sets are full: replace the least recently used entry of either.
+            victim = baseIndex;
+            for (int set = 0; set < 2; set++)
             {
-                victim = baseIndex + k;
+                int at = set == 0 ? baseIndex : altIndex;
+                for (int k = 0; k < Ways; k++)
+                {
+                    if (_cache[at + k].Tick < _cache[victim].Tick)
+                    {
+                        victim = at + k;
+                    }
+                }
             }
         }
 
@@ -155,9 +185,17 @@ public sealed class TextShaper
     /// <param name="text">The text of one directional run.</param>
     /// <param name="request">The computed font properties, including the size.</param>
     /// <param name="rightToLeft">Whether the run is right to left.</param>
-    /// <param name="vertical">How the characters stand in a vertical line; <see cref="VerticalTextMode.None"/> (default) shapes a horizontal run.</param>
     /// <exception cref="ArgumentException">The text is longer than <see cref="MaxRunLength"/>.</exception>
-    public void ShapeInto(ShapedText run, ReadOnlySpan<char> text, FontRequest request, bool rightToLeft = false, VerticalTextMode vertical = VerticalTextMode.None)
+    public void ShapeInto(ShapedText run, ReadOnlySpan<char> text, FontRequest request, bool rightToLeft = false) => ShapeInto(run, text, request, rightToLeft, VerticalTextMode.None);
+
+    /// <summary>Shapes into a caller-owned run a text that may stand in a vertical line; see <see cref="ShapeInto(ShapedText, ReadOnlySpan{char}, FontRequest, bool)"/>.</summary>
+    /// <param name="run">The run to fill.</param>
+    /// <param name="text">The text.</param>
+    /// <param name="request">The computed font properties, including the size.</param>
+    /// <param name="rightToLeft">Whether the run is right to left.</param>
+    /// <param name="vertical">How the characters stand in a vertical line; <see cref="VerticalTextMode.None"/> shapes a horizontal run.</param>
+    /// <exception cref="ArgumentException">The text is longer than <see cref="MaxRunLength"/>.</exception>
+    public void ShapeInto(ShapedText run, ReadOnlySpan<char> text, FontRequest request, bool rightToLeft, VerticalTextMode vertical)
     {
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(request);

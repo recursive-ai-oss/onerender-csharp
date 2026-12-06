@@ -163,6 +163,9 @@ public sealed partial class BlockLayoutEngine
         // The size an outer grid or positioned box settled on is still being read by the caller after this nested run.
         double savedAbsW = _absW, savedAbsH = _absH, savedAbsMl = _absMl, savedAbsMr = _absMr;
         _boxes.UseInnerView(c.Index);
+        // A grid being measured by its intrinsic sizes must not leak that mode into a nested root laid out for real.
+        int savedGridMode = _gridIntrinsicMode;
+        _gridIntrinsicMode = 0;
         if (ordinary)
         {
             // Sized by the box's own width rules.
@@ -194,6 +197,7 @@ public sealed partial class BlockLayoutEngine
             _absCount = absBefore;
         }
 
+        _gridIntrinsicMode = savedGridMode;
         _boxes.UseOuterView(c.Index);
         _rootParent = savedParent;
         _lastFragment = savedLast;
@@ -274,6 +278,13 @@ public sealed partial class BlockLayoutEngine
                 a.ParentRtl = right;
                 a.StaticBottom = bottom;
             }
+        }
+
+        if (c.Index == 0 && _out.DeferRootMap)
+        {
+            // Paged output cuts the root's flow into pages in its own frame, then turns the pages (PageFragmentation).
+            _out.DeferredRootFrame = v.OwnFrame;
+            return r;
         }
 
         _out.MapFlowRoot(r, v.OwnFrame);
