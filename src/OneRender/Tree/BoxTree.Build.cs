@@ -1071,32 +1071,29 @@ public sealed partial class BoxTree
 
     private void FinishItems(int box)
     {
-        // Flexbox §4 and Grid §6: each contiguous run of text in a flex or grid container becomes an anonymous block item;
-        // a run of only collapsible white space is not rendered.
+        // Flexbox §4 and Grid §6: each contiguous run of text in a flex or grid container becomes an anonymous block item; a run of only
+        // collapsible white space is not rendered. White space between two text boxes belongs to the run (display: contents children
+        // put their text next to each other), so the run is judged as a whole.
         int runHead = -1, runTail = -1;
+        bool anyText = false;
         for (int c = _first[box]; c >= 0;)
         {
             int next = _next[c];
             if ((BoxKind)_kind[c] == BoxKind.Text)
             {
-                if (IsWhiteSpaceOnly(c))
+                if (runHead < 0)
                 {
-                    Discard(c);
+                    runHead = c;
                 }
-                else
-                {
-                    if (runHead < 0)
-                    {
-                        runHead = c;
-                    }
 
-                    runTail = c;
-                }
+                runTail = c;
+                anyText |= !IsWhiteSpaceOnly(c);
             }
             else if (runHead >= 0)
             {
-                WrapRun(box, runHead, runTail);
+                FlushItemRun(box, runHead, runTail, anyText);
                 runHead = runTail = -1;
+                anyText = false;
             }
 
             c = next;
@@ -1104,10 +1101,26 @@ public sealed partial class BoxTree
 
         if (runHead >= 0)
         {
-            WrapRun(box, runHead, runTail);
+            FlushItemRun(box, runHead, runTail, anyText);
         }
 
         _childLayout[box] = (byte)(_first[box] >= 0 ? ChildLayout.Block : ChildLayout.Empty);
+    }
+
+    private void FlushItemRun(int box, int head, int tail, bool anyText)
+    {
+        if (anyText)
+        {
+            WrapRun(box, head, tail);
+            return;
+        }
+
+        for (int c = head; c >= 0;)
+        {
+            int next = c == tail ? -1 : _next[c];
+            Discard(c);
+            c = next;
+        }
     }
 
     /// <summary>Out-of-flow boxes and outside markers do not take part in the lines or block stack of their parent.</summary>
