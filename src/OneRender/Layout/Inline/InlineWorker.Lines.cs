@@ -328,6 +328,7 @@ internal sealed partial class InlineWorker
             _ct.ThrowIfCancellationRequested();
             // CSS Overflow 4 section 4.2 and 5.3.1: the last line before the clamp point makes room for the block overflow ellipsis.
             bool limitLine = request.HasLineLimit && lines + 1 >= request.LineLimit;
+            _lastBeforeClamp = limitLine;
             bool ellipsize = false;
             double indent = IndentFor(in cv, first, afterForced, indentBase);
             double top = y;
@@ -457,7 +458,7 @@ internal sealed partial class InlineWorker
                 lineHeight = EmitLine(in request, top, xOff, avail, indent, _endForced || ee >= _elN, out double baseline);
                 if (lines == 0 && cv.Ext.InitialLetterOwner && cv.Frame == FlowFrame.HorizontalTb && ex is IFloatMover mover)
                 {
-                    top += FitInitialLetterToFirstLine(mover, in cv);
+                    top += FitInitialLetterToFirstLine(mover, in cv, baseline);
                 }
 
                 if (_flOn)
@@ -803,27 +804,20 @@ internal sealed partial class InlineWorker
     /// <returns>True when a float was placed on this line.</returns>
     private double _letterPush;
 
+    // True while the pieces of the last line of the block are built.
+    private bool _lineLast;
+    private bool _lastBeforeClamp;
+
     // CSS Inline 3 section 7.3: the initial letter is aligned to the first line as it really is. Ruby annotations over the first line hang
     // above it past its half-leading by g, and the letter's cap line goes down by what the raise does not already cover; when the
     // overhang covers the whole raise, the line needs no push. (Measured against the css-inline initial-letter ruby references.)
     // Returns how far the line moved.
-    private double FitInitialLetterToFirstLine(IFloatMover mover, in ComputedValues cv)
+    private double FitInitialLetterToFirstLine(IFloatMover mover, in ComputedValues cv, double baseline)
     {
-        double g = 0;
-        for (int i = 0; i < _pn; i++)
-        {
-            ref Piece p = ref _pc[i];
-            if (p.Kind != PK.Atomic)
-            {
-                continue;
-            }
-
-            ref Elem pe = ref _el[p.Elem];
-            if (pe.Over > 0 && (_boxes.Make(pe.Box).Flags & BoxTraits.RubyColumn) != 0)
-            {
-                g = Math.Max(g, pe.Over - _bm[BmOf(p.Owner)].HL);
-            }
-        }
+        // How far the line's baseline lies below where an empty line's strut would put it: what ruby annotations over the line (or any
+        // other tall box) added above the strut's half-leading.
+        ref BM rootBm = ref _bm[BmOf(_container.Index)];
+        double g = baseline - (rootBm.A + rootBm.HL);
 
         if (!(g > Eps))
         {
@@ -831,7 +825,7 @@ internal sealed partial class InlineWorker
         }
 
         double shift = cv.Ext.InitialLetterShift;
-        double dLine = g > shift ? -shift : 0;
+        double dLine = -Math.Min(g, shift);
         double dLetter = Math.Max(0, g - shift);
         for (int ch = _out.LastChildOf(_parent.Index); ch >= 0; ch = _out.PreviousSiblingOf(ch))
         {
@@ -1031,6 +1025,7 @@ internal sealed partial class InlineWorker
     private bool BuildPieces(int e0, int c0, int e1, int c1, bool hyphen, double indent)
     {
         _pn = 0;
+        _lineLast = e1 >= _elN || _lastBeforeClamp;
         bool ink = false;
         double x = indent;
         double tabBase = 0;

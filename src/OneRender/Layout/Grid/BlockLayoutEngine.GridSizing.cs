@@ -412,6 +412,12 @@ public sealed partial class BlockLayoutEngine
             return 0;
         }
 
+        if ((v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb))
+        {
+            // An orthogonal box takes the baseline position itself (see SelfAlignIn); its content is not shifted.
+            return 0;
+        }
+
         return v.AlignContent == AlignKind.Baseline ? (byte)1 : v.AlignContent == AlignKind.LastBaseline ? (byte)2 : (byte)0;
     }
 
