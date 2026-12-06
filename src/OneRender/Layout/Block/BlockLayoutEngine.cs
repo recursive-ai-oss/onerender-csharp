@@ -221,7 +221,39 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         boxes.EnterFrameViews();
         try
         {
+            _anWantN = 0;
+            _frag.ResetHints();
             LayoutPassCore(boxes, in input, output, cancellationToken);
+            // What only the cut columns tell is learned from a finished pass, and everything is laid out again with it: the bounds of
+            // anchors inside columns that boxes outside them refer to, and where positioned content ends in a balanced container.
+            // Each repeat starts from scratch, so it is not an incremental result; it is bounded.
+            bool measured = false;
+            for (int again = 0; again < 3; again++)
+            {
+                bool hints = _frag.AdvanceHints();
+                bool anchors = _anWantN > 0 && (!measured || hints);
+                if (!hints && !anchors)
+                {
+                    break;
+                }
+
+                if (anchors)
+                {
+                    MeasureWantedAnchors();
+                    measured = true;
+                }
+
+                var repeat = new LayoutInput(input.AvailableWidth, input.AvailableHeight, input.Fonts) { Scrollbars = input.Scrollbars };
+                _anFinalPass = _anWantN > 0;
+                try
+                {
+                    LayoutPassCore(boxes, in repeat, output, cancellationToken);
+                }
+                finally
+                {
+                    _anFinalPass = false;
+                }
+            }
         }
         finally
         {
