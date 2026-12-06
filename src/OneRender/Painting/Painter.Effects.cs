@@ -418,7 +418,19 @@ public sealed partial class Painter
         reference = default;
         Tree.StyledTree? tree = _boxes.Make(_tree.BoxOf(f)).Node.Tree;
         Tree.FilterDef? def = null;
-        if (url is not { Length: > 1 } || url[0] != '#' || tree is null || !tree.FilterDefs.TryGetValue(url[1..], out def))
+        if (url is not { Length: > 1 } || tree is null)
+        {
+            return false;
+        }
+
+        if (url[0] == '#')
+        {
+            if (!tree.FilterDefs.TryGetValue(url[1..], out def))
+            {
+                return false;
+            }
+        }
+        else if (!TryDataFilter(url, out def))
         {
             return false;
         }
@@ -447,6 +459,25 @@ public sealed partial class Painter
         return true;
 
         static string F(double d) => d.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private readonly Dictionary<string, Tree.FilterDef?> _dataFilters = new(StringComparer.Ordinal);
+    private const int MaxDataFilters = 64;
+
+    // A filter in a data address, read once per address.
+    private bool TryDataFilter(string url, out Tree.FilterDef def)
+    {
+        if (!_dataFilters.TryGetValue(url, out Tree.FilterDef? found))
+        {
+            found = Tree.DataFilter.TryParse(url, out Tree.FilterDef parsed) ? parsed : null;
+            if (_dataFilters.Count < MaxDataFilters)
+            {
+                _dataFilters[url] = found;
+            }
+        }
+
+        def = found!;
+        return found is not null;
     }
 
     private readonly List<int> _inkFragments = [];

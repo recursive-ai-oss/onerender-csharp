@@ -209,4 +209,16 @@ public class RasterDeviationTests
         AssertColor(img, 40, 40, "255,0,0");
         AssertColor(img, 75, 75, "0,0,255");
     }
+
+    [Fact]
+    public void FilterNamingAFilterInADataAddressBlurs()
+    {
+        // Filter Effects 1 section 4.2: url() may name a <filter> in another document, here one given as a data address.
+        RgbaImage img = Render(
+            "<div style=\"margin:20px;width:50px;height:50px;background:lime;filter:url(&quot;data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg'>"
+            + "<filter id='b'><feGaussianBlur stdDeviation='4' /></filter></svg>#b&quot;)\"></div>");
+        string edge = Px(img, 69, 45);
+        Assert.NotEqual("0,255,0", edge);
+        Assert.True(img.Pixels[((45 * img.Width) + 45) * 4 + 1] > 250, "centre " + Px(img, 45, 45));
+    }
 }
