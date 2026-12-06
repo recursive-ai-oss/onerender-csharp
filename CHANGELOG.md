@@ -4,6 +4,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-06
+
 ### Added
 
 - `InteractivePage.GetCommittedValue(Node)` (the value without an IME preedit) and `TryGetPreeditRange(Node, out start, out length)` (where the preedit sits in `GetValue`). `SetValue` with exactly the displayed value during a composition changes nothing, so a host that reads and writes back the displayed value never commits the preedit.
@@ -14,7 +16,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- Pins OneHtml and OneHtml.Accessibility 1.9.0 and OneFont 1.8.0 (stable releases): explicit `inherit` takes the parent's computed value, and fonts gain vertical metrics and shaping, `BASE` table baselines and the Japanese and Korean language systems.
+- Pins OneHtml and OneHtml.Accessibility 1.9.1 and OneFont 1.8.0 (stable releases); OneHtml 1.9.1 adds scroll markers, `:target-current`, the focus update order and the non-ASCII ident fix. From 1.9.0: explicit `inherit` takes the parent's computed value, and fonts gain vertical metrics and shaping, `BASE` table baselines and the Japanese and Korean language systems.
 - Earlier pin: OneHtml and OneHtml.Accessibility 1.9.0-preview.1: insets and sizes written with `anchor()` and `anchor-size()` now reach the engine instead of being dropped at parse time, and computed shorthands serialize as Chrome 156 does.
 - Earlier pin: OneHtml and OneHtml.Accessibility 1.8.0. `::details-content` author styling is served through `PseudoElementKind.DetailsContent`; registered `light-dark()` colours resolve correctly, `color-scheme: normal` means light and a dark scheme applies the dark system palette; popover contents follow their invoker in sequential focus order; form controls take the current Chrome user-agent style (font, borders, padding, background and cursor), and `textarea`, `meter` and `progress` are `inline-block`.
 
@@ -23,7 +25,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `InteractivePage.IsComposingIn(Node)` tells whether an IME composition is in progress in a given field.
 
 ### Fixed
-- Several pages made from one `MutableDocument` each get its form state changes (checkedness, disabled, validity, popover, modal and value): the document hands each change to one caller, so the page that flushed first used to leave the others without it. A page made later starts with the state the document already holds.
+-- A host that paints through `InteractivePage.Repaint` (the retained display list) showed a focused text field or text area with no caret and no selection highlight: only `HtmlPage.Paint` passed the active control's edit view to the painter. `Repaint` now paints the focused control's caret, with its blink on the host clock, and its selection, as a full paint does; caret moves, blinks and selection changes update the retained list with damage. A host that sets `PaintOptions.Editing` itself still takes precedence.
+ Several pages made from one `MutableDocument` each get its form state changes (checkedness, disabled, validity, popover, modal and value): the document hands each change to one caller, so the page that flushed first used to leave the others without it. A page made later starts with the state the document already holds.
 - A custom property that a CSS animation or transition drives is followed by the descendants that inherit it: their `var()` uses restyle each tick (CSS Variables 1, CSS Animations 1, CSS Transitions 1).
 - Hit testing and `elementFromPoint` follow `border-shape` (CSS Borders 4 section 7): the outer contour decides the box, the inner one clips overflowing descendants.
 - `corner-start-start-shape`, `corner-start-end-shape`, `corner-end-start-shape`, `corner-end-end-shape` and the `corner-block-start-shape`, `corner-block-end-shape`, `corner-inline-start-shape` and `corner-inline-end-shape` shorthands follow the writing mode and direction.
@@ -130,6 +133,18 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `sub` and `sup` keep the line height they inherit, so a paragraph with a fixed `line-height` is as tall as in the reference browser and hit tests above raised text reach the paragraph. A block that holds only an inline with collapsed white space now collapses its margins through and still reports a box of no size for that inline.
 - `elementFromPoint` and the hit tester treat a point that rounds to the far edge of the viewport as outside it, and `isolation: isolate` (with the other effects that paint as a stacking context) forms a stacking context for hit testing.
 - At a device pixel ratio other than 1 the raster did not match a browser at the same ratio (SSIM 0.90 against Chrome at 1.5). Computed border widths are now whole device pixels, rounded down and at least one (CSS Backgrounds 4, line width snapping), so boxes are the size the browser gives them: a `1px` border at 1.5 is 0.667 CSS px, and `1.5px` is `1px` at a ratio of 1. Font ascent, descent and line gap are rounded in device pixels, with the one-pixel baseline adjustment the browser makes off a ratio of 1, so text sits on the browser's rows. A `double` border is drawn as whole device pixels (1+2+1 at four, not thirds spread over two rows). A page of boxes, borders and text at 1.5 now scores SSIM 0.9996 against Chrome, and borders of fractional widths match at ratios 1 to 2. Changing the ratio of an `InteractivePage` restyles the page, since border widths depend on it.
+
+## [1.6.6] - 2026-12-06
+
+### Fixed
+
+- A host that paints through `InteractivePage.Repaint` (the retained display list) showed a focused text field or text area with no caret and no selection highlight: only `HtmlPage.Paint` passed the active control's edit view to the painter. `Repaint` now paints the focused control's caret, with its blink on the host clock, and its selection, as a full paint does; caret moves, blinks and selection changes update the retained list with damage. A host that sets `PaintOptions.Editing` itself still takes precedence.
+
+## [1.6.5] - 2026-12-05
+
+### Fixed
+
+- Grid containers nested in grid containers took time that doubled with every level: each item was laid out once to learn its height and again to place it, so 25 levels took about 20 seconds and a few dozen never finished. An item's measured height and baseline are now kept for the layout, so the time grows with the depth, not with 2 to the power of it.
 
 ## [1.6.4] - 2026-12-04
 
@@ -417,6 +432,9 @@ First release. All packages share one version.
 - Container queries and `@scope` depend on OneHtml support that is not yet available.
 - WOFF2 fonts on browser WebAssembly need decoded bytes from the host (the platform has no Brotli).
 
+[1.7.0]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.7.0
+[1.6.6]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.6
+[1.6.5]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.5
 [1.6.4]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.4
 [1.6.2]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.2
 [1.6.1]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.1
