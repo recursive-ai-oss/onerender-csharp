@@ -3,7 +3,7 @@ using OneRender.Tree;
 
 namespace OneRender.Layout;
 
-public sealed partial class BlockLayoutEngine
+public sealed partial class BlockLayoutEngine : IFloatMover
 {
     // Bounds on hostile input. A block formatting context that needs more than MaxFloatWork float visits to place floats and
     // answer line queries, or holds more than MaxFloats floats, stops searching: later floats are stacked below everything
@@ -23,6 +23,8 @@ public sealed partial class BlockLayoutEngine
 
         // Index into the engine's pool of float shapes, or -1: the float area is the margin box (CSS Shapes 1 §1.3).
         public int Shape;
+
+        public int Frag;
     }
 
     /// <summary>Per block formatting context state; the floats are the tail of <see cref="_floats"/> from <see cref="FloatBase"/>.</summary>
@@ -566,7 +568,7 @@ public sealed partial class BlockLayoutEngine
                     Array.Resize(ref _live, _live.Length * 2);
                 }
 
-                var rect = new FloatRect { Left = x, Top = y, Right = x + w, Bottom = bottom, IsLeft = r.Left, Shape = r.Shape };
+                var rect = new FloatRect { Left = x, Top = y, Right = x + w, Bottom = bottom, IsLeft = r.Left, Shape = r.Shape, Frag = r.Frag };
                 if (letter && y < s.TopFloor)
                 {
                     // The scans stop at the first float that starts below the band, so the floats stay sorted by top.
@@ -707,6 +709,42 @@ public sealed partial class BlockLayoutEngine
 
         BandAll(ref _bfcs[_bsp - 1], bfcTop, Math.Max(0, height), bfcLeft, bfcRight, out rangeStart, out double right, out nextEdge, true);
         rangeEnd = Math.Max(rangeStart, right);
+    }
+
+    void IFloatMover.MoveFloat(int fragment, double dy, double dTop)
+    {
+        if (_bsp == 0 || (!(dy > 0) && dTop == 0))
+        {
+            return;
+        }
+
+        ref BfcState s = ref _bfcs[_bsp - 1];
+        for (int i = s.FloatBase; i < _floatCount; i++)
+        {
+            if (_floats[i].Frag != fragment)
+            {
+                continue;
+            }
+
+            // Moving the box down is the same as a larger top margin: the margin box grows at the bottom and starts where the line it
+            // belongs to now starts (dTop), so the lines beside it stay indented.
+            _floats[i].Bottom += dy;
+            _floats[i].Top += dTop;
+            if (_floats[i].Bottom > s.MaxBottom)
+            {
+                s.MaxBottom = _floats[i].Bottom;
+            }
+
+            if (_floats[i].Bottom > s.LetterBottom)
+            {
+                s.LetterBottom = _floats[i].Bottom;
+            }
+
+            s.OvB = Math.Max(s.OvB, _floats[i].Bottom);
+            Rect b = _out.BorderBoxOf(fragment);
+            _out.SetBorderBox(new Fragment(_out, fragment), new Rect(b.X, b.Y + dy, b.Width, b.Height));
+            return;
+        }
     }
 
     Fragment IExclusionSpace.PlaceFloat(in InlineLayoutRequest request, Fragment container, Box floatBox, double minBfcTop, out Rect marginBox)
