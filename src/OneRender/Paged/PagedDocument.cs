@@ -292,6 +292,17 @@ public sealed partial class PagedDocument
             pages[i] = new PageInfo(i + 1, ps.Geometry, pr.Blank[i], pr.Names[i], right, new RectF((float)(i * stride), 0, (float)cw, (float)ps.Geometry.ContentHeight));
         }
 
+        if (page.Fragments.DeferredRootFrame == FlowFrame.HorizontalTb)
+        {
+            var heights = new double[pages.Length];
+            for (int i = 0; i < heights.Length; i++)
+            {
+                heights[i] = pages[i].Geometry.ContentHeight;
+            }
+
+            page.Fragments.PageAreaHeights = heights;
+        }
+
         var result = new PagedDocument(options, page, styles, rules, pages, pr.Truncated, firstRight, cw);
         result.Finish(refs, stride, unstable, cancellationToken);
         return result;

@@ -846,7 +846,7 @@ internal sealed partial class Fragmenter
 
             Contribute(parentPiece, nr, ov);
             bool tallLine = _kind == FragmentationKind.Page && (FragmentKind)_t.KindOf(c) == FragmentKind.Line && cBot - cTop > _rH + Eps;
-            if (tallLine || (_kind == FragmentationKind.Page && !box.IsNull && box.Kind != BoxKind.Marker && ((box.Flags & BoxTraits.OutOfFlow) == 0 || box.Values.Floating != FloatKind.None) && cBot > cTop + Eps))
+            if (tallLine || (_kind == FragmentationKind.Page && !box.IsNull && box.Kind != BoxKind.Marker && ((box.Flags & BoxTraits.OutOfFlow) == 0 || box.Values.Floating != FloatKind.None || IsAbsolute(box)) && cBot > cTop + Eps))
             {
                 ContinueMonolithic(pi, c, in box, r, cBot, k);
             }
@@ -1304,7 +1304,27 @@ internal sealed partial class Fragmenter
     private void ContinueMonolithic(int pi, int c, in Box box, Rect r, double cBot, int k)
     {
         int rootEnd = _af[0].KEnd;
+        // A box placed against the first page (an absolutely positioned one with no positioned ancestor) is measured from the pages laid
+        // end to end at their own sizes, not from the strip, which the breaks before it have shortened.
+        bool anchored = _kind == FragmentationKind.Page && !box.IsNull && IsAbsolute(box) && box.Values.Position == PositionKind.Absolute
+            && !ParentIsFlexOrGrid(c) && !HasPositionedAncestor(pi);
         int kE = Math.Max(k, FindKEnd(cBot, k, rootEnd));
+        double nominalNext = 0;
+        if (anchored)
+        {
+            double at = 0;
+            kE = 0;
+            for (int n = 0; n < rootEnd; n++)
+            {
+                at += ColumnHeightOf(n);
+                if (cBot > at + Eps)
+                {
+                    kE = n + 1;
+                }
+            }
+
+            kE = Math.Max(kE, k);
+        }
         if (kE <= k)
         {
             return;
@@ -1337,6 +1357,17 @@ internal sealed partial class Fragmenter
             // clips it (CSS Break 4 section 4.1, monolithic overflow). Its geometry is the box's own, shifted up by what the earlier pages took.
             double cTop = cBot - r.Height;
             double y = cTop - _pYs[_rFk + j] + _pT[_rFk + j];
+            if (anchored)
+            {
+                nominalNext = 0;
+                for (int n = 0; n < j; n++)
+                {
+                    nominalNext += ColumnHeightOf(n);
+                }
+
+                y = cTop - nominalNext;
+            }
+
             var rect = new Rect(x, y - _pcTop[parentPiece], r.Width, r.Height);
             int piece = _t.CloneSubtree(c, parentPiece, rect);
             EnsureFragments(_t.Count + 16);

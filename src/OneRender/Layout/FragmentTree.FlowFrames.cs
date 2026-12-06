@@ -12,6 +12,9 @@ public sealed partial class FragmentTree
     /// <summary>The frame the root element's content is still in, or <see cref="FlowFrame.HorizontalTb"/> when it was turned into the page's axes.</summary>
     internal FlowFrame DeferredRootFrame { get; set; }
 
+    /// <summary>For paged output of a horizontal root: the block size of each page's area. A page's column is only as tall as its content, so the root's canvas background, which is cut over the pages end to end, needs the page areas' own heights. Null when the tree isn't paged.</summary>
+    internal double[]? PageAreaHeights { get; set; }
+
     private int[] _mapStack = new int[64];
     private double[] _mapW = new double[64];
     private double[] _mapH = new double[64];

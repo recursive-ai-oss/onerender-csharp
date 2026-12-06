@@ -1125,22 +1125,33 @@ public sealed partial class Painter
             BoxGeometry g = GeometryOf(root, in rv);
             var paint = new PaintColor(bgValues.Color.R, bgValues.Color.G, bgValues.Color.B, bgValues.Color.A);
             int firstPage = _tree.FirstChildOf(root);
-            if (_tree.DeferredRootFrame != FlowFrame.HorizontalTb && firstPage >= 0 && (FragmentKind)_tree.KindOf(firstPage) == FragmentKind.Column)
+            if ((_tree.DeferredRootFrame != FlowFrame.HorizontalTb || _tree.PageAreaHeights is not null) && firstPage >= 0 && (FragmentKind)_tree.KindOf(firstPage) == FragmentKind.Column)
             {
-                // Paged output of a vertical root: each page's canvas shows its own slice of the root box taken whole, with the pages end to end
-                // from the left edge, so the layers are positioned over all the pages and clipped to the one being painted.
+                // Paged output: each page's canvas shows its own slice of the root box taken whole, the pages end to end (down the page for a
+                // horizontal root, from the left edge for a vertical one), so the layers are positioned over all the pages and clipped to the
+                // one being painted.
+                bool vertical = _tree.DeferredRootFrame != FlowFrame.HorizontalTb;
                 int pages = 0;
                 for (int c = firstPage; c >= 0; c = _tree.NextSiblingOf(c))
                 {
                     pages++;
                 }
 
+                double[]? areaH = vertical ? null : _tree.PageAreaHeights;
+                // The layers are placed against the root element's own box, which the pages cut into slices of their page areas' heights.
+                double total = Math.Max(1, _tree.BorderBoxOf(root).Height);
+
                 int index = 0;
+                double before = 0;
                 for (int c = firstPage; c >= 0; c = _tree.NextSiblingOf(c), index++)
                 {
                     Rect pb = _tree.BorderBoxOf(c);
-                    var page = new RectF((float)_absX[c], (float)_absY[c], (float)pb.Width, (float)pb.Height);
-                    var whole = new RectF(page.X - (index * page.Width), page.Y, pages * page.Width, page.Height);
+                    double ph = areaH is not null && index < areaH.Length ? areaH[index] : pb.Height;
+                    var page = new RectF((float)_absX[c], (float)_absY[c], (float)pb.Width, (float)ph);
+                    RectF whole = vertical
+                        ? new RectF(page.X - (index * page.Width), page.Y, pages * page.Width, page.Height)
+                        : new RectF(page.X, page.Y - (float)before, page.Width, (float)total);
+                    before += ph;
                     BoxGeometry gp = g;
                     gp.Border = gp.Padding = gp.Content = whole;
                     PaintBackground(root, in bgValues, in gp, paint, true, in page);
