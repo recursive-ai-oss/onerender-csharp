@@ -9,7 +9,7 @@ namespace OneRender.Style;
 internal static partial class ShorthandFallbacks
 {
     /// <summary>The shorthands this class expands, for callers that look at the cascade's declarations.</summary>
-    public static readonly string[] Names = ["border-radius", "overflow", "flex", "flex-flow", "place-items", "place-content", "place-self", "columns", "column-rule", "row-rule", "rule", "rule-width", "rule-style", "rule-color", "rule-break", "rule-visibility-items", "column-rule-inset", "row-rule-inset", "rule-inset", "column-rule-inset-cap", "column-rule-inset-junction", "column-rule-inset-start", "column-rule-inset-end", "row-rule-inset-cap", "row-rule-inset-junction", "row-rule-inset-start", "row-rule-inset-end", "rule-inset-cap", "rule-inset-junction", "rule-inset-start", "rule-inset-end", "page-break-before", "page-break-after", "page-break-inside", "grid-area", "grid-row", "grid-column", "grid-template", "grid", "border-image", "mask", "offset", "line-clamp", "-webkit-line-clamp", "position-try"];
+    public static readonly string[] Names = ["border-radius", "overflow", "flex", "flex-flow", "place-items", "place-content", "place-self", "columns", "column-rule", "row-rule", "rule", "rule-width", "rule-style", "rule-color", "rule-break", "rule-visibility-items", "column-rule-inset", "row-rule-inset", "rule-inset", "column-rule-inset-cap", "column-rule-inset-junction", "column-rule-inset-start", "column-rule-inset-end", "row-rule-inset-cap", "row-rule-inset-junction", "row-rule-inset-start", "row-rule-inset-end", "rule-inset-cap", "rule-inset-junction", "rule-inset-start", "rule-inset-end", "page-break-before", "page-break-after", "page-break-inside", "grid-area", "grid-row", "grid-column", "grid-template", "grid", "border-image", "mask", "offset", "line-clamp", "-webkit-line-clamp", "position-try", "corner-shape", "corner-top-shape", "corner-right-shape", "corner-bottom-shape", "corner-left-shape"];
 
     /// <summary>
     /// The shorthands the OneHtml cascade expands to longhands itself. The cascade front end reads their longhands and never these names; the
@@ -64,6 +64,11 @@ internal static partial class ShorthandFallbacks
         if (IsGridShorthand(name))
         {
             return ExpandGrid(name, value, output);
+        }
+
+        if (IsCornerShapeShorthand(name))
+        {
+            return ExpandCornerShape(name, value, output);
         }
 
         if (name.Equals("border-radius", StringComparison.OrdinalIgnoreCase))
@@ -134,6 +139,11 @@ internal static partial class ShorthandFallbacks
         if (IsGridShorthand(name))
         {
             return GridLonghands(name);
+        }
+
+        if (IsCornerShapeShorthand(name))
+        {
+            return CornerShapeLonghands(name);
         }
 
         if (name.Equals("position-try", StringComparison.OrdinalIgnoreCase))

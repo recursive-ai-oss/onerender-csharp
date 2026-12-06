@@ -275,6 +275,19 @@ public class ComputedValueTests
     }
 
     [Fact]
+    public void OverlayIsAutoAndNegativeClipMarginsAreKept()
+    {
+        // CSS Overflow 4 §3.1: overlay is a legacy alias of auto; §3.2: a negative overflow-clip-margin length shrinks the clip edge.
+        Assert.Equal(OverflowKind.Auto, Compute("overflow: overlay").OverflowY);
+        ComputedValues v = Compute("overflow: clip; overflow-clip-margin: padding-box -10px");
+        Assert.Equal(-10, v.OverflowClipMarginPx);
+        Assert.True(v.ClipMarginAppliesX);
+        Assert.False(Compute("overflow: auto").ClipMarginAppliesX);
+        Assert.True(Compute("overflow: visible").OverflowVisibleDeclared);
+        Assert.False(Compute("overflow: clip").OverflowVisibleDeclared);
+    }
+
+    [Fact]
     public void ZIndexVisibilityAndOpacity()
     {
         Assert.True(Compute("z-index:auto").ZIndexAuto);

@@ -229,6 +229,8 @@ public sealed partial class Painter
         public double Right;
         public double Bottom;
         public double Left;
+        public bool EndWinsX;
+        public bool EndWinsY;
         public bool Shifts; // a fixed entry that also carries the default scroll shift of its fragment
         public double TotalX;
         public double TotalY;
@@ -1553,6 +1555,7 @@ public sealed partial class Painter
         e.Right = right;
         e.Bottom = bottom;
         e.Left = left;
+        StickyPositioning.ReversedAxes(in _boxes.Make(_tree.BoxOf(p)).Values, out e.EndWinsX, out e.EndWinsY);
         e.ScrollerEntry = s < 0 ? _vpEntry : _scrollEntryOf[s];
         int above = _stickyAbove[f];
         e.ParentEntry = above >= 0 ? _stickyEntryOf[above] : -1;
@@ -1682,7 +1685,7 @@ public sealed partial class Painter
                 OffsetOf(e.ScrollerEntry, out double sx, out double sy);
                 StickyPositioning.Offset(
                     e.BorderBox.Translate(bx, by), e.MarginTop, e.MarginRight, e.MarginBottom, e.MarginLeft,
-                    e.Cb.Translate(bx, by), e.Port, sx, sy, e.Top, e.Right, e.Bottom, e.Left, out x, out y);
+                    e.Cb.Translate(bx, by), e.Port, sx, sy, e.Top, e.Right, e.Bottom, e.Left, out x, out y, e.EndWinsX, e.EndWinsY);
                 e.TotalX = bx + x;
                 e.TotalY = by + y;
                 break;
@@ -2035,15 +2038,16 @@ public sealed partial class Painter
         }
 
         // Overflow 4 §3.2: on an axis with overflow: clip the clip edge can sit at another box edge and be pushed outward.
-        bool clipX = v.OverflowX == OverflowKind.Clip, clipY = v.OverflowY == OverflowKind.Clip;
-        bool marginApplies = (clipX || clipY) && (v.OverflowClipMarginPx > 0 || v.OverflowClipMarginBox != ClipMarginBoxKind.PaddingBox);
+        bool clipX = v.ClipMarginAppliesX, clipY = v.ClipMarginAppliesY;
+        bool marginApplies = (clipX || clipY) && (v.OverflowClipMarginPx != 0 || v.OverflowClipMarginBox != ClipMarginBoxKind.PaddingBox);
         if (marginApplies)
         {
             Insets pad = _tree.PaddingOf(f);
-            double m = v.OverflowClipMarginPx;
+            v.ClipMarginFor(v.OverflowX, out ClipMarginBoxKind bx, out double mx);
+            v.ClipMarginFor(v.OverflowY, out ClipMarginBoxKind by, out double my);
             if (clipX)
             {
-                switch (v.OverflowClipMarginBox)
+                switch (bx)
                 {
                     case ClipMarginBoxKind.BorderBox:
                         x = _absX[f];
@@ -2055,13 +2059,13 @@ public sealed partial class Painter
                         break;
                 }
 
-                x -= m;
-                w += 2 * m;
+                x -= mx;
+                w += 2 * mx;
             }
 
             if (clipY)
             {
-                switch (v.OverflowClipMarginBox)
+                switch (by)
                 {
                     case ClipMarginBoxKind.BorderBox:
                         y = _absY[f];
@@ -2073,8 +2077,8 @@ public sealed partial class Painter
                         break;
                 }
 
-                y -= m;
-                h += 2 * m;
+                y -= my;
+                h += 2 * my;
             }
         }
 
@@ -2092,6 +2096,19 @@ public sealed partial class Painter
         }
 
         RectF rect = SnapRect(x, y, w, h);
+        if ((v.Ext.BorderShapeOuter is not null || v.Ext.HasCornerShape) && v.OverflowX != OverflowKind.Visible && v.OverflowY != OverflowKind.Visible)
+        {
+            // CSS Borders 4 §3.9.4 and §7.5.3: the clip follows the inner contour, or the contour moved to the clip margin edge.
+            BoxGeometry sg = GeometryOf(f, in v);
+            if (sg.Shape != 0)
+            {
+                _shC.Clear();
+                RectPath(f, in sg, EdgeKind.Padding, rect, _shC);
+                _list.PushClipPath(id, _shC, sg.Shape == 1 ? FillRule.EvenOdd : FillRule.NonZero);
+                return;
+            }
+        }
+
         CornerRadii outer = ResolveRadii(in v, bb.Width, bb.Height, 0);
         if (outer.IsZero || marginApplies)
         {

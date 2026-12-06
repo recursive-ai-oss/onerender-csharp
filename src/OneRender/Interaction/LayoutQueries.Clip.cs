@@ -160,46 +160,47 @@ public sealed partial class LayoutQueries
         {
             clipX = v.OverflowX != OverflowKind.Visible || v.HasPaintContainment;
             clipY = v.OverflowY != OverflowKind.Visible || v.HasPaintContainment;
-            bool marginX = v.OverflowX == OverflowKind.Clip, marginY = v.OverflowY == OverflowKind.Clip;
-            if ((marginX || marginY) && (v.OverflowClipMarginPx > 0 || v.OverflowClipMarginBox != ClipMarginBoxKind.PaddingBox))
+            bool marginX = v.ClipMarginAppliesX, marginY = v.ClipMarginAppliesY;
+            if ((marginX || marginY) && (v.OverflowClipMarginPx != 0 || v.OverflowClipMarginBox != ClipMarginBoxKind.PaddingBox))
             {
                 // Overflow 4 §3.2: the clip edge moves outward from the chosen box by the margin, on the axes that use overflow: clip.
                 Rect abs = _hits.AbsoluteBox(c);
                 Insets b = cf.Border, pad = cf.Padding;
-                double m = v.OverflowClipMarginPx;
+                v.ClipMarginFor(v.OverflowX, out ClipMarginBoxKind bx, out double mx);
+                v.ClipMarginFor(v.OverflowY, out ClipMarginBoxKind by, out double my);
                 double x = r.X, y = r.Y, w = r.Width, h = r.Height;
                 if (marginX)
                 {
-                    if (v.OverflowClipMarginBox == ClipMarginBoxKind.BorderBox)
+                    if (bx == ClipMarginBoxKind.BorderBox)
                     {
                         x = abs.X;
                         w = abs.Width;
                     }
-                    else if (v.OverflowClipMarginBox == ClipMarginBoxKind.ContentBox)
+                    else if (bx == ClipMarginBoxKind.ContentBox)
                     {
                         x += pad.Left;
                         w = Math.Max(0, w - pad.Horizontal);
                     }
 
-                    x -= m;
-                    w += 2 * m;
+                    x -= mx;
+                    w += 2 * mx;
                 }
 
                 if (marginY)
                 {
-                    if (v.OverflowClipMarginBox == ClipMarginBoxKind.BorderBox)
+                    if (by == ClipMarginBoxKind.BorderBox)
                     {
                         y = abs.Y;
                         h = abs.Height;
                     }
-                    else if (v.OverflowClipMarginBox == ClipMarginBoxKind.ContentBox)
+                    else if (by == ClipMarginBoxKind.ContentBox)
                     {
                         y += pad.Top;
                         h = Math.Max(0, h - pad.Vertical);
                     }
 
-                    y -= m;
-                    h += 2 * m;
+                    y -= my;
+                    h += 2 * my;
                 }
 
                 r = new Rect(x, y, w, h);

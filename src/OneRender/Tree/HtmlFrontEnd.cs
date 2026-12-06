@@ -461,6 +461,9 @@ public sealed partial class HtmlFrontEnd
         else if (element.Namespace == ElementNamespace.Html && tag.Equals("iframe", StringComparison.Ordinal))
         {
             ApplyFrameHints(element, idx);
+        }        else if (element.Namespace == ElementNamespace.Html && tag.Equals("hr", StringComparison.Ordinal))
+        {
+            ApplyRuleHints(element, idx);
         }
         if (element.Namespace == ElementNamespace.Html && tag.Length is 3 or 4 or 8 && (tag.Equals("body", StringComparison.Ordinal) || tag.Equals("img", StringComparison.Ordinal) || tag.Equals("col", StringComparison.Ordinal) || tag.Equals("colgroup", StringComparison.Ordinal)))
         {
@@ -496,9 +499,10 @@ public sealed partial class HtmlFrontEnd
         }
 
         if (replaced == ReplacedKind.Embedded && tag.Equals("object", StringComparison.Ordinal) && element.Namespace == ElementNamespace.Html
-            && element.GetAttribute("data") is not { Length: > 0 })
+            && element.GetAttribute("data") is not { Length: > 0 } && HasFallbackContent(element))
         {
-            // HTML Standard section 4.8.7: an object with no resource shows its fallback content, as an element of its own.
+            // HTML Standard section 4.8.7: an object with no resource shows its fallback content, as an element of its own. With no fallback
+            // content at all there is nothing to show instead, and the object stays an empty replaced box of the default 300x150 size.
             replaced = ReplacedKind.None;
             _tree.SetElementInfo(idx, tag, replaced);
             if (_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
@@ -613,6 +617,25 @@ public sealed partial class HtmlFrontEnd
 
         AddPseudo(styles, element, idx, PseudoElementKind.Before, depth + 1);
         return idx;
+    }
+
+    // Whether an element has an element child or text other than whitespace.
+    private static bool HasFallbackContent(Node element)
+    {
+        for (Node c = element.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.IsElement)
+            {
+                return true;
+            }
+
+            if (c.Kind == NodeKind.Text && !string.IsNullOrWhiteSpace(c.TextContent))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // CSS Position 4 (top layer): the ::backdrop of an element in the top layer is a fixed box over the viewport, painted just below the element
@@ -1214,6 +1237,47 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
+    // HTML Standard §15.3.3 (hr): width, align and size are presentational hints. A hint applies where the computed value is still the user
+    // agent's default (an author rule wins). Chrome gives a sized rule a border box of exactly `size` px, so the content height is size - 2.
+    private void ApplyRuleHints(Node element, int idx)
+    {
+        ComputedValues v = _tree.Styles[_tree.StyleOf(idx)];
+        bool changed = false;
+        foreach (Attr a in element.Attributes)
+        {
+            ReadOnlySpan<char> name = a.LocalName;
+            if (name.Equals("width", StringComparison.Ordinal) && v.Width.Kind == LengthKind.Auto && TryParseHintDimension(a.Value, out Length w))
+            {
+                v.Width = w;
+                changed = true;
+            }
+            else if (name.Equals("size", StringComparison.Ordinal) && v.Height.Kind == LengthKind.Auto && TryParseHintDimension(a.Value, out Length sz) && sz.Kind == LengthKind.Px && sz.Value > 1)
+            {
+                v.Height = new Length(LengthKind.Px, sz.Value - 2);
+                changed = true;
+            }
+            else if (name.Equals("align", StringComparison.Ordinal) && v.MarginLeft.Kind == LengthKind.Auto && v.MarginRight.Kind == LengthKind.Auto)
+            {
+                ReadOnlySpan<char> value = a.Value.Trim();
+                if (value.Equals("left", StringComparison.OrdinalIgnoreCase))
+                {
+                    v.MarginLeft = Length.Zero;
+                    changed = true;
+                }
+                else if (value.Equals("right", StringComparison.OrdinalIgnoreCase))
+                {
+                    v.MarginRight = Length.Zero;
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed)
+        {
+            _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in v));
+        }
+    }
+
     // HTML Standard §15.4.1 (Embedded content): an iframe whose frameborder attribute is 0 has no border; the user agent sheet's inset border
     // stays for any other value. An author rule that set its own border is left alone.
     private void ApplyFrameHints(Node element, int idx)
@@ -1655,7 +1719,9 @@ public sealed partial class HtmlFrontEnd
 
         if (ps is null || !ps.IsDeclared("content-visibility"))
         {
-            v.ContentVisibility = !details.IsNull && details.HasAttribute("open") ? ContentVisibilityKind.Visible : ContentVisibilityKind.Hidden;
+            bool closed = details.IsNull || !details.HasAttribute("open");
+            v.ContentVisibility = closed ? ContentVisibilityKind.Hidden : ContentVisibilityKind.Visible;
+            v.DetailsClosed = closed;
         }
 
         return table.Derive(sid, in v);

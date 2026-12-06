@@ -291,12 +291,17 @@ internal enum PropertyId : ushort
     ContainerType,
     FontSizeAdjust,
     Zoom,
+    CornerTopLeftShape,
+    CornerTopRightShape,
+    CornerBottomRightShape,
+    CornerBottomLeftShape,
+    BorderShape,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.Zoom + 1;
+    public const int Count = (int)PropertyId.BorderShape + 1;
 
     private static readonly string[] Names =
     [
@@ -339,6 +344,7 @@ internal static class Properties
         "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility",
         "text-decoration-skip-ink", "ruby-align", "ruby-position", "ruby-overhang", "ruby-merge",
         "shape-outside", "shape-margin", "shape-image-threshold", "scroll-marker-group", "container-type", "font-size-adjust", "zoom",
+        "corner-top-left-shape", "corner-top-right-shape", "corner-bottom-right-shape", "corner-bottom-left-shape", "border-shape",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();

@@ -160,6 +160,13 @@ internal sealed partial class StyleComputer
 
             case PropertyId.ShapeOutside:
                 return ParseShapeOutside(v);
+            case PropertyId.CornerTopLeftShape:
+            case PropertyId.CornerTopRightShape:
+            case PropertyId.CornerBottomRightShape:
+            case PropertyId.CornerBottomLeftShape:
+                return ParseCornerShape(id, v);
+            case PropertyId.BorderShape:
+                return ParseBorderShape(v);
             case PropertyId.ShapeMargin:
             {
                 // CSS Shapes 1 section 6.2: <length-percentage [0,inf]>.
