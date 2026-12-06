@@ -104,7 +104,7 @@ public sealed partial class PagedDocument
     private bool _usedRunning;
     private int[]? _pageCounters;
 
-    // Paged Media 3 section 8.1: the page counter is 0 before the first page and takes counter-reset, counter-set and counter-increment of
+    // Paged Media 3 section 8.1: the page counter is 0 before the first page and takes counter-reset, counter-increment and counter-set (Lists 3 section 4.4 order) of
     // each page's context in turn; without a declared increment it grows by one per page.
     private int PageCounter(int index)
     {
@@ -121,11 +121,6 @@ public sealed partial class PagedDocument
                     value = reset;
                 }
 
-                if (PageCounterOp(ps.CounterSet, 0, out int set))
-                {
-                    value = set;
-                }
-
                 int increment = 1;
                 if (ps.CounterIncrement is not null)
                 {
@@ -133,6 +128,12 @@ public sealed partial class PagedDocument
                 }
 
                 value = Math.Clamp(value + increment, int.MinValue, int.MaxValue);
+
+                if (PageCounterOp(ps.CounterSet, 0, out int set))
+                {
+                    value = set;
+                }
+
                 counters[i] = (int)value;
             }
 

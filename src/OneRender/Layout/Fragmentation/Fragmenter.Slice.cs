@@ -17,6 +17,9 @@ internal sealed partial class Fragmenter
 
     /// <summary>Whether an inset on the block-end side also fixes a box's block position (a vertical root, whose physical right or left inset is its block-end or block-start one).</summary>
     internal bool BlockEndOffsets { get; set; }
+
+    /// <summary>For paged output: the content width of each page, by page index; pages past the end (or all, when null) are as wide as the plan's column width.</summary>
+    internal double[]? PageWidths { get; set; }
     private bool _sidesOn;
     private bool _firstRight = true;
     private int _cap = MaxFragmentainers;
@@ -78,11 +81,15 @@ internal sealed partial class Fragmenter
     // The filler found was monolithic content taller than a fragmentainer, which is cut only as overflow: balancing may not count it as fitting.
     private bool _fillerMonoCut;
 
+    // The filler found is an avoid-inside box taller than a fragmentainer: a legal break before it is preferred to cutting it (Break 3 section 3.3).
+    private bool _fillerAvoidMono;
+
     private bool FindFiller(double limit, double start, double h, int k, out double y, out double cloneTop, out double cloneBottom, out bool inRow, out double rowBottom)
     {
         y = 0;
         _fillerOverflows = false;
         _fillerMonoCut = false;
+        _fillerAvoidMono = false;
         inRow = false;
         rowBottom = 0;
         cloneTop = cloneBottom = 0;
@@ -113,12 +120,13 @@ internal sealed partial class Fragmenter
             double cut = limit - f.CloneBottom;
             // Monolithic content that is too tall for the last column overflows it instead of making another one; on pages, and in
             // earlier columns, it is cut where the fragmentainer ends. Content that fits a fragmentainer is moved, never cut.
-            if (f.Mono && (_kind == FragmentationKind.Column && (k + 1 >= _maxCols || (_nestMode && !f.Avoidable)) || f.Bottom - f.Top <= Math.Max(h, _monoH) + Eps))
+            if (f.Mono && (_kind == FragmentationKind.Column && ((k + 1 >= _maxCols && !f.Avoidable) || (_nestMode && !f.Avoidable)) || Math.Max(f.Bottom - f.Top, f.Span) <= Math.Max(h, _monoH) + Eps))
             {
                 continue;
             }
 
             _fillerMonoCut = f.Mono;
+            _fillerAvoidMono = f.Mono && f.Avoidable;
 
             if (cut > f.Top + f.EdgeTop + Eps && cut < f.Bottom - f.EdgeBottom - Eps && cut > start + Eps)
             {
@@ -251,7 +259,8 @@ internal sealed partial class Fragmenter
                 // A filler inside a table row never beats a break between rows that breaks no rule when the row then fits a page whole:
                 // the row moves instead of being cut. A row that would not fit even at the top of the next page is cut where the page ends.
                 if (FindFiller(limit, s, h, k, out fy, out fT, out fB, out bool inRow, out double rowBottom)
-                    && (cut < 0 || (!_fillerOverflows && (_c[cut].Level > 0 || (inRow ? rowBottom - _c[cut].Ys > h + Eps : fy > _c[cut].Ye)))))
+                    && (cut < 0 || (!_fillerOverflows && (_c[cut].Level > 0 || (inRow ? rowBottom - _c[cut].Ys > h + Eps : fy > _c[cut].Ye))))
+                    && !(_kind == FragmentationKind.Column && _fillerAvoidMono && cut >= 0 && _c[cut].Level == 0 && _c[cut].Ye > s + Eps))
                 {
                     filler = true;
                     if (_fillerMonoCut && _kind == FragmentationKind.Column)

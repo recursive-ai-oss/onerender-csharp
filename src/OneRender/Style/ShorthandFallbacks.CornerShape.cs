@@ -9,6 +9,17 @@ internal static partial class ShorthandFallbacks
     private static bool IsCornerShapeShorthand(string name) => name.ToLowerInvariant() is "corner-shape" or "corner-top-shape" or "corner-right-shape"
         or "corner-bottom-shape" or "corner-left-shape";
 
+    /// <summary>
+    /// For a flow-relative corner shape property (<c>corner-start-start-shape</c> and its siblings, <c>corner-block-start-shape</c> and the other
+    /// side shorthands) the physical property whose value grammar it shares; null for any other name.
+    /// </summary>
+    internal static string? LogicalCornerShapeGrammar(string name) => name.ToLowerInvariant() switch
+    {
+        "corner-start-start-shape" or "corner-start-end-shape" or "corner-end-start-shape" or "corner-end-end-shape" => "corner-top-left-shape",
+        "corner-block-start-shape" or "corner-block-end-shape" or "corner-inline-start-shape" or "corner-inline-end-shape" => "corner-top-shape",
+        _ => null,
+    };
+
     private static ReadOnlySpan<PropertyId> CornerShapeLonghands(string name) => name.ToLowerInvariant() switch
     {
         "corner-top-shape" => [PropertyId.CornerTopLeftShape, PropertyId.CornerTopRightShape],

@@ -73,6 +73,9 @@ internal sealed partial class Fragmenter
     // Slicing a nested container: monolithic content is moved to a later column but never cut (CSS Break 4 section 4.1: it overflows).
     private bool _nestMode;
 
+    // The container being collected sits inside another multicol container (its columns are planned per outer column).
+    private bool _collectNested;
+
     // The columns at the end of the size list that stand for overflow rows: content is not left behind to reach them.
     private int _nestTail;
 
@@ -209,6 +212,7 @@ internal sealed partial class Fragmenter
         }
 
         _heightDefinite = definite;
+        _collectNested = inp.Nested;
         Collect(tree, inp.Frag, inp.ContentTop, FragmentationKind.Column, true, ct);
         Finish();
         int spans = SpannerCount;

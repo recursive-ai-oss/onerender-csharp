@@ -344,7 +344,7 @@ public sealed partial class BlockLayoutEngine
 
         FrameFlags fl = t.Flags;
         bool emptyClearing = (fl & (FrameFlags.Cleared | FrameFlags.ClearsFloats)) != 0 && (fl & FrameFlags.Bfc) == 0
-            && (double.IsNaN(t.SpecH) || (t.SpecH == 0 && (fl & FrameFlags.AnyChild) == 0))
+            && ((double.IsNaN(t.SpecH) && t.Cursor == 0) || (t.SpecH == 0 && (fl & FrameFlags.AnyChild) == 0))
             && t.BottomEdge == 0 && t.MinH == 0 && double.IsNaN(t.RatioH);
 
         if ((fl & FrameFlags.TopPending) != 0)
