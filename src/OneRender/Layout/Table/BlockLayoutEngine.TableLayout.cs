@@ -140,6 +140,10 @@ public sealed partial class BlockLayoutEngine
         // The six layers (CSS2 §17.5.1) paint in tree order: column groups and columns first, then row groups, rows and cells.
         CreateColumnFragments(L, tableFragment);
 
+        // CSS2 §17.5.3 and CSS Tables 3 §3.6: in a table of one row with a specified height, a cell's percentage height has that row's height
+        // for a basis, so the cell's own percentage-sized content can resolve against it.
+        L.RowBasisH = R == 1 && !double.IsNaN(specH) ? Math.Max(0, specH - (L.SpacingV * 2)) : double.NaN;
+
         // Rows, cells: lay each cell out at its column width to learn its height.
         FragmentMark rowsMark = _out.Mark(tableFragment);
         bool redone = false;
@@ -725,6 +729,11 @@ public sealed partial class BlockLayoutEngine
         {
             ref readonly ComputedValues fv = ref cb.Values;
             _absH = Math.Max(0, cell.ForceH - cell.Bt - cell.Bb - Pad(fv.PaddingTop, tableContentW) - Pad(fv.PaddingBottom, tableContentW));
+        }
+        else if (!double.IsNaN(L.RowBasisH) && cell.RowSpan == 1 && cb.Values.Height.Kind == LengthKind.Percent)
+        {
+            ref readonly ComputedValues pv = ref cb.Values;
+            _absH = Math.Max(0, (L.RowBasisH * pv.Height.Value / 100) - cell.Bt - cell.Bb - Pad(pv.PaddingTop, tableContentW) - Pad(pv.PaddingBottom, tableContentW));
         }
 
         int savedAbs = _absCount;

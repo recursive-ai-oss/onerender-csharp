@@ -174,10 +174,10 @@ public static class PageFragmentation
         }
     }
 
-    /// <summary>The distance between the left edges of two neighbouring pages in the tree's space: the page width plus half again, so content that overflows a page sideways does not reach the next page's region.</summary>
+    /// <summary>The distance between the left edges of two neighbouring pages in the tree's space: the page width plus half again, so content that overflows a page sideways does not reach the next page's region; a whole number of px, so the page regions begin on pixel boundaries and edges snap the same way on every page.</summary>
     /// <param name="pageWidth">The content width in px.</param>
     /// <returns>The stride in px.</returns>
-    public static double PageStride(double pageWidth) => pageWidth * 1.5;
+    public static double PageStride(double pageWidth) => Math.Ceiling(pageWidth * 1.5);
 }
 
 
