@@ -84,6 +84,9 @@ internal sealed class MarginBoxStyle
     /// <summary>The value of <c>vertical-align</c>, or null.</summary>
     public string? VerticalAlign;
 
+    /// <summary>The box's <c>counter-reset</c>, <c>counter-increment</c> and <c>counter-set</c> as written, or null (they change the counters its <c>content</c> reads, Paged Media 3 section 8.1).</summary>
+    public string? CounterReset, CounterIncrement, CounterSet;
+
     /// <summary>The other declarations to apply to the box as CSS text.</summary>
     public string Css = string.Empty;
 }
@@ -912,6 +915,9 @@ internal sealed class PageRuleSet
                     case "vertical-align":
                         mb.VerticalAlign = v.ToLowerInvariantAscii();
                         break;
+                    case "counter-reset": mb.CounterReset = v; break;
+                    case "counter-increment": mb.CounterIncrement = v; break;
+                    case "counter-set": mb.CounterSet = v; break;
                     default:
                         if (IsForwardable(pn))
                         {
