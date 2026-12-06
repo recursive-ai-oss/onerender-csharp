@@ -164,6 +164,29 @@ public sealed partial class BlockLayoutEngine
         }
         double mt = MarginPx(v.MarginTop, pw), mb = MarginPx(v.MarginBottom, pw);
         double mlv = MarginPx(v.MarginLeft, pw), mrv = MarginPx(v.MarginRight, pw);
+        // CSS Box 4 section 3.3.1: the block-start margin of the first in-flow block-level child of a container that trims it is discarded,
+        // and so is any margin collapsed with it (the next siblings' while earlier children have collapsed through, a first child's own first child).
+        bool trimmedStart = !isFloat && !parentIsRoot && f.TrimTop && (f.Flags & (FrameFlags.AnyChild | FrameFlags.HasContent)) == 0;
+        if (trimmedStart)
+        {
+            mt = 0;
+        }
+
+        // The same at the end edge: the last in-flow child's block-end margin, and every margin of the empty boxes that follow the last box
+        // with content, which collapse through to it.
+        bool trimAll = !isFloat && !parentIsRoot && f.TrimBottom && (f.TrimAll || f.TrimLast < 0 || f.TrimTail);
+        bool trimmedEnd = !trimAll && !isFloat && !parentIsRoot && f.TrimBottom && f.TrimLast == c.Index;
+        if (trimAll)
+        {
+            mt = mb = 0;
+        }
+        else if (trimmedEnd)
+        {
+            mb = 0;
+            _frames[pi].TrimTail = true;
+            f = ref _frames[pi];
+        }
+
         if (tableCell)
         {
             mt = mb = mlv = mrv = 0;
@@ -758,7 +781,7 @@ public sealed partial class BlockLayoutEngine
             // must not seed that edge; it is put back after the padding is added.
             OvR = scrollC || v.HasLayoutOrPaintContainment ? double.NegativeInfinity : borderW,
             OvB = scrollC ? double.NegativeInfinity : 0,
-            CbFrag = v.Position != PositionKind.Static || v.CreatesTransformContext || (v.CreatesFilterContainingBlock && frag.Index != 0) ? frag.Index : f.CbFrag,
+            CbFrag = v.Position != PositionKind.Static || v.WillChangePosition || v.CreatesTransformContext || (v.CreatesFilterContainingBlock && frag.Index != 0) ? frag.Index : f.CbFrag,
             TfFrag = v.CreatesTransformContext || (v.CreatesFilterContainingBlock && frag.Index != 0) ? frag.Index : f.TfFrag,
             RelDx = relDx,
             RelDy = relDy,
@@ -766,7 +789,17 @@ public sealed partial class BlockLayoutEngine
             SavedPos = savedPos,
             SavedNeg = savedNeg,
             ClearBfc = clearedEdge,
+            TrimTop = MarginTrimApplies(c, in v) && ((v.Ext.MarginTrim & 1) != 0 || (trimmedStart && pending)),
+            TrimmedStart = trimmedStart,
+            TrimBottom = (MarginTrimApplies(c, in v) && (v.Ext.MarginTrim & 2) != 0) || (trimmedEnd && !bfc && bb + pb == 0 && double.IsNaN(specH)),
+            TrimAll = trimAll,
+            TrimLast = -1,
         };
+        if (nf.TrimBottom && !nf.TrimAll)
+        {
+            nf.TrimLast = LastBoxWithContent(c);
+        }
+
         if (v.IsMulticol && c.Context is FormattingContext.Block or FormattingContext.FlowRoot)
         {
             MulticolOpen(ref nf, in v, contentW);

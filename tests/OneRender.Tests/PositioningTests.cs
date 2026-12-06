@@ -426,6 +426,18 @@ public class PositioningTests
     }
 
     [Fact]
+    public void WebkitBoxWithALegacyClampStaysABlockContainer()
+    {
+        Lay l = Run("<style>.c{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;width:11ch;overflow:hidden;white-space:pre;padding:0 4px;font:16px/32px monospace}</style><div id=a class=c><div id=i><div id=f style='float:right'>x</div>x</div></div><div id=b style='display:-webkit-box;width:11ch'><div>x</div></div>");
+        Box a = l.P.Boxes.PrincipalBox(l.P.Styled.FindBySource(l.P.Document.GetElementById("a").Index));
+        Box b = l.P.Boxes.PrincipalBox(l.P.Styled.FindBySource(l.P.Document.GetElementById("b").Index));
+        Box inner = l.P.Boxes.PrincipalBox(l.P.Styled.FindBySource(l.P.Document.GetElementById("i").Index));
+        Box flt = l.P.Boxes.PrincipalBox(l.P.Styled.FindBySource(l.P.Document.GetElementById("f").Index));
+        Assert.Equal("Flow/3/True/Flow/Flow", a.Values.Display.Inside + "/" + a.Values.Ext.Continue + "/" + a.Values.Ext.BoxOrientVertical + "/" + inner.Values.Display.Inside + "/" + flt.Values.Display.Inside);
+        Assert.Equal(InnerDisplay.Flex, b.Values.Display.Inside);
+    }
+
+    [Fact]
     public void AbsoluteBoxAddsOverflowToItsContainingBlockNotItsParent()
     {
         Lay l = Run("<div id=s style='overflow:auto;width:100px;height:50px'><div id=p style='height:10px'><div id=a style='position:absolute;left:0;top:0;width:10px;height:200px'></div></div></div><div id=s2 style='overflow:auto;position:relative;width:100px;height:50px'><div id=p2><div style='position:absolute;left:0;top:0;width:10px;height:200px'></div></div></div>");

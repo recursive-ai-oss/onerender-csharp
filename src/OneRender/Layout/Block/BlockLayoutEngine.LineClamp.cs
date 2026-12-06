@@ -87,7 +87,7 @@ public sealed partial class BlockLayoutEngine
         _probeH = double.NaN;
         if (!r.IsNull && !double.IsNaN(limit) && !double.IsPositiveInfinity(limit))
         {
-            fit = CountFittingLines(r.Index, limit);
+            fit = CountFittingLines(r.Index, limit, (c.Values.Ext.TextBoxTrim & 2) != 0);
         }
 
         _out.Truncate(mark);
@@ -110,7 +110,7 @@ public sealed partial class BlockLayoutEngine
 
     // The number of leading line boxes of the container's block formatting context whose bottom edges are within limit of the content top,
     // or -1 when all of them are (no clamp point). Lines inside independent formatting contexts, floats and out-of-flow boxes are skipped.
-    private int CountFittingLines(int root, double limit)
+    private int CountFittingLines(int root, double limit, bool trimEnd = false)
     {
         Rect rb = _out.BorderBoxOf(root);
         Insets bd = _out.BorderOf(root), pd = _out.PaddingOf(root);
@@ -157,7 +157,9 @@ public sealed partial class BlockLayoutEngine
                         cachedTrail = TrailingExtent(stackP, sp - 1, root, pw);
                     }
 
-                    if (y0 + b.Y + b.Height - contentTop + cachedTrail <= limit + 0.01)
+                    // CSS Inline 3 section 6.2: with text-box-trim: trim-end the last line shown is cut back to its text-box-edge, so the room it needs is less.
+                    double trimmed = trimEnd ? _out.LineEdgeOf(f).Under : 0;
+                    if (y0 + b.Y + b.Height - trimmed - contentTop + cachedTrail <= limit + 0.01)
                     {
                         fitting++;
                     }
@@ -349,7 +351,7 @@ public sealed partial class BlockLayoutEngine
         for (int steps = 0; !cur.IsNull && steps < 4096; steps++)
         {
             ref readonly ComputedValues v = ref cur.Values;
-            if ((!fixedBox && v.Position != PositionKind.Static) || v.CreatesTransformContext || v.CreatesFilterContainingBlock)
+            if ((!fixedBox && (v.Position != PositionKind.Static || v.WillChangePosition)) || v.CreatesTransformContext || v.CreatesFilterContainingBlock)
             {
                 return true;
             }

@@ -31,6 +31,12 @@ public enum StyledNodeKind : byte
 
     /// <summary>The <c>::first-letter</c> of a block container (CSS Pseudo-Elements 4 §2.2): an inline (or floated) box holding the first letter of the container's first formatted line, with the punctuation around it. Its text is that part of the source text.</summary>
     FirstLetter,
+
+    /// <summary>A <c>::scroll-button()</c> of a scroll container (CSS Overflow 5 section 3.2): a child after the container's <c>::after</c>, generated when its <c>content</c> is not none.</summary>
+    ScrollButton,
+
+    /// <summary>The <c>::scroll-marker-group</c> of a scroll container (CSS Overflow 5 section 3.1.4): a sibling that follows the container.</summary>
+    ScrollMarkerGroup,
 }
 
 /// <summary>Size limits for building a tree from untrusted input. Checked before anything is stored.</summary>

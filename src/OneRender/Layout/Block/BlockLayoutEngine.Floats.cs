@@ -646,7 +646,10 @@ public sealed partial class BlockLayoutEngine
             return default;
         }
 
-        Fragment frag = LayoutIndependent(floatBox, container, request.AvailableWidth, double.NaN, true, out Insets m);
+        // CSS2 section 10.5: a percentage height on a float in inline content resolves against the containing block's specified height, the
+        // closest block that is not an anonymous box.
+        double basisH = _sp > 0 ? PercentBasisThroughAnonymous(in _frames[_sp - 1]) : double.NaN;
+        Fragment frag = LayoutIndependent(floatBox, container, request.AvailableWidth, basisH, true, out Insets m);
         if (frag.IsNull)
         {
             _boxes.Styled.Diagnostics.Add(DiagnosticKind.LimitExceeded, "floats nested in inline content deeper than " + MaxReentrancy.ToString(System.Globalization.CultureInfo.InvariantCulture) + " levels are not laid out");
