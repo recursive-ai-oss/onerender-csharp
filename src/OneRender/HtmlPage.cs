@@ -1,3 +1,4 @@
+using OneRender.Interaction;
 using OneRender.Layout;
 using OneRender.Painting;
 using OneRender.Style;
@@ -50,6 +51,12 @@ public sealed class HtmlPageOptions
 
     /// <summary>Supplies the images that <c>url()</c> values and <c>img</c> elements refer to when painting; null means every image is missing (a diagnostic each).</summary>
     public IImageSource? Images { get; init; }
+
+    /// <summary>
+    /// Measures the elements of inline svg documents with the code that draws them (see <see cref="ISvgGeometry"/>). Null (the default) estimates
+    /// their boxes from the shapes and the font size.
+    /// </summary>
+    public ISvgGeometry? SvgGeometry { get; init; }
 
     /// <summary>Device pixels per CSS px, used to snap box edges to whole device pixels when painting. Default 1.</summary>
     public double DevicePixelRatio { get; init; } = 1;
@@ -132,6 +139,7 @@ public sealed class HtmlPageOptions
         PrefersReducedMotion = PrefersReducedMotion,
         PrefersDarkColorScheme = PrefersDarkColorScheme,
         AnimationTime = AnimationTime,
+        SvgGeometry = SvgGeometry,
     };
 
     // The same options for another viewport and device pixel ratio; every other setting is carried over.
@@ -153,6 +161,7 @@ public sealed class HtmlPageOptions
         PrefersReducedMotion = PrefersReducedMotion,
         PrefersDarkColorScheme = PrefersDarkColorScheme,
         AnimationTime = AnimationTime,
+        SvgGeometry = SvgGeometry,
         FrameDepth = FrameDepth,
     };
 }
@@ -993,7 +1002,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     /// </summary>
     /// <remarks>
     /// These are layout boxes: <c>transform</c> (own or inherited from an ancestor) and sticky offsets are not applied, as for
-    /// <c>offsetLeft</c>. A host that wants the boxes a browser's bounding-rectangle query reports asks
+    /// <c>offsetLeft</c>. Elements inside an inline <c>svg</c> are included, in the svg's own box space (see <see cref="HtmlPageOptions.SvgGeometry"/>). A host that wants the boxes a browser's bounding-rectangle query reports asks
     /// <c>GetBoundingClientRect</c> of the interactive page's layout instead.
     /// </remarks>
     /// <param name="cancellationToken">Cancels the walk.</param>
@@ -1009,6 +1018,8 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
 
         // Depth-first over elements with an explicit stack of (node, its path).
         var stack = new Stack<(Node Node, string Path)>();
+        HitTester? svgHits = null;
+        var svgScenes = new Dictionary<int, (SvgHitScene? Scene, double X, double Y)>();
         stack.Push((root, "0"));
         int visited = 0;
         while (stack.Count > 0)
@@ -1022,6 +1033,10 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             if (Fragments.TryGetBorderBox(node, out Rect r))
             {
                 result.Add(new ElementBox(path, node.LocalName, r.X, r.Y, r.Width, r.Height));
+            }
+            else if (TrySvgElementBox(node, ref svgHits, svgScenes, out Rect sr))
+            {
+                result.Add(new ElementBox(path, node.LocalName, sr.X, sr.Y, sr.Width, sr.Height));
             }
 
             // Children are pushed in reverse so they pop in document order.
@@ -1052,5 +1067,60 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         }
 
         return result;
+    }
+
+    // An element inside an inline svg has no box of its own: its box is where the svg's drawing puts it (CSSOM View: the bounding box of the
+    // element's geometry), in the svg's content box and so in layout space. The nearest svg that is a replaced element answers.
+    private bool TrySvgElementBox(Node element, ref HitTester? hits, Dictionary<int, (SvgHitScene? Scene, double X, double Y)> scenes, out Rect rect)
+    {
+        rect = default;
+        if (!element.IsElement || element.Namespace != ElementNamespace.Svg)
+        {
+            return false;
+        }
+
+        for (Node a = element.Parent; !a.IsNull; a = a.Parent)
+        {
+            if (!a.IsElement || a.Namespace != ElementNamespace.Svg || !a.LocalName.Equals("svg", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!scenes.TryGetValue(a.Index, out (SvgHitScene? Scene, double X, double Y) ctx))
+            {
+                ctx = default;
+                StyledNode svg = Fragments.Boxes.Styled.FindBySource(a.Index);
+                if (!svg.IsNull && svg.Replaced == ReplacedKind.Svg)
+                {
+                    Fragment first = Fragments.FragmentOf(Fragments.Boxes.PrincipalBox(svg));
+                    if (!first.IsNull)
+                    {
+                        hits ??= new HitTester(Fragments) { Fonts = Options.Fonts, SvgGeometry = Options.SvgGeometry };
+                        if (hits.SvgSceneOf(first.Index, svg, out double ox, out double oy) is { } scene)
+                        {
+                            Rect box = Fragments.AbsoluteBorderBox(first);
+                            ctx = (scene, box.X + ox, box.Y + oy);
+                        }
+                    }
+                }
+
+                scenes[a.Index] = ctx;
+            }
+
+            if (ctx.Scene is null)
+            {
+                continue;
+            }
+
+            if (!ctx.Scene.TryBounds(element, out double x, out double y, out double w, out double h))
+            {
+                return false;
+            }
+
+            rect = new Rect(ctx.X + x, ctx.Y + y, w, h);
+            return true;
+        }
+
+        return false;
     }
 }

@@ -1,4 +1,5 @@
 using OneRender.Painting;
+using OneRender.Text;
 
 namespace OneRender.Image;
 
@@ -30,6 +31,13 @@ public sealed class RasterOptions
     /// slant, in addition to the default fonts of the fonts package. Null adds none. The engine never reads fonts from the machine.
     /// </summary>
     public IReadOnlyList<ReadOnlyMemory<byte>>? SvgFontFiles { get; set; }
+
+    /// <summary>
+    /// The page's font collection, so text in inline SVG resolves families as the page's own text does: the generic families and names such as
+    /// <c>Arial</c> map to the same packaged faces, and the <c>@font-face</c> files the page has loaded are used for the families the SVG names.
+    /// Null (the default) uses the packaged faces under their own names.
+    /// </summary>
+    public FontCatalog? SvgFontCatalog { get; set; }
 
     /// <summary>Receives a diagnostic for content the rasterizer could not draw (an inline SVG that failed to render or is too large). Null drops them.</summary>
     public DiagnosticBag? Diagnostics { get; set; }

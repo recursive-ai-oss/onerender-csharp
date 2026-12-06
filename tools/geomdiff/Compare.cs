@@ -352,6 +352,7 @@ internal static class EngineSide
             Images = images,
             Replaced = images,
             StylesheetBytes = u => Uri.TryCreate(u, UriKind.Absolute, out Uri? a) ? resolve(a) : null,
+            SvgGeometry = new OneRender.Image.SvgElementGeometry(Fonts.Catalog),
         };
         IReadOnlyList<ElementBox> boxes = HtmlPage.Create(html, options, ct).ElementBoxes(ct);
         GeometryCapture cap = new() { Source = "engine", Page = pageId, Viewport = vp };
