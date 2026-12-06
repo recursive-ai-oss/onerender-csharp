@@ -29,6 +29,7 @@ public sealed partial class BlockLayoutEngine
     private const int NeedCrossTrial = 128;
     private const int ScrollFlag = 256;
     private const int ReplacedFlag = 512;
+    private const int CollapsedFlag = 8192;
 
     private const int MaxResolveRounds = 256;
     private const long FlexBudgetBase = 1_000_000;
@@ -58,6 +59,14 @@ public sealed partial class BlockLayoutEngine
         public bool Wrap;
         public bool WrapRev;
         public bool Balance;
+
+        // Flexbox §9.4 step 11: some item has visibility: collapse; the algorithm runs a second round without it (Round2) once the first has
+        // measured the struts, with the container's own sizes as the style gave them restored.
+        public bool Collapsing;
+        public bool Round2;
+        public bool Restart;
+        public double MainSize0;
+        public double CrossSize0;
         public int MinLines;
         public bool Rtl;
 
@@ -124,6 +133,7 @@ public sealed partial class BlockLayoutEngine
         public double X, Y;
         public double FinalW, FinalH;
         public double BaseAbove, BaseBelow;
+        public double Strut;
     }
 
     private struct FlexLine
@@ -269,6 +279,14 @@ public sealed partial class BlockLayoutEngine
                     }
 
                     FlexCrossAndPlace(fi);
+                    if (_fx[fi].Restart)
+                    {
+                        _fx[fi].Restart = false;
+                        _fx[fi].Phase = PhaseBase;
+                        _fx[fi].Cursor = 0;
+                        continue;
+                    }
+
                     _fx[fi].Phase = _fx[fi].Trial ? PhaseClose : PhaseFinal;
                     _fx[fi].Cursor = 0;
                     continue;
@@ -333,6 +351,12 @@ public sealed partial class BlockLayoutEngine
         {
             int idx = _fx[fi].ItemStart + _fx[fi].Cursor++;
             ref FlexItem it = ref _items[idx];
+            if ((it.Flags & CollapsedFlag) != 0)
+            {
+                // Flexbox §4.4: a collapsed item is removed from rendering; only its strut remains.
+                continue;
+            }
+
             if (!FlexLayoutItem(top, fi, idx, false, it.FinalW, it.FinalH))
             {
                 return false;

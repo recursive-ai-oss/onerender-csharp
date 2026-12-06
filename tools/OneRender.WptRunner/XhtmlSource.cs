@@ -144,7 +144,171 @@ public static class XhtmlSource
             i++;
         }
 
+        // An XML document is never in quirks mode (DOM Standard, document mode); without a doctype the HTML parser would pick it.
+        string html = WrapTableContent(sb.ToString());
+        return html.Contains("<!DOCTYPE", StringComparison.OrdinalIgnoreCase) ? html : "<!DOCTYPE html>" + html;
+    }
+
+    private static readonly HashSet<string> NonContainers = new(StringComparer.Ordinal)
+    {
+        "table", "tbody", "thead", "tfoot", "tr",
+    };
+
+    private static bool IsProperTableChild(string parent, string child) => parent switch
+    {
+        "table" => child is "caption" or "colgroup" or "col" or "thead" or "tbody" or "tfoot" or "tr" or "script" or "template",
+        "tr" => child is "td" or "th" or "script" or "template",
+        _ => child is "tr" or "script" or "template",
+    };
+
+    /// <summary>
+    /// An XML parser puts whatever a table holds directly in it (text, a span, a block) into the table, where the CSS table model wraps it
+    /// in anonymous rows and cells (CSS 2 section 17.2.1); the HTML parser used here would move it in front of the table. Content that
+    /// is not a table part is wrapped in a row and a cell without padding that sit on the baseline like anonymous ones (any other element would be moved out again by the parser), which
+    /// lays out as the anonymous boxes do.
+    /// </summary>
+    private static string WrapTableContent(string html)
+    {
+        if (!html.Contains("<table", StringComparison.OrdinalIgnoreCase))
+        {
+            return html;
+        }
+
+        var sb = new StringBuilder(html.Length + 64);
+        var stack = new List<string>();
+        var wrapped = new List<int>(); // per open element: how many wrapper elements are open inside it (0, 1 for a cell, 2 for row and cell)
+        int i = 0;
+        while (i < html.Length)
+        {
+            string? top = stack.Count > 0 ? stack[^1] : null;
+            bool inTable = top is not null && NonContainers.Contains(top);
+            if (html[i] != '<' || i + 1 >= html.Length || !(char.IsAsciiLetter(html[i + 1]) || html[i + 1] == '/' || html[i + 1] == '!'))
+            {
+                int next = html.IndexOf('<', i + 1);
+                int stop = next < 0 ? html.Length : next;
+                if (inTable && wrapped[^1] == 0 && html.AsSpan(i, stop - i).Trim().Length > 0)
+                {
+                    OpenWrapper(sb, top!, wrapped);
+                }
+
+                sb.Append(html, i, stop - i);
+                i = stop;
+                continue;
+            }
+
+            int end = html.IndexOf('>', i);
+            if (end < 0)
+            {
+                sb.Append(html, i, html.Length - i);
+                break;
+            }
+
+            string tag = html.Substring(i, end + 1 - i);
+            if (tag.StartsWith("<!", StringComparison.Ordinal))
+            {
+                if (tag.StartsWith("<!--", StringComparison.Ordinal))
+                {
+                    int close = html.IndexOf("-->", i + 4, StringComparison.Ordinal);
+                    end = close < 0 ? html.Length - 1 : close + 2;
+                    tag = html.Substring(i, end + 1 - i);
+                }
+
+                sb.Append(tag);
+                i = end + 1;
+                continue;
+            }
+
+            if (tag[1] == '/')
+            {
+                string closing = tag[2..^1].Trim().ToLowerInvariant();
+                int at = stack.LastIndexOf(closing);
+                if (at >= 0)
+                {
+                    while (stack.Count > at + 1)
+                    {
+                        CloseWrappers(sb, wrapped);
+                        stack.RemoveAt(stack.Count - 1);
+                        wrapped.RemoveAt(wrapped.Count - 1);
+                    }
+
+                    CloseWrappers(sb, wrapped);
+                    stack.RemoveAt(stack.Count - 1);
+                    wrapped.RemoveAt(wrapped.Count - 1);
+                }
+
+                sb.Append(tag);
+                i = end + 1;
+                continue;
+            }
+
+            int nameEnd = 1;
+            while (nameEnd < tag.Length && !char.IsWhiteSpace(tag[nameEnd]) && tag[nameEnd] != '>' && tag[nameEnd] != '/')
+            {
+                nameEnd++;
+            }
+
+            string name = tag.Substring(1, nameEnd - 1).ToLowerInvariant();
+            if (inTable)
+            {
+                if (IsProperTableChild(top!, name))
+                {
+                    CloseWrappers(sb, wrapped);
+                }
+                else if (wrapped[^1] == 0)
+                {
+                    OpenWrapper(sb, top!, wrapped);
+                }
+            }
+
+            sb.Append(tag);
+            i = end + 1;
+            if (name is "style" or "script")
+            {
+                int close = html.IndexOf("</" + name, i, StringComparison.OrdinalIgnoreCase);
+                int stop = close < 0 ? html.Length : close;
+                sb.Append(html, i, stop - i);
+                i = stop;
+                continue;
+            }
+
+            if (!Void.Contains(name))
+            {
+                stack.Add(name);
+                wrapped.Add(0);
+            }
+        }
+
         return sb.ToString();
+    }
+
+    private static void OpenWrapper(StringBuilder sb, string container, List<int> wrapped)
+    {
+        if (container != "tr")
+        {
+            sb.Append("<tr>");
+            wrapped[^1] = 2;
+        }
+        else
+        {
+            wrapped[^1] = 1;
+        }
+
+        sb.Append("<td style=\"padding:0;vertical-align:baseline\">");
+    }
+
+    private static void CloseWrappers(StringBuilder sb, List<int> wrapped)
+    {
+        if (wrapped.Count == 0)
+        {
+            return;
+        }
+
+        for (int k = 1; k <= wrapped[^1]; k++)
+        {
+            sb.Append(k == 1 ? "</td>" : "</tr>");
+        }
+
+        wrapped[^1] = 0;
     }
 
     // A start tag: copies it, expanding an empty-element tag on a non-void element, and notes a raw-text element.

@@ -215,6 +215,17 @@ public sealed partial class BlockLayoutEngine
         fx.AbsCount = _absTop - fx.AbsStart;
         fx.ItemStart = start;
         fx.ItemCount = n;
+        fx.MainSize0 = fx.MainSize;
+        fx.CrossSize0 = fx.CrossSize;
+        for (int i = start; i < start + n; i++)
+        {
+            if ((_items[i].Flags & CollapsedFlag) != 0)
+            {
+                fx.Collapsing = true;
+                break;
+            }
+        }
+
         _itemTop = start + n;
         FlexSortByOrder(start, n);
         fx.LineStart = _lineTop;
@@ -376,13 +387,26 @@ public sealed partial class BlockLayoutEngine
             a = AlignKind.Stretch;
         }
 
-        if (!row && a is AlignKind.Baseline or AlignKind.LastBaseline)
+        if (!row && a is AlignKind.Baseline or AlignKind.LastBaseline && cv.WritingMode == WritingModeKind.HorizontalTb)
         {
-            // Baselines are only shared along the cross axis of a row container; a column falls back to flex-start (Flexbox §8.3).
-            a = AlignKind.FlexStart;
+            // A column's cross axis is the inline axis, where horizontal text has no baseline: the item's baseline is synthesized from its left
+            // edge (a last baseline from its right edge), so the items of a line align there as a group that sits at the line's start (end)
+            // edge (Box Alignment 3 §9.1).
+        }
+        else if (!row && a is AlignKind.Baseline or AlignKind.LastBaseline)
+        {
+            // Baselines are only shared along the cross axis of a row container; a column falls back to the start edge of the writing mode
+            // for a first baseline and the end edge for a last one (Box Alignment 3 §9.3: safe start and safe end), whichever way wrap-reverse
+            // turns the lines.
+            a = a == AlignKind.Baseline ? AlignKind.Start : AlignKind.End;
         }
 
         it.Align = a;
+        if (iv.Visibility == VisibilityKind.Collapse)
+        {
+            it.Flags |= CollapsedFlag;
+        }
+
         if (a == AlignKind.Baseline)
         {
             it.Flags |= BaselineFlag;
@@ -768,13 +792,16 @@ public sealed partial class BlockLayoutEngine
         // With margin-trim the item that ends a line has its main-end margin discarded and the one that starts it its main-start margin, so a
         // line's size counts the margin of the last item so far as discarded until another item joins it.
         double lastTrim = 0;
+        bool lineActive = false;
         bool balanced = fx.Wrap && fx.Balance && n > 1 && BalanceBreaks(in fx, s, n, avail);
         for (int i = s; i < s + n; i++)
         {
             ref FlexItem it = ref _items[i];
             double outer = it.Hypo + it.PBMain + it.MS + it.ME;
             double tEnd = fx.TrimME ? it.ME : 0;
-            bool breakBefore = fx.Wrap && i > first && (balanced ? _balBreak[i - s] : sum + lastTrim + fx.MainGap + outer - tEnd > avail + 1e-6);
+            bool ignored = fx.Round2 && (it.Flags & CollapsedFlag) != 0;
+            double gapHere = ignored || !lineActive ? 0 : fx.MainGap;
+            bool breakBefore = fx.Wrap && i > first && !ignored && (balanced ? _balBreak[i - s] : sum + lastTrim + gapHere + outer - tEnd > avail + 1e-6);
             if (breakBefore)
             {
                 AddLine(lineStart + lines++, first, i - first, sum);
@@ -782,6 +809,8 @@ public sealed partial class BlockLayoutEngine
                 first = i;
                 sum = 0;
                 lastTrim = 0;
+                lineActive = false;
+                gapHere = 0;
             }
 
             if (i > first)
@@ -790,7 +819,8 @@ public sealed partial class BlockLayoutEngine
             }
 
             double tStart = i == first && fx.TrimMS ? it.MS : 0;
-            sum += (i > first ? fx.MainGap : 0) + outer - tStart - tEnd;
+            sum += gapHere + outer - tStart - tEnd;
+            lineActive |= !ignored;
             lastTrim = tEnd;
         }
 
@@ -887,7 +917,7 @@ public sealed partial class BlockLayoutEngine
         {
             ref FlexItem it = ref _items[i];
             it.Flags &= ~NeedCrossTrial;
-            if (!fx.Row)
+            if (!fx.Row || (fx.Round2 && (it.Flags & CollapsedFlag) != 0))
             {
                 continue;
             }
@@ -1085,7 +1115,7 @@ public sealed partial class BlockLayoutEngine
     {
         ref FlexLine line = ref _lines[lineIdx];
         int a = line.First, b = line.First + line.Count;
-        double gaps = fx.MainGap * Math.Max(0, line.Count - 1);
+        double gaps = fx.MainGap * Math.Max(0, ActiveCount(in fx, in line) - 1);
         bool grow = line.MainUsed < fx.MainSize;
         double initialFree = 0;
         int unfrozen = 0;
@@ -1193,6 +1223,26 @@ public sealed partial class BlockLayoutEngine
             it.Flags &= ~FrozenFlag;
             it.BaseAbove = 0;
         }
+    }
+
+    // Flexbox §9.4 step 11: in the second round collapsed items are ignored entirely, so they take no gap either.
+    private int ActiveCount(in FlexFrame fx, in FlexLine line)
+    {
+        if (!fx.Round2)
+        {
+            return line.Count;
+        }
+
+        int n = 0;
+        for (int i = line.First; i < line.First + line.Count; i++)
+        {
+            if ((_items[i].Flags & CollapsedFlag) == 0)
+            {
+                n++;
+            }
+        }
+
+        return n;
     }
 
     private double FreeSpace(int a, int b, double mainSize, double gaps)

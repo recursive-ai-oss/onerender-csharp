@@ -95,6 +95,12 @@ public sealed partial class BlockLayoutEngine
     private void MergeFlex(ref IntrinsicFrame parent, Box child, double minC, double maxC)
     {
         ref readonly ComputedValues v = ref child.Values;
+        if (v.Visibility == VisibilityKind.Collapse)
+        {
+            // Flexbox §4.4 and §9.4 step 11: a collapsed item is ignored entirely, so it adds neither size nor a gap.
+            return;
+        }
+
         double baseOuter = maxC;
         bool definiteBasis = false;
         if (parent.Flex is not (3 or 5 or 6) && !v.FlexBasisContent && v.FlexBasis.IsPx)

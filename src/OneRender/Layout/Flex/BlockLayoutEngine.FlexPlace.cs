@@ -129,10 +129,30 @@ public sealed partial class BlockLayoutEngine
                     continue;
                 }
 
-                if ((it.Flags & LastBaselineFlag) == 0)
+                if (!row)
+                {
+                    // Baseline of an inline-axis (column) item: its physical left edge, or its right edge for a last baseline.
+                    if ((it.Flags & LastBaselineFlag) == 0)
+                    {
+                        it.BaseAbove = it.CS + (fx.CrossRev ? it.HypoCross : 0);
+                        it.BaseBelow = outer - it.BaseAbove;
+                        line.MaxAbove = Math.Max(line.MaxAbove, it.BaseAbove);
+                        line.MaxBelow = Math.Max(line.MaxBelow, it.BaseBelow);
+                    }
+                    else
+                    {
+                        it.BaseBelow = it.CE + (fx.CrossRev ? it.HypoCross : 0);
+                        it.BaseAbove = outer - it.BaseBelow;
+                        line.MaxAboveLast = Math.Max(line.MaxAboveLast, it.BaseAbove);
+                        line.MaxBelowLast = Math.Max(line.MaxBelowLast, it.BaseBelow);
+                    }
+                }
+                else if ((it.Flags & LastBaselineFlag) == 0)
                 {
                     double bt = double.IsNaN(it.TrialBase) ? SynthesizedBaseline(in it, it.HypoCross) : it.TrialBase;
-                    it.BaseAbove = it.CS + bt;
+                    // The baseline is measured from the side the box starts at in the writing mode; with wrap-reverse the line starts at the
+                    // opposite side, so the distance from the line's start edge is measured the other way (Flexbox §8.3).
+                    it.BaseAbove = it.CS + (fx.CrossRev ? it.HypoCross - bt : bt);
                     it.BaseBelow = outer - it.BaseAbove;
                     line.MaxAbove = Math.Max(line.MaxAbove, it.BaseAbove);
                     line.MaxBelow = Math.Max(line.MaxBelow, it.BaseBelow);
@@ -140,7 +160,7 @@ public sealed partial class BlockLayoutEngine
                 else
                 {
                     double bl = double.IsNaN(it.TrialBaseLast) ? SynthesizedBaseline(in it, it.HypoCross) : it.TrialBaseLast;
-                    it.BaseBelow = it.CE + (it.HypoCross - bl);
+                    it.BaseBelow = it.CE + (fx.CrossRev ? bl : it.HypoCross - bl);
                     it.BaseAbove = outer - it.BaseBelow;
                     line.MaxAboveLast = Math.Max(line.MaxAboveLast, it.BaseAbove);
                     line.MaxBelowLast = Math.Max(line.MaxBelowLast, it.BaseBelow);
@@ -157,6 +177,18 @@ public sealed partial class BlockLayoutEngine
                 if (!fx.Wrap)
                 {
                     line.Cross = Clamp(line.Cross, fx.MinCross, fx.MaxCross);
+                }
+            }
+
+            if (fx.Round2)
+            {
+                // Flexbox §9.4 step 11: a line is never thinner than the strut of a collapsed item that was in it.
+                for (int i = line.First; i < line.First + line.Count; i++)
+                {
+                    if ((_items[i].Flags & CollapsedFlag) != 0)
+                    {
+                        line.Cross = Math.Max(line.Cross, _items[i].Strut);
+                    }
                 }
             }
 
@@ -192,6 +224,12 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        if (fx.Collapsing && !fx.Round2)
+        {
+            FlexStartCollapseRound(ref fx);
+            return;
+        }
+
         double linePos = lead;
         for (int l = 0; l < fx.LineCount; l++)
         {
@@ -204,11 +242,51 @@ public sealed partial class BlockLayoutEngine
         FlexFinishPlacement(fi);
     }
 
+    /// <summary>
+    /// Flexbox §9.4 step 11: the lines of the first round give every collapsed item its strut, then the container is laid out again with
+    /// the collapsed items at zero size and without margins (§9.3: treated as zero main size, then ignored as if display: none).
+    /// </summary>
+    private void FlexStartCollapseRound(ref FlexFrame fx)
+    {
+        for (int l = 0; l < fx.LineCount; l++)
+        {
+            FlexLine line = _lines[fx.LineStart + l];
+            for (int i = line.First; i < line.First + line.Count; i++)
+            {
+                ref FlexItem it = ref _items[i];
+                if ((it.Flags & CollapsedFlag) == 0)
+                {
+                    continue;
+                }
+
+                it.Strut = line.Cross;
+                it.Base = it.MinM = it.MaxM = it.Hypo = 0;
+                it.Grow = it.Shrink = 0;
+                it.MS = it.ME = it.CS = it.CE = it.OMS = it.OME = it.OCS = it.OCE = 0;
+                it.PBMain = it.PBCross = 0;
+                it.MainSpec = double.NaN;
+                it.CrossStyle = double.NaN;
+                it.MinC = 0;
+                it.MaxC = double.PositiveInfinity;
+                it.HypoCross = it.Cross = 0;
+                it.AutoMask = 0;
+                it.Flags &= ~(NeedBaseTrial | NeedMinTrial | NeedCrossTrial | BaselineFlag | LastBaselineFlag | BasisCalcFlag);
+                it.Align = AlignKind.FlexStart;
+            }
+        }
+
+        fx.Round2 = true;
+        fx.Restart = true;
+        fx.MainSize = fx.MainSize0;
+        fx.CrossSize = fx.CrossSize0;
+    }
+
     private void FlexPlaceLine(ref FlexFrame fx, in FlexLine line, in ComputedValues v)
     {
         int a = line.First, b = line.First + line.Count;
         bool row = fx.Row;
-        double used = fx.MainGap * Math.Max(0, line.Count - 1);
+        int active = ActiveCount(in fx, in line);
+        double used = fx.MainGap * Math.Max(0, active - 1);
         int autos = 0;
         for (int i = a; i < b; i++)
         {
@@ -245,7 +323,7 @@ public sealed partial class BlockLayoutEngine
             bool vertical = v.WritingMode != WritingModeKind.HorizontalTb;
             bool horizontalAxis = row || vertical;
             bool leftIsStart = row ? !fx.MainRev : (v.WritingMode is WritingModeKind.VerticalLr or WritingModeKind.SidewaysLr ? !fx.MainRev : fx.MainRev);
-            Distribute(v.JustifyContent, v.JustifyContentOverflow, free, line.Count, fx.DirRev, horizontalAxis, leftIsStart, out lead, out between);
+            Distribute(v.JustifyContent, v.JustifyContentOverflow, free, active, fx.DirRev, horizontalAxis, leftIsStart, out lead, out between);
         }
 
         double pos = lead;
@@ -253,6 +331,12 @@ public sealed partial class BlockLayoutEngine
         {
             ref FlexItem it = ref _items[i];
             it.PosMain = pos;
+            if (fx.Round2 && (it.Flags & CollapsedFlag) != 0)
+            {
+                it.PosCross = line.CrossPos;
+                continue;
+            }
+
             pos += it.Target + it.PBMain + it.MS + it.ME + fx.MainGap + between;
 
             // Cross axis.
@@ -359,6 +443,15 @@ public sealed partial class BlockLayoutEngine
 
         ref FlexLine line = ref _lines[fx.LineStart];
         int pick = line.First;
+        for (int i = line.First; i < line.First + line.Count; i++)
+        {
+            if ((_items[i].Flags & CollapsedFlag) == 0)
+            {
+                pick = i;
+                break;
+            }
+        }
+
         if (fx.Row)
         {
             for (int i = line.First; i < line.First + line.Count; i++)
