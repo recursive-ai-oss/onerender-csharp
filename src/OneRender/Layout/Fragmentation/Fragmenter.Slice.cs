@@ -120,12 +120,12 @@ internal sealed partial class Fragmenter
             double cut = limit - f.CloneBottom;
             // Monolithic content that is too tall for the last column overflows it instead of making another one; on pages, and in
             // earlier columns, it is cut where the fragmentainer ends. Content that fits a fragmentainer is moved, never cut.
-            if (f.Mono && (_kind == FragmentationKind.Column && ((k + 1 >= _maxCols && !f.Avoidable) || (_nestMode && !f.Avoidable)) || Math.Max(f.Bottom - f.Top, f.Span) <= Math.Max(h, _monoH) + Eps))
+            if (f.Mono && (_kind == FragmentationKind.Column && ((k + 1 >= _maxCols && !f.Avoidable) || (_nestMode && !f.Avoidable)) || (!f.BreakableFloat && Math.Max(f.Bottom - f.Top, f.Span) <= Math.Max(h, _monoH) + Eps)))
             {
                 continue;
             }
 
-            _fillerMonoCut = f.Mono;
+            _fillerMonoCut = f.Mono && !f.BreakableFloat;
             _fillerAvoidMono = f.Mono && f.Avoidable;
 
             if (cut > f.Top + f.EdgeTop + Eps && cut < f.Bottom - f.EdgeBottom - Eps && cut > start + Eps)

@@ -81,6 +81,9 @@ internal sealed partial class Fragmenter
         /// <summary>The box has size containment: it is only cut when it is taller than a fragmentainer.</summary>
         public bool Mono;
 
+        /// <summary>A float that may break: when it reaches past the end of a fragmentainer it is cut there, like a block (Fragmentation 3 section 5.1).</summary>
+        public bool BreakableFloat;
+
         /// <summary>The box is only cut when too tall because of <c>break-inside: avoid</c>; unlike size containment that does not make it monolithic (CSS Break 3 section 3.3).</summary>
         public bool Avoidable;
 
@@ -109,6 +112,9 @@ internal sealed partial class Fragmenter
     private int[] _last1 = new int[64];
     private int[] _nextForced = new int[65];
     private Filler[] _fillers = new Filler[16];
+
+    // Whether the container being collected is filled in order (not balanced): only then is a float cut where its column ends.
+    private bool _floatsBreak;
     private int _fn;
     private Span2[] _floats = new Span2[16];
     private int _flN;
@@ -911,7 +917,7 @@ internal sealed partial class Fragmenter
         bool flow = false;
         for (int g = _t.FirstChildOf(c); g >= 0; g = _t.NextSiblingOf(g))
         {
-            if ((FragmentKind)_t.KindOf(g) == FragmentKind.Line || InFlowBox(g))
+            if ((FragmentKind)_t.KindOf(g) == FragmentKind.Line || InFlowBox(g) || (_kind == FragmentationKind.Column && _floatsBreak && v.BoxDecorationBreak != BoxDecorationBreakKind.Clone && IsFloatBox(g)))
             {
                 flow = true;
                 break;
@@ -1039,7 +1045,19 @@ internal sealed partial class Fragmenter
             Array.Resize(ref _fillers, _fillers.Length * 2);
         }
 
-        _fillers[_fn++] = new Filler { Top = top, Bottom = bottom, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = true };
+        _fillers[_fn++] = new Filler { Top = top, Bottom = bottom, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = true, BreakableFloat = floatBox && _kind == FragmentationKind.Column && _floatsBreak };
+    }
+
+    // A float child (not absolutely positioned): it is visited so that it can be cut at the end of a column even when its parent holds nothing else.
+    private bool IsFloatBox(int g)
+    {
+        if ((FragmentKind)_t.KindOf(g) != FragmentKind.Box || _t.BoxOf(g) < 0)
+        {
+            return false;
+        }
+
+        Box b = _boxes.Make(_t.BoxOf(g));
+        return b.Values.Floating != FloatKind.None && (b.Flags & BoxTraits.OutOfFlow) != 0 && !AvoidInside(b.Values.BreakInside);
     }
 
     private bool InFlowBox(int g)

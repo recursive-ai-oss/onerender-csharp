@@ -224,6 +224,7 @@ internal sealed partial class Fragmenter
 
         _heightDefinite = definite;
         _collectNested = inp.Nested;
+        _floatsBreak = !inp.Balance;
         Collect(tree, inp.Frag, inp.ContentTop, FragmentationKind.Column, true, ct);
         Finish();
         int spans = SpannerCount;
