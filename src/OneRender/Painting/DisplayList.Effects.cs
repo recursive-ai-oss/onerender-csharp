@@ -528,6 +528,9 @@ public sealed partial class DisplayList
     }
 
     private bool InsideProjection() => _top >= 0 && StateOf(_top).Has3D;
+
+    /// <summary>True inside an open projected (perspective) transform, where a further perspective is dropped and the matrix is stored as a planar one.</summary>
+    internal bool IsInsideProjection => InsideProjection();
 }
 
 public readonly partial struct DisplayItem

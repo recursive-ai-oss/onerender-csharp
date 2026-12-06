@@ -262,6 +262,15 @@ public sealed partial class FontCatalog
         foreach (FontFamilyName f in request.Families)
         {
             AddSlot(slots, seen, f, request);
+            if (f.Generic == GenericFamily.SystemUi)
+            {
+                // CSS Fonts 4 section 2.1.1: system-ui is the platform's UI font, whose own fallback covers the scripts the platform has fonts for, so
+                // the registered fonts answer for it, in registration order, before the families listed after it.
+                foreach (string family in _registeredOrder)
+                {
+                    AddSlot(slots, seen, new FontFamilyName(family), request);
+                }
+            }
         }
 
         listed = slots.Count;
@@ -524,16 +533,16 @@ public sealed partial class FontCatalog
                     picked = Contains(set, theta, mirror)
                         ?? Oblique(set, theta + Eps, float.PositiveInfinity, ascending: true, mirror: mirror)
                         ?? Oblique(set, Eps, theta - Eps, ascending: false, mirror: mirror)
-                        ?? Italic(set)
-                        ?? Oblique(set, float.NegativeInfinity, 0, ascending: false, mirror: mirror);
+                        ?? Oblique(set, float.NegativeInfinity, 0, ascending: false, mirror: mirror)
+                        ?? Italic(set); // an oblique request takes an italic face only as a last resort (csswg-drafts issue 9389)
                 }
                 else
                 {
                     picked = Contains(set, theta, mirror)
                         ?? Oblique(set, Eps, theta - Eps, ascending: false, mirror: mirror)
                         ?? Oblique(set, theta + Eps, float.PositiveInfinity, ascending: true, mirror: mirror)
-                        ?? Italic(set)
-                        ?? Oblique(set, float.NegativeInfinity, 0, ascending: false, mirror: mirror);
+                        ?? Oblique(set, float.NegativeInfinity, 0, ascending: false, mirror: mirror)
+                        ?? Italic(set); // an oblique request takes an italic face only as a last resort (csswg-drafts issue 9389)
                 }
 
                 break;

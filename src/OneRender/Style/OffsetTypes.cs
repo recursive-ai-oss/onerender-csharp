@@ -154,6 +154,45 @@ internal sealed class ShapeCommand
 
     /// <summary>True when the arc gave two radii (horizontal against the width, vertical against the height); one radius is a circle measured against the diagonal.</summary>
     public bool RadiusPair { get; init; }
+
+    /// <summary>The command with every length multiplied by <paramref name="f"/> (CSS Viewport 1 section 4).</summary>
+    internal ShapeCommand Scaled(double f) => new()
+    {
+        Op = Op,
+        By = By,
+        X = X.Scaled(f),
+        Y = Y.Scaled(f),
+        C1X = C1X.Scaled(f),
+        C1Y = C1Y.Scaled(f),
+        C2X = C2X.Scaled(f),
+        C2Y = C2Y.Scaled(f),
+        HasC2 = HasC2,
+        RadiusX = RadiusX.Scaled(f),
+        RadiusY = RadiusY.Scaled(f),
+        Clockwise = Clockwise,
+        Large = Large,
+        RotateDegrees = RotateDegrees,
+        Ends = Ends,
+        C1From = C1From,
+        C2From = C2From,
+        RadiusPair = RadiusPair,
+    };
+
+    internal static ShapeCommand[] ScaleAll(ShapeCommand[] a, double f)
+    {
+        if (a.Length == 0)
+        {
+            return a;
+        }
+
+        var r = new ShapeCommand[a.Length];
+        for (int i = 0; i < r.Length; i++)
+        {
+            r[i] = a[i].Scaled(f);
+        }
+
+        return r;
+    }
 }
 
 /// <summary>The axes of a <see cref="ShapeCommand"/> that count from the far edge of the reference box.</summary>
@@ -299,6 +338,33 @@ internal sealed class OffsetPathSpec : IEquatable<OffsetPathSpec>
     /// <summary>The geometry of a <c>path()</c> that was computed (an interpolation result); parsed from the data otherwise.</summary>
     internal PathBuffer? Geometry { get; init; }
 
+    /// <summary>The path with every length multiplied by <paramref name="f"/> (CSS Viewport 1 section 4: a value inherited under another zoom).</summary>
+    internal OffsetPathSpec Scaled(double f)
+    {
+        if (f == 1 || Kind == OffsetPathKind.None)
+        {
+            return this;
+        }
+
+        return new OffsetPathSpec(Kind, CssText.ScaleText(Text, f))
+        {
+            Box = Box,
+            RayDegrees = RayDegrees,
+            RaySize = RaySize,
+            RayContain = RayContain,
+            At = At?.Scaled(f),
+            Clip = Clip?.Scaled(f),
+            Lengths = ClipPathSpec.ScaleAll(Lengths, f),
+            Radii = ClipPathSpec.ScaleAll(Radii, f),
+            StartX = StartX.Scaled(f),
+            StartY = StartY.Scaled(f),
+            Commands = ShapeCommand.ScaleAll(Commands, f),
+            StartEnds = StartEnds,
+            EvenOdd = EvenOdd,
+            Url = Url,
+        };
+    }
+
     /// <summary>The name of a coord-box as written.</summary>
     internal static string CoordBoxName(GeometryBox box) => box switch
     {
@@ -321,7 +387,7 @@ internal sealed class OffsetPathSpec : IEquatable<OffsetPathSpec>
                 return Geometry;
             }
 
-            if (_cached is null && Kind == OffsetPathKind.Path && Clip?.PathData is { } data)
+            if (_cached is null && Kind == OffsetPathKind.Path && Clip?.UsedPathData is { } data)
             {
                 var b = new PathBuffer();
                 PathDataParser.Parse(data, b, 0, 0, out _);

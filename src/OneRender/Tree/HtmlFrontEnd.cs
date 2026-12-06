@@ -346,6 +346,23 @@ public sealed partial class HtmlFrontEnd
     private int ChildDepth(int top, int styledParent) =>
         _eff[top] + (_tree.Styles[_tree.StyleOf(styledParent)].Display.IsContents ? 0 : 1);
 
+    // The environment lengths inside an svg are resolved in: the page's viewport and root font, and the svg's own font, all unzoomed because the
+    // svg is scaled by its zoom as a whole (CSS Viewport 1 section 4).
+    internal static SvgLengthEnv SvgLengthsOf(StyledTree tree, StyleId style)
+    {
+        ref readonly ComputedValues v = ref tree.Styles[style];
+        double z = v.Zoom, fs = v.FontSize / z;
+        Length lh = v.LineHeight;
+        double line = lh.Kind switch
+        {
+            LengthKind.Px => lh.Value / z,
+            LengthKind.Number => lh.Value * fs,
+            LengthKind.Percent => lh.Value / 100 * fs,
+            _ => 1.2 * fs,
+        };
+        return new SvgLengthEnv(tree.Styles.RootEnvironment, fs, line);
+    }
+
     // Inline svg is replaced content: the subtree is serialized for the SVG renderer, and its size comes from width, height and viewBox.
     private void AddSvg(StyleSource styles, Node element, int idx)
     {
@@ -358,7 +375,7 @@ public sealed partial class HtmlFrontEnd
             motion = (node, cs) => OffsetTransformOf(node, cs, _tree.StyleOf(idx), vw, vh);
         }
 
-        string? markup = SvgSerializer.Serialize(element, _svgText, styles, _tree.Styles[_tree.StyleOf(idx)].Color, _tree.Styles[_tree.StyleOf(idx)].DarkScheme, motion);
+        string? markup = SvgSerializer.Serialize(element, _svgText, styles, _tree.Styles[_tree.StyleOf(idx)].Color, _tree.Styles[_tree.StyleOf(idx)].DarkScheme, motion, lengths: SvgLengthsOf(_tree, _tree.StyleOf(idx)));
         if (markup is null)
         {
             _tree.Diagnostics.Add(DiagnosticKind.LimitExceeded, "inline svg: more than " + SvgSerializer.MaxNodes + " nodes or " + SvgSerializer.MaxChars + " characters; it is not drawn");

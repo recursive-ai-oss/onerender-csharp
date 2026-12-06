@@ -27,6 +27,9 @@ internal enum BreakBits : ushort
     SideRight = 64,
     SideRecto = 128,
     SideVerso = 256,
+
+    /// <summary>Set on the forced breaks the fragmenter itself puts at the boundaries of an unfolded flex container; they are not authored breaks.</summary>
+    Unfolded = 512,
 }
 
 /// <summary>A place where the flow may be cut, in strip coordinates (block offsets from the top of the unfragmented flow).</summary>

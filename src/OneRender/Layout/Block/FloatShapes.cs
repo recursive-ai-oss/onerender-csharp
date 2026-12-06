@@ -220,7 +220,7 @@ internal sealed class FloatShapeBuilder
                     {
                         Painter.BuildShapeFunction(outline, new RectF((float)x, (float)y, (float)w, (float)h), _scratch, _path);
                     }
-                    else if (outline.PathData is null || !PathDataParser.Parse(outline.PathData, _path, (float)x, (float)y, out _))
+                    else if (outline.UsedPathData is null || !PathDataParser.Parse(outline.UsedPathData, _path, (float)x, (float)y, out _))
                     {
                         _path.Clear();
                     }

@@ -149,7 +149,7 @@ public sealed class HtmlPageOptions
 /// low-level pieces (OneHtml parse and cascade, <see cref="HtmlFrontEnd"/>, <see cref="BoxTree"/>, <see cref="ILayoutEngine"/>,
 /// <see cref="Painter"/>). The images and PDF backends and the test harnesses are all built on it.
 /// </summary>
-public sealed partial class HtmlPage
+public sealed partial class HtmlPage : Animation.IReferenceBoxes
 {
     private HtmlFrontEnd? _front;
     private PipelineUpdater? _updater;
@@ -237,6 +237,21 @@ public sealed partial class HtmlPage
 
     /// <summary>The fragment tree produced by layout.</summary>
     public FragmentTree Fragments { get; }
+
+    bool Animation.IReferenceBoxes.TryGetSize(int node, out double width, out double height)
+    {
+        Box box = node < 0 || node >= Styled.Count ? default : Boxes.PrincipalBox(Styled.Make(node));
+        Fragment f = box.IsNull ? default : Fragments.FragmentOf(box);
+        if (f.IsNull)
+        {
+            width = height = 0;
+            return false;
+        }
+
+        width = f.BorderBox.Width;
+        height = f.BorderBox.Height;
+        return true;
+    }
 
     // The documents shown in this page's iframe, object and embed elements.
     private NestedFrames? _nested;
@@ -613,6 +628,10 @@ public sealed partial class HtmlPage
         engine.Layout(boxes, new LayoutInput(options.ViewportWidth, options.ViewportHeight, options.Fonts) { Reuse = reusing is not null, Scrollbars = options.EffectiveScrollbars }, fragments, cancellationToken);
         var page = new HtmlPage(document, styled, boxes, fragments, options) { Motion = motion, UsedPageReferences = front.UsedPageReferences, Form = form, TextOverrides = textOverrides, ContentOverrides = contentOverrides };
         styled.Frames?.Bind(() => page.Options, () => page.Document);
+        if (motion is not null)
+        {
+            motion.ReferenceBoxes = page;
+        }
         page._sliderOnlyDynamic = DynamicPseudoRulesAreSliderOnly(new StyleSource(styles));
         if (reusing is not null)
         {
@@ -775,6 +794,11 @@ public sealed partial class HtmlPage
     /// <summary>
     /// The border box of every element that generated one, keyed by element path (see <see cref="ElementBox"/>), in document order.
     /// </summary>
+    /// <remarks>
+    /// These are layout boxes: <c>transform</c> (own or inherited from an ancestor) and sticky offsets are not applied, as for
+    /// <c>offsetLeft</c>. A host that wants the boxes a browser's bounding-rectangle query reports asks
+    /// <c>GetBoundingClientRect</c> of the interactive page's layout instead.
+    /// </remarks>
     /// <param name="cancellationToken">Cancels the walk.</param>
     /// <returns>The boxes.</returns>
     public IReadOnlyList<ElementBox> ElementBoxes(CancellationToken cancellationToken = default)
