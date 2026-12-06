@@ -830,16 +830,7 @@ public sealed partial class BlockLayoutEngine
             _absRepH = double.IsNaN(usedH) ? replacedH : usedH;
         }
 
-        // Box Alignment 3 §9: a box centered in its static position rectangle on the block axis has room for twice the distance from the
-        // rectangle's center to the nearer edge of the containing block; for a box of an orthogonal flow that axis is its inline size.
-        double availBlock = cbh;
-        if (v.Frame != FlowFrame.HorizontalTb && !a.StaticInArea && !a.HasGridArea && (a.HasArea || a.BlockAreaY) && a.FracY == 0.5 && double.IsNaN(top) && double.IsNaN(bottom) && !double.IsNaN(a.AreaH))
-        {
-            double cy = py + a.AreaY + (a.AreaH / 2) - cby;
-            availBlock = Math.Min(cbh, 2 * Math.Max(0, Math.Min(cy, cbh - cy)));
-        }
-
-        RunIndependent(c, parent, cbw, stretchIndefinite ? double.NaN : availBlock, out _);
+        RunIndependent(c, parent, cbw, stretchIndefinite ? double.NaN : cbh, out _);
         _absPre = -1;
         _absForce = false;
         _absLimits = false;
