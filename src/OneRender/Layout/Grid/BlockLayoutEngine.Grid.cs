@@ -1189,8 +1189,20 @@ public sealed partial class BlockLayoutEngine
     /// Box Alignment 3 §6 for an item of the context <paramref name="ctx"/>: the self-alignment in the level's axis (<paramref name="levelInline"/>
     /// for axis 0), read from the property of the box's own axis that runs along it.
     /// </summary>
-    private AlignKind SelfAlignIn(GridLevel L, int ctx, in ComputedValues v, bool levelInline, out AlignOverflowKind overflow) =>
-        SelfAlign(in v, in _boxes.Make(L.Ctx[ctx].Box).Values, levelInline != L.Ctx[ctx].Swap, out overflow);
+    private AlignKind SelfAlignIn(GridLevel L, int ctx, in ComputedValues v, bool levelInline, out AlignOverflowKind overflow)
+    {
+        AlignKind a = SelfAlign(in v, in _boxes.Make(L.Ctx[ctx].Box).Values, levelInline != L.Ctx[ctx].Swap, out overflow);
+        if (!levelInline && L.Ctx[ctx].LaneAxis < 0 && v.AlignContent is AlignKind.Baseline or AlignKind.LastBaseline
+            && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && v.Display.Inside is not (InnerDisplay.Flex or InnerDisplay.Grid))
+        {
+            // Box Alignment 3 section 9.1: the content of a box whose block axis runs across the grid's has no baseline in the grid's block
+            // axis to align, so the box itself takes the baseline position: it joins the row's baseline group by its own edge.
+            overflow = AlignOverflowKind.Default;
+            return v.AlignContent == AlignKind.Baseline ? AlignKind.Baseline : AlignKind.LastBaseline;
+        }
+
+        return a;
+    }
 
     private void CreateSubgrids(GridLevel L, int k)
     {

@@ -104,6 +104,15 @@ public class PagedBreakRulesTests
     }
 
     [Fact]
+    public void LinesTallerThanThePageContinueThroughEveryPageTheirOverflowReaches()
+    {
+        // Break 3 section 5.1: a line taller than the fragmentainer cannot be split, so it overflows and the overflow
+        // takes the following pages; three 200 px lines on a 100 px page are 6 pages, with the last one reaching only its end.
+        PagedDocument d = Doc("div{line-height:200px;font-size:10px}</style></head><body><div>a<br>b<br>c</div>", new PageGeometry(140, 140, 20, 20, 20, 20));
+        Assert.Equal(6, d.PageCount);
+    }
+
+    [Fact]
     public void AFloatThatStartsBelowTheLastLineAndDoesNotFitGoesToTheNextFragmentainer()
     {
         PositioningTests.Lay l = PositioningTests.Run(

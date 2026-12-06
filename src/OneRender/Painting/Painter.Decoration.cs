@@ -357,9 +357,9 @@ public sealed partial class Painter
         }
         else if (v.BrokenImage == 3 && !g.Content.IsEmpty)
         {
-            // The room the front end left at the start of the content, before the alt text.
+            // The room the front end left at the start of the first line, before the alt text.
             SyncTags(f, true);
-            PaintBrokenIcon(f, g.Content.X - 16, g.Content.Y);
+            PaintBrokenIcon(f, g.Content.X, g.Content.Y);
         }
     }
 
