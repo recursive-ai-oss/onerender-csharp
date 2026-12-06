@@ -1100,6 +1100,12 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
+        // Grid 2 section 6.6: the content-based minimum only replaces a min size of auto; a percentage or calc() min size is the item's own.
+        if ((axis == 0 ? v.MinWidth.Kind : v.MinHeight.Kind) is not LengthKind.Auto)
+        {
+            return false;
+        }
+
         bool autoMin = false;
         bool flex = false;
         for (int t = start; t < end && t < ax.Count; t++)
