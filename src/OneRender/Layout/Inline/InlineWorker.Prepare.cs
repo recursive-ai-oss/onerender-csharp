@@ -62,7 +62,8 @@ internal sealed partial class InlineWorker
             }
 
             ref readonly ComputedValues v = ref V(e.Box);
-            if (v.TextWrapMode != TextWrapModeKind.Wrap || v.Hyphens != HyphensKind.Auto)
+            // CSS Text 4 section 5.2: line-break: anywhere breaks between all letters, and no hyphenation is done.
+            if (v.TextWrapMode != TextWrapModeKind.Wrap || v.Hyphens != HyphensKind.Auto || v.LineBreak == LineBreakKind.Anywhere)
             {
                 continue;
             }
