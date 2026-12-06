@@ -76,6 +76,9 @@ public readonly struct InlineLayoutRequest
 
     /// <summary>True when the limit came from the lines that fit (max-lines: auto): the clamp point is just before the first line past the limit, so boxes that have no lines and follow this container are still laid out.</summary>
     public bool ClampAtNextLine { get; init; }
+
+    /// <summary>True while a line-clamp container's height is being probed: lines are laid out as ordinary breaking gives them, because the clamp point is chosen before any balancing (CSS Overflow 4 section 5.3).</summary>
+    public bool NoBalance { get; init; }
 }
 
 /// <summary>What an inline layout reports back about the lines it produced.</summary>
