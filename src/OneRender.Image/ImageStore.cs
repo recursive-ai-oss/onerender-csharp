@@ -324,9 +324,9 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
 
                 decoded = new RgbaImage(img.Width, img.Height, raw);
             }
-            catch (ImageException)
+            catch (Exception ex) when (ex is ImageException or ArgumentException or OverflowException or InvalidOperationException)
             {
-                decoded = null; // an undecodable image is a missing one
+                decoded = null; // an undecodable image, or one whose size the decoder refuses, is a missing one
             }
         }
 

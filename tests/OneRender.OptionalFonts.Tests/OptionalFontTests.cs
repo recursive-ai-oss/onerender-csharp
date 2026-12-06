@@ -232,6 +232,31 @@ public class OptionalFontTests
         }
     }
 
+    // Colour bitmap glyphs at device pixel ratio 2 against a Chrome capture of the same page: the baseline snaps to whole device pixels,
+    // so a bitmap strike lands on the same pixel rows as Chrome's and its edges stay sharp.
+    [Fact]
+    public void ColorEmojiAtDevicePixelRatioTwoMatchChrome()
+    {
+        const string Page = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><style>body{margin:6px;font:24px 'Liberation Sans'}p{margin:0 0 4px;white-space:nowrap;line-height:40px;height:40px}</style></head>\n<body>\n<p>\U0001F600 \U0001F389 \U0001F1EF\U0001F1F5</p><p style=\"font-size:12px\">\U0001F600\U0001F389\U0001F1EF\U0001F1F5 small</p><p style=\"font-size:48px\">\U0001F600</p><p style=\"font-weight:bold;font-style:italic\">\U0001F389 a\U0001F600b</p></body>\n</html>\n";
+        RgbaImage ours = HtmlRender.ToImage(Page, new HtmlRenderOptions { Width = 120, Height = 100, DevicePixelRatio = 2f, Fonts = FontProviders.CreateDefault() });
+        OneImage.Image chrome = OneImage.Image.Load(Path.Combine(AppContext.BaseDirectory, "testdata", "raster", "emoji-dpr-2-chrome.png"));
+        Assert.Equal(chrome.Width, ours.Width);
+        Assert.Equal(chrome.Height, ours.Height);
+        OneImage.Rgba32[] px = chrome.ToArray<OneImage.Rgba32>();
+        int far = 0;
+        for (int i = 0; i < px.Length; i++)
+        {
+            int d = Math.Max(Math.Abs(px[i].R - ours.Pixels[i * 4]), Math.Max(Math.Abs(px[i].G - ours.Pixels[(i * 4) + 1]), Math.Abs(px[i].B - ours.Pixels[(i * 4) + 2])));
+            if (d > 32)
+            {
+                far++;
+            }
+        }
+
+        // Two thousand pixels differ when the strike is a device pixel off; the antialiasing of a different bitmap scaler stays far below.
+        Assert.True(far <= 719, "pixels more than 32 apart: " + far);
+    }
+
     [Fact]
     public void RegistrationIsIdempotentAndOrderIndependent()
     {

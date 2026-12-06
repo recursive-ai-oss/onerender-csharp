@@ -59,4 +59,49 @@ internal static class AppearanceDisabling
 
         return false;
     }
+
+    // What an author may set on a bar part (meter or progress ::slider-track and ::slider-fill) beyond the appearance-disabling paint
+    // properties; the user agent sheet itself styles the meter parts since OneHtml 1.9.1, so a style for the part says nothing about the author.
+    private static readonly string[] PartNames =
+    [
+        "width", "height", "min-width", "min-height", "max-width", "max-height", "opacity", "box-shadow", "filter", "transform",
+        "margin-top", "margin-right", "margin-bottom", "margin-left", "padding-top", "padding-right", "padding-bottom", "padding-left",
+        "display", "position", "overflow-x", "overflow-y", "clip-path", "mask-image", "outline-style",
+    ];
+
+    private static readonly int[] PartIds = ResolvePartIds();
+
+    private static int[] ResolvePartIds()
+    {
+        var ids = new List<int>(PartNames.Length);
+        foreach (string n in PartNames)
+        {
+            int id = PropertyTable.IdOf(n);
+            if (id >= 0)
+            {
+                ids.Add(id);
+            }
+        }
+
+        return ids.ToArray();
+    }
+
+    /// <summary>Whether an author declaration reached the style of a bar part (a meter's or progress bar's <c>::slider-track</c> or <c>::slider-fill</c>). Allocation-free.</summary>
+    public static bool PartDeclaredByAuthor(ComputedStyle style)
+    {
+        if (IsDeclaredByAuthor(style))
+        {
+            return true;
+        }
+
+        foreach (int id in PartIds)
+        {
+            if (style.GetValue(id)?.Source is { Origin: StyleOrigin.Author })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

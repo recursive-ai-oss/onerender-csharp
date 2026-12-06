@@ -148,6 +148,7 @@ public sealed partial class BlockLayoutEngine
 
         // Rows, cells: lay each cell out at its column width to learn its height.
         FragmentMark rowsMark = _out.Mark(tableFragment);
+        int rowsAbs = _absCount;
         bool redone = false;
 
         // CSS2 §17.5.5 and CSS Tables 3 §3.6: row heights are worked out as if no row were collapsed (so a specified table height is shared out
@@ -405,7 +406,9 @@ public sealed partial class BlockLayoutEngine
             if (again)
             {
                 redone = true;
+                // The positioned boxes the discarded cells queued point at fragments that no longer exist; the redo queues them again.
                 _out.Truncate(rowsMark);
+                _absCount = Math.Min(_absCount, rowsAbs);
                 goto RedoRows;
             }
         }
@@ -752,7 +755,6 @@ public sealed partial class BlockLayoutEngine
         Fragment f = RunIndependent(cb, rowFrag, tableContentW, double.NaN, out _);
         _absForce = false;
         _tcActive = false;
-        _ = savedAbs;
         if (f.IsNull)
         {
             cell.Frag = -1;
@@ -779,6 +781,7 @@ public sealed partial class BlockLayoutEngine
         if (inCollapsed)
         {
             _out.Truncate(collapsedMark);
+            _absCount = Math.Min(_absCount, savedAbs);
             cell.Frag = _out.AddBox(rowFrag, cb, new Rect(0, 0, 0, 0)).Index;
         }
     }

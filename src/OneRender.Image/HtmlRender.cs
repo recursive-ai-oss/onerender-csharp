@@ -76,6 +76,7 @@ public static class HtmlRender
     /// <param name="cancellationToken">Cancels the render.</param>
     /// <returns>An image of <c>Width * DevicePixelRatio</c> by <c>Height * DevicePixelRatio</c> pixels (rounded up).</returns>
     /// <exception cref="ArgumentNullException"><paramref name="html"/> is null.</exception>
+    /// <exception cref="SurfaceTooLargeException">The viewport times the device-pixel ratio is over the rasterizer's surface limits (see <see cref="DisplayListRasterizer.MaxDimension"/>).</exception>
     /// <exception cref="ArgumentOutOfRangeException">The viewport or the device-pixel ratio is out of range.</exception>
     /// <exception cref="OperationCanceledException">Cancelled.</exception>
     public static RgbaImage ToImage(string html, HtmlRenderOptions? options = null, CancellationToken cancellationToken = default)
@@ -86,6 +87,12 @@ public static class HtmlRender
         ArgumentOutOfRangeException.ThrowIfGreaterThan(options.Width, 16384);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.Height, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(options.Height, 16384);
+        // The device size is known now: a ratio that pushes the image past the surface limit fails before any layout work.
+        double dpr = options.DevicePixelRatio;
+        if (double.IsFinite(dpr) && dpr >= 0.01 && dpr <= 64)
+        {
+            DisplayListRasterizer.CheckSurface((long)Math.Ceiling(options.Width * dpr), (long)Math.Ceiling(options.Height * dpr));
+        }
 
         var images = new ImageStore(options.Resources ?? (static _ => null), options.BaseUrl); // a data: address needs no host
         var pageOptions = new HtmlPageOptions(options.Fonts ?? FontProviders.ForCurrentThread())

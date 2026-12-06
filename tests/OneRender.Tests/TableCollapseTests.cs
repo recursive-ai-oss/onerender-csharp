@@ -1,3 +1,4 @@
+using System.IO;
 using OneRender.Image;
 using OneRender.Interaction;
 using OneRender.Layout;
@@ -28,6 +29,19 @@ public class TableCollapseTests
         "<x-table id=" + id + ">" + colgroup + "<x-tbody><x-tr><x-td><span>row 1</span></x-td><x-td><span></span></x-td></x-tr>" +
         "<x-tr><x-td><span>row 2</span></x-td><x-td><span></span></x-td></x-tr>" +
         "<x-tr><x-td><span>row 3</span></x-td><x-td><span style='height:50px'></span></x-td></x-tr></x-tbody></x-table>";
+
+    [Fact]
+    public void PositionedBoxesOfCellsThatAreLaidOutAndDiscardedAreDroppedWithThem()
+    {
+        // A fuzz-found table: a row is laid out again when a spanning cell needs more height and a collapsed cell is laid out and dropped; the
+        // absolute boxes those cells queued must go with their fragments, or the next one resolves against a fragment of another box.
+        string html = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "testdata", "fuzz", "table-discarded-cell-positioned-box.html"));
+        for (int w = 100; w <= 1300; w += 300)
+        {
+            HtmlPage page = HtmlPage.Create(html, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = w, ViewportHeight = 300 });
+            Assert.NotNull(page);
+        }
+    }
 
     [Fact]
     public void CollapsingAColumnChangesTheTableWidthButNotItsHeight()

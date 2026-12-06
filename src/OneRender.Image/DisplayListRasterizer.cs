@@ -68,6 +68,51 @@ public sealed class RasterizationException : Exception
 }
 
 /// <summary>
+/// The requested surface is larger than the rasterizer draws: an edge over <see cref="DisplayListRasterizer.MaxDimension"/> device pixels, or more than
+/// <see cref="DisplayListRasterizer.MaxPixels"/> in all. It is an <see cref="ArgumentOutOfRangeException"/>, so existing handlers still catch it. A caller with a
+/// wider picture, for example the page strip of a paged document, draws it in windows: <c>PagedDocument.PaintContent(list, originX)</c> paints the
+/// pages from an origin, and each window is rasterized on its own.
+/// </summary>
+public sealed class SurfaceTooLargeException : ArgumentOutOfRangeException
+{
+    /// <summary>Creates the exception.</summary>
+    public SurfaceTooLargeException()
+    {
+    }
+
+    /// <summary>Creates the exception with a message.</summary>
+    /// <param name="message">What went wrong.</param>
+    public SurfaceTooLargeException(string message)
+        : base(null, message)
+    {
+    }
+
+    /// <summary>Creates the exception with a message and the underlying failure.</summary>
+    /// <param name="message">What went wrong.</param>
+    /// <param name="innerException">The cause.</param>
+    public SurfaceTooLargeException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    /// <summary>Creates the exception for a surface size.</summary>
+    /// <param name="width">The requested width in device pixels.</param>
+    /// <param name="height">The requested height in device pixels.</param>
+    public SurfaceTooLargeException(long width, long height)
+        : base(null, "A " + width + " x " + height + " px surface is larger than the rasterizer draws (at most " + DisplayListRasterizer.MaxDimension + " px on an edge and " + DisplayListRasterizer.MaxPixels + " px in all); draw it in windows.")
+    {
+        Width = width;
+        Height = height;
+    }
+
+    /// <summary>The requested width in device pixels, or 0 when not known.</summary>
+    public long Width { get; }
+
+    /// <summary>The requested height in device pixels, or 0 when not known.</summary>
+    public long Height { get; }
+}
+
+/// <summary>
 /// The reference rasterizer: draws a <see cref="DisplayList"/> into pixels through oneimage. Every test of the engine's
 /// output looks at pixels made here. See docs/display-list.md for what each item means; the notes below say how this
 /// backend realizes them.
@@ -96,9 +141,10 @@ public static class DisplayListRasterizer
     /// <param name="cancellationToken">Cancels the drawing between items.</param>
     /// <returns>An RGBA image, straight alpha, rows top to bottom.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="list"/> is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The size or the device-pixel ratio is outside the allowed range.</exception>
+    /// <exception cref="SurfaceTooLargeException">The size is over <see cref="MaxDimension"/> on an edge or <see cref="MaxPixels"/> in all (an <see cref="ArgumentOutOfRangeException"/>, so it is caught as one).</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The size is under 1 or the device-pixel ratio is outside the allowed range.</exception>
     /// <exception cref="DisplayListException">The list has unclosed pushes.</exception>
-    /// <exception cref="RasterizationException">The drawing failed, for example because a layer would be too large.</exception>
+    /// <exception cref="RasterizationException">The drawing failed, for example because a layer would be too large; a failure inside the imaging library is reported this way, never as its own exception.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
     public static RgbaImage Render(DisplayList list, int width, int height, RasterOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -112,7 +158,7 @@ public static class DisplayListRasterizer
             r.Run(new RectI(0, 0, width, height));
             return r.ToImage();
         }
-        catch (Exception ex) when (ex is OneImage.ImageException or OverflowException)
+        catch (Exception ex) when (ex is OneImage.ImageException or OverflowException or ArgumentException or InvalidOperationException or OutOfMemoryException)
         {
             throw new RasterizationException("The display list could not be rasterized: " + ex.Message, ex);
         }
@@ -153,7 +199,7 @@ public static class DisplayListRasterizer
             r.Run(new RectI(x0, y0, x1 - x0, y1 - y0));
             r.StorePixels(surface, new RectI(x0, y0, x1 - x0, y1 - y0));
         }
-        catch (Exception ex) when (ex is OneImage.ImageException or OverflowException)
+        catch (Exception ex) when (ex is OneImage.ImageException or OverflowException or ArgumentException or InvalidOperationException or OutOfMemoryException)
         {
             throw new RasterizationException("The display list could not be rasterized: " + ex.Message, ex);
         }
@@ -161,18 +207,24 @@ public static class DisplayListRasterizer
 
     private static void CheckArgs(int width, int height, RasterOptions o)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(width, MaxDimension);
-        ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(height, MaxDimension);
-        if ((long)width * height > MaxPixels)
-        {
-            throw new ArgumentOutOfRangeException(nameof(width), "The surface has more than 64 Mpixel.");
-        }
-
+        CheckSurface(width, height);
         if (!float.IsFinite(o.DevicePixelRatio) || o.DevicePixelRatio < 0.01f || o.DevicePixelRatio > 64f)
         {
             throw new ArgumentOutOfRangeException(nameof(o), "The device-pixel ratio must be between 0.01 and 64.");
+        }
+    }
+
+    // A surface from 1 x 1 up to MaxDimension on an edge and MaxPixels in all; anything above is the typed SurfaceTooLargeException, before any allocation.
+    internal static void CheckSurface(long width, long height)
+    {
+        if (width < 1 || height < 1)
+        {
+            throw new ArgumentOutOfRangeException(width < 1 ? nameof(width) : nameof(height), "The surface size must be at least 1 x 1.");
+        }
+
+        if (width > MaxDimension || height > MaxDimension || width * height > MaxPixels)
+        {
+            throw new SurfaceTooLargeException(width, height);
         }
     }
 }
