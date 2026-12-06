@@ -357,7 +357,8 @@ public sealed partial class FontCatalog
             return reg;
         }
 
-        if (!generic && Aliases is not null && Aliases.TryResolve(name.AsSpan(), out string? target))
+        // A quoted family named like a generic keyword is an ordinary name (CSS Fonts 4 §2.1), so the generic aliases do not answer for it.
+        if (!generic && Aliases is not null && FontFamilyName.GenericFromKeyword(name) is GenericFamily.None or (>= GenericFamily.SystemUi and <= GenericFamily.UiRounded) && Aliases.TryResolve(name.AsSpan(), out string? target))
         {
             canonical = target;
             if (_web.TryGetValue(target, out List<FaceEntry>? aliasWeb))

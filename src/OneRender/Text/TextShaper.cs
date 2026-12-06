@@ -655,8 +655,11 @@ public sealed class TextShaper
                         continue;
                     }
 
-                    float adv = formatChar ? 0 : g.XAdvance * scale;
-                    run.AddGlyph(formatChar ? 0 : g.GlyphId, adv, g.XOffset * scale, -g.YOffset * scale, start + c.Start);
+                    // U+2028 and U+2029 only separate lines or paragraphs; where a font has a glyph for one it is set as the font's space, not
+                    // drawn as the character (Unicode 15 §5.8: they are not graphic characters).
+                    int sepGlyph = !c.HasMissingGlyph && c.Length == 1 && start + c.Start < text.Length && text[start + c.Start] is '\u2028' or '\u2029' ? face.Face.GetGlyphIndex(' ') : 0;
+                    float adv = formatChar ? 0 : sepGlyph != 0 ? face.Face.GetAdvance(sepGlyph) * scale : g.XAdvance * scale;
+                    run.AddGlyph(formatChar ? 0 : sepGlyph != 0 ? sepGlyph : g.GlyphId, adv, g.XOffset * scale, -g.YOffset * scale, start + c.Start);
                     clusterAdvance += adv;
                 }
 

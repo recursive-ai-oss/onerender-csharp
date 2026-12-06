@@ -399,11 +399,32 @@ public sealed partial class Painter
             _uy[k] = _gx[k];
         }
 
+        // A synthetic oblique of an upright glyph (a negative angle too, unlike a horizontal line) is a vertical skew of the page about the
+        // line's axis through the run's origin. In the turned frame that is the same matrix as a horizontal line's slant, applied outside the
+        // quarter turn that stands the glyphs up.
+        bool slant = run.SyntheticSlant != 0f && _scopes + 3 < MaxScopes;
+        if (slant)
+        {
+            float k = (float)Math.Tan(run.SyntheticSlant * Math.PI / 180);
+            // The shear holds still the glyphs' central baseline, midway between the face's ascent and descent, which lies that far above
+            // the alphabetic baseline the run's origin is on.
+            FontFaceMetrics(run, out double upem, out double asc, out _, out _, out _, out _);
+            double desc = Math.Abs(run.Face.Metrics.Descender);
+            float centre = (float)((asc - desc) / 2 * run.FontSize / upem);
+            _list.PushTransform(new ItemId(id.Value ^ 0x5600000000000000UL), new System.Numerics.Matrix3x2(1, 0, -k, 1, k * (oy - centre), 0));
+            _scopes++;
+        }
+
         _list.PushTransform(new ItemId(id.Value ^ 0x5500000000000000UL), new System.Numerics.Matrix3x2(0, -1, 1, 0, ox - oy, oy + ox));
         _scopes++;
         _list.DrawGlyphRun(id, run.Face, (float)run.FontSize, ox, oy, color, _tree.GlyphIds(in run).Slice(firstGlyph, count), _ux.AsSpan(0, count), _uy.AsSpan(0, count), _gc.AsSpan(0, count), text, run.RightToLeft, blur, run.SyntheticBold);
         _list.PopTransform();
         _scopes--;
+        if (slant)
+        {
+            _list.PopTransform();
+            _scopes--;
+        }
     }
 
     // CSS Fonts 4 §5.2 synthesis, as Chrome 156 does it: an oblique shear of tan(14 degrees) about the baseline, and bold by
