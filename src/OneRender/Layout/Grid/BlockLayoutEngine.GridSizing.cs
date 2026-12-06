@@ -844,7 +844,12 @@ public sealed partial class BlockLayoutEngine
         {
             if (side == 0 ? atStart : atEnd)
             {
-                continue;
+                // An item at the edge already carries these extras; one whose own contribution comes out below them (a negative margin from a
+                // smaller subgrid gap) must not leave the track smaller than the edge itself needs.
+                if (a != 1 || !(x.Eff1 < L.Ctx[x.Parent].Eff1))
+                {
+                    continue;
+                }
             }
 
             int s = side == 0 ? lo : lo + span - 1;

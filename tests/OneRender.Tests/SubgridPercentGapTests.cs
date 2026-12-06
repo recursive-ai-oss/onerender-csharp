@@ -34,4 +34,17 @@ public class SubgridPercentGapTests
         Assert.Equal(1, m["0/1/0/6/0"].Y, 6);
         Assert.Equal(19, m["0/1/0/6/2"].Y, 6);
     }
+
+    // Grid 2 §9: the subgrid's start padding is room its first track always needs, even when an item at the edge contributes less than
+    // that (here its end gets a negative extra margin from the subgrid's smaller gap): the 5px padding-top is the first track's floor.
+    [Fact]
+    public void EdgeExtrasAreAFloorForTheTrackOfAnItemWithANegativeExtraMargin()
+    {
+        var m = Lay("<div style='display:grid;grid:auto auto/auto;row-gap:60px;height:300px'>"
+            + "<div style='display:grid;grid:subgrid/auto;grid-row:span 2;row-gap:40px;padding:10px;padding-top:5px'>"
+            + "<div style='align-self:start;height:100%;width:100px'></div><div style='align-self:start;height:100px;width:100px'></div></div></div>");
+        // Rows are 72.5 and 167.5 (floors 5 and 100, free space shared equally); the first item runs 5px in and 10px past its row.
+        Assert.Equal(77.5, m["0/1/0/0/0"].Height, 6);
+        Assert.Equal(122.5, m["0/1/0/0/1"].Y, 6);
+    }
 }
