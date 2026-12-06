@@ -285,6 +285,60 @@ internal static class PathDataParser
         }
     }
 
+    /// <summary>
+    /// The path data with every coordinate and length multiplied by <paramref name="factor"/> (CSS Viewport 1 section 4: zoom scales the
+    /// numbers inside <c>path()</c> strings). Arc flags and rotation angles are kept. Data that does not parse is returned unchanged.
+    /// </summary>
+    public static string Scale(string data, double factor)
+    {
+        if (factor == 1 || !IsValid(data))
+        {
+            return data;
+        }
+
+        var sb = new System.Text.StringBuilder(data.Length + 16);
+        int i = 0, n = data.Length;
+        char cmd = '\0';
+        int arg = 0;
+        while (true)
+        {
+            SkipWs(data, ref i);
+            if (i >= n)
+            {
+                return sb.ToString();
+            }
+
+            char c = data[i];
+            if (char.IsAsciiLetter(c))
+            {
+                cmd = c;
+                arg = 0;
+                i++;
+                sb.Append(sb.Length > 0 ? " " : string.Empty).Append(c);
+                continue;
+            }
+
+            char up = char.ToUpperInvariant(cmd);
+            int per = up switch { 'H' or 'V' => 1, 'A' => 7, 'C' => 6, 'S' or 'Q' => 4, _ => 2 };
+            int slot = arg % per;
+            arg++;
+            if (up == 'A' && slot is 3 or 4)
+            {
+                Flag(data, ref i, out bool flag);
+                sb.Append(' ').Append(flag ? '1' : '0');
+                continue;
+            }
+
+            Num(data, ref i, out double v);
+            if (!(up == 'A' && slot == 2))
+            {
+                v *= factor;
+            }
+
+            sb.Append(' ').Append(v.ToString("R", CultureInfo.InvariantCulture));
+        }
+    }
+
     private static void SkipWs(string s, ref int i)
     {
         while (i < s.Length && (s[i] is ' ' or '\t' or '\n' or '\r' or '\f' or ','))
