@@ -2068,6 +2068,19 @@ public sealed partial class Painter
         }
 
         RectF rect = SnapRect(x, y, w, h);
+        if ((v.Ext.BorderShapeOuter is not null || v.Ext.HasCornerShape) && v.OverflowX != OverflowKind.Visible && v.OverflowY != OverflowKind.Visible)
+        {
+            // CSS Borders 4 §3.9.4 and §7.5.3: the clip follows the inner contour, or the contour moved to the clip margin edge.
+            BoxGeometry sg = GeometryOf(f, in v);
+            if (sg.Shape != 0)
+            {
+                _shC.Clear();
+                RectPath(f, in sg, EdgeKind.Padding, rect, _shC);
+                _list.PushClipPath(id, _shC, sg.Shape == 1 ? FillRule.EvenOdd : FillRule.NonZero);
+                return;
+            }
+        }
+
         CornerRadii outer = ResolveRadii(in v, bb.Width, bb.Height, 0);
         if (outer.IsZero || marginApplies)
         {
