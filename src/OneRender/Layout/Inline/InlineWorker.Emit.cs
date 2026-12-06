@@ -576,14 +576,30 @@ internal sealed partial class InlineWorker
 
         // Quirks §3.4: in quirks and limited-quirks mode a block has no strut, so a line whose root box holds no text of its own is as
         // tall as what the other boxes on it need.
+        // The line break that ends a line does not count as text of its own: it takes no strut when other boxes are on the line
+        // (css-inline br-line-height-inherited-quirks), but a line holding nothing else keeps the strut.
         bool noStrut = _quirks;
+        bool rootBr = false, otherPiece = false;
         for (int i = 0; noStrut && i < _pn; i++)
         {
             ref Piece q = ref _pc[i];
-            if (q.Owner == root && q.Kind is PK.Text or PK.Tab or PK.Hyphen or PK.Br or PK.Leader)
+            if (q.Owner == root && q.Kind is PK.Text or PK.Tab or PK.Hyphen or PK.Leader)
             {
                 noStrut = false;
             }
+            else if (q.Owner == root && q.Kind == PK.Br)
+            {
+                rootBr = true;
+            }
+            else
+            {
+                otherPiece = true;
+            }
+        }
+
+        if (noStrut && rootBr && !otherPiece)
+        {
+            noStrut = false;
         }
 
         for (int i = 0; i < _tn; i++)
