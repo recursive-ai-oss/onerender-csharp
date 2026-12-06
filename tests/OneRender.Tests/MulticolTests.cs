@@ -680,6 +680,16 @@ public class MulticolTests
     }
 
     [Fact]
+    public void ABreakInsideTheTrailingMarginOfABlockDropsTheRestOfTheMargin()
+    {
+        // Break 3 section 5.2: the 50px margin after the 70px child is cut by the end of the 100px column, so the flow root ends there and
+        // the forced break before the next box, which would begin the second column, has nothing to break.
+        Lay l = Run("<div id=m style='columns:2;column-fill:auto;column-gap:0;width:100px;height:100px'><div id=r style='display:flow-root'><div style='height:70px;margin-bottom:50px'></div></div><div id=n style='break-before:column;height:100px'></div></div>");
+        Assert.Equal(50, l["n"].X, 2);
+        Assert.Equal(0, l["n"].Y, 2);
+    }
+
+    [Fact]
     public void ABoxThatClearsAFloatStartsTheNextColumnWhenTheFloatEndsTheFirst()
     {
         // Break 3 section 4.1 class C: the floats stay in the first column, the clearing box that follows them starts the second.
