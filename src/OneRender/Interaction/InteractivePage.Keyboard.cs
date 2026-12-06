@@ -23,6 +23,12 @@ public sealed partial class InteractivePage
 
         _lastTime = input.Time;
         _lastInputWasPointer = false;
+        if (_drag is { } running)
+        {
+            // HTML §6.11.5: device input is suppressed during a drag; Escape cancels it.
+            return input.Down && input.Key == "Escape" ? EndDrag(running, running.Last, cancel: true, cancellationToken) | FlushStates(cancellationToken) : InputOutcome.None;
+        }
+
         Node target = _focused;
         if (target.IsNull)
         {

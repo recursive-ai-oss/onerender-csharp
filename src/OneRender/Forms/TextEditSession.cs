@@ -389,6 +389,9 @@ internal sealed class TextEditSession
         return true;
     }
 
+    /// <summary>Deletes the dragged selection after a move dropped elsewhere (<c>deleteByDrag</c>).</summary>
+    public bool DeleteByDrag(EditHost h, int start, int end, double time) => DeleteRange(h, start, end, "deleteByDrag", TextEditor.EditKind.Other, time);
+
     public bool Undo(EditHost h, double time) => History(h, redo: false, time);
 
     public bool Redo(EditHost h, double time) => History(h, redo: true, time);

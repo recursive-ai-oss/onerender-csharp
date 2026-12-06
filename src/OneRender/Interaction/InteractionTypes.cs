@@ -119,6 +119,9 @@ public sealed class InteractionOptions
     /// <summary>Furthest the pointer may move between two presses of a double click, in CSS px. Default 5.</summary>
     public double DoubleClickDistance { get; init; } = 5;
 
+    /// <summary>CSS px the pointer must travel with the primary button held, from where it went down on a draggable element or a selection, before a drag starts (<c>dragstart</c>). Default 4.</summary>
+    public double DragStartDistance { get; init; } = 4;
+
     /// <summary>
     /// CSS px a touch contact must travel from where it went down before the browser may take it over to scroll (and then fire
     /// <c>pointercancel</c>). Default 15, the touch slop of a phone-sized screen.

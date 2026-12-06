@@ -292,6 +292,12 @@ public class DomEvent
     // UI Events: which of the types the engine fires cross shadow boundaries. mouseenter and the like are fired at each element and do not.
     internal static bool ComposedFor(string type)
     {
+        // HTML §6.11.4: every drag-and-drop event crosses shadow boundaries, dragenter and dragleave included.
+        if (type.StartsWith("drag", StringComparison.Ordinal) || type == "drop")
+        {
+            return true;
+        }
+
         if (type.EndsWith("enter", StringComparison.Ordinal) || type.EndsWith("leave", StringComparison.Ordinal))
         {
             return false;
@@ -318,6 +324,7 @@ public class DomEvent
         H.TouchEvent t => new TouchEvent(t, ctx),
         H.PointerEvent p => new PointerEvent(p, ctx),
         H.WheelEvent w => new WheelEvent(w, ctx),
+        H.DragEvent d => new DragEvent(d, ctx),
         H.MouseEvent m => new MouseEvent(m, ctx),
         H.KeyboardEvent k => new KeyboardEvent(k, ctx),
         H.FocusEvent f => new FocusEvent(f, ctx),

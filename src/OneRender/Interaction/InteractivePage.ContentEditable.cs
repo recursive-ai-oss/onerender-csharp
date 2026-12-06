@@ -431,6 +431,10 @@ public sealed partial class InteractivePage
                 case "v":
                     outcome = HostPaste(t, ct);
                     return true;
+                case "b" or "i" or "u" when !shift:
+                    TryFormatKey(key, out TextFormat format);
+                    outcome = HostFormatEdit(format, t, ct);
+                    return true;
                 case "z":
                     outcome = HostHistoryStep(shift, t, ct);
                     return true;

@@ -169,7 +169,7 @@ public class ContentEditableHistoryTests
         Assert.Contains("<br>", ed.GetHtml(), StringComparison.Ordinal);
         Assert.True(p.ExecCommand("selectAll"));
         Assert.Equal(ed.TextContent, p.GetDocumentSelectionText().Replace("\n", string.Empty, StringComparison.Ordinal));
-        Assert.False(p.ExecCommand("bold"));
+        Assert.False(p.ExecCommand("foreColor"));
         Assert.False(p.ExecCommand("insertText", ""));
     }
 
