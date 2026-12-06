@@ -29,6 +29,7 @@ public sealed partial class BlockLayoutEngine
         int frag = t.Frag;
         double startTrim = 0, endTrim = 0;
         bool any = false;
+        double lineEnd = double.PositiveInfinity;
         if ((trim & 1) != 0 && FindEdgeLine(frag, true, out int sl, out double sTop))
         {
             // A negative margin can put the line above the content edge; the line's own over side is still what is cut, no more.
@@ -39,6 +40,7 @@ public sealed partial class BlockLayoutEngine
 
         if ((trim & 2) != 0 && FindEdgeLine(frag, false, out int el, out double eTop))
         {
+            lineEnd = eTop + _out.BorderBoxOf(el).Height;
             double endGap = t.ContentTop + cursor - (eTop + _out.BorderBoxOf(el).Height);
             endTrim = (_edgeThroughTrim ? endGap : Math.Max(0, endGap)) + _out.LineEdgeOf(el).Under;
             ClearKind br = ClearOfLastBreak(el);
@@ -79,8 +81,74 @@ public sealed partial class BlockLayoutEngine
             t.OvB -= startTrim;
         }
 
+        if ((t.Flags & FrameFlags.Bfc) != 0 && _bsp > 0 && !t.MemoHit)
+        {
+            ShiftTrimmedFloats(ref t, frag, startTrim, endTrim, lineEnd);
+        }
+
         cursor -= startTrim + endTrim;
         t.Cursor = cursor;
+    }
+
+    // The floats of a block formatting context root follow its trimmed content: all move up with the start trim, and those that come after
+    // the last line (floats at the end of the content) also with the end trim, so they stay at the end edge the trim leaves. The float
+    // list and the extents derived from it are brought along (css-inline text-box-trim out-of-flow-002).
+    private void ShiftTrimmedFloats(ref Frame t, int frag, double startTrim, double endTrim, double lineEnd)
+    {
+        ref BfcState s = ref _bfcs[_bsp - 1];
+        for (int ch = _out.FirstChildOf(frag); ch >= 0; ch = _out.NextSiblingOf(ch))
+        {
+            if (_out.KindOf(ch) != (byte)FragmentKind.Box || _out.BoxOf(ch) < 0)
+            {
+                continue;
+            }
+
+            Box b = _boxes.Make(_out.BoxOf(ch));
+            if ((b.Flags & BoxTraits.OutOfFlow) == 0 || b.Values.Floating == FloatKind.None)
+            {
+                continue;
+            }
+
+            Rect r = _out.BorderBoxOf(ch);
+            double mt = b.Values.MarginTop.Kind == LengthKind.Px ? b.Values.MarginTop.Value : 0;
+            double outerTop = r.Y - mt;
+            double shift = startTrim + (outerTop >= lineEnd - 0.001 ? endTrim : 0);
+            if (shift == 0)
+            {
+                continue;
+            }
+
+            double bfcTop = t.BfcTop + (outerTop - t.ContentTop);
+            bool left = b.Values.Floating == FloatKind.Left;
+            for (int i = s.FloatBase; i < _floatCount; i++)
+            {
+                if (_floats[i].IsLeft == left && Math.Abs(_floats[i].Top - bfcTop) < 0.001)
+                {
+                    _floats[i].Top -= shift;
+                    _floats[i].Bottom -= shift;
+                    break;
+                }
+            }
+
+            _out.SetBorderBox(new Fragment(_out, ch), new Rect(r.X, r.Y - shift, r.Width, r.Height));
+        }
+
+        s.MaxBottom = s.MaxBottomLeft = s.MaxBottomRight = s.TopFloor = double.NegativeInfinity;
+        for (int i = s.FloatBase; i < _floatCount; i++)
+        {
+            ref FloatRect f = ref _floats[i];
+            s.MaxBottom = Math.Max(s.MaxBottom, f.Bottom);
+            if (f.IsLeft)
+            {
+                s.MaxBottomLeft = Math.Max(s.MaxBottomLeft, f.Bottom);
+            }
+            else
+            {
+                s.MaxBottomRight = Math.Max(s.MaxBottomRight, f.Bottom);
+            }
+
+            s.TopFloor = Math.Max(s.TopFloor, f.Top);
+        }
     }
 
     // The clear value of the <br> that ends a line, or none. Trimming the end of a container must not pull its end edge back across the
