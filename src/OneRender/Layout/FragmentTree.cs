@@ -568,6 +568,7 @@ public sealed partial class FragmentTree
         borderBox = default;
         Box box = Boxes.PrincipalBox(node);
         bool found = false;
+        bool split = !box.IsNull && !box.NextPiece.IsNull;
         while (!box.IsNull)
         {
             for (Fragment f = FragmentOf(box); !f.IsNull; f = f.NextOfBox)
@@ -575,6 +576,21 @@ public sealed partial class FragmentTree
                 Rect r = AbsoluteBorderBox(f);
                 borderBox = found ? borderBox.Union(r) : r;
                 found = true;
+                if (split)
+                {
+                    // CSS2 §9.2.1.1: an inline that a block split in two has anonymous blocks around its pieces; the browsers' box of the element
+                    // spans them, so it is as wide as the block that holds the whole inline.
+                    Fragment up = f.Parent;
+                    while (!up.IsNull && (up.Kind == FragmentKind.Line || (up.Kind == FragmentKind.Box && up.Box.Kind == BoxKind.Inline)))
+                    {
+                        up = up.Parent;
+                    }
+
+                    if (!up.IsNull && up.Kind == FragmentKind.Box && up.Box.IsAnonymous)
+                    {
+                        borderBox = borderBox.Union(AbsoluteBorderBox(up));
+                    }
+                }
             }
 
             box = box.NextPiece;

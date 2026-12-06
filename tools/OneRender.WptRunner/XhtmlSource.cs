@@ -21,6 +21,24 @@ public static class XhtmlSource
         "area", "base", "basefont", "br", "col", "embed", "frame", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr",
     };
 
+    private static bool PredefinedEntity(string s, int i, out char value, out int length)
+    {
+        (string Name, char Value)[] entities = [("&lt;", '<'), ("&gt;", '>'), ("&amp;", '&'), ("&quot;", '"'), ("&apos;", '\'')];
+        foreach ((string name, char v) in entities)
+        {
+            if (StartsWith(s, i, name))
+            {
+                value = v;
+                length = name.Length;
+                return true;
+            }
+        }
+
+        value = default;
+        length = 0;
+        return false;
+    }
+
     /// <summary>True when the file name is an XHTML document by extension.</summary>
     public static bool IsXhtml(string path) =>
         path.EndsWith(".xht", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".xhtml", StringComparison.OrdinalIgnoreCase);
@@ -36,6 +54,15 @@ public static class XhtmlSource
             char c = xhtml[i];
             if (c != '<')
             {
+                if (raw is not null && c == '&' && PredefinedEntity(xhtml, i, out char decoded, out int length))
+                {
+                    // XML 1.0 §4.6: outside a CDATA section the character data of style and script still has its five predefined entities
+                    // replaced (a selector written with &gt; is a child combinator).
+                    sb.Append(decoded);
+                    i += length;
+                    continue;
+                }
+
                 sb.Append(c);
                 i++;
                 continue;

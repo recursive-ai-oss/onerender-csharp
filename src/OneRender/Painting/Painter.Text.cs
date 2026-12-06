@@ -872,6 +872,13 @@ public sealed partial class Painter
     {
         SyncTags(f, true);
         RectF r = g.Border;
+        if (_tags)
+        {
+            // A marker may be a vector shape, which a tagged PDF treats as decoration, or content that only exists when its glyphs fit; the
+            // empty anchor gives the label element (ISO 32000-2 14.8.4.3.3, Lbl) something to exist for in every case.
+            _list.FillRect(Id2(f, 11, 0), new RectF(C(r.X), C(r.Y), Math.Max(1f, C(r.Width)), Math.Max(1f, C(r.Height))), PaintColor.Transparent);
+        }
+
         int parent = _tree.ParentOf(f);
         int index = parent >= 0 ? Math.Max(1, _listIndex[parent]) : 1;
         double fs = v.FontSize;
@@ -1222,7 +1229,8 @@ public sealed partial class Painter
         double dy = cr.Y + (imageDocument ? (cr.Height - dh) / 2 : v.ObjectPosition.Y.Resolve(cr.Height - dh));
         var dest = new RectF(C(dx), C(dy), C(dw), C(dh));
         bool inside = dest.X >= cr.X - 0.001f && dest.Y >= cr.Y - 0.001f && dest.Right <= cr.Right + 0.001f && dest.Bottom <= cr.Bottom + 0.001f;
-        bool clip = (!inside || !g.ContentRadii.IsZero) && _scopes < MaxScopes;
+        // CSS Overflow 4 section 3: overflow applies to replaced elements, which clip their content unless overflow: visible is declared.
+        bool clip = (!inside || !g.ContentRadii.IsZero) && !v.OverflowVisibleDeclared && _scopes < MaxScopes;
         if (clip)
         {
             if (g.ContentRadii.IsZero)

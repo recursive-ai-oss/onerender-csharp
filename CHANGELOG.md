@@ -23,6 +23,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- `::first-line { opacity }` makes the line one group (CSS Pseudo-Elements 4 section 2.1); `::first-letter` takes the typographic spaces between leading punctuation and the letter; a generated `display: table-column-group` adds no column.
 - Pending `scroll` and `scrollend` events follow their element through commits, and are dropped when it left the document, instead of throwing "The target belongs to another document" from `DispatchPendingScrollEvents`.
 - `@font-face` rules of a mutable document's `adoptedStyleSheets` (document level) are in the page's font faces when the page is made, and follow later changes of the adopted list; the style sheets a document adopts also style the page from the start.
 - While `blur` and `focusout` run, `document.activeElement` and `:focus` no longer name the element losing focus. `MutableDocument.FocusVisible` follows the `:focus-visible` heuristics before the focus events fire.
