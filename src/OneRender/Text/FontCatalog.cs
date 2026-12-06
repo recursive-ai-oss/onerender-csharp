@@ -129,9 +129,9 @@ public sealed partial class FontCatalog
             return false;
         }
 
-        // A rule whose only source is local() of a platform UI family, with no installed fonts to ask, takes every face of the family the
+        // A rule whose only source is local() of a platform UI family, that no installed font answers, takes every face of the family the
         // host maps that keyword to (regular and bold, upright and italic), as the real UI family has real bold and italic faces.
-        if (SystemFonts is null && rule.Sources.Count == 1 && rule.Sources[0].Kind == FontSourceKind.Local
+        if (rule.Sources.Count == 1 && rule.Sources[0].Kind == FontSourceKind.Local && SystemFonts?.FindByName(rule.Sources[0].Value) is null
             && FontFamilyName.GenericFromKeyword(rule.Sources[0].Value) is >= GenericFamily.SystemUi and <= GenericFamily.UiRounded and var ui
             && FindFamily(ResolveGeneric(ui), true, out _) is { Count: > 0 } uiFaces)
         {
