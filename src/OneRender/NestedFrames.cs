@@ -326,6 +326,7 @@ internal sealed class NestedFrames
             PrefersReducedMotion = parent.PrefersReducedMotion,
             PrefersDarkColorScheme = dark,
             AnimationTime = parent.AnimationTime,
+            SvgGeometry = parent.SvgGeometry,
             FrameDepth = _depth + 1,
         };
         if (!string.IsNullOrEmpty(fragment))

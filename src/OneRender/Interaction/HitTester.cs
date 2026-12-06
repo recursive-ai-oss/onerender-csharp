@@ -876,12 +876,15 @@ public sealed class HitTester
                 _svgScenes.Clear();
             }
 
-            scene = SvgHitScene.Build(markup, doc.GetNode(src), cw, ch, Fonts);
+            scene = SvgHitScene.Build(markup, doc.GetNode(src), cw, ch, Fonts, SvgGeometry);
             _svgScenes[svg.Index] = scene;
         }
 
         return scene;
     }
+
+    /// <summary>Measures the elements of inline svg documents; null estimates them from the shapes.</summary>
+    internal ISvgGeometry? SvgGeometry { get; set; }
 
     /// <summary>The page's font provider, used to measure SVG text; null measures by an estimate from the font size.</summary>
     internal OneRender.Layout.IFontProvider? Fonts { get; set; }

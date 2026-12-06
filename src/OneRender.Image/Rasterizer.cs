@@ -110,7 +110,7 @@ internal sealed partial class Rasterizer : IDisposable
         _width = _surfaceW = width;
         _height = _surfaceH = height;
         _dpr = options.DevicePixelRatio;
-        _root = new Canvas(width, height, PixelFormat.Rgba8);
+        _root = new Canvas(width, height, PixelFormat.Rgba8) { SrcOverArithmetic = OneImage.SrcOverArithmetic.Shift };
         _target = _root;
         _ctm = Matrix3x2.CreateScale(_dpr);
         _clip = default;
