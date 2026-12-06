@@ -19,6 +19,8 @@ public sealed partial class BlockLayoutEngine
     private double _lnShift;
     private bool _lnReverse;
     private double _lnFlipBase;
+    private bool _lnMirror;
+    private double _lnMirrorBasis;
 
     private static void GrowD(ref double[] a, int n)
     {
@@ -38,6 +40,16 @@ public sealed partial class BlockLayoutEngine
     {
         _lnShift = shift;
         _lnFlipBase = flipBase;
+        {
+            ref GCtx c0 = ref L.Ctx[0];
+            _lnMirror = ga == 0 && c0.Rtl;
+            _lnMirrorBasis = c0.CW;
+            if (_lnMirror && _boxes.Make(c0.Box).Values.GridLanesTrackReverse)
+            {
+                GridAxis ax0 = L.AxisOf(0, ga);
+                _lnMirrorBasis = Math.Max(_lnMirrorBasis, ax0.Count == 0 ? 0 : ax0.End[ax0.Count - 1]);
+            }
+        }
         _lnReverse = reverse != (ga == 1 && L.Ctx[0].Rtl);
         ref GCtx cx = ref L.Ctx[0];
         ref readonly ComputedValues v = ref _boxes.Make(cx.Box).Values;
@@ -204,7 +216,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             int gapNo = 0;
-            bool gridFlipped = v.GridLanesTrackReverse != (ga == 0 && cx.Rtl);
+            bool gridFlipped = v.GridLanesTrackReverse;
             for (int u = 0; u < tracks; u++)
             {
                 if (axG.Collapsed[u])
@@ -271,7 +283,8 @@ public sealed partial class BlockLayoutEngine
                 // The item crosses the gap anywhere within its alignment container, which runs to the next item of the lanes it spans.
                 if (!_lnReverse && double.IsFinite(it.SEnd))
                 {
-                    hi = Math.Max(hi, it.SEnd + _lnShift);
+                    // An item whose margin box has negative size ends where that box does, not where its border box overhangs.
+                    hi = it.SRaw < 0 ? it.SEnd + _lnShift : Math.Max(hi, it.SEnd + _lnShift);
                 }
                 else if (_lnReverse && double.IsFinite(it.SEnd))
                 {
@@ -359,7 +372,14 @@ public sealed partial class BlockLayoutEngine
             AddLanesSegment(L, first, n, ga, t, u, at, alongEnd, vis, prevJunction, false, prevW, 0, crossRule, offStack, false);
         }
 
-        double center = ((axG.End[t] + axG.Start[u]) / 2) + offGrid;
+        double center = (axG.End[t] + axG.Start[u]) / 2;
+        if (_lnMirror)
+        {
+            // Right-to-left: the tracks were laid out from the left and the items are placed mirrored, so the gaps are too.
+            center = _lnMirrorBasis - center;
+        }
+
+        center += offGrid;
         s.Emit(_out, ga, gapNo, gapCount, center, brk, in ins, false, 0, axG.Start[u] - axG.End[t]);
         _ = frag;
     }
