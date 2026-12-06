@@ -292,6 +292,13 @@ internal static class CornerContour
             }
         }
 
+        if (pts.Count == n)
+        {
+            // The figure does not cross itself: it is already the boundary.
+            EmitFigure(dst, figure, dx, dy);
+            return;
+        }
+
         var kept = new List<(int From, int To)>();
         for (int i = 0; i < n; i++)
         {
@@ -302,7 +309,6 @@ internal static class CornerContour
             {
                 int next = m < cuts[i].Count ? cuts[i][m].Id : (i + 1) % n;
                 V p0 = pts[prev], p1 = pts[next];
-                if (Math.Abs(p1.X - p0.X) + Math.Abs(p1.Y - p0.Y) > 1e-9)
                 {
                     var mid = new V((p0.X + p1.X) / 2, (p0.Y + p1.Y) / 2);
                     bool inside = true;
