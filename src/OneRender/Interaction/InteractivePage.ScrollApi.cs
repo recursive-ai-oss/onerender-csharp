@@ -452,8 +452,19 @@ public sealed partial class InteractivePage
             if (i != fragment && (FragmentKind)tree.KindOf(i) == FragmentKind.Box)
             {
                 ref readonly ComputedValues av = ref boxes.Make(tree.BoxOf(i)).Values;
-                ScrollSnapAlignKind lx = LogicalAlign(in av, vertical, true), ly = LogicalAlign(in av, vertical, false);
-                ScrollSnapAlignKind px = PhysicalAlign(lx, backX), py = PhysicalAlign(ly, backY);
+                // CSS Scroll Snap 1 §4.1: an area that reaches this container through a single-axis scroll container is aligned in that inner
+                // container's writing mode, which says which of its two values belongs to which physical axis.
+                bool areaVertical = vertical, areaBackX = backX, areaBackY = backY;
+                int inner = NearestScrollContainer(i);
+                if (inner >= 0 && inner != stop)
+                {
+                    ref readonly ComputedValues nv = ref boxes.Make(tree.BoxOf(inner)).Values;
+                    areaVertical = nv.WritingMode != WritingModeKind.HorizontalTb;
+                    StickyPositioning.ReversedAxes(in nv, out areaBackX, out areaBackY);
+                }
+
+                ScrollSnapAlignKind lx = LogicalAlign(in av, areaVertical, true), ly = LogicalAlign(in av, areaVertical, false);
+                ScrollSnapAlignKind px = PhysicalAlign(lx, areaBackX), py = PhysicalAlign(ly, areaBackY);
                 bool alignX = snapX && lx != ScrollSnapAlignKind.None;
                 bool alignY = snapY && ly != ScrollSnapAlignKind.None;
                 if (type == ScrollSnapAxis.Pair && !(alignX && alignY))

@@ -59,6 +59,9 @@ internal sealed partial class AnimationController : IStyleHolder
     private int[] _compositorNodes = new int[64];
     private int _compositorCount;
     private StyledTree? _tree;
+
+    /// <summary>The last layout's border boxes; transform lists that fall back to matrices resolve their percentages against them (CSS Transforms 1 section 6).</summary>
+    internal IReferenceBoxes? ReferenceBoxes { get; set; }
     private StyleTable? _table;
     private StyleTable? _registeredWith;
 

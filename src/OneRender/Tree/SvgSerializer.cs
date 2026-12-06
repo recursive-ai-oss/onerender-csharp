@@ -19,7 +19,7 @@ internal static class SvgSerializer
     public const int MaxChars = 1 << 20;
 
     /// <summary>Serializes <paramref name="root"/>; null when the subtree has too many nodes or is too large.</summary>
-    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false)
+    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false, SvgLengthEnv? lengths = null)
     {
         sb.Clear();
         int nodes = 0, clips = 0;
@@ -65,6 +65,23 @@ internal static class SvgSerializer
                     }
                 }
 
+                if (n.Index != root.Index && IsContents(n, styles))
+                {
+                    AppendHoisted(sb, n, cascaded, rootColor, dark);
+                    Node firstChild = n.FirstChild;
+                    if (firstChild.IsNull)
+                    {
+                        sb.Append("</").Append(HoistedName(n)).Append('>');
+                    }
+                    else
+                    {
+                        n = firstChild;
+                        continue;
+                    }
+
+                    goto advance;
+                }
+
                 sb.Append('<').Append(n.LocalName);
                 // Motion Path 1 §2.7: an svg element with an offset path gets its offset transform as a transform attribute, in front of
                 // the element's own transform (Transforms 2 §6: offset comes before transform).
@@ -94,7 +111,7 @@ internal static class SvgSerializer
                 bool styled = false;
                 if (cascaded is not null)
                 {
-                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == root.Index, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: n.Index != root.Index && cssTransformDeclared, dropOwnOrigin: originApplied);
+                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == root.Index, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: n.Index != root.Index && cssTransformDeclared, dropOwnOrigin: originApplied, lengths: lengths);
                 }
 
                 foreach (Attr a in n.Attributes)
@@ -158,7 +175,10 @@ internal static class SvgSerializer
                     }
 
                     sb.Append(' ').Append(a.QualifiedName).Append("=\"");
-                    Escape(sb, a.Value, true);
+                    string? lowered = lengths is not null && cascaded is not null && IsLengthAttribute(a.QualifiedName, n.Index == root.Index)
+                        ? lengths.Lower(a.Value.ToString(), a.QualifiedName == "font-size" ? cascaded.Parent?.FontSizePx ?? lengths.FontSize : cascaded.FontSizePx)
+                        : null;
+                    Escape(sb, lowered ?? a.Value.ToString(), true);
                     sb.Append('"');
                 }
 
@@ -193,6 +213,12 @@ internal static class SvgSerializer
                     sb.Append('"');
                 }
 
+                // HTML's parser leaves xlink:href in its own namespace without a declaration; the XML the renderer reads needs one.
+                if (n.Index == root.Index && !n.HasAttribute("xmlns:xlink"))
+                {
+                    sb.Append(" xmlns:xlink=\"http://www.w3.org/1999/xlink\"");
+                }
+
                 Node first = n.FirstChild;
                 if (first.IsNull)
                 {
@@ -207,7 +233,11 @@ internal static class SvgSerializer
             }
             else if (n.Kind == NodeKind.Text)
             {
-                Escape(sb, n.Data, false);
+                // A text element that display: contents hoisted leaves bare character data in a container, which is not rendered.
+                if (!(n.Parent.Kind == NodeKind.Element && n.Parent.Index != root.Index && n.Parent.LocalName == "text" && IsContents(n.Parent, styles)))
+                {
+                    Escape(sb, n.Data, false);
+                }
             }
 
             if (descend)
@@ -215,6 +245,7 @@ internal static class SvgSerializer
                 continue;
             }
 
+        advance:
             // Advance: next sibling, or up (closing each parent) until the root is closed.
             while (true)
             {
@@ -231,13 +262,67 @@ internal static class SvgSerializer
                 }
 
                 n = n.Parent;
-                sb.Append("</").Append(n.LocalName).Append('>');
+                sb.Append("</").Append(n.Index != root.Index && IsContents(n, styles) ? HoistedName(n) : n.LocalName).Append('>');
                 if (n.Index == root.Index)
                 {
                     return sb.ToString();
                 }
             }
         }
+    }
+
+    // CSS Display 4 §2.5 (unbox-svg): an SVG container, text content child or use element with display: contents is stripped from the
+    // formatting tree and its contents stand in its place; any other SVG element with it computes to none and is left as written.
+    private static bool IsContents(Node n, StyleSource styles)
+    {
+        if (n.Kind != NodeKind.Element || n.Namespace != ElementNamespace.Svg || n.LocalName is not ("g" or "svg" or "a" or "text" or "tspan" or "use"))
+        {
+            return false;
+        }
+
+        string? text = null;
+        if (!styles.IsNull && styles.GetStyle(n) is { } cs && cs.IsDeclared("display") && cs.GetValue("display") is { IsInitial: false } v)
+        {
+            text = v.Text;
+        }
+        else
+        {
+            text = StyleDeclarationValue(n.GetAttribute("style"), "display") ?? n.GetAttribute("display");
+        }
+
+        return text is not null && text.Trim().Equals("contents", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // What a hoisted element is written as: a plain group for containers (a text element's own placement is gone with its box), the
+    // same element for those that only make sense in the text or reference they sit in.
+    private static string HoistedName(Node n) => n.LocalName is "tspan" or "use" ? n.LocalName : "g";
+
+    // The start tag of a hoisted element. Properties that are not inherited (opacity, filter, transform, clip-path, mask and the like)
+    // and the element's own placement (x, y, dx, dy) belong to the box it no longer has, so only inherited values pass to the contents.
+    // A use keeps its reference and offset: its shadow tree is what takes its place.
+    private static void AppendHoisted(StringBuilder sb, Node n, ComputedStyle? cascaded, ColorValue rootColor, bool dark)
+    {
+        sb.Append('<').Append(HoistedName(n));
+        if (cascaded is not null)
+        {
+            AppendCascadedStyle(sb, cascaded, n, false, rootColor, dark, inheritedOnly: true);
+        }
+
+        {
+            foreach (Attr a in n.Attributes)
+            {
+                // Presentation attributes of inherited properties still reach the contents.
+                bool inherited = Array.IndexOf(CascadedProperties, a.QualifiedName) >= 0 && Array.IndexOf(NotInherited, a.QualifiedName) < 0;
+                if (inherited || (n.LocalName == "use" && a.QualifiedName is "href" or "xlink:href" or "x" or "y"))
+                {
+                    sb.Append(' ').Append(a.QualifiedName).Append("=\"");
+                    Escape(sb, a.Value, true);
+                    sb.Append('"');
+                }
+            }
+        }
+
+        sb.Append('>');
     }
 
     // The declarations of a style attribute without the named one (parentheses and quotes hide a ';'); the attribute written in its place carries it.
@@ -451,17 +536,30 @@ internal static class SvgSerializer
         "vector-effect", "visibility", "word-spacing", "writing-mode",
     ];
 
+    // The cascaded properties above that are not inherited.
+    private static readonly string[] NotInherited =
+    [
+        "clip-path", "mask-type", "display", "filter", "flood-color", "flood-opacity", "lighting-color", "mask", "opacity", "stop-color",
+        "stop-opacity", "text-decoration", "vector-effect",
+    ];
+
     // SVG 2 section 6.1 and CSS Cascade 4: author rules and the style attribute beat presentation attributes, which beat inheritance.
     // The renderer applies the attributes and inheritance itself, so only what the page's cascade declared for this element goes out
     // as a style attribute (written before the element's own style attribute, which therefore still wins ties). The outermost svg
     // also takes what its HTML ancestors pass down (fill, color, font-*), unless it has the attribute of that name; for deeper
     // elements the parent's declared values reach them through the renderer's own inheritance.
-    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null, bool dropOwnTransform = false, bool dropOwnOrigin = false)
+    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null, bool dropOwnTransform = false, bool dropOwnOrigin = false, bool inheritedOnly = false, SvgLengthEnv? lengths = null)
     {
+        List<string>? lowered = null;
         bool open = false;
         bool colorWritten = false;
         foreach (string name in CascadedProperties)
         {
+            if (inheritedOnly && Array.IndexOf(NotInherited, name) >= 0)
+            {
+                continue;
+            }
+
             StyleValue? v = style.GetValue(name);
             if (v is null || v.IsInitial || v.Source is not { } src || src.Origin == StyleOrigin.UserAgent)
             {
@@ -503,6 +601,16 @@ internal static class SvgSerializer
             else
             {
                 text = v.Text;
+                if (lengths is not null && IsLengthProperty(name))
+                {
+                    // The renderer reads plain lengths only: a calculation or a font-relative unit goes out as user units (CSS Values 4 section 6).
+                    string? plain = lengths.Lower(text, name == "font-size" ? style.Parent?.FontSizePx ?? lengths.FontSize : style.FontSizePx);
+                    if (plain is not null)
+                    {
+                        text = plain;
+                        (lowered ??= []).Add(name);
+                    }
+                }
             }
 
             if (text.Length == 0)
@@ -543,10 +651,19 @@ internal static class SvgSerializer
             sb.Append(" style=\"");
         }
 
-        if (element.GetAttribute("style") is { Length: > 0 } own)
+        if (!inheritedOnly && element.GetAttribute("style") is { Length: > 0 } own)
         {
             sb.Append(open ? ";" : string.Empty);
             string ownText = dropOwnTransform ? WithoutDeclaration(own, "transform") : own;
+            if (lowered is not null)
+            {
+                // The cascade already carried these, resolved; the element's own text would overwrite them with the unreadable form.
+                foreach (string name in lowered)
+                {
+                    ownText = WithoutDeclaration(ownText, name);
+                }
+            }
+
             Escape(sb, dropOwnOrigin ? WithoutDeclaration(ownText, "transform-origin") : ownText, true);
             open = true;
             if (clipOverride is not null)
@@ -563,6 +680,13 @@ internal static class SvgSerializer
         sb.Append('"');
         return true;
     }
+
+    private static bool IsLengthProperty(string name) => name is "font-size" or "stroke-width" or "stroke-dasharray" or "stroke-dashoffset" or "letter-spacing" or "word-spacing";
+
+    // The attributes of SVG 2 section 11 and 13 that hold lengths; width and height of the outermost svg are read as its size elsewhere.
+    private static bool IsLengthAttribute(string name, bool isRoot) =>
+        name is "x" or "y" or "cx" or "cy" or "r" or "rx" or "ry" or "x1" or "x2" or "y1" or "y2" or "dx" or "dy" or "stroke-width" or "stroke-dasharray"
+            or "stroke-dashoffset" or "font-size" or "letter-spacing" or "word-spacing" || (!isRoot && name is "width" or "height");
 
     private static readonly ColorParseOptions DarkOptions = new() { DarkScheme = true };
 

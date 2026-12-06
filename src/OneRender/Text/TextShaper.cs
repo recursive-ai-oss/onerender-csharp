@@ -631,7 +631,7 @@ public sealed class TextShaper
                 // Damaged glyph data: the segment draws nothing, and the cluster map still covers the text.
                 _fonts.Diagnostics.Report(new TextDiagnostic(TextDiagnosticKind.FontLoadFailed, Subject: face.FamilyName, Detail: "The font data is damaged."));
                 run.AddCluster(start, length, glyphStart, 0, 0, false);
-                run.AddSegment(face, glyphStart, 0, start, length, clusterStart, 1, 0, false, adjust);
+                run.AddSegment(face, glyphStart, 0, start, length, clusterStart, 1, 0, false, adjust * face.SizeAdjust);
                 continue;
             }
 
@@ -668,7 +668,7 @@ public sealed class TextShaper
                 }
             }
 
-            run.AddSegment(face, glyphStart, run.GlyphCount - glyphStart, start, length, clusterStart, run.ClusterCountInternal - clusterStart, advance, upright, adjust);
+            run.AddSegment(face, glyphStart, run.GlyphCount - glyphStart, start, length, clusterStart, run.ClusterCountInternal - clusterStart, advance, upright, adjust * face.SizeAdjust);
         }
 
         run.Finish(rtl);

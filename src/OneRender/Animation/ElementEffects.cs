@@ -202,6 +202,12 @@ internal sealed class AnimationInstance : TimedAnimation
 }
 
 /// <summary>Everything the animation controller tracks for one element.</summary>
+/// <summary>Tells the animations how big an element's border box was in the last layout (the reference box of its transforms).</summary>
+internal interface IReferenceBoxes
+{
+    bool TryGetSize(int node, out double width, out double height);
+}
+
 internal sealed class ElementEffects
 {
     public int Key;

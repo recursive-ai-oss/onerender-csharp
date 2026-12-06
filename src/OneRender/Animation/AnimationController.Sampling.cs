@@ -133,6 +133,12 @@ internal sealed partial class AnimationController
             }
         }
 
+        if (ReferenceBoxes is { } boxes && boxes.TryGetSize(e.NodeIndex, out double rw, out double rh))
+        {
+            e.ReferenceWidth = rw;
+            e.ReferenceHeight = rh;
+        }
+
         var ctx = new InterpolationContext(e.ReferenceWidth, e.ReferenceHeight, e.Base.Color);
         bool structural = false;
         for (int i = 0; i < e.Transitions.Count; i++)

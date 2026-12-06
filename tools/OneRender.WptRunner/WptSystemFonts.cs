@@ -18,7 +18,93 @@ internal sealed class WptSystemFonts : ISystemFontProvider
     {
         byte[] ahem = File.ReadAllBytes(Path.Combine(wptRoot, "fonts", "Ahem.ttf"));
         _faces.Add(new SystemFontFace("Ahem", 400, FontStyleKind.Normal, 100, "Ahem", "Ahem", () => ahem));
+
+        // The CSSTest fonts (fonts/CSSTest) are the "test fonts must be installed" of the CSS 2 and css-fonts font-family, font-weight and
+        // font-style tests, which name them without an @font-face. Each file carries its family, weight and slant in its own tables.
+        string dir = Path.Combine(wptRoot, "fonts", "CSSTest");
+        if (Directory.Exists(dir))
+        {
+            foreach (string file in Directory.GetFiles(dir, "*.ttf").OrderBy(f => f, StringComparer.Ordinal))
+            {
+                byte[] bytes = File.ReadAllBytes(file);
+                if (TryDescribe(bytes, out List<string> families, out string full, out string post, out int weight, out bool italic))
+                {
+                    foreach (string family in families)
+                    {
+                        _faces.Add(new SystemFontFace(family, weight, italic ? FontStyleKind.Italic : FontStyleKind.Normal, 100, full, post, () => bytes));
+                    }
+                }
+            }
+        }
     }
+
+    // Reads the family names (the typographic family, name id 16, when the file has one, else the family, id 1, in every language), full name (4),
+    // PostScript name (6), weight class and italic bit of a TrueType file.
+    private static bool TryDescribe(byte[] f, out List<string> families, out string full, out string post, out int weight, out bool italic)
+    {
+        families = [];
+        var plain = new List<string>();
+        var typographic = new List<string>();
+        full = post = string.Empty;
+        weight = 400;
+        italic = false;
+        int tables = U16(f, 4);
+        int name = -1, os2 = -1;
+        for (int i = 0; i < tables; i++)
+        {
+            int rec = 12 + (i * 16);
+            string tag = System.Text.Encoding.ASCII.GetString(f, rec, 4);
+            if (tag == "name")
+            {
+                name = (int)U32(f, rec + 8);
+            }
+            else if (tag == "OS/2")
+            {
+                os2 = (int)U32(f, rec + 8);
+            }
+        }
+
+        if (name < 0)
+        {
+            return false;
+        }
+
+        int count = U16(f, name + 2), strings = name + U16(f, name + 4);
+        for (int i = 0; i < count; i++)
+        {
+            int r = name + 6 + (i * 12);
+            int platform = U16(f, r), id = U16(f, r + 6), len = U16(f, r + 8), off = U16(f, r + 10);
+            if (platform != 3 && platform != 0)
+            {
+                continue;
+            }
+
+            bool english = platform == 0 || U16(f, r + 4) == 0x409;
+
+            string v = System.Text.Encoding.BigEndianUnicode.GetString(f, strings + off, len);
+            switch (id)
+            {
+                case 1: plain.Add(v); break;
+                case 16: typographic.Add(v); break;
+                case 4 when english: full = v; break;
+                case 6 when english: post = v; break;
+                default: break;
+            }
+        }
+
+        if (os2 >= 0)
+        {
+            weight = U16(f, os2 + 4);
+            italic = (U16(f, os2 + 62) & 1) != 0;
+        }
+
+        families = typographic.Count > 0 ? typographic : plain;
+        return families.Count > 0;
+    }
+
+    private static int U16(byte[] b, int o) => (b[o] << 8) | b[o + 1];
+
+    private static uint U32(byte[] b, int o) => ((uint)b[o] << 24) | ((uint)b[o + 1] << 16) | ((uint)b[o + 2] << 8) | b[o + 3];
 
     public IReadOnlyList<SystemFontFace> GetFaces(string family) =>
         _faces.FindAll(f => string.Equals(f.Family, family, StringComparison.OrdinalIgnoreCase));

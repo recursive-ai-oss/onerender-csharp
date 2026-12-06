@@ -469,7 +469,7 @@ public sealed partial class Painter
                 BuildShapeFunction(cp, r, _scratchPath, dst);
                 return dst.VerbCount > 0;
             default:
-                return cp.PathData is not null && PathDataParser.Parse(cp.PathData, dst, r.X, r.Y, out _) && dst.VerbCount > 0;
+                return cp.UsedPathData is not null && PathDataParser.Parse(cp.UsedPathData, dst, r.X, r.Y, out _) && dst.VerbCount > 0;
         }
     }
 

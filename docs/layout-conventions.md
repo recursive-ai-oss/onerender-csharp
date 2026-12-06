@@ -236,7 +236,7 @@ CSS Position 3 §3: the containing block of a fixed box is the viewport, so the 
 
 - White space between the last run-in and the block collapses away, as it did between block-level siblings; white space between two run-ins stays.
 - A run-in that holds a block-level box (so the inline box is split around it) or another run-in does not run in. Out-of-flow boxes between the run-ins travel with them.
-- A block that starts a formatting context (overflow other than visible, float, containment, multi-column, flex, grid, table, flow-root) is not run into, and nor is one with only block-level children whose first child is not such a block: the sequence then gets an anonymous block at the start of that block.
+- A block that establishes an independent formatting context (overflow other than visible, float, containment, multi-column, flex, grid, table, flow-root) is not run into. A block whose children are all block-level is run into only through its first child; when that child is itself such a formatting-context root, the sequence becomes an anonymous block at the start of the outer block.
 - A sequence that is not followed by a block stays inline content of its parent. Older drafts and CSS 2 turned it into a block; some WPT tests in `css-display/run-in` still expect that and are listed as exclusions.
 - A tree that has a run-in is regenerated whole when its structure changes, because the boxes of a run-in sit under another box than its element's parent.
 
