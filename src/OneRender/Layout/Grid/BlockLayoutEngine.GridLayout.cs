@@ -187,7 +187,12 @@ public sealed partial class BlockLayoutEngine
         bool mtAuto = v.MarginTop.IsAuto, mbAuto = v.MarginBottom.IsAuto;
         double basisH = Math.Max(0, areaH - it.ES1 - it.EE1);
         double avail = Math.Max(0, basisH - mt - mb);
-        AlignKind a = SelfAlign(in v, in _boxes.Make(cx.Box).Values, false, out AlignOverflowKind ao);
+        AlignKind a = SelfAlignIn(L, it.Ctx, in v, false, out AlignOverflowKind ao);
+        if (cx.Sub1 && cx.Dir1 != L.Ctx[cx.Owner1].Dir1)
+        {
+            // Start and end are those of the subgrid, whose rows run against the order of the tracks they share.
+            a = a switch { AlignKind.Start or AlignKind.FlexStart => AlignKind.End, AlignKind.End or AlignKind.FlexEnd => AlignKind.Start, _ => a };
+        }
         if (cx.LaneAxis == 0)
         {
             // Grid 3 §6.4: in the stacking axis normal behaves as start, and a baseline falls back to its fallback alignment.
@@ -230,7 +235,7 @@ public sealed partial class BlockLayoutEngine
             // Grid 2 §6.2: with a preferred aspect ratio, `normal` in the block axis behaves as `start`: the height follows the width. An
             // explicit stretch in the block axis wins, unless the inline axis is explicitly stretched too (then the ratio is ignored).
             bool ratioItem = !it.Replaced && v.AspectRatio > 0 && heightAuto && !v.HeightIsIntrinsic;
-            bool jStretchExplicit = SelfAlign(in v, in _boxes.Make(cx.Box).Values, true, out _) == AlignKind.Stretch && !v.MarginLeft.IsAuto && !v.MarginRight.IsAuto;
+            bool jStretchExplicit = SelfAlignIn(L, it.Ctx, in v, true, out _) == AlignKind.Stretch && !v.MarginLeft.IsAuto && !v.MarginRight.IsAuto;
             bool replRatio = it.Replaced && it.NatRatio > 0 && a == AlignKind.Stretch && heightAuto;
             bool widthFromHeight = (ratioItem || replRatio) && a == AlignKind.Stretch && !jStretchExplicit && v.Width.Kind == LengthKind.Auto && !double.IsNaN(avail);
             if (ratioItem && a != AlignKind.Stretch && !double.IsNaN(ratioH))
@@ -242,7 +247,7 @@ public sealed partial class BlockLayoutEngine
                 h = Math.Max(minH, Math.Min(maxH, Math.Max(0, avail - padV))) + padV;
                 double cw = replRatio ? Math.Max(0, (h - padV) * it.NatRatio) + padH : v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto ? Math.Max(0, h * v.AspectRatio) : Math.Max(0, (h - padV) * v.AspectRatio) + padH;
                 double freeW = aw - (cw + it.ML + it.MR);
-                AlignKind ja = SelfAlign(in v, in _boxes.Make(cx.Box).Values, true, out _);
+                AlignKind ja = SelfAlignIn(L, it.Ctx, in v, true, out _);
                 double dx = ja switch { AlignKind.End or AlignKind.FlexEnd => freeW, AlignKind.Center => freeW / 2, _ => 0 };
                 if (cx.Rtl)
                 {
@@ -363,12 +368,12 @@ public sealed partial class BlockLayoutEngine
                         child.CH = room;
                         SizeRowsOf(L, it.Child, definiteHeight: true);
                     }
-                    else if (cv.AlignContent is AlignKind.Normal or AlignKind.Stretch)
+                    else if ((LogicalAxis(in child, 1) == 0 ? cv.JustifyContent : cv.AlignContent) is AlignKind.Normal or AlignKind.Stretch)
                     {
                         GridTrackSizer.StretchAuto(own, room, double.NaN);
                     }
 
-                    AlignTracks(own, in cv, 1, room, false);
+                    AlignTracks(own, in cv, LogicalAxis(in child, 1), room, false);
                     child.CH = room;
                 }
             }
@@ -546,8 +551,8 @@ public sealed partial class BlockLayoutEngine
                 s.AreaY = cx.PadT;
                 s.AreaW = double.IsNaN(cx.CW) ? 0 : cx.CW;
                 s.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
-                s.FracX = AbsFraction(in av, in cv, true, cx.Rtl);
-                s.FracY = AbsFraction(in av, in cv, false, false);
+                s.FracX = AbsFraction(in av, in cv, !cx.Swap, cx.Rtl);
+                s.FracY = AbsFraction(in av, in cv, cx.Swap, false);
                 LanesReverseStatic(ref s, in cx, in av, in cv);
                 continue;
             }
@@ -571,16 +576,16 @@ public sealed partial class BlockLayoutEngine
                 e.AreaY = cx.PadT;
                 e.AreaW = w;
                 e.AreaH = double.IsNaN(cx.CH) ? 0 : cx.CH;
-                e.FracX = AbsFraction(in av, in gcv, true, cx.Rtl);
-                e.FracY = AbsFraction(in av, in gcv, false, false);
+                e.FracX = AbsFraction(in av, in gcv, !cx.Swap, cx.Rtl);
+                e.FracY = AbsFraction(in av, in gcv, cx.Swap, false);
                 LanesReverseStatic(ref e, in cx, in av, in gcv);
                 continue;
             }
 
             e.HasGridArea = true;
             e.StaticInArea = av.Position != PositionKind.Fixed && true;
-            e.FracX = AbsFraction(in av, in gcv, true, cx.Rtl);
-            e.FracY = AbsFraction(in av, in gcv, false, false);
+            e.FracX = AbsFraction(in av, in gcv, !cx.Swap, cx.Rtl);
+            e.FracY = AbsFraction(in av, in gcv, cx.Swap, false);
             LanesReverseStatic(ref e, in cx, in av, in gcv);
             double padL = cx.PadL - border.Left, padT = cx.PadT - border.Top;
             _ = padding;
@@ -629,8 +634,12 @@ public sealed partial class BlockLayoutEngine
         GridAxis ax0 = L.AxisOf(cx.Owner0, 0), ax1 = L.AxisOf(cx.Owner1, 1);
         bool ownerRtl = cx.Sub0 ? L.Ctx[cx.Owner0].Rtl : cx.Rtl;
         // Grid 2 section 9: in a subgrid, line numbers and names are the subgrid's own; its first line is the parent grid line at Off.
-        AbsLines(c.Values.GridColumnStart, c.Values.GridColumnEnd, ax0, cx.Sub0 ? L.AxisOf(k, 0) : ax0, cx.Sub0 ? cx.Off0 : 0, cx.Sub0 ? cx.Span0 : -1, ownerRtl ? cx.BpR : cx.BpL, ownerRtl ? cx.BpL : cx.BpR, cx.LaneAxis < 0, cx.Sub0 && cx.Rtl != ownerRtl, out l0, out l1);
-        AbsLines(c.Values.GridRowStart, c.Values.GridRowEnd, ax1, cx.Sub1 ? L.AxisOf(k, 1) : ax1, cx.Sub1 ? cx.Off1 : 0, cx.Sub1 ? cx.Span1 : -1, cx.BpT, cx.BpB, cx.LaneAxis < 0, false, out t0, out t1);
+        // The positioned box's placement names lines of this box's own axes: the level's other way round when it is orthogonal.
+        ref readonly ComputedValues pv = ref c.Values;
+        GridLine cs = cx.Swap ? pv.GridRowStart : pv.GridColumnStart, ce = cx.Swap ? pv.GridRowEnd : pv.GridColumnEnd;
+        GridLine rs = cx.Swap ? pv.GridColumnStart : pv.GridRowStart, re = cx.Swap ? pv.GridColumnEnd : pv.GridRowEnd;
+        AbsLines(cs, ce, ax0, cx.Sub0 ? L.AxisOf(k, 0) : ax0, cx.Sub0 ? cx.Off0 : 0, cx.Sub0 ? cx.Span0 : -1, ownerRtl ? cx.BpR : cx.BpL, ownerRtl ? cx.BpL : cx.BpR, cx.LaneAxis < 0, cx.Sub0 && cx.Dir0 != L.Ctx[cx.Owner0].Dir0, out l0, out l1);
+        AbsLines(rs, re, ax1, cx.Sub1 ? L.AxisOf(k, 1) : ax1, cx.Sub1 ? cx.Off1 : 0, cx.Sub1 ? cx.Span1 : -1, cx.BpT, cx.BpB, cx.LaneAxis < 0, cx.Sub1 && cx.Dir1 != L.Ctx[cx.Owner1].Dir1, out t0, out t1);
         w = double.IsNaN(cx.CW) ? 0 : cx.CW;
         a = double.IsNaN(l0) ? double.NaN : l0 - (cx.Sub0 ? cx.Org0 : 0);
         z = double.IsNaN(l1) ? double.NaN : l1 - (cx.Sub0 ? cx.Org0 : 0);
@@ -826,6 +835,7 @@ public sealed partial class BlockLayoutEngine
             rc.MinCH = 0;
             rc.MaxCH = double.PositiveInfinity;
             rc.Rtl = b.Values.Direction == DirectionKind.Rtl;
+            DirectionsOf(in b.Values, b.Values.OwnFrame, false, out rc.Dir0, out rc.Dir1);
             if (b.Values.GridTemplateRows.IsSubgrid)
             {
                 // Grid 2 §9: measured on its own (as a contribution in the other axis), a subgrid still spans the rows its placement
