@@ -486,13 +486,14 @@ internal sealed partial class InlineWorker
                         // A positioned inline box around it still contains it (CSS2 §10.1 item 4), even with nothing else in the
                         // box: it is a box of no width at the start of the line, as tall as its font's content area.
                         int cbBox = PositionedInlineAncestor(_el[k].Box);
-                        if (cbBox >= 0 && cbBox != lastCb)
+                        int stackBox = cbBox >= 0 ? cbBox : EffectInlineAncestor(_el[k].Box);
+                        if (stackBox >= 0 && stackBox != lastCb)
                         {
-                            Box ob = _boxes.Make(cbBox);
+                            Box ob = _boxes.Make(stackBox);
                             FontBox(in ob.Values, ob.Style, out double fa, out double fd, out _, out _);
                             double ctop = request.ContentTop + top + Math.Floor((strut - (fa + fd)) / 2);
                             Fragment cf = _out.AddBox(_parent, ob, new Rect(request.ContentLeft + xOff, ctop, 0, fa + fd));
-                            lastCb = cbBox;
+                            lastCb = stackBox;
                             lastCbFrag = cf.Index;
                         }
 
@@ -728,6 +729,21 @@ internal sealed partial class InlineWorker
         for (Box p = _boxes.Make(box).Parent; !p.IsNull && p.Index != _container.Index; p = p.Parent)
         {
             if (p.Kind == BoxKind.Inline && (p.Values.Position != PositionKind.Static || p.Values.WillChangePosition || p.Values.CreatesFilterContainingBlockOnInline))
+            {
+                return p.Index;
+            }
+        }
+
+        return -1;
+    }
+
+    // An inline box that makes a stacking context without containing positioned boxes (will-change: opacity, say) still needs a fragment
+    // when it is empty, so what is painted inside it has the context to be painted in (CSS Will Change 1 section 3).
+    private int EffectInlineAncestor(int box)
+    {
+        for (Box p = _boxes.Make(box).Parent; !p.IsNull && p.Index != _container.Index; p = p.Parent)
+        {
+            if (p.Kind == BoxKind.Inline && p.Values.CreatesEffectContext)
             {
                 return p.Index;
             }
