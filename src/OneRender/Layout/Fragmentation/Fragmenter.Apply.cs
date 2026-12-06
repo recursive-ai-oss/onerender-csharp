@@ -152,6 +152,11 @@ internal sealed partial class Fragmenter
         {
             _heightDefinite = plan.DefiniteH;
             ComputeOofExtent(root, -plan.ContentTop);
+            if (OpenAbsBreaks(root, in plan, ct))
+            {
+                ComputeOofExtent(root, -plan.ContentTop);
+            }
+
             if (plan.Balanced && !plan.DefiniteH && !plan.Nested && !plan.Wrap)
             {
                 NoteHint(tree.BoxOf(root));
