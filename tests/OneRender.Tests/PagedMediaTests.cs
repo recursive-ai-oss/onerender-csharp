@@ -234,7 +234,7 @@ public class PagedMediaTests
     [Fact]
     public void TargetCounterFindsThePageOfAnElement()
     {
-        string css = "a::after{content:' p.' target-counter(attr(href url),page)}div.s{height:100px;break-inside:avoid}";
+        string css = "a::after{content:' p.' target-counter(attr(href),page)}div.s{height:100px;break-inside:avoid}";
         PagedDocument d = Doc("@page{size:400px 300px;margin:20px}" + css + "</style></head><body><p><a href='#x1'>one</a> <a href='#x2'>two</a></p>" + "<div class='s'></div><div class='s'></div><div class='s' id='x1'>target</div><div class='s'></div><div class='s' id='x2'>target</div>");
         string text = ContentText(d);
         Assert.Equal(3, d.PageCount);
@@ -248,7 +248,7 @@ public class PagedMediaTests
     [Fact]
     public void TargetCounterOfACounterAndTargetText()
     {
-        string css = "body{counter-reset:s}h2{counter-increment:s;margin:0;height:20px}a.t::after{content:' (section ' target-counter(attr(href url),s) ': ' target-text(attr(href url)) ')'}";
+        string css = "body{counter-reset:s}h2{counter-increment:s;margin:0;height:20px}a.t::after{content:' (section ' target-counter(attr(href),s) ': ' target-text(attr(href)) ')'}";
         PagedDocument d = Doc(css + "</style></head><body><p><a class='t' href='#late'>go</a></p><h2>First</h2><h2 id='late'>Late  heading</h2>");
         string text = ContentText(d);
         Assert.Contains("(section 2: Late heading)", text);
@@ -334,7 +334,7 @@ public class PagedMediaTests
     [Fact]
     public void LeadersFillTheLineAndPushThePageNumberToTheEnd()
     {
-        string css = "ul{margin:0;padding:0}li{list-style:none;margin:0;padding:0;font-size:12px}li a::after{content:leader('.') target-counter(attr(href url),page)}div.s{height:100px;break-inside:avoid}";
+        string css = "ul{margin:0;padding:0}li{list-style:none;margin:0;padding:0;font-size:12px}li a::after{content:leader('.') target-counter(attr(href),page)}div.s{height:100px;break-inside:avoid}";
         PagedDocument d = Doc("@page{size:400px 300px;margin:20px}" + css + "</style></head><body><ul><li><a href='#x1'>Intro</a></li><li><a href='#x2'>Later</a></li></ul><div class='s'></div><div class='s' id='x1'>t</div><div class='s'></div><div class='s' id='x2'>t</div>");
         var list = new DisplayList();
         d.PaintContent(list);

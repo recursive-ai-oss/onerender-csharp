@@ -42,7 +42,13 @@ public sealed partial class Painter
             C(ay + bd.Top + pd.Top),
             C(Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal)),
             C(Math.Max(0, bb.Height - bd.Vertical - pd.Vertical)));
-        return new MotionContext(in border, in padding, in content, ResolveRadii(in cv, bb.Width, bb.Height, 0)) { Shapes = ShapesOf(f) };
+        CornerRadii radii = ResolveRadii(in cv, bb.Width, bb.Height, 0);
+        if (ShapedCornerRadii(in cv, radii, bb.Width, bb.Height, out CornerRadii shaped, out CornerKs ks))
+        {
+            return new MotionContext(in border, in padding, in content, in shaped) { Shapes = ShapesOf(f), Ks = ks };
+        }
+
+        return new MotionContext(in border, in padding, in content, in radii) { Shapes = ShapesOf(f) };
     }
 
     // The border radii of a box with percentages resolved against its border box, for the default path inset(0 round X).

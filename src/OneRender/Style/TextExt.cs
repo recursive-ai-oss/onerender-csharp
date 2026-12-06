@@ -148,6 +148,24 @@ internal struct TextExt
     /// <summary>The keywords of <see cref="TextWrapStyle"/>, in order.</summary>
     public static readonly string[] TextWrapStyleWords = ["auto", "balance", "stable", "pretty"];
 
+    /// <summary>
+    /// <c>corner-top-left-shape</c>, <c>-top-right-</c>, <c>-bottom-right-</c> and <c>-bottom-left-</c> (CSS Borders 4 section 3.7), each stored as the
+    /// superellipse parameter K minus one so that the zero default is <c>round</c> (K = 1). K may be infinite (<c>square</c>, <c>notch</c>).
+    /// </summary>
+    public double CornerTopLeftK1, CornerTopRightK1, CornerBottomRightK1, CornerBottomLeftK1;
+
+    /// <summary>The superellipse parameter of corner <paramref name="corner"/> (0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left).</summary>
+    public readonly double CornerK(int corner) => 1 + (corner switch { 0 => CornerTopLeftK1, 1 => CornerTopRightK1, 2 => CornerBottomRightK1, _ => CornerBottomLeftK1 });
+
+    /// <summary>True when some corner is not <c>round</c>.</summary>
+    public readonly bool HasCornerShape => CornerTopLeftK1 != 0 || CornerTopRightK1 != 0 || CornerBottomRightK1 != 0 || CornerBottomLeftK1 != 0;
+
+    /// <summary><c>border-shape</c> (CSS Borders 4 section 7): the first (outer, or only) shape with its reference box, or null for <c>none</c>.</summary>
+    public ClipPathSpec? BorderShapeOuter;
+
+    /// <summary>The second (inner) shape of <c>border-shape</c>, or null when the property names one shape or none.</summary>
+    public ClipPathSpec? BorderShapeInner;
+
     /// <summary>The metric keywords of <see cref="FontSizeAdjustMetric"/>, in order.</summary>
     public static readonly string[] AdjustMetrics = ["ex-height", "cap-height", "ch-width", "ic-width", "ic-height"];
 
@@ -196,8 +214,11 @@ internal struct TextExt
         && MaxLines == o.MaxLines && MaxLinesAuto == o.MaxLinesAuto && BlockEllipsisKind == o.BlockEllipsisKind && string.Equals(BlockEllipsisString, o.BlockEllipsisString, StringComparison.Ordinal)
         && Continue == o.Continue && BoxOrientVertical == o.BoxOrientVertical
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
-        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal)
-        && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom);
+        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric
+        && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal)
+        && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom)
+        && CornerTopLeftK1.Equals(o.CornerTopLeftK1) && CornerTopRightK1.Equals(o.CornerTopRightK1) && CornerBottomRightK1.Equals(o.CornerBottomRightK1) && CornerBottomLeftK1.Equals(o.CornerBottomLeftK1)
+        && Equals(BorderShapeOuter, o.BorderShapeOuter) && Equals(BorderShapeInner, o.BorderShapeInner);
 
     public readonly void Add(ref HashCode h)
     {
@@ -242,6 +263,12 @@ internal struct TextExt
         h.Add(TextWrapStyle);
         h.Add(LanguageOverride, StringComparer.Ordinal);
         h.Add(EffZoom);
+        h.Add(CornerTopLeftK1);
+        h.Add(CornerTopRightK1);
+        h.Add(CornerBottomRightK1);
+        h.Add(CornerBottomLeftK1);
+        h.Add(BorderShapeOuter);
+        h.Add(BorderShapeInner);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -288,6 +315,11 @@ internal struct TextExt
             case PropertyId.FontVariantAlternates: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Alternates, s.Features?.Get(FontFeatureSet.Alternates)); break;
             case PropertyId.FontFeatureSettings: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Settings, s.Features?.Get(FontFeatureSet.Settings)); break;
             case PropertyId.Zoom: d.OwnZoom = s.OwnZoom; break;
+            case PropertyId.CornerTopLeftShape: d.CornerTopLeftK1 = s.CornerTopLeftK1; break;
+            case PropertyId.CornerTopRightShape: d.CornerTopRightK1 = s.CornerTopRightK1; break;
+            case PropertyId.CornerBottomRightShape: d.CornerBottomRightK1 = s.CornerBottomRightK1; break;
+            case PropertyId.CornerBottomLeftShape: d.CornerBottomLeftK1 = s.CornerBottomLeftK1; break;
+            case PropertyId.BorderShape: d.BorderShapeOuter = s.BorderShapeOuter; d.BorderShapeInner = s.BorderShapeInner; break;
         }
     }
 
@@ -427,9 +459,22 @@ internal struct TextExt
                 return TextWrapStyleWords[Math.Min(v.Ext.TextWrapStyle, (byte)3)];
             case PropertyId.Zoom:
                 return CssText.Number(v.Ext.OwnZoom);
+            case PropertyId.CornerTopLeftShape: return CornerText(v.Ext.CornerTopLeftK1);
+            case PropertyId.CornerTopRightShape: return CornerText(v.Ext.CornerTopRightK1);
+            case PropertyId.CornerBottomRightShape: return CornerText(v.Ext.CornerBottomRightK1);
+            case PropertyId.CornerBottomLeftShape: return CornerText(v.Ext.CornerBottomLeftK1);
+            case PropertyId.BorderShape:
+                return v.Ext.BorderShapeOuter is null ? "none" : v.Ext.BorderShapeInner is null ? v.Ext.BorderShapeOuter.Text : v.Ext.BorderShapeOuter.Text + " " + v.Ext.BorderShapeInner.Text;
             default:
                 return null;
         }
+    }
+
+    // CSS Borders 4 section 3.7: the computed value of a corner shape is its superellipse() form.
+    private static string CornerText(double k1)
+    {
+        double k = 1 + k1;
+        return "superellipse(" + (double.IsPositiveInfinity(k) ? "infinity" : double.IsNegativeInfinity(k) ? "-infinity" : CssText.Number(k)) + ")";
     }
 
     internal static readonly string[] BlockStepInsertWords = ["margin-box", "padding-box", "content-box"];
