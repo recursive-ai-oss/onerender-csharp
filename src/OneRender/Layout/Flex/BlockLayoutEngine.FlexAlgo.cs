@@ -113,6 +113,9 @@ public sealed partial class BlockLayoutEngine
         return Math.Max(0, bb ? r - it.PBMain : r);
     }
 
+    private static double DropGutter(Length l, double size, double gutter) =>
+        !double.IsNaN(size) && l.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc ? Math.Max(0, size - gutter) : size;
+
     private static double Clamp(double v, double min, double max) => Math.Max(min, Math.Min(max, v));
 
     /// <summary>Flexbox §9.1 to §9.2: collects the items and settles everything about them that needs no layout.</summary>
@@ -438,6 +441,16 @@ public sealed partial class BlockLayoutEngine
         double wS = ResolveWidthLength(k, iv.Width, cw, ph, iv.BoxSizing, availInner, false);
         double wMin = ResolveWidthLength(k, iv.MinWidth, cw, ph, iv.BoxSizing, availInner, true);
         double wMax = ResolveWidthLength(k, iv.MaxWidth, cw, ph, iv.BoxSizing, availInner, false);
+        double gutter = GutterWidth(k.Index, in iv);
+        if (gutter > 0 && !borderBox)
+        {
+            // CSS Overflow 3 §3: a classic scrollbar takes its room from the content box, so a content width of 200px is a 200px box with the
+            // scrollbar inside it, not one that grows by the scrollbar.
+            wS = DropGutter(iv.Width, wS, gutter);
+            wMin = DropGutter(iv.MinWidth, wMin, gutter);
+            wMax = DropGutter(iv.MaxWidth, wMax, gutter);
+        }
+
         if (k.Kind == BoxKind.Container && k.Context == FormattingContext.Table)
         {
             // CSS Tables 3 section 4.1 and 5: a table is never narrower than its min-content width, whatever width, min-width or max-width
@@ -529,6 +542,10 @@ public sealed partial class BlockLayoutEngine
                 }
 
                 basis = ResolveWidthLength(k, fb, cw, ph, iv.BoxSizing, availInner, false);
+                if (gutter > 0 && !borderBox)
+                {
+                    basis = DropGutter(fb, basis, gutter);
+                }
                 _calcSizeAuto = double.NaN;
             }
             else
