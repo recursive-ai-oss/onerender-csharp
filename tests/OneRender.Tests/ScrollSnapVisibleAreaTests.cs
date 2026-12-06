@@ -277,4 +277,17 @@ public class ScrollSnapVisibleAreaTests
         Assert.Equal(left, page.Layout.ScrollLeft(s), 0.5);
         Assert.Equal(top, page.Layout.ScrollTop(s), 0.5);
     }
+    // CSS Scroll Snap 1 sections 4.1 and 6: "start" is the right edge in a right-to-left container and the top edge on the inline axis of a vertical one.
+    [Theory]
+    [InlineData("direction:rtl", "right:150px", "right:700px", -200, 100)]
+    [InlineData("writing-mode:vertical-rl;position:relative", "left:150px", "left:500px", 0, 100)]
+    public void InitialSnapFollowsTheContainersFlow(string flow, string closeSide, string farSide, int left, int top)
+    {
+        InteractivePage page = OpenHtml("<!DOCTYPE html><html><head><style>div{position:absolute;margin:0}#scroller{height:500px;width:500px;overflow:hidden;scroll-snap-type:both mandatory;" + flow + "}"
+            + "#c{width:200px;height:200px;border:solid green 50px;top:50px;" + closeSide + ";margin:50px;scroll-snap-align:start}#f{width:300px;height:300px;top:100px;" + farSide + ";scroll-snap-align:start}"
+            + ".area{width:2000px;height:2000px}</style></head><body><div id=scroller><div class=area></div><div id=c></div><div id=f></div></div></body></html>", out MutableDocument doc);
+        MutableNode s = Find(doc.Root, "scroller");
+        Assert.Equal(left, page.Layout.ScrollLeft(s));
+        Assert.Equal(top, page.Layout.ScrollTop(s));
+    }
 }
