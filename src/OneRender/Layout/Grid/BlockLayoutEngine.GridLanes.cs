@@ -554,6 +554,12 @@ public sealed partial class BlockLayoutEngine
             _laneMp = new double[_laneRun.Length];
         }
 
+        // Column lanes: items with a baseline align-content are measured for their baselines, and those that open their lane share
+        // a group (Box Alignment 3 section 7.1, section 9.3); the shims are known only once the lanes are chosen, so the stacking is
+        // run a second time with them.
+        bool cbPass = ga == 0 && LanesPrepContentBaseline(L, first, n);
+        int cbAttempt = 0;
+    restackLanes:
         Array.Clear(_laneRun, 0, tracks + 1);
         double basisAxis = ga == 0 ? cw : cx.CH;
         double tol = LanesTolerance(in v, double.IsNaN(basisAxis) ? 0 : basisAxis);
@@ -616,8 +622,13 @@ public sealed partial class BlockLayoutEngine
             if (ga == 0)
             {
                 ResolveInline(L, ii);
-                MeasureItem(L, ii, false);
-                outer = it.MT + it.MeasH + it.MB;
+                MeasureItem(L, ii, it.ContentBaseline == 1, it.ContentBaseline == 2);
+                if (cbAttempt > 0)
+                {
+                    it.Shim = it.CbShim;
+                }
+
+                outer = it.MT + it.MeasH + it.Shim + it.MB;
             }
             else
             {
@@ -662,6 +673,7 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
+            it.CbFirst = pos == 0 && !filled;
             it.SPos = pos;
             it.SOuter = outer;
             it.SRaw = outerRaw;
@@ -683,6 +695,12 @@ public sealed partial class BlockLayoutEngine
 
             extent = Math.Max(extent, pos + outer);
             widest = Math.Max(widest, outer);
+        }
+
+        if (cbPass && cbAttempt == 0 && LanesContentShims(L, first, n))
+        {
+            cbAttempt = 1;
+            goto restackLanes;
         }
 
         if (_lanesMeasure)
@@ -893,6 +911,23 @@ public sealed partial class BlockLayoutEngine
         }
 
         double avail = double.IsNaN(size) && ga == 1 && cx.MinCH > 0 ? cx.MinCH : size;
+        bool coverMin = false;
+        if (double.IsNaN(avail) && ga == 0)
+        {
+            // Grid 2 section 7.2.3.2: with an indefinite inline size, a definite max-width gives the room to fill, else a definite
+            // min-width (also one carried over from min-height by a preferred aspect ratio) the least room to cover.
+            ColumnRepeatBounds(in _boxes.Make(cx.Box).Values, cx.Box, out double minW, out double maxW);
+            if (!double.IsNaN(maxW))
+            {
+                avail = maxW;
+            }
+            else if (!double.IsNaN(minW))
+            {
+                avail = minW;
+                coverMin = true;
+            }
+        }
+
         if (!intrinsic || double.IsNaN(avail))
         {
             return;
@@ -961,7 +996,7 @@ public sealed partial class BlockLayoutEngine
         per = Math.Max(1, per);
 
         double rest = avail - fixedSum - (h + t - 1) * gap;
-        double r = Math.Floor(rest / per);
+        double r = coverMin ? Math.Ceiling(rest / per - 1e-9) : Math.Floor(rest / per);
         int reps = double.IsNaN(r) || r < 1 ? 1 : (int)Math.Min(r, GridTrackList.MaxTracks);
         reps = Math.Min(reps, Math.Max(1, (GridTrackList.MaxTracks - h - t) / kk));
         _forcedReps = reps;
@@ -1341,6 +1376,78 @@ public sealed partial class BlockLayoutEngine
         double synth = SynthesizedBaseline(_boxes.Make(it.Box).Values.Frame, it.MeasH);
         double bl = first ? (double.IsNaN(it.MeasBase) ? synth : it.MeasBase) : (double.IsNaN(it.MeasLastBase) ? synth : it.MeasLastBase);
         return atStart ? it.ES1 + it.MT + bl : it.MeasH - bl + it.MB + it.EE1;
+    }
+
+    /// <summary>Column lanes: marks the items whose <c>align-content</c> is a baseline value; true when there are any.</summary>
+    private bool LanesPrepContentBaseline(GridLevel L, int first, int n)
+    {
+        bool any = false;
+        for (int i = 0; i < n; i++)
+        {
+            ref GItem it = ref L.Item[first + i];
+            Box b = _boxes.Make(it.Box);
+            it.CbShim = 0;
+            it.CbFirst = false;
+            it.ContentBaseline = ContentBaselineOf(b, in b.Values, it.Replaced, it.Child >= 0, -1);
+            // Grid 3 section 6.5: no baseline alignment in the stacking axis beyond the lane's first item; a last-baseline content
+            // alignment keeps its fallback (start) there.
+            if (it.ContentBaseline == 2)
+            {
+                it.ContentBaseline = 0;
+            }
+
+            it.Opp = OppositeBlockFlow(b.Values.Frame, b.Values.OwnFrame);
+            any |= it.ContentBaseline != 0;
+        }
+
+        return any;
+    }
+
+    /// <summary>
+    /// Items of a column lane that open their lane share a baseline group when they align on one (all at the stacking start, as the
+    /// items of one row of a grid do). Sets each member's shim; false when nobody needs one.
+    /// </summary>
+    private bool LanesContentShims(GridLevel L, int first, int n)
+    {
+        Span<double> group = stackalloc double[4];
+        group.Fill(double.NegativeInfinity);
+        bool any = false;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                ref GItem it = ref L.Item[first + i];
+                if (it.ContentBaseline == 0 || !it.CbFirst)
+                {
+                    it.CbShim = 0;
+                    if (pass == 1 && it.ContentBaseline != 0)
+                    {
+                        it.ContentBaseline = 0;
+                    }
+
+                    continue;
+                }
+
+                bool firstB = it.ContentBaseline == 1;
+                bool atStart = firstB != it.Opp;
+                int slot = (firstB ? 0 : 1) + (it.Opp ? 2 : 0);
+                double synth = SynthesizedBaseline(_boxes.Make(it.Box).Values.Frame, it.MeasH);
+                double bl = firstB ? (double.IsNaN(it.MeasBase) ? synth : it.MeasBase) : (double.IsNaN(it.MeasLastBase) ? synth : it.MeasLastBase);
+                double m = atStart ? it.MT + bl : it.MeasH - bl + it.MB;
+                if (pass == 0)
+                {
+                    group[slot] = Math.Max(group[slot], m);
+                }
+                else
+                {
+                    double d = group[slot] - m;
+                    it.CbShim = double.IsFinite(d) && d > 0 ? d : 0;
+                    any |= it.CbShim > 0;
+                }
+            }
+        }
+
+        return any;
     }
 
     private static void LanesGroupRows(GridLevel L, int tracks)

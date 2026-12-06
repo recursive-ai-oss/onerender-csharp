@@ -265,7 +265,7 @@ public sealed partial class BlockLayoutEngine
             else
             {
                 h = it.MeasH;
-                if (it.ContentBaseline != 0 && cx.LaneAxis < 0 && !it.Replaced)
+                if (it.ContentBaseline != 0 && cx.LaneAxis != 1 && !it.Replaced)
                 {
                     // Box Alignment 3 §7.1, §9.3: the room that lines its baseline up with its group is part of the item's own box.
                     h += it.Shim;
@@ -377,7 +377,7 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            double contentShim = it.ContentBaseline != 0 && cx.LaneAxis < 0 && !it.Replaced ? Math.Min(it.Shim, Math.Max(0, h - padV)) : 0;
+            double contentShim = it.ContentBaseline != 0 && cx.LaneAxis != 1 && !it.Replaced ? Math.Min(it.Shim, Math.Max(0, h - padV)) : 0;
             frag = LayoutGridLeaf(L, ii, b, in v, aw, areaH, h, padH, padV + contentShim);
             if (contentShim > 0 && it.ContentBaseline == 1 && !frag.IsNull)
             {
@@ -879,6 +879,12 @@ public sealed partial class BlockLayoutEngine
 
                 max = Math.Max(min, max);
                 return true;
+            }
+
+            if (rc.LaneAxis == 0)
+            {
+                // The repetition count of intrinsic auto repeats follows from the room the minimum width gives (Grid 3 section 3.1.1).
+                LanesIntrinsicRepeat(L, 0);
             }
 
             GridAxis ax = L.AxisOf(0, 0);
