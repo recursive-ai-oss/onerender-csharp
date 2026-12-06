@@ -433,6 +433,11 @@ public sealed partial class HtmlFrontEnd
             _tree.SetLanguage(idx, documentLanguage);
         }
 
+        if (element.Namespace == ElementNamespace.Html && tag.Equals("br", StringComparison.Ordinal))
+        {
+            _tree.SetPlainBr(idx, _tree.Styles[_tree.StyleOf(idx)].Display is { Outside: OuterDisplay.Inline, Inside: InnerDisplay.Flow } && AppearanceDisabling.IsAuthorDeclared(cs, "display")); // HTML rendering section 15.3.1: br's newline display is the user agent's; an author display replaces it
+        }
+
         ControlKind control = Classify(element);
         _noDescend = control is ControlKind.SelectMenu or ControlKind.Progress or ControlKind.Meter or ControlKind.TextArea;
         _tree.ReplaceStyle(idx, AdjustControlStyle(element, SplitFieldset(element, idx, _tree.StyleOf(idx)), parentIdx < 0 ? default : _tree.StyleOf(parentIdx)));
@@ -501,12 +506,20 @@ public sealed partial class HtmlFrontEnd
         }
 
         if (replaced == ReplacedKind.Embedded && tag.Equals("object", StringComparison.Ordinal) && element.Namespace == ElementNamespace.Html
-            && element.GetAttribute("data") is not { Length: > 0 } && HasFallbackContent(element))
+            && element.GetAttribute("data") is not { Length: > 0 } && (HasFallbackContent(element) || HasScrollButtonRule(styles, element)))
         {
             // HTML Standard section 4.8.7: an object with no resource shows its fallback content, as an element of its own. With no fallback
             // content at all there is nothing to show instead, and the object stays an empty replaced box of the default 300x150 size.
             replaced = ReplacedKind.None;
             _tree.SetElementInfo(idx, tag, replaced);
+            if (!HasFallbackContent(element) && _tree.Styles[_tree.StyleOf(idx)].Display is { Outside: OuterDisplay.Inline, Inside: InnerDisplay.Flow })
+            {
+                // Only scroll buttons live in it: the box stays an atomic inline whose width and height apply, as the replaced box it would be.
+                ComputedValues av = _tree.Styles[_tree.StyleOf(idx)];
+                av.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+                _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in av));
+            }
+
             if (_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
             {
                 // CSS Display 3 section 2.5 (unbox-html): an object with display: contents computes to none, as every element of its kind does.

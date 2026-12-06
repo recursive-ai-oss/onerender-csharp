@@ -45,6 +45,21 @@ public sealed partial class HtmlFrontEnd
         };
     }
 
+    // Whether a rule styles a ::scroll-button() of the element. An object with no resource that has one is an ordinary box, since the buttons are
+    // children it must be able to hold (CSS Overflow 5 section 3.2); otherwise it stays the empty replaced box of its default size.
+    private static bool HasScrollButtonRule(DocumentStyles styles, Node element)
+    {
+        for (PseudoElementKind k = PseudoElementKind.ScrollButtonUp; k <= PseudoElementKind.ScrollButtonNext; k++)
+        {
+            if (styles.GetPseudoStyle(element, k) is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private void AddScrollParts(DocumentStyles styles, Node owner, int ownerIdx, int depth)
     {
         // The buttons are made for any element whose rule gives them content, scroll container or not (css-overflow scroll-buttons-001 expects them
