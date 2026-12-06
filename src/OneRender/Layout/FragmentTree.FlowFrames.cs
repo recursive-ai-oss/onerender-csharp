@@ -169,6 +169,11 @@ public sealed partial class FragmentTree
         p.ColorRight = Pick(o.ColorTop, o.ColorRight, o.ColorBottom, o.ColorLeft, r);
         p.ColorBottom = Pick(o.ColorTop, o.ColorRight, o.ColorBottom, o.ColorLeft, b);
         p.ColorLeft = Pick(o.ColorTop, o.ColorRight, o.ColorBottom, o.ColorLeft, l);
+        p.OuterTop = Pick(o.OuterTop, o.OuterRight, o.OuterBottom, o.OuterLeft, t);
+        p.OuterRight = Pick(o.OuterTop, o.OuterRight, o.OuterBottom, o.OuterLeft, r);
+        p.OuterBottom = Pick(o.OuterTop, o.OuterRight, o.OuterBottom, o.OuterLeft, b);
+        p.OuterLeft = Pick(o.OuterTop, o.OuterRight, o.OuterBottom, o.OuterLeft, l);
+        p.Segmented = (byte)(((o.Segmented >> t) & 1) | (((o.Segmented >> r) & 1) << 1) | (((o.Segmented >> b) & 1) << 2) | (((o.Segmented >> l) & 1) << 3));
     }
 
     /// <summary>

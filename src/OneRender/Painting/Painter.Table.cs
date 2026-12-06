@@ -27,13 +27,40 @@ public sealed partial class Painter
         BorderSide right = TableSide(b.Right, p.StyleRight, p.ColorRight, cur);
         BorderSide bottom = TableSide(b.Bottom, p.StyleBottom, p.ColorBottom, cur);
         BorderSide left = TableSide(b.Left, p.StyleLeft, p.ColorLeft, cur);
+        if (p.Segmented != 0)
+        {
+            // The outer cells draw these sides (see TableBorderPaint.Segmented); the table keeps their width but paints nothing there.
+            if ((p.Segmented & 1) != 0) { top = new BorderSide(top.Width, BorderStyle.None, top.Color); }
+            if ((p.Segmented & 2) != 0) { right = new BorderSide(right.Width, BorderStyle.None, right.Color); }
+            if ((p.Segmented & 4) != 0) { bottom = new BorderSide(bottom.Width, BorderStyle.None, bottom.Color); }
+            if ((p.Segmented & 8) != 0) { left = new BorderSide(left.Width, BorderStyle.None, left.Color); }
+        }
+
         if (top.Width > 0 || right.Width > 0 || bottom.Width > 0 || left.Width > 0)
         {
             _list.DrawBorder(Id(f, 1), rect, default, top, right, bottom, left);
             PaintEmptyRowReach(f, rect, in top, in bottom);
         }
 
+        if (p.OuterTop > 0 || p.OuterRight > 0 || p.OuterBottom > 0 || p.OuterLeft > 0)
+        {
+            // This cell lies on a side of the table where the outer border changes along the side: it draws its own outer half (CSS2 §17.6.2).
+            var none = new BorderSide(0, BorderStyle.None, PaintColor.Black);
+            if (p.OuterTop > 0) { PaintOuterHalf(f, 0, new RectF(rect.X, rect.Y - p.OuterTop, rect.Width, p.OuterTop), TableSide(p.OuterTop, p.StyleTop, p.ColorTop, cur), none, none, none); }
+            if (p.OuterBottom > 0) { PaintOuterHalf(f, 1, new RectF(rect.X, rect.Bottom, rect.Width, p.OuterBottom), none, none, TableSide(p.OuterBottom, p.StyleBottom, p.ColorBottom, cur), none); }
+            if (p.OuterLeft > 0) { PaintOuterHalf(f, 2, new RectF(rect.X - p.OuterLeft, rect.Y, p.OuterLeft, rect.Height), none, none, none, TableSide(p.OuterLeft, p.StyleLeft, p.ColorLeft, cur)); }
+            if (p.OuterRight > 0) { PaintOuterHalf(f, 3, new RectF(rect.Right, rect.Y, p.OuterRight, rect.Height), none, TableSide(p.OuterRight, p.StyleRight, p.ColorRight, cur), none, none); }
+        }
+
         return true;
+    }
+
+    private void PaintOuterHalf(int cell, int k, RectF area, BorderSide top, BorderSide right, BorderSide bottom, BorderSide left)
+    {
+        if (top.Width > 0 || right.Width > 0 || bottom.Width > 0 || left.Width > 0)
+        {
+            _list.DrawBorder(Id2(cell, 47, k), area, default, top, right, bottom, left);
+        }
     }
 
     // CSS2 §17.6.2: a collapsed border is centred on its grid line, so across a row with no cells it still reaches its full width. A cell only
