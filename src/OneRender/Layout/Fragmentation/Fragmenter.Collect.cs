@@ -15,6 +15,9 @@ internal sealed partial class Fragmenter
         /// <summary>The last in-flow child with a block size: the box whose page name counts for a name change (a box with no height has no page of its own).</summary>
         public int NameFrag;
         public double PrevBottom;
+
+        /// <summary>The lowest margin-box bottom of a float inside this box (itself or a nested block), in strip coordinates; negative infinity when none.</summary>
+        public double FloatReach;
         public int Lines;
         public int LineNo;
         public double PrevLineBottom;
@@ -97,6 +100,9 @@ internal sealed partial class Fragmenter
     private int _fn;
     private Span2[] _floats = new Span2[16];
     private int _flN;
+
+    // Floats reaching below the in-flow block that contains them (strip coordinates by fragment): the block's fragmentainer range grows to hold them.
+    private readonly Dictionary<int, double> _floatReach = new();
     private Walk[] _walk = new Walk[32];
     private int[] _fo = new int[16];
     private int _foN;
@@ -154,6 +160,7 @@ internal sealed partial class Fragmenter
         _cn = 0;
         _fn = 0;
         _flN = 0;
+        _floatReach.Clear();
         _spanTmpN = 0;
         _repeats.Clear();
         _spannersOn = spanners;
@@ -184,6 +191,17 @@ internal sealed partial class Fragmenter
             int c = _walk[top].Next;
             if (c < 0)
             {
+                if (!_walk[top].IsRoot && _kind == FragmentationKind.Column && _walk[top].FloatReach > double.NegativeInfinity)
+                {
+                    double reach = _walk[top].FloatReach;
+                    if (reach > _walk[top].Top + _t.BorderBoxOf(_walk[top].Frag).Height + Eps)
+                    {
+                        _floatReach[_walk[top].Frag] = reach;
+                    }
+
+                    _walk[top - 1].FloatReach = Math.Max(_walk[top - 1].FloatReach, reach);
+                }
+
                 EndGap(top);
                 _wsp--;
                 continue;
@@ -429,6 +447,7 @@ internal sealed partial class Fragmenter
             Next = firstChild,
             Top = top,
             PrevFrag = -1,
+            FloatReach = double.NegativeInfinity,
             NameFrag = -1,
             LineNo = lineBase,
             Lines = lines,
@@ -656,6 +675,12 @@ internal sealed partial class Fragmenter
                 }
 
                 NoteRowChild(cTop, isFloat ? cBot + floatMargin : cTop, !isFloat);
+            }
+            else if (isFloat && _kind == FragmentationKind.Column && !AvoidInside(v.BreakInside))
+            {
+                // A float that may break reaches the fragmentainers below its block's end, so the block's fragmentainer range must
+                // reach them too (Fragmentation 3 section 5.1); one that must stay whole is moved as a unit and needs no reach.
+                _walk[wi].FloatReach = Math.Max(_walk[wi].FloatReach, cBot);
             }
 
             if (isFloat)

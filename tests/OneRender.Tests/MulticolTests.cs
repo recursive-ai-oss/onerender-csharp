@@ -929,4 +929,14 @@ public class MulticolTests
 
         Assert.Equal(2, lines);
     }
+
+    [Fact]
+    public void FloatBelowItsBlockInTheLastColumnMovesToTheNextColumn()
+    {
+        // Fragmentation 3 section 5.1: the float starts where the block ends, which is also where the first column ends.
+        Lay l = Run("<div id=m style='column-count:2;column-gap:0;column-fill:auto;height:100px;width:100px'><div><div style='height:100px'></div><div id=f style='float:left;width:50px;height:100px'></div></div></div>");
+        Assert.Equal(2, l.Columns("m").Length);
+        Assert.False(l.Columns("m")[1].FirstChild.IsNull);
+        Assert.Equal(l["m"].X + 50, l["f"].X, 2);
+    }
 }

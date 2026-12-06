@@ -851,7 +851,13 @@ internal sealed partial class Fragmenter
             }
         }
 
-        int kE = Math.Max(kS, FindKEnd(cBot, rs, re, in rangeFrame));
+        double reachBot = cBot;
+        if (_floatReach.Count > 0 && !oof && _floatReach.TryGetValue(c, out double floatReach))
+        {
+            reachBot = Math.Max(cBot, floatReach);
+        }
+
+        int kE = Math.Max(kS, FindKEnd(reachBot, rs, re, in rangeFrame));
         bool staticFits = staticMoved && _rH >= 1 && _rH < 1e29 && cBot - YsV(kS, in rangeFrame) <= _rH + Eps;
         if (staticFits)
         {
