@@ -2100,6 +2100,19 @@ public sealed partial class Painter
         {
             // CSS Borders 4 §3.9.4 and §7.5.3: the clip follows the inner contour, or the contour moved to the clip margin edge.
             BoxGeometry sg = GeometryOf(f, in v);
+            if (sg.Shape == 2)
+            {
+                // A single rounded-rectangle shape is drawn as a box border, so its content clip is the same rounded rectangle: a polygon
+                // approximation of the circle would put the clip's anti-aliased edge a fraction of a pixel off the border's inner edge.
+                RectF pe = EdgeRect(in sg, EdgeKind.Padding);
+                double extra = (rect.X - pe.X + (pe.Right - rect.Right) + (rect.Y - pe.Y) + (pe.Bottom - rect.Bottom)) / 4;
+                if (EdgeRoundRect(f, in sg, EdgeKind.Padding, extra, out RectF rr, out CornerRadii rrad))
+                {
+                    _list.PushClipRoundedRect(id, rr, rrad);
+                    return;
+                }
+            }
+
             if (sg.Shape != 0)
             {
                 _shC.Clear();

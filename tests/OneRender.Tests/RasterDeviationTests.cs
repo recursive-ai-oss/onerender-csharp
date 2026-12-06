@@ -131,4 +131,26 @@ public class RasterDeviationTests
             + "<div style='width:10px;height:10px;background:lime'></div></div>");
         AssertColor(img, 70, 60, "255,0,0");
     }
+
+    [Fact]
+    public void BorderShapeContentClipMeetsTheBorderRingExactly()
+    {
+        // Borders 4 section 3.9.4: the content of a shaped box is clipped to the inner edge of its border. The ring is a rounded-rectangle
+        // border, so the clip is the same curve: lime over a black ring then has no red, which a clip a little off the ring's edge would
+        // show as a light fringe where the two antialiased edges overlap.
+        RgbaImage img = Render(
+            "<div style='margin:20px;width:100px;height:100px;border:10px solid black;border-shape:circle(50%);overflow:hidden'>"
+            + "<div style='width:100%;height:100%;background:lime'></div></div>", 160, 160);
+        int max = 0;
+        for (int i = 0; i < img.Width * img.Height; i++)
+        {
+            int r = img.Pixels[i * 4], g = img.Pixels[(i * 4) + 1];
+            if (g > r)
+            {
+                max = Math.Max(max, r);
+            }
+        }
+
+        Assert.True(max <= 12, "fringe " + max);
+    }
 }
