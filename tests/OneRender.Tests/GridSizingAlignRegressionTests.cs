@@ -60,6 +60,17 @@ public class GridSizingAlignRegressionTests
         Assert.Equal(3 + 400 - 30, m["0/1/0/0/0"].Y, 6);
     }
 
+    // Grid 2 §11.5 with Sizing 3: an item with min-width: max-content has its max-content size as its minimum contribution, which only
+    // tracks with an intrinsic minimum take on (not the track whose minimum is 0px).
+    [Fact]
+    public void MinWidthMaxContentIsTheMinimumContributionOfASpanningItem()
+    {
+        var m = Lay("<div class='g'><div class='i'><div style='width:90px;height:5px'></div></div><div class='a' style='grid-column:1/2'></div><div class='a' style='grid-column:3/4'></div></div>",
+            ".g{display:grid;position:relative;width:100px;justify-items:start;grid-template:20px/fit-content(100px) 5px minmax(0px,auto)}.i{grid-column:1/-1;min-width:max-content}.a{position:absolute;width:100%;height:5px}");
+        Assert.Equal(85, m["0/1/0/1"].Width, 6);
+        Assert.Equal(10, m["0/1/0/2"].Width, 6);
+    }
+
     // Writing Modes 4 §7.3.1: a vertical grid in a horizontal grid is as wide as its block-axis tracks plus its padding.
     [Fact]
     public void OrthogonalPlainGridIsAsWideAsItsBlockTracks()

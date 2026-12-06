@@ -113,6 +113,21 @@ public class PagedBreakRulesTests
     }
 
     [Fact]
+    public void ChildrenThatOverflowTheirParentOfferNoBreakBetweenThemSoAnAvoidedBreakMovesTheParent()
+    {
+        // Break 3 section 3: the second child of the 10 px box starts below the box's bottom edge, so there is no break between the children;
+        // the box has to travel with the avoid-before box that follows it, and both start the second column.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='columns:2;column-gap:0;column-fill:auto;height:150px;width:100px;position:relative'>"
+            + "<div style='height:50px'></div><div style='height:50px'></div>"
+            + "<div id='a' style='height:10px'><div style='height:20px'></div><div style='height:20px'></div></div>"
+            + "<div id='b' style='break-before:avoid;break-inside:avoid;height:90px'></div></div>");
+        Assert.Equal(50, l["a"].X, 2);
+        Assert.Equal(0, l["a"].Y, 2);
+        Assert.Equal(10, l["b"].Y, 2);
+    }
+
+    [Fact]
     public void AFloatThatStartsBelowTheLastLineAndDoesNotFitGoesToTheNextFragmentainer()
     {
         PositioningTests.Lay l = PositioningTests.Run(

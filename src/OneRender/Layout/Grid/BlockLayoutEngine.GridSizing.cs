@@ -1339,6 +1339,11 @@ public sealed partial class BlockLayoutEngine
         {
             mnVal = Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MinWidth.Value - ph : v.MinWidth.Value);
         }
+        else if (v.MinWidth.Kind is LengthKind.MaxContent or LengthKind.MinContent)
+        {
+            // Sizing 3 §4: a min-width keyword is the item's own min- or max-content size, which is its minimum contribution too.
+            mnVal = v.MinWidth.Kind == LengthKind.MaxContent ? imax : imin;
+        }
         else if (AutomaticMinimumApplies(ax, in v, 0, si.Start, si.End))
         {
             // Grid 2 §6.6: the content-based minimum size, clamped by a definite maximum size.
@@ -1373,7 +1378,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         si.MinContribution = Math.Min(si.MinContent, mnVal + edges + extra);
-        if (v.MinWidth.Kind == LengthKind.Px)
+        if (v.MinWidth.Kind is LengthKind.Px or LengthKind.MaxContent or LengthKind.MinContent)
         {
             si.MinContribution = mnVal + edges + extra;
         }

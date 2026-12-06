@@ -140,6 +140,10 @@ public sealed partial class BlockLayoutEngine
         // The six layers (CSS2 §17.5.1) paint in tree order: column groups and columns first, then row groups, rows and cells.
         CreateColumnFragments(L, tableFragment);
 
+        // CSS2 §17.5.3 and CSS Tables 3 §3.6: in a table of one row with a specified height, a cell's percentage height has that row's height
+        // for a basis, so the cell's own percentage-sized content can resolve against it.
+        L.RowBasisH = R == 1 && !double.IsNaN(specH) ? Math.Max(0, specH - (L.SpacingV * 2)) : double.NaN;
+
         // Rows, cells: lay each cell out at its column width to learn its height.
         FragmentMark rowsMark = _out.Mark(tableFragment);
         bool redone = false;
@@ -567,7 +571,9 @@ public sealed partial class BlockLayoutEngine
 
         if (L.Collapse)
         {
-            _out.SetTableBorders(tableFrag, CollapsedPaint(in L.Tt, in L.Tr, in L.Tb, in L.Tl));
+            TableBorderPaint tp = CollapsedPaint(in L.Tt, in L.Tr, in L.Tb, in L.Tl);
+            tp.Segmented = L.Segmented;
+            _out.SetTableBorders(tableFrag, tp);
         }
 
         ref Frame f = ref _frames[ni];
@@ -724,6 +730,11 @@ public sealed partial class BlockLayoutEngine
             ref readonly ComputedValues fv = ref cb.Values;
             _absH = Math.Max(0, cell.ForceH - cell.Bt - cell.Bb - Pad(fv.PaddingTop, tableContentW) - Pad(fv.PaddingBottom, tableContentW));
         }
+        else if (!double.IsNaN(L.RowBasisH) && cell.RowSpan == 1 && cb.Values.Height.Kind == LengthKind.Percent)
+        {
+            ref readonly ComputedValues pv = ref cb.Values;
+            _absH = Math.Max(0, (L.RowBasisH * pv.Height.Value / 100) - cell.Bt - cell.Bb - Pad(pv.PaddingTop, tableContentW) - Pad(pv.PaddingBottom, tableContentW));
+        }
 
         int savedAbs = _absCount;
         if (_boxes.Make(_out.BoxOf(rowFrag.Index)).Values.Position != PositionKind.Static)
@@ -806,7 +817,13 @@ public sealed partial class BlockLayoutEngine
         var frag = new Fragment(_out, cell.Frag);
         if (L.Collapse)
         {
-            _out.SetTableBorders(cell.Frag, CollapsedPaint(in cell.Et, in cell.Er, in cell.Eb, in cell.El));
+            TableBorderPaint cp = CollapsedPaint(in cell.Et, in cell.Er, in cell.Eb, in cell.El);
+            int rows = L.RowCount, cols = L.ColumnCount;
+            if ((L.Segmented & 1) != 0 && cell.Row == 0) { cp.OuterTop = (float)HalfBefore(cell.Et.Width); }
+            if ((L.Segmented & 2) != 0 && (L.Rtl ? cell.Col == 0 : cell.Col + cell.ColSpan == cols)) { cp.OuterRight = (float)(cell.Er.Width - HalfBefore(cell.Er.Width)); }
+            if ((L.Segmented & 4) != 0 && cell.Row + cell.RowSpan == rows) { cp.OuterBottom = (float)(cell.Eb.Width - HalfBefore(cell.Eb.Width)); }
+            if ((L.Segmented & 8) != 0 && (L.Rtl ? cell.Col + cell.ColSpan == cols : cell.Col == 0)) { cp.OuterLeft = (float)HalfBefore(cell.El.Width); }
+            _out.SetTableBorders(cell.Frag, cp);
         }
 
         Rect old = _out.BorderBoxOf(cell.Frag);
