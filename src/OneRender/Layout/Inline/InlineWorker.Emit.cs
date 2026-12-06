@@ -705,10 +705,13 @@ internal sealed partial class InlineWorker
                 el.RubyMoved = true;
                 // The rows' bottom edge lies 0.8 em above the base baseline; the base font's rounded ascent says how far that is inside its
                 // content area. The room above is the previous line's half-leading below its text (FirstLineRoom on a block's first line).
-                FontBox(in av, ab.Style, out double ra, out _, out _, out _);
+                FontBox(in av, ab.Style, out double ra, out double rd, out double rgap, out _);
                 double dpr = _boxes.Styled.Styles.DevicePixelRatio;
-                double inset = HoldsRubyColumn(_out.Make(el.Frag)) ? 0 : ra - (Math.Round(av.FontSize * 0.8 * dpr, MidpointRounding.AwayFromZero) / dpr);
-                double room = _lineFirst ? FirstLineRoom() : Math.Max(0, ob.HB);
+                // Only text sets the edge: a base row made taller by an atomic inline has its own top, which the rows sit on.
+                Fragment colFrag = _out.Make(el.Frag);
+                bool textRow = FindRubyBaseRow(colFrag, out _, out _, out _, out double rowH) && rowH <= Math.Max(ob.A + ob.D + ob.HL + ob.HB, LineHeightOf(in av, ra, rd, rgap)) + 0.001;
+                double inset = !textRow || HoldsRubyColumn(colFrag) ? 0 : ra - (Math.Round(av.FontSize * 0.8 * dpr, MidpointRounding.AwayFromZero) / dpr);
+                double room = _lineFirst ? FirstLineRoom() : textRow ? Math.Max(0, ob.HB) : 0;
                 RubyOverlap(_out.Make(el.Frag), ob.HL, Math.Max(0, ob.HB), inset, room, ref el);
             }
 
