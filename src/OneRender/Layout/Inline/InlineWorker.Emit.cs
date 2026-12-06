@@ -149,7 +149,7 @@ internal sealed partial class InlineWorker
         m.HB = bottom - m.D;
     }
 
-    private static double LineHeightOf(in ComputedValues v, double a, double d, double gap)
+    internal static double LineHeightOf(in ComputedValues v, double a, double d, double gap)
     {
         Length lh = v.LineHeight;
         return lh.Kind switch
