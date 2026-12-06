@@ -142,6 +142,9 @@ internal sealed partial class Fragmenter
         _t = tree;
         _boxes = tree.Boxes;
         _kind = kind;
+        // CSS Overflow 4 section 5.3.3: a multicol container that discards its overflow has no later fragment to hold the widows of a
+        // paragraph, so the widows rule cannot push lines out of the last column that stays.
+        _noWidows = kind == FragmentationKind.Column && _boxes.Make(tree.BoxOf(root)).Values.Ext.Continue == 1;
         _cn = 0;
         _fn = 0;
         _flN = 0;
@@ -424,7 +427,7 @@ internal sealed partial class Fragmenter
             LineNo = lineBase,
             Lines = lines,
             Orphans = v.Orphans,
-            Widows = v.Widows,
+            Widows = _noWidows ? 1 : v.Widows,
             ContentW = Math.Max(0, bb.Width - border.Horizontal - pad.Horizontal),
             IsRoot = isRoot,
             ClipBottom = isRoot || _kind != FragmentationKind.Column ? double.PositiveInfinity : Math.Min(parent.ClipBottom, top + bb.Height),
