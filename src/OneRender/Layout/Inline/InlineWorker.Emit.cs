@@ -1237,7 +1237,8 @@ internal sealed partial class InlineWorker
                 _gid[j] = ids[g];
                 _gx[j] = cx + (gxs[g] - pen);
                 _gy[j] = gys[g] + ob.Abs;
-                _gc[j] = 0;
+                // The ellipsis has no source text; each cluster gets its own ordinal so text-overflow can cut it between clusters.
+                _gc[j] = v;
             }
 
             cx += cl.Advance;
