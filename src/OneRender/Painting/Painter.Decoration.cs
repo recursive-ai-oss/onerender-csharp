@@ -169,26 +169,34 @@ public sealed partial class Painter
         }
 
         BoxGeometry r = g;
+        // The border and padding of the table sit against the cut edges of the grid, so their insets are those of the whole box moved
+        // to the grid's edges.
         if (vertical)
         {
             double left = _absX[f] + cutStart, width = Math.Max(0, bb.Width - cutStart - cutEnd);
             r.Border = SnapRect(left, _absY[f], width, bb.Height);
-            float l = Math.Max(r.Border.X, g.Padding.X), rt = Math.Min(r.Border.Right, g.Padding.Right);
-            r.Padding = new RectF(l, g.Padding.Y, Math.Max(0, rt - l), g.Padding.Height);
-            l = Math.Max(r.Border.X, g.Content.X);
-            rt = Math.Min(r.Border.Right, g.Content.Right);
-            r.Content = new RectF(l, g.Content.Y, Math.Max(0, rt - l), g.Content.Height);
+            r.Padding = InsetX(in r.Border, in g.Border, in g.Padding);
+            r.Content = InsetX(in r.Border, in g.Border, in g.Content);
             return r;
         }
 
         double top = _absY[f] + cutStart, height = Math.Max(0, bb.Height - cutStart - cutEnd);
         r.Border = SnapRect(_absX[f], top, bb.Width, height);
-        float t = Math.Max(r.Border.Y, g.Padding.Y), b = Math.Min(r.Border.Bottom, g.Padding.Bottom);
-        r.Padding = new RectF(g.Padding.X, t, g.Padding.Width, Math.Max(0, b - t));
-        t = Math.Max(r.Border.Y, g.Content.Y);
-        b = Math.Min(r.Border.Bottom, g.Content.Bottom);
-        r.Content = new RectF(g.Content.X, t, g.Content.Width, Math.Max(0, b - t));
+        r.Padding = InsetY(in r.Border, in g.Border, in g.Padding);
+        r.Content = InsetY(in r.Border, in g.Border, in g.Content);
         return r;
+    }
+
+    private static RectF InsetY(in RectF nb, in RectF ob, in RectF inner)
+    {
+        float t = nb.Y + (inner.Y - ob.Y), b = nb.Bottom - (ob.Bottom - inner.Bottom);
+        return new RectF(inner.X, t, inner.Width, Math.Max(0, b - t));
+    }
+
+    private static RectF InsetX(in RectF nb, in RectF ob, in RectF inner)
+    {
+        float l = nb.X + (inner.X - ob.X), rt = nb.Right - (ob.Right - inner.Right);
+        return new RectF(l, inner.Y, Math.Max(0, rt - l), inner.Height);
     }
 
     // Backgrounds 3 §5.2: the radii of an inner edge are the outer radii reduced by the widths between the edges.
@@ -236,6 +244,12 @@ public sealed partial class Painter
         }
 
         BoxGeometry g = GeometryOf(f, in v);
+        if (v.Display.Inside == InnerDisplay.Table)
+        {
+            // The table's shadow, background and border surround its grid box, not the captions of the wrapper (CSS Tables 3 §2).
+            g = WithoutCaptions(f, in g);
+        }
+
         bool legendGap = false;
         RectF gap = default;
         if (v.Control == ControlKind.Fieldset && FindLegend(f, out Rect legend) && legend.Height > v.BorderTopWidth)
@@ -270,7 +284,7 @@ public sealed partial class Painter
         {
             if (f != _skipBackground && (_skipBox < 0 || _tree.BoxOf(f) != _skipBox) && (f != 0 || _rootPaintsBackground) && look != NativeLook.Bare)
             {
-                PaintBackground(f, in v, v.Display.Inside == InnerDisplay.Table ? WithoutCaptions(f, in g) : g, cur, false, default);
+                PaintBackground(f, in v, in g, cur, false, default);
             }
 
             PaintInsetShadows(f, in v, in g, cur);

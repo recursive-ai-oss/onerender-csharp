@@ -592,7 +592,7 @@ internal sealed partial class Fragmenter
                 headerReserve = r.Height;
                 for (int n = _t.NextSiblingOf(g); n >= 0; n = _t.NextSiblingOf(n))
                 {
-                    if ((FragmentKind)_t.KindOf(n) == FragmentKind.Box && _boxes.Make(_t.BoxOf(n)).Context is FormattingContext.TableRowGroup or FormattingContext.TableFooterGroup)
+                    if ((FragmentKind)_t.KindOf(n) == FragmentKind.Box && _boxes.Make(_t.BoxOf(n)).Context is not FormattingContext.TableCaption)
                     {
                         headerReserve = Math.Max(headerReserve, _t.BorderBoxOf(n).Y - r.Y);
                         break;
@@ -605,8 +605,9 @@ internal sealed partial class Fragmenter
                 footerReserve = r.Height + (double.IsNaN(prevBottom) ? 0 : Math.Max(0, r.Y - prevBottom));
             }
 
-            if (gb.Context is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup)
+            if (gb.Context is not (FormattingContext.TableFooterGroup or FormattingContext.TableCaption))
             {
+                // Anonymous row groups wrap content that is not a row, so any box of the table's grid counts.
                 prevBottom = r.Bottom;
             }
         }
