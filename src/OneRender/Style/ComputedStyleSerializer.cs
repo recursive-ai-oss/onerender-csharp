@@ -157,6 +157,11 @@ public static class ComputedStyleSerializer
         }
 
         string other = source.GetPropertyValue(property);
+        if (property == "font-variant-emoji" && other.Length == 0)
+        {
+            return "normal";
+        }
+
         if (other == "currentcolor")
         {
             return values.Color.ToCss();
@@ -642,7 +647,7 @@ public static class ComputedStyleSerializer
     }
 
     // CSS Fonts 4 §6.12: tags in double quotes, sorted, the value left out when it is 1 (on), off written 0.
-    private static string FeatureSettings(string written)
+    internal static string FeatureSettings(string written)
     {
         if (written is "normal" or "")
         {
