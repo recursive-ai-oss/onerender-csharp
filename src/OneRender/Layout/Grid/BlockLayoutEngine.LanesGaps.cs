@@ -225,9 +225,13 @@ public sealed partial class BlockLayoutEngine
         _out.EndGapRules();
     }
 
+    // With rule-break none a gap is one rule, so a lane with nothing after a spanner across it still counts as occupied there.
+    private bool _lnBreakNone;
+
     private void LanesGridGap(GridLevel L, int first, int n, int ga, int t, int u, GridAxis axG, double offGrid, double offStack, double alongEnd, RuleBreakKind brk, RuleVisibilityKind vis, in RuleInsets ins, double crossRule, double stackGap, int gapNo, int gapCount, double[] sLo, double[] sHi, int frag)
     {
         GapJoiner s = _gaps;
+        _lnBreakNone = brk == RuleBreakKind.None;
         // Intervals along the gap: the gutters of the two neighbouring tracks (junctions) and the items spanning both (holes).
         int cap = 0;
         int cntT = _lnTrackStart[t + 1] - _lnTrackStart[t], cntU = _lnTrackStart[u + 1] - _lnTrackStart[u];
@@ -403,7 +407,7 @@ public sealed partial class BlockLayoutEngine
 
             double mid = (p0 + p1) / 2;
             bool left = false, right = false;
-            double endT = double.NegativeInfinity, endU = double.NegativeInfinity;
+            double endT = double.NegativeInfinity, endU = double.NegativeInfinity, spanT = double.NegativeInfinity, spanU = double.NegativeInfinity;
             for (int i = 0; i < n; i++)
             {
                 ref GItem it = ref L.Item[first + i];
@@ -421,6 +425,13 @@ public sealed partial class BlockLayoutEngine
 
                 Rect r = _out.BorderBoxOf(it.Frag);
                 double lo = (ga == 0 ? r.Y : r.X) - offStack, hi = (ga == 0 ? r.Bottom : r.Right) - offStack;
+                if (!_lnReverse && double.IsFinite(it.SEnd))
+                {
+                    // An item takes part in the visibility anywhere within its alignment container, not only where its box is.
+                    lo = Math.Min(lo, it.SPos + _lnShift);
+                    hi = Math.Max(hi, it.SEnd + _lnShift);
+                }
+
                 if (mid > lo && mid < hi)
                 {
                     left |= onT;
@@ -436,6 +447,42 @@ public sealed partial class BlockLayoutEngine
                 if (onU && !onT)
                 {
                     endU = Math.Max(endU, hi);
+                }
+            }
+
+            if (_lnBreakNone && (double.IsNegativeInfinity(endT) || double.IsNegativeInfinity(endU)))
+            {
+                // A lane with no item of its own is free from the end of the last spanner across it.
+                for (int i = 0; i < n; i++)
+                {
+                    ref GItem it = ref L.Item[first + i];
+                    if (it.Frag < 0)
+                    {
+                        continue;
+                    }
+
+                    int s0 = ga == 0 ? it.O0 : it.O1, sp = Math.Max(1, ga == 0 ? it.Span0 : it.Span1);
+                    Rect r = _out.BorderBoxOf(it.Frag);
+                    double hi = (ga == 0 ? r.Bottom : r.Right) - offStack;
+                    if (double.IsNegativeInfinity(endT) && s0 <= t && s0 + sp > t && hi <= p0 + 1e-6)
+                    {
+                        spanT = Math.Max(spanT, hi);
+                    }
+
+                    if (double.IsNegativeInfinity(endU) && s0 <= u && s0 + sp > u && hi <= p0 + 1e-6)
+                    {
+                        spanU = Math.Max(spanU, hi);
+                    }
+                }
+
+                if (double.IsNegativeInfinity(endT))
+                {
+                    endT = spanT;
+                }
+
+                if (double.IsNegativeInfinity(endU))
+                {
+                    endU = spanU;
                 }
             }
 
@@ -466,8 +513,66 @@ public sealed partial class BlockLayoutEngine
             }
 
             // CSS Gaps 1 §3.4 (grid lanes): the free space after a lane's last item, up to the next spanner, counts as occupied.
-            left |= mid >= endT && mid < stopT && !double.IsNegativeInfinity(endT);
-            right |= mid >= endU && mid < stopU && !double.IsNegativeInfinity(endU);
+            if (_lnReverse)
+            {
+                // Stacking runs towards the start, so a lane's free space lies before its last (topmost) item, back to the spanner before it.
+                double beginT = double.PositiveInfinity, beginU = double.PositiveInfinity;
+                for (int i = 0; i < n; i++)
+                {
+                    ref GItem it = ref L.Item[first + i];
+                    if (it.Frag < 0)
+                    {
+                        continue;
+                    }
+
+                    int s0 = ga == 0 ? it.O0 : it.O1, sp = Math.Max(1, ga == 0 ? it.Span0 : it.Span1);
+                    bool onT = s0 <= t && s0 + sp > t, onU = s0 <= u && s0 + sp > u;
+                    double lo = (ga == 0 ? _out.BorderBoxOf(it.Frag).Y : _out.BorderBoxOf(it.Frag).X) - offStack;
+                    if (onT && !onU)
+                    {
+                        beginT = Math.Min(beginT, lo);
+                    }
+
+                    if (onU && !onT)
+                    {
+                        beginU = Math.Min(beginU, lo);
+                    }
+                }
+
+                double backT = double.NegativeInfinity, backU = double.NegativeInfinity;
+                for (int i = 0; i < n; i++)
+                {
+                    ref GItem it = ref L.Item[first + i];
+                    if (it.Frag < 0)
+                    {
+                        continue;
+                    }
+
+                    int s0 = ga == 0 ? it.O0 : it.O1, sp = Math.Max(1, ga == 0 ? it.Span0 : it.Span1);
+                    if (s0 <= t && s0 + sp > t && s0 <= u && s0 + sp > u)
+                    {
+                        Rect r = _out.BorderBoxOf(it.Frag);
+                        double hi = (ga == 0 ? r.Bottom : r.Right) - offStack;
+                        if (hi <= beginT + 1e-6)
+                        {
+                            backT = Math.Max(backT, hi);
+                        }
+
+                        if (hi <= beginU + 1e-6)
+                        {
+                            backU = Math.Max(backU, hi);
+                        }
+                    }
+                }
+
+                left |= mid < beginT && mid >= backT && !double.IsPositiveInfinity(beginT);
+                right |= mid < beginU && mid >= backU && !double.IsPositiveInfinity(beginU);
+            }
+            else
+            {
+                left |= mid >= endT && mid < stopT && !double.IsNegativeInfinity(endT);
+                right |= mid >= endU && mid < stopU && !double.IsNegativeInfinity(endU);
+            }
 
             s.Add(p0 + offStack, p1 + offStack, p == 0 && startJ, p + 2 == pc && endJ, p == 0 ? startW : 0, p + 2 == pc ? endW : 0, crossRule, crossRule);
             int k = s.N - 1;

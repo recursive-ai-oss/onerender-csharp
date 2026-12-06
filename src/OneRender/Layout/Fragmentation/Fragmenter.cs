@@ -191,6 +191,13 @@ internal sealed partial class Fragmenter
             return true;
         }
 
+        // Writing Modes 4 section 7.3: a box whose writing mode is orthogonal to its parent's lays its lines out across the fragmentainer
+        // and has no break points along it, so it stays whole.
+        if (b.Values.IsFlowRoot && (b.Values.Frame == FlowFrame.HorizontalTb) != (b.Values.OwnFrame == FlowFrame.HorizontalTb))
+        {
+            return true;
+        }
+
         // CSS Break 4 §4.1 / Containment 2: a box with size containment is monolithic.
         if (b.Values.HasSizeContainment)
         {
