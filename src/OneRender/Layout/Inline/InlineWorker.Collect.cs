@@ -264,8 +264,11 @@ internal sealed partial class InlineWorker
         c is >= '\u0620' and <= '\u064A' or >= '\u066E' and <= '\u06D3' or >= '\u06FA' and <= '\u06FC' or >= '\u0710' and <= '\u072F'
         or >= '\u0750' and <= '\u077F' or >= '\u07CA' and <= '\u07EA' or >= '\u08A0' and <= '\u08C9' or >= '\u1820' and <= '\u1878'
         or >= '\uFB50' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFC';
+
     private bool _hasMarkerEnd;
 
+    // CSS Text 3 section 8.2: letter-spacing goes between typographic letter units; a bidi formatting character (UAX #9 section 2: the explicit
+    // embedding, override, isolate and mark characters) draws nothing and is not one, so it takes none.
     private int Put(char c, int src, byte flags)
     {
         if (_n + 1 > _t.Length)
@@ -276,7 +279,7 @@ internal sealed partial class InlineWorker
         int p = _n++;
         _t[p] = c;
         _src[p] = src;
-        _cf[p] = IsCursiveLetter(c) ? (byte)(flags | CfNoLs) : flags;
+        _cf[p] = IsCursiveLetter(c) || IsBidiControl(c) || c is '\u200E' or '\u200F' or '\u061C' ? (byte)(flags | CfNoLs) : flags;
         return p;
     }
 
