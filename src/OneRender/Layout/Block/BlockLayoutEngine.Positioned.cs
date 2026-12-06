@@ -503,7 +503,18 @@ public sealed partial class BlockLayoutEngine
                 first = pf;
             }
 
-            last = _out.LastOfBox(piece);
+            // The empty fragment a forced break leaves at the start of the next line is no box edge of the inline box: the last
+            // fragment is the last one that has width (or the very last one when none has).
+            int lastWide = -1;
+            for (int pfi = pf, guard2 = 0; pfi >= 0 && guard2 < 100_000; pfi = _out.NextOfBoxOf(pfi), guard2++)
+            {
+                if (_out.BorderBoxOf(pfi).Width > 0)
+                {
+                    lastWide = pfi;
+                }
+            }
+
+            last = lastWide >= 0 ? lastWide : _out.LastOfBox(piece);
         }
         if (first < 0 || last < 0 || first == last)
         {
