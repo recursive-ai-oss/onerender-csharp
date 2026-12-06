@@ -328,6 +328,7 @@ internal sealed partial class InlineWorker
             _ct.ThrowIfCancellationRequested();
             // CSS Overflow 4 section 4.2 and 5.3.1: the last line before the clamp point makes room for the block overflow ellipsis.
             bool limitLine = request.HasLineLimit && lines + 1 >= request.LineLimit;
+            _lastBeforeClamp = limitLine;
             bool ellipsize = false;
             double indent = IndentFor(in cv, first, afterForced, indentBase);
             double top = y;
@@ -756,6 +757,10 @@ internal sealed partial class InlineWorker
     /// <returns>True when a float was placed on this line.</returns>
     private double _letterPush;
 
+    // True while the pieces of the last line of the block are built.
+    private bool _lineLast;
+    private bool _lastBeforeClamp;
+
     // CSS Inline 3 section 7.3: the initial letter is aligned to the first line as it really is. Ruby annotations over the first line hang
     // above it past its half-leading by g, and the letter's cap line goes down by what the raise does not already cover; when the
     // overhang covers the whole raise, the line needs no push. (Measured against the css-inline initial-letter ruby references.)
@@ -972,6 +977,7 @@ internal sealed partial class InlineWorker
     private bool BuildPieces(int e0, int c0, int e1, int c1, bool hyphen, double indent)
     {
         _pn = 0;
+        _lineLast = e1 >= _elN || _lastBeforeClamp;
         bool ink = false;
         double x = indent;
         double tabBase = 0;
