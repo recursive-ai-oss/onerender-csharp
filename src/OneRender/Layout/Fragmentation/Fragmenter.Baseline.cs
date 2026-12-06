@@ -16,10 +16,32 @@ internal sealed partial class Fragmenter
     /// in a row of columns it is the highest of the columns' first baselines. Call it after planning, while the fragment tree is
     /// still one tall strip.
     /// </summary>
-    internal double FirstBaseline(FragmentTree tree, in PlanRecord plan)
+    internal double FirstBaseline(FragmentTree tree, in PlanRecord plan) => Baseline(tree, in plan, false);
+
+    /// <summary>
+    /// The last baseline, in the same coordinates: the lowest of the last baselines of the columns of the last row of columns, or of the
+    /// last <c>column-span: all</c> box when that comes after it (NaN when no in-flow box has one).
+    /// </summary>
+    internal double LastBaseline(FragmentTree tree, in PlanRecord plan) => Baseline(tree, in plan, true);
+
+    /// <summary>The plan of the multi-column container whose fragment is <paramref name="frag"/>, or -1.</summary>
+    internal int PlanOf(int frag)
+    {
+        for (int i = _planN - 1; i >= 0; i--)
+        {
+            if (_plans[i].Frag == frag)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private double Baseline(FragmentTree tree, in PlanRecord plan, bool last)
     {
         double best = double.NaN;
-        int bestUnit = int.MaxValue;
+        int bestUnit = last ? -1 : int.MaxValue;
         int spanNo = 0, curSpan = -1, sp = 0;
         int c = tree.FirstChildOf(plan.Frag);
         double y = -plan.ContentTop;
@@ -60,7 +82,8 @@ internal sealed partial class Fragmenter
                     continue;
                 }
 
-                if (b.Kind == BoxKind.Replaced || b.Context is FormattingContext.Flex or FormattingContext.Grid or FormattingContext.Table)
+                // The last baseline of a flex, grid or table box is not stored on it, so it is found among its lines.
+                if (b.Kind == BoxKind.Replaced || (!last && b.Context is FormattingContext.Flex or FormattingContext.Grid or FormattingContext.Table))
                 {
                     double bl = tree.BaselineOf(cur);
                     found = double.IsNaN(bl) ? double.NaN : y + r.Y + bl;
@@ -73,7 +96,7 @@ internal sealed partial class Fragmenter
 
             if (!double.IsNaN(found))
             {
-                Note(plan, curSpan, found, ref best, ref bestUnit);
+                Note(plan, curSpan, found, ref best, ref bestUnit, last);
             }
 
             if (descend)
@@ -96,7 +119,7 @@ internal sealed partial class Fragmenter
     }
 
     // Maps a baseline at strip offset v to where the columns put it, and keeps the earliest unit's smallest value.
-    private void Note(in PlanRecord plan, int span, double v, ref double best, ref int bestUnit)
+    private void Note(in PlanRecord plan, int span, double v, ref double best, ref int bestUnit, bool last)
     {
         int unit, column = 0;
         double outY;
@@ -136,6 +159,21 @@ internal sealed partial class Fragmenter
             double rowOffset = plan.Wrap && plan.PerRow > 0 ? (k / plan.PerRow) * (rec.H + plan.RowGap) : 0;
             unit = 2 * row;
             outY = rec.OutY + rowOffset + (v - _pYs[at] + _pT[at]);
+        }
+
+        if (last)
+        {
+            if (unit > bestUnit)
+            {
+                bestUnit = unit;
+                best = outY;
+            }
+            else if (unit == bestUnit)
+            {
+                best = Math.Max(best, outY);
+            }
+
+            return;
         }
 
         if (unit < bestUnit)
