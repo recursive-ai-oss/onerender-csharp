@@ -2,6 +2,51 @@
 
 `tools/OneRender.WptRunner` runs the [web-platform-tests](https://github.com/web-platform-tests/wpt) reftests of the modules listed in `tools/wpt/modules.json` and records per-module pass rates. Layout and paint work is gated on those rates. The runner renders through `OneRender.Image.HtmlRender.ToImage` (the call `HtmlRenderSeam.Render(html, uri, width, height, resources)` wraps, which stays for other harnesses), which runs the whole pipeline: parse, cascade, box tree, layout, paint, rasterize.
 
+## Results at 1.7.0
+
+Measured on the 1.7.0 release line at WPT commit `ffc4686d117de150daf1287809302e3edea82dc6`, every test judged by this runner (`tools/OneRender.WptRunner`) under the environment below: 800x600, device scale factor 1, classic scrollbars, the package fonts plus Ahem (and the CJK package) for both renderers, the same comparator for both. Chrome for Testing 156.0.8078.47 was run headless through the same runner (`tools/wpt/run-full.sh chrome`, flags below, a private fontconfig limited to the same font files); it does not depend on the engine commit.
+
+**Whole `css/` tree.** The 1.7.0 gate run passes **19,052** tests. In a side-by-side run of the same tree under the same judge (21,016 runnable tests, less the 109 documented WPT bugs in `testdata/wpt-results/exclusions.tsv`, so 20,907): OneRender **91.35%** (19,098), Chrome 156 **86.69%** (18,124). Counting the excluded tests as failures: 90.88% against 86.24%. The two engine counts (19,052 and 19,098) come from separate runs of the same engine; tests that time out under machine load account for the gap. Each test is judged against a reference drawn by the same engine, so a feature the pinned Chrome does not ship (for example grid-lanes, 933 tests, and line-clamp, 212) fails for Chrome and can pass for the engine; Chrome passes 1,356 tests the engine fails, mostly fragmentation (css-break 255), flexbox (144), css-text (111), transforms (101) and multicol (70).
+
+**Runnable reftests of 30 core modules, print reftests included** (14,119 tests): OneRender **86.26%** (12,179), Chrome 156 **85.08%** (12,012). Screen reftests only (13,825): 86.48% against 85.23%. Chrome had 11 screenshot timeouts under load and the engine 1 rasterizer error; all count as failures.
+
+Where Chrome leads: CSS2 as a whole (five parts pooled, 3,752 tests: 97.87% against 95.23%), and css2-flow, css2-floats, css2-positioning, css-animations, css-borders, css-break, css-color, css-flexbox, css-fonts, css-masking, css-multicol, css-position, css-tables, css-text, css-transforms, css-values and filter-effects. The engine leads in css2-tables, css2-generated, compositing, css-backgrounds, css-grid, css-images, css-inline, css-lists, css-overflow, css-page, css-text-decor and css-ui; css-transitions is level.
+
+| Module | Runnable | OneRender 1.7.0 | Chrome 156 |
+|---|---:|---:|---:|
+| css2 (five parts pooled) | 3752 | 95.23% (3573) | 97.87% (3672) |
+| css2-flow | 2211 | 95.84% (2119) | 98.15% (2170) |
+| css2-floats | 311 | 88.75% (276) | 95.82% (298) |
+| css2-positioning | 620 | 94.84% (588) | 99.68% (618) |
+| css2-tables | 250 | 95.60% (239) | 94.80% (237) |
+| css2-generated | 360 | 97.50% (351) | 96.94% (349) |
+| compositing | 52 | 88.46% (46) | 82.69% (43) |
+| css-animations | 16 | 87.50% (14) | 93.75% (15) |
+| css-backgrounds | 615 | 85.37% (525) | 81.79% (503) |
+| css-borders | 94 | 72.34% (68) | 88.30% (83) |
+| css-break | 1104 | 70.20% (775) | 89.95% (993) |
+| css-color | 296 | 84.46% (250) | 96.96% (287) |
+| css-flexbox | 954 | 82.39% (786) | 95.60% (912) |
+| css-fonts | 339 | 74.34% (252) | 82.89% (281) |
+| css-grid | 1574 | 94.09% (1481) | 51.27% (807) |
+| css-images | 411 | 86.62% (356) | 77.13% (317) |
+| css-inline | 166 | 94.58% (157) | 81.93% (136) |
+| css-lists | 147 | 98.64% (145) | 51.02% (75) |
+| css-masking | 285 | 82.81% (236) | 95.44% (272) |
+| css-multicol | 403 | 77.92% (314) | 98.26% (396) |
+| css-overflow | 506 | 83.40% (422) | 46.25% (234) |
+| css-page | 217 | 76.96% (167) | 74.65% (162) |
+| css-position | 124 | 98.39% (122) | 99.19% (123) |
+| css-tables | 138 | 81.88% (113) | 94.20% (130) |
+| css-text | 1384 | 79.48% (1100) | 85.33% (1181) |
+| css-text-decor | 284 | 78.52% (223) | 63.38% (180) |
+| css-transforms | 708 | 84.46% (598) | 98.87% (700) |
+| css-transitions | 1 | 100.00% (1) | 100.00% (1) |
+| css-ui | 112 | 92.86% (104) | 90.18% (101) |
+| css-values | 169 | 89.94% (152) | 95.27% (161) |
+| filter-effects | 268 | 74.25% (199) | 92.16% (247) |
+| **All 30 modules (pooled)** | 14119 | **86.26%** (12179) | **85.08%** (12012) |
+
 ## The environment both renderers are judged in
 
 WPT's own assumptions (its "Test Assumptions" and "Reftests" pages) are reproduced for the engine and for the pinned Chrome alike:

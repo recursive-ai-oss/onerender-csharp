@@ -133,7 +133,7 @@ For an HTML page that changes, create the `InteractivePage` from OneHtml's `Muta
 
 ## How it is checked
 
-Layout is compared with Chrome for Testing 156 on the same font files, element by element ([docs/geometry-differential.md](docs/geometry-differential.md)); for example the six document templates are 99.967% within tolerance at both 1280×800 and 390×844. Web Platform Tests reftests gate each CSS module with a floor that only rises ([docs/wpt-results.md](docs/wpt-results.md)). Tagged PDFs are validated against PDF/UA-1 with veraPDF. Measured numbers are under `results/`.
+Layout is compared with Chrome for Testing 156 on the same font files, element by element ([docs/geometry-differential.md](docs/geometry-differential.md)); for example the six document templates are 99.967% within tolerance at both 1280×800 and 390×844. Web Platform Tests reftests gate each CSS module with a floor that only rises ([docs/wpt-results.md](docs/wpt-results.md)). At 1.7.0 the engine passes 19,052 tests of the whole WPT `css/` tree; on the 14,119 runnable reftests of the 30 core modules (print included) it scores 86.26% against Chrome 156's 85.08% under the same judge, and 91.35% against 86.69% over the whole tree ([docs/wpt-results.md](docs/wpt-results.md#results-at-170)). Tagged PDFs are validated against PDF/UA-1 with veraPDF. Measured numbers are under `results/`.
 
 ## Known limitations
 
