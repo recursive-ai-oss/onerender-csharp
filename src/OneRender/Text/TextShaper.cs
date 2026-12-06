@@ -107,14 +107,21 @@ public sealed class TextShaper
 
         ResolvedFontList list = _fonts.Resolve(request);
         int hash = Hash(text, list.Id, request.Size, rightToLeft, vertical);
+        // Two candidate sets from independent bits of the hash: a word whose first set is full goes to the second, so a cache that is
+        // far from full does not evict (one set alone overflows by chance, with 1000 words in 4096 slots).
         int baseIndex = hash & _mask & ~(Ways - 1);
-        for (int k = 0; k < Ways; k++)
+        int altIndex = (int)((((uint)hash * 2654435761u) >> 11) & (uint)_mask) & ~(Ways - 1);
+        for (int set = 0; set < 2; set++)
         {
-            ref CacheEntry e = ref _cache[baseIndex + k];
-            if (e.Run is not null && e.Hash == hash && ReferenceEquals(e.List, list) && e.Size == request.Size && e.Rtl == rightToLeft && e.Vertical == vertical && text.SequenceEqual(e.Run.Text))
+            int at = set == 0 ? baseIndex : altIndex;
+            for (int k = 0; k < Ways; k++)
             {
-                e.Tick = ++_tick;
-                return e.Run;
+                ref CacheEntry e = ref _cache[at + k];
+                if (e.Run is not null && e.Hash == hash && ReferenceEquals(e.List, list) && e.Size == request.Size && e.Rtl == rightToLeft && e.Vertical == vertical && text.SequenceEqual(e.Run.Text))
+                {
+                    e.Tick = ++_tick;
+                    return e.Run;
+                }
             }
         }
 
@@ -122,19 +129,34 @@ public sealed class TextShaper
         ShapeInto(run, text, request, rightToLeft, vertical);
         list = _fonts.Resolve(request); // a font that failed to load while shaping makes the first list stale
 
-        int victim = baseIndex;
-        for (int k = 0; k < Ways; k++)
+        int victim = -1;
+        for (int set = 0; set < 2 && victim < 0; set++)
         {
-            ref CacheEntry e = ref _cache[baseIndex + k];
-            if (e.Run is null)
+            int at = set == 0 ? baseIndex : altIndex;
+            for (int k = 0; k < Ways; k++)
             {
-                victim = baseIndex + k;
-                break;
+                if (_cache[at + k].Run is null)
+                {
+                    victim = at + k;
+                    break;
+                }
             }
+        }
 
-            if (e.Tick < _cache[victim].Tick)
+        if (victim < 0)
+        {
+            // Both sets are full: replace the least recently used entry of either.
+            victim = baseIndex;
+            for (int set = 0; set < 2; set++)
             {
-                victim = baseIndex + k;
+                int at = set == 0 ? baseIndex : altIndex;
+                for (int k = 0; k < Ways; k++)
+                {
+                    if (_cache[at + k].Tick < _cache[victim].Tick)
+                    {
+                        victim = at + k;
+                    }
+                }
             }
         }
 
