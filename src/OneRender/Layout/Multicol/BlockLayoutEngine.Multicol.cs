@@ -319,6 +319,8 @@ public sealed partial class BlockLayoutEngine
             _frag.Apply(_out, i, _token);
         }
 
+        _frag.ApplyRelative(_out);
+
         if (_frag.PieceLimitHit)
         {
             _boxes.Styled.Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many column fragments; some boxes are kept whole in one column");

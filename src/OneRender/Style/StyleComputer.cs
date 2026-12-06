@@ -113,11 +113,16 @@ internal sealed partial class StyleComputer
 
         Text.FontMetricsInfo m = Fonts.GetMetrics(in font);
         double size = font.FontSize;
+        // CSS Values 4 section 5.1.1: ch and ic are advance measures along the inline axis. In a vertical line the zero stands upright only with
+        // text-orientation: upright (mixed sets it sideways), and an ideograph stands upright in mixed and upright text.
+        bool vertical = Text.TextFontProvider.VerticalOrientation && font.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr;
+        float zero = vertical && font.TextOrientation == TextOrientationKind.Upright ? m.VerticalZeroAdvance : m.ZeroAdvance;
+        float ideo = vertical && font.TextOrientation != TextOrientationKind.Sideways ? m.VerticalIdeographicAdvance : m.IdeographicAdvance;
         return ctx with
         {
             ExRatio = m.XHeight > 0 ? m.XHeight / size : LengthContext.Default.ExRatio,
-            ChRatio = m.ZeroAdvance > 0 ? m.ZeroAdvance / size : LengthContext.Default.ChRatio,
-            IcRatio = m.IdeographicAdvance > 0 ? m.IdeographicAdvance / size : LengthContext.Default.IcRatio,
+            ChRatio = zero > 0 ? zero / size : LengthContext.Default.ChRatio,
+            IcRatio = ideo > 0 ? ideo / size : LengthContext.Default.IcRatio,
             CapRatio = m.CapHeight > 0 ? m.CapHeight / size : LengthContext.Default.CapRatio,
         };
     }
@@ -194,6 +199,16 @@ internal sealed partial class StyleComputer
             _r.Color = SystemColors.CanvasText(_r.DarkScheme);
         }
 
+        // The writing mode comes before the font: vi and vb (CSS Values 4 section 6.1.2) follow the element's own writing mode, font-size
+        // included, and ch and ic depend on it and on the text orientation (section 5.1.1).
+        Step(PropertyId.WritingMode, hasParent);
+        Step(PropertyId.TextOrientation, hasParent);
+        if (_r.ContainerW < 0 && _r.ContainerH < 0 && _r.WritingMode != WritingModeKind.HorizontalTb)
+        {
+            _parentCtx = _parentCtx with { VerticalWritingMode = true };
+        }
+
+        _ctx = _parentCtx;
         // font-family is resolved first because the size of a generic `monospace` list depends on it (see MonospaceScale).
         Step(PropertyId.FontFamily, hasParent);
         Step(PropertyId.FontSize, hasParent);
@@ -213,7 +228,7 @@ internal sealed partial class StyleComputer
         for (int i = 0; i < Properties.Count; i++)
         {
             var id = (PropertyId)i;
-            if (id is PropertyId.FontFamily or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.FontStyle or PropertyId.FontStretch or PropertyId.LineHeight or PropertyId.ColorScheme or PropertyId.Zoom)
+            if (id is PropertyId.FontFamily or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.FontStyle or PropertyId.FontStretch or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.LineHeight or PropertyId.ColorScheme or PropertyId.Zoom)
             {
                 continue;
             }
@@ -708,10 +723,15 @@ internal sealed partial class StyleComputer
             // Compatibility Standard §5.2: a -webkit-box that clamps its lines (an integer -webkit-line-clamp or a line-clamp over a vertical
             // -webkit-box-orient) stays the block container it parsed as, and the clamp makes it a formatting context root; any other
             // -webkit-box lays its children out like a flex container.
-            bool legacyClamp = _r.Ext.BoxOrientVertical && (_r.Ext.Continue is 2 or 3 || _r.Ext.MaxLines > 0 || _r.Ext.MaxLinesAuto);
+            bool legacyClamp = _r.Ext.BoxOrientVertical && _r.Ext.Continue is 2 or 3;
             if (!legacyClamp)
             {
                 _r.Display = new DisplayType(_r.Display.Outside, InnerDisplay.Flex);
+                // -webkit-box-orient is the legacy box's axis (Compatibility Standard section 3.4.4); only a legacy box reads it.
+                if (_r.Ext.BoxOrientVertical)
+                {
+                    _r.FlexDirection = FlexDirectionKind.Column;
+                }
             }
             else if (_r.Display.Outside == OuterDisplay.Inline)
             {

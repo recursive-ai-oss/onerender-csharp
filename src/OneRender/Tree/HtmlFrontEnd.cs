@@ -440,7 +440,14 @@ public sealed partial class HtmlFrontEnd
 
         ControlKind control = Classify(element);
         _noDescend = control is ControlKind.SelectMenu or ControlKind.Progress or ControlKind.Meter or ControlKind.TextArea;
-        _tree.ReplaceStyle(idx, AdjustControlStyle(element, SplitFieldset(element, idx, _tree.StyleOf(idx)), parentIdx < 0 ? default : _tree.StyleOf(parentIdx)));
+        int styleParent = parentIdx;
+        // A legend inside display: contents elements takes its fieldset's padding as its gap: the nearest styled ancestor that is not one of them.
+        while (styleParent >= 0 && _tree.Styles[_tree.StyleOf(styleParent)].Display.IsContents && _tree.ParentOf(styleParent) >= 0 && IsHtmlTag(element, "legend"))
+        {
+            styleParent = _tree.ParentOf(styleParent);
+        }
+
+        _tree.ReplaceStyle(idx, AdjustControlStyle(element, SplitFieldset(element, idx, _tree.StyleOf(idx)), styleParent < 0 ? default : _tree.StyleOf(styleParent)));
         if (_running && element.Namespace == ElementNamespace.Html && GeneratedContent.RunningName(cs) is { } runningName)
         {
             // GCPM 3 section 3.1: a running element is taken out of the flow; page-margin boxes show it through element().

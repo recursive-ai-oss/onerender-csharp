@@ -137,6 +137,17 @@ public class VerticalWritingModeTests
         TableLayoutTests.Is(l, "t", 0, 0, 20, 20);
     }
 
+    [Fact]
+    public void UprightLatinTextStacksAtTheFontsVerticalPitchAndSidewaysTextAtItsHorizontalAdvance()
+    {
+        // CSS Writing Modes 4 section 5.1: upright characters advance along the column by the font's vertical advance (ascent plus descent
+        // when the font has no vertical metrics), sideways ones by their horizontal advance, which is far smaller for digits.
+        TableLayoutTests.Lay l = TableLayoutTests.Run(
+            "<div id=u style='writing-mode:vertical-rl;text-orientation:upright;font:20px serif;display:inline-block'>00000</div>"
+            + "<div id=s style='writing-mode:vertical-rl;text-orientation:sideways;font:20px serif;display:inline-block'>00000</div>");
+        Assert.True(l["u"].Height > l["s"].Height * 1.5, $"upright {l["u"].Height} sideways {l["s"].Height}");
+    }
+
     private static OneRender.Style.ComputedValues VerticalValues()
     {
         OneRender.Style.ComputedValues v = default;

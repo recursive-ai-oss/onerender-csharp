@@ -1405,6 +1405,15 @@ internal sealed partial class InlineWorker
                 }
             }
 
+            if (sg.IsUpright)
+            {
+                // An upright glyph's y is its origin's distance from the line's centre; the painter's baseline lies Central below it.
+                for (int j = gs; j < ge; j++)
+                {
+                    _gy[j] -= ob.Central;
+                }
+            }
+
             GlyphRunId run = _out.AddGlyphRun(
                 sg.Face.Face,
                 st.Size * sg.SizeScale,
@@ -1416,7 +1425,8 @@ internal sealed partial class InlineWorker
                 _gy.AsSpan(gs, ge - gs),
                 _gc.AsSpan(gs, ge - gs),
                 sg.Face.SyntheticBold,
-                sg.Face.SyntheticSlant);
+                sg.Face.SyntheticSlant,
+                sg.IsUpright);
             double ty = ob.Base - ob.A - oy;
             Fragment tf = _out.AddText(parent, tb, tmin, tmax - tmin, new Rect(p.X + x0 - ox, ty, x1 - x0, ob.A + ob.D), run);
             if (ob.Central != 0)
