@@ -467,4 +467,20 @@ public class FlexLayoutTests
         Assert.Equal(25, l["c"].Height, 6);
         Assert.Equal(15, l["b"].Y - l["a"].Y, 6);
     }
+
+    [Fact]
+    public void AnOrthogonalItemsSpecifiedWidthDoesNotKeepItFromTakingItsFlexBasis()
+    {
+        // Flexbox §4.5: the content size suggestion is the content-based size, so a 500px block size of a vertical item is no minimum.
+        Lay l = Run("<div style='display:flex;height:100px'><div id=o style='writing-mode:vertical-lr;width:500px;flex:0 0 100px'></div></div>");
+        Assert.Equal(100, l["o"].Width, 6);
+    }
+
+    [Fact]
+    public void AnEmptyEditingHostFlexContainerKeepsOneLineOfBlockSize()
+    {
+        // HTML §6.8 / Flexbox §3: an editable flex container with no items still has a line; in a vertical mode that line is its width.
+        Lay l = Run("<div id=e contenteditable style='display:flex;writing-mode:vertical-rl;height:100px;line-height:20px'></div>");
+        Assert.Equal(20, l["e"].Width, 6);
+    }
 }
