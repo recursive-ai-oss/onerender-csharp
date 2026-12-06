@@ -219,22 +219,23 @@ public class PaintAndBuilderEditTests
     [Fact]
     public void EmphasisMarksSitOverOrUnderTheTextInTheirColor()
     {
-        const string text = "<div style='font:20px/1 Liberation Sans;color:#000;text-emphasis-color:#f00;text-emphasis-style:filled dot{0}'>ab c</div>";
-        RgbaImage plain = Render("<div style='font:20px/1 Liberation Sans;color:#000'>ab c</div>", 80, 60);
+        // The marks lie outside the line-height box, like a ruby annotation (Text Decoration 4 section 3.4), so the box sits in padding.
+        const string text = "<div style='padding:20px 0'><div style='font:20px/1 Liberation Sans;color:#000;text-emphasis-color:#f00;text-emphasis-style:filled dot{0}'>ab c</div></div>";
+        RgbaImage plain = Render("<div style='padding:20px 0'><div style='font:20px/1 Liberation Sans;color:#000'>ab c</div></div>", 80, 60);
         Assert.Equal(0, RedRows(plain, out _, out _));
 
         RgbaImage over = Render(string.Format(text, string.Empty), 80, 60);
         Assert.True(RedRows(over, out int overFirst, out int overLast) >= 6, "marks were painted");
-        Assert.True(overLast < 14, "over marks lie above the glyphs, in the lane the line grew by");
+        Assert.True(overLast < 22, "over marks lie above the glyphs, in the lane above the line-height box");
 
         RgbaImage under = Render(string.Format(text, ";text-emphasis-position:under"), 80, 60);
         Assert.True(RedRows(under, out int underFirst, out _) >= 6);
-        Assert.True(underFirst > 20, "under marks lie below the glyphs");
+        Assert.True(underFirst > 36, "under marks lie below the glyphs");
         Assert.True(overFirst >= 0 && overFirst < underFirst);
     }
 
     [Fact]
-    public void EmphasisMarksGrowTheLineAndInherit()
+    public void EmphasisMarksHangOutsideTheLineAndInherit()
     {
         var tree = new StyledTree();
         StyledNode root = tree.AddRoot("div", D("display:block;font:20px/1 Liberation Sans;text-emphasis-style:open circle;"));
@@ -248,7 +249,7 @@ public class PaintAndBuilderEditTests
         double a = page.Fragments.FragmentOf(page.Boxes.PrincipalBox(plain)).BorderBox.Height;
         double b = page.Fragments.FragmentOf(page.Boxes.PrincipalBox(marked)).BorderBox.Height;
         Assert.Equal(20, a);
-        Assert.True(b > a + 8, "the mark lane adds to the line");
+        Assert.Equal(a, b); // horizontal marks hang outside the line, as a ruby annotation does
     }
 
     // CSS Fonts 4 §2.5 and CSS Sizing 3 §5: text of font-size 0 contributes no width, so a shrink-to-fit box around it is empty and paints nothing.
