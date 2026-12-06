@@ -499,7 +499,11 @@ public sealed partial class BlockLayoutEngine
             FragmentKind kind = cur.Kind;
             if (kind == FragmentKind.Line)
             {
-                best = off + cur.BorderBox.Y + cur.Baseline;
+                // Lines of vertical-lr text have their over side at the block-end side, so the baseline is measured from the block-start side:
+                // the line's thickness less the distance from the over side (Writing Modes 4 section 7.5), as the first baseline is.
+                Fragment lineParent = cur.Parent;
+                bool underAtStart = !lineParent.IsNull && lineParent.Kind == FragmentKind.Box && _boxes.Make(_out.BoxOf(lineParent.Index)).Values.Frame == FlowFrame.VerticalLr;
+                best = off + cur.BorderBox.Y + (underAtStart ? cur.BorderBox.Height - cur.Baseline : cur.Baseline);
             }
             else if ((kind == FragmentKind.Box || kind == FragmentKind.Column) && !cur.FirstChild.IsNull)
             {
