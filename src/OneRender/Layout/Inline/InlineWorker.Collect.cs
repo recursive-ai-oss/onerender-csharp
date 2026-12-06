@@ -73,6 +73,7 @@ internal sealed partial class InlineWorker
         public double Ml;    // Atomic: left margin
         public double Mt;    // Atomic: top margin
         public double Ls;    // letter-spacing
+        public double LsT;   // Text with LsEnd: the spacing after its last character (what the closest common ancestor of it and the next text gives)
         public double Ws;    // word-spacing (px, or percent when WsPercent)
         public int Frag;     // Atomic: fragment index, -1 when none
         public double Tail;  // Text: kerning with the first character of the text that follows in another inline box, added to the last cluster's advance
@@ -144,6 +145,7 @@ internal sealed partial class InlineWorker
         _ct = ct;
         _layout = layout;
         _n = 0;
+        _wstN = 0;
         _shyBox.Clear();
         _hasMarkerEnd = false;
         _rawN = 0;
@@ -284,7 +286,7 @@ internal sealed partial class InlineWorker
         int p = _n++;
         _t[p] = c;
         _src[p] = src;
-        _cf[p] = IsCursiveLetter(c) || IsBidiControl(c) || c is '\u200E' or '\u200F' or '\u061C' ? (byte)(flags | CfNoLs) : flags;
+        _cf[p] = IsCursiveLetter(c) || IsBidiControl(c) || c is '\u200E' or '\u200F' or '\u061C' or '\u200B' or '\u200C' or '\u200D' or '\u2060' or '\uFEFF' ? (byte)(flags | CfNoLs) : flags;
         return p;
     }
 
@@ -470,6 +472,7 @@ internal sealed partial class InlineWorker
             }
         }
 
+        RevertEdgeSeparators();
         DropFinalCollapsibleSpace();
         if (containerUpright || cv.UnicodeBidi is UnicodeBidiKind.BidiOverride or UnicodeBidiKind.IsolateOverride)
         {
@@ -649,6 +652,8 @@ internal sealed partial class InlineWorker
 
             if (c is ' ' or '\t' or '\n' or '\r')
             {
+                // CSS Text 3 section 2.1: full-width maps a space (after white-space processing) to the ideographic space.
+                char spaceChar = (v.Ext.TransformFlags & 1) != 0 ? '\u3000' : ' ';
                 bool segmentBreak = c == '\n';
                 if (segmentBreak && keepBreaks)
                 {
@@ -666,7 +671,7 @@ internal sealed partial class InlineWorker
                     // across element boundaries.
                     if (!_prevSpace)
                     {
-                        int sp = Put(' ', i, (byte)(collapse ? CfCollapsible | CfWordSep : keepFlag));
+                        int sp = Put(spaceChar, i, (byte)(collapse ? CfCollapsible | CfWordSep : keepFlag));
                         _segPos = segmentBreak && collapse ? sp : -1;
                         _prevSpace = collapse;
                     }
@@ -688,7 +693,7 @@ internal sealed partial class InlineWorker
                 }
                 else
                 {
-                    Put(' ', i, keepFlag);
+                    Put(spaceChar, i, keepFlag);
                 }
 
                 _prevSpace = false;
@@ -698,7 +703,9 @@ internal sealed partial class InlineWorker
             if (c == '\u200B' && (v.Ext.WordSpaceTransform & 3) != 0 && !(_n > 0 && _t[_n - 1] == '\n') && !(keepBreaks && i + 1 < s.Length && s[i + 1] == '\n'))
             {
                 // Text 4 word-space-transform: an expandable separator becomes a space; not next to a forced line break.
+                int before = _n;
                 PutSeparator(in v, i, collapse, keepFlag);
+                RecordSeparator(before);
                 continue;
             }
 
@@ -798,6 +805,70 @@ internal sealed partial class InlineWorker
     }
 
     // Writes the separator that word-space-transform makes of a U+200B (or of a wbr element): U+0020 or U+3000.
+    // The positions of the separators that word-space-transform made of a U+200B or a wbr, kept until the text is complete.
+    private int[] _wst = new int[8];
+    private int _wstN;
+
+    private void RecordSeparator(int before)
+    {
+        if (_n == before)
+        {
+            return;
+        }
+
+        if (_wstN == _wst.Length)
+        {
+            Array.Resize(ref _wst, _wst.Length * 2);
+        }
+
+        _wst[_wstN++] = before;
+    }
+
+    private bool IsRecordedSeparator(int q)
+    {
+        for (int k = 0; k < _wstN; k++)
+        {
+            if (_wst[k] == q)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // CSS Text 4 word-space-transform: a U+200B (or wbr) next to a forced line break, and at the start or end of the block, is not
+    // replaced (the start and end of a block count as forced breaks, ignoring inline box boundaries).
+    private void RevertEdgeSeparators()
+    {
+        for (int k = 0; k < _wstN; k++)
+        {
+            int p = _wst[k];
+            bool lead = true, trail = true;
+            for (int q = 0; q < p && lead; q++)
+            {
+                if ((_src[q] >= 0 || _t[q] == '\uFFFC') && !IsRecordedSeparator(q))
+                {
+                    lead = false;
+                }
+            }
+
+            for (int q = p + 1; q < _n && trail; q++)
+            {
+                if ((_src[q] >= 0 || _t[q] == '\uFFFC') && !IsRecordedSeparator(q))
+                {
+                    trail = false;
+                }
+            }
+
+            if (lead || trail || (p > 0 && _t[p - 1] == '\n') || (p + 1 < _n && _t[p + 1] == '\n'))
+            {
+                _t[p] = '\u200B';
+                _cf[p] = CfWbr | CfNoLs;
+            }
+        }
+    }
+
     private void PutSeparator(in ComputedValues v, int src, bool collapse, byte keepFlag)
     {
         if ((v.Ext.WordSpaceTransform & 3) == 2)
@@ -807,12 +878,13 @@ internal sealed partial class InlineWorker
         }
         else if (!collapse)
         {
-            Put(' ', src, keepFlag);
+            Put((v.Ext.TransformFlags & 1) != 0 ? '\u3000' : ' ', src, keepFlag);
             _prevSpace = false;
         }
         else if (!_prevSpace)
         {
-            Put(' ', src, CfCollapsible | CfWordSep);
+            // text-transform: full-width runs after word-space-transform and maps the space to the ideographic space (CSS Text 3 section 2.1).
+            Put((v.Ext.TransformFlags & 1) != 0 ? '\u3000' : ' ', src, CfCollapsible | CfWordSep);
             _prevSpace = true;
         }
     }
@@ -832,7 +904,9 @@ internal sealed partial class InlineWorker
         {
             WhiteSpaceCollapseKind mode = v.WhiteSpaceCollapse;
             bool collapse = mode is WhiteSpaceCollapseKind.Collapse or WhiteSpaceCollapseKind.PreserveBreaks;
+            int before = _n;
             PutSeparator(in v, src, collapse, (byte)(CfPreserved | CfWordSep | (mode == WhiteSpaceCollapseKind.BreakSpaces ? CfBreakSpace : 0)));
+            RecordSeparator(before);
         }
 
         if (_n > at)

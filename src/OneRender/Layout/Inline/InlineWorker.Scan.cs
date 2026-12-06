@@ -63,7 +63,7 @@ internal sealed partial class InlineWorker
         return (_cf[pos] & CfCollapsible) != 0 || _opp[pos] != OppNone ? sum : 0;
     }
 
-    private static double SpacingAfter(in Elem e, bool lastOfText, byte flags = 0) => (flags & CfNoLs) != 0 || (lastOfText && (e.Flags & EF.LsEnd) != 0) ? 0 : e.Ls;
+    private static double SpacingAfter(in Elem e, bool lastOfText, byte flags = 0) => (flags & CfNoLs) != 0 || (lastOfText && (e.Flags & EF.LsEnd) != 0) ? ((flags & CfNoLs) != 0 ? 0 : e.LsT) : e.Ls;
 
     private double ClusterAdvance(in Elem e, in GlyphCluster cl, byte flags, bool lastOfText = false)
     {

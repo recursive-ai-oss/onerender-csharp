@@ -11,6 +11,7 @@ public sealed partial class BlockLayoutEngine
     private void SizeAllColumns(GridLevel L)
     {
         bool intrinsicOnly = _gridIntrinsicMode != 0;
+        ResetSubgridPercentGaps(L, 0);
         SizeOrthogonalOwnAxes(L);
         for (int k = 0; k < L.CtxCount; k++)
         {
@@ -36,6 +37,17 @@ public sealed partial class BlockLayoutEngine
             if (!L.Ctx[k].Sub0)
             {
                 double avail = _gridIntrinsicMode != 0 ? double.NaN : L.Ctx[k].CW;
+                if (k > 0 && !double.IsNaN(avail))
+                {
+                    // Box Alignment 3 §8.1: a nested grid's percentage column gap, zero while its width was unknown, resolves against it now.
+                    ref GCtx gc = ref L.Ctx[k];
+                    Length cg = gc.Swap ? _boxes.Make(gc.Box).Values.RowGap : _boxes.Make(gc.Box).Values.ColumnGap;
+                    if (cg.Kind is LengthKind.Percent or LengthKind.Calc && cg.IsPercentage)
+                    {
+                        gc.Gap0 = gc.Eff0 = ResolveGap(cg, avail);
+                    }
+                }
+
                 SizeAxisFor(L, k, 0, avail, _gridIntrinsicMode, double.NaN, double.NaN);
             }
 
@@ -96,6 +108,7 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        ResetSubgridPercentGaps(L, 1);
         for (int k = L.CtxCount - 1; k >= 0; k--)
         {
             if ((++_counter & 63) == 0)
@@ -176,8 +189,11 @@ public sealed partial class BlockLayoutEngine
                 {
                     // Box Alignment 3 §8.1: the percentage gap resolves against the content box once its height is known.
                     cx.Eff1 = ResolveGap(v.RowGap, h);
-                    foundHeight = h;
                 }
+
+                // Grid 2 §7.2.1: the container's height was found with the percentages treated as auto; resolving them against it
+                // may shrink the rows (they then sit in a container that keeps the height found).
+                foundHeight = h;
 
                 SizeAxisFor(L, k, 1, h, 0, min, max);
                 total = ax.Count == 0 ? 0 : ax.End[ax.Count - 1];
@@ -564,6 +580,14 @@ public sealed partial class BlockLayoutEngine
                 }
 
                 it.GKey = key;
+                if (!content && it.JB && IsParallelVerticalLtr(L, ref it))
+                {
+                    // The baseline is the border box's bottom edge: its distance from the start margin edge is the margin box's
+                    // max-content extent less the end margin.
+                    Contribution(_boxes.Make(it.Box), out _, out double maxC);
+                    d = Math.Max(0, maxC + it.ES0 - MarginPx(_boxes.Make(it.Box).Values.MarginRight, 0));
+                }
+
                 // The group is placed by the fallback alignment of its boxes, in physical terms (Box Alignment 3 §9.3): a box that flows
                 // against the grid's inline direction starts on the opposite side, so its first-baseline group goes to the end.
                 it.GEnd = it.JB ? flowsRl != RtlOf(L, ref it) : flowsRl == RtlOf(L, ref it);
@@ -578,6 +602,20 @@ public sealed partial class BlockLayoutEngine
                 }
             }
         }
+    }
+
+    // Writing Modes 4 and Box Alignment 3 section 9.1: a box parallel to a vertical grid has no baseline along the grid's inline axis, which
+    // runs down the page; the axis-compatible writing mode is horizontal-tb, so the alphabetic baseline is the bottom edge.
+    private bool IsParallelVerticalLtr(GridLevel L, ref GItem it)
+    {
+        ref GCtx cx = ref L.Ctx[it.Ctx];
+        if (cx.Swap || cx.Rtl)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(it.Box).Values;
+        return !v.IsFlowRoot && v.OwnFrame != FlowFrame.HorizontalTb;
     }
 
     /// <summary>The distance from an item's start (first baseline) or end (last baseline) margin edge to its baseline in the inline axis.</summary>
@@ -831,7 +869,12 @@ public sealed partial class BlockLayoutEngine
         {
             if (side == 0 ? atStart : atEnd)
             {
-                continue;
+                // An item at the edge already carries these extras; one whose own contribution comes out below them (a negative margin from a
+                // smaller subgrid gap) must not leave the track smaller than the edge itself needs.
+                if (a != 1 || !(x.Eff1 < L.Ctx[x.Parent].Eff1))
+                {
+                    continue;
+                }
             }
 
             int s = side == 0 ? lo : lo + span - 1;
@@ -921,6 +964,131 @@ public sealed partial class BlockLayoutEngine
         {
             it.ES1 = es;
             it.EE1 = ee;
+        }
+    }
+
+    /// <summary>
+    /// Box Alignment 3 §8.1: a subgrid's percentage gap counts as zero while the tracks are sized (the subgrid's content box is not known
+    /// yet); <see cref="ResolveSubgridPercentGap"/> resolves it afterwards, and sizing again starts from zero again.
+    /// </summary>
+    private void ResetSubgridPercentGaps(GridLevel L, int a)
+    {
+        for (int k = 1; k < L.CtxCount; k++)
+        {
+            ref GCtx cx = ref L.Ctx[k];
+            if (!(a == 0 ? cx.Sub0 : cx.Sub1))
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues v = ref _boxes.Make(cx.Box).Values;
+            Length gap = a == 0 ? (cx.Swap ? v.RowGap : v.ColumnGap) : (cx.Swap ? v.ColumnGap : v.RowGap);
+            double parentEff = a == 0 ? L.Ctx[cx.Parent].Eff0 : L.Ctx[cx.Parent].Eff1;
+            double eff = double.NaN;
+            if (gap.Kind is LengthKind.Percent or LengthKind.Calc && gap.IsPercentage)
+            {
+                eff = ResolveGap(gap, double.NaN);
+            }
+            else if (gap.Kind == LengthKind.Normal || double.IsNaN(a == 0 ? cx.Gap0 : cx.Gap1))
+            {
+                eff = parentEff;
+            }
+
+            if (double.IsNaN(eff))
+            {
+                continue;
+            }
+
+            if (a == 0)
+            {
+                if (gap.Kind is LengthKind.Percent or LengthKind.Calc && gap.IsPercentage)
+                {
+                    cx.Gap0 = eff;
+                }
+
+                cx.Eff0 = eff;
+            }
+            else
+            {
+                if (gap.Kind is LengthKind.Percent or LengthKind.Calc && gap.IsPercentage)
+                {
+                    cx.Gap1 = eff;
+                }
+
+                cx.Eff1 = eff;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Box Alignment 3 §8.1 and Grid 2 §9: a subgrid's percentage gap counted as zero while the tracks were sized; once the subgrid's
+    /// content box is known along <paramref name="a"/> (<paramref name="size"/>) it resolves against it, and the half-gutter extras of
+    /// everything laid out in the subgrid follow. The parent's tracks keep their sizes (the gaps take room out of them).
+    /// </summary>
+    private void ResolveSubgridPercentGap(GridLevel L, int m, int a, double size)
+    {
+        ref GCtx cx = ref L.Ctx[m];
+        if (!(a == 0 ? cx.Sub0 : cx.Sub1) || double.IsNaN(size))
+        {
+            return;
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(cx.Box).Values;
+        bool swap = cx.Swap;
+        Length gap = a == 0 ? (swap ? v.RowGap : v.ColumnGap) : (swap ? v.ColumnGap : v.RowGap);
+        if (gap.Kind is not (LengthKind.Percent or LengthKind.Calc) || !gap.IsPercentage)
+        {
+            return;
+        }
+
+        double eff = ResolveGap(gap, size);
+        if ((a == 0 ? cx.Eff0 : cx.Eff1).Equals(eff))
+        {
+            return;
+        }
+
+        if (a == 0)
+        {
+            cx.Gap0 = cx.Eff0 = eff;
+        }
+        else
+        {
+            cx.Gap1 = cx.Eff1 = eff;
+        }
+
+        // The context and the subgrids nested in it (those whose gap is `normal` take this one), then the extras of every item in them.
+        int sp = 0;
+        L.Stack[sp++] = m;
+        while (sp > 0)
+        {
+            int c = L.Stack[--sp];
+            ref GCtx y = ref L.Ctx[c];
+            if (c != m && (a == 0 ? y.Sub0 && double.IsNaN(y.Gap0) : y.Sub1 && double.IsNaN(y.Gap1)))
+            {
+                if (a == 0)
+                {
+                    y.Eff0 = L.Ctx[y.Parent].Eff0;
+                }
+                else
+                {
+                    y.Eff1 = L.Ctx[y.Parent].Eff1;
+                }
+            }
+
+            for (int i = 0; i < y.ItemCount; i++)
+            {
+                ComputeExtras(L, c, a == 0 ? y.Owner0 : y.Owner1, y.FirstItem + i, a);
+            }
+
+            for (int ch = y.FirstChild; ch >= 0; ch = L.Ctx[ch].NextSibling)
+            {
+                if (sp == L.Stack.Length)
+                {
+                    Array.Resize(ref L.Stack, sp * 2);
+                }
+
+                L.Stack[sp++] = ch;
+            }
         }
     }
 
@@ -1074,6 +1242,12 @@ public sealed partial class BlockLayoutEngine
     {
         OverflowKind o = axis == 0 ? v.OverflowX : v.OverflowY;
         if (o is not (OverflowKind.Visible or OverflowKind.Clip))
+        {
+            return false;
+        }
+
+        // Grid 2 section 6.6: the content-based minimum only replaces a min size of auto; a percentage or calc() min size is the item's own.
+        if ((axis == 0 ? v.MinWidth.Kind : v.MinHeight.Kind) is not LengthKind.Auto)
         {
             return false;
         }
@@ -1392,7 +1566,9 @@ public sealed partial class BlockLayoutEngine
         double h = it.MeasH;
         double outer = h + it.MT + it.MB + it.ES1 + it.EE1 + it.Shim;
         double outerMin = outer, outerMax = outer;
-        if (v.IsFlowRoot && v.Height.Kind == LengthKind.Auto && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && it.Child < 0 && !it.Replaced)
+        // A percentage height here is its inline size and cyclic while the rows are sized, so it behaves as auto (Sizing 3 §5.2.1).
+        if (v.IsFlowRoot && (v.Height.Kind == LengthKind.Auto || (v.Height.IsPercentage && v.AspectRatio <= 0 && SpansIntrinsicRow(L, it.Ctx, in it)))
+            && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && it.Child < 0 && !it.Replaced)
         {
             // An orthogonal box is as tall as its lines are long: its min-content contribution is the longest unbreakable piece, not the
             // length of the unbroken line it was measured at (CSS Writing Modes 4 §7.3.1; Grid 2 §6.2).
@@ -1847,6 +2023,7 @@ public sealed partial class BlockLayoutEngine
         {
             ref GCtx child = ref L.Ctx[it.Child];
             child.CW = Math.Max(0, borderW - child.BpL - child.BpR);
+            ResolveSubgridPercentGap(L, it.Child, 0, child.CW);
             if (child.Sub0)
             {
                 child.Org0 = it.X + (L.Ctx[child.Owner0].Rtl ? child.BpR : child.BpL);

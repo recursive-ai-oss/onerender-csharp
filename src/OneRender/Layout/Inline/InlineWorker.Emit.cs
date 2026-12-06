@@ -900,8 +900,6 @@ internal sealed partial class InlineWorker
         }
 
         // Preserved spaces and tabs at the end of a wrapping line hang: they stay but do not count when aligning (CSS Text 4 section 4.3.2).
-        double hang = TrailingHang(total, lineW - indent, lastLine, ref seps);
-
         int ta;
         if (!lastLine || cv.TextAlign == TextAlignKind.JustifyAll)
         {
@@ -926,6 +924,8 @@ internal sealed partial class InlineWorker
         {
             ta = baseRtl ? 1 : 0;
         }
+
+        double hang = TrailingHang(total, lineW - indent, lastLine, ref seps, ta == 3);
 
         double regionLeft = baseRtl ? 0 : indent;
         double regionW = lineW - indent;

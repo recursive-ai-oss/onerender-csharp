@@ -487,6 +487,49 @@ public sealed partial class InteractivePage : IDisposable
 
     private InputOutcome _carriedStates;
 
+    /// <summary>
+    /// A node that stands for a hover, press or focus state, as an element of the page's current document: the node itself when it is one, its
+    /// image after a commit that renumbered the page, otherwise the nearest ancestor (shadow host included) that is still in the document, or
+    /// the null node. Hover and press retarget the way HTML says for a node that left; nothing throws.
+    /// </summary>
+    internal Node FreshState(Node n)
+    {
+        if (n.IsNull || _mutable is null || _snap is null)
+        {
+            return n;
+        }
+
+        Node current = ReferenceEquals(n.Document, _snap.Document) ? n : Renode(n);
+        if (!current.IsNull && ReferenceEquals(current.Document, _snap.Document))
+        {
+            for (Node e = current; !e.IsNull; e = e.FlatParent)
+            {
+                if (e.IsElement)
+                {
+                    return e;
+                }
+            }
+
+            return default;
+        }
+
+        if (TryMutableOfOlder(n, out MutableNode m))
+        {
+            for (int guard = 0; !m.IsNull && guard < 1_000_000; guard++)
+            {
+                if (_snap.Contains(m) && _snap.ToNode(m) is { IsElement: true } e)
+                {
+                    return e;
+                }
+
+                MutableNode up = m.Parent;
+                m = up.IsNull ? m.Host : up;
+            }
+        }
+
+        return default;
+    }
+
     private InputOutcome FlushStatesCore(CancellationToken ct)
     {
         if (!_statesDirty)
@@ -496,6 +539,14 @@ public sealed partial class InteractivePage : IDisposable
 
         _statesDirty = false;
         _changeCount = 0;
+        // Pointer, press and focus nodes a listener's commit renumbered or removed are brought to the cascade's document first (or let go),
+        // so a component that re-renders its shadow tree while input runs can never make the cascade refuse the state.
+        _hovered = FreshState(_hovered);
+        _active = FreshState(_active);
+        _focused = FreshState(_focused);
+        _appliedHover = FreshState(_appliedHover);
+        _appliedActive = FreshState(_appliedActive);
+        _appliedFocus = FreshState(_appliedFocus);
         if (_appliedHover.Equals(_hovered) && _appliedActive.Equals(_active) && _appliedFocus.Equals(_focused) && _appliedFocusVisible == _focusVisible)
         {
             return InputOutcome.None;
