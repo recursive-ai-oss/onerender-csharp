@@ -995,6 +995,8 @@ internal sealed partial class InlineWorker
     {
         _pn = 0;
         _lineLast = e1 >= _elN || _lastBeforeClamp;
+        _lineFirst = e0 == 0 && c0 == 0;
+        _lineParaEnd = e1 >= _elN;
         bool ink = false;
         double x = indent;
         double tabBase = 0;

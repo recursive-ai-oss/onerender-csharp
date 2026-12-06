@@ -793,7 +793,8 @@ internal sealed partial class InlineWorker
 
         double regionLeft = baseRtl ? 0 : indent;
         double regionW = lineW - indent;
-        double content = total - hang;
+        PunctuationHang(total, hang, regionW, baseRtl, out double hangStart, out double hangEnd);
+        double content = total - hang - hangStart - hangEnd;
         double free = regionW - content;
         double extra = 0;
         double x0;
@@ -816,6 +817,8 @@ internal sealed partial class InlineWorker
             x0 = regionLeft + (ta == 1 ? free : ta == 2 ? free / 2 : 0);
         }
 
+        // The hanging glyphs lie outside the aligned content: on the left, that is the line's start in left-to-right text and its end otherwise.
+        x0 -= baseRtl ? hangEnd : hangStart;
         bool hangInMarker = false;
         for (int i = _pn - 1; i >= 0 && hang > 0; i--)
         {

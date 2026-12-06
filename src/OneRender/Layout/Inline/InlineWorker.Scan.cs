@@ -81,6 +81,7 @@ internal sealed partial class InlineWorker
         int ovE = -1, ovC = 0;
         double ovW = 0;
         double trailLs = 0; // the letter-spacing inside wTrim after the last character placed: a line has none after its last character
+        bool firstLine = e0 == 0 && c0 == 0;
         while (true)
         {
             if ((++_tick & 1023) == 0)
@@ -222,6 +223,41 @@ internal sealed partial class InlineWorker
                         bool lastOfText = i == k - 1;
                         double adv = ClusterAdvance(in el, in cl, fl, lastOfText);
                         double ownLs = SpacingAfter(in el, lastOfText, fl) + AutoAfter(in el, in cl); // like letter-spacing, the space text-autospace adds is not part of a line that ends at it
+                        byte hp = V(el.Box).Ext.HangPunct;
+                        if (hp != 0 && !collapsible)
+                        {
+                            char hch = _t[pos];
+                            if ((hp & HpFirst) != 0 && firstLine && placed == 0 && Math.Abs(w - indent) <= Eps && IsHangOpen(hch))
+                            {
+                                // CSS Text 4 section 9.2.1 first: an opening bracket or quote at the start of the first line is not measured.
+                                ink = true;
+                                placed++;
+                                continue;
+                            }
+
+                            bool endHang = false;
+                            if ((hp & (HpForceEnd | HpAllowEnd)) != 0 && IsHangStop(hch) && LineEndsAfter(e, i, false))
+                            {
+                                // force-end always hangs at the end of a line; allow-end only when it would overflow it, with what precedes it fitting.
+                                endHang = (hp & HpForceEnd) != 0 || (w <= avail + Eps && w + adv - ownLs > avail + Eps);
+                            }
+
+                            if (!endHang && (hp & HpLast) != 0 && IsHangClose(hch) && LineEndsAfter(e, i, true))
+                            {
+                                endHang = true;
+                            }
+
+                            if (endHang)
+                            {
+                                // The glyph stays in the line but wTrim does not grow: it is not measured unless more content follows it,
+                                // and the next glyph placed brings wTrim up to w again.
+                                w += adv;
+                                ink = true;
+                                placed++;
+                                continue;
+                            }
+                        }
+
                         // CSS Text 4 section 4.1.3: an ideographic space hangs at the end of a wrapped line, whatever the white-space value.
                         bool hang = collapsible || ((fl & CfPreserved) != 0 && wrap && (fl & CfBreakSpace) == 0 && !markerText)
                             || (wrap && _t[pos] == '\u3000' && V(el.Box).WhiteSpaceCollapse != WhiteSpaceCollapseKind.BreakSpaces);
@@ -237,7 +273,10 @@ internal sealed partial class InlineWorker
                             continue;
                         }
 
-                        if (placed > 0 && w + adv - ownLs > avail + Eps)
+                        // A negative end margin (or its hanging-glyph equivalent) on the box that ends with this character takes room back from the
+                        // line, so the character fits when the box's end edge does (CSS2 section 8.3: margins add to the width of the inline box).
+                        double closeBack = i == k - 1 ? NegativeCloseWidth(e) : 0;
+                        if (placed > 0 && w + adv - ownLs + closeBack > avail + Eps)
                         {
                             if (candE >= 0)
                             {

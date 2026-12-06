@@ -622,6 +622,43 @@ public class InlineLayoutTests
     }
 
     [Fact]
+    public void HangingPunctuationFirstPutsAnOpeningBracketOutsideTheLine()
+    {
+        // CSS Text 4 section 9.2.1: the bracket's advance is a negative margin on the start edge, so the text after it starts at the edge.
+        Lay l = Run("<div id=a style='width:200px;hanging-punctuation:first'>(abc</div>");
+        Assert.Equal(-W("("), Extent(l, l.Lines("a")[0]).left, 2);
+        Lay n = Run("<div id=a style='width:200px'>(abc</div>");
+        Assert.Equal(0, Extent(n, n.Lines("a")[0]).left, 2);
+        Lay b = Run("<div id=a style='width:200px;hanging-punctuation:first'><span style='padding-left:3px'>(</span>abc</div>");
+        Assert.True(Extent(b, b.Lines("a")[0]).left >= -0.01); // an edge between the bracket and the line start stops it hanging
+    }
+
+    [Fact]
+    public void HangingPunctuationAllowEndHangsAStopOnlyWhenItOverflows()
+    {
+        double w = W("aa bbb");
+        string box = "<div id=a style='width:" + Px(w) + "px;hanging-punctuation:";
+        Assert.Single(Run(box + "allow-end'>aa bbb,</div>").Lines("a"));
+        Assert.Equal(2, Run(box + "none'>aa bbb,</div>").Lines("a").Count);
+    }
+
+    [Fact]
+    public void HangingPunctuationLastHangsAClosingBracketOnlyAtTheEndOfTheParagraph()
+    {
+        double w = W("aa bbb");
+        Assert.Single(Run("<div id=a style='width:" + Px(w) + "px;hanging-punctuation:last'>aa bbb)</div>").Lines("a"));
+        Assert.Equal(Run("<div id=a style='width:" + Px(w) + "px'>aa bbb) cc</div>").Lines("a").Count, Run("<div id=a style='width:" + Px(w) + "px;hanging-punctuation:last'>aa bbb) cc</div>").Lines("a").Count);
+        Assert.Equal(2, Run("<div id=a style='width:" + Px(w) + "px;hanging-punctuation:last'>aa bbb<span style='padding-right:3px'>)</span></div>").Lines("a").Count);
+    }
+
+    [Fact]
+    public void ANegativeEndMarginOfTheLastBoxLetsItsLastCharacterFit()
+    {
+        double w = W("aa bbb");
+        Assert.Single(Run("<div id=a style='width:" + Px(w) + "px'>aa <span style='margin-right:-" + Px(W("b")) + "px'>bbbb</span></div>").Lines("a"));
+    }
+
+    [Fact]
     public void LetterSpacingAndWordSpacingAddToTheWidth()
     {
         double plain = W("a b c");

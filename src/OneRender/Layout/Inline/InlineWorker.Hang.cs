@@ -1,0 +1,238 @@
+using System.Globalization;
+using OneFont;
+using OneRender.Style;
+using OneRender.Text;
+using OneRender.Tree;
+
+namespace OneRender.Layout;
+
+// hanging-punctuation (CSS Text 4 section 9.2.1 and section 9.2 "Hanging Glyphs"): a hanging glyph keeps its place in the line but its advance
+// is not measured for fit, alignment or justification, as if it were a negative margin on its edge of the line.
+internal sealed partial class InlineWorker
+{
+    private const byte HpFirst = 1;
+    private const byte HpLast = 2;
+    private const byte HpForceEnd = 4;
+    private const byte HpAllowEnd = 8;
+
+    private bool _lineFirst;    // the line being built is the first of the paragraph
+    private bool _lineParaEnd;  // the line being built ends the paragraph (no forced break after it)
+
+    // The stops and commas that may hang at the end of a line.
+    private static bool IsHangStop(char c) =>
+        c is ',' or '.' or '\u060C' or '\u06D4' or '\u3001' or '\u3002' or '\uFF0C' or '\uFF0E' or '\uFE50' or '\uFE51' or '\uFE52' or '\uFF61' or '\uFF64';
+
+    // first: Ps, Pf and Pi, the ASCII quotes and the ideographic space.
+    private static bool IsHangOpen(char c)
+    {
+        if (c is '"' or '\'' or '\u3000')
+        {
+            return true;
+        }
+
+        UnicodeCategory cat = CharUnicodeInfo.GetUnicodeCategory(c);
+        return cat is UnicodeCategory.OpenPunctuation or UnicodeCategory.InitialQuotePunctuation or UnicodeCategory.FinalQuotePunctuation;
+    }
+
+    // last: Pe, Pf and Pi and the ASCII quotes.
+    private static bool IsHangClose(char c)
+    {
+        if (c is '"' or '\'')
+        {
+            return true;
+        }
+
+        UnicodeCategory cat = CharUnicodeInfo.GetUnicodeCategory(c);
+        return cat is UnicodeCategory.ClosePunctuation or UnicodeCategory.InitialQuotePunctuation or UnicodeCategory.FinalQuotePunctuation;
+    }
+
+    // A space that hangs at the end of a wrapped line (or is removed there): collapsible, or preserved on a wrapping line.
+    private static bool IsHangSpace(byte fl, in Elem el) =>
+        (fl & CfCollapsible) != 0 || ((fl & CfPreserved) != 0 && (el.Flags & EF.Wrap) != 0 && (fl & CfBreakSpace) == 0);
+
+    /// <summary>
+    /// Whether the line can only end after cluster <paramref name="i"/> of element <paramref name="e"/>: nothing but hanging spaces and boxes
+    /// with no border, padding or margin follows before a break opportunity, a forced break or the end of the paragraph (a non-zero inline edge
+    /// between the glyph and the line's edge stops it hanging). With <paramref name="paragraphOnly"/> only the end of the paragraph counts.
+    /// </summary>
+    private bool LineEndsAfter(int e, int i, bool paragraphOnly)
+    {
+        while (e < _elN)
+        {
+            ref Elem el = ref _el[e];
+            switch (el.Kind)
+            {
+                case EK.Open:
+                case EK.Close:
+                    if (el.W != 0 && !el.OutMarker)
+                    {
+                        return false;
+                    }
+
+                    break;
+                case EK.Float:
+                    break;
+                case EK.Newline:
+                    return !paragraphOnly;
+                case EK.Tab:
+                case EK.Atomic:
+                    return !paragraphOnly && _opp[el.Start] != OppNone;
+                default:
+                {
+                    if (el.Leader)
+                    {
+                        return false;
+                    }
+
+                    ReadOnlySpan<GlyphCluster> cls = _shaped[e]!.Clusters;
+                    int k = cls.Length;
+                    bool rtl = (el.Flags & EF.Rtl) != 0;
+                    for (int j = i + 1; j < k; j++)
+                    {
+                        int pos = el.Start + cls[rtl ? k - 1 - j : j].TextStart;
+                        if (IsHangSpace(_cf[pos], in el))
+                        {
+                            continue;
+                        }
+
+                        return !paragraphOnly && _opp[pos] != OppNone;
+                    }
+
+                    break;
+                }
+            }
+
+            e++;
+            i = -1;
+        }
+
+        return true;
+    }
+
+    // The sum of the widths of the boxes that close right after element e when it is negative: those end margins reduce what the line needs.
+    private double NegativeCloseWidth(int e)
+    {
+        double sum = 0;
+        for (int j = e + 1; j < _elN && _el[j].Kind == EK.Close; j++)
+        {
+            sum += _el[j].W;
+        }
+
+        return Math.Min(0, sum);
+    }
+
+    /// <summary>
+    /// The advances of the glyphs of the line being emitted that hang at its start edge (<c>first</c>) and its end edge (<c>last</c>,
+    /// <c>force-end</c>, and <c>allow-end</c> when the line does not fit without it). <paramref name="total"/> is the width of all pieces,
+    /// <paramref name="spaceHang"/> the part of it that is hanging spaces.
+    /// </summary>
+    private void PunctuationHang(double total, double spaceHang, double regionW, bool baseRtl, out double hangStart, out double hangEnd)
+    {
+        hangStart = 0;
+        hangEnd = 0;
+        if (_lineFirst)
+        {
+            for (int i = 0; i < _pn; i++)
+            {
+                ref Piece p = ref _pc[i];
+                if (p.Kind == PK.Open && p.W == 0)
+                {
+                    continue;
+                }
+
+                if (p.Kind != PK.Text || (p.Level & 1) != (baseRtl ? 1 : 0))
+                {
+                    break;
+                }
+
+                ref Elem el = ref _el[p.Elem];
+                if ((V(el.Box).Ext.HangPunct & HpFirst) == 0)
+                {
+                    break;
+                }
+
+                ReadOnlySpan<GlyphCluster> cls = _shaped[p.Elem]!.Clusters;
+                int k = cls.Length;
+                bool rtl = (el.Flags & EF.Rtl) != 0;
+                for (int c = p.Ca; c < p.Cb; c++)
+                {
+                    GlyphCluster cl = cls[rtl ? k - 1 - c : c];
+                    int pos = el.Start + cl.TextStart;
+                    if ((_cf[pos] & CfCollapsible) != 0)
+                    {
+                        continue;
+                    }
+
+                    if (IsHangOpen(_t[pos]))
+                    {
+                        hangStart = ClusterAdvance(in el, in cl, _cf[pos]);
+                    }
+
+                    break;
+                }
+
+                break;
+            }
+        }
+
+        for (int i = _pn - 1; i >= 0; i--)
+        {
+            ref Piece p = ref _pc[i];
+            if (p.Kind is PK.Open or PK.Close)
+            {
+                if (p.W != 0)
+                {
+                    return;
+                }
+
+                continue;
+            }
+
+            if (p.Kind is PK.Abs or PK.Br or PK.Dead)
+            {
+                continue;
+            }
+
+            if (p.Kind != PK.Text || (p.Level & 1) != (baseRtl ? 1 : 0))
+            {
+                return;
+            }
+
+            ref Elem el = ref _el[p.Elem];
+            byte hp = V(el.Box).Ext.HangPunct;
+            ReadOnlySpan<GlyphCluster> cls = _shaped[p.Elem]!.Clusters;
+            int k = cls.Length;
+            bool rtl = (el.Flags & EF.Rtl) != 0;
+            for (int c = p.Cb - 1; c >= p.Ca; c--)
+            {
+                GlyphCluster cl = cls[rtl ? k - 1 - c : c];
+                int pos = el.Start + cl.TextStart;
+                byte fl = _cf[pos];
+                if (IsHangSpace(fl, in el))
+                {
+                    continue;
+                }
+
+                char ch = _t[pos];
+                bool hangs = false;
+                if ((hp & (HpForceEnd | HpAllowEnd)) != 0 && IsHangStop(ch))
+                {
+                    // CSS Text 4 section 9.2.1: allow-end hangs the stop only when the line does not fit with it.
+                    hangs = (hp & HpForceEnd) != 0 || total - spaceHang - hangStart > regionW + Eps;
+                }
+
+                if (!hangs && (hp & HpLast) != 0 && _lineParaEnd && IsHangClose(ch))
+                {
+                    hangs = true;
+                }
+
+                if (hangs)
+                {
+                    hangEnd = ClusterAdvance(in el, in cl, fl);
+                }
+
+                return;
+            }
+        }
+    }
+}
