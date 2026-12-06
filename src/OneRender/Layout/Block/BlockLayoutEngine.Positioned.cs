@@ -876,6 +876,17 @@ public sealed partial class BlockLayoutEngine
                 specH = double.NaN;
             }
 
+            if (v.Height.Kind == LengthKind.CalcSize && !double.IsNaN(top) && !double.IsNaN(bottom) && !CalcSizeBasisIsContent(v.Height))
+            {
+                // CSS Values 5 calc-size() between two insets: auto and stretch stand for the room the insets leave (CSS Position 3 section 5.3),
+                // a length for itself. A content keyword is measured by the box's own layout instead (see heightKeyword).
+                double room = Math.Max(0, cbh - top - bottom - (double.IsNaN(mtv) ? 0 : mtv) - (double.IsNaN(mbv) ? 0 : mbv) - pv);
+                if (CalcSizeBlock(v.Height, room, pv, v.BoxSizing == BoxSizingKind.BorderBox, cbh, out double calcH))
+                {
+                    specH = Math.Max(minH, Math.Min(maxH, calcH));
+                }
+            }
+
             sizeH = !double.IsNaN(specH) ? specH : (!double.IsNaN(ratioH) ? ratioH : double.NaN);
             // CSS Sizing 4 §5.2: the content-based minimum size of a box with a preferred aspect ratio holds its height up, so the
             // layout finds the height itself from the ratio and its content instead of being forced to the ratio's.
@@ -888,7 +899,8 @@ public sealed partial class BlockLayoutEngine
         double staticBottomDist = a.StaticInArea ? 0 : cby + cbh - (py + a.StaticTop);
         double usedTop = 0, usedH = double.NaN, mt = 0, mb = 0;
         // CSS Sizing 3 §5.1: a min-content, max-content or fit-content height is the content height, never the room between the insets.
-        bool heightKeyword = !replaced && v.Height.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent;
+        bool heightKeyword = !replaced && (v.Height.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent
+            || (v.Height.Kind == LengthKind.CalcSize && CalcSizeBasisIsContent(v.Height)));
         // CSS Tables 3 §3.4: an auto-height table is as tall as its rows even between two insets; auto margins center it.
         bool tableAutoH = c.Kind == BoxKind.Container && c.Context == FormattingContext.Table && v.Height.Kind == LengthKind.Auto && double.IsNaN(sizeH);
         bool shrinkH = ((anchored ? _anShrinkY : AlignsAwayFromStretch(v.AlignSelf)) && double.IsNaN(sizeH) && !replaced) || tableAutoH;
@@ -1413,4 +1425,21 @@ public sealed partial class BlockLayoutEngine
         cb.Kind == BoxKind.Container && cb.Values.Height.Kind == LengthKind.Auto
         && !(cb.Values.Position is PositionKind.Absolute or PositionKind.Fixed && !cb.Values.Top.IsAuto && !cb.Values.Bottom.IsAuto)
         && cb.Values.Position is PositionKind.Absolute or PositionKind.Fixed;
+
+    /// <summary>True when the innermost basis of a calc-size() is a content keyword, which only the box's own layout can measure.</summary>
+    private static bool CalcSizeBasisIsContent(Length l)
+    {
+        for (int depth = 0; l.Kind == LengthKind.CalcSize && depth < 16; depth++)
+        {
+            CalcSizeValue cs = l.CalcSize!;
+            if (cs.Any)
+            {
+                return false;
+            }
+
+            l = cs.Basis;
+        }
+
+        return l.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent;
+    }
 }
