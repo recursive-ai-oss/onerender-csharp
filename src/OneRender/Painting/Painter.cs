@@ -253,6 +253,7 @@ public sealed partial class Painter
         public bool Outer;
         public bool Scroll;
         public bool Bars;
+        public bool Gutter;
         public bool Host;
         public bool ClipProp;
         public bool ClampClip;
@@ -1355,6 +1356,23 @@ public sealed partial class Painter
             PushOverflowClip(f, in v, Id(f, 5));
             _scopes++;
             _stack[top].Clip = true;
+            if (ScrollbarBits.Applies(in v) && _scopes < MaxScopes)
+            {
+                // Overflow 3 §3: the scrollbars take room from the scrollport, so content never paints under them (the bars themselves are
+                // drawn after this inner clip is gone).
+                ScrollbarBits.PhysicalGuttersOf(_boxes, _tree.BoxOf(f), in v, out double gl, out double gr, out double gb);
+                if (gl != 0 || gr != 0 || gb != 0)
+                {
+                    Rect gbb = _tree.BorderBoxOf(f);
+                    Insets gborder = _tree.BorderOf(f);
+                    double gx = _absX[f] + gborder.Left + gl, gy = _absY[f] + gborder.Top;
+                    double gw = Math.Max(0, gbb.Width - gborder.Horizontal - gl - gr), gh = Math.Max(0, gbb.Height - gborder.Vertical - gb);
+                    _list.PushClipRect(Id(f, 58), new RectF(C(gx), C(gy), C(gw), C(gh)));
+                    _scopes++;
+                    _stack[top].Gutter = true;
+                }
+            }
+
             if ((_flags[f] & FlagScrollable) != 0 && _scopes < MaxScopes)
             {
                 // The content scrolls inside the clip, which stays put.
@@ -1380,6 +1398,12 @@ public sealed partial class Painter
         if (_stack[top].Scroll)
         {
             _list.PopTransform();
+            _scopes--;
+        }
+
+        if (_stack[top].Gutter)
+        {
+            _list.PopClip();
             _scopes--;
         }
 
