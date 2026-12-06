@@ -48,6 +48,7 @@ internal sealed partial class Rasterizer : IDisposable
     private Canvas _target;
     private Canvas _root;
     private Matrix3x2 _ctm;
+    private int _turns; // quarter turns among the open transforms: text inside them is positioned in a turned frame
     private ClipState _clip;
     private int _sp;
     private int _groups;
@@ -58,6 +59,7 @@ internal sealed partial class Rasterizer : IDisposable
     {
         public ItemKind Kind;
         public Matrix3x2 Ctm;
+        public int Turns;
         public ClipState Clip;
         public Canvas Target;
         public float Opacity;
@@ -293,6 +295,10 @@ internal sealed partial class Rasterizer : IDisposable
 
                         Save(ItemKind.PushTransform);
                         _ctm = it.Matrix * _ctm;
+                        if (it.Matrix.M11 == 0f && it.Matrix.M22 == 0f)
+                        {
+                            _turns++;
+                        }
 
                         // A transform that cannot be inverted flattens its content to nothing, so nothing inside it is drawn. The same holds
                         // for one that is singular up to rounding: its shapes are lines, and the geometry code spends all its time on slivers
@@ -415,13 +421,14 @@ internal sealed partial class Rasterizer : IDisposable
             throw new RasterizationException("Nesting is deeper than the display list limit.");
         }
 
-        _stack[_sp++] = new Frame { Kind = kind, Ctm = _ctm, Clip = _clip, Target = _target, Off = _off, W = _width, H = _height, Visible = _visible, In3D = _in3D, Dpr = _dpr, Plane = _plane, PlaneInv = _planeInv };
+        _stack[_sp++] = new Frame { Kind = kind, Ctm = _ctm, Turns = _turns, Clip = _clip, Target = _target, Off = _off, W = _width, H = _height, Visible = _visible, In3D = _in3D, Dpr = _dpr, Plane = _plane, PlaneInv = _planeInv };
     }
 
     private void Restore()
     {
         Frame f = _stack[--_sp];
         _ctm = f.Ctm;
+        _turns = f.Turns;
         _clip = f.Clip;
     }
 
@@ -591,6 +598,12 @@ internal sealed partial class Rasterizer : IDisposable
         }
 
         float scale = run.FontSize / Math.Max(1, face.UnitsPerEm);
+        if (run.Blur <= 0f && !run.SyntheticBold && IsUnitScaleTurn(in _ctm))
+        {
+            DrawGlyphsTurned(in run, face, scale);
+            return;
+        }
+
         PathBuilder pb = new();
         GlyphSink sink = new(pb);
         OneFont.FontMetrics fm = face.Metrics;
@@ -672,6 +685,66 @@ internal sealed partial class Rasterizer : IDisposable
         }
     }
 
+    // Whether the matrix only moves, scales by the device ratio and turns by quarters: then offsets that are exact in a float stay exact
+    // through it. A squeeze or a shear rounds at every step whichever way the sum is split, so there is nothing to gain from splitting it.
+    private bool IsUnitScaleTurn(in Matrix3x2 m)
+    {
+        float d = _dpr;
+        return _turns > 0 && (m.M11 == 0f || MathF.Abs(m.M11) == d) && (m.M12 == 0f || MathF.Abs(m.M12) == d) && (m.M21 == 0f || MathF.Abs(m.M21) == d) && (m.M22 == 0f || MathF.Abs(m.M22) == d);
+    }
+
+    // Text turned a quarter by the current matrix (vertical writing modes): every glyph is built around its own origin, which the matrix
+    // carries, so a glyph rasterizes the same wherever it sits in its run and however the position is split between the run and the
+    // transforms around it. Summing a large offset into the outline points first would round them at a coarser step than the same
+    // glyph drawn on its own, and an edge that falls exactly on a coverage boundary would flip by one level.
+    private void DrawGlyphsTurned(in GlyphRunView run, FontFace face, float scale)
+    {
+        ReadOnlySpan<int> ids = run.GlyphIds;
+        ReadOnlySpan<float> xs = run.X, ys = run.Y;
+        OneFont.FontMetrics fm = face.Metrics;
+        float ascentUnits = fm.Ascender, descentUnits = -fm.Descender;
+        Brush brush = Brush.Solid(ToRgba(run.Color));
+        Matrix3x2 saved = _ctm;
+        Matrix3x2 local = new(scale, 0, 0, -scale, 0, 0);
+        try
+        {
+            for (int i = 0; i < ids.Length; i++)
+            {
+                if (ids[i] == 0)
+                {
+                    continue; // .notdef is never drawn, as in DrawGlyphs
+                }
+
+                GlyphOutline outline = face.GetOutline(ids[i]);
+                if (outline.IsEmpty)
+                {
+                    continue;
+                }
+
+                float ox = run.OriginX + xs[i], oy = run.OriginY + ys[i];
+                PathBuilder pb = new();
+                GlyphSink sink = new(pb) { OffY = oy };
+                sink.BeginMeasure();
+                outline.Write(sink, local);
+                sink.EndMeasure();
+                sink.SetZones(oy, ascentUnits * scale, descentUnits * scale);
+                outline.Write(sink, local);
+                Path path = pb.Build();
+                if (path.IsEmpty)
+                {
+                    continue;
+                }
+
+                _ctm = Matrix3x2.CreateTranslation(ox, oy) * saved;
+                DrawPath(brush, path, IntersectionRule.NonZero);
+            }
+        }
+        finally
+        {
+            _ctm = saved;
+        }
+    }
+
     /// <summary>
     /// Collects outline points. A glyph whose outline spans exactly from the font's ascent line to its descent line (the test font
     /// Ahem draws every glyph as a full em box) is stretched slightly so those two lines fall on the whole-pixel distances from the
@@ -685,6 +758,9 @@ internal sealed partial class Rasterizer : IDisposable
         private float _top, _topTo, _bottom, _bottomTo;
 
         public float MinY = float.PositiveInfinity, MaxY = float.NegativeInfinity;
+
+        /// <summary>The y of the points' origin: points arrive relative to it and the grid fitting works on absolute rows.</summary>
+        public float OffY;
         private bool _measure;
 
         /// <summary>Starts measuring the vertical extent of the next outline instead of collecting it.</summary>
@@ -719,16 +795,17 @@ internal sealed partial class Rasterizer : IDisposable
             _fit = _topTo != _top || _bottomTo != _bottom;
         }
 
-        private float Y(float y)
+        private float Y(float local)
         {
+            float y = local + OffY;
             if (_measure)
             {
                 MinY = MathF.Min(MinY, y);
                 MaxY = MathF.Max(MaxY, y);
-                return y;
+                return local;
             }
 
-            return _fit ? _topTo + ((y - _top) * (_bottomTo - _topTo) / (_bottom - _top)) : y;
+            return _fit ? _topTo + ((y - _top) * (_bottomTo - _topTo) / (_bottom - _top)) - OffY : local;
         }
 
         public void MoveTo(float x, float y)
