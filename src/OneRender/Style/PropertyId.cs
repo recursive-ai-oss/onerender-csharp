@@ -311,6 +311,8 @@ internal enum PropertyId : ushort
     MarginTrim,
     InitialLetter,
     HyphenateCharacter,
+    TextAutospace,
+    HangingPunctuation,
     FontSynthesisSmallCaps,
     FontPalette,
     MathDepth,
@@ -369,6 +371,8 @@ internal static class Properties
         "margin-trim",
         "initial-letter",
         "hyphenate-character",
+        "text-autospace",
+        "hanging-punctuation",
         "font-synthesis-small-caps",
         "font-palette",
         "math-depth", "math-style",
@@ -392,6 +396,7 @@ internal static class Properties
             or PropertyId.TextShadow or PropertyId.ImageRendering or PropertyId.ListStyleImage or PropertyId.ImageOrientation
             or PropertyId.TextUnderlineOffset or PropertyId.TextUnderlinePosition or PropertyId.WordSpaceTransform
             or PropertyId.TextFillColor or PropertyId.TextEmphasisStyle or PropertyId.TextEmphasisColor or PropertyId.TextEmphasisPosition
+            or PropertyId.FontVariantLigatures or PropertyId.FontVariantCaps or PropertyId.FontVariantNumeric or PropertyId.FontVariantEastAsian or PropertyId.FontVariantPosition or PropertyId.FontVariantAlternates or PropertyId.FontFeatureSettings or PropertyId.FontSynthesisPosition or PropertyId.TextWrapStyle or PropertyId.FontLanguageOverride or PropertyId.TextBoxEdge or PropertyId.HyphenateCharacter or PropertyId.TextAutospace or PropertyId.HangingPunctuation
             or PropertyId.FontVariantLigatures or PropertyId.FontVariantCaps or PropertyId.FontVariantNumeric or PropertyId.FontVariantEastAsian or PropertyId.FontVariantPosition or PropertyId.FontVariantAlternates or PropertyId.FontFeatureSettings or PropertyId.FontPalette or PropertyId.MathDepth or PropertyId.MathStyle or PropertyId.FontSynthesisPosition or PropertyId.TextWrapStyle or PropertyId.FontLanguageOverride or PropertyId.TextBoxEdge or PropertyId.HyphenateCharacter
             or PropertyId.TextDecorationSkipInk or PropertyId.RubyAlign or PropertyId.RubyPosition or PropertyId.RubyOverhang or PropertyId.RubyMerge
             or PropertyId.WordBreak or PropertyId.OverflowWrap or PropertyId.LineBreak or PropertyId.Hyphens or PropertyId.TabSize

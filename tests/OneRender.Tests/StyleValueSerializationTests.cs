@@ -134,4 +134,34 @@ public class StyleValueSerializationTests
         Assert.Equal("0px", Value("<div id=t></div>", "-webkit-text-stroke-width"));
         Assert.Equal("2px", Value("<div id=t style='-webkit-text-stroke-width:2px'></div>", "-webkit-text-stroke-width"));
     }
+
+    [Fact]
+    public void FontFeatureLonghandsReadAsWrittenOrNormal()
+    {
+        // CSS Fonts 4 sections 6 and 7: an unset feature property computes to normal; a set one reads as written.
+        const string Div = "<div id=t></div>";
+        foreach (string p in new[] { "font-variant-ligatures", "font-variant-caps", "font-variant-numeric", "font-variant-east-asian", "font-variant-position", "font-variant-alternates", "font-variant-emoji", "font-feature-settings" })
+        {
+            Assert.Equal("normal", Value(Div, p));
+        }
+
+        Assert.Equal("small-caps", Value("<div id=t style='font-variant:small-caps'></div>", "font-variant-caps"));
+        Assert.Equal("none", Value("<div id=t style='font-variant:none'></div>", "font-variant-ligatures"));
+        Assert.Equal("oldstyle-nums tabular-nums", Value("<div id=t style='font-variant-numeric:oldstyle-nums tabular-nums'></div>", "font-variant-numeric"));
+        Assert.Equal("small-caps", Value("<div><div id=t></div></div>", "font-variant-caps", css: "div{font-variant-caps:small-caps}"));
+        Assert.Equal("\"liga\" 0", Value("<div id=t style='font-feature-settings:\"liga\" off'></div>", "font-feature-settings"));
+        Assert.Equal("\"onum\", \"smcp\"", Value("<div id=t style='font-feature-settings:\"smcp\", \"onum\"'></div>", "font-feature-settings"));
+    }
+
+    [Fact]
+    public void PlaceholderAndSelectionWithoutRulesInheritFromTheirElement()
+    {
+        // CSS Pseudo 4 sections 3 and 4.2: no rule, still a computed style: inherited properties follow the element, others are initial.
+        InteractivePage p = Ix.Page("<input id=t style='color:rgb(10, 20, 30);font-style:italic'>", 400, 300, "");
+        Node t = Ix.Id(p, "t");
+        Assert.Equal("rgb(10, 20, 30)", p.GetResolvedValue(t, "color", PseudoElementTarget.Selection));
+        Assert.Equal("rgba(0, 0, 0, 0)", p.GetResolvedValue(t, "background-color", PseudoElementTarget.Selection));
+        Assert.Equal("rgb(10, 20, 30)", p.GetResolvedValue(t, "color", PseudoElementTarget.Placeholder));
+        Assert.Equal("italic", p.GetResolvedValue(t, "font-style", PseudoElementTarget.Placeholder));
+    }
 }

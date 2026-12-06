@@ -850,7 +850,7 @@ internal sealed partial class InlineWorker
         ResolveLeaders(lineW - indent);
 
         // ---- alignment and justification (CSS Text 3 §7)
-        double total = 0, hang = 0;
+        double total = 0;
         int seps = 0;
         for (int i = 0; i < _pn; i++)
         {
@@ -858,37 +858,8 @@ internal sealed partial class InlineWorker
             seps += _pc[i].Seps;
         }
 
-        // Preserved spaces at the end of a wrapping line hang: they stay but do not count when aligning.
-        for (int i = _pn - 1; i >= 0; i--)
-        {
-            ref Piece p = ref _pc[i];
-            if (p.Kind == PK.Close)
-            {
-                continue;
-            }
-
-            if (p.Kind == PK.Text && (_el[p.Elem].Flags & EF.Wrap) != 0)
-            {
-                ref Elem el = ref _el[p.Elem];
-                ReadOnlySpan<GlyphCluster> cls = _shaped[p.Elem]!.Clusters;
-                int k = cls.Length;
-                bool rtlRun = (el.Flags & EF.Rtl) != 0;
-                for (int c = p.Cb - 1; c >= p.Ca; c--)
-                {
-                    GlyphCluster cl = cls[rtlRun ? k - 1 - c : c];
-                    byte fl = _cf[el.Start + cl.TextStart];
-                    if ((fl & CfPreserved) == 0 || (fl & CfBreakSpace) != 0)
-                    {
-                        break;
-                    }
-
-                    hang += ClusterAdvance(in el, in cl, fl);
-                    seps--;
-                }
-            }
-
-            break;
-        }
+        // Preserved spaces and tabs at the end of a wrapping line hang: they stay but do not count when aligning (CSS Text 4 section 4.3.2).
+        double hang = TrailingHang(total, lineW - indent, lastLine, ref seps);
 
         int ta;
         if (!lastLine || cv.TextAlign == TextAlignKind.JustifyAll)
@@ -917,7 +888,8 @@ internal sealed partial class InlineWorker
 
         double regionLeft = baseRtl ? 0 : indent;
         double regionW = lineW - indent;
-        double content = total - hang;
+        PunctuationHang(total, hang, regionW, baseRtl, out double hangStart, out double hangEnd);
+        double content = total - hang - hangStart - hangEnd;
         double free = regionW - content;
         double extra = 0;
         double x0;
@@ -940,6 +912,8 @@ internal sealed partial class InlineWorker
             x0 = regionLeft + (ta == 1 ? free : ta == 2 ? free / 2 : 0);
         }
 
+        // The hanging glyphs lie outside the aligned content: on the left, that is the line's start in left-to-right text and its end otherwise.
+        x0 -= baseRtl ? hangEnd : hangStart;
         bool hangInMarker = false;
         for (int i = _pn - 1; i >= 0 && hang > 0; i--)
         {
@@ -985,6 +959,9 @@ internal sealed partial class InlineWorker
         }
 
         _maxRight = Math.Max(_maxRight, x);
+
+        // Hanging glyphs and spaces that run past the line's end are ink overflow, not scrollable overflow (CSS Text 4 section 9.2).
+        _hangClip = !baseRtl && hang + hangEnd > 0 ? x - hang - hangEnd : double.PositiveInfinity;
 
         // ---- fragment segments: one box fragment per run of consecutive pieces of an inline box
         _sgn = 0;
@@ -1077,7 +1054,7 @@ internal sealed partial class InlineWorker
             }
         }
 
-        AddOverflow(x0, 0, x - x0, lineH); // text that runs past the line end
+        AddOverflow(x0, 0, Math.Max(0, Math.Min(x, _hangClip) - x0), lineH); // text that runs past the line end
         int cur = -1;
         Fragment curFrag = hold;
         double ox = _holdX, oy = _holdY;
@@ -1308,7 +1285,7 @@ internal sealed partial class InlineWorker
         s.OriginY = top;
         if ((bx.Flags & BoxTraits.OutsideRichMarker) == 0)
         {
-            AddOverflow(minX, top, maxX - minX, h);
+            AddOverflow(minX, top, Math.Max(0, Math.Min(maxX, _hangClip) - minX), h);
         }
         else if (maxX > 0)
         {
@@ -1447,8 +1424,9 @@ internal sealed partial class InlineWorker
     {
         ref Elem el = ref _el[p.Elem];
         ref BM ob = ref _bm[BmOf(p.Owner)];
-        Box tb = _boxes.Make(el.Box);
-        string hyphenText = HyphenText(in el);
+        int styleBox = hyphen && p.HyBox1 > 0 ? p.HyBox1 - 1 : el.Box;
+        Box tb = _boxes.Make(styleBox);
+        string hyphenText = hyphen ? HyphenText(in el, styleBox) : string.Empty;
         if (hyphen && hyphenText.Length == 0)
         {
             return;
@@ -1494,11 +1472,14 @@ internal sealed partial class InlineWorker
         {
             GlyphCluster cl = cls[v];
             byte fl = hyphen ? (byte)0 : _cf[el.Start + cl.TextStart];
-            double ex = hyphen ? el.Ls : SpacingAfter(in el, (rtl ? k - 1 - v : v) == k - 1, fl);
+            double ex = hyphen ? el.Ls : SpacingAfter(in el, (rtl ? k - 1 - v : v) == k - 1, fl) + AutoAfter(in el, in cl);
             if ((fl & CfWordSep) != 0)
             {
                 ex += (el.Flags & EF.WsPercent) != 0 ? el.Ws * cl.Advance : el.Ws;
-                ex += sepExtra;
+                if (p.HangFrom1 == 0 || (rtl ? k - 1 - v : v) < p.HangFrom1 - 1)
+                {
+                    ex += sepExtra;
+                }
             }
 
             _clx[v - va] = cx;
