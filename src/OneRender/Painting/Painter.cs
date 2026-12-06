@@ -1238,7 +1238,7 @@ public sealed partial class Painter
         // no descendant reads the backdrop. That is only visible where the element clips what it contains (the antialiased edge of a
         // rounded overflow clip rasterizes through the group), so the group is made there and a plain backdrop filter keeps drawing directly.
         bool backdropRoot = !v.BackdropFilter.IsNone && (_flags[f] & FlagClips) != 0 && _tree.FirstChildOf(f) >= 0 && _tree.ParentOf(f) >= 0;
-        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeEffects || _blendInside[f] || backdropRoot) && (_flags[f] & FlagStackingContext) != 0 && ScopeRoom())
+        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeGroup || _blendInside[f] || backdropRoot) && (_flags[f] & FlagStackingContext) != 0 && ScopeRoom())
         {
             ItemId gid = Id(f, 4);
             _list.PushGroup(gid, (float)Math.Clamp(v.Opacity, 0.0, 1.0), v.MixBlendMode);
