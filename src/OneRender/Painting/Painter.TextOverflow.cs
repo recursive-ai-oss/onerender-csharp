@@ -160,8 +160,9 @@ public sealed partial class Painter
 
     // CSS Overflow 3 section 3.1 and CSS Text 4 section 4.1: the string is white space processed in the style of the block, so with the
     // default white-space-collapse a line feed, tab or run of spaces in it is one space, and with preserve-spaces a line feed is a space.
+    // Hangul is left out on purpose: CSS Text 3 §4.1.2 keeps the space when either side of the break is Hangul (Korean separates words by spaces).
     private static bool IsEastAsianWide(char c) =>
-        c is >= '\u1100' and <= '\u115F' or >= '\u2E80' and <= '\uA4CF' or >= '\uAC00' and <= '\uD7A3' or >= '\uF900' and <= '\uFAFF' or >= '\uFE30' and <= '\uFE6F' or >= '\uFF00' and <= '\uFF60' or >= '\uFFE0' and <= '\uFFE6';
+        c is >= '\u2E80' and <= '\uA4CF' or >= '\uF900' and <= '\uFAFF' or >= '\uFE30' and <= '\uFE6F' or >= '\uFF00' and <= '\uFF60' or >= '\uFFE0' and <= '\uFFE6';
 
     private static string EllipsisString(string s, in ComputedValues v)
     {
