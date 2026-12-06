@@ -38,6 +38,7 @@ public sealed partial class FragmentTree
         (_w, other._w) = (other._w, _w);
         (_h, other._h) = (other._h, _h);
         (_baseline, other._baseline) = (other._baseline, _baseline);
+        (_lineEdge, other._lineEdge) = (other._lineEdge, _lineEdge);
         (_border, other._border) = (other._border, _border);
         (_padding, other._padding) = (other._padding, _padding);
         (_overflow, other._overflow) = (other._overflow, _overflow);
@@ -168,6 +169,7 @@ public sealed partial class FragmentTree
         Array.Copy(source._w, s0, _w, d0, n);
         Array.Copy(source._h, s0, _h, d0, n);
         Array.Copy(source._baseline, s0, _baseline, d0, n);
+        Array.Copy(source._lineEdge, s0, _lineEdge, d0, n);
         Array.Copy(source._border, s0, _border, d0, n);
         Array.Copy(source._padding, s0, _padding, d0, n);
         Array.Copy(source._overflow, s0, _overflow, d0, n);
@@ -377,7 +379,7 @@ public sealed partial class FragmentTree
                     new ReadOnlySpan<int>(source._glyphId, r.GlyphStart, r.GlyphCount),
                     new ReadOnlySpan<double>(source._glyphX, r.GlyphStart, r.GlyphCount),
                     new ReadOnlySpan<double>(source._glyphY, r.GlyphStart, r.GlyphCount),
-                    new ReadOnlySpan<int>(source._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant);
+                    new ReadOnlySpan<int>(source._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant, r.Upright);
                 _runMap[run] = id.Index;
                 _runMapStamp[run] = _runMapCall;
             }
@@ -452,6 +454,7 @@ public sealed partial class FragmentTree
         _textLength[i] = source._textLength[c];
         _fragmentainer[i] = source._fragmentainer[c];
         _baseline[i] = source._baseline[c];
+        _lineEdge[i] = source._lineEdge[c];
         _border[i] = source._border[c];
         _padding[i] = source._padding[c];
         _overflow[i] = source._overflow[c];
@@ -467,7 +470,7 @@ public sealed partial class FragmentTree
                     new ReadOnlySpan<int>(source._glyphId, r.GlyphStart, r.GlyphCount),
                     new ReadOnlySpan<double>(source._glyphX, r.GlyphStart, r.GlyphCount),
                     new ReadOnlySpan<double>(source._glyphY, r.GlyphStart, r.GlyphCount),
-                    new ReadOnlySpan<int>(source._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant);
+                    new ReadOnlySpan<int>(source._glyphCluster, r.GlyphStart, r.GlyphCount), r.SyntheticBold, r.SyntheticSlant, r.Upright);
                 _runMap[run] = id.Index;
                 _runMapStamp[run] = _runMapCall;
             }

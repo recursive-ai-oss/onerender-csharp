@@ -295,7 +295,7 @@ internal sealed partial class InlineWorker
     private InlineLayoutResult LayoutLines(in InlineLayoutRequest request)
     {
         ref readonly ComputedValues cv = ref _container.Values;
-        double indentBase = Edge(cv.TextIndent, _availW);
+        double indentBase = cv.Ext.InitialLetterOwner ? 0 : Edge(cv.TextIndent, _availW);
         _measureWhich = 0;
         _measureMin = false;
         _firstBaseline = double.NaN;
@@ -304,7 +304,8 @@ internal sealed partial class InlineWorker
         _ovL = _ovT = double.PositiveInfinity;
         _ovR = _ovB = double.NegativeInfinity;
         IExclusionSpace ex = request.Exclusions;
-        double y = 0;
+        // CSS Inline 3 section 7.3: a raised initial letter pushes the first line down so the letter fits above its cap line.
+        double y = cv.Ext.InitialLetterShift;
         int lines = 0;
         int e = 0, c = 0;
         bool first = true;
@@ -356,6 +357,28 @@ internal sealed partial class InlineWorker
                 while (ec == 0 && !_endForced && ee < _elN && _el[ee].Kind == EK.Float && (_el[ee].Flags & EF.Abs) != 0)
                 {
                     ee++;
+                }
+
+                if (ec == 0 && !_endForced && ee < _elN)
+                {
+                    // CSS2 §10.1 item 4: the box that contains an absolutely positioned box begins where its start tag is, and a tag that takes no
+                    // room belongs to the line it follows when no content comes between it and the break, so a positioned inline box that opens at the
+                    // end of a line has its first fragment there.
+                    int j = ee, lastAbs = -1;
+                    while (j < _elN && (_el[j].Kind == EK.Open && _el[j].W == 0 || _el[j].Kind == EK.Float && (_el[j].Flags & EF.Abs) != 0))
+                    {
+                        if (_el[j].Kind == EK.Float)
+                        {
+                            lastAbs = j;
+                        }
+
+                        j++;
+                    }
+
+                    if (lastAbs >= 0 && j > ee)
+                    {
+                        ee = lastAbs + 1;
+                    }
                 }
 
                 ellipsize = limitLine && !OnlyBoxEdgesFrom(e, c) && (request.InFlowFollows || MoreContent(ee, ec));
@@ -702,7 +725,7 @@ internal sealed partial class InlineWorker
     {
         for (Box p = _boxes.Make(box).Parent; !p.IsNull && p.Index != _container.Index; p = p.Parent)
         {
-            if (p.Kind == BoxKind.Inline && (p.Values.Position != PositionKind.Static || p.Values.CreatesFilterContainingBlock))
+            if (p.Kind == BoxKind.Inline && (p.Values.Position != PositionKind.Static || p.Values.WillChangePosition || p.Values.CreatesFilterContainingBlockOnInline))
             {
                 return p.Index;
             }
@@ -847,6 +870,14 @@ internal sealed partial class InlineWorker
         }
 
         return true;
+    }
+
+    private char ClusterChar(int e, int i)
+    {
+        ref Elem el = ref _el[e];
+        ReadOnlySpan<GlyphCluster> cls = _shaped[e]!.Clusters;
+        int k = cls.Length;
+        return _t[el.Start + cls[(el.Flags & EF.Rtl) != 0 ? k - 1 - i : i].TextStart];
     }
 
     private byte ClusterFlags(int e, int i)
@@ -1000,7 +1031,8 @@ internal sealed partial class InlineWorker
         {
             ref Piece p = ref _pc[t];
             // A forced break ends the line, so the spaces before it are trailing too (CSS Text 3 §4.1.3: spaces at the end of a line are removed).
-            if (p.Kind is PK.Close or PK.Abs or PK.Br)
+            // An inline box that starts here with no border, padding or margin and holds nothing visible (a wbr) does not make the spaces before it count.
+            if (p.Kind is PK.Close or PK.Abs or PK.Br || (p.Kind == PK.Open && p.W == 0))
             {
                 t--;
                 continue;
@@ -1008,7 +1040,13 @@ internal sealed partial class InlineWorker
 
             if (p.Kind == PK.Text)
             {
-                while (p.Cb > p.Ca && (ClusterFlags(p.Elem, p.Cb - 1) & CfCollapsible) != 0)
+                // A wbr produces no visible content, so the collapsible spaces before it are still at the end of the line.
+                // CSS Overflow 4 section 4.2: a block overflow ellipsis is placed where hanging preserved spaces would have been, and those
+                // spaces are removed before it.
+                byte removable = _ellW > 0 && V(_el[p.Elem].Box).TextWrapMode == TextWrapModeKind.Wrap ? (byte)(CfCollapsible | CfWbr | CfPreserved) : (byte)(CfCollapsible | CfWbr);
+                // CSS Text 3 section 4.1.3 phase II: a trailing U+1680 OGHAM SPACE MARK is removed along with the collapsible spaces.
+                bool collapsing = V(_el[p.Elem].Box).WhiteSpaceCollapse == WhiteSpaceCollapseKind.Collapse;
+                while (p.Cb > p.Ca && (((ClusterFlags(p.Elem, p.Cb - 1) & removable) != 0 && (ClusterFlags(p.Elem, p.Cb - 1) & CfBreakSpace) == 0) || (collapsing && ClusterChar(p.Elem, p.Cb - 1) == '\u1680')))
                 {
                     p.Cb--;
                 }

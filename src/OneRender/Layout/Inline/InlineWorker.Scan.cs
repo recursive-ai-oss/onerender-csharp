@@ -1,6 +1,7 @@
 using OneFont;
 using OneRender.Style;
 using OneRender.Text;
+using OneRender.Tree;
 
 namespace OneRender.Layout;
 
@@ -180,6 +181,9 @@ internal sealed partial class InlineWorker
                     int k = cls.Length;
                     bool rtl = (el.Flags & EF.Rtl) != 0;
                     bool wrap = (el.Flags & EF.Wrap) != 0;
+                    // A list marker's spaces are part of it when its width is measured (CSS Lists 3 section 3.1, white-space: pre), so an item with
+                    // nothing after the marker still takes the room of its trailing space; on a real line the space hangs as usual.
+                    bool markerText = _measureWhich != 0 && IsMarkerText(el.Box);
                     bool emergency = _ellAnywhere || (!_ellNarrow && (el.Flags & (_measureMin ? EF.EmergencyMeasure : EF.Emergency)) != 0);
                     for (int i = c; i < k; i++)
                     {
@@ -211,7 +215,7 @@ internal sealed partial class InlineWorker
                         double adv = ClusterAdvance(in el, in cl, fl, lastOfText);
                         double ownLs = SpacingAfter(in el, lastOfText, fl);
                         // CSS Text 4 section 4.1.3: an ideographic space hangs at the end of a wrapped line, whatever the white-space value.
-                        bool hang = collapsible || ((fl & CfPreserved) != 0 && wrap && (fl & CfBreakSpace) == 0)
+                        bool hang = collapsible || ((fl & CfPreserved) != 0 && wrap && (fl & CfBreakSpace) == 0 && !markerText)
                             || (wrap && _t[pos] == '\u3000' && V(el.Box).WhiteSpaceCollapse != WhiteSpaceCollapseKind.BreakSpaces);
                         if (hang)
                         {
@@ -259,6 +263,19 @@ internal sealed partial class InlineWorker
                 }
             }
         }
+    }
+
+    // Whether a text box is the text of a list marker: its own node, or its parent's, is the ::marker.
+    private bool IsMarkerText(int box)
+    {
+        Box b = _boxes.Make(box);
+        if (!b.Node.IsNull && b.Node.Kind == StyledNodeKind.Marker)
+        {
+            return true;
+        }
+
+        Box parent = b.Parent;
+        return !parent.IsNull && !parent.Node.IsNull && parent.Node.Kind == StyledNodeKind.Marker;
     }
 
     private void SetEnd(int e, int c, bool forced, bool hyphen, double lineW)

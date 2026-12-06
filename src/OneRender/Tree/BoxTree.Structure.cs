@@ -132,6 +132,8 @@ public sealed partial class BoxTree
         _next[b] = -1;
         _prev[b] = -1;
         _nextPiece[b] = -1;
+        _pieceOrigin.Remove(b);
+        _splitOrigin.Remove(b);
         _node[b] = -1;
         if (_freeBoxCount == _freeBox.Length)
         {
@@ -256,6 +258,11 @@ public sealed partial class BoxTree
     private bool Restructure(CancellationToken cancellationToken)
     {
         StyledTree st = Styled;
+        if (_runInSeen)
+        {
+            return false; // run-ins live in another box's subtree than their element's parent: see BoxTree.RunIn.cs
+        }
+
         if (++_markStamp == int.MaxValue)
         {
             Array.Clear(_mark);

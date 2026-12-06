@@ -521,6 +521,30 @@ public sealed partial class HtmlFrontEnd
         v.Control = ControlKind.ButtonInput;
         v.ControlState = disabled ? ControlStates.Disabled : ControlStates.None;
         v.NativeFrame = true;
+        // CSS Pseudo-Elements 4 section 5: ::file-selector-button styles the button; a background or border the author gives it replaces the native frame.
+        if (!_current.IsNull && _current.GetPseudoStyle(element, PseudoElementKind.FileSelectorButton) is { } buttonRules)
+        {
+            if (AppearanceDisabling.IsDeclaredByAuthor(buttonRules))
+            {
+                ComputedValues r = table[Resolve(buttonRules, owner, true, false)];
+                v.NativeFrame = false;
+                v.BackgroundColor = r.BackgroundColor;
+                v.Background = r.Background;
+                if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "border-top-style") || AppearanceDisabling.IsAuthorDeclared(buttonRules, "border-top-width") || AppearanceDisabling.IsAuthorDeclared(buttonRules, "border-top-color")
+                    || AppearanceDisabling.IsAuthorDeclared(buttonRules, "border-left-style") || AppearanceDisabling.IsAuthorDeclared(buttonRules, "border-left-width"))
+                {
+                    v.BorderTopWidth = r.BorderTopWidth; v.BorderRightWidth = r.BorderRightWidth; v.BorderBottomWidth = r.BorderBottomWidth; v.BorderLeftWidth = r.BorderLeftWidth;
+                    v.BorderTopStyle = r.BorderTopStyle; v.BorderRightStyle = r.BorderRightStyle; v.BorderBottomStyle = r.BorderBottomStyle; v.BorderLeftStyle = r.BorderLeftStyle;
+                    v.BorderTopColor = r.BorderTopColor; v.BorderRightColor = r.BorderRightColor; v.BorderBottomColor = r.BorderBottomColor; v.BorderLeftColor = r.BorderLeftColor;
+                }
+            }
+
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "color"))
+            {
+                v.Color = table[Resolve(buttonRules, owner, true, false)].Color;
+            }
+        }
+
         int button = _tree.NewNode(StyledNodeKind.Element, idx, table.Derive(anon, in v), -1);
         if (button >= 0)
         {
@@ -646,7 +670,7 @@ public sealed partial class HtmlFrontEnd
             }
 
             // HTML §15.3.13: a floated or absolutely positioned legend is out of flow, so it is not the rendered legend.
-            return IsRenderedLegend(element) && !_tree.Styles[style].IsOutOfFlow ? AdjustLegend(style, parentStyle) : style;
+            return IsRenderedLegend(_current, element) && !_tree.Styles[style].IsOutOfFlow ? AdjustLegend(style, parentStyle, !IsHtmlTag(element.Parent, "fieldset")) : style;
         }
 
         StyleTable table = _tree.Styles;
@@ -836,7 +860,7 @@ public sealed partial class HtmlFrontEnd
 
                 // Probe: a row is the larger of the line and 1.2em, plus the 1 px under each option's text; an empty list's rows have no extra.
                 double row = Math.Max(FormMetrics.LineSpacing(fonts, in v, withGap: true), Math.Floor(1.2 * v.FontSize * 64) / 64);
-                SetContentHeight(ref v, rows * (row + (FirstOption(element).IsNull || v.HasSizeContainment ? 0 : 1)), borderBox, stretchable: true);
+                SetContentHeight(ref v, rows * (row + (!HasRenderedOption(element) || v.HasSizeContainment ? 0 : 1)), borderBox, stretchable: true);
                 break;
             }
         }
@@ -1117,7 +1141,7 @@ public sealed partial class HtmlFrontEnd
     // at the fieldset's border edge and the fieldset's own padding comes after it. In flow terms: the legend's top margin cancels the
     // fieldset's top border and padding, and the padding comes back as `LegendGap`, space after the legend that does not collapse with the next box's margin. Probe: a fieldset with a 18 px legend and 18 px of
     // content is 53.59 px tall (18 + 5.6 + 18 + 10 + 2), with the legend at the fieldset's top and 24 px from its left edge.
-    private StyleId AdjustLegend(StyleId style, StyleId parentStyle)
+    private StyleId AdjustLegend(StyleId style, StyleId parentStyle, bool throughContents)
     {
         StyleTable table = _tree.Styles;
         ComputedValues p = table[parentStyle];
@@ -1132,13 +1156,19 @@ public sealed partial class HtmlFrontEnd
         v.MarginTop = Length.FromPx(-(p.BorderTopWidth + pad));
         v.LegendGap = pad;
         v.Control = ControlKind.Legend;
+        if (throughContents && v.Width.Kind == LengthKind.Auto)
+        {
+            // The user agent sheet gives a fieldset's own legend child a fit-content width; the one inside display: contents elements is the same box.
+            v.Width = new Length(LengthKind.FitContent, 0);
+        }
+
         return table.Derive(style, in v);
     }
 
     // HTML §15.3.13: the rendered legend must be in flow; a floated or absolutely positioned legend is laid out as any other box.
-    private static bool IsFlowLegend(DocumentStyles styles, Node element)
+    private static bool IsFlowLegend(StyleSource styles, Node element)
     {
-        if (!IsRenderedLegend(element))
+        if (!IsRenderedLegend(styles, element))
         {
             return false;
         }
@@ -1158,28 +1188,63 @@ public sealed partial class HtmlFrontEnd
         return other is null ? !string.Equals(value, none, StringComparison.Ordinal) : string.Equals(value, none, StringComparison.Ordinal) || string.Equals(value, other, StringComparison.Ordinal);
     }
 
-    private static bool IsRenderedLegend(Node element)
+    // HTML section 15.3.13: the rendered legend is the first legend child of the fieldset. A display: contents element generates no box, so its
+    // children count as the fieldset's own: a display: contents legend is skipped and the first legend that has a box is the rendered one,
+    // whether it sits directly in the fieldset or inside display: contents elements.
+    private static bool IsRenderedLegend(StyleSource styles, Node element)
     {
-        if (!IsHtmlTag(element, "legend") || element.Parent.IsNull || !IsHtmlTag(element.Parent, "fieldset"))
+        if (!IsHtmlTag(element, "legend") || styles.IsNull)
         {
             return false;
         }
 
-        for (Node c = element.Parent.FirstChild; !c.IsNull; c = c.NextSibling)
+        Node fieldset = element.Parent;
+        while (!fieldset.IsNull && fieldset.Kind == NodeKind.Element && !IsHtmlTag(fieldset, "fieldset") && IsContents(styles, fieldset))
         {
-            if (c.Equals(element))
+            fieldset = fieldset.Parent;
+        }
+
+        if (fieldset.IsNull || !IsHtmlTag(fieldset, "fieldset"))
+        {
+            return false;
+        }
+
+        // Preorder over the fieldset's flat children: only display: contents elements are entered.
+        Node n = fieldset.FirstChild;
+        while (!n.IsNull)
+        {
+            if (n.Kind == NodeKind.Element)
             {
-                return true;
+                bool contents = IsContents(styles, n);
+                if (IsHtmlTag(n, "legend") && !contents)
+                {
+                    return n.Equals(element);
+                }
+
+                if (contents && !n.FirstChild.IsNull)
+                {
+                    n = n.FirstChild;
+                    continue;
+                }
             }
 
-            if (c.Kind == NodeKind.Element && IsHtmlTag(c, "legend"))
+            while (n.NextSibling.IsNull)
             {
-                return false;
+                n = n.Parent;
+                if (n.Equals(fieldset))
+                {
+                    return false;
+                }
             }
+
+            n = n.NextSibling;
         }
 
         return false;
     }
+
+    private static bool IsContents(StyleSource styles, Node element) =>
+        element.Kind == NodeKind.Element && styles.GetStyle(element).GetComputedValue("display").Equals("contents", StringComparison.Ordinal);
 
     // A select shown as a drop-down: its text is the selected option's, with 4 px before it and 16 px after (the arrow's room);
     // Probe: an empty select is 22 px wide with 1 px borders, one option "A" at 13.33 px is 31, and the width is the widest option's text
@@ -1303,6 +1368,23 @@ public sealed partial class HtmlFrontEnd
     // ---- options ----
 
     private static Node FirstOption(Node select) => NextOptionFrom(select, select.FirstChild);
+
+    // Whether some option of the select takes part in rendering: neither it nor its optgroup is display: none (CSS Display 3 §2.5).
+    private bool HasRenderedOption(Node select)
+    {
+        for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o))
+        {
+            if (!IsDisplayNone(o) && (o.Parent.Equals(select) || !IsDisplayNone(o.Parent)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsDisplayNone(Node element) =>
+        !_current.IsNull && _current.GetStyle(element) is { } cs && string.Equals(cs.GetComputedValue("display"), "none", StringComparison.Ordinal);
 
     private static Node NextOption(Node select, Node current)
     {
@@ -1438,10 +1520,7 @@ public sealed partial class HtmlFrontEnd
 
         if (kind is ControlKind.Progress or ControlKind.Meter)
         {
-            if (_tree.Styles[_tree.StyleOf(idx)].Appearance == AppearanceKind.Base)
-            {
-                AddBaseBarParts(idx, kind);
-            }
+            AddBaseBarParts(element, idx, kind);
 
             return;
         }

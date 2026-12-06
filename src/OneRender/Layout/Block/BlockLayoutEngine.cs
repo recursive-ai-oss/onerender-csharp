@@ -89,6 +89,7 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         // A line-clamp container with a limit (LineClamp.cs): the lines it may still show before its clamp point.
         public bool Clamp;
         public bool ClampAuto;
+        public bool ClampNotImmediate;
         public int ClampLeft;
         // Lines still to be balanced when the clamp point was chosen before balancing (0: as many as the clamp keeps).
         public int BalanceLeft;
@@ -112,6 +113,18 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         public double ContentWidth;
         public double MarginBottom;
         public double MarginTop;
+
+        // CSS Box 4 section 3.3 (margin-trim): TrimTop - margins that adjoin the start of this box's content are discarded (the box's own
+        // margin-trim, or the trimming of an ancestor that its top margin still collapses with); TrimmedStart - this box's own top margin was
+        // discarded because it adjoins such an edge; TrimBottom - the margins that adjoin the end of its content are discarded; TrimLast is the
+        // last in-flow child that is not an empty box its margins collapse through (-1 when all are), TrimTail turns on once that child
+        // has been opened, and TrimAll marks a box inside the trailing run, every margin of which adjoins the end edge.
+        public bool TrimTop;
+        public bool TrimmedStart;
+        public bool TrimBottom;
+        public bool TrimTail;
+        public bool TrimAll;
+        public int TrimLast;
         public double MarginLeft;
         public double MarginRight;
 

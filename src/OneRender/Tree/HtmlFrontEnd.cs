@@ -174,6 +174,7 @@ public sealed partial class HtmlFrontEnd
             {
                 // Children done: ::after comes last (CSS Pseudo-Elements 4 §4).
                 AddPseudo(styles, f.Owner, f.StyledParent, PseudoElementKind.After, ChildDepth(top, f.StyledParent));
+                AddScrollParts(styles, f.Owner, f.StyledParent, ChildDepth(top, f.StyledParent));
                 AddFirstLetter(styles, f.Owner, f.StyledParent);
                 _gc?.Exit(_eff[top]);
                 top--;
@@ -210,7 +211,8 @@ public sealed partial class HtmlFrontEnd
             {
                 case NodeKind.Text:
                     ReadOnlySpan<char> data = TextOverrides is not null && TextOverrides.TryGetValue(child.Index, out string? replaced) ? replaced : child.Data;
-                    if (!data.IsEmpty)
+                    // HTML rendering section on the select element: a select renders its option and optgroup children only; loose text in it is not shown.
+                    if (!data.IsEmpty && !IsHtmlTag(f.Owner, "select"))
                     {
                         if (inDetailsContent)
                         {
@@ -431,9 +433,21 @@ public sealed partial class HtmlFrontEnd
             _tree.SetLanguage(idx, documentLanguage);
         }
 
+        if (element.Namespace == ElementNamespace.Html && tag.Equals("br", StringComparison.Ordinal))
+        {
+            _tree.SetPlainBr(idx, _tree.Styles[_tree.StyleOf(idx)].Display is { Outside: OuterDisplay.Inline, Inside: InnerDisplay.Flow } && AppearanceDisabling.IsAuthorDeclared(cs, "display")); // HTML rendering section 15.3.1: br's newline display is the user agent's; an author display replaces it
+        }
+
         ControlKind control = Classify(element);
         _noDescend = control is ControlKind.SelectMenu or ControlKind.Progress or ControlKind.Meter or ControlKind.TextArea;
-        _tree.ReplaceStyle(idx, AdjustControlStyle(element, SplitFieldset(element, idx, _tree.StyleOf(idx)), parentIdx < 0 ? default : _tree.StyleOf(parentIdx)));
+        int styleParent = parentIdx;
+        // A legend inside display: contents elements takes its fieldset's padding as its gap: the nearest styled ancestor that is not one of them.
+        while (styleParent >= 0 && _tree.Styles[_tree.StyleOf(styleParent)].Display.IsContents && _tree.ParentOf(styleParent) >= 0 && IsHtmlTag(element, "legend"))
+        {
+            styleParent = _tree.ParentOf(styleParent);
+        }
+
+        _tree.ReplaceStyle(idx, AdjustControlStyle(element, SplitFieldset(element, idx, _tree.StyleOf(idx)), styleParent < 0 ? default : _tree.StyleOf(styleParent)));
         if (_running && element.Namespace == ElementNamespace.Html && GeneratedContent.RunningName(cs) is { } runningName)
         {
             // GCPM 3 section 3.1: a running element is taken out of the flow; page-margin boxes show it through element().
@@ -499,12 +513,20 @@ public sealed partial class HtmlFrontEnd
         }
 
         if (replaced == ReplacedKind.Embedded && tag.Equals("object", StringComparison.Ordinal) && element.Namespace == ElementNamespace.Html
-            && element.GetAttribute("data") is not { Length: > 0 } && HasFallbackContent(element))
+            && element.GetAttribute("data") is not { Length: > 0 } && (HasFallbackContent(element) || HasScrollButtonRule(styles, element)))
         {
             // HTML Standard section 4.8.7: an object with no resource shows its fallback content, as an element of its own. With no fallback
             // content at all there is nothing to show instead, and the object stays an empty replaced box of the default 300x150 size.
             replaced = ReplacedKind.None;
             _tree.SetElementInfo(idx, tag, replaced);
+            if (!HasFallbackContent(element) && _tree.Styles[_tree.StyleOf(idx)].Display is { Outside: OuterDisplay.Inline, Inside: InnerDisplay.Flow })
+            {
+                // Only scroll buttons live in it: the box stays an atomic inline whose width and height apply, as the replaced box it would be.
+                ComputedValues av = _tree.Styles[_tree.StyleOf(idx)];
+                av.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+                _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in av));
+            }
+
             if (_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
             {
                 // CSS Display 3 section 2.5 (unbox-html): an object with display: contents computes to none, as every element of its kind does.
@@ -899,6 +921,12 @@ public sealed partial class HtmlFrontEnd
             mv.TextTransform = TextTransformKind.None; // the UA style of ::marker (CSS Pseudo 4 section 4.1) does not take the item's case change
         }
 
+        if (marker is null || !marker.IsDeclared("font-variant-numeric"))
+        {
+            // The UA style of ::marker (CSS Lists 3 section 3.1.1): numbers have one width, so markers line up.
+            mv.Ext.Features = (mv.Ext.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Numeric, "tabular-nums");
+        }
+
         StyleId finalStyle = table.Derive(sid, in mv);
         int idx = _tree.NewNode(StyledNodeKind.Marker, listItemIdx, finalStyle, -1);
         if (idx >= 0)
@@ -923,7 +951,7 @@ public sealed partial class HtmlFrontEnd
     {
         StyleId sid = Resolve(cs, _tree.StyleOf(ownerIdx), true, false);
         ref readonly ComputedValues v = ref _tree.Styles[sid];
-        if (kind != StyledNodeKind.Marker && (v.Display.IsNone || v.Content is ContentKind.Normal or ContentKind.None))
+        if (kind != StyledNodeKind.Marker && (v.Display.IsNone || (kind != StyledNodeKind.ScrollMarkerGroup && v.Content is ContentKind.Normal or ContentKind.None)))
         {
             return; // CSS Generated Content 3 §2: no content, no box.
         }
@@ -932,6 +960,7 @@ public sealed partial class HtmlFrontEnd
         if (idx >= 0)
         {
             _tree.SetComputedSource(idx, cs);
+            _tree.SetPseudo(idx, pseudo);
         }
 
         if (idx >= 0 && kind != StyledNodeKind.Marker)
@@ -1105,15 +1134,15 @@ public sealed partial class HtmlFrontEnd
         return idx;
     }
 
-    private StyleId Resolve(ComputedStyle cs, StyleId parentStyle, bool hasParent, bool isRoot)
+    private StyleId Resolve(ComputedStyle cs, StyleId parentStyle, bool hasParent, bool isRoot, bool inheritUndeclared = false)
     {
         StyleTable table = _tree.Styles;
-        if (table.TryGetCached(cs, 0, parentStyle, out StyleId sid))
+        if (!inheritUndeclared && table.TryGetCached(cs, 0, parentStyle, out StyleId sid))
         {
             return sid;
         }
 
-        _source.Reset(cs);
+        _source.Reset(cs, inheritUndeclared);
         return table.Compute(cs, 0, _source, parentStyle, hasParent, isRoot);
     }
 

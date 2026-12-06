@@ -62,6 +62,33 @@ public sealed partial class Painter
         _baseY[f] = savedBase;
     }
 
+    private static bool IsMarkerText(Box box) =>
+        (!box.Node.IsNull && box.Node.Kind == StyledNodeKind.Marker) || (!box.Parent.IsNull && !box.Parent.Node.IsNull && box.Parent.Node.Kind == StyledNodeKind.Marker);
+
+    // Whether nothing follows the fragment on its line (up through the inline boxes that hold it).
+    private bool IsLastOnLine(int f)
+    {
+        int cur = f;
+        for (int up = 0; up < 64 && cur >= 0; up++)
+        {
+            if (_tree.NextSiblingOf(cur) >= 0)
+            {
+                return false;
+            }
+
+            int parent = _tree.ParentOf(cur);
+            if (parent >= 0 && _tree.KindOf(parent) == (byte)FragmentKind.Line)
+            {
+                return true;
+            }
+
+            cur = parent;
+        }
+
+        return false;
+    }
+
+    private bool _decoInkRange;
     private double _vertWidth = -1;
     private int _shadowTurn; // 1 when the text is painted in a frame turned like vertical-rl, 2 like sideways-lr
 
@@ -230,10 +257,34 @@ public sealed partial class Painter
             DrawRun(Id2(f, 7, s), in run, ox + C(sx), oy + C(sy), sc, kept, text, C(Math.Max(0, sh.Blur)), first);
         }
 
+        // Text Decoration 4 section 2.10.3 (text-decoration-skip-spaces, initial start end): spaces at the end of a line are not decorated. Only the
+        // text of a list marker keeps spaces there (its white-space is pre), so that is where it shows.
+        bool skipTail = false;
+        if (!trimmed && _vertWidth < 0 && count > 0 && length > 0 && text[^1] == ' ' && v.Direction == DirectionKind.Ltr && IsMarkerText(box) && IsLastOnLine(f))
+        {
+            int tail = length;
+            while (tail > 0 && text[tail - 1] == ' ')
+            {
+                tail--;
+            }
+
+            for (int k = 0; k < count; k++)
+            {
+                if (clusters[k] - start >= tail)
+                {
+                    skipTail = true;
+                    decoX0 = _absX[f];
+                    decoX1 = _absX[f] + xs[k];
+                    break;
+                }
+            }
+        }
+
         int decorators = CollectDecorators(f);
-        _decoOverride = trimmed || _vertWidth >= 0;
-        _decoX = trimmed ? decoX0 : 0;
-        _decoW = trimmed ? decoX1 - decoX0 : _vertWidth;
+        _decoOverride = trimmed || skipTail || _vertWidth >= 0;
+        _decoInkRange = skipTail && !trimmed; // only the trailing spaces are left out, so the ink skipping still sees the whole run
+        _decoX = trimmed || skipTail ? decoX0 : 0;
+        _decoW = trimmed || skipTail ? decoX1 - decoX0 : _vertWidth;
         if (decorators > 0)
         {
             PaintDecorations(f, in run, decorators, color, true);
@@ -293,6 +344,12 @@ public sealed partial class Painter
     {
         // The list refuses a blur beyond its coordinate range; a blur that wide paints nothing visible anyway, so it is cut to the limit.
         blur = Math.Min(blur, 1e6f);
+        if (run.Upright && _shadowTurn == 1 && _scopes + 2 < MaxScopes)
+        {
+            DrawUprightRun(id, in run, ox, oy, color, count, text, blur, firstGlyph);
+            return;
+        }
+
         if ((run.SyntheticSlant > 0f) && blur <= 0f && _scopes + 2 < MaxScopes)
         {
             DrawSyntheticRun(id, in run, ox, oy, color, count, text, firstGlyph);
@@ -317,6 +374,31 @@ public sealed partial class Painter
     }
 
     private int[] _zeroClusters = new int[64];
+    private float[] _ux = new float[64], _uy = new float[64];
+
+    // CSS Writing Modes 4 section 5.1: glyphs that stand upright in a vertical line. The line is laid out and drawn in a frame turned a
+    // quarter turn, so the glyphs are drawn at their page offsets from the run's origin and the frame's turn is undone around that origin:
+    // a glyph at frame offset (x, y) lies at page offset (-y, x), and the transform maps it back to the frame, leaving the shape unturned.
+    private void DrawUprightRun(ItemId id, in GlyphRun run, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, float blur, int firstGlyph)
+    {
+        if (_ux.Length < count)
+        {
+            _ux = new float[Math.Max(count, _ux.Length * 2)];
+            _uy = new float[_ux.Length];
+        }
+
+        for (int k = 0; k < count; k++)
+        {
+            _ux[k] = -_gy[k];
+            _uy[k] = _gx[k];
+        }
+
+        _list.PushTransform(new ItemId(id.Value ^ 0x5500000000000000UL), new System.Numerics.Matrix3x2(0, -1, 1, 0, ox - oy, oy + ox));
+        _scopes++;
+        _list.DrawGlyphRun(id, run.Face, (float)run.FontSize, ox, oy, color, _tree.GlyphIds(in run).Slice(firstGlyph, count), _ux.AsSpan(0, count), _uy.AsSpan(0, count), _gc.AsSpan(0, count), text, run.RightToLeft, blur, run.SyntheticBold);
+        _list.PopTransform();
+        _scopes--;
+    }
 
     // CSS Fonts 4 §5.2 synthesis, as Chrome 156 does it: an oblique shear of tan(14 degrees) about the baseline, and bold by
     // emboldening the outline by 1/24 of the size at 9 px and below down to 1/32 at 36 px and above. Bold is a flag on the run; the
@@ -451,6 +533,7 @@ public sealed partial class Painter
             // frame turned a quarter turn, whose under side is the page's left; the other side is the frame's over
             // side, and there the overline takes the under side.
             bool flipSides = false;
+            bool verticalMode = false;
             if (_vertWidth >= 0 && dv.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr && dv.TextOrientation != TextOrientationKind.Sideways)
             {
                 // Vertical typographic mode. Left and right are "treated as auto" elsewhere (sideways text is set on the alphabetic baseline). Auto
@@ -465,6 +548,7 @@ public sealed partial class Painter
                 }
 
                 flipSides = sideWanted == TextUnderlinePositionKind.Right;
+                verticalMode = true;
             }
 
             if (under && (lines & TextDecorationLines.Underline) != 0)
@@ -483,18 +567,26 @@ public sealed partial class Painter
                 {
                     top = baseline + offPx;
                 }
-                else if ((dv.TextUnderlinePosition & TextUnderlinePositionKind.Under) != 0)
+                else if ((dv.TextUnderlinePosition & TextUnderlinePositionKind.Under) != 0 && !verticalMode)
                 {
+                    // In a vertical typographic mode `under` is the left or right side itself, which the sides above already place.
                     top = baseline + (asc > 0 ? Math.Abs(fs * 0.2) : 0);
                 }
                 else
                 {
-                    top = baseline - (ulPos * scale) - (thick / 2);
+                    // In a vertical typographic mode a wider line grows away from the text, from the position the font's own thickness would
+                    // have centred it at; in horizontal text the centred form is what Chrome 156 draws.
+                    double centred = verticalMode ? Math.Max(ulThick * scale, 1.0 / _dpr) : thick;
+                    top = baseline - (ulPos * scale) - (centred / 2);
                 }
 
-                if (dv.Ext.SkipInk != 1 && _vertWidth < 0 && !_decoOverride && dv.TextDecorationStyle == TextDecorationStyleKind.Solid)
+                // Text Decoration 4 section 2.10.4 names the decorating box's value; a list marker's text takes its own (css-pseudo
+                // marker-text-decoration-skip-ink sets it on ::marker and expects it to apply to the decoration under the marker).
+                Box textBox = _boxes.Make(_tree.BoxOf(f));
+                byte skipInk = IsMarkerText(textBox) ? textBox.Values.Ext.SkipInk : dv.Ext.SkipInk;
+                if (skipInk != 1 && (_vertWidth >= 0 || !_decoOverride || _decoInkRange) && dv.TextDecorationStyle == TextDecorationStyleKind.Solid)
                 {
-                    DrawSkippingInk(f, d * 3, in run, lx, top, lw, thick, baseline, scale, color, dv.Ext.SkipInk == 2);
+                    DrawSkippingInk(f, d * 3, in run, lx, top, lw, thick, baseline, scale, color, skipInk == 2);
                 }
                 else
                 {
@@ -505,7 +597,8 @@ public sealed partial class Painter
             if (under && (lines & TextDecorationLines.Overline) != 0)
             {
                 // Chrome 156 (probes at 15 and 28 px): the line sits above the ascent, its bottom edge on the ascent line.
-                DrawDecorationLine(f, (d * 3) + 1, lx, flipSides ? baseline + (asc > 0 ? Math.Abs(fs * 0.2) : 0) : baseline - (asc * scale) - thick, lw, thick, dv.TextDecorationStyle, color);
+                // When the underline is on the right the overline takes the left, where an underline would sit (Text Decoration 4 section 3.3).
+                DrawDecorationLine(f, (d * 3) + 1, lx, flipSides ? baseline - (ulPos * scale) - (thick / 2) : baseline - (asc * scale) - thick, lw, thick, dv.TextDecorationStyle, color);
             }
 
             if (!under && (lines & TextDecorationLines.LineThrough) != 0)
@@ -675,6 +768,8 @@ public sealed partial class Painter
     // Text Decoration 4 section 3.2 (text-decoration-skip-ink: auto): an underline stops where it would cross a glyph's ink, with a margin of
     // one line thickness (capped) on each side. The glyph outlines come from the face (intercepts of the line's band); the line is drawn in the
     // pieces between the gaps.
+    private GlyphColumnInk? _columnInk;
+
     private void DrawSkippingInk(int f, int index, in GlyphRun run, double x, double top, double w, double thick, double baseline, double scale, PaintColor color, bool all)
     {
         ReadOnlySpan<double> xs = _tree.GlyphX(in run);
@@ -687,8 +782,40 @@ public sealed partial class Painter
         double margin = Math.Min(thick, run.FontSize / 12);
         int n = 0;
         Span<float> iv = stackalloc float[32];
+        ReadOnlySpan<double> ys = _tree.GlyphY(in run);
         for (int g = 0; g < ids.Length; g++)
         {
+            if (run.Upright)
+            {
+                // An upright glyph stands on the page while the line is drawn in the turned frame: the glyph's point (u, v) lies at frame
+                // offset (-v, -u) times the scale from its origin. The line's band across the glyph is a band of u; the ink along the line
+                // is the v range found there.
+                double gy = _baseY[f] + (g < ys.Length ? ys[g] : 0);
+                float uLo = (float)((gy - top - thick) / scale), uHi = (float)((gy - top) / scale);
+                int got;
+                try
+                {
+                    got = (_columnInk ??= new GlyphColumnInk()).Intercepts(run.Face.GetOutline(ids[g]), uLo, uHi, iv);
+                }
+                catch (OneFont.FontFormatException)
+                {
+                    continue;
+                }
+
+                for (int k = 0; k + 1 < got; k += 2)
+                {
+                    if (n + 2 > _inkGaps.Length)
+                    {
+                        Array.Resize(ref _inkGaps, _inkGaps.Length * 2);
+                    }
+
+                    _inkGaps[n++] = ox + xs[g] - (iv[k + 1] * scale) - margin;
+                    _inkGaps[n++] = ox + xs[g] - (iv[k] * scale) + margin;
+                }
+
+                continue;
+            }
+
             int need = run.Face.GetGlyphIntercepts(ids[g], bandBottom, bandTop, iv);
             if (need == 0 || need > iv.Length)
             {

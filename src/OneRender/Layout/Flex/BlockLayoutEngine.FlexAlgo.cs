@@ -67,6 +67,22 @@ public sealed partial class BlockLayoutEngine
         return double.NaN;
     }
 
+    private static bool AutoBasedCalcMin(Length l) => l.Kind == LengthKind.CalcSize && !l.CalcSize!.Any && l.CalcSize.Basis.Kind == LengthKind.Auto;
+
+    // The calculation of a calc-size(auto, ...) minimum, run on the automatic minimum size <paramref name="auto"/> (a content-box size).
+    private double ApplyCalcMin(in FlexItem it, bool row, double auto)
+    {
+        ref readonly ComputedValues iv = ref _boxes.Make(it.Box).Values;
+        Length l = row ? iv.MinWidth : iv.MinHeight;
+        if (!AutoBasedCalcMin(l))
+        {
+            return auto;
+        }
+
+        double pad = iv.BoxSizing == BoxSizingKind.BorderBox ? it.PBMain : 0;
+        return l.CalcSize!.TryEval(auto + pad, 0, out double r) ? Math.Max(0, r - pad) : auto;
+    }
+
     private static double Clamp(double v, double min, double max) => Math.Max(min, Math.Min(max, v));
 
     /// <summary>Flexbox §9.1 to §9.2: collects the items and settles everything about them that needs no layout.</summary>
@@ -92,6 +108,14 @@ public sealed partial class BlockLayoutEngine
         fx.Wrap = v.FlexWrap != FlexWrapKind.NoWrap;
         fx.WrapRev = v.FlexWrap == FlexWrapKind.WrapReverse;
         fx.CrossRev = row ? fx.WrapRev : rtl ^ fx.WrapRev;
+        if (v.Ext.MarginTrim != 0)
+        {
+            PhysicalMarginTrim(in v, out bool trimTop, out bool trimRight, out bool trimBottom, out bool trimLeft);
+            fx.TrimMS = row ? (fx.MainRev ? trimRight : trimLeft) : (fx.MainRev ? trimBottom : trimTop);
+            fx.TrimME = row ? (fx.MainRev ? trimLeft : trimRight) : (fx.MainRev ? trimTop : trimBottom);
+            fx.TrimCS = row ? (fx.CrossRev ? trimBottom : trimTop) : (fx.CrossRev ? trimRight : trimLeft);
+            fx.TrimCE = row ? (fx.CrossRev ? trimTop : trimBottom) : (fx.CrossRev ? trimLeft : trimRight);
+        }
         double columnGap = GapPx(v.ColumnGap, cw);
         double rowGap = GapPx(v.RowGap, fx.SpecH);
         fx.MainGap = row ? columnGap : rowGap;
@@ -309,6 +333,10 @@ public sealed partial class BlockLayoutEngine
         }
 
         it.AutoMask = (byte)mask;
+        it.OMS = it.MS;
+        it.OME = it.ME;
+        it.OCS = it.CS;
+        it.OCE = it.CE;
         AlignKind a = iv.AlignSelf == AlignKind.Auto ? cv.AlignItems : iv.AlignSelf;
         it.AlignOv = iv.AlignSelf == AlignKind.Auto ? cv.AlignItemsOverflow : iv.AlignSelfOverflow;
         if (a == AlignKind.Normal)
@@ -357,6 +385,8 @@ public sealed partial class BlockLayoutEngine
         double minMain = row ? wMin : hMin, maxMain = row ? wMax : hMax;
         double minCross = row ? hMin : wMin, maxCross = row ? hMax : wMax;
         bool minAuto = row ? iv.MinWidth.Kind == LengthKind.Auto : iv.MinHeight.Kind == LengthKind.Auto;
+        // CSS Values 5: min-width: calc-size(auto, ...) works on the automatic minimum size, so that is computed first and the calculation applied to it.
+        minAuto |= AutoBasedCalcMin(row ? iv.MinWidth : iv.MinHeight);
         it.MainSpec = mainS;
         it.RatioMain = double.NaN;
         it.CrossStyle = crossS;
@@ -512,12 +542,12 @@ public sealed partial class BlockLayoutEngine
                 imin = Math.Min(imin, it.RatioMaxMain);
 
                 double spec = double.IsNaN(mainS) ? double.PositiveInfinity : mainS;
-                it.MinM = Math.Min(Math.Min(spec, imin), it.MaxM);
+                it.MinM = ApplyCalcMin(in it, row, Math.Min(Math.Min(spec, imin), it.MaxM));
             }
             else if (replaced)
             {
                 double spec = double.IsNaN(mainS) ? double.PositiveInfinity : mainS;
-                it.MinM = Math.Min(Math.Min(spec, rh), it.MaxM);
+                it.MinM = ApplyCalcMin(in it, row, Math.Min(Math.Min(spec, rh), it.MaxM));
             }
             else
             {
@@ -563,10 +593,63 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>Flexbox §9.3 to §9.7: hypothetical main sizes, flex lines and flexible lengths.</summary>
+    /// <summary>
+    /// The physical sides a box's <c>margin-trim</c> names (CSS Box 4 section 3.3): block-start and block-end follow the writing mode,
+    /// inline-start and inline-end the writing mode and direction.
+    /// </summary>
+    private static void PhysicalMarginTrim(in ComputedValues v, out bool top, out bool right, out bool bottom, out bool left)
+    {
+        int bits = v.Ext.MarginTrim;
+        bool blockStart = (bits & 1) != 0, blockEnd = (bits & 2) != 0, inlineStart = (bits & 4) != 0, inlineEnd = (bits & 8) != 0;
+        bool rtl = v.Direction == DirectionKind.Rtl;
+        switch (v.WritingMode)
+        {
+            case WritingModeKind.VerticalRl:
+            case WritingModeKind.SidewaysRl:
+                top = rtl ? inlineEnd : inlineStart;
+                bottom = rtl ? inlineStart : inlineEnd;
+                right = blockStart;
+                left = blockEnd;
+                break;
+            case WritingModeKind.VerticalLr:
+                top = rtl ? inlineEnd : inlineStart;
+                bottom = rtl ? inlineStart : inlineEnd;
+                left = blockStart;
+                right = blockEnd;
+                break;
+            case WritingModeKind.SidewaysLr:
+                top = rtl ? inlineStart : inlineEnd;
+                bottom = rtl ? inlineEnd : inlineStart;
+                left = blockStart;
+                right = blockEnd;
+                break;
+            default:
+                top = blockStart;
+                bottom = blockEnd;
+                left = rtl ? inlineEnd : inlineStart;
+                right = rtl ? inlineStart : inlineEnd;
+                break;
+        }
+    }
+
     private void FlexResolve(int fi)
     {
         ref FlexFrame fx = ref _fx[fi];
         int s = fx.ItemStart, n = fx.ItemCount;
+        bool trim = fx.TrimMS || fx.TrimME || fx.TrimCS || fx.TrimCE;
+        if (trim)
+        {
+            // Resolving runs again when sizes are re-measured, and which margins sit at an edge can change with the lines.
+            for (int i = s; i < s + n; i++)
+            {
+                ref FlexItem it = ref _items[i];
+                it.MS = it.OMS;
+                it.ME = it.OME;
+                it.CS = it.OCS;
+                it.CE = it.OCE;
+            }
+        }
+
         for (int i = s; i < s + n; i++)
         {
             ref FlexItem it = ref _items[i];
@@ -583,7 +666,7 @@ public sealed partial class BlockLayoutEngine
                     double spec = double.IsNaN(it.MainSpec) ? double.PositiveInfinity : it.MainSpec;
                     // With a preferred ratio and a definite cross size the content size suggestion also holds the size the ratio gives.
                     double suggestion = Math.Min(double.IsNaN(it.RatioMain) ? content : Math.Max(content, it.RatioMain), it.RatioMaxMain);
-                    it.MinM = Math.Min(Math.Min(spec, suggestion), it.MaxM);
+                    it.MinM = ApplyCalcMin(in it, fx.Row, Math.Min(Math.Min(spec, suggestion), it.MaxM));
                 }
             }
 
@@ -598,20 +681,32 @@ public sealed partial class BlockLayoutEngine
         int first = s;
         double sum = 0;
         double maxLine = 0;
+        // With margin-trim the item that ends a line has its main-end margin discarded and the one that starts it its main-start margin, so a
+        // line's size counts the margin of the last item so far as discarded until another item joins it.
+        double lastTrim = 0;
         for (int i = s; i < s + n; i++)
         {
             ref FlexItem it = ref _items[i];
             double outer = it.Hypo + it.PBMain + it.MS + it.ME;
-            bool breakBefore = fx.Wrap && i > first && sum + fx.MainGap + outer > avail + 1e-6;
+            double tEnd = fx.TrimME ? it.ME : 0;
+            bool breakBefore = fx.Wrap && i > first && sum + lastTrim + fx.MainGap + outer - tEnd > avail + 1e-6;
             if (breakBefore)
             {
                 AddLine(lineStart + lines++, first, i - first, sum);
                 maxLine = Math.Max(maxLine, sum);
                 first = i;
                 sum = 0;
+                lastTrim = 0;
             }
 
-            sum += (i > first ? fx.MainGap : 0) + outer;
+            if (i > first)
+            {
+                sum += lastTrim;
+            }
+
+            double tStart = i == first && fx.TrimMS ? it.MS : 0;
+            sum += (i > first ? fx.MainGap : 0) + outer - tStart - tEnd;
+            lastTrim = tEnd;
         }
 
         if (n > 0)
@@ -622,6 +717,39 @@ public sealed partial class BlockLayoutEngine
 
         fx.LineCount = lines;
         _lineTop = lineStart + lines;
+        if (trim)
+        {
+            // CSS Box 4 section 3.3: the margins that adjoin the container's content edges are discarded before sizes are resolved.
+            for (int l = 0; l < lines; l++)
+            {
+                FlexLine ln = _lines[lineStart + l];
+                if (fx.TrimMS)
+                {
+                    _items[ln.First].MS = 0;
+                }
+
+                if (fx.TrimME)
+                {
+                    _items[ln.First + ln.Count - 1].ME = 0;
+                }
+
+                if ((fx.TrimCS && l == 0) || (fx.TrimCE && l == lines - 1))
+                {
+                    for (int j = ln.First; j < ln.First + ln.Count; j++)
+                    {
+                        if (fx.TrimCS && l == 0)
+                        {
+                            _items[j].CS = 0;
+                        }
+
+                        if (fx.TrimCE && l == lines - 1)
+                        {
+                            _items[j].CE = 0;
+                        }
+                    }
+                }
+            }
+        }
 
         // §9.2 step 9: with no definite main size the container is as large as its content wants.
         if (double.IsNaN(fx.MainSize))

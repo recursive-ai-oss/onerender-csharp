@@ -19,6 +19,18 @@ public class GridSizingAlignRegressionTests
         return map;
     }
 
+    // Grid 2 §9 and Writing Modes 4 §7.3: a subgrid in a writing mode orthogonal to its grid swaps its axes, so the item's width
+    // (the subgrid's block axis) sizes the grid's column and the subgrid's padding adds to both.
+    [Fact]
+    public void OrthogonalSubgridSwapsAxesWhenSizingTheGrid()
+    {
+        var m = Lay("<div style='display:inline-grid;padding:5px'><div style='display:grid;grid-template:subgrid/subgrid;writing-mode:vertical-rl;padding:5px'><div style='width:20px;height:40px'></div></div></div>");
+        Assert.Equal(30, m["0/1/0/0"].Width, 6);
+        Assert.Equal(50, m["0/1/0/0"].Height, 6);
+        Assert.Equal(40, m["0/1/0"].Width, 6);
+        Assert.Equal(60, m["0/1/0"].Height, 6);
+    }
+
     // CSS Sizing 4 stretch-fit: the bottom margin of a last child and the top margin that collapses through the parent are ignored.
     [Fact]
     public void StretchHeightIgnoresMarginsAtTheParentEdges()
@@ -162,6 +174,23 @@ public class GridSizingAlignRegressionTests
         // baselines therefore leaves the first item's bottom edge above the second's by the first item's distance, a few pixels.
         double gap = (m["0/1/0/1"].Y + m["0/1/0/1"].Height) - (m["0/1/0/0"].Y + m["0/1/0/0"].Height);
         Assert.InRange(gap, 0.5, 4);
+    }
+
+    // Grid 3 §3.2: a grid lanes container with layout containment has no parent tracks to share, so it lays out as an ordinary grid and its item fills it.
+    [Fact]
+    public void ContainedGridLanesSubgridLaysOutAsAnOrdinaryGrid()
+    {
+        var m = Lay("<div style='display:grid;width:100px;grid-template-rows:0 100px'><div style='display:grid-lanes;grid-template-rows:subgrid;grid-row:1/3;width:100px;height:100px;contain:layout'><div style='grid-row:1'></div></div></div>");
+        Assert.Equal(100, m["0/1/0/0/0"].Width, 6);
+        Assert.Equal(100, m["0/1/0/0/0"].Height, 6);
+    }
+
+    // Flexbox §8.3: flex items aligned on their last baseline share the baseline of their last line, so a wrapped item and a one-line item end together.
+    [Fact]
+    public void FlexLastBaselineUsesTheLastLineOfAWrappedItem()
+    {
+        var m = Lay("<div style='display:flex;align-items:last baseline;font:10px/1 Ahem'><div style='width:10px'>x x x</div><div>x</div></div>");
+        Assert.Equal(m["0/1/0/0"].Y + m["0/1/0/0"].Height, m["0/1/0/1"].Y + m["0/1/0/1"].Height, 6);
     }
 
     // Box Alignment 3 §9.1, §9.3: a box that stacks its blocks against the grid's shares no baseline group with the others and falls

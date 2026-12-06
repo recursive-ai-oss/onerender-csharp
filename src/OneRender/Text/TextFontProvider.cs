@@ -31,7 +31,7 @@ public sealed class TextFontProvider : IFontProvider
     /// <inheritdoc/>
     public FontCatalog Catalog { get; }
 
-    /// <summary>The shaper behind <see cref="Shape"/>; use it for <see cref="TextShaper.ShapeInto"/> into retained buffers.</summary>
+    /// <summary>The shaper behind <see cref="Shape"/>; use it for <see cref="TextShaper.ShapeInto(ShapedText, System.ReadOnlySpan{char}, FontRequest, bool, VerticalTextMode)"/> into retained buffers.</summary>
     public TextShaper Shaper { get; }
 
     private static readonly FontFeatureSettings NoKerning = new([], KerningMode.None);
@@ -57,13 +57,30 @@ public sealed class TextFontProvider : IFontProvider
         }
 
         FontFamilyList list = style.FontFamily ?? FontFamilyList.Default;
-        var names = new FontFamilyName[list.Count];
+        // CSS Fonts 4 section 5.1: when no listed family is available the user agent's default font is used, and that is a serif. A list
+        // without a generic family therefore ends in one; script fallback for characters the list lacks still walks the catalog's defaults.
+        bool hasGeneric = false;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list.IsGeneric(i) && FontFamilyName.GenericFromKeyword(list[i]) != GenericFamily.None)
+            {
+                hasGeneric = true;
+                break;
+            }
+        }
+
+        var names = new FontFamilyName[hasGeneric ? list.Count : list.Count + 1];
         var family0 = new string[list.Count];
-        for (int i = 0; i < names.Length; i++)
+        for (int i = 0; i < list.Count; i++)
         {
             GenericFamily g = list.IsGeneric(i) ? FontFamilyName.GenericFromKeyword(list[i]) : GenericFamily.None;
             family0[i] = list[i];
             names[i] = g != GenericFamily.None ? FontFamilyName.OfGeneric(g) : new FontFamilyName(list[i]);
+        }
+
+        if (!hasGeneric)
+        {
+            names[list.Count] = FontFamilyName.OfGeneric(GenericFamily.Serif);
         }
 
         // A size or stretch beyond what a float holds (or one that rounds to 0) would be rejected by the request; clamp it first.
@@ -100,11 +117,18 @@ public sealed class TextFontProvider : IFontProvider
     /// <inheritdoc/>
     public ResolvedFontList Resolve(in ComputedValues style) => Catalog.Resolve(GetRequest(in style));
 
+    // Upright and mixed orientation in vertical lines is built but not yet on: it loses css-writing-modes tests (see the notes in the repo history).
+    internal const bool VerticalOrientation = true;
+
     /// <inheritdoc/>
     public ShapedText Shape(ReadOnlySpan<char> text, in ComputedValues style, bool rightToLeft = false)
     {
         FontRequest request = GetRequest(in style);
-        ShapedText shaped = Shaper.Shape(text, request, rightToLeft);
+        // The own frame, not the declared mode: the one-em cell of combined text is horizontal inside a vertical line.
+        VerticalTextMode vertical = VerticalOrientation && style.OwnFrame is Style.FlowFrame.VerticalRl or Style.FlowFrame.VerticalLr && style.WritingMode is Style.WritingModeKind.VerticalRl or Style.WritingModeKind.VerticalLr
+            ? style.TextOrientation switch { Style.TextOrientationKind.Upright => VerticalTextMode.Upright, Style.TextOrientationKind.Mixed => VerticalTextMode.Mixed, _ => VerticalTextMode.None }
+            : VerticalTextMode.None;
+        ShapedText shaped = Shaper.Shape(text, request, rightToLeft, vertical);
         if (!(style.FontSize > 0))
         {
             shaped.ZeroAdvances();

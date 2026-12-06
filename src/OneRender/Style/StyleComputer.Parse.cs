@@ -596,6 +596,11 @@ internal sealed partial class StyleComputer
             return true;
         }
 
+        if ((allow & LengthAllow.Sizing) != 0 && cv.IsFunctionNamed("calc-size"))
+        {
+            return TryParseCalcSize(cv, in ctx, out result);
+        }
+
         QuantityKinds kinds = QuantityKinds.Length | QuantityKinds.UnitlessZeroLength;
         if ((allow & LengthAllow.Percent) != 0)
         {
@@ -619,6 +624,58 @@ internal sealed partial class StyleComputer
         }
 
         result = ToLength(q, in ctx, nonNegative, (allow & LengthAllow.Number) != 0);
+        return true;
+    }
+
+    // CSS Values 5 calc-size(<basis>, <calc-sum>): the basis is auto, an intrinsic keyword, a length-percentage, `any` or another calc-size().
+    private bool TryParseCalcSize(ComponentValue fn, in LengthContext ctx, out Length result)
+    {
+        result = Length.Zero;
+        string raw = fn.Raw.ToString();
+        int open = raw.IndexOf('(', StringComparison.Ordinal);
+        int close = raw.LastIndexOf(')');
+        if (open < 0 || close <= open)
+        {
+            return false;
+        }
+
+        string args = raw.Substring(open + 1, close - open - 1);
+        int depth = 0, comma = -1;
+        for (int i = 0; i < args.Length && comma < 0; i++)
+        {
+            switch (args[i])
+            {
+                case '(': depth++; break;
+                case ')': depth--; break;
+                case ',' when depth == 0: comma = i; break;
+            }
+        }
+
+        if (comma < 0)
+        {
+            return false;
+        }
+
+        string basisText = args.Substring(0, comma).Trim(), expr = args.Substring(comma + 1).Trim();
+        if (basisText.Length == 0 || expr.Length == 0 || expr.Contains(',', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        bool any = basisText.Equals("any", StringComparison.OrdinalIgnoreCase);
+        Length basis = Length.Auto;
+        if (!any && !Len(CssTree.ParseComponentValueList(basisText).Values, LengthAllow.Auto | LengthAllow.Percent | LengthAllow.Sizing, in ctx, out basis))
+        {
+            return false;
+        }
+
+        var value = new CalcSizeValue(basis, any, expr, in ctx);
+        if (!value.TryEval(0, 0, out _))
+        {
+            return false;
+        }
+
+        result = new Length(value);
         return true;
     }
 
@@ -739,6 +796,7 @@ internal sealed partial class StyleComputer
             return false;
         }
 
+        _webkitBox = d.Kind == DisplayKind.Box && d.Inside == RecursiveAI.OneHtml.Css.DisplayInside.WebkitBox;
         switch (d.Kind)
         {
             case DisplayKind.None:
@@ -777,10 +835,24 @@ internal sealed partial class StyleComputer
             {
                 if (d.Outside == RecursiveAI.OneHtml.Css.DisplayOutside.RunIn)
                 {
-                    return false; // run-in is not supported by browsers and was dropped from the specification.
+                    // CSS Display 3 §7: a run-in box is inline-level; the box tree moves it into the block that follows. Only the flow
+                    // inner type is run-in (the sequence is merged as inline content).
+                    if (d.Inside != RecursiveAI.OneHtml.Css.DisplayInside.Flow)
+                    {
+                        return false;
+                    }
+
+                    _r.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.Flow, false, true);
+                    return true;
                 }
 
                 OuterDisplay outer = d.Outside == RecursiveAI.OneHtml.Css.DisplayOutside.Block ? OuterDisplay.Block : OuterDisplay.Inline;
+                if (d.Inside == RecursiveAI.OneHtml.Css.DisplayInside.Math && words == 1)
+                {
+                    // MathML Core §2.1: a lone `math` is inline math; only `block math` is block-level. Math boxes lay out as flow here.
+                    outer = OuterDisplay.Inline;
+                }
+
                 InnerDisplay inner = d.Inside switch
                 {
                     RecursiveAI.OneHtml.Css.DisplayInside.FlowRoot => InnerDisplay.FlowRoot,
@@ -823,9 +895,62 @@ internal sealed partial class StyleComputer
             px = 0;
         }
 
+        byte keyword = fs.Keyword is null ? (byte)0 : KeywordNumber(fs.Keyword);
+        if (keyword != 0)
+        {
+            _r.FontSizeRelative = true;
+        }
+        else if (fs.Keyword is not null || IsRelativeFontSizeSpec(v))
+        {
+            // A size relative to a keyword-derived one stays relative; the computed value reports it raised to the minimum logical size
+            // (see ComputedValueText), while em and rem lengths keep resolving against the unraised size.
+            _r.FontSizeRelative = _parent.FontSizeRelative;
+        }
+        else
+        {
+            _r.FontSizeRelative = false;
+        }
+
         _r.FontSize = px * _zoom;
-        _r.FontSizeKeyword = fs.Keyword is null ? (byte)0 : KeywordNumber(fs.Keyword);
+        _r.FontSizeKeyword = keyword;
         return true;
+    }
+
+    // A font-size written as a bare percentage or em, or as a calc() with percentages and numbers only (no length term): the forms Chrome
+    // treats as relative. calc(0.3em + 0px), min(30%, 20px) and rem lengths resolve to absolute sizes there.
+    private static bool IsRelativeFontSizeSpec(ComponentValueList v)
+    {
+        if (!SinglePart(v, out ComponentValue only))
+        {
+            return false;
+        }
+
+        string raw = only.Raw.ToString().Trim();
+        if (raw.EndsWith('%'))
+        {
+            return !raw.Contains('(');
+        }
+
+        if (raw.StartsWith("calc(", StringComparison.OrdinalIgnoreCase))
+        {
+            bool percent = false;
+            for (int i = 5; i < raw.Length; i++)
+            {
+                char c = raw[i];
+                if (c == '%')
+                {
+                    percent = true;
+                }
+                else if (!(char.IsAsciiDigit(c) || c is '.' or '+' or '-' or '*' or '/' or '(' or ')' or ' '))
+                {
+                    return false;
+                }
+            }
+
+            return percent;
+        }
+
+        return raw.EndsWith("em", StringComparison.OrdinalIgnoreCase) && !raw.EndsWith("rem", StringComparison.OrdinalIgnoreCase) && !raw.Contains('(');
     }
 
     private static byte KeywordNumber(string keyword) => keyword switch
@@ -1316,6 +1441,10 @@ internal sealed partial class StyleComputer
             else
             {
                 onlyStrings = false;
+                if (p.Kind == ComponentValueKind.Function && !OneRender.Tree.ContentList.IsValidCounterCall(p.Raw.ToString().Trim()))
+                {
+                    return false;
+                }
             }
         }
 

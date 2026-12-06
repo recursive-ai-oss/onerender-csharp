@@ -2,7 +2,7 @@
 # Renders the WPT-relative test paths listed in $LIST through the engine and through Chrome, saving every image (OUT, default ~/onerender/dump-tests)
 # so tools/wpt/contact-sheet.py can lay a test, its reference and both renderers side by side. Run on a worker.
 set -euo pipefail
-here="$(cd "$(dirname "$0")" && pwd)"; cd "$here/../../.."
+here="$(cd "$(dirname "$0")" && pwd)"; cd "$here/../.."
 home="${ONERENDER_HOME:-$HOME/onerender}"; export ONERENDER_CACHE="$home/cache"
 export DOTNET_ROOT="$HOME/dotnet10" PATH="$HOME/dotnet10:$PATH" ONERENDER_ARTIFACTS="$home/artifacts-wpt" TMPDIR="$home/tmp" DOTNET_CLI_HOME="$home/cli-home" NUGET_PACKAGES="$home/nuget" MSBUILDDISABLENODEREUSE=1
 mkdir -p "$TMPDIR"

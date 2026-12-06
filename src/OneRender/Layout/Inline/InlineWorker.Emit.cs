@@ -28,12 +28,59 @@ internal sealed partial class InlineWorker
         _mcA[slot] = a; _mcD[slot] = d; _mcGap[slot] = gap; _mcXh[slot] = xh;
     }
 
-    private void RoundMetrics(FontMetricsInfo m, out double a, out double d, out double gap)
+    // CSS Inline 3 section 6.3 (text-box-edge): where the over and under edges of the line's root inline box lie, for text-box-trim in the
+    // block layout. Over is measured down from the top of the line and Under up from its bottom. auto is text, the font's ascent and descent;
+    // cap and ex are heights above the baseline, alphabetic is the baseline, ideographic the em box centred on the central baseline.
+    private void SetLineEdges(Fragment line, int root, double rb, double lineH)
+    {
+        ref readonly ComputedValues cv = ref _container.Values;
+        TextEdge(_boxes.Make(_flOn ? _flRoot : root), cv.Ext.TextBoxOver, cv.Ext.TextBoxUnder, in _bm[root], out double above, out double below);
+        _out.SetLineEdge(line, rb - above, lineH - rb - below);
+    }
+
+    // The distances from a box's baseline to its text-box-edge over edge (up) and under edge (down), for the box's first available font.
+    private void TextEdge(Box box, byte over, byte under, in BM m, out double above, out double below)
+    {
+        above = m.A;
+        below = m.D;
+        if (over is 2 or 3 or 4 or 5 || under is 3 or 4)
+        {
+            double half = ((m.A - m.D) / 2) + (m.Size / 2);
+            if (over == 2)
+            {
+                double cap = _fonts.GetMetrics(in box.Values).CapHeight;
+                above = cap > 0 ? cap : m.Size * 0.7;
+            }
+            else if (over == 3)
+            {
+                above = m.XH;
+            }
+            else if (over is 4 or 5)
+            {
+                above = half;
+            }
+
+            if (under is 3 or 4)
+            {
+                below = m.Size - half;
+            }
+        }
+
+        if (under == 2)
+        {
+            below = 0;
+        }
+    }
+
+    private void RoundMetrics(FontMetricsInfo m, out double a, out double d, out double gap) =>
+        RoundMetrics(m, _boxes.Styled.Styles.DevicePixelRatio, out a, out d, out gap);
+
+    /// <summary>The ascent, descent and line gap of a face as the line box uses them: whole device pixels.</summary>
+    internal static void RoundMetrics(FontMetricsInfo m, double dpr, out double a, out double d, out double gap)
     {
         // The reference browser works with whole-pixel ascent, descent and line gap; matching it keeps line boxes on its pixel grid
         // (evidence: the inline lab differential). Its pixels are device pixels: it lays out at the scaled font size, so at a ratio of 1.5
         // the ascent of a 14px font is rounded as a 21px one and is a multiple of 1/1.5 px.
-        double dpr = _boxes.Styled.Styles.DevicePixelRatio;
         double da = Math.Round(m.Ascent * dpr, MidpointRounding.AwayFromZero);
         double dd = Math.Round(m.Descent * dpr, MidpointRounding.AwayFromZero);
         if (dpr != 1 && dd < m.Descent * dpr && da >= 1)
@@ -102,7 +149,7 @@ internal sealed partial class InlineWorker
         m.HB = bottom - m.D;
     }
 
-    private static double LineHeightOf(in ComputedValues v, double a, double d, double gap)
+    internal static double LineHeightOf(in ComputedValues v, double a, double d, double gap)
     {
         Length lh = v.LineHeight;
         return lh.Kind switch
@@ -549,14 +596,30 @@ internal sealed partial class InlineWorker
 
         // Quirks §3.4: in quirks and limited-quirks mode a block has no strut, so a line whose root box holds no text of its own is as
         // tall as what the other boxes on it need.
+        // The line break that ends a line does not count as text of its own: it takes no strut when other boxes are on the line
+        // (css-inline br-line-height-inherited-quirks), but a line holding nothing else keeps the strut.
         bool noStrut = _quirks;
+        bool rootBr = false, otherPiece = false;
         for (int i = 0; noStrut && i < _pn; i++)
         {
             ref Piece q = ref _pc[i];
-            if (q.Owner == root && q.Kind is PK.Text or PK.Tab or PK.Hyphen or PK.Br or PK.Leader)
+            if (q.Owner == root && q.Kind is PK.Text or PK.Tab or PK.Hyphen or PK.Leader)
             {
                 noStrut = false;
             }
+            else if (q.Owner == root && q.Kind == PK.Br)
+            {
+                rootBr = true;
+            }
+            else
+            {
+                otherPiece = true;
+            }
+        }
+
+        if (noStrut && rootBr && !otherPiece)
+        {
+            noStrut = false;
         }
 
         for (int i = 0; i < _tn; i++)
@@ -794,9 +857,19 @@ internal sealed partial class InlineWorker
         // ---- fragment segments: one box fragment per run of consecutive pieces of an inline box
         _sgn = 0;
         int top = -1;
+        bool leading = true;
         for (int k = 0; k < _pn; k++)
         {
             ref Piece p = ref _pc[_order[k]];
+            if (leading && p.Kind == PK.Close && p.W == 0 && _el[p.Elem].Outer == 0)
+            {
+                // An inline box whose last content ended the line above (a forced break right before its end tag) has nothing on this
+                // line: browsers give it no fragment here, so its box stays as tall as the lines it has content on.
+                p.Seg = -1;
+                continue;
+            }
+
+            leading = false;
             int owner = p.Owner;
             int curBox = top >= 0 ? _sg[top].Box : root;
             if (curBox != owner)
@@ -851,6 +924,7 @@ internal sealed partial class InlineWorker
 
         // ---- fragments
         Fragment line = _out.AddLine(_parent, new Rect(request.ContentLeft + xOff, request.ContentTop + y, lineW, lineH), rb);
+        SetLineEdges(line, root, rb, lineH);
         _lineX = request.ContentLeft + xOff;
         _lineY = request.ContentTop + y;
         _lineH = lineH;
@@ -954,9 +1028,11 @@ internal sealed partial class InlineWorker
                 {
                     // CSS2 §10.1 item 4: a positioned inline box is the containing block of the boxes inside it.
                     int cbf = -1;
+                    // A fixed box is contained by an inline box only when that box has a filter (or a will-change naming one), not for being positioned.
+                    bool fixedBox = V(_el[p.Elem].Box).Position == PositionKind.Fixed;
                     for (int sIdx = p.Seg; sIdx >= 0; sIdx = _sg[sIdx].Parent)
                     {
-                        if (V(_sg[sIdx].Box).Position != PositionKind.Static || V(_sg[sIdx].Box).CreatesFilterContainingBlock)
+                        if (fixedBox ? V(_sg[sIdx].Box).CreatesFilterContainingBlockOnInline : (V(_sg[sIdx].Box).Position != PositionKind.Static || V(_sg[sIdx].Box).WillChangePosition || V(_sg[sIdx].Box).CreatesFilterContainingBlockOnInline))
                         {
                             cbf = _segFragIndex[sIdx];
                             break;
@@ -1081,8 +1157,17 @@ internal sealed partial class InlineWorker
         double rightB = rtl ? (hasStart ? brw : 0) : (hasEnd ? brw : 0);
         double leftP = rtl ? (hasEnd ? pl : 0) : (hasStart ? pl : 0);
         double rightP = rtl ? (hasStart ? pr : 0) : (hasEnd ? pr : 0);
-        double top = m.Base - m.A - bt - pt;
-        double h = m.A + m.D + bt + bb + pt + pb;
+        // CSS Inline 3 section 6.2: text-box-trim on an inline box cuts its content edges back to the text-box-edge metrics.
+        double ca = m.A, cd = m.D;
+        if (v.Ext.TextBoxTrim != 0)
+        {
+            TextEdge(bx, v.Ext.TextBoxOver, v.Ext.TextBoxUnder, in m, out double ea, out double ed);
+            ca = (v.Ext.TextBoxTrim & 1) != 0 ? ea : m.A;
+            cd = (v.Ext.TextBoxTrim & 2) != 0 ? ed : m.D;
+        }
+
+        double top = m.Base - ca - bt - pt;
+        double h = ca + cd + bt + bb + pt + pb;
         double px = parentSeg >= 0 ? _sg[parentSeg].OriginX : _holdX;
         double py = parentSeg >= 0 ? _sg[parentSeg].OriginY : _holdY;
         double minX = double.IsInfinity(s.MinX) ? 0 : s.MinX;
@@ -1105,7 +1190,7 @@ internal sealed partial class InlineWorker
         BlockLayoutEngine.RelativeOffset(in v, bw, ContainerDefiniteHeight(), _container.Values.Direction == DirectionKind.Rtl, out double relDx, out double relDy);
         Fragment f = _out.AddBox(parentFrag, bx, new Rect(minX - px + relDx, top - py + relDy, maxX - minX, h));
         _out.SetEdges(f, new Insets(bt, rightB, bb, leftB), new Insets(pt, rightP, pb, leftP));
-        _out.SetBaseline(f, bt + pt + m.A);
+        _out.SetBaseline(f, bt + pt + ca);
         FragmentTraits tr = FragmentTraits.None;
         if (!s.HasOpen)
         {
@@ -1340,6 +1425,15 @@ internal sealed partial class InlineWorker
                 }
             }
 
+            if (sg.IsUpright)
+            {
+                // An upright glyph's y is its origin's distance from the line's centre; the painter's baseline lies Central below it.
+                for (int j = gs; j < ge; j++)
+                {
+                    _gy[j] -= ob.Central;
+                }
+            }
+
             GlyphRunId run = _out.AddGlyphRun(
                 sg.Face.Face,
                 st.Size * sg.SizeScale,
@@ -1351,7 +1445,8 @@ internal sealed partial class InlineWorker
                 _gy.AsSpan(gs, ge - gs),
                 _gc.AsSpan(gs, ge - gs),
                 sg.Face.SyntheticBold,
-                sg.Face.SyntheticSlant);
+                sg.Face.SyntheticSlant,
+                sg.IsUpright);
             double ty = ob.Base - ob.A - oy;
             Fragment tf = _out.AddText(parent, tb, tmin, tmax - tmin, new Rect(p.X + x0 - ox, ty, x1 - x0, ob.A + ob.D), run);
             if (ob.Central != 0)

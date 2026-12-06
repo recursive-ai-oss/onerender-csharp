@@ -191,9 +191,14 @@ internal sealed class OneHtmlSource : DeclarationSource
     private ComputedStyle? _style;
     private bool _hasOverride;
 
-    public void Reset(ComputedStyle? style)
+    // A pseudo-element whose parent in this tree is not the element the cascade inherited it from (::first-letter, which inherits from the
+    // element holding its text, CSS Pseudo-Elements 4 section 2.2): inherited properties it does not declare itself take the parent's value here.
+    private bool _inheritUndeclared;
+
+    public void Reset(ComputedStyle? style, bool inheritUndeclared = false)
     {
         _style = style;
+        _inheritUndeclared = inheritUndeclared;
         _hasOverride = false;
         if (style is null)
         {
@@ -290,6 +295,11 @@ internal sealed class OneHtmlSource : DeclarationSource
         if (id == PropertyId.HostScope)
         {
             return GetHostScope(out value);
+        }
+
+        if (_inheritUndeclared && _style is not null && Properties.IsInherited(id) && !_style.IsDeclared(Properties.NameOf(id)) && !(_hasOverride && _originOverride[(int)id] != ValueOrigin.Unset))
+        {
+            return ValueOrigin.Unset;
         }
 
         StyleValue? sv = _style?.GetValue(Properties.NameOf(id));

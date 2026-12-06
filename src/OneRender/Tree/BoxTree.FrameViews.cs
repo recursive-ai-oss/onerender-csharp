@@ -242,12 +242,75 @@ public sealed partial class BoxTree
         }
 
         FlowFrame outer = styles[new StyleId(_phys[p])].OwnFrame;
+        if (styles[new StyleId(_phys[box])].Position is not (PositionKind.Absolute or PositionKind.Fixed) && SubgridLevelFrame(p, styles, out FlowFrame levelFrame))
+        {
+            // Grid 2 §9.1: the items of a subgrid in an orthogonal writing mode are placed in the tracks of the grid that owns them, whose
+            // axes they share, so they are laid out in that grid's frame, as the items of the grid itself are.
+            return levelFrame;
+        }
+
         if (outer == FlowFrame.VerticalLr && ((BoxKind)_kind[box] != BoxKind.Container || (BoxLevel)_level[box] == BoxLevel.Inline))
         {
             return FlowFrame.VerticalRl;
         }
 
         return outer;
+    }
+
+    private const int MaxSubgridChain = 32;
+
+    // A grid container that is an in-flow item of a grid container (not a grid lanes one) and takes tracks from it: `subgrid` in either axis,
+    // and no layout or paint containment, which would make it an independent formatting context (Grid 2 §9).
+    private bool IsSubgridItem(int x, StyleTable styles)
+    {
+        if (x <= 0 || (BoxKind)_kind[x] != BoxKind.Container || (FormattingContext)_ctx[x] != FormattingContext.Grid)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref styles[new StyleId(_phys[x])];
+        if (!(v.GridTemplateColumns.IsSubgrid || v.GridTemplateRows.IsSubgrid) || v.HasLayoutOrPaintContainment || v.IsQueryContainer || v.Position is PositionKind.Absolute or PositionKind.Fixed)
+        {
+            return false;
+        }
+
+        int g = _parent[x];
+        return g > 0 && (BoxKind)_kind[g] == BoxKind.Container && (FormattingContext)_ctx[g] == FormattingContext.Grid && !styles[new StyleId(_phys[g])].IsGridLanes;
+    }
+
+    /// <summary>
+    /// For a subgrid <paramref name="p"/> whose writing mode is orthogonal to the grid that owns its tracks: that grid's frame, the one the
+    /// subgrid's items are laid out in (Grid 2 §9.1). False for anything else, so the items keep their parent's frame.
+    /// </summary>
+    private bool SubgridLevelFrame(int p, StyleTable styles, out FlowFrame frame)
+    {
+        frame = FlowFrame.HorizontalTb;
+        if (!IsSubgridItem(p, styles))
+        {
+            return false;
+        }
+
+        int cur = p;
+        for (int guard = 0; guard < MaxSubgridChain; guard++)
+        {
+            int g = _parent[cur];
+            if (!IsSubgridItem(g, styles))
+            {
+                FlowFrame root = styles[new StyleId(_phys[g])].OwnFrame;
+                FlowFrame own = styles[new StyleId(_phys[p])].OwnFrame;
+                if ((root == FlowFrame.HorizontalTb) == (own == FlowFrame.HorizontalTb))
+                {
+                    return false;
+                }
+
+                frame = root;
+                return true;
+            }
+
+            cur = g;
+        }
+
+        return false;
     }
 
     /// <summary>The style row of the box's own (physical) style, also while the views are on.</summary>
@@ -266,7 +329,7 @@ public sealed partial class BoxTree
 
     // CSS Position 3 §3: a positioned box, and any box with a transform or a filter, is the containing block of absolutely positioned descendants.
     private static bool FormsAbsoluteContainingBlock(in ComputedValues v) =>
-        v.Position != PositionKind.Static || v.CreatesTransformContext || v.CreatesFilterContainingBlock;
+        v.Position != PositionKind.Static || v.WillChangePosition || v.CreatesTransformContext || v.CreatesFilterContainingBlock;
 
     private int ViewRow(StyleTable styles, int physRow, FlowFrame frame)
     {

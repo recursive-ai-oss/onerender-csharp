@@ -20,6 +20,8 @@ Evidence is Chrome 156 (headless, fonts as in `geometry-differential.md`) measur
 
 **Phantom lines hold a box of no size for each inline.** A block whose inline content is only inline boxes without inline-axis margins, borders or padding and white space that collapses away has no line boxes (CSS Inline 3 §2.2); its margins collapse through it (CSS2 §8.3.1). Each such inline still has a box, of no width and no height, at the start of the block's content box. Evidence: reference page `inline/white-space-collapsing-edges` (`<p><span>  </span></p>`: span `[0, 124, 0, 0]`, body height 118).
 
+**Caret positions at the outer edges of a left-to-right run in a right-to-left line.** In a `direction: rtl` line that ends in Latin text, the point nearest the Latin run's left edge reads as the line's logical end and the point nearest its right edge as the logical start of that run (the end of the right-to-left text beside it); the boundaries between its letters read as usual. Where another left-to-right run touches that edge (an inline box splitting one run) the ordinary reading stays. Evidence: Chrome 156 `caretPositionFromPoint` along a 200 px rtl paragraph of Hebrew words and `abc`: offsets 13, 11, 12, 10 across the run from the left.
+
 **`elementFromPoint` rounds the point.** The point is taken to whole CSS pixels, halves away from zero, before the viewport test: `x` in `[-0.5, width - 0.5)` and `y` likewise are inside; `1279.5` in a 1280px viewport and `-0.5` are outside and give no element. Evidence: reference pages `hit/outside-viewport` and `-mobile`.
 
 **Hit-test stacking contexts are the painter's.** An element forms a stacking context for hit testing exactly when it does for painting: `isolation: isolate`, filters, `clip-path`, masks and blend modes included, not only opacity, transforms and positioned elements with a `z-index`. Evidence: reference page `hit/z-index-negative` (a negative `z-index` child of an `isolation: isolate` parent is painted over the parent's background).
@@ -32,6 +34,8 @@ Evidence is Chrome 156 (headless, fonts as in `geometry-differential.md`) measur
 - An inherited keyword size is recomputed in the child's own family, so a proportional `span` inside a monospace block returns to the full size.
 - Keyword sizes inside a bare monospace list scale by the same 13/16 (the table is 9, 10, 13, 16, 18, 24, 32, 48 px at medium 16 px).
 - Evidence: `<code>` and `<pre>` heights on `essay`; `<span style="font-family:monospace">` inside `font-size:20px` is 20 px (no scaling), inside a keyword size it is scaled.
+
+**Minimum logical font size.** A font size that derives from a keyword (the initial `medium` included) only through keywords, percentages and plain `em` is reported as 6 px by its computed value when it is below that and above 0 (em, rem and percentage lengths resolved against it keep using the unraised size, as Chrome does: `:root{font-size:25%}` reports 6px and a `25rem` box is 100px): `font-size: 30%` and `0.3em` on a child of the default-size body compute to 6px. A size written in an absolute length (`px`, `pt`, `rem`, `vw`, a `calc()` or `min()` that holds a length term) ends that chain, so `20%` of `20px` is 4px and `0.3em` under `1rem` is 4.8px; `calc(1em / 3)`, `calc(0.3em + 0px)` and `min(30%, 20px)` are not raised; 0 stays 0. A raised size passes the flag on to its children. Evidence: Chrome 156 `getComputedStyle().fontSize` probes (the user agent's default minimum logical size).
 
 **Relative sizes and weights do not compound.** `font-size` given as `em`, `%`, `larger` or `smaller`, and `font-weight: bolder`/`lighter`, are resolved once, against the parent, on the element that declares them. A descendant that only inherits takes the parent's computed value (CSS Values 4 §7.1, CSS Cascade 4 §7.3). Evidence: `field-notes` (`blockquote { font-size: 1.05em }` around a paragraph).
 
@@ -225,3 +229,17 @@ Edges of backgrounds, borders and clips snap to `round(x * dpr) / dpr` per edge 
 ## Fixed boxes and the clip of a scroller above their stacking context
 
 CSS Position 3 §3: the containing block of a fixed box is the viewport, so the overflow clip and scrolling of an ancestor that does not form it (no transform, perspective, filter, containment or will-change that implies one) do not apply to it. A fixed box inside a stacking context that lies under such a clipping or scrolling ancestor, and that has no effect of its own (opacity, filter, mask, clip-path, blend), is painted and hit-tested in the root stacking context at its own z-index, in tree order among equals. Boxes under an effect keep painting inside it, since the effect applies to them.
+
+## Run-in boxes (CSS Display 3 section 7)
+
+`display: run-in` computes to an inline-level box. When the box tree is built, a run-in sequence (consecutive run-in boxes with the white space and out-of-flow boxes between them) that is directly followed by a block-level box that does not start a new block formatting context is moved into that block, before its other content and after its marker, and again into the first such block inside it. Details the specification leaves open:
+
+- White space between the last run-in and the block collapses away, as it did between block-level siblings; white space between two run-ins stays.
+- A run-in that holds a block-level box (so the inline box is split around it) or another run-in does not run in. Out-of-flow boxes between the run-ins travel with them.
+- A block that starts a formatting context (overflow other than visible, float, containment, multi-column, flex, grid, table, flow-root) is not run into, and nor is one with only block-level children whose first child is not such a block: the sequence then gets an anonymous block at the start of that block.
+- A sequence that is not followed by a block stays inline content of its parent. Older drafts and CSS 2 turned it into a block; some WPT tests in `css-display/run-in` still expect that and are listed as exclusions.
+- A tree that has a run-in is regenerated whole when its structure changes, because the boxes of a run-in sit under another box than its element's parent.
+
+## Table parts in inline boxes
+
+CSS Tables 3 section 2.2.1 (generate missing parents): consecutive table parts whose parent is an inline box (or a run-in) get an anonymous inline-table around them, so they do not split the inline box. A fieldset given a table-internal display value is a regular block-level box, not a table part.

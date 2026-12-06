@@ -120,6 +120,7 @@ internal sealed partial class Fragmenter
         _oofEnd = double.NegativeInfinity;
         _ivCurN = 0;
         _oofRoot = root;
+        _absN = 0;
         int sp = 0;
         int node = _t.FirstChildOf(root);
         double top = rootTop;
@@ -165,6 +166,11 @@ internal sealed partial class Fragmenter
                     }
 
                     _oofEnd = Math.Max(_oofEnd, nodeTop + h);
+                    if (abs && v.Position == PositionKind.Absolute)
+                    {
+                        NoteAbsNode(node);
+                    }
+
                     if (abs && _ivCurN < MaxIntervals)
                     {
                         _ivCur[_ivCurN++] = new Interval { Start = nodeTop, End = nodeTop + h, Mono = Monolithic(b) };
@@ -177,7 +183,7 @@ internal sealed partial class Fragmenter
                     childClip = true;
                 }
 
-                if (v.Position != PositionKind.Static || v.CreatesTransformContext)
+                if (v.Position != PositionKind.Static || v.WillChangePosition || v.CreatesTransformContext)
                 {
                     childCb = true;
                 }
