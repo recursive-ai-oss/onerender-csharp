@@ -572,7 +572,7 @@ internal sealed partial class InlineWorker
             if (el.NoLine)
             {
                 // A ruby column with nothing in its base row takes the height of an empty line of the ruby container around it.
-                a = ob.A + ob.HL;
+                a = ob.A + ob.HL + el.RubyTop;
                 d = ob.D + ob.HL;
                 el.Base = el.Over + a;
             }

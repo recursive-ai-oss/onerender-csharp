@@ -718,11 +718,6 @@ public sealed partial class BoxTree
         {
             sid = new StyleId(_style[level.Container]);
         }
-        else if (level.Units.Count > 0 && !level.Units[0].Anon)
-        {
-            sid = new StyleId(_style[level.Units[0].Box]);
-        }
-
         byte p = Styled.Styles[sid].Ext.RubyPosition;
         bool second = (level.Index & 1) != 0;
         return p switch

@@ -1160,6 +1160,7 @@ internal sealed partial class InlineWorker
         e.Over = e.Under = 0;
         e.NoLine = false;
         e.RubyMoved = false;
+        e.RubyTop = 0;
         if ((b.Flags & BoxTraits.RubyColumn) != 0 && bv.Frame == FlowFrame.HorizontalTb && RubyBaseRow(f, out double rowTop, out double rowHeight, out double rowBase))
         {
             // CSS Ruby 1 section 3.6: a ruby column sits on its bases' baseline, and the annotation rows above and below it hang outside the
@@ -1418,6 +1419,7 @@ internal sealed partial class InlineWorker
         MoveRubyRows(tree, table, baseTop, baseH, up, down, bottom);
         double newH = baseTop - up + baseH + Math.Max(0, underH - bottom);
         tree.SetBorderBox(table, new Rect(tb.X, tb.Y, tb.Width, newH));
+        e.RubyTop = baseTop - up;
         e.Base -= up;
         e.H -= tb.Height - newH;
         e.Over = 0;
