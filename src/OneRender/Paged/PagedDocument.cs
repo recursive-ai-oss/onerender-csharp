@@ -50,6 +50,12 @@ public sealed class PagedOptions
     /// </summary>
     public bool ScriptingEnabled { get; init; } = true;
 
+    /// <summary>
+    /// The width in CSS px of the unprintable edge of the sheet, which <c>page-margin-safety</c> (CSS Paged Media 3 section 7.6) reserves in the
+    /// margins on the sheet's edges. Default 0: the property then changes nothing. Not finite or negative means 0; capped at 14,400.
+    /// </summary>
+    public double SafePrintableInset { get; init; }
+
     /// <summary>The most pages produced, 1 to 100,000. Past it the rest of the content stays on the last page and <see cref="PagedDocument.Truncated"/> is set. Default 100,000.</summary>
     public int MaxPages { get; init; } = 100_000;
 }
@@ -308,7 +314,7 @@ public sealed partial class PagedDocument
             writingMode = "horizontal-tb";
         }
 
-        PageRuleSet rules = PageRuleSet.Parse(styles, styles.Context.Media, def, em, cancellationToken);
+        PageRuleSet rules = PageRuleSet.Parse(styles, styles.Context.Media, def, em, options.SafePrintableInset, cancellationToken);
         rules.WritingMode = writingMode;
         rules.Rtl = rtl;
         bool firstRight = !rtl;
@@ -319,7 +325,7 @@ public sealed partial class PagedDocument
             // Media queries and viewport units see the page area of the first page.
             layoutOptions = Layout(cw, ch);
             styles = HtmlPage.CreateStyles(doc, layoutOptions, cancellationToken);
-            rules = PageRuleSet.Parse(styles, styles.Context.Media, def, em, cancellationToken);
+            rules = PageRuleSet.Parse(styles, styles.Context.Media, def, em, options.SafePrintableInset, cancellationToken);
             rules.WritingMode = writingMode;
             rules.Rtl = rtl;
         }
@@ -359,7 +365,7 @@ public sealed partial class PagedDocument
                     ch = g0.ContentHeight;
                     layoutOptions = Layout(cw, ch);
                     styles = HtmlPage.CreateStyles(doc, layoutOptions, cancellationToken);
-                    rules = PageRuleSet.Parse(styles, styles.Context.Media, def, em, cancellationToken);
+                    rules = PageRuleSet.Parse(styles, styles.Context.Media, def, em, options.SafePrintableInset, cancellationToken);
                     rules.WritingMode = writingMode;
                     rules.Rtl = rtl;
                     sizer = new RuleSizer(rules, firstRight);

@@ -1383,7 +1383,14 @@ internal sealed partial class Fragmenter
         // end to end at their own sizes, not from the strip, which the breaks before it have shortened.
         bool anchored = _kind == FragmentationKind.Page && !box.IsNull && IsAbsolute(box) && box.Values.Position == PositionKind.Absolute
             && !ParentIsFlexOrGrid(c) && !HasPositionedAncestor(pi);
-        int kE = Math.Max(k, FindKEnd(cBot, k, rootEnd));
+        double reachBot = cBot;
+        if (_kind == FragmentationKind.Page && IsAbsolute(box) && box.Values.OverflowY == OverflowKind.Visible)
+        {
+            // CSS Break 4 section 4.1: what a monolithic box holds past its own end is drawn on the pages it reaches.
+            reachBot = Math.Max(cBot, cBot - r.Height + _t.OverflowOf(c).Bottom);
+        }
+
+        int kE = Math.Max(k, FindKEnd(reachBot, k, rootEnd));
         double nominalNext = 0;
         if (anchored)
         {
@@ -1392,7 +1399,7 @@ internal sealed partial class Fragmenter
             for (int n = 0; n < rootEnd; n++)
             {
                 at += ColumnHeightOf(n);
-                if (cBot > at + Eps)
+                if (reachBot > at + Eps)
                 {
                     kE = n + 1;
                 }

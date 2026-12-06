@@ -76,6 +76,23 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             page = HtmlPage.Create(RecursiveAI.OneHtml.Document.Parse(source, parse), pageOptions);
         }
 
+        if (Environment.GetEnvironmentVariable("ONERENDER_DUMP_TREE") is { Length: > 0 } dumpPath)
+        {
+            var sb = new System.Text.StringBuilder();
+            void Walk(OneRender.Layout.Fragment n, int depth)
+            {
+                for (OneRender.Layout.Fragment c = n.FirstChild; !c.IsNull; c = c.NextSibling)
+                {
+                    var r = c.BorderBox;
+                    sb.Append(' ', depth * 2).Append(c.Kind).Append(" box=").Append(c.Kind == OneRender.Layout.FragmentKind.Box ? c.Box.Index : -1).Append(' ').Append(r.X).Append(',').Append(r.Y).Append(' ').Append(r.Width).Append('x').Append(r.Height).Append(" fk=").Append(c.FragmentainerIndex).Append('\n');
+                    Walk(c, depth + 1);
+                }
+            }
+
+            Walk(page.Fragments.Root, 0);
+            File.AppendAllText(dumpPath, wptPath + "\n" + sb);
+        }
+
         var list = new DisplayList();
         page.Paint(list, null);
         return DisplayListRasterizer.Render(list, 800, 600, new RasterOptions { Background = PaintColor.White, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root), SvgFontCatalog = WptSystemFonts.ForCurrentThread(_store.Root).Catalog });
@@ -125,6 +142,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         var images = new ImageStore(resources, baseUrl);
         var options = new PagedOptions(WptSystemFonts.ForCurrentThread(_store.Root))
         {
+            SafePrintableInset = SafePrintableInset(source),
             DefaultPage = PrintPage,
             BaseUrl = baseUrl,
             Resources = resources,
@@ -221,6 +239,20 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         }
 
         return pages;
+    }
+
+    // A test names the width of the unprintable edge of its sheet, in centimetres, in <meta name="safe-printable-inset" content="1.27">.
+    private static double SafePrintableInset(string source)
+    {
+        int at = source.IndexOf("name=\"safe-printable-inset\"", StringComparison.Ordinal);
+        if (at < 0)
+        {
+            return 0;
+        }
+
+        int c = source.IndexOf("content=\"", at, StringComparison.Ordinal);
+        int end = c < 0 ? -1 : source.IndexOf('"', c + 9);
+        return end > 0 && double.TryParse(source.AsSpan(c + 9, end - c - 9), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double cm) ? cm * 96 / 2.54 : 0;
     }
 
     // A .sub file is substituted as the suite's server would, with the server's port fixed (the engine has no server).

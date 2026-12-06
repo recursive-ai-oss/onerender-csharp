@@ -651,6 +651,35 @@ public class MulticolTests
     }
 
     [Fact]
+    public void AFloatThatMayBreakInsideAnEmptyBlockIsCutWhereTheColumnEnds()
+    {
+        // Break 3 section 5.1: the 100px float starts at 50px in a 100px column and may break, so it continues in the second column, and the
+        // box that clears it follows its last fragment there.
+        Lay l = Run("<div id=m style='columns:2;column-fill:auto;column-gap:0;width:100px;height:100px'>" + Block("a", 50) + "<div><div id=f style='float:left;width:100%;height:100px'></div></div><div id=c style='clear:both;height:50px'></div></div>");
+        Rect[] p = l.Pieces("f");
+        Assert.Equal(2, p.Length);
+        Assert.Equal(50, p[0].Height, 2);
+        Assert.Equal(50, p[1].Height, 2);
+        Assert.Equal(50, l["c"].X, 2);
+        Assert.Equal(50, l["c"].Y, 2);
+    }
+
+    [Fact]
+    public void ABoxThatFlowsPastAFloatPushedToTheNextColumnContinuesInTheColumnThatPushedIt()
+    {
+        // Break 3 section 5.1: the float that must stay whole goes to the second column, and the block formatting context root after it
+        // is not displaced by it in the first, where it continues from the 70px of in-flow content.
+        Lay l = Run("<div id=m style='columns:4;column-fill:auto;column-gap:0;width:100px;height:100px'>" + Block("a", 70) + "<div id=f style='float:left;break-inside:avoid;width:100%;height:100px'></div><div id=r style='display:flow-root;width:100%;height:230px'></div></div>");
+        Rect[] f = l.Pieces("f");
+        Assert.Single(f);
+        Assert.Equal(25, f[0].X, 2);
+        Rect[] r = l.Pieces("r");
+        Assert.Equal(0, r[0].X, 2);
+        Assert.Equal(70, r[0].Y, 2);
+        Assert.Equal(230, r[0].Height + r[1].Height + r[2].Height, 2);
+    }
+
+    [Fact]
     public void ABoxThatClearsAFloatStartsTheNextColumnWhenTheFloatEndsTheFirst()
     {
         // Break 3 section 4.1 class C: the floats stay in the first column, the clearing box that follows them starts the second.
