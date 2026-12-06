@@ -105,12 +105,19 @@ public sealed partial class BlockLayoutEngine
                 // does not add it a second time.
                 Insets rp = _out.PaddingOf(root.Frag);
                 bool tracksEndX = !(root.OvR > x0 + tw + 0.001) || root.OvR < root.OvL;
+                bool tracksEndY = !(root.OvB > root.PadT + th + 0.001) || root.OvR < root.OvL;
                 root.OvL = Math.Min(root.OvL, x0);
                 // The tracks' far edge is where the in-flow content ends for the end padding; an item overflowing past it keeps its own extent.
                 f.InflowEndX = Math.Max(f.InflowEndX, x0 + tw);
                 root.OvT = Math.Min(root.OvT, root.PadT);
                 root.OvR = Math.Max(root.OvR, x0 + tw);
                 root.OvB = Math.Max(root.OvB, root.PadT + th);
+                if (tracksEndY)
+                {
+                    // The end padding joins the tracks below too when they reach furthest; the block's close takes the larger of this and
+                    // the in-flow end plus padding, so it is not counted twice.
+                    root.OvB += rp.Bottom;
+                }
                 if (tracksEndX && !tracksRtl)
                 {
                     root.OvR += rp.Right;
