@@ -27,7 +27,8 @@ public sealed partial class BlockLayoutEngine
                 e = horizontal ? (leftIsStart ? AlignKind.FlexStart : AlignKind.FlexEnd) : (startFlip ? AlignKind.FlexEnd : AlignKind.FlexStart);
                 break;
             case AlignKind.Right:
-                e = horizontal ? (leftIsStart ? AlignKind.FlexEnd : AlignKind.FlexStart) : (startFlip ? AlignKind.FlexStart : AlignKind.FlexEnd);
+                // Box Alignment 3 section 5.1: left and right behave as start when the property's axis is not the physical horizontal one.
+                e = horizontal ? (leftIsStart ? AlignKind.FlexEnd : AlignKind.FlexStart) : (startFlip ? AlignKind.FlexEnd : AlignKind.FlexStart);
                 break;
             case AlignKind.Center:
             case AlignKind.FlexEnd:
@@ -130,7 +131,7 @@ public sealed partial class BlockLayoutEngine
 
                 if ((it.Flags & LastBaselineFlag) == 0)
                 {
-                    double bt = double.IsNaN(it.TrialBase) ? it.HypoCross : it.TrialBase;
+                    double bt = double.IsNaN(it.TrialBase) ? SynthesizedBaseline(in it, it.HypoCross) : it.TrialBase;
                     it.BaseAbove = it.CS + bt;
                     it.BaseBelow = outer - it.BaseAbove;
                     line.MaxAbove = Math.Max(line.MaxAbove, it.BaseAbove);
@@ -138,7 +139,7 @@ public sealed partial class BlockLayoutEngine
                 }
                 else
                 {
-                    double bl = double.IsNaN(it.TrialBaseLast) ? it.HypoCross : it.TrialBaseLast;
+                    double bl = double.IsNaN(it.TrialBaseLast) ? SynthesizedBaseline(in it, it.HypoCross) : it.TrialBaseLast;
                     it.BaseBelow = it.CE + (it.HypoCross - bl);
                     it.BaseAbove = outer - it.BaseBelow;
                     line.MaxAboveLast = Math.Max(line.MaxAboveLast, it.BaseAbove);
@@ -238,7 +239,13 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            Distribute(v.JustifyContent, v.JustifyContentOverflow, free, line.Count, fx.DirRev, row, !fx.MainRev, out lead, out between);
+            // left and right are the line-left and line-right sides along the inline axis (a row) and the physical sides along a physically
+            // horizontal block axis (a column in a vertical writing mode, where the block-start side is the left in vertical-lr and
+            // sideways-lr and the right in vertical-rl); along a vertical column they behave as start.
+            bool vertical = v.WritingMode != WritingModeKind.HorizontalTb;
+            bool horizontalAxis = row || vertical;
+            bool leftIsStart = row ? !fx.MainRev : (v.WritingMode is WritingModeKind.VerticalLr or WritingModeKind.SidewaysLr ? !fx.MainRev : fx.MainRev);
+            Distribute(v.JustifyContent, v.JustifyContentOverflow, free, line.Count, fx.DirRev, horizontalAxis, leftIsStart, out lead, out between);
         }
 
         double pos = lead;
@@ -330,6 +337,16 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    // Box Alignment 3 section 9.1 and Writing Modes 3 section 5.2.1: an item with no baseline of its own gets one from its border box on its
+    // dominant baseline, which is the central one (the middle of the box across the lines) in a vertical writing mode whose text is not
+    // sideways and the alphabetic one (the end edge) otherwise.
+    private double SynthesizedBaseline(in FlexItem it, double borderBoxCross)
+    {
+        ref readonly ComputedValues v = ref _boxes.Make(it.Box).Values;
+        bool central = v.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr && v.TextOrientation != TextOrientationKind.Sideways;
+        return central ? borderBoxCross / 2 : borderBoxCross;
+    }
+
     /// <summary>Flexbox §8.5: the container's first baseline, relative to its content box (NaN when it has no items).</summary>
     private void FlexComputeBaseline(int fi)
     {
@@ -359,7 +376,7 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(b))
         {
             // Flexbox §8.5: an item without a baseline contributes one synthesized from its border box.
-            b = it.Cross;
+            b = fx.Row ? SynthesizedBaseline(in it, it.Cross) : it.Cross;
             if (!fx.Row)
             {
                 b = it.Target + it.PBMain;

@@ -317,12 +317,13 @@ internal enum PropertyId : ushort
     FontPalette,
     MathDepth,
     MathStyle,
+    FlexLineCount,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.MathStyle + 1;
+    public const int Count = (int)PropertyId.FlexLineCount + 1;
 
     private static readonly string[] Names =
     [
@@ -376,6 +377,7 @@ internal static class Properties
         "font-synthesis-small-caps",
         "font-palette",
         "math-depth", "math-style",
+        "flex-line-count",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();

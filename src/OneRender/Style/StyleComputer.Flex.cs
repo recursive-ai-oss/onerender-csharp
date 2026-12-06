@@ -14,6 +14,43 @@ internal sealed partial class StyleComputer
         "baseline", "last-baseline", "left", "right", "space-between", "space-around", "space-evenly",
     ];
 
+    // Flexbox 2 §5.2: nowrap | [ wrap | wrap-reverse ] || balance. Balance alone stacks lines as wrap does.
+    private static bool ParseFlexWrap(ComponentValueList v, out FlexWrapKind kind)
+    {
+        kind = FlexWrapKind.NoWrap;
+        bool wrap = false, reverse = false, balance = false, none = false;
+        int seen = 0;
+        foreach (ComponentValue c in v)
+        {
+            if (c.IsWhitespace)
+            {
+                continue;
+            }
+
+            if (!IsIdent(c) || ++seen > 2)
+            {
+                return false;
+            }
+
+            ReadOnlySpan<char> w = c.Raw;
+            if (w.Equals("nowrap", StringComparison.OrdinalIgnoreCase) && !none && !wrap && !reverse && !balance) { none = true; }
+            else if (w.Equals("wrap", StringComparison.OrdinalIgnoreCase) && !wrap && !reverse && !none) { wrap = true; }
+            else if (w.Equals("wrap-reverse", StringComparison.OrdinalIgnoreCase) && !wrap && !reverse && !none) { reverse = true; }
+            else if (w.Equals("balance", StringComparison.OrdinalIgnoreCase) && !balance && !none) { balance = true; }
+            else { return false; }
+        }
+
+        if (seen == 0)
+        {
+            return false;
+        }
+
+        kind = none ? FlexWrapKind.NoWrap
+            : balance ? (reverse ? FlexWrapKind.BalanceReverse : FlexWrapKind.Balance)
+            : reverse ? FlexWrapKind.WrapReverse : FlexWrapKind.Wrap;
+        return true;
+    }
+
     private bool ApplyFlex(PropertyId id, ComponentValueList v)
     {
         switch (id)
@@ -31,12 +68,12 @@ internal sealed partial class StyleComputer
 
             case PropertyId.FlexWrap:
             {
-                if (!Word(v, FlexWrapWords, out int k))
+                if (!ParseFlexWrap(v, out FlexWrapKind wrapKind))
                 {
                     return false;
                 }
 
-                _r.FlexWrap = (FlexWrapKind)k;
+                _r.FlexWrap = wrapKind;
                 return true;
             }
 

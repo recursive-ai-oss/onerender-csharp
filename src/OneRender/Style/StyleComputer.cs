@@ -744,6 +744,8 @@ internal sealed partial class StyleComputer
             if (!legacyClamp)
             {
                 _r.Display = new DisplayType(_r.Display.Outside, InnerDisplay.Flex);
+                // The legacy box never wraps its children onto lines, whatever flex-wrap says (Compatibility Standard section 3.4).
+                _r.FlexWrap = FlexWrapKind.NoWrap;
                 // -webkit-box-orient is the legacy box's axis (Compatibility Standard section 3.4.4); only a legacy box reads it.
                 if (_r.Ext.BoxOrientVertical)
                 {

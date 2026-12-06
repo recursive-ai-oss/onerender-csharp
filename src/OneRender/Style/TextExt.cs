@@ -189,6 +189,8 @@ internal struct TextExt
     public int MathDepth;
     /// <summary><c>math-style: compact</c>; false for <c>normal</c>. Inherited.</summary>
     public bool MathCompact;
+    /// <summary><c>flex-line-count</c> (Flexbox 2 section 6.1) minus one, so the initial 1 is the default value of the field.</summary>
+    public int FlexLineCountM1;
 
     /// <summary>The keywords of <see cref="TextWrapStyle"/>, in order.</summary>
     public static readonly string[] TextWrapStyleWords = ["auto", "balance", "stable", "pretty"];
@@ -282,7 +284,7 @@ internal struct TextExt
         && MaxLines == o.MaxLines && MaxLinesAuto == o.MaxLinesAuto && BlockEllipsisKind == o.BlockEllipsisKind && string.Equals(BlockEllipsisString, o.BlockEllipsisString, StringComparison.Ordinal)
         && Continue == o.Continue && BoxOrientVertical == o.BoxOrientVertical
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
-        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && TextBoxTrim == o.TextBoxTrim && TextBoxOver == o.TextBoxOver && TextBoxUnder == o.TextBoxUnder && InitialLetterSize.Equals(o.InitialLetterSize) && InitialLetterSink == o.InitialLetterSink && InitialLetterShift.Equals(o.InitialLetterShift) && InitialLetterOwner == o.InitialLetterOwner && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal) && string.Equals(FontPalette, o.FontPalette, StringComparison.Ordinal) && string.Equals(HyphenString, o.HyphenString, StringComparison.Ordinal) && MathDepth == o.MathDepth && MathCompact == o.MathCompact
+        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && TextBoxTrim == o.TextBoxTrim && TextBoxOver == o.TextBoxOver && TextBoxUnder == o.TextBoxUnder && InitialLetterSize.Equals(o.InitialLetterSize) && InitialLetterSink == o.InitialLetterSink && InitialLetterShift.Equals(o.InitialLetterShift) && InitialLetterOwner == o.InitialLetterOwner && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal) && string.Equals(FontPalette, o.FontPalette, StringComparison.Ordinal) && string.Equals(HyphenString, o.HyphenString, StringComparison.Ordinal) && MathDepth == o.MathDepth && MathCompact == o.MathCompact && FlexLineCountM1 == o.FlexLineCountM1
         && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom) && OutlineWidthDeclared.Equals(o.OutlineWidthDeclared) && Autospace == o.Autospace && HangPunct == o.HangPunct
         && CornerTopLeftK1.Equals(o.CornerTopLeftK1) && CornerTopRightK1.Equals(o.CornerTopRightK1) && CornerBottomRightK1.Equals(o.CornerBottomRightK1) && CornerBottomLeftK1.Equals(o.CornerBottomLeftK1)
         && Equals(BorderShapeOuter, o.BorderShapeOuter) && Equals(BorderShapeInner, o.BorderShapeInner) && MarginTrim == o.MarginTrim;
@@ -342,6 +344,7 @@ internal struct TextExt
         h.Add(HyphenString, StringComparer.Ordinal);
         h.Add(MathDepth);
         h.Add(MathCompact);
+        h.Add(FlexLineCountM1);
         h.Add(EffZoom);
         h.Add(CornerTopLeftK1);
         h.Add(CornerTopRightK1);
@@ -403,6 +406,7 @@ internal struct TextExt
             case PropertyId.HangingPunctuation: d.HangPunct = s.HangPunct; break;
             case PropertyId.MathDepth: d.MathDepth = s.MathDepth; break;
             case PropertyId.MathStyle: d.MathCompact = s.MathCompact; break;
+            case PropertyId.FlexLineCount: d.FlexLineCountM1 = s.FlexLineCountM1; break;
             case PropertyId.FontVariantAlternates: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Alternates, s.Features?.Get(FontFeatureSet.Alternates)); break;
             case PropertyId.FontFeatureSettings: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Settings, s.Features?.Get(FontFeatureSet.Settings)); break;
             case PropertyId.Zoom: d.OwnZoom = s.OwnZoom; break;
@@ -554,6 +558,8 @@ internal struct TextExt
                 return v.Ext.MathDepth.ToString(System.Globalization.CultureInfo.InvariantCulture);
             case PropertyId.MathStyle:
                 return v.Ext.MathCompact ? "compact" : "normal";
+            case PropertyId.FlexLineCount:
+                return (v.Ext.FlexLineCountM1 + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
             case PropertyId.FontLanguageOverride:
                 return v.Ext.LanguageOverride is null ? "normal" : "\"" + v.Ext.LanguageOverride + "\"";
             case PropertyId.TextAutospace:

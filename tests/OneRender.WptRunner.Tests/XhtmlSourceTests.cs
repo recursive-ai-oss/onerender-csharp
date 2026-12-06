@@ -9,6 +9,12 @@ public class XhtmlSourceTests
     }
 
     [Fact]
+    public void CommentInStyleIsDroppedAsXmlDoes()
+    {
+        Assert.Equal("<style>a{x:1}  b{y:2}</style>", XhtmlSource.ToHtml("<style>a{x:1} <!-- not css --> b{y:2}</style>"));
+    }
+
+    [Fact]
     public void CdataElsewhereIsEscapedText()
     {
         Assert.Equal("<p>a &lt;b&gt; &amp; c</p>", XhtmlSource.ToHtml("<p><![CDATA[a <b> & c]]></p>"));

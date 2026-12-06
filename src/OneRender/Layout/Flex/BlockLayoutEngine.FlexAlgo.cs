@@ -136,7 +136,9 @@ public sealed partial class BlockLayoutEngine
         fx.DirRev = dir is FlexDirectionKind.RowReverse or FlexDirectionKind.ColumnReverse;
         fx.MainRev = row ? fx.DirRev ^ rtl : fx.DirRev;
         fx.Wrap = v.FlexWrap != FlexWrapKind.NoWrap;
-        fx.WrapRev = v.FlexWrap == FlexWrapKind.WrapReverse;
+        fx.WrapRev = v.FlexWrap is FlexWrapKind.WrapReverse or FlexWrapKind.BalanceReverse;
+        fx.Balance = v.FlexWrap is FlexWrapKind.Balance or FlexWrapKind.BalanceReverse;
+        fx.MinLines = v.Ext.FlexLineCountM1 + 1;
         fx.CrossRev = row ? fx.WrapRev : rtl ^ fx.WrapRev;
         if (v.Ext.MarginTrim != 0)
         {
@@ -402,10 +404,30 @@ public sealed partial class BlockLayoutEngine
             it.Flags |= ScrollFlag;
         }
 
-        double availInner = Math.Max(0, cw - mL - mR - ph);
+        // Flexbox 2 section 6.1: with flex-line-count N the room the items of a wrapping column are measured in is one of N equal shares of the
+        // cross size less the N - 1 gaps; percentages still resolve against the container.
+        double shareW = !row && fx.Wrap && fx.MinLines > 1 ? Math.Max(0, (cw - ((fx.MinLines - 1) * fx.CrossGap)) / fx.MinLines) : cw;
+        double availInner = Math.Max(0, shareW - mL - mR - ph);
         double wS = ResolveWidthLength(k, iv.Width, cw, ph, iv.BoxSizing, availInner, false);
         double wMin = ResolveWidthLength(k, iv.MinWidth, cw, ph, iv.BoxSizing, availInner, true);
         double wMax = ResolveWidthLength(k, iv.MaxWidth, cw, ph, iv.BoxSizing, availInner, false);
+        if (row && k.Kind == BoxKind.Container && k.Context == FormattingContext.Table)
+        {
+            // CSS Tables 3 section 4.1 and 5: a table is never narrower than its min-content width, whatever width, min-width or max-width
+            // (or flexing) asks for.
+            GetIntrinsic(k, out double tableMin, out _);
+            if (!double.IsNaN(wS))
+            {
+                wS = Math.Max(wS, tableMin);
+            }
+
+            wMin = double.IsNaN(wMin) ? tableMin : Math.Max(wMin, tableMin);
+            if (!double.IsNaN(wMax))
+            {
+                wMax = Math.Max(wMax, tableMin);
+            }
+        }
+
         double marginsV = (double.IsNaN(mT) ? 0 : mT) + (double.IsNaN(mB) ? 0 : mB);
         double hS = HeightLen(iv.Height, fx.SpecH, pv, borderBox, marginsV);
         double hMin = HeightLen(iv.MinHeight, fx.SpecH, pv, borderBox, marginsV);
@@ -575,7 +597,9 @@ public sealed partial class BlockLayoutEngine
                 GetIntrinsic(k, out double imin, out _);
                 if (replaced)
                 {
-                    imin = rw;
+                    // A replaced item whose width is auto and whose minimum height gives it a width through its ratio has that width as its
+                    // content size suggestion (Flexbox section 4.5, CSS Sizing 4 section 5.1).
+                    imin = double.IsNaN(crossS) && ratio > 0 && it.MinC > 0 ? (ratioBorderBox ? ((it.MinC + it.PBCross) * ratio) - it.PBMain : it.MinC * ratio) : rw;
                 }
                 else if (IsOrthogonalFlowRoot(k))
                 {
@@ -597,7 +621,17 @@ public sealed partial class BlockLayoutEngine
             else if (replaced)
             {
                 double spec = double.IsNaN(mainS) ? double.PositiveInfinity : mainS;
-                it.MinM = ApplyCalcMin(in it, row, Math.Min(Math.Min(spec, rh), it.MaxM));
+                // Flexbox section 4.5: with a preferred ratio and a definite cross size the content size suggestion is the main size that ratio
+                // gives, not the natural one (and not the specified height, which is the specified size suggestion).
+                double contentSize = rh;
+                if (!double.IsNaN(ratioMain) && !double.IsNaN(crossS))
+                {
+                    // The cross size reaches the ratio held by its minimum and maximum (Flexbox section 4.5, transferred size suggestion).
+                    double cc = Clamp(crossS, it.MinC, it.MaxC);
+                    double cbox = ratioBorderBox ? cc + it.PBCross : cc;
+                    contentSize = Math.Max(0, ratioBorderBox ? (cbox / ratio) - it.PBMain : cbox / ratio);
+                }
+                it.MinM = ApplyCalcMin(in it, row, Math.Min(Math.Min(spec, contentSize), it.MaxM));
             }
             else
             {
@@ -734,12 +768,13 @@ public sealed partial class BlockLayoutEngine
         // With margin-trim the item that ends a line has its main-end margin discarded and the one that starts it its main-start margin, so a
         // line's size counts the margin of the last item so far as discarded until another item joins it.
         double lastTrim = 0;
+        bool balanced = fx.Wrap && fx.Balance && n > 1 && BalanceBreaks(in fx, s, n, avail);
         for (int i = s; i < s + n; i++)
         {
             ref FlexItem it = ref _items[i];
             double outer = it.Hypo + it.PBMain + it.MS + it.ME;
             double tEnd = fx.TrimME ? it.ME : 0;
-            bool breakBefore = fx.Wrap && i > first && sum + lastTrim + fx.MainGap + outer - tEnd > avail + 1e-6;
+            bool breakBefore = fx.Wrap && i > first && (balanced ? _balBreak[i - s] : sum + lastTrim + fx.MainGap + outer - tEnd > avail + 1e-6);
             if (breakBefore)
             {
                 AddLine(lineStart + lines++, first, i - first, sum);
@@ -870,6 +905,169 @@ public sealed partial class BlockLayoutEngine
                 it.HypoCross = Clamp(it.CrossStyle, it.MinC, it.MaxC) + it.PBCross;
             }
         }
+    }
+
+    private bool[] _balBreak = [];
+    private double[] _balCost = [];
+    private double[] _balSize = [];
+
+    // The most items times lines the balancing tables hold; a container past it breaks greedily like an unbalanced one.
+    private const int MaxBalanceCells = 1 << 20;
+
+    /// <summary>
+    /// Flexbox 2 §9.3 and §9.7: the line breaks of a balancing multi-line container. The line count is what greedy filling gives with item sizes
+    /// floored at zero, or the minimum line count if that is larger (and not more than the items); the items are then divided into that many
+    /// contiguous lines, none over the inner main size unless it holds one item, minimizing the sum of squared differences from the inner main
+    /// size, ties going to the most items on the first line, then the second, and so on. Sets <c>_balBreak[k]</c> when item k starts a line.
+    /// Returns false when the tables would be too large, and the caller then fills greedily.
+    /// </summary>
+    private bool BalanceBreaks(in FlexFrame fx, int s, int n, double avail)
+    {
+        if (_balSize.Length < n + 1)
+        {
+            _balSize = new double[Math.Max(n + 1, _balSize.Length * 2)];
+            _balBreak = new bool[_balSize.Length];
+        }
+
+        double[] size = _balSize;
+        for (int k = 0; k < n; k++)
+        {
+            ref FlexItem it = ref _items[s + k];
+            size[k] = Math.Max(0, it.Hypo + it.PBMain + it.MS + it.ME);
+        }
+
+        // The greedy line count with sizes floored at zero.
+        int lines = 1;
+        double run = size[0];
+        for (int k = 1; k < n; k++)
+        {
+            if (run + fx.MainGap + size[k] > avail + 1e-6)
+            {
+                lines++;
+                run = size[k];
+            }
+            else
+            {
+                run += fx.MainGap + size[k];
+            }
+        }
+
+        lines = Math.Max(lines, Math.Min(fx.MinLines, n));
+        return lines > 1 && BalanceCore(size, _balBreak, n, fx.MainGap, avail, lines);
+    }
+
+    /// <summary>
+    /// Divides <paramref name="n"/> items of the given sizes into exactly <paramref name="lines"/> contiguous lines as Flexbox 2 §9.7 asks (see
+    /// <see cref="BalanceBreaks"/>), setting <c>breaks[k]</c> when item k starts a line. An infinite <paramref name="avail"/> minimizes the
+    /// sum of squared line sizes instead, which is the same order the differences from a very large size give. False when no division exists
+    /// or the tables would be too large.
+    /// </summary>
+    private bool BalanceCore(ReadOnlySpan<double> size, bool[] breaks, int n, double gap, double avail, int lines)
+    {
+        if ((long)lines * (n + 1) > MaxBalanceCells)
+        {
+            return false;
+        }
+
+        int cells = (lines + 1) * (n + 1);
+        if (_balCost.Length < cells)
+        {
+            _balCost = new double[cells];
+        }
+
+        // best[k * (n + 1) + i]: the least squared error dividing items i.. into k lines; infinity when it cannot be done.
+        const double Inf = double.PositiveInfinity;
+        bool open = double.IsInfinity(avail);
+        int w = n + 1;
+        double[] best = _balCost;
+        for (int i = 0; i <= n; i++)
+        {
+            best[i] = i == n ? 0 : Inf;
+        }
+
+        for (int k = 1; k <= lines; k++)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                double least = Inf;
+                double len = 0;
+                for (int j = i + 1; j <= n; j++)
+                {
+                    len += size[j - 1] + (j - 1 > i ? gap : 0);
+                    if (j - i > 1 && len > avail + 1e-6)
+                    {
+                        break;
+                    }
+
+                    double rest = best[((k - 1) * w) + j];
+                    if (rest == Inf)
+                    {
+                        continue;
+                    }
+
+                    double e = open ? len : avail - len;
+                    double c = (e * e) + rest;
+                    if (c < least)
+                    {
+                        least = c;
+                    }
+                }
+
+                best[(k * w) + i] = least;
+            }
+
+            best[(k * w) + n] = Inf;
+        }
+
+        if (best[(lines * w) + 0] == Inf)
+        {
+            return false;
+        }
+
+        // Walk from the front, taking at every line the longest first segment that still reaches the least total (ties to the most items).
+        Array.Clear(breaks, 0, n);
+        int at = 0;
+        for (int k = lines; k >= 1; k--)
+        {
+            double target = best[(k * w) + at];
+            int chosen = -1;
+            double len = 0;
+            double limit = 1e-9 * Math.Max(1, Math.Abs(target));
+            for (int j = at + 1; j <= n; j++)
+            {
+                len += size[j - 1] + (j - 1 > at ? gap : 0);
+                if (j - at > 1 && len > avail + 1e-6)
+                {
+                    break;
+                }
+
+                double rest = best[((k - 1) * w) + j];
+                if (rest == Inf)
+                {
+                    continue;
+                }
+
+                double e = open ? len : avail - len;
+                if (Math.Abs((e * e) + rest - target) <= limit)
+                {
+                    chosen = j;
+                }
+            }
+
+            if (chosen < 0)
+            {
+                return false;
+            }
+
+            if (at > 0)
+            {
+                breaks[at] = true;
+            }
+
+            at = chosen;
+        }
+
+        return true;
     }
 
     private void AddLine(int index, int first, int count, double used)

@@ -57,6 +57,8 @@ public sealed partial class BlockLayoutEngine
         public bool DirRev;
         public bool Wrap;
         public bool WrapRev;
+        public bool Balance;
+        public int MinLines;
         public bool Rtl;
 
         // CSS Box 4 section 3.3 (margin-trim): which margins of the items at the container's edges are discarded, in flow coordinates:

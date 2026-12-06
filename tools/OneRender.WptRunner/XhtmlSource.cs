@@ -91,6 +91,14 @@ public static class XhtmlSource
 
             if (raw is not null)
             {
+                if (StartsWith(xhtml, i, "<!--"))
+                {
+                    // XML 1.0 section 2.5: a comment inside a style element is a comment, not CSS text.
+                    int close = xhtml.IndexOf("-->", i + 4, StringComparison.Ordinal);
+                    i = close < 0 ? xhtml.Length : close + 3;
+                    continue;
+                }
+
                 if (StartsWith(xhtml, i, "</") && IsNameAt(xhtml, i + 2, raw))
                 {
                     raw = null;

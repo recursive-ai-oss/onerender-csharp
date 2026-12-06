@@ -217,7 +217,7 @@ internal static partial class ComputedValueText
             case PropertyId.TextAlignLast: return AlignLasts[(int)v.TextAlignLast];
             case PropertyId.TextJustify: return Justifies[(int)v.TextJustify];
             case PropertyId.FlexDirection: return v.FlexDirection switch { FlexDirectionKind.RowReverse => "row-reverse", FlexDirectionKind.Column => "column", FlexDirectionKind.ColumnReverse => "column-reverse", _ => "row" };
-            case PropertyId.FlexWrap: return v.FlexWrap switch { FlexWrapKind.Wrap => "wrap", FlexWrapKind.WrapReverse => "wrap-reverse", _ => "nowrap" };
+            case PropertyId.FlexWrap: return v.FlexWrap switch { FlexWrapKind.Wrap => "wrap", FlexWrapKind.WrapReverse => "wrap-reverse", FlexWrapKind.Balance => "balance", FlexWrapKind.BalanceReverse => "balance wrap-reverse", _ => "nowrap" };
             case PropertyId.FlexGrow: return CssText.Number(v.FlexGrow);
             case PropertyId.FlexShrink: return CssText.Number(v.FlexShrink);
             case PropertyId.FlexBasis: return v.FlexBasisContent ? "content" : v.FlexBasis.ToCss();
