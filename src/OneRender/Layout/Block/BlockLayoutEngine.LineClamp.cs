@@ -56,7 +56,7 @@ public sealed partial class BlockLayoutEngine
         return limit;
     }
 
-    private int ProbeFittingLines(Box c, Fragment parent, bool shrink, double containingW, double containingH)
+    private int ProbeFittingLines(Box c, Fragment parent, bool shrink, double containingW, double containingH, bool keptLines = false)
     {
         if (_depth >= MaxReentrancy - 2)
         {
@@ -79,13 +79,24 @@ public sealed partial class BlockLayoutEngine
         _probeH = double.NaN;
         _trialNesting++;
         _shrinkNext = shrink;
+        int plansBefore = _frag.PlanCount;
         Fragment r = RunIndependent(c, parent, containingW, containingH, out _);
         _trialNesting--;
         int fit = -1;
         double limit = _probeH;
         _probeBox = -1;
         _probeH = double.NaN;
-        if (!r.IsNull && !double.IsNaN(limit) && !double.IsPositiveInfinity(limit))
+        if (keptLines)
+        {
+            // The columns are cut after the whole layout; cut them here so the ones that stay can be counted.
+            for (int i = plansBefore; i < _frag.PlanCount; i++)
+            {
+                _frag.Apply(_out, i, _token);
+            }
+
+            fit = r.IsNull ? -1 : CountColumnLines(r.Index);
+        }
+        else if (!r.IsNull && !double.IsNaN(limit) && !double.IsPositiveInfinity(limit))
         {
             fit = CountFittingLines(r.Index, limit);
         }
@@ -106,6 +117,46 @@ public sealed partial class BlockLayoutEngine
         _absPre = savedPre;
         _shrinkNext = false;
         return fit;
+    }
+
+    // The line boxes in the columns a continue: discard multicol container keeps (its overflow columns are already gone from the tree),
+    // or -1 when there are none. They are the lines the container may show, so the last one is where the block ellipsis goes.
+    private int CountColumnLines(int root)
+    {
+        int lines = 0;
+        int sp = 0;
+        int[] stack = _probeStack;
+        for (int col = _out.FirstChildOf(root); col >= 0; col = _out.NextSiblingOf(col))
+        {
+            if ((FragmentKind)_out.KindOf(col) != FragmentKind.Column)
+            {
+                continue;
+            }
+
+            stack[sp++] = _out.FirstChildOf(col);
+            while (sp > 0)
+            {
+                int f = stack[sp - 1];
+                if (f < 0)
+                {
+                    sp--;
+                    continue;
+                }
+
+                stack[sp - 1] = _out.NextSiblingOf(f);
+                FragmentKind k = (FragmentKind)_out.KindOf(f);
+                if (k == FragmentKind.Line)
+                {
+                    lines++;
+                }
+                else if (k == FragmentKind.Box && sp < stack.Length)
+                {
+                    stack[sp++] = _out.FirstChildOf(f);
+                }
+            }
+        }
+
+        return lines > 0 ? lines : -1;
     }
 
     // The number of leading line boxes of the container's block formatting context whose bottom edges are within limit of the content top,

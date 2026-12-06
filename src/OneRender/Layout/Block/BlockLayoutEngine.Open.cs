@@ -92,9 +92,18 @@ public sealed partial class BlockLayoutEngine
         bool clampBox = IsLineClamp(c, in v);
         int clampLimit = -1;
         bool clampFromFit = false;
+        bool clampDiscard = false;
         if (clampBox)
         {
             clampLimit = ClampLimit(c, FragmentAt(in f), shrink || outOfFlow, w, PercentBasisFor(in f, in v), out clampFromFit);
+            f = ref _frames[pi];
+        }
+        else if (v.IsMulticol && v.Ext.Continue == 1 && v.Ext.BlockEllipsisKind != 0 && _probeBox != c.Index && c.Kind == BoxKind.Container)
+        {
+            // CSS Overflow 4 section 5.3.3: a multicol container that discards its overflow ends at the last line of its last kept
+            // column, which takes the block ellipsis. A first pass finds that line; the real pass stops there.
+            clampDiscard = true;
+            clampLimit = ProbeFittingLines(c, FragmentAt(in f), shrink || outOfFlow, w, PercentBasisFor(in f, in v), true);
             f = ref _frames[pi];
         }
         bool rtl = (f.Flags & FrameFlags.Rtl) != 0;
@@ -717,7 +726,7 @@ public sealed partial class BlockLayoutEngine
         // Percentage heights of children resolve against this box's height when it is specified (CSS2 §10.5).
         var nf = new Frame
         {
-            Clamp = clampBox && _probeBox != c.Index && clampLimit >= 0,
+            Clamp = (clampBox || clampDiscard) && _probeBox != c.Index && clampLimit >= 0,
             ClampLeft = clampLimit,
             ClampAuto = clampFromFit,
             Box = c.Index,
