@@ -178,13 +178,12 @@ public class MulticolTests
     [Fact]
     public void AFloatThatCannotBreakAndWouldCrossAColumnEndMovesToTheNextColumn()
     {
-        // Break 3 §5.1: the 60px float (one line) does not fit in the 50px left of the first column, so it goes to the next column's top;
-        // the block after it stays in the first column, beside nothing.
-        Lay l = Run("<div id=m style='column-count:2;column-gap:0;column-fill:auto;width:400px;height:100px'>" + Block("a", 50)
-            + "<div id=f style='float:left;width:50px;line-height:60px'><br></div><div id=c style='display:flow-root;width:100px;height:50px'></div></div>");
-        Assert.Equal(0, l["c"].X, 2);
-        Assert.Equal(1, l.Frag("f").FragmentainerIndex);
-        Assert.Equal(0, l["f"].Y, 2);
+        // Break 3 §5.1: the 60px float does not fit in the 50px left of the first column and must stay whole, so it goes to the next
+        // column's top; the block that clears it is not narrowed by it in the first column.
+        Lay l = Run("<div id=m style='columns:3;column-fill:auto;width:600px;height:100px'><div style='width:200px'>" + Block("a", 50)
+            + "<div id=f style='float:left;width:50px;height:60px;break-inside:avoid'></div>"
+            + "<div id=c style='clear:right;display:flow-root;width:100px;height:50px'></div></div></div>");
+        Assert.Equal(new Rect(0, 50, 100, 50), l["c"]);
     }
 
     [Fact]
@@ -591,7 +590,7 @@ public class MulticolTests
     [Fact]
     public void AFloatThatMustNotBreakMovesToTheNextColumnWhole()
     {
-        // Break 3 section 5.1: the 100px float does not fit in the 50px left of the first column, fits a whole column, and moves.
+        // Break 3 section 5.1: the 100px float does not fit in the 50px left of the first column and must stay whole, fits a whole column, and moves.
         Lay l = Run("<div id=m style='columns:2;column-fill:auto;column-gap:0;width:100px;height:100px'>" + Block("a", 50) + "<div style='height:100px'><div id=f style='float:left;break-inside:avoid;width:100%;height:100px'></div></div></div>");
         Rect[] p = l.Pieces("f");
         Assert.Single(p);
