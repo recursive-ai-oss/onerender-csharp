@@ -185,8 +185,10 @@ public sealed partial class HtmlFrontEnd
         ComputedValues v = table[resolved];
         v.ThumbFraction = rtl ? 1 - fraction : fraction;
         v.ControlState = disabled;
-        // With the input's appearance none the thumb is an ordinary box that the author's rule paints, unless the rule asks for a native thumb itself.
-        if (inputNative || (v.Appearance != AppearanceKind.None && ps is not null && AppearanceDisabling.IsAuthorDeclared(ps, "appearance")))
+        // With the input's appearance none the thumb keeps its native look (the user-agent sheet gives it its own appearance) until the author
+        // paints it: a background, border or radius in the ::slider-thumb rule makes it an ordinary box.
+        bool authorPaints = ps is not null && AppearanceDisabling.IsDeclaredByAuthor(ps);
+        if (inputNative || (v.Appearance != AppearanceKind.None && !authorPaints))
         {
             // Probe (Chrome 156): while the input is native the thumb's own appearance and size are ignored, and so is its paint.
             v.Control = ControlKind.RangeThumb;

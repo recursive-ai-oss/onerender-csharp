@@ -238,10 +238,9 @@ public sealed partial class FontCatalog
 
         listed = slots.Count;
 
-        // The default faces: the three generic families, then every other registered family, in registration order. A list that names
-        // nothing available falls back to the UA's default font, which is serif (CSS Fonts 4 section 5.1 leaves the default to the UA).
-        AddSlot(slots, seen, FontFamilyName.OfGeneric(GenericFamily.Serif), request);
+        // The default faces: the three generic families, then every other registered family, in registration order.
         AddSlot(slots, seen, FontFamilyName.OfGeneric(GenericFamily.SansSerif), request);
+        AddSlot(slots, seen, FontFamilyName.OfGeneric(GenericFamily.Serif), request);
         AddSlot(slots, seen, FontFamilyName.OfGeneric(GenericFamily.Monospace), request);
         foreach (string family in _registeredOrder)
         {
@@ -669,6 +668,24 @@ public sealed partial class FontCatalog
 
     // ---- loading ---------------------------------------------------------------------------------------------------
 
+    // local() of a platform UI family (system-ui, ui-serif, ui-rounded, ...) that no installed font answers stands for the registered family
+    // the host maps that keyword to; any other name is never matched against the packaged fonts.
+    private FontFace? PlatformUiFace(string name, FaceEntry self)
+    {
+        GenericFamily g = FontFamilyName.GenericFromKeyword(name);
+        if (g is < GenericFamily.SystemUi or > GenericFamily.UiRounded)
+        {
+            return null;
+        }
+
+        if (FindFamily(ResolveGeneric(g), true, out _) is { Count: > 0 } faces && !ReferenceEquals(faces[0], self) && faces[0].EnsureLoaded(this))
+        {
+            return faces[0].Face;
+        }
+
+        return null;
+    }
+
     internal FontFace? LoadFace(FaceEntry entry, byte[]? data, FontFaceRule? rule, SystemFontFace? system)
     {
         if (data is not null)
@@ -701,6 +718,11 @@ public sealed partial class FontCatalog
                 ISystemFontProvider? provider = SystemFonts;
                 if (provider is null)
                 {
+                    if (PlatformUiFace(src.Value, entry) is { } uiFace)
+                    {
+                        return uiFace;
+                    }
+
                     Diagnostics.Report(new TextDiagnostic(TextDiagnosticKind.SourceSkipped, Subject: src.Value, Detail: "local() needs a system font provider."));
                     continue;
                 }
@@ -709,6 +731,11 @@ public sealed partial class FontCatalog
                 byte[]? local = sf?.Load();
                 if (local is null)
                 {
+                    if (PlatformUiFace(src.Value, entry) is { } uiFace)
+                    {
+                        return uiFace;
+                    }
+
                     Diagnostics.Report(new TextDiagnostic(TextDiagnosticKind.SourceSkipped, Subject: src.Value, Detail: "No installed font has this name."));
                     continue;
                 }
