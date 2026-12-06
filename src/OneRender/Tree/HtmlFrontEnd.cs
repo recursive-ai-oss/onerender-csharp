@@ -947,13 +947,15 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
-    private void CreatePseudoNode(StyledNodeKind kind, ComputedStyle cs, int ownerIdx, Node owner, int depth, DocumentStyles? styles = null, PseudoElementKind pseudo = PseudoElementKind.Before)
+    // Returns whether a box was made (a pseudo-element whose content is none makes none). styleParentIdx is the node the style inherits from, the
+    // originating element when the box is added somewhere other than inside it; -1 means ownerIdx.
+    private bool CreatePseudoNode(StyledNodeKind kind, ComputedStyle cs, int ownerIdx, Node owner, int depth, DocumentStyles? styles = null, PseudoElementKind pseudo = PseudoElementKind.Before, int styleParentIdx = -1)
     {
-        StyleId sid = Resolve(cs, _tree.StyleOf(ownerIdx), true, false);
+        StyleId sid = Resolve(cs, _tree.StyleOf(styleParentIdx >= 0 ? styleParentIdx : ownerIdx), true, false);
         ref readonly ComputedValues v = ref _tree.Styles[sid];
         if (kind != StyledNodeKind.Marker && (v.Display.IsNone || (kind != StyledNodeKind.ScrollMarkerGroup && v.Content is ContentKind.Normal or ContentKind.None)))
         {
-            return; // CSS Generated Content 3 §2: no content, no box.
+            return false; // CSS Generated Content 3 §2: no content, no box.
         }
 
         int idx = _tree.NewNode(kind, ownerIdx, sid, -1);
@@ -1027,6 +1029,8 @@ public sealed partial class HtmlFrontEnd
                 _gc!.Exit(depth); // a counter the pseudo-element made on top of its owner's lives only for the pseudo-element
             }
         }
+
+        return idx >= 0;
     }
 
     // CSS Generated Content 3 section 2: a content list with images is a run of text pieces and anonymous replaced boxes in the pseudo-element,
