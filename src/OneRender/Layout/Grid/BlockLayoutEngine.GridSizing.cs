@@ -1445,7 +1445,7 @@ public sealed partial class BlockLayoutEngine
         double mlv = MarginPx(v.MarginLeft, areaW), mrv = MarginPx(v.MarginRight, areaW);
         bool mlAuto = v.MarginLeft.IsAuto, mrAuto = v.MarginRight.IsAuto;
         double pl = Pad(v.PaddingLeft, areaW), pr = Pad(v.PaddingRight, areaW);
-        double ph = pl + pr + v.BorderLeftWidth + v.BorderRightWidth;
+        double ph = pl + pr + v.BorderLeftWidth + v.BorderRightWidth + GutterWidth(it.Box, in v);
         bool isSubgridInline = it.Child >= 0 && L.Ctx[it.Child].Sub0;
 
         // Logical (start, end) margins.
