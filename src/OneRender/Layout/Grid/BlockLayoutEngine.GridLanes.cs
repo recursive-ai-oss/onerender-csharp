@@ -624,6 +624,14 @@ public sealed partial class BlockLayoutEngine
                 {
                     _lanesFit = false;
                 }
+
+                Box ob = _boxes.Make(it.Box);
+                if (!it.Replaced && it.Child < 0 && ob.Values.IsFlowRoot && (ob.Values.Frame == FlowFrame.HorizontalTb) != (ob.Values.OwnFrame == FlowFrame.HorizontalTb))
+                {
+                    // An orthogonal item's height is its line length, which a percentage maximum bounds against the lane: measure it again
+                    // now that the lane is known (it was measured while the lanes were still being sized).
+                    MeasureItem(L, ii, it.ContentBaseline == 1, it.ContentBaseline == 2);
+                }
             }
 
             int s = ga == 0 ? it.O0 : it.O1, sp = ga == 0 ? it.Span0 : it.Span1;

@@ -278,6 +278,13 @@ public sealed partial class BlockLayoutEngine
             else
             {
                 h = it.MeasH;
+                if (!it.Replaced && (v.MinHeight.IsPercentage || v.MaxHeight.IsPercentage))
+                {
+                    // Grid 2 §6.2: a percentage minimum or maximum height resolves against the grid area, which was not known when the
+                    // item was measured while its rows were being sized.
+                    h = Math.Max(minH, Math.Min(maxH, Math.Max(0, h - padV))) + padV;
+                }
+
                 if (it.ContentBaseline != 0 && cx.LaneAxis != 1 && !it.Replaced)
                 {
                     // Box Alignment 3 §7.1, §9.3: the room that lines its baseline up with its group is part of the item's own box.

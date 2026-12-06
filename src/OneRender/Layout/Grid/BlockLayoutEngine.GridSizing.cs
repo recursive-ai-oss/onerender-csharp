@@ -1078,6 +1078,13 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
+        // Grid 2 §6.6: the content-based minimum is the used minimum only for an auto min-width or min-height; a percentage there is
+        // cyclic while the track is being sized and counts as zero (Sizing 3 §5.2.1).
+        if ((axis == 0 ? v.MinWidth : v.MinHeight).IsPercentage)
+        {
+            return false;
+        }
+
         bool autoMin = false;
         bool flex = false;
         for (int t = start; t < end && t < ax.Count; t++)
@@ -1392,7 +1399,9 @@ public sealed partial class BlockLayoutEngine
         double h = it.MeasH;
         double outer = h + it.MT + it.MB + it.ES1 + it.EE1 + it.Shim;
         double outerMin = outer, outerMax = outer;
-        if (v.IsFlowRoot && v.Height.Kind == LengthKind.Auto && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && it.Child < 0 && !it.Replaced)
+        // A percentage height here is its inline size and cyclic while the rows are sized, so it behaves as auto (Sizing 3 §5.2.1).
+        if (v.IsFlowRoot && (v.Height.Kind == LengthKind.Auto || (v.Height.IsPercentage && v.AspectRatio <= 0 && SpansIntrinsicRow(L, it.Ctx, in it)))
+            && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && it.Child < 0 && !it.Replaced)
         {
             // An orthogonal box is as tall as its lines are long: its min-content contribution is the longest unbreakable piece, not the
             // length of the unbroken line it was measured at (CSS Writing Modes 4 §7.3.1; Grid 2 §6.2).
