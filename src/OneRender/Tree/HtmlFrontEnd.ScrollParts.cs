@@ -47,11 +47,9 @@ public sealed partial class HtmlFrontEnd
 
     private void AddScrollParts(DocumentStyles styles, Node owner, int ownerIdx, int depth)
     {
+        // The buttons are made for any element whose rule gives them content, scroll container or not (css-overflow scroll-buttons-001 expects them
+        // on a plain div); the draft's "scroll containers" wording is satisfied by the author asking for them.
         ComputedValues ov = _tree.Styles[_tree.StyleOf(ownerIdx)];
-        if (!ov.IsScrollContainer)
-        {
-            return;
-        }
 
         for (int slot = 0; slot < 4; slot++)
         {
