@@ -880,9 +880,62 @@ internal sealed partial class StyleComputer
             px = 0;
         }
 
+        byte keyword = fs.Keyword is null ? (byte)0 : KeywordNumber(fs.Keyword);
+        if (keyword != 0)
+        {
+            _r.FontSizeRelative = true;
+        }
+        else if (fs.Keyword is not null || IsRelativeFontSizeSpec(v))
+        {
+            // A size relative to a keyword-derived one stays relative; the computed value reports it raised to the minimum logical size
+            // (see ComputedValueText), while em and rem lengths keep resolving against the unraised size.
+            _r.FontSizeRelative = _parent.FontSizeRelative;
+        }
+        else
+        {
+            _r.FontSizeRelative = false;
+        }
+
         _r.FontSize = px * _zoom;
-        _r.FontSizeKeyword = fs.Keyword is null ? (byte)0 : KeywordNumber(fs.Keyword);
+        _r.FontSizeKeyword = keyword;
         return true;
+    }
+
+    // A font-size written as a bare percentage or em, or as a calc() with percentages and numbers only (no length term): the forms Chrome
+    // treats as relative. calc(0.3em + 0px), min(30%, 20px) and rem lengths resolve to absolute sizes there.
+    private static bool IsRelativeFontSizeSpec(ComponentValueList v)
+    {
+        if (!SinglePart(v, out ComponentValue only))
+        {
+            return false;
+        }
+
+        string raw = only.Raw.ToString().Trim();
+        if (raw.EndsWith('%'))
+        {
+            return !raw.Contains('(');
+        }
+
+        if (raw.StartsWith("calc(", StringComparison.OrdinalIgnoreCase))
+        {
+            bool percent = false;
+            for (int i = 5; i < raw.Length; i++)
+            {
+                char c = raw[i];
+                if (c == '%')
+                {
+                    percent = true;
+                }
+                else if (!(char.IsAsciiDigit(c) || c is '.' or '+' or '-' or '*' or '/' or '(' or ')' or ' '))
+                {
+                    return false;
+                }
+            }
+
+            return percent;
+        }
+
+        return raw.EndsWith("em", StringComparison.OrdinalIgnoreCase) && !raw.EndsWith("rem", StringComparison.OrdinalIgnoreCase) && !raw.Contains('(');
     }
 
     private static byte KeywordNumber(string keyword) => keyword switch

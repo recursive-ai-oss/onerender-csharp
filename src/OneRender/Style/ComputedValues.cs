@@ -304,6 +304,9 @@ public partial struct ComputedValues
     /// </summary>
     internal byte FontSizeKeyword { get; set; }
 
+    /// <summary>True while the size derives from a keyword (the initial <c>medium</c> included) through keywords, percentages and em only; such a size is raised to the 6 px minimum logical size. A size written in an absolute length ends it. It inherits.</summary>
+    internal bool FontSizeRelative { get; set; }
+
     /// <summary><c>font-weight</c> as a number from 1 to 1000.</summary>
     public double FontWeight { get; internal set; }
 
@@ -1147,6 +1150,7 @@ public partial struct ComputedValues
         v.FontFamily = FontFamilyList.Default;
         v.FontSize = 16;
         v.FontSizeKeyword = StyleComputer.MediumKeyword;
+        v.FontSizeRelative = true;
         v.FontWeight = 400;
         v.ObliqueAngle = 14;
         v.FontStretch = 100;

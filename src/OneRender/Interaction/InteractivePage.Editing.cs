@@ -722,6 +722,14 @@ public sealed partial class InteractivePage
         if (handled)
         {
             RevealCaret(s);
+
+            // A key the field acted on restarts the blink even when it changed nothing (Backspace at the start, Delete at the end):
+            // the caret is drawn solid again, as after any edit.
+            s.Touch(input.Time);
+            if (s.UpdateBlink(input.Time))
+            {
+                _editOutcome |= InputOutcome.EditChanged;
+            }
         }
 
         outcome |= _editOutcome;

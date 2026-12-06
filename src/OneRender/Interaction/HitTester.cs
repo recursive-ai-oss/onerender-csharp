@@ -1959,6 +1959,49 @@ public sealed class HitTester
         return true;
     }
 
+    // Whether the text run touching a run's left or right edge on its line is a left-to-right one (false when there is none).
+    private bool NeighbourIsLeftToRight(int line, int run, bool left)
+    {
+        double edge = left ? _absX[run] : _absX[run] + _tree.BorderBoxOf(run).Width;
+        int i = line;
+        while (true)
+        {
+            int c = i == line || (FragmentKind)_tree.KindOf(i) != FragmentKind.Text ? _tree.FirstChildOf(i) : -1;
+            if (c >= 0)
+            {
+                i = c;
+            }
+            else
+            {
+                while (i != line)
+                {
+                    int next = _tree.NextSiblingOf(i);
+                    if (next >= 0)
+                    {
+                        i = next;
+                        break;
+                    }
+
+                    i = _tree.ParentOf(i);
+                }
+
+                if (i == line)
+                {
+                    return false;
+                }
+            }
+
+            if (i != run && (FragmentKind)_tree.KindOf(i) == FragmentKind.Text && _tree.GlyphRunOf(i).IsValid)
+            {
+                double other = left ? _absX[i] + _tree.BorderBoxOf(i).Width : _absX[i];
+                if (Math.Abs(other - edge) < 0.01 && _tree.TextLengthOf(i) > 0)
+                {
+                    return !_tree.GetGlyphRun(_tree.GlyphRunOf(i)).RightToLeft;
+                }
+            }
+        }
+    }
+
     private bool LineIsRightToLeft(int line)
     {
         int b = _tree.BoxOf(line);
@@ -2066,7 +2109,37 @@ public sealed class HitTester
         }
 
         bool leadingIsStart = !run.RightToLeft;
-        return nearerStart == leadingIsStart ? cluster : next;
+        int offset = nearerStart == leadingIsStart ? cluster : next;
+        return run.RightToLeft ? offset : BidiEdgeOffset(f, start, end, offset);
+    }
+
+    // A left-to-right run inside a right-to-left line: where it meets the line's edge or a right-to-left run, the position at its outer
+    // edge is the one of that neighbour, so the run's left edge reads as its logical end and its right edge as its logical start
+    // (Chrome 156: in an rtl paragraph ending in Latin text, the left edge of that text is offset 13 of 13, its right edge offset 10).
+    private int BidiEdgeOffset(int f, int start, int end, int offset)
+    {
+        if (end <= start || (offset != start && offset != end))
+        {
+            return offset;
+        }
+
+        int line = _tree.ParentOf(f);
+        while (line >= 0 && (FragmentKind)_tree.KindOf(line) != FragmentKind.Line)
+        {
+            line = _tree.ParentOf(line);
+        }
+
+        if (line < 0 || !LineIsRightToLeft(line))
+        {
+            return offset;
+        }
+
+        if (offset == start && !NeighbourIsLeftToRight(line, f, left: true))
+        {
+            return end;
+        }
+
+        return offset == end && !NeighbourIsLeftToRight(line, f, left: false) ? start : offset;
     }
 
     // ------------------------------------------------------------------ layout space to viewport space
