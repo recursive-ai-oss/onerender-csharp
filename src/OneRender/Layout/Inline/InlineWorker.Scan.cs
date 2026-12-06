@@ -108,9 +108,14 @@ internal sealed partial class InlineWorker
                     }
 
                     w += el.W;
-                    wTrim = w;
-                    condTail = 0;
-                    trailLs = 0;
+                    if (el.W != 0)
+                    {
+                        // A box edge keeps the hanging spaces before it in the line; one with no edge leaves them hanging.
+                        wTrim = w;
+                        condTail = 0;
+                        trailLs = 0;
+                    }
+
                     if (el.OutMarker)
                     {
                         tabBase = w;
@@ -298,7 +303,7 @@ internal sealed partial class InlineWorker
                         // A negative end margin (or its hanging-glyph equivalent) on the box that ends with this character takes room back from the
                         // line, so the character fits when the box's end edge does (CSS2 section 8.3: margins add to the width of the inline box).
                         double closeBack = i == k - 1 ? NegativeCloseWidth(e) : 0;
-                        if (placed > 0 && w + adv - ownLs + closeBack > avail + Eps)
+                        if (placed > 0 && adv > 0 && w + adv - ownLs + closeBack > avail + Eps)
                         {
                             if (candE >= 0)
                             {

@@ -835,6 +835,9 @@ internal sealed partial class InlineWorker
 
         _maxRight = Math.Max(_maxRight, x);
 
+        // Hanging glyphs and spaces that run past the line's end are ink overflow, not scrollable overflow (CSS Text 4 section 9.2).
+        _hangClip = !baseRtl && hang + hangEnd > 0 ? x - hang - hangEnd : double.PositiveInfinity;
+
         // ---- fragment segments: one box fragment per run of consecutive pieces of an inline box
         _sgn = 0;
         int top = -1;
@@ -926,7 +929,7 @@ internal sealed partial class InlineWorker
             }
         }
 
-        AddOverflow(x0, 0, x - x0, lineH); // text that runs past the line end
+        AddOverflow(x0, 0, Math.Max(0, Math.Min(x, _hangClip) - x0), lineH); // text that runs past the line end
         int cur = -1;
         Fragment curFrag = hold;
         double ox = _holdX, oy = _holdY;
@@ -1157,7 +1160,7 @@ internal sealed partial class InlineWorker
         s.OriginY = top;
         if ((bx.Flags & BoxTraits.OutsideRichMarker) == 0)
         {
-            AddOverflow(minX, top, maxX - minX, h);
+            AddOverflow(minX, top, Math.Max(0, Math.Min(maxX, _hangClip) - minX), h);
         }
         else if (maxX > 0)
         {

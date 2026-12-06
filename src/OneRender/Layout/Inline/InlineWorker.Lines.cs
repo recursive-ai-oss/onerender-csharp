@@ -105,6 +105,7 @@ internal sealed partial class InlineWorker
     private double _firstBaseline;
     private double _lastBaseline;
     private double _maxRight;
+    private double _hangClip = double.PositiveInfinity; // the right edge of the scrollable part of the line being emitted
 
     // Extent of everything the lines occupy, in the container fragment's border-box coordinates (scrollable overflow).
     private double _ovL, _ovT, _ovR, _ovB;
