@@ -87,10 +87,18 @@ public class VariableFontTests
     }
 
     [Fact]
-    public void AFaceWithoutAWeightRangeStaysAtItsOneWeight()
+    public void AFaceWithAnExplicitWeightStaysAtItsOneWeight()
     {
-        (_, TextShaper shaper) = Make("V", Sans);
+        (_, TextShaper shaper) = Make("V", Sans, ("font-weight", "400"));
         Assert.Equal(400, Axis(Segment(shaper, Request("V", 30, 700)).Face.Face, "wght"));
+    }
+
+    [Fact]
+    public void AFaceWithoutAWeightDescriptorFollowsTheFontsWeightAxis()
+    {
+        // CSS Fonts 4 §4.4: the descriptor's initial value, auto, lets a variable font serve every weight its axis covers.
+        (_, TextShaper shaper) = Make("V", Sans);
+        Assert.Equal(700, Axis(Segment(shaper, Request("V", 30, 700)).Face.Face, "wght"));
     }
 
     [Fact]

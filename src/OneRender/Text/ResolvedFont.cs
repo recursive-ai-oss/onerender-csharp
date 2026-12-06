@@ -358,6 +358,12 @@ public sealed class ResolvedFontList
 
         // CSS Fonts 5 section 2.5: font-size-adjust changes the used font size, so the line-box metrics (ascent, descent, gap) are those of the adjusted size.
         float adjust = AdjustFactor(face, size);
+        if (adjust == 0)
+        {
+            // font-size-adjust: 0 gives a used size of 0, whose line metrics are all 0; the face cannot be sized at 0.
+            return default;
+        }
+
         return face.GetMetrics(adjust == 1 ? size : (float)Math.Round(size * adjust, 3));
     }
 
@@ -371,6 +377,12 @@ public sealed class ResolvedFontList
             return 1;
         }
 
+        // font-size-adjust: 0 makes the used size 0 (CSS Fonts 5 §2.5); the request holds it as the smallest positive aspect value.
+        if (aspect == float.Epsilon)
+        {
+            return 0;
+        }
+
         var metric = (FontSizeAdjustMetric)Request.AdjustMetric;
         if (aspect < 0)
         {
@@ -380,7 +392,7 @@ public sealed class ResolvedFontList
                 return 1;
             }
 
-            float pm = primary.GetMetrics(size).Measure(metric);
+            float pm = MeasureOrFallback(primary.GetMetrics(size), metric, size);
             if (!(pm > 0))
             {
                 return 1;
@@ -389,8 +401,21 @@ public sealed class ResolvedFontList
             aspect = pm / size;
         }
 
-        float m = face.GetMetrics(size).Measure(metric);
+        float m = MeasureOrFallback(face.GetMetrics(size), metric, size);
         return m > 0 ? aspect * size / m : 1;
+    }
+
+    // CSS Values 4 §6.1.1: a face with no zero glyph has a ch of half an em, and one with no U+6C34 an ic of one em; the same stand-ins measure
+    // font-size-adjust's ch-width and ic-width.
+    private static float MeasureOrFallback(in FontMetricsInfo m, FontSizeAdjustMetric metric, float size)
+    {
+        float v = m.Measure(metric);
+        if (v > 0)
+        {
+            return v;
+        }
+
+        return metric == FontSizeAdjustMetric.IcWidth ? size : metric == FontSizeAdjustMetric.ChWidth ? size * 0.5f : 0;
     }
 
     private ResolvedFace? FindPrimary()
@@ -562,31 +587,37 @@ internal sealed class VariationPlan
             switch (a.Tag)
             {
                 case "wght":
-                    v = Math.Clamp(r.Weight, e.WeightMin, e.WeightMax);
+                    // font-weight: auto lets the font's own weight axis serve every weight it covers (CSS Fonts 4 §4.4).
+                    v = e.WeightAuto ? Math.Clamp(r.Weight, a.Minimum, a.Maximum) : Math.Clamp(r.Weight, e.WeightMin, e.WeightMax);
                     break;
                 case "wdth":
-                    v = Math.Clamp(r.Stretch, e.StretchMin, e.StretchMax);
+                    v = e.StretchAuto ? Math.Clamp(r.Stretch, a.Minimum, a.Maximum) : Math.Clamp(r.Stretch, e.StretchMin, e.StretchMax);
                     break;
                 case "ital":
-                    // An upright rule (font-style: normal) is the face the page asked to be italicised; a rule that says italic is already one.
-                    if (r.Style == FontStyleKind.Italic && e.Style == FontStyleKind.Normal)
+                    // CSS Fonts 4 §2.3: italic turns the ital axis on, in a face the rule calls upright or italic alike.
+                    if (r.Style == FontStyleKind.Italic && (e.Style == FontStyleKind.Italic || (e.Style == FontStyleKind.Normal && e.StyleAuto)))
                     {
                         v = 1;
                         italicFromAxis = true;
                     }
+                    else if (r.Style != FontStyleKind.Italic && e.Style == FontStyleKind.Oblique)
+                    {
+                        // A rule that offers a slant range serves non-italic requests with the upright forms.
+                        v = Math.Clamp(0f, a.Minimum, a.Maximum);
+                    }
 
                     break;
                 case "slnt":
-                    if (r.Style == FontStyleKind.Oblique && e.Style is FontStyleKind.Normal or FontStyleKind.Oblique)
+                    if (r.Style == FontStyleKind.Oblique && (e.Style == FontStyleKind.Oblique || (e.Style == FontStyleKind.Normal && e.StyleAuto)))
                     {
                         float angle = e.Style == FontStyleKind.Oblique ? Math.Clamp(r.ObliqueAngle, e.ObliqueMin, e.ObliqueMax) : r.ObliqueAngle;
                         v = -angle;
                         italicFromAxis = true;
                     }
-                    else if (r.Style == FontStyleKind.Italic && !hasItal && e.Style == FontStyleKind.Normal)
+                    else if (r.Style == FontStyleKind.Italic && !hasItal && (e.Style == FontStyleKind.Oblique || (e.Style == FontStyleKind.Normal && e.StyleAuto)))
                     {
-                        // No italic axis: the slant axis stands in at the default oblique angle (CSS Fonts 4 §2.3).
-                        v = -14;
+                        // No italic axis: the slant axis stands in at the default oblique angle (CSS Fonts 4 §2.3), kept within the rule's range.
+                        v = -(e.Style == FontStyleKind.Oblique ? Math.Clamp(14f, e.ObliqueMin, e.ObliqueMax) : 14f);
                         italicFromAxis = true;
                     }
 
@@ -601,6 +632,25 @@ internal sealed class VariationPlan
             }
 
             values[i] = v;
+        }
+
+        // CSS Fonts 4 §4.7: the descriptor's settings come after the values the other properties map to and before the property's own.
+        if (e.DescriptorVariations is { } ds)
+        {
+            for (int k = 0; k < ds.Count; k++)
+            {
+                for (int i = 0; i < tags.Length; i++)
+                {
+                    if (string.Equals(tags[i], ds.TagAt(k), StringComparison.Ordinal))
+                    {
+                        values[i] = ds.ValueAt(k);
+                        if (i == opsz)
+                        {
+                            opsz = -1;
+                        }
+                    }
+                }
+            }
         }
 
         if (r.Variations is { } s)

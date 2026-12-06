@@ -95,6 +95,12 @@ public sealed class FontFaceRule
     /// <summary>True when the rule has no <c>font-weight</c> descriptor or it is <c>auto</c>, which lets a weight axis of the font serve any weight it covers (CSS Fonts 4 §4.4).</summary>
     public bool WeightAuto { get; private set; } = true;
 
+    /// <summary>True when the rule has no <c>font-style</c> descriptor or it is <c>auto</c>, which lets the slant and italic axes of the font serve <c>oblique</c> and <c>italic</c> requests (CSS Fonts 4 §4.3).</summary>
+    public bool StyleAuto { get; private set; } = true;
+
+    /// <summary>True when the rule has no <c>font-stretch</c> descriptor or it is <c>auto</c>, which lets a width axis of the font serve any width it covers (CSS Fonts 4 §4.5).</summary>
+    public bool StretchAuto { get; private set; } = true;
+
     /// <summary>The narrowest stretch as a percentage. Default 100.</summary>
     public float StretchMin { get; private set; } = 100;
 
@@ -261,6 +267,8 @@ public sealed class FontFaceRule
             WeightMin = rule.WeightMin,
             WeightMax = rule.WeightMax,
             WeightAuto = rule.WeightAuto,
+            StretchAuto = rule.StretchAuto,
+            StyleAuto = rule.StyleAuto,
             StretchMin = rule.StretchMin,
             StretchMax = rule.StretchMax,
             Style = rule.Style,
@@ -584,12 +592,14 @@ public sealed class FontFaceRule
         if (t.Count == 1 && (w.Equals("normal", StringComparison.OrdinalIgnoreCase) || w.Equals("auto", StringComparison.OrdinalIgnoreCase)))
         {
             Style = FontStyleKind.Normal;
+            StyleAuto = w.Equals("auto", StringComparison.OrdinalIgnoreCase);
             return true;
         }
 
         if (t.Count == 1 && w.Equals("italic", StringComparison.OrdinalIgnoreCase))
         {
             Style = FontStyleKind.Italic;
+            StyleAuto = false;
             return true;
         }
 
@@ -609,6 +619,7 @@ public sealed class FontFaceRule
             }
 
             Style = FontStyleKind.Oblique;
+            StyleAuto = false;
             ObliqueMin = Math.Min(a, b);
             ObliqueMax = Math.Max(a, b);
             return true;
@@ -667,6 +678,7 @@ public sealed class FontFaceRule
             if (t[0].Text.Equals("auto", StringComparison.OrdinalIgnoreCase))
             {
                 StretchMin = StretchMax = 100;
+                StretchAuto = true;
                 return true;
             }
 
@@ -674,6 +686,7 @@ public sealed class FontFaceRule
             if (k > 0)
             {
                 StretchMin = StretchMax = k;
+                StretchAuto = false;
                 return true;
             }
 
@@ -689,6 +702,7 @@ public sealed class FontFaceRule
         float b = t.Count == 2 ? (float)t[1].Number : a;
         StretchMin = Math.Min(a, b);
         StretchMax = Math.Max(a, b);
+        StretchAuto = false;
         return true;
     }
 

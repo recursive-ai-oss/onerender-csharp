@@ -719,7 +719,7 @@ internal sealed partial class InlineWorker
                 flags |= CfBreakSpace; // CSS Text 4 section 4.1.3: under break-spaces a break may follow every ideographic space too
             }
 
-            if (c is >= '\uFB00' and <= '\uFB06' && v.TextTransform == TextTransformKind.None && v.Ext.TransformFlags == 0 && SmallCapsDecomposes(in v))
+            if ((c is >= '\uFB00' and <= '\uFB06' or '\u00DF') && v.TextTransform == TextTransformKind.None && v.Ext.TransformFlags == 0 && SmallCapsDecomposes(in v))
             {
                 // CSS Fonts 4 section 6.5: the compatibility ligatures have no small-caps forms, so small caps are made from the letters
                 // they stand for; each keeps the source index of the ligature.
@@ -753,6 +753,7 @@ internal sealed partial class InlineWorker
         '\uFB02' => "fl",
         '\uFB03' => "ffi",
         '\uFB04' => "ffl",
+        '\u00DF' => "ss", // the German sharp s: its capital form is SS (SpecialCasing), so small caps set two letters, each taking letter-spacing
         _ => "st", // U+FB05 long s t and U+FB06 st
     };
 

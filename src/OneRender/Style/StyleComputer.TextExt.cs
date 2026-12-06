@@ -273,6 +273,66 @@ internal sealed partial class StyleComputer
                 return ParseFontFeatureText(FontFeatureSet.Alternates, v);
             case PropertyId.FontVariantPosition:
                 return ParseFontFeatureText(FontFeatureSet.Position, v);
+            case PropertyId.FontPalette:
+            {
+                // CSS Fonts 4 §9.2: normal | light | dark | <palette-identifier> | <palette-mix()>. A dashed identifier names a @font-palette-values rule.
+                if (!SinglePart(v, out ComponentValue pp))
+                {
+                    return false;
+                }
+
+                if (pp.Kind == ComponentValueKind.Function)
+                {
+                    // palette-mix() is not drawn; the font's normal palette stands in for it.
+                    _r.Ext.FontPalette = null;
+                    return pp.IsFunctionNamed("palette-mix");
+                }
+
+                if (!IsIdentPart(pp, out ReadOnlySpan<char> word))
+                {
+                    return false;
+                }
+
+                if (word.Equals("normal", StringComparison.OrdinalIgnoreCase))
+                {
+                    _r.Ext.FontPalette = null;
+                }
+                else if (word.Equals("light", StringComparison.OrdinalIgnoreCase) || word.Equals("dark", StringComparison.OrdinalIgnoreCase))
+                {
+                    _r.Ext.FontPalette = word.ToString().ToLowerInvariant();
+                }
+                else if (word.Length > 2 && word[0] == '-' && word[1] == '-')
+                {
+                    _r.Ext.FontPalette = word.ToString();
+                }
+                else
+                {
+                    return false;
+                }
+
+                return true;
+            }
+            case PropertyId.MathStyle:
+            {
+                // MathML Core section 3.2.2: normal | compact.
+                if (IsWord(v, "normal"))
+                {
+                    _r.Ext.MathCompact = false;
+                    return true;
+                }
+
+                if (IsWord(v, "compact"))
+                {
+                    _r.Ext.MathCompact = true;
+                    return true;
+                }
+
+                return false;
+            }
+
+            case PropertyId.MathDepth:
+                return ParseMathDepth(v);
+
             case PropertyId.FontLanguageOverride:
             {
                 if (IsWord(v, "normal"))
@@ -539,6 +599,69 @@ internal sealed partial class StyleComputer
     }
 
     // CSS Fonts 5 §2.5: font-size-adjust: none | [ ex-height | cap-height | ch-width | ic-width | ic-height ]? [ from-font | <number [0,∞]> ].
+    // MathML Core section 3.2.1: auto-add | add(<integer>) | <integer>. Relative forms count from the parent's computed depth; auto-add adds one
+    // under a compact parent math-style and nothing otherwise. The depth is kept inside a range where the font-size scale stays finite.
+    private bool ParseMathDepth(ComponentValueList v)
+    {
+        const int Limit = 1 << 20;
+        long parent = _parent.Ext.MathDepth;
+        long depth;
+        if (IsWord(v, "auto-add"))
+        {
+            depth = parent + (_parent.Ext.MathCompact ? 1 : 0);
+        }
+        else if (SinglePart(v, out ComponentValue f) && f.IsFunctionNamed("add"))
+        {
+            if (!CssQuantity.TryParse(f.Children, QuantityKinds.Number | QuantityKinds.IntegerOnly, out CssQuantity a))
+            {
+                return false;
+            }
+
+            double n = a.Calc is not null ? a.Calc.Resolve(in _ctx, 0) : a.Value;
+            depth = parent + (long)Math.Clamp(double.IsNaN(n) ? 0 : Math.Round(n), -Limit, Limit);
+        }
+        else
+        {
+            if (!CssQuantity.TryParse(v, QuantityKinds.Number | QuantityKinds.IntegerOnly, out CssQuantity q))
+            {
+                return false;
+            }
+
+            double n = q.Calc is not null ? q.Calc.Resolve(in _ctx, 0) : q.Value;
+            depth = (long)Math.Clamp(double.IsNaN(n) ? 0 : Math.Round(n), -Limit, Limit);
+        }
+
+        _r.Ext.MathDepth = (int)Math.Clamp(depth, -Limit, Limit);
+        return true;
+    }
+
+    /// <summary>
+    /// The factor <c>font-size: math</c> scales the parent's size by when the depth moves by <paramref name="delta"/> (MathML Core section
+    /// 3.2.3): scriptPercentScaleDown, 71% when the font has no MATH table, for each level. Repeated squaring keeps it deterministic.
+    /// </summary>
+    internal static double MathScale(int delta)
+    {
+        const double Down = 0.71;
+        long n = Math.Abs((long)delta);
+        if (n > 400)
+        {
+            n = 400;
+        }
+
+        double result = 1, b = Down;
+        for (long e = n; e > 0; e >>= 1)
+        {
+            if ((e & 1) != 0)
+            {
+                result *= b;
+            }
+
+            b *= b;
+        }
+
+        return delta >= 0 ? result : 1 / result;
+    }
+
     private bool ParseFontSizeAdjust(ComponentValueList v)
     {
         int n = SplitParts(v);
@@ -591,10 +714,14 @@ internal sealed partial class StyleComputer
             return false;
         }
 
-        if (p.Kind == ComponentValueKind.Token && p.Token.Kind == CssTokenKind.Number && p.Token.NumberValue >= 0)
+        // CSS Values 4 §10: the number may be a calc() of numbers.
+        double aspect = 0;
+        bool isNumber = p.Kind == ComponentValueKind.Token ? PartNumber(p, out aspect) : p.Kind == ComponentValueKind.Function && ListNumber(ListOf(p), out aspect);
+        if (isNumber)
         {
-            // A zero aspect value is none in effect; it keeps the spelling "0" so a round trip is stable, but is stored as none.
-            _r.Ext.FontSizeAdjust = p.Token.NumberValue;
+            // CSS Fonts 5 §2.5: 0 makes the used font size 0, which differs from none. It is stored as the smallest positive value, which
+            // the serializer writes back as 0.
+            _r.Ext.FontSizeAdjust = aspect > 0 ? aspect : double.Epsilon;
             _r.Ext.FontSizeAdjustMetric = (byte)metric;
             return true;
         }
