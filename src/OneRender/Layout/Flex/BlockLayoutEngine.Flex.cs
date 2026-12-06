@@ -24,6 +24,7 @@ public sealed partial class BlockLayoutEngine
     private const int BaselineFlag = 8;
     private const int LastBaselineFlag = 16;
     private const int NeedBaseTrial = 32;
+    private const int BasisCalcFlag = 4096;
     private const int NeedMinTrial = 64;
     private const int NeedCrossTrial = 128;
     private const int ScrollFlag = 256;
