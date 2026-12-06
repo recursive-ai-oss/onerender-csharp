@@ -44,6 +44,8 @@ internal sealed partial class Fragmenter
 
         /// <summary>The strip offset below which in-flow content of this box overflows it (the border-box bottom of the nearest ancestor that has one; infinity at the root): overflow is not part of the flow that breaks are chosen in.</summary>
         public double ClipBottom;
+        /// <summary>Whether this box or an ancestor below the container clips its overflow, or is a multicol container of its own (repeated table sections are left to pages there).</summary>
+        public bool InClipOrMulticol;
 
         /// <summary>A flex container: its children may sit side by side, so a break needs every earlier child to end above it.</summary>
         public bool Overlapping;
@@ -467,6 +469,7 @@ internal sealed partial class Fragmenter
             LineCand = -1,
             PrevLineFrag = -1,
             FloatBottom = double.NegativeInfinity,
+            InClipOrMulticol = !isRoot && (parent.InClipOrMulticol || v.OverflowY != OverflowKind.Visible || v.IsMulticol),
         };
         if (_kind == FragmentationKind.Column)
         {
@@ -491,7 +494,7 @@ internal sealed partial class Fragmenter
             w.CloneBottom = parent.CloneBottom + (clone ? border.Bottom + pad.Bottom : 0);
         }
 
-        if (!isRoot && _kind == FragmentationKind.Page && box.Context == FormattingContext.Table && !v.IsScrollContainer && !v.IsMulticol)
+        if (!isRoot && box.Context == FormattingContext.Table && !v.IsScrollContainer && !v.IsMulticol && (_kind == FragmentationKind.Page || (!w.InClipOrMulticol && !_collectNested)))
         {
             NoteRepeats(frag, box, ref w);
         }
