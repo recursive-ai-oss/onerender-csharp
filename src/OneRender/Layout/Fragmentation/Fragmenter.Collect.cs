@@ -864,6 +864,13 @@ internal sealed partial class Fragmenter
             Add(_walk[wi].FloatBottom, cTop, in _walk[wi], _walk[wi].AvoidUp || _walk[wi].RowUp ? 2 : 0, false, false, BreakBits.None);
         }
 
+        else if (!_walk[wi].IsRoot && !_walk[wi].Overlapping && _kind == FragmentationKind.Column && _flN > 0 && v.Clear != ClearKind.None && cBot - cTop > Eps && FloatEndsAt(cTop, out double endOfFloat))
+        {
+            // Break 3 section 4.1 class C, for a box that clears a float outside its own parent (the parent holds nothing before it): the
+            // clearance is the room the float occupies, which can be cut off here, leaving the float in the fragmentainer that ends.
+            Add(endOfFloat, cTop, in _walk[wi], _walk[wi].AvoidUp || _walk[wi].RowUp ? 2 : 0, false, false, BreakBits.None);
+        }
+
         _walk[wi].FloatBottom = double.NegativeInfinity;
         _walk[wi].PrevBottom = _walk[wi].Overlapping && _walk[wi].PrevFrag >= 0 ? Math.Max(_walk[wi].PrevBottom, cBot) : cBot;
         _walk[wi].PrevFrag = c;
@@ -1058,6 +1065,22 @@ internal sealed partial class Fragmenter
 
         Box b = _boxes.Make(_t.BoxOf(g));
         return b.Values.Floating != FloatKind.None && (b.Flags & BoxTraits.OutOfFlow) != 0 && !AvoidInside(b.Values.BreakInside);
+    }
+
+    // The latest float collected so far whose bottom margin edge is at y, which is what a box below it that clears it starts at.
+    private bool FloatEndsAt(double y, out double end)
+    {
+        end = 0;
+        for (int i = _flN - 1; i >= 0 && i >= _flN - 16; i--)
+        {
+            if (Math.Abs(_floats[i].Bottom - y) <= Eps && _floats[i].Top < y - Eps)
+            {
+                end = _floats[i].Bottom;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool InFlowBox(int g)
