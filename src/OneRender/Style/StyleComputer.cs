@@ -540,10 +540,10 @@ internal sealed partial class StyleComputer
             case PropertyId.PaddingRight: d.PaddingRight = s.PaddingRight; break;
             case PropertyId.PaddingBottom: d.PaddingBottom = s.PaddingBottom; break;
             case PropertyId.PaddingLeft: d.PaddingLeft = s.PaddingLeft; break;
-            case PropertyId.BorderTopWidth: _rawBorderWidth[0] = fromParent ? s.BorderTopWidth * _zoomRatio : 3 * _zoom; break;
-            case PropertyId.BorderRightWidth: _rawBorderWidth[1] = fromParent ? s.BorderRightWidth * _zoomRatio : 3 * _zoom; break;
-            case PropertyId.BorderBottomWidth: _rawBorderWidth[2] = fromParent ? s.BorderBottomWidth * _zoomRatio : 3 * _zoom; break;
-            case PropertyId.BorderLeftWidth: _rawBorderWidth[3] = fromParent ? s.BorderLeftWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderTopWidth: _rawBorderWidth[0] = fromParent ? s.SpecifiedBorderTopWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderRightWidth: _rawBorderWidth[1] = fromParent ? s.SpecifiedBorderRightWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderBottomWidth: _rawBorderWidth[2] = fromParent ? s.SpecifiedBorderBottomWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderLeftWidth: _rawBorderWidth[3] = fromParent ? s.SpecifiedBorderLeftWidth * _zoomRatio : 3 * _zoom; break;
             case PropertyId.BorderTopStyle: d.BorderTopStyle = s.BorderTopStyle; break;
             case PropertyId.BorderRightStyle: d.BorderRightStyle = s.BorderRightStyle; break;
             case PropertyId.BorderBottomStyle: d.BorderBottomStyle = s.BorderBottomStyle; break;
