@@ -346,6 +346,13 @@ public sealed partial class FontCatalog
         if (generic)
         {
             lookup = ResolveGeneric(name.Generic);
+            // The keyword ui-serif is drawn in the default serif by Chrome 156 on Linux (checked against exactly these fonts), so a Tailwind
+            // font-serif stack sets its bold and italic text at Liberation Serif's widths. The quoted family name "ui-serif" and a
+            // local() source naming it keep answering with the alias table's own face (CSS Fonts 4 section 2.1.1 leaves the platform face to the UA).
+            if (name.Generic == GenericFamily.UiSerif && !_generic.ContainsKey(GenericFamily.UiSerif))
+            {
+                lookup = ResolveGeneric(GenericFamily.Serif);
+            }
         }
 
         List<FaceEntry>? faces = FindFamily(lookup, generic, out string canonical);
