@@ -226,13 +226,6 @@ public sealed partial class BlockLayoutEngine
         bool firstPref = a == AlignKind.Baseline && it.Baseline, lastPref = a == AlignKind.LastBaseline && it.LastB;
         bool baselineItem = cx.LaneAxis != 0 && (it.BEdge == 1 ? firstPref || lastPref : it.BEdge == 0 && firstPref);
         bool endBaseline = cx.LaneAxis != 0 && (it.BEdge == 2 ? firstPref || lastPref : it.BEdge == 0 && lastPref);
-        if (it.BFall)
-        {
-            baselineItem = endBaseline = false;
-            a = AlignKind.Start;
-            it.A = a;
-        }
-
         double h;
         if (sub1)
         {
@@ -332,11 +325,6 @@ public sealed partial class BlockLayoutEngine
         }
 
         it.Y = areaTop + it.ES1 + ownT + shift + (baselineItem ? it.Shim : 0) - (endBaseline ? it.Shim : 0);
-        if (it.BFall)
-        {
-            it.Y = areaTop + it.BFallOff + it.ES1 + ownT;
-        }
-
         if (!double.IsFinite(it.Y))
         {
             it.Y = areaTop;
