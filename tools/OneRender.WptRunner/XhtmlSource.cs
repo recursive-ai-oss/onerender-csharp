@@ -184,6 +184,12 @@ public static class XhtmlSource
         }
 
         sb.Append(s, start, close - start);
+        if (!selfClosing && lower is "pre" or "textarea" or "listing" && close < s.Length && s[close] is '\n' or '\r')
+        {
+            // The HTML parser drops a newline that directly follows these start tags (HTML §13.2.6.4.7); an XML parser keeps it.
+            sb.Append('\n');
+        }
+
         if (!selfClosing && (lower == "style" || lower == "script"))
         {
             raw = lower;

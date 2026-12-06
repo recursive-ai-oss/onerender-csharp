@@ -248,6 +248,10 @@ CSS Position 3 §3: the containing block of a fixed box is the viewport, so the 
 
 CSS 2 section 17.6.2: where the winning border changes along a side of the table (a border on one column, one cell), the table's own box draws nothing on that side and each outer cell draws the outer half of its own border instead, as far out as half its width reaches. This is only done when cells cover the whole side; otherwise the table draws its widest border along the side as before.
 
+## `clear` on a line break
+
+CSS 2 section 9.5.2 limits `clear` to block-level boxes, but browsers honour it on `<br>` (the `clear` attribute maps to it): the line after the break starts below the floats the break clears, `left`, `right` or `both`. The line holding the break keeps its own height; the next line starts at the lowest of that line's bottom and the bottom of the floats in the way.
+
 ## Words and the end edges of inline boxes
 
 CSS Text 3 section 5: a word is tested against the line together with the end margin, border and padding of the inline boxes that close right after it, and the start edges of the boxes that open there, up to the next break opportunity. So a word followed by `</span>` with a wide `margin-right` moves to the next line when the margin does not fit.

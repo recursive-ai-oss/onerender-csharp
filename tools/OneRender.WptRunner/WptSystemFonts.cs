@@ -36,6 +36,23 @@ internal sealed class WptSystemFonts : ISystemFontProvider
                 }
             }
         }
+
+        // The CSS 2 font tests name more Ahem variants as installed fonts (a family called "White Space", "default", "inherit", ...).
+        string extra = Path.Combine(wptRoot, "fonts", "ahem-extra");
+        if (Directory.Exists(extra))
+        {
+            foreach (string file in Directory.GetFiles(extra, "*.TTF").OrderBy(f => f, StringComparer.Ordinal))
+            {
+                byte[] bytes = File.ReadAllBytes(file);
+                if (TryDescribe(bytes, out List<string> families, out string full, out string post, out int weight, out bool italic))
+                {
+                    foreach (string family in families)
+                    {
+                        _faces.Add(new SystemFontFace(family, weight, italic ? FontStyleKind.Italic : FontStyleKind.Normal, 100, full, post, () => bytes));
+                    }
+                }
+            }
+        }
     }
 
     // Reads the family names (the typographic family, name id 16, when the file has one, else the family, id 1, in every language), full name (4),
