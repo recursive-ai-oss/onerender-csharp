@@ -34,7 +34,7 @@ public class ShapedTextSliceTests
         Assert.Equal(whole.Width, left.Width + right.Width, 3);
 
         // Shaped apart, the same letters take other forms.
-        ShapedText alone = shaper.Shape(text.Substring(0, 2), TestFonts.Request("Bidi", 24), rightToLeft: true);
+        ShapedText alone = shaper.Shape(text.AsSpan(0, 2), TestFonts.Request("Bidi", 24), rightToLeft: true);
         Assert.NotEqual(left.GlyphIds.ToArray(), alone.GlyphIds.ToArray());
     }
 
