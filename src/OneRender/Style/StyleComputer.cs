@@ -53,6 +53,9 @@ internal sealed partial class StyleComputer
     private readonly ComponentValue[] _parts = new ComponentValue[MaxParts];
     private readonly double[] _rawBorderWidth = new double[4];
     private ComputedValues _r;
+
+    // display was -webkit-box or -webkit-inline-box: what it becomes depends on the legacy line clamp, known only once every declaration is in.
+    private bool _webkitBox;
     private ComputedValues _parent;
     // The property whose declared value is being applied, so a url() in it can find its sheet; None while only validating.
     private PropertyId _applying;
@@ -146,6 +149,7 @@ internal sealed partial class StyleComputer
         _source = source;
         _parent = hasParent ? parent : ComputedValues.Initial;
         _r = hasParent ? InheritedFrom(in parent) : ComputedValues.Initial;
+        _webkitBox = false;
         _floatLogical = 0;
         _clearLogical = 0;
         ApplyZoom(hasParent);
@@ -692,6 +696,14 @@ internal sealed partial class StyleComputer
         if ((_r.Floating != FloatKind.None || _r.Position is PositionKind.Absolute or PositionKind.Fixed || isRoot) && !_r.Display.IsNone && !_r.Display.IsContents)
         {
             _r.Display = _r.Display.Blockified();
+        }
+
+        if (_webkitBox && !_r.Display.IsNone && !_r.Display.IsContents)
+        {
+            // Compatibility Standard §5.2: a -webkit-box that clamps its lines (an integer -webkit-line-clamp over a vertical -webkit-box-orient)
+            // is a block container (the clamp makes it a formatting context root), whether the clamp comes from -webkit-line-clamp or line-clamp (CSS Overflow 4 section 5.1.1); any other -webkit-box lays its children out like a flex container.
+            bool legacyClamp = _r.Ext.Continue is 2 or 3 && _r.Ext.BoxOrientVertical;
+            _r.Display = new DisplayType(_r.Display.Outside, legacyClamp ? (_r.Display.Outside == OuterDisplay.Inline ? InnerDisplay.FlowRoot : InnerDisplay.Flow) : InnerDisplay.Flex);
         }
 
         // CSS Overflow 4 §3.1: visible cannot be combined with a scrolling value on the other axis and computes to auto.

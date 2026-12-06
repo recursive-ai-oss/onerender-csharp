@@ -167,6 +167,13 @@ public sealed partial class BlockLayoutEngine
 
         double outH = _frag.Plan(_out, in input, _token);
         PlanRecord plan = _frag.PlanAt(_frag.PlanCount - 1);
+        double firstRow = _frag.FirstRowHeight(in plan);
+        if (v.Ext.Continue == 1 && !double.IsNaN(firstRow) && double.IsNaN(t.SpecH))
+        {
+            // continue: discard drops the rows below the first, so the container ends with the first row's columns.
+            outH = Math.Min(outH, firstRow);
+        }
+
         double contentH = !double.IsNaN(t.SpecH) ? (plan.Nested ? outH : t.SpecH) : Math.Max(t.MinH, Math.Min(t.MaxH, outH));
 
         // The strip is as tall as all the columns together; the container's overflow is its columns, which can stick out sideways.
