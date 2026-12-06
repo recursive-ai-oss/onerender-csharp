@@ -37,7 +37,8 @@ internal sealed partial class InlineWorker
 
     private static bool ClosesBidiScope(char c) => c is '\u2069' or '\u202C';
 
-    private static bool NoBreakNeighbour(char c) => c is '\u2060' or '\u200D' or '\uFEFF' or '\u202F' or '\u2007' or '\u2011';
+    // UAX 14 glue (GL) characters, and the combining ones (U+034F, U+180E), that stay attached to the atomic inline beside them (CSS Text 3 section 5.1).
+    private static bool NoBreakNeighbour(char c) => c is '\u2060' or '\u200D' or '\uFEFF' or '\u202F' or '\u2007' or '\u2011' or '\u034F' or '\u180E' or '\u0F08' or '\u0F0C' or '\u0F12';
 
     /// <summary>
     /// Turns the UAX #14 opportunities of the paragraph into the opportunities CSS allows: <c>white-space</c> and
@@ -45,9 +46,103 @@ internal sealed partial class InlineWorker
     /// Each text element's own style governs the positions after its characters, so <c>white-space: nowrap</c> on an inline box
     /// stops breaks inside it and at its end.
     /// </summary>
+    // CSS Text 4 section 6.2: with hyphens: auto the hyphenator for the text's language finds break points inside words; each is marked like a
+    // soft hyphen after the character before it, so the hyphen is drawn when a line ends there. A word runs across inline boxes, and boxes
+    // that take no text (out-of-flow ones) do not split it.
+    private void MarkAutomaticHyphens()
+    {
+        int rs = -1, re = -1;
+        string lang = string.Empty;
+        for (int r = 0; r < _rawN; r++)
+        {
+            ref Elem e = ref _raw[r];
+            if (e.Kind != EK.Text || e.Leader || e.Len <= 0)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues v = ref V(e.Box);
+            // CSS Text 4 section 5.2: line-break: anywhere breaks between all letters, and no hyphenation is done.
+            if (v.TextWrapMode != TextWrapModeKind.Wrap || v.Hyphens != HyphensKind.Auto || v.LineBreak == LineBreakKind.Anywhere)
+            {
+                continue;
+            }
+
+            if (rs >= 0 && e.Start <= re)
+            {
+                re = Math.Max(re, e.Start + e.Len);
+                continue;
+            }
+
+            if (rs >= 0)
+            {
+                MarkWords(rs, re, lang);
+            }
+
+            StyledNode node = _boxes.Make(e.Box).Node;
+            lang = node.IsNull ? string.Empty : node.Tree!.LanguageOf(node.Index);
+            rs = e.Start;
+            re = e.Start + e.Len;
+        }
+
+        if (rs >= 0)
+        {
+            MarkWords(rs, re, lang);
+        }
+    }
+
+    private void MarkWords(int start, int end, string lang)
+    {
+        IHyphenator hyphenator = (_fonts as TextFontProvider)?.Hyphenator ?? PatternHyphenator.English;
+        end = Math.Min(end, _n);
+        Span<bool> points = stackalloc bool[PatternHyphenator.MaxWordLength];
+        int i = start;
+        while (i < end)
+        {
+            if (!IsWordCharacter(_t[i]))
+            {
+                i++;
+                continue;
+            }
+
+            int ws = i;
+            bool conditional = false;
+            while (i < end && IsWordCharacter(_t[i]))
+            {
+                conditional |= (_cf[i] & CfShy) != 0 && i + 1 < end && IsWordCharacter(_t[i + 1]);
+                i++;
+            }
+
+            int len = i - ws;
+            if (conditional || len < 2 || len > PatternHyphenator.MaxWordLength)
+            {
+                continue; // a word with a soft hyphen of its own keeps only that one
+            }
+
+            Span<bool> found = points.Slice(0, len);
+            found.Clear();
+            if (!hyphenator.TryHyphenate(lang, _t.AsSpan(ws, len), found))
+            {
+                return; // no patterns for this language
+            }
+
+            for (int j = 1; j < len; j++)
+            {
+                if (found[j])
+                {
+                    _cf[ws + j - 1] |= CfShy;
+                }
+            }
+        }
+    }
+
+    private static bool IsWordCharacter(char c) =>
+        char.IsLetter(c) || System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.NonSpacingMark or System.Globalization.UnicodeCategory.SpacingCombiningMark;
+
     private void AdjustOpportunities()
     {
         int n = _n;
+        MarkAutomaticHyphens();
         for (int r = 0; r < _rawN; r++)
         {
             ref Elem e = ref _raw[r];
@@ -146,7 +241,9 @@ internal sealed partial class InlineWorker
 
                                 break;
                             case WordBreakKind.BreakAll:
-                                if (_opp[p] == OppNone && IsLetterOrNumber(a) && IsLetterOrNumber(b))
+                                // word-break: break-all makes letters break like ideographs (UAX 14 ID), which may also be followed by a prefix
+                                // (PR) or opening (OP) character, unlike an alphabetic letter (LB24, LB30).
+                                if (_opp[p] == OppNone && IsLetterOrNumber(a) && (IsLetterOrNumber(b) || b is '$' or '+' or '\\' or '\u00A3' or '\u00A5' or '\u20AC' or '(' or '[' or '{'))
                                 {
                                     _opp[p] = OppAllowed;
                                 }
@@ -413,6 +510,7 @@ internal sealed partial class InlineWorker
         }
 
         AdjustOpportunities();
+        ComputeAutospace(n);
         MoveBreaksPastClosers(n);
         if (_hasMarkerEnd)
         {
@@ -581,6 +679,7 @@ internal sealed partial class InlineWorker
                     e.Level = (byte)_paraLevel;
                     e.Ls = v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : v.LetterSpacing.Kind == LengthKind.Percent ? v.LetterSpacing.Value / 100 * v.FontSize : 0; // CSS Text 4 §8.2: a percentage is of the font size
                     e.Ws = v.WordSpacing.Kind == LengthKind.Px ? v.WordSpacing.Value : 0;
+                    e.W2 = _fonts.GetMetrics(in v).ZeroAdvance * 0.5; // the shortest a tab may be (0.5ch)
                     Length ts = v.TabSize;
                     if (ts.Kind == LengthKind.Px)
                     {

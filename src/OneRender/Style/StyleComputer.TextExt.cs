@@ -393,6 +393,12 @@ internal sealed partial class StyleComputer
             case PropertyId.InitialLetter:
                 return ParseInitialLetter(v);
 
+            case PropertyId.TextAutospace:
+                return ParseAutospace(v);
+
+            case PropertyId.HangingPunctuation:
+                return ParseHangingPunctuation(v);
+
             case PropertyId.TextWrapStyle:
             {
                 if (!Word(v, TextExt.TextWrapStyleWords, out int tw))
@@ -424,6 +430,103 @@ internal sealed partial class StyleComputer
             default:
                 return ApplyAnchor(id, v);
         }
+    }
+
+    // CSS Text 4 section 9.2.1: none | [ first || [ force-end | allow-end ] || last ]; each keyword at most once.
+    private bool ParseHangingPunctuation(ComponentValueList v)
+    {
+        if (IsWord(v, "none"))
+        {
+            _r.Ext.HangPunct = 0;
+            return true;
+        }
+
+        int count = SplitParts(v);
+        if (count is < 1 or > 3)
+        {
+            return false;
+        }
+
+        int flags = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (!IsIdent(_parts[i]))
+            {
+                return false;
+            }
+
+            string w = _parts[i].Token.Value ?? string.Empty;
+            int bit = string.Equals(w, "first", StringComparison.OrdinalIgnoreCase) ? 1
+                : string.Equals(w, "last", StringComparison.OrdinalIgnoreCase) ? 2
+                : string.Equals(w, "force-end", StringComparison.OrdinalIgnoreCase) ? 4
+                : string.Equals(w, "allow-end", StringComparison.OrdinalIgnoreCase) ? 8 : 0;
+            if (bit == 0 || (flags & bit) != 0 || ((bit & 12) != 0 && (flags & 12) != 0))
+            {
+                return false;
+            }
+
+            flags |= bit;
+        }
+
+        _r.Ext.HangPunct = (byte)flags;
+        return true;
+    }
+
+    // CSS Text 4 section 8.4: normal | auto | no-autospace | [ ideograph-alpha || ideograph-numeric || punctuation ] || [ insert | replace ]. The
+    // value is kept as the spacings that are off; auto is taken as normal, and punctuation (French spacing only) adds nothing here.
+    private bool ParseAutospace(ComponentValueList v)
+    {
+        if (IsWord(v, "normal") || IsWord(v, "auto"))
+        {
+            _r.Ext.Autospace = 0;
+            return true;
+        }
+
+        if (IsWord(v, "no-autospace"))
+        {
+            _r.Ext.Autospace = 3;
+            return true;
+        }
+
+        int count = SplitParts(v);
+        if (count is < 1 or > 4)
+        {
+            return false;
+        }
+
+        int on = 0;
+        bool any = false;
+        for (int i = 0; i < count; i++)
+        {
+            if (!IsIdent(_parts[i]))
+            {
+                return false;
+            }
+
+            string w = _parts[i].Token.Value ?? string.Empty;
+            if (string.Equals(w, "ideograph-alpha", StringComparison.OrdinalIgnoreCase))
+            {
+                on |= 1;
+                any = true;
+            }
+            else if (string.Equals(w, "ideograph-numeric", StringComparison.OrdinalIgnoreCase))
+            {
+                on |= 2;
+                any = true;
+            }
+            else if (string.Equals(w, "punctuation", StringComparison.OrdinalIgnoreCase))
+            {
+                any = true;
+            }
+            else if (!string.Equals(w, "insert", StringComparison.OrdinalIgnoreCase) && !string.Equals(w, "replace", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        // insert or replace alone mean normal.
+        _r.Ext.Autospace = (byte)(any ? 3 & ~on : 0);
+        return true;
     }
 
     // CSS Inline 3 section 6.3: text-box-edge: auto | <text-edge>, where text-edge is [ text | cap | ex | ideographic | ideographic-ink ]
