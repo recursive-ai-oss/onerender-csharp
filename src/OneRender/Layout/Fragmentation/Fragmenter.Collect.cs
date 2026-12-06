@@ -84,6 +84,9 @@ internal sealed partial class Fragmenter
         /// <summary>The box is only cut when too tall because of <c>break-inside: avoid</c>; unlike size containment that does not make it monolithic (CSS Break 3 section 3.3).</summary>
         public bool Avoidable;
 
+        /// <summary>For a filler that is only the empty tail of an avoid-inside box (its minimum or fixed block size past the content): the box's whole height, which is what decides whether the box is taller than a fragmentainer. 0 when the filler is the whole box.</summary>
+        public double Span;
+
         /// <summary>The box is inside a table row: it is cut only when no break between rows is available (CSS Tables 3 §17).</summary>
         public bool InRow;
 
@@ -244,13 +247,15 @@ internal sealed partial class Fragmenter
     private void EndGap(int wi)
     {
         ref Walk w = ref _walk[wi];
-        if (w.IsRoot || w.AvoidUp)
+        if (w.IsRoot)
         {
             return;
         }
 
         Box box = _boxes.Make(_t.BoxOf(w.Frag));
-        if (AvoidInside(box.Values.BreakInside))
+        bool avoidSelf = AvoidInside(box.Values.BreakInside);
+        bool ancestorAvoids = wi > 0 && _walk[wi - 1].AvoidUp;
+        if (ancestorAvoids || (w.AvoidUp && !(avoidSelf && _kind == FragmentationKind.Column)))
         {
             return;
         }
@@ -279,7 +284,10 @@ internal sealed partial class Fragmenter
             Array.Resize(ref _fillers, _fillers.Length * 2);
         }
 
-        _fillers[_fn++] = new Filler { Top = last, Bottom = end, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom };
+        // Break 3 section 3.3 as shipping browsers apply it: a break-inside: avoid box whose content fits a column but whose minimum or fixed
+        // block size does not is cut only in that empty tail, and as monolithic overflow: it starts the next column when a break before it
+        // is available, and carries on in the columns after it.
+        _fillers[_fn++] = new Filler { Top = last, Bottom = end, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = avoidSelf, Avoidable = avoidSelf, Span = avoidSelf ? bb.Height : 0 };
     }
 
     private void ResetRow(int r)

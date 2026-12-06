@@ -158,4 +158,17 @@ public class PagedBreakRulesTests
         PagedDocument d = Doc("@page{size:100px;margin:0}</style></head><body><div style='position:absolute'><div>a</div><div style='break-before:page'>b</div></div>");
         Assert.Equal(2, d.PageCount);
     }
+
+    [Fact]
+    public void AnAvoidBoxTallerThanTheColumnOnlyThroughItsMinimumHeightIsNotCutAndStartsTheNextColumn()
+    {
+        // Break 3 section 3.3: the empty blocks are 40 px high in 30 px columns. The first overflows into the second column; the second starts
+        // the column after it (the break before it is allowed) and carries on from there.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='columns:3;column-gap:0;column-fill:auto;width:300px;height:30px'>"
+            + "<div id='a' style='break-inside:avoid;min-height:40px'></div><div id='b' style='break-inside:avoid;min-height:40px'></div></div>");
+        Assert.Equal(0, l["a"].X, 2);
+        Assert.Equal(200, l["b"].X, 2);
+        Assert.Equal(0, l["b"].Y, 2);
+    }
 }
