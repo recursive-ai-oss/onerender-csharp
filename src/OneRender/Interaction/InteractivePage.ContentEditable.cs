@@ -252,10 +252,11 @@ public sealed partial class InteractivePage
 
     // ------------------------------------------------------------------ the editing operations
 
-    private bool FireHostInput(string type, bool cancelable, string inputType, string? data, bool composing, Node target, double time)
+    private bool FireHostInput(string type, bool cancelable, string inputType, string? data, bool composing, Node target, double time, IReadOnlyList<StaticRange>? ranges = null)
     {
         InputEvent e = _ie.IsDispatching ? new InputEvent("input") : _ie;
         e.Reset(type, true, cancelable, time);
+        e.TargetRanges = ranges;
         e.Detail = 0;
         e.InputType = inputType;
         e.Data = data;
@@ -290,7 +291,7 @@ public sealed partial class InteractivePage
         _goalX = double.NaN;
         MutableNode host = c.Host;
         // Input Events §5.1: beforeinput first; a listener that cancels it stops the edit, which is how an editor that keeps its own model works.
-        if (!FireHostInput("beforeinput", true, inputType, data, false, c.HostNode, time))
+        if (!FireHostInput("beforeinput", true, inputType, data, false, c.HostNode, time, TargetRangesFor(inputType, in c)))
         {
             return InputOutcome.DefaultPrevented | FlushStates(ct);
         }
@@ -319,6 +320,34 @@ public sealed partial class InteractivePage
 
         RefreshHostView(time, restart: true);
         return outcome | InputOutcome.Relaid | RevealHostCaret() | FlushStates(ct);
+    }
+
+    // Input Events 2 §4: the ranges a beforeinput carries are the content the edit will replace or remove. An insertion replaces the selection
+    // (a collapsed range at the caret when there is none); a deletion with a caret removes what one step (a character, or a word) covers.
+    private static StaticRange[]? TargetRangesFor(string inputType, in HostCtx c)
+    {
+        DomPoint from = c.Start, to = c.End;
+        if (c.Collapsed && inputType.StartsWith("delete", StringComparison.Ordinal) && inputType != "deleteByCut")
+        {
+            bool forward = inputType.EndsWith("Forward", StringComparison.Ordinal);
+            bool word = inputType.StartsWith("deleteWord", StringComparison.Ordinal);
+            DomPoint step = word ? c.Dom.StepWord(c.Focus, forward) : c.Dom.Step(c.Focus, forward);
+            if (forward)
+            {
+                to = step;
+            }
+            else
+            {
+                from = step;
+            }
+        }
+
+        if (from.Node.IsNull || to.Node.IsNull)
+        {
+            return null;
+        }
+
+        return new StaticRange[] { new(new BoundaryPoint(from.Node, from.Offset), new BoundaryPoint(to.Node, to.Offset)) };
     }
 
     private static DomPoint ReplaceSelection(HostDom d, DomPoint s, DomPoint e) => s.Node.Equals(e.Node) && s.Offset == e.Offset ? s : d.DeleteRange(s, e);
@@ -401,6 +430,10 @@ public sealed partial class InteractivePage
                     return true;
                 case "v":
                     outcome = HostPaste(t, ct);
+                    return true;
+                case "b" or "i" or "u" when !shift:
+                    TryFormatKey(key, out TextFormat format);
+                    outcome = HostFormatEdit(format, t, ct);
                     return true;
                 case "z":
                     outcome = HostHistoryStep(shift, t, ct);

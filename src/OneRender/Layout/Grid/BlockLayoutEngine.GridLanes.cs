@@ -1819,6 +1819,12 @@ public sealed partial class BlockLayoutEngine
         for (int i = 0; i < n; i++)
         {
             ref GItem it = ref L.Item[first + i];
+            // An item with no baseline of its own (an empty flex container, say) gives its track none; the next item in the track does.
+            if (it.Frag < 0 || double.IsNaN(_out.BaselineOf(it.Frag)))
+            {
+                continue;
+            }
+
             for (int t = it.O0; t < Math.Min(tracks, it.O0 + it.Span0); t++)
             {
                 if (_laneLeaf[t] < 0 || it.SPos < L.Item[first + _laneLeaf[t]].SPos)

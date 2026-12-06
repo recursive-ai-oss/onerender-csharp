@@ -24,7 +24,7 @@ namespace OneRender.Interaction;
 /// <see cref="InputOutcome.Scrolled"/> the host patches its display list with <c>Painter.PatchScroll</c>. Not thread-safe.
 /// </para>
 /// </remarks>
-public sealed partial class InteractivePage
+public sealed partial class InteractivePage : IDisposable
 {
     private HtmlPageOptions _options;
     private readonly InteractionOptions _io;

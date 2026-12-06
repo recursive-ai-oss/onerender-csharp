@@ -425,6 +425,14 @@ public sealed partial class PagedDocument
 
         var result = new PagedDocument(options, page, styles, rules, pages, pr.Truncated, firstRight, cw, strideWidth);
         result._rootHidden = rootHidden;
+        if (!root.IsNull)
+        {
+            foreach (KeyValuePair<string, int> kv in ParseRootCounters(styles.GetStyle(root).GetPropertyValue("counter-reset")))
+            {
+                result.DocumentCounters[kv.Key] = kv.Value;
+            }
+        }
+
         result.Finish(refs, stride, unstable, cancellationToken);
         return result;
     }
@@ -432,6 +440,32 @@ public sealed partial class PagedDocument
     // Paged Media 3 section 3.2 with CSS Display 3 section 2.5: a root element with display: none leaves nothing to print, so the page
     // boxes paint no background, border or margin content either.
     private bool _rootHidden;
+
+    // The counters the root element resets (the document's counters when the pages begin); names alone start at 0.
+    private static Dictionary<string, int> ParseRootCounters(string raw)
+    {
+        var map = new Dictionary<string, int>(StringComparer.Ordinal);
+        string[] parts = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < parts.Length && map.Count < 64; i++)
+        {
+            string name = parts[i];
+            if (name.Equals("none", StringComparison.OrdinalIgnoreCase) || name.Equals("page", StringComparison.OrdinalIgnoreCase) || name.Equals("pages", StringComparison.OrdinalIgnoreCase) || int.TryParse(name, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _))
+            {
+                continue;
+            }
+
+            int value = 0;
+            if (i + 1 < parts.Length && int.TryParse(parts[i + 1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int n))
+            {
+                value = n;
+                i++;
+            }
+
+            map[name] = value;
+        }
+
+        return map;
+    }
 
     private static bool IsRightPage(int index, bool firstRight) => ((index & 1) == 0) == firstRight;
 

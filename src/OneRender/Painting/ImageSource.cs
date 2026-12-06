@@ -29,6 +29,19 @@ public interface IImageSource
     bool TryGetImage(string address, bool storedOrientation, out ImageInfo image) => TryGetImage(address, out image);
 
     /// <summary>
+    /// Asks whether an image has an intrinsic aspect ratio but no intrinsic size (CSS Images 3 §5.1: an SVG image with a <c>viewBox</c> and no
+    /// <c>width</c> or <c>height</c>). The size <see cref="TryGetImage(string, out ImageInfo)"/> reports for such an image is then only a stand-in for the ratio.
+    /// </summary>
+    /// <param name="address">The address as in <see cref="TryGetImage(string, out ImageInfo)"/>.</param>
+    /// <param name="ratio">Width divided by height; 0 when the image has a size of its own.</param>
+    /// <returns>True for an image that has only a ratio. The default implementation returns false: every image then has the size it reports.</returns>
+    bool TryGetImageRatio(string address, out double ratio)
+    {
+        ratio = 0;
+        return false;
+    }
+
+    /// <summary>
     /// Names the image an <c>img</c> element shows now, when the host has chosen one (HTML §4.8.4.3, "update the image data": the current
     /// request after <c>srcset</c>, <c>sizes</c> and <c>&lt;picture&gt;</c> selection). Asked when the page is built for each <c>img</c>.
     /// </summary>
