@@ -33,6 +33,12 @@ public sealed partial class Painter
         mv.FontSize = v.FontSize / 2;
         mv.LetterSpacing = Length.Zero;
         mv.WordSpacing = Length.Zero;
+        // A string mark stands upright in vertical text (CSS Text Decoration 4 section 3.1: marks are set as ruby annotations with text-orientation upright).
+        if (ext.EmphasisShape == 6)
+        {
+            mv.TextOrientation = TextOrientationKind.Upright;
+        }
+
         ShapedText st = _fonts.Shape(mark, in mv, false);
         if (st.MissingGlyphCount > 0 || st.GlyphCount == 0)
         {
@@ -73,6 +79,10 @@ public sealed partial class Painter
         ClipPathSink sink = _emphasisSink;
         double letterSpacing = v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : v.LetterSpacing.Kind == LengthKind.Percent ? v.LetterSpacing.Value / 100 * v.FontSize : 0;
         int index = 0;
+        // An upright glyph's position is where its outline's origin lies, which is the pen position moved along the line by the font's
+        // vertical origin; the first glyph's pen is at the run's start, so its position is the shift to take out (CSS Text Decoration 4 section 3.1
+        // centres a mark on the character's advance, not on its ink).
+        double penShift = run.Upright && xs.Length > 0 ? xs[0] : 0;
         int count = first + kept;
         int k = first;
         while (k < count)
@@ -84,8 +94,8 @@ public sealed partial class Painter
                 k2++;
             }
 
-            double x0 = xs[k];
-            double x1 = k2 < xs.Length ? xs[k2] - letterSpacing : _vertWidth >= 0 ? _vertWidth : _tree.BorderBoxOf(f).Width; // CSS Text Decoration 4 section 3.1: marks center on the character, not on the character and its letter-spacing
+            double x0 = xs[k] - penShift;
+            double x1 = k2 < xs.Length ? xs[k2] - penShift - letterSpacing : _vertWidth >= 0 ? _vertWidth : _tree.BorderBoxOf(f).Width; // CSS Text Decoration 4 section 3.1: marks center on the character, not on the character and its letter-spacing
             bool draw = (uint)cluster < (uint)text.Length && Rune.DecodeFromUtf16(text.Slice(cluster), out Rune r, out _) == System.Buffers.OperationStatus.Done && !(Rune.IsWhiteSpace(r) || Rune.IsControl(r) || Rune.IsSeparator(r) || Rune.IsPunctuation(r));
             if (draw)
             {
@@ -111,7 +121,18 @@ public sealed partial class Painter
                         }
 
                         float sc = st.Size / Math.Max(1, face.UnitsPerEm);
-                        outline.Write(sink, new System.Numerics.Matrix3x2(sc, 0, 0, -sc, C(originX + st.X[gi]), C(markBaseline + st.Y[gi])));
+                        if (seg.IsUpright)
+                        {
+                            // A mark that stands upright in a vertical line (a geometric shape, as in the annotation a ruby would give it): its
+                            // outline point (u, v) lies at frame offset (-v, -u) times the scale from its origin, which sits on the central
+                            // baseline of the row, half the row's ascent less descent above the alphabetic one.
+                            double centralY = markBaseline - ((ma - md) / 2);
+                            outline.Write(sink, new System.Numerics.Matrix3x2(0, -sc, -sc, 0, C(originX + st.X[gi]), C(centralY + st.Y[gi])));
+                        }
+                        else
+                        {
+                            outline.Write(sink, new System.Numerics.Matrix3x2(sc, 0, 0, -sc, C(originX + st.X[gi]), C(markBaseline + st.Y[gi])));
+                        }
                     }
                 }
 

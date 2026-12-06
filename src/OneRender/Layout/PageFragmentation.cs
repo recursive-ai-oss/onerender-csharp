@@ -1,3 +1,6 @@
+using OneRender.Style;
+using OneRender.Tree;
+
 namespace OneRender.Layout;
 
 /// <summary>
@@ -54,9 +57,9 @@ public static class PageFragmentation
     /// says. Page names can change a page's height, and the page names depend on where the pages break, so the plan is repeated (at most
     /// four times) until every page has the height its own name asks for; a flow that does not settle keeps the last plan.
     /// </summary>
-    internal static PaginationResult Paginate(FragmentTree tree, double contentWidth, IPageSizer sizer, bool firstPageRight, int maxPages, CancellationToken cancellationToken)
+    internal static PaginationResult Paginate(FragmentTree tree, double contentWidth, IPageSizer sizer, bool firstPageRight, int maxPages, CancellationToken cancellationToken, bool verticalRoot = false)
     {
-        var fragmenter = new Fragmenter();
+        var fragmenter = new Fragmenter { BlockEndOffsets = verticalRoot };
         if (tree.Count == 0)
         {
             return new PaginationResult(1, [false], [null], false);
@@ -116,6 +119,61 @@ public static class PageFragmentation
         return new PaginationResult(Math.Max(1, pages), blank, names, truncated);
     }
 
+    /// <summary>
+    /// Cuts a document whose root element is vertical (laid out with its flow unturned, see <see cref="FragmentTree.DeferredRootFrame"/>).
+    /// Its blocks stack along the pages' horizontal axis, so it is cut like a horizontal flow in its own frame (lines of the page's height,
+    /// pages of the page's width as block size) and then turned into the page's axes; each page then sits at x = i · stride like any other.
+    /// </summary>
+    internal static PaginationResult PaginateVertical(FragmentTree tree, FlowFrame frame, double contentWidth, IPageSizer sizer, bool firstPageRight, int maxPages, CancellationToken cancellationToken)
+    {
+        BoxTree boxes = tree.Boxes;
+        boxes.EnterFrameViews();
+        try
+        {
+            Fragment root = tree.Root;
+            Rect physical = tree.BorderBoxOf(0);
+            // The root's line length (its physical height) is the pages' content height; its block extent is what gets cut.
+            tree.SetBorderBox(root, new Rect(physical.X, physical.Y, physical.Height, physical.Width));
+            PaginationResult result = Paginate(tree, physical.Height, sizer, firstPageRight, maxPages, cancellationToken, true);
+            // Every page is as long (in the frame's block direction) as its page area is wide, whatever its content filled.
+            int page = 0;
+            for (int c = tree.FirstChildOf(0); c >= 0; c = tree.NextSiblingOf(c))
+            {
+                if ((FragmentKind)tree.KindOf(c) == FragmentKind.Column)
+                {
+                    Rect lr = tree.BorderBoxOf(c);
+                    double block = page < result.PageCount ? sizer.ContentHeight(page, result.Names[page], result.Blank[page]) : contentWidth;
+                    tree.SetBorderBox(tree.Make(c), new Rect(lr.X, lr.Y, physical.Height, block));
+                    page++;
+                }
+            }
+
+            tree.MapFlowRoot(root, frame);
+            // The pages sit side by side from the root's own origin; a right-to-left root had been placed against the right edge of the canvas.
+            tree.SetBorderBox(root, new Rect(0, physical.Y, contentWidth, physical.Height));
+            double stride = PageStride(contentWidth);
+            int i = 0;
+            for (int c = tree.FirstChildOf(0); c >= 0; c = tree.NextSiblingOf(c), i++)
+            {
+                if ((FragmentKind)tree.KindOf(c) != FragmentKind.Column)
+                {
+                    i--;
+                    continue;
+                }
+
+                // A page is as wide as its page area (the block size it was cut to) and as tall as the root's lines.
+                double pageWidth = i < result.PageCount ? sizer.ContentHeight(i, result.Names[i], result.Blank[i]) : contentWidth;
+                tree.SetBorderBox(tree.Make(c), new Rect(i * stride, 0, pageWidth, physical.Height));
+            }
+
+            return result;
+        }
+        finally
+        {
+            boxes.ExitFrameViews();
+        }
+    }
+
     /// <summary>The distance between the left edges of two neighbouring pages in the tree's space: the page width plus half again, so content that overflows a page sideways does not reach the next page's region.</summary>
     /// <param name="pageWidth">The content width in px.</param>
     /// <returns>The stride in px.</returns>
@@ -130,7 +188,7 @@ internal interface IPageSizer
     double ContentHeight(int index, string? name, bool blank);
 }
 
-/// <summary>What <see cref="PageFragmentation.Paginate(FragmentTree, double, IPageSizer, bool, int, CancellationToken)"/> decided.</summary>
+/// <summary>What <see cref="PageFragmentation.Paginate(FragmentTree, double, IPageSizer, bool, int, CancellationToken, bool)"/> decided.</summary>
 internal sealed class PaginationResult
 {
     public PaginationResult(int count, bool[] blank, string?[] names, bool truncated)

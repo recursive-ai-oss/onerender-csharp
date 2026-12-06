@@ -155,6 +155,7 @@ public sealed partial class BlockLayoutEngine
                     if (cell.Row == 0 && double.IsNaN(col.Percent) && !double.IsNaN(cell.Percent))
                     {
                         col.Percent = cell.Percent;
+                        col.PercentExtra = cv.BoxSizing == BoxSizingKind.BorderBox ? 0 : cell.Extra;
                     }
 
                     continue;
@@ -521,7 +522,7 @@ public sealed partial class BlockLayoutEngine
             }
             else if (!double.IsNaN(col.Percent))
             {
-                col.Width = col.Percent * avail / 100;
+                col.Width = (col.Percent * avail / 100) + col.PercentExtra;
             }
             else
             {

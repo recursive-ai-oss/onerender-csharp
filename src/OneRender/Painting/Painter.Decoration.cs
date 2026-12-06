@@ -259,7 +259,7 @@ public sealed partial class Painter
         double left = (open & 1) != 0 ? 0 : SideWidth(border.Left, v.BorderLeftStyle);
         bool anyBorder = top > 0 || right > 0 || bottom > 0 || left > 0;
         // Backgrounds 3 §6: a border image replaces the border's style drawing.
-        if (anyBorder && v.BorderImage.Source.Kind != ImageSourceKind.None && PaintBorderImage(f, in v, in g, top, right, bottom, left, cur))
+        if (v.BorderImage.Source.Kind != ImageSourceKind.None && PaintBorderImage(f, in v, in g, top, right, bottom, left, cur))
         {
         }
         else if (g.Shape != 0 && !legendGap && (anyBorder || g.Shape == 2) && PaintShapedBorder(f, in v, in g, top, right, bottom, left, cur))
@@ -519,8 +519,17 @@ public sealed partial class Painter
                 AvoidBleed(colorClip, f, in v, in g, ref cr, in crad);
             }
             PaintColor c = ToColor(v.BackgroundColor, cur);
-            bool ring = colorClip == BackgroundBoxKind.BorderArea && _scopes < MaxScopes;
-            if (ring)
+            bool ring = colorClip is BackgroundBoxKind.BorderArea or BackgroundBoxKind.BorderAreaText && _scopes + 4 < MaxScopes;
+            bool ringMask = ring && g.Shape == 0 && v.BorderImage.Source.Kind == ImageSourceKind.None && HasStripedBorder(in v);
+            if (ringMask)
+            {
+                _list.PushMask(Id2(f, PartTextMask, 0x5000));
+                _list.PushMaskLayer(Id2(f, PartTextMask, 0x7000), MaskLayerMode.Alpha, MaskCompositeOp.Add);
+                _scopes++;
+                PaintBorderIntoMask(f, in v, in g);
+                _list.PopMaskLayer();
+            }
+            else if (ring)
             {
                 PushBorderRingClip(Id2(f, 4, 0x7fff), in g);
             }
@@ -554,7 +563,12 @@ public sealed partial class Painter
                 }
             }
 
-            if (ring)
+            if (ringMask)
+            {
+                _list.PopMask();
+                _scopes--;
+            }
+            else if (ring)
             {
                 _list.PopClip();
                 _scopes--;
@@ -826,14 +840,15 @@ public sealed partial class Painter
         BackgroundSizeSpec size = bg.Sizes[i % bg.Sizes.Length];
         // Backgrounds 4 §3.7 `border-area`: the layer shows where the border is, the border box without the padding box. The painting area
         // is the border box, and an even-odd clip of both edges cuts the padding box out. On the canvas the root has no border to clip to.
-        bool ringClip = clipKind == BackgroundBoxKind.BorderArea && !canvas;
+        bool ringClip = clipKind is BackgroundBoxKind.BorderArea or BackgroundBoxKind.BorderAreaText && !canvas;
+        bool borderText = clipKind == BackgroundBoxKind.BorderAreaText && !canvas;
         if (ringClip)
         {
             clipKind = BackgroundBoxKind.BorderBox;
         }
 
         // Backgrounds 4 §3.8 `text`: the layer shows only where the element's text (and its descendants' text) is drawn; the area is the border box.
-        bool textClip = clipKind == BackgroundBoxKind.Text && !canvas;
+        bool textClip = (clipKind == BackgroundBoxKind.Text && !canvas) || borderText;
         if (textClip)
         {
             clipKind = BackgroundBoxKind.BorderBox;
@@ -875,7 +890,9 @@ public sealed partial class Painter
             origin = new RectF(0, 0, C(_vw), C(_vh));
         }
 
-        if (origin.IsEmpty)
+        // CSS Backgrounds 3 section 3.9: a positioning area with no width or height is still a size to scale against (cover scales by the other
+        // axis), and the layer is clipped to the painting area as usual.
+        if (!(origin.Width >= 0) || !(origin.Height >= 0))
         {
             return;
         }
@@ -980,7 +997,20 @@ public sealed partial class Painter
             return;
         }
 
-        bool pushedTextMask = textClip && _scopes + 4 < MaxScopes && PushTextMask(f, i);
+        // Dashes, dots and the gap of a double border are part of what the border area is, so those borders clip through a mask of the
+        // border as drawn; a solid or ridged border is the plain ring.
+        bool borderMask = ringClip && !textClip && g.Shape == 0 && v.BorderImage.Source.Kind == ImageSourceKind.None && HasStripedBorder(in v);
+        bool pushedTextMask = textClip && _scopes + 4 < MaxScopes && PushTextMask(f, i, in v, in g, borderText);
+        bool pushedBorderMask = false;
+        if (borderMask && _scopes + 4 < MaxScopes)
+        {
+            _list.PushMask(Id2(f, PartTextMask, 0x4000 | i));
+            _list.PushMaskLayer(Id2(f, PartTextMask, 0x6000 | i), MaskLayerMode.Alpha, MaskCompositeOp.Add);
+            _scopes++;
+            PaintBorderIntoMask(f, in v, in g);
+            _list.PopMaskLayer();
+            pushedBorderMask = true;
+        }
         bool pushedLocalClip = false, pushedLocalScroll = false;
         if (local)
         {
@@ -1002,7 +1032,7 @@ public sealed partial class Painter
             }
         }
 
-        if (ringClip)
+        if (ringClip && !textClip && !pushedBorderMask)
         {
             PushBorderRingClip(Id2(f, 4, i), in g);
             pushedClip = true;
@@ -1140,6 +1170,12 @@ public sealed partial class Painter
             _scopes--;
         }
 
+        if (pushedBorderMask)
+        {
+            _list.PopMask();
+            _scopes--;
+        }
+
         if (pushedTextMask)
         {
             if (_textClipIsPath)
@@ -1162,9 +1198,30 @@ public sealed partial class Painter
     // The walk uses its own stack, so a deep tree cannot overflow the call stack.
     private bool _textClipIsPath;
 
-    private bool PushTextMask(int f, int layer)
+    private static bool HasStripedBorder(in ComputedValues v) =>
+        v.BorderTopStyle is BorderStyleKind.DoubleLine or BorderStyleKind.Dashed or BorderStyleKind.Dotted
+        || v.BorderRightStyle is BorderStyleKind.DoubleLine or BorderStyleKind.Dashed or BorderStyleKind.Dotted
+        || v.BorderBottomStyle is BorderStyleKind.DoubleLine or BorderStyleKind.Dashed or BorderStyleKind.Dotted
+        || v.BorderLeftStyle is BorderStyleKind.DoubleLine or BorderStyleKind.Dashed or BorderStyleKind.Dotted;
+
+    // The border as drawn, in opaque black: the alpha of a mask layer is the shape of the border area.
+    private void PaintBorderIntoMask(int f, in ComputedValues v, in BoxGeometry g)
     {
-        _textClipIsPath = TryPushTextClipPath(f, layer);
+        Insets border = _tree.BorderOf(f);
+        PaintColor black = PaintColor.Black;
+        _list.DrawBorder(
+            Id2(f, 1, 0x7fff),
+            g.Border,
+            g.BorderRadii,
+            new BorderSide(SnapWidth(SideWidth(border.Top, v.BorderTopStyle)), MapStyle(v.BorderTopStyle), black),
+            new BorderSide(SnapWidth(SideWidth(border.Right, v.BorderRightStyle)), MapStyle(v.BorderRightStyle), black),
+            new BorderSide(SnapWidth(SideWidth(border.Bottom, v.BorderBottomStyle)), MapStyle(v.BorderBottomStyle), black),
+            new BorderSide(SnapWidth(SideWidth(border.Left, v.BorderLeftStyle)), MapStyle(v.BorderLeftStyle), black));
+    }
+
+    private bool PushTextMask(int f, int layer, in ComputedValues v, in BoxGeometry ringOf, bool ring)
+    {
+        _textClipIsPath = !ring && TryPushTextClipPath(f, layer);
         if (_textClipIsPath)
         {
             return true;
@@ -1173,6 +1230,11 @@ public sealed partial class Painter
         _list.PushMask(Id2(f, PartTextMask, layer));
         _list.PushMaskLayer(Id2(f, PartTextMask, 0x8000 | layer), MaskLayerMode.Alpha, MaskCompositeOp.Add);
         _scopes++;
+        if (ring)
+        {
+            PaintBorderIntoMask(f, in v, in ringOf);
+        }
+
         _maskText = true;
         _maskLayer = layer;
         int sp = 0;

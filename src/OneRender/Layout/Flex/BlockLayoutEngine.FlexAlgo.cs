@@ -755,6 +755,14 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(fx.MainSize))
         {
             fx.MainSize = Clamp(maxLine, fx.MinH, fx.MaxH);
+            if (!fx.Row && HasCalcSizeHeight(in _boxes.Make(fx.BoxIdx).Values))
+            {
+                // CSS Values 5 calc-size(): the lines were broken against an indefinite size, and the calculation then gives the main size the
+                // items are flexed in (Flexbox section 9.2, step 3: available main space).
+                double calc = fx.MainSize;
+                CalcSizeHeights(in _frames[fx.FrameIdx], ref calc, maxLine, 0);
+                fx.MainSize = calc;
+            }
         }
 
         for (int l = 0; l < lines; l++)
