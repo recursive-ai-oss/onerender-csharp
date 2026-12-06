@@ -12,6 +12,7 @@ public sealed partial class Painter
 {
     private const int PartEllipsis = 17;
     private const double EllipsisEpsilon = 0.01;
+    private static readonly System.Buffers.SearchValues<char> Breaks = System.Buffers.SearchValues.Create("\n\r\t \u2028\u2029");
 
     private bool _elAny;
     private int _elLine = -1;
@@ -20,6 +21,7 @@ public sealed partial class Painter
     private bool _elActive;
     private bool _elDrawn;
     private bool _elHiddenBlock;
+    private int _elStyleBox = -1;
     private bool _elRtl;
     private int _elBlock;
     private double _elCut;
@@ -144,7 +146,7 @@ public sealed partial class Painter
     private static string EllipsisString(string s, in ComputedValues v)
     {
         WhiteSpaceCollapseKind k = v.WhiteSpaceCollapse;
-        if (k is WhiteSpaceCollapseKind.Preserve or WhiteSpaceCollapseKind.PreserveBreaks || s.AsSpan().IndexOfAny("\n\r\t ") < 0)
+        if (k is WhiteSpaceCollapseKind.Preserve or WhiteSpaceCollapseKind.PreserveBreaks || s.AsSpan().IndexOfAny(Breaks) < 0)
         {
             return s;
         }
@@ -153,7 +155,7 @@ public sealed partial class Painter
         bool lastSpace = false;
         foreach (char c in s)
         {
-            if (c is '\n' or '\r' or '\t' or ' ')
+            if (c is '\n' or '\r' or '\t' or ' ' or '\u2028' or '\u2029')
             {
                 if (!lastSpace || k == WhiteSpaceCollapseKind.PreserveSpaces)
                 {
@@ -344,6 +346,27 @@ public sealed partial class Painter
         // CSS Overflow 3 §3.1: the first character or atomic inline of a line is clipped, never replaced by the ellipsis.
         _elStart = rtl ? lastWide : firstItem;
         _elBlock = p;
+        // CSS Pseudo-Elements 4 (::first-line): the ellipsis is part of the block's line, so on its first line it takes the first-line style.
+        _elStyleBox = _tree.BoxOf(p);
+        bool firstLine = true;
+        for (int c = _tree.FirstChildOf(_tree.ParentOf(line)); c >= 0 && c != line; c = _tree.NextSiblingOf(c))
+        {
+            if ((FragmentKind)_tree.KindOf(c) == FragmentKind.Line)
+            {
+                firstLine = false;
+                break;
+            }
+        }
+
+        if (firstLine && _tree.ParentOf(line) == p)
+        {
+            int twin = _boxes.TwinOf(_elStyleBox);
+            if (twin >= 0)
+            {
+                _elStyleBox = twin;
+            }
+        }
+
         // CSS Overflow 3 §3.1: the ellipsis is part of the block's own rendering, so with visibility other than visible it still takes room but isn't drawn.
         _elHiddenBlock = v.Visibility != VisibilityKind.Visible;
         _elRtl = rtl;
@@ -516,7 +539,8 @@ public sealed partial class Painter
             return;
         }
 
-        PaintColor color = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
+        ref readonly ComputedValues sv = ref _boxes.Make(_elStyleBox).Values;
+        PaintColor color = new(sv.Color.R, sv.Color.G, sv.Color.B, sv.Color.A);
         OneFont.FontFace? face = null;
         double startX = _elRtl ? _elAnchor - _elWidth : _elAnchor;
         double runOffset = 0;
