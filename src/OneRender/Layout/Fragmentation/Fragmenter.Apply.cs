@@ -922,7 +922,9 @@ internal sealed partial class Fragmenter
             return false;
         }
 
-        return HasTopOffset(box);
+        // A `bottom` offset against a container whose height is definite lands at a fixed distance above the container's bottom edge
+        // the same way (the strip position was measured from that height), whichever way the columns were cut.
+        return HasTopOffset(box) || (box.Values.Bottom.Kind != LengthKind.Auto && _rPlan.DefiniteH && !_rPlan.Wrap && !_rPlan.Nested);
     }
 
     // `left` or `right` given as a length or by an anchor function or a position area; otherwise the box sits at its static position, in the column it was laid out in.
