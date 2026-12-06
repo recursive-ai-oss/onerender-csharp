@@ -853,8 +853,54 @@ public sealed partial class BoxTree
         for (int c = from; c < to; c++)
         {
             RubyEntry? n = columns[c].Notes[level.Index];
+            if (n is { } hidden && columns[c].Base is { } own && BoxText(hidden.Box) is { Length: > 0 } t && t == BoxText(own.Box))
+            {
+                // CSS Ruby 1 section 2.4: an annotation with the exact text of its base is hidden, and takes no room.
+                if (_parent[hidden.Box] >= 0)
+                {
+                    Unlink(hidden.Box);
+                }
+
+                n = null;
+            }
+
             PlaceCell(row, rubyStyle, n is { } ne ? ne.Box : -1, 1);
         }
+    }
+
+    // The text of a box and its descendants, up to a length no real annotation reaches (this is document-path work, run once per ruby).
+    private string BoxText(int box)
+    {
+        if (box < 0)
+        {
+            return string.Empty;
+        }
+
+        var sb = new System.Text.StringBuilder();
+        var stack = new Stack<int>();
+        stack.Push(box);
+        while (stack.Count > 0 && sb.Length < 512)
+        {
+            int b = stack.Pop();
+            if ((BoxKind)_kind[b] == BoxKind.Text)
+            {
+                sb.Append(Styled.TextOf(_node[b]));
+                continue;
+            }
+
+            var kids = new List<int>();
+            for (int k = _first[b]; k >= 0 && kids.Count < 4096; k = _next[k])
+            {
+                kids.Add(k);
+            }
+
+            for (int i = kids.Count - 1; i >= 0; i--)
+            {
+                stack.Push(kids[i]);
+            }
+        }
+
+        return sb.ToString();
     }
 
     // Puts a base or annotation (box -1: an empty placeholder) into a row as a table cell.

@@ -156,6 +156,20 @@ internal sealed partial class InlineWorker
                 m.HB += v.FontSize / 2;
             }
         }
+        else if (v.Ext.EmphasisShape != 0)
+        {
+            // Horizontal text: the mark row sits against the content area, inside the half-leading, so the line grows only by what the row
+            // needs beyond it (CSS Text Decoration 4 section 3.4, CSS Ruby 1 section 3.6).
+            bool chinese = (v.Ext.EmphasisPosition & TextExt.EmphasisAuto) != 0 && _boxes.Styled.LanguageOf(bx.Node.Index).StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+            if (TextExt.EmphasisOver(in v, chinese))
+            {
+                m.HL = Math.Max(m.HL, v.FontSize / 2);
+            }
+            else
+            {
+                m.HB = Math.Max(m.HB, v.FontSize / 2);
+            }
+        }
 
         m.XH = xh;
         m.Size = v.FontSize;
@@ -501,6 +515,12 @@ internal sealed partial class InlineWorker
             Box ab = _boxes.Make(el.Box);
             ref readonly ComputedValues av = ref ab.Values;
             ref BM ob = ref _bm[BmOf(p.Owner)];
+            if (!el.RubyMoved && (el.Over > 0 || el.Under > 0) && el.Frag >= 0 && (ab.Flags & BoxTraits.RubyColumn) != 0)
+            {
+                el.RubyMoved = true;
+                RubyOverlap(_out.Make(el.Frag), Math.Max(0, ob.HL), Math.Max(0, ob.HB), ref el);
+            }
+
             double a = el.Base - el.Over, d = el.H - el.Base - el.Under;
             if (el.NoLine)
             {
