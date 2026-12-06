@@ -564,6 +564,14 @@ public sealed partial class BlockLayoutEngine
                 }
 
                 it.GKey = key;
+                if (!content && it.JB && IsParallelVerticalLtr(L, ref it))
+                {
+                    // The baseline is the border box's bottom edge: its distance from the start margin edge is the margin box's
+                    // max-content extent less the end margin.
+                    Contribution(_boxes.Make(it.Box), out _, out double maxC);
+                    d = Math.Max(0, maxC + it.ES0 - MarginPx(_boxes.Make(it.Box).Values.MarginRight, 0));
+                }
+
                 // The group is placed by the fallback alignment of its boxes, in physical terms (Box Alignment 3 §9.3): a box that flows
                 // against the grid's inline direction starts on the opposite side, so its first-baseline group goes to the end.
                 it.GEnd = it.JB ? flowsRl != RtlOf(L, ref it) : flowsRl == RtlOf(L, ref it);
@@ -578,6 +586,20 @@ public sealed partial class BlockLayoutEngine
                 }
             }
         }
+    }
+
+    // Writing Modes 4 and Box Alignment 3 section 9.1: a box parallel to a vertical grid has no baseline along the grid's inline axis, which
+    // runs down the page; the axis-compatible writing mode is horizontal-tb, so the alphabetic baseline is the bottom edge.
+    private bool IsParallelVerticalLtr(GridLevel L, ref GItem it)
+    {
+        ref GCtx cx = ref L.Ctx[it.Ctx];
+        if (cx.Swap || cx.Rtl)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(it.Box).Values;
+        return !v.IsFlowRoot && v.OwnFrame != FlowFrame.HorizontalTb;
     }
 
     /// <summary>The distance from an item's start (first baseline) or end (last baseline) margin edge to its baseline in the inline axis.</summary>
