@@ -234,9 +234,10 @@ public sealed partial class FontCatalog
 
         listed = slots.Count;
 
-        // The default faces: the three generic families, then every other registered family, in registration order.
-        AddSlot(slots, seen, FontFamilyName.OfGeneric(GenericFamily.SansSerif), request);
+        // The default faces: the three generic families, then every other registered family, in registration order. A list that names
+        // nothing available falls back to the UA's default font, which is serif (CSS Fonts 4 section 5.1 leaves the default to the UA).
         AddSlot(slots, seen, FontFamilyName.OfGeneric(GenericFamily.Serif), request);
+        AddSlot(slots, seen, FontFamilyName.OfGeneric(GenericFamily.SansSerif), request);
         AddSlot(slots, seen, FontFamilyName.OfGeneric(GenericFamily.Monospace), request);
         foreach (string family in _registeredOrder)
         {
