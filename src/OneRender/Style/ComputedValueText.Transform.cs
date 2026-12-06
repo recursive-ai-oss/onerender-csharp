@@ -94,7 +94,7 @@ internal static partial class ComputedValueText
 
     // Filter Effects 1 §5 / CSS Color 4 §4.5: a drop-shadow() without a color uses currentcolor, which resolves to the element's color.
     private static string FilterText(FilterSpec spec, in ComputedValues v) =>
-        spec.Text.Contains("currentcolor", StringComparison.Ordinal) ? spec.Text.Replace("currentcolor", v.Color.ToCss(), StringComparison.Ordinal) : spec.Text;
+        CssText.UnscaleText(spec.Text.Contains("currentcolor", StringComparison.Ordinal) ? spec.Text.Replace("currentcolor", v.Color.ToCss(), StringComparison.Ordinal) : spec.Text);
 
     // CSS Shapes 1 §3 (serializing basic shapes): default parts are left out, rect() and xywh() become inset(), a path()'s data is
     // written with a space after each command and between numbers.
@@ -151,7 +151,7 @@ internal static partial class ComputedValueText
             case ShapeKind.Path when spec.PathData is not null && !spec.EvenOdd:
                 return "path(\"" + SpacedPath(spec.PathData) + "\")" + box;
             default:
-                return spec.Text;
+                return CssText.UnscaleText(spec.Text);
         }
     }
 

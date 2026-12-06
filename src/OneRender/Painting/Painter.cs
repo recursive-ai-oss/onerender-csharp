@@ -1951,7 +1951,7 @@ public sealed partial class Painter
             {
                 ComputeBoxMatrix(e.Fragment, in v, out Matrix4x4 m);
                 bool perspective = m.M14 != 0f || m.M24 != 0f;
-                if (perspective != (e.LastX != 0f) || (!perspective && !(m.M44 > 0f)) || !MatrixFitsList(in m))
+                if (perspective != (e.LastX != 0f) || (!perspective && !(m.M44 > 0f)) || !MatrixFitsList(in m, !perspective))
                 {
                     // The item was written as the other kind of transform (planar or with perspective); it cannot be patched into that shape.
                     needsRepaint = true;

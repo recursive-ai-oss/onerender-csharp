@@ -297,7 +297,7 @@ internal static partial class ComputedValueText
     private static string OverflowClipMarginText(in ComputedValues v)
     {
         bool defaultBox = v.OverflowClipMarginBox == ClipMarginBoxKind.PaddingBox;
-        string length = CssText.Number(v.OverflowClipMarginPx) + "px";
+        string length = CssText.Px(v.OverflowClipMarginPx);
         if (defaultBox)
         {
             return length;

@@ -144,6 +144,34 @@ public sealed class GradientSpec : IEquatable<GradientSpec>
     /// <summary>Radial and conic: the center, vertical part.</summary>
     public PositionAxis CenterY { get; internal set; } = new(Length.FromPercent(50), false);
 
+    /// <summary>The gradient with every length (stop positions, radii, centre) multiplied by <paramref name="f"/> (CSS Viewport 1 section 4).</summary>
+    internal GradientSpec Scaled(double f)
+    {
+        var stops = new GradientStopSpec[Stops.Length];
+        for (int i = 0; i < stops.Length; i++)
+        {
+            GradientStopSpec st = Stops[i];
+            stops[i] = new GradientStopSpec(st.Color, st.Position.Scaled(f), st.IsHint);
+        }
+
+        return new GradientSpec(Kind, Repeating, stops)
+        {
+            Header = Header,
+            InterpolationSpace = InterpolationSpace,
+            HueMethod = HueMethod,
+            Angle = Angle,
+            CornerKeyword = CornerKeyword,
+            CornerX = CornerX,
+            CornerY = CornerY,
+            Circle = Circle,
+            Extent = Extent,
+            RadiusX = RadiusX.Scaled(f),
+            RadiusY = RadiusY.Scaled(f),
+            CenterX = CenterX.Scaled(f),
+            CenterY = CenterY.Scaled(f),
+        };
+    }
+
     /// <inheritdoc/>
     public bool Equals(GradientSpec? other)
     {
@@ -208,6 +236,17 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
 
     /// <summary>The candidates of an <c>image-set()</c> this image was chosen from (CSS Images 4 §2.4), or null; the image itself is the chosen candidate.</summary>
     internal ImageSetItem[]? Set { get; }
+
+    /// <summary>The image with the lengths of a gradient or of a filter multiplied by <paramref name="f"/> (CSS Viewport 1 section 4); this one when it has none.</summary>
+    internal ImageSpec Scaled(double f)
+    {
+        if (f == 1 || (Gradient is null && FilterOps is null))
+        {
+            return this;
+        }
+
+        return new ImageSpec(Kind, Url, Gradient?.Scaled(f), FilterInner?.Scaled(f), FilterOps?.Scaled(f), Resolution, Set, FadeItems);
+    }
 
     internal static ImageSpec FromSet(ImageSpec chosen, double resolution, ImageSetItem[] set) => new(chosen.Kind, chosen.Url, chosen.Gradient, chosen.FilterInner, chosen.FilterOps, chosen.Kind == ImageSourceKind.Url ? resolution : 1, set, chosen.FadeItems);
 
@@ -358,6 +397,9 @@ public readonly record struct BackgroundSizeSpec(BackgroundSizeKind Kind, Length
 {
     /// <summary><c>auto</c>.</summary>
     public static BackgroundSizeSpec Auto { get; } = new(BackgroundSizeKind.Explicit, Length.Auto, Length.Auto);
+
+    /// <summary>The size with its lengths multiplied by <paramref name="f"/> (CSS Viewport 1 section 4).</summary>
+    internal BackgroundSizeSpec Scaled(double f) => Kind == BackgroundSizeKind.Explicit ? new(Kind, Width.Scaled(f), Height.Scaled(f)) : this;
 }
 
 /// <summary>
@@ -368,6 +410,9 @@ public readonly record struct PositionAxis(Length Offset, bool FromEnd)
 {
     /// <summary>The initial value for the two axes of <c>background-position</c>: 0%.</summary>
     public static PositionAxis Start { get; } = new(Length.FromPercent(0), false);
+
+    /// <summary>The axis with its offset multiplied by <paramref name="f"/> (CSS Viewport 1 section 4).</summary>
+    internal PositionAxis Scaled(double f) => new(Offset.Scaled(f), FromEnd);
 
     /// <summary>The offset in px for a free space of <paramref name="free"/> px.</summary>
     /// <param name="free">Container size minus image size.</param>
@@ -383,6 +428,9 @@ public readonly record struct PositionSpec(PositionAxis X, PositionAxis Y)
 {
     /// <summary><c>0% 0%</c>.</summary>
     public static PositionSpec Origin { get; } = new(PositionAxis.Start, PositionAxis.Start);
+
+    /// <summary>The position with its offsets multiplied by <paramref name="f"/> (CSS Viewport 1 section 4).</summary>
+    internal PositionSpec Scaled(double f) => new(X.Scaled(f), Y.Scaled(f));
 
     /// <summary><c>50% 50%</c>.</summary>
     public static PositionSpec Center { get; } = new(new PositionAxis(Length.FromPercent(50), false), new PositionAxis(Length.FromPercent(50), false));
@@ -448,6 +496,17 @@ public sealed class BackgroundSpec : IEquatable<BackgroundSpec>
 
     /// <summary>The number of layers.</summary>
     public int LayerCount => Images.Length;
+
+    internal static T[] MapAll<T>(T[] a, double f, Func<T, double, T> scale)
+    {
+        var r = new T[a.Length];
+        for (int i = 0; i < r.Length; i++)
+        {
+            r[i] = scale(a[i], f);
+        }
+
+        return r;
+    }
 
     /// <summary>True when some layer has an image.</summary>
     public bool HasImages

@@ -1240,6 +1240,12 @@ internal sealed partial class InlineWorker
             if (double.IsNaN(last) && b.Context == FormattingContext.Table)
             {
                 last = LastLineBaseline(f, true);
+                if (double.IsNaN(last) && !double.IsNaN(f.Baseline))
+                {
+                    // CSS2 section 17.5.3 and 10.8.1: the first row of the table gives it its baseline even when its cells are empty (the
+                    // bottom of their content, which the table layout worked out).
+                    last = f.Baseline;
+                }
             }
 
             if (bv.Control == OneRender.Forms.ControlKind.Button && (bv.Contain & ContainParts.Layout) != 0)
