@@ -29,6 +29,7 @@ internal struct TableCell
     public int Limit;
     public double Fixed;
     public double Percent;
+
     public double Min;
     public double Max;
     public double Extra;
@@ -84,6 +85,8 @@ internal struct TableColumn
     public int GroupBox;
     public double Fixed;
     public double Percent;
+    /// <summary>The horizontal padding and borders a percentage width on a first-row cell adds to its column in a fixed layout (CSS2 section 17.5.2.1), zero for a border-box cell.</summary>
+    public double PercentExtra;
     public double Min;
     public double Max;
     public double Width;
@@ -201,6 +204,7 @@ internal sealed class TableLevel
         c.GroupBox = -1;
         c.Fixed = double.NaN;
         c.Percent = double.NaN;
+        c.PercentExtra = 0;
         c.Frag = -1;
         c.GroupFrag = -1;
         return ref c;

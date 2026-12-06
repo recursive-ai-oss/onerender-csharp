@@ -541,6 +541,11 @@ public sealed partial class BlockLayoutEngine
 
         double baseline = fx.Baseline;
         ref Frame t = ref _frames[top];
+        if (fx.Row && HasCalcSizeHeight(in _boxes.Make(t.Box).Values) && double.IsNaN(fx.SpecH))
+        {
+            CalcSizeHeights(in t, ref contentH, contentH, 0);
+        }
+
         if (!double.IsNaN(t.RatioH))
         {
             // CSS Sizing 4 §5: an auto block size with a definite inline size follows the preferred aspect ratio; unless the box scrolls or
