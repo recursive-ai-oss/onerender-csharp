@@ -58,6 +58,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             ViewportHeight = 600,
             BaseUrl = baseUrl,
             StylesheetBytes = resources,
+            StylesheetEncodingLabel = SheetCharset,
             AnimationTime = 0,
             Scrollbars = _scrollbars,
         };
@@ -85,7 +86,13 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             return null;
         }
 
-        string file = _store.FullPath(wptPath) + ".headers";
+        return HeaderOfFile(_store.FullPath(wptPath), name);
+    }
+
+    // The value of a header the suite's server sends for a file, from the file's .headers companion.
+    private static string? HeaderOfFile(string path, string name)
+    {
+        string file = path + ".headers";
         if (!File.Exists(file))
         {
             return null;
@@ -188,8 +195,35 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         return WptServerRules.IsSubstituted(wptPath) ? WptServerRules.Substitute(text, 8000, wptPath) : text;
     }
 
+    private string? SheetPath(string uri)
+    {
+        int scheme = uri.IndexOf("://", StringComparison.Ordinal);
+        if (scheme > 0 && scheme <= 5)
+        {
+            int slash = uri.IndexOf('/', scheme + 3);
+            uri = slash < 0 ? "/" : uri[slash..];
+        }
+
+        return _store.FullPath(ReftestParser.Resolve("/", uri));
+    }
+
+    // The charset parameter of the Content-Type the server sends a style sheet (CSS Syntax 3 section 3.2: it beats @charset and the BOM).
+    private string? SheetCharset(string uri)
+    {
+        string? type = HeaderOfFile(SheetPath(uri)!, "Content-Type");
+        int at = type is null ? -1 : type.IndexOf("charset=", StringComparison.OrdinalIgnoreCase);
+        return at < 0 ? null : type![(at + 8)..].Split(';')[0].Trim().Trim('"', '\'');
+    }
+
     private byte[]? Load(string uri)
     {
+        // A style sheet sent as something other than text/css is not a style sheet (CSS 2 section 4.1.5 / HTML: the type is checked in standards-compliant mode).
+        if (uri.EndsWith(".css", StringComparison.Ordinal) && HeaderOfFile(SheetPath(uri)!, "Content-Type") is { } ct
+            && !ct.AsSpan().TrimStart().StartsWith("text/css", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
         // An absolute URL names a host of the suite's server (the alternate origin included); every host serves the same files.
         int scheme = uri.IndexOf("://", StringComparison.Ordinal);
         if (scheme > 0 && scheme <= 5)
