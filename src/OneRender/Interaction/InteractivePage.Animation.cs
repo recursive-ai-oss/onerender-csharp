@@ -201,7 +201,7 @@ public sealed partial class InteractivePage
         // The paint half of the update: edits that are still pending are laid out first, so the list matches the tree.
         FlushPending();
         // Documents shown in iframe, object and embed elements are painted by the same painter; a list that holds one is painted in full each time.
-        PaintOptions framed = options with { Frames = _page.NestedFrames, HostEditing = options.HostEditing ?? _page.Form.HostView };
+        PaintOptions framed = options with { Frames = _page.NestedFrames, Editing = options.Editing ?? _page.Form.ActiveView, HostEditing = options.HostEditing ?? _page.Form.HostView };
         FragmentTree fragments = _page.Fragments;
         PipelineUpdater? updater = _page.Updater;
         bool same = ReferenceEquals(painter, _repaintPainter) && ReferenceEquals(list, _repaintList);
