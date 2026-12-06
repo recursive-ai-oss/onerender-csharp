@@ -30,8 +30,11 @@ internal sealed partial class InlineWorker
 
         double stops = Math.Floor((x + Eps) / unit) + 1;
         double w = stops * unit - x;
-        // CSS Text 4 section 4.3.2: a tab that would end less than 0.5ch before its stop reaches the stop after it instead.
-        return w <= Eps || w < e.W2 - Eps ? w + unit : w;
+        // CSS Text 4 section 4.3.2: a tab that would end less than 0.5ch before its stop reaches the stop after it instead. A tab size
+        // that is almost exactly 0.5ch (one space of a proportional font: tab-size 1) is laid out by Chrome 156 as plain stops, not
+        // doubled, while a clearly smaller one (0.4ch) is; the rule is skipped only for sizes within 1% below 0.5ch.
+        bool threshold = unit > e.W2 + Eps || unit < e.W2 * 0.99;
+        return w <= Eps || (threshold && w < e.W2 - Eps) ? w + unit : w;
     }
 
     // CSS Text 4 letter-spacing: the spacing goes between characters of one element, so the last character of a text has none after it.
@@ -75,7 +78,7 @@ internal sealed partial class InlineWorker
 
         if ((flags & CfWordSep) != 0)
         {
-            adv += (e.Flags & EF.WsPercent) != 0 ? e.Ws * cl.Advance : e.Ws;
+            adv += e.Ws;
         }
 
         return adv;
@@ -201,16 +204,32 @@ internal sealed partial class InlineWorker
                 }
 
                 case EK.Float:
-                    el.W2 = wTrim; // how much of the line is before the float, for the "does it fit here" test
+                    // How much of the line is before the float, for the "does it fit here" test. With nothing but the indent before it the float
+                    // is first on the line, and the indent belongs to the line that comes after it (CSS Text 3 section 9.1: it is the line's own).
+                    el.W2 = placed > 0 ? wTrim : Math.Max(0, wTrim - indent);
                     e++;
                     c = 0;
                     break;
                 case EK.Tab:
                 {
                     double tabW = TabAdvance(in el, w - tabBase);
-                    w += tabW;
                     ref readonly ComputedValues tv = ref V(el.Box);
-                    if (tv.TextWrapMode == TextWrapModeKind.Wrap && tv.WhiteSpaceCollapse == WhiteSpaceCollapseKind.Preserve)
+                    bool tabWraps = tv.TextWrapMode == TextWrapModeKind.Wrap;
+                    if (tabWraps && placed > 0 && _opp[el.Start] != OppNone && el.Start != candPos)
+                    {
+                        // UAX #14 gives a break after a tab, so a run of tabs can wrap between its members.
+                        candE = e; candC = 0; candPos = el.Start; candW = wTrim - trailLs; candHy = false;
+                    }
+
+                    if (tabWraps && tv.WhiteSpaceCollapse != WhiteSpaceCollapseKind.Preserve && placed > 0 && candE >= 0 && w + tabW > avail + Eps)
+                    {
+                        // CSS Text 4 section 4.3.2: with break-spaces a tab does not hang, so it takes room like a character and wraps with it.
+                        SetEnd(candE, candC, false, candHy, candW);
+                        return;
+                    }
+
+                    w += tabW;
+                    if (tabWraps && tv.WhiteSpaceCollapse == WhiteSpaceCollapseKind.Preserve)
                     {
                         // CSS Text 4 section 4.3.2: a preserved tab at the end of a wrapping line hangs like the preserved spaces.
                         condTail += tabW;
