@@ -39,6 +39,13 @@ internal static class AppearanceDisabling
         return ids.ToArray();
     }
 
+    /// <summary>Whether an author declaration of the named property won the cascade for the element (base appearance gives way to it).</summary>
+    public static bool IsAuthorDeclared(ComputedStyle style, string name)
+    {
+        int id = PropertyTable.IdOf(name);
+        return id >= 0 && style.GetValue(id)?.Source is { Origin: StyleOrigin.Author };
+    }
+
     /// <summary>Whether an author declaration of an appearance-disabling property won the cascade for the element. Allocation-free.</summary>
     public static bool IsDeclaredByAuthor(ComputedStyle style)
     {

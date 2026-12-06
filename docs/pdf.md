@@ -64,8 +64,8 @@ Tagging is on by default (`Tagged`). The painter adds `BeginTag`/`EndTag` items 
 | `h1`–`h6` | `H1`–`H6` |
 | `p`, `pre`, `dt`, `dd` | `P` |
 | `blockquote` | `BlockQuote` |
-| `ul`, `ol`, `menu` | `L`; `li` → `LI` with the marker as `Lbl` and the content in a virtual `LBody` |
-| `table` | `Table` only if it has a `th` (so layout tables stay untagged); `thead`/`tbody`/`tfoot`, `tr`, `th` (with `Scope` Column or Row), `td` |
+| `ul`, `ol`, `menu` | `L`; `li` → `LI` with the marker as `Lbl` (symbol markers, which are vector shapes, carry a transparent anchor so the label exists) and the content in a virtual `LBody` |
+| `table` | `Table` only if it has a `th` (so layout tables stay untagged); `thead`/`tbody`/`tfoot`, `tr`, `th` (with `Scope` Column or Row: the `scope` attribute when present, otherwise Column in the first row or a head group and Row elsewhere), `td` |
 | `caption`, `figcaption` | `Caption` |
 | `a[href]` | `Link` with a link annotation (absolute URLs; the `aria-label` is the alternative description) |
 | `code`, `kbd`, `samp` | `Code` |
