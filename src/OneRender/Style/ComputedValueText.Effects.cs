@@ -64,7 +64,7 @@ internal static partial class ComputedValueText
             case PropertyId.TextOrientation: return TextOrientationNames[(int)v.TextOrientation];
             case PropertyId.TextCombineUpright: return TextCombineNames[(int)v.TextCombineUpright];
             case PropertyId.FontOpticalSizing: return v.FontOpticalSizingNone ? "none" : "auto";
-            case PropertyId.OffsetPath: return v.OffsetPath.Text;
+            case PropertyId.OffsetPath: return CssText.UnscaleText(v.OffsetPath.Text);
             case PropertyId.OffsetDistance: return v.OffsetDistance.ToCss();
             case PropertyId.OffsetPosition: return v.OffsetPosition.Kind switch { OffsetPositionKind.Normal => "normal", OffsetPositionKind.Auto => "auto", _ => PositionText(v.OffsetPosition.Position) };
             case PropertyId.OffsetAnchor: return v.OffsetAnchor.IsAuto ? "auto" : PositionText(v.OffsetAnchor.Position);

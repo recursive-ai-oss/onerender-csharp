@@ -1645,7 +1645,15 @@ public sealed partial class BlockLayoutEngine
 
             double cwv = isSubgridInline ? availContent : v.WidthIsIntrinsic ? double.NaN : ResolveWidthLength(b, v.Width, areaW, ph, v.BoxSizing, availContent, isMin: false);
             double maxW = isSubgridInline ? double.NaN : ResolveWidthLength(b, v.MaxWidth, areaW, ph, v.BoxSizing, availContent, isMin: false);
-            _calcSizeAuto = 0; // the automatic minimum of a grid item is not the used size; min-width: calc-size(auto, ...) sees zero
+            _calcSizeAuto = 0;
+            if (v.MinWidth.Kind == LengthKind.CalcSize && !v.IsScrollContainer)
+            {
+                // Grid 2 section 6.6: the automatic minimum of an item is its min-content size, limited by a definite width; that is what
+                // min-width: calc-size(auto, ...) works on.
+                GetIntrinsic(b, out double aimin, out _);
+                _calcSizeAuto = double.IsNaN(cwv) ? aimin : Math.Min(aimin, cwv);
+            }
+
             double minW = isSubgridInline ? 0 : ResolveWidthLength(b, v.MinWidth, areaW, ph, v.BoxSizing, availContent, isMin: true);
             _calcSizeAuto = double.NaN;
             if (double.IsNaN(cwv) && !isSubgridInline && v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto)

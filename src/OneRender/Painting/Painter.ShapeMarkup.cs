@@ -117,7 +117,7 @@ public sealed partial class Painter
                     {
                         BuildShapeFunction(cp, r, new PathBuffer(), path);
                     }
-                    else if (cp.PathData is null || !PathDataParser.Parse(cp.PathData, path, r.X, r.Y, out _))
+                    else if (cp.UsedPathData is null || !PathDataParser.Parse(cp.UsedPathData, path, r.X, r.Y, out _))
                     {
                         return false;
                     }

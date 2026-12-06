@@ -79,6 +79,7 @@ internal sealed partial class InlineWorker
         public bool OutMarker; // Open: an outside list marker, which takes no room in the line (its content ends where the line starts); Atomic: the same for an atomic marker
         public double Dx;    // Atomic outside marker: how far left of its place in the line the box is drawn
         public double Over;  // Atomic: how much of the box above its base row is annotation, which the line's height ignores (ruby, CSS Ruby 1 section 3.6)
+        public double RubyUnder; // after the move: how far the column's under annotation reaches below the base content area plus its half-leading
         public double RubyTop; // after the move: the column's top to its base row's top
         public bool RubyMoved; // the column's annotation rows were already moved against the base content area
         public bool NoLine;  // Atomic ruby column whose base row holds no line: it sits on the strut of the box around it
@@ -263,8 +264,11 @@ internal sealed partial class InlineWorker
         c is >= '\u0620' and <= '\u064A' or >= '\u066E' and <= '\u06D3' or >= '\u06FA' and <= '\u06FC' or >= '\u0710' and <= '\u072F'
         or >= '\u0750' and <= '\u077F' or >= '\u07CA' and <= '\u07EA' or >= '\u08A0' and <= '\u08C9' or >= '\u1820' and <= '\u1878'
         or >= '\uFB50' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFC';
+
     private bool _hasMarkerEnd;
 
+    // CSS Text 3 section 8.2: letter-spacing goes between typographic letter units; a bidi formatting character (UAX #9 section 2: the explicit
+    // embedding, override, isolate and mark characters) draws nothing and is not one, so it takes none.
     private int Put(char c, int src, byte flags)
     {
         if (_n + 1 > _t.Length)
@@ -275,7 +279,7 @@ internal sealed partial class InlineWorker
         int p = _n++;
         _t[p] = c;
         _src[p] = src;
-        _cf[p] = IsCursiveLetter(c) ? (byte)(flags | CfNoLs) : flags;
+        _cf[p] = IsCursiveLetter(c) || IsBidiControl(c) || c is '\u200E' or '\u200F' or '\u061C' ? (byte)(flags | CfNoLs) : flags;
         return p;
     }
 
