@@ -1143,7 +1143,9 @@ public sealed partial class BoxTree
         for (int c = _first[box]; c >= 0;)
         {
             int next = _next[c];
-            if ((BoxKind)_kind[c] == BoxKind.Text)
+            // A br is inline content like the text around it, so it joins the run's anonymous item (it breaks the line inside it).
+            bool lineBreak = (BoxKind)_kind[c] == BoxKind.LineBreak;
+            if ((BoxKind)_kind[c] == BoxKind.Text || lineBreak)
             {
                 if (runHead < 0)
                 {
@@ -1151,7 +1153,7 @@ public sealed partial class BoxTree
                 }
 
                 runTail = c;
-                anyText |= !IsWhiteSpaceOnly(c);
+                anyText |= !lineBreak && !IsWhiteSpaceOnly(c);
             }
             else if (runHead >= 0)
             {

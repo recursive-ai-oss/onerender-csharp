@@ -565,7 +565,7 @@ public sealed partial class BlockLayoutEngine
                 {
                     t.OvT = Math.Min(t.OvT, t.InflowStartY - padding.Top);
                 }
-                else if (sb.Values.FlexDirection == FlexDirectionKind.RowReverse && sb.Values.Direction == DirectionKind.Ltr && t.InflowStartX < t.ContentLeft)
+                else if ((sb.Values.FlexDirection == FlexDirectionKind.RowReverse || sb.Values.Direction == DirectionKind.Rtl) && t.InflowStartX < t.ContentLeft)
                 {
                     t.OvL = Math.Min(t.OvL, t.InflowStartX - padding.Left);
                 }
@@ -644,7 +644,8 @@ public sealed partial class BlockLayoutEngine
             _frames[pi].InflowEndX = Math.Max(_frames[pi].InflowEndX, x + rdx + wd + (tv.MarginRight.Kind == LengthKind.Px ? tv.MarginRight.Value : 0));
         }
 
-        Attach(pi, x, y2, wd, bh, mb, baseline, ovL, ovT, ovR, ovB, clipX, clipY, rdx, rdy);
+        // HTML §15.3.13: the rendered legend sits in the fieldset's border, so the fieldset's baseline is the first line of its content, not the legend's.
+        Attach(pi, x, y2, wd, bh, mb, tv.Control == ControlKind.Legend ? double.NaN : baseline, ovL, ovT, ovR, ovB, clipX, clipY, rdx, rdy);
         if (tv.LegendGap > 0)
         {
             // HTML §15.3.13: the fieldset's padding follows its rendered legend; margins after the legend do not merge into it.
@@ -921,6 +922,20 @@ public sealed partial class BlockLayoutEngine
             ml = mlAuto ? 0 : mlv;
             mr = mrAuto ? 0 : mrv;
             borderW = Math.Max(ph, containing - ml - mr);
+            if (!exact && containing - ml - mr < ph)
+            {
+                // CSS2 §10.3.3 with §10.4: a width that would be negative becomes 0 and the equality is over-constrained, so the margin at
+                // the end of the line is recomputed: the left one for rtl, which leaves the box against the right edge.
+                if (rtl)
+                {
+                    ml = containing - ph - mr;
+                }
+                else
+                {
+                    mr = containing - ph - ml;
+                }
+            }
+
             return;
         }
 

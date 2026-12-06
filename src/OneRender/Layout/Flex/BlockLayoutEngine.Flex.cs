@@ -447,12 +447,20 @@ public sealed partial class BlockLayoutEngine
 
         fx.Pending = false;
         ref FlexItem it = ref _items[fx.CurItem];
+        if (!double.IsNaN(baseline) && (it.Flags & BaselineFlag) != 0 && fx.Row
+            && (_boxes.Make(_frames[pi].Box).Values.OwnFrame == FlowFrame.HorizontalTb) != (_boxes.Make(it.Box).Values.OwnFrame == FlowFrame.HorizontalTb))
+        {
+            // Flexbox 1 §8.5: an item whose inline axis is orthogonal to the container's has no baseline in the cross axis; one is
+            // synthesized from its border box instead.
+            baseline = double.NaN;
+        }
+
         if (fx.Mode == ModeTrial)
         {
             it.TrialH = h;
             it.TrialBase = baseline;
             it.TrialBaseLast = baseline;
-            if ((it.Flags & LastBaselineFlag) != 0)
+            if ((it.Flags & LastBaselineFlag) != 0 && !double.IsNaN(baseline))
             {
                 // Flexbox §8.5: items aligned on their last baseline share the baseline of their last line, which is not the first one for a wrapped item.
                 Fragment measured = _out.FragmentOf(_boxes.Make(it.Box));
@@ -508,6 +516,17 @@ public sealed partial class BlockLayoutEngine
                     ovB = h;
                 }
 
+                // Overflow 3 §2.2: the scrollable overflow of a scroll container holds the margin areas of its flex items too, so its end padding
+                // follows an item's far margin edge rather than its border edge.
+                ref readonly ComputedValues mv = ref _boxes.Make(it.Box).Values;
+                if ((p.Flags & FrameFlags.ScrollContainer) != 0)
+                {
+                    ovL = Math.Min(ovL, -Math.Max(0, MarginPx(mv.MarginLeft, fx.CW)));
+                    ovT = Math.Min(ovT, -Math.Max(0, MarginPx(mv.MarginTop, fx.CW)));
+                    ovR = Math.Max(ovR, w + Math.Max(0, MarginPx(mv.MarginRight, fx.CW)));
+                    ovB = Math.Max(ovB, h + Math.Max(0, MarginPx(mv.MarginBottom, fx.CW)));
+                }
+
                 p.OvL = Math.Min(p.OvL, px + dx + ovL);
                 p.OvT = Math.Min(p.OvT, py + dy + ovT);
                 p.OvR = Math.Max(p.OvR, px + dx + ovR);
@@ -516,7 +535,7 @@ public sealed partial class BlockLayoutEngine
                 double inflow = py + h + MarginPx(_boxes.Make(it.Box).Values.MarginBottom, fx.CW);
                 p.InflowEnd = double.IsNaN(p.InflowEnd) ? inflow : Math.Max(p.InflowEnd, inflow);
                 p.InflowEndX = Math.Max(p.InflowEndX, px + w + MarginPx(_boxes.Make(it.Box).Values.MarginRight, fx.CW));
-                p.InflowStartX = Math.Min(p.InflowStartX, px);
+                p.InflowStartX = Math.Min(p.InflowStartX, px - Math.Max(0, MarginPx(mv.MarginLeft, fx.CW)));
                 p.InflowStartY = Math.Min(p.InflowStartY, py);
                 if ((it.Flags & LastBaselineFlag) != 0)
                 {

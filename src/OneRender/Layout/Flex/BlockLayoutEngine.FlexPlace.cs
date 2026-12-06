@@ -121,7 +121,8 @@ public sealed partial class BlockLayoutEngine
         for (int l = 0; l < fx.LineCount; l++)
         {
             ref FlexLine line = ref _lines[fx.LineStart + l];
-            line.MaxAbove = line.MaxBelow = line.MaxAboveLast = line.MaxBelowLast = 0;
+            // A baseline outside its item leaves a negative distance below it, which counts: it must not stretch the line (Flexbox 1 §9.4 step 8).
+            line.MaxAbove = line.MaxBelow = line.MaxAboveLast = line.MaxBelowLast = double.NegativeInfinity;
             double maxOuter = 0;
             for (int i = line.First; i < line.First + line.Count; i++)
             {
@@ -157,7 +158,7 @@ public sealed partial class BlockLayoutEngine
                 }
                 else if ((it.Flags & LastBaselineFlag) == 0)
                 {
-                    double bt = double.IsNaN(it.TrialBase) ? SynthesizedBaseline(in it, it.HypoCross) : it.TrialBase;
+                    double bt = double.IsNaN(it.TrialBase) ? SynthesizedBaseline(in it, it.HypoCross, v.OwnFrame != FlowFrame.HorizontalTb) : it.TrialBase;
                     // The baseline is measured from the side the box starts at in the writing mode; with wrap-reverse the line starts at the
                     // opposite side, so the distance from the line's start edge is measured the other way (Flexbox §8.3).
                     it.BaseAbove = it.CS + (fx.CrossRev ? it.HypoCross - bt : bt);
@@ -167,12 +168,22 @@ public sealed partial class BlockLayoutEngine
                 }
                 else
                 {
-                    double bl = double.IsNaN(it.TrialBaseLast) ? SynthesizedBaseline(in it, it.HypoCross) : it.TrialBaseLast;
+                    double bl = double.IsNaN(it.TrialBaseLast) ? SynthesizedBaseline(in it, it.HypoCross, v.OwnFrame != FlowFrame.HorizontalTb) : it.TrialBaseLast;
                     it.BaseBelow = it.CE + (fx.CrossRev ? bl : it.HypoCross - bl);
                     it.BaseAbove = outer - it.BaseBelow;
                     line.MaxAboveLast = Math.Max(line.MaxAboveLast, it.BaseAbove);
                     line.MaxBelowLast = Math.Max(line.MaxBelowLast, it.BaseBelow);
                 }
+            }
+
+            if (double.IsNegativeInfinity(line.MaxAbove))
+            {
+                line.MaxAbove = line.MaxBelow = 0;
+            }
+
+            if (double.IsNegativeInfinity(line.MaxAboveLast))
+            {
+                line.MaxAboveLast = line.MaxBelowLast = 0;
             }
 
             if (!fx.Wrap && !double.IsNaN(fx.CrossSize))
@@ -393,7 +404,13 @@ public sealed partial class BlockLayoutEngine
             }
             else
             {
-                Distribute(it.Align, it.AlignOv, freeC, 1, fx.WrapRev, !row, !fx.CrossRev, out off, out _);
+                AlignKind ak = it.Align;
+                if (ak is AlignKind.SelfStart or AlignKind.SelfEnd && SelfStartOpposesContainer(in _boxes.Make(it.Box).Values, in v, row))
+                {
+                    ak = ak == AlignKind.SelfStart ? AlignKind.SelfEnd : AlignKind.SelfStart;
+                }
+
+                Distribute(ak, it.AlignOv, freeC, 1, fx.WrapRev, !row, !fx.CrossRev, out off, out _);
             }
 
             it.PosCross = line.CrossPos + off;
@@ -401,6 +418,32 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>Turns flow positions into the physical position of each item's border box and the sizes the real layout is opened at.</summary>
+    /// <summary>
+    /// Box Alignment 3 §4.2: <c>self-start</c> and <c>self-end</c> name the item's own start and end edges. True when the item's start edge
+    /// in the container's cross axis lies on the side where the container's own start is not, so the two keywords swap.
+    /// </summary>
+    private static bool SelfStartOpposesContainer(in ComputedValues item, in ComputedValues container, bool row)
+    {
+        FlowFrame cf = container.OwnFrame, bf = item.OwnFrame;
+        // The cross axis is the container's block axis for a row, its inline axis for a column.
+        bool crossVertical = (cf == FlowFrame.HorizontalTb) == row;
+        return StartIsLow(bf, item.Direction == DirectionKind.Rtl, crossVertical) != StartIsLow(cf, container.Direction == DirectionKind.Rtl, crossVertical);
+    }
+
+    /// <summary>Whether a box's start edge on the vertical or horizontal axis is the top or left one, given its writing mode (Writing Modes 4 §3.2).</summary>
+    private static bool StartIsLow(FlowFrame f, bool rtl, bool vertical)
+    {
+        bool inlineAxisVertical = f != FlowFrame.HorizontalTb;
+        if (vertical == inlineAxisVertical)
+        {
+            // The inline axis: left to right, or top to bottom, unless the direction is rtl (sideways-lr starts from the bottom).
+            return f == FlowFrame.SidewaysLr ? rtl : !rtl;
+        }
+
+        // The block axis: top for horizontal text, the right edge for vertical-rl, the left for vertical-lr and sideways-lr.
+        return f != FlowFrame.VerticalRl;
+    }
+
     private void FlexFinishPlacement(int fi)
     {
         ref FlexFrame fx = ref _fx[fi];
@@ -432,11 +475,19 @@ public sealed partial class BlockLayoutEngine
     // Box Alignment 3 section 9.1 and Writing Modes 3 section 5.2.1: an item with no baseline of its own gets one from its border box on its
     // dominant baseline, which is the central one (the middle of the box across the lines) in a vertical writing mode whose text is not
     // sideways and the alphabetic one (the end edge) otherwise.
-    private double SynthesizedBaseline(in FlexItem it, double borderBoxCross)
+    private double SynthesizedBaseline(in FlexItem it, double borderBoxCross, bool containerVertical)
     {
         ref readonly ComputedValues v = ref _boxes.Make(it.Box).Values;
-        bool central = v.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr && v.TextOrientation != TextOrientationKind.Sideways;
-        return central ? borderBoxCross / 2 : borderBoxCross;
+        // A vertical item in a vertical container shares its central baseline; across writing modes the border box edge stands in.
+        bool central = containerVertical && v.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr && v.TextOrientation != TextOrientationKind.Sideways;
+        if (central)
+        {
+            return borderBoxCross / 2;
+        }
+
+        // The alphabetic baseline of sideways text in vertical-lr lies on the line's left (block-start) side; elsewhere the border box's far
+        // edge in the writing mode's block direction stands in (Box Alignment 3 §9.1, Writing Modes 4 §3.3).
+        return v.WritingMode == WritingModeKind.VerticalLr ? 0 : borderBoxCross;
     }
 
     /// <summary>Flexbox §8.5: the container's first baseline, relative to its content box (NaN when it has no items).</summary>
@@ -449,22 +500,29 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
-        ref FlexLine line = ref _lines[fx.LineStart];
-        int pick = line.First;
-        for (int i = line.First; i < line.First + line.Count; i++)
+        // Flexbox 1 §8.5: the baseline of the items that share one on the first line, else that of the startmost item. With wrap-reverse the
+        // startmost item is on the line at the physical start of the cross axis, the last one in order (observed in Chrome 156).
+        int pick = -1;
+        ref FlexLine firstLine = ref _lines[fx.LineStart];
+        if (fx.Row)
         {
-            if ((_items[i].Flags & CollapsedFlag) == 0)
+            for (int i = firstLine.First; i < firstLine.First + firstLine.Count; i++)
             {
-                pick = i;
-                break;
+                if ((_items[i].Flags & BaselineFlag) != 0)
+                {
+                    pick = i;
+                    break;
+                }
             }
         }
 
-        if (fx.Row)
+        if (pick < 0)
         {
+            ref FlexLine line = ref _lines[fx.LineStart + (fx.WrapRev ? fx.LineCount - 1 : 0)];
+            pick = line.First;
             for (int i = line.First; i < line.First + line.Count; i++)
             {
-                if ((_items[i].Flags & BaselineFlag) != 0)
+                if ((_items[i].Flags & CollapsedFlag) == 0)
                 {
                     pick = i;
                     break;
@@ -477,7 +535,7 @@ public sealed partial class BlockLayoutEngine
         if (double.IsNaN(b))
         {
             // Flexbox §8.5: an item without a baseline contributes one synthesized from its border box.
-            b = fx.Row ? SynthesizedBaseline(in it, it.Cross) : it.Cross;
+            b = fx.Row ? SynthesizedBaseline(in it, it.Cross, _boxes.Make(fx.BoxIdx).Values.OwnFrame != FlowFrame.HorizontalTb) : it.Cross;
             if (!fx.Row)
             {
                 b = it.Target + it.PBMain;
