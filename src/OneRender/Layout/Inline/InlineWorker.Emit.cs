@@ -569,6 +569,13 @@ internal sealed partial class InlineWorker
             }
 
             double a = el.Base - el.Over, d = el.H - el.Base - el.Under;
+            if (!_lineLast && el.RubyUnder > 0)
+            {
+                // Browsers let an under annotation reach into the line that follows by the half-leading below the base: a line with more
+                // after it grows by the annotation less twice that half-leading, the last line of a block by the annotation less once
+                // (measured in Chrome 156 for line-heights 20, 24 and 30 px).
+                d -= Math.Min(el.RubyUnder, Math.Max(0, ob.HB));
+            }
             if (el.NoLine)
             {
                 // A ruby column with nothing in its base row takes the height of an empty line of the ruby container around it.
