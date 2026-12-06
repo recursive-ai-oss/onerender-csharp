@@ -71,40 +71,54 @@ public static class PageFragmentation
         bool[] blank = [];
         int pages = 0;
         bool truncated = false;
-        for (int attempt = 0; attempt < 4; attempt++)
+        for (int round = 0; round < 2; round++)
         {
-            // Explicit sizes for the pages known so far, then the first/left/right pattern repeats from the last two.
-            // The page after the last known one continues the last page's name (a named page runs on until another name starts), so a
-            // box that needs one more page than the last plan had finds a page of its own size there.
-            int n = Math.Max(3, pages + 1);
-            double[] sizes = new double[n];
-            for (int i = 0; i < n; i++)
+            for (int attempt = 0; attempt < 4; attempt++)
             {
-                string? name = i < names.Length ? names[i] : names.Length > 0 ? names[^1] : null;
-                sizes[i] = sizer.ContentHeight(i, name, i < blank.Length && blank[i]);
+                // Explicit sizes for the pages known so far, then the first/left/right pattern repeats from the last two.
+                // The page after the last known one continues the last page's name (a named page runs on until another name starts), so a
+                // box that needs one more page than the last plan had finds a page of its own size there.
+                int n = Math.Max(3, pages + 1);
+                double[] sizes = new double[n];
+                for (int i = 0; i < n; i++)
+                {
+                    string? name = i < names.Length ? names[i] : names.Length > 0 ? names[^1] : null;
+                    sizes[i] = sizer.ContentHeight(i, name, i < blank.Length && blank[i]);
+                }
+
+                pages = fragmenter.PlanPages(contentWidth, sizes, true, firstPageRight, maxPages, stride, out truncated);
+                names = new string?[pages];
+                blank = new bool[pages];
+                bool settled = true;
+                for (int i = 0; i < pages; i++)
+                {
+                    blank[i] = fragmenter.IsBlankPage(i);
+                    names[i] = blank[i] ? null : fragmenter.PageNameAt(tree, 0, fragmenter.PageStart(i));
+                }
+
+                for (int i = 0; i < pages && settled; i++)
+                {
+                    double want = sizer.ContentHeight(i, names[i], blank[i]);
+                    double used = i < n ? sizes[i] : sizes[n - 2 + ((i - n) & 1)];
+                    settled = Math.Abs(want - used) < 0.01;
+                }
+
+                if (settled)
+                {
+                    break;
+                }
             }
 
-            pages = fragmenter.PlanPages(contentWidth, sizes, true, firstPageRight, maxPages, stride, out truncated);
-            names = new string?[pages];
-            blank = new bool[pages];
-            bool settled = true;
-            for (int i = 0; i < pages; i++)
+            // Boxes with breaks of their own (absolutely positioned ones) move their later content to the next page, which can add pages.
+            if (round == 0 && fragmenter.OpenPageAbsBreaks(tree, cancellationToken))
             {
-                blank[i] = fragmenter.IsBlankPage(i);
-                names[i] = blank[i] ? null : fragmenter.PageNameAt(tree, 0, fragmenter.PageStart(i));
+                // The breaks were collected where the content stood before it moved.
+                fragmenter = new Fragmenter { BlockEndOffsets = verticalRoot };
+                fragmenter.BeginPages(tree, 0, cancellationToken);
+                continue;
             }
 
-            for (int i = 0; i < pages && settled; i++)
-            {
-                double want = sizer.ContentHeight(i, names[i], blank[i]);
-                double used = i < n ? sizes[i] : sizes[n - 2 + ((i - n) & 1)];
-                settled = Math.Abs(want - used) < 0.01;
-            }
-
-            if (settled)
-            {
-                break;
-            }
+            break;
         }
 
         double[]? widths = null;

@@ -73,9 +73,9 @@ internal sealed partial class Fragmenter
         };
         var row = new RowRecord { FkStart = _pN, ColBase = 0, H = maxH, OutY = 0 };
         truncated = false;
-        if (RowHasChildren(0))
+        if (RowHasChildren(0) || _oofEnd > 0)
         {
-            double end = Math.Max(0, RowLast(0));
+            double end = RowHasChildren(0) ? Math.Max(0, RowLast(0)) : 0;
             ClearRecord();
             // Absolutely positioned boxes that reach past the flow take the pages they reach (CSS Break 3 §5.1).
             double sliceEnd = Math.Max(end, _oofEnd);
@@ -130,6 +130,31 @@ internal sealed partial class Fragmenter
         _cyclic = false;
         _cap = MaxFragmentainers;
         return row.FkCount;
+    }
+
+    /// <summary>
+    /// Opens the forced and avoided breaks inside absolutely positioned boxes against the pages of the last plan (CSS Break 3 §5.1: such a
+    /// box is fragmented with the pages like in-flow content). The content after each break moves down to the start of the next page and
+    /// the box grows by what moved, so the pages are planned again afterwards.
+    /// </summary>
+    /// <returns>True when something moved.</returns>
+    internal bool OpenPageAbsBreaks(FragmentTree tree, CancellationToken ct)
+    {
+        if (_planN == 0 || BlockEndOffsets)
+        {
+            return false;
+        }
+
+        _t = tree;
+        _boxes = tree.Boxes;
+        ComputeOofExtent(0, 0);
+        bool moved = OpenAbsBreaks(0, in _plans[0], ct);
+        if (moved)
+        {
+            ComputeOofExtent(0, 0);
+        }
+
+        return moved;
     }
 
     /// <summary>

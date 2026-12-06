@@ -150,4 +150,12 @@ public class PagedBreakRulesTests
         Assert.True(d.Content.Fragments.TryGetBorderBox(d.Content.Document.GetElementById("w"), out Rect r));
         Assert.Equal(150, r.Width, 2);
     }
+
+    [Fact]
+    public void ABreakInsideAnAbsoluteBoxThatIsTheOnlyContentMakesAnotherPage()
+    {
+        // Break 3 section 5.1: an absolutely positioned box is fragmented with the pages, so its forced break starts page 2.
+        PagedDocument d = Doc("@page{size:100px;margin:0}</style></head><body><div style='position:absolute'><div>a</div><div style='break-before:page'>b</div></div>");
+        Assert.Equal(2, d.PageCount);
+    }
 }

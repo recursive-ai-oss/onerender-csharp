@@ -32,7 +32,7 @@ internal sealed partial class Fragmenter
     // Opens the breaks of every positioned box found by the last ComputeOofExtent; true when something moved.
     private bool OpenAbsBreaks(int root, in PlanRecord plan, CancellationToken ct)
     {
-        if (_kind != FragmentationKind.Column || _absN == 0 || plan.Nested || plan.Wrap)
+        if (_kind is not (FragmentationKind.Column or FragmentationKind.Page) || _absN == 0 || plan.Nested || plan.Wrap)
         {
             return false;
         }
@@ -90,6 +90,13 @@ internal sealed partial class Fragmenter
         Box b = _boxes.Make(_t.BoxOf(node));
         if (b.Values.Position != PositionKind.Absolute || IsMono(node, b) || AvoidInside(b.Values.BreakInside) || b.Values.HasSizeContainment)
         {
+            return false;
+        }
+
+        if (_kind == FragmentationKind.Page && (!b.Values.Top.IsAuto || !b.Values.Bottom.IsAuto))
+        {
+            // A box with a definite block-start or block-end inset sits at a fixed offset on the page where it starts; its content is not
+            // cut into the pages after it by the breaks inside it (the page names of its children included).
             return false;
         }
 
