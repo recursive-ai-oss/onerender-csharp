@@ -262,6 +262,15 @@ public sealed partial class FontCatalog
         foreach (FontFamilyName f in request.Families)
         {
             AddSlot(slots, seen, f, request);
+            if (f.Generic == GenericFamily.SystemUi)
+            {
+                // CSS Fonts 4 section 2.1.1: system-ui is the platform's UI font, whose own fallback covers the scripts the platform has fonts for, so
+                // the registered fonts answer for it, in registration order, before the families listed after it.
+                foreach (string family in _registeredOrder)
+                {
+                    AddSlot(slots, seen, new FontFamilyName(family), request);
+                }
+            }
         }
 
         listed = slots.Count;
