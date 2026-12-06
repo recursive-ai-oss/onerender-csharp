@@ -339,6 +339,7 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        RetargetToInlineBox(e);
         int box = _abs[e].Box;
         int cbBox = _abs[e].Cb >= 0 ? _out.BoxOf(_abs[e].Cb) : -1;
         Box c = _boxes.Make(box);
