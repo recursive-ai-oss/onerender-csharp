@@ -137,6 +137,23 @@ public sealed partial class InteractivePage
         return DrainDomFormState(ct);
     }
 
+    // The document's form state changes go to every page that follows it, not to whichever flushes first.
+    private FormStateFeed? _feed;
+
+    private FormStateFeed Feed
+    {
+        get
+        {
+            if (_feed is null)
+            {
+                _feed = FormStateFeed.For(_bridge.Doc);
+                _feed.Join(this, _bridge.Doc, _bridge.Snap);
+            }
+
+            return _feed;
+        }
+    }
+
     // Takes what the document's form-state feed holds and shows it. Checkedness and selectedness go to the page's form state, the state a
     // host feeds goes to the live cascade, and values go to the text sessions. Costs one empty check when nothing is pending.
     private InputOutcome DrainDomFormState(CancellationToken ct)
@@ -147,7 +164,7 @@ public sealed partial class InteractivePage
         }
 
         _domForm.Clear();
-        if (_bridge.Doc.TakeFormStateChanges(_bridge.Snap, _domForm) == 0)
+        if (Feed.Drain(this, _bridge.Doc, _bridge.Snap, _domForm) == 0)
         {
             return InputOutcome.None;
         }

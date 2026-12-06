@@ -33,6 +33,13 @@ public static class StyleValidation
         public bool Validate(string property, TokenRange value, StyleOrigin origin)
         {
             bool isLonghand = Properties.TryGet(property, out PropertyId id);
+            if (!isLonghand && ShorthandFallbacks.LogicalCornerShapeGrammar(property) is { } grammar)
+            {
+                // The flow-relative corner shapes (CSS Borders 4 section 3.7) take the grammar of their physical counterparts.
+                property = grammar;
+                isLonghand = Properties.TryGet(property, out id);
+            }
+
             if (!isLonghand && !ShorthandFallbacks.IsHandledForCascade(property))
             {
                 return true;

@@ -501,6 +501,7 @@ internal sealed partial class AnimationController
         {
             RestoreFollowers(tree, e);
             table.MutableRow(e.Row) = e.Base;
+            e.CustomApplied = false;
         }
         else
         {

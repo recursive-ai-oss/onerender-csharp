@@ -813,7 +813,15 @@ public sealed class HitTester
         else
         {
             FragmentTraits traits = (FragmentTraits)_tree.TraitsOf(f);
-            if (!InRoundedBox(in v, bb.Width, bb.Height, lx, ly, (traits & FragmentTraits.ContinuesBefore) != 0, (traits & FragmentTraits.ContinuesAfter) != 0))
+            if (v.Ext.BorderShapeOuter is not null)
+            {
+                // CSS Borders 4 section 7.5.1: a border-shape replaces the box's own edge, and border-radius is ignored.
+                if (!ShapeProbe.BorderShapeContains(_tree, f, lx, ly, false))
+                {
+                    return;
+                }
+            }
+            else if (!InRoundedBox(in v, bb.Width, bb.Height, lx, ly, (traits & FragmentTraits.ContinuesBefore) != 0, (traits & FragmentTraits.ContinuesAfter) != 0))
             {
                 return;
             }
@@ -877,6 +885,11 @@ public sealed class HitTester
 
     /// <summary>The page's font provider, used to measure SVG text; null measures by an estimate from the font size.</summary>
     internal OneRender.Layout.IFontProvider? Fonts { get; set; }
+
+    // Builds the contours of border-shape boxes for hit tests; made on first use.
+    private Painter? _shapeProbe;
+
+    private Painter ShapeProbe => _shapeProbe ??= new Painter();
 
     private const int MaxSvgScenes = 64;
     private readonly Dictionary<int, SvgHitScene> _svgScenes = [];
@@ -1503,6 +1516,12 @@ public sealed class HitTester
         if (!InAxis(qx, v.OverflowX, x, w, v.HasPaintContainment) || !InAxis(qy, v.OverflowY, y, h, v.HasPaintContainment))
         {
             return false;
+        }
+
+        // CSS Borders 4 section 7.5.3: the inner border-shape clips overflow the way the padding edge's radii do.
+        if (v.Ext.BorderShapeOuter is not null && v.OverflowX != OverflowKind.Visible && v.OverflowY != OverflowKind.Visible)
+        {
+            return ShapeProbe.BorderShapeContains(_tree, a, qx - _absX[a], qy - _absY[a], true);
         }
 
         // Backgrounds 3 §5.2: the padding edge's radii are the border-box radii reduced by the border widths.
