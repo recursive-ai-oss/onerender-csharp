@@ -564,6 +564,14 @@ public sealed partial class BlockLayoutEngine
                 }
 
                 it.GKey = key;
+                if (!content && it.JB && IsParallelVerticalLtr(L, ref it))
+                {
+                    // The baseline is the border box's bottom edge: its distance from the start margin edge is the margin box's
+                    // max-content extent less the end margin.
+                    Contribution(_boxes.Make(it.Box), out _, out double maxC);
+                    d = Math.Max(0, maxC + it.ES0 - MarginPx(_boxes.Make(it.Box).Values.MarginRight, 0));
+                }
+
                 // The group is placed by the fallback alignment of its boxes, in physical terms (Box Alignment 3 §9.3): a box that flows
                 // against the grid's inline direction starts on the opposite side, so its first-baseline group goes to the end.
                 it.GEnd = it.JB ? flowsRl != RtlOf(L, ref it) : flowsRl == RtlOf(L, ref it);
@@ -578,6 +586,20 @@ public sealed partial class BlockLayoutEngine
                 }
             }
         }
+    }
+
+    // Writing Modes 4 and Box Alignment 3 section 9.1: a box parallel to a vertical grid has no baseline along the grid's inline axis, which
+    // runs down the page; the axis-compatible writing mode is horizontal-tb, so the alphabetic baseline is the bottom edge.
+    private bool IsParallelVerticalLtr(GridLevel L, ref GItem it)
+    {
+        ref GCtx cx = ref L.Ctx[it.Ctx];
+        if (cx.Swap || cx.Rtl)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(it.Box).Values;
+        return !v.IsFlowRoot && v.OwnFrame != FlowFrame.HorizontalTb;
     }
 
     /// <summary>The distance from an item's start (first baseline) or end (last baseline) margin edge to its baseline in the inline axis.</summary>
@@ -1074,6 +1096,12 @@ public sealed partial class BlockLayoutEngine
     {
         OverflowKind o = axis == 0 ? v.OverflowX : v.OverflowY;
         if (o is not (OverflowKind.Visible or OverflowKind.Clip))
+        {
+            return false;
+        }
+
+        // Grid 2 section 6.6: the content-based minimum only replaces a min size of auto; a percentage or calc() min size is the item's own.
+        if ((axis == 0 ? v.MinWidth.Kind : v.MinHeight.Kind) is not LengthKind.Auto)
         {
             return false;
         }
