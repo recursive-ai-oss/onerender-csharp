@@ -426,7 +426,9 @@ public sealed class TextShaper
                 byte o = 0;
                 if (mode == VerticalTextMode.Upright)
                 {
-                    o = 1;
+                    // CSS Writing Modes 4 section 5.1: text-orientation: upright does not affect Mongolian and Phags-pa, which stay sideways.
+                    int u = CodePointAt(text, pos, out _);
+                    o = (u >= 0x1800 && u <= 0x18AF) || (u >= 0xA840 && u <= 0xA877) ? (byte)0 : (byte)1;
                 }
                 else
                 {

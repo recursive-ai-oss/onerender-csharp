@@ -78,7 +78,7 @@ public sealed class TextFontProvider : IFontProvider
     public ResolvedFontList Resolve(in ComputedValues style) => Catalog.Resolve(GetRequest(in style));
 
     // Upright and mixed orientation in vertical lines is built but not yet on: it loses css-writing-modes tests (see the notes in the repo history).
-    internal const bool VerticalOrientation = false;
+    internal const bool VerticalOrientation = true;
 
     /// <inheritdoc/>
     public ShapedText Shape(ReadOnlySpan<char> text, in ComputedValues style, bool rightToLeft = false)
