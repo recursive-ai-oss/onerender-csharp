@@ -288,6 +288,14 @@ internal static partial class ComputedValueText
             case PropertyId.ScrollPaddingRight: return v.ScrollPaddingRight.ToCss();
             case PropertyId.ScrollPaddingBottom: return v.ScrollPaddingBottom.ToCss();
             case PropertyId.ScrollPaddingLeft: return v.ScrollPaddingLeft.ToCss();
+            // CSS Fonts 4 sections 6 and 7: the feature properties are held as written (an unset one is normal), and the written text is their computed value.
+            case PropertyId.FontVariantLigatures: return v.Ext.Features?.Get(FontFeatureSet.Ligatures) ?? "normal";
+            case PropertyId.FontVariantCaps: return v.Ext.Features?.Get(FontFeatureSet.Caps) ?? "normal";
+            case PropertyId.FontVariantNumeric: return v.Ext.Features?.Get(FontFeatureSet.Numeric) ?? "normal";
+            case PropertyId.FontVariantEastAsian: return v.Ext.Features?.Get(FontFeatureSet.EastAsian) ?? "normal";
+            case PropertyId.FontVariantPosition: return v.Ext.Features?.Get(FontFeatureSet.Position) ?? "normal";
+            case PropertyId.FontVariantAlternates: return v.Ext.Features?.Get(FontFeatureSet.Alternates) ?? "normal";
+            case PropertyId.FontFeatureSettings: return v.Ext.Features?.Get(FontFeatureSet.Settings) is { } settings ? ComputedStyleSerializer.FeatureSettings(settings) : "normal";
             case PropertyId.TextOverflow: return v.TextOverflow switch { TextOverflowKind.Ellipsis => "ellipsis", TextOverflowKind.Custom => QuoteCssString(v.TextOverflowString ?? string.Empty), _ => "clip" };
             default: return (id >= PropertyId.TransitionProperty && id <= PropertyId.AnimationPlayState ? MotionText(id, in v) : PaintText(id, in v)) ?? string.Empty;
         }
