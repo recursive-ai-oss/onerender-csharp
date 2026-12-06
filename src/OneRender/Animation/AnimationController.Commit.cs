@@ -19,6 +19,12 @@ internal sealed partial class AnimationController
         }
 
         ComputedValues row = e.Base;
+        if (ReferenceBoxes is { } boxes && boxes.TryGetSize(e.NodeIndex, out double rw, out double rh))
+        {
+            e.ReferenceWidth = rw;
+            e.ReferenceHeight = rh;
+        }
+
         var ctx = new InterpolationContext(e.ReferenceWidth, e.ReferenceHeight, e.Base.Color);
         double now = Clock;
         var props = new List<PropertyId>(4);

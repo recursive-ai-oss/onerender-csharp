@@ -1,4 +1,5 @@
 using RecursiveAI.OneHtml;
+using OneRender.Interaction;
 using OneRender.Style;
 using OneRender.Tree;
 using RecursiveAI.OneHtml.Css;
@@ -176,6 +177,12 @@ internal sealed partial class AnimationController
     /// (the keyframes OneHtml adds at 0% and 100%, or an explicit value equal to it) stays "the underlying value" and is read from the
     /// element's base style at each tick (CSS Animations 1 §4.2).
     /// </summary>
+    private static AnimationComposite ParseComposite(string? text) =>
+        text is null ? AnimationComposite.Replace
+        : text.Equals("add", StringComparison.OrdinalIgnoreCase) ? AnimationComposite.Add
+        : text.Equals("accumulate", StringComparison.OrdinalIgnoreCase) ? AnimationComposite.Accumulate
+        : AnimationComposite.Replace;
+
     private static void ResolveKeyframes(StyledTree tree, ElementEffects e, int node, AnimationInstance inst, ResolvedKeyframes resolved, ComputedStyle cascade, in ComputedValues after)
     {
         StyleTable table = tree.Styles;
@@ -195,9 +202,12 @@ internal sealed partial class AnimationController
         var declared = new bool[count * Properties.Count];
         var explicitValue = new bool[count * Properties.Count];
         var easings = new EasingFunction?[count];
+        var frameComposite = new AnimationComposite[count];
         for (int b = 0; b < count; b++)
         {
             ResolvedKeyframe frame = frames[b];
+            // CSS Animations 2 section 3.5: a keyframe's own animation-composition wins, else the animation's item of the list applies.
+            frameComposite[b] = ParseComposite(frame.Composition ?? resolved.Composition);
             var decl = new StyleDeclaration();
             bool hasVerticalAlign = false;
             foreach (KeyframeValue v in frame.Values)
@@ -273,6 +283,7 @@ internal sealed partial class AnimationController
         var offsets = new List<double>(count + 2);
         var idx = new List<int>(count + 2);
         var eas = new List<EasingFunction?>(count + 2);
+        var comps = new List<AnimationComposite>(count + 2);
         MotionLevel level = MotionLevel.Compositor;
         for (int p = 0; p < Properties.Count; p++)
         {
@@ -285,6 +296,7 @@ internal sealed partial class AnimationController
             offsets.Clear();
             idx.Clear();
             eas.Clear();
+            comps.Clear();
             for (int b = 0; b < count; b++)
             {
                 if (!declared[(b * Properties.Count) + p])
@@ -295,6 +307,7 @@ internal sealed partial class AnimationController
                 offsets.Add(frames[b].Offset);
                 idx.Add(explicitValue[(b * Properties.Count) + p] ? b : -1);
                 eas.Add(easings[b]);
+                comps.Add(frameComposite[b]);
             }
 
             if (offsets.Count == 0)
@@ -307,6 +320,7 @@ internal sealed partial class AnimationController
                 offsets.Insert(0, 0);
                 idx.Insert(0, -1);
                 eas.Insert(0, null);
+                comps.Insert(0, AnimationComposite.Replace);
             }
 
             if (offsets[^1] != 1)
@@ -314,9 +328,16 @@ internal sealed partial class AnimationController
                 offsets.Add(1);
                 idx.Add(-1);
                 eas.Add(null);
+                comps.Add(AnimationComposite.Replace);
             }
 
-            tracks.Add(new PropertyTrack { Property = id, Offsets = offsets.ToArray(), Values = idx.ToArray(), Easings = eas.ToArray() });
+            bool anyComposite = false;
+            foreach (AnimationComposite c in comps)
+            {
+                anyComposite |= c != AnimationComposite.Replace;
+            }
+
+            tracks.Add(new PropertyTrack { Property = id, Offsets = offsets.ToArray(), Values = idx.ToArray(), Easings = eas.ToArray(), Composites = anyComposite ? comps.ToArray() : null });
             MotionLevel l = LevelOf(id);
             if (l > level)
             {
