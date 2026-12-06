@@ -93,6 +93,12 @@ internal sealed partial class Fragmenter
         /// <summary>For a filler that is only the empty tail of an avoid-inside box (its minimum or fixed block size past the content): the box's whole height, which is what decides whether the box is taller than a fragmentainer. 0 when the filler is the whole box.</summary>
         public double Span;
 
+        /// <summary>The filler is the room after the last child of a box (see EndGap): a break may fall at its very top, right after that child.</summary>
+        public bool TailGap;
+
+        /// <summary>The filler is the room before a table's bottom captions: a break may also fall at its very end, before them.</summary>
+        public bool ToCaption;
+
         /// <summary>The box is inside a table row: it is cut only when no break between rows is available (CSS Tables 3 §17).</summary>
         public bool InRow;
 
@@ -306,7 +312,7 @@ internal sealed partial class Fragmenter
             trailingMargin = mb.Kind == LengthKind.Px && Math.Abs(mb.Value - (end - last)) <= Eps;
         }
 
-        _fillers[_fn++] = new Filler { Top = last, Bottom = end, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = avoidSelf, Avoidable = avoidSelf, Span = avoidSelf ? bb.Height : 0, TrailingMargin = trailingMargin };
+        _fillers[_fn++] = new Filler { Top = last, Bottom = end, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = avoidSelf, Avoidable = avoidSelf, Span = avoidSelf ? bb.Height : 0, TrailingMargin = trailingMargin, TailGap = true };
     }
 
     private void ResetRow(int r)
@@ -848,14 +854,53 @@ internal sealed partial class Fragmenter
             }
         }
 
+        bool overflowing = !_walk[wi].IsRoot && cTop > _walk[wi].Top + _t.BorderBoxOf(_walk[wi].Frag).Height + Eps;
+        // CSS Tables 3 §2: the table grid box sits between the top captions and the bottom ones; with no rows to fill it, the room it
+        // takes (a specified block size) holds no content and can be cut anywhere, like the room after the last child of a block.
+        double gapTop = double.NaN, gapEnd = 0;
+        if (!_walk[wi].IsRoot && box.Context == FormattingContext.TableCaption && !overflowing && !_walk[wi].AvoidUp && !(wi > 0 && _walk[wi - 1].AvoidUp)
+            && _boxes.Make(_t.BoxOf(_walk[wi].Frag)).Context == FormattingContext.Table)
+        {
+            ref Walk tw = ref _walk[wi];
+            Insets tb = _t.BorderOf(tw.Frag), tp = _t.PaddingOf(tw.Frag);
+            gapTop = tw.PrevFrag >= 0 ? tw.PrevBottom : tw.Top;
+            // The margins between the captions are not room for content: only what lies beyond the larger of them is.
+            double margin = Math.Max(0, MarginPx(v.MarginTop, tw.ContentW));
+            if (tw.PrevFrag >= 0)
+            {
+                margin = Math.Max(margin, MarginPx(_boxes.Make(_t.BoxOf(tw.PrevFrag)).Values.MarginBottom, tw.ContentW));
+            }
+
+            gapEnd = cTop - margin;
+            if (gapEnd - gapTop > Eps && (tw.PrevFrag >= 0 || v.CaptionSide == CaptionSideKind.Bottom))
+            {
+                if (_fn == _fillers.Length)
+                {
+                    Array.Resize(ref _fillers, _fillers.Length * 2);
+                }
+
+                _fillers[_fn++] = new Filler { Top = gapTop, Bottom = gapEnd, CloneTop = tw.CloneTop, CloneBottom = tw.CloneBottom, EdgeTop = tb.Top + tp.Top, EdgeBottom = tb.Bottom + tp.Bottom, TailGap = true, ToCaption = true };
+            }
+            else
+            {
+                gapTop = double.NaN;
+            }
+        }
+
         // Break 3 section 3: a break between siblings is a break inside the parent, so a sibling that starts below the parent's own bottom edge
         // (overflow of a box shorter than its children) offers none; the parent is cut before it or not at all.
-        bool overflowing = !_walk[wi].IsRoot && cTop > _walk[wi].Top + _t.BorderBoxOf(_walk[wi].Frag).Height + Eps;
         if (_walk[wi].PrevFrag >= 0 && !overflowing)
         {
             if (!_walk[wi].Overlapping || cTop >= _walk[wi].PrevBottom - Eps)
             {
+                int before = _cn;
                 ClassA(wi, c, cTop, in v);
+                if (!double.IsNaN(gapTop) && _cn > before)
+                {
+                    // The next fragmentainer starts with the room of the grid, which the break does not skip.
+                    _c[_cn - 1].Ys = Math.Min(_c[_cn - 1].Ys, gapTop);
+                }
+
                 _walk[wi].LineCand = _cn - 1;
             }
             else if (_walk[wi].LineCand >= 0)

@@ -154,6 +154,24 @@ public class MulticolTests
     // ---------------------------------------------------------------- balancing and filling
 
     [Fact]
+    public void TheRoomAfterAChildThatFillsAColumnIsCutIntoTheNextColumns()
+    {
+        // Fragmentation 3 section 4.1 class C: a block 300px high whose only child fills the first column leaves 200px of empty room, which
+        // continues in two more columns instead of overflowing the first.
+        Lay l = Run("<div id=m style='column-count:4;column-gap:0;column-fill:auto;width:400px;height:100px'><div id=a style='height:300px'><div style='height:100px'></div></div></div>");
+        Assert.Equal([0, 1, 2], l.PieceColumns("a"));
+    }
+
+    [Fact]
+    public void ATableGridWithNoRowsBetweenItsCaptionsIsCutLikeEmptyRoom()
+    {
+        // CSS Tables 3 section 2: the grid of a 200px high table lies between its 100px captions, so the wrapper is 400px high and fills four columns.
+        Lay l = Run("<div id=m style='column-count:4;column-gap:0;column-fill:auto;width:400px;height:100px'><div id=t style='display:table;height:200px;width:100%'>"
+            + "<div style='display:table-caption;height:100px'></div><div style='display:table-caption;caption-side:bottom;height:100px'></div></div></div>");
+        Assert.Equal([0, 1, 2, 3], l.PieceColumns("t"));
+    }
+
+    [Fact]
     public void ThreeBlocksBalanceIntoTwoColumns()
     {
         // 3 x 50px in 2 columns: the least height that fits is 100 (two blocks in the first column).
