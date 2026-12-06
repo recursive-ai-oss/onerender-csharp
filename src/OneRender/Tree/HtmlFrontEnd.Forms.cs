@@ -134,7 +134,7 @@ public sealed partial class HtmlFrontEnd
 
     // HTML Standard §15.4.1: an img that failed to load. With an empty alt text it represents nothing: it keeps a box only when both of its
     // dimensions are specified, otherwise it is as wide and as tall as its (absent) content, whatever width or height says on one axis.
-    // With an alt text it is drawn as an inline-block box holding a 16 px icon and the text; the icon is stood for by 16 px of start padding, and
+    // With an alt text it is drawn as an inline-block box holding a 16 px icon and the text; the icon is stood for by a 16 px indent of the first line, and
     // width and height attributes (which are not what the box is sized by) are dropped.
     private StyleId AdjustBrokenImage(Node element, StyleId style)
     {
@@ -172,16 +172,10 @@ public sealed partial class HtmlFrontEnd
                 v.AspectRatioWidth = v.AspectRatioHeight = 0;
             }
 
-            // The icon takes 16 px at the start of the content, after the author's own padding (the icon is painted into that room).
-            if (v.PaddingLeft.Kind == LengthKind.Px)
-            {
-                v.PaddingLeft = Length.FromPx(v.PaddingLeft.Value + 16);
-                v.BoxSizing = BoxSizingKind.BorderBox;
-            }
-            else
-            {
-                v.BrokenImage = 0;
-            }
+            // The icon takes 16 px at the start of the first line of the content, where the text is pushed along by an indent: the lines
+            // after the first start at the content edge, as they do beside an inline icon.
+            double indent = v.TextIndent.Kind == LengthKind.Px ? v.TextIndent.Value : 0;
+            v.TextIndent = Length.FromPx(indent + 16);
 
             return table.Derive(style, in v);
         }
