@@ -104,6 +104,10 @@ public sealed partial class Painter
             {
                 sink.Verbs.Clear();
                 sink.Coords.Clear();
+                // The outline is kept around the glyph's origin and the position is carried by a transform, as a glyph run of the same
+                // mark would be rasterized, so a mark and the character it stands for come out alike.
+                bool hasBase = false;
+                double baseX = 0, baseY = 0;
                 double originX = ox + ((x0 + x1) / 2) - (st.Width / 2);
                 for (int s = 0; s < st.Segments.Length; s++)
                 {
@@ -130,18 +134,43 @@ public sealed partial class Painter
                             // outline point (u, v) lies at frame offset (-v, -u) times the scale from its origin, which sits on the central
                             // baseline of the row, half the row's ascent less descent above the alphabetic one.
                             double centralY = markBaseline - ((ma - md) / 2);
-                            outline.Write(sink, new System.Numerics.Matrix3x2(0, -sc, -sc, 0, C(originX + st.X[gi]), C(centralY + st.Y[gi])));
+                            double gx = Q4096(originX + st.X[gi]), gy = Q4096(centralY + st.Y[gi]);
+                            if (!hasBase)
+                            {
+                                hasBase = true;
+                                baseX = gx;
+                                baseY = gy;
+                            }
+
+                            outline.Write(sink, new System.Numerics.Matrix3x2(0, -sc, -sc, 0, C(horizontal ? gx : gx - baseX), C(horizontal ? gy : gy - baseY)));
                         }
                         else
                         {
-                            outline.Write(sink, new System.Numerics.Matrix3x2(sc, 0, 0, -sc, C(originX + st.X[gi]), C(markBaseline + st.Y[gi])));
+                            double gx = Q4096(originX + st.X[gi]), gy = Q4096(markBaseline + st.Y[gi]);
+                            if (!hasBase)
+                            {
+                                hasBase = true;
+                                baseX = gx;
+                                baseY = gy;
+                            }
+
+                            outline.Write(sink, new System.Numerics.Matrix3x2(sc, 0, 0, -sc, C(horizontal ? gx : gx - baseX), C(horizontal ? gy : gy - baseY)));
                         }
                     }
                 }
 
                 if (sink.Verbs.Count > 0 && sink.Verbs.Count < 4096)
                 {
+                    if (!horizontal)
+                    {
+                        _list.PushTransform(Id2(f, PartEmphasis, index + 4096), new System.Numerics.Matrix3x2(1, 0, 0, 1, C(baseX), C(baseY)));
+                    }
+
                     _list.FillPath(Id2(f, PartEmphasis, index), sink.Verbs.ToArray(), sink.Coords.ToArray(), OneRender.Painting.Paint.FromColor(color));
+                    if (!horizontal)
+                    {
+                        _list.PopTransform();
+                    }
                     index++;
                 }
             }
