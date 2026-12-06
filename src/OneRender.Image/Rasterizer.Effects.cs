@@ -461,7 +461,7 @@ internal sealed partial class Rasterizer
     // fringe of c(1 - c) of the source; in the plane those edges are straight and the fringe cannot occur.
     private bool NeedsLocalPlane(int index, in DisplayItem it)
     {
-        if (_in3D || _plane || _clip.IsEmpty)
+        if ((_in3D && !_plane) || _clip.IsEmpty)
         {
             return false;
         }
@@ -485,7 +485,16 @@ internal sealed partial class Rasterizer
             _blendPrefix = prefix;
         }
 
-        return it.MatchIndex > index && _blendPrefix[it.MatchIndex] - _blendPrefix[index + 1] > 0;
+        if (it.MatchIndex <= index)
+        {
+            return false;
+        }
+
+        // The element's own mix-blend-mode wraps everything it paints and blends with what is behind the element (Compositing 1 §3.2):
+        // a plane would hide that backdrop from it, so only groups strictly inside the element count.
+        int own = index + 1 < it.MatchIndex && _list[index + 1].Kind == ItemKind.PushGroup && _list[index + 1].Blend != BlendMode.Normal
+            && _list[index + 1].MatchIndex == it.MatchIndex - 1 ? 1 : 0;
+        return _blendPrefix[it.MatchIndex] - _blendPrefix[index + 1] - own > 0;
     }
 
     private void PushLocalPlane(int index, in DisplayItem it)
@@ -507,6 +516,20 @@ internal sealed partial class Rasterizer
         // Root space -> plane space: back out the push's matrix and every enclosing one. The device matrix with the surface offset
         // and scale taken off is the map from plane to root CSS px.
         Matrix3x2 toRoot = device * Matrix3x2.CreateTranslation(_off.X, _off.Y) * Matrix3x2.CreateScale(1f / _dpr);
+        if (_plane)
+        {
+            // Inside another plane the map above leads to that plane's CSS px; its own map to root space finishes the chain.
+            if (!Matrix3x2.Invert(_planeInv, out Matrix3x2 outerToRoot))
+            {
+                Save(ItemKind.PushTransform);
+                _ctm = device;
+                _clip = EmptyClip;
+                return;
+            }
+
+            toRoot *= outerToRoot;
+        }
+
         if (!Matrix3x2.Invert(toRoot, out Matrix3x2 toPlane))
         {
             Save(ItemKind.PushTransform);
