@@ -1570,6 +1570,18 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
+            if (double.IsNaN(cwv) && cx.LaneAxis == 1 && v.IsFlowRoot && !_lanesMeasure && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && FixedRowsOf(L, ii, out double lineLength))
+            {
+                // An orthogonal item in row lanes is as wide as its content is tall, which depends on the length its lane gives its lines
+                // (CSS Writing Modes 4 section 7.3.1).
+                double lineRoom = Math.Max(0, lineLength - MarginPx(v.MarginTop, areaW) - MarginPx(v.MarginBottom, areaW));
+                MeasureFlowRoot(b, _out.Count == 0 ? default : _out.Root, in v, double.NaN, lineRoom, FixedPadding(b.Index, in v), 0, double.NaN, double.NaN, out double fw, out _);
+                if (double.IsFinite(fw))
+                {
+                    cwv = Math.Max(0, fw);
+                }
+            }
+
             if (double.IsNaN(cwv))
             {
                 if (stretch)

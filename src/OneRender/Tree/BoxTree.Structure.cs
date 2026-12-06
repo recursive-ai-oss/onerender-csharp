@@ -258,6 +258,11 @@ public sealed partial class BoxTree
     private bool Restructure(CancellationToken cancellationToken)
     {
         StyledTree st = Styled;
+        if (_runInSeen)
+        {
+            return false; // run-ins live in another box's subtree than their element's parent: see BoxTree.RunIn.cs
+        }
+
         if (++_markStamp == int.MaxValue)
         {
             Array.Clear(_mark);
