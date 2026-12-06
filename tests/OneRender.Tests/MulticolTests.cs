@@ -166,6 +166,16 @@ public class MulticolTests
     }
 
     [Fact]
+    public void BalancingMakesRoomForPositionedContentThatReachesPastTheFlow()
+    {
+        // Two 100px blocks and a 100px positioned box that starts where they end: balanced columns of 100px would leave it in a third
+        // column, so the columns grow until all of it fits in two (Break 3 §5.1).
+        Lay l = Run("<div id=m style='column-count:2;column-gap:0;width:400px'>" + Block("a", 100) + Block("b", 100)
+            + "<div style='position:relative'><div style='position:absolute;height:100px;width:10px'></div></div></div>");
+        Assert.Equal(200, l["m"].Height, 2);
+    }
+
+    [Fact]
     public void FillAutoUsesTheContainerHeight()
     {
         Lay l = Run("<div id=m style='column-count:3;column-gap:0;column-fill:auto;height:100px;width:300px'>" + Block("a", 50) + Block("b", 50) + Block("c", 50) + "</div>");

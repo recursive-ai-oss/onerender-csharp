@@ -284,6 +284,7 @@ internal sealed partial class Fragmenter
 
                 res.Count++;
                 res.MaxExtent = Math.Max(res.MaxExtent, rowEnd - s + t);
+                res.LastExtent = rowEnd - s + t;
                 if (record)
                 {
                     Record(s, rowEnd, t, 0);
@@ -450,6 +451,28 @@ internal sealed partial class Fragmenter
     private bool Fits(int c0, int c1, double rowStart, double rowEnd, double h, int columns, bool strict)
     {
         SliceResult r = Slice(c0, c1, rowStart, rowEnd, h, columns, false);
+        if (r.Count <= columns && _balIvN > 0)
+        {
+            // Break 3 section 5.1 / Multicol 1 section 7.1: a positioned box that reaches past the in-flow content continues in the columns
+            // after it, so balancing makes the columns tall enough for it; the content pushed by breaks moves the static position of what
+            // follows it. A box that cannot break is pushed whole into the next column when it would cross a column's end.
+            double shift = (((r.Count - 1) * h) + r.LastExtent) - rowEnd;
+            for (int i = 0; i < _balIvN; i++)
+            {
+                double s0 = _balIv[i].Start + (_balIv[i].Start >= rowEnd - Eps ? shift : 0);
+                double e0 = _balIv[i].End + (_balIv[i].Start >= rowEnd - Eps ? shift : 0);
+                if (e0 > (columns * h) + Eps)
+                {
+                    return false;
+                }
+
+                if (_balIv[i].Mono && e0 - s0 <= h + Eps && Math.Floor((s0 + Eps) / h) != Math.Floor((e0 - Eps) / h))
+                {
+                    return false;
+                }
+            }
+        }
+
         return r.Count <= columns && !r.Overflow && (!strict || r.MaxLevel == 0);
     }
 }
