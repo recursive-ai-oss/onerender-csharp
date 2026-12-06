@@ -280,6 +280,28 @@ internal sealed partial class InlineWorker
                     ee++;
                 }
 
+                if (ec == 0 && !_endForced && ee < _elN)
+                {
+                    // CSS2 §10.1 item 4: the box that contains an absolutely positioned box begins where its start tag is, and a tag that takes no
+                    // room belongs to the line it follows when no content comes between it and the break, so a positioned inline box that opens at the
+                    // end of a line has its first fragment there.
+                    int j = ee, lastAbs = -1;
+                    while (j < _elN && (_el[j].Kind == EK.Open && _el[j].W == 0 || _el[j].Kind == EK.Float && (_el[j].Flags & EF.Abs) != 0))
+                    {
+                        if (_el[j].Kind == EK.Float)
+                        {
+                            lastAbs = j;
+                        }
+
+                        j++;
+                    }
+
+                    if (lastAbs >= 0 && j > ee)
+                    {
+                        ee = lastAbs + 1;
+                    }
+                }
+
                 ellipsize = limitLine && !OnlyBoxEdgesFrom(e, c) && (request.InFlowFollows || MoreContent(ee, ec));
                 if (ellipsize && _ellShaped is not null)
                 {
@@ -922,7 +944,7 @@ internal sealed partial class InlineWorker
         {
             ref Piece p = ref _pc[t];
             // A forced break ends the line, so the spaces before it are trailing too (CSS Text 3 §4.1.3: spaces at the end of a line are removed).
-            if (p.Kind is PK.Close or PK.Abs or PK.Br)
+            if (p.Kind is PK.Close or PK.Abs or PK.Br || (p.Kind == PK.Open && p.W == 0))
             {
                 t--;
                 continue;
