@@ -146,6 +146,19 @@ public class PagedMediaTests
         Assert.Contains("11", RunText(s.GetPageLayer(1)!));
     }
 
+    [Fact]
+    public void NamedCountersOfThePageContextCarryFromPageToPageAndMarginBoxesChangeOnlyTheirOwnCopy()
+    {
+        // Paged Media 3 section 8.1: the page context's increment accumulates over the pages (document value 10: 11, 12); a margin box's
+        // own reset and increment show in that box only.
+        PagedDocument d = Doc("html{counter-reset:foo 10}@page{size:400px 300px;margin:40px;counter-increment:foo;@top-left{content:counter(foo)}@bottom-right{counter-reset:foo 2;counter-increment:foo;content:counter(foo)}}</style></head><body>" + Block(4, 100));
+        Assert.Equal(2, d.PageCount);
+        string t0 = RunText(d.GetPageLayer(0)!), t1 = RunText(d.GetPageLayer(1)!);
+        Assert.Contains("11", t0);
+        Assert.Contains("3", t0);
+        Assert.Contains("12", t1);
+    }
+
     // Min-content zero and no margins: the sizes are the old max-content ones.
     private static void Share(double avail, bool[] gen, double[] max, double?[] fixedSize, double[] outer)
     {

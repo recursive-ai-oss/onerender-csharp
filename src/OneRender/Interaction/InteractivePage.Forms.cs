@@ -578,6 +578,7 @@ public sealed partial class InteractivePage
     private bool _submitRequested;
     private bool _submitInvalid;
     private bool _clickGuardAdded;
+    private RecursiveAI.OneHtml.Events.ListenerToken _clickGuard;
     private MutableNode _clickBlocked;
     private FormActivation? _formActivation;
 
@@ -688,7 +689,7 @@ public sealed partial class InteractivePage
         }
 
         _clickGuardAdded = true;
-        _bridge.Window.AddEventListener("click", e =>
+        _clickGuard = _bridge.Window.AddEventListener("click", e =>
         {
             // While a label click is being delivered, the only untrusted click is the one OneHtml forwards to its control.
             if (!_clickBlocked.IsNull && !e.IsTrusted)

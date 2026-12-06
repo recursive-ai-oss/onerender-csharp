@@ -219,8 +219,8 @@ public sealed partial class InteractivePage
     /// <summary>
     /// <c>document.execCommand</c> for the commands editors still call (UI Events execCommand draft): <c>insertText</c> (with
     /// <paramref name="value"/>), <c>delete</c>, <c>forwardDelete</c>, <c>insertParagraph</c>, <c>insertLineBreak</c>, <c>selectAll</c>,
-    /// <c>undo</c> and <c>redo</c>. Command names compare without regard to case. Editing commands act on the selection of the editing host
-    /// the selection is in and run the same <c>beforeinput</c> and <c>input</c> sequence as the keys. Formatting commands are not supported.
+    /// <c>undo</c>, <c>redo</c> and the formatting commands <c>bold</c>, <c>italic</c>, <c>underline</c>, <c>strikeThrough</c>, <c>superscript</c> and <c>subscript</c> (see <see cref="ApplyFormat(TextFormat, double, CancellationToken)"/>). Command names compare without regard to case. Editing commands act on the selection of the editing host
+    /// the selection is in and run the same <c>beforeinput</c> and <c>input</c> sequence as the keys.
     /// </summary>
     /// <param name="commandId">The command name.</param>
     /// <param name="value">The argument; the text for <c>insertText</c>, ignored by the others. Null is the empty string.</param>
@@ -270,6 +270,10 @@ public sealed partial class InteractivePage
         {
             outcome = HostInsertLineBreak(t, cancellationToken);
         }
+        else if (FormatByName(commandId) is { } format)
+        {
+            outcome = HostFormatEdit(format, t, cancellationToken);
+        }
         else if (commandId.Equals("undo", StringComparison.OrdinalIgnoreCase))
         {
             outcome = HostHistoryStep(false, t, cancellationToken);
@@ -281,6 +285,15 @@ public sealed partial class InteractivePage
 
         return outcome != InputOutcome.None && (outcome & InputOutcome.DefaultPrevented) == 0;
     }
+
+    private static TextFormat? FormatByName(string id) =>
+        id.Equals("bold", StringComparison.OrdinalIgnoreCase) ? TextFormat.Bold
+        : id.Equals("italic", StringComparison.OrdinalIgnoreCase) ? TextFormat.Italic
+        : id.Equals("underline", StringComparison.OrdinalIgnoreCase) ? TextFormat.Underline
+        : id.Equals("strikeThrough", StringComparison.OrdinalIgnoreCase) ? TextFormat.StrikeThrough
+        : id.Equals("superscript", StringComparison.OrdinalIgnoreCase) ? TextFormat.Superscript
+        : id.Equals("subscript", StringComparison.OrdinalIgnoreCase) ? TextFormat.Subscript
+        : null;
 
     /// <summary><see cref="ExecCommand(string, string?, out InputOutcome, CancellationToken)"/> without the outcome, for a caller that repaints every frame.</summary>
     /// <param name="commandId">The command name.</param>

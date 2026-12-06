@@ -259,7 +259,7 @@ internal sealed partial class Fragmenter
                 // A filler inside a table row never beats a break between rows that breaks no rule when the row then fits a page whole:
                 // the row moves instead of being cut. A row that would not fit even at the top of the next page is cut where the page ends.
                 if (FindFiller(limit, s, h, k, out fy, out fT, out fB, out bool inRow, out double rowBottom)
-                    && (cut < 0 || (!_fillerOverflows && (_c[cut].Level > 0 || (inRow ? rowBottom - _c[cut].Ys > h + Eps : fy > _c[cut].Ye))))
+                    && (cut < 0 || (!_fillerOverflows && (_c[cut].Level > 0 || (inRow ? _kind == FragmentationKind.Column || rowBottom - _c[cut].Ys > h + Eps : fy > _c[cut].Ye))))
                     && !(_kind == FragmentationKind.Column && _fillerAvoidMono && cut >= 0 && _c[cut].Level == 0 && _c[cut].Ye > s + Eps))
                 {
                     filler = true;

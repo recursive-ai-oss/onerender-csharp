@@ -4,55 +4,17 @@ namespace OneRender.Style;
 
 /// <summary>
 /// Color interpolation as CSS Color 4 §12 describes it, for transitions and animations (default space Oklab, §12.? "interpolating
-/// colors in animations") and the helpers gradients share: which components are analogous across spaces, so a <c>none</c> carries
-/// forward through a conversion (§12.2), and the allocation-free sRGB ↔ Oklab conversion the animation sampler needs on every frame.
+/// colors in animations") and the helpers gradients share: how a <c>none</c> carries forward through a conversion (§12.2), and the allocation-free sRGB ↔ Oklab conversion the animation sampler needs on every frame.
 /// </summary>
 internal static class ColorInterpolation
 {
-    // CSS Color 4 §4.4.1: components of different spaces that are analogous. Each returns a group number; equal numbers are analogous.
-    // 1-3 red, green, blue; 4-6 x, y, z; 7 lightness; 8 and 9 a and b; 10 chroma or saturation; 11 hue; 12 whiteness; 13 blackness.
-    internal static int Group(ColorSpace space, int index) => space switch
-    {
-        ColorSpace.Srgb or ColorSpace.SrgbLinear or ColorSpace.DisplayP3 or ColorSpace.A98Rgb or ColorSpace.ProphotoRgb or ColorSpace.Rec2020 => 1 + index,
-        ColorSpace.XyzD50 or ColorSpace.XyzD65 => 4 + index,
-        ColorSpace.Lab or ColorSpace.Oklab => index == 0 ? 7 : 7 + index,
-        ColorSpace.Lch or ColorSpace.Oklch => index switch { 0 => 7, 1 => 10, _ => 11 },
-        ColorSpace.Hsl => index switch { 0 => 11, 1 => 10, _ => 7 },
-        _ => index == 0 ? 11 : 11 + index, // hwb: hue, whiteness, blackness
-    };
-
     /// <summary>
     /// The components of <paramref name="target"/> that are missing after converting a color in <paramref name="source"/> whose missing
-    /// components are <paramref name="mask"/> (bit 0 to 2; bit 3, alpha, is kept): the analogous ones, §12.2. The others take a value
-    /// from the conversion.
+    /// components are <paramref name="mask"/> (bit 0 to 2; bit 3, alpha, is kept): the analogous ones, CSS Color 4 §12.2, through the
+    /// component roles the color library publishes. The others take a value from the conversion.
     /// </summary>
-    internal static byte Carry(ColorSpace source, byte mask, ColorSpace target)
-    {
-        if (source == target)
-        {
-            return mask;
-        }
-
-        int result = mask & 8;
-        for (int j = 0; j < 3; j++)
-        {
-            if ((mask & (1 << j)) == 0)
-            {
-                continue;
-            }
-
-            int group = Group(source, j);
-            for (int i = 0; i < 3; i++)
-            {
-                if (Group(target, i) == group)
-                {
-                    result |= 1 << i;
-                }
-            }
-        }
-
-        return (byte)result;
-    }
+    internal static byte Carry(ColorSpace source, byte mask, ColorSpace target) =>
+        (byte)((mask & 8) | ColorSpaces.CarryMissingComponents(source, mask, target));
 
     // ---- animation: legacy sRGB colors mix in premultiplied sRGB, everything else in Oklab ----
 

@@ -99,7 +99,14 @@ public sealed partial class InteractivePage
         _lastTime = input.Time;
         _havePointer = input.Action != PointerAction.Leave;
         _lastInputWasPointer = true;
-        InputOutcome outcome = framed | (_dragEdit ? EditPointerDrag(in input) : InputOutcome.None) | (_hostDrag ? HostPointerDrag(in input) : InputOutcome.None);
+        // HTML §6.11: a press on a draggable element or a selection may become a drag, and a running drag takes all pointer input.
+        InputOutcome dragOutcome = InputOutcome.None;
+        if ((_dragPending || _drag is not null) && DragPointer(in input, cancellationToken, ref dragOutcome))
+        {
+            return framed | dragOutcome | FlushStates(cancellationToken);
+        }
+
+        InputOutcome outcome = framed | dragOutcome | (_dragEdit ? EditPointerDrag(in input) : InputOutcome.None) | (_hostDrag ? HostPointerDrag(in input) : InputOutcome.None);
         if (_barDrag.Active)
         {
             outcome |= ContinueBarDrag(in input);
@@ -629,12 +636,17 @@ public sealed partial class InteractivePage
         // Default action of mousedown (HTML §6.6): focus the nearest focusable ancestor, or take focus away.
         if (button == 0 && !mouseCanceled)
         {
+            // A press on a draggable element or on the selection waits to see whether the pointer travels; it is decided before focus moves.
+            bool mayDrag = BeginDragCandidate(target, in p, out _);
             Node focusable = FocusableAncestorOrSelf(target);
             _navigationStart = target;
             outcome |= SetFocus(focusable, FocusReason.PointingDevice, scroll: false);
             outcome |= BeginRangeDrag(target, in p, default);
-            outcome |= EditPointerDown(target, in p, default);
-            outcome |= HostPointerDown(target, in p);
+            if (!mayDrag)
+            {
+                outcome |= EditPointerDown(target, in p, default);
+                outcome |= HostPointerDown(target, in p);
+            }
         }
 
         // UI Events §3.5 (contextmenu): the secondary button's menu request follows its press, whatever the press listeners did.
