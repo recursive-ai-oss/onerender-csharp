@@ -756,7 +756,7 @@ internal sealed partial class InlineWorker
         // The line break that ends a line does not count as text of its own: it takes no strut when other boxes are on the line
         // (css-inline br-line-height-inherited-quirks), but a line holding nothing else keeps the strut.
         bool noStrut = _quirks;
-        bool rootBr = false, otherPiece = false;
+        bool rootBr = false, otherPiece = false, onlyExcluded = false;
         for (int i = 0; noStrut && i < _pn; i++)
         {
             ref Piece q = ref _pc[i];
@@ -768,13 +768,18 @@ internal sealed partial class InlineWorker
             {
                 rootBr = true;
             }
+            else if (_bm[BmOf(q.Owner)].Excl)
+            {
+                // An outside marker does not size the line (CSS Lists 3 §3.1), so a line holding only it is not made of "other boxes".
+                onlyExcluded = true;
+            }
             else
             {
                 otherPiece = true;
             }
         }
 
-        if (noStrut && rootBr && !otherPiece)
+        if (noStrut && (rootBr || onlyExcluded) && !otherPiece)
         {
             noStrut = false;
         }
@@ -801,6 +806,12 @@ internal sealed partial class InlineWorker
                 minTop = Math.Min(minTop, m.Abs - (m.A + m.HL));
                 maxBottom = Math.Max(maxBottom, m.Abs + m.D + m.HB);
             }
+        }
+
+        if (!double.IsFinite(minTop) || !double.IsFinite(maxBottom))
+        {
+            // Nothing sized the line (every box on it was left out): an empty line, not an infinite one.
+            minTop = maxBottom = 0;
         }
 
         rb = -minTop;
