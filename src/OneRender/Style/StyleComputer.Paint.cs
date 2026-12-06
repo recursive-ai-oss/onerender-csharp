@@ -536,6 +536,19 @@ internal sealed partial class StyleComputer
             return false;
         }
 
+        if (p.IsFunctionNamed("light-dark"))
+        {
+            // CSS Color 5 section 4: light-dark() takes two images as well as two colors and picks by the used color scheme.
+            if (!SplitCommas(p.Children, out List<ComponentValue[]> pair) || pair.Count != 2 || pair[0].Length != 1 || pair[1].Length != 1
+                || !TryImage(pair[0][0], out ImageSpec light) || !TryImage(pair[1][0], out ImageSpec dark))
+            {
+                return false;
+            }
+
+            image = _r.DarkScheme ? dark : light;
+            return true;
+        }
+
         if (p.IsFunctionNamed("image-set") || p.IsFunctionNamed("-webkit-image-set"))
         {
             return TryImageSet(p, out image);
@@ -1595,6 +1608,19 @@ internal sealed partial class StyleComputer
     private static bool ParseBox(ComponentValue[] seg, bool allowText, out BackgroundBoxKind k)
     {
         k = default;
+        if (allowText && seg.Length == 2 && IsIdent(seg[0]) && IsIdent(seg[1]))
+        {
+            // Backgrounds 4 section 3.7: `border-area text`, in either order, is the union of the two.
+            int a = WordIndex(seg[0].Raw, BoxWords), b = WordIndex(seg[1].Raw, BoxWords);
+            if ((a == 4 && b == 3) || (a == 3 && b == 4))
+            {
+                k = BackgroundBoxKind.BorderAreaText;
+                return true;
+            }
+
+            return false;
+        }
+
         if (seg.Length != 1 || !IsIdent(seg[0]))
         {
             return false;

@@ -20,11 +20,14 @@ public sealed partial class BlockLayoutEngine
 
         Box c = _boxes.Make(t.Box);
         int trim = c.Values.Ext.TextBoxTrim;
-        if (trim == 0 || c.Kind != BoxKind.Container || c.Context is not (FormattingContext.Block or FormattingContext.FlowRoot)
-            || c.Values.WritingMode != WritingModeKind.HorizontalTb)
+        if (trim == 0 || c.Kind != BoxKind.Container || c.Context is not (FormattingContext.Block or FormattingContext.FlowRoot))
         {
             return;
         }
+
+        // In vertical-lr the lines have their over side at the block-end side (Writing Modes 4 section 7.5), so the block-start edge is
+        // the line's under side and the block-end edge its over side.
+        bool swap = c.Values.Frame == FlowFrame.VerticalLr;
 
         int frag = t.Frag;
         double startTrim = 0, endTrim = 0;
@@ -34,7 +37,7 @@ public sealed partial class BlockLayoutEngine
         {
             // A negative margin can put the line above the content edge; the line's own over side is still what is cut, no more.
             // When a block between has trimmed itself, the line sits where that trim left it and the original distance is what remains.
-            startTrim = (_edgeThroughTrim ? sTop - t.ContentTop : Math.Max(0, sTop - t.ContentTop)) + _out.LineEdgeOf(sl).Over;
+            startTrim = (_edgeThroughTrim ? sTop - t.ContentTop : Math.Max(0, sTop - t.ContentTop)) + (swap ? _out.LineEdgeOf(sl).Under : _out.LineEdgeOf(sl).Over);
             any = true;
         }
 
@@ -42,7 +45,7 @@ public sealed partial class BlockLayoutEngine
         {
             lineEnd = eTop + _out.BorderBoxOf(el).Height;
             double endGap = t.ContentTop + cursor - (eTop + _out.BorderBoxOf(el).Height);
-            endTrim = (_edgeThroughTrim ? endGap : Math.Max(0, endGap)) + _out.LineEdgeOf(el).Under;
+            endTrim = (_edgeThroughTrim ? endGap : Math.Max(0, endGap)) + (swap ? _out.LineEdgeOf(el).Over : _out.LineEdgeOf(el).Under);
             ClearKind br = ClearOfLastBreak(el);
             if (br != ClearKind.None && _bsp > 0)
             {
@@ -235,7 +238,7 @@ public sealed partial class BlockLayoutEngine
                 else
                 {
                     if (b.Kind != BoxKind.Container || b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot)
-                        || !(b.Values.Display.IsBlockLevel || b.IsAnonymous) || b.Values.WritingMode != WritingModeKind.HorizontalTb)
+                        || !(b.Values.Display.IsBlockLevel || b.IsAnonymous) || (b.Parent.IsNull ? false : b.Values.WritingMode != b.Parent.Values.WritingMode))
                     {
                         return false;
                     }

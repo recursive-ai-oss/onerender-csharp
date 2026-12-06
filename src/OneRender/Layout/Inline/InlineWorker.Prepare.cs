@@ -1159,6 +1159,8 @@ internal sealed partial class InlineWorker
         e.Base = bv.BaselineAtBorderEdge ? m.Top + bb.Height : e.H;
         e.Over = e.Under = 0;
         e.NoLine = false;
+        e.RubyMoved = false;
+        e.RubyTop = 0;
         if ((b.Flags & BoxTraits.RubyColumn) != 0 && bv.Frame == FlowFrame.HorizontalTb && RubyBaseRow(f, out double rowTop, out double rowHeight, out double rowBase))
         {
             // CSS Ruby 1 section 3.6: a ruby column sits on its bases' baseline, and the annotation rows above and below it hang outside the
@@ -1393,6 +1395,72 @@ internal sealed partial class InlineWorker
         }
 
         return Math.Min(limit, sum);
+    }
+
+    // CSS Ruby 1 section 3.6 as browsers lay it out: the annotation rows over a ruby column sit directly above the content area of the base
+    // glyphs, so they overlap the half-leading of the base row, and the line grows only by what the rows need beyond that half-leading.
+    // The base row and what follows it move up by the overlap and the over rows stay put (or, when they are shorter than the half-leading,
+    // move down to touch the content area). The whole column then counts towards the line's height.
+    private static void RubyOverlap(Fragment table, double halfLeading, double halfBottom, ref Elem e)
+    {
+        if (!FindRubyBaseRow(table, out _, out _, out double baseTop, out double baseH))
+        {
+            e.Over = 0;
+            return;
+        }
+
+        Rect tb = table.BorderBox;
+        double rowsH = baseTop;
+        double underH = Math.Max(0, tb.Height - baseTop - baseH);
+        double up = Math.Min(halfLeading, rowsH);
+        double down = Math.Max(0, halfLeading - rowsH);
+        double bottom = halfBottom;
+        FragmentTree tree = table.Tree!;
+        MoveRubyRows(tree, table, baseTop, baseH, up, down, bottom);
+        double newH = baseTop - up + baseH + Math.Max(0, underH - bottom);
+        tree.SetBorderBox(table, new Rect(tb.X, tb.Y, tb.Width, newH));
+        e.RubyTop = baseTop - up;
+        e.Base -= up;
+        e.H -= tb.Height - newH;
+        e.Over = 0;
+        e.Under = Math.Max(0, e.Under - underH);
+    }
+
+    private static void MoveRubyRows(FragmentTree tree, Fragment parent, double baseTop, double baseH, double up, double down, double bottom)
+    {
+        for (Fragment c = parent.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.Kind != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            FormattingContext ctx = c.Box.Context;
+            Rect r = c.BorderBox;
+            if (ctx == FormattingContext.TableRow)
+            {
+                double y;
+                if (r.Y < baseTop - 0.0001)
+                {
+                    y = r.Y + down;
+                }
+                else if (r.Y < baseTop + baseH - 0.0001 && (c.Box.Flags & BoxTraits.RubyBaseRow) != 0)
+                {
+                    y = r.Y - up;
+                }
+                else
+                {
+                    // Under rows touch the content area's bottom edge, inside the base row's half-leading.
+                    y = r.Y - up - bottom;
+                }
+
+                tree.SetBorderBox(c, new Rect(r.X, y, r.Width, r.Height));
+            }
+            else if (ctx is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
+            {
+                MoveRubyRows(tree, c, baseTop - r.Y, baseH, up, down, bottom);
+            }
+        }
     }
 
     // The base row of a ruby column's table: its top, height and first baseline, measured from the table's border edge.

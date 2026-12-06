@@ -141,6 +141,7 @@ public readonly struct Length : IEquatable<Length>
     {
         LengthKind.Px or LengthKind.FitContentPx => new Length(Kind, Value * factor),
         LengthKind.Calc => new Length(Kind, 0, ((CalcValue)_calc!).Scaled(factor)),
+        LengthKind.CalcSize => new Length(((CalcSizeValue)_calc!).Scaled(factor)),
         _ => this,
     };
 
@@ -281,13 +282,21 @@ internal sealed class CalcSizeValue : IEquatable<CalcSizeValue>
     private readonly string _expr;
     private readonly LengthContext _context;
 
-    public CalcSizeValue(Length basis, bool any, string expr, in LengthContext context)
+    /// <summary>The effective zoom (CSS Viewport 1 section 4) the value was written under. The basis is already in zoomed px; the calculation's own lengths are not.</summary>
+    private readonly double _zoom;
+
+    public CalcSizeValue(Length basis, bool any, string expr, in LengthContext context, double zoom = 1)
     {
         Basis = basis;
         Any = any;
         _expr = expr;
         _context = context;
+        _zoom = zoom;
     }
+
+    // The calculation is homogeneous of degree one in its lengths and in size, so zoomed it equals zoom times the unzoomed calculation of the
+    // unzoomed size and percentage basis.
+    public CalcSizeValue Scaled(double factor) => new(Basis.Scaled(factor), Any, _expr, in _context, _zoom * factor);
 
     /// <summary>The basis; meaningless when <see cref="Any"/>.</summary>
     public Length Basis { get; }
@@ -304,6 +313,18 @@ internal sealed class CalcSizeValue : IEquatable<CalcSizeValue>
     /// <summary>Evaluates the calculation with <c>size</c> equal to <paramref name="size"/> px and 100% equal to <paramref name="percentBasis"/> px (NaN counts as 0).</summary>
     /// <returns>False when the calculation is not valid.</returns>
     public bool TryEval(double size, double percentBasis, out double result)
+    {
+        if (_zoom != 1)
+        {
+            bool ok = TryEvalUnzoomed(size / _zoom, percentBasis / _zoom, out double r);
+            result = r * _zoom;
+            return ok;
+        }
+
+        return TryEvalUnzoomed(size, percentBasis, out result);
+    }
+
+    private bool TryEvalUnzoomed(double size, double percentBasis, out double result)
     {
         result = 0;
         if (!double.IsFinite(size))
@@ -368,7 +389,7 @@ internal sealed class CalcSizeValue : IEquatable<CalcSizeValue>
         return true;
     }
 
-    public bool Equals(CalcSizeValue? other) => other is not null && string.Equals(Text, other.Text, StringComparison.Ordinal) && _context.Equals(other._context);
+    public bool Equals(CalcSizeValue? other) => other is not null && string.Equals(Text, other.Text, StringComparison.Ordinal) && _context.Equals(other._context) && _zoom == other._zoom;
 
     public override bool Equals(object? obj) => Equals(obj as CalcSizeValue);
 
