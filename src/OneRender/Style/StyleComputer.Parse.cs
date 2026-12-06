@@ -1373,6 +1373,10 @@ internal sealed partial class StyleComputer
             else
             {
                 onlyStrings = false;
+                if (p.Kind == ComponentValueKind.Function && !OneRender.Tree.ContentList.IsValidCounterCall(p.Raw.ToString().Trim()))
+                {
+                    return false;
+                }
             }
         }
 

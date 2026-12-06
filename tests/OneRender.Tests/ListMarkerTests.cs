@@ -224,6 +224,15 @@ public class ListMarkerTests
     }
 
     [Fact]
+    public void AMalformedCounterCallDropsTheDeclarationAndTheEarlierOneStands()
+    {
+        // CSS Lists 3 section 8.1: counter() takes a name and one counter style; none, strings and extra arguments are invalid, so the
+        // declaration is dropped in the cascade and the earlier one applies.
+        Assert.Equal("1|2", Texts("<div id=t><span></span><span></span></div>",
+            "#t{counter-reset:c} #t span{counter-increment:c} span::before{content:counter(c);content:counter(c,none);content:counter(c,'.');content:counter(c,decimal,decimal)}"));
+    }
+
+    [Fact]
     public void ListStyleTypeStringsAndTheMarkerPseudoElementAreText()
     {
         Assert.Equal("[x] |a", Texts("<ul><li style='list-style-type:\"[x] \"'>a</ul>"));
