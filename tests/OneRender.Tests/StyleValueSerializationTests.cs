@@ -147,6 +147,8 @@ public class StyleValueSerializationTests
 
         Assert.Equal("small-caps", Value("<div id=t style='font-variant:small-caps'></div>", "font-variant-caps"));
         Assert.Equal("none", Value("<div id=t style='font-variant:none'></div>", "font-variant-ligatures"));
+        Assert.Equal("emoji", Value("<div id=t style='font-variant-emoji:emoji'></div>", "font-variant-emoji"));
+        Assert.Equal("text", Value("<div><div id=t></div></div>", "font-variant-emoji", css: "div{font-variant-emoji:text}"));
         Assert.Equal("oldstyle-nums tabular-nums", Value("<div id=t style='font-variant-numeric:oldstyle-nums tabular-nums'></div>", "font-variant-numeric"));
         Assert.Equal("small-caps", Value("<div><div id=t></div></div>", "font-variant-caps", css: "div{font-variant-caps:small-caps}"));
         Assert.Equal("\"liga\" 0", Value("<div id=t style='font-feature-settings:\"liga\" off'></div>", "font-feature-settings"));
