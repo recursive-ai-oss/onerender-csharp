@@ -345,6 +345,7 @@ internal sealed partial class InlineWorker
                 ex.Query(request.BfcTop + top, band, request.BfcLeft, request.BfcLeft + _availW, out double start, out double end, out double next);
                 xOff = start - request.BfcLeft;
                 avail = end - start;
+                _besideFloat = avail < _availW - 0.001;
                 if (avail <= 0 && !double.IsPositiveInfinity(next))
                 {
                     top = next - request.BfcTop;
@@ -423,7 +424,10 @@ internal sealed partial class InlineWorker
                 }
 
                 // A line too narrow for its first unbreakable piece moves down to where there is more room (§9.5).
-                if (_lineW > avail + Eps && avail < _availW - Eps && !double.IsPositiveInfinity(next))
+                // A line that cannot wrap and will be cut with an ellipsis stays beside the float and is cut at the line box's edge instead
+                // (text-overflow-006: "PASS FAIL" beside a float shows "PASS...").
+                bool cutBeside = cv.TextWrapMode == TextWrapModeKind.NoWrap && cv.TextOverflow != TextOverflowKind.Clip && cv.OverflowX != OverflowKind.Visible;
+                if (!cutBeside && _lineW > avail + Eps && avail < _availW - Eps && !double.IsPositiveInfinity(next))
                 {
                     top = next - request.BfcTop;
                     continue;
@@ -809,6 +813,7 @@ internal sealed partial class InlineWorker
 
     // True while the pieces of the last line of the block are built.
     private bool _lineLast;
+    private bool _besideFloat; // floats narrow the line being built
     private bool _lastBeforeClamp;
 
     // CSS Inline 3 section 7.3: the initial letter is aligned to the first line as it really is. Ruby annotations over the first line hang
