@@ -519,8 +519,17 @@ public sealed partial class Painter
                 AvoidBleed(colorClip, f, in v, in g, ref cr, in crad);
             }
             PaintColor c = ToColor(v.BackgroundColor, cur);
-            bool ring = colorClip == BackgroundBoxKind.BorderArea && _scopes < MaxScopes;
-            if (ring)
+            bool ring = colorClip is BackgroundBoxKind.BorderArea or BackgroundBoxKind.BorderAreaText && _scopes + 4 < MaxScopes;
+            bool ringMask = ring && g.Shape == 0 && v.BorderImage.Source.Kind == ImageSourceKind.None && HasStripedBorder(in v);
+            if (ringMask)
+            {
+                _list.PushMask(Id2(f, PartTextMask, 0x5000));
+                _list.PushMaskLayer(Id2(f, PartTextMask, 0x7000), MaskLayerMode.Alpha, MaskCompositeOp.Add);
+                _scopes++;
+                PaintBorderIntoMask(f, in v, in g);
+                _list.PopMaskLayer();
+            }
+            else if (ring)
             {
                 PushBorderRingClip(Id2(f, 4, 0x7fff), in g);
             }
@@ -554,7 +563,12 @@ public sealed partial class Painter
                 }
             }
 
-            if (ring)
+            if (ringMask)
+            {
+                _list.PopMask();
+                _scopes--;
+            }
+            else if (ring)
             {
                 _list.PopClip();
                 _scopes--;
