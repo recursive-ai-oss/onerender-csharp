@@ -775,6 +775,11 @@ public sealed partial class HtmlPage
     /// <summary>
     /// The border box of every element that generated one, keyed by element path (see <see cref="ElementBox"/>), in document order.
     /// </summary>
+    /// <remarks>
+    /// These are layout boxes: <c>transform</c> (own or inherited from an ancestor) and sticky offsets are not applied, as for
+    /// <c>offsetLeft</c>. A host that wants the boxes a browser's bounding-rectangle query reports asks
+    /// <c>GetBoundingClientRect</c> of the interactive page's layout instead.
+    /// </remarks>
     /// <param name="cancellationToken">Cancels the walk.</param>
     /// <returns>The boxes.</returns>
     public IReadOnlyList<ElementBox> ElementBoxes(CancellationToken cancellationToken = default)
