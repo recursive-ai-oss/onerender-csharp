@@ -38,6 +38,10 @@ public sealed partial class BlockLayoutEngine
         public double MaxBottomRight;
         public double MaxBottom;
 
+        // The outer bottom of the latest initial letter. Later left floats and letters go below it rather than beside it, and `clear` does
+        // not see it (measured against Chrome 156, css-inline initial-letter float and short-paragraph tests).
+        public double LetterBottom;
+
         // Union of the float border boxes, for the scrollable overflow of the root.
         public double OvL;
         public double OvT;
@@ -112,6 +116,7 @@ public sealed partial class BlockLayoutEngine
             MaxBottomLeft = double.NegativeInfinity,
             MaxBottomRight = double.NegativeInfinity,
             MaxBottom = double.NegativeInfinity,
+            LetterBottom = double.NegativeInfinity,
             OvL = double.PositiveInfinity,
             OvT = double.PositiveInfinity,
             OvR = double.NegativeInfinity,
@@ -437,6 +442,11 @@ public sealed partial class BlockLayoutEngine
         // line is beside, rather than below the lowest of them.
         bool letter = r.InitialLetter && !s.Capped;
         double y = letter ? minTop : Math.Max(minTop, s.TopFloor);
+        if (r.Left && s.LetterBottom > y)
+        {
+            y = s.LetterBottom;
+        }
+
         if (r.Clear != ClearKind.None)
         {
             y = Math.Max(y, ClearEdge(in s, r.Clear));
@@ -521,9 +531,14 @@ public sealed partial class BlockLayoutEngine
             s.MaxBottom = bottom;
         }
 
+        if (letter && bottom > s.LetterBottom)
+        {
+            s.LetterBottom = bottom;
+        }
+
         if (r.Left)
         {
-            if (bottom > s.MaxBottomLeft)
+            if (!letter && bottom > s.MaxBottomLeft)
             {
                 s.MaxBottomLeft = bottom;
             }
