@@ -613,7 +613,7 @@ public sealed partial class BlockLayoutEngine
         {
             baseSize = basis;
         }
-        else if (replaced && double.IsNaN(crossS) && ratio > 0 && !double.IsNaN(crossForRatio) && ratio != iv.AspectRatio)
+        else if (replaced && double.IsNaN(crossS) && ratio > 0 && !double.IsNaN(crossForRatio))
         {
             // Flexbox §9.8: a stretched item's cross size is definite, so the natural ratio carries it to the main size.
             baseSize = Math.Max(0, row ? crossForRatio * ratio : crossForRatio / ratio);
