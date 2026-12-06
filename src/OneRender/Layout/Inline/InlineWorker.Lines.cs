@@ -328,6 +328,7 @@ internal sealed partial class InlineWorker
             _ct.ThrowIfCancellationRequested();
             // CSS Overflow 4 section 4.2 and 5.3.1: the last line before the clamp point makes room for the block overflow ellipsis.
             bool limitLine = request.HasLineLimit && lines + 1 >= request.LineLimit;
+            _lastBeforeClamp = limitLine;
             bool ellipsize = false;
             double indent = IndentFor(in cv, first, afterForced, indentBase);
             double top = y;
@@ -411,8 +412,10 @@ internal sealed partial class InlineWorker
                     ec = _endC;
                 }
 
+                _letterPush = 0;
                 if (PlaceLineFloats(in request, ex, e, c, ee, ec, avail, top))
                 {
+                    top += _letterPush;
                     continue; // a float joined this line: it is narrower now
                 }
 
@@ -453,6 +456,11 @@ internal sealed partial class InlineWorker
             if (hasContent)
             {
                 lineHeight = EmitLine(in request, top, xOff, avail, indent, _endForced || ee >= _elN, out double baseline);
+                if (lines == 0 && cv.Ext.InitialLetterOwner && cv.Frame == FlowFrame.HorizontalTb && ex is IFloatMover mover)
+                {
+                    top += FitInitialLetterToFirstLine(mover, in cv, baseline);
+                }
+
                 if (_flOn)
                 {
                     // The first line is done: what follows is styled as usual (CSS2 section 5.12.1).
@@ -484,13 +492,14 @@ internal sealed partial class InlineWorker
                         // A positioned inline box around it still contains it (CSS2 §10.1 item 4), even with nothing else in the
                         // box: it is a box of no width at the start of the line, as tall as its font's content area.
                         int cbBox = PositionedInlineAncestor(_el[k].Box);
-                        if (cbBox >= 0 && cbBox != lastCb)
+                        int stackBox = cbBox >= 0 ? cbBox : EffectInlineAncestor(_el[k].Box);
+                        if (stackBox >= 0 && stackBox != lastCb)
                         {
-                            Box ob = _boxes.Make(cbBox);
+                            Box ob = _boxes.Make(stackBox);
                             FontBox(in ob.Values, ob.Style, out double fa, out double fd, out _, out _);
                             double ctop = request.ContentTop + top + Math.Floor((strut - (fa + fd)) / 2);
                             Fragment cf = _out.AddBox(_parent, ob, new Rect(request.ContentLeft + xOff, ctop, 0, fa + fd));
-                            lastCb = cbBox;
+                            lastCb = stackBox;
                             lastCbFrag = cf.Index;
                         }
 
@@ -734,6 +743,21 @@ internal sealed partial class InlineWorker
         return -1;
     }
 
+    // An inline box that makes a stacking context without containing positioned boxes (will-change: opacity, say) still needs a fragment
+    // when it is empty, so what is painted inside it has the context to be painted in (CSS Will Change 1 section 3).
+    private int EffectInlineAncestor(int box)
+    {
+        for (Box p = _boxes.Make(box).Parent; !p.IsNull && p.Index != _container.Index; p = p.Parent)
+        {
+            if (p.Kind == BoxKind.Inline && p.Values.CreatesEffectContextOnInline)
+            {
+                return p.Index;
+            }
+        }
+
+        return -1;
+    }
+
     private double StrutHeight()
     {
         Box sb = _flOn ? _boxes.Make(_flRoot) : _container;
@@ -747,6 +771,55 @@ internal sealed partial class InlineWorker
     /// Floats that fit are placed now (the caller scans the line again, since they narrow it); the others wait for the line's height.
     /// </summary>
     /// <returns>True when a float was placed on this line.</returns>
+    private double _letterPush;
+
+    // True while the pieces of the last line of the block are built.
+    private bool _lineLast;
+    private bool _lastBeforeClamp;
+
+    // CSS Inline 3 section 7.3: the initial letter is aligned to the first line as it really is. Ruby annotations over the first line hang
+    // above it past its half-leading by g, and the letter's cap line goes down by what the raise does not already cover; when the
+    // overhang covers the whole raise, the line needs no push. (Measured against the css-inline initial-letter ruby references.)
+    // Returns how far the line moved.
+    private double FitInitialLetterToFirstLine(IFloatMover mover, in ComputedValues cv, double baseline)
+    {
+        // How far the line's baseline lies below where an empty line's strut would put it: what ruby annotations over the line (or any
+        // other tall box) added above the strut's half-leading.
+        ref BM rootBm = ref _bm[BmOf(_container.Index)];
+        double g = baseline - (rootBm.A + rootBm.HL);
+
+        if (!(g > Eps))
+        {
+            return 0;
+        }
+
+        double shift = cv.Ext.InitialLetterShift;
+        double dLine = -Math.Min(g, shift);
+        double dLetter = Math.Max(0, g - shift);
+        for (int ch = _out.LastChildOf(_parent.Index); ch >= 0; ch = _out.PreviousSiblingOf(ch))
+        {
+            if (_out.KindOf(ch) == (byte)FragmentKind.Line)
+            {
+                Rect r = _out.BorderBoxOf(ch);
+                _out.SetBorderBox(_out.Make(ch), new Rect(r.X, r.Y + dLine, r.Width, r.Height));
+                break;
+            }
+        }
+
+        for (int k = 0; k < _elN; k++)
+        {
+            ref Elem el = ref _el[k];
+            if (el.Kind == EK.Float && el.Frag >= 0 && el.Frag != int.MaxValue && (el.Flags & EF.Abs) == 0 && _boxes.Make(el.Box).Values.Ext.InitialLetterSize >= 1)
+            {
+                mover.MoveFloat(el.Frag, dLetter, dLine);
+
+                break;
+            }
+        }
+
+        return dLine;
+    }
+
     private bool PlaceLineFloats(in InlineLayoutRequest request, IExclusionSpace ex, int e0, int c0, int e1, int c1, double avail, double top)
     {
         _deferredN = 0;
@@ -766,11 +839,18 @@ internal sealed partial class InlineWorker
                 fw = Math.Min(Math.Max(min, _availW), max); // shrink-to-fit, CSS2 §10.3.5
             }
 
-            if (el.W2 <= Eps || el.W2 + fw <= avail + Eps)
+            // CSS2 §9.5.1 rule 5: a float is no higher than any earlier float, so once one has gone below the line every later one on it does too.
+            if (_deferredN == 0 && (el.W2 <= Eps || el.W2 + fw <= avail + Eps))
             {
-                Fragment f = ex.PlaceFloat(in request, _parent, _boxes.Make(el.Box), request.BfcTop + top, out _);
+                Box fb = _boxes.Make(el.Box);
+                Fragment f = ex.PlaceFloat(in request, _parent, fb, request.BfcTop + top, out Rect margin);
                 el.Frag = f.IsNull ? int.MaxValue : f.Index;
                 placed = true;
+                if (!f.IsNull && fb.Values.Ext.InitialLetterSize >= 1 && margin.Y > request.BfcTop + top + Eps)
+                {
+                    // An initial letter that had to go below an earlier letter takes the first line down with it.
+                    _letterPush = margin.Y - (request.BfcTop + top);
+                }
                 // CSS2 §9.5.1 rule 6: the next float on this line must fit beside this one as well as beside the content.
                 avail -= fw;
             }
@@ -914,6 +994,7 @@ internal sealed partial class InlineWorker
     private bool BuildPieces(int e0, int c0, int e1, int c1, bool hyphen, double indent)
     {
         _pn = 0;
+        _lineLast = e1 >= _elN || _lastBeforeClamp;
         bool ink = false;
         double x = indent;
         double tabBase = 0;

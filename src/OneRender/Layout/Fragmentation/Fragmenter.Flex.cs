@@ -253,7 +253,7 @@ internal sealed partial class Fragmenter
     private void AddUnfoldedBreaks(int wi, int ui, double top, double bottom)
     {
         UnfoldRec u = _ufs[ui];
-        BreakBits bits = _kind == FragmentationKind.Column ? BreakBits.ForceColumn : BreakBits.ForcePage;
+        BreakBits bits = (_kind == FragmentationKind.Column ? BreakBits.ForceColumn : BreakBits.ForcePage) | BreakBits.Unfolded;
         for (int i = 0; i < u.BCount; i++)
         {
             double b = _ufB[u.BStart + i];

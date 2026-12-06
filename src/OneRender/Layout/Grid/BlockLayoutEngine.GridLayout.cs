@@ -330,6 +330,13 @@ public sealed partial class BlockLayoutEngine
             it.Y = areaTop;
         }
 
+        if (cx.Swap && !cx.Sub1 && it.Child < 0 && cx.Parent >= 0 && cx.Dir1 != L.Ctx[0].Dir1 && double.IsFinite(cx.CH))
+        {
+            // Grid 2 §9.1, Writing Modes 4 §7.3: the tracks a subgrid keeps for itself along the level's block axis follow the subgrid's
+            // own inline direction, which runs against the level's here (a vertical subgrid with direction rtl starts at the bottom).
+            it.Y = cx.CH - it.Y - h;
+        }
+
         double ox0 = cx.Sub0 ? cx.Org0 : 0, oy1 = cx.Sub1 ? cx.Org1 : 0;
         double lx = it.X - ox0;
         double mirrorBasis = cx.CW;
@@ -644,7 +651,7 @@ public sealed partial class BlockLayoutEngine
         ref readonly ComputedValues pv = ref c.Values;
         GridLine cs = cx.Swap ? pv.GridRowStart : pv.GridColumnStart, ce = cx.Swap ? pv.GridRowEnd : pv.GridColumnEnd;
         GridLine rs = cx.Swap ? pv.GridColumnStart : pv.GridRowStart, re = cx.Swap ? pv.GridColumnEnd : pv.GridRowEnd;
-        AbsLines(cs, ce, ax0, cx.Sub0 ? L.AxisOf(k, 0) : ax0, cx.Sub0 ? cx.Off0 : 0, cx.Sub0 ? cx.Span0 : -1, ownerRtl ? cx.BpR : cx.BpL, ownerRtl ? cx.BpL : cx.BpR, cx.LaneAxis < 0, cx.Sub0 && cx.Dir0 != L.Ctx[cx.Owner0].Dir0, out l0, out l1);
+        AbsLines(cs, ce, ax0, cx.Sub0 ? L.AxisOf(k, 0) : ax0, cx.Sub0 ? cx.Off0 : 0, cx.Sub0 ? cx.Span0 : -1, ownerRtl ? cx.BpR : cx.BpL, ownerRtl ? cx.BpL : cx.BpR, cx.LaneAxis < 0, cx.Sub0 && cx.Dir0 != L.Ctx[cx.Owner0].Dir0, out l0, out l1, cx.LaneAxis == 0 ? Math.Max(0, cx.Eff0) : 0);
         AbsLines(rs, re, ax1, cx.Sub1 ? L.AxisOf(k, 1) : ax1, cx.Sub1 ? cx.Off1 : 0, cx.Sub1 ? cx.Span1 : -1, cx.BpT, cx.BpB, cx.LaneAxis < 0, cx.Sub1 && cx.Dir1 != L.Ctx[cx.Owner1].Dir1, out t0, out t1);
         w = double.IsNaN(cx.CW) ? 0 : cx.CW;
         a = double.IsNaN(l0) ? double.NaN : l0 - (cx.Sub0 ? cx.Org0 : 0);
@@ -726,7 +733,9 @@ public sealed partial class BlockLayoutEngine
     private static double EdgeInset(int rel, int subSpan, double insetStart, double insetEnd) =>
         subSpan < 0 ? 0 : rel == 0 ? insetStart : rel == subSpan ? -insetEnd : 0;
 
-    private static void AbsLines(GridLine start, GridLine end, GridAxis ax, GridAxis nameAx, int offset, int subSpan, double insetStart, double insetEnd, bool countSpans, bool mirrored, out double p0, out double p1)
+    // laneGap: in a grid-lanes container a line past the explicit grid names a lane that exists only implicitly, and its line sits where that
+    // lane would start, one gap after the last lane; a plain grid's last line (and an explicit one) is the end edge of the last track.
+    private static void AbsLines(GridLine start, GridLine end, GridAxis ax, GridAxis nameAx, int offset, int subSpan, double insetStart, double insetEnd, bool countSpans, bool mirrored, out double p0, out double p1, double laneGap = 0)
     {
         p0 = p1 = double.NaN;
         int n = ax.Count;
@@ -764,7 +773,7 @@ public sealed partial class BlockLayoutEngine
             int idx = rel + offset;
             if (own >= 0 && (subSpan < 0 || own <= subSpan) && idx >= 0 && idx <= n)
             {
-                p0 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1]) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
+                p0 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1] + (own > nameAx.Before + nameAx.Explicit ? laneGap : 0)) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
             }
         }
 
@@ -775,7 +784,7 @@ public sealed partial class BlockLayoutEngine
             int idx = rel + offset;
             if (own >= 0 && (subSpan < 0 || own <= subSpan) && idx >= 0 && idx <= n)
             {
-                p1 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1]) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
+                p1 = (idx == n ? (n == 0 ? 0 : ax.End[n - 1] + (own > nameAx.Before + nameAx.Explicit ? laneGap : 0)) : ax.Start[idx]) + EdgeInset(rel, subSpan, insetStart, insetEnd);
             }
         }
 

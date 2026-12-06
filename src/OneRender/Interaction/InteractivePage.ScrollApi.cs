@@ -199,7 +199,7 @@ public sealed partial class InteractivePage
         double tx = useX ? r.ClampX(x) : ox, ty = useY ? r.ClampY(y) : oy;
         if (snap)
         {
-            SnapDestination(viewport, fragment, in r, useX, useY, ref tx, ref ty, directional, ox, oy, stops: true);
+            SnapDestination(viewport, fragment, in r, useX, useY, ref tx, ref ty, directional, ox, oy, stops: directional);
         }
 
         destX = tx;
@@ -452,8 +452,19 @@ public sealed partial class InteractivePage
             if (i != fragment && (FragmentKind)tree.KindOf(i) == FragmentKind.Box)
             {
                 ref readonly ComputedValues av = ref boxes.Make(tree.BoxOf(i)).Values;
-                ScrollSnapAlignKind lx = LogicalAlign(in av, vertical, true), ly = LogicalAlign(in av, vertical, false);
-                ScrollSnapAlignKind px = PhysicalAlign(lx, backX), py = PhysicalAlign(ly, backY);
+                // CSS Scroll Snap 1 §4.1: an area that reaches this container through a single-axis scroll container is aligned in that inner
+                // container's writing mode, which says which of its two values belongs to which physical axis.
+                bool areaVertical = vertical, areaBackX = backX, areaBackY = backY;
+                int inner = NearestScrollContainer(i);
+                if (inner >= 0 && inner != stop)
+                {
+                    ref readonly ComputedValues nv = ref boxes.Make(tree.BoxOf(inner)).Values;
+                    areaVertical = nv.WritingMode != WritingModeKind.HorizontalTb;
+                    StickyPositioning.ReversedAxes(in nv, out areaBackX, out areaBackY);
+                }
+
+                ScrollSnapAlignKind lx = LogicalAlign(in av, areaVertical, true), ly = LogicalAlign(in av, areaVertical, false);
+                ScrollSnapAlignKind px = PhysicalAlign(lx, areaBackX), py = PhysicalAlign(ly, areaBackY);
                 bool alignX = snapX && lx != ScrollSnapAlignKind.None;
                 bool alignY = snapY && ly != ScrollSnapAlignKind.None;
                 if (type == ScrollSnapAxis.Pair && !(alignX && alignY))
@@ -504,6 +515,17 @@ public sealed partial class InteractivePage
                                 bestX = cx;
                             }
 
+                            // §5.2.2: an area larger than the snapport also offers the end of its covering range nearest the destination.
+                            if (sa.CoverX && x > sa.CoverHiX)
+                            {
+                                double edge = sa.CoverHiX;
+                                if ((!directional || (x > fromX ? edge > fromX : x < fromX && edge < fromX)) && Math.Abs(edge - x) < distX)
+                                {
+                                    distX = Math.Abs(edge - x);
+                                    bestX = edge;
+                                }
+                            }
+
                             // A destination inside the stop's own covering range ends the scroll within that area, not past it.
                             if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cx, fromX, x) && !(sa.CoverX && x >= sa.CoverLoX - 0.01 && x <= sa.CoverHiX + 0.01) && (double.IsNaN(stopX) || Math.Abs(cx - fromX) < Math.Abs(stopX - fromX)))
                             {
@@ -517,6 +539,17 @@ public sealed partial class InteractivePage
                             {
                                 distY = Math.Abs(cy - y);
                                 bestY = cy;
+                            }
+
+                            // §5.2.2: an area larger than the snapport also offers the end of its covering range nearest the destination.
+                            if (sa.CoverY && y > sa.CoverHiY)
+                            {
+                                double edge = sa.CoverHiY;
+                                if ((!directional || (y > fromY ? edge > fromY : y < fromY && edge < fromY)) && Math.Abs(edge - y) < distY)
+                                {
+                                    distY = Math.Abs(edge - y);
+                                    bestY = edge;
+                                }
                             }
 
                             // A destination inside the stop's own covering range ends the scroll within that area, not past it.

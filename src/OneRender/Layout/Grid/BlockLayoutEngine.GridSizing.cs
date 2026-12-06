@@ -412,6 +412,12 @@ public sealed partial class BlockLayoutEngine
             return 0;
         }
 
+        if ((v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb))
+        {
+            // An orthogonal box takes the baseline position itself (see SelfAlignIn); its content is not shifted.
+            return 0;
+        }
+
         return v.AlignContent == AlignKind.Baseline ? (byte)1 : v.AlignContent == AlignKind.LastBaseline ? (byte)2 : (byte)0;
     }
 
@@ -1156,7 +1162,9 @@ public sealed partial class BlockLayoutEngine
             // when those are fixed (CSS Writing Modes 4 §7.3.1; Grid 2 §6.2).
             MeasureFlowRoot(b, _out.Count == 0 ? default : _out.Root, in v, double.NaN, lineLength, FixedPadding(b.Index, in v), 0, double.NaN, double.NaN, out double fw, out _);
             fw = double.IsFinite(fw) ? Math.Max(0, fw) : 0;
-            imin = imax = minC = maxC = fw;
+            imin = imax = fw;
+            // The contribution is the margin box: the content measured plus padding, border and margins (Sizing 3 §5.1).
+            minC = maxC = fw + FixedPadding(b.Index, in v) + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
         }
 
         if (v.AspectRatio > 0 && b.Kind == BoxKind.Container && v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Percent
@@ -1549,9 +1557,25 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
+            // CSS Values 5: calc-size(auto, ...) works on the width this item would get as auto: the area for a stretching item, else fit-content.
+            if (v.Width.Kind == LengthKind.CalcSize || v.MaxWidth.Kind == LengthKind.CalcSize)
+            {
+                if (IsStretchLike(j, it.Replaced) && !msAuto && !meAuto)
+                {
+                    _calcSizeAuto = availContent;
+                }
+                else
+                {
+                    GetIntrinsic(b, out double cimin, out double cimax);
+                    _calcSizeAuto = Math.Min(cimax, Math.Max(cimin, availContent));
+                }
+            }
+
             double cwv = isSubgridInline ? availContent : v.WidthIsIntrinsic ? double.NaN : ResolveWidthLength(b, v.Width, areaW, ph, v.BoxSizing, availContent, isMin: false);
-            double minW = isSubgridInline ? 0 : ResolveWidthLength(b, v.MinWidth, areaW, ph, v.BoxSizing, availContent, isMin: true);
             double maxW = isSubgridInline ? double.NaN : ResolveWidthLength(b, v.MaxWidth, areaW, ph, v.BoxSizing, availContent, isMin: false);
+            _calcSizeAuto = 0; // the automatic minimum of a grid item is not the used size; min-width: calc-size(auto, ...) sees zero
+            double minW = isSubgridInline ? 0 : ResolveWidthLength(b, v.MinWidth, areaW, ph, v.BoxSizing, availContent, isMin: true);
+            _calcSizeAuto = double.NaN;
             if (double.IsNaN(cwv) && !isSubgridInline && v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto)
             {
                 // Grid 2 §6.2 and CSS Sizing 4 §5.1: a box with a preferred aspect ratio takes its inline size from a definite block size;

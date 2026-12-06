@@ -627,7 +627,32 @@ internal sealed partial class StyleComputer
         return true;
     }
 
+    // A second argument list at the top level is invalid; commas inside min(), max(), clamp() and the like are part of the calculation.
+    private static bool HasTopLevelComma(string expr)
+    {
+        int depth = 0;
+        foreach (char c in expr)
+        {
+            if (c == '(')
+            {
+                depth++;
+            }
+            else if (c == ')')
+            {
+                depth--;
+            }
+            else if (c == ',' && depth == 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // CSS Values 5 calc-size(<basis>, <calc-sum>): the basis is auto, an intrinsic keyword, a length-percentage, `any` or another calc-size().
+    private bool _calcSizeAllowsContent;
+
     private bool TryParseCalcSize(ComponentValue fn, in LengthContext ctx, out Length result)
     {
         result = Length.Zero;
@@ -657,19 +682,24 @@ internal sealed partial class StyleComputer
         }
 
         string basisText = args.Substring(0, comma).Trim(), expr = args.Substring(comma + 1).Trim();
-        if (basisText.Length == 0 || expr.Length == 0 || expr.Contains(',', StringComparison.Ordinal))
+        if (basisText.Length == 0 || expr.Length == 0 || HasTopLevelComma(expr))
         {
             return false;
         }
 
         bool any = basisText.Equals("any", StringComparison.OrdinalIgnoreCase);
         Length basis = Length.Auto;
-        if (!any && !Len(CssTree.ParseComponentValueList(basisText).Values, LengthAllow.Auto | LengthAllow.Percent | LengthAllow.Sizing, in ctx, out basis))
+        if (!any && _calcSizeAllowsContent && basisText.Equals("content", StringComparison.OrdinalIgnoreCase))
+        {
+            // CSS Flexbox 1 section 7.2.1: content is a flex-basis keyword; as a calc-size() basis there it is the item's max-content size.
+            basis = new Length(LengthKind.MaxContent, 0);
+        }
+        else if (!any && !Len(CssTree.ParseComponentValueList(basisText).Values, LengthAllow.Auto | LengthAllow.Percent | LengthAllow.Sizing, in ctx, out basis))
         {
             return false;
         }
 
-        var value = new CalcSizeValue(basis, any, expr, in ctx);
+        var value = new CalcSizeValue(basis, any, expr, in ctx, _zoom);
         if (!value.TryEval(0, 0, out _))
         {
             return false;

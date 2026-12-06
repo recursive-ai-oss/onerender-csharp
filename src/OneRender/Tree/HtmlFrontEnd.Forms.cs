@@ -134,7 +134,7 @@ public sealed partial class HtmlFrontEnd
 
     // HTML Standard §15.4.1: an img that failed to load. With an empty alt text it represents nothing: it keeps a box only when both of its
     // dimensions are specified, otherwise it is as wide and as tall as its (absent) content, whatever width or height says on one axis.
-    // With an alt text it is drawn as an inline-block box holding a 16 px icon and the text; the icon is stood for by 16 px of start padding, and
+    // With an alt text it is drawn as an inline-block box holding a 16 px icon and the text; the icon is stood for by a 16 px indent of the first line, and
     // width and height attributes (which are not what the box is sized by) are dropped.
     private StyleId AdjustBrokenImage(Node element, StyleId style)
     {
@@ -172,16 +172,10 @@ public sealed partial class HtmlFrontEnd
                 v.AspectRatioWidth = v.AspectRatioHeight = 0;
             }
 
-            // The icon takes 16 px at the start of the content, after the author's own padding (the icon is painted into that room).
-            if (v.PaddingLeft.Kind == LengthKind.Px)
-            {
-                v.PaddingLeft = Length.FromPx(v.PaddingLeft.Value + 16);
-                v.BoxSizing = BoxSizingKind.BorderBox;
-            }
-            else
-            {
-                v.BrokenImage = 0;
-            }
+            // The icon takes 16 px at the start of the first line of the content, where the text is pushed along by an indent: the lines
+            // after the first start at the content edge, as they do beside an inline icon.
+            double indent = v.TextIndent.Kind == LengthKind.Px ? v.TextIndent.Value : 0;
+            v.TextIndent = Length.FromPx(indent + 16);
 
             return table.Derive(style, in v);
         }
@@ -670,7 +664,7 @@ public sealed partial class HtmlFrontEnd
             }
 
             // HTML §15.3.13: a floated or absolutely positioned legend is out of flow, so it is not the rendered legend.
-            return IsRenderedLegend(element) && !_tree.Styles[style].IsOutOfFlow ? AdjustLegend(style, parentStyle) : style;
+            return IsRenderedLegend(_current, element) && !_tree.Styles[style].IsOutOfFlow ? AdjustLegend(style, parentStyle, !IsHtmlTag(element.Parent, "fieldset")) : style;
         }
 
         StyleTable table = _tree.Styles;
@@ -758,7 +752,18 @@ public sealed partial class HtmlFrontEnd
                 // aligns its children by align-items and align-content, not by the centring a block-flow button gets.
                 if (v.Display.Inside is not (InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes))
                 {
-                    CenterVertically(ref v, FormMetrics.LineSpacing(fonts, in v, withGap: true), borderBox);
+                    // Padding stands in for the centring of one line of text; an image in it, whose height may be a
+                    // percentage of the button's, is centred by layout instead, once its own height is known.
+                    bool elementContent = false;
+                    for (Node c = element.FirstChild; !c.IsNull && !elementContent; c = c.NextSibling)
+                    {
+                        elementContent = c.IsElement && (IsHtmlTag(c, "img") || IsHtmlTag(c, "canvas") || IsHtmlTag(c, "picture") || IsHtmlTag(c, "video"));
+                    }
+
+                    if (!elementContent)
+                    {
+                        CenterVertically(ref v, FormMetrics.LineSpacing(fonts, in v, withGap: true), borderBox);
+                    }
                 }
                 else if (v.Display.IsBlockLevel && v.Width.IsAuto)
                 {
@@ -1141,7 +1146,7 @@ public sealed partial class HtmlFrontEnd
     // at the fieldset's border edge and the fieldset's own padding comes after it. In flow terms: the legend's top margin cancels the
     // fieldset's top border and padding, and the padding comes back as `LegendGap`, space after the legend that does not collapse with the next box's margin. Probe: a fieldset with a 18 px legend and 18 px of
     // content is 53.59 px tall (18 + 5.6 + 18 + 10 + 2), with the legend at the fieldset's top and 24 px from its left edge.
-    private StyleId AdjustLegend(StyleId style, StyleId parentStyle)
+    private StyleId AdjustLegend(StyleId style, StyleId parentStyle, bool throughContents)
     {
         StyleTable table = _tree.Styles;
         ComputedValues p = table[parentStyle];
@@ -1156,13 +1161,19 @@ public sealed partial class HtmlFrontEnd
         v.MarginTop = Length.FromPx(-(p.BorderTopWidth + pad));
         v.LegendGap = pad;
         v.Control = ControlKind.Legend;
+        if (throughContents && v.Width.Kind == LengthKind.Auto)
+        {
+            // The user agent sheet gives a fieldset's own legend child a fit-content width; the one inside display: contents elements is the same box.
+            v.Width = new Length(LengthKind.FitContent, 0);
+        }
+
         return table.Derive(style, in v);
     }
 
     // HTML §15.3.13: the rendered legend must be in flow; a floated or absolutely positioned legend is laid out as any other box.
-    private static bool IsFlowLegend(DocumentStyles styles, Node element)
+    private static bool IsFlowLegend(StyleSource styles, Node element)
     {
-        if (!IsRenderedLegend(element))
+        if (!IsRenderedLegend(styles, element))
         {
             return false;
         }
@@ -1182,28 +1193,63 @@ public sealed partial class HtmlFrontEnd
         return other is null ? !string.Equals(value, none, StringComparison.Ordinal) : string.Equals(value, none, StringComparison.Ordinal) || string.Equals(value, other, StringComparison.Ordinal);
     }
 
-    private static bool IsRenderedLegend(Node element)
+    // HTML section 15.3.13: the rendered legend is the first legend child of the fieldset. A display: contents element generates no box, so its
+    // children count as the fieldset's own: a display: contents legend is skipped and the first legend that has a box is the rendered one,
+    // whether it sits directly in the fieldset or inside display: contents elements.
+    private static bool IsRenderedLegend(StyleSource styles, Node element)
     {
-        if (!IsHtmlTag(element, "legend") || element.Parent.IsNull || !IsHtmlTag(element.Parent, "fieldset"))
+        if (!IsHtmlTag(element, "legend") || styles.IsNull)
         {
             return false;
         }
 
-        for (Node c = element.Parent.FirstChild; !c.IsNull; c = c.NextSibling)
+        Node fieldset = element.Parent;
+        while (!fieldset.IsNull && fieldset.Kind == NodeKind.Element && !IsHtmlTag(fieldset, "fieldset") && IsContents(styles, fieldset))
         {
-            if (c.Equals(element))
+            fieldset = fieldset.Parent;
+        }
+
+        if (fieldset.IsNull || !IsHtmlTag(fieldset, "fieldset"))
+        {
+            return false;
+        }
+
+        // Preorder over the fieldset's flat children: only display: contents elements are entered.
+        Node n = fieldset.FirstChild;
+        while (!n.IsNull)
+        {
+            if (n.Kind == NodeKind.Element)
             {
-                return true;
+                bool contents = IsContents(styles, n);
+                if (IsHtmlTag(n, "legend") && !contents)
+                {
+                    return n.Equals(element);
+                }
+
+                if (contents && !n.FirstChild.IsNull)
+                {
+                    n = n.FirstChild;
+                    continue;
+                }
             }
 
-            if (c.Kind == NodeKind.Element && IsHtmlTag(c, "legend"))
+            while (n.NextSibling.IsNull)
             {
-                return false;
+                n = n.Parent;
+                if (n.Equals(fieldset))
+                {
+                    return false;
+                }
             }
+
+            n = n.NextSibling;
         }
 
         return false;
     }
+
+    private static bool IsContents(StyleSource styles, Node element) =>
+        element.Kind == NodeKind.Element && styles.GetStyle(element).GetComputedValue("display").Equals("contents", StringComparison.Ordinal);
 
     // A select shown as a drop-down: its text is the selected option's, with 4 px before it and 16 px after (the arrow's room);
     // Probe: an empty select is 22 px wide with 1 px borders, one option "A" at 13.33 px is 31, and the width is the widest option's text

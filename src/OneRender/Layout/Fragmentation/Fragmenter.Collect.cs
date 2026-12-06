@@ -15,9 +15,25 @@ internal sealed partial class Fragmenter
         /// <summary>The last in-flow child with a block size: the box whose page name counts for a name change (a box with no height has no page of its own).</summary>
         public int NameFrag;
         public double PrevBottom;
+
+        /// <summary>The lowest margin-box bottom of a float inside this box (itself or a nested block), in strip coordinates; negative infinity when none.</summary>
+        public double FloatReach;
         public int Lines;
         public int LineNo;
         public double PrevLineBottom;
+
+        /// <summary>The line fragment that ends at <see cref="PrevLineBottom"/>, or -1.</summary>
+        public int PrevLineFrag;
+
+        /// <summary>The text-box-trim sides (bit 0 start, bit 1 end) that apply to every fragment of the box rather than to its first and last only (CSS Inline 3 section 6.2).</summary>
+        public byte TrimBits;
+
+        // Column sets between spanners: only the first set trims its start and only the last its end (see Visit).
+        public byte RootTrim;
+        public bool TrimInit;
+        public bool SpannerSeen;
+        public bool PastLastSpanner;
+        public int LastSpanner;
         public bool AvoidUp;
         public double CloneTop;
         public double CloneBottom;
@@ -91,6 +107,9 @@ internal sealed partial class Fragmenter
     private int _fn;
     private Span2[] _floats = new Span2[16];
     private int _flN;
+
+    // Floats reaching below the in-flow block that contains them (strip coordinates by fragment): the block's fragmentainer range grows to hold them.
+    private readonly Dictionary<int, double> _floatReach = new();
     private Walk[] _walk = new Walk[32];
     private int[] _fo = new int[16];
     private int _foN;
@@ -148,6 +167,7 @@ internal sealed partial class Fragmenter
         _cn = 0;
         _fn = 0;
         _flN = 0;
+        _floatReach.Clear();
         _spanTmpN = 0;
         _repeats.Clear();
         _spannersOn = spanners;
@@ -178,6 +198,17 @@ internal sealed partial class Fragmenter
             int c = _walk[top].Next;
             if (c < 0)
             {
+                if (!_walk[top].IsRoot && _kind == FragmentationKind.Column && _walk[top].FloatReach > double.NegativeInfinity)
+                {
+                    double reach = _walk[top].FloatReach;
+                    if (reach > _walk[top].Top + _t.BorderBoxOf(_walk[top].Frag).Height + Eps)
+                    {
+                        _floatReach[_walk[top].Frag] = reach;
+                    }
+
+                    _walk[top - 1].FloatReach = Math.Max(_walk[top - 1].FloatReach, reach);
+                }
+
                 EndGap(top);
                 _wsp--;
                 continue;
@@ -423,6 +454,7 @@ internal sealed partial class Fragmenter
             Next = firstChild,
             Top = top,
             PrevFrag = -1,
+            FloatReach = double.NegativeInfinity,
             NameFrag = -1,
             LineNo = lineBase,
             Lines = lines,
@@ -433,8 +465,17 @@ internal sealed partial class Fragmenter
             ClipBottom = isRoot || _kind != FragmentationKind.Column ? double.PositiveInfinity : Math.Min(parent.ClipBottom, top + bb.Height),
             Overlapping = box.Context is FormattingContext.Flex or FormattingContext.Grid or FormattingContext.TableRow,
             LineCand = -1,
+            PrevLineFrag = -1,
             FloatBottom = double.NegativeInfinity,
         };
+        if (_kind == FragmentationKind.Column)
+        {
+            // A multi-column container trims the first and last line of every column; a box inside trims per fragment only when it clones
+            // its decoration, and its own request on a side replaces the container's on that side (innermost wins).
+            byte requested = (byte)(v.Ext.TextBoxTrim & 3);
+            bool cloned = v.BoxDecorationBreak == BoxDecorationBreakKind.Clone;
+            w.TrimBits = isRoot ? requested : (byte)((parent.TrimBits & ~requested) | (cloned ? requested : 0));
+        }
         if (w.Overlapping)
         {
             OrderChildren(ref w, firstChild);
@@ -591,7 +632,20 @@ internal sealed partial class Fragmenter
                     level = 2;
                 }
 
-                Add(Math.Min(lw.PrevLineBottom, cTop), cTop, in lw, level, false, true, BreakBits.None);
+                // Trimmed edges of the lines at a column break are not part of the columns: the column above ends at the earlier line's
+                // text-box-edge and the next one starts at the later line's, as truncated margins do.
+                double ye = Math.Min(lw.PrevLineBottom, cTop), ys = cTop;
+                if ((lw.TrimBits & 2) != 0 && lw.PrevLineFrag >= 0)
+                {
+                    ye -= _t.LineEdgeOf(lw.PrevLineFrag).Under;
+                }
+
+                if ((lw.TrimBits & 1) != 0)
+                {
+                    ys += _t.LineEdgeOf(c).Over;
+                }
+
+                Add(ye, ys, in lw, level, false, true, BreakBits.None);
             }
 
             if (lw.IsRoot)
@@ -602,6 +656,7 @@ internal sealed partial class Fragmenter
 
             lw.LineNo++;
             lw.PrevLineBottom = cBot;
+            lw.PrevLineFrag = c;
             return;
         }
 
@@ -613,6 +668,47 @@ internal sealed partial class Fragmenter
         Box box = _boxes.Make(_t.BoxOf(c));
         ref readonly ComputedValues v = ref box.Values;
         bool isRoot = _walk[wi].IsRoot;
+        if (isRoot && _spannersOn && _kind == FragmentationKind.Column)
+        {
+            // Multicol 1 section 6.1: spanners split the container into column sets. The container's text-box-trim reaches the first
+            // line of the first set and the last of the last; the sets between the spanners are not at the container's edges (css-inline
+            // text-box-trim multicol-014).
+            ref Walk rw = ref _walk[wi];
+            if (!rw.TrimInit)
+            {
+                rw.TrimInit = true;
+                rw.RootTrim = rw.TrimBits;
+                rw.LastSpanner = -1;
+                for (int s = _t.FirstChildOf(rw.Frag); s >= 0; s = _t.NextSiblingOf(s))
+                {
+                    if ((FragmentKind)_t.KindOf(s) == FragmentKind.Box && _t.BoxOf(s) >= 0 && IsSpannerBox(_boxes.Make(_t.BoxOf(s))))
+                    {
+                        rw.LastSpanner = s;
+                    }
+                }
+            }
+
+            byte bits = rw.RootTrim;
+            if (rw.SpannerSeen)
+            {
+                bits &= 0xFE;
+            }
+
+            if (rw.LastSpanner >= 0 && !rw.PastLastSpanner)
+            {
+                bits &= 0xFD;
+            }
+
+            rw.TrimBits = bits;
+            if (v.ColumnSpan == ColumnSpanKind.All && box.Level == BoxLevel.Block && (box.Flags & BoxTraits.OutOfFlow) == 0)
+            {
+                rw.SpannerSeen = true;
+                if (c == rw.LastSpanner)
+                {
+                    rw.PastLastSpanner = true;
+                }
+            }
+        }
         if ((box.Flags & BoxTraits.OutOfFlow) != 0)
         {
             bool isFloat = v.Floating != FloatKind.None;
@@ -627,6 +723,12 @@ internal sealed partial class Fragmenter
                 }
 
                 NoteRowChild(cTop, isFloat ? cBot + floatMargin : cTop, !isFloat);
+            }
+            else if (isFloat && _kind == FragmentationKind.Column && !AvoidInside(v.BreakInside))
+            {
+                // A float that may break reaches the fragmentainers below its block's end, so the block's fragmentainer range must
+                // reach them too (Fragmentation 3 section 5.1); one that must stay whole is moved as a unit and needs no reach.
+                _walk[wi].FloatReach = Math.Max(_walk[wi].FloatReach, cBot);
             }
 
             if (isFloat)
@@ -1020,6 +1122,26 @@ internal sealed partial class Fragmenter
         return bits;
     }
 
+    // Paged Media 3 section 7.3: the page property reaches only boxes that take part in the page's own block flow; a box that lives in a
+    // flow orthogonal to the root's (a vertical box in a horizontal document or the reverse) has its names ignored, while a box inside
+    // that one which is turned back to the root's orientation counts again.
+    private bool InOrthogonalFlow(int c)
+    {
+        int n = _t.ParentOf(c);
+        while (n >= 0 && (FragmentKind)_t.KindOf(n) != FragmentKind.Box)
+        {
+            n = _t.ParentOf(n);
+        }
+
+        if (n < 0 || (FragmentKind)_t.KindOf(0) != FragmentKind.Box)
+        {
+            return false;
+        }
+
+        bool rootHorizontal = _boxes.Make(_t.BoxOf(0)).Values.WritingMode == WritingModeKind.HorizontalTb;
+        return (_boxes.Make(_t.BoxOf(n)).Values.WritingMode == WritingModeKind.HorizontalTb) != rootHorizontal;
+    }
+
     private void ClassA(int wi, int c, double cTop, in ComputedValues cv)
     {
         ref Walk w = ref _walk[wi];
@@ -1032,7 +1154,7 @@ internal sealed partial class Fragmenter
         // Paged Media 3 section 7.2 counts boxes that have a page: one with content but no block size takes up none, so it does not
         // force a break by its name; the next box that has height is compared with the last one that had.
         bool emptyNext = _t.BorderBoxOf(c).Height <= Eps && _t.FirstChildOf(c) >= 0;
-        if (_kind == FragmentationKind.Page && !w.Overlapping && !emptyNext && !string.Equals(prevName, nextName, StringComparison.Ordinal))
+        if (_kind == FragmentationKind.Page && !w.Overlapping && !emptyNext && !string.Equals(prevName, nextName, StringComparison.Ordinal) && !InOrthogonalFlow(c))
         {
             // Paged Media 3 §7.2: a change of used page name between consecutive boxes forces a page break.
             bits |= BreakBits.ForcePage;
@@ -1066,7 +1188,59 @@ internal sealed partial class Fragmenter
             level = 2; // a break right after a repeated header would leave a page of header and nothing else
         }
 
+        // Text-box-trim: the lines on either side of a break between blocks lose their trimmed edges to the break, as lines do at one
+        // between lines (css-inline text-box-trim multicol-012: orphans push the lines after a block into the next column).
+        if ((w.TrimBits & 1) != 0 && EdgeLine(c, true) is int nextLine and >= 0)
+        {
+            ys += _t.LineEdgeOf(nextLine).Over;
+        }
+
+        if ((w.TrimBits & 2) != 0 && w.PrevFrag >= 0 && EdgeLine(w.PrevFrag, false) is int prevLine and >= 0)
+        {
+            ye -= _t.LineEdgeOf(prevLine).Under;
+        }
+
         Add(ye, ys, in w, level, forced, false, bits);
+    }
+
+    // The first (or last) line box of a block through blocks with no border or padding on that side, or -1.
+    private int EdgeLine(int frag, bool first)
+    {
+        int cur = frag;
+        for (int depth = 0; depth < 64 && cur >= 0; depth++)
+        {
+            if ((FragmentKind)_t.KindOf(cur) == FragmentKind.Line)
+            {
+                return cur;
+            }
+
+            if ((FragmentKind)_t.KindOf(cur) != FragmentKind.Box || _t.BoxOf(cur) < 0)
+            {
+                return -1;
+            }
+
+            Box b = _boxes.Make(_t.BoxOf(cur));
+            if (b.Kind != BoxKind.Container || (b.Flags & BoxTraits.OutOfFlow) != 0)
+            {
+                return -1;
+            }
+
+            Insets bo = _t.BorderOf(cur), pa = _t.PaddingOf(cur);
+            if (first ? bo.Top + pa.Top != 0 : bo.Bottom + pa.Bottom != 0)
+            {
+                return -1;
+            }
+
+            int next = first ? _t.FirstChildOf(cur) : _t.LastChildOf(cur);
+            while (next >= 0 && (FragmentKind)_t.KindOf(next) == FragmentKind.Box && _t.BoxOf(next) >= 0 && (_boxes.Make(_t.BoxOf(next)).Flags & BoxTraits.OutOfFlow) != 0)
+            {
+                next = first ? _t.NextSiblingOf(next) : _t.PreviousSiblingOf(next);
+            }
+
+            cur = next;
+        }
+
+        return -1;
     }
 
     private void Add(double ye, double ys, in Walk w, int level, bool forced, bool isLine, BreakBits bits)
@@ -1087,6 +1261,9 @@ internal sealed partial class Fragmenter
             Forced = forced,
             IsLine = isLine,
             Bits = bits,
+            LineNo = isLine ? w.LineNo : 0,
+            Block = w.Frag,
+            Orphans = w.Orphans,
         };
         _cn++;
     }

@@ -880,6 +880,11 @@ public sealed partial class BlockLayoutEngine
         else if (mnl.Kind is LengthKind.Px || (mnl.Kind is LengthKind.Percent or LengthKind.Calc && definite))
         {
             minH = Math.Max(0, mnl.Resolve(basis) - (borderBox ? pv : 0));
+        }        else if (mnl.Kind == LengthKind.Calc)
+        {
+            // CSS Values 3 section 8.1.3 and CSS2 section 10.7: against an indefinite containing block height the percentages of a min-height
+            // calculation count as 0, so calc(25px + 50%) is 25px.
+            minH = Math.Max(0, mnl.Resolve(0) - (borderBox ? pv : 0));
         }
 
         maxH = double.PositiveInfinity;
@@ -987,7 +992,7 @@ public sealed partial class BlockLayoutEngine
             case LengthKind.Px:
             case LengthKind.Percent:
             case LengthKind.Calc:
-                v = l.Resolve(containing);
+                v = l.ResolveIndefinite(containing);
                 if (double.IsNaN(v))
                 {
                     return double.NaN;
@@ -1370,7 +1375,7 @@ public sealed partial class BlockLayoutEngine
             case LengthKind.Px:
             case LengthKind.Percent:
             case LengthKind.Calc:
-                double v = l.Resolve(containing);
+                double v = l.ResolveIndefinite(containing);
                 return double.IsNaN(v) ? double.NaN : Math.Max(0, borderBox ? v - ph : v);
             case LengthKind.Stretch:
                 return available;

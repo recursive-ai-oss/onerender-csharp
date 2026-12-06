@@ -31,8 +31,10 @@ public enum FontSizeAdjustMetric : byte
 /// </remarks>
 public readonly struct FontMetricsInfo
 {
-    internal FontMetricsInfo(float size, float ascent, float descent, float lineGap, float xHeight, float capHeight, float underlinePosition, float underlineThickness, float strikeoutPosition, float strikeoutThickness, float zeroAdvance, float ideographicAdvance)
+    internal FontMetricsInfo(float size, float ascent, float descent, float lineGap, float xHeight, float capHeight, float underlinePosition, float underlineThickness, float strikeoutPosition, float strikeoutThickness, float zeroAdvance, float ideographicAdvance, float verticalZeroAdvance = 0, float verticalIdeographicAdvance = 0)
     {
+        VerticalZeroAdvance = verticalZeroAdvance;
+        VerticalIdeographicAdvance = verticalIdeographicAdvance;
         Size = size;
         Ascent = ascent;
         Descent = descent;
@@ -82,6 +84,12 @@ public readonly struct FontMetricsInfo
 
     /// <summary>The advance of the water ideograph U+6C34, the <c>ic</c> unit. 0 when the face has no such glyph.</summary>
     public float IdeographicAdvance { get; }
+
+    /// <summary>The distance the digit zero takes along a vertical line when it stands upright (its vertical advance; ascent plus descent for a face without vertical metrics): the <c>ch</c> unit of upright vertical text.</summary>
+    public float VerticalZeroAdvance { get; }
+
+    /// <summary>The vertical advance of U+6C34: the <c>ic</c> unit in vertical text, where ideographs stand upright.</summary>
+    public float VerticalIdeographicAdvance { get; }
 
     /// <summary>Ascent plus descent plus line gap: the content height <c>line-height: normal</c> uses.</summary>
     public float NormalLineHeight => Ascent + Descent + LineGap;
@@ -340,7 +348,18 @@ public sealed class ResolvedFontList
     /// <summary>The measurements of the first available face at a size; all zeros when there is none.</summary>
     /// <param name="size">The font size in CSS pixels.</param>
     /// <returns>The metrics.</returns>
-    public FontMetricsInfo GetMetrics(float size) => PrimaryFace?.GetMetrics(size) ?? default;
+    public FontMetricsInfo GetMetrics(float size)
+    {
+        ResolvedFace? face = PrimaryFace;
+        if (face is null)
+        {
+            return default;
+        }
+
+        // CSS Fonts 5 section 2.5: font-size-adjust changes the used font size, so the line-box metrics (ascent, descent, gap) are those of the adjusted size.
+        float adjust = AdjustFactor(face, size);
+        return face.GetMetrics(adjust == 1 ? size : (float)Math.Round(size * adjust, 3));
+    }
 
     // CSS Fonts 5 section 2.5: the factor that makes this face's chosen metric, over its size, equal the request's aspect value; from-font takes the
     // aspect value of the first available font. 1 when the request has none or the face has no such metric.

@@ -27,6 +27,9 @@ internal enum BreakBits : ushort
     SideRight = 64,
     SideRecto = 128,
     SideVerso = 256,
+
+    /// <summary>Set on the forced breaks the fragmenter itself puts at the boundaries of an unfolded flex container; they are not authored breaks.</summary>
+    Unfolded = 512,
 }
 
 /// <summary>A place where the flow may be cut, in strip coordinates (block offsets from the top of the unfragmented flow).</summary>
@@ -54,6 +57,11 @@ internal struct BreakCandidate
 
     /// <summary>The candidate sits before a float that follows an in-flow sibling; it takes the strictest level of the candidates at the same place.</summary>
     public bool FloatTop;
+
+    /// <summary>For a line candidate: the lines of its block above the break, the block's fragment, and its orphans (a break must leave that many lines of the block in the fragmentainer it ends).</summary>
+    public int LineNo;
+    public int Block;
+    public int Orphans;
     public BreakBits Bits;
 }
 
@@ -81,6 +89,9 @@ internal struct RowRecord
 
     /// <summary>The block size of the columns of a wrapped container's last row when they were balanced inside the column height; NaN otherwise.</summary>
     public double LastH;
+
+    /// <summary>The block size of the first row of a wrapped container's row group that starts inside a grid row (after a spanner); NaN or 0 when it is a whole column height.</summary>
+    public double FirstH;
 
     /// <summary>The block size left in the container for a row that holds no in-flow content (NaN when it does or the container's height is not definite); positioned boxes that reach on are cut into columns this tall.</summary>
     public double Room;
