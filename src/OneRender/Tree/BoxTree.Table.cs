@@ -188,6 +188,21 @@ public sealed partial class BoxTree
             }
         }
 
+        if (kept && (_prev[head] >= 0 || _next[tail] >= 0) && IsWhiteSpaceOnlyRun(head, tail))
+        {
+            // CSS Tables 3 section 2.2.1: an anonymous inline that holds only white space and sits beside a table part is discarded under
+            // every white-space value, not just where the white space would collapse.
+            for (int c = head; c >= 0;)
+            {
+                int next = c == tail ? -1 : _next[c];
+                Discard(c);
+                c = next;
+            }
+
+            head = tail = -1;
+            return;
+        }
+
         if (kept)
         {
             DisplayType display = ctx == FormattingContext.TableCell
@@ -216,6 +231,32 @@ public sealed partial class BoxTree
         }
 
         head = tail = -1;
+    }
+
+    private bool IsWhiteSpaceOnlyRun(int head, int tail)
+    {
+        for (int c = head; c >= 0; c = c == tail ? -1 : _next[c])
+        {
+            if (IsNeutral(c))
+            {
+                return false;
+            }
+
+            if ((BoxKind)_kind[c] != BoxKind.Text)
+            {
+                return false;
+            }
+
+            foreach (char ch in Styled.TextOf(_node[c]))
+            {
+                if (ch is not (' ' or '\t' or '\n' or '\r' or '\f'))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     private int WrapRunAs(int parent, int head, int tail, FormattingContext ctx, DisplayType display) =>

@@ -652,6 +652,20 @@ public class InlineLayoutTests
     }
 
     [Fact]
+    public void ANegativeEndMarginCountsInLineFitOnlyWhenTheBoxStartMarginIsNegativeToo()
+    {
+        // No spec text was found that distinguishes the two cases; the rule matches the observed behaviour of the two reference tests that
+        // disagree otherwise: a lone negative end margin does not let the word fit (a grid item whose last box has margin-inline-end -1px), while
+        // a box with negative margins on both sides does (the hanging-punctuation reference that stands in for a hanging first and last glyph).
+        double w = W("aa bbb");
+        double b = W("b");
+        string lone = "<div id=a style='width:" + Px(w) + "px'>aa <span style='margin-right:-" + Px(b) + "px'>bbbb</span></div>";
+        Assert.Equal(2, Run(lone).Lines("a").Count);
+        string both = "<div id=a style='width:" + Px(w) + "px'>aa <span style='margin-left:-1px;margin-right:-" + Px(b) + "px'>bbbb</span></div>";
+        Assert.Single(Run(both).Lines("a"));
+    }
+
+    [Fact]
     public void LetterSpacingAndWordSpacingAddToTheWidth()
     {
         double plain = W("a b c");
