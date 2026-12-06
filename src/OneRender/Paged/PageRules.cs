@@ -66,6 +66,9 @@ internal sealed class MarginBoxStyle
     /// <summary>The value of <c>content</c> as written, or null when it is absent, <c>none</c> or <c>normal</c> (the box is not generated).</summary>
     public string? Content;
 
+    /// <summary>The value of <c>quotes</c> as written for the box, or for its page context when the box has none; null when neither declares it (<c>auto</c>).</summary>
+    public string? Quotes;
+
     /// <summary>Border plus padding left and right, in px.</summary>
     public double BoxH;
 
@@ -102,6 +105,9 @@ internal sealed class PageStyle
 
     /// <summary>True when some margin box generates content.</summary>
     public bool HasBoxes;
+
+    /// <summary>The page context's <c>counter-increment</c>, <c>counter-set</c> and <c>counter-reset</c> as written, or null (Paged Media 3 section 8.1).</summary>
+    public string? CounterIncrement, CounterSet, CounterReset;
 }
 
 /// <summary>
@@ -778,6 +784,9 @@ internal sealed class PageRuleSet
         }
 
         style.Css = css.ToString();
+        style.CounterIncrement = ctx.GetValueOrDefault("counter-increment");
+        style.CounterSet = ctx.GetValueOrDefault("counter-set");
+        style.CounterReset = ctx.GetValueOrDefault("counter-reset");
         for (int b = 0; b < BoxNames.Length; b++)
         {
             if (!boxDecls.TryGetValue(BoxNames[b], out Dictionary<string, string>? map))
@@ -795,6 +804,7 @@ internal sealed class PageRuleSet
                     case "content":
                         mb.Content = v.Equals("none", StringComparison.OrdinalIgnoreCase) || v.Equals("normal", StringComparison.OrdinalIgnoreCase) ? null : v;
                         break;
+                    case "quotes": mb.Quotes = v; break;
                     case "width": mb.Width = NoneOrAuto(v); break;
                     case "height": mb.Height = NoneOrAuto(v); break;
                     case "min-width": mb.MinWidth = NoneOrAuto(v); break;
@@ -817,6 +827,11 @@ internal sealed class PageRuleSet
 
                         break;
                 }
+            }
+
+            if (mb.Quotes is null && ctx.TryGetValue("quotes", out string? pageQuotes))
+            {
+                mb.Quotes = pageQuotes;
             }
 
             mb.Css = bcss.ToString();
