@@ -422,7 +422,7 @@ public class PositioningTests
         Box a = l.P.Boxes.PrincipalBox(l.P.Styled.FindBySource(l.P.Document.GetElementById("a").Index));
         Box b = l.P.Boxes.PrincipalBox(l.P.Styled.FindBySource(l.P.Document.GetElementById("b").Index));
         Assert.Equal(OverflowKind.Auto, a.Values.OverflowY);
-        Assert.Equal(OverflowKind.Hidden, b.Values.OverflowX);
+        Assert.Equal(OverflowKind.Clip, b.Values.OverflowX);
     }
 
     [Fact]

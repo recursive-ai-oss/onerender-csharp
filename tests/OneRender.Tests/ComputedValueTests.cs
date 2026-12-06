@@ -260,12 +260,13 @@ public class ComputedValueTests
     [Fact]
     public void OverflowAdjustsVisibleAndClipNextToScrollingValues()
     {
-        // CSS Overflow 3 §3.1.
+        // CSS Overflow 4 §3.1: visible becomes auto; clip stays clip (a single-axis scroll container).
         ComputedValues v = Compute("overflow: hidden visible");
         Assert.Equal(OverflowKind.Hidden, v.OverflowX);
         Assert.Equal(OverflowKind.Auto, v.OverflowY);
         v = Compute("overflow-x: clip; overflow-y: scroll");
-        Assert.Equal(OverflowKind.Hidden, v.OverflowX);
+        Assert.Equal(OverflowKind.Clip, v.OverflowX);
+        Assert.True(v.IsScrollContainer);
         Assert.Equal(OverflowKind.Scroll, v.OverflowY);
         v = Compute("overflow: clip");
         Assert.Equal(OverflowKind.Clip, v.OverflowX);
