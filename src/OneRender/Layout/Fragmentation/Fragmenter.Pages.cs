@@ -1,3 +1,4 @@
+using OneRender.Style;
 using OneRender.Tree;
 
 namespace OneRender.Layout;
@@ -169,7 +170,7 @@ internal sealed partial class Fragmenter
 
             Box b = _boxes.Make(tree.BoxOf(next));
             name = b.Values.PageName;
-            if (IsMono(next, b))
+            if (IsMono(next, b) || (node != root && (b.Values.WritingMode == WritingModeKind.HorizontalTb) != (_boxes.Make(tree.BoxOf(node)).Values.WritingMode == WritingModeKind.HorizontalTb)))
             {
                 return name;
             }

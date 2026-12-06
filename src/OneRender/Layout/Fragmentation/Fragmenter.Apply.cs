@@ -515,6 +515,12 @@ internal sealed partial class Fragmenter
         }
 
         box = _boxes.Make(_t.BoxOf(c));
+        if (AnchoredToFirstPage(box, c, _asp - 1))
+        {
+            // Placed whole on the page its offset falls on (see PlaceChild).
+            return true;
+        }
+
         if (IsAbsolute(box) && !IsMono(c, box) && SplitsHere(c, _asp - 1))
         {
             return false;
@@ -660,8 +666,31 @@ internal sealed partial class Fragmenter
                 cBot = cTop + r.Height;
             }
 
+            double nominalStart = double.NaN;
+            if (AnchoredToFirstPage(box, c, pi))
+            {
+                // CSS Position 3 §3.1: a box whose containing block is the initial containing block sits at its offset from the page
+                // area of the first page, not at the strip offset the break shifts give it; with pages laid end to end at their full
+                // size, the page that offset falls on is the one it is drawn on.
+                double at = 0;
+                int nk = p.KStart;
+                for (; nk < p.KEnd; nk++)
+                {
+                    double size = ColumnHeightOf(nk);
+                    if (cTop < at + size - Eps)
+                    {
+                        break;
+                    }
+
+                    at += size;
+                }
+
+                k = nk;
+                nominalStart = at;
+            }
+
             int parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
-            double colY = cTop - YsV(k, in p) + TV(k, in p);
+            double colY = double.IsNaN(nominalStart) ? cTop - YsV(k, in p) + TV(k, in p) : cTop - nominalStart;
             // CSS Position 3 §4.1 / Break 3 §5.1: an absolutely positioned box whose containing block is the fragmented container
             // itself and whose offset is not given is positioned where it would sit in the flow: after the previous in-flow sibling,
             // which is in the fragmentainer where that sibling ends, even when the next content was pushed to a later one.
@@ -917,6 +946,31 @@ internal sealed partial class Fragmenter
             }
         }
 
+        for (int fi = pi; fi >= 1; fi--)
+        {
+            if (_af[fi].Src < 0)
+            {
+                continue;
+            }
+
+            Box a = _boxes.Make(_t.BoxOf(_af[fi].Src));
+            if (a.Values.Position != PositionKind.Static || a.Values.WillChangePosition || a.Values.CreatesTransformContext)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The root of a vertical flow is cut along its block axis, which the box's physical insets reach from either side, so an absolutely
+    // positioned box whose containing block is the initial containing block is not carried along by breaks in the flow.
+    private bool AnchoredToFirstPage(Box box, int c, int pi) =>
+        BlockEndOffsets && _kind == FragmentationKind.Page && !box.IsNull && IsAbsolute(box) && box.Values.Position == PositionKind.Absolute
+        && !ParentIsFlexOrGrid(c) && !HasPositionedAncestor(pi);
+
+    private bool HasPositionedAncestor(int pi)
+    {
         for (int fi = pi; fi >= 1; fi--)
         {
             if (_af[fi].Src < 0)
