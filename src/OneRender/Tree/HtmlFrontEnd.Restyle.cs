@@ -77,6 +77,14 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             resolved = tree.StyleOf(node);
             tree.ReplaceStyle(node, old);
         }
+        else if (element.Namespace == ElementNamespace.Html && tag.Equals("hr", StringComparison.Ordinal))
+        {
+            StyleId old = tree.StyleOf(node);
+            tree.ReplaceStyle(node, resolved);
+            ApplyRuleHints(element, node);
+            resolved = tree.StyleOf(node);
+            tree.ReplaceStyle(node, old);
+        }
 
         if (tree.ReplacedOf(node) == ReplacedKind.Svg && element.Namespace == ElementNamespace.Svg)
         {
