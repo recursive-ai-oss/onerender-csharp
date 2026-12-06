@@ -226,7 +226,8 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            bool collapsible = t.BottomEdge == 0 && (fl & FrameFlags.Bfc) == 0 && double.IsNaN(t.RatioH) && t.MinH <= cursor && cursor <= t.MaxH;
+            bool collapsible = t.BottomEdge == 0 && (fl & FrameFlags.Bfc) == 0 && double.IsNaN(t.RatioH) && t.MinH <= cursor && cursor <= t.MaxH
+                && !HasCalcSizeHeight(in _boxes.Make(t.Box).Values);
             if (collapsible)
             {
                 contentH = cursor;
@@ -241,6 +242,7 @@ public sealed partial class BlockLayoutEngine
                     // A line-clamp container is the exception: its floats are clipped and add no height (CSS Overflow 4 §5.3.1).
                     h = Math.Max(h, _bfcs[_bsp - 1].MaxBottom);
                 }
+                double contentOnly = h;
                 if (!double.IsNaN(t.RatioH))
                 {
                     // CSS Sizing 4 §5.1: the automatic minimum size of a box with a preferred aspect ratio is its content size.
@@ -251,6 +253,7 @@ public sealed partial class BlockLayoutEngine
 
                 contentH = Math.Max(t.MinH, Math.Min(t.MaxH, h));
                 ContentKeywordClamp(in t, ref contentH, h);
+                CalcSizeHeights(in t, ref contentH, h, double.IsNaN(t.RatioH) ? 0 : contentOnly);
             }
         }
 
@@ -566,6 +569,81 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    private static bool HasCalcSizeHeight(in ComputedValues v) =>
+        v.Height.Kind == LengthKind.CalcSize || v.MinHeight.Kind == LengthKind.CalcSize || v.MaxHeight.Kind == LengthKind.CalcSize;
+
+    /// <summary>
+    /// CSS Values 5 calc-size() on height, min-height and max-height of a box whose height is automatic: every basis that stands for a content
+    /// size is the content height <paramref name="autoH"/> in the block axis (CSS Sizing 3 §5.1), a length is itself, and the calculation
+    /// runs on it. The result then takes the place of the height, and min-height and max-height clamp it.
+    /// </summary>
+    private void CalcSizeHeights(in Frame t, ref double contentH, double autoH, double autoMin)
+    {
+        ref readonly ComputedValues v = ref _boxes.Make(t.Box).Values;
+        if (!HasCalcSizeHeight(in v))
+        {
+            return;
+        }
+
+        double pv = t.ContentTop + t.BottomEdge;
+        bool borderBox = v.BoxSizing == BoxSizingKind.BorderBox;
+        double pb = PercentBasisH(in t);
+        double basisPct = double.IsNaN(pb) ? 0 : pb;
+        if (v.Height.Kind == LengthKind.CalcSize && CalcSizeBlock(v.Height, autoH, pv, borderBox, basisPct, out double hv))
+        {
+            contentH = hv;
+        }
+
+        if (v.MinHeight.Kind == LengthKind.CalcSize && CalcSizeBlock(v.MinHeight, autoMin, pv, borderBox, basisPct, out double mn))
+        {
+            contentH = Math.Max(contentH, mn);
+        }
+
+        if (v.MaxHeight.Kind == LengthKind.CalcSize && CalcSizeBlock(v.MaxHeight, autoH, pv, borderBox, basisPct, out double mx))
+        {
+            contentH = Math.Min(contentH, mx);
+        }
+    }
+
+    // A block-axis calc-size as a content-box size; false when it cannot be evaluated.
+    private static bool CalcSizeBlock(Length l, double contentAuto, double pv, bool borderBox, double percentBasis, out double content)
+    {
+        content = 0;
+        CalcSizeValue cs = l.CalcSize!;
+        double size = 0;
+        if (!cs.Any)
+        {
+            Length b = cs.Basis;
+            switch (b.Kind)
+            {
+                case LengthKind.Px:
+                case LengthKind.Percent:
+                case LengthKind.Calc:
+                    size = b.Resolve(percentBasis);
+                    break;
+                case LengthKind.CalcSize:
+                    if (!CalcSizeBlock(b, contentAuto, pv, borderBox, percentBasis, out double inner))
+                    {
+                        return false;
+                    }
+
+                    size = inner + (borderBox ? pv : 0);
+                    break;
+                default:
+                    size = contentAuto + (borderBox ? pv : 0);
+                    break;
+            }
+        }
+
+        if (!cs.TryEval(size, percentBasis, out double r))
+        {
+            return false;
+        }
+
+        content = Math.Max(0, borderBox ? r - pv : r);
+        return true;
+    }
+
     /// <summary>CSS2 §10.5, §10.6.3, §10.7 and CSS Sizing 4 §5: the specified, minimum and maximum content heights and the height an aspect ratio asks for.</summary>
     private static void ResolveHeights(in ComputedValues v, double basis, double pv, double mt, double mb, double borderW, double contentW, out double specH, out double minH, out double maxH, out double ratioH)
     {
@@ -747,9 +825,62 @@ public sealed partial class BlockLayoutEngine
                 return Math.Min(b2, Math.Max(a2, Math.Max(0, arg)));
             case LengthKind.Stretch:
                 return available;
+            case LengthKind.CalcSize:
+                v = CalcSizeInline(c, l, containing, ph, sizing, available, 0);
+                return double.IsNaN(v) ? double.NaN : Math.Max(0, sizing == BoxSizingKind.BorderBox ? v - ph : v);
             default:
                 return double.NaN;
         }
+    }
+
+    /// <summary>
+    /// CSS Values 5 calc-size() in the inline axis: the basis resolves to a size in the property's own box-sizing units (auto is what the
+    /// box would take as auto, an intrinsic keyword its content size, a length itself), then the calculation runs with <c>size</c> equal to it.
+    /// NaN when the basis is not definite.
+    /// </summary>
+    private double _calcSizeAuto = double.NaN;
+
+    private double CalcSizeInline(Box c, Length l, double containing, double ph, BoxSizingKind sizing, double available, int depth)
+    {
+        CalcSizeValue cs = l.CalcSize!;
+        double size = 0;
+        if (!cs.Any)
+        {
+            Length b = cs.Basis;
+            switch (b.Kind)
+            {
+                case LengthKind.Px:
+                case LengthKind.Percent:
+                case LengthKind.Calc:
+                    size = b.Resolve(containing);
+                    break;
+                case LengthKind.CalcSize:
+                    if (depth > 16)
+                    {
+                        return double.NaN;
+                    }
+
+                    size = CalcSizeInline(c, b, containing, ph, sizing, available, depth + 1);
+                    break;
+                case LengthKind.Auto:
+                    // What the property would resolve to as auto, when the caller worked it out (a ratio-derived or shrink-to-fit width).
+                    size = (double.IsNaN(_calcSizeAuto) ? available : _calcSizeAuto) + (sizing == BoxSizingKind.BorderBox ? ph : 0);
+                    break;
+                case LengthKind.Stretch:
+                    size = available + (sizing == BoxSizingKind.BorderBox ? ph : 0);
+                    break;
+                default:
+                    size = ResolveWidthLength(c, b, containing, ph, sizing, available, false) + (sizing == BoxSizingKind.BorderBox ? ph : 0);
+                    break;
+            }
+
+            if (double.IsNaN(size))
+            {
+                return double.NaN;
+            }
+        }
+
+        return cs.TryEval(size, containing, out double r) ? r : double.NaN;
     }
 
     /// <summary>
