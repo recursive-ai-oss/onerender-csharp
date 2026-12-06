@@ -18,6 +18,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="../../testdata/raster/emoji-dpr-2-chrome.png" Link="testdata/raster/emoji-dpr-2-chrome.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="RecursiveAI.OnePdf" />
   </ItemGroup>

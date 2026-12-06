@@ -44,8 +44,8 @@ public sealed partial class Painter
         double baseX = _baseY[f], top = _absY[f];
         double savedX = _absX[f], savedBase = _baseY[f];
         System.Numerics.Matrix3x2 m = frame == FlowFrame.SidewaysLr
-            ? new System.Numerics.Matrix3x2(0, -1, 1, 0, C(Math.Round(baseX, MidpointRounding.AwayFromZero)), C(top + bb.Height))
-            : new System.Numerics.Matrix3x2(0, 1, -1, 0, C(Math.Round(baseX, MidpointRounding.AwayFromZero)), C(top));
+            ? new System.Numerics.Matrix3x2(0, -1, 1, 0, C(Math.Round(baseX * _dpr, MidpointRounding.AwayFromZero) / _dpr), C(top + bb.Height))
+            : new System.Numerics.Matrix3x2(0, 1, -1, 0, C(Math.Round(baseX * _dpr, MidpointRounding.AwayFromZero) / _dpr), C(top));
         _absX[f] = 0;
         double central = _tree.BaselineOf(f);
         _baseY[f] = double.IsNaN(central) ? 0 : central;
@@ -355,8 +355,9 @@ public sealed partial class Painter
     private static bool IsShownControl(char c) => (c < ' ' && c is not ('\t' or '\n' or '\r')) || (c >= '\u007F' && c <= '\u009F');
 
     // Chrome 156 paints a horizontal text run with its baseline on a whole device pixel row (the grid tests that spread free space as thirds
-    // of a pixel need it: 17.33 + 8 paints at 25). Whole-pixel baselines are unchanged.
-    private static float SnapBaseline(float oy) => MathF.Round(oy, MidpointRounding.AwayFromZero);
+    // of a pixel need it: 17.33 + 8 paints at 25). Whole-pixel baselines are unchanged. The row is a device pixel row, so at a device pixel
+    // ratio of 2 the baseline may stand on a half CSS pixel (a bitmap glyph strike is drawn on exactly those rows).
+    private float SnapBaseline(float oy) => (float)(Math.Round(oy * _dpr, MidpointRounding.AwayFromZero) / _dpr);
 
     private void DrawRun(ItemId id, in GlyphRun run, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, float blur, int firstGlyph = 0)
     {
