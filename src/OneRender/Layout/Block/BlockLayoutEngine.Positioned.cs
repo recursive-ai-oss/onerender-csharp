@@ -532,6 +532,19 @@ public sealed partial class BlockLayoutEngine
 
         double left = rtl ? _ox[last] + li.Left : _ox[first] + fi.Left;
         double right = rtl ? _ox[first] + fb.Width - fi.Right : _ox[last] + lb.Width - li.Right;
+        Box owner = _boxes.Make(box).Parent;
+        while (!owner.IsNull && owner.Kind == BoxKind.Inline)
+        {
+            owner = owner.Parent;
+        }
+
+        if (!owner.IsNull && (owner.Values.Direction == DirectionKind.Rtl) != rtl)
+        {
+            // The inline box runs against its line's direction (an ltr span in an rtl paragraph): the bidi algorithm puts its first fragment
+            // visually after its last, so the edges are the extremes of the two in visual order (CSS2 §10.1 item 4).
+            left = Math.Min(_ox[first] + fi.Left, _ox[last] + li.Left);
+            right = Math.Max(_ox[first] + fb.Width - fi.Right, _ox[last] + lb.Width - li.Right);
+        }
         cbx = left;
         cbw = Math.Max(0, right - left);
         cby = top;

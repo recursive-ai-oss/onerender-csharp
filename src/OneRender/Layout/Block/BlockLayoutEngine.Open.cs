@@ -466,6 +466,12 @@ public sealed partial class BlockLayoutEngine
             }
 
             ResolveHeights(in v, PercentBasisFor(in f, in v), pv, smt, smb, borderW, gutterInWidth ? contentW : contentW + gutL + gutR, out specH, out minH, out maxH, out ratioH);
+            if (c.Index == _contentBlockRoot)
+            {
+                // Sizing the root by its lines alone: the specified block size is not part of the content size.
+                specH = double.NaN;
+                ratioH = double.NaN;
+            }
             if (tableCell)
             {
                 // CSS2 §10.7 leaves min-height on a table cell undefined; browsers ignore it, the row's height decides.

@@ -150,8 +150,17 @@ public sealed partial class HtmlFrontEnd
         double padEnd = Px(startOnRight ? l.PaddingLeft : vertical ? l.PaddingRight : l.PaddingBottom);
         double borderStart = startOnRight ? l.BorderRightWidth : vertical ? l.BorderLeftWidth : l.BorderTopWidth;
         double borderEnd = startOnRight ? l.BorderLeftWidth : vertical ? l.BorderRightWidth : l.BorderBottomWidth;
-        double borderBottom = capTop0 + userStart + borderStart + padStart + boxH + padEnd + borderEnd;
-        Length marginStart = Length.FromPx(capTop0 + userStart - shift);
+        double startOffset = capTop0 + userStart - shift;
+        double borderBottom = startOffset + shift + borderStart + padStart + boxH + padEnd + borderEnd; // the wrap below the letter does not follow the nudge
+        if (wm is WritingModeKind.VerticalLr or WritingModeKind.SidewaysLr && sink > 1 && Math.Abs((n - sink) - 1) < 1e-9)
+        {
+            // Measured against Chrome 156 and the css-inline sunk tests (3 2): in the left-to-right vertical modes a letter that hangs one line
+            // below the first sits half a line further along (vertical-lr) or a quarter line back (sideways-lr) than centred; the
+            // mirrored right-to-left modes and other sinks sit at the centred position.
+            startOffset += centered ? lineH / 2 : -lineH / 4;
+        }
+
+        Length marginStart = Length.FromPx(startOffset);
         Length marginEnd = Length.FromPx(Math.Max(userEnd, shift + (sink * lineH) - borderBottom));
         if (startOnRight)
         {
