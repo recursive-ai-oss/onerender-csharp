@@ -748,7 +748,7 @@ internal sealed partial class InlineWorker
     {
         for (Box p = _boxes.Make(box).Parent; !p.IsNull && p.Index != _container.Index; p = p.Parent)
         {
-            if (p.Kind == BoxKind.Inline && p.Values.CreatesEffectContext)
+            if (p.Kind == BoxKind.Inline && p.Values.CreatesEffectContextOnInline)
             {
                 return p.Index;
             }
