@@ -13,6 +13,9 @@ internal sealed partial class Fragmenter
     private const int MaxParallelFloats = 16;
     private int _parallelDone;
     private bool _gapForceGrow;
+    private readonly int[] _pfNode = new int[4096];
+    private readonly double[] _pfTop = new double[4096];
+    private int[] _pfLater = new int[16];
 
     private bool TryParallelFloats(FragmentTree tree, in PlanInput inp)
     {
@@ -38,12 +41,15 @@ internal sealed partial class Fragmenter
         int root = inp.Frag;
         double stripOrigin = -inp.ContentTop;
         // Walk the strip with an explicit stack for floats as wide as a column that start where a fragmentainer does.
-        var stack = new Stack<(int Node, double Top)>();
-        stack.Push((root, stripOrigin));
+        int sp = 0;
+        _pfNode[sp] = root;
+        _pfTop[sp++] = stripOrigin;
         int steps = 0;
-        while (stack.Count > 0 && steps < 100_000)
+        while (sp > 0 && steps < 100_000)
         {
-            (int node, double nodeTop) = stack.Pop();
+            sp--;
+            int node = _pfNode[sp];
+            double nodeTop = _pfTop[sp];
             for (int c = tree.FirstChildOf(node); c >= 0; c = tree.NextSiblingOf(c))
             {
                 steps++;
@@ -66,9 +72,10 @@ internal sealed partial class Fragmenter
                     continue;
                 }
 
-                if (b.Context is FormattingContext.Block or FormattingContext.FlowRoot && !IsAbsolute(b) && stack.Count < 4096)
+                if (b.Context is FormattingContext.Block or FormattingContext.FlowRoot && !IsAbsolute(b) && sp < _pfNode.Length)
                 {
-                    stack.Push((c, top));
+                    _pfNode[sp] = c;
+                    _pfTop[sp++] = top;
                 }
             }
         }
@@ -195,21 +202,26 @@ internal sealed partial class Fragmenter
         Rect fr = tree.BorderBoxOf(f);
         tree.SetBorderBox(new Fragment(tree, f), new Rect(fr.X, fr.Y + (boundary - top), fr.Width, fr.Height));
 
-        var later = new List<int>();
+        int laterN = 0;
         for (int s = tree.NextSiblingOf(anchor); s >= 0; s = tree.NextSiblingOf(s))
         {
             if ((FragmentKind)tree.KindOf(s) == FragmentKind.Box && !(tree.BoxOf(s) >= 0 && IsFloatOrAbs(tree.BoxOf(s))))
             {
-                later.Add(s);
+                if (laterN == _pfLater.Length)
+                {
+                    Array.Resize(ref _pfLater, laterN * 2);
+                }
+
+                _pfLater[laterN++] = s;
             }
         }
 
-        if (later.Count > 0)
+        if (laterN > 0)
         {
             _gapForceGrow = true;
             try
             {
-                OpenGap(inp.Frag, later.ToArray(), boundary + inp.ContentTop, boundary + inp.ContentTop, height);
+                OpenGap(inp.Frag, new ReadOnlySpan<int>(_pfLater, 0, laterN), boundary + inp.ContentTop, boundary + inp.ContentTop, height);
             }
             finally
             {

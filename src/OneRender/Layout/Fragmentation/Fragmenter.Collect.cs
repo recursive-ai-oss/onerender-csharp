@@ -760,13 +760,16 @@ internal sealed partial class Fragmenter
                     fw.FloatBottom = cBot;
                 }
 
-                if (fw.PrevFrag >= 0 && !fw.Overlapping && cTop >= fw.PrevBottom - Eps && cBot - cTop > Eps)
+                bool breakBefore = fw.PrevFrag >= 0 && !fw.Overlapping && cTop >= fw.PrevBottom - Eps && cBot - cTop > Eps;
+                if (breakBefore)
                 {
                     Add(Math.Min(fw.PrevBottom, cTop), cTop, in fw, fw.AvoidUp || fw.RowUp ? 2 : 0, false, false, BreakBits.None);
                     _c[_cn - 1].FloatTop = true;
                 }
 
-                AddMonoFiller(wi, cTop, cBot, in v, true);
+                // A float with a legal break before it that does not fit is moved to the next fragmentainer whole; one with none (the
+                // first thing in its block, or after lines only) is cut where its column ends (Fragmentation 3 section 5.1).
+                AddMonoFiller(wi, cTop, cBot, in v, true, !breakBefore);
                 if (_flN == _floats.Length)
                 {
                     Array.Resize(ref _floats, _floats.Length * 2);
@@ -1039,7 +1042,7 @@ internal sealed partial class Fragmenter
         _fillers[_fn++] = new Filler { Top = top, Bottom = bottom, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = mono };
     }
 
-    private void AddMonoFiller(int wi, double top, double bottom, in ComputedValues v, bool floatBox = false)
+    private void AddMonoFiller(int wi, double top, double bottom, in ComputedValues v, bool floatBox = false, bool breakable = false)
     {
         ref Walk w = ref _walk[wi];
         if ((_kind != FragmentationKind.Page && !(floatBox && _kind == FragmentationKind.Column)) || bottom - top <= Eps || w.AvoidUp || AvoidInside(v.BreakInside))
@@ -1052,7 +1055,7 @@ internal sealed partial class Fragmenter
             Array.Resize(ref _fillers, _fillers.Length * 2);
         }
 
-        _fillers[_fn++] = new Filler { Top = top, Bottom = bottom, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = true, BreakableFloat = floatBox && _kind == FragmentationKind.Column && _floatsBreak };
+        _fillers[_fn++] = new Filler { Top = top, Bottom = bottom, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = true, BreakableFloat = floatBox && breakable && _kind == FragmentationKind.Column && _floatsBreak };
     }
 
     // A float child (not absolutely positioned): it is visited so that it can be cut at the end of a column even when its parent holds nothing else.
