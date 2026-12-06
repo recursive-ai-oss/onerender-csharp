@@ -31,6 +31,20 @@ public class GridSizingAlignRegressionTests
         Assert.Equal(60, m["0/1/0"].Height, 6);
     }
 
+    // Writing Modes 4 §7.3.1: a vertical grid in a horizontal grid is as wide as its block-axis tracks plus its padding.
+    [Fact]
+    public void OrthogonalPlainGridIsAsWideAsItsBlockTracks()
+    {
+        string all = "";
+        foreach (string[] p in new[] { new[] { "5", "5" }, new[] { "0", "0" }, new[] { "0", "5" }, new[] { "5", "0" } })
+        {
+            var m = Lay("<div style='display:inline-grid;padding:" + p[0] + "px'><div style='display:grid;writing-mode:vertical-rl;padding:" + p[1] + "px'><div style='width:20px;height:40px'></div></div></div>");
+            all += p[0] + "/" + p[1] + ": " + m["0/1/0/0"].Width + "x" + m["0/1/0/0"].Height + " " + m["0/1/0"].Width + "x" + m["0/1/0"].Height + "; ";
+        }
+
+        Assert.Equal("5/5: 30x50 40x60; 0/0: 20x40 20x40; 0/5: 30x50 30x50; 5/0: 20x40 30x50; ", all);
+    }
+
     // CSS Sizing 4 stretch-fit: the bottom margin of a last child and the top margin that collapses through the parent are ignored.
     [Fact]
     public void StretchHeightIgnoresMarginsAtTheParentEdges()
