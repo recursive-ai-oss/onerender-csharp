@@ -962,6 +962,19 @@ internal sealed partial class Fragmenter
             itemLineTop = ilt;
         }
 
+        // CSS Tables 3 §2: the captions of a table belong to its wrapper, so the table's own border and padding start where its top captions
+        // end and stop where its bottom captions begin; the pieces that hold those places carry them.
+        int topPiece = 0, bottomPiece = count - 1;
+        bool bordersAtTopOfPiece = true;
+        if (!clone && count > 1 && GridSpanOfCaptions(c, r.Height, out double gridStart, out double gridEnd))
+        {
+            int kTop = Math.Clamp(FindK(cTop + gridStart, kS, kE, in p), kS, kE);
+            int kBot = Math.Clamp(FindKEnd(cTop + gridEnd, kS, kE, in p), kS, kE);
+            topPiece = kTop - kS;
+            bottomPiece = Math.Max(topPiece, kBot - kS);
+            bordersAtTopOfPiece = gridStart <= 0 || cTop + gridStart <= YsV(kTop, in p) + Eps;
+        }
+
         int firstChild = _t.DetachChildren(c);
         int prev = c;
         for (int j = 0; j < count; j++)
@@ -987,9 +1000,10 @@ internal sealed partial class Fragmenter
             _gridCut[j] = Math.Max(0, runsTo - botCol);
 
             double h = Math.Max(0, botCol - topCol);
-            bool first = j == 0, lastPiece = j == count - 1;
-            var b2 = new Insets(first || clone ? border.Top : 0, border.Right, lastPiece || clone ? border.Bottom : 0, border.Left);
-            var p2 = new Insets(first || clone ? pad.Top : 0, pad.Right, lastPiece || clone ? pad.Bottom : 0, pad.Left);
+            bool first = j == 0;
+            bool hasTop = clone || j == topPiece, hasBottom = clone || j == bottomPiece;
+            var b2 = new Insets(hasTop ? border.Top : 0, border.Right, hasBottom ? border.Bottom : 0, border.Left);
+            var p2 = new Insets(hasTop ? pad.Top : 0, pad.Right, hasBottom ? pad.Bottom : 0, pad.Left);
             var rect = new Rect(r.X + p.XShift, topCol - _pcTop[parentPiece], r.Width, h);
             int piece;
             if (first)
@@ -1006,7 +1020,7 @@ internal sealed partial class Fragmenter
             _t.AppendChild(parentPiece, piece);
             _t.SetFragmentainer(piece, _rColBase + k);
             _pcTop[piece] = topCol;
-            _pcContent[piece] = topCol + b2.Top + p2.Top;
+            _pcContent[piece] = topCol + (hasTop && bordersAtTopOfPiece ? b2.Top + p2.Top : 0);
             _accL[piece] = 0;
             _accT[piece] = 0;
             _accR[piece] = r.Width;
@@ -1038,6 +1052,35 @@ internal sealed partial class Fragmenter
             PvK = p.PvK,
             PvY = p.PvY,
         });
+    }
+
+    // The block-axis span, from the top of a table box's border box, of the table's own box between its top and bottom captions
+    // (the caption-side:top captions end at gridStart, the caption-side:bottom ones begin at gridEnd). False when it has no captions.
+    private bool GridSpanOfCaptions(int c, double height, out double gridStart, out double gridEnd)
+    {
+        gridStart = 0;
+        gridEnd = height;
+        bool any = false;
+        for (int ch = _t.FirstChildOf(c); ch >= 0; ch = _t.NextSiblingOf(ch))
+        {
+            if ((FragmentKind)_t.KindOf(ch) != FragmentKind.Box || _boxes.Make(_t.BoxOf(ch)).Context != FormattingContext.TableCaption)
+            {
+                continue;
+            }
+
+            Rect cb = _t.BorderBoxOf(ch);
+            any = true;
+            if (cb.Y + (cb.Height / 2) < height / 2)
+            {
+                gridStart = Math.Max(gridStart, cb.Y + cb.Height);
+            }
+            else
+            {
+                gridEnd = Math.Min(gridEnd, cb.Y);
+            }
+        }
+
+        return any;
     }
 
     // An absolutely positioned box is cut by the fragmentainers only when its containing block is a box inside the container being
