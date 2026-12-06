@@ -511,6 +511,14 @@ public sealed partial class HtmlFrontEnd
             // content at all there is nothing to show instead, and the object stays an empty replaced box of the default 300x150 size.
             replaced = ReplacedKind.None;
             _tree.SetElementInfo(idx, tag, replaced);
+            if (!HasFallbackContent(element) && _tree.Styles[_tree.StyleOf(idx)].Display is { Outside: OuterDisplay.Inline, Inside: InnerDisplay.Flow })
+            {
+                // Only scroll buttons live in it: the box stays an atomic inline whose width and height apply, as the replaced box it would be.
+                ComputedValues av = _tree.Styles[_tree.StyleOf(idx)];
+                av.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+                _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in av));
+            }
+
             if (_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
             {
                 // CSS Display 3 section 2.5 (unbox-html): an object with display: contents computes to none, as every element of its kind does.
