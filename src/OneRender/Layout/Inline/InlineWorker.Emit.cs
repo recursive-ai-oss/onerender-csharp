@@ -9,6 +9,17 @@ internal sealed partial class InlineWorker
 {
     // ------------------------------------------------------------------ font metrics and line-height
 
+    // The room a first line leaves above it for ruby annotation rows and emphasis marks: the block's own top margin, which the rows may
+    // overflow into (measured in Chrome: a ruby on the first line of a block with a 30 px margin overflows it, with a zero margin the
+    // line grows). None when the block has a top border or forms its own formatting context (inline-block, table cell, flex item,
+    // float, ...), where the line grows by the rows instead.
+    private double FirstLineRoom()
+    {
+        ref readonly ComputedValues cv = ref _container.Values;
+        bool own = _container.Context != FormattingContext.Block || cv.Floating != FloatKind.None || cv.Position is PositionKind.Absolute or PositionKind.Fixed || cv.IsScrollContainer;
+        return own || cv.BorderTopWidth > 0 ? 0 : Math.Max(0, Edge(cv.MarginTop, _availW));
+    }
+
     private void FontBox(in ComputedValues v, StyleId style, out double a, out double d, out double gap, out double xh)
     {
         int slot = style.Index & 255;
@@ -210,7 +221,10 @@ internal sealed partial class InlineWorker
             bool chinese = (v.Ext.EmphasisPosition & TextExt.EmphasisAuto) != 0 && _boxes.Styled.LanguageOf(bx.Node.Index).StartsWith("zh", StringComparison.OrdinalIgnoreCase);
             if (TextExt.EmphasisOver(in v, chinese))
             {
-                m.HL = Math.Max(m.HL, v.FontSize / 2);
+                // The row's bottom edge lies 0.8 em above the baseline (as for a ruby annotation), a little inside the content area, and it
+                // may use what the previous line leaves below its text, or overflow a block's start, as ruby annotations do (RubyOverlap).
+                double room = _lineFirst ? FirstLineRoom() : Math.Max(0, m.HB);
+                m.HL = Math.Max(m.HL, (v.FontSize / 2) - (a - (Math.Round(v.FontSize * 0.8 * dpr, MidpointRounding.AwayFromZero) / dpr)) - room);
             }
             else
             {
@@ -689,7 +703,13 @@ internal sealed partial class InlineWorker
             if (!el.RubyMoved && (el.Over > 0 || el.Under > 0) && el.Frag >= 0 && (ab.Flags & BoxTraits.RubyColumn) != 0)
             {
                 el.RubyMoved = true;
-                RubyOverlap(_out.Make(el.Frag), Math.Max(0, ob.HL), Math.Max(0, ob.HB), ref el);
+                // The rows' bottom edge lies 0.8 em above the base baseline; the base font's rounded ascent says how far that is inside its
+                // content area. The room above is the previous line's half-leading below its text (FirstLineRoom on a block's first line).
+                FontBox(in av, ab.Style, out double ra, out _, out _, out _);
+                double dpr = _boxes.Styled.Styles.DevicePixelRatio;
+                double inset = HoldsRubyColumn(_out.Make(el.Frag)) ? 0 : ra - (Math.Round(av.FontSize * 0.8 * dpr, MidpointRounding.AwayFromZero) / dpr);
+                double room = _lineFirst ? FirstLineRoom() : Math.Max(0, ob.HB);
+                RubyOverlap(_out.Make(el.Frag), ob.HL, Math.Max(0, ob.HB), inset, room, ref el);
             }
 
             double a = el.Base - el.Over, d = el.H - el.Base - el.Under;
