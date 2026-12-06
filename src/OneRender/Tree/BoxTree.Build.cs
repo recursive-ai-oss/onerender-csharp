@@ -226,7 +226,7 @@ public sealed partial class BoxTree
         }
 
         bool combinedCell = false;
-        if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow && kind is StyledNodeKind.Element or StyledNodeKind.Before or StyledNodeKind.After && replaced == ReplacedKind.None && !isBr
+        if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow && kind is StyledNodeKind.Element or StyledNodeKind.Before or StyledNodeKind.After or StyledNodeKind.Marker && replaced == ReplacedKind.None && !isBr
             && (parentBox < 0 || (_flags[parentBox] & (ushort)BoxTraits.CombinedText) == 0) && CombinesUpright(st, s, in v))
         {
             // CSS Writing Modes 4 §9.1: text-combine-upright sets the text of the element horizontally in a cell one em wide, which
@@ -333,7 +333,13 @@ public sealed partial class BoxTree
         // CSS2 §9.2.1.1: a block-level box in an inline box splits the inline box around it. Out-of-flow boxes do not split it.
         int placeParent = parentBox;
         int splitBase = -1;
-        if (parentBox >= 0 && level == BoxLevel.Block && !outOfFlow && (BoxKind)_kind[parentBox] == BoxKind.Inline)
+        if (parentBox >= 0 && d.Outside == OuterDisplay.TableInternal && !outOfFlow && (BoxKind)_kind[parentBox] == BoxKind.Inline && !isBr)
+        {
+            // CSS2 section 17.2.1 stage 3: a table part whose parent is an inline box is wrapped in an anonymous inline-table, so it does
+            // not split the inline box the way a block does; the wrapping is done when the inline box ends.
+            level = BoxLevel.Inline;
+        }
+        else if (parentBox >= 0 && level == BoxLevel.Block && !outOfFlow && (BoxKind)_kind[parentBox] == BoxKind.Inline)
         {
             int fc = FindContainerFrame(parentFrame);
             if (fc >= 0)
@@ -654,6 +660,18 @@ public sealed partial class BoxTree
             }
             else
             {
+                if ((BoxKind)_kind[f.Box] == BoxKind.Inline)
+                {
+                    for (int c = _first[f.Box]; c >= 0; c = _next[c])
+                    {
+                        if (RoleOf(c) != 0)
+                        {
+                            WrapStrayTableParts(f.Box);
+                            break;
+                        }
+                    }
+                }
+
                 _childLayout[f.Box] = (byte)(_first[f.Box] >= 0 ? ChildLayout.Inline : ChildLayout.Empty);
                 if (_inlineTableParts && (BoxKind)_kind[f.Box] == BoxKind.Inline)
                 {
