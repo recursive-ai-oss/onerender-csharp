@@ -9,6 +9,9 @@ public sealed partial class FragmentTree
     /// <summary>When set, layout leaves the root element's own flow unturned (see <see cref="DeferredRootFrame"/>) so paged output can cut it in that flow's frame.</summary>
     internal bool DeferRootMap { get; init; }
 
+    /// <summary>For paged output with pages of different widths: per box index, the width the page the box starts on adds to the layout width (Paged Media 3 §7: a named page can have its own size). Null when every page is as wide as the layout.</summary>
+    internal double[]? PageWidthDeltas { get; init; }
+
     /// <summary>The frame the root element's content is still in, or <see cref="FlowFrame.HorizontalTb"/> when it was turned into the page's axes.</summary>
     internal FlowFrame DeferredRootFrame { get; set; }
 

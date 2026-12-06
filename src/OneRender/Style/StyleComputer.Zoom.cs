@@ -210,6 +210,10 @@ internal sealed partial class StyleComputer
             case PropertyId.ShapeMargin: d.Ext.ShapeMargin = d.Ext.ShapeMargin.Scaled(f); break;
             case PropertyId.BorderShape: d.Ext.BorderShapeOuter = d.Ext.BorderShapeOuter?.Scaled(f); d.Ext.BorderShapeInner = d.Ext.BorderShapeInner?.Scaled(f); break;
             case PropertyId.BlockStepSize: d.Ext.BlockStepSize *= f; break;
+            case PropertyId.GridTemplateColumns: d.GridTemplateColumns = d.GridTemplateColumns.Scaled(f); break;
+            case PropertyId.GridTemplateRows: d.GridTemplateRows = d.GridTemplateRows.Scaled(f); break;
+            case PropertyId.GridAutoColumns: d.GridAutoColumns = GridTrackSize.ScaledAll(d.GridAutoColumns, f); break;
+            case PropertyId.GridAutoRows: d.GridAutoRows = GridTrackSize.ScaledAll(d.GridAutoRows, f); break;
             case PropertyId.OutlineWidth: d.OutlineWidth *= f; break;
             case PropertyId.ColumnRuleWidth: d.ColumnRules = d.ColumnRules.WithWidths(ScaledWidths(d.ColumnRules.Widths, f)); break;
             case PropertyId.RowRuleWidth: d.RowRules = d.RowRules.WithWidths(ScaledWidths(d.RowRules.Widths, f)); break;

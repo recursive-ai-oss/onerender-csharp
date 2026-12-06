@@ -430,14 +430,16 @@ internal sealed partial class Fragmenter
             }
 
             colH = Math.Max(1, colH); // Break 3 section 4: a fragmentainer is at least 1px high
-            int col = _t.AddColumnFragment(root, new Rect(x, plan.ContentTop + rec.OutY + rowOffset, plan.ColW, colH), _rColBase + k);
+            // Paged Media 3 section 7: pages can differ in width as well as height.
+            double colW = _kind == FragmentationKind.Page && PageWidths is { } pageWidths && (uint)(_rColBase + k) < (uint)pageWidths.Length ? pageWidths[_rColBase + k] : plan.ColW;
+            int col = _t.AddColumnFragment(root, new Rect(x, plan.ContentTop + rec.OutY + rowOffset, colW, colH), _rColBase + k);
             EnsureFragments(_t.Count + 16);
             _pieces[k] = col;
             _pcTop[col] = 0;
             _pcContent[col] = 0;
             _accL[col] = 0;
             _accT[col] = 0;
-            _accR[col] = plan.ColW;
+            _accR[col] = colW;
             _accB[col] = colH;
         }
 

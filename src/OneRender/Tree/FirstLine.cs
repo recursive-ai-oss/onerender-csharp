@@ -98,7 +98,7 @@ public sealed partial class HtmlFrontEnd
         return cs.IsExplicitInherit(property);
     }
 
-    private StyleId InheritUndeclared(ComputedStyle cs, StyleId resolved, StyleId parent)
+    private StyleId InheritUndeclared(ComputedStyle cs, StyleId resolved, StyleId parent, StyleId normalParent)
     {
         StyleTable table = _tree.Styles;
         ComputedValues v = table[resolved];
@@ -114,6 +114,18 @@ public sealed partial class HtmlFrontEnd
         if (Takes(cs, "word-spacing")) { v.WordSpacing = p.WordSpacing; }
         if (Takes(cs, "text-transform")) { v.TextTransform = p.TextTransform; }
         if (Takes(cs, "text-shadow")) { v.TextShadow = p.TextShadow; }
+
+        // The properties below do not inherit, so an explicit inherit takes the parent element's own computed value, not the first-line
+        // style that the line's background and opacity live in (CSS Cascade 4 section 7.2).
+        ref readonly ComputedValues n = ref table[normalParent];
+        if (cs.IsExplicitInherit("background-color")) { v.BackgroundColor = n.BackgroundColor; }
+        if (cs.IsExplicitInherit("background-image") || cs.IsExplicitInherit("background-repeat") || cs.IsExplicitInherit("background-position-x")
+            || cs.IsExplicitInherit("background-size") || cs.IsExplicitInherit("background-origin") || cs.IsExplicitInherit("background-clip") || cs.IsExplicitInherit("background-attachment"))
+        {
+            v.Background = n.Background;
+        }
+
+        if (cs.IsExplicitInherit("opacity")) { v.Opacity = n.Opacity; }
         return table.Derive(resolved, in v);
     }
 
@@ -227,7 +239,7 @@ public sealed partial class HtmlFrontEnd
                         break;
                     }
 
-                    _tree.SetFirstLine(n, InheritUndeclared(cs, Resolve(cs, parent, true, false), parent));
+                    _tree.SetFirstLine(n, InheritUndeclared(cs, Resolve(cs, parent, true, false), parent, _tree.ParentOf(n) == container ? _tree.StyleOf(container) : _tree.StyleOf(_tree.ParentOf(n))));
                     descend = kind == StyledNodeKind.Element && _tree.FirstChildOf(n) >= 0;
                     break;
                 }

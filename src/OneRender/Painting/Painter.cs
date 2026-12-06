@@ -18,6 +18,12 @@ public readonly struct PaintOptions
         ViewportHeight = viewportHeight;
     }
 
+    /// <summary>
+    /// The x coordinate in CSS px of the tree that becomes x = 0 of the list: the whole list is shifted left by this much, so a backend whose surface
+    /// is narrower than the tree (many wide pages side by side) can draw one window of it. Default 0 (no shift); not finite means 0.
+    /// </summary>
+    public double OriginX { get; init; }
+
     /// <summary>Viewport width in CSS px; 0 or less means unknown.</summary>
     public double ViewportWidth { get; }
 
@@ -295,7 +301,17 @@ public sealed partial class Painter
         _lastTree = fragments;
         try
         {
+            bool shifted = options.OriginX != 0 && double.IsFinite(options.OriginX);
+            if (shifted)
+            {
+                list.PushTransform(ItemId.Of(uint.MaxValue, 1), System.Numerics.Matrix3x2.CreateTranslation(-(float)options.OriginX, 0));
+            }
+
             Run(options, cancellationToken);
+            if (shifted)
+            {
+                list.PopTransform();
+            }
         }
         finally
         {

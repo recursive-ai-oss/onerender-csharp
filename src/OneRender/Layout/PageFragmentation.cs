@@ -57,53 +57,93 @@ public static class PageFragmentation
     /// says. Page names can change a page's height, and the page names depend on where the pages break, so the plan is repeated (at most
     /// four times) until every page has the height its own name asks for; a flow that does not settle keeps the last plan.
     /// </summary>
-    internal static PaginationResult Paginate(FragmentTree tree, double contentWidth, IPageSizer sizer, bool firstPageRight, int maxPages, CancellationToken cancellationToken, bool verticalRoot = false)
+    internal static PaginationResult Paginate(FragmentTree tree, double contentWidth, IPageSizer sizer, bool firstPageRight, int maxPages, CancellationToken cancellationToken, bool verticalRoot = false, double strideWidth = 0)
     {
         var fragmenter = new Fragmenter { BlockEndOffsets = verticalRoot };
         if (tree.Count == 0)
         {
-            return new PaginationResult(1, [false], [null], false);
+            return new PaginationResult(1, [false], [null], false, null);
         }
 
         fragmenter.BeginPages(tree, 0, cancellationToken);
-        double stride = PageStride(contentWidth);
+        double stride = PageStride(Math.Max(contentWidth, strideWidth));
         string?[] names = [];
         bool[] blank = [];
         int pages = 0;
         bool truncated = false;
-        for (int attempt = 0; attempt < 4; attempt++)
+        for (int round = 0; round < 2; round++)
         {
-            // Explicit sizes for the pages known so far, then the first/left/right pattern repeats from the last two.
-            int n = Math.Max(3, pages);
-            double[] sizes = new double[n];
-            for (int i = 0; i < n; i++)
+            for (int attempt = 0; attempt < 4; attempt++)
             {
-                sizes[i] = sizer.ContentHeight(i, i < names.Length ? names[i] : null, i < blank.Length && blank[i]);
+                // Explicit sizes for the pages known so far, then the first/left/right pattern repeats from the last two.
+                // The page after the last known one continues the last page's name (a named page runs on until another name starts), so a
+                // box that needs one more page than the last plan had finds a page of its own size there.
+                int n = Math.Max(3, pages + 1);
+                double[] sizes = new double[n];
+                for (int i = 0; i < n; i++)
+                {
+                    string? name = i < names.Length ? names[i] : names.Length > 0 ? names[^1] : null;
+                    sizes[i] = sizer.ContentHeight(i, name, i < blank.Length && blank[i]);
+                }
+
+                pages = fragmenter.PlanPages(contentWidth, sizes, true, firstPageRight, maxPages, stride, out truncated);
+                names = new string?[pages];
+                blank = new bool[pages];
+                bool settled = true;
+                for (int i = 0; i < pages; i++)
+                {
+                    blank[i] = fragmenter.IsBlankPage(i);
+                    names[i] = blank[i] ? null : fragmenter.PageNameAt(tree, 0, fragmenter.PageStart(i));
+                }
+
+                for (int i = 0; i < pages && settled; i++)
+                {
+                    double want = sizer.ContentHeight(i, names[i], blank[i]);
+                    double used = i < n ? sizes[i] : sizes[n - 2 + ((i - n) & 1)];
+                    settled = Math.Abs(want - used) < 0.01;
+                }
+
+                if (settled)
+                {
+                    break;
+                }
             }
 
-            pages = fragmenter.PlanPages(contentWidth, sizes, true, firstPageRight, maxPages, stride, out truncated);
-            names = new string?[pages];
-            blank = new bool[pages];
-            bool settled = true;
+            // Boxes with breaks of their own (absolutely positioned ones) move their later content to the next page, which can add pages.
+            if (round == 0 && fragmenter.OpenPageAbsBreaks(tree, cancellationToken))
+            {
+                // The breaks were collected where the content stood before it moved.
+                fragmenter = new Fragmenter { BlockEndOffsets = verticalRoot };
+                fragmenter.BeginPages(tree, 0, cancellationToken);
+                continue;
+            }
+
+            break;
+        }
+
+        double[]? widths = null;
+        if (!verticalRoot)
+        {
+            // Paged Media 3 section 7: a page that is not as wide as the layout gets a page fragment of its own width.
             for (int i = 0; i < pages; i++)
             {
-                blank[i] = fragmenter.IsBlankPage(i);
-                names[i] = blank[i] ? null : fragmenter.PageNameAt(tree, 0, fragmenter.PageStart(i));
+                if (Math.Abs(sizer.ContentWidth(i, names[i], blank[i]) - contentWidth) > 0.01)
+                {
+                    widths = new double[pages];
+                    break;
+                }
             }
 
-            for (int i = 0; i < pages && settled; i++)
+            if (widths is not null)
             {
-                double want = sizer.ContentHeight(i, names[i], blank[i]);
-                double used = i < n ? sizes[i] : sizes[n - 2 + ((i - n) & 1)];
-                settled = Math.Abs(want - used) < 0.01;
-            }
-
-            if (settled)
-            {
-                break;
+                for (int i = 0; i < pages; i++)
+                {
+                    widths[i] = sizer.ContentWidth(i, names[i], blank[i]);
+                }
             }
         }
 
+        fragmenter.PageWidths = widths;
         if (pages > 0)
         {
             fragmenter.Apply(tree, 0, cancellationToken);
@@ -116,7 +156,7 @@ public static class PageFragmentation
             blank = [false];
         }
 
-        return new PaginationResult(Math.Max(1, pages), blank, names, truncated);
+        return new PaginationResult(Math.Max(1, pages), blank, names, truncated, widths);
     }
 
     /// <summary>
@@ -186,13 +226,17 @@ internal interface IPageSizer
 {
     /// <summary>The content height in px of page <paramref name="index"/> (0-based), given its page name (null for none) and whether it is a blank page inserted for a side break.</summary>
     double ContentHeight(int index, string? name, bool blank);
+
+    /// <summary>The content width in px of page <paramref name="index"/>, with the same arguments as <see cref="ContentHeight"/>.</summary>
+    double ContentWidth(int index, string? name, bool blank);
 }
 
-/// <summary>What <see cref="PageFragmentation.Paginate(FragmentTree, double, IPageSizer, bool, int, CancellationToken, bool)"/> decided.</summary>
+/// <summary>What <see cref="PageFragmentation.Paginate(FragmentTree, double, IPageSizer, bool, int, CancellationToken, bool, double)"/> decided.</summary>
 internal sealed class PaginationResult
 {
-    public PaginationResult(int count, bool[] blank, string?[] names, bool truncated)
+    public PaginationResult(int count, bool[] blank, string?[] names, bool truncated, double[]? widths)
     {
+        Widths = widths;
         PageCount = count;
         Blank = blank;
         Names = names;
@@ -207,6 +251,9 @@ internal sealed class PaginationResult
 
     /// <summary>Per page: the page name of its first content, or null.</summary>
     public string?[] Names { get; }
+
+    /// <summary>Per page: the content width, or null when every page is as wide as the layout.</summary>
+    public double[]? Widths { get; }
 
     /// <summary>True when the page limit stopped the planning; the last page then holds all the remaining content.</summary>
     public bool Truncated { get; }

@@ -147,6 +147,22 @@ public sealed partial class Painter
                         else
                         {
                             double gx = Q4096(originX + st.X[gi]), gy = Q4096(markBaseline + st.Y[gi]);
+                            if (horizontal)
+                            {
+                                // The raster draws a glyph whose origin is within an eighth of a device pixel of a whole one on that pixel; a
+                                // mark drawn as a shape goes where the same character would be drawn.
+                                double dx = gx * _dpr, dy = gy * _dpr;
+                                if (Math.Abs(dx - Math.Round(dx)) <= 0.125)
+                                {
+                                    gx = Math.Round(dx) / _dpr;
+                                }
+
+                                if (Math.Abs(dy - Math.Round(dy)) <= 0.125)
+                                {
+                                    gy = Math.Round(dy) / _dpr;
+                                }
+                            }
+
                             if (!hasBase)
                             {
                                 hasBase = true;

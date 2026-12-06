@@ -98,6 +98,7 @@ public sealed partial class PagedDocument
     private readonly string _fontFaceCss;
     private readonly bool _firstRight;
     private readonly double _contentWidth;
+    private readonly double _strideWidth;
 
     private struct StringEntry
     {
@@ -106,7 +107,7 @@ public sealed partial class PagedDocument
         public string Value;
     }
 
-    private PagedDocument(PagedOptions options, HtmlPage content, DocumentStyles styles, PageRuleSet rules, PageInfo[] pages, bool truncated, bool firstRight, double contentWidth)
+    private PagedDocument(PagedOptions options, HtmlPage content, DocumentStyles styles, PageRuleSet rules, PageInfo[] pages, bool truncated, bool firstRight, double contentWidth, double strideWidth)
     {
         _options = options;
         Content = content;
@@ -115,6 +116,7 @@ public sealed partial class PagedDocument
         Truncated = truncated;
         _firstRight = firstRight;
         _contentWidth = contentWidth;
+        _strideWidth = strideWidth;
         _fontFaceCss = CollectFontFaces(styles);
         _rootCss = RootCss(content, styles);
         _canvasCss = CanvasCss(content, styles);
@@ -217,7 +219,7 @@ public sealed partial class PagedDocument
     public int PageCount => _pages.Length;
 
     /// <summary>The distance between the left edges of neighbouring pages in the content's space, in CSS px.</summary>
-    public double Stride => PageFragmentation.PageStride(_contentWidth);
+    public double Stride => PageFragmentation.PageStride(_strideWidth);
 
     /// <summary>True when <see cref="PagedOptions.MaxPages"/> was reached; the last page then holds all the remaining content.</summary>
     public bool Truncated { get; }
@@ -286,10 +288,12 @@ public sealed partial class PagedDocument
         double em = 16;
         bool rtl = false;
         bool rootHidden = false;
+        string writingMode = "horizontal-tb";
         if (!root.IsNull)
         {
             ComputedStyle rs = styles.GetStyle(root);
             rootHidden = rs.GetPropertyValue("display").Equals("none", StringComparison.OrdinalIgnoreCase);
+            writingMode = rs.GetPropertyValue("writing-mode");
             string fs = rs.GetPropertyValue("font-size");
             if (fs.EndsWith("px", StringComparison.Ordinal) && double.TryParse(fs.AsSpan(0, fs.Length - 2), NumberStyles.Float, CultureInfo.InvariantCulture, out double fpx) && fpx > 0)
             {
@@ -299,7 +303,14 @@ public sealed partial class PagedDocument
             rtl = rs.GetPropertyValue("direction").Equals("rtl", StringComparison.OrdinalIgnoreCase);
         }
 
+        if (writingMode.Length == 0)
+        {
+            writingMode = "horizontal-tb";
+        }
+
         PageRuleSet rules = PageRuleSet.Parse(styles, styles.Context.Media, def, em, cancellationToken);
+        rules.WritingMode = writingMode;
+        rules.Rtl = rtl;
         bool firstRight = !rtl;
         PageStyle first = rules.Resolve(null, 0, firstRight, false);
         double cw = first.Geometry.ContentWidth, ch = first.Geometry.ContentHeight;
@@ -309,44 +320,96 @@ public sealed partial class PagedDocument
             layoutOptions = Layout(cw, ch);
             styles = HtmlPage.CreateStyles(doc, layoutOptions, cancellationToken);
             rules = PageRuleSet.Parse(styles, styles.Context.Media, def, em, cancellationToken);
+            rules.WritingMode = writingMode;
+            rules.Rtl = rtl;
         }
 
         var refs = new ReferenceTable();
         var sizer = new RuleSizer(rules, firstRight);
         HtmlPage page = null!;
         PaginationResult pr = null!;
-        double stride = PageFragmentation.PageStride(cw);
+        double strideWidth = cw;
+        double stride = PageFragmentation.PageStride(strideWidth);
         bool unstable = false;
-        for (int pass = 0; pass < 3; pass++)
+        double[]? deltas = null;
+        bool restarted = false;
+        const int MaxPasses = 4;
+        for (int pass = 0; pass < MaxPasses; pass++)
         {
             refs.NeedsPages = false;
+            layoutOptions.PageWidthDeltas = deltas;
             page = HtmlPage.BuildFromStyles(doc, styles, layoutOptions, refs, cancellationToken);
             FlowFrame rootFrame = page.Fragments.DeferredRootFrame;
-            pr = rootFrame == FlowFrame.HorizontalTb
-                ? PageFragmentation.Paginate(page.Fragments, cw, sizer, firstRight, options.MaxPages, cancellationToken)
+            bool horizontal = rootFrame == FlowFrame.HorizontalTb;
+            stride = PageFragmentation.PageStride(strideWidth);
+            pr = horizontal
+                ? PageFragmentation.Paginate(page.Fragments, cw, sizer, firstRight, options.MaxPages, cancellationToken, false, strideWidth)
                 : PageFragmentation.PaginateVertical(page.Fragments, rootFrame, cw, new RuleSizer(rules, firstRight, true), firstRight, options.MaxPages, cancellationToken);
             bool depends = page.UsedPageReferences || refs.NeedsPages;
-            if (!depends)
+
+            // Media queries and viewport units see the first page's area. Its name is only known once the flow is cut (it is the name of the
+            // first content), so a first page of another size than the guess made from the unnamed page lays the document out again.
+            if (!restarted && pr.Names[0] is not null)
+            {
+                PageGeometry g0 = rules.Resolve(pr.Names[0], 0, firstRight, pr.Blank[0]).Geometry;
+                if (Math.Abs(g0.ContentWidth - cw) > 0.01 || Math.Abs(g0.ContentHeight - ch) > 0.01)
+                {
+                    restarted = true;
+                    cw = g0.ContentWidth;
+                    ch = g0.ContentHeight;
+                    layoutOptions = Layout(cw, ch);
+                    styles = HtmlPage.CreateStyles(doc, layoutOptions, cancellationToken);
+                    rules = PageRuleSet.Parse(styles, styles.Context.Media, def, em, cancellationToken);
+                    rules.WritingMode = writingMode;
+                    rules.Rtl = rtl;
+                    sizer = new RuleSizer(rules, firstRight);
+                    deltas = null;
+                    strideWidth = cw;
+                    pass = -1;
+                    continue;
+                }
+            }
+
+            // Paged Media 3 section 7: the blocks that start on a page of another width are laid out at that page's width, which moves the
+            // page breaks, so the widths are settled by laying out again.
+            double[]? next = horizontal ? WidthDeltas(page.Fragments, pr.Widths, cw) : null;
+            bool layoutChanged = !SameDeltas(deltas, next);
+            if (pr.Widths is { } pageWidths)
+            {
+                foreach (double pw in pageWidths)
+                {
+                    if (pw > strideWidth + 0.01)
+                    {
+                        strideWidth = pw;
+                        layoutChanged = true;
+                    }
+                }
+            }
+
+            deltas = next;
+            if (!depends && !layoutChanged)
             {
                 break;
             }
 
-            bool changed = UpdateTargets(refs, page, pr.PageCount, stride);
-            if (pass > 0 && !changed)
+            bool changed = depends && UpdateTargets(refs, page, pr.PageCount, stride);
+            if (pass > 0 && !changed && !layoutChanged)
             {
                 unstable = false;
                 break;
             }
 
-            unstable = pass == 2 && changed;
+            unstable = pass == MaxPasses - 1 && changed;
         }
 
+        stride = PageFragmentation.PageStride(strideWidth);
         var pages = new PageInfo[pr.PageCount];
         for (int i = 0; i < pages.Length; i++)
         {
             bool right = IsRightPage(i, firstRight);
             PageStyle ps = rules.Resolve(pr.Names[i], i, right, pr.Blank[i]);
-            pages[i] = new PageInfo(i + 1, ps.Geometry, pr.Blank[i], pr.Names[i], right, new RectF((float)(i * stride), 0, (float)cw, (float)ps.Geometry.ContentHeight));
+            double regionW = pr.Widths is { } ws && i < ws.Length ? ws[i] : cw;
+            pages[i] = new PageInfo(i + 1, ps.Geometry, pr.Blank[i], pr.Names[i], right, new RectF((float)(i * stride), 0, (float)regionW, (float)ps.Geometry.ContentHeight));
         }
 
         if (page.Fragments.DeferredRootFrame == FlowFrame.HorizontalTb)
@@ -360,7 +423,7 @@ public sealed partial class PagedDocument
             page.Fragments.PageAreaHeights = heights;
         }
 
-        var result = new PagedDocument(options, page, styles, rules, pages, pr.Truncated, firstRight, cw);
+        var result = new PagedDocument(options, page, styles, rules, pages, pr.Truncated, firstRight, cw, strideWidth);
         result._rootHidden = rootHidden;
         result.Finish(refs, stride, unstable, cancellationToken);
         return result;
@@ -379,6 +442,84 @@ public sealed partial class PagedDocument
         {
             PageGeometry g = rules.Resolve(name, index, IsRightPage(index, firstRight), blank).Geometry;
             return vertical ? g.ContentWidth : g.ContentHeight;
+        }
+
+        public double ContentWidth(int index, string? name, bool blank) => rules.Resolve(name, index, IsRightPage(index, firstRight), blank).Geometry.ContentWidth;
+    }
+
+    private static bool SameDeltas(double[]? a, double[]? b)
+    {
+        if (a is null || b is null)
+        {
+            return a is null && b is null;
+        }
+
+        if (a.Length != b.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < a.Length; i++)
+        {
+            if (double.IsNaN(a[i]) != double.IsNaN(b[i]) || Math.Abs(a[i] - b[i]) > 0.01)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // For each box in the first two levels below a page (the body and its children), the width its start page adds to the
+    // layout width (NaN for the other boxes); null when every page is as wide as the layout. The first page a box appears on is the one it starts on.
+    private static double[]? WidthDeltas(FragmentTree tree, double[]? widths, double cw)
+    {
+        if (widths is null)
+        {
+            return null;
+        }
+
+        var deltas = new double[tree.Boxes.Count];
+        Array.Fill(deltas, double.NaN);
+        var seen = new bool[deltas.Length];
+        bool any = false;
+        int page = 0;
+        for (int c = tree.FirstChildOf(0); c >= 0; c = tree.NextSiblingOf(c))
+        {
+            if ((FragmentKind)tree.KindOf(c) != FragmentKind.Column)
+            {
+                continue;
+            }
+
+            double delta = (page < widths.Length ? widths[page] : cw) - cw;
+            MarkStarts(tree, c, 2, delta, deltas, seen, ref any);
+            page++;
+        }
+
+        return any ? deltas : null;
+    }
+
+    private static void MarkStarts(FragmentTree tree, int parent, int depth, double delta, double[] deltas, bool[] seen, ref bool any)
+    {
+        for (int c = tree.FirstChildOf(parent); c >= 0; c = tree.NextSiblingOf(c))
+        {
+            if ((FragmentKind)tree.KindOf(c) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            int box = tree.BoxOf(c);
+            if (box >= 0 && box < deltas.Length && !seen[box])
+            {
+                seen[box] = true;
+                deltas[box] = delta;
+                any |= delta != 0;
+            }
+
+            if (depth > 1)
+            {
+                MarkStarts(tree, c, depth - 1, delta, deltas, seen, ref any);
+            }
         }
     }
 
@@ -421,9 +562,9 @@ public sealed partial class PagedDocument
 
         for (int i = 0; i < _pages.Length; i++)
         {
-            if (Math.Abs(_pages[i].Geometry.ContentWidth - _contentWidth) > 0.5)
+            if (Math.Abs(_pages[i].Geometry.ContentWidth - _pages[i].ContentRegion.Width) > 0.5)
             {
-                _diagnostics.Add(new Diagnostic(DiagnosticKind.Unsupported, "page " + (i + 1) + " has a page area " + CssNumber(_pages[i].Geometry.ContentWidth) + " px wide but the content is laid out at " + CssNumber(_contentWidth) + " px; it is cut or padded to fit"));
+                _diagnostics.Add(new Diagnostic(DiagnosticKind.Unsupported, "page " + (i + 1) + " has a page area " + CssNumber(_pages[i].Geometry.ContentWidth) + " px wide but the content is laid out at " + CssNumber(_pages[i].ContentRegion.Width) + " px; it is cut or padded to fit"));
                 break;
             }
         }
@@ -565,7 +706,17 @@ public sealed partial class PagedDocument
     /// <param name="tags">Whether the list carries semantic tag scopes (for tagged PDF).</param>
     /// <param name="cancellationToken">Cancels the painting.</param>
     /// <exception cref="ArgumentNullException"><paramref name="list"/> is null.</exception>
-    public void PaintContent(DisplayList list, Painter? painter = null, bool tags = false, CancellationToken cancellationToken = default)
+    public void PaintContent(DisplayList list, Painter? painter = null, bool tags = false, CancellationToken cancellationToken = default) =>
+        PaintContent(list, 0, painter, tags, cancellationToken);
+
+    /// <summary>Paints the content of every page into <paramref name="list"/>, which is cleared first, shifted left by <paramref name="originX"/> px.</summary>
+    /// <param name="list">The list to fill.</param>
+    /// <param name="originX">The content-space x that becomes x = 0 of the list, so a backend with a narrower surface can draw the pages from one on (page <c>i</c> starts at <see cref="PageInfo.ContentRegion"/> x minus this). 0 paints in content space.</param>
+    /// <param name="painter">A painter to reuse; null makes a new one.</param>
+    /// <param name="tags">Whether the list carries semantic tag scopes (for tagged PDF).</param>
+    /// <param name="cancellationToken">Cancels the painting.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="list"/> is null.</exception>
+    public void PaintContent(DisplayList list, double originX, Painter? painter = null, bool tags = false, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(list);
         (painter ?? new Painter()).Paint(
@@ -573,6 +724,7 @@ public sealed partial class PagedDocument
             list,
             new PaintOptions(_contentWidth, _pages[0].Geometry.ContentHeight)
             {
+                OriginX = originX,
                 Scroll = Content.Scroll,
                 Images = _options.Images,
                 Fonts = _options.Fonts,

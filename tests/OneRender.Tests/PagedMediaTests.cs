@@ -130,6 +130,22 @@ public class PagedMediaTests
         Assert.Contains("Page 2 of 2", t1);
     }
 
+    [Fact]
+    public void ThePageCounterFollowsTheCounterPropertiesOfThePageContext()
+    {
+        // Paged Media 3 section 8.1: counter-increment on the page context changes the step.
+        PagedDocument d = Doc("@page{size:400px 300px;margin:40px;counter-increment:page 2;@bottom-center{content:counter(page)}}</style></head><body>" + Block(5, 100));
+        Assert.Equal(3, d.PageCount);
+        Assert.Contains("2", RunText(d.GetPageLayer(0)!));
+        Assert.Contains("4", RunText(d.GetPageLayer(1)!));
+        Assert.Contains("6", RunText(d.GetPageLayer(2)!));
+
+        // Lists 3 section 4.4: counter-set applies after the increment, so the first page shows exactly the value set.
+        PagedDocument s = Doc("@page{size:400px 300px;margin:40px;@bottom-center{content:counter(page)}}@page:first{counter-set:page 10}</style></head><body>" + Block(3, 100));
+        Assert.Contains("10", RunText(s.GetPageLayer(0)!));
+        Assert.Contains("11", RunText(s.GetPageLayer(1)!));
+    }
+
     // Min-content zero and no margins: the sizes are the old max-content ones.
     private static void Share(double avail, bool[] gen, double[] max, double?[] fixedSize, double[] outer)
     {

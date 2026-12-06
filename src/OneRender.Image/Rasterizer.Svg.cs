@@ -4,6 +4,7 @@ using System.Text;
 using OneImage.Svg;
 using RecursiveAI.OneHtml.Css;
 using OneRender.Painting;
+using OneRender.Text;
 using IntersectionRule = OneImage.Drawing.IntersectionRule;
 using Rgba32 = OneImage.Rgba32;
 
@@ -12,6 +13,8 @@ namespace OneRender.Image;
 // Inline SVG: the document is rendered by OneImage.Svg at the size it will be drawn and placed like an image.
 internal sealed partial class Rasterizer
 {
+    internal static SvgLimits SvgBoundsLimits => SvgBounds;
+
     private static readonly SvgLimits SvgBounds = new()
     {
         MaxDocumentBytes = 2 * 1024 * 1024,
@@ -115,12 +118,14 @@ internal sealed partial class Rasterizer
         }
     }
 
-    private static readonly Lazy<OneImage.LoadOptions> s_svgTextOptions = new(() => BuildSvgTextOptions(null), LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lazy<OneImage.LoadOptions> s_svgTextOptions = new(() => BuildSvgTextOptions(null, null, null), LazyThreadSafetyMode.ExecutionAndPublication);
 
-    private OneImage.LoadOptions? _svgTextOptions;
+    private const int MaxSvgTextOptions = 32;
+    private Dictionary<string, OneImage.LoadOptions>? _svgTextOptions;
 
-    // Inline SVG text is drawn with the fonts package's default faces and the host's files; the document itself loads no fonts. The options
-    // (which parse every file) are built only for a document that has text, and the default set once for the process.
+    // Inline SVG text is drawn with the fonts package's default faces, the host's files and the page's own @font-face files; the document
+    // itself loads no fonts. The options (which parse every file) are built only for a document that has text, and the default set once for
+    // the process.
     private OneImage.LoadOptions SvgOptionsFor(string markup)
     {
         if (!markup.Contains("<text", StringComparison.Ordinal))
@@ -128,15 +133,75 @@ internal sealed partial class Rasterizer
             return SvgLoadOptions;
         }
 
-        if (_options.SvgFontFiles is not { Count: > 0 } files)
+        IReadOnlyList<ReadOnlyMemory<byte>>? files = _options.SvgFontFiles is { Count: > 0 } f ? f : null;
+        FontCatalog? catalog = _options.SvgFontCatalog;
+        if (files is null && !UsesWebFont(catalog, markup))
         {
             return s_svgTextOptions.Value;
         }
 
-        return _svgTextOptions ??= BuildSvgTextOptions(files);
+        _svgTextOptions ??= new Dictionary<string, OneImage.LoadOptions>(StringComparer.Ordinal);
+        if (!_svgTextOptions.TryGetValue(markup, out OneImage.LoadOptions? options))
+        {
+            if (_svgTextOptions.Count >= MaxSvgTextOptions)
+            {
+                _svgTextOptions.Clear();
+            }
+
+            options = BuildSvgTextOptions(files, catalog, markup);
+            _svgTextOptions[markup] = options;
+        }
+
+        return options;
     }
 
-    private static OneImage.LoadOptions BuildSvgTextOptions(IReadOnlyList<ReadOnlyMemory<byte>>? extra)
+    // Whether the page loaded an @font-face file whose family the document names: only then does it need fonts of its own.
+    private static bool UsesWebFont(FontCatalog? catalog, string markup)
+    {
+        if (catalog is null)
+        {
+            return false;
+        }
+
+        foreach (WebFontFile web in catalog.GetLoadedWebFonts())
+        {
+            if (markup.Contains(web.Family, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // The family a generic keyword stands for in the page's text, so SVG text in sans-serif is the face HTML text in sans-serif is.
+    private static string GenericFamily(FontCatalog? catalog, string keyword, string fallback) =>
+        Resolve(catalog, keyword.AsSpan(), out string? family) ? family : fallback;
+
+    // The page's aliases when it has a catalog; the packaged fonts' own (Arial to Liberation Sans, and so on) otherwise.
+    private static bool Resolve(FontCatalog? catalog, ReadOnlySpan<char> name, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? family)
+    {
+        if (catalog is null)
+        {
+            return OneRender.Fonts.DefaultFonts.TryResolveFamily(name, out family);
+        }
+
+        if (catalog.Aliases is { } aliases)
+        {
+            return aliases.TryResolve(name, out family);
+        }
+
+        family = null;
+        return false;
+    }
+
+    private static OneImage.LoadOptions BuildSvgTextOptions(IReadOnlyList<ReadOnlyMemory<byte>>? extra, FontCatalog? catalog, string? markup) => new()
+    {
+        Configuration = new OneImage.ImageConfiguration().Add(BuildSvgTextFormat(extra, catalog, markup)),
+        Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = 8192 },
+    };
+
+    internal static SvgFormat BuildSvgTextFormat(IReadOnlyList<ReadOnlyMemory<byte>>? extra, FontCatalog? catalog, string? markup)
     {
         var fonts = new SvgFontOptions { UseSystemFonts = false };
         if (extra is not null)
@@ -156,14 +221,44 @@ internal sealed partial class Rasterizer
 
         foreach (OneRender.Fonts.FontFaceInfo face in OneRender.Fonts.DefaultFonts.Faces)
         {
-            fonts.AddFont(face.ReadAllBytes());
+            TryAddSvgFont(fonts, face.ReadAllBytes());
         }
 
-        return new OneImage.LoadOptions
+        // The generic families are the same faces the page's text uses (CSS Fonts 4 section 2.1.1).
+        fonts.SetGenericFamily("sans-serif", GenericFamily(catalog, "sans-serif", "Liberation Sans"));
+        fonts.SetGenericFamily("serif", GenericFamily(catalog, "serif", "Liberation Serif"));
+        fonts.SetGenericFamily("monospace", GenericFamily(catalog, "monospace", "Liberation Mono"));
+        fonts.SetGenericFamily("cursive", GenericFamily(catalog, "cursive", "Liberation Serif"));
+        fonts.SetGenericFamily("fantasy", GenericFamily(catalog, "fantasy", "Liberation Serif"));
+
+        // A name the page maps to a packaged family (Arial to Liberation Sans) maps the same way inside the SVG.
+        fonts.FamilyAlias = name => Resolve(catalog, name.AsSpan(), out string? family) ? family : null;
+        if (catalog is not null)
         {
-            Configuration = new OneImage.ImageConfiguration().Add(new SvgFormat(SvgBounds, null, fonts)),
-            Limits = new OneImage.ImageLimits { MaxPixelsPerFrame = 1L << 24, MaxDimension = 8192 },
-        };
+            // @font-face files the page loaded, for the families the SVG names. A family is matched by name anywhere in the document, which
+            // can only add a face the text never asks for.
+            if (markup is not null)
+            {
+                foreach (WebFontFile web in catalog.GetLoadedWebFonts())
+                {
+                    if (!markup.Contains(web.Family, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        fonts.AddFace(web.Family, web.Data, web.Weight, web.Italic);
+                    }
+                    catch (Exception ex) when (ex is OneImage.ImageException or ArgumentException or InvalidOperationException or FormatException)
+                    {
+                        // A file the SVG text engine cannot read is skipped.
+                    }
+                }
+            }
+        }
+
+        return new SvgFormat(SvgBounds, null, fonts);
     }
 
     private void DrawSvg(in DisplayItem it)

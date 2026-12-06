@@ -60,7 +60,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             BaseUrl = baseUrl,
             StylesheetBytes = resources,
             // CSS Syntax 3 section 3.2: the transport label, else the sheet's own BOM or @charset, else the referring document's encoding.
-            StylesheetEncodingLabel = u => SheetCharset(u) ?? (documentCharset is not null && !HasOwnEncoding(Load(u)) ? documentCharset : null),
+            StylesheetEncodingLabel = u => SheetCharset(u) ?? (HasOwnEncoding(Load(u)) ? null : LinkCharset(source, u) ?? documentCharset),
             AnimationTime = 0,
             Scrollbars = _scrollbars,
         };
@@ -78,7 +78,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
 
         var list = new DisplayList();
         page.Paint(list, null);
-        return DisplayListRasterizer.Render(list, 800, 600, new RasterOptions { Background = PaintColor.White, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root) });
+        return DisplayListRasterizer.Render(list, 800, 600, new RasterOptions { Background = PaintColor.White, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root), SvgFontCatalog = WptSystemFonts.ForCurrentThread(_store.Root).Catalog });
     }
 
     private string? HeaderValue(string wptPath, string name)
@@ -144,9 +144,13 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             ch = Math.Max(ch, (int)Math.Ceiling(r.Bottom));
         }
 
-        var raster = new RasterOptions { Background = PaintColor.Transparent, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root) };
-        RgbaImage content = DisplayListRasterizer.Render(list, cw, ch, raster);
+        var raster = new RasterOptions { Background = PaintColor.Transparent, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root), SvgFontCatalog = WptSystemFonts.ForCurrentThread(_store.Root).Catalog };
+        // Pages side by side can be wider than a raster surface: then each page's window is painted and drawn on its own.
+        bool split = cw > DisplayListRasterizer.MaxDimension;
+        RgbaImage content = split ? null! : DisplayListRasterizer.Render(list, cw, ch, raster);
         var backdrops = new Dictionary<uint, RgbaImage>();
+        DisplayList backdropList = list;
+        int backdropWidth = cw;
         RgbaImage? OnBackdrop(uint rgb)
         {
             if (backdrops.TryGetValue(rgb, out RgbaImage? known))
@@ -160,7 +164,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             }
 
             var colour = PaintColor.FromBytes((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
-            return backdrops[rgb] = DisplayListRasterizer.Render(list, cw, ch, new RasterOptions { Background = colour, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root) });
+            return backdrops[rgb] = DisplayListRasterizer.Render(backdropList, backdropWidth, ch, new RasterOptions { Background = colour, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root), SvgFontCatalog = WptSystemFonts.ForCurrentThread(_store.Root).Catalog });
         }
 
         var pages = new List<RgbaImage>(doc.PageCount);
@@ -178,7 +182,20 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
 
             RectF r = p.ContentRegion;
             int w = (int)Math.Round(Math.Min(r.Width, g.ContentWidth)), h = (int)Math.Round(Math.Min(r.Height, g.ContentHeight));
-            PageCompositor.Over(page, content, (int)Math.Round(r.X), (int)Math.Round(r.Y), w, h, (int)Math.Round(g.MarginLeft), (int)Math.Round(g.MarginTop), OnBackdrop);
+            int srcX = (int)Math.Round(r.X);
+            if (split)
+            {
+                int x0 = (int)Math.Floor(r.X);
+                var window = new DisplayList();
+                doc.PaintContent(window, x0);
+                backdrops.Clear();
+                backdropList = window;
+                backdropWidth = Math.Max(1, (int)Math.Ceiling(r.Width) + 1);
+                content = DisplayListRasterizer.Render(window, backdropWidth, ch, raster);
+                srcX = (int)Math.Round(r.X) - x0;
+            }
+
+            PageCompositor.Over(page, content, srcX, (int)Math.Round(r.Y), w, h, (int)Math.Round(g.MarginLeft), (int)Math.Round(g.MarginTop), OnBackdrop);
             pages.Add(PageCompositor.Rotate(page, g.Rotation));
         }
 
@@ -214,6 +231,55 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         }
 
         return end > at + 8 ? head[(at + 8)..end] : null;
+    }
+
+    // CSS 2 section 4.4 puts the charset attribute of the link that refers to a sheet before the referring document's encoding.
+    private static string? LinkCharset(string source, string uri)
+    {
+        int from = 0;
+        while (true)
+        {
+            int open = source.IndexOf("<link", from, StringComparison.OrdinalIgnoreCase);
+            if (open < 0)
+            {
+                return null;
+            }
+
+            int close = source.IndexOf('>', open);
+            if (close < 0)
+            {
+                return null;
+            }
+
+            from = close;
+            string tag = source[open..close];
+            string? href = AttributeOf(tag, "href");
+            if (href is not null && href.Length > 0 && uri.EndsWith(href, StringComparison.Ordinal))
+            {
+                return AttributeOf(tag, "charset");
+            }
+        }
+    }
+
+    private static string? AttributeOf(string tag, string name)
+    {
+        int at = 0;
+        while ((at = tag.IndexOf(name + "=", at, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            if (at > 0 && char.IsWhiteSpace(tag[at - 1]) && at + name.Length + 2 < tag.Length)
+            {
+                char q = tag[at + name.Length + 1];
+                int end = tag.IndexOf(q, at + name.Length + 2);
+                if ((q == '"' || q == '\'') && end > 0)
+                {
+                    return tag[(at + name.Length + 2)..end];
+                }
+            }
+
+            at += name.Length;
+        }
+
+        return null;
     }
 
     private static bool HasOwnEncoding(byte[]? sheet) =>

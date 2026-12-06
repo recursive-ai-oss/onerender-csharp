@@ -80,7 +80,7 @@ internal sealed partial class Rasterizer
             _ctm *= Matrix3x2.CreateTranslation(-region.X, -region.Y);
         }
 
-        _target = new Canvas(region.Width, region.Height, PixelFormat.Rgba8);
+        _target = new Canvas(region.Width, region.Height, PixelFormat.Rgba8) { SrcOverArithmetic = OneImage.SrcOverArithmetic.Shift };
         _width = region.Width;
         _height = region.Height;
         _visible = new RectF(_off.X / _dpr, _off.Y / _dpr, _width / _dpr, _height / _dpr);
@@ -375,7 +375,7 @@ internal sealed partial class Rasterizer
         ref Frame f = ref _stack[_sp - 1];
         f.Region = new RectI(0, 0, _width, _height);
         f.Item = index;
-        _target = new Canvas(_width, _height, PixelFormat.Rgba8);
+        _target = new Canvas(_width, _height, PixelFormat.Rgba8) { SrcOverArithmetic = OneImage.SrcOverArithmetic.Shift };
         _clip = default;
         _groups++;
         _layerPixels += (long)_width * _height;

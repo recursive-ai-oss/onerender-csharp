@@ -14,7 +14,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Changed
 
-- Pins OneHtml and OneHtml.Accessibility 1.9.0-preview.1: insets and sizes written with `anchor()` and `anchor-size()` now reach the engine instead of being dropped at parse time, and computed shorthands serialize as Chrome 156 does.
+- Pins OneHtml and OneHtml.Accessibility 1.9.0 and OneFont 1.8.0 (stable releases): explicit `inherit` takes the parent's computed value, and fonts gain vertical metrics and shaping, `BASE` table baselines and the Japanese and Korean language systems.
+- Earlier pin: OneHtml and OneHtml.Accessibility 1.9.0-preview.1: insets and sizes written with `anchor()` and `anchor-size()` now reach the engine instead of being dropped at parse time, and computed shorthands serialize as Chrome 156 does.
 - Earlier pin: OneHtml and OneHtml.Accessibility 1.8.0. `::details-content` author styling is served through `PseudoElementKind.DetailsContent`; registered `light-dark()` colours resolve correctly, `color-scheme: normal` means light and a dark scheme applies the dark system palette; popover contents follow their invoker in sequential focus order; form controls take the current Chrome user-agent style (font, borders, padding, background and cursor), and `textarea`, `meter` and `progress` are `inline-block`.
 
 ### Added

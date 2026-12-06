@@ -108,6 +108,6 @@ public static class HtmlRender
         page.Paint(list, null, cancellationToken);
         int w = (int)Math.Ceiling(options.Width * options.DevicePixelRatio);
         int h = (int)Math.Ceiling(options.Height * options.DevicePixelRatio);
-        return DisplayListRasterizer.Render(list, w, h, new RasterOptions { DevicePixelRatio = options.DevicePixelRatio, Background = options.PageColor, Images = images }, cancellationToken);
+        return DisplayListRasterizer.Render(list, w, h, new RasterOptions { DevicePixelRatio = options.DevicePixelRatio, Background = options.PageColor, Images = images, SvgFontCatalog = pageOptions.Fonts.Catalog }, cancellationToken);
     }
 }
