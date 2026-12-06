@@ -157,13 +157,17 @@ public sealed partial class HtmlFrontEnd : INodeStyler
                 return ps is null ? tree.StyleOf(node) : Resolve(ps, parentStyle, true, false);
             }
 
+            case StyledNodeKind.ScrollButtonSibling:
             case StyledNodeKind.ScrollMarkerGroup:
             {
-                // The group follows its container as a sibling, so the container is the sibling just before it.
+                // These follow their container as siblings, so the container is the last sibling before them that is not one of the buttons.
                 int container = -1;
                 for (int c = tree.FirstChildOf(owner); c >= 0 && c != node; c = tree.NextSiblingOf(c))
                 {
-                    container = c;
+                    if ((StyledNodeKind)tree.KindOf(c) != StyledNodeKind.ScrollButtonSibling)
+                    {
+                        container = c;
+                    }
                 }
 
                 if (container < 0 || tree.SourceIndexOf(container) < 0)
@@ -171,7 +175,19 @@ public sealed partial class HtmlFrontEnd : INodeStyler
                     return tree.StyleOf(node);
                 }
 
-                ComputedStyle? gs = styles.GetPseudoStyle(styles.Document.GetNode(tree.SourceIndexOf(container)), PseudoElementKind.ScrollMarkerGroup);
+                Node cn = styles.Document.GetNode(tree.SourceIndexOf(container));
+                if ((StyledNodeKind)tree.KindOf(node) == StyledNodeKind.ScrollButtonSibling)
+                {
+                    ComputedStyle? bs = styles.GetPseudoStyle(cn, tree.PseudoOf(node));
+                    if (bs is not null)
+                    {
+                        tree.RestyleCustom(node, bs.CustomProperties as Dictionary<string, string>);
+                    }
+
+                    return bs is null ? tree.StyleOf(node) : Resolve(bs, tree.StyleOf(container), true, false);
+                }
+
+                ComputedStyle? gs = styles.GetPseudoStyle(cn, PseudoElementKind.ScrollMarkerGroup);
                 return gs is null ? tree.StyleOf(node) : Resolve(gs, parentStyle, true, false);
             }
 

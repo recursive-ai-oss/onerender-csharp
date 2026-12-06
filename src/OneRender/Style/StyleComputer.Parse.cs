@@ -378,6 +378,7 @@ internal sealed partial class StyleComputer
                 return true;
             case PropertyId.FontSynthesisWeight:
             case PropertyId.FontSynthesisStyle:
+            case PropertyId.FontSynthesisSmallCaps:
             {
                 // auto | none, and oblique-only for style (faking an oblique, not an italic, which a slant already is here).
                 bool none = IsWord(v, "none");
@@ -386,7 +387,7 @@ internal sealed partial class StyleComputer
                     return false;
                 }
 
-                int bit = id == PropertyId.FontSynthesisWeight ? 1 : 2;
+                int bit = id == PropertyId.FontSynthesisWeight ? 1 : id == PropertyId.FontSynthesisStyle ? 2 : 4;
                 _r.FontSynthesisOff = (byte)(none ? _r.FontSynthesisOff | bit : _r.FontSynthesisOff & ~bit);
                 return true;
             }

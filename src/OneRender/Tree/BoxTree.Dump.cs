@@ -146,7 +146,7 @@ public sealed partial class BoxTree
             StyledNodeKind.SliderContainer => "::slider-container",
             StyledNodeKind.SliderTrack => "::slider-track",
             StyledNodeKind.SliderThumb => "::slider-thumb",
-            StyledNodeKind.ScrollButton => "::scroll-button",
+            StyledNodeKind.ScrollButton or StyledNodeKind.ScrollButtonSibling => "::scroll-button",
             StyledNodeKind.ScrollMarkerGroup => "::scroll-marker-group",
             _ => node.TagName,
         };
