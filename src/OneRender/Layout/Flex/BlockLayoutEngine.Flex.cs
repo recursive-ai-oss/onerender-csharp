@@ -479,7 +479,10 @@ public sealed partial class BlockLayoutEngine
     /// (CSS Box Alignment 3 section 9.1: the last in-flow child that has a baseline), and in a multi-column container is the last
     /// column's that has one. NaN when the box has no line. The walk is iterative and bounded, so tree depth cannot overflow the stack.
     /// </summary>
-    private double LastBaselineFromFragment(Fragment frag, double height)
+    private double LastBaselineFromFragment(Fragment frag, double height) => LastBaselineFromFragment(frag, height, false);
+
+    /// <summary>As above; with <paramref name="ownFrame"/> the lines are read in the writing mode of the box that holds them, not of the box that contains that one (a flow root laid out inside an orthogonal grid).</summary>
+    private double LastBaselineFromFragment(Fragment frag, double height, bool ownFrame)
     {
         _ = height;
         int plan = _frag.PlanOf(frag.Index);
@@ -502,7 +505,7 @@ public sealed partial class BlockLayoutEngine
                 // Lines of vertical-lr text have their over side at the block-end side, so the baseline is measured from the block-start side:
                 // the line's thickness less the distance from the over side (Writing Modes 4 section 7.5), as the first baseline is.
                 Fragment lineParent = cur.Parent;
-                bool underAtStart = !lineParent.IsNull && lineParent.Kind == FragmentKind.Box && _boxes.Make(_out.BoxOf(lineParent.Index)).Values.Frame == FlowFrame.VerticalLr;
+                bool underAtStart = !lineParent.IsNull && lineParent.Kind == FragmentKind.Box && (ownFrame ? _boxes.Make(_out.BoxOf(lineParent.Index)).Values.OwnFrame : _boxes.Make(_out.BoxOf(lineParent.Index)).Values.Frame) == FlowFrame.VerticalLr;
                 best = off + cur.BorderBox.Y + (underAtStart ? cur.BorderBox.Height - cur.Baseline : cur.Baseline);
             }
             else if ((kind == FragmentKind.Box || kind == FragmentKind.Column) && !cur.FirstChild.IsNull)
