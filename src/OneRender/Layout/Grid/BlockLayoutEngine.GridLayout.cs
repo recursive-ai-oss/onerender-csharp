@@ -814,6 +814,17 @@ public sealed partial class BlockLayoutEngine
                 rc.Span1 = SubgridSpanOf(b.Values.GridRowStart, b.Values.GridRowEnd, b.Values.GridTemplateRows);
             }
 
+            if (rc.LaneAxis == 1)
+            {
+                // Grid 3 §5: row lanes whose row tracks repeat to fill need the container's block size to know how many lanes there are,
+                // even when only the inline size is being measured.
+                double pv = b.Values.BorderTopWidth + b.Values.BorderBottomWidth + Pad(b.Values.PaddingTop, 0) + Pad(b.Values.PaddingBottom, 0);
+                ResolveHeights(in b.Values, double.NaN, pv, 0, 0, double.NaN, double.NaN, out double specH, out double minH, out double maxH, out _);
+                rc.CH = specH;
+                rc.MinCH = minH;
+                rc.MaxCH = maxH;
+            }
+
             rc.Gap0 = rc.Gap1 = double.NaN;
             rc.Eff0 = ResolveGap(b.Values.ColumnGap, double.NaN);
             rc.Eff1 = ResolveGap(b.Values.RowGap, double.NaN);
