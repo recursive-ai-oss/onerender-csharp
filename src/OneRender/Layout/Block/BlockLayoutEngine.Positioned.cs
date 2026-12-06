@@ -1196,6 +1196,32 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    // Whether the columns of a container cut a positioned box and its overflow is re-collected from the cut pieces: its containing block lies
+    // inside the container, and nothing from the box up to the container is transformed (a transform moves what the columns cut).
+    private bool CutByColumns(int box, int cbBox)
+    {
+        if (_boxes.Make(box).Values.CreatesTransformContext)
+        {
+            return false;
+        }
+
+        for (int x = cbBox, n = 0; x >= 0 && n < 100_000; x = _boxes.ParentOf(x), n++)
+        {
+            ref readonly ComputedValues v = ref _boxes.Make(x).Values;
+            if (x != cbBox && v.IsMulticol)
+            {
+                return true;
+            }
+
+            if (v.CreatesTransformContext)
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
     private void PropagateAbsoluteOverflow()
     {
         // Descendants before ancestors. Fragment indices do not guarantee that (see FillOrigins), so walk the tree in post-order.
@@ -1219,6 +1245,13 @@ public sealed partial class BlockLayoutEngine
             Rect bb = _out.BorderBoxOf(i);
             Box box = _boxes.Make(_out.BoxOf(i));
             ref readonly ComputedValues v = ref box.Values;
+            if (abs && target >= 0 && CutByColumns(box.Index, _out.BoxOf(target)))
+            {
+                // A box positioned inside a container's columns is still in the strip's coordinates here; the columns cut it and add what is
+                // left of it to the container's overflow when they are applied.
+                continue;
+            }
+
             if (box.Index != _vpSource)
             {
                 if (v.OverflowX != OverflowKind.Visible)
