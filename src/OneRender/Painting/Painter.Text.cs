@@ -578,6 +578,12 @@ public sealed partial class Painter
                     // have centred it at; in horizontal text the centred form is what Chrome 156 draws.
                     double centred = verticalMode ? Math.Max(ulThick * scale, 1.0 / _dpr) : thick;
                     top = baseline - (ulPos * scale) - (centred / 2);
+                    if (verticalMode && !run.Upright)
+                    {
+                        // Sideways glyphs in vertical text have the under side of their own frame: the line goes at the edge of the em box
+                        // (the descent line), outside the glyphs, as it does when the font's underline lies beyond the ink.
+                        top = Math.Max(top, baseline - (2 * ulPos * scale));
+                    }
                 }
 
                 // Text Decoration 4 section 2.10.4 names the decorating box's value; a list marker's text takes its own (css-pseudo
