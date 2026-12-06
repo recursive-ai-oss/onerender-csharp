@@ -219,14 +219,15 @@ public class PaintAndBuilderEditTests
     [Fact]
     public void EmphasisMarksSitOverOrUnderTheTextInTheirColor()
     {
-        // The marks lie outside the line-height box, like a ruby annotation (Text Decoration 4 section 3.4), so the box sits in padding.
+        // The marks sit against the text's content area like a ruby annotation (Text Decoration 4 section 3.4), and the line grows by what
+        // they need beyond its half-leading, so they stay inside the box that the padding surrounds.
         const string text = "<div style='padding:20px 0'><div style='font:20px/1 Liberation Sans;color:#000;text-emphasis-color:#f00;text-emphasis-style:filled dot{0}'>ab c</div></div>";
         RgbaImage plain = Render("<div style='padding:20px 0'><div style='font:20px/1 Liberation Sans;color:#000'>ab c</div></div>", 80, 60);
         Assert.Equal(0, RedRows(plain, out _, out _));
 
         RgbaImage over = Render(string.Format(text, string.Empty), 80, 60);
         Assert.True(RedRows(over, out int overFirst, out int overLast) >= 6, "marks were painted");
-        Assert.True(overLast < 22, "over marks lie above the glyphs, in the lane above the line-height box");
+        Assert.True(overFirst >= 20 && overLast < 30, "over marks lie above the glyphs, in the room the line grew by");
 
         RgbaImage under = Render(string.Format(text, ";text-emphasis-position:under"), 80, 60);
         Assert.True(RedRows(under, out int underFirst, out _) >= 6);
@@ -235,7 +236,7 @@ public class PaintAndBuilderEditTests
     }
 
     [Fact]
-    public void EmphasisMarksHangOutsideTheLineAndInherit()
+    public void EmphasisMarksGrowTheLineLikeRubyAndInherit()
     {
         var tree = new StyledTree();
         StyledNode root = tree.AddRoot("div", D("display:block;font:20px/1 Liberation Sans;text-emphasis-style:open circle;"));
@@ -249,7 +250,9 @@ public class PaintAndBuilderEditTests
         double a = page.Fragments.FragmentOf(page.Boxes.PrincipalBox(plain)).BorderBox.Height;
         double b = page.Fragments.FragmentOf(page.Boxes.PrincipalBox(marked)).BorderBox.Height;
         Assert.Equal(20, a);
-        Assert.Equal(a, b); // horizontal marks hang outside the line, as a ruby annotation does
+        // Text Decoration 4 section 3.4: the effect of marks on the line height is that of ruby text (CSS Ruby 1 section 3.6). The mark row is
+        // half the font size, the line-height 1 leaves a half-leading below zero for this font, and the line grows by the row less that.
+        Assert.True(b > a + 10 && b < a + 12, "the line grew by the mark row beyond the half-leading");
     }
 
     // CSS Fonts 4 §2.5 and CSS Sizing 3 §5: text of font-size 0 contributes no width, so a shrink-to-fit box around it is empty and paints nothing.
