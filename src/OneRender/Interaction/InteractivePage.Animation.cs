@@ -174,13 +174,15 @@ public sealed partial class InteractivePage
     {
         ArgumentNullException.ThrowIfNull(painter);
         ArgumentNullException.ThrowIfNull(list);
+        // The focused form control's caret and selection are painted from its edit view, as a full paint does, unless the host supplies one.
+        PaintOptions framed = options with { Editing = options.Editing ?? _page.Form.ActiveView };
         FragmentTree fragments = _page.Fragments;
         PipelineUpdater? updater = _page.Updater;
         bool same = ReferenceEquals(painter, _repaintPainter) && ReferenceEquals(list, _repaintList);
         if (same && updater is not null)
         {
             bool layoutRan = fragments.Version != painter.JournalVersion;
-            if (painter.TryPatch(fragments, list, in options, layoutRan ? updater.LayoutDelta : null, layoutRan)
+            if (painter.TryPatch(fragments, list, in framed, layoutRan ? updater.LayoutDelta : null, layoutRan)
                 && (_patchCount == 0 || painter.PatchAnimated(list, new ReadOnlySpan<int>(_patchBoxes, 0, _patchCount)) >= 0))
             {
                 _page.Boxes.ClearTouched();
@@ -188,7 +190,7 @@ public sealed partial class InteractivePage
             }
         }
 
-        painter.Paint(fragments, list, in options);
+        painter.Paint(fragments, list, in framed);
         _page.Boxes.ClearTouched();
         _repaintPainter = painter;
         _repaintList = list;

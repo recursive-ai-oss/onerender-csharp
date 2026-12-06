@@ -4,6 +4,12 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.6.6] - 2026-12-06
+
+### Fixed
+
+- A host that paints through `InteractivePage.Repaint` (the retained display list) showed a focused text field or text area with no caret and no selection highlight: only `HtmlPage.Paint` passed the active control's edit view to the painter. `Repaint` now paints the focused control's caret, with its blink on the host clock, and its selection, as a full paint does; caret moves, blinks and selection changes update the retained list with damage. A host that sets `PaintOptions.Editing` itself still takes precedence.
+
 ## [1.6.5] - 2026-12-05
 
 ### Fixed
@@ -295,6 +301,7 @@ First release. All packages share one version.
 - Container queries and `@scope` depend on OneHtml support that is not yet available.
 - WOFF2 fonts on browser WebAssembly need decoded bytes from the host (the platform has no Brotli).
 
+[1.6.6]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.6
 [1.6.4]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.4
 [1.6.2]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.2
 [1.6.1]: https://github.com/recursive-ai-oss/onerender-csharp/releases/tag/v1.6.1
