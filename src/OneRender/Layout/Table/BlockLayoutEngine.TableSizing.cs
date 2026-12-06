@@ -119,6 +119,14 @@ public sealed partial class BlockLayoutEngine
             {
                 cell.Percent = cv.Width.Value;
             }
+            else if (cv.Width.Kind == LengthKind.CalcSize && !fixedLayout)
+            {
+                // CSS Values 5 calc-size() on a cell width: the calculation runs on the cell's content sizes (auto and the keywords) and the
+                // result acts as a specified length, like a px width.
+                CalcSizePair(cv.Width.CalcSize!, imin, imax, ph, cv.BoxSizing == BoxSizingKind.BorderBox, out _, out double calcW);
+                cell.Fixed = calcW + ph;
+                cell.Max = Math.Max(cell.Min, cell.Fixed);
+            }
 
             if (cv.MinWidth.Kind == LengthKind.Px)
             {

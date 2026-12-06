@@ -1557,9 +1557,25 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
+            // CSS Values 5: calc-size(auto, ...) works on the width this item would get as auto: the area for a stretching item, else fit-content.
+            if (v.Width.Kind == LengthKind.CalcSize || v.MaxWidth.Kind == LengthKind.CalcSize)
+            {
+                if (IsStretchLike(j, it.Replaced) && !msAuto && !meAuto)
+                {
+                    _calcSizeAuto = availContent;
+                }
+                else
+                {
+                    GetIntrinsic(b, out double cimin, out double cimax);
+                    _calcSizeAuto = Math.Min(cimax, Math.Max(cimin, availContent));
+                }
+            }
+
             double cwv = isSubgridInline ? availContent : v.WidthIsIntrinsic ? double.NaN : ResolveWidthLength(b, v.Width, areaW, ph, v.BoxSizing, availContent, isMin: false);
-            double minW = isSubgridInline ? 0 : ResolveWidthLength(b, v.MinWidth, areaW, ph, v.BoxSizing, availContent, isMin: true);
             double maxW = isSubgridInline ? double.NaN : ResolveWidthLength(b, v.MaxWidth, areaW, ph, v.BoxSizing, availContent, isMin: false);
+            _calcSizeAuto = 0; // the automatic minimum of a grid item is not the used size; min-width: calc-size(auto, ...) sees zero
+            double minW = isSubgridInline ? 0 : ResolveWidthLength(b, v.MinWidth, areaW, ph, v.BoxSizing, availContent, isMin: true);
+            _calcSizeAuto = double.NaN;
             if (double.IsNaN(cwv) && !isSubgridInline && v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto)
             {
                 // Grid 2 §6.2 and CSS Sizing 4 §5.1: a box with a preferred aspect ratio takes its inline size from a definite block size;

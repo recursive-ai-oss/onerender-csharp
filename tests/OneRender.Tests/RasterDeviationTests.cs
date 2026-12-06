@@ -262,4 +262,64 @@ public class RasterDeviationTests
         AssertColor(img, 15, 40, "0,255,0");
         AssertColor(img, 40, 40, "255,255,255");
     }
+
+    [Fact]
+    public void CalcSizeFlexBasisOfARowItemRunsOnItsContentWidth()
+    {
+        // Values 5 calc-size() on flex-basis: auto is the item's width, or its content when that is auto (40px here), so the basis is 80px.
+        RgbaImage img = Render(
+            "<div style='display:flex;width:150px'><div style='flex:0 0 calc-size(auto, size * 2);background:red'><div style='width:40px;height:10px'></div></div></div>");
+        AssertColor(img, 75, 5, "255,0,0");
+        AssertColor(img, 85, 5, "255,255,255");
+    }
+
+    [Fact]
+    public void CalcSizeFlexBasisOfAColumnItemRunsOnItsContentHeight()
+    {
+        RgbaImage img = Render(
+            "<div style='display:flex;flex-direction:column;height:110px;width:50px'><div style='flex:0 0 calc-size(content, size * 3);background:red'><div style='height:20px'></div></div></div>");
+        AssertColor(img, 10, 55, "255,0,0");
+        AssertColor(img, 10, 65, "255,255,255");
+    }
+
+    [Fact]
+    public void CalcSizeHeightBetweenTwoInsetsRunsOnTheRoomTheyLeave()
+    {
+        // Position 3 section 5.3: an auto height between top and bottom is the room left, here 100px, so half of it is 50px.
+        RgbaImage img = Render(
+            "<div style='position:relative;width:100px;height:100px'><div style='position:absolute;left:0;top:0;bottom:0;width:10px;background:red;height:calc-size(auto, size / 2)'></div></div>");
+        AssertColor(img, 5, 45, "255,0,0");
+        AssertColor(img, 5, 55, "255,255,255");
+    }
+
+    [Fact]
+    public void CalcSizeWidthOfAStartAlignedGridItemRunsOnItsFitContentWidth()
+    {
+        // Grid 2 section 6.2: an item that does not stretch has its fit-content width as auto (40px of content), not the area's.
+        RgbaImage img = Render(
+            "<div style='display:grid;justify-items:start;width:150px'><div style='background:red;width:calc-size(auto, size * 2)'><div style='width:40px;height:10px'></div></div></div>");
+        AssertColor(img, 75, 5, "255,0,0");
+        AssertColor(img, 85, 5, "255,255,255");
+    }
+
+    [Fact]
+    public void CalcSizeWidthOfATableCellRunsOnItsContentWidth()
+    {
+        RgbaImage img = Render(
+            "<table style='border-spacing:0;background:red'><tr><td style='padding:0;width:calc-size(auto, size * 2);height:10px'><div style='width:40px;height:10px'></div></td></tr></table>");
+        AssertColor(img, 75, 5, "255,0,0");
+        AssertColor(img, 85, 5, "255,255,255");
+    }
+
+    [Fact]
+    public void ASelectWithAnAutomaticMinimumWidthGrowsToItsContentWhateverItsRatioSays()
+    {
+        // Sizing 4 section 5.2: min-width auto holds a ratio box open at its content size, so the select is wider than the 50px its
+        // height and ratio give; a select with min-width 0 stays 50px wide.
+        RgbaImage img = Render(
+            "<select style='position:absolute;left:0;top:0;margin:0;height:50px;aspect-ratio:1/1;background:lime'><option>The long text is selected</option></select>"
+            + "<select style='position:absolute;left:0;top:60px;margin:0;height:50px;aspect-ratio:1/1;background:lime;min-width:0'><option>The long text is selected</option></select>", 300, 120);
+        AssertColor(img, 120, 3, "0,255,0");
+        AssertColor(img, 120, 63, "255,255,255");
+    }
 }
