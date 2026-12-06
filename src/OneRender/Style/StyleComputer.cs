@@ -121,7 +121,8 @@ internal sealed partial class StyleComputer
         return ctx with
         {
             ExRatio = m.XHeight > 0 ? m.XHeight / size : LengthContext.Default.ExRatio,
-            ChRatio = zero > 0 ? zero / size : LengthContext.Default.ChRatio,
+            // CSS Values 4 section 5.1.1: when the zero's advance cannot be measured, ch is 0.5em, or 1em where the zero would stand upright.
+            ChRatio = zero > 0 ? zero / size : vertical && font.TextOrientation == TextOrientationKind.Upright ? 1 : LengthContext.Default.ChRatio,
             IcRatio = ideo > 0 ? ideo / size : LengthContext.Default.IcRatio,
             CapRatio = m.CapHeight > 0 ? m.CapHeight / size : LengthContext.Default.CapRatio,
         };
@@ -584,6 +585,7 @@ internal sealed partial class StyleComputer
             case PropertyId.FontKerning: d.FontKerningNone = s.FontKerningNone; break;
             case PropertyId.FontSynthesisWeight: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~1) | (s.FontSynthesisOff & 1)); break;
             case PropertyId.FontSynthesisStyle: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~2) | (s.FontSynthesisOff & 2)); break;
+            case PropertyId.FontSynthesisSmallCaps: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~4) | (s.FontSynthesisOff & 4)); break;
             case PropertyId.WordBreak: d.WordBreak = s.WordBreak; break;
             case PropertyId.TextTransform: d.TextTransform = s.TextTransform; d.Ext.TransformFlags = s.Ext.TransformFlags; break;
             case PropertyId.OverflowWrap: d.OverflowWrap = s.OverflowWrap; break;
@@ -740,10 +742,10 @@ internal sealed partial class StyleComputer
             }
         }
 
-        // CSS Overflow 4 §3.1: overflow applies to block containers, flex containers and grid containers; the internal table boxes (rows, row
-        // groups, columns and their groups) are none of them, so their value has no effect.
-        if (_r.Display.Outside == OuterDisplay.TableInternal && _r.Display.Inside is InnerDisplay.TableRow or InnerDisplay.TableRowGroup
-            or InnerDisplay.TableHeaderGroup or InnerDisplay.TableFooterGroup or InnerDisplay.TableColumn or InnerDisplay.TableColumnGroup)
+        // CSS Overflow 3 §2: overflow applies to block containers, flex containers and grid containers, so rows, row groups and columns
+        // ignore it (a table cell is a block container and keeps it).
+        if (_r.Display.Outside == OuterDisplay.TableInternal && _r.Display.Inside is InnerDisplay.TableRow or InnerDisplay.TableRowGroup or InnerDisplay.TableHeaderGroup
+            or InnerDisplay.TableFooterGroup or InnerDisplay.TableColumn or InnerDisplay.TableColumnGroup)
         {
             _r.OverflowX = OverflowKind.Visible;
             _r.OverflowY = OverflowKind.Visible;

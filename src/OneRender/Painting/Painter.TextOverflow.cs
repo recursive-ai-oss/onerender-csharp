@@ -21,9 +21,9 @@ public sealed partial class Painter
     private bool _elActive;
     private bool _elDrawn;
     private bool _elHiddenBlock;
-    private int _elStyleBox = -1;
     private bool _elRtl;
     private int _elBlock;
+    private bool _elFirstLine;
     private double _elCut;
     private double _elAnchor;
     private double _elBase;
@@ -273,6 +273,21 @@ public sealed partial class Painter
         return fallback;
     }
 
+    // Whether no other line precedes this one in its parent.
+    private bool IsFirstLineOfBlock(int line)
+    {
+        int parent = _tree.ParentOf(line);
+        for (int c = parent >= 0 ? _tree.FirstChildOf(parent) : -1; c >= 0 && c != line; c = _tree.NextSiblingOf(c))
+        {
+            if ((FragmentKind)_tree.KindOf(c) == FragmentKind.Line)
+            {
+                return false;
+            }
+        }
+
+        return parent >= 0;
+    }
+
     private bool EllipsisFor(int line)
     {
         if (line != _elLine)
@@ -341,6 +356,13 @@ public sealed partial class Painter
         {
             cl = _absX[p] + bd.Left + pd.Left;
             cr = _absX[p] + bb.Width - bd.Right - pd.Right;
+            // CSS Overflow 3 §3.1: the ellipsis goes at the edge of the line box, which a float beside the line pulls in from the block's edge.
+            Rect lb = _tree.BorderBoxOf(line);
+            if (lb.Width > 0)
+            {
+                cl = Math.Max(cl, _absX[line]);
+                cr = Math.Min(cr, _absX[line] + lb.Width);
+            }
         }
         else if (!_elFlip)
         {
@@ -392,27 +414,7 @@ public sealed partial class Painter
         // CSS Overflow 3 §3.1: the first character or atomic inline of a line is clipped, never replaced by the ellipsis.
         _elStart = rtl ? lastWide : firstItem;
         _elBlock = p;
-        // CSS Pseudo-Elements 4 (::first-line): the ellipsis is part of the block's line, so on its first line it takes the first-line style.
-        _elStyleBox = _tree.BoxOf(p);
-        bool firstLine = true;
-        for (int c = _tree.FirstChildOf(_tree.ParentOf(line)); c >= 0 && c != line; c = _tree.NextSiblingOf(c))
-        {
-            if ((FragmentKind)_tree.KindOf(c) == FragmentKind.Line)
-            {
-                firstLine = false;
-                break;
-            }
-        }
-
-        if (firstLine && _tree.ParentOf(line) == p)
-        {
-            int twin = _boxes.TwinOf(_elStyleBox);
-            if (twin >= 0)
-            {
-                _elStyleBox = twin;
-            }
-        }
-
+        _elFirstLine = IsFirstLineOfBlock(line);
         // CSS Overflow 3 §3.1: the ellipsis is part of the block's own rendering, so with visibility other than visible it still takes room but isn't drawn.
         _elHiddenBlock = v.Visibility != VisibilityKind.Visible;
         _elRtl = rtl;
@@ -584,8 +586,11 @@ public sealed partial class Painter
             return;
         }
 
-        ref readonly ComputedValues sv = ref _boxes.Make(_elStyleBox).Values;
-        PaintColor color = new(sv.Color.R, sv.Color.G, sv.Color.B, sv.Color.A);
+        // CSS Pseudo-Elements 4 §2.1: the ellipsis is part of the line, so on a styled ::first-line it takes that style's colour.
+        int twin = _elFirstLine ? _boxes.TwinOf(_tree.BoxOf(_elBlock)) : -1;
+        Box twinBox = _boxes.Make(twin >= 0 ? twin : _tree.BoxOf(_elBlock));
+        ref readonly ComputedValues cv = ref twinBox.Values;
+        PaintColor color = new(cv.Color.R, cv.Color.G, cv.Color.B, cv.Color.A);
         OneFont.FontFace? face = null;
         // Vertical lines: the ellipsis is drawn in the frame the line's text is drawn in (turned onto the page by a transform), at the
         // text's own x offset along the axis. Inside a text run's frame already, that frame is used; otherwise one is set up from a text

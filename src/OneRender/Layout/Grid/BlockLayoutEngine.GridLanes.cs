@@ -566,6 +566,7 @@ public sealed partial class BlockLayoutEngine
         // a group (Box Alignment 3 section 7.1, section 9.3); the shims are known only once the lanes are chosen, so the stacking is
         // run a second time with them.
         bool cbPass = ga == 0 && LanesPrepContentBaseline(L, first, n);
+        bool cbxPass = ga == 1 && !_lanesHypothetical && LanesPrepColumnContentBaseline(L, first, n);
         int cbAttempt = 0;
     restackLanes:
         Array.Clear(_laneRun, 0, tracks + 1);
@@ -640,6 +641,12 @@ public sealed partial class BlockLayoutEngine
             }
             else
             {
+                if (cbxPass && cbAttempt > 0 && it.CbShim > 0)
+                {
+                    it.ShimX = it.CbShim;
+                    ResolveInline(L, ii);
+                }
+
                 outer = it.ML + it.W + it.MR;
             }
 
@@ -704,7 +711,7 @@ public sealed partial class BlockLayoutEngine
             widest = Math.Max(widest, outer);
         }
 
-        if (cbPass && cbAttempt == 0 && LanesContentShims(L, first, n))
+        if ((cbPass && cbAttempt == 0 && LanesContentShims(L, first, n)) || (cbxPass && cbAttempt == 0 && LanesColumnContentShims(L, first, n)))
         {
             cbAttempt = 1;
             goto restackLanes;
@@ -1448,6 +1455,83 @@ public sealed partial class BlockLayoutEngine
                 else
                 {
                     double d = group[slot] - m;
+                    it.CbShim = double.IsFinite(d) && d > 0 ? d : 0;
+                    any |= it.CbShim > 0;
+                }
+            }
+        }
+
+        return any;
+    }
+
+    /// <summary>
+    /// Row lanes stack their items in the inline axis, so an orthogonal item with a baseline <c>align-content</c> has its block axis along
+    /// the stacking one (Box Alignment 3 §7.1). Marks those items; false when there are none.
+    /// </summary>
+    private bool LanesPrepColumnContentBaseline(GridLevel L, int first, int n)
+    {
+        bool any = false;
+        for (int i = 0; i < n; i++)
+        {
+            ref GItem it = ref L.Item[first + i];
+            Box b = _boxes.Make(it.Box);
+            it.CbShim = 0;
+            it.CbFirst = false;
+            it.ShimX = 0;
+            it.CBX = it.Child >= 0 ? (byte)0 : ContentBaselineColumnOf(b, in b.Values, it.Replaced, 1);
+            if (it.CBX == 2)
+            {
+                // Grid 3 §6.5, as in column lanes: a last-baseline content alignment keeps its fallback along the stacking axis.
+                it.CBX = 0;
+            }
+
+            any |= it.CBX != 0;
+        }
+
+        return any;
+    }
+
+    /// <summary>
+    /// Items of a row lane that open their lane (at the stacking start, like the items of one column of a grid) share a baseline group
+    /// when they align on one (Grid 3 §6.5, Box Alignment 3 §9.3). Sets each member's shim; false when nobody needs one.
+    /// </summary>
+    private bool LanesColumnContentShims(GridLevel L, int first, int n)
+    {
+        Span<double> group = stackalloc double[4];
+        group.Fill(double.NegativeInfinity);
+        bool any = false;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                ref GItem it = ref L.Item[first + i];
+                if (it.CBX == 0)
+                {
+                    continue;
+                }
+
+                if (!it.CbFirst)
+                {
+                    it.CbShim = 0;
+                    if (pass == 1)
+                    {
+                        it.CBX = 0;
+                    }
+
+                    continue;
+                }
+
+                if (pass == 0)
+                {
+                    double d = InlineBaselineOffset(L, first + i, ref it, out bool flowsRl, true);
+                    int slot = (it.CBX == 1 ? 0 : 1) + (flowsRl ? 2 : 0);
+                    it.CbShim = d;
+                    it.GKey = slot;
+                    group[slot] = Math.Max(group[slot], d);
+                }
+                else
+                {
+                    double d = group[it.GKey] - it.CbShim;
                     it.CbShim = double.IsFinite(d) && d > 0 ? d : 0;
                     any |= it.CbShim > 0;
                 }

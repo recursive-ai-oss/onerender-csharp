@@ -158,7 +158,7 @@ internal static partial class ComputedValueText
     {
         ImageSourceKind.Url => "url(\"" + AbsoluteUrl(i.Url!).Replace("\"", "%22", StringComparison.Ordinal) + "\")",
         ImageSourceKind.Gradient => GradientText(i.Gradient!),
-        ImageSourceKind.Filter => "filter(" + ImageText(i.FilterInner!) + ", " + i.FilterOps!.Text + ")",
+        ImageSourceKind.Filter => "filter(" + ImageText(i.FilterInner!) + ", " + CssText.UnscaleText(i.FilterOps!.Text) + ")",
         ImageSourceKind.CrossFade => CrossFadeText(i.FadeItems!),
         _ => "none",
     };

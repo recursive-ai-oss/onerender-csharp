@@ -382,7 +382,7 @@ public sealed partial class LayoutQueries
                 }
                 else
                 {
-                    ok = cp.PathData is not null && PathDataParser.Parse(cp.PathData, _clipPath, (float)r.X, (float)r.Y, out _);
+                    ok = cp.UsedPathData is not null && PathDataParser.Parse(cp.UsedPathData, _clipPath, (float)r.X, (float)r.Y, out _);
                 }
 
                 ReadOnlySpan<float> co = _clipPath.Coords;

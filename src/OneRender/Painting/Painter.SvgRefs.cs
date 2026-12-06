@@ -97,9 +97,18 @@ public sealed partial class Painter
             sb.Append(ReferenceEquals(d, target) && maskType is not null ? WithStyle(d.Markup, "mask-type:" + maskType) : d.Markup);
         }
 
+        // CSS Viewport 1 section 4: the user units of the referenced definition (path coordinates, transforms, an objectBoundingBox's box)
+        // are zoomed with the element that references it, so the definition is drawn in unscaled units under a scale by the element's zoom.
+        double z = v.Zoom;
         bool clip = target.Kind == 1;
-        sb.Append("</defs><g transform=\"translate(").Append(N(box.X)).Append(' ').Append(N(box.Y)).Append(")\"><rect x=\"").Append(N(region.X - box.X)).Append("\" y=\"")
-            .Append(N(region.Y - box.Y)).Append("\" width=\"").Append(N(region.Width)).Append("\" height=\"").Append(N(region.Height)).Append("\" fill=\"")
+        sb.Append("</defs><g transform=\"translate(").Append(N(box.X)).Append(' ').Append(N(box.Y)).Append(')');
+        if (z != 1)
+        {
+            sb.Append(" scale(").Append(N((float)z)).Append(')');
+        }
+
+        sb.Append("\"><rect x=\"").Append(N((float)((region.X - box.X) / z))).Append("\" y=\"")
+            .Append(N((float)((region.Y - box.Y) / z))).Append("\" width=\"").Append(N((float)(region.Width / z))).Append("\" height=\"").Append(N((float)(region.Height / z))).Append("\" fill=\"")
             .Append(clip ? "#000" : "#fff").Append("\" ").Append(clip ? "clip-path" : "mask").Append("=\"url(#").Append(target.Id).Append(")\"/></g></svg>");
         _list.SvgImage(id, region, sb.ToString(), new PaintColor(0, 0, 0, 1));
         return true;

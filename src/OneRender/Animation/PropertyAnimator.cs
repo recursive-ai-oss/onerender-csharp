@@ -522,6 +522,7 @@ internal static partial class PropertyAnimator
             progress = double.IsNaN(progress) ? 0 : progress > 0 ? 1 : 0;
         }
 
+        s_zoom = result.Zoom;
         Kind kind = Kinds[(int)id];
         if (kind == Kind.Visibility)
         {
@@ -728,6 +729,15 @@ internal static partial class PropertyAnimator
         return t < 0.5 ? a : b;
     }
 
+    // The effective zoom (CSS Viewport 1 section 4) of the element whose value is being interpolated or combined. A calculation that mixes px
+    // and percentages is kept in unzoomed units under that zoom, as the same calculation written in a style sheet is.
+    [ThreadStatic]
+    private static double s_zoom;
+
+    private static double AnimZoom => s_zoom > 0 ? s_zoom : 1;
+
+    private static string UnzoomedCss(Length l) => l.Kind == LengthKind.Px ? CssText.Number(l.Value / AnimZoom) + "px" : l.ToCss();
+
     /// <summary>Linear interpolation of two lengths; a px and a percentage mix becomes a <c>calc()</c> (CSS Values 4 §10.? addition of lengths).</summary>
     internal static Length LerpLength(Length a, Length b, double t, bool nonNegative)
     {
@@ -780,10 +790,10 @@ internal static partial class PropertyAnimator
             return Length.FromPx(nonNegative ? Math.Max(0, v) : v);
         }
 
-        string text = "calc(" + a.ToCss() + " * " + CssText.Number(1 - t) + " + " + b.ToCss() + " * " + CssText.Number(t) + ")";
+        string text = "calc(" + UnzoomedCss(a) + " * " + CssText.Number(1 - t) + " + " + UnzoomedCss(b) + " * " + CssText.Number(t) + ")";
         if (CssQuantity.TryParse(CssTree.ParseComponentValueList(text).Values, QuantityKinds.LengthPercentage, out CssQuantity q))
         {
-            return new Length(LengthKind.Calc, 0, new CalcValue(q, LengthContext.Default));
+            return new Length(LengthKind.Calc, 0, new CalcValue(q, LengthContext.Default, AnimZoom));
         }
 
         return t < 0.5 ? a : b;

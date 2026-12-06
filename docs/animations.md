@@ -33,7 +33,7 @@ The controller keeps every animation as the timing state of Web Animations 1 §4
 - `font-size` animation does not recompute `em` lengths of element descendants (text follows).
 - Animated colors, shadows and filters repaint and are not patched in place; only transform and opacity are.
 - `::marker`, `::first-line` and `::first-letter` do not animate; `::before` and `::after` do.
-- `animation-composition` in CSS, `animation-timeline`, `animation-range` and `var()` inside `@keyframes` are not implemented (script keyframes take `composite`).
+- `animation-timeline`, `animation-range` and `var()` inside `@keyframes` are not implemented. CSS `animation-composition` (and a keyframe's own value) combines each explicit keyframe value with the underlying value as Web Animations 1 §5.4.4 says, the same path script keyframes take through `composite`.
 - A change that adds or removes elements from the styled tree (a `display: none` flip, generated content, list markers) builds the page again; transitions the same change started were already registered by then, and the second pass finds them running.
 - A page parsed without `HtmlPageOptions.AnimationTime` and not wrapped in `InteractivePage` is static.
 

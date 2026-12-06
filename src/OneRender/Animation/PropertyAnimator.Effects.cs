@@ -359,9 +359,24 @@ internal static partial class PropertyAnimator
                     && a.Center.X.FromEnd == b.Center.X.FromEnd && a.Center.Y.FromEnd == b.Center.Y.FromEnd;
             case ShapeKind.Polygon:
                 return a.Points.Length == b.Points.Length && a.EvenOdd == b.EvenOdd && AllLengths(a.Points) && AllLengths(b.Points);
+            case ShapeKind.Path:
+                return a.EvenOdd == b.EvenOdd && a.PathZoom == b.PathZoom && PathsHaveSameStructure(a.PathData, b.PathData);
             default:
                 return false;
         }
+    }
+
+    // CSS Shapes 2 path(): two paths interpolate when they have the same commands in the same order.
+    private static bool PathsHaveSameStructure(string? a, string? b)
+    {
+        if (a is null || b is null)
+        {
+            return false;
+        }
+
+        var pa = new PathBuffer();
+        var pb = new PathBuffer();
+        return PathDataParser.Parse(a, pa, 0, 0, out _) && PathDataParser.Parse(b, pb, 0, 0, out _) && SameStructure(pa, pb);
     }
 
     private static bool AllLengths(Length[] items)
@@ -393,6 +408,19 @@ internal static partial class PropertyAnimator
         var sb = new StringBuilder();
         switch (a.Shape)
         {
+            case ShapeKind.Path:
+            {
+                // The data stays in the units it was written in; the shape keeps the zoom that scales it when it is drawn.
+                var pa = new PathBuffer();
+                var pb = new PathBuffer();
+                PathDataParser.Parse(a.PathData!, pa, 0, 0, out _);
+                PathDataParser.Parse(b.PathData!, pb, 0, 0, out _);
+                MixPaths(pa, pb, t, new PathBuffer(), sb);
+                string d = sb.ToString();
+                string boxText = a.Box == GeometryBox.BorderBox ? string.Empty : " " + OffsetPathSpec.CoordBoxName(a.Box);
+                return new ClipPathSpec(ClipPathKind.Shape, "path(" + (a.EvenOdd ? "evenodd, " : string.Empty) + "\"" + d + "\")" + boxText) { Shape = ShapeKind.Path, Box = a.Box, PathData = d, PathZoom = a.PathZoom, EvenOdd = a.EvenOdd };
+            }
+
             case ShapeKind.Inset:
             {
                 Length[] l = LerpAll(a.Lengths, b.Lengths, t, false);
