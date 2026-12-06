@@ -56,10 +56,9 @@ public static class DefaultFonts
         ("monospace", Mono),
         ("system-ui", Sans),
         ("ui-sans-serif", Sans),
-        // ui-serif answers with the default serif: Chrome 156 on Linux, run against exactly these fonts, draws it in Liberation Serif, so a
-        // Tailwind font-serif stack (ui-serif, Georgia, Cambria, ...) sets bold and italic text at Liberation Serif's widths, not Caladea's.
-        ("ui-serif", Serif),
-        // ui-rounded has no counterpart to check; it keeps the metric-compatible face that differs from the default.
+        // The ui-* families are the platform UI faces; here they are the metric-compatible faces that differ from the page default
+        // (Liberation Serif), so a page asking for one gets a visibly different face from one that names nothing.
+        ("ui-serif", Caladea),
         ("ui-monospace", Mono),
         ("ui-rounded", Carlito),
         // No bundled script or display faces: these two fall back to a serif so text stays readable.
