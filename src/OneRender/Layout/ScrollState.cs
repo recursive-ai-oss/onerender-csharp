@@ -69,13 +69,19 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
         Rect bb = tree.BorderBoxOf(fragment);
         Insets border = tree.BorderOf(fragment);
         Rect ov = tree.OverflowOf(fragment);
-        double maxX = 0, minX = 0, maxY = 0;
+        double maxX = 0, minX = 0, maxY = 0, minY = 0;
+        // CSSOM View §6 (scrolling area origin): the scroll position is 0 at the start edge of the content and runs negative toward the end
+        // on an axis whose content flows right to left (x) or bottom to top (y).
+        bool vertical = v.WritingMode != WritingModeKind.HorizontalTb;
+        bool rtl = v.Direction == DirectionKind.Rtl;
+        bool flowsLeft = vertical ? v.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.SidewaysRl : rtl;
+        bool flowsUp = vertical && (rtl != (v.WritingMode == WritingModeKind.SidewaysLr));
         // The scrollport is the padding box without the scrollbars' gutters (CSS Overflow 3 §3).
         ScrollbarBits.PhysicalGuttersOf(tree.Boxes, tree.BoxOf(fragment), in v, out double gutL, out double gutR, out double gutB);
         if (v.OverflowX != OverflowKind.Visible && v.OverflowX != OverflowKind.Clip)
         {
             maxX = Math.Max(0, ov.Right - (bb.Width - border.Right - gutR));
-            if (v.Direction == DirectionKind.Rtl)
+            if (flowsLeft)
             {
                 minX = Math.Min(0, ov.X - border.Left - gutL);
                 maxX = 0;
@@ -85,9 +91,14 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
         if (v.OverflowY != OverflowKind.Visible && v.OverflowY != OverflowKind.Clip)
         {
             maxY = Math.Max(0, ov.Bottom - (bb.Height - border.Bottom - gutB));
+            if (flowsUp)
+            {
+                minY = Math.Min(0, ov.Y - border.Top);
+                maxY = 0;
+            }
         }
 
-        return new ScrollRange(minX, maxX, 0, maxY);
+        return new ScrollRange(minX, maxX, minY, maxY);
     }
 }
 
