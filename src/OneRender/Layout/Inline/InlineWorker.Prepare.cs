@@ -1681,11 +1681,24 @@ internal sealed partial class InlineWorker
             }
             else if (cur.Kind == FragmentKind.Box)
             {
+                bool inColumnsDone = false;
+                if (!first && _host is IColumnBaselines columns)
+                {
+                    // Box Alignment 3 section 9.1: a multi-column container's last baseline is the lowest of its columns', not that of the
+                    // last line of the strip its columns are cut from.
+                    double inColumns = columns.ColumnLastBaseline(cur);
+                    if (!double.IsNaN(inColumns))
+                    {
+                        best = off + r.Y + inColumns;
+                        inColumnsDone = true;
+                    }
+                }
+
                 ref readonly ComputedValues v = ref cur.Box.Values;
                 // The rows and cells of a table are searched too: a table's baseline comes from its rows (CSS2 §17.4, §10.8.1).
                 // CSS Align 3 §9.1: an orthogonal flow contributes no baseline to its parent, so the walk skips over it.
                 // CSS Containment 2 §3.2: a box with layout containment has no baseline, so no line inside it is looked at.
-                descend = !v.IsOutOfFlow && v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible
+                descend = !inColumnsDone && !v.IsOutOfFlow && v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible
                     && !((v.Contain & ContainParts.Layout) != 0 && v.HasLayoutOrPaintContainment)
                     && cur.Box.Kind == BoxKind.Container && cur.Box.Context != FormattingContext.Table && (cur.Box.Level == BoxLevel.Block || cur.Box.Context is FormattingContext.Table or FormattingContext.TableRowGroup
                         or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup or FormattingContext.TableRow or FormattingContext.TableCell)

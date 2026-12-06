@@ -320,4 +320,42 @@ public class GridSizingAlignRegressionTests
         Assert.Equal(m["0/1/0/0"].Y, m["0/1/0/1"].Y, 6);
         Assert.Equal(m["0/1/0/0"].Height, m["0/1/0/1"].Height, 6);
     }
+
+    // Box Alignment 3 §7.1, §9.3: a box whose block axis runs along the grid's inline axis lines its content up with the others of its
+    // column by growing its own block-start padding, so the smaller text's box becomes wider and the larger one's does not.
+    [Fact]
+    public void ContentBaselineInTheColumnAxisGrowsOrthogonalItems()
+    {
+        const string items = "<div style='writing-mode:vertical-lr;justify-self:start{0}'>A</div><div style='writing-mode:vertical-lr;font-size:40px;justify-self:start{0}'>B</div>";
+        string css = ".g{display:grid;grid-template-columns:200px;font:20px/1 Liberation Sans}";
+        var plain = Lay("<div class='g'>" + string.Format(items, "") + "</div>", css);
+        var aligned = Lay("<div class='g'>" + string.Format(items, ";align-content:baseline") + "</div>", css);
+        Assert.True(aligned["0/1/0/0"].Width > plain["0/1/0/0"].Width + 1e-6);
+        Assert.Equal(plain["0/1/0/1"].Width, aligned["0/1/0/1"].Width, 6);
+    }
+
+    // Grid 3 §6.5 with Box Alignment 3 §9.3: in row lanes the items that open their lanes share a column-axis baseline group, so the smaller
+    // text's box grows (its first-baseline shim sits on its block-start side) and the larger one's does not; a last baseline keeps its fallback.
+    [Fact]
+    public void RowLanesShareAColumnAxisContentBaseline()
+    {
+        const string items = "<div style='writing-mode:vertical-lr;justify-self:start{0}'>A</div><div style='writing-mode:vertical-lr;font-size:40px;justify-self:start{0}'>B</div>";
+        string css = ".g{display:grid-lanes;grid-template-rows:50px 50px;font:20px/1 Liberation Sans}";
+        var plain = Lay("<div class='g'>" + string.Format(items, "") + "</div>", css);
+        var aligned = Lay("<div class='g'>" + string.Format(items, ";align-content:baseline") + "</div>", css);
+        Assert.True(aligned["0/1/0/0"].Width > plain["0/1/0/0"].Width + 1e-6);
+        Assert.Equal(plain["0/1/0/1"].Width, aligned["0/1/0/1"].Width, 6);
+        var last = Lay("<div class='g'>" + string.Format(items, ";align-content:last baseline") + "</div>", css);
+        Assert.Equal(plain["0/1/0/0"].Width, last["0/1/0/0"].Width, 6);
+    }
+
+    // Grid 3 §6.6: in column lanes a percentage block size inside a calculation resolves against the container's content box, as a plain
+    // percentage does, so calc(2px + 100%) of a 10px container is 12px.
+    [Fact]
+    public void ColumnLanesResolveCalcPercentageHeightsAgainstTheContainer()
+    {
+        string css = ".g{display:grid-lanes;height:10px;width:100px;grid-template-columns:30px;font:16px/1 Liberation Sans}.i{height:calc(2px + 100%)}.c{height:30px}";
+        var m = Lay("<div class='g'><div class='i'><div class='c'></div></div></div>", css);
+        Assert.Equal(12, m["0/1/0/0"].Height, 6);
+    }
 }
