@@ -466,7 +466,8 @@ public sealed partial class Painter
                 }
 
                 _layerGlyph[0] = glyph;
-                var layerId = new ItemId(id.Value ^ 0x5C00000000000000UL ^ ((ulong)(uint)j << 8) ^ (uint)(k & 0xFF));
+                // Mixed, not xor-ed in the low bits: the ids of two runs of one text differ in exactly those bits.
+                var layerId = new ItemId(unchecked((id.Value ^ 0x5C00000000000000UL) + ((ulong)(uint)j * 0x9E3779B97F4A7C15UL) + ((ulong)(uint)k * 0xBF58476D1CE4E5B9UL)));
                 _list.DrawGlyphRun(layerId, run.Face, (float)run.FontSize, ox, oy, c, _layerGlyph, _gx.AsSpan(j, 1), _gy.AsSpan(j, 1), _zeroClusters.AsSpan(0, 1), k == 0 ? own : default, run.RightToLeft, 0f, run.SyntheticBold);
             }
         }

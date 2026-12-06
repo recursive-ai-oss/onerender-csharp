@@ -394,14 +394,16 @@ public sealed partial class FontCatalog
     private List<FaceEntry>? FindFamily(string name, bool generic, out string canonical)
     {
         canonical = name;
-        if (name.Length == 0)
-        {
-            return null;
-        }
-
+        // An empty family name is a name like any other when an @font-face rule defines it (CSS Fonts 4 §4.1 takes a string), and
+        // matches nothing else.
         if (_web.TryGetValue(name, out List<FaceEntry>? web))
         {
             return web;
+        }
+
+        if (name.Length == 0)
+        {
+            return null;
         }
 
         if (_registered.TryGetValue(name, out List<FaceEntry>? reg))

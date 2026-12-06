@@ -904,6 +904,15 @@ internal sealed partial class StyleComputer
 
     private bool ParseFontSize(ComponentValueList v)
     {
+        // CSS Fonts 4 section 2.5: `math` scales the parent's size by the change of math-depth between the parent and this element.
+        if (IsWord(v, "math"))
+        {
+            _r.FontSize = _parentCtx.FontSize * MathScale(_r.Ext.MathDepth - _parent.Ext.MathDepth) * _zoom;
+            _r.FontSizeKeyword = 0;
+            _r.FontSizeRelative = _parent.FontSizeRelative;
+            return true;
+        }
+
         // CSS Fonts 4 §2.5: em and % refer to the parent's font size.
         if (!TypedProperties.TryParseFontSize(v, out FontSizeValue? fs) || fs is null)
         {

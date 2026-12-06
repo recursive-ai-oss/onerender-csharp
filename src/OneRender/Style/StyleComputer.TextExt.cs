@@ -312,6 +312,27 @@ internal sealed partial class StyleComputer
 
                 return true;
             }
+            case PropertyId.MathStyle:
+            {
+                // MathML Core section 3.2.2: normal | compact.
+                if (IsWord(v, "normal"))
+                {
+                    _r.Ext.MathCompact = false;
+                    return true;
+                }
+
+                if (IsWord(v, "compact"))
+                {
+                    _r.Ext.MathCompact = true;
+                    return true;
+                }
+
+                return false;
+            }
+
+            case PropertyId.MathDepth:
+                return ParseMathDepth(v);
+
             case PropertyId.FontLanguageOverride:
             {
                 if (IsWord(v, "normal"))
@@ -578,6 +599,69 @@ internal sealed partial class StyleComputer
     }
 
     // CSS Fonts 5 §2.5: font-size-adjust: none | [ ex-height | cap-height | ch-width | ic-width | ic-height ]? [ from-font | <number [0,∞]> ].
+    // MathML Core section 3.2.1: auto-add | add(<integer>) | <integer>. Relative forms count from the parent's computed depth; auto-add adds one
+    // under a compact parent math-style and nothing otherwise. The depth is kept inside a range where the font-size scale stays finite.
+    private bool ParseMathDepth(ComponentValueList v)
+    {
+        const int Limit = 1 << 20;
+        long parent = _parent.Ext.MathDepth;
+        long depth;
+        if (IsWord(v, "auto-add"))
+        {
+            depth = parent + (_parent.Ext.MathCompact ? 1 : 0);
+        }
+        else if (SinglePart(v, out ComponentValue f) && f.IsFunctionNamed("add"))
+        {
+            if (!CssQuantity.TryParse(f.Children, QuantityKinds.Number | QuantityKinds.IntegerOnly, out CssQuantity a))
+            {
+                return false;
+            }
+
+            double n = a.Calc is not null ? a.Calc.Resolve(in _ctx, 0) : a.Value;
+            depth = parent + (long)Math.Clamp(double.IsNaN(n) ? 0 : Math.Round(n), -Limit, Limit);
+        }
+        else
+        {
+            if (!CssQuantity.TryParse(v, QuantityKinds.Number | QuantityKinds.IntegerOnly, out CssQuantity q))
+            {
+                return false;
+            }
+
+            double n = q.Calc is not null ? q.Calc.Resolve(in _ctx, 0) : q.Value;
+            depth = (long)Math.Clamp(double.IsNaN(n) ? 0 : Math.Round(n), -Limit, Limit);
+        }
+
+        _r.Ext.MathDepth = (int)Math.Clamp(depth, -Limit, Limit);
+        return true;
+    }
+
+    /// <summary>
+    /// The factor <c>font-size: math</c> scales the parent's size by when the depth moves by <paramref name="delta"/> (MathML Core section
+    /// 3.2.3): scriptPercentScaleDown, 71% when the font has no MATH table, for each level. Repeated squaring keeps it deterministic.
+    /// </summary>
+    internal static double MathScale(int delta)
+    {
+        const double Down = 0.71;
+        long n = Math.Abs((long)delta);
+        if (n > 400)
+        {
+            n = 400;
+        }
+
+        double result = 1, b = Down;
+        for (long e = n; e > 0; e >>= 1)
+        {
+            if ((e & 1) != 0)
+            {
+                result *= b;
+            }
+
+            b *= b;
+        }
+
+        return delta >= 0 ? result : 1 / result;
+    }
+
     private bool ParseFontSizeAdjust(ComponentValueList v)
     {
         int n = SplitParts(v);
