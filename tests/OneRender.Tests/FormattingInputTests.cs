@@ -167,4 +167,24 @@ public class FormattingInputTests
         Assert.Throws<ArgumentOutOfRangeException>(() => p.ApplyFormat((TextFormat)99));
         Assert.NotNull(md);
     }
+
+    [Fact]
+    public void OnlyExplicitFormatRequestsFireFormatInputTypes()
+    {
+        (MutableDocument _, InteractivePage p, MutableNode ed) = Make("abc");
+        p.CollapseSelection(ed.FirstChild, 3);
+        var types = new List<string>();
+        p.Events.AddEventListener(EventTarget.Of(p.NodeOf(ed)), "beforeinput", e => types.Add(((InputEvent)e).InputType), new EventListenerOptions());
+        Assert.True(p.ExecCommand("insertText", "X"));
+        Assert.True(p.ExecCommand("undo"));
+        Assert.True(p.ExecCommand("redo"));
+        p.HandleKey(Ix.Key("z", true, KeyModifiers.Control));
+        p.HandleKey(Ix.Key("y", true, KeyModifiers.Control));
+        p.HandleKey(Ix.Key("z", true, KeyModifiers.Control | KeyModifiers.Shift));
+        p.HandleKey(Ix.Key("Z", true, KeyModifiers.Meta | KeyModifiers.Shift));
+        p.HandleKey(Ix.Key("B", true, KeyModifiers.Control | KeyModifiers.Shift));
+        p.HandleKey(Ix.Key("b", true));
+        Assert.DoesNotContain(types, t => t.StartsWith("format", StringComparison.Ordinal));
+        Assert.Equal(["insertText", "historyUndo", "historyRedo"], types.Take(3));
+    }
 }
