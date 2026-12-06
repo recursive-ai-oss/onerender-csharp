@@ -268,8 +268,8 @@ public sealed partial class InteractivePage
 
         double pl = PaddingOf(cv.ScrollPaddingLeft, portW), pr = PaddingOf(cv.ScrollPaddingRight, portW);
         double pt = PaddingOf(cv.ScrollPaddingTop, portH), pb = PaddingOf(cv.ScrollPaddingBottom, portH);
-        cx = range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, range.MinX, PhysicalAlign(lx, backX)));
-        cy = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, range.MinY, PhysicalAlign(ly, backY)));
+        cx = range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, PhysicalAlign(lx, backX)));
+        cy = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, PhysicalAlign(ly, backY)));
     }
 
     private void RecordAnchor(int scrollerFragment, bool viewport, double origin, double ox, double oy, double top, double bottom, StyledNode scrollerNode = default)

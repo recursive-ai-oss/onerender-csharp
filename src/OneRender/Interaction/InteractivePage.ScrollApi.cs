@@ -436,8 +436,8 @@ public sealed partial class InteractivePage
                 alignY = alignY && NearestScrollContainer(i, false) == stop;
                 if ((alignX || alignY) && SnapAreaBounds(i, stop, out Rect a))
                 {
-                    double cx = alignX ? range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, range.MinX, px)) : x;
-                    double cy = alignY ? range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, range.MinY, py)) : y;
+                    double cx = alignX ? range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, px)) : x;
+                    double cy = alignY ? range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, py)) : y;
                     // CSS Scroll Snap 1 §5.2.1: a position that would leave the snap area entirely outside the snapport is not a snap position.
                     // The axis the area does not snap on stays where the scroll is going.
                     if (SnapAreaVisible(in a, cx, cy, portX, portY, portW, portH, pl, pr, pt, pb, in range))
@@ -452,15 +452,15 @@ public sealed partial class InteractivePage
                         double extX = Math.Max(0, portW - pl - pr), extY = Math.Max(0, portH - pt - pb);
                         if (alignX && (a.Width + av.ScrollMarginLeft + av.ScrollMarginRight) > extX)
                         {
-                            sa.CoverLoX = range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, range.MinX, ScrollSnapAlignKind.Start));
-                            sa.CoverHiX = range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, range.MinX, ScrollSnapAlignKind.End));
+                            sa.CoverLoX = range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, ScrollSnapAlignKind.Start));
+                            sa.CoverHiX = range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, ScrollSnapAlignKind.End));
                             sa.CoverX = true;
                         }
 
                         if (alignY && (a.Height + av.ScrollMarginTop + av.ScrollMarginBottom) > extY)
                         {
-                            sa.CoverLoY = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, range.MinY, ScrollSnapAlignKind.Start));
-                            sa.CoverHiY = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, range.MinY, ScrollSnapAlignKind.End));
+                            sa.CoverLoY = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, ScrollSnapAlignKind.Start));
+                            sa.CoverHiY = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, ScrollSnapAlignKind.End));
                             sa.CoverY = true;
                         }
 
@@ -713,11 +713,11 @@ public sealed partial class InteractivePage
     }
 
     // Whether any part of the area (layout space) lies in the snapport of a box scrolled to (offX, offY). A box scrolled by `offset` shows layout
-    // positions from portStart + (offset - min) on each axis.
+    // positions from portStart + offset on each axis (negative toward the end of a right-to-left or bottom-to-top flow).
     private static bool SnapAreaVisible(in Rect a, double offX, double offY, double portX, double portY, double portW, double portH, double pl, double pr, double pt, double pb, in ScrollRange range)
     {
-        double xs = portX + (offX - range.MinX) + pl, xe = xs + Math.Max(0, portW - pl - pr);
-        double ys = portY + (offY - range.MinY) + pt, ye = ys + Math.Max(0, portH - pt - pb);
+        double xs = portX + offX + pl, xe = xs + Math.Max(0, portW - pl - pr);
+        double ys = portY + offY + pt, ye = ys + Math.Max(0, portH - pt - pb);
         return Overlaps(a.X, a.Right, xs, xe) && Overlaps(a.Y, a.Bottom, ys, ye);
     }
 
@@ -754,8 +754,8 @@ public sealed partial class InteractivePage
     };
 
     // The scroll offset at which a snap area [start, end] (layout space, scroll-margin included) sits at its alignment in the snapport. A box scrolled
-    // by `offset` shows layout positions from portStart + gutter + (offset - min); min is negative for a right-to-left container.
-    private static double SnapPosition(double start, double end, double portStart, double portExtent, double padStart, double padEnd, double min, ScrollSnapAlignKind align)
+    // by `offset` shows layout positions from portStart + gutter + offset; offset is negative toward the end of a right-to-left flow.
+    private static double SnapPosition(double start, double end, double portStart, double portExtent, double padStart, double padEnd, ScrollSnapAlignKind align)
     {
         double snapStart = portStart + padStart;
         double snapExtent = Math.Max(0, portExtent - padStart - padEnd);
@@ -765,7 +765,7 @@ public sealed partial class InteractivePage
             ScrollSnapAlignKind.End => end - (snapStart + snapExtent),
             _ => ((start + end) / 2) - (snapStart + (snapExtent / 2)),
         };
-        return contentPos + min;
+        return contentPos;
     }
 
     // The scroll container whose scrolling moves a fragment: the first one up its containing block chain, or -1 for the viewport.
