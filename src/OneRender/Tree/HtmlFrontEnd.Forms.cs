@@ -1438,10 +1438,7 @@ public sealed partial class HtmlFrontEnd
 
         if (kind is ControlKind.Progress or ControlKind.Meter)
         {
-            if (_tree.Styles[_tree.StyleOf(idx)].Appearance == AppearanceKind.Base)
-            {
-                AddBaseBarParts(idx, kind);
-            }
+            AddBaseBarParts(element, idx, kind);
 
             return;
         }
