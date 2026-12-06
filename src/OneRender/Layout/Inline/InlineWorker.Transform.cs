@@ -35,7 +35,10 @@ internal sealed partial class InlineWorker
                 n = UpperOf(cp, next, tailoring, buf);
                 break;
             case TextTransformKind.Lowercase:
-                n = CaseMapping.Lower(cp, tailoring, FinalSigma(cp, next), next == 0x307, buf, IsMoreAbove(next));
+                // SpecialCasing.txt (tr, az; After_I): a dot above that follows a capital I is removed, as the I became a plain i.
+                n = tailoring == CaseMapping.Tailoring.Turkic && cp == 0x307 && src > 0 && s[src - 1] == 'I'
+                    ? 0
+                    : CaseMapping.Lower(cp, tailoring, FinalSigma(cp, next), next == 0x307, buf, IsMoreAbove(next));
                 break;
             case TextTransformKind.Capitalize:
                 if (_dutchJ && cp is 'j' or 'J')
