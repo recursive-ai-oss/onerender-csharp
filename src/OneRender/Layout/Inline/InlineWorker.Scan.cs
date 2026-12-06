@@ -37,9 +37,9 @@ internal sealed partial class InlineWorker
     // CSS Text 4 letter-spacing: the spacing goes between characters of one element, so the last character of a text has none after it.
     private static double SpacingAfter(in Elem e, bool lastOfText, byte flags = 0) => (flags & CfNoLs) != 0 || (lastOfText && (e.Flags & EF.LsEnd) != 0) ? 0 : e.Ls;
 
-    private static double ClusterAdvance(in Elem e, in GlyphCluster cl, byte flags, bool lastOfText = false)
+    private double ClusterAdvance(in Elem e, in GlyphCluster cl, byte flags, bool lastOfText = false)
     {
-        double adv = cl.Advance + SpacingAfter(in e, lastOfText, flags);
+        double adv = cl.Advance + SpacingAfter(in e, lastOfText, flags) + AutoAfter(in e, in cl);
         if (e.Tail != 0 && cl.TextStart + cl.TextLength >= e.Len)
         {
             adv += e.Tail;
@@ -221,7 +221,7 @@ internal sealed partial class InlineWorker
 
                         bool lastOfText = i == k - 1;
                         double adv = ClusterAdvance(in el, in cl, fl, lastOfText);
-                        double ownLs = SpacingAfter(in el, lastOfText, fl);
+                        double ownLs = SpacingAfter(in el, lastOfText, fl) + AutoAfter(in el, in cl); // like letter-spacing, the space text-autospace adds is not part of a line that ends at it
                         // CSS Text 4 section 4.1.3: an ideographic space hangs at the end of a wrapped line, whatever the white-space value.
                         bool hang = collapsible || ((fl & CfPreserved) != 0 && wrap && (fl & CfBreakSpace) == 0 && !markerText)
                             || (wrap && _t[pos] == '\u3000' && V(el.Box).WhiteSpaceCollapse != WhiteSpaceCollapseKind.BreakSpaces);

@@ -1148,6 +1148,14 @@ internal sealed partial class InlineWorker
                     p.W -= le.Ls;
                     p.LsTrim = le.Ls;
                 }
+
+                // The space text-autospace adds after a character is not part of a line that ends there.
+                double autoTrim = AutoAfter(in le, in _shaped[p.Elem]!.Clusters[le.Flags.HasFlag(EF.Rtl) ? _shaped[p.Elem]!.Clusters.Length - p.Cb : p.Cb - 1]);
+                if (autoTrim > 0)
+                {
+                    p.W -= autoTrim;
+                    p.LsTrim += autoTrim;
+                }
             }
 
             break;

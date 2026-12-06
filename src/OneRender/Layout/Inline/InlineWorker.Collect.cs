@@ -109,6 +109,7 @@ internal sealed partial class InlineWorker
     private char[] _t = new char[256];
     private int[] _src = new int[256];
     private byte[] _cf = new byte[256];
+    private float[] _asp = new float[256]; // extra advance after each character from text-autospace (CSS Text 4 section 8.4)
     private byte[] _lv = new byte[256];
     private byte[] _opp = new byte[257];
     private byte[] _soft = new byte[257]; // 1 where keep-all suppressed a break that may still be used when a line has no other
@@ -163,6 +164,7 @@ internal sealed partial class InlineWorker
         Array.Resize(ref _t, size);
         Array.Resize(ref _src, size);
         Array.Resize(ref _cf, size);
+        Array.Resize(ref _asp, size);
         Array.Resize(ref _lv, size);
         _opp = new byte[size + 1];
         _soft = new byte[size + 1];
