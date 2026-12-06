@@ -409,6 +409,13 @@ public sealed partial class BlockLayoutEngine
                 {
                     // With max-lines: auto the clamp point is before the next block that has lines; an empty in-flow block between the
                     // last line and the clamp point means the ellipsis does not apply (section 4.2).
+                    // An anonymous block with no line (the room after a block-in-inline split, say) is not content: phantom boxes do not
+                    // make a clamp opportunity (CSS Inline 3 section 2.2).
+                    if (s.IsAnonymous && !BlockHasLines(s))
+                    {
+                        continue;
+                    }
+
                     return !needLines || BlockHasLines(s);
                 }
             }

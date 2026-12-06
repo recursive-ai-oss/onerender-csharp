@@ -59,7 +59,7 @@ public sealed partial class BlockLayoutEngine
         {
             // Auto clamp: with the lines that fit all placed, the clamp point is before the first block that has lines of its own.
             int autoClamp = ClampFrameOf(pi);
-            if (autoClamp >= 0 && _frames[autoClamp].ClampAuto && _frames[autoClamp].ClampLeft <= 0 && BlockHasLines(c))
+            if (autoClamp >= 0 && _frames[autoClamp].ClampAuto && _frames[autoClamp].ClampLeft <= 0 && (!_frames[autoClamp].ClampNotImmediate || BlockHasLines(c)))
             {
                 ClampReached(autoClamp, pi);
                 return;

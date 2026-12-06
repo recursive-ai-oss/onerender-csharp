@@ -448,7 +448,7 @@ internal sealed partial class Fragmenter
         // Forced breaks can need more columns than the container has at any block size. The columns then run on past the last one
         // (Multicol 1 section 8), and the row is as tall as the least height that needs no more columns than the forced breaks do.
         int needed = Slice(c0, c1, rowStart, rowEnd, hi, int.MaxValue, false).Count;
-        if (needed > columns && !double.IsInfinity(hi))
+        if (needed > columns && double.IsInfinity(upper))
         {
             long lo2 = 63;
             long hi2 = (long)Math.Ceiling(hi * 64);
