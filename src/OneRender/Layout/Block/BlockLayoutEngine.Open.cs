@@ -542,6 +542,13 @@ public sealed partial class BlockLayoutEngine
         }
 
         RelativeOffset(in v, w, PercentBasisH(in f), rtl, out double relDx, out double relDy, borderW);
+        // CSS2 §9.4.3: a relatively positioned inline box that a block split moves the block with the rest of its content.
+        for (int io = _boxes.SplitOriginOf(c.Index); io >= 0 && (BoxKind)_boxes.Make(io).Kind == BoxKind.Inline; io = _boxes.ParentOf(io))
+        {
+            RelativeOffset(in _boxes.Make(io).Values, w, PercentBasisH(in f), rtl, out double idx, out double idy);
+            relDx += idx;
+            relDy += idy;
+        }
         if (replaced)
         {
             double bh = replacedH + pv;
@@ -870,6 +877,11 @@ public sealed partial class BlockLayoutEngine
             if (clampFrame >= 0)
             {
                 req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = InFlowFollows(c, _frames[clampFrame].Box, true), ClampAtNextLine = _frames[clampFrame].ClampAuto };
+            }
+
+            if (_probeBox >= 0)
+            {
+                req = req with { NoBalance = true };
             }
 
             // CSS2 §10.5: the percentage height of an inline-block resolves against the height of the block container it sits in.

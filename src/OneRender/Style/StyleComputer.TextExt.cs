@@ -292,6 +292,20 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.TextBoxTrim:
+            {
+                if (!Word(v, TextExt.TextBoxTrimWords, out int tb))
+                {
+                    return false;
+                }
+
+                _r.Ext.TextBoxTrim = (byte)tb;
+                return true;
+            }
+
+            case PropertyId.TextBoxEdge:
+                return ParseTextBoxEdge(v);
+
             case PropertyId.TextWrapStyle:
             {
                 if (!Word(v, TextExt.TextWrapStyleWords, out int tw))
@@ -323,6 +337,73 @@ internal sealed partial class StyleComputer
             default:
                 return ApplyAnchor(id, v);
         }
+    }
+
+    // CSS Inline 3 section 6.3: text-box-edge: auto | <text-edge>, where text-edge is [ text | cap | ex | ideographic | ideographic-ink ]
+    // [ text | alphabetic | ideographic | ideographic-ink ]?. With one keyword, text and the ideographic ones name both edges; cap and ex
+    // take the alphabetic baseline for the under edge.
+    private bool ParseTextBoxEdge(ComponentValueList v)
+    {
+        if (IsWord(v, "auto"))
+        {
+            _r.Ext.TextBoxOver = 0;
+            _r.Ext.TextBoxUnder = 0;
+            return true;
+        }
+
+        int count = SplitParts(v);
+        if (count is < 1 or > 2)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            if (!IsIdent(_parts[i]))
+            {
+                return false;
+            }
+        }
+
+        int over = -1;
+        for (int i = 1; i < TextExt.TextBoxOverWords.Length; i++)
+        {
+            if (_parts[0].Raw.Equals(TextExt.TextBoxOverWords[i], StringComparison.OrdinalIgnoreCase))
+            {
+                over = i;
+            }
+        }
+
+        if (over < 0)
+        {
+            return false;
+        }
+
+        int under;
+        if (count == 2)
+        {
+            under = -1;
+            for (int i = 1; i < TextExt.TextBoxUnderWords.Length; i++)
+            {
+                if (_parts[1].Raw.Equals(TextExt.TextBoxUnderWords[i], StringComparison.OrdinalIgnoreCase))
+                {
+                    under = i;
+                }
+            }
+
+            if (under < 0)
+            {
+                return false;
+            }
+        }
+        else
+        {
+            under = over switch { 1 => 1, 2 or 3 => 2, 4 => 3, _ => 4 };
+        }
+
+        _r.Ext.TextBoxOver = (byte)over;
+        _r.Ext.TextBoxUnder = (byte)under;
+        return true;
     }
 
     // CSS Overflow 5 section 3.2: scroll-marker-group: none | [ [ before | after ] || [ links | tabs ] ].

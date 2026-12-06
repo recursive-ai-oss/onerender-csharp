@@ -337,6 +337,23 @@ public sealed partial class BlockLayoutEngine
             return false;
         }
 
+        // A block between the float and the columns that aligns its content moves what is in it after the floats are placed, so the offset
+        // in the strip is not where the float ends up (Box Alignment 3 §9.2).
+        for (int q = j + 1; q < _sp; q++)
+        {
+            if (_frames[q].Box >= 0 && (_frames[q].Flags & FrameFlags.Flex) == 0 && _boxes.Make(_frames[q].Box).Values.AlignContent != AlignKind.Normal)
+            {
+                return false;
+            }
+
+            // A block of a given height that holds the float ends where its height says, so a float pushed past that end overflows it
+            // instead of finding a column of its own.
+            if (!double.IsNaN(_frames[q].SpecH))
+            {
+                return false;
+            }
+        }
+
         ref readonly ComputedValues mv = ref _boxes.Make(_frames[j].Box).Values;
         double colH;
         if (mv.ColumnHeight.Kind == LengthKind.Px)

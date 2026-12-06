@@ -23,7 +23,7 @@ The file maps names the way the fonts package does: `sans-serif`, `system-ui`, `
 
 ## Corpus sets
 
-A set is a directory of frozen pages. Each page directory holds `index.html` (UTF-8), `page.json` (format `onerender-snapshot/1`: page id, the URL it is loaded from, and the list of resources with their URL, file and content type) and `res/`. Chrome replays a page from these files only: its own HTML, the listed resources, an empty answer for any other stylesheet or sub-document, and a blocked request for everything else (scripts, images, fonts, media, fetches). Scripts never run. Images and web fonts therefore never load, on either side; data: URLs do.
+A set is a directory of frozen pages. Each page directory holds `index.html` (UTF-8), `page.json` (format `onerender-snapshot/1`: page id, the URL it is loaded from, and the list of resources with their URL, file and content type) and `res/`. Chrome replays a page from these files only: its own HTML, the listed resources, an empty answer for any other stylesheet or sub-document, and a blocked request for everything else (scripts, images, fonts, media, fetches). Scripts never run. Images and web fonts therefore never load, on either side; data: URLs do, and the engine side is given an image source that decodes them, so a data: SVG has its natural size in both layouts (without one the engine lays such an image out as a broken image with its alt text, and the pages with fixed-size images drop to about 90%).
 
 | Set | Pages | How it is made |
 |---|---|---|

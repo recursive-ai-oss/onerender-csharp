@@ -521,6 +521,30 @@ public sealed partial class HtmlFrontEnd
         v.Control = ControlKind.ButtonInput;
         v.ControlState = disabled ? ControlStates.Disabled : ControlStates.None;
         v.NativeFrame = true;
+        // CSS Pseudo-Elements 4 section 5: ::file-selector-button styles the button; a background or border the author gives it replaces the native frame.
+        if (!_current.IsNull && _current.GetPseudoStyle(element, PseudoElementKind.FileSelectorButton) is { } buttonRules)
+        {
+            if (AppearanceDisabling.IsDeclaredByAuthor(buttonRules))
+            {
+                ComputedValues r = table[Resolve(buttonRules, owner, true, false)];
+                v.NativeFrame = false;
+                v.BackgroundColor = r.BackgroundColor;
+                v.Background = r.Background;
+                if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "border-top-style") || AppearanceDisabling.IsAuthorDeclared(buttonRules, "border-top-width") || AppearanceDisabling.IsAuthorDeclared(buttonRules, "border-top-color")
+                    || AppearanceDisabling.IsAuthorDeclared(buttonRules, "border-left-style") || AppearanceDisabling.IsAuthorDeclared(buttonRules, "border-left-width"))
+                {
+                    v.BorderTopWidth = r.BorderTopWidth; v.BorderRightWidth = r.BorderRightWidth; v.BorderBottomWidth = r.BorderBottomWidth; v.BorderLeftWidth = r.BorderLeftWidth;
+                    v.BorderTopStyle = r.BorderTopStyle; v.BorderRightStyle = r.BorderRightStyle; v.BorderBottomStyle = r.BorderBottomStyle; v.BorderLeftStyle = r.BorderLeftStyle;
+                    v.BorderTopColor = r.BorderTopColor; v.BorderRightColor = r.BorderRightColor; v.BorderBottomColor = r.BorderBottomColor; v.BorderLeftColor = r.BorderLeftColor;
+                }
+            }
+
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "color"))
+            {
+                v.Color = table[Resolve(buttonRules, owner, true, false)].Color;
+            }
+        }
+
         int button = _tree.NewNode(StyledNodeKind.Element, idx, table.Derive(anon, in v), -1);
         if (button >= 0)
         {
@@ -1455,10 +1479,7 @@ public sealed partial class HtmlFrontEnd
 
         if (kind is ControlKind.Progress or ControlKind.Meter)
         {
-            if (_tree.Styles[_tree.StyleOf(idx)].Appearance == AppearanceKind.Base)
-            {
-                AddBaseBarParts(idx, kind);
-            }
+            AddBaseBarParts(element, idx, kind);
 
             return;
         }

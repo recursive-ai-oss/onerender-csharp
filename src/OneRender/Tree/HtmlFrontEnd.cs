@@ -900,6 +900,12 @@ public sealed partial class HtmlFrontEnd
             mv.TextTransform = TextTransformKind.None; // the UA style of ::marker (CSS Pseudo 4 section 4.1) does not take the item's case change
         }
 
+        if (marker is null || !marker.IsDeclared("font-variant-numeric"))
+        {
+            // The UA style of ::marker (CSS Lists 3 section 3.1.1): numbers have one width, so markers line up.
+            mv.Ext.Features = (mv.Ext.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Numeric, "tabular-nums");
+        }
+
         StyleId finalStyle = table.Derive(sid, in mv);
         int idx = _tree.NewNode(StyledNodeKind.Marker, listItemIdx, finalStyle, -1);
         if (idx >= 0)
