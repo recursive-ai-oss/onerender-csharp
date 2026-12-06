@@ -24,6 +24,7 @@ public sealed partial class BlockLayoutEngine
     private const int BaselineFlag = 8;
     private const int LastBaselineFlag = 16;
     private const int NeedBaseTrial = 32;
+    private const int BasisCalcFlag = 4096;
     private const int NeedMinTrial = 64;
     private const int NeedCrossTrial = 128;
     private const int ScrollFlag = 256;
@@ -479,9 +480,19 @@ public sealed partial class BlockLayoutEngine
     /// (CSS Box Alignment 3 section 9.1: the last in-flow child that has a baseline), and in a multi-column container is the last
     /// column's that has one. NaN when the box has no line. The walk is iterative and bounded, so tree depth cannot overflow the stack.
     /// </summary>
-    private static double LastBaselineFromFragment(Fragment frag, double height)
+    private double LastBaselineFromFragment(Fragment frag, double height)
     {
         _ = height;
+        int plan = _frag.PlanOf(frag.Index);
+        if (plan >= 0)
+        {
+            // Multicol 1 with Box Alignment 3 section 9.1: a multi-column container is still one tall strip here; its last baseline is the
+            // columns', in the container's content box.
+            PlanRecord pr = _frag.PlanAt(plan);
+            double cb = _frag.LastBaseline(_out, in pr);
+            return double.IsNaN(cb) ? double.NaN : pr.ContentTop + cb;
+        }
+
         double best = double.NaN, off = 0;
         Fragment cur = frag.FirstChild;
         for (int guard = 0; guard < 1_000_000 && !cur.IsNull; guard++)

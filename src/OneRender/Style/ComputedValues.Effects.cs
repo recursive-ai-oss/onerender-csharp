@@ -38,6 +38,14 @@ public partial struct ComputedValues
     /// <summary>As <see cref="CreatesFilterContainingBlock"/> for a non-atomic inline box: transforms and perspective do not apply to it, so a will-change naming them does not form a containing block there.</summary>
     internal readonly bool CreatesFilterContainingBlockOnInline => !Filter.IsNone || !BackdropFilter.IsNone || WillChangeFilterContainingBlock || HasLayoutOrPaintContainment;
 
+    /// <summary>
+    /// As <see cref="CreatesEffectContext"/> for a non-atomic inline box, to which transforms and perspective do not apply (CSS Transforms 1 section 2):
+    /// only opacity, filters, masks, clipping, blending, isolation and a will-change naming one of them make a stacking context there.
+    /// </summary>
+    internal readonly bool CreatesEffectContextOnInline =>
+        Opacity < 1.0 || AnimatesOpacity || !Filter.IsNone || !BackdropFilter.IsNone
+        || ClipPath.Kind != ClipPathKind.None || Mask.HasImages || MixBlendMode != BlendMode.Normal || Isolate || WillChangeGroup;
+
     private static void InitEffects(ref ComputedValues v)
     {
         v.Transform = TransformSpec.None;

@@ -876,6 +876,17 @@ public sealed partial class BlockLayoutEngine
                 specH = double.NaN;
             }
 
+            if (v.Height.Kind == LengthKind.CalcSize && !double.IsNaN(top) && !double.IsNaN(bottom) && !CalcSizeBasisIsContent(v.Height))
+            {
+                // CSS Values 5 calc-size() between two insets: auto and stretch stand for the room the insets leave (CSS Position 3 section 5.3),
+                // a length for itself. A content keyword is measured by the box's own layout instead (see heightKeyword).
+                double room = Math.Max(0, cbh - top - bottom - (double.IsNaN(mtv) ? 0 : mtv) - (double.IsNaN(mbv) ? 0 : mbv) - pv);
+                if (CalcSizeBlock(v.Height, room, pv, v.BoxSizing == BoxSizingKind.BorderBox, cbh, out double calcH))
+                {
+                    specH = Math.Max(minH, Math.Min(maxH, calcH));
+                }
+            }
+
             sizeH = !double.IsNaN(specH) ? specH : (!double.IsNaN(ratioH) ? ratioH : double.NaN);
             // CSS Sizing 4 §5.2: the content-based minimum size of a box with a preferred aspect ratio holds its height up, so the
             // layout finds the height itself from the ratio and its content instead of being forced to the ratio's.
@@ -888,7 +899,8 @@ public sealed partial class BlockLayoutEngine
         double staticBottomDist = a.StaticInArea ? 0 : cby + cbh - (py + a.StaticTop);
         double usedTop = 0, usedH = double.NaN, mt = 0, mb = 0;
         // CSS Sizing 3 §5.1: a min-content, max-content or fit-content height is the content height, never the room between the insets.
-        bool heightKeyword = !replaced && v.Height.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent;
+        bool heightKeyword = !replaced && (v.Height.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent
+            || (v.Height.Kind == LengthKind.CalcSize && CalcSizeBasisIsContent(v.Height)));
         // CSS Tables 3 §3.4: an auto-height table is as tall as its rows even between two insets; auto margins center it.
         bool tableAutoH = c.Kind == BoxKind.Container && c.Context == FormattingContext.Table && v.Height.Kind == LengthKind.Auto && double.IsNaN(sizeH);
         bool shrinkH = ((anchored ? _anShrinkY : AlignsAwayFromStretch(v.AlignSelf)) && double.IsNaN(sizeH) && !replaced) || tableAutoH;
@@ -1045,6 +1057,40 @@ public sealed partial class BlockLayoutEngine
         _oy[a.Frag] = oy + y;
         FillOrigins(Math.Max(before, 0), _out.Count);
         _cbOf[a.Frag] = a.Fixed ? -2 : (a.Cb >= 0 ? a.Cb : 0);
+        MoveToEffectInline(a, frag);
+    }
+
+    // CSS2 Appendix E and CSS Will Change 1 section 3: an inline box that makes a stacking context (will-change: opacity, say) paints what is
+    // inside it, an absolutely positioned descendant included, in that context. The box was queued under its parent block's fragment, which
+    // is right for coordinates and containing block but puts it in the wrong stacking context, so it moves under the fragment of the
+    // nearest such inline box between it and the block. Its rectangle becomes relative to the new parent; the origins columns stay absolute.
+    private void MoveToEffectInline(in AbsEntry a, Fragment frag)
+    {
+        if (a.Fixed)
+        {
+            return;
+        }
+
+        for (Box p = _boxes.Make(a.Box).Parent; !p.IsNull && p.Kind == BoxKind.Inline; p = p.Parent)
+        {
+            if (!p.Values.CreatesEffectContextOnInline)
+            {
+                continue;
+            }
+
+            Fragment pf = _out.FragmentOf(p);
+            if (pf.IsNull || pf.Index == frag.Index || pf.Index == a.Parent)
+            {
+                return;
+            }
+
+            Rect r = _out.BorderBoxOf(frag.Index);
+            Rect cr = _out.ContainingRectOf(frag.Index);
+            _out.Reparent(frag, pf);
+            _out.SetBorderBox(frag, new Rect(r.X + _ox[a.Parent] - _ox[pf.Index], r.Y + _oy[a.Parent] - _oy[pf.Index], r.Width, r.Height));
+            _out.SetContainingRect(frag, new Rect(cr.X + _ox[a.Parent] - _ox[pf.Index], cr.Y + _oy[a.Parent] - _oy[pf.Index], cr.Width, cr.Height));
+            return;
+        }
     }
 
     /// <summary>
@@ -1379,4 +1425,21 @@ public sealed partial class BlockLayoutEngine
         cb.Kind == BoxKind.Container && cb.Values.Height.Kind == LengthKind.Auto
         && !(cb.Values.Position is PositionKind.Absolute or PositionKind.Fixed && !cb.Values.Top.IsAuto && !cb.Values.Bottom.IsAuto)
         && cb.Values.Position is PositionKind.Absolute or PositionKind.Fixed;
+
+    /// <summary>True when the innermost basis of a calc-size() is a content keyword, which only the box's own layout can measure.</summary>
+    private static bool CalcSizeBasisIsContent(Length l)
+    {
+        for (int depth = 0; l.Kind == LengthKind.CalcSize && depth < 16; depth++)
+        {
+            CalcSizeValue cs = l.CalcSize!;
+            if (cs.Any)
+            {
+                return false;
+            }
+
+            l = cs.Basis;
+        }
+
+        return l.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent;
+    }
 }

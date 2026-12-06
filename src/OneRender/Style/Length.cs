@@ -126,6 +126,9 @@ public readonly struct Length : IEquatable<Length>
         _ => 0,
     };
 
+    /// <summary>Resolves like <see cref="Resolve(double)"/>, but a calculation with a percentage against an indefinite (NaN) basis is NaN, as a plain percentage is.</summary>
+    internal double ResolveIndefinite(double percentBasis) => Kind == LengthKind.Calc ? ((CalcValue)_calc!).ResolveRaw(percentBasis) : Resolve(percentBasis);
+
     /// <summary>Resolves the value like <see cref="Resolve(double)"/>, or returns <paramref name="fallback"/> for keywords.</summary>
     /// <param name="percentBasis">What 100% is, in px.</param>
     /// <param name="fallback">The result for <c>auto</c>, <c>none</c>, <c>normal</c> and the sizing keywords.</param>
@@ -193,6 +196,9 @@ internal sealed class CalcValue(CssQuantity quantity, in LengthContext context, 
     // A calculation is homogeneous of degree one in its lengths, so with every absolute length scaled by the zoom it equals zoom times the
     // unzoomed calculation of the unzoomed percentage basis.
     public CalcValue Scaled(double factor) => new(_quantity, in _context, _zoom * factor);
+
+    /// <summary>The value, NaN when a percentage of an indefinite basis is part of it.</summary>
+    public double ResolveRaw(double percentBasis) => _zoom == 1 ? _quantity.Resolve(in _context, percentBasis) : _zoom * _quantity.Resolve(in _context, percentBasis / _zoom);
 
     public double Resolve(double percentBasis)
     {
