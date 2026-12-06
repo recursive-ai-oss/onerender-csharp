@@ -150,6 +150,7 @@ internal sealed partial class Fragmenter
         double contentR = plan.ContentLeft + plan.ContentW;
 
         int nUsed = plan.SpanCount > 0 && plan.Stride > 0 ? Math.Max(1, (int)Math.Round((plan.ContentW + gapW) / plan.Stride)) : n;
+        int gStart = brk == RuleBreakKind.None && plan.SpanCount > 0 ? 0 : nUsed < n ? nUsed - 1 : n;
         if (axis == 0)
         {
             int r0 = 0;
@@ -163,9 +164,10 @@ internal sealed partial class Fragmenter
 
                 for (int g = 0; g < n - 1; g++)
                 {
-                    if (g >= nUsed - 1 && nUsed < n)
+                    if (g >= gStart)
                     {
-                        // Beyond the width's own columns no spanner reaches: those gaps run through the spanners between the runs.
+                        // Beyond the width's own columns no spanner reaches, and with rule-break none none interrupts: those gaps run through
+                        // the spanners between the runs.
                         continue;
                     }
 
@@ -193,7 +195,7 @@ internal sealed partial class Fragmenter
                 r0 = r1 + 1;
             }
 
-            for (int g = nUsed - 1; nUsed < n && g < n - 1; g++)
+            for (int g = gStart; g < n - 1; g++)
             {
                 s.Reset();
                 for (int r = 0; r < rows; r++)
@@ -210,7 +212,9 @@ internal sealed partial class Fragmenter
                     {
                         // The span between two runs is crossed by the gap, as nothing there reaches this far.
                         s.Add(_mcBottom[r], _mcTop[r + 1], true, true, 0, 0, 0, 0);
-                        s.Visible[s.N - 1] = vis == RuleVisibilityKind.All;
+                        bool before = s.Visible[s.N - 2];
+                        bool after = r + 1 < rows && g < _mcCols[r + 1] + 1 && (vis == RuleVisibilityKind.All || (vis == RuleVisibilityKind.Around ? g < _mcCols[r + 1] || g + 1 < _mcCols[r + 1] : g + 1 < _mcCols[r + 1]));
+                        s.Visible[s.N - 1] = vis == RuleVisibilityKind.All || (vis == RuleVisibilityKind.Around ? before || after : before && after);
                     }
                 }
 
