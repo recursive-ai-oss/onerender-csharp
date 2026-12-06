@@ -568,6 +568,34 @@ public class MulticolTests
     }
 
     [Fact]
+    public void APositionedBoxBreaksByItsOwnContentAndGrowsByWhatMoved()
+    {
+        // Position 3 section 4.1 / Break 3 section 5.1: the 50px box that must not break would cross the end of the 100px column, so it
+        // starts the next column and the positioned box, which holds its content, becomes 10px taller.
+        Lay l = Run("<div id=m style='columns:2;column-fill:auto;column-gap:0;width:100px;height:100px'><div style='position:relative;height:190px;width:50px'>"
+            + "<div id=x style='position:absolute;bottom:0;width:50px'><div style='height:90px'></div>" + Block("b", 50) + "<div style='height:50px'></div></div></div></div>");
+        Rect[] p = l.Pieces("x");
+        Assert.Equal(2, p.Length);
+        Assert.Equal(100, p[0].Height, 2);
+        Assert.Equal(100, p[1].Height, 2);
+        Assert.Equal(0, l.Pieces("b")[0].Y, 2);
+    }
+
+    [Fact]
+    public void ARelativeOffsetMovesEveryPieceAfterTheColumnsAreCut()
+    {
+        // Position 3 section 3.1 with Break 3 section 5.3: the 150px box breaks where it would unshifted (100px columns), and each of its two pieces is then moved by the offset.
+        Lay l = Run("<div id=m style='columns:2;column-fill:auto;column-gap:0;width:200px;height:100px'><div id=r style='position:relative;left:7px;top:20px;height:150px'></div></div>");
+        Rect[] p = l.Pieces("r");
+        Assert.Equal(2, p.Length);
+        Assert.Equal(100, p[0].Height, 2);
+        Assert.Equal(50, p[1].Height, 2);
+        Assert.Equal(20, p[0].Y, 2);
+        Assert.Equal(7, p[0].X, 2);
+        Assert.Equal(107, p[1].X, 2);
+    }
+
+    [Fact]
     public void TheLastRowOfAWrappedContainerBalancesInsideTheColumnHeight()
     {
         // Multicol 2 section 4.2: 180px in 50px columns fills the first row of two columns and balances the rest, 40px and 40px.
