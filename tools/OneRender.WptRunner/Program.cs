@@ -51,7 +51,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             ContentType = XhtmlSource.IsXhtml(wptPath) ? "application/xhtml+xml" : null,
             ContentLanguage = HeaderValue(wptPath, "Content-Language"),
         };
-        var pageOptions = new HtmlPageOptions(WptSystemFonts.ForCurrentThread(_store.Root))
+        var pageOptions = new HtmlPageOptions(WptSystemFonts.ForCurrentThread(_store.Root, source.Contains("AHEM_cursive", StringComparison.Ordinal) || source.Contains("AHEM_fantasy", StringComparison.Ordinal)))
         {
             Images = images,
             Replaced = images,
