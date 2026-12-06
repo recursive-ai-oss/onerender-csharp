@@ -96,11 +96,12 @@ public sealed partial class BlockLayoutEngine
         if (k > 0 && !definiteHeight)
         {
             // A nested subgrid's own height: its box width is known, its height is `height` or its rows' total.
-            double pv = cx.BpT + cx.BpB;
+            double pv = cx.BpT + cx.BpB - cx.GutB;
             ResolveHeights(in v, double.NaN, pv, 0, 0, cx.CW + cx.BpL + cx.BpR, cx.CW, out double specH, out double minH, out double maxH, out _);
-            cx.CH = specH;
-            cx.MinCH = minH;
-            cx.MaxCH = maxH;
+            // CSS Overflow 3 §3: a bar takes its room out of the specified size.
+            cx.CH = specH - cx.GutB;
+            cx.MinCH = Math.Max(0, minH - cx.GutB);
+            cx.MaxCH = maxH - cx.GutB;
         }
 
         double min = cx.MinCH > 0 ? cx.MinCH : double.NaN;
