@@ -57,13 +57,30 @@ public sealed class TextFontProvider : IFontProvider
         }
 
         FontFamilyList list = style.FontFamily ?? FontFamilyList.Default;
-        var names = new FontFamilyName[list.Count];
+        // CSS Fonts 4 section 5.1: when no listed family is available the user agent's default font is used, and that is a serif. A list
+        // without a generic family therefore ends in one; script fallback for characters the list lacks still walks the catalog's defaults.
+        bool hasGeneric = false;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list.IsGeneric(i) && FontFamilyName.GenericFromKeyword(list[i]) != GenericFamily.None)
+            {
+                hasGeneric = true;
+                break;
+            }
+        }
+
+        var names = new FontFamilyName[hasGeneric ? list.Count : list.Count + 1];
         var family0 = new string[list.Count];
-        for (int i = 0; i < names.Length; i++)
+        for (int i = 0; i < list.Count; i++)
         {
             GenericFamily g = list.IsGeneric(i) ? FontFamilyName.GenericFromKeyword(list[i]) : GenericFamily.None;
             family0[i] = list[i];
             names[i] = g != GenericFamily.None ? FontFamilyName.OfGeneric(g) : new FontFamilyName(list[i]);
+        }
+
+        if (!hasGeneric)
+        {
+            names[list.Count] = FontFamilyName.OfGeneric(GenericFamily.Serif);
         }
 
         // A size or stretch beyond what a float holds (or one that rounds to 0) would be rejected by the request; clamp it first.

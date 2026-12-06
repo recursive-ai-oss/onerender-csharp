@@ -701,6 +701,15 @@ public sealed partial class FontCatalog
                 ISystemFontProvider? provider = SystemFonts;
                 if (provider is null)
                 {
+                    // With no installed fonts, a local() name the host's aliases know (ui-serif, Arial, ...) stands for the registered family
+                    // behind that alias: the face a system font of that name would have been replaced by.
+                    if (Aliases is not null && Aliases.TryResolve(src.Value.AsSpan(), out string? mapped)
+                        && FindFamily(mapped, false, out _) is { Count: > 0 } aliased && !ReferenceEquals(aliased[0], entry)
+                        && aliased[0].EnsureLoaded(this) && aliased[0].Face is { } aliasFace)
+                    {
+                        return aliasFace;
+                    }
+
                     Diagnostics.Report(new TextDiagnostic(TextDiagnosticKind.SourceSkipped, Subject: src.Value, Detail: "local() needs a system font provider."));
                     continue;
                 }
