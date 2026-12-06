@@ -280,6 +280,13 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        if (c.Index == 0 && _out.DeferRootMap)
+        {
+            // Paged output cuts the root's flow into pages in its own frame, then turns the pages (PageFragmentation).
+            _out.DeferredRootFrame = v.OwnFrame;
+            return r;
+        }
+
         _out.MapFlowRoot(r, v.OwnFrame);
         return r;
     }

@@ -14,6 +14,9 @@ internal sealed partial class Fragmenter
     // Page planning: the block sizes of the first fragmentainers repeat their last two entries alternately when set, so a left/right
     // pattern continues past the explicit entries; and a forced break to a left or right page may insert a blank page.
     private bool _cyclic;
+
+    /// <summary>Whether an inset on the block-end side also fixes a box's block position (a vertical root, whose physical right or left inset is its block-end or block-start one).</summary>
+    internal bool BlockEndOffsets { get; set; }
     private bool _sidesOn;
     private bool _firstRight = true;
     private int _cap = MaxFragmentainers;

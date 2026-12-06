@@ -1291,7 +1291,13 @@ internal sealed partial class InlineWorker
         ref Elem el = ref _el[p.Elem];
         ref BM ob = ref _bm[BmOf(p.Owner)];
         Box tb = _boxes.Make(el.Box);
-        ShapedText st = hyphen ? _fonts.Shape("-", in tb.Values, (el.Flags & EF.Rtl) != 0) : _shaped[p.Elem]!;
+        string hyphenText = tb.Values.Ext.HyphenString ?? "-";
+        if (hyphen && hyphenText.Length == 0)
+        {
+            return;
+        }
+
+        ShapedText st = hyphen ? _fonts.Shape(hyphenText, in tb.Values, (el.Flags & EF.Rtl) != 0) : _shaped[p.Elem]!;
         ReadOnlySpan<GlyphCluster> cls = st.Clusters;
         ReadOnlySpan<ShapedTextSegment> segs = st.Segments;
         ReadOnlySpan<int> ids = st.GlyphIds;
