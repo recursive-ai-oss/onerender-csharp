@@ -632,7 +632,8 @@ internal sealed partial class Fragmenter
                 colY = cTop - YsV(k, in p) + TV(k, in p);
             }
 
-            if (PhysicalAbsolute(box, c, pi) && _rH >= 1 && _rH < 1e29)
+            bool physical = PhysicalAbsolute(box, c, pi) && _rH >= 1 && _rH < 1e29;
+            if (physical)
             {
                 // Multicol 1 section 7 / Break 3 section 5.1: a box positioned against the multicol container itself with an explicit
                 // offset sits where that offset says in the container, whichever way the columns were cut, so the column is the one
@@ -661,7 +662,14 @@ internal sealed partial class Fragmenter
             }
 
             double newY = colY - _pcTop[parentPiece];
-            var nr = new Rect(r.X + p.XShift, newY, r.Width, r.Height);
+            double newX = r.X + p.XShift;
+            if (physical && HasInlineOffset(box))
+            {
+                // The offset is measured from the container's edge, so inside a column it is taken from that column's own left edge.
+                newX = r.X - _t.BorderBoxOf(parentPiece).X;
+            }
+
+            var nr = new Rect(newX, newY, r.Width, r.Height);
             _t.SetBorderBox(new Fragment(_t, c), nr);
             _t.AppendChild(parentPiece, c);
             bool nestedColumn = (FragmentKind)_t.KindOf(c) == FragmentKind.Column;
@@ -880,7 +888,7 @@ internal sealed partial class Fragmenter
     private bool HasBlockOffset(int c)
     {
         Box b = _boxes.Make(_t.BoxOf(c));
-        return IsAbsolute(b) && b.Values.Position == PositionKind.Absolute && b.Values.Top.Kind != LengthKind.Auto;
+        return IsAbsolute(b) && b.Values.Position == PositionKind.Absolute && HasTopOffset(b);
     }
 
     // Static positions inside flex and grid containers depend on how the container fragments its items, which the strip cut does not
@@ -905,7 +913,31 @@ internal sealed partial class Fragmenter
             return false;
         }
 
-        return box.Values.Top.Kind != LengthKind.Auto;
+        return HasTopOffset(box);
+    }
+
+    // `left` or `right` given as a length or by an anchor function or a position area; otherwise the box sits at its static position, in the column it was laid out in.
+    private static bool HasInlineOffset(Box b)
+    {
+        if (b.Values.Left.Kind != LengthKind.Auto || b.Values.Right.Kind != LengthKind.Auto)
+        {
+            return true;
+        }
+
+        AnchorStyle? an = b.Values.AnchorData;
+        return an is not null && (an.Area.IsSet || (an.Exprs is { Length: > 0 } && (an.Exprs[(int)AnchorSlot.Left] is not null || an.Exprs[(int)AnchorSlot.Right] is not null)));
+    }
+
+    // `top` given as a length, or by an anchor function or a position area (which fix the offset the same way).
+    private static bool HasTopOffset(Box b)
+    {
+        if (b.Values.Top.Kind != LengthKind.Auto)
+        {
+            return true;
+        }
+
+        AnchorStyle? an = b.Values.AnchorData;
+        return an is not null && (an.Area.IsSet || (an.Exprs is { Length: > 0 } && an.Exprs[(int)AnchorSlot.Top] is not null));
     }
 
     private bool UnderTransform(int pi)

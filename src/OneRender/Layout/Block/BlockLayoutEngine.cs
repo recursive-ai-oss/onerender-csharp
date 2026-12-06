@@ -221,7 +221,23 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         boxes.EnterFrameViews();
         try
         {
+            _anWantN = 0;
             LayoutPassCore(boxes, in input, output, cancellationToken);
+            if (_anWantN > 0)
+            {
+                // Anchors inside columns that boxes outside the columns refer to are measured in the cut tree, then everything is laid out again.
+                MeasureWantedAnchors();
+                var again = new LayoutInput(input.AvailableWidth, input.AvailableHeight, input.Fonts) { Scrollbars = input.Scrollbars };
+                _anFinalPass = true;
+                try
+                {
+                    LayoutPassCore(boxes, in again, output, cancellationToken);
+                }
+                finally
+                {
+                    _anFinalPass = false;
+                }
+            }
         }
         finally
         {
