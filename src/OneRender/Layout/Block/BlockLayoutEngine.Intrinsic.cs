@@ -74,6 +74,59 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    // Whether box b comes after box a in tree order. Box indices follow document order only in a fresh build (boxes added by an edit take
+    // later indices), so the order is read from the tree itself.
+    private bool FollowsInDocument(int a, int b)
+    {
+        if (a == b)
+        {
+            return false;
+        }
+
+        int da = 0, db = 0;
+        for (int n = _boxes.ParentOf(a); n >= 0; n = _boxes.ParentOf(n))
+        {
+            da++;
+        }
+
+        for (int n = _boxes.ParentOf(b); n >= 0; n = _boxes.ParentOf(n))
+        {
+            db++;
+        }
+
+        int x = a, y = b, shallowerA = da < db ? 1 : 0;
+        for (; da > db; da--)
+        {
+            x = _boxes.ParentOf(x);
+        }
+
+        for (; db > da; db--)
+        {
+            y = _boxes.ParentOf(y);
+        }
+
+        if (x == y)
+        {
+            return shallowerA == 1; // an ancestor comes before its descendants
+        }
+
+        while (_boxes.ParentOf(x) != _boxes.ParentOf(y))
+        {
+            x = _boxes.ParentOf(x);
+            y = _boxes.ParentOf(y);
+        }
+
+        for (int n = _boxes.NextSiblingOf(x); n >= 0; n = _boxes.NextSiblingOf(n))
+        {
+            if (n == y)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <inheritdoc />
     void IAtomicInlineHost.QueueAbsolute(Box box, int containingFragment, double staticStart, double staticEnd, double staticTop)
     {
@@ -94,7 +147,7 @@ public sealed partial class BlockLayoutEngine
                 continue; // the line holding the box comes after the floats it placed
             }
 
-            if (sb < 0 || sb <= box.Index || _boxes.Make(sb).Values.Floating == FloatKind.None || (_boxes.Make(sb).Flags & BoxTraits.OutOfFlow) == 0)
+            if (sb < 0 || _boxes.Make(sb).Values.Floating == FloatKind.None || (_boxes.Make(sb).Flags & BoxTraits.OutOfFlow) == 0 || !FollowsInDocument(box.Index, sb))
             {
                 break;
             }
