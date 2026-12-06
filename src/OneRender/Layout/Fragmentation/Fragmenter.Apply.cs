@@ -885,6 +885,15 @@ internal sealed partial class Fragmenter
         {
             kE = kS;
         }
+        else if (oof && kE > kS && _kind == FragmentationKind.Page && box.Values.Position == PositionKind.Absolute && !ParentIsFlexOrGrid(c) && !HasPositionedAncestor(pi)
+            && _rH >= 1 && _rH < 1e29 && cBot - YsV(kS, in rangeFrame) <= _rH + Eps)
+        {
+            // CSS Position 3 section 3.1: with the initial containing block as its containing block, a box is placed against the first
+            // page. A forced break before content that follows it shortens the page in the strip, but the box still lies inside the
+            // page it starts on when its own height fits what is left of that page.
+            kE = kS;
+            staticFits = true;
+        }
         if (oof)
         {
             int kOv = kE;
