@@ -253,7 +253,7 @@ internal static partial class PropertyAnimator
             case PropertyId.BorderBottomWidth: v.BorderBottomWidth = value; break;
             case PropertyId.BorderLeftWidth: v.BorderLeftWidth = value; break;
             case PropertyId.OutlineWidth: v.OutlineWidth = value; break;
-            case PropertyId.OutlineOffset: v.OutlineOffset = value; break;
+            case PropertyId.OutlineOffset: v.OutlineOffset = value; v.OutlineOffsetInset = false; break;
             case PropertyId.ColumnRuleWidth: v.ColumnRuleWidth = value; break;
             case PropertyId.OverflowClipMargin: v.OverflowClipMarginPx = value; break;
             case PropertyId.Perspective: v.Perspective = value; break;

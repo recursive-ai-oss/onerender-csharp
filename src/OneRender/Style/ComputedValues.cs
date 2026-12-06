@@ -850,6 +850,12 @@ public partial struct ComputedValues
     /// <summary><c>outline-offset</c> in px.</summary>
     public double OutlineOffset { get; internal set; }
 
+    /// <summary>Whether an outline is drawn: <c>auto</c> ignores the width (CSS UI 4 section 4.1), the other styles need a visible one.</summary>
+    internal bool HasOutline => OutlineAuto || (OutlineWidth > 0 && OutlineStyle != BorderStyleKind.None);
+
+    /// <summary><c>outline-offset: inset</c> (CSS UI 4 section 4.3): the outline sits inside the border edge, as far in as its own width (an <c>auto</c> outline lies wholly inside).</summary>
+    public bool OutlineOffsetInset { get; internal set; }
+
     /// <summary><c>text-decoration-line</c>. Not inherited, but it decorates descendant text (Text Decoration 4 §2.1).</summary>
     public TextDecorationLines TextDecorationLine { get; internal set; }
 

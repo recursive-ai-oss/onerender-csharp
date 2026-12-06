@@ -457,4 +457,14 @@ public class FlexLayoutTests
         Assert.Equal(100, l["c"].Height, 6);
         Assert.Equal(0, l["r"].Height, 6);
     }
+
+    [Fact]
+    public void ACalcGapKeepsItsFixedPartWhenItsPercentageHasNothingToResolveAgainst()
+    {
+        // Box Alignment 3 §8.1: against an indefinite height the percentage counts as 0, so calc(5px + 2%) is 5px.
+        Lay l = Run("<div id=c style='display:flex;flex-direction:column;row-gap:calc(5px + 2%)'>"
+            + Item("a", "width:10px;height:10px") + Item("b", "width:10px;height:10px") + "</div>");
+        Assert.Equal(25, l["c"].Height, 6);
+        Assert.Equal(15, l["b"].Y - l["a"].Y, 6);
+    }
 }

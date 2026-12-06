@@ -117,7 +117,7 @@ internal sealed partial class StyleComputer
                 if (Len(v, LengthAllow.Length | LengthAllow.NonNegative, out Length pl) && pl.Kind == LengthKind.Px)
                 {
                     // Transforms 2 §10: a perspective of less than 1px is treated as 1px.
-                    _r.Perspective = Math.Max(1, pl.Value);
+                    _r.Perspective = Math.Max(_zoom, pl.Value);
                     return true;
                 }
 
@@ -565,7 +565,8 @@ internal sealed partial class StyleComputer
                     }
 
                     f.Kind = TransformKind.Matrix;
-                    f.M = new Matrix4x4((float)m[0], (float)m[1], 0, 0, (float)m[2], (float)m[3], 0, 0, 0, 0, 1, 0, (float)m[4], (float)m[5], 0, 1);
+                    // CSS Viewport 1 §4: the translation of a matrix is a length, so the zoom scales it.
+                    f.M = new Matrix4x4((float)m[0], (float)m[1], 0, 0, (float)m[2], (float)m[3], 0, 0, 0, 0, 1, 0, (float)(m[4] * _zoom), (float)(m[5] * _zoom), 0, 1);
                     return true;
                 }
 
@@ -588,7 +589,7 @@ internal sealed partial class StyleComputer
                     }
 
                     f.Kind = TransformKind.Matrix;
-                    f.M = new Matrix4x4(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
+                    f.M = new Matrix4x4(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], (float)(m[12] * _zoom), (float)(m[13] * _zoom), (float)(m[14] * _zoom), m[15]);
                     return true;
                 }
 
@@ -714,7 +715,7 @@ internal sealed partial class StyleComputer
                 }
 
                 d = l.Value;
-                f.Z = Math.Max(1, d);
+                f.Z = Math.Max(_zoom, d);
                 return true;
             default:
                 return false;

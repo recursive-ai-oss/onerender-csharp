@@ -67,6 +67,80 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         return true;
     }
 
+    /// <summary>
+    /// HTML §4.8.4.3, reduced to what needs no viewport or network: an <c>img</c> inside a <c>picture</c> shows the first preceding
+    /// <c>source</c> sibling that has a <c>srcset</c>, no <c>media</c> condition (or <c>all</c>) and an image type this store can decode;
+    /// an <c>img</c> with a <c>srcset</c> and no <c>src</c> shows the first candidate of the <c>srcset</c>. Density and width descriptors
+    /// are ignored: the first candidate wins.
+    /// </summary>
+    /// <param name="element">The <c>img</c> element.</param>
+    /// <param name="address">The chosen address as written in the document.</param>
+    /// <returns>False when the <c>src</c> attribute applies.</returns>
+    public bool TryGetElementSource(RecursiveAI.OneHtml.Node element, out string address)
+    {
+        address = string.Empty;
+        RecursiveAI.OneHtml.Node parent = element.Parent;
+        if (!parent.IsNull && parent.IsElement && parent.LocalName.Equals("picture", StringComparison.Ordinal))
+        {
+            for (RecursiveAI.OneHtml.Node s = parent.FirstChild; !s.IsNull && s.Index != element.Index; s = s.NextSibling)
+            {
+                if (!s.IsElement || !s.LocalName.Equals("source", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                string? media = s.GetAttribute("media");
+                if (media is { Length: > 0 } && !media.AsSpan().Trim().Equals("all", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string? type = s.GetAttribute("type");
+                if (type is { Length: > 0 } && !IsImageType(type.AsSpan().Trim()))
+                {
+                    continue;
+                }
+
+                if (FirstCandidate(s.GetAttribute("srcset"), out address))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return element.GetAttribute("src") is not { Length: > 0 } && FirstCandidate(element.GetAttribute("srcset"), out address);
+    }
+
+    private static bool IsImageType(ReadOnlySpan<char> type) =>
+        type.Equals("image/png", StringComparison.OrdinalIgnoreCase) || type.Equals("image/jpeg", StringComparison.OrdinalIgnoreCase)
+        || type.Equals("image/gif", StringComparison.OrdinalIgnoreCase) || type.Equals("image/webp", StringComparison.OrdinalIgnoreCase)
+        || type.Equals("image/bmp", StringComparison.OrdinalIgnoreCase) || type.Equals("image/svg+xml", StringComparison.OrdinalIgnoreCase);
+
+    private static bool FirstCandidate(string? srcset, out string url)
+    {
+        url = string.Empty;
+        if (srcset is null)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> s = srcset.AsSpan().Trim();
+        int end = 0;
+        while (end < s.Length && !char.IsWhiteSpace(s[end]))
+        {
+            end++;
+        }
+
+        ReadOnlySpan<char> u = s[..end].TrimEnd(',');
+        if (u.IsEmpty)
+        {
+            return false;
+        }
+
+        url = u.ToString();
+        return true;
+    }
+
     /// <inheritdoc/>
     public RgbaImage? Resolve(ImageHandle handle)
     {

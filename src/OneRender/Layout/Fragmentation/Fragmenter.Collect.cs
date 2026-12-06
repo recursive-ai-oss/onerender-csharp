@@ -757,6 +757,7 @@ internal sealed partial class Fragmenter
         int level = w.AvoidUp || w.RowUp ? 2 : 0;
         double baseY = cTop + np.ContentTop;
         bool first = true;
+        BreakBits carry = BreakBits.None;
         for (int i = 0; i < np.RowCount; i++)
         {
             RowRecord row = _rows[np.RowStart + i];
@@ -765,9 +766,10 @@ internal sealed partial class Fragmenter
                 double top = baseY + row.OutY;
                 if (!first)
                 {
-                    Add(top, top, in w, level, false, false, BreakBits.None);
+                    AddPieceBreak(top, in w, level, carry);
                 }
 
+                carry = BreakBits.None;
                 first = false;
                 AddPieceFiller(top, top + row.H, true, in w);
             }
@@ -776,16 +778,25 @@ internal sealed partial class Fragmenter
             {
                 SpannerRecord sp = _spans[np.SpanStart + i];
                 double top = baseY + sp.OutY;
+                // Break 3 section 3.1: break-before and break-after on a spanner are forced breaks between the pieces around it.
+                BreakBits before = ChainBits(sp.Frag, true, out _);
                 if (!first)
                 {
-                    Add(top, top, in w, level, false, false, BreakBits.None);
+                    AddPieceBreak(top, in w, level, carry | before);
                 }
 
+                carry = ChainBits(sp.Frag, false, out _);
                 first = false;
                 bool empty = _t.FirstChildOf(sp.Frag) < 0;
                 AddPieceFiller(top, top + (sp.Bottom - sp.Top), !empty, in w);
             }
         }
+    }
+
+    private void AddPieceBreak(double y, in Walk w, int level, BreakBits bits)
+    {
+        bool forced = (bits & ForcedMask) != 0;
+        Add(y, y, in w, forced ? 0 : level, forced, false, bits);
     }
 
     private void AddPieceFiller(double top, double bottom, bool mono, in Walk w)
@@ -858,7 +869,7 @@ internal sealed partial class Fragmenter
             // container does not leak out to the container's neighbours.
             nameFrozen |= box.Context is FormattingContext.Flex or FormattingContext.Grid;
             // CSS Containment 2 §3.2: layout containment keeps forced breaks inside the box from reaching its edges.
-            if (Monolithic(box) || ((box.Values.Contain & ContainParts.Layout) != 0 && box.Values.HasLayoutOrPaintContainment))
+            if ((Monolithic(box) && !IsSpanNested(x)) || ((box.Values.Contain & ContainParts.Layout) != 0 && box.Values.HasLayoutOrPaintContainment))
             {
                 break;
             }

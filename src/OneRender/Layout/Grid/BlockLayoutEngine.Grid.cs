@@ -122,6 +122,10 @@ public sealed partial class BlockLayoutEngine
         public bool JL;
         public int GKey;
         public bool GEnd;
+
+        // A baseline group that overflows its lane gives up its alignment: its members sit at the start (Box Alignment 3 section 9.3, safe end fallback).
+        public bool BFall;
+        public double BFallOff;
         public bool LastB;
 
         // Row-axis baseline sharing: 1 when the item's group is aligned at the start of its track, 2 at the end, 0 for none (Box Alignment 3 §9.3).
@@ -176,6 +180,8 @@ public sealed partial class BlockLayoutEngine
         public double[] GroupBase = new double[16];
         public double[] GroupBaseLast = new double[16];
         public double[] GroupRow = new double[16];
+        public bool[] GroupOver = new bool[16];
+        public double[] GroupExt = new double[16];
         public int ColLeaves;
         public bool[] Used = new bool[16];
 

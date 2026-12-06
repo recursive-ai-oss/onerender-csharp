@@ -210,6 +210,13 @@ public sealed partial class BlockLayoutEngine
         bool firstPref = a == AlignKind.Baseline && it.Baseline, lastPref = a == AlignKind.LastBaseline && it.LastB;
         bool baselineItem = cx.LaneAxis != 0 && (it.BEdge == 1 ? firstPref || lastPref : it.BEdge == 0 && firstPref);
         bool endBaseline = cx.LaneAxis != 0 && (it.BEdge == 2 ? firstPref || lastPref : it.BEdge == 0 && lastPref);
+        if (it.BFall)
+        {
+            baselineItem = endBaseline = false;
+            a = AlignKind.Start;
+            it.A = a;
+        }
+
         double h;
         if (sub1)
         {
@@ -304,6 +311,11 @@ public sealed partial class BlockLayoutEngine
         }
 
         it.Y = areaTop + it.ES1 + ownT + shift + (baselineItem ? it.Shim : 0) - (endBaseline ? it.Shim : 0);
+        if (it.BFall)
+        {
+            it.Y = areaTop + it.BFallOff + it.ES1 + ownT;
+        }
+
         if (!double.IsFinite(it.Y))
         {
             it.Y = areaTop;
@@ -398,7 +410,9 @@ public sealed partial class BlockLayoutEngine
             _absH = Math.Max(0, h - padV);
         }
 
-        Fragment f = RunIndependent(b, parent, areaW, areaH - it.ES1 - it.EE1, out _);
+        // Grid 3 section 6.6: the stacking axis of lanes has no tracks, so a percentage block size resolves against the container's content box.
+        double basisH = L.Ctx[it.Ctx].LaneAxis == 0 && double.IsFinite(L.Ctx[it.Ctx].CH) ? L.Ctx[it.Ctx].CH : areaH - it.ES1 - it.EE1;
+        Fragment f = RunIndependent(b, parent, areaW, basisH, out _);
         _absForce = false;
         _gridReplacedForce = false;
         _ = v;
@@ -825,7 +839,8 @@ public sealed partial class BlockLayoutEngine
                     max = _lanesExtent;
                     lc.CW = 0;
                     LanesLayout(L, -1, b);
-                    min = _lanesWidest;
+                    // Grid 3 section 5: under a min-content constraint the stacking range is stacked from the items' min-content sizes.
+                    min = _lanesExtent;
                 }
                 finally
                 {

@@ -328,6 +328,18 @@ public sealed partial class StyledTree : IStyleHolder
         }
     }
 
+    /// <summary>The style a declaration gives a box below <paramref name="parentStyle"/>, cached by declaration and parent (the front end's own parts, such as the bars of a base-appearance meter, are written as declarations).</summary>
+    internal StyleId StyleFromDeclaration(StyleDeclaration declaration, StyleId parentStyle)
+    {
+        if (!Styles.TryGetCached(declaration, declaration.Version, parentStyle, out StyleId style))
+        {
+            _builderSource.Declaration = declaration;
+            style = Styles.Compute(declaration, declaration.Version, _builderSource, parentStyle, true, false);
+        }
+
+        return style;
+    }
+
     private StyledNode AddBuilderElement(int parent, string tag, StyleDeclaration? declaration)
     {
         StyleId parentStyle = parent < 0 ? default : new StyleId(_style[parent]);

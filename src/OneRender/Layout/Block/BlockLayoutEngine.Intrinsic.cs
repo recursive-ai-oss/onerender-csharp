@@ -137,6 +137,42 @@ public sealed partial class BlockLayoutEngine
     // The sizes of an orthogonal flow root as its own content sees them (its inline axis), apart from the ones its parent sees.
     private double[] _minInner = [], _maxInner = [];
 
+    // The orthogonal flow root whose own inline sizes are being computed (its content seen from inside), or -1.
+    private int _innerOrthogonal = -1;
+
+    /// <summary>
+    /// The min- and max-content sizes of an orthogonal flow root along its own inline axis (CSS Writing Modes 4 §7.3.1; Sizing 3 §5): for a
+    /// vertical box in a horizontal grid they are the heights it needs when its lines break at every opportunity or never, which is what the
+    /// rows it sits in contribute. They are not the widths it presents to its parent.
+    /// </summary>
+    private void GetOrthogonalInner(Box box, out double min, out double max)
+    {
+        if (_minInner.Length < _minContent.Length)
+        {
+            _minInner = new double[_minContent.Length];
+            _maxInner = new double[_minContent.Length];
+            Array.Fill(_minInner, double.NaN);
+            Array.Fill(_maxInner, double.NaN);
+        }
+
+        if (double.IsNaN(_minInner[box.Index]))
+        {
+            double outerMin = _minContent[box.Index], outerMax = _maxContent[box.Index];
+            int saved = _innerOrthogonal;
+            _innerOrthogonal = box.Index;
+            _minContent[box.Index] = double.NaN;
+            ComputeIntrinsic(box);
+            _innerOrthogonal = saved;
+            _minInner[box.Index] = _minContent[box.Index];
+            _maxInner[box.Index] = _maxContent[box.Index];
+            _minContent[box.Index] = outerMin;
+            _maxContent[box.Index] = outerMax;
+        }
+
+        min = _minInner[box.Index];
+        max = _maxInner[box.Index];
+    }
+
     private void GetIntrinsic(Box box, out double min, out double max)
     {
         if (box.Values.OwnFrame == box.Values.Frame && _boxes.IsFlowRootBox(box.Index))
@@ -214,7 +250,7 @@ public sealed partial class BlockLayoutEngine
     /// <summary>Post-order walk with an explicit stack, so the depth of the tree never reaches the call stack.</summary>
     private void ComputeIntrinsic(Box root)
     {
-        if (root.Kind == BoxKind.Container && root.Values.IsFlowRoot && (root.Values.Frame == FlowFrame.HorizontalTb) != (root.Values.OwnFrame == FlowFrame.HorizontalTb) && IsFlowRootContext(root.Context))
+        if (root.Kind == BoxKind.Container && root.Values.IsFlowRoot && root.Index != _innerOrthogonal && (root.Values.Frame == FlowFrame.HorizontalTb) != (root.Values.OwnFrame == FlowFrame.HorizontalTb) && IsFlowRootContext(root.Context))
         {
             // An orthogonal flow root is as wide as its content is tall (CSS Writing Modes 4 §7.3.1), whatever the room it is given.
             ref readonly ComputedValues rv = ref root.Values;

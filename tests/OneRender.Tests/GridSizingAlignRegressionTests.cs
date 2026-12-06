@@ -53,6 +53,21 @@ public class GridSizingAlignRegressionTests
         Assert.Equal(11 + 14 + 20 + 5, m["0/1/0"].Height, 6);
     }
 
+    // Grid 2 §11.5: an auto column takes the widest max-content item of any row that has an item in it.
+    [Fact]
+    public void AutoColumnTakesTheWidestMaxContentItemOfAllRows()
+    {
+        var m = Lay("<div style='display:grid;grid-template:auto auto auto/auto auto auto;width:870px;gap:20px;padding:20px;align-items:start;font:15px/1 monospace'>"
+            + "<div style='grid-row:1'>This is some text</div><div style='grid-row:2'>Some larger words in this sentence</div>"
+            + "<div style='grid-row:3'>The cat cannot be separated from milk</div>"
+            + "<div style='grid-row:1/3;align-self:stretch;transform:translateX(-3em)'>The cat still cannot be separated from milk</div>"
+            + "<div style='grid-row:1/3;align-self:stretch;transform:translateX(-3em)'>The cat still cannot be separated from milk</div></div>",
+            "#x{}div>div{width:max-content;padding:10px}");
+        // Padding 20, the first column as wide as the third item, then a gap of 20.
+        double want = 20 + m["0/1/0/2"].Width + 20;
+        Assert.True(System.Math.Abs(want - m["0/1/0/3"].X) < 0.1, "want " + want + " got " + m["0/1/0/3"].X);
+    }
+
     // Box Alignment 3 §7.1: align-content centers the content of a block container.
     [Fact]
     public void BlockAlignContentCentersContent()
@@ -182,5 +197,15 @@ public class GridSizingAlignRegressionTests
         Assert.Equal(30 - 6, start["0/1/0/0"].X, 6);
         Assert.Equal(0, end["0/1/0/0"].Y, 6);
         Assert.Equal(60 - 8, justifyEnd["0/1/0/0"].Y, 6);
+    }
+
+    // Grid 2 §6.2 and Writing Modes 4 §7.3.1: a vertical item in a horizontal grid is as tall as its lines are long, so a fit-content() row
+    // clamps it, its lines then wrap inside that row and the auto column grows by a line.
+    [Fact]
+    public void OrthogonalItemWrapsInAFitContentRow()
+    {
+        var m = Lay("<div style='display:grid;width:100px;height:100px;justify-content:start;align-content:start;grid-template-rows:fit-content(40px)'><div style='writing-mode:vertical-lr;font:10px/1 Liberation Mono'>XXXX XXXX</div></div>");
+        Assert.True(m["0/1/0/0"].Height <= 40 + 1e-6);
+        Assert.True(m["0/1/0/0"].Width > 14);
     }
 }

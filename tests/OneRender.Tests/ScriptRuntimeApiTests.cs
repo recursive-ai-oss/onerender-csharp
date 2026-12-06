@@ -486,10 +486,12 @@ public class ScriptRuntimeApiTests
         Assert.Equal(100, p.Layout.ScrollTop(s));
         Assert.True(p.ScrollTo(s, new ScrollToOptions { Top = 160 }));
         Assert.Equal(200, p.Layout.ScrollTop(s));
-        // scrollBy goes through the same snapping: 40 px from the top snaps back to the first position.
+        // scrollBy has an intended direction (CSS Scroll Snap 1 §6.1): it takes the nearest snap position ahead, so 40 px from the
+        // top reaches the second position instead of snapping back to the first.
         p.ScrollTo(s, new ScrollToOptions { Top = 0 });
-        Assert.False(p.ScrollBy(s, new ScrollToOptions { Top = 40 }));
-        Assert.Equal(0, p.Layout.ScrollTop(s));
+        Assert.True(p.ScrollBy(s, new ScrollToOptions { Top = 40 }));
+        Assert.Equal(100, p.Layout.ScrollTop(s));
+        p.ScrollTo(s, new ScrollToOptions { Top = 0 });
         Assert.True(p.ScrollBy(s, new ScrollToOptions { Top = 60 }));
         Assert.Equal(100, p.Layout.ScrollTop(s));
     }
@@ -514,7 +516,9 @@ public class ScriptRuntimeApiTests
         InteractivePage p = Ix.Page(body, 300, 200, ".k{height:100px;scroll-snap-align:start}");
         Node s = Ix.Id(p, "s");
         // First area: 0 - 0 margin - 10 padding = -10, clamped to 0. Second: 100 - 5 - 10 = 85.
-        p.ScrollTo(s, new ScrollToOptions { Top = 90 });
+        // (The second area, 105 px with its margin, is larger than the 90 px snapport, so positions 85..105 all keep it covering
+        // (CSS Scroll Snap 1 §5.2.2) and 90 would stay; 80 is outside that range and snaps to 85.)
+        p.ScrollTo(s, new ScrollToOptions { Top = 80 });
         Assert.Equal(85, p.Layout.ScrollTop(s));
     }
 

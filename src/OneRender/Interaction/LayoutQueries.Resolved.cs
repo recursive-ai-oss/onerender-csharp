@@ -31,6 +31,21 @@ public sealed partial class LayoutQueries
         string name = property.StartsWith("--", StringComparison.Ordinal) ? property : property.ToLowerInvariant();
         name = Physical(name, node.Values.WritingMode, node.Values.Direction == DirectionKind.Rtl);
         Fragment f = FirstFragment(node);
+        // CSS Viewport 1 §4.1: resolved lengths are reported unscaled.
+        double previous = CssText.Unzoom;
+        CssText.Unzoom = node.Values.Zoom;
+        try
+        {
+            return ResolvedValue(node, name, f);
+        }
+        finally
+        {
+            CssText.Unzoom = previous;
+        }
+    }
+
+    private string? ResolvedValue(StyledNode node, string name, Fragment f)
+    {
         switch (name)
         {
             case "top":
