@@ -163,7 +163,7 @@ internal sealed partial class Fragmenter
                 ComputeOofExtent(root, -plan.ContentTop);
             }
 
-            if (plan.Balanced && !plan.DefiniteH && !plan.Nested && !plan.Wrap)
+            if ((plan.Balanced && !plan.DefiniteH || plan.SpanCount > 0) && !plan.Nested && !plan.Wrap)
             {
                 NoteHint(tree.BoxOf(root));
             }

@@ -604,6 +604,7 @@ internal sealed class PageRuleSet
 
     private static void ParseDeclarations(string text, List<(string, string)> decls)
     {
+        text = StripComments(text);
         int i = 0;
         int n = text.Length;
         while (i < n)
