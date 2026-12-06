@@ -94,11 +94,14 @@ public sealed partial class BlockLayoutEngine
         bool clampFromFit = false;
         bool clampNotImmediate = false;
         bool clampDiscard = false;
+        int clampKeep = 0;
         if (clampBox)
         {
             _probeNotImmediate = false;
             clampLimit = ClampLimit(c, FragmentAt(in f), shrink || outOfFlow, w, PercentBasisFor(in f, in v), out clampFromFit);
             clampNotImmediate = clampFromFit && _probeNotImmediate;
+            clampKeep = _lastKeep;
+            _lastKeep = 0;
             f = ref _frames[pi];
         }
         else if (v.IsMulticol && v.Ext.Continue == 1 && v.Ext.BlockEllipsisKind != 0 && _probeBox != c.Index && c.Kind == BoxKind.Container)
@@ -756,6 +759,7 @@ public sealed partial class BlockLayoutEngine
             ClampLeft = clampLimit,
             ClampAuto = clampFromFit,
             ClampNotImmediate = clampNotImmediate,
+            BalanceLeft = clampKeep,
             Box = c.Index,
             Frag = frag.Index,
             NextChild = c.FirstChild.IsNull ? -1 : c.FirstChild.Index,
@@ -889,12 +893,15 @@ public sealed partial class BlockLayoutEngine
             int clampFrame = ClampFrameOf(ni);
             if (clampFrame >= 0)
             {
-                req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = _frames[clampFrame].ClampAuto ? !_frames[clampFrame].ClampNotImmediate : InFlowFollows(c, _frames[clampFrame].Box), ClampAtNextLine = _frames[clampFrame].ClampAuto };
+                req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = _frames[clampFrame].ClampAuto ? !_frames[clampFrame].ClampNotImmediate : InFlowFollows(c, _frames[clampFrame].Box), ClampAtNextLine = _frames[clampFrame].ClampAuto, BalanceLines = _frames[clampFrame].BalanceLeft };
             }
 
-            if (_probeBox >= 0)
+            bool inProbe = _probeBox >= 0 && ProbeFrameOf(ni);
+            if (inProbe)
             {
-                req = req with { NoBalance = true };
+                // CSS Overflow 4 section 5.3: the clamp point is chosen with ordinary breaking first; later passes balance only the lines that are kept.
+                _probeSawBalance |= c.Values.Ext.TextWrapStyle == 1;
+                req = _probeKeep < 0 ? req with { NoBalance = true } : _probeKeep > 0 ? req with { BalanceLines = _probeKeep } : req with { NoBalance = true };
             }
 
             // CSS2 §10.5: the percentage height of an inline-block resolves against the height of the block container it sits in.
@@ -920,9 +927,15 @@ public sealed partial class BlockLayoutEngine
             }
 
             t = ref _frames[ni];
+            if (inProbe && _probeKeep > 0 && _probeKeep != int.MaxValue)
+            {
+                _probeKeep = Math.Max(0, _probeKeep - r.LineCount);
+            }
+
             if (clampFrame >= 0)
             {
                 _frames[clampFrame].ClampLeft -= r.LineCount;
+                _frames[clampFrame].BalanceLeft = Math.Max(0, _frames[clampFrame].BalanceLeft - r.LineCount);
                 if (r.ClampReached)
                 {
                     ClampReached(clampFrame, ni);

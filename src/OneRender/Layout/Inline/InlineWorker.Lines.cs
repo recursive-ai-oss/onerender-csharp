@@ -211,26 +211,30 @@ internal sealed partial class InlineWorker
     // CSS Text 4 section 5.2 (text-wrap-style: balance): the lines of a block are made as even as the line count allows. The count is that of
     // ordinary breaking; the width is the narrowest one that keeps it. A paragraph of more lines than the limit is broken as usual, which the
     // specification allows, and so is a box under a line clamp.
-    private double BalancedWidth(double indentBase, in ComputedValues cv, double full)
+    private double BalancedWidth(double indentBase, in ComputedValues cv, double full, int limit)
     {
         if (!(full > 0) || double.IsInfinity(full))
         {
             return double.PositiveInfinity;
         }
 
-        int n = CountLines(full, indentBase, in cv, MaxBalancedLines + 1, out _);
+        // Under a line clamp only the lines before the clamp point are balanced (CSS Overflow 4 section 5.3): the content they hold is what the
+        // narrower width has to fit in the same number of lines.
+        int n = CountLines(full, indentBase, in cv, Math.Min(limit, MaxBalancedLines + 1), out _, int.MaxValue, 0);
         if (n < 2 || n > MaxBalancedLines)
         {
             return double.PositiveInfinity;
         }
 
+        int endE = _clE, endC = _clC;
+
         // No line is made narrower than the longest unbreakable piece: balancing never breaks inside a word.
-        CountLines(0, indentBase, in cv, int.MaxValue, out double widest);
+        CountLines(0, indentBase, in cv, int.MaxValue, out double widest, endE, endC);
         double lo = Math.Min(widest, full), hi = full;
         for (int i = 0; i < 24; i++)
         {
             double mid = (lo + hi) / 2;
-            if (CountLines(mid, indentBase, in cv, n + 1, out _) <= n)
+            if (CountLines(mid, indentBase, in cv, n + 1, out _, endE, endC) <= n)
             {
                 hi = mid;
             }
@@ -243,7 +247,9 @@ internal sealed partial class InlineWorker
         return hi;
     }
 
-    private int CountLines(double width, double indentBase, in ComputedValues cv, int cap, out double widest)
+    private int _clE, _clC;
+
+    private int CountLines(double width, double indentBase, in ComputedValues cv, int cap, out double widest, int stopE, int stopC)
     {
         widest = 0;
         _ellNarrow = true;
@@ -251,7 +257,7 @@ internal sealed partial class InlineWorker
         int e = 0, c = 0, count = 0;
         bool first = true;
         _lastForced = false;
-        while (e < _elN && count < cap)
+        while (e < _elN && count < cap && (e < stopE || (e == stopE && c < stopC)))
         {
             _ct.ThrowIfCancellationRequested();
             ScanLine(e, c, width, IndentFor(in cv, first, first || _lastForced, indentBase));
@@ -271,6 +277,8 @@ internal sealed partial class InlineWorker
 
         _lastForced = savedForced;
         _ellNarrow = false;
+        _clE = e;
+        _clC = c;
         return count;
     }
 
@@ -307,7 +315,8 @@ internal sealed partial class InlineWorker
         _quirks = _boxes.Styled.SourceDocument?.Mode is RecursiveAI.OneHtml.QuirksMode.Quirks or RecursiveAI.OneHtml.QuirksMode.LimitedQuirks;
         PrepareBlockEllipsis(in request, in cv);
         bool clamped = false;
-        double balanceW = cv.Ext.TextWrapStyle == 1 && cv.TextWrapMode == TextWrapModeKind.Wrap && !request.HasLineLimit && !request.NoBalance ? BalancedWidth(indentBase, in cv, _availW) : double.PositiveInfinity;
+        double balanceW = cv.Ext.TextWrapStyle == 1 && cv.TextWrapMode == TextWrapModeKind.Wrap && !request.NoBalance && !(request.HasLineLimit && request.LineLimit <= 0)
+            ? BalancedWidth(indentBase, in cv, _availW, request.BalanceLines > 0 ? request.BalanceLines : request.HasLineLimit ? request.LineLimit : int.MaxValue) : double.PositiveInfinity;
         if (request.HasLineLimit && request.LineLimit <= 0)
         {
             // The clamp point is before the first line: all of this container's lines are visually suppressed.

@@ -20,6 +20,25 @@ public sealed partial class BlockLayoutEngine
     // Whether the clamp point the last probe found is not right after a line box: a lineless block sits between the last line shown and it.
     private bool _probeNotImmediate;
 
+    // While probing: -1 breaks every line as ordinary breaking does; a positive count (int.MaxValue for all) balances that many lines.
+    private int _probeKeep = -1;
+    private bool _probeSawBalance;
+    private int _lastKeep;
+
+    // Whether the block at frame ni belongs to the probed container's own formatting context, not to an independent one nested in it.
+    private bool ProbeFrameOf(int ni)
+    {
+        for (int k = ni; k >= 0; k--)
+        {
+            if ((_frames[k].Flags & FrameFlags.Bfc) != 0)
+            {
+                return _frames[k].Box == _probeBox;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Whether a box is a line-clamp container (CSS Overflow 4 section 5.3 and 5.1.1).</summary>
     internal static bool IsLineClamp(Box c, in ComputedValues v) =>
         c.Kind == BoxKind.Container
@@ -78,33 +97,71 @@ public sealed partial class BlockLayoutEngine
         _pctBasis = double.NaN;
         _absForce = false;
         _absPre = -1;
-        _probeBox = c.Index;
-        _probeH = double.NaN;
         _trialNesting++;
-        _shrinkNext = shrink;
         int plansBefore = _frag.PlanCount;
-        Fragment r = RunIndependent(c, parent, containingW, containingH, out _);
-        _trialNesting--;
         int fit = -1;
-        double limit = _probeH;
-        _probeBox = -1;
-        _probeH = double.NaN;
-        if (keptLines)
+        int keep = -1;
+        int resKeep = 0;
+        for (int pass = 0; pass < 2; pass++)
         {
-            // The columns are cut after the whole layout; cut them here so the ones that stay can be counted.
-            for (int i = plansBefore; i < _frag.PlanCount; i++)
+            _probeBox = c.Index;
+            _probeH = double.NaN;
+            _probeKeep = keep;
+            _probeSawBalance = false;
+            _shrinkNext = shrink;
+            Fragment r = RunIndependent(c, parent, containingW, containingH, out _);
+            int f = -1;
+            double limit = _probeH;
+            _probeBox = -1;
+            _probeH = double.NaN;
+            bool saw = _probeSawBalance;
+            _probeKeep = -1;
+            _probeSawBalance = false;
+            bool notImmediate = false;
+            if (keptLines)
             {
-                _frag.Apply(_out, i, _token);
+                // The columns are cut after the whole layout; cut them here so the ones that stay can be counted.
+                if (!r.IsNull)
+                {
+                    for (int i = plansBefore; i < _frag.PlanCount; i++)
+                    {
+                        _frag.Apply(_out, i, _token);
+                    }
+
+                    f = CountColumnLines(r.Index);
+                }
+            }
+            else if (!r.IsNull && !double.IsNaN(limit) && !double.IsPositiveInfinity(limit))
+            {
+                f = CountFittingLines(r.Index, limit, (c.Values.Ext.TextBoxTrim & 2) != 0, out notImmediate);
             }
 
-            fit = r.IsNull ? -1 : CountColumnLines(r.Index);
-        }
-        else if (!r.IsNull && !double.IsNaN(limit) && !double.IsPositiveInfinity(limit))
-        {
-            fit = CountFittingLines(r.Index, limit, (c.Values.Ext.TextBoxTrim & 2) != 0, out bool notImmediate);
-            _probeNotImmediate = notImmediate;
+            if (pass == 0)
+            {
+                fit = f;
+                _probeNotImmediate = notImmediate;
+                if (!saw)
+                {
+                    break;
+                }
+
+                // CSS Overflow 4 section 5.3: the clamp point is chosen first, then the lines before it are balanced, which can change their
+                // heights, so the box is measured again with balancing and may be clamped earlier.
+                keep = fit < 0 ? int.MaxValue : fit;
+                resKeep = keep;
+                _out.Truncate(mark);
+                MemoTruncate(mark.Count);
+                _frag.DropPlansFrom(mark.Count);
+                _absCount = absBefore;
+            }
+            else if (f >= 0 && (fit < 0 || f < fit))
+            {
+                fit = f;
+                _probeNotImmediate = notImmediate;
+            }
         }
 
+        _trialNesting--;
         _out.Truncate(mark);
         MemoTruncate(mark.Count);
         _frag.DropPlansFrom(mark.Count);
@@ -120,6 +177,7 @@ public sealed partial class BlockLayoutEngine
         _absForce = savedAbsForce;
         _absPre = savedPre;
         _shrinkNext = false;
+        _lastKeep = resKeep;
         return fit;
     }
 
