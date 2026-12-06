@@ -109,12 +109,44 @@ public sealed class EventDispatcher
         var o = new H.ListenerOptions { Capture = options.Capture, Once = options.Once, Passive = options.Passive ? true : options.NonPassive ? false : null };
         if (r.IsNode)
         {
-            H.NodeEvents.AddEventListener(r.Node, type, callback, o, listener);
+            Track(H.NodeEvents.AddEventListener(r.Node, type, callback, o, listener));
         }
         else
         {
-            r.Host!.AddEventListener(type, callback, o, listener);
+            Track(r.Host!.AddEventListener(type, callback, o, listener));
         }
+    }
+
+    // The registrations this dispatcher made on the document, so that a page that goes away takes its listeners with it. Spent entries are
+    // dropped whenever the list doubles, so adding and removing listeners all day keeps it small.
+    private readonly List<H.ListenerToken> _tokens = [];
+    private int _pruneAt = 16;
+
+    private void Track(H.ListenerToken token)
+    {
+        if (!token.IsValid)
+        {
+            return;
+        }
+
+        if (_tokens.Count >= _pruneAt)
+        {
+            _tokens.RemoveAll(static t => !t.IsActive);
+            _pruneAt = Math.Max(16, _tokens.Count * 2);
+        }
+
+        _tokens.Add(token);
+    }
+
+    // Removes every listener this dispatcher added that is still registered.
+    internal void RemoveAllListeners()
+    {
+        foreach (H.ListenerToken t in _tokens)
+        {
+            t.Remove();
+        }
+
+        _tokens.Clear();
     }
 
     /// <summary>Removes a listener added with the same type, callback and capture setting.</summary>

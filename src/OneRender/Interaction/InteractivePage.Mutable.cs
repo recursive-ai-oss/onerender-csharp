@@ -70,7 +70,7 @@ public sealed partial class InteractivePage
     public MutableDocument? MutableDocument => _mutable;
 
     /// <summary>True when the mutable document has edits the page has not shown yet (always false for other pages).</summary>
-    public bool HasPendingChanges => _mutable is not null && !_flushing && (_mutable.HasPendingChanges || _mutable.Version != _seenVersion);
+    public bool HasPendingChanges => _mutable is not null && !_disposed && !_flushing && (_mutable.HasPendingChanges || _mutable.Version != _seenVersion);
 
     /// <summary>How many flushes built the page again as a whole instead of updating it in place; see <see cref="Create(MutableDocument, HtmlPageOptions, InteractionOptions?, CancellationToken)"/>.</summary>
     public int MutationRebuildCount { get; private set; }

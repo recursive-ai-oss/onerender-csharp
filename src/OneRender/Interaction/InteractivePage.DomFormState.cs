@@ -158,7 +158,7 @@ public sealed partial class InteractivePage
     // host feeds goes to the live cascade, and values go to the text sessions. Costs one empty check when nothing is pending.
     private InputOutcome DrainDomFormState(CancellationToken ct)
     {
-        if (!_bridge.IsLive || _flushing)
+        if (!_bridge.IsLive || _flushing || _disposed)
         {
             return InputOutcome.None;
         }
