@@ -90,6 +90,8 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         public bool Clamp;
         public bool ClampAuto;
         public int ClampLeft;
+        // Lines still to be balanced when the clamp point was chosen before balancing (0: as many as the clamp keeps).
+        public int BalanceLeft;
 
         public int Box;
         public int Frag;
