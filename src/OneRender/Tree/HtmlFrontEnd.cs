@@ -174,6 +174,7 @@ public sealed partial class HtmlFrontEnd
             {
                 // Children done: ::after comes last (CSS Pseudo-Elements 4 §4).
                 AddPseudo(styles, f.Owner, f.StyledParent, PseudoElementKind.After, ChildDepth(top, f.StyledParent));
+                AddScrollParts(styles, f.Owner, f.StyledParent, ChildDepth(top, f.StyledParent));
                 AddFirstLetter(styles, f.Owner, f.StyledParent);
                 _gc?.Exit(_eff[top]);
                 top--;
@@ -929,7 +930,7 @@ public sealed partial class HtmlFrontEnd
     {
         StyleId sid = Resolve(cs, _tree.StyleOf(ownerIdx), true, false);
         ref readonly ComputedValues v = ref _tree.Styles[sid];
-        if (kind != StyledNodeKind.Marker && (v.Display.IsNone || v.Content is ContentKind.Normal or ContentKind.None))
+        if (kind != StyledNodeKind.Marker && (v.Display.IsNone || (kind != StyledNodeKind.ScrollMarkerGroup && v.Content is ContentKind.Normal or ContentKind.None)))
         {
             return; // CSS Generated Content 3 §2: no content, no box.
         }
