@@ -553,10 +553,10 @@ internal sealed partial class StyleComputer
             case PropertyId.PaddingRight: d.PaddingRight = s.PaddingRight; break;
             case PropertyId.PaddingBottom: d.PaddingBottom = s.PaddingBottom; break;
             case PropertyId.PaddingLeft: d.PaddingLeft = s.PaddingLeft; break;
-            case PropertyId.BorderTopWidth: _rawBorderWidth[0] = fromParent ? s.BorderTopWidth * _zoomRatio : 3 * _zoom; break;
-            case PropertyId.BorderRightWidth: _rawBorderWidth[1] = fromParent ? s.BorderRightWidth * _zoomRatio : 3 * _zoom; break;
-            case PropertyId.BorderBottomWidth: _rawBorderWidth[2] = fromParent ? s.BorderBottomWidth * _zoomRatio : 3 * _zoom; break;
-            case PropertyId.BorderLeftWidth: _rawBorderWidth[3] = fromParent ? s.BorderLeftWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderTopWidth: _rawBorderWidth[0] = fromParent ? s.SpecifiedBorderTopWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderRightWidth: _rawBorderWidth[1] = fromParent ? s.SpecifiedBorderRightWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderBottomWidth: _rawBorderWidth[2] = fromParent ? s.SpecifiedBorderBottomWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderLeftWidth: _rawBorderWidth[3] = fromParent ? s.SpecifiedBorderLeftWidth * _zoomRatio : 3 * _zoom; break;
             case PropertyId.BorderTopStyle: d.BorderTopStyle = s.BorderTopStyle; break;
             case PropertyId.BorderRightStyle: d.BorderRightStyle = s.BorderRightStyle; break;
             case PropertyId.BorderBottomStyle: d.BorderBottomStyle = s.BorderBottomStyle; break;
@@ -608,7 +608,7 @@ internal sealed partial class StyleComputer
             case PropertyId.TextAlignLast: d.TextAlignLast = s.TextAlignLast; break;
             case PropertyId.TextJustify: d.TextJustify = s.TextJustify; break;
             case PropertyId.OverflowClipMargin: d.OverflowClipMarginPx = s.OverflowClipMarginPx; d.OverflowClipMarginBox = s.OverflowClipMarginBox; break;
-            default: CopyFlexProperty(id, ref d, in s, fromParent); CopyGridProperty(id, ref d, in s); CopyPaintProperty(id, ref d, in s); CopyTableProperty(id, ref d, in s); CopyInteractionProperty(id, ref d, in s); CopyMotionProperty(id, ref d, in s); CopyEffectsProperty(id, ref d, in s); CopyGapProperty(id, ref d, in s); break;
+            default: CopyFlexProperty(id, ref d, in s, fromParent); CopyGridProperty(id, ref d, in s); CopyPaintProperty(id, ref d, in s, fromParent); CopyTableProperty(id, ref d, in s); CopyInteractionProperty(id, ref d, in s); CopyMotionProperty(id, ref d, in s); CopyEffectsProperty(id, ref d, in s); CopyGapProperty(id, ref d, in s); break;
         }
     }
 
@@ -674,6 +674,8 @@ internal sealed partial class StyleComputer
             _r.BorderBottomWidth = VisibleBorder(_r.BorderBottomStyle) ? SnapBorderWidth(_rawBorderWidth[2], dpr) : 0;
             _r.BorderLeftWidth = VisibleBorder(_r.BorderLeftStyle) ? SnapBorderWidth(_rawBorderWidth[3], dpr) : 0;
         }
+
+        _r.Ext.OutlineWidthDeclared = _r.OutlineWidth;
 
         // CSS UI 4 §4.1: an outline whose style is none has a computed width of 0.
         if (_r.OutlineStyle == BorderStyleKind.None && !_r.OutlineAuto && !KeepWidthsUnresolved)
