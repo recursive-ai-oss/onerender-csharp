@@ -700,6 +700,11 @@ public sealed partial class BlockLayoutEngine
                 }
                 it.MinM = ApplyCalcMin(in it, row, Math.Min(Math.Min(spec, contentSize), it.MaxM));
             }
+            else if (iv.HeightIsIntrinsic && !double.IsNaN(mainS))
+            {
+                // A form control's own height is its content size (it has no children to measure), so it is its automatic minimum.
+                it.MinM = ApplyCalcMin(in it, row, Math.Min(mainS, it.MaxM));
+            }
             else
             {
                 it.Flags |= NeedMinTrial;
