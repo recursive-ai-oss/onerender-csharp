@@ -21,6 +21,7 @@ internal sealed partial class InlineWorker
     private const byte CfWordSep = 8;     // a word-separator character, which word-spacing and justification act on (CSS Text 3 §8.1)
     private const byte CfMarkerEnd = 32;  // the last character of an inside marker: no break may follow it (CSS Lists 3 section 3.1)
     private const byte CfBreakSpace = 16; // a preserved space under break-spaces: a break may follow every one
+    private const byte CfWbr = 128;      // the zero width space of a wbr element: transparent to the removal of trailing spaces (CSS Text 3 §4.1.2)
     private const byte CfNoLs = 64;       // a letter of a cursive script: letter-spacing is not applied after it (CSS Text 3 section 8.2)
 
     // Bounds checked before the work they guard.
@@ -776,7 +777,7 @@ internal sealed partial class InlineWorker
         int src = _n > 0 ? _src[_n - 1] : 0;
         if ((v.Ext.WordSpaceTransform & 3) == 0)
         {
-            Put('\u200B', src, 0);
+            Put('\u200B', src, CfWbr);
             _prevSpace = false;
         }
         else
