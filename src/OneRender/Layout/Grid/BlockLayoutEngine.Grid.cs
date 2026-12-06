@@ -133,8 +133,6 @@ public sealed partial class BlockLayoutEngine
         public bool GEnd;
 
         // A baseline group that overflows its lane gives up its alignment: its members sit at the start (Box Alignment 3 section 9.3, safe end fallback).
-        public bool BFall;
-        public double BFallOff;
         public bool LastB;
 
         // Box Alignment 3 §9.3 and §7.1: an item whose align-content is a baseline lines its content up with the others of its row group by
@@ -148,6 +146,9 @@ public sealed partial class BlockLayoutEngine
         // A replaced item's natural width-to-height ratio (0 for none), kept to derive its width from a stretched height.
         public double NatRatio;
         public double Shim;
+        /// <summary>Column lanes: the content-baseline shim computed for the item, and whether it opens its lane.</summary>
+        public double CbShim;
+        public bool CbFirst;
         public AlignKind J;
         public AlignKind A;
         public AlignOverflowKind JO;
@@ -195,8 +196,6 @@ public sealed partial class BlockLayoutEngine
         public double[] GroupBase = new double[16];
         public double[] GroupBaseLast = new double[16];
         public double[] GroupRow = new double[16];
-        public bool[] GroupOver = new bool[16];
-        public double[] GroupExt = new double[16];
         public int ColLeaves;
         public bool[] Used = new bool[16];
 
@@ -279,6 +278,7 @@ public sealed partial class BlockLayoutEngine
 
         GridLevel L = LevelAt(_gridDepth);
         _gridDepth++;
+        int trimMark = _trimSaved.Count;
         bool outerFit = _lanesFit;
         _lanesFit = false;
         try
@@ -321,12 +321,17 @@ public sealed partial class BlockLayoutEngine
             rc.Gap0 = rc.Gap1 = double.NaN;
             rc.Eff0 = ResolveGap(c.Values.ColumnGap, cw);
             rc.Eff1 = ResolveGap(c.Values.RowGap, specH);
-            rc.LaneAxis = c.Values.IsGridLanes ? LanesGridAxis(in c.Values) : -1;
+            rc.LaneAxis = LaysOutAsLanes(in c.Values) ? LanesGridAxis(in c.Values) : -1;
             BuildGrid(L);
             if (rc.LaneAxis >= 0)
             {
                 LanesLayout(L, ni, c);
                 return true;
+            }
+
+            if (c.Values.Ext.MarginTrim != 0)
+            {
+                TrimGridItemMargins(L, in c.Values);
             }
 
             double specifiedHeight = rc.CH;
@@ -345,8 +350,113 @@ public sealed partial class BlockLayoutEngine
         }
         finally
         {
+            RestoreTrimmedMargins(trimMark);
             _gridDepth--;
             _lanesFit = outerFit;
+        }
+    }
+
+    // Styles the items of a grid container were given with their margins discarded by margin-trim, to be put back when the grid is done.
+    private readonly List<long> _trimSaved = [];
+
+    /// <summary>
+    /// CSS Box 4 section 3.3: the margins of grid items that sit at the grid container's content edges are discarded: the block-start
+    /// margin of items in the first row, the block-end margin of those whose area ends at the last row, and the same for columns. The
+    /// items see styles with those margins zero until <see cref="RestoreTrimmedMargins"/>.
+    /// </summary>
+    private void TrimGridItemMargins(GridLevel L, in ComputedValues container)
+    {
+        PhysicalMarginTrim(in container, out bool top, out bool right, out bool bottom, out bool left);
+        int lastCol = 0, lastRow = 0;
+        for (int i = 0; i < L.ItemCount; i++)
+        {
+            ref GItem it = ref L.Item[i];
+            if (it.Ctx == 0 && it.Child < 0)
+            {
+                lastCol = Math.Max(lastCol, it.O0 + it.Span0);
+                lastRow = Math.Max(lastRow, it.O1 + it.Span1);
+            }
+        }
+
+        // The explicit tracks count even when no item reaches them.
+        lastCol = Math.Max(lastCol, L.AxisOf(0, 0).Explicit);
+        lastRow = Math.Max(lastRow, L.AxisOf(0, 1).Explicit);
+        StyleTable styles = _boxes.Styled.Styles;
+        for (int i = 0; i < L.ItemCount; i++)
+        {
+            ref GItem it = ref L.Item[i];
+            if (it.Ctx != 0 || it.Child >= 0)
+            {
+                continue;
+            }
+
+            // Grid 2 section 7.2.3.2 and Box 4 section 3.3: collapsed auto-fit tracks do not count, so an item beside only collapsed tracks is at the edge.
+            bool t = top && CollapsedRun(L, 1, 0, it.O1), b = bottom && CollapsedRun(L, 1, it.O1 + it.Span1, lastRow);
+            bool l = left && CollapsedRun(L, 0, 0, it.O0), r = right && CollapsedRun(L, 0, it.O0 + it.Span0, lastCol);
+            if (!(t || b || l || r))
+            {
+                continue;
+            }
+
+            Box item = _boxes.Make(it.Box);
+            ComputedValues cv = item.Values;
+            if (t && cv.MarginTop.Kind != LengthKind.Auto) { cv.MarginTop = Length.Zero; }
+            if (b && cv.MarginBottom.Kind != LengthKind.Auto) { cv.MarginBottom = Length.Zero; }
+            if (l && cv.MarginLeft.Kind != LengthKind.Auto) { cv.MarginLeft = Length.Zero; }
+            if (r && cv.MarginRight.Kind != LengthKind.Auto) { cv.MarginRight = Length.Zero; }
+            StyleId original = _boxes.StyleOf(it.Box);
+            StyleId trimmed = styles.Derive(original, in cv);
+            if (trimmed.Index != original.Index)
+            {
+                _trimSaved.Add(((long)it.Box << 32) | (uint)original.Index);
+                _boxes.SetStyleRow(it.Box, trimmed);
+            }
+        }
+    }
+
+    // Whether every track of the axis from <from> up to <to> is an auto-fit repetition that no item occupies (so it collapses to nothing).
+    private static bool CollapsedRun(GridLevel L, int axis, int from, int to)
+    {
+        if (from >= to)
+        {
+            return true;
+        }
+
+        GridAxis ax = L.AxisOf(0, axis);
+        if (!ax.AutoFit || ax.AutoTo <= ax.AutoFrom || from < ax.Before + ax.AutoFrom || to > ax.Before + ax.AutoTo)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < L.ItemCount; i++)
+        {
+            ref GItem it = ref L.Item[i];
+            if (it.Ctx != 0 || it.Child >= 0)
+            {
+                continue;
+            }
+
+            int s = axis == 0 ? it.O0 : it.O1, e = s + (axis == 0 ? it.Span0 : it.Span1);
+            if (s < to && e > from)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void RestoreTrimmedMargins(int mark)
+    {
+        for (int i = _trimSaved.Count - 1; i >= mark; i--)
+        {
+            long e = _trimSaved[i];
+            _boxes.SetStyleRow((int)(e >> 32), new StyleId((int)(e & 0xFFFFFFFF)));
+        }
+
+        if (_trimSaved.Count > mark)
+        {
+            _trimSaved.RemoveRange(mark, _trimSaved.Count - mark);
         }
     }
 
@@ -358,7 +468,7 @@ public sealed partial class BlockLayoutEngine
     private static double ContainedGridExtent(Box b, bool columns)
     {
         ref readonly ComputedValues v = ref b.Values;
-        if (b.Context != FormattingContext.Grid || (v.IsGridLanes && LanesGridAxis(in v) != (columns ? 0 : 1)))
+        if (b.Context != FormattingContext.Grid || (LaysOutAsLanes(in v) && LanesGridAxis(in v) != (columns ? 0 : 1)))
         {
             // Grid Lanes 1: only the axis the lanes' tracks are written for is sized by them; the other one is stacked items.
             return double.NaN;
@@ -688,7 +798,20 @@ public sealed partial class BlockLayoutEngine
         max = v.MaxWidth.Kind == LengthKind.Px ? Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value) : double.NaN;
         if (v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto)
         {
-            RatioTransfer(in v, double.NaN, 0, 0, ph, pv, out _, out double tMin, out _);
+            // A percentage min-height carries over to a width only when the containing block's height is definite (Sizing 4 section 5.1).
+            double basisH = double.NaN;
+            Box cb = _boxes.Make(boxIndex).Parent;
+            while (!cb.IsNull && (cb.IsAnonymous || cb.Kind == BoxKind.Inline))
+            {
+                cb = cb.Parent;
+            }
+
+            if (!cb.IsNull && !cb.Values.HasSizeContainment && DefiniteContentHeight(cb, 0, out double dh))
+            {
+                basisH = dh;
+            }
+
+            RatioTransfer(in v, basisH, 0, 0, ph, pv, out _, out double tMin, out _);
             if (tMin > 0)
             {
                 min = double.IsNaN(min) ? tMin : Math.Max(min, tMin);

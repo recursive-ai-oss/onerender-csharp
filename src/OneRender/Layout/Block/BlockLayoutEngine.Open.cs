@@ -92,9 +92,12 @@ public sealed partial class BlockLayoutEngine
         bool clampBox = IsLineClamp(c, in v);
         int clampLimit = -1;
         bool clampFromFit = false;
+        int clampKeep = 0;
         if (clampBox)
         {
             clampLimit = ClampLimit(c, FragmentAt(in f), shrink || outOfFlow, w, PercentBasisFor(in f, in v), out clampFromFit);
+            clampKeep = _lastKeep;
+            _lastKeep = 0;
             f = ref _frames[pi];
         }
         bool rtl = (f.Flags & FrameFlags.Rtl) != 0;
@@ -164,6 +167,29 @@ public sealed partial class BlockLayoutEngine
         }
         double mt = MarginPx(v.MarginTop, pw), mb = MarginPx(v.MarginBottom, pw);
         double mlv = MarginPx(v.MarginLeft, pw), mrv = MarginPx(v.MarginRight, pw);
+        // CSS Box 4 section 3.3.1: the block-start margin of the first in-flow block-level child of a container that trims it is discarded,
+        // and so is any margin collapsed with it (the next siblings' while earlier children have collapsed through, a first child's own first child).
+        bool trimmedStart = !isFloat && !parentIsRoot && f.TrimTop && (f.Flags & (FrameFlags.AnyChild | FrameFlags.HasContent)) == 0;
+        if (trimmedStart)
+        {
+            mt = 0;
+        }
+
+        // The same at the end edge: the last in-flow child's block-end margin, and every margin of the empty boxes that follow the last box
+        // with content, which collapse through to it.
+        bool trimAll = !isFloat && !parentIsRoot && f.TrimBottom && (f.TrimAll || f.TrimLast < 0 || f.TrimTail);
+        bool trimmedEnd = !trimAll && !isFloat && !parentIsRoot && f.TrimBottom && f.TrimLast == c.Index;
+        if (trimAll)
+        {
+            mt = mb = 0;
+        }
+        else if (trimmedEnd)
+        {
+            mb = 0;
+            _frames[pi].TrimTail = true;
+            f = ref _frames[pi];
+        }
+
         if (tableCell)
         {
             mt = mb = mlv = mrv = 0;
@@ -519,6 +545,13 @@ public sealed partial class BlockLayoutEngine
         }
 
         RelativeOffset(in v, w, PercentBasisH(in f), rtl, out double relDx, out double relDy, borderW);
+        // CSS2 §9.4.3: a relatively positioned inline box that a block split moves the block with the rest of its content.
+        for (int io = _boxes.SplitOriginOf(c.Index); io >= 0 && (BoxKind)_boxes.Make(io).Kind == BoxKind.Inline; io = _boxes.ParentOf(io))
+        {
+            RelativeOffset(in _boxes.Make(io).Values, w, PercentBasisH(in f), rtl, out double idx, out double idy);
+            relDx += idx;
+            relDy += idy;
+        }
         if (replaced)
         {
             double bh = replacedH + pv;
@@ -713,6 +746,7 @@ public sealed partial class BlockLayoutEngine
             Clamp = clampBox && _probeBox != c.Index && clampLimit >= 0,
             ClampLeft = clampLimit,
             ClampAuto = clampFromFit,
+            BalanceLeft = clampKeep,
             Box = c.Index,
             Frag = frag.Index,
             NextChild = c.FirstChild.IsNull ? -1 : c.FirstChild.Index,
@@ -751,7 +785,7 @@ public sealed partial class BlockLayoutEngine
             // must not seed that edge; it is put back after the padding is added.
             OvR = scrollC || v.HasLayoutOrPaintContainment ? double.NegativeInfinity : borderW,
             OvB = scrollC ? double.NegativeInfinity : 0,
-            CbFrag = v.Position != PositionKind.Static || v.CreatesTransformContext || (v.CreatesFilterContainingBlock && frag.Index != 0) ? frag.Index : f.CbFrag,
+            CbFrag = v.Position != PositionKind.Static || v.WillChangePosition || v.CreatesTransformContext || (v.CreatesFilterContainingBlock && frag.Index != 0) ? frag.Index : f.CbFrag,
             TfFrag = v.CreatesTransformContext || (v.CreatesFilterContainingBlock && frag.Index != 0) ? frag.Index : f.TfFrag,
             RelDx = relDx,
             RelDy = relDy,
@@ -759,7 +793,17 @@ public sealed partial class BlockLayoutEngine
             SavedPos = savedPos,
             SavedNeg = savedNeg,
             ClearBfc = clearedEdge,
+            TrimTop = MarginTrimApplies(c, in v) && ((v.Ext.MarginTrim & 1) != 0 || (trimmedStart && pending)),
+            TrimmedStart = trimmedStart,
+            TrimBottom = (MarginTrimApplies(c, in v) && (v.Ext.MarginTrim & 2) != 0) || (trimmedEnd && !bfc && bb + pb == 0 && double.IsNaN(specH)),
+            TrimAll = trimAll,
+            TrimLast = -1,
         };
+        if (nf.TrimBottom && !nf.TrimAll)
+        {
+            nf.TrimLast = LastBoxWithContent(c);
+        }
+
         if (v.IsMulticol && c.Context is FormattingContext.Block or FormattingContext.FlowRoot)
         {
             MulticolOpen(ref nf, in v, contentW);
@@ -836,7 +880,15 @@ public sealed partial class BlockLayoutEngine
             int clampFrame = ClampFrameOf(ni);
             if (clampFrame >= 0)
             {
-                req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = InFlowFollows(c, _frames[clampFrame].Box, true), ClampAtNextLine = _frames[clampFrame].ClampAuto };
+                req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = InFlowFollows(c, _frames[clampFrame].Box, true), ClampAtNextLine = _frames[clampFrame].ClampAuto, BalanceLines = _frames[clampFrame].BalanceLeft };
+            }
+
+            bool inProbe = _probeBox >= 0 && ProbeFrameOf(ni);
+            if (inProbe)
+            {
+                // CSS Overflow 4 section 5.3: the clamp point is chosen with ordinary breaking first; later passes balance only the lines that are kept.
+                _probeSawBalance |= c.Values.Ext.TextWrapStyle == 1;
+                req = _probeKeep < 0 ? req with { NoBalance = true } : _probeKeep > 0 ? req with { BalanceLines = _probeKeep } : req with { NoBalance = true };
             }
 
             // CSS2 §10.5: the percentage height of an inline-block resolves against the height of the block container it sits in.
@@ -862,9 +914,15 @@ public sealed partial class BlockLayoutEngine
             }
 
             t = ref _frames[ni];
+            if (inProbe && _probeKeep > 0 && _probeKeep != int.MaxValue)
+            {
+                _probeKeep = Math.Max(0, _probeKeep - r.LineCount);
+            }
+
             if (clampFrame >= 0)
             {
                 _frames[clampFrame].ClampLeft -= r.LineCount;
+                _frames[clampFrame].BalanceLeft = Math.Max(0, _frames[clampFrame].BalanceLeft - r.LineCount);
                 if (r.ClampReached)
                 {
                     ClampReached(clampFrame, ni);
@@ -992,7 +1050,7 @@ public sealed partial class BlockLayoutEngine
         tMax = double.PositiveInfinity;
         double ratio = v.AspectRatio;
         bool keywordWidth = v.Width.IsIntrinsicKeyword && v.Width.Kind != LengthKind.Stretch;
-        if (ratio <= 0 || (v.Width.Kind != LengthKind.Auto && !keywordWidth))
+        if (ratio <= 0 || (v.Width.Kind is not (LengthKind.Auto or LengthKind.CalcSize) && !keywordWidth))
         {
             return;
         }
@@ -1039,9 +1097,46 @@ public sealed partial class BlockLayoutEngine
 
         double mlFixed = mlAuto ? 0 : mlv, mrFixed = mrAuto ? 0 : mrv;
         double availContent = Math.Max(0, fill - mlFixed - mrFixed - ph);
-        double cw = ResolveWidthLength(c, v.Width, containing, ph, v.BoxSizing, availContent, isMin: false);
-        double minW = ResolveWidthLength(c, v.MinWidth, containing, ph, v.BoxSizing, availContent, isMin: true);
-        double maxW = ResolveWidthLength(c, v.MaxWidth, containing, ph, v.BoxSizing, availContent, isMin: false);
+        double cw, minW, maxW;
+        if (v.Width.Kind == LengthKind.CalcSize || v.MinWidth.Kind == LengthKind.CalcSize || v.MaxWidth.Kind == LengthKind.CalcSize)
+        {
+            // CSS Values 5: calc-size(auto, ...) works on the size auto gives this box: the ratio's width, the shrink-to-fit width or what is left;
+            // for min-width, the automatic minimum (CSS Sizing 4 §5.2: a ratio box's min-content size, otherwise 0).
+            double autoW;
+            if (!double.IsNaN(ratioW))
+            {
+                autoW = ratioW;
+            }
+            else if (shrink || c.Context == FormattingContext.Table)
+            {
+                GetIntrinsic(c, out double imin, out double imax);
+                autoW = Math.Min(imax, Math.Max(imin, availContent));
+            }
+            else
+            {
+                autoW = availContent;
+            }
+
+            double autoMin = 0;
+            if (!double.IsNaN(ratioW) && !v.IsScrollContainer)
+            {
+                GetIntrinsic(c, out autoMin, out _);
+            }
+
+            _calcSizeAuto = autoW;
+            cw = ResolveWidthLength(c, v.Width, containing, ph, v.BoxSizing, availContent, isMin: false);
+            _calcSizeAuto = autoMin;
+            minW = ResolveWidthLength(c, v.MinWidth, containing, ph, v.BoxSizing, availContent, isMin: true);
+            _calcSizeAuto = double.NaN;
+            maxW = ResolveWidthLength(c, v.MaxWidth, containing, ph, v.BoxSizing, availContent, isMin: false);
+        }
+        else
+        {
+            cw = ResolveWidthLength(c, v.Width, containing, ph, v.BoxSizing, availContent, isMin: false);
+            minW = ResolveWidthLength(c, v.MinWidth, containing, ph, v.BoxSizing, availContent, isMin: true);
+            maxW = ResolveWidthLength(c, v.MaxWidth, containing, ph, v.BoxSizing, availContent, isMin: false);
+        }
+
         if (gut > 0 && v.BoxSizing != BoxSizingKind.BorderBox)
         {
             // CSS Overflow 3 §3: the scrollbar sits inside the content box, so a content-box min or max length already holds the gutter that

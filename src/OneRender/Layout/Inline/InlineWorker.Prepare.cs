@@ -31,6 +31,12 @@ internal sealed partial class InlineWorker
             or UnicodeCategory.SpacingCombiningMark;
     }
 
+    // Bidi controls that open an isolate or embedding stay with what follows, and the ones that close it with what came before: a break goes
+    // outside them, so an atomic inline inside the isolate (a list marker) is not parted from the edges of its box by a break just inside.
+    private static bool OpensBidiScope(char c) => c is >= '\u2066' and <= '\u2068' or >= '\u202A' and <= '\u202B' or '\u202D' or '\u202E';
+
+    private static bool ClosesBidiScope(char c) => c is '\u2069' or '\u202C';
+
     private static bool NoBreakNeighbour(char c) => c is '\u2060' or '\u200D' or '\uFEFF' or '\u202F' or '\u2007' or '\u2011';
 
     /// <summary>
@@ -161,27 +167,54 @@ internal sealed partial class InlineWorker
 
                 case EK.Atomic:
                 {
-                    bool wrap = V(e.Owner).TextWrapMode == TextWrapModeKind.Wrap;
+                    // CSS Text 3 section 5.1: a boundary between two characters or atomic inlines is governed by text-wrap-mode of their nearest
+                    // common ancestor, so a nowrap box that starts right after normal text does not forbid the break before it.
+                    int before = e.Owner, after = e.Owner;
+                    for (int q = r - 1; q >= 0; q--)
+                    {
+                        if (_raw[q].Kind is EK.Text or EK.Atomic)
+                        {
+                            before = CommonBox(_raw[q].Kind == EK.Text ? _raw[q].Box : _raw[q].Owner, e.Owner);
+                            break;
+                        }
+                    }
+
+                    for (int q = r + 1; q < _rawN; q++)
+                    {
+                        if (_raw[q].Kind is EK.Text or EK.Atomic)
+                        {
+                            after = CommonBox(_raw[q].Kind == EK.Text ? _raw[q].Box : _raw[q].Owner, e.Owner);
+                            break;
+                        }
+                    }
+
+                    bool wrap = V(before).TextWrapMode == TextWrapModeKind.Wrap;
+                    bool wrapAfter = V(after).TextWrapMode == TextWrapModeKind.Wrap;
                     int p = e.Start;
                     // CSS Text 3 §5.1: a break is allowed before and after an atomic inline, unless a glue or joiner character is adjacent.
                     // CSS Writing Modes 4 §9.1.2: before and after combined text, breaking follows its actual contents, so a letter beside it
                     // stays attached the way two letters would.
                     bool combined = (_boxes.Make(e.Box).Flags & BoxTraits.CombinedText) != 0;
-                    if (wrap)
+                    if (wrap || wrapAfter)
                     {
-                        if (p > 0 && !NoBreakNeighbour(_t[p - 1]))
+                        if (wrap && p > 0 && !NoBreakNeighbour(_t[p - 1]) && !OpensBidiScope(_t[p - 1]))
                         {
                             _opp[p] = combined && (IsLetterOrNumber(_t[p - 1]) && !IsCjk(_t[p - 1]) || IsOpeningPunctuation(_t[p - 1])) ? OppNone : OppAllowed; // UAX 14 LB14: no break after an opening bracket
                         }
 
-                        if (p + 1 < n && !NoBreakNeighbour(_t[p + 1]))
+                        if (wrapAfter && p + 1 < n && !NoBreakNeighbour(_t[p + 1]) && !ClosesBidiScope(_t[p + 1]))
                         {
                             _opp[p + 1] = combined && (IsLetterOrNumber(_t[p + 1]) && !IsCjk(_t[p + 1]) || IsClosingPunctuation(_t[p + 1])) ? OppNone : OppAllowed; // LB13: no break before a closing bracket
                         }
                     }
-                    else
+
+                    if (!wrap)
                     {
                         _opp[p] = OppNone;
+                    }
+
+                    if (!wrapAfter)
+                    {
                         _opp[p + 1] = OppNone;
                     }
 
@@ -198,9 +231,70 @@ internal sealed partial class InlineWorker
 
         TailorLineBreaks();
 
+        // A break goes outside a bidi isolate or embedding: one just inside it (after its opening control or before its closing one) moves
+        // to the other side of the control, so the box the isolate wraps keeps its edges with the content that follows the break.
+        for (int p = 1; p < n; p++)
+        {
+            if (_opp[p] == OppAllowed && OpensBidiScope(_t[p - 1]))
+            {
+                _opp[p] = OppNone;
+                if (_opp[p - 1] == OppNone)
+                {
+                    _opp[p - 1] = OppAllowed;
+                }
+            }
+        }
+
+        for (int p = n - 1; p >= 1; p--)
+        {
+            if (_opp[p] == OppAllowed && ClosesBidiScope(_t[p]))
+            {
+                _opp[p] = OppNone;
+                if (_opp[p + 1] == OppNone)
+                {
+                    _opp[p + 1] = OppAllowed;
+                }
+            }
+        }
+
         // No break at the very start of the paragraph; the end is always a break.
         _opp[0] = OppNone;
         _opp[n] = OppMandatory;
+    }
+
+    // The nearest box that contains both boxes (the one whose white-space governs a boundary between their contents).
+    private int CommonBox(int a, int b)
+    {
+        int da = 0, db = 0;
+        for (int x = a; x >= 0; x = _boxes.ParentOf(x))
+        {
+            da++;
+        }
+
+        for (int x = b; x >= 0; x = _boxes.ParentOf(x))
+        {
+            db++;
+        }
+
+        while (da > db && a >= 0)
+        {
+            a = _boxes.ParentOf(a);
+            da--;
+        }
+
+        while (db > da && b >= 0)
+        {
+            b = _boxes.ParentOf(b);
+            db--;
+        }
+
+        while (a != b && a >= 0 && b >= 0)
+        {
+            a = _boxes.ParentOf(a);
+            b = _boxes.ParentOf(b);
+        }
+
+        return a >= 0 ? a : b;
     }
 
     private static bool IsOpeningPunctuation(char c) =>
@@ -625,6 +719,8 @@ internal sealed partial class InlineWorker
             _el[i].Tail = 0;
         }
 
+        List<int>? zwjBefore = null, zwjAfter = null; // texts that take a joiner before / after them
+        List<(int Elem, int Chars, int Other)>? joinBefore = null, joinAfter = null; // (element, characters of the neighbour before / after it that shape with it)
         int prev = -1;
         double between = 0; // margin, border and padding between the two texts: shaping is broken there (CSS Text 3 section 4.4)
         for (int i = Math.Max(0, from); i < _elN; i++)
@@ -645,7 +741,17 @@ internal sealed partial class InlineWorker
                     {
                         ref readonly ComputedValues pv = ref V(p.Box);
                         ref readonly ComputedValues ev = ref V(e.Box);
-                        if (SameShaping(in pv, in ev) && AlignKey(e.Box) == AlignKey(p.Box))
+                        if (!(SameShaping(in pv, in ev) && AlignKey(e.Box) == AlignKey(p.Box)))
+                        {
+                            // A style change that keeps the font apart still keeps cursive text joined (CSS Text 3 section 4.4): each side is shaped
+                            // with a zero width joiner where the other begins, which is what the specification's own examples write out.
+                            if (IsCursiveLetter(_t[e.Start - 1]) && IsCursiveLetter(_t[e.Start]))
+                            {
+                                (zwjAfter ??= []).Add(prev);
+                                (zwjBefore ??= []).Add(i);
+                            }
+                        }
+                        else
                         {
                             int a = e.Start - 1;
                             while (a > p.Start && _gs[a] == 0)
@@ -665,8 +771,22 @@ internal sealed partial class InlineWorker
                                 _t.AsSpan(a, la).CopyTo(pair);
                                 _t.AsSpan(e.Start, lb).CopyTo(pair[la..]);
                                 bool rtl = (e.Flags & EF.Rtl) != 0;
-                                double joined = _fonts.Shape(pair[..(la + lb)], in pv, rtl).Width;
-                                double apart = _fonts.Shape(_t.AsSpan(a, la), in pv, rtl).Width + _fonts.Shape(_t.AsSpan(e.Start, lb), in pv, rtl).Width;
+                                ShapedText joinedRun = _fonts.Shape(pair[..(la + lb)], in pv, rtl);
+                                ShapedText partA = _fonts.Shape(_t.AsSpan(a, la), in pv, rtl);
+                                ShapedText partB = _fonts.Shape(_t.AsSpan(e.Start, lb), in pv, rtl);
+                                if (ChangesForms(joinedRun, rtl ? partB : partA, rtl ? partA : partB))
+                                {
+                                    // CSS Text 3 section 4.4: shaping is not broken at a boundary with no styling change, so the letters on each side
+                                    // take the joining or contextual form the other side gives them; each piece is then laid out apart.
+                                    (joinAfter ??= []).Add((prev, lb, i));
+                                    (joinBefore ??= []).Add((i, la, prev));
+                                    prev = i;
+                                    between = 0;
+                                    continue;
+                                }
+
+                                double joined = joinedRun.Width;
+                                double apart = partA.Width + partB.Width;
                                 double d = joined - apart;
                                 if (Math.Abs(d) > 1e-4 && Math.Abs(d) < pv.FontSize)
                                 {
@@ -685,6 +805,183 @@ internal sealed partial class InlineWorker
                 prev = -1;
                 between = 0;
             }
+        }
+
+        if (joinBefore is not null || joinAfter is not null)
+        {
+            ReshapeJoined(joinBefore ?? [], joinAfter ?? []);
+        }
+
+        if (zwjBefore is not null || zwjAfter is not null)
+        {
+            ReshapeWithJoiners(zwjBefore, zwjAfter, joinBefore, joinAfter);
+        }
+    }
+
+    // Shapes a text with a joiner at the edges that meet a cursive neighbour of another style and keeps the part for its own characters.
+    private void ReshapeWithJoiners(List<int>? before, List<int>? after, List<(int Elem, int Chars, int Other)>? chainBefore, List<(int Elem, int Chars, int Other)>? chainAfter)
+    {
+        var seen = new HashSet<int>();
+        for (int pass = 0; pass < 2; pass++)
+        {
+            List<int>? list = pass == 0 ? before : after;
+            if (list is null)
+            {
+                continue;
+            }
+
+            foreach (int idx in list)
+            {
+                if (!seen.Add(idx))
+                {
+                    continue;
+                }
+
+                ref Elem e = ref _el[idx];
+                bool inChain = false;
+                for (int pass2 = 0; pass2 < 2; pass2++)
+                {
+                    List<(int Elem, int Chars, int Other)>? chain = pass2 == 0 ? chainBefore : chainAfter;
+                    if (chain is null)
+                    {
+                        continue;
+                    }
+
+                    foreach ((int i, int _, int _) in chain)
+                    {
+                        inChain |= i == idx;
+                    }
+                }
+
+                if (inChain || _shaped[idx] is null || e.Len == 0 || e.Len > 4096)
+                {
+                    continue;
+                }
+
+                bool rtl = (e.Flags & EF.Rtl) != 0;
+                bool joinBefore = before is not null && before.Contains(idx), joinAfter = after is not null && after.Contains(idx);
+                // Logical order: the joiner goes before the first character of the text and after its last one.
+                int pre = joinBefore ? 1 : 0;
+                var buf = new char[e.Len + pre + (joinAfter ? 1 : 0)];
+                if (joinBefore)
+                {
+                    buf[0] = '\u200D';
+                }
+
+                _t.AsSpan(e.Start, e.Len).CopyTo(buf.AsSpan(pre));
+                if (joinAfter)
+                {
+                    buf[^1] = '\u200D';
+                }
+
+                ref readonly ComputedValues v = ref V(e.Box);
+                ShapedText whole = _fonts.Shape(buf, in v, rtl);
+                if (whole.Slice(pre, pre + e.Len, _t.AsSpan(e.Start, e.Len), allowJoiners: true) is { } piece)
+                {
+                    _shaped[idx] = piece;
+                }
+            }
+        }
+    }
+
+    // Whether shaping two texts together gives other glyphs than shaping them apart (display order: first, then second).
+    private static bool ChangesForms(ShapedText joined, ShapedText first, ShapedText second)
+    {
+        ReadOnlySpan<int> j = joined.GlyphIds, x = first.GlyphIds, y = second.GlyphIds;
+        if (j.Length != x.Length + y.Length)
+        {
+            return false; // ligatures and other many-to-one changes keep the width correction below
+        }
+
+        for (int i = 0; i < x.Length; i++)
+        {
+            if (j[i] != x[i])
+            {
+                return true;
+            }
+        }
+
+        for (int i = 0; i < y.Length; i++)
+        {
+            if (j[x.Length + i] != y[i])
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Shapes each text of a joined group with the rest of its chain of joined texts around it (cursive attachment runs along the whole word)
+    // and keeps its own part of the result.
+    private void ReshapeJoined(List<(int Elem, int Chars, int Other)> before, List<(int Elem, int Chars, int Other)> after)
+    {
+        foreach ((int idx, int _, int _) in before)
+        {
+            ReshapeOne(idx, before, after);
+        }
+
+        foreach ((int idx, int _, int _) in after)
+        {
+            ReshapeOne(idx, before, after);
+        }
+    }
+
+    private void ReshapeOne(int idx, List<(int Elem, int Chars, int Other)> before, List<(int Elem, int Chars, int Other)> after)
+    {
+        ref Elem e = ref _el[idx];
+        if (_shaped[idx] is null || e.Len == 0 || e.Len > 4096)
+        {
+            return;
+        }
+
+        int first = idx, last = idx;
+        for (int guard = 0; guard < 32; guard++)
+        {
+            int f = -1;
+            foreach ((int i, int _, int other) in before)
+            {
+                if (i == first)
+                {
+                    f = other;
+                }
+            }
+
+            if (f < 0 || _el[idx].Start - _el[f].Start > 512)
+            {
+                break;
+            }
+
+            first = f;
+        }
+
+        for (int guard = 0; guard < 32; guard++)
+        {
+            int l = -1;
+            foreach ((int i, int _, int other) in after)
+            {
+                if (i == last)
+                {
+                    l = other;
+                }
+            }
+
+            if (l < 0 || _el[l].Start + _el[l].Len - e.Start > 512)
+            {
+                break;
+            }
+
+            last = l;
+        }
+
+        int start = _el[first].Start, end = _el[last].Start + _el[last].Len;
+        int b = e.Start - start;
+        ref readonly ComputedValues v = ref V(e.Box);
+        bool rtl = (e.Flags & EF.Rtl) != 0;
+        ShapedText whole = _fonts.Shape(_t.AsSpan(start, end - start), in v, rtl);
+        if (whole.Slice(b, b + e.Len, _t.AsSpan(e.Start, e.Len)) is { } piece)
+        {
+            _shaped[idx] = piece;
         }
     }
 
@@ -790,7 +1087,10 @@ internal sealed partial class InlineWorker
         {
             // The bullet and the gap after it, sized from the font like the outside marker's box (see the painter).
             ref readonly ComputedValues mv = ref V(e.Box);
-            e.W = e.W2 = Math.Max(1.0, Math.Round(mv.FontSize * 0.3125)) + (mv.FontSize * 0.5);
+            // Chrome 156, measured at 10 to 48 px in Liberation Sans (inside disc, circle and square give 14, 17, 19, 22, 27, 32, 43, 63 px at
+            // 10, 12, 14, 16, 20, 24, 32, 48 px): the bullet is a third of the ascent rounded, and the gap after it is the font size plus 1.
+            double ascent = _fonts.GetMetrics(in mv).Ascent;
+            e.W = e.W2 = Math.Max(1.0, Math.Round(ascent / 3, MidpointRounding.AwayFromZero)) + mv.FontSize + 1;
             e.H = 0;
             e.Base = 0;
             e.Frag = -1;

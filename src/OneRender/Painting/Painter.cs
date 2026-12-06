@@ -137,6 +137,9 @@ public sealed partial class Painter
     // Block-level replaced boxes whose content is painted by a later entry (see VisitCore).
     private bool[] _contentLater = new bool[64];
 
+    // A collapsed-borders table whose cells' and own borders are painted as one entry after its blocks (CSS Position 4 painting order).
+    private bool[] _bordersLater = new bool[64];
+
     // Compositing 1 §3: a stacking context is an isolated group, which only shows when a descendant blends (mix-blend-mode).
     private bool[] _blendInside = new bool[64];
     private int[] _ownerFor = new int[64];
@@ -341,7 +344,7 @@ public sealed partial class Painter
         int n = _tree.Count;
         _n = n;
         EnsureCapacity(options.Tags ? n * 2 : n);
-        if (options.Frames is not null && _boxes.Styled.HasEmbedded)
+        if ((options.Frames is not null && _boxes.Styled.HasEmbedded) || _tree.HasTableBorders)
         {
             EnsureCapacity(n * 3);
         }
@@ -421,6 +424,7 @@ public sealed partial class Painter
         _flags = new byte[size];
         _hid = new byte[size];
         _contentLater = new bool[size];
+        _bordersLater = new bool[size];
         _blendInside = new bool[size];
         _ownerFor = new int[size];
         _contextFor = new int[size];
@@ -474,6 +478,7 @@ public sealed partial class Painter
 
             while (i >= 0)
             {
+                PostVisit(i);
                 int next = _tree.NextSiblingOf(i);
                 if (next >= 0)
                 {
@@ -484,6 +489,28 @@ public sealed partial class Painter
                 i = _tree.ParentOf(i);
             }
         }
+    }
+
+    // Runs once a fragment's subtree has been classified. CSS Position 4 (painting order) and CSS Tables 3 §6: the collapsed borders of a table
+    // are painted in front of the borders of the blocks its cells hold, so they get an entry of their own after all of the table's block entries.
+    private void PostVisit(int i)
+    {
+        if (_hid[i] != 0 || !_tree.HasTableBorders || (FragmentKind)_tree.KindOf(i) != FragmentKind.Box)
+        {
+            return;
+        }
+
+        int box = _tree.BoxOf(i);
+        if (box < 0 || _boxes.Make(box).Context != FormattingContext.Table || _boxes.Make(box).Values.BorderCollapse != BorderCollapseKind.Collapse)
+        {
+            return;
+        }
+
+        int entry = (2 * _n) + i;
+        _bordersLater[i] = true;
+        _flags[entry] = 0;
+        _nextEntry[entry] = -1;
+        AddEntry(_ownerFor[i], PhaseBlocks, entry);
     }
 
     private void Visit(int i)
@@ -568,6 +595,7 @@ public sealed partial class Painter
 
         _flags[i] = 0;
         _contentLater[i] = false;
+        _bordersLater[i] = false;
         _blendInside[i] = false;
         _phaseOf[i] = 0;
         _deferOrder[i] = -1;
@@ -654,6 +682,13 @@ public sealed partial class Painter
 
         Box box = _boxes.Make(boxIndex);
         ref readonly ComputedValues v = ref box.Values;
+        if (box.Kind == BoxKind.Inline && v.Position == PositionKind.Relative && v.OwnFrame == FlowFrame.HorizontalTb && !double.IsNaN(_tree.BaselineOf(i)))
+        {
+            // CSS2 §9.4.3: a relatively positioned inline box is drawn shifted with its content, and the glyphs stand on that box's own
+            // baseline (the fragment's top plus its baseline offset), not on the line's, which stays where it was.
+            _baseY[i] = _absY[i] + _tree.BaselineOf(i);
+        }
+
         // CSS Overflow 3 §3.3: the box whose overflow went to the viewport neither clips nor scrolls.
         bool propagated = boxIndex == _vpSource;
         bool clips = !propagated && (v.OverflowX != OverflowKind.Visible || v.OverflowY != OverflowKind.Visible || v.HasPaintContainment);
@@ -701,7 +736,7 @@ public sealed partial class Painter
         bool item = parentBox >= 0 && v.Position != PositionKind.Absolute && v.Position != PositionKind.Fixed && v.Floating == FloatKind.None
             && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid;
         bool zApplies = positioned || item;
-        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || v.CreatesEffectContext
+        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || ((positioned || item) && v.WillChangeZIndex) || v.CreatesEffectContext
             || v.HasLayoutOrPaintContainment // Containment 2 §3.2, §3.3: layout and paint containment make a stacking context
             || v.TopLayerOrder > 0;
         if (stacking)
@@ -1203,7 +1238,7 @@ public sealed partial class Painter
         // no descendant reads the backdrop. That is only visible where the element clips what it contains (the antialiased edge of a
         // rounded overflow clip rasterizes through the group), so the group is made there and a plain backdrop filter keeps drawing directly.
         bool backdropRoot = !v.BackdropFilter.IsNone && (_flags[f] & FlagClips) != 0 && _tree.FirstChildOf(f) >= 0 && _tree.ParentOf(f) >= 0;
-        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeEffects || _blendInside[f] || backdropRoot) && (_flags[f] & FlagStackingContext) != 0 && ScopeRoom())
+        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeGroup || _blendInside[f] || backdropRoot) && (_flags[f] & FlagStackingContext) != 0 && ScopeRoom())
         {
             ItemId gid = Id(f, 4);
             _list.PushGroup(gid, (float)Math.Clamp(v.Opacity, 0.0, 1.0), v.MixBlendMode);
@@ -2054,6 +2089,54 @@ public sealed partial class Painter
             }
         }
 
+        if (_boxes.Make(_tree.BoxOf(f)).Context == FormattingContext.Table && !marginApplies && !v.HasPaintContainment)
+        {
+            // CSS 2.2 errata for §11.1.1 (WPT css21-errata s-11-1-1b): overflow on a table clips at the table box, which excludes its captions (paint containment clips the whole wrapper, CSS Containment 1 section 3.2).
+            double top = 0, bottom = bb.Height;
+            for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+            {
+                if ((FragmentKind)_tree.KindOf(c) != FragmentKind.Box || _tree.BoxOf(c) < 0)
+                {
+                    continue;
+                }
+
+                Box cb = _boxes.Make(_tree.BoxOf(c));
+                if (cb.Context != FormattingContext.TableCaption)
+                {
+                    continue;
+                }
+
+                Rect cr = _tree.BorderBoxOf(c);
+                double mt = cb.Values.MarginTop.Resolve(bb.Width), mb = cb.Values.MarginBottom.Resolve(bb.Width);
+                if (double.IsNaN(mt))
+                {
+                    mt = 0;
+                }
+
+                if (double.IsNaN(mb))
+                {
+                    mb = 0;
+                }
+
+                if (cb.Values.CaptionSide == CaptionSideKind.Top)
+                {
+                    top = Math.Max(top, cr.Y + cr.Height + mb);
+                }
+                else
+                {
+                    bottom = Math.Min(bottom, cr.Y - mt);
+                }
+            }
+
+            if (top > 0 || bottom < bb.Height)
+            {
+                double y0 = _absY[f] + top + border.Top;
+                double y1 = _absY[f] + bottom - border.Bottom;
+                y = y0;
+                h = Math.Max(0, y1 - y0);
+            }
+        }
+
         // Only the axes that clip are bounded; a visible axis stays open (Overflow 3 §3.1, overflow: clip with a visible other axis).
         if (v.OverflowX == OverflowKind.Visible && !v.HasPaintContainment)
         {
@@ -2072,6 +2155,19 @@ public sealed partial class Painter
         {
             // CSS Borders 4 §3.9.4 and §7.5.3: the clip follows the inner contour, or the contour moved to the clip margin edge.
             BoxGeometry sg = GeometryOf(f, in v);
+            if (sg.Shape == 2)
+            {
+                // A single rounded-rectangle shape is drawn as a box border, so its content clip is the same rounded rectangle: a polygon
+                // approximation of the circle would put the clip's anti-aliased edge a fraction of a pixel off the border's inner edge.
+                RectF pe = EdgeRect(in sg, EdgeKind.Padding);
+                double extra = (rect.X - pe.X + (pe.Right - rect.Right) + (rect.Y - pe.Y) + (pe.Bottom - rect.Bottom)) / 4;
+                if (EdgeRoundRect(f, in sg, EdgeKind.Padding, extra, out RectF rr, out CornerRadii rrad))
+                {
+                    _list.PushClipRoundedRect(id, rr, rrad);
+                    return;
+                }
+            }
+
             if (sg.Shape != 0)
             {
                 _shC.Clear();

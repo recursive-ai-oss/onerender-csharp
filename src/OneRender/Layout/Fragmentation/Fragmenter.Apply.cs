@@ -9,6 +9,9 @@ internal sealed partial class Fragmenter
     {
         public int Src;
         public int Next;
+
+        /// <summary>Source top of the first line box of a list item, found before its children were detached (NaN when there is none or the box is not a list item).</summary>
+        public double LineTop;
         public int KStart;
         public int KEnd;
         public int PiecesBase;
@@ -40,6 +43,7 @@ internal sealed partial class Fragmenter
     }
 
     private AFrame[] _af = new AFrame[32];
+    private double _topLineTop = double.NaN;
     private int _asp;
     private int[] _pieces = new int[64];
     private int _plTop;
@@ -158,11 +162,21 @@ internal sealed partial class Fragmenter
             }
         }
 
+        // The first line box of a list item that is itself the multi-column container, found while its children are still in source order
+        // (CSS Lists 3 section 3.1: the outside marker sits beside it, across spanners and column cuts).
+        _topLineTop = double.NaN;
+        if (tree.BoxOf(root) >= 0 && (_boxes.Make(tree.BoxOf(root)).Flags & BoxTraits.ListItem) != 0 && FirstLineTop(tree.FirstChildOf(root), -plan.ContentTop, out double rootLine))
+        {
+            _topLineTop = rootLine;
+        }
+
         int child = tree.DetachChildren(root);
         int row = 0;
         int spanNo = 0;
         StartRow(plan, row, root);
         int steps = 0;
+        // The marker is placed in the row of columns that holds the item's first line, which may follow spanners (Multicol 1 section 7).
+        int deferred = -1, deferRow = 0;
         while (child >= 0)
         {
             int c = child;
@@ -176,7 +190,40 @@ internal sealed partial class Fragmenter
                 spanNo++;
                 row++;
                 StartRow(plan, row, root);
+                if (deferred >= 0 && deferRow == row)
+                {
+                    PlaceTop(deferred, plan);
+                    deferred = -1;
+                }
+
                 continue;
+            }
+
+            if (!double.IsNaN(_topLineTop) && _rCount > 0 && deferred < 0 && (FragmentKind)tree.KindOf(c) == FragmentKind.Box && tree.BoxOf(c) >= 0
+                && _boxes.Make(tree.BoxOf(c)) is { Kind: BoxKind.Marker } mk && (mk.Flags & BoxTraits.OutsideMarker) != 0)
+            {
+                int target = row;
+                while (target - row < plan.SpanCount - spanNo && _topLineTop >= _spans[plan.SpanStart + target].Bottom - Eps)
+                {
+                    target++;
+                }
+
+                if (target < plan.SpanCount && _topLineTop >= _spans[plan.SpanStart + target].Top - Eps)
+                {
+                    // The first line is inside a spanner, which is full width: the marker hangs from the container beside that line.
+                    SpannerRecord inSp = _spans[plan.SpanStart + target];
+                    Rect mr = tree.BorderBoxOf(c);
+                    tree.SetBorderBox(new Fragment(tree, c), new Rect(mr.X, plan.ContentTop + inSp.OutY + (_topLineTop - inSp.Top), mr.Width, mr.Height));
+                    tree.AppendChild(root, c);
+                    continue;
+                }
+
+                if (target > row)
+                {
+                    deferred = c;
+                    deferRow = target;
+                    continue;
+                }
             }
 
             if (_rCount == 0)
@@ -190,6 +237,16 @@ internal sealed partial class Fragmenter
             {
                 ct.ThrowIfCancellationRequested();
             }
+        }
+
+        if (deferred >= 0)
+        {
+            PlaceTop(deferred, plan);
+        }
+
+        if (_kind == FragmentationKind.Column && plan.PerRow > 0 && _boxes.Make(tree.BoxOf(root)).Values.Ext.Continue == 1)
+        {
+            DiscardOverflowColumns(tree, root, plan.PerRow);
         }
 
         // Scrollable overflow of the container: its own area and the columns, which may stick out sideways (Multicol 1 §8).
@@ -212,6 +269,39 @@ internal sealed partial class Fragmenter
             ApplyRepeats(tree);
         }
     }
+
+    /// <summary>
+    /// CSS Overflow 4 section 5.3.3 (<c>continue: discard</c>): a multicol container keeps its first row of columns and drops the overflow
+    /// columns, the column rows below and every <c>column-span: all</c> box with what follows it.
+    /// </summary>
+    private static void DiscardOverflowColumns(FragmentTree tree, int root, int perRow)
+    {
+        int columns = 0;
+        bool dropping = false;
+        int c = tree.FirstChildOf(root);
+        while (c >= 0)
+        {
+            int next = tree.NextSiblingOf(c);
+            if ((FragmentKind)tree.KindOf(c) == FragmentKind.Column)
+            {
+                if (dropping || ++columns > perRow)
+                {
+                    dropping = true;
+                    tree.Discard(tree.Make(c));
+                }
+            }
+            else if (columns > 0 || dropping)
+            {
+                dropping = true;
+                tree.Discard(tree.Make(c));
+            }
+
+            c = next;
+        }
+    }
+
+    /// <summary>The block size of the first row of columns of a plan (the rows below it, when there are any, are not part of it).</summary>
+    internal double FirstRowHeight(in PlanRecord plan) => plan.RowCount > 0 ? _rows[plan.RowStart].H : double.NaN;
 
     // Copies each repeating table's header group to the top of its pieces after the first, and its footer group to the bottom of its
     // pieces before the last.
@@ -438,7 +528,7 @@ internal sealed partial class Fragmenter
     private void PlaceTop(int c, in PlanRecord plan)
     {
         _asp = 0;
-        PushFrame(new AFrame { Src = -1, Next = -1, KStart = 0, KEnd = _rCount - 1, PiecesBase = 0, SrcTop = -plan.ContentTop, XShift = -plan.ContentLeft, HasLast = _topHas, LastFlowBottom = _topLast });
+        PushFrame(new AFrame { Src = -1, Next = -1, LineTop = _topLineTop, KStart = 0, KEnd = _rCount - 1, PiecesBase = 0, SrcTop = -plan.ContentTop, XShift = -plan.ContentLeft, HasLast = _topHas, LastFlowBottom = _topLast });
         PlaceChild(0, c);
         _topHas = _af[0].HasLast;
         _topLast = _af[0].LastFlowBottom;
@@ -598,11 +688,11 @@ internal sealed partial class Fragmenter
 
         if (leaf)
         {
-            if (!box.IsNull && box.Kind == BoxKind.Marker && (box.Flags & BoxTraits.OutsideMarker) != 0 && FirstLineTop(p.Next, p.SrcTop, out double lineTop) && lineTop > cTop)
+            if (!box.IsNull && box.Kind == BoxKind.Marker && (box.Flags & BoxTraits.OutsideMarker) != 0 && !double.IsNaN(p.LineTop) && p.LineTop > cTop)
             {
                 // CSS Lists 3 §3: an outside marker sits beside the item's first line box, so it follows that line into the column it lands in.
-                r = new Rect(r.X, r.Y + (lineTop - cTop), r.Width, r.Height);
-                cTop = lineTop;
+                r = new Rect(r.X, r.Y + (p.LineTop - cTop), r.Width, r.Height);
+                cTop = p.LineTop;
                 cBot = cTop + r.Height;
             }
 
@@ -793,6 +883,12 @@ internal sealed partial class Fragmenter
         _plTop += count;
         Insets border = _t.BorderOf(c), pad = _t.PaddingOf(c);
         bool clone = box.Values.BoxDecorationBreak == BoxDecorationBreakKind.Clone;
+        double itemLineTop = double.NaN;
+        if ((box.Flags & BoxTraits.ListItem) != 0 && FirstLineTop(_t.FirstChildOf(c), cTop, out double ilt))
+        {
+            itemLineTop = ilt;
+        }
+
         int firstChild = _t.DetachChildren(c);
         int prev = c;
         for (int j = 0; j < count; j++)
@@ -841,6 +937,7 @@ internal sealed partial class Fragmenter
         {
             Src = c,
             Next = firstChild,
+            LineTop = itemLineTop,
             KStart = kS,
             KEnd = kE,
             PiecesBase = pbase,
@@ -870,6 +967,15 @@ internal sealed partial class Fragmenter
             return _boxes.Make(_t.BoxOf(c)).Values.Position != PositionKind.Fixed;
         }
 
+        // CSS2 §10.1 item 4: a positioned inline box around the box is its containing block, and that box is inside the container.
+        for (Box ib = _boxes.Make(_t.BoxOf(c)).Parent; !ib.IsNull && ib.Kind == BoxKind.Inline; ib = ib.Parent)
+        {
+            if (ib.Values.Position != PositionKind.Static || ib.Values.CreatesTransformContext)
+            {
+                return true;
+            }
+        }
+
         for (int fi = pi; fi >= 1; fi--)
         {
             if (_af[fi].Src < 0)
@@ -878,7 +984,7 @@ internal sealed partial class Fragmenter
             }
 
             Box a = _boxes.Make(_t.BoxOf(_af[fi].Src));
-            if (a.Values.Position != PositionKind.Static || a.Values.CreatesTransformContext)
+            if (a.Values.Position != PositionKind.Static || a.Values.WillChangePosition || a.Values.CreatesTransformContext)
             {
                 return true;
             }
@@ -1095,6 +1201,7 @@ internal sealed partial class Fragmenter
             XShift = 0,
             AccBottom = clone ? border.Bottom + pad.Bottom : 0,
             BoxX = r.X,
+            LineTop = double.NaN,
             Oof = true,
             PvOn = pv.PvOn,
             PvK = pv.PvK,

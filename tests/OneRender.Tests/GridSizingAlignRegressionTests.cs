@@ -219,6 +219,23 @@ public class GridSizingAlignRegressionTests
         Assert.InRange(gap, 0.5, 4);
     }
 
+    // Grid 3 §3.2: a grid lanes container with layout containment has no parent tracks to share, so it lays out as an ordinary grid and its item fills it.
+    [Fact]
+    public void ContainedGridLanesSubgridLaysOutAsAnOrdinaryGrid()
+    {
+        var m = Lay("<div style='display:grid;width:100px;grid-template-rows:0 100px'><div style='display:grid-lanes;grid-template-rows:subgrid;grid-row:1/3;width:100px;height:100px;contain:layout'><div style='grid-row:1'></div></div></div>");
+        Assert.Equal(100, m["0/1/0/0/0"].Width, 6);
+        Assert.Equal(100, m["0/1/0/0/0"].Height, 6);
+    }
+
+    // Flexbox §8.3: flex items aligned on their last baseline share the baseline of their last line, so a wrapped item and a one-line item end together.
+    [Fact]
+    public void FlexLastBaselineUsesTheLastLineOfAWrappedItem()
+    {
+        var m = Lay("<div style='display:flex;align-items:last baseline;font:10px/1 Ahem'><div style='width:10px'>x x x</div><div>x</div></div>");
+        Assert.Equal(m["0/1/0/0"].Y + m["0/1/0/0"].Height, m["0/1/0/1"].Y + m["0/1/0/1"].Height, 6);
+    }
+
     // Box Alignment 3 §9.1, §9.3: a box that stacks its blocks against the grid's shares no baseline group with the others and falls
     // back to the end of its track, so in a vertical-lr grid a vertical-rl item sits at the right.
     [Fact]

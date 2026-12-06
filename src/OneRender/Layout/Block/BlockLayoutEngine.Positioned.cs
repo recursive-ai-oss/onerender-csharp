@@ -488,8 +488,34 @@ public sealed partial class BlockLayoutEngine
     private void SplitInlineContainingBlock(int cb, bool rtl, ref double cbx, ref double cby, ref double cbw, ref double cbh)
     {
         int box = _out.BoxOf(cb);
-        int first = _out.FragmentOf(_boxes.Make(box)).Index;
-        int last = _out.LastOfBox(box);
+        // A block inside the inline box splits it into pieces; they are one box for the containing block (CSS2 §9.2.1.1, §10.1 item 4).
+        int first = -1, last = -1;
+        for (int piece = _boxes.FirstPieceOf(box), guard = 0; piece >= 0 && guard < 1024; piece = _boxes.NextPieceOf(piece), guard++)
+        {
+            int pf = _out.FragmentOf(_boxes.Make(piece)).Index;
+            if (pf < 0)
+            {
+                continue;
+            }
+
+            if (first < 0)
+            {
+                first = pf;
+            }
+
+            // The empty fragment a forced break leaves at the start of the next line is no box edge of the inline box: the last
+            // fragment is the last one that has width (or the very last one when none has).
+            int lastWide = -1;
+            for (int pfi = pf, guard2 = 0; pfi >= 0 && guard2 < 100_000; pfi = _out.NextOfBoxOf(pfi), guard2++)
+            {
+                if (_out.BorderBoxOf(pfi).Width > 0)
+                {
+                    lastWide = pfi;
+                }
+            }
+
+            last = lastWide >= 0 ? lastWide : _out.LastOfBox(piece);
+        }
         if (first < 0 || last < 0 || first == last)
         {
             return;
@@ -687,7 +713,16 @@ public sealed partial class BlockLayoutEngine
 
             if (island)
             {
-                MeasureFlowRoot(c, new Fragment(_out, a.Frag), in v, cbw, cbh, ph, pv, availContent, double.NaN, out sizeW, out replacedH);
+                // Box Alignment 3 §9: centered in its static position rectangle, the box has room for twice the distance from the rectangle's
+                // center to the nearer edge of the containing block, and an orthogonal box's lines (its height) fit that room.
+                double islandBasis = cbh;
+                if (a.HasArea && !a.StaticInArea && !a.HasGridArea && a.FracY == 0.5 && double.IsNaN(top) && double.IsNaN(bottom) && !double.IsNaN(a.AreaH))
+                {
+                    double cy = py + a.AreaY + (a.AreaH / 2) - cby;
+                    islandBasis = Math.Min(cbh, 2 * Math.Max(0, Math.Min(cy, cbh - cy)));
+                }
+
+                MeasureFlowRoot(c, new Fragment(_out, a.Frag), in v, cbw, islandBasis, ph, pv, availContent, double.NaN, out sizeW, out replacedH);
                 // CSS Position 3 §5.3: an auto size with both insets given fills what they leave, whichever way the content flows.
                 if (v.Width.Kind == LengthKind.Auto && !double.IsNaN(left) && !double.IsNaN(right))
                 {
@@ -806,7 +841,7 @@ public sealed partial class BlockLayoutEngine
             a.StaticInArea ? 0 : px + a.StaticStart - cbx, a.StaticInArea ? 0 : (cbx + cbw) - (px + a.StaticEnd),
             staticFromStart: !a.ParentRtl, startWins: !cbRtl, negativeCenter: false,
             fitMin, fitMax, minW, maxW,
-            out double usedLeft, out double usedW, out double ml, out double mr);
+            out double usedLeft, out double usedW, out double ml, out double mr, center: !a.StaticInArea && !a.HasGridArea && (a.HasArea || a.BlockAreaX) && a.FracX == 0.5 ? px + a.AreaX + (a.AreaW / 2) - cbx : double.NaN);
 
         // Vertical: the height can come from the box, from an aspect ratio, from the insets, or from its content.
         double sizeH = replacedH, minH = 0, maxH = double.PositiveInfinity;
@@ -841,7 +876,9 @@ public sealed partial class BlockLayoutEngine
         double usedTop = 0, usedH = double.NaN, mt = 0, mb = 0;
         // CSS Sizing 3 §5.1: a min-content, max-content or fit-content height is the content height, never the room between the insets.
         bool heightKeyword = !replaced && v.Height.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent;
-        bool shrinkH = (anchored ? _anShrinkY : AlignsAwayFromStretch(v.AlignSelf)) && double.IsNaN(sizeH) && !replaced;
+        // CSS Tables 3 §3.4: an auto-height table is as tall as its rows even between two insets; auto margins center it.
+        bool tableAutoH = c.Kind == BoxKind.Container && c.Context == FormattingContext.Table && v.Height.Kind == LengthKind.Auto && double.IsNaN(sizeH);
+        bool shrinkH = ((anchored ? _anShrinkY : AlignsAwayFromStretch(v.AlignSelf)) && double.IsNaN(sizeH) && !replaced) || tableAutoH;
         bool heightKnown = !double.IsNaN(sizeH) || (!double.IsNaN(top) && !double.IsNaN(bottom) && !heightKeyword && !shrinkH);
         if (heightKnown)
         {
@@ -1022,22 +1059,23 @@ public sealed partial class BlockLayoutEngine
     /// <param name="usedSize">The content size used.</param>
     /// <param name="usedMarginStart">The start margin used.</param>
     /// <param name="usedMarginEnd">The end margin used.</param>
+    /// <param name="center">Where the center of the box's static position rectangle lies from the containing block's start edge when the box is centered in it, else NaN: an auto size then has room for twice the distance from that center to the nearer edge.</param>
     internal static void SolveAbsoluteAxis(
         double cb, double start, double end, double size, double marginStart, double marginEnd, double extra,
         double staticStart, double staticEnd, bool staticFromStart, bool startWins, bool negativeCenter,
         double fitMin, double fitMax, double minSize, double maxSize,
-        out double usedStart, out double usedSize, out double usedMarginStart, out double usedMarginEnd)
+        out double usedStart, out double usedSize, out double usedMarginStart, out double usedMarginEnd, double center = double.NaN)
     {
-        SolveCore(cb, start, end, size, marginStart, marginEnd, extra, staticStart, staticEnd, staticFromStart, startWins, negativeCenter, fitMin, fitMax, out usedStart, out usedSize, out usedMarginStart, out usedMarginEnd);
+        SolveCore(cb, start, end, size, marginStart, marginEnd, extra, staticStart, staticEnd, staticFromStart, startWins, negativeCenter, fitMin, fitMax, out usedStart, out usedSize, out usedMarginStart, out usedMarginEnd, center);
         // CSS2 §10.4: a violated maximum, then a violated minimum, repeats the solution with that size as if it were specified.
         if (usedSize > maxSize)
         {
-            SolveCore(cb, start, end, maxSize, marginStart, marginEnd, extra, staticStart, staticEnd, staticFromStart, startWins, negativeCenter, fitMin, fitMax, out usedStart, out usedSize, out usedMarginStart, out usedMarginEnd);
+            SolveCore(cb, start, end, maxSize, marginStart, marginEnd, extra, staticStart, staticEnd, staticFromStart, startWins, negativeCenter, fitMin, fitMax, out usedStart, out usedSize, out usedMarginStart, out usedMarginEnd, center);
         }
 
         if (usedSize < minSize)
         {
-            SolveCore(cb, start, end, minSize, marginStart, marginEnd, extra, staticStart, staticEnd, staticFromStart, startWins, negativeCenter, fitMin, fitMax, out usedStart, out usedSize, out usedMarginStart, out usedMarginEnd);
+            SolveCore(cb, start, end, minSize, marginStart, marginEnd, extra, staticStart, staticEnd, staticFromStart, startWins, negativeCenter, fitMin, fitMax, out usedStart, out usedSize, out usedMarginStart, out usedMarginEnd, center);
         }
     }
 
@@ -1045,7 +1083,7 @@ public sealed partial class BlockLayoutEngine
         double cb, double start, double end, double size, double ms, double me, double extra,
         double staticStart, double staticEnd, bool staticFromStart, bool startWins, bool negativeCenter,
         double fitMin, double fitMax,
-        out double usedStart, out double usedSize, out double usedMs, out double usedMe)
+        out double usedStart, out double usedSize, out double usedMs, out double usedMe, double center = double.NaN)
     {
         bool sAuto = double.IsNaN(start), eAuto = double.IsNaN(end), zAuto = double.IsNaN(size);
         if (!sAuto && !eAuto && !zAuto)
@@ -1104,6 +1142,15 @@ public sealed partial class BlockLayoutEngine
         }
 
         double m = ms + me + extra;
+        // Box Alignment 3 §9 (abspos-sizing): a box centered in its static position rectangle has room for twice the distance from that
+        // rectangle's center to the nearer edge of the containing block.
+        double centerRoom = double.NaN;
+        if (!double.IsNaN(center) && sAuto && eAuto && zAuto)
+        {
+            double c = center;
+            centerRoom = 2 * Math.Max(0, Math.Min(c, cb - c)) - m;
+        }
+
         if (sAuto && eAuto && zAuto)
         {
             if (staticFromStart)
@@ -1127,7 +1174,7 @@ public sealed partial class BlockLayoutEngine
             }
             else if (eAuto)
             {
-                size = Shrink(fitMin, fitMax, cb - start - m);
+                size = Shrink(fitMin, fitMax, double.IsNaN(centerRoom) ? cb - start - m : centerRoom);
             }
             else
             {
@@ -1196,6 +1243,32 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    // Whether the columns of a container cut a positioned box and its overflow is re-collected from the cut pieces: its containing block lies
+    // inside the container, and nothing from the box up to the container is transformed (a transform moves what the columns cut).
+    private bool CutByColumns(int box, int cbBox)
+    {
+        if (_boxes.Make(box).Values.CreatesTransformContext)
+        {
+            return false;
+        }
+
+        for (int x = cbBox, n = 0; x >= 0 && n < 100_000; x = _boxes.ParentOf(x), n++)
+        {
+            ref readonly ComputedValues v = ref _boxes.Make(x).Values;
+            if (x != cbBox && v.IsMulticol)
+            {
+                return true;
+            }
+
+            if (v.CreatesTransformContext)
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
     private void PropagateAbsoluteOverflow()
     {
         // Descendants before ancestors. Fragment indices do not guarantee that (see FillOrigins), so walk the tree in post-order.
@@ -1219,6 +1292,13 @@ public sealed partial class BlockLayoutEngine
             Rect bb = _out.BorderBoxOf(i);
             Box box = _boxes.Make(_out.BoxOf(i));
             ref readonly ComputedValues v = ref box.Values;
+            if (abs && target >= 0 && CutByColumns(box.Index, _out.BoxOf(target)))
+            {
+                // A box positioned inside a container's columns is still in the strip's coordinates here; the columns cut it and add what is
+                // left of it to the container's overflow when they are applied.
+                continue;
+            }
+
             if (box.Index != _vpSource)
             {
                 if (v.OverflowX != OverflowKind.Visible)

@@ -91,6 +91,7 @@ public sealed partial class FragmentTree
         _overflow[t] = _overflow[f];
         _oofCb[t] = _oofCb[f];
         _baseline[t] = _baseline[f];
+        _lineEdge[t] = _lineEdge[f];
         int b = _box[f];
         if (b >= 0 && _boxLast[b] == f)
         {

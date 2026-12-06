@@ -79,6 +79,50 @@ public sealed partial class BlockLayoutEngine
         }
 
         minC = Math.Min(minC, maxC);
+        double lastTrim = 0;
+        ref readonly ComputedValues cv = ref _boxes.Make(parent.Box).Values;
+        if (cv.Ext.MarginTrim != 0 && v.Position is not (PositionKind.Absolute or PositionKind.Fixed))
+        {
+            // CSS Box 4 section 3.3: the margins of the items at the container's content edges are not part of what it needs.
+            PhysicalMarginTrim(in cv, out bool trimTop, out bool trimRight, out bool trimBottom, out bool trimLeft);
+            double ml = v.MarginLeft.IsPx ? v.MarginLeft.Value : 0, mr = v.MarginRight.IsPx ? v.MarginRight.Value : 0;
+            bool wrap = cv.FlexWrap != FlexWrapKind.NoWrap;
+            if (parent.Flex == 3)
+            {
+                // A column's items share one line unless it wraps: every item is at both cross edges.
+                if (!wrap)
+                {
+                    double cut = (trimLeft ? ml : 0) + (trimRight ? mr : 0);
+                    minC = Math.Max(0, minC - cut);
+                    maxC = Math.Max(0, maxC - cut);
+                }
+            }
+            else
+            {
+                bool dirRev = cv.FlexDirection == FlexDirectionKind.RowReverse;
+                bool mainRev = dirRev ^ (cv.Direction == DirectionKind.Rtl);
+                double first = mainRev ? (trimRight ? mr : 0) : (trimLeft ? ml : 0);
+                double last = mainRev ? (trimLeft ? ml : 0) : (trimRight ? mr : 0);
+                if (parent.Flex == 2)
+                {
+                    // A wrapping row's min-content puts each item on a line of its own.
+                    minC = Math.Max(0, minC - first - last);
+                }
+                else if (parent.Count == 0)
+                {
+                    minC = Math.Max(0, minC - first);
+                }
+
+                if (parent.Count == 0)
+                {
+                    maxC = Math.Max(0, maxC - first);
+                }
+
+                lastTrim = last;
+            }
+        }
+
+        parent.LastTrim = lastTrim;
         parent.Count++;
         switch (parent.Flex)
         {
@@ -99,6 +143,15 @@ public sealed partial class BlockLayoutEngine
 
     private static void FinishFlexIntrinsic(ref IntrinsicFrame f)
     {
+        if (f.LastTrim != 0)
+        {
+            f.Max = Math.Max(0, f.Max - f.LastTrim);
+            if (f.Flex == 1)
+            {
+                f.Min = Math.Max(0, f.Min - f.LastTrim);
+            }
+        }
+
         if (f.Count > 1 && f.Flex != 3)
         {
             double gaps = f.Gap * (f.Count - 1);

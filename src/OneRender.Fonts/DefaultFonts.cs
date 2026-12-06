@@ -56,8 +56,11 @@ public static class DefaultFonts
         ("monospace", Mono),
         ("system-ui", Sans),
         ("ui-sans-serif", Sans),
-        ("ui-serif", Serif),
+        // The ui-* families are the platform UI faces; here they are the metric-compatible faces that differ from the page default
+        // (Liberation Serif), so a page asking for one gets a visibly different face from one that names nothing.
+        ("ui-serif", Caladea),
         ("ui-monospace", Mono),
+        ("ui-rounded", Carlito),
         // No bundled script or display faces: these two fall back to a serif so text stays readable.
         ("cursive", Serif),
         ("fantasy", Serif),

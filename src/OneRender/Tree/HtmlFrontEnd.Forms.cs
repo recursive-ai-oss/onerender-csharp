@@ -521,6 +521,30 @@ public sealed partial class HtmlFrontEnd
         v.Control = ControlKind.ButtonInput;
         v.ControlState = disabled ? ControlStates.Disabled : ControlStates.None;
         v.NativeFrame = true;
+        // CSS Pseudo-Elements 4 section 5: ::file-selector-button styles the button; a background or border the author gives it replaces the native frame.
+        if (!_current.IsNull && _current.GetPseudoStyle(element, PseudoElementKind.FileSelectorButton) is { } buttonRules)
+        {
+            if (AppearanceDisabling.IsDeclaredByAuthor(buttonRules))
+            {
+                ComputedValues r = table[Resolve(buttonRules, owner, true, false)];
+                v.NativeFrame = false;
+                v.BackgroundColor = r.BackgroundColor;
+                v.Background = r.Background;
+                if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "border-top-style") || AppearanceDisabling.IsAuthorDeclared(buttonRules, "border-top-width") || AppearanceDisabling.IsAuthorDeclared(buttonRules, "border-top-color")
+                    || AppearanceDisabling.IsAuthorDeclared(buttonRules, "border-left-style") || AppearanceDisabling.IsAuthorDeclared(buttonRules, "border-left-width"))
+                {
+                    v.BorderTopWidth = r.BorderTopWidth; v.BorderRightWidth = r.BorderRightWidth; v.BorderBottomWidth = r.BorderBottomWidth; v.BorderLeftWidth = r.BorderLeftWidth;
+                    v.BorderTopStyle = r.BorderTopStyle; v.BorderRightStyle = r.BorderRightStyle; v.BorderBottomStyle = r.BorderBottomStyle; v.BorderLeftStyle = r.BorderLeftStyle;
+                    v.BorderTopColor = r.BorderTopColor; v.BorderRightColor = r.BorderRightColor; v.BorderBottomColor = r.BorderBottomColor; v.BorderLeftColor = r.BorderLeftColor;
+                }
+            }
+
+            if (AppearanceDisabling.IsAuthorDeclared(buttonRules, "color"))
+            {
+                v.Color = table[Resolve(buttonRules, owner, true, false)].Color;
+            }
+        }
+
         int button = _tree.NewNode(StyledNodeKind.Element, idx, table.Derive(anon, in v), -1);
         if (button >= 0)
         {
@@ -836,7 +860,7 @@ public sealed partial class HtmlFrontEnd
 
                 // Probe: a row is the larger of the line and 1.2em, plus the 1 px under each option's text; an empty list's rows have no extra.
                 double row = Math.Max(FormMetrics.LineSpacing(fonts, in v, withGap: true), Math.Floor(1.2 * v.FontSize * 64) / 64);
-                SetContentHeight(ref v, rows * (row + (FirstOption(element).IsNull || v.HasSizeContainment ? 0 : 1)), borderBox, stretchable: true);
+                SetContentHeight(ref v, rows * (row + (!HasRenderedOption(element) || v.HasSizeContainment ? 0 : 1)), borderBox, stretchable: true);
                 break;
             }
         }
@@ -1304,6 +1328,23 @@ public sealed partial class HtmlFrontEnd
 
     private static Node FirstOption(Node select) => NextOptionFrom(select, select.FirstChild);
 
+    // Whether some option of the select takes part in rendering: neither it nor its optgroup is display: none (CSS Display 3 §2.5).
+    private bool HasRenderedOption(Node select)
+    {
+        for (Node o = FirstOption(select); !o.IsNull; o = NextOption(select, o))
+        {
+            if (!IsDisplayNone(o) && (o.Parent.Equals(select) || !IsDisplayNone(o.Parent)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool IsDisplayNone(Node element) =>
+        !_current.IsNull && _current.GetStyle(element) is { } cs && string.Equals(cs.GetComputedValue("display"), "none", StringComparison.Ordinal);
+
     private static Node NextOption(Node select, Node current)
     {
         // Options are children of the select or of an optgroup child of it (HTML §4.10.10).
@@ -1438,10 +1479,7 @@ public sealed partial class HtmlFrontEnd
 
         if (kind is ControlKind.Progress or ControlKind.Meter)
         {
-            if (_tree.Styles[_tree.StyleOf(idx)].Appearance == AppearanceKind.Base)
-            {
-                AddBaseBarParts(idx, kind);
-            }
+            AddBaseBarParts(element, idx, kind);
 
             return;
         }

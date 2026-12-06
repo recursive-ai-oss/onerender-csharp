@@ -1486,7 +1486,7 @@ public sealed partial class BlockLayoutEngine
         double mlv = MarginPx(v.MarginLeft, areaW), mrv = MarginPx(v.MarginRight, areaW);
         bool mlAuto = v.MarginLeft.IsAuto, mrAuto = v.MarginRight.IsAuto;
         double pl = Pad(v.PaddingLeft, areaW), pr = Pad(v.PaddingRight, areaW);
-        double ph = pl + pr + v.BorderLeftWidth + v.BorderRightWidth;
+        double ph = pl + pr + v.BorderLeftWidth + v.BorderRightWidth + GutterWidth(it.Box, in v);
         bool isSubgridInline = it.Child >= 0 && L.Ctx[it.Child].Sub0;
 
         // Logical (start, end) margins.
@@ -1573,6 +1573,18 @@ public sealed partial class BlockLayoutEngine
                 else if (SelfAlignIn(L, it.Ctx, in v, false, out _) == AlignKind.Stretch && j != AlignKind.Stretch)
                 {
                     stretch = false;
+                }
+            }
+
+            if (double.IsNaN(cwv) && cx.LaneAxis == 1 && v.IsFlowRoot && !_lanesMeasure && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && FixedRowsOf(L, ii, out double lineLength))
+            {
+                // An orthogonal item in row lanes is as wide as its content is tall, which depends on the length its lane gives its lines
+                // (CSS Writing Modes 4 section 7.3.1).
+                double lineRoom = Math.Max(0, lineLength - MarginPx(v.MarginTop, areaW) - MarginPx(v.MarginBottom, areaW));
+                MeasureFlowRoot(b, _out.Count == 0 ? default : _out.Root, in v, double.NaN, lineRoom, FixedPadding(b.Index, in v), 0, double.NaN, double.NaN, out double fw, out _);
+                if (double.IsFinite(fw))
+                {
+                    cwv = Math.Max(0, fw);
                 }
             }
 
