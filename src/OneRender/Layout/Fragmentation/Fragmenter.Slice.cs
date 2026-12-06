@@ -263,6 +263,20 @@ internal sealed partial class Fragmenter
                     }
                 }
 
+                // CSS Tables 3 section 17 / Break 3 section 4.4: a row is moved to the next fragmentainer instead of being cut only when it
+                // fits one there; a row taller than the fragmentainer is cut inside, as far down as the break allows.
+                if (cut >= 0 && !_c[cut].Forced && _c[cut].Level == 0 && !_c[cut].IsLine)
+                {
+                    for (int q = e; q > cut; q--)
+                    {
+                        if (_c[q].RowH > h + Eps && _c[q].Level == 2 && !_c[q].Forced && _c[q].Ye - _c[cut].Ys < _c[q].RowH - Eps && _c[q].Ye >= _c[cut].Ys - Eps)
+                        {
+                            cut = q;
+                            break;
+                        }
+                    }
+                }
+
                 // A filler inside a table row never beats a break between rows that breaks no rule when the row then fits a page whole:
                 // the row moves instead of being cut. A row that would not fit even at the top of the next page is cut where the page ends.
                 if (FindFiller(limit, s, h, k, out fy, out fT, out fB, out bool inRow, out double rowBottom)

@@ -56,6 +56,9 @@ internal sealed partial class Fragmenter
         /// <summary>The strip offset of the bottom of the table row this walk is inside (see <see cref="RowUp"/>).</summary>
         public double RowBottom;
 
+        /// <summary>The block size of the table row this walk is inside (see <see cref="RowUp"/>).</summary>
+        public double RowH;
+
         /// <summary>The candidate added for the start of the current flex line, or -1.</summary>
         public int LineCand;
 
@@ -504,6 +507,7 @@ internal sealed partial class Fragmenter
             w.AvoidUp = parent.AvoidUp || AvoidInside(v.BreakInside);
             w.RowUp = parent.RowUp || box.Context == FormattingContext.TableRow;
             w.RowBottom = box.Context == FormattingContext.TableRow ? top + bb.Height : parent.RowBottom;
+            w.RowH = box.Context == FormattingContext.TableRow ? bb.Height : parent.RowH;
             w.CloneTop = parent.CloneTop + (clone ? border.Top + pad.Top : 0);
             w.CloneBottom = parent.CloneBottom + (clone ? border.Bottom + pad.Bottom : 0);
         }
@@ -863,6 +867,16 @@ internal sealed partial class Fragmenter
             {
                 gapTop = double.NaN;
             }
+        }
+        else if (!_walk[wi].IsRoot && box.Context != FormattingContext.TableCaption && !overflowing && _walk[wi].PrevFrag >= 0
+            && _boxes.Make(_t.BoxOf(_walk[wi].Frag)).Context == FormattingContext.Table
+            && _boxes.Make(_t.BoxOf(_walk[wi].PrevFrag)).Context == FormattingContext.TableCaption
+            && _boxes.Make(_t.BoxOf(_walk[wi].PrevFrag)).Values.CaptionSide != CaptionSideKind.Bottom
+            && cTop - _walk[wi].PrevBottom > Eps)
+        {
+            // CSS Tables 3 section 2: the table's border and padding sit between its top captions and its grid, so a break between them
+            // does not skip them: the next fragmentainer starts where the captions end.
+            gapTop = _walk[wi].PrevBottom;
         }
 
         // Break 3 section 3: a break between siblings is a break inside the parent, so a sibling that starts below the parent's own bottom edge
@@ -1324,6 +1338,7 @@ internal sealed partial class Fragmenter
             LineNo = isLine ? w.LineNo : 0,
             Block = w.Frag,
             Orphans = w.Orphans,
+            RowH = w.RowUp ? w.RowH : 0,
         };
         _cn++;
     }

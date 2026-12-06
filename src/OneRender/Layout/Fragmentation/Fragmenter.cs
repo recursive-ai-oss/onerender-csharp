@@ -58,6 +58,9 @@ internal struct BreakCandidate
     /// <summary>The candidate sits before a float that follows an in-flow sibling; it takes the strictest level of the candidates at the same place.</summary>
     public bool FloatTop;
 
+    /// <summary>For a candidate inside a table row: the row's block size.</summary>
+    public double RowH;
+
     /// <summary>For a line candidate: the lines of its block above the break, the block's fragment, and its orphans (a break must leave that many lines of the block in the fragmentainer it ends).</summary>
     public int LineNo;
     public int Block;
