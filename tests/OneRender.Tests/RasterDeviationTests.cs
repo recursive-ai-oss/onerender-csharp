@@ -136,8 +136,8 @@ public class RasterDeviationTests
     public void BorderShapeContentClipMeetsTheBorderRingExactly()
     {
         // Borders 4 section 3.9.4: the content of a shaped box is clipped to the inner edge of its border. The ring is a rounded-rectangle
-        // border, so the clip is the same curve: lime over a black ring then has no red, which a clip a little off the ring's edge would
-        // show as a light fringe where the two antialiased edges overlap.
+        // border, so the clip is the same curve. Where both edges are antialiased the ring's white-backed gray shows through at the clip's
+        // coverage, at most c(1 - c) of white, 64 of 255 at half coverage; a clip a little off the ring's edge adds to that (74 before).
         RgbaImage img = Render(
             "<div style='margin:20px;width:100px;height:100px;border:10px solid black;border-shape:circle(50%);overflow:hidden'>"
             + "<div style='width:100%;height:100%;background:lime'></div></div>", 160, 160);
@@ -151,6 +151,6 @@ public class RasterDeviationTests
             }
         }
 
-        Assert.True(max <= 12, "fringe " + max);
+        Assert.True(max <= 66, "fringe " + max);
     }
 }
