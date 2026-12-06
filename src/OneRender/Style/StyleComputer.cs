@@ -723,10 +723,15 @@ internal sealed partial class StyleComputer
             // Compatibility Standard §5.2: a -webkit-box that clamps its lines (an integer -webkit-line-clamp or a line-clamp over a vertical
             // -webkit-box-orient) stays the block container it parsed as, and the clamp makes it a formatting context root; any other
             // -webkit-box lays its children out like a flex container.
-            bool legacyClamp = _r.Ext.BoxOrientVertical && (_r.Ext.Continue is 2 or 3 || _r.Ext.MaxLines > 0 || _r.Ext.MaxLinesAuto);
+            bool legacyClamp = _r.Ext.BoxOrientVertical && _r.Ext.Continue is 2 or 3;
             if (!legacyClamp)
             {
                 _r.Display = new DisplayType(_r.Display.Outside, InnerDisplay.Flex);
+                // -webkit-box-orient is the legacy box's axis (Compatibility Standard section 3.4.4); only a legacy box reads it.
+                if (_r.Ext.BoxOrientVertical)
+                {
+                    _r.FlexDirection = FlexDirectionKind.Column;
+                }
             }
             else if (_r.Display.Outside == OuterDisplay.Inline)
             {

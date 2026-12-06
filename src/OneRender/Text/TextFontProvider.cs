@@ -31,7 +31,7 @@ public sealed class TextFontProvider : IFontProvider
     /// <inheritdoc/>
     public FontCatalog Catalog { get; }
 
-    /// <summary>The shaper behind <see cref="Shape"/>; use it for <see cref="TextShaper.ShapeInto"/> into retained buffers.</summary>
+    /// <summary>The shaper behind <see cref="Shape"/>; use it for <see cref="TextShaper.ShapeInto(ShapedText, System.ReadOnlySpan{char}, FontRequest, bool, VerticalTextMode)"/> into retained buffers.</summary>
     public TextShaper Shaper { get; }
 
     private static readonly FontFeatureSettings NoKerning = new([], KerningMode.None);

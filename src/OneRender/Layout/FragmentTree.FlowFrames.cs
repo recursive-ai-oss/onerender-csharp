@@ -41,7 +41,7 @@ public sealed partial class FragmentTree
             for (int c = _first[p]; c >= 0; c = _next[c])
             {
                 double cw = _w[c], ch = _h[c];
-                if (!((FragmentKind)_kind[c] == FragmentKind.Box && Boxes.IsFlowRootBox(_box[c])))
+                if (!((FragmentKind)_kind[c] == FragmentKind.Box && Boxes.IsFlowRootBox(_box[c]) && !Boxes.HoldsItemsInOwnerFrame(_box[c])))
                 {
                     MapGapRules(c, cw, ch, cf);
                 }
@@ -60,7 +60,8 @@ public sealed partial class FragmentTree
                     _oofCb[c] = MapRect(_oofCb[c], pw, ph, cf);
                 }
 
-                bool nestedRoot = (FragmentKind)_kind[c] == FragmentKind.Box && Boxes.IsFlowRootBox(_box[c]);
+                // A subgrid in an orthogonal writing mode is turned with its owner (Grid 2 §9.1): its items sit in the owner's frame.
+                bool nestedRoot = (FragmentKind)_kind[c] == FragmentKind.Box && Boxes.IsFlowRootBox(_box[c]) && !Boxes.HoldsItemsInOwnerFrame(_box[c]);
                 if (!nestedRoot)
                 {
                     MapTableBorders(c, cf);

@@ -59,7 +59,7 @@ public sealed partial class BlockLayoutEngine
         {
             // Auto clamp: with the lines that fit all placed, the clamp point is before the first block that has lines of its own.
             int autoClamp = ClampFrameOf(pi);
-            if (autoClamp >= 0 && _frames[autoClamp].ClampAuto && _frames[autoClamp].ClampLeft <= 0 && BlockHasLines(c))
+            if (autoClamp >= 0 && _frames[autoClamp].ClampAuto && _frames[autoClamp].ClampLeft <= 0 && (!_frames[autoClamp].ClampNotImmediate || BlockHasLines(c)))
             {
                 ClampReached(autoClamp, pi);
                 return;
@@ -92,12 +92,24 @@ public sealed partial class BlockLayoutEngine
         bool clampBox = IsLineClamp(c, in v);
         int clampLimit = -1;
         bool clampFromFit = false;
+        bool clampNotImmediate = false;
+        bool clampDiscard = false;
         int clampKeep = 0;
         if (clampBox)
         {
+            _probeNotImmediate = false;
             clampLimit = ClampLimit(c, FragmentAt(in f), shrink || outOfFlow, w, PercentBasisFor(in f, in v), out clampFromFit);
+            clampNotImmediate = clampFromFit && _probeNotImmediate;
             clampKeep = _lastKeep;
             _lastKeep = 0;
+            f = ref _frames[pi];
+        }
+        else if (v.IsMulticol && v.Ext.Continue == 1 && v.Ext.BlockEllipsisKind != 0 && _probeBox != c.Index && c.Kind == BoxKind.Container)
+        {
+            // CSS Overflow 4 section 5.3.3: a multicol container that discards its overflow ends at the last line of its last kept
+            // column, which takes the block ellipsis. A first pass finds that line; the real pass stops there.
+            clampDiscard = true;
+            clampLimit = ProbeFittingLines(c, FragmentAt(in f), shrink || outOfFlow, w, PercentBasisFor(in f, in v), true);
             f = ref _frames[pi];
         }
         bool rtl = (f.Flags & FrameFlags.Rtl) != 0;
@@ -749,9 +761,10 @@ public sealed partial class BlockLayoutEngine
         // Percentage heights of children resolve against this box's height when it is specified (CSS2 §10.5).
         var nf = new Frame
         {
-            Clamp = clampBox && _probeBox != c.Index && clampLimit >= 0,
+            Clamp = (clampBox || clampDiscard) && _probeBox != c.Index && clampLimit >= 0,
             ClampLeft = clampLimit,
             ClampAuto = clampFromFit,
+            ClampNotImmediate = clampNotImmediate,
             BalanceLeft = clampKeep,
             Box = c.Index,
             Frag = frag.Index,
@@ -886,7 +899,7 @@ public sealed partial class BlockLayoutEngine
             int clampFrame = ClampFrameOf(ni);
             if (clampFrame >= 0)
             {
-                req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = InFlowFollows(c, _frames[clampFrame].Box, true), ClampAtNextLine = _frames[clampFrame].ClampAuto, BalanceLines = _frames[clampFrame].BalanceLeft };
+                req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = _frames[clampFrame].ClampAuto ? !_frames[clampFrame].ClampNotImmediate : InFlowFollows(c, _frames[clampFrame].Box), ClampAtNextLine = _frames[clampFrame].ClampAuto, BalanceLines = _frames[clampFrame].BalanceLeft };
             }
 
             bool inProbe = _probeBox >= 0 && ProbeFrameOf(ni);
