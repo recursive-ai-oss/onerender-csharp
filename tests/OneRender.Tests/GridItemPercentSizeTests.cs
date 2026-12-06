@@ -48,4 +48,13 @@ public class GridItemPercentSizeTests
             + "<div style='grid-area:2/2;writing-mode:vertical-rl;max-height:100%;max-width:100%'><div style='width:30px;height:30px'></div></div></div>");
         Assert.Equal(30, m["0/1/0/0"].Height, 6);
     }
+
+    // Grid 2 §7.2.1: the height of a container with a percentage row is found with the row treated as auto (20px of content); the row then
+    // resolves against that height (10px), and the container keeps the height found.
+    [Fact]
+    public void PercentRowResolvesAgainstTheFoundHeightWhichTheContainerKeeps()
+    {
+        var m = Lay("<div style='display:grid;grid:50% / 1fr;align-items:start'><div style='height:20px'></div></div>");
+        Assert.Equal(20, m["0/1/0"].Height, 6);
+    }
 }

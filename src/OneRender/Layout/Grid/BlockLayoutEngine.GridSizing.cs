@@ -189,8 +189,11 @@ public sealed partial class BlockLayoutEngine
                 {
                     // Box Alignment 3 §8.1: the percentage gap resolves against the content box once its height is known.
                     cx.Eff1 = ResolveGap(v.RowGap, h);
-                    foundHeight = h;
                 }
+
+                // Grid 2 §7.2.1: the container's height was found with the percentages treated as auto; resolving them against it
+                // may shrink the rows (they then sit in a container that keeps the height found).
+                foundHeight = h;
 
                 SizeAxisFor(L, k, 1, h, 0, min, max);
                 total = ax.Count == 0 ? 0 : ax.End[ax.Count - 1];
