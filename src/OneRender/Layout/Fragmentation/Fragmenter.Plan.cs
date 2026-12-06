@@ -149,6 +149,7 @@ internal sealed partial class Fragmenter
         }
 
         int planMark = _planN, rowMark = _rowN, spanMark = _spanN, pMark = _pN;
+        _parallelDone = 0;
         _ufN = 0;
         _ufBN = 0;
         while (true)
@@ -158,6 +159,16 @@ internal sealed partial class Fragmenter
             _flexCollect = false;
             if (!TryUnfold(tree, ref inp, ct))
             {
+                if (_kind == FragmentationKind.Column && TryParallelFloats(tree, in inp))
+                {
+                    // The strip changed: plan it again.
+                    _planN = planMark;
+                    _rowN = rowMark;
+                    _spanN = spanMark;
+                    _pN = pMark;
+                    continue;
+                }
+
                 return outH;
             }
 
