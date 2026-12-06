@@ -111,13 +111,27 @@ public sealed partial class HtmlFrontEnd
         double borderBottom = capTop0 + userTop + l.BorderTopWidth + padT + boxH + padB + l.BorderBottomWidth;
         l.MarginTop = Length.FromPx(capTop0 + userTop - shift);
         l.MarginBottom = Length.FromPx(Math.Max(userBottom, shift + (sink * lineH) - borderBottom));
-        l.Floating = o.Direction == DirectionKind.Rtl ? FloatKind.Right : FloatKind.Left;
-        l.Display = l.Display.Blockified();
-        if (shift > 0)
+        bool rtl = o.Direction == DirectionKind.Rtl;
+        l.Floating = rtl ? FloatKind.Right : FloatKind.Left;
+
+        // text-indent moves the first line's start edge, so the letter, which opens that line, starts after it. The letter's own box inherits
+        // the indent as well, which puts the glyph at twice the indent from the container's edge.
+        if (o.TextIndent.Kind == LengthKind.Px && o.TextIndent.Value != 0)
         {
-            o.Ext.InitialLetterShift = shift;
-            _tree.ReplaceStyle(ownerIdx, table.Derive(ownerStyle, in o));
+            double indent = o.TextIndent.Value;
+            if (rtl)
+            {
+                l.MarginRight = Length.FromPx((l.MarginRight.Kind == LengthKind.Px ? l.MarginRight.Value : 0) + indent);
+            }
+            else
+            {
+                l.MarginLeft = Length.FromPx((l.MarginLeft.Kind == LengthKind.Px ? l.MarginLeft.Value : 0) + indent);
+            }
         }
+        l.Display = l.Display.Blockified();
+        o.Ext.InitialLetterShift = shift;
+        o.Ext.InitialLetterOwner = true;
+        _tree.ReplaceStyle(ownerIdx, table.Derive(ownerStyle, in o));
 
         return table.Derive(letterStyle, in l);
     }

@@ -287,7 +287,7 @@ internal sealed partial class InlineWorker
     private InlineLayoutResult LayoutLines(in InlineLayoutRequest request)
     {
         ref readonly ComputedValues cv = ref _container.Values;
-        double indentBase = Edge(cv.TextIndent, _availW);
+        double indentBase = cv.Ext.InitialLetterOwner ? 0 : Edge(cv.TextIndent, _availW);
         _measureWhich = 0;
         _measureMin = false;
         _firstBaseline = double.NaN;
