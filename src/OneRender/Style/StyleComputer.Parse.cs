@@ -651,6 +651,8 @@ internal sealed partial class StyleComputer
     }
 
     // CSS Values 5 calc-size(<basis>, <calc-sum>): the basis is auto, an intrinsic keyword, a length-percentage, `any` or another calc-size().
+    private bool _calcSizeAllowsContent;
+
     private bool TryParseCalcSize(ComponentValue fn, in LengthContext ctx, out Length result)
     {
         result = Length.Zero;
@@ -687,7 +689,12 @@ internal sealed partial class StyleComputer
 
         bool any = basisText.Equals("any", StringComparison.OrdinalIgnoreCase);
         Length basis = Length.Auto;
-        if (!any && !Len(CssTree.ParseComponentValueList(basisText).Values, LengthAllow.Auto | LengthAllow.Percent | LengthAllow.Sizing, in ctx, out basis))
+        if (!any && _calcSizeAllowsContent && basisText.Equals("content", StringComparison.OrdinalIgnoreCase))
+        {
+            // CSS Flexbox 1 section 7.2.1: content is a flex-basis keyword; as a calc-size() basis there it is the item's max-content size.
+            basis = new Length(LengthKind.MaxContent, 0);
+        }
+        else if (!any && !Len(CssTree.ParseComponentValueList(basisText).Values, LengthAllow.Auto | LengthAllow.Percent | LengthAllow.Sizing, in ctx, out basis))
         {
             return false;
         }
