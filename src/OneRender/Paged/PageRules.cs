@@ -972,7 +972,16 @@ internal sealed class PageRuleSet
             case "display":
             case "float":
             case "clear":
-            case "z-index":
+            case "columns":
+            case "column-count":
+            case "column-width":
+            case "column-gap":
+            case "column-rule":
+            case "column-fill":
+            case "column-span":
+            case "rotate":
+            case "scale":
+            case "translate":
             case "vertical-align":
             case "transform":
             case "margin":
