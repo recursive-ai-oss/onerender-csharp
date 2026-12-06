@@ -1045,6 +1045,40 @@ public sealed partial class BlockLayoutEngine
         _oy[a.Frag] = oy + y;
         FillOrigins(Math.Max(before, 0), _out.Count);
         _cbOf[a.Frag] = a.Fixed ? -2 : (a.Cb >= 0 ? a.Cb : 0);
+        MoveToEffectInline(a, frag);
+    }
+
+    // CSS2 Appendix E and CSS Will Change 1 section 3: an inline box that makes a stacking context (will-change: opacity, say) paints what is
+    // inside it, an absolutely positioned descendant included, in that context. The box was queued under its parent block's fragment, which
+    // is right for coordinates and containing block but puts it in the wrong stacking context, so it moves under the fragment of the
+    // nearest such inline box between it and the block. Its rectangle becomes relative to the new parent; the origins columns stay absolute.
+    private void MoveToEffectInline(in AbsEntry a, Fragment frag)
+    {
+        if (a.Fixed)
+        {
+            return;
+        }
+
+        for (Box p = _boxes.Make(a.Box).Parent; !p.IsNull && p.Kind == BoxKind.Inline; p = p.Parent)
+        {
+            if (!p.Values.CreatesEffectContext)
+            {
+                continue;
+            }
+
+            Fragment pf = _out.FragmentOf(p);
+            if (pf.IsNull || pf.Index == frag.Index || pf.Index == a.Parent)
+            {
+                return;
+            }
+
+            Rect r = _out.BorderBoxOf(frag.Index);
+            Rect cr = _out.ContainingRectOf(frag.Index);
+            _out.Reparent(frag, pf);
+            _out.SetBorderBox(frag, new Rect(r.X + _ox[a.Parent] - _ox[pf.Index], r.Y + _oy[a.Parent] - _oy[pf.Index], r.Width, r.Height));
+            _out.SetContainingRect(frag, new Rect(cr.X + _ox[a.Parent] - _ox[pf.Index], cr.Y + _oy[a.Parent] - _oy[pf.Index], cr.Width, cr.Height));
+            return;
+        }
     }
 
     /// <summary>
