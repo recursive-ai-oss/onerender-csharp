@@ -967,6 +967,9 @@ public partial struct ComputedValues
     /// <summary>True when <c>will-change</c> names a transform, perspective, filter or backdrop filter: a containing block for fixed and absolute descendants.</summary>
     internal bool WillChangeContainingBlock { get; set; }
 
+    /// <summary>True when <c>will-change</c> names a filter, a backdrop filter or containment: the part of <see cref="WillChangeContainingBlock"/> that also holds for a non-atomic inline box, to which transforms do not apply (CSS Will Change 1 §3).</summary>
+    internal bool WillChangeFilterContainingBlock { get; set; }
+
     /// <summary>True when <c>will-change</c> names <c>z-index</c>: a positioned box, flex item or grid item then makes a stacking context as if z-index were not auto (CSS Will Change 1 §3).</summary>
     internal bool WillChangeZIndex { get; set; }
 

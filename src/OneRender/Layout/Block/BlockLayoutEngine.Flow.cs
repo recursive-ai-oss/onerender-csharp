@@ -266,6 +266,8 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        // Where the first line, or the first box that is not block flow (a flex or grid container, a table, an atomic box), starts below the item's content
+        // top; the marker follows it there.
         double off = 0;
         int cur = _out.NextSiblingOf(marker);
         int depth = 0;
@@ -274,13 +276,7 @@ public sealed partial class BlockLayoutEngine
             FragmentKind kind = (FragmentKind)_out.KindOf(cur);
             if (kind == FragmentKind.Line)
             {
-                double lineTop = off + _out.BorderBoxOf(cur).Y;
-                Rect mr = _out.BorderBoxOf(marker);
-                if (lineTop > mr.Y + 0.01)
-                {
-                    _out.SetBorderBox(new Fragment(_out, marker), new Rect(mr.X, lineTop, mr.Width, mr.Height));
-                }
-
+                MoveMarkerTo(marker, off + _out.BorderBoxOf(cur).Y);
                 return;
             }
 
@@ -291,6 +287,7 @@ public sealed partial class BlockLayoutEngine
                 {
                     if (b.Kind != BoxKind.Container || b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || b.Values.IsScrollContainer)
                     {
+                        MoveMarkerTo(marker, off + _out.BorderBoxOf(cur).Y);
                         return;
                     }
 
@@ -318,6 +315,15 @@ public sealed partial class BlockLayoutEngine
             }
 
             cur = _out.NextSiblingOf(cur);
+        }
+    }
+
+    private void MoveMarkerTo(int marker, double top)
+    {
+        Rect mr = _out.BorderBoxOf(marker);
+        if (top > mr.Y + 0.01)
+        {
+            _out.SetBorderBox(new Fragment(_out, marker), new Rect(mr.X, top, mr.Width, mr.Height));
         }
     }
 

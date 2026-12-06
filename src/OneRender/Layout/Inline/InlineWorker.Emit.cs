@@ -929,7 +929,7 @@ internal sealed partial class InlineWorker
                     bool fixedBox = V(_el[p.Elem].Box).Position == PositionKind.Fixed;
                     for (int sIdx = p.Seg; sIdx >= 0; sIdx = _sg[sIdx].Parent)
                     {
-                        if (fixedBox ? V(_sg[sIdx].Box).CreatesFilterContainingBlock : (V(_sg[sIdx].Box).Position != PositionKind.Static || V(_sg[sIdx].Box).WillChangePosition || V(_sg[sIdx].Box).CreatesFilterContainingBlock))
+                        if (fixedBox ? V(_sg[sIdx].Box).CreatesFilterContainingBlockOnInline : (V(_sg[sIdx].Box).Position != PositionKind.Static || V(_sg[sIdx].Box).WillChangePosition || V(_sg[sIdx].Box).CreatesFilterContainingBlockOnInline))
                         {
                             cbf = _segFragIndex[sIdx];
                             break;

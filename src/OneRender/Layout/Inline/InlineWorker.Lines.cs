@@ -624,7 +624,7 @@ internal sealed partial class InlineWorker
     {
         for (Box p = _boxes.Make(box).Parent; !p.IsNull && p.Index != _container.Index; p = p.Parent)
         {
-            if (p.Kind == BoxKind.Inline && (p.Values.Position != PositionKind.Static || p.Values.WillChangePosition || p.Values.CreatesFilterContainingBlock))
+            if (p.Kind == BoxKind.Inline && (p.Values.Position != PositionKind.Static || p.Values.WillChangePosition || p.Values.CreatesFilterContainingBlockOnInline))
             {
                 return p.Index;
             }

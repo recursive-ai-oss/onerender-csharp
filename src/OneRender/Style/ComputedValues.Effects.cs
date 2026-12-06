@@ -35,6 +35,9 @@ public partial struct ComputedValues
     /// </summary>
     internal readonly bool CreatesFilterContainingBlock => !Filter.IsNone || !BackdropFilter.IsNone || WillChangeContainingBlock || HasLayoutOrPaintContainment;
 
+    /// <summary>As <see cref="CreatesFilterContainingBlock"/> for a non-atomic inline box: transforms and perspective do not apply to it, so a will-change naming them does not form a containing block there.</summary>
+    internal readonly bool CreatesFilterContainingBlockOnInline => !Filter.IsNone || !BackdropFilter.IsNone || WillChangeFilterContainingBlock || HasLayoutOrPaintContainment;
+
     private static void InitEffects(ref ComputedValues v)
     {
         v.Transform = TransformSpec.None;
