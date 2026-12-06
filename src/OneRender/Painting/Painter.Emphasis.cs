@@ -71,7 +71,9 @@ public sealed partial class Painter
         // The row sits directly against the content area of the characters, inside the half-leading (as a ruby annotation does); in vertical
         // text the row belongs to the line and lies outside the line-height box.
         bool horizontal = v.OwnFrame == FlowFrame.HorizontalTb;
-        double markBaseline = over ? oy - a - (horizontal ? 0 : halfTop) - rowHeight + inRow : oy + d + (horizontal ? 0 : halfBottom) + inRow;
+        // As a ruby annotation row does in browsers, an over row in horizontal text ends 0.8 em above the baseline rather than at the content area.
+        double inset = over && horizontal ? a - (Math.Round(v.FontSize * 0.8 * _dpr, MidpointRounding.AwayFromZero) / _dpr) : 0;
+        double markBaseline = over ? oy - a - (horizontal ? 0 : halfTop) - rowHeight + inRow + inset : oy + d + (horizontal ? 0 : halfBottom) + inRow;
         PaintColor color = ToColor(ext.EmphasisColor, textColor);
         if (color.IsTransparent)
         {

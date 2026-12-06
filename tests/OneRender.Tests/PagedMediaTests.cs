@@ -174,6 +174,24 @@ public class PagedMediaTests
     }
 
     [Fact]
+    public void TheLargerDoubledSideBoxDecidesTheMiddleBoxAndEmptyBoxesShareEqually()
+    {
+        // Em units of 16 px: left min 3 max 51, centre min 4 max 36, right min 7 max 23 in 20em: the double right (15em) is larger than
+        // the double left (13.5em), so the centre box is 5em and each side box 7.5em.
+        var outer = new double[3];
+        PagedDocument.Distribute(20, [true, true, true], [true, true, true], [3, 4, 7], [51, 36, 23], [0, 0, 0], outer);
+        Assert.Equal([7.5, 5, 7.5], outer);
+
+        // Boxes with no content at all share the side in equal thirds.
+        PagedDocument.Distribute(450, [true, true, true], [true, true, true], [0, 0, 0], [0, 0, 0], [0, 0, 0], outer);
+        Assert.Equal([150, 150, 150], outer);
+
+        // A side box with a size does not flex: the middle box gets what is left of its double.
+        PagedDocument.Distribute(20, [true, true, true], [true, true, false], [1, 5, 0], [1, 5, 0], [0, 0, 4], outer);
+        Assert.Equal([4, 12, 4], outer);
+    }
+
+    [Fact]
     public void MarginBoxGeometryFollowsTheSpecAlgorithm()
     {
         // top-left, top-center and top-right share the page width; the centre box stays centred.
