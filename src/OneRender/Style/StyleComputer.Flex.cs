@@ -80,9 +80,17 @@ internal sealed partial class StyleComputer
             case PropertyId.FlexGrow:
             case PropertyId.FlexShrink:
             {
-                if (!ListNumber(v, out double n) || n < 0)
+                double n;
+                if (!ListNumber(v, out n) || n < 0)
                 {
-                    return false;
+                    // CSS Values 4 §10.9: calc(infinity) is a number; a flex factor that large claims all the space, so it is held at the
+                    // largest finite value, as the other factors are then too small to register next to it.
+                    if (!CssQuantity.TryParse(v, QuantityKinds.Number, out CssQuantity inf) || !double.IsPositiveInfinity(inf.Calc is not null ? inf.Calc.Resolve(in _ctx, 0) : inf.Value))
+                    {
+                        return false;
+                    }
+
+                    n = float.MaxValue;
                 }
 
                 if (id == PropertyId.FlexGrow)

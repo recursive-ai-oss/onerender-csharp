@@ -32,6 +32,7 @@ public sealed partial class BlockLayoutEngine
     private const int CollapsedFlag = 8192;
     private const int TableMinFlag = 16384;
     private const int TableCapFlag = 32768;
+    private const int MinKeywordFlag = 65536;
 
     private const int MaxResolveRounds = 256;
     private const long FlexBudgetBase = 1_000_000;

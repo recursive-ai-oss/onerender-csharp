@@ -467,6 +467,18 @@ public sealed partial class BlockLayoutEngine
         bool minAuto = row ? iv.MinWidth.Kind == LengthKind.Auto : iv.MinHeight.Kind is LengthKind.Auto or LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent;
         // CSS Values 5: min-width: calc-size(auto, ...) works on the automatic minimum size, so that is computed first and the calculation applied to it.
         minAuto |= AutoBasedCalcMin(row ? iv.MinWidth : iv.MinHeight);
+        if (!row && iv.MinHeight.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent)
+        {
+            // An explicit intrinsic minimum is the content size, which a smaller max-height does not hold down (CSS Sizing 3 §5.1: it is not the
+            // automatic minimum, which Flexbox §4.5 clamps).
+            it.Flags |= MinKeywordFlag;
+        }
+        if (it.Align == AlignKind.Stretch && double.IsNaN(crossS) && (row ? iv.Height : iv.Width).Kind is LengthKind.Percent or LengthKind.Calc)
+        {
+            // Flexbox §8.3: stretch needs a computed cross size of auto; a percentage that behaves as auto (its basis is indefinite) is not auto.
+            it.Align = AlignKind.FlexStart;
+        }
+
         it.MainSpec = mainS;
         it.RatioMain = double.NaN;
         it.CrossStyle = crossS;
@@ -804,7 +816,7 @@ public sealed partial class BlockLayoutEngine
                     double suggestion = Math.Min(double.IsNaN(it.RatioMain) ? content : Math.Max(content, it.RatioMain), it.RatioMaxMain);
                     it.MinM = (it.Flags & TableMinFlag) != 0
                         ? Math.Max(it.MinExplicit, content)
-                        : ApplyCalcMin(in it, fx.Row, Math.Min(Math.Min(spec, suggestion), it.MaxM));
+                        : ApplyCalcMin(in it, fx.Row, Math.Min(Math.Min(spec, suggestion), (it.Flags & MinKeywordFlag) != 0 ? double.PositiveInfinity : it.MaxM));
                 }
             }
 
