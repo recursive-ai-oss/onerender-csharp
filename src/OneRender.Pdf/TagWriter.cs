@@ -167,6 +167,16 @@ internal sealed class TagWriter
                 }
             }
 
+            // An explicit scope attribute (carried in the tag's text slot) wins over the position-based guess.
+            if (tag.Alt is "row")
+            {
+                column = false;
+            }
+            else if (tag.Alt is "col")
+            {
+                column = true;
+            }
+
             attributes = PdfStructureAttributes.TableHeader(column ? "Column" : "Row", tag.ColSpan, tag.RowSpan);
         }
         else if (tag.Role == TagRole.TableDataCell && (tag.ColSpan > 1 || tag.RowSpan > 1))
@@ -176,7 +186,7 @@ internal sealed class TagWriter
 
         var options = new PdfStructureElementOptions
         {
-            AlternateText = tag.Alt,
+            AlternateText = tag.Role == TagRole.TableHeaderCell ? null : tag.Alt,
             Language = tag.Lang,
             Attributes = attributes,
         };
