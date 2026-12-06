@@ -181,9 +181,9 @@ internal sealed partial class InlineWorker
                     int k = cls.Length;
                     bool rtl = (el.Flags & EF.Rtl) != 0;
                     bool wrap = (el.Flags & EF.Wrap) != 0;
-                    // A list marker's spaces are part of it: the marker is as wide as its text however the line ends (CSS Lists 3 section 3.1, white-space: pre),
-                    // so an item with nothing after the marker still takes the room of its trailing space.
-                    bool markerText = IsMarkerText(el.Box);
+                    // A list marker's spaces are part of it when its width is measured (CSS Lists 3 section 3.1, white-space: pre), so an item with
+                    // nothing after the marker still takes the room of its trailing space; on a real line the space hangs as usual.
+                    bool markerText = _measureWhich != 0 && IsMarkerText(el.Box);
                     bool emergency = _ellAnywhere || (!_ellNarrow && (el.Flags & (_measureMin ? EF.EmergencyMeasure : EF.Emergency)) != 0);
                     for (int i = c; i < k; i++)
                     {
