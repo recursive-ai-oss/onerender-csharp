@@ -83,17 +83,18 @@ internal static class SvgSerializer
                 // §2 makes transform one for every SVG element; a declaration from the cascade or a style attribute beats the attribute of that name.
                 string? cssTransform = null;
                 bool cssTransformDeclared = false;
+                bool originApplied = false;
                 List<(string Name, string Value)>? geometry = null;
                 if (cascaded is not null && n.Index != root.Index)
                 {
-                    cssTransformDeclared = CssTransform(cascaded, refW, refH, out cssTransform);
+                    cssTransformDeclared = CssTransform(cascaded, refW, refH, out cssTransform, out originApplied);
                     geometry = CssGeometry(cascaded, n.LocalName);
                 }
 
                 bool styled = false;
                 if (cascaded is not null)
                 {
-                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == root.Index, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: n.Index != root.Index && cssTransformDeclared);
+                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == root.Index, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: n.Index != root.Index && cssTransformDeclared, dropOwnOrigin: originApplied);
                 }
 
                 foreach (Attr a in n.Attributes)
@@ -108,10 +109,21 @@ internal static class SvgSerializer
                         continue;
                     }
 
+                    // The matrix written below already turns about the origin; the renderer would turn about it a second time.
+                    if (originApplied && a.QualifiedName == "transform-origin")
+                    {
+                        continue;
+                    }
+
                     if (!styled && cssTransformDeclared && n.Index != root.Index && a.QualifiedName == "style")
                     {
                         // The attribute written below carries the transform; the renderer would apply the raw declaration on top of it.
                         string rest = WithoutDeclaration(a.Value.ToString(), "transform");
+                        if (originApplied)
+                        {
+                            rest = WithoutDeclaration(rest, "transform-origin");
+                        }
+
                         if (rest.Length > 0)
                         {
                             sb.Append(" style=\"");
@@ -309,9 +321,10 @@ internal static class SvgSerializer
 
     // CSS Transforms 1: the transform property as an SVG matrix. The origin is 0 0 unless transform-origin gives two lengths in px (SVG elements
     // have no CSS box, so the reference box is the view box and its origin is the user space origin). null with true means transform: none.
-    private static bool CssTransform(ComputedStyle style, double refW, double refH, out string? matrix)
+    private static bool CssTransform(ComputedStyle style, double refW, double refH, out string? matrix, out bool originApplied)
     {
         matrix = null;
+        originApplied = false;
         if (!style.IsDeclared("transform") || style.GetValue("transform") is not { IsInitial: false } v)
         {
             return false;
@@ -330,6 +343,7 @@ internal static class SvgSerializer
             if (parts.Length >= 2 && TryOrigin(parts[0], refW, out double ox) && TryOrigin(parts[1], refH, out double oy))
             {
                 m = Interaction.SvgHitScene.M.Translate(ox, oy).Then(m).Then(Interaction.SvgHitScene.M.Translate(-ox, -oy));
+                originApplied = true;
             }
         }
 
@@ -442,7 +456,7 @@ internal static class SvgSerializer
     // as a style attribute (written before the element's own style attribute, which therefore still wins ties). The outermost svg
     // also takes what its HTML ancestors pass down (fill, color, font-*), unless it has the attribute of that name; for deeper
     // elements the parent's declared values reach them through the renderer's own inheritance.
-    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null, bool dropOwnTransform = false)
+    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null, bool dropOwnTransform = false, bool dropOwnOrigin = false)
     {
         bool open = false;
         bool colorWritten = false;
@@ -532,7 +546,8 @@ internal static class SvgSerializer
         if (element.GetAttribute("style") is { Length: > 0 } own)
         {
             sb.Append(open ? ";" : string.Empty);
-            Escape(sb, dropOwnTransform ? WithoutDeclaration(own, "transform") : own, true);
+            string ownText = dropOwnTransform ? WithoutDeclaration(own, "transform") : own;
+            Escape(sb, dropOwnOrigin ? WithoutDeclaration(ownText, "transform-origin") : ownText, true);
             open = true;
             if (clipOverride is not null)
             {

@@ -42,6 +42,42 @@ public class TouchAndWheelTests
         Assert.True(p.Scroll.ViewportY > 0);
     }
 
+    private static PointerInput Hover(double x, double y, double t) =>
+        new() { Action = PointerAction.Move, X = x, Y = y, Time = t, PointerType = "touch", PointerId = 1, Button = 0, Buttons = MouseButtons.None };
+
+    [Fact]
+    public void AMoveWithNoContactAfterARealPanDoesNotPanFromTheOldPress()
+    {
+        InteractivePage p = Ix.Page(Tall, 300, 200);
+        Drag(p, 0, -60);
+        double y = p.Scroll.ViewportY;
+        Assert.True(y > 0);
+        p.HandlePointer(Hover(50, 150, 100));
+        p.HandlePointer(Hover(50, 190, 116));
+        Assert.Equal(y, p.Scroll.ViewportY);
+    }
+
+    [Fact]
+    public void AMoveWithNoContactBeforeAnyPressDoesNotPan()
+    {
+        InteractivePage p = Ix.Page(Tall, 300, 200);
+        p.HandlePointer(Hover(50, 150, 0));
+        p.HandlePointer(Hover(50, 50, 16));
+        Assert.Equal(0, p.Scroll.ViewportY);
+    }
+
+    [Fact]
+    public void ATapAfterAMoveWithNoContactStillClicks()
+    {
+        InteractivePage p = Ix.Page("<button id=b style='display:block;width:100px;height:40px'>b</button>" + Tall, 300, 200);
+        int clicks = 0;
+        p.Events.AddEventListener(EventTarget.Window, "click", _ => clicks++, new EventListenerOptions { Capture = true });
+        p.HandlePointer(Hover(20, 20, 0));
+        p.HandlePointer(Touch(PointerAction.Down, 20, 20, 16));
+        p.HandlePointer(Touch(PointerAction.Up, 20, 20, 32));
+        Assert.Equal(1, clicks);
+    }
+
     [Fact]
     public void TouchActionNoneKeepsThePointerEventsAndDoesNotScroll()
     {

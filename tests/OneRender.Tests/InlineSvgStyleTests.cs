@@ -37,6 +37,21 @@ public class InlineSvgStyleTests
     private static string Square(string attrs, string parentOpen = "", string parentClose = "") =>
         "<svg width='40' height='40'>" + parentOpen + "<rect " + attrs + " width='20' height='20'/>" + parentClose + "</svg>";
 
+    // SVG 2 section 6.6 and CSS Transforms 1 section 6: the transform-origin attribute turns the transform about that point exactly once,
+    // whether the transform came from the attribute or from the page's cascade. Rotating the 20 x 20 square a quarter turn about
+    // (0, 20) moves it from the top left to the bottom left.
+    [Theory]
+    [InlineData("transform='rotate(90)' transform-origin='0 20px'")]
+    [InlineData("transform='rotate(90)' style='transform-origin:0 20px'")]
+    [InlineData("style='transform:rotate(90deg);transform-origin:0 20px'")]
+    public void TheTransformOriginTurnsTheTransformOnce(string attrs)
+    {
+        RgbaImage img = Render("", Square(attrs + " fill='#00f'"));
+        Is(Blue, img, 10, 30);
+        Is(White, img, 10, 10);
+        Is(White, img, 30, 30);
+    }
+
     [Fact]
     public void AClassRuleStrokesAPath()
     {

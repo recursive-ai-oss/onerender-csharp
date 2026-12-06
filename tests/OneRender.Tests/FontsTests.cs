@@ -93,7 +93,7 @@ public class FontsTests
     [InlineData("monospace", "Liberation Mono")]
     [InlineData("system-ui", "Liberation Sans")]
     [InlineData("ui-sans-serif", "Liberation Sans")]
-    [InlineData("ui-serif", "Liberation Serif")]
+    [InlineData("ui-serif", "Caladea")] // distinct from the default serif, so an author can tell a UI serif from an unstyled page
     [InlineData("ui-monospace", "Liberation Mono")]
     [InlineData("cursive", "Liberation Serif")]
     [InlineData("fantasy", "Liberation Serif")]
