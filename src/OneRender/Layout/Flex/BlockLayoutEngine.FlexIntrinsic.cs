@@ -87,6 +87,35 @@ public sealed partial class BlockLayoutEngine
         return g.Kind == LengthKind.Px ? Math.Max(0, g.Value) : 0;
     }
 
+    // Flexbox §9.8 and CSS Sizing 4 §5.1: an item with a preferred ratio, an auto width and a stretched height in a single-line row whose
+    // height is definite has the container's inner height as its definite height, and the ratio turns that into the width it contributes.
+    private void StretchedRatioWidth(ref IntrinsicFrame parent, Box child, in ComputedValues v, ref double minC, ref double maxC)
+    {
+        Box container = _boxes.Make(parent.Box);
+        ref readonly ComputedValues cv = ref container.Values;
+        AlignKind a = v.AlignSelf == AlignKind.Auto ? cv.AlignItems : v.AlignSelf;
+        if (a is not (AlignKind.Normal or AlignKind.Stretch) || v.MarginTop.IsAuto || v.MarginBottom.IsAuto
+            || cv.WritingMode != WritingModeKind.HorizontalTb || !DefiniteContentHeight(container, 0, out double inner))
+        {
+            return;
+        }
+
+        double mv = (v.MarginTop.IsPx ? v.MarginTop.Value : 0) + (v.MarginBottom.IsPx ? v.MarginBottom.Value : 0);
+        double pv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+        double ph = FixedPadding(child.Index, in v);
+        bool box = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
+        double outerH = Math.Max(0, inner - mv);
+        double h = Clamp(Math.Max(0, outerH - pv), v.MinHeight.IsPx ? v.MinHeight.Value : 0, v.MaxHeight.IsPx ? v.MaxHeight.Value : double.PositiveInfinity);
+        double w = box ? Math.Max(0, (h + pv) * v.AspectRatio - ph) : Math.Max(0, h * v.AspectRatio);
+        double outer = w + ph + (v.MarginLeft.IsPx ? v.MarginLeft.Value : 0) + (v.MarginRight.IsPx ? v.MarginRight.Value : 0);
+        if (!v.IsScrollContainer)
+        {
+            minC = Math.Max(minC, outer);
+        }
+
+        maxC = Math.Max(maxC, outer);
+    }
+
     /// <summary>
     /// Flexbox §9.9: an item's contribution is its outer size, held to its flex base size from above when it cannot grow and from below
     /// when it cannot shrink; a single-line row adds the contributions, a wrapping row breaks everywhere for min-content and never for
@@ -99,6 +128,11 @@ public sealed partial class BlockLayoutEngine
         {
             // Flexbox §4.4 and §9.4 step 11: a collapsed item is ignored entirely, so it adds neither size nor a gap.
             return;
+        }
+
+        if (parent.Flex == 1 && v.AspectRatio > 0 && child.Kind == BoxKind.Container && v.Height.IsAuto && v.Width.IsAuto)
+        {
+            StretchedRatioWidth(ref parent, child, in v, ref minC, ref maxC);
         }
 
         double baseOuter = maxC;

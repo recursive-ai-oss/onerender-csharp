@@ -126,6 +126,8 @@ public sealed partial class BlockLayoutEngine
         double cw = fr.ContentWidth;
         fx.CW = cw;
         fx.SpecH = fr.SpecH;
+        // Flexbox §9.8: the used height of a flexed item of an indefinite column is not one a percentage of its content can resolve against.
+        fx.PctH = (fr.Flags & FrameFlags.PercentHeightIndefinite) != 0 ? double.NaN : fr.SpecH;
         fx.MinH = fr.MinH;
         fx.MaxH = fr.MaxH;
         bool rtl = v.Direction == DirectionKind.Rtl;
@@ -149,7 +151,7 @@ public sealed partial class BlockLayoutEngine
             fx.TrimCE = row ? (fx.CrossRev ? trimTop : trimBottom) : (fx.CrossRev ? trimLeft : trimRight);
         }
         double columnGap = GapPx(v.ColumnGap, cw);
-        double rowGap = GapPx(v.RowGap, fx.SpecH);
+        double rowGap = GapPx(v.RowGap, fx.PctH);
         fx.MainGap = row ? columnGap : rowGap;
         fx.CrossGap = row ? rowGap : columnGap;
         if (row)
@@ -453,14 +455,15 @@ public sealed partial class BlockLayoutEngine
         }
 
         double marginsV = (double.IsNaN(mT) ? 0 : mT) + (double.IsNaN(mB) ? 0 : mB);
-        double hS = HeightLen(iv.Height, fx.SpecH, pv, borderBox, marginsV);
-        double hMin = HeightLen(iv.MinHeight, fx.SpecH, pv, borderBox, marginsV);
-        double hMax = HeightLen(iv.MaxHeight, fx.SpecH, pv, borderBox, marginsV);
+        double hS = HeightLen(iv.Height, fx.PctH, pv, borderBox, marginsV);
+        double hMin = HeightLen(iv.MinHeight, fx.PctH, pv, borderBox, marginsV);
+        double hMax = HeightLen(iv.MaxHeight, fx.PctH, pv, borderBox, marginsV);
         double mainS = row ? wS : hS;
         double crossS = row ? (iv.HeightIsIntrinsic ? double.NaN : hS) : iv.WidthIsIntrinsic ? double.NaN : wS;
         double minMain = row ? wMin : hMin, maxMain = row ? wMax : hMax;
         double minCross = row ? hMin : wMin, maxCross = row ? hMax : wMax;
-        bool minAuto = row ? iv.MinWidth.Kind == LengthKind.Auto : iv.MinHeight.Kind == LengthKind.Auto;
+        // CSS Sizing 3 §5.1: in the block axis (a column's main axis) min-content, max-content and fit-content are the same as auto.
+        bool minAuto = row ? iv.MinWidth.Kind == LengthKind.Auto : iv.MinHeight.Kind is LengthKind.Auto or LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent;
         // CSS Values 5: min-width: calc-size(auto, ...) works on the automatic minimum size, so that is computed first and the calculation applied to it.
         minAuto |= AutoBasedCalcMin(row ? iv.MinWidth : iv.MinHeight);
         it.MainSpec = mainS;
@@ -517,7 +520,7 @@ public sealed partial class BlockLayoutEngine
             }
             else
             {
-                basis = HeightLen(fb, fx.SpecH, pv, borderBox);
+                basis = HeightLen(fb, fx.PctH, pv, borderBox);
             }
         }
 
@@ -547,7 +550,7 @@ public sealed partial class BlockLayoutEngine
             if (!double.IsNaN(contCross))
             {
                 double boxCross = Math.Max(0, contCross - it.CS - it.CE);
-                crossForRatio = borderBox ? boxCross : Math.Max(0, boxCross - it.PBCross);
+                crossForRatio = Math.Max(0, boxCross - it.PBCross);
             }
         }
 
@@ -624,6 +627,15 @@ public sealed partial class BlockLayoutEngine
                     // A replaced item whose width is auto and whose minimum height gives it a width through its ratio has that width as its
                     // content size suggestion (Flexbox section 4.5, CSS Sizing 4 section 5.1).
                     imin = double.IsNaN(crossS) && ratio > 0 && it.MinC > 0 ? (ratioBorderBox ? ((it.MinC + it.PBCross) * ratio) - it.PBMain : it.MinC * ratio) : rw;
+                    if (ratio > 0 && !double.IsNaN(crossForRatio) && !(double.IsNaN(crossS) && it.MinC > 0))
+                    {
+                        // Flexbox §4.5 and §9.8: a definite cross size (the style's, or a stretched item's) held by the minimum and maximum
+                        // cross sizes gives, through the ratio, the width the content needs (CSS Sizing 4 §5.1).
+                        double cc = Clamp(crossForRatio, it.MinC, it.MaxC);
+                        double cbox = ratioBorderBox ? cc + it.PBCross : cc;
+                        double mbox = cbox * ratio;
+                        imin = Math.Max(0, ratioBorderBox ? mbox - it.PBMain : mbox);
+                    }
                 }
                 else if (IsOrthogonalFlowRoot(k))
                 {
@@ -648,10 +660,11 @@ public sealed partial class BlockLayoutEngine
                 // Flexbox section 4.5: with a preferred ratio and a definite cross size the content size suggestion is the main size that ratio
                 // gives, not the natural one (and not the specified height, which is the specified size suggestion).
                 double contentSize = rh;
-                if (!double.IsNaN(ratioMain) && !double.IsNaN(crossS))
+                if (!double.IsNaN(ratioMain) && !double.IsNaN(crossForRatio))
                 {
-                    // The cross size reaches the ratio held by its minimum and maximum (Flexbox section 4.5, transferred size suggestion).
-                    double cc = Clamp(crossS, it.MinC, it.MaxC);
+                    // The cross size (a stretched item's is definite, Flexbox §9.8) reaches the ratio held by its minimum and maximum
+                    // (Flexbox section 4.5, transferred size suggestion).
+                    double cc = Clamp(crossForRatio, it.MinC, it.MaxC);
                     double cbox = ratioBorderBox ? cc + it.PBCross : cc;
                     contentSize = Math.Max(0, ratioBorderBox ? (cbox / ratio) - it.PBMain : cbox / ratio);
                 }

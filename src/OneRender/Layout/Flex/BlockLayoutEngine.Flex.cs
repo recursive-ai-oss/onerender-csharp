@@ -84,6 +84,7 @@ public sealed partial class BlockLayoutEngine
 
         public double CW;
         public double SpecH;
+        public double PctH;
         public double MinH;
         public double MaxH;
         public double MainSize;
