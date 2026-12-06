@@ -406,7 +406,7 @@ public sealed partial class BoxTree
         _childLayout[c] = (byte)ChildLayout.Empty;
         _regenBox = c;
         _top = -1;
-        PushFrame(x, st.FirstChildOf(x), c, -1);
+        PushFrame(x, ContentsNotRendered(x) ? -1 : st.FirstChildOf(x), c, -1);
         RunFrames(cancellationToken);
         _regenBox = -1;
 
