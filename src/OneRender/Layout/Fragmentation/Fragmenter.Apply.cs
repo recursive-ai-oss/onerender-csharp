@@ -62,6 +62,7 @@ internal sealed partial class Fragmenter
     private int _rColBase;
     private double _rH;
     private double _rLastH = double.NaN;
+    private double _rFirstH = double.NaN;
     private bool _rNest;
     private PlanRecord _rPlan;
 
@@ -381,6 +382,7 @@ internal sealed partial class Fragmenter
         _rColBase = rec.ColBase;
         _rH = rec.H;
         _rLastH = rec.LastH;
+        _rFirstH = rec.FirstH;
         _rNest = plan.Nested;
         _rPlan = plan;
         _plTop = 0;
@@ -408,7 +410,7 @@ internal sealed partial class Fragmenter
         {
             // Multicol 2 section 4.4: with column-wrap the columns beyond one row's worth start a new row below.
             int inRow = plan.Wrap ? k % plan.PerRow : k;
-            double rowOffset = plan.Wrap ? (k / plan.PerRow) * (rec.H + plan.RowGap) : 0;
+            double rowOffset = plan.Wrap ? WrapRowOffset(in rec, k / plan.PerRow, plan.RowGap) : 0;
             int sub = plan.Nested ? k / plan.PerRow : 0;
             if (plan.Nested && plan.Definite && sub >= plan.SubRows)
             {
@@ -418,7 +420,7 @@ internal sealed partial class Fragmenter
             }
 
             double x = plan.Rtl ? plan.ContentLeft + plan.ContentW - plan.ColW - (inRow * plan.Stride) : plan.ContentLeft + (inRow * plan.Stride);
-            double colH = BalancedRowColumn(k / Math.Max(1, plan.PerRow)) ? rec.LastH : rec.H;
+            double colH = BalancedRowColumn(k / Math.Max(1, plan.PerRow)) ? rec.LastH : plan.Wrap && k < plan.PerRow && rec.FirstH > 0 ? rec.FirstH : rec.H;
             if (plan.Nested)
             {
                 colH = NestedColumnHeight(in plan, sub);
@@ -439,11 +441,23 @@ internal sealed partial class Fragmenter
         _plTop = _rCount;
     }
 
+    // Multicol 2 section 4.4: the row below a spanner that ended inside a grid row is as tall as what is left of that row, and the rows after it are a row gap apart.
+    private static double WrapRowOffset(in RowRecord rec, int subRow, double gap)
+    {
+        if (subRow == 0)
+        {
+            return 0;
+        }
+
+        double s0 = rec.FirstH > 0 ? rec.FirstH : rec.H;
+        return s0 + gap + ((subRow - 1) * (rec.H + gap));
+    }
+
     private static double NestedColumnHeight(in PlanRecord plan, int subRow) =>
         subRow == plan.ContentRows - 1 ? plan.LastH : subRow == 0 ? plan.FirstH : plan.RestH;
 
     // The block size of fragmentainer k of the row being applied.
-    private double ColumnHeightOf(int k) => _rNest ? NestedColumnHeight(in _rPlan, _rPlan.Definite ? Math.Min(k / _rPlan.PerRow, _rPlan.SubRows - 1) : k / _rPlan.PerRow) : BalancedRowColumn(k / Math.Max(1, _rPlan.PerRow)) ? _rLastH : _rH;
+    private double ColumnHeightOf(int k) => _rNest ? NestedColumnHeight(in _rPlan, _rPlan.Definite ? Math.Min(k / _rPlan.PerRow, _rPlan.SubRows - 1) : k / _rPlan.PerRow) : BalancedRowColumn(k / Math.Max(1, _rPlan.PerRow)) ? _rLastH : _rPlan.Wrap && k < _rPlan.PerRow && _rFirstH > 0 ? _rFirstH : _rH;
 
     // Multicol 2 section 4.2: the columns of the last row of a wrapped container are balanced inside the column height, so they are shorter than the rows above.
     private bool BalancedRowColumn(int subRow) => !double.IsNaN(_rLastH) && subRow == (_rCount - 1) / Math.Max(1, _rPlan.PerRow);
