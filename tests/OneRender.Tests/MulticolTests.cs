@@ -176,6 +176,18 @@ public class MulticolTests
     }
 
     [Fact]
+    public void AFloatThatCannotBreakAndWouldCrossAColumnEndMovesToTheNextColumn()
+    {
+        // Break 3 §5.1: the 60px float (one line) does not fit in the 50px left of the first column, so it goes to the next column's top;
+        // the block after it stays in the first column, beside nothing.
+        Lay l = Run("<div id=m style='column-count:2;column-gap:0;column-fill:auto;width:400px;height:100px'>" + Block("a", 50)
+            + "<div id=f style='float:left;width:50px;line-height:60px'><br></div><div id=c style='display:flow-root;width:100px;height:50px'></div></div>");
+        Assert.Equal(0, l["c"].X, 2);
+        Assert.Equal(1, l.Frag("f").FragmentainerIndex);
+        Assert.Equal(0, l["f"].Y, 2);
+    }
+
+    [Fact]
     public void FillAutoUsesTheContainerHeight()
     {
         Lay l = Run("<div id=m style='column-count:3;column-gap:0;column-fill:auto;height:100px;width:300px'>" + Block("a", 50) + Block("b", 50) + Block("c", 50) + "</div>");
