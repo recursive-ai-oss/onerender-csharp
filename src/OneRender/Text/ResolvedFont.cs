@@ -600,6 +600,11 @@ internal sealed class VariationPlan
                         v = 1;
                         italicFromAxis = true;
                     }
+                    else if (r.Style != FontStyleKind.Italic && e.Style == FontStyleKind.Oblique)
+                    {
+                        // A rule that offers a slant range serves non-italic requests with the upright forms.
+                        v = Math.Clamp(0f, a.Minimum, a.Maximum);
+                    }
 
                     break;
                 case "slnt":

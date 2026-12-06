@@ -313,7 +313,8 @@ public sealed partial class FontCatalog
         {
             FaceEntry e = group[i];
             bool bold = (request.Synthesis & FontSynthesis.Weight) != 0 && request.Weight >= 600 && e.WeightMax < 600;
-            bool italic = (request.Synthesis & FontSynthesis.Style) != 0 && request.Style != FontStyleKind.Normal && e.Style == FontStyleKind.Normal;
+            // oblique-only fakes a slant for an oblique request but not for italic (CSS Fonts 4, font-synthesis-style).
+            bool italic = (request.Synthesis & FontSynthesis.Style) != 0 && request.Style != FontStyleKind.Normal && e.Style == FontStyleKind.Normal && !((request.Synthesis & FontSynthesis.ObliqueOnly) != 0 && request.Style == FontStyleKind.Italic);
             resolved[i] = new ResolvedFace(e, bold, italic, request.SyntheticSlant, request);
         }
 
