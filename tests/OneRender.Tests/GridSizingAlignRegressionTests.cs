@@ -31,6 +31,26 @@ public class GridSizingAlignRegressionTests
         Assert.Equal(60, m["0/1/0"].Height, 6);
     }
 
+    // Grid 2 §9.1: a horizontal subgrid inside a vertical grid places its items in the owner's frame, so they come out where the same
+    // items do in a plain nested grid.
+    [Theory]
+    [InlineData("h")]
+    [InlineData("v")]
+    public void HorizontalSubgridInVerticalGridMatchesAPlainNestedGrid(string item)
+    {
+        string css = "body{display:grid;place-items:start}.grid{display:grid;padding:5px}.h{writing-mode:horizontal-tb}.v{writing-mode:vertical-rl}.i.h{width:80px;height:20px}.i.v{width:20px;height:80px}";
+        string inner = "<div class='grid v'><div class='grid h' style='X'><div class='i " + item + "'></div></div></div>";
+        var plain = Lay(inner.Replace(" style='X'", ""), css);
+        var sub = Lay(inner.Replace("X", "grid-template:subgrid/subgrid"), css);
+        foreach (string path in new[] { "0/1/0", "0/1/0/0", "0/1/0/0/0" })
+        {
+            Assert.Equal(plain[path].Width, sub[path].Width, 6);
+            Assert.Equal(plain[path].Height, sub[path].Height, 6);
+            Assert.Equal(plain[path].X, sub[path].X, 6);
+            Assert.Equal(plain[path].Y, sub[path].Y, 6);
+        }
+    }
+
     // Writing Modes 4 §7.3.1: a vertical grid in a horizontal grid is as wide as its block-axis tracks plus its padding.
     [Fact]
     public void OrthogonalPlainGridIsAsWideAsItsBlockTracks()

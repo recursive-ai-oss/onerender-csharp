@@ -313,6 +313,9 @@ public sealed partial class BoxTree
         return false;
     }
 
+    /// <summary>True for an orthogonal subgrid, whose items are laid out in the frame of the grid that owns their tracks rather than its own.</summary>
+    internal bool HoldsItemsInOwnerFrame(int box) => _viewsOn && SubgridLevelFrame(box, Styled.Styles, out _);
+
     /// <summary>The style row of the box's own (physical) style, also while the views are on.</summary>
     internal StyleId PhysicalStyleOf(int box) => _viewsOn ? new StyleId(_phys[box]) : new StyleId(_style[box]);
 
