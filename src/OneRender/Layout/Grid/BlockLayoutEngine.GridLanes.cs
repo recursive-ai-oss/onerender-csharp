@@ -646,7 +646,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             bool filled = false;
-            if (dense && !_lanesMeasure)
+            if (dense)
             {
                 filled = LanesBackfill(axG, occ!, tracks, s, sp, !it.LaneAuto, outer, pos, stackGap, tol, trackReverse, ref budgetDense, out int fillLine, out double fillPos);
                 if (filled)
@@ -677,7 +677,7 @@ public sealed partial class BlockLayoutEngine
             it.SPos = pos;
             it.SOuter = outer;
             it.SRaw = outerRaw;
-            if (dense && !_lanesMeasure)
+            if (dense)
             {
                 for (int t = s; t < s + sp; t++)
                 {
