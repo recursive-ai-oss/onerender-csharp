@@ -22,6 +22,11 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `InteractivePage.IsComposingIn(Node)` tells whether an IME composition is in progress in a given field.
 
 ### Fixed
+- Several pages made from one `MutableDocument` each get its form state changes (checkedness, disabled, validity, popover, modal and value): the document hands each change to one caller, so the page that flushed first used to leave the others without it. A page made later starts with the state the document already holds.
+- A custom property that a CSS animation or transition drives is followed by the descendants that inherit it: their `var()` uses restyle each tick (CSS Variables 1, CSS Animations 1, CSS Transitions 1).
+- Hit testing and `elementFromPoint` follow `border-shape` (CSS Borders 4 section 7): the outer contour decides the box, the inner one clips overflowing descendants.
+- `corner-start-start-shape`, `corner-start-end-shape`, `corner-end-start-shape`, `corner-end-end-shape` and the `corner-block-start-shape`, `corner-block-end-shape`, `corner-inline-start-shape` and `corner-inline-end-shape` shorthands follow the writing mode and direction.
+- Three or more overlapping concave cut-outs (`scoop`, `notch`) of a bordered shaped box paint the exact region.
 - `::slider-fill` on range inputs, an author-painted `::slider-thumb` when the input has `appearance: none`, `::file-selector-button` background, border and color, and a serif default font for a `font-family` list that names nothing available. `::marker` defaults to `font-variant-numeric: tabular-nums`.
 
 - `::first-line { opacity }` makes the line one group (CSS Pseudo-Elements 4 section 2.1); `::first-letter` takes the typographic spaces between leading punctuation and the letter; a generated `display: table-column-group` adds no column.
