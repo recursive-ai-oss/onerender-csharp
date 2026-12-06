@@ -75,4 +75,18 @@ public class ScrollSnapCoveringTests
         page.Focus(Find(doc.Root, "ns"));
         Assert.Equal(1200d, page.Layout.ScrollTop(Find(doc.Root, "scroller")));
     }
+
+    [Fact]
+    public void AnAreaTrappedByASingleAxisScrollerIsAlignedInItsWritingMode()
+    {
+        // CSS Scroll Snap 1 section 4.1: the inner scroller clips y, so the outer one snaps the area on y; "start center" reads block then inline in the
+        // inner scroller's vertical-lr mode, which makes the vertical axis the inline one and centres the area there.
+        (InteractivePage page, MutableNode outer) = Open("<!DOCTYPE html><html><head><style>body{margin:8px}#scroller{width:200px;height:200px;overflow:auto;scroll-snap-type:both mandatory;scrollbar-width:none}"
+            + "#inner{writing-mode:vertical-lr;width:200px;height:400px;overflow:auto clip;scroll-snap-type:x mandatory;scrollbar-width:none}.space{width:400px;height:400px}"
+            + ".target{position:relative;left:150px;top:150px;width:100px;height:100px;scroll-snap-align:start center}</style></head><body>"
+            + "<div id=scroller><div id=inner><div class=space><div class=target></div></div></div></div></body></html>");
+        MutableNode inner = Find(outer, "inner");
+        Assert.Equal(150d, page.Layout.ScrollLeft(inner));
+        Assert.Equal((0d, 100d), (page.Layout.ScrollLeft(outer), page.Layout.ScrollTop(outer)));
+    }
 }
