@@ -196,4 +196,17 @@ public class RasterDeviationTests
         AssertColor(img, 5, 30, "0,255,0");
         AssertColor(img, 50, 30, "255,255,255");
     }
+
+    [Fact]
+    public void PlanesOfAPreserve3dContextPaintBackToFront()
+    {
+        // Transforms 2 section 8: the blue sibling is 20px behind the plane of the red box, so red covers it where they overlap although the
+        // sibling comes later in the document.
+        RgbaImage img = Render(
+            "<style>div{position:absolute;width:60px;height:60px;left:0;top:0}</style>"
+            + "<div style='transform-style:preserve-3d'><div style='background:red'></div>"
+            + "<div style='background:blue;transform:translate3d(30px,30px,-20px)'></div></div>");
+        AssertColor(img, 40, 40, "255,0,0");
+        AssertColor(img, 75, 75, "0,0,255");
+    }
 }

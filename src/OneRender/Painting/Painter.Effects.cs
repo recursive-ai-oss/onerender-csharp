@@ -131,6 +131,46 @@ public sealed partial class Painter
         return p >= 0 && _boxes.Make(_tree.BoxOf(p)).Values.UsesPreserve3D;
     }
 
+    // Transforms 2 section 8 (3D rendering contexts): the planes of a preserve-3d context are painted back to front. Each element's plane is
+    // ranked by the depth of its center once its own matrix and those of its preserve-3d ancestors are composed, in whole px; planes at the
+    // same depth keep the usual paint order. Planes that intersect are not split, so this is exact for planes parallel to the screen.
+    private int Depth3D(int f, in ComputedValues v)
+    {
+        if (!ComputeRawBoxMatrix(f, in v, out Matrix4x4 m))
+        {
+            return 0;
+        }
+
+        Matrix4x4 a = Matrix4x4.Identity;
+        int cur = f;
+        for (int guard = 0; guard < 4096; guard++)
+        {
+            int p = PerspectiveParent(cur);
+            if (p < 0)
+            {
+                break;
+            }
+
+            ref readonly ComputedValues pv = ref _boxes.Make(_tree.BoxOf(p)).Values;
+            if (!pv.UsesPreserve3D)
+            {
+                break;
+            }
+
+            if (pv.CreatesTransformContext && ComputeRawBoxMatrix(p, in pv, out Matrix4x4 pm))
+            {
+                a *= pm;
+            }
+
+            cur = p;
+        }
+
+        Matrix4x4 full = m * a;
+        Rect bb = _tree.BorderBoxOf(f);
+        double z = (_absX[f] + (bb.Width / 2)) * full.M13 + (_absY[f] + (bb.Height / 2)) * full.M23 + full.M43;
+        return double.IsFinite(z) ? (int)Math.Clamp(Math.Round(z), -1e6, 1e6) : 0;
+    }
+
     private void ComposeInContext(int f, ref Matrix4x4 m)
     {
         Matrix4x4 a = Matrix4x4.Identity;

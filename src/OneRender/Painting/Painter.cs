@@ -736,6 +736,11 @@ public sealed partial class Painter
         {
             // Compositing 1 §3: opacity below 1 paints like a positioned element with z-index 0 in a stacking context of its own.
             int z = zApplies && !v.ZIndexAuto ? v.ZIndex : 0;
+            if (v.ZIndexAuto && InPreserve3DContext(i))
+            {
+                z = Depth3D(i, in v);
+            }
+
             _flags[i] |= FlagAtomic | FlagStackingContext;
             _ownerFor[i] = i;
             _contextFor[i] = i;
