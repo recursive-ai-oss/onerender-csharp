@@ -234,7 +234,7 @@ public sealed partial class InteractivePage
         PointerEvent e = _pc.IsDispatching ? new PointerEvent("click", true, true) : _pc;
         e.Reset("click", true, true, time);
         FillMouse(e, in p, 0, default);
-        e.PointerId = 1;
+        e.PointerId = -1;
         e.PointerType = string.Empty;
         e.IsPrimary = false;
         e.Pressure = 0;
