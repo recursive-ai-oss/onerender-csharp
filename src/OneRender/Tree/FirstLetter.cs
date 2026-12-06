@@ -43,7 +43,7 @@ public sealed partial class HtmlFrontEnd
             int parent = _tree.ParentOf(node);
             bool generated = (StyledNodeKind)_tree.KindOf(node) is StyledNodeKind.Before or StyledNodeKind.After;
             // The letter inherits from the box its text sits in (CSS Pseudo-Elements 4 section 2.2); text inside a generated box has that box as parent.
-            StyleId sid = Resolve(fl, generated ? _tree.StyleOf(node) : _tree.StyleOf(parent), true, false);
+            StyleId sid = Resolve(fl, generated ? _tree.StyleOf(node) : _tree.StyleOf(parent), true, false, true);
             if (_tree.Styles[sid].Display.IsNone)
             {
                 return;

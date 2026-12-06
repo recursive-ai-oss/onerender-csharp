@@ -308,6 +308,7 @@ internal sealed partial class StyleComputer
                 if (id == PropertyId.FontSize)
                 {
                     _r.FontSizeKeyword = MediumKeyword;
+                    _r.FontSizeRelative = true;
                     if (IsMonospaceOnly(_r.FontFamily))
                     {
                         _r.FontSize *= MonospaceScale;
@@ -361,6 +362,7 @@ internal sealed partial class StyleComputer
     {
         byte kw = _parent.FontSizeKeyword;
         _r.FontSizeKeyword = kw;
+        _r.FontSizeRelative = _parent.FontSizeRelative;
         if (kw != 0)
         {
             _r.FontSize = KeywordPx[kw] * (IsMonospaceOnly(_r.FontFamily) ? MonospaceScale : 1) * _zoom;
@@ -423,6 +425,7 @@ internal sealed partial class StyleComputer
         v.FontFamily = p.FontFamily;
         v.FontSize = p.FontSize;
         v.FontSizeKeyword = p.FontSizeKeyword;
+        v.FontSizeRelative = p.FontSizeRelative;
         v.FontWeight = p.FontWeight;
         v.FontStyle = p.FontStyle;
         v.ObliqueAngle = p.ObliqueAngle;

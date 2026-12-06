@@ -145,6 +145,36 @@ public sealed partial class HtmlFrontEnd : INodeStyler
                 return ps is null ? tree.StyleOf(node) : Resolve(ps, parentStyle, true, false);
             }
 
+            case StyledNodeKind.ScrollButton:
+            {
+                // The button keeps the pseudo-element it was made for, so a restyle reads the same rule a rebuild would.
+                ComputedStyle? ps = styles.GetPseudoStyle(element, tree.PseudoOf(node));
+                if (ps is not null)
+                {
+                    tree.RestyleCustom(node, ps.CustomProperties as Dictionary<string, string>);
+                }
+
+                return ps is null ? tree.StyleOf(node) : Resolve(ps, parentStyle, true, false);
+            }
+
+            case StyledNodeKind.ScrollMarkerGroup:
+            {
+                // The group follows its container as a sibling, so the container is the sibling just before it.
+                int container = -1;
+                for (int c = tree.FirstChildOf(owner); c >= 0 && c != node; c = tree.NextSiblingOf(c))
+                {
+                    container = c;
+                }
+
+                if (container < 0 || tree.SourceIndexOf(container) < 0)
+                {
+                    return tree.StyleOf(node);
+                }
+
+                ComputedStyle? gs = styles.GetPseudoStyle(styles.Document.GetNode(tree.SourceIndexOf(container)), PseudoElementKind.ScrollMarkerGroup);
+                return gs is null ? tree.StyleOf(node) : Resolve(gs, parentStyle, true, false);
+            }
+
             case StyledNodeKind.Text:
             {
                 // The placeholder of a text control: the control's style with the placeholder colour.

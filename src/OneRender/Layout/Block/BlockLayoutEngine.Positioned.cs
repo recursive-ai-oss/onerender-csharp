@@ -713,7 +713,16 @@ public sealed partial class BlockLayoutEngine
 
             if (island)
             {
-                MeasureFlowRoot(c, new Fragment(_out, a.Frag), in v, cbw, cbh, ph, pv, availContent, double.NaN, out sizeW, out replacedH);
+                // Box Alignment 3 §9: centered in its static position rectangle, the box has room for twice the distance from the rectangle's
+                // center to the nearer edge of the containing block, and an orthogonal box's lines (its height) fit that room.
+                double islandBasis = cbh;
+                if (a.HasArea && !a.StaticInArea && !a.HasGridArea && a.FracY == 0.5 && double.IsNaN(top) && double.IsNaN(bottom) && !double.IsNaN(a.AreaH))
+                {
+                    double cy = py + a.AreaY + (a.AreaH / 2) - cby;
+                    islandBasis = Math.Min(cbh, 2 * Math.Max(0, Math.Min(cy, cbh - cy)));
+                }
+
+                MeasureFlowRoot(c, new Fragment(_out, a.Frag), in v, cbw, islandBasis, ph, pv, availContent, double.NaN, out sizeW, out replacedH);
                 // CSS Position 3 §5.3: an auto size with both insets given fills what they leave, whichever way the content flows.
                 if (v.Width.Kind == LengthKind.Auto && !double.IsNaN(left) && !double.IsNaN(right))
                 {
