@@ -121,6 +121,10 @@ public readonly struct GlyphRun
 
     // The shear in degrees to the right for synthetic italic or oblique; 0 for none.
     internal float SyntheticSlant { get; init; }
+
+    // The run stands upright in a vertical line (CSS Writing Modes 4 section 5.1): its positions are those of a line turned a quarter turn,
+    // and the glyphs are drawn unturned.
+    internal bool Upright { get; init; }
 }
 
 /// <summary>A handle to a fragment of a <see cref="FragmentTree"/>. Cheap to copy; valid until the tree is cleared.</summary>

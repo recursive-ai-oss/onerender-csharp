@@ -27,6 +27,7 @@ public sealed class TextShaper
         public int Tick;
         public float Size;
         public bool Rtl;
+        public VerticalTextMode Vertical;
         public ResolvedFontList? List;
         public ShapedText? Run;
     }
@@ -40,7 +41,15 @@ public sealed class TextShaper
     private int[] _segStart = new int[16];
     private int[] _segLength = new int[16];
     private ResolvedFace?[] _segFace = new ResolvedFace?[16];
+    private byte[] _segOrient = new byte[16]; // 0 sideways, 1 upright, 2 upright only where the font has a vertical form
     private int _segCount;
+    private int[] _oStart = new int[16];
+    private int[] _oLength = new int[16];
+    private ResolvedFace?[] _oFace = new ResolvedFace?[16];
+    private byte[] _oOrient = new byte[16];
+    private int[] _probe = new int[8];
+    private ShapingOptions? _verticalOptions;
+    private ResolvedFontList? _verticalFor;
 
     /// <summary>Creates a shaper over a collection.</summary>
     /// <param name="fonts">The faces to match and shape with.</param>
@@ -83,25 +92,26 @@ public sealed class TextShaper
     /// <param name="text">The text of one directional run (the caller splits paragraphs by bidi level; see <see cref="TextAnalysis"/>).</param>
     /// <param name="request">The computed font properties, including the size.</param>
     /// <param name="rightToLeft">Whether the run is right to left.</param>
+    /// <param name="vertical">How the characters stand in a vertical line; <see cref="VerticalTextMode.None"/> (default) shapes a horizontal run.</param>
     /// <returns>The shared run; do not change it. An empty text gives an empty run.</returns>
     /// <exception cref="ArgumentException">The text is longer than <see cref="MaxRunLength"/>.</exception>
-    public ShapedText Shape(ReadOnlySpan<char> text, FontRequest request, bool rightToLeft = false)
+    public ShapedText Shape(ReadOnlySpan<char> text, FontRequest request, bool rightToLeft = false, VerticalTextMode vertical = VerticalTextMode.None)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (text.Length > MaxCachedLength)
         {
             var big = new ShapedText();
-            ShapeInto(big, text, request, rightToLeft);
+            ShapeInto(big, text, request, rightToLeft, vertical);
             return big;
         }
 
         ResolvedFontList list = _fonts.Resolve(request);
-        int hash = Hash(text, list.Id, request.Size, rightToLeft);
+        int hash = Hash(text, list.Id, request.Size, rightToLeft, vertical);
         int baseIndex = hash & _mask & ~(Ways - 1);
         for (int k = 0; k < Ways; k++)
         {
             ref CacheEntry e = ref _cache[baseIndex + k];
-            if (e.Run is not null && e.Hash == hash && ReferenceEquals(e.List, list) && e.Size == request.Size && e.Rtl == rightToLeft && text.SequenceEqual(e.Run.Text))
+            if (e.Run is not null && e.Hash == hash && ReferenceEquals(e.List, list) && e.Size == request.Size && e.Rtl == rightToLeft && e.Vertical == vertical && text.SequenceEqual(e.Run.Text))
             {
                 e.Tick = ++_tick;
                 return e.Run;
@@ -109,7 +119,7 @@ public sealed class TextShaper
         }
 
         var run = new ShapedText();
-        ShapeInto(run, text, request, rightToLeft);
+        ShapeInto(run, text, request, rightToLeft, vertical);
         list = _fonts.Resolve(request); // a font that failed to load while shaping makes the first list stale
 
         int victim = baseIndex;
@@ -133,7 +143,7 @@ public sealed class TextShaper
             _cached++;
         }
 
-        _cache[victim] = new CacheEntry { Hash = Hash(text, list.Id, request.Size, rightToLeft), Tick = ++_tick, Size = request.Size, Rtl = rightToLeft, List = list, Run = run };
+        _cache[victim] = new CacheEntry { Hash = Hash(text, list.Id, request.Size, rightToLeft, vertical), Tick = ++_tick, Size = request.Size, Rtl = rightToLeft, Vertical = vertical, List = list, Run = run };
         return run;
     }
 
@@ -145,8 +155,9 @@ public sealed class TextShaper
     /// <param name="text">The text of one directional run.</param>
     /// <param name="request">The computed font properties, including the size.</param>
     /// <param name="rightToLeft">Whether the run is right to left.</param>
+    /// <param name="vertical">How the characters stand in a vertical line; <see cref="VerticalTextMode.None"/> (default) shapes a horizontal run.</param>
     /// <exception cref="ArgumentException">The text is longer than <see cref="MaxRunLength"/>.</exception>
-    public void ShapeInto(ShapedText run, ReadOnlySpan<char> text, FontRequest request, bool rightToLeft = false)
+    public void ShapeInto(ShapedText run, ReadOnlySpan<char> text, FontRequest request, bool rightToLeft = false, VerticalTextMode vertical = VerticalTextMode.None)
     {
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(request);
@@ -174,6 +185,11 @@ public sealed class TextShaper
             }
 
             SegmentByFace(text, list);
+            if (vertical != VerticalTextMode.None)
+            {
+                SplitByOrientation(text, vertical);
+            }
+
             bool stale = list.IsStale;
             if (stale && attempt < FontCatalog.MaxFaces)
             {
@@ -358,8 +374,10 @@ public sealed class TextShaper
             Array.Resize(ref _segStart, n);
             Array.Resize(ref _segLength, n);
             Array.Resize(ref _segFace, n);
+            Array.Resize(ref _segOrient, n);
         }
 
+        _segOrient[_segCount] = 0;
         _segStart[_segCount] = start;
         _segLength[_segCount] = length;
         _segFace[_segCount] = face;
@@ -384,6 +402,121 @@ public sealed class TextShaper
     // Default-ignorable format characters that are not spaces: they take part in bidi and joining but draw nothing.
     private static bool IsFormatControl(int cp) =>
         cp is 0x034F or 0x061C or 0xFEFF || (cp >= 0x180B && cp <= 0x180F) || (cp >= 0x200B && cp <= 0x200F) || (cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2060 && cp <= 0x206F);
+
+    // ---- orientation (CSS Writing Modes 4 section 5.1) -------------------------------------------------------------
+
+    // Cuts each face segment where the characters change between standing upright and being set sideways. With `upright` every character
+    // stands; with `mixed` the Vertical_Orientation of UAX 50 decides (Tu stands unless a sideways form is wanted, Tr is set sideways unless
+    // the font has a vertical form for it, which is found out when the piece is shaped).
+    private void SplitByOrientation(ReadOnlySpan<char> text, VerticalTextMode mode)
+    {
+        int n = 0;
+        bool afterMong = false;
+        for (int s = 0; s < _segCount; s++)
+        {
+            int pos = _segStart[s];
+            int end = pos + _segLength[s];
+            while (pos < end)
+            {
+                int length = Math.Min(TextSegmentation.GetGraphemeLength(text[pos..end]), end - pos);
+                if (length < 1)
+                {
+                    length = 1;
+                }
+
+                byte o = 0;
+                if (mode == VerticalTextMode.Upright)
+                {
+                    // CSS Writing Modes 4 section 5.1: text-orientation: upright does not affect Mongolian and Phags-pa, which stay sideways.
+                    int u = CodePointAt(text, pos, out _);
+                    bool mong = (u >= 0x1800 && u <= 0x18AF) || (u >= 0xA840 && u <= 0xA877);
+                    // A space between such words belongs to the sideways run, as in mixed orientation.
+                    o = mong || (afterMong && u is 0x20 or 0xA0 or 0x202F) ? (byte)0 : (byte)1;
+                    afterMong = mong || (afterMong && u is 0x20 or 0xA0 or 0x202F);
+                }
+                else
+                {
+                    int cp = CodePointAt(text, pos, out _);
+                    // A line feed or other invisible leader takes the orientation of what it follows; invisible characters never decide.
+                    if (IsInvisible(cp) && n > 0 && _oStart[n - 1] + _oLength[n - 1] == pos)
+                    {
+                        o = _oOrient[n - 1];
+                    }
+                    else
+                    {
+                        o = UnicodeProperties.GetVerticalOrientation(cp) switch
+                        {
+                            VerticalOrientation.Upright or VerticalOrientation.TransformedUpright => (byte)1,
+                            VerticalOrientation.TransformedRotated => (byte)2,
+                            _ => (byte)0,
+                        };
+                    }
+                }
+
+                if (n > 0 && o != 2 && _oOrient[n - 1] == o && ReferenceEquals(_oFace[n - 1], _segFace[s]) && _oStart[n - 1] + _oLength[n - 1] == pos)
+                {
+                    _oLength[n - 1] += length;
+                }
+                else
+                {
+                    if (n == _oStart.Length)
+                    {
+                        int m = n * 2;
+                        Array.Resize(ref _oStart, m);
+                        Array.Resize(ref _oLength, m);
+                        Array.Resize(ref _oFace, m);
+                        Array.Resize(ref _oOrient, m);
+                    }
+
+                    _oStart[n] = pos;
+                    _oLength[n] = length;
+                    _oFace[n] = _segFace[s];
+                    _oOrient[n] = o;
+                    n++;
+                }
+
+                pos += length;
+            }
+        }
+
+        if (_segStart.Length < n)
+        {
+            Array.Resize(ref _segStart, n);
+            Array.Resize(ref _segLength, n);
+            Array.Resize(ref _segFace, n);
+            Array.Resize(ref _segOrient, n);
+        }
+
+        Array.Copy(_oStart, _segStart, n);
+        Array.Copy(_oLength, _segLength, n);
+        Array.Copy(_oFace, _segFace, n);
+        Array.Copy(_oOrient, _segOrient, n);
+        _segCount = n;
+    }
+
+    // The options of a vertical run: those of the list with the vertical mode on.
+    private ShapingOptions VerticalOptionsOf(ResolvedFontList list)
+    {
+        if (_verticalOptions is not null && ReferenceEquals(_verticalFor, list))
+        {
+            return _verticalOptions;
+        }
+
+        var o = new ShapingOptions { Vertical = true };
+        if (list.Options is { } h)
+        {
+            o.Language = h.Language;
+            o.Kerning = h.Kerning;
+            foreach (FontFeature f in h.Features)
+            {
+                o.Features.Add(f);
+            }
+        }
+
+        _verticalOptions = o;
+        _verticalFor = list;
+        return o;
+    }
 
     // ---- shaping ---------------------------------------------------------------------------------------------------
 
@@ -445,16 +578,22 @@ public sealed class TextShaper
             int glyphStart = run.GlyphCount;
             int clusterStart = run.ClusterCountInternal;
             float advance = 0;
+            bool upright = _segOrient[s] != 0;
             try
             {
-                TextShaping.ShapeRun(text.Slice(start, length), face.Face, _shaped, rtl, WithDescriptor(face.Entry, list.Options));
+                if (upright && _segOrient[s] == 2)
+                {
+                    upright = HasVerticalForm(text.Slice(start, length), face, rtl, list);
+                }
+
+                TextShaping.ShapeRun(text.Slice(start, length), face.Face, _shaped, rtl, upright ? VerticalOptionsOf(list) : WithDescriptor(face.Entry, list.Options));
             }
             catch (FontFormatException)
             {
                 // Damaged glyph data: the segment draws nothing, and the cluster map still covers the text.
                 _fonts.Diagnostics.Report(new TextDiagnostic(TextDiagnosticKind.FontLoadFailed, Subject: face.FamilyName, Detail: "The font data is damaged."));
                 run.AddCluster(start, length, glyphStart, 0, 0, false);
-                run.AddSegment(face, glyphStart, 0, start, length, clusterStart, 1, 0, adjust);
+                run.AddSegment(face, glyphStart, 0, start, length, clusterStart, 1, 0, false, adjust);
                 continue;
             }
 
@@ -467,6 +606,17 @@ public sealed class TextShaper
                 bool formatChar = c.Length > 0 && IsFormatControl(CodePointAt(text, start + c.Start, out int fl)) && fl == c.Length;
                 foreach (ShapedGlyph g in _shaped.GlyphsOf(c))
                 {
+                    if (upright)
+                    {
+                        // A column shaped by OneFont: the pen moves down by -YAdvance and the glyph's origin lies XOffset right and YOffset up
+                        // of it. The run is laid out as a line turned a quarter turn, so the advance is along the line and the glyph's x
+                        // offset is how far below the line's centre its origin lies.
+                        float vadv = formatChar ? 0 : -g.YAdvance * scale;
+                        run.AddGlyph(formatChar ? 0 : g.GlyphId, vadv, -g.YOffset * scale, -g.XOffset * scale, start + c.Start);
+                        clusterAdvance += vadv;
+                        continue;
+                    }
+
                     float adv = formatChar ? 0 : g.XAdvance * scale;
                     run.AddGlyph(formatChar ? 0 : g.GlyphId, adv, g.XOffset * scale, -g.YOffset * scale, start + c.Start);
                     clusterAdvance += adv;
@@ -480,10 +630,40 @@ public sealed class TextShaper
                 }
             }
 
-            run.AddSegment(face, glyphStart, run.GlyphCount - glyphStart, start, length, clusterStart, run.ClusterCountInternal - clusterStart, advance, adjust);
+            run.AddSegment(face, glyphStart, run.GlyphCount - glyphStart, start, length, clusterStart, run.ClusterCountInternal - clusterStart, advance, upright, adjust);
         }
 
         run.Finish(rtl);
+    }
+
+    // True when the font has a vertical form for the piece: shaping it for a column gives other glyphs than shaping it for a line.
+    private bool HasVerticalForm(ReadOnlySpan<char> piece, ResolvedFace face, bool rtl, ResolvedFontList list)
+    {
+        TextShaping.ShapeRun(piece, face.Face, _shaped, rtl, VerticalOptionsOf(list));
+        int n = 0;
+        foreach (ShapedGlyph g in _shaped.Glyphs)
+        {
+            if (n == _probe.Length)
+            {
+                Array.Resize(ref _probe, n * 2);
+            }
+
+            _probe[n++] = g.GlyphId;
+        }
+
+        TextShaping.ShapeRun(piece, face.Face, _shaped, rtl, list.Options);
+        int i = 0;
+        foreach (ShapedGlyph g in _shaped.Glyphs)
+        {
+            if (i >= n || _probe[i] != g.GlyphId)
+            {
+                return true;
+            }
+
+            i++;
+        }
+
+        return i != n;
     }
 
     private void ReportMissing(ShapedText run, ReadOnlySpan<char> text, int at, int length)
@@ -505,7 +685,7 @@ public sealed class TextShaper
         }
     }
 
-    private static int Hash(ReadOnlySpan<char> text, int listId, float size, bool rtl)
+    private static int Hash(ReadOnlySpan<char> text, int listId, float size, bool rtl, VerticalTextMode vertical)
     {
         // FNV-1a over the code units: stable across runs, unlike the framework's randomized string hash.
         uint h = 2166136261;
@@ -517,6 +697,7 @@ public sealed class TextShaper
         h = (h ^ (uint)listId) * 16777619;
         h = (h ^ (uint)BitConverter.SingleToInt32Bits(size)) * 16777619;
         h = (h ^ (rtl ? 1u : 0u)) * 16777619;
+        h = (h ^ (uint)vertical) * 16777619;
         h ^= h >> 15;
         return (int)h;
     }
