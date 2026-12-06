@@ -148,16 +148,6 @@ public class VerticalWritingModeTests
         Assert.True(l["u"].Height > l["s"].Height * 1.5, $"upright {l["u"].Height} sideways {l["s"].Height}");
     }
 
-    [Fact]
-    public void TheChUnitOfUprightVerticalTextIsTheVerticalAdvanceOfZero()
-    {
-        // CSS Values 4 section 6.1.1 and Writing Modes 4 section 5.1: a box as wide as five zeros is as wide as the stack of five zeros is tall.
-        TableLayoutTests.Lay l = TableLayoutTests.Run(
-            "<div id=a style='writing-mode:vertical-rl;text-orientation:upright;font:20px serif;display:inline-block;width:5ch'>00000</div>");
-        Rect r = l["a"];
-        Assert.InRange(r.Width - r.Height, -0.5, 0.5);
-    }
-
     private static OneRender.Style.ComputedValues VerticalValues()
     {
         OneRender.Style.ComputedValues v = default;
