@@ -182,8 +182,12 @@ internal sealed partial class AnimationController
         int parentNode = tree.ParentOf(node);
         StyleId parent = parentNode >= 0 ? tree.StyleOf(parentNode) : default;
         bool hasParent = parentNode >= 0;
-        ComponentValueList fontSize = CssTree.ParseComponentValueList(CssText.Px(after.FontSize)).Values;
-        ComponentValueList lineHeight = CssTree.ParseComponentValueList(after.LineHeight.ToCss()).Values;
+        // CSS Viewport 1 section 4: the keyframe values are written in the element's own units and scaled by its zoom, as its own style is, so
+        // the keyframes are computed under the same zoom and the font and line height they resolve against are the unzoomed ones.
+        double zoom = after.Zoom;
+        string ownZoom = CssText.Number(after.Ext.OwnZoom > 0 ? after.Ext.OwnZoom : 1);
+        ComponentValueList fontSize = CssTree.ParseComponentValueList(CssText.Px(after.FontSize / zoom)).Values;
+        ComponentValueList lineHeight = CssTree.ParseComponentValueList(after.LineHeight.Scaled(1 / zoom).ToCss()).Values;
         var source = new KeyframeSource();
         IReadOnlyList<ResolvedKeyframe> frames = resolved.Keyframes;
         int count = Math.Min(frames.Count, MaxKeyframes);
@@ -242,6 +246,11 @@ internal sealed partial class AnimationController
                 }
 
                 decl.TrySet(name, text);
+            }
+
+            if (zoom != 1)
+            {
+                decl.TrySet("zoom", ownZoom);
             }
 
             source.Reset(decl, fontSize, lineHeight);

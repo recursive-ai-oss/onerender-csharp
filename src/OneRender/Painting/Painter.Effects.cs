@@ -43,7 +43,9 @@ public sealed partial class Painter
         if (v.CreatesTransformContext || ParentHasPerspective(f))
         {
             bool has = ComputeBoxMatrix(f, in v, out Matrix4x4 m);
-            if (has && (!MatrixFitsList(in m) || (!(m.M14 != 0f || m.M24 != 0f) && !(m.M44 > 0f))))
+            // Inside another projection the list drops this matrix's perspective (see DisplayList.PushTransform3D), so it is planar there too.
+            bool planar = !(m.M14 != 0f || m.M24 != 0f) || _list.IsInsideProjection;
+            if (has && (!MatrixFitsList(in m, planar) || (planar && !(m.M44 > 0f))))
             {
                 // Without perspective the plane maps with a constant w; a w at or below zero puts it behind the viewer, so nothing is drawn.
                 // A matrix the list cannot store (a non-finite or beyond-1e9 entry, as a scale of 5 on a box a billion pixels wide gives)
@@ -86,7 +88,7 @@ public sealed partial class Painter
 
     // Whether PushTransform3D / PatchTransform3D accept the matrix: every entry finite and within the list's coordinate range and, when it
     // is stored as a planar transform (no perspective), the entries divided by M44 as well.
-    private static bool MatrixFitsList(in Matrix4x4 m)
+    private static bool MatrixFitsList(in Matrix4x4 m, bool planar)
     {
         const float Limit = 1e9f;
         ReadOnlySpan<float> e = [m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44];
@@ -98,7 +100,7 @@ public sealed partial class Painter
             }
         }
 
-        if (m.M14 != 0f || m.M24 != 0f)
+        if (!planar)
         {
             return true;
         }
@@ -883,7 +885,7 @@ public sealed partial class Painter
                         BuildShapeFunction(cp, r, _scratchPath, _fxPath);
                     }
 
-                    if ((!shaped && (cp.PathData is null || !PathDataParser.Parse(cp.PathData, _fxPath, r.X, r.Y, out _))) || _fxPath.VerbCount == 0)
+                    if ((!shaped && (cp.UsedPathData is null || !PathDataParser.Parse(cp.UsedPathData, _fxPath, r.X, r.Y, out _))) || _fxPath.VerbCount == 0)
                     {
                         _fxPath.Clear();
                         Diagnostics.Add(DiagnosticKind.InvalidValue, "clip-path: path() data could not be parsed");
@@ -948,7 +950,9 @@ public sealed partial class Painter
         else
         {
             // userSpaceOnUse on an HTML box: the origin is the box's top-left corner (Masking 1 §5.1).
-            ok = PathDataParser.Parse(def.PathData, _fxPath, r.X, r.Y, out _);
+            // CSS Viewport 1 section 4: its user units are zoomed with the element.
+            double zoom = _boxes.Make(_tree.BoxOf(f)).Values.Zoom;
+            ok = PathDataParser.Parse(zoom == 1 ? def.PathData : PathDataParser.Scale(def.PathData, zoom), _fxPath, r.X, r.Y, out _);
         }
 
         if (!ok || _fxPath.VerbCount == 0)

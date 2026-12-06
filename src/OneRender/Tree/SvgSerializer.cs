@@ -19,7 +19,7 @@ internal static class SvgSerializer
     public const int MaxChars = 1 << 20;
 
     /// <summary>Serializes <paramref name="root"/>; null when the subtree has too many nodes or is too large.</summary>
-    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false)
+    public static string? Serialize(Node root, StringBuilder sb, StyleSource styles = default, ColorValue rootColor = default, bool dark = false, Func<Node, ComputedStyle, string?>? motion = null, bool skipFilterRegion = false, SvgLengthEnv? lengths = null)
     {
         sb.Clear();
         int nodes = 0, clips = 0;
@@ -94,7 +94,7 @@ internal static class SvgSerializer
                 bool styled = false;
                 if (cascaded is not null)
                 {
-                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == root.Index, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: n.Index != root.Index && cssTransformDeclared, dropOwnOrigin: originApplied);
+                    styled = AppendCascadedStyle(sb, cascaded, n, n.Index == root.Index, rootColor, dark, shapeClip, offsetTransform is null ? null : "transform-origin:0 0", dropOwnTransform: n.Index != root.Index && cssTransformDeclared, dropOwnOrigin: originApplied, lengths: lengths);
                 }
 
                 foreach (Attr a in n.Attributes)
@@ -158,7 +158,10 @@ internal static class SvgSerializer
                     }
 
                     sb.Append(' ').Append(a.QualifiedName).Append("=\"");
-                    Escape(sb, a.Value, true);
+                    string? lowered = lengths is not null && cascaded is not null && IsLengthAttribute(a.QualifiedName, n.Index == root.Index)
+                        ? lengths.Lower(a.Value.ToString(), a.QualifiedName == "font-size" ? cascaded.Parent?.FontSizePx ?? lengths.FontSize : cascaded.FontSizePx)
+                        : null;
+                    Escape(sb, lowered ?? a.Value.ToString(), true);
                     sb.Append('"');
                 }
 
@@ -456,8 +459,9 @@ internal static class SvgSerializer
     // as a style attribute (written before the element's own style attribute, which therefore still wins ties). The outermost svg
     // also takes what its HTML ancestors pass down (fill, color, font-*), unless it has the attribute of that name; for deeper
     // elements the parent's declared values reach them through the renderer's own inheritance.
-    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null, bool dropOwnTransform = false, bool dropOwnOrigin = false)
+    private static bool AppendCascadedStyle(StringBuilder sb, ComputedStyle style, Node element, bool isRoot, ColorValue rootColor, bool dark, string? clipOverride = null, string? trailer = null, bool dropOwnTransform = false, bool dropOwnOrigin = false, SvgLengthEnv? lengths = null)
     {
+        List<string>? lowered = null;
         bool open = false;
         bool colorWritten = false;
         foreach (string name in CascadedProperties)
@@ -503,6 +507,16 @@ internal static class SvgSerializer
             else
             {
                 text = v.Text;
+                if (lengths is not null && IsLengthProperty(name))
+                {
+                    // The renderer reads plain lengths only: a calculation or a font-relative unit goes out as user units (CSS Values 4 section 6).
+                    string? plain = lengths.Lower(text, name == "font-size" ? style.Parent?.FontSizePx ?? lengths.FontSize : style.FontSizePx);
+                    if (plain is not null)
+                    {
+                        text = plain;
+                        (lowered ??= []).Add(name);
+                    }
+                }
             }
 
             if (text.Length == 0)
@@ -547,6 +561,15 @@ internal static class SvgSerializer
         {
             sb.Append(open ? ";" : string.Empty);
             string ownText = dropOwnTransform ? WithoutDeclaration(own, "transform") : own;
+            if (lowered is not null)
+            {
+                // The cascade already carried these, resolved; the element's own text would overwrite them with the unreadable form.
+                foreach (string name in lowered)
+                {
+                    ownText = WithoutDeclaration(ownText, name);
+                }
+            }
+
             Escape(sb, dropOwnOrigin ? WithoutDeclaration(ownText, "transform-origin") : ownText, true);
             open = true;
             if (clipOverride is not null)
@@ -563,6 +586,13 @@ internal static class SvgSerializer
         sb.Append('"');
         return true;
     }
+
+    private static bool IsLengthProperty(string name) => name is "font-size" or "stroke-width" or "stroke-dasharray" or "stroke-dashoffset" or "letter-spacing" or "word-spacing";
+
+    // The attributes of SVG 2 section 11 and 13 that hold lengths; width and height of the outermost svg are read as its size elsewhere.
+    private static bool IsLengthAttribute(string name, bool isRoot) =>
+        name is "x" or "y" or "cx" or "cy" or "r" or "rx" or "ry" or "x1" or "x2" or "y1" or "y2" or "dx" or "dy" or "stroke-width" or "stroke-dasharray"
+            or "stroke-dashoffset" or "font-size" or "letter-spacing" or "word-spacing" || (!isRoot && name is "width" or "height");
 
     private static readonly ColorParseOptions DarkOptions = new() { DarkScheme = true };
 

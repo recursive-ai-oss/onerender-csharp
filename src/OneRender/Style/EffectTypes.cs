@@ -47,6 +47,30 @@ internal sealed class TransformFunction
     /// <summary>The matrix of <c>matrix()</c> / <c>matrix3d()</c>, in the row-vector layout of <see cref="Matrix4x4"/>.</summary>
     public Matrix4x4 M = Matrix4x4.Identity;
 
+    /// <summary>A copy with every length multiplied by <paramref name="f"/> (CSS Viewport 1 section 4: a value inherited under another zoom).</summary>
+    public TransformFunction Scaled(double f)
+    {
+        var c = (TransformFunction)MemberwiseClone();
+        switch (Kind)
+        {
+            case TransformKind.Translate:
+                c.X = X.Scaled(f);
+                c.Y = Y.Scaled(f);
+                c.Z = Z * f;
+                break;
+            case TransformKind.Perspective:
+                c.Z = Z * f;
+                break;
+            case TransformKind.Matrix:
+                c.M.M41 = (float)(M.M41 * f);
+                c.M.M42 = (float)(M.M42 * f);
+                c.M.M43 = (float)(M.M43 * f);
+                break;
+        }
+
+        return c;
+    }
+
     public Matrix4x4 ToMatrix(double refW, double refH)
     {
         switch (Kind)
@@ -160,6 +184,26 @@ internal sealed class TransformSpec : IEquatable<TransformSpec>
 
     public bool IsNone => Functions.Length == 0;
 
+    /// <summary>The spec with every length multiplied by <paramref name="f"/> (CSS Viewport 1 section 4); this one when it has none.</summary>
+    public TransformSpec Scaled(double f)
+    {
+        if (Functions.Length == 0 || f == 1)
+        {
+            return this;
+        }
+
+        var fs = new TransformFunction[Functions.Length];
+        for (int i = 0; i < fs.Length; i++)
+        {
+            fs[i] = Functions[i].Scaled(f);
+        }
+
+        var r = new TransformSpec(fs, string.Empty);
+        r._text = null;
+        _ = r.Text; // built now, while no serialization is changing how lengths are written
+        return r;
+    }
+
     /// <summary>Multiplies the functions in order into one matrix: the first function is the outermost (Transforms 1 §13).</summary>
     public Matrix4x4 ToMatrix(double refW, double refH)
     {
@@ -220,6 +264,29 @@ internal sealed class FilterSpec : IEquatable<FilterSpec>
 
     public bool IsNone => Functions.Length == 0;
 
+    /// <summary>The chain with the lengths of <c>blur()</c> and <c>drop-shadow()</c> multiplied by <paramref name="f"/> (CSS Viewport 1 section 4).</summary>
+    public FilterSpec Scaled(double f)
+    {
+        if (Functions.Length == 0 || f == 1)
+        {
+            return this;
+        }
+
+        var fs = new FilterFunction[Functions.Length];
+        for (int i = 0; i < fs.Length; i++)
+        {
+            FilterFunction fn = Functions[i];
+            fs[i] = fn.Kind switch
+            {
+                FilterKind.Blur => fn with { Amount = fn.Amount * f },
+                FilterKind.DropShadow => fn with { Amount = fn.Amount * f, OffsetX = fn.OffsetX * f, OffsetY = fn.OffsetY * f },
+                _ => fn,
+            };
+        }
+
+        return new FilterSpec(fs, CssText.ScaleText(Text, f));
+    }
+
     public bool Equals(FilterSpec? other) => other is not null && string.Equals(Text, other.Text, StringComparison.Ordinal);
 
     public override bool Equals(object? obj) => Equals(obj as FilterSpec);
@@ -274,6 +341,9 @@ internal sealed class ClipRectSpec : IEquatable<ClipRectSpec>
     public Length Bottom { get; }
 
     public Length Left { get; }
+
+    /// <summary>The rectangle with every offset multiplied by <paramref name="f"/> (CSS Viewport 1 section 4).</summary>
+    public ClipRectSpec Scaled(double f) => new(Top.Scaled(f), Right.Scaled(f), Bottom.Scaled(f), Left.Scaled(f));
 
     public string Text => "rect(" + Top.ToCss() + ", " + Right.ToCss() + ", " + Bottom.ToCss() + ", " + Left.ToCss() + ")";
 
@@ -343,6 +413,14 @@ internal sealed class ClipPathSpec : IEquatable<ClipPathSpec>
     /// <summary>The <c>path()</c> data.</summary>
     public string? PathData { get; init; }
 
+    /// <summary>The factor the numbers of <see cref="PathData"/> are multiplied by to give px (the element's effective zoom, CSS Viewport 1 section 4); 1 when unzoomed.</summary>
+    public double PathZoom { get; init; } = 1;
+
+    private string? _usedPath;
+
+    /// <summary>The path data in px: <see cref="PathData"/> with its coordinates multiplied by <see cref="PathZoom"/>. Built once.</summary>
+    public string? UsedPathData => PathData is null || PathZoom == 1 ? PathData : _usedPath ??= PathDataParser.Scale(PathData, PathZoom);
+
     /// <summary>The fragment id of <c>url(#id)</c>.</summary>
     public string? Url { get; init; }
 
@@ -363,8 +441,54 @@ internal sealed class ClipPathSpec : IEquatable<ClipPathSpec>
         From = From,
         Commands = Commands,
         PathData = PathData,
+        PathZoom = PathZoom,
         Url = Url,
     };
+
+    /// <summary>The shape with every length multiplied by <paramref name="f"/> (CSS Viewport 1 section 4: a value inherited under another zoom).</summary>
+    internal ClipPathSpec Scaled(double f)
+    {
+        if (f == 1 || Kind != ClipPathKind.Shape)
+        {
+            return this;
+        }
+
+        return new ClipPathSpec(Kind, CssText.ScaleText(Text, f))
+        {
+            Box = Box,
+            CenterGiven = CenterGiven,
+            Shape = Shape,
+            Lengths = ScaleAll(Lengths, f),
+            Center = Center.Scaled(f),
+            RadiusKeyX = RadiusKeyX,
+            RadiusKeyY = RadiusKeyY,
+            Radii = ScaleAll(Radii, f),
+            Points = ScaleAll(Points, f),
+            EvenOdd = EvenOdd,
+            PolygonRound = PolygonRound * f,
+            From = From.Scaled(f),
+            Commands = ShapeCommand.ScaleAll(Commands, f),
+            PathData = PathData,
+            PathZoom = PathZoom * f,
+            Url = Url,
+        };
+    }
+
+    internal static Length[] ScaleAll(Length[] a, double f)
+    {
+        if (a.Length == 0)
+        {
+            return a;
+        }
+
+        var r = new Length[a.Length];
+        for (int i = 0; i < r.Length; i++)
+        {
+            r[i] = a[i].Scaled(f);
+        }
+
+        return r;
+    }
 
     public bool Equals(ClipPathSpec? other) => other is not null && CenterGiven == other.CenterGiven && string.Equals(Text, other.Text, StringComparison.Ordinal);
 

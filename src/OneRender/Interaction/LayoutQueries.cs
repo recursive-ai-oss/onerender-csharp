@@ -246,6 +246,27 @@ public sealed partial class LayoutQueries
         return any;
     }
 
+    /// <summary>
+    /// <c>Element.currentCSSZoom</c> (CSSOM View section 7.1): the element's effective zoom (CSS Viewport 1 section 4), the product of its own
+    /// <c>zoom</c> and its ancestors'; 1 when it generates no box.
+    /// </summary>
+    /// <param name="element">The element.</param>
+    public double CurrentCssZoom(Node element) => CurrentCssZoom(StyledOf(element), sync: false);
+
+    /// <summary><see cref="CurrentCssZoom(Node)"/> for a styled node.</summary>
+    /// <param name="element">The styled element.</param>
+    public double CurrentCssZoom(StyledNode element) => CurrentCssZoom(element, sync: true);
+
+    private double CurrentCssZoom(StyledNode element, bool sync)
+    {
+        if (sync)
+        {
+            Sync();
+        }
+
+        return LayoutBox(element, out _) ? Z(element) : 1;
+    }
+
     /// <summary><c>offsetWidth</c>: the width of the border box in px, rounded; 0 without a box.</summary>
     /// <param name="element">The element.</param>
     public int OffsetWidth(Node element) => OffsetWidth(StyledOf(element), sync: false);
