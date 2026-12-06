@@ -150,7 +150,7 @@ internal sealed partial class InlineWorker
 
     private HangSeps[] _hs = new HangSeps[32];
 
-    private double TrailingHang(double total, double regionW, bool followedByBreak, ref int seps)
+    private double TrailingHang(double total, double regionW, bool followedByBreak, ref int seps, bool justify = false)
     {
         double uncond = 0, cond = 0;
         int uncondSeps = 0, condSeps = 0;
@@ -247,7 +247,8 @@ internal sealed partial class InlineWorker
         }
         else
         {
-            double fit = Math.Clamp(regionW - (total - cond), 0, cond);
+            // A justified line spreads its content over the whole line, so the spaces that end it hang whether or not they would fit.
+            double fit = justify ? 0 : Math.Clamp(regionW - (total - cond), 0, cond);
             if (fit <= Eps)
             {
                 hang = cond + uncond;
@@ -357,6 +358,12 @@ internal sealed partial class InlineWorker
             if (p.Kind is PK.Abs or PK.Br or PK.Dead)
             {
                 continue;
+            }
+
+            if (p.Kind == PK.Ellipsis && _ellHang > 0 && (p.Level & 1) == (baseRtl ? 1 : 0))
+            {
+                hangEnd = _ellHang;
+                return;
             }
 
             if (p.Kind != PK.Text || (p.Level & 1) != (baseRtl ? 1 : 0))
