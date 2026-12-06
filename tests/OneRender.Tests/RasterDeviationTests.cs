@@ -175,4 +175,25 @@ public class RasterDeviationTests
         AssertColor(img, 95, 5, "255,0,0");
         AssertColor(img, 105, 5, "255,255,255");
     }
+
+    [Fact]
+    public void BorderAreaClipFollowsTheStripesOfADoubleBorder()
+    {
+        // Backgrounds 4 section 3.7: the border area is where the border is drawn, so the gap of a double border shows nothing.
+        RgbaImage img = Render(
+            "<div style='box-sizing:border-box;width:100px;height:100px;border:30px double transparent;background:lime;background-clip:border-area'></div>");
+        AssertColor(img, 5, 50, "0,255,0");
+        AssertColor(img, 15, 50, "255,255,255");
+        AssertColor(img, 25, 50, "0,255,0");
+        AssertColor(img, 50, 50, "255,255,255");
+    }
+
+    [Fact]
+    public void BorderAreaTextIsTheUnionOfTheBorderAndTheText()
+    {
+        RgbaImage img = Render(
+            "<div style='box-sizing:border-box;width:100px;height:60px;border:10px solid transparent;color:transparent;background:lime;background-clip:border-area text'></div>");
+        AssertColor(img, 5, 30, "0,255,0");
+        AssertColor(img, 50, 30, "255,255,255");
+    }
 }
