@@ -359,6 +359,12 @@ internal sealed partial class InlineWorker
                 continue;
             }
 
+            if (p.Kind == PK.Ellipsis && _ellHang > 0 && (p.Level & 1) == (baseRtl ? 1 : 0))
+            {
+                hangEnd = _ellHang;
+                return;
+            }
+
             if (p.Kind != PK.Text || (p.Level & 1) != (baseRtl ? 1 : 0))
             {
                 return;
