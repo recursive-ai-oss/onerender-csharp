@@ -174,6 +174,7 @@ public sealed partial class BlockLayoutEngine
         public int PlaceholderCount;
         public int[] SizeMap = new int[16];
         public int[] Stack = new int[16];
+        public int[] BaseLeaf = new int[16]; // the items sharing row-lane baseline groups: lane items and the items of the subgrids below them
         public int[] Abs = new int[16];
         public int AbsCount;
         public long[] OrderKeys = new long[16];
