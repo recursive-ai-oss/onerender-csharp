@@ -23,7 +23,7 @@ public interface IFontProvider
     /// <returns>A list with at least one face when any face is registered; never null.</returns>
     ResolvedFontList Resolve(in ComputedValues style);
 
-    /// <summary>Shapes text for a style into a (cached) glyph run; see <see cref="TextShaper.Shape"/>.</summary>
+    /// <summary>Shapes text for a style into a (cached) glyph run; see <see cref="TextShaper.Shape(System.ReadOnlySpan{char}, OneRender.Text.FontRequest, bool, OneRender.Text.VerticalTextMode)"/>.</summary>
     /// <param name="text">The text of one bidi level run, already white-space processed.</param>
     /// <param name="style">The computed values of the box.</param>
     /// <param name="rightToLeft">True for a right-to-left run.</param>

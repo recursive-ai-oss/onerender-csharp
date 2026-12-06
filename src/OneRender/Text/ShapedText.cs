@@ -90,8 +90,8 @@ public readonly struct ShapedTextSegment
 /// first. Positions are in CSS pixels from the run's origin: x runs right, y runs down from the baseline.
 /// </summary>
 /// <remarks>
-/// A run from <see cref="TextShaper.Shape"/> is shared by the shaper's cache and must not be kept past the shaper's life or
-/// changed. A run filled by <see cref="TextShaper.ShapeInto"/> belongs to the caller and is replaced by the next call with it.
+/// A run from <see cref="TextShaper.Shape(System.ReadOnlySpan{char}, OneRender.Text.FontRequest, bool, OneRender.Text.VerticalTextMode)"/> is shared by the shaper's cache and must not be kept past the shaper's life or
+/// changed. A run filled by <see cref="TextShaper.ShapeInto(OneRender.Text.ShapedText, System.ReadOnlySpan{char}, OneRender.Text.FontRequest, bool, OneRender.Text.VerticalTextMode)"/> belongs to the caller and is replaced by the next call with it.
 /// </remarks>
 public sealed class ShapedText
 {
@@ -109,7 +109,7 @@ public sealed class ShapedText
     private ShapedTextSegment[] _segments = [];
     private int _segmentCount;
 
-    /// <summary>Creates an empty run. Fill it with <see cref="TextShaper.ShapeInto"/>.</summary>
+    /// <summary>Creates an empty run. Fill it with <see cref="TextShaper.ShapeInto(OneRender.Text.ShapedText, System.ReadOnlySpan{char}, OneRender.Text.FontRequest, bool, OneRender.Text.VerticalTextMode)"/>.</summary>
     public ShapedText()
     {
     }
