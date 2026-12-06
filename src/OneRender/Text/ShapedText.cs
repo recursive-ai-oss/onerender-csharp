@@ -35,8 +35,9 @@ public readonly struct GlyphCluster
 /// <summary>A stretch of a shaped run drawn with one face. Display order.</summary>
 public readonly struct ShapedTextSegment
 {
-    internal ShapedTextSegment(ResolvedFace face, int glyphStart, int glyphCount, int textStart, int textLength, int clusterStart, int clusterCount, float advance, float sizeScale = 1)
+    internal ShapedTextSegment(ResolvedFace face, int glyphStart, int glyphCount, int textStart, int textLength, int clusterStart, int clusterCount, float advance, bool upright = false, float sizeScale = 1)
     {
+        IsUpright = upright;
         SizeScale = sizeScale;
         Face = face;
         GlyphStart = glyphStart;
@@ -72,8 +73,15 @@ public readonly struct ShapedTextSegment
     /// <summary>The number of clusters.</summary>
     public int ClusterCount { get; }
 
-    /// <summary>The width in CSS pixels.</summary>
+    /// <summary>The width in CSS pixels. For an upright stretch (see <see cref="IsUpright"/>) the distance it takes along the line.</summary>
     public float Advance { get; }
+
+    /// <summary>
+    /// True when the stretch stands upright in a vertical line (<see cref="VerticalTextMode"/>): shaped for a column, its glyph advances are
+    /// the font's vertical advances, <see cref="ShapedText.X"/> is the glyph origin's distance along the line and <see cref="ShapedText.Y"/> its
+    /// distance from the line's centre toward the block-end side of the turned line (the glyph's origin x from the centre).
+    /// </summary>
+    public bool IsUpright { get; }
 }
 
 /// <summary>
@@ -82,8 +90,8 @@ public readonly struct ShapedTextSegment
 /// first. Positions are in CSS pixels from the run's origin: x runs right, y runs down from the baseline.
 /// </summary>
 /// <remarks>
-/// A run from <see cref="TextShaper.Shape"/> is shared by the shaper's cache and must not be kept past the shaper's life or
-/// changed. A run filled by <see cref="TextShaper.ShapeInto"/> belongs to the caller and is replaced by the next call with it.
+/// A run from <see cref="TextShaper.Shape(System.ReadOnlySpan{char}, OneRender.Text.FontRequest, bool, OneRender.Text.VerticalTextMode)"/> is shared by the shaper's cache and must not be kept past the shaper's life or
+/// changed. A run filled by <see cref="TextShaper.ShapeInto(OneRender.Text.ShapedText, System.ReadOnlySpan{char}, OneRender.Text.FontRequest, bool, OneRender.Text.VerticalTextMode)"/> belongs to the caller and is replaced by the next call with it.
 /// </remarks>
 public sealed class ShapedText
 {
@@ -101,7 +109,7 @@ public sealed class ShapedText
     private ShapedTextSegment[] _segments = [];
     private int _segmentCount;
 
-    /// <summary>Creates an empty run. Fill it with <see cref="TextShaper.ShapeInto"/>.</summary>
+    /// <summary>Creates an empty run. Fill it with <see cref="TextShaper.ShapeInto(OneRender.Text.ShapedText, System.ReadOnlySpan{char}, OneRender.Text.FontRequest, bool, OneRender.Text.VerticalTextMode)"/>.</summary>
     public ShapedText()
     {
     }
@@ -207,14 +215,14 @@ public sealed class ShapedText
         _clusters[_clusterCount++] = new GlyphCluster(textStart, textLength, glyphStart, glyphCount, advance, missing);
     }
 
-    internal void AddSegment(ResolvedFace face, int glyphStart, int glyphCount, int textStart, int textLength, int clusterStart, int clusterCount, float advance, float sizeScale = 1)
+    internal void AddSegment(ResolvedFace face, int glyphStart, int glyphCount, int textStart, int textLength, int clusterStart, int clusterCount, float advance, bool upright = false, float sizeScale = 1)
     {
         if (_segmentCount == _segments.Length)
         {
             Array.Resize(ref _segments, Grow(_segmentCount + 1, 4));
         }
 
-        _segments[_segmentCount++] = new ShapedTextSegment(face, glyphStart, glyphCount, textStart, textLength, clusterStart, clusterCount, advance, sizeScale);
+        _segments[_segmentCount++] = new ShapedTextSegment(face, glyphStart, glyphCount, textStart, textLength, clusterStart, clusterCount, advance, upright, sizeScale);
     }
 
     internal void NoteMissing(in TextDiagnostic diagnostic)
@@ -248,7 +256,7 @@ public sealed class ShapedText
             for (int i = 0; i < s; i++)
             {
                 ShapedTextSegment g = _segments[i];
-                _segments[i] = new ShapedTextSegment(g.Face, n - (g.GlyphStart + g.GlyphCount), g.GlyphCount, g.TextStart, g.TextLength, c - (g.ClusterStart + g.ClusterCount), g.ClusterCount, g.Advance, g.SizeScale);
+                _segments[i] = new ShapedTextSegment(g.Face, n - (g.GlyphStart + g.GlyphCount), g.GlyphCount, g.TextStart, g.TextLength, c - (g.ClusterStart + g.ClusterCount), g.ClusterCount, g.Advance, g.IsUpright, g.SizeScale);
             }
         }
 
@@ -289,7 +297,7 @@ public sealed class ShapedText
         for (int i = 0; i < _segmentCount; i++)
         {
             ShapedTextSegment g = _segments[i];
-            _segments[i] = new ShapedTextSegment(g.Face, g.GlyphStart, g.GlyphCount, g.TextStart, g.TextLength, g.ClusterStart, g.ClusterCount, 0f, g.SizeScale);
+            _segments[i] = new ShapedTextSegment(g.Face, g.GlyphStart, g.GlyphCount, g.TextStart, g.TextLength, g.ClusterStart, g.ClusterCount, 0f, g.IsUpright, g.SizeScale);
         }
 
         Width = 0;
@@ -364,7 +372,7 @@ public sealed class ShapedText
                 if (srcSeg >= 0)
                 {
                     ShapedTextSegment g = _segments[srcSeg];
-                    piece.AddSegment(g.Face, segGlyphStart, piece._glyphCount - segGlyphStart, segMin, segMax - segMin, segClusterStart, piece._clusterCount - segClusterStart, segAdvance, g.SizeScale);
+                    piece.AddSegment(g.Face, segGlyphStart, piece._glyphCount - segGlyphStart, segMin, segMax - segMin, segClusterStart, piece._clusterCount - segClusterStart, segAdvance, g.IsUpright, g.SizeScale);
                 }
 
                 srcSeg = seg;
@@ -390,7 +398,7 @@ public sealed class ShapedText
         if (srcSeg >= 0)
         {
             ShapedTextSegment g = _segments[srcSeg];
-            piece.AddSegment(g.Face, segGlyphStart, piece._glyphCount - segGlyphStart, segMin, segMax - segMin, segClusterStart, piece._clusterCount - segClusterStart, segAdvance, g.SizeScale);
+            piece.AddSegment(g.Face, segGlyphStart, piece._glyphCount - segGlyphStart, segMin, segMax - segMin, segClusterStart, piece._clusterCount - segClusterStart, segAdvance, g.IsUpright, g.SizeScale);
         }
 
         piece.Finish(false);

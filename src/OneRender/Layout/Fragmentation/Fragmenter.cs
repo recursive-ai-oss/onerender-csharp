@@ -168,6 +168,7 @@ internal sealed partial class Fragmenter
 
     private FragmentTree _t = null!;
     private BoxTree _boxes = null!;
+    private bool _noWidows;
     private FragmentationKind _kind;
 
     internal static bool Monolithic(Box b)

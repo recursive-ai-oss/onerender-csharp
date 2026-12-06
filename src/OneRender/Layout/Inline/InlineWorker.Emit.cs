@@ -1291,7 +1291,13 @@ internal sealed partial class InlineWorker
         ref Elem el = ref _el[p.Elem];
         ref BM ob = ref _bm[BmOf(p.Owner)];
         Box tb = _boxes.Make(el.Box);
-        ShapedText st = hyphen ? _fonts.Shape("-", in tb.Values, (el.Flags & EF.Rtl) != 0) : _shaped[p.Elem]!;
+        string hyphenText = HyphenText(in el);
+        if (hyphen && hyphenText.Length == 0)
+        {
+            return;
+        }
+
+        ShapedText st = hyphen ? _fonts.Shape(hyphenText, in tb.Values, (el.Flags & EF.Rtl) != 0) : _shaped[p.Elem]!;
         ReadOnlySpan<GlyphCluster> cls = st.Clusters;
         ReadOnlySpan<ShapedTextSegment> segs = st.Segments;
         ReadOnlySpan<int> ids = st.GlyphIds;
@@ -1405,6 +1411,15 @@ internal sealed partial class InlineWorker
                 }
             }
 
+            if (sg.IsUpright)
+            {
+                // An upright glyph's y is its origin's distance from the line's centre; the painter's baseline lies Central below it.
+                for (int j = gs; j < ge; j++)
+                {
+                    _gy[j] -= ob.Central;
+                }
+            }
+
             GlyphRunId run = _out.AddGlyphRun(
                 sg.Face.Face,
                 st.Size * sg.SizeScale,
@@ -1416,7 +1431,8 @@ internal sealed partial class InlineWorker
                 _gy.AsSpan(gs, ge - gs),
                 _gc.AsSpan(gs, ge - gs),
                 sg.Face.SyntheticBold,
-                sg.Face.SyntheticSlant);
+                sg.Face.SyntheticSlant,
+                sg.IsUpright);
             double ty = ob.Base - ob.A - oy;
             Fragment tf = _out.AddText(parent, tb, tmin, tmax - tmin, new Rect(p.X + x0 - ox, ty, x1 - x0, ob.A + ob.D), run);
             if (ob.Central != 0)

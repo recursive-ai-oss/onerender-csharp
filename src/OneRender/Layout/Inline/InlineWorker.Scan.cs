@@ -1,6 +1,7 @@
 using OneFont;
 using OneRender.Style;
 using OneRender.Text;
+using OneRender.Tree;
 
 namespace OneRender.Layout;
 
@@ -75,6 +76,9 @@ internal sealed partial class InlineWorker
         bool candHy = false;
         int softE = -1, softC = 0, softPos = -1;
         double softW = 0;
+        // The first hyphenation break whose hyphen does not fit: where an overfull line ends when nothing else lets it break.
+        int ovE = -1, ovC = 0;
+        double ovW = 0;
         double trailLs = 0; // the letter-spacing inside wTrim after the last character placed: a line has none after its last character
         while (true)
         {
@@ -180,6 +184,9 @@ internal sealed partial class InlineWorker
                     int k = cls.Length;
                     bool rtl = (el.Flags & EF.Rtl) != 0;
                     bool wrap = (el.Flags & EF.Wrap) != 0;
+                    // A list marker's spaces are part of it when its width is measured (CSS Lists 3 section 3.1, white-space: pre), so an item with
+                    // nothing after the marker still takes the room of its trailing space; on a real line the space hangs as usual.
+                    bool markerText = _measureWhich != 0 && IsMarkerText(el.Box);
                     bool emergency = _ellAnywhere || (!_ellNarrow && (el.Flags & (_measureMin ? EF.EmergencyMeasure : EF.Emergency)) != 0);
                     for (int i = c; i < k; i++)
                     {
@@ -205,13 +212,17 @@ internal sealed partial class InlineWorker
                             {
                                 candE = e; candC = i; candPos = pos; candW = wTrim - trailLs + hyW; candHy = hy;
                             }
+                            else if (ovE < 0 && !_measureMin)
+                            {
+                                ovE = e; ovC = i; ovW = wTrim - trailLs + hyW;
+                            }
                         }
 
                         bool lastOfText = i == k - 1;
                         double adv = ClusterAdvance(in el, in cl, fl, lastOfText);
                         double ownLs = SpacingAfter(in el, lastOfText, fl);
                         // CSS Text 4 section 4.1.3: an ideographic space hangs at the end of a wrapped line, whatever the white-space value.
-                        bool hang = collapsible || ((fl & CfPreserved) != 0 && wrap && (fl & CfBreakSpace) == 0)
+                        bool hang = collapsible || ((fl & CfPreserved) != 0 && wrap && (fl & CfBreakSpace) == 0 && !markerText)
                             || (wrap && _t[pos] == '\u3000' && V(el.Box).WhiteSpaceCollapse != WhiteSpaceCollapseKind.BreakSpaces);
                         if (hang)
                         {
@@ -239,6 +250,14 @@ internal sealed partial class InlineWorker
                                 return;
                             }
 
+                            if (ovE >= 0)
+                            {
+                                // CSS Text 3 section 5.4: with no other break in the line, breaking at a hyphenation opportunity beats overflowing
+                                // further, though the hyphen itself hangs past the edge.
+                                SetEnd(ovE, ovC, false, true, ovW);
+                                return;
+                            }
+
                             if (emergency)
                             {
                                 SetEnd(e, i, false, false, wTrim - trailLs);
@@ -261,6 +280,19 @@ internal sealed partial class InlineWorker
         }
     }
 
+    // Whether a text box is the text of a list marker: its own node, or its parent's, is the ::marker.
+    private bool IsMarkerText(int box)
+    {
+        Box b = _boxes.Make(box);
+        if (!b.Node.IsNull && b.Node.Kind == StyledNodeKind.Marker)
+        {
+            return true;
+        }
+
+        Box parent = b.Parent;
+        return !parent.IsNull && !parent.Node.IsNull && parent.Node.Kind == StyledNodeKind.Marker;
+    }
+
     private void SetEnd(int e, int c, bool forced, bool hyphen, double lineW)
     {
         _endE = e;
@@ -270,10 +302,45 @@ internal sealed partial class InlineWorker
         _lineW = lineW;
     }
 
+    // CSS Text 4 section 6.3: with hyphenate-character auto the user agent picks the hyphen for the script; Arabic script joins its letters
+    // with a tatweel, so a break there shows a joining kashida instead of a hyphen-minus.
+    private string HyphenText(in Elem el)
+    {
+        string? set = V(el.Box).Ext.HyphenString;
+        if (set is not null)
+        {
+            return set;
+        }
+
+        int end = Math.Min(_t.Length, el.Start + Math.Max(0, el.Len));
+        for (int i = el.Start; i < end; i++)
+        {
+            char c = _t[i];
+            if (c is >= '\u0600' and <= '\u06FF' or >= '\u0750' and <= '\u077F' or >= '\uFB50' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFF')
+            {
+                return "\u200D\u0640";
+            }
+
+            if (char.IsLetter(c))
+            {
+                break;
+            }
+        }
+
+        return "-";
+    }
+
     private double HyphenWidth(in Elem el)
     {
         ref readonly ComputedValues v = ref V(el.Box);
-        ShapedText h = _fonts.Shape("-", in v, (el.Flags & EF.Rtl) != 0);
+        // CSS Text 4 section 6.3: hyphenate-character names the string drawn at the break; the empty string draws nothing.
+        string hs = HyphenText(in el);
+        if (hs.Length == 0)
+        {
+            return 0;
+        }
+
+        ShapedText h = _fonts.Shape(hs, in v, (el.Flags & EF.Rtl) != 0);
         return h.Width + el.Ls;
     }
 }

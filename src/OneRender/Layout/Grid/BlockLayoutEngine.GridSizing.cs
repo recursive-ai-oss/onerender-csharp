@@ -1156,7 +1156,9 @@ public sealed partial class BlockLayoutEngine
             // when those are fixed (CSS Writing Modes 4 §7.3.1; Grid 2 §6.2).
             MeasureFlowRoot(b, _out.Count == 0 ? default : _out.Root, in v, double.NaN, lineLength, FixedPadding(b.Index, in v), 0, double.NaN, double.NaN, out double fw, out _);
             fw = double.IsFinite(fw) ? Math.Max(0, fw) : 0;
-            imin = imax = minC = maxC = fw;
+            imin = imax = fw;
+            // The contribution is the margin box: the content measured plus padding, border and margins (Sizing 3 §5.1).
+            minC = maxC = fw + FixedPadding(b.Index, in v) + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
         }
 
         if (v.AspectRatio > 0 && b.Kind == BoxKind.Container && v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Percent

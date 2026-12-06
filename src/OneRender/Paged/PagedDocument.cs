@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using OneRender.Layout;
 using OneRender.Painting;
+using OneRender.Style;
 using OneRender.Text;
 using OneRender.Tree;
 using RecursiveAI.OneHtml;
@@ -217,6 +218,7 @@ public sealed partial class PagedDocument
             Layout = options.Layout,
             ScriptingEnabled = options.ScriptingEnabled,
             PrintMedia = true,
+            DeferRootFlowMap = true,
             // Media queries see the default page area, not the size an @page rule picks, so a rule that sets the size cannot change
             // which rules apply to it (the way shipping browsers evaluate width and height in print).
             MediaWidth = options.DefaultPage.ContentWidth,
@@ -262,7 +264,10 @@ public sealed partial class PagedDocument
         {
             refs.NeedsPages = false;
             page = HtmlPage.BuildFromStyles(doc, styles, layoutOptions, refs, cancellationToken);
-            pr = PageFragmentation.Paginate(page.Fragments, cw, sizer, firstRight, options.MaxPages, cancellationToken);
+            FlowFrame rootFrame = page.Fragments.DeferredRootFrame;
+            pr = rootFrame == FlowFrame.HorizontalTb
+                ? PageFragmentation.Paginate(page.Fragments, cw, sizer, firstRight, options.MaxPages, cancellationToken)
+                : PageFragmentation.PaginateVertical(page.Fragments, rootFrame, cw, new RuleSizer(rules, firstRight, true), firstRight, options.MaxPages, cancellationToken);
             bool depends = page.UsedPageReferences || refs.NeedsPages;
             if (!depends)
             {
@@ -294,10 +299,14 @@ public sealed partial class PagedDocument
 
     private static bool IsRightPage(int index, bool firstRight) => ((index & 1) == 0) == firstRight;
 
-    private sealed class RuleSizer(PageRuleSet rules, bool firstRight) : IPageSizer
+    // For a vertical root the pages are cut along their width, which is the block size there.
+    private sealed class RuleSizer(PageRuleSet rules, bool firstRight, bool vertical = false) : IPageSizer
     {
-        public double ContentHeight(int index, string? name, bool blank) =>
-            rules.Resolve(name, index, IsRightPage(index, firstRight), blank).Geometry.ContentHeight;
+        public double ContentHeight(int index, string? name, bool blank)
+        {
+            PageGeometry g = rules.Resolve(name, index, IsRightPage(index, firstRight), blank).Geometry;
+            return vertical ? g.ContentWidth : g.ContentHeight;
+        }
     }
 
     // The page each id'd element starts on (1-based), for target-counter(); true when any of them, or the page count, changed.
