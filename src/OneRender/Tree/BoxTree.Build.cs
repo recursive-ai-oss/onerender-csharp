@@ -214,7 +214,14 @@ public sealed partial class BoxTree
         }
 
         bool combinedCell = false;
-        if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow && kind is StyledNodeKind.Element or StyledNodeKind.Before or StyledNodeKind.After or StyledNodeKind.Marker && replaced == ReplacedKind.None && !isBr
+        if (kind == StyledNodeKind.Marker && d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow && parentBox >= 0 && (BoxKind)_kind[parentBox] != BoxKind.Inline
+            && st.Styles[new StyleId(_style[parentBox])].ListStylePosition == ListStylePositionKind.Outside && CombinesUpright(st, s, in v))
+        {
+            // An outside marker is an inline-block with a line of its own (and so a strut); its text is combined as a run inside it,
+            // not the whole box as a cell, so the box is as tall as a line the way a wrapper span around combined text is.
+            d = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+        }
+        else if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow && kind is StyledNodeKind.Element or StyledNodeKind.Before or StyledNodeKind.After or StyledNodeKind.Marker && replaced == ReplacedKind.None && !isBr
             && (parentBox < 0 || (_flags[parentBox] & (ushort)BoxTraits.CombinedText) == 0) && CombinesUpright(st, s, in v))
         {
             // CSS Writing Modes 4 §9.1: text-combine-upright sets the text of the element horizontally in a cell one em wide, which
@@ -374,6 +381,24 @@ public sealed partial class BoxTree
             if (!hasChildren && !st.TextOf(s).IsEmpty)
             {
                 // The generated string of ::before / ::after is the box's only child.
+                if (bk == BoxKind.Container && (flags & BoxTraits.CombinedText) == 0 && st.Styles[sid].TextCombineUpright == TextCombineKind.All
+                    && st.Styles[sid].WritingMode is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr && !st.TextOf(s).IsWhiteSpace())
+                {
+                    // Its text is combined as a run of its own, as the text of a block that inherits `all` is (CSS Writing Modes 4 §9.1).
+                    StyleId cellSid = CombinedCellStyle(st, sid);
+                    ComputedValues cellValues = st.Styles[cellSid];
+                    cellValues.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+                    StyleId boxSid = st.Styles.Derive(cellSid, in cellValues);
+                    int cell = NewBox(BoxKind.Container, BoxLevel.Inline, FormattingContext.FlowRoot, BoxTraits.CombinedText, boxSid, s, b);
+                    if (cell >= 0)
+                    {
+                        _childLayout[cell] = (byte)ChildLayout.Inline;
+                        NewBox(BoxKind.Text, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, cellSid, s, cell);
+                    }
+
+                    return;
+                }
+
                 int gt = NewBox(BoxKind.Text, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, sid, s, b);
                 if (gt >= 0)
                 {
