@@ -18,6 +18,7 @@ public sealed partial class BlockLayoutEngine
     private double _lnRangeLo;
     private double _lnShift;
     private bool _lnReverse;
+    private double _lnFlipBase;
 
     private static void GrowD(ref double[] a, int n)
     {
@@ -36,6 +37,7 @@ public sealed partial class BlockLayoutEngine
     private void RecordLanesGaps(GridLevel L, int first, int n, int tracks, int ga, double stackGap, double shift, bool reverse, double flipBase, double alongEnd)
     {
         _lnShift = shift;
+        _lnFlipBase = flipBase;
         _lnReverse = reverse != (ga == 1 && L.Ctx[0].Rtl);
         ref GCtx cx = ref L.Ctx[0];
         ref readonly ComputedValues v = ref _boxes.Make(cx.Box).Values;
@@ -271,6 +273,11 @@ public sealed partial class BlockLayoutEngine
                 {
                     hi = Math.Max(hi, it.SEnd + _lnShift);
                 }
+                else if (_lnReverse && double.IsFinite(it.SEnd))
+                {
+                    // Under fill-reverse the container runs from the item towards the start of the container.
+                    lo = Math.Min(lo, _lnFlipBase - it.SEnd);
+                }
 
                 _lnLo[cap] = lo - stackGap;
                 _lnHi[cap] = hi + stackGap;
@@ -430,6 +437,11 @@ public sealed partial class BlockLayoutEngine
                     // An item takes part in the visibility anywhere within its alignment container, not only where its box is.
                     lo = Math.Min(lo, it.SPos + _lnShift);
                     hi = Math.Max(hi, it.SEnd + _lnShift);
+                }
+                else if (_lnReverse && double.IsFinite(it.SEnd))
+                {
+                    lo = Math.Min(lo, _lnFlipBase - it.SEnd);
+                    hi = Math.Max(hi, _lnFlipBase - it.SPos);
                 }
 
                 if (mid > lo && mid < hi)
