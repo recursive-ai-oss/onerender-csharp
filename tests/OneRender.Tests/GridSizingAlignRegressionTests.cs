@@ -309,4 +309,17 @@ public class GridSizingAlignRegressionTests
         Assert.Equal(m["0/1/0/0"].Y, m["0/1/0/1"].Y, 6);
         Assert.Equal(m["0/1/0/0"].Height, m["0/1/0/1"].Height, 6);
     }
+
+    // Box Alignment 3 §7.1, §9.3: a box whose block axis runs along the grid's inline axis lines its content up with the others of its
+    // column by growing its own block-start padding, so the smaller text's box becomes wider and the larger one's does not.
+    [Fact]
+    public void ContentBaselineInTheColumnAxisGrowsOrthogonalItems()
+    {
+        const string items = "<div style='writing-mode:vertical-lr;justify-self:start{0}'>A</div><div style='writing-mode:vertical-lr;font-size:40px;justify-self:start{0}'>B</div>";
+        string css = ".g{display:grid;grid-template-columns:200px;font:20px/1 Liberation Sans}";
+        var plain = Lay("<div class='g'>" + string.Format(items, "") + "</div>", css);
+        var aligned = Lay("<div class='g'>" + string.Format(items, ";align-content:baseline") + "</div>", css);
+        Assert.True(aligned["0/1/0/0"].Width > plain["0/1/0/0"].Width + 1e-6);
+        Assert.Equal(plain["0/1/0/1"].Width, aligned["0/1/0/1"].Width, 6);
+    }
 }

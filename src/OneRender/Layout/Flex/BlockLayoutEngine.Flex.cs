@@ -482,9 +482,16 @@ public sealed partial class BlockLayoutEngine
     private double LastBaselineFromFragment(Fragment frag, double height) => LastBaselineFromFragment(frag, height, false);
 
     /// <summary>As above; with <paramref name="ownFrame"/> the lines are read in the writing mode of the box that holds them, not of the box that contains that one (a flow root laid out inside an orthogonal grid).</summary>
-    private double LastBaselineFromFragment(Fragment frag, double height, bool ownFrame)
+    private static FlowFrame LinesFrame(Box b, bool ownFrame)
     {
-        _ = height;
+        ref readonly ComputedValues v = ref b.Values;
+        // The content of a box lies in the frame of the box that lays it out when their axes are the same (a box turned over inside it), and
+        // in its own frame when the axes cross.
+        return ownFrame && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) ? v.OwnFrame : v.Frame;
+    }
+
+    private double LastBaselineFromFragment(Fragment frag, double height, bool ownFrame, bool opposite = false)
+    {
         int plan = _frag.PlanOf(frag.Index);
         if (plan >= 0)
         {
@@ -505,8 +512,19 @@ public sealed partial class BlockLayoutEngine
                 // Lines of vertical-lr text have their over side at the block-end side, so the baseline is measured from the block-start side:
                 // the line's thickness less the distance from the over side (Writing Modes 4 section 7.5), as the first baseline is.
                 Fragment lineParent = cur.Parent;
-                bool underAtStart = !lineParent.IsNull && lineParent.Kind == FragmentKind.Box && (ownFrame ? _boxes.Make(_out.BoxOf(lineParent.Index)).Values.OwnFrame : _boxes.Make(_out.BoxOf(lineParent.Index)).Values.Frame) == FlowFrame.VerticalLr;
-                best = off + cur.BorderBox.Y + (underAtStart ? cur.BorderBox.Height - cur.Baseline : cur.Baseline);
+                bool underAtStart = !lineParent.IsNull && lineParent.Kind == FragmentKind.Box && LinesFrame(_boxes.Make(_out.BoxOf(lineParent.Index)), ownFrame) == FlowFrame.VerticalLr;
+                if (opposite)
+                {
+                    // A box whose blocks stack against its container's lays its lines out across the container's frame, so a line's place is its
+                    // physical offset along the block axis. Sideways text has its baseline at the line's thickness less the distance from the
+                    // over side whichever way the blocks flow (Writing Modes 4 section 7.5), measured here from the container's block start.
+                    double fromLeft = off + cur.BorderBox.X + cur.BorderBox.Width - cur.Baseline;
+                    best = underAtStart ? fromLeft : height - fromLeft;
+                }
+                else
+                {
+                    best = off + cur.BorderBox.Y + (underAtStart ? cur.BorderBox.Height - cur.Baseline : cur.Baseline);
+                }
             }
             else if ((kind == FragmentKind.Box || kind == FragmentKind.Column) && !cur.FirstChild.IsNull)
             {

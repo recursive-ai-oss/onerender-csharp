@@ -584,8 +584,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         double ph = FixedPadding(b.Index, in v);
-        // Grid lanes expect the first baseline of a box aligned on its last (their tests give single-baseline boxes the same position either way).
-        bool trueLast = last && L.Ctx[it.Ctx].LaneAxis < 0;
+        bool trueLast = last;
         _measureRootLast = trueLast;
         MeasureFlowRoot(b, _out.Count == 0 ? default : _out.Root, in v, double.NaN, lineLength, ph, 0, double.NaN, double.NaN, out double fw, out _);
         _measureRootLast = false;
@@ -625,7 +624,9 @@ public sealed partial class BlockLayoutEngine
 
         double fromLeft = inVertical ? (v.Frame == FlowFrame.SidewaysLr ? borderW - bl : bl) : v.OwnFrame == FlowFrame.VerticalLr ? bl : borderW - bl;
         double fromStart = rtl ? borderW - fromLeft : fromLeft;
-        return it.JL ? mEnd + borderW - fromStart : mStart + fromStart;
+        // A last-baseline group of boxes that flow against the grid's inline direction sits at the start (see ResolveInline), so its
+        // distances are measured from there.
+        return it.JL && flowsRl == rtl ? mEnd + borderW - fromStart : mStart + fromStart;
     }
 
     /// <summary>
@@ -1759,7 +1760,7 @@ public sealed partial class BlockLayoutEngine
                 shift = 0;
             }
 
-            offset = ms + shift + (it.JB ? it.ShimX : 0) - (it.JL ? it.ShimX : 0);
+            offset = ms + shift + (it.JB || (it.JL && !it.GEnd) ? it.ShimX : 0) - (it.JL && it.GEnd ? it.ShimX : 0);
         }
 
         it.X = areaStart + offset;
@@ -1885,7 +1886,7 @@ public sealed partial class BlockLayoutEngine
             it.MeasBase = _out.BaselineOf(f.Index);
             if (needLast)
             {
-                it.MeasLastBase = LastBaselineFromFragment(f, r.Height);
+                it.MeasLastBase = LastBaselineFromFragment(f, r.Height, true, it.Opp);
             }
 
             MemoStore(b.Index, it.W, double.NaN, areaW, double.NaN, it.MeasH, it.MeasBase, memoX, memoY);
