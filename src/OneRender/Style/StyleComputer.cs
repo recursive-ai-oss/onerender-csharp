@@ -121,7 +121,8 @@ internal sealed partial class StyleComputer
         return ctx with
         {
             ExRatio = m.XHeight > 0 ? m.XHeight / size : LengthContext.Default.ExRatio,
-            ChRatio = zero > 0 ? zero / size : LengthContext.Default.ChRatio,
+            // CSS Values 4 section 5.1.1: when the zero's advance cannot be measured, ch is 0.5em, or 1em where the zero would stand upright.
+            ChRatio = zero > 0 ? zero / size : vertical && font.TextOrientation == TextOrientationKind.Upright ? 1 : LengthContext.Default.ChRatio,
             IcRatio = ideo > 0 ? ideo / size : LengthContext.Default.IcRatio,
             CapRatio = m.CapHeight > 0 ? m.CapHeight / size : LengthContext.Default.CapRatio,
         };

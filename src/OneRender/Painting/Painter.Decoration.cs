@@ -223,7 +223,8 @@ public sealed partial class Painter
         }
 
         Rect bb = _tree.BorderBoxOf(f);
-        if (!(bb.Width > 0) || !(bb.Height > 0))
+        bool emptyBox = !(bb.Width > 0) || !(bb.Height > 0);
+        if (emptyBox && v.BorderImage.Source.Kind == ImageSourceKind.None)
         {
             return;
         }
@@ -250,11 +251,18 @@ public sealed partial class Painter
         bool sliced = open != 0;
         PaintColor cur = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
 
-        PaintOuterShadows(f, in v, in g, cur);
+        if (!emptyBox)
+        {
+            PaintOuterShadows(f, in v, in g, cur);
+        }
 
         // CSS UI 4 §6.1: a form control keeps its native look while appearance is auto and its border and background are the defaults.
         NativeLook look = v.Control != ControlKind.None && v.NativeWidget && !sliced ? LookOf(in v, g.BorderRadii.IsZero) : NativeLook.None;
-        if (look == NativeLook.Replace)
+        if (emptyBox)
+        {
+            // A box with no area paints no background or shadow, but its border image area can still lie outside it (Backgrounds 3 section 6.2).
+        }
+        else if (look == NativeLook.Replace)
         {
             PaintNativeFrame(f, in v, in g);
         }
@@ -349,9 +357,9 @@ public sealed partial class Painter
         }
         else if (v.BrokenImage == 3 && !g.Content.IsEmpty)
         {
-            // The room the front end left at the start of the content, before the alt text.
+            // The room the front end left at the start of the first line, before the alt text.
             SyncTags(f, true);
-            PaintBrokenIcon(f, g.Content.X - 16, g.Content.Y);
+            PaintBrokenIcon(f, g.Content.X, g.Content.Y);
         }
     }
 
