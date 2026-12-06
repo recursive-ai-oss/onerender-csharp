@@ -69,7 +69,10 @@ internal sealed partial class StyleComputer
                     return true;
                 }
 
-                if (!Len(v, LengthAllow.Percent | LengthAllow.Auto | LengthAllow.Sizing | LengthAllow.NonNegative, out Length b))
+                _calcSizeAllowsContent = true;
+                bool basisOk = Len(v, LengthAllow.Percent | LengthAllow.Auto | LengthAllow.Sizing | LengthAllow.NonNegative, out Length b);
+                _calcSizeAllowsContent = false;
+                if (!basisOk)
                 {
                     return false;
                 }
