@@ -35,6 +35,34 @@ internal sealed partial class InlineWorker
     }
 
     // CSS Text 4 letter-spacing: the spacing goes between characters of one element, so the last character of a text has none after it.
+    // CSS Text 3 section 5: the end margin, border and padding of inline boxes that close right after a word, and the start edges of boxes that open
+    // there, stay with it until the next break opportunity (a space follows), so the word fits only if they do too.
+    private double TrailingEdges(int e)
+    {
+        double sum = 0;
+        int j = e + 1;
+        for (; j < _elN; j++)
+        {
+            EK k = _el[j].Kind;
+            if (k == EK.Close || (k == EK.Open && !_el[j].OutMarker))
+            {
+                sum += _el[j].W;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        if (sum <= 0 || j >= _elN || _el[j].Kind != EK.Text || _el[j].Len == 0)
+        {
+            return 0;
+        }
+
+        int pos = _el[j].Start;
+        return (_cf[pos] & CfCollapsible) != 0 || _opp[pos] != OppNone ? sum : 0;
+    }
+
     private static double SpacingAfter(in Elem e, bool lastOfText, byte flags = 0) => (flags & CfNoLs) != 0 || (lastOfText && (e.Flags & EF.LsEnd) != 0) ? 0 : e.Ls;
 
     private double ClusterAdvance(in Elem e, in GlyphCluster cl, byte flags, bool lastOfText = false)
@@ -310,10 +338,19 @@ internal sealed partial class InlineWorker
 
                         condTail = 0;
 
-                        // A negative end margin (or its hanging-glyph equivalent) on the box that ends with this character takes room back from the
-                        // line, so the character fits when the box's end edge does (CSS2 section 8.3: margins add to the width of the inline box).
-                        double closeBack = i == k - 1 ? NegativeCloseWidth(e) : 0;
-                        if (placed > 0 && adv > 0 && w + adv - ownLs + closeBack > avail + Eps)
+                        // CSS Text 3 section 5: edges that stay with the word until the next break opportunity must fit with it. A negative end margin (or
+                        // its hanging-glyph equivalent) takes room back instead, so the character fits when the box's end edge does (CSS2 section 8.3).
+                        double edges = 0;
+                        if (i == k - 1)
+                        {
+                            edges = TrailingEdges(e);
+                            if (edges == 0)
+                            {
+                                edges = NegativeCloseWidth(e);
+                            }
+                        }
+
+                        if (placed > 0 && adv > 0 && w + adv + edges - ownLs > avail + Eps)
                         {
                             if (candE >= 0)
                             {

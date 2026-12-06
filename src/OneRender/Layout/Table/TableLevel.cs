@@ -117,6 +117,9 @@ internal sealed class TableLevel
     public bool Rtl;
     public double SpacingH;
     public double SpacingV;
+
+    /// <summary>The height a one-row table gives its row when its own height is specified, which a percentage height on a cell resolves against; NaN otherwise.</summary>
+    public double RowBasisH = double.NaN;
     public int CellCount;
     public int RowCount;
     public int GroupCount;
@@ -137,6 +140,9 @@ internal sealed class TableLevel
     // The table's own border and padding as used (collapsing tables have half the outer collapsed borders and no padding).
     public double Bt, Br, Bb, Bl, Pt, Pr, Pb, Pl;
     public TableEdge Tt, Tr, Tb, Tl;
+
+    // Sides of the table whose collapsed outer border is not the same all along (bits 0 top, 1 right, 2 bottom, 3 left), see TableBorderPaint.Segmented.
+    public byte Segmented;
 
     // Column totals of the last analysis: the grid's content-box widths without caption influence.
     public double GridMin;

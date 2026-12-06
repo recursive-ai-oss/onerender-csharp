@@ -480,9 +480,19 @@ public sealed partial class BlockLayoutEngine
     /// (CSS Box Alignment 3 section 9.1: the last in-flow child that has a baseline), and in a multi-column container is the last
     /// column's that has one. NaN when the box has no line. The walk is iterative and bounded, so tree depth cannot overflow the stack.
     /// </summary>
-    private double LastBaselineFromFragment(Fragment frag, double height)
+    private double LastBaselineFromFragment(Fragment frag, double height) => LastBaselineFromFragment(frag, height, false);
+
+    /// <summary>As above; with <paramref name="ownFrame"/> the lines are read in the writing mode of the box that holds them, not of the box that contains that one (a flow root laid out inside an orthogonal grid).</summary>
+    private static FlowFrame LinesFrame(Box b, bool ownFrame)
     {
-        _ = height;
+        ref readonly ComputedValues v = ref b.Values;
+        // The content of a box lies in the frame of the box that lays it out when their axes are the same (a box turned over inside it), and
+        // in its own frame when the axes cross.
+        return ownFrame && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) ? v.OwnFrame : v.Frame;
+    }
+
+    private double LastBaselineFromFragment(Fragment frag, double height, bool ownFrame, bool opposite = false)
+    {
         int plan = _frag.PlanOf(frag.Index);
         if (plan >= 0)
         {
@@ -491,6 +501,20 @@ public sealed partial class BlockLayoutEngine
             PlanRecord pr = _frag.PlanAt(plan);
             double cb = _frag.LastBaseline(_out, in pr);
             return double.IsNaN(cb) ? double.NaN : pr.ContentTop + cb;
+        }
+
+        int boxIndex = _out.BoxOf(frag.Index);
+        if (boxIndex >= 0 && !opposite)
+        {
+            Box lanes = _boxes.Make(boxIndex);
+            if (!lanes.IsNull && lanes.Values.IsGridLanes && lanes.Values.OwnFrame == FlowFrame.HorizontalTb && LaysOutAsLanes(in lanes.Values) && LanesGridAxis(in lanes.Values) == 0)
+            {
+                double lastSet = LanesLastBaseline(frag);
+                if (!double.IsNaN(lastSet))
+                {
+                    return lastSet;
+                }
+            }
         }
 
         double best = double.NaN, off = 0;
@@ -503,8 +527,19 @@ public sealed partial class BlockLayoutEngine
                 // Lines of vertical-lr text have their over side at the block-end side, so the baseline is measured from the block-start side:
                 // the line's thickness less the distance from the over side (Writing Modes 4 section 7.5), as the first baseline is.
                 Fragment lineParent = cur.Parent;
-                bool underAtStart = !lineParent.IsNull && lineParent.Kind == FragmentKind.Box && _boxes.Make(_out.BoxOf(lineParent.Index)).Values.Frame == FlowFrame.VerticalLr;
-                best = off + cur.BorderBox.Y + (underAtStart ? cur.BorderBox.Height - cur.Baseline : cur.Baseline);
+                bool underAtStart = !lineParent.IsNull && lineParent.Kind == FragmentKind.Box && LinesFrame(_boxes.Make(_out.BoxOf(lineParent.Index)), ownFrame) == FlowFrame.VerticalLr;
+                if (opposite)
+                {
+                    // A box whose blocks stack against its container's lays its lines out across the container's frame, so a line's place is its
+                    // physical offset along the block axis. Sideways text has its baseline at the line's thickness less the distance from the
+                    // over side whichever way the blocks flow (Writing Modes 4 section 7.5), measured here from the container's block start.
+                    double fromLeft = off + cur.BorderBox.X + cur.BorderBox.Width - cur.Baseline;
+                    best = underAtStart ? fromLeft : height - fromLeft;
+                }
+                else
+                {
+                    best = off + cur.BorderBox.Y + (underAtStart ? cur.BorderBox.Height - cur.Baseline : cur.Baseline);
+                }
             }
             else if ((kind == FragmentKind.Box || kind == FragmentKind.Column) && !cur.FirstChild.IsNull)
             {
@@ -530,6 +565,72 @@ public sealed partial class BlockLayoutEngine
             }
 
             cur = cur.NextSibling;
+        }
+
+        return best;
+    }
+
+    /// <summary>The most items of a column grid lanes container whose last baseline set is searched; larger ones fall back to the last line.</summary>
+    private const int MaxLanesBaselineItems = 2048;
+
+    /// <summary>
+    /// Grid 3 §6.5: the last baseline set of a column grid lanes container (stacking axis vertical) is its lowest alignment baseline among
+    /// the items placed last in each track. An item is last in a track when no item below it shares a track, which is when their inline
+    /// extents overlap, because tracks never overlap. Measured from the container's border box top; NaN with no such item.
+    /// </summary>
+    private double LanesLastBaseline(Fragment frag)
+    {
+        int count = 0;
+        for (Fragment c = frag.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.Kind == FragmentKind.Box && ++count > MaxLanesBaselineItems)
+            {
+                return double.NaN;
+            }
+        }
+
+        double best = double.NaN;
+        for (Fragment a = frag.FirstChild; !a.IsNull; a = a.NextSibling)
+        {
+            if (a.Kind != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            Rect ra = a.BorderBox;
+            bool last = true;
+            for (Fragment b = frag.FirstChild; !b.IsNull && last; b = b.NextSibling)
+            {
+                if (b.Kind != FragmentKind.Box || b.Index == a.Index)
+                {
+                    continue;
+                }
+
+                Rect rb = b.BorderBox;
+                bool shares = Math.Min(ra.Right, rb.Right) - Math.Max(ra.X, rb.X) > 1e-6;
+                if (shares && (rb.Y > ra.Y + 1e-6 || (Math.Abs(rb.Y - ra.Y) <= 1e-6 && b.Index > a.Index)))
+                {
+                    last = false;
+                }
+            }
+
+            if (!last)
+            {
+                continue;
+            }
+
+            double bl = LastBaselineFromFragment(a, ra.Height);
+            if (double.IsNaN(bl))
+            {
+                // An item with no baseline of its own adds none to the set; with none at all the container synthesizes one from its border box.
+                continue;
+            }
+
+            double v = ra.Y + bl;
+            if (double.IsNaN(best) || v > best)
+            {
+                best = v;
+            }
         }
 
         return best;

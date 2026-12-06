@@ -885,6 +885,15 @@ internal sealed partial class Fragmenter
         {
             kE = kS;
         }
+        else if (oof && kE > kS && _kind == FragmentationKind.Page && box.Values.Position == PositionKind.Absolute && !ParentIsFlexOrGrid(c) && !HasPositionedAncestor(pi)
+            && _rH >= 1 && _rH < 1e29 && cBot - YsV(kS, in rangeFrame) <= _rH + Eps)
+        {
+            // CSS Position 3 section 3.1: with the initial containing block as its containing block, a box is placed against the first
+            // page. A forced break before content that follows it shortens the page in the strip, but the box still lies inside the
+            // page it starts on when its own height fits what is left of that page.
+            kE = kS;
+            staticFits = true;
+        }
         if (oof)
         {
             int kOv = kE;
@@ -959,6 +968,13 @@ internal sealed partial class Fragmenter
             int parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
             double topCol = j == 0 ? cTop - YsV(k, in p) + TV(k, in p) : _pcContent[parentPiece];
             double botCol = k == kE ? cBot - YsV(k, in p) + TV(k, in p) : ColumnHeightOf(k) - p.AccBottom;
+            if (k != kE && !clone && box.Context == FormattingContext.Grid && _kind == FragmentationKind.Column && GridBreakBottom(firstChild, cTop, YeV(k, in p), out double rowsEnd))
+            {
+                // CSS Grid 2 §12: a grid container broken between rows ends with the last row before the break; the space the pushed row
+                // leaves below it is not part of the fragment.
+                botCol = Math.Min(botCol, rowsEnd - YsV(k, in p) + TV(k, in p) - p.AccBottom);
+            }
+
             double h = Math.Max(0, botCol - topCol);
             bool first = j == 0, lastPiece = j == count - 1;
             var b2 = new Insets(first || clone ? border.Top : 0, border.Right, lastPiece || clone ? border.Bottom : 0, border.Left);
@@ -1380,6 +1396,40 @@ internal sealed partial class Fragmenter
             _accB[piece] = rect.Height;
             Contribute(parentPiece, rect, _t.OverflowOf(c));
         }
+    }
+
+    // Where the last in-flow child of a grid container that ends by the break at strip position cut ends, when a later child is pushed past the
+    // break and none straddles it (a child cut by the break keeps the fragment running to it). False when the break is not between rows.
+    private bool GridBreakBottom(int firstChild, double cTop, double cut, out double end)
+    {
+        end = double.NaN;
+        bool pushed = false;
+        for (int ch = firstChild; ch >= 0; ch = _t.NextSiblingOf(ch))
+        {
+            Box cb = _boxes.Make(_t.BoxOf(ch));
+            if (!cb.IsNull && (cb.Flags & BoxTraits.OutOfFlow) != 0)
+            {
+                continue;
+            }
+
+            Rect r = _t.BorderBoxOf(ch);
+            double top = cTop + r.Y, bottom = top + r.Height;
+            if (top < cut - Eps && bottom > cut + Eps)
+            {
+                return false;
+            }
+
+            if (top >= cut - Eps && bottom > top + Eps)
+            {
+                pushed = true;
+            }
+            else if (bottom <= cut + Eps && (double.IsNaN(end) || bottom > end))
+            {
+                end = bottom;
+            }
+        }
+
+        return pushed && !double.IsNaN(end);
     }
 
     // CSS Break 3 §5.4: with box-decoration-break: slice the box is drawn as if cut from one unfragmented box, so the corners that

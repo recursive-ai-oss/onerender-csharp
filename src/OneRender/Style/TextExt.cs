@@ -503,7 +503,7 @@ internal struct TextExt
             case PropertyId.WebkitBoxOrient:
                 return v.Ext.BoxOrientVertical ? "vertical" : "horizontal";
             case PropertyId.ShapeOutside:
-                return v.Ext.ShapeOutline is { } outline ? outline.Text : v.Ext.ShapeImage is { } image ? ComputedValueText.ImageText(image) : "none";
+                return v.Ext.ShapeOutline is { } outline ? CssText.UnscaleText(outline.Text) : v.Ext.ShapeImage is { } image ? ComputedValueText.ImageText(image) : "none";
             case PropertyId.ShapeMargin:
                 return v.Ext.ShapeMargin.ToCss();
             case PropertyId.ShapeImageThreshold:
@@ -578,7 +578,7 @@ internal struct TextExt
             case PropertyId.CornerBottomRightShape: return CornerText(v.Ext.CornerBottomRightK1);
             case PropertyId.CornerBottomLeftShape: return CornerText(v.Ext.CornerBottomLeftK1);
             case PropertyId.BorderShape:
-                return v.Ext.BorderShapeOuter is null ? "none" : v.Ext.BorderShapeInner is null ? v.Ext.BorderShapeOuter.Text : v.Ext.BorderShapeOuter.Text + " " + v.Ext.BorderShapeInner.Text;
+                return v.Ext.BorderShapeOuter is null ? "none" : CssText.UnscaleText(v.Ext.BorderShapeInner is null ? v.Ext.BorderShapeOuter.Text : v.Ext.BorderShapeOuter.Text + " " + v.Ext.BorderShapeInner.Text);
             default:
                 return null;
         }

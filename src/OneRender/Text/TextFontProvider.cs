@@ -143,8 +143,97 @@ public sealed class TextFontProvider : IFontProvider
         {
             shaped = SynthesizePosition(text, in style, request, shaped, position.Equals("sub", StringComparison.OrdinalIgnoreCase), rightToLeft);
         }
+        else if (!rightToLeft && style.Ext.Features?.Get(FontFeatureSet.Caps) is { } caps && IsSmallCapsKeyword(caps) && (style.FontSynthesisOff & 4) == 0)
+        {
+            shaped = SynthesizeSmallCaps(text, in style, request, shaped, caps.StartsWith("all-", StringComparison.OrdinalIgnoreCase));
+        }
 
         return shaped;
+    }
+
+    private static bool IsSmallCapsKeyword(string caps) =>
+        caps.Equals("small-caps", StringComparison.OrdinalIgnoreCase) || caps.Equals("all-small-caps", StringComparison.OrdinalIgnoreCase)
+        || caps.Equals("petite-caps", StringComparison.OrdinalIgnoreCase) || caps.Equals("all-petite-caps", StringComparison.OrdinalIgnoreCase);
+
+    // The size of synthesized small capitals relative to the font size (the specification leaves it to the user agent).
+    private const float SmallCapsScale = 0.7f;
+
+    // CSS Fonts 4 section 6.5 (font-variant-caps, "Synthesized small caps"): where the font has no small-capital glyphs for the lowercase letters
+    // of the run, they are drawn as capital letters scaled down; with the all- keywords the capitals too. Uppercase mapping is done one
+    // character to one character, so a character whose capital is longer (the sharp s) stays as it is.
+    private ShapedText SynthesizeSmallCaps(ReadOnlySpan<char> text, in ComputedValues style, FontRequest request, ShapedText shaped, bool all)
+    {
+        ComputedValues plainStyle = style;
+        plainStyle.Ext.Features = style.Ext.Features!.With(FontFeatureSet.Caps, null);
+        FontRequest plainRequest = GetRequest(in plainStyle);
+        ShapedText plain = Shaper.Shape(text, plainRequest, false);
+        ReadOnlySpan<int> a = shaped.GlyphIds, b = plain.GlyphIds;
+        bool anyLower = false, lacking = false;
+        if (a.Length != b.Length)
+        {
+            return shaped; // the font substitutes glyphs many to one: it has its own forms
+        }
+
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (IsLowerWithCapital(text[i], out _) || (all && char.IsUpper(text[i])))
+            {
+                anyLower = true;
+            }
+        }
+
+        if (!anyLower)
+        {
+            return shaped;
+        }
+
+        // A font that changes any glyph for the feature has small caps of its own (it may have them for only some letters).
+        lacking = true;
+        for (int i = 0; i < a.Length && lacking; i++)
+        {
+            lacking = a[i] == b[i];
+        }
+
+        if (!lacking)
+        {
+            return shaped;
+        }
+
+        float size = request.Size;
+        var result = new ShapedText();
+        result.Begin(text, size, false);
+        var part = new ShapedText();
+        char[] buffer = new char[text.Length];
+        int start = 0;
+        while (start < text.Length)
+        {
+            bool small = IsSmall(text[start], all);
+            int end = start + 1;
+            while (end < text.Length && IsSmall(text[end], all) == small)
+            {
+                end++;
+            }
+
+            for (int i = start; i < end; i++)
+            {
+                buffer[i - start] = small && IsLowerWithCapital(text[i], out char upper) ? upper : text[i];
+            }
+
+            Shaper.ShapeInto(part, buffer.AsSpan(0, end - start), small ? plainRequest.WithSize(size * SmallCapsScale) : plainRequest, false);
+            result.AppendFrom(part, start, small ? SmallCapsScale : 1f);
+            start = end;
+        }
+
+        result.Finish(false);
+        return result;
+    }
+
+    private static bool IsSmall(char c, bool all) => IsLowerWithCapital(c, out _) || (all && char.IsUpper(c));
+
+    private static bool IsLowerWithCapital(char c, out char upper)
+    {
+        upper = char.ToUpperInvariant(c);
+        return upper != c && char.IsLower(c);
     }
 
     // CSS Fonts 4 section 6.3 (font-variant-position): where the font has no subscript or superscript glyph for some character of the run, the

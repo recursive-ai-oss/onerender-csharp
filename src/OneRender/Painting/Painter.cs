@@ -1140,6 +1140,31 @@ public sealed partial class Painter
                 double[]? areaH = vertical ? null : _tree.PageAreaHeights;
                 // The layers are placed against the root element's own box, which the pages cut into slices of their page areas' heights.
                 double total = Math.Max(1, _tree.BorderBoxOf(root).Height);
+                if (areaH is not null && areaH.Length > 1)
+                {
+                    // The root's box was laid out before the pages were cut and does not grow by what the cuts add (padding after a break, say),
+                    // so the box the pages show is the earlier pages whole plus how far the last page's content reaches.
+                    double used = 0;
+                    int lastPage = firstPage;
+                    for (int c = firstPage; c >= 0; c = _tree.NextSiblingOf(c))
+                    {
+                        lastPage = c;
+                    }
+
+                    for (int ch = _tree.FirstChildOf(lastPage); ch >= 0; ch = _tree.NextSiblingOf(ch))
+                    {
+                        Rect cb = _tree.BorderBoxOf(ch);
+                        used = Math.Max(used, cb.Y + cb.Height);
+                    }
+
+                    double earlier = 0;
+                    for (int i = 0; i < areaH.Length - 1; i++)
+                    {
+                        earlier += areaH[i];
+                    }
+
+                    total = Math.Max(total, earlier + Math.Min(used, areaH[^1]));
+                }
 
                 int index = 0;
                 double before = 0;
@@ -1951,7 +1976,7 @@ public sealed partial class Painter
             {
                 ComputeBoxMatrix(e.Fragment, in v, out Matrix4x4 m);
                 bool perspective = m.M14 != 0f || m.M24 != 0f;
-                if (perspective != (e.LastX != 0f) || (!perspective && !(m.M44 > 0f)) || !MatrixFitsList(in m))
+                if (perspective != (e.LastX != 0f) || (!perspective && !(m.M44 > 0f)) || !MatrixFitsList(in m, !perspective))
                 {
                     // The item was written as the other kind of transform (planar or with perspective); it cannot be patched into that shape.
                     needsRepaint = true;
@@ -2263,19 +2288,19 @@ public sealed partial class Painter
         if (marginApplies && !outer.IsZero && clipX && clipY)
         {
             // Overflow 4 §3.2: the clip edge is the chosen box's edge moved out by the margin; its corners are the box's radii grown by
-            // the margin the way a shadow's spread grows them (Backgrounds 3 §7.1.1): linear when the radius is at least the margin,
-            // eased for smaller ones, and square corners stay square.
+            // the margin the way a shadow's spread grows them, and square corners stay square.
             v.ClipMarginFor(v.OverflowX, out ClipMarginBoxKind kb, out double km);
             Insets pad2 = _tree.PaddingOf(f);
             double l = kb == ClipMarginBoxKind.BorderBox ? 0 : border.Left + (kb == ClipMarginBoxKind.ContentBox ? pad2.Left : 0);
             double t = kb == ClipMarginBoxKind.BorderBox ? 0 : border.Top + (kb == ClipMarginBoxKind.ContentBox ? pad2.Top : 0);
             double rr = kb == ClipMarginBoxKind.BorderBox ? 0 : border.Right + (kb == ClipMarginBoxKind.ContentBox ? pad2.Right : 0);
             double b2 = kb == ClipMarginBoxKind.BorderBox ? 0 : border.Bottom + (kb == ClipMarginBoxKind.ContentBox ? pad2.Bottom : 0);
-            var grown = new CornerRadii(
-                Grow(Shrink(outer.TopLeftX, l), km), Grow(Shrink(outer.TopLeftY, t), km),
-                Grow(Shrink(outer.TopRightX, rr), km), Grow(Shrink(outer.TopRightY, t), km),
-                Grow(Shrink(outer.BottomRightX, rr), km), Grow(Shrink(outer.BottomRightY, b2), km),
-                Grow(Shrink(outer.BottomLeftX, l), km), Grow(Shrink(outer.BottomLeftY, b2), km));
+            double ew = Math.Max(0, w - (2 * km)), eh = Math.Max(0, h - (2 * km));
+            Grow(outer.TopLeftX, outer.TopLeftY, l, t, km, ew, eh, out float tlx, out float tly);
+            Grow(outer.TopRightX, outer.TopRightY, rr, t, km, ew, eh, out float trx, out float try_);
+            Grow(outer.BottomRightX, outer.BottomRightY, rr, b2, km, ew, eh, out float brx, out float bry);
+            Grow(outer.BottomLeftX, outer.BottomLeftY, l, b2, km, ew, eh, out float blx, out float bly);
+            var grown = new CornerRadii(tlx, tly, trx, try_, brx, bry, blx, bly);
             _list.PushClipRoundedRect(id, rect, grown);
             return;
         }
@@ -2298,16 +2323,41 @@ public sealed partial class Painter
     // The list rejects coordinates beyond 1e9; hostile or overflowing geometry is pulled inside instead of failing the paint.
     private static float C(double v) => double.IsNaN(v) ? 0f : (float)Math.Clamp(v, -5e8, 5e8);
 
-    // Backgrounds 3 §7.1.1: a radius grown by a spread m is r + m when r >= m, and r + m * (1 + (r/m - 1)^3) below that; zero stays zero.
-    private static float Grow(float radius, double m)
+    // Borders 4 (outset-adjusted border radius): the clip edge is the border edge moved in by insetX/insetY (to the padding or content box) and out by
+    // the margin m, and its corner is the box-shadow corner of that cumulative offset. A corner that is square on the border box stays square. Where
+    // the radius left after the inset is positive and the margin grows it, a corner is r + m when r is greater than m or covers more than half the
+    // edge, and otherwise r + m * (1 - (1 - r/m)^3 * (1 - coverage^3)) per dimension, so a small radius with a big outset is not made
+    // disproportionally round; otherwise the offsets just add and floor at zero.
+    private static void Grow(float rx, float ry, double insetX, double insetY, double m, double edgeW, double edgeH, out float gx, out float gy)
     {
-        if (radius <= 0 || m <= 0)
+        gx = gy = 0f;
+        if (rx <= 0 || ry <= 0)
         {
-            return (float)Math.Max(0, radius + Math.Min(0, m));
+            return;
         }
 
-        double q = radius / m - 1;
-        return (float)(radius >= m ? radius + m : radius + (m * (1 + (q * q * q))));
+        double ax = rx - insetX, ay = ry - insetY;
+        if (m > 0 && ax > 0 && ay > 0)
+        {
+            double coverage = 2 * Math.Min(edgeW > 0 ? ax / edgeW : 1, edgeH > 0 ? ay / edgeH : 1);
+            gx = (float)GrowDimension(coverage, ax, m);
+            gy = (float)GrowDimension(coverage, ay, m);
+            return;
+        }
+
+        gx = (float)Math.Max(0, ax + m);
+        gy = (float)Math.Max(0, ay + m);
+    }
+
+    private static double GrowDimension(double coverage, double radius, double m)
+    {
+        if (radius > m || coverage > 1)
+        {
+            return radius + m;
+        }
+
+        double q = 1 - (radius / m);
+        return radius + (m * (1 - (q * q * q * (1 - (coverage * coverage * coverage)))));
     }
 
     private static float Shrink(float radius, double border) => (float)Math.Max(0, radius - border);

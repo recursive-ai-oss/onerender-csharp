@@ -123,6 +123,63 @@ internal static partial class PropertyAnimator
         return true;
     }
 
+    // The path whose every coordinate is the mix of the two paths' (which have the same verbs), as geometry and as path data.
+    private static void MixPaths(PathBuffer pa, PathBuffer pb, double t, PathBuffer geometry, StringBuilder data)
+    {
+        ReadOnlySpan<byte> verbs = pa.Verbs;
+        ReadOnlySpan<float> ca = pa.Coords, cb = pb.Coords;
+        int c = 0;
+        foreach (byte vb in verbs)
+        {
+            switch ((PathVerb)vb)
+            {
+                case PathVerb.Move:
+                    {
+                        float x = Mix(ca[c], cb[c], t), y = Mix(ca[c + 1], cb[c + 1], t);
+                        geometry.MoveTo(x, y);
+                        data.Append('M').Append(CssText.Number(x)).Append(' ').Append(CssText.Number(y));
+                        c += 2;
+                        break;
+                    }
+
+                case PathVerb.Line:
+                    {
+                        float x = Mix(ca[c], cb[c], t), y = Mix(ca[c + 1], cb[c + 1], t);
+                        geometry.LineTo(x, y);
+                        data.Append('L').Append(CssText.Number(x)).Append(' ').Append(CssText.Number(y));
+                        c += 2;
+                        break;
+                    }
+
+                case PathVerb.Quad:
+                    {
+                        float x1 = Mix(ca[c], cb[c], t), y1 = Mix(ca[c + 1], cb[c + 1], t), x = Mix(ca[c + 2], cb[c + 2], t), y = Mix(ca[c + 3], cb[c + 3], t);
+                        geometry.QuadTo(x1, y1, x, y);
+                        data.Append('Q').Append(CssText.Number(x1)).Append(' ').Append(CssText.Number(y1)).Append(' ').Append(CssText.Number(x)).Append(' ').Append(CssText.Number(y));
+                        c += 4;
+                        break;
+                    }
+
+                case PathVerb.Cubic:
+                    {
+                        float x1 = Mix(ca[c], cb[c], t), y1 = Mix(ca[c + 1], cb[c + 1], t), x2 = Mix(ca[c + 2], cb[c + 2], t), y2 = Mix(ca[c + 3], cb[c + 3], t);
+                        float x = Mix(ca[c + 4], cb[c + 4], t), y = Mix(ca[c + 5], cb[c + 5], t);
+                        geometry.CubicTo(x1, y1, x2, y2, x, y);
+                        data.Append('C').Append(CssText.Number(x1)).Append(' ').Append(CssText.Number(y1)).Append(' ').Append(CssText.Number(x2)).Append(' ')
+                            .Append(CssText.Number(y2)).Append(' ').Append(CssText.Number(x)).Append(' ').Append(CssText.Number(y));
+                        c += 6;
+                        break;
+                    }
+
+                default:
+                    geometry.Close();
+                    data.Append('Z');
+                    break;
+            }
+        }
+
+    }
+
     private static OffsetPathSpec LerpPaths(OffsetPathSpec a, OffsetPathSpec b, double t)
     {
         string boxText = a.Box == GeometryBox.BorderBox ? string.Empty : " " + OffsetPathSpec.CoordBoxName(a.Box);
@@ -168,58 +225,8 @@ internal static partial class PropertyAnimator
                 {
                     PathBuffer pa = a.PathGeometry!, pb = b.PathGeometry!;
                     var geometry = new PathBuffer();
-                    ReadOnlySpan<byte> verbs = pa.Verbs;
-                    ReadOnlySpan<float> ca = pa.Coords, cb = pb.Coords;
                     var data = new StringBuilder();
-                    int c = 0;
-                    foreach (byte vb in verbs)
-                    {
-                        switch ((PathVerb)vb)
-                        {
-                            case PathVerb.Move:
-                                {
-                                    float x = Mix(ca[c], cb[c], t), y = Mix(ca[c + 1], cb[c + 1], t);
-                                    geometry.MoveTo(x, y);
-                                    data.Append('M').Append(CssText.Number(x)).Append(' ').Append(CssText.Number(y));
-                                    c += 2;
-                                    break;
-                                }
-
-                            case PathVerb.Line:
-                                {
-                                    float x = Mix(ca[c], cb[c], t), y = Mix(ca[c + 1], cb[c + 1], t);
-                                    geometry.LineTo(x, y);
-                                    data.Append('L').Append(CssText.Number(x)).Append(' ').Append(CssText.Number(y));
-                                    c += 2;
-                                    break;
-                                }
-
-                            case PathVerb.Quad:
-                                {
-                                    float x1 = Mix(ca[c], cb[c], t), y1 = Mix(ca[c + 1], cb[c + 1], t), x = Mix(ca[c + 2], cb[c + 2], t), y = Mix(ca[c + 3], cb[c + 3], t);
-                                    geometry.QuadTo(x1, y1, x, y);
-                                    data.Append('Q').Append(CssText.Number(x1)).Append(' ').Append(CssText.Number(y1)).Append(' ').Append(CssText.Number(x)).Append(' ').Append(CssText.Number(y));
-                                    c += 4;
-                                    break;
-                                }
-
-                            case PathVerb.Cubic:
-                                {
-                                    float x1 = Mix(ca[c], cb[c], t), y1 = Mix(ca[c + 1], cb[c + 1], t), x2 = Mix(ca[c + 2], cb[c + 2], t), y2 = Mix(ca[c + 3], cb[c + 3], t);
-                                    float x = Mix(ca[c + 4], cb[c + 4], t), y = Mix(ca[c + 5], cb[c + 5], t);
-                                    geometry.CubicTo(x1, y1, x2, y2, x, y);
-                                    data.Append('C').Append(CssText.Number(x1)).Append(' ').Append(CssText.Number(y1)).Append(' ').Append(CssText.Number(x2)).Append(' ')
-                                        .Append(CssText.Number(y2)).Append(' ').Append(CssText.Number(x)).Append(' ').Append(CssText.Number(y));
-                                    c += 6;
-                                    break;
-                                }
-
-                            default:
-                                geometry.Close();
-                                data.Append('Z');
-                                break;
-                        }
-                    }
+                    MixPaths(pa, pb, t, geometry, data);
 
                     string d = data.ToString();
                     var clip = new ClipPathSpec(ClipPathKind.Shape, "path(\"" + d + "\")") { Shape = ShapeKind.Path, PathData = d };

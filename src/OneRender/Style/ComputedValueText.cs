@@ -191,6 +191,7 @@ internal static partial class ComputedValueText
             case PropertyId.FontKerning: return v.FontKerningNone ? "none" : "auto";
             case PropertyId.FontSynthesisWeight: return (v.FontSynthesisOff & 1) != 0 ? "none" : "auto";
             case PropertyId.FontSynthesisStyle: return (v.FontSynthesisOff & 2) != 0 ? "none" : "auto";
+            case PropertyId.FontSynthesisSmallCaps: return (v.FontSynthesisOff & 4) != 0 ? "none" : "auto";
             case PropertyId.Quotes:
             {
                 if (v.Quotes is "auto" or "none")
@@ -296,7 +297,7 @@ internal static partial class ComputedValueText
     private static string OverflowClipMarginText(in ComputedValues v)
     {
         bool defaultBox = v.OverflowClipMarginBox == ClipMarginBoxKind.PaddingBox;
-        string length = CssText.Number(v.OverflowClipMarginPx) + "px";
+        string length = CssText.Px(v.OverflowClipMarginPx);
         if (defaultBox)
         {
             return length;
