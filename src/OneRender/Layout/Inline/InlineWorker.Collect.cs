@@ -73,6 +73,7 @@ internal sealed partial class InlineWorker
         public double Ml;    // Atomic: left margin
         public double Mt;    // Atomic: top margin
         public double Ls;    // letter-spacing
+        public double LsT;   // Text with LsEnd: the spacing after its last character (what the closest common ancestor of it and the next text gives)
         public double Ws;    // word-spacing (px, or percent when WsPercent)
         public int Frag;     // Atomic: fragment index, -1 when none
         public double Tail;  // Text: kerning with the first character of the text that follows in another inline box, added to the last cluster's advance

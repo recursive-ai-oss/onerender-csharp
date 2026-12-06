@@ -127,9 +127,21 @@ internal sealed partial class Fragmenter
         GapJoiner s = _joiner;
         // Overflow columns (an out-of-flow box that makes more fragmentainers than the count) carry rules between them too.
         int n = plan.Columns;
+        if (plan.SpanCount > 0 && plan.Stride > 0)
+        {
+            // The plan counts the columns of every run together; a run has the columns the count (or else what it holds) gives it.
+            n = v.ColumnCount > 0 ? Math.Max(1, (int)Math.Round((plan.ContentW + (plan.Stride - plan.ColW)) / plan.Stride)) : 1;
+        }
+
         for (int r = 0; r < rows; r++)
         {
             n = Math.Max(n, _mcCols[r]);
+        }
+
+        if (axis == 0 && v.ColumnRuleVisibility == RuleVisibilityKind.All && v.ColumnCount > 0 && plan.Stride > 0)
+        {
+            // Visibility all paints the gaps of columns with no content too.
+            n = Math.Max(n, (int)Math.Round((plan.ContentW + (plan.Stride - plan.ColW)) / plan.Stride));
         }
 
         double colW = plan.ColW;
@@ -143,6 +155,8 @@ internal sealed partial class Fragmenter
         GapRuleSet other = axis == 0 ? v.RowRules : v.ColumnRules;
         double contentR = plan.ContentLeft + plan.ContentW;
 
+        int nUsed = plan.SpanCount > 0 && plan.Stride > 0 && v.ColumnCount > 0 ? Math.Max(1, (int)Math.Round((plan.ContentW + gapW) / plan.Stride)) : n;
+        int gStart = brk == RuleBreakKind.None && plan.SpanCount > 0 ? 0 : nUsed < n ? nUsed - 1 : n;
         if (axis == 0)
         {
             int r0 = 0;
@@ -156,6 +170,13 @@ internal sealed partial class Fragmenter
 
                 for (int g = 0; g < n - 1; g++)
                 {
+                    if (g >= gStart)
+                    {
+                        // Beyond the width's own columns no spanner reaches, and with rule-break none none interrupts: those gaps run through
+                        // the spanners between the runs.
+                        continue;
+                    }
+
                     s.Reset();
                     for (int r = r0; r <= r1; r++)
                     {
@@ -178,6 +199,33 @@ internal sealed partial class Fragmenter
                 }
 
                 r0 = r1 + 1;
+            }
+
+            for (int g = gStart; g < n - 1; g++)
+            {
+                s.Reset();
+                for (int r = 0; r < rows; r++)
+                {
+                    bool left = g < _mcCols[r], right = g + 1 < _mcCols[r];
+                    s.Add(_mcTop[r], _mcBottom[r], r > 0, r + 1 < rows, 0, 0, 0, 0);
+                    s.Visible[s.N - 1] = vis switch
+                    {
+                        RuleVisibilityKind.All => true,
+                        RuleVisibilityKind.Around => left || right,
+                        _ => left && right,
+                    };
+                    if (r + 1 < rows && _mcGroup[r + 1] != _mcGroup[r])
+                    {
+                        // The span between two runs is crossed by the gap, as nothing there reaches this far.
+                        s.Add(_mcBottom[r], _mcTop[r + 1], true, true, 0, 0, 0, 0);
+                        bool before = s.Visible[s.N - 2];
+                        bool after = r + 1 < rows && g < _mcCols[r + 1] + 1 && (vis == RuleVisibilityKind.All || (vis == RuleVisibilityKind.Around ? g < _mcCols[r + 1] || g + 1 < _mcCols[r + 1] : g + 1 < _mcCols[r + 1]));
+                        s.Visible[s.N - 1] = vis == RuleVisibilityKind.All || (vis == RuleVisibilityKind.Around ? before || after : before && after);
+                    }
+                }
+
+                double cx = McGapLeft(in plan, g) + (gapW / 2);
+                s.Emit(tree, 0, plan.Rtl ? n - 2 - g : g, n - 1, cx, brk, in ins, false, 0, gapW);
             }
 
             return;
