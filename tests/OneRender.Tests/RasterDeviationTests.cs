@@ -1,0 +1,156 @@
+using OneRender.Image;
+using Xunit;
+
+namespace OneRender.Tests;
+
+/// <summary>
+/// Small pixel checks for paint and sizing rules found by reftests: calc-size(), table layer painting, image(color) and
+/// single-stop gradients.
+/// </summary>
+public class RasterDeviationTests
+{
+    private static RgbaImage Render(string body, int w = 160, int h = 120) =>
+        HtmlRender.ToImage("<!DOCTYPE html><html><body style='margin:0'>" + body, new HtmlRenderOptions { Width = w, Height = h });
+
+    private static string Px(RgbaImage img, int x, int y)
+    {
+        int o = ((y * img.Width) + x) * 4;
+        return img.Pixels[o] + "," + img.Pixels[o + 1] + "," + img.Pixels[o + 2];
+    }
+
+    private static void AssertColor(RgbaImage img, int x, int y, string expected) =>
+        Assert.Equal(expected, Px(img, x, y));
+
+    [Fact]
+    public void CalcSizeOnWidthSubstitutesTheIntrinsicSize()
+    {
+        // Values 2 section on calc-size(): `size` is the fit-content width (40px of content) and the result adds 20px.
+        RgbaImage img = Render(
+            "<div style='float:left;background:red;width:calc-size(fit-content, size + 20px)'><div style='width:40px;height:10px'></div></div>");
+        AssertColor(img, 55, 5, "255,0,0");
+        AssertColor(img, 65, 5, "255,255,255");
+    }
+
+    [Fact]
+    public void CalcSizeOnHeightUsesTheContentHeight()
+    {
+        RgbaImage img = Render(
+            "<div style='background:red;width:50px;height:calc-size(auto, size * 2)'><div style='height:20px'></div></div>");
+        AssertColor(img, 10, 35, "255,0,0");
+        AssertColor(img, 10, 45, "255,255,255");
+    }
+
+    [Fact]
+    public void TableBackgroundExcludesTheCaption()
+    {
+        // CSS2 section 17.5.1: the table's background paints the table box, which does not include its captions.
+        RgbaImage img = Render(
+            "<table style='background:lime;border-spacing:0'><caption style='height:20px'></caption>"
+            + "<tr><td style='width:50px;height:50px;padding:0'></td></tr></table>");
+        AssertColor(img, 10, 10, "255,255,255");
+        AssertColor(img, 10, 40, "0,255,0");
+    }
+
+    [Fact]
+    public void ColumnBackgroundCoversASpanningCellThatStartsInIt()
+    {
+        // CSS2 section 17.5.1 layer 3: a column's background fills the cells of the column, and a spanning cell starts in the first one.
+        RgbaImage img = Render(
+            "<table style='border-spacing:1px 0'><colgroup><col style='background:red;width:50px'><col style='width:50px'></colgroup>"
+            + "<tr><td colspan='2' style='padding:0;height:20px'></td></tr></table>");
+        AssertColor(img, 25, 10, "255,0,0");
+        AssertColor(img, 75, 10, "255,0,0");
+    }
+
+    [Fact]
+    public void CollapsedBordersPaintOverCellBackgrounds()
+    {
+        // CSS2 section 17.6.2: collapsed borders are painted above the cell backgrounds, and half of each lies inside the cell box.
+        RgbaImage img = Render(
+            "<table style='border-collapse:collapse'><tr><td style='background:lime;border:10px solid blue;width:40px;height:40px;padding:0'></td></tr></table>");
+        AssertColor(img, 25, 5, "0,0,255");
+        AssertColor(img, 40, 40, "0,255,0");
+    }
+
+    [Fact]
+    public void ImageFunctionWithAColorIsAnImage()
+    {
+        // CSS Images 4 section 2.2: image(<color>) is a solid-colour image.
+        RgbaImage img = Render("<div style='width:50px;height:50px;background-image:image(lime)'></div>");
+        AssertColor(img, 25, 25, "0,255,0");
+    }
+
+    [Fact]
+    public void SingleStopGradientIsASolidColor()
+    {
+        // CSS Images 3 section 3.4.3: a gradient with one colour stop fills with that colour.
+        RgbaImage img = Render("<div style='width:50px;height:50px;background-image:linear-gradient(lime)'></div>");
+        AssertColor(img, 5, 5, "0,255,0");
+        AssertColor(img, 45, 45, "0,255,0");
+    }
+
+    [Fact]
+    public void BorderAreaClipShowsTheLayersOnlyUnderTheBorder()
+    {
+        // Backgrounds 4 section 3.7: border-area is the border box without the padding box, for the colour and for image layers.
+        RgbaImage img = Render(
+            "<div style='box-sizing:border-box;width:100px;height:100px;border:20px solid transparent;background-clip:border-area;"
+            + "background-color:red;background-image:linear-gradient(lime,lime)'></div>");
+        AssertColor(img, 10, 50, "0,255,0");
+        AssertColor(img, 50, 50, "255,255,255");
+        AssertColor(img, 50, 90, "0,255,0");
+    }
+
+    [Fact]
+    public void NestedRotatedPlanesWithABlendedChildLeaveNoFringe()
+    {
+        // Three rotations that cancel out: the blended red child over lime stays lime, so red anywhere is the coverage fringe c(1 - c) of
+        // blending along an antialiased clip edge. The rotated elements composite in nested planes (Transforms 1 section 6, Compositing 1
+        // section 3); the child's own blend still sees the lime behind it inside its parent's plane.
+        RgbaImage img = Render(
+            "<div style='position:absolute;left:0;top:0;width:160px;height:120px;background:black'></div>"
+            + "<div style='position:absolute;left:60px;top:20px;width:100px;height:100px;background:lime;overflow:hidden;transform:rotate(30deg)'>"
+            + "<div style='width:100px;height:100px;background:lime;overflow:hidden;transform:rotate(20deg)'>"
+            + "<div style='width:100px;height:100px;background:red;transform:rotate(-50deg);mix-blend-mode:overlay;will-change:transform'></div></div></div>");
+        int max = 0;
+        for (int i = 0; i < img.Width * img.Height; i++)
+        {
+            max = Math.Max(max, img.Pixels[i * 4]);
+        }
+
+        Assert.True(max <= 2, "red fringe " + max);
+    }
+
+    [Fact]
+    public void ElementsOwnBlendModeStillSeesTheBackdropWhenRotated()
+    {
+        // The element's own mix-blend-mode blends with the page behind it, so a rotated multiply of yellow over red is red.
+        RgbaImage img = Render(
+            "<div style='position:absolute;left:0;top:0;width:160px;height:120px;background:red'></div>"
+            + "<div style='position:absolute;left:40px;top:30px;width:60px;height:60px;background:yellow;transform:rotate(30deg);mix-blend-mode:multiply'>"
+            + "<div style='width:10px;height:10px;background:lime'></div></div>");
+        AssertColor(img, 70, 60, "255,0,0");
+    }
+
+    [Fact]
+    public void BorderShapeContentClipMeetsTheBorderRingExactly()
+    {
+        // Borders 4 section 3.9.4: the content of a shaped box is clipped to the inner edge of its border. The ring is a rounded-rectangle
+        // border, so the clip is the same curve. Where both edges are antialiased the ring's white-backed gray shows through at the clip's
+        // coverage, at most c(1 - c) of white, 64 of 255 at half coverage; a clip a little off the ring's edge adds to that (74 before).
+        RgbaImage img = Render(
+            "<div style='margin:20px;width:100px;height:100px;border:10px solid black;border-shape:circle(50%);overflow:hidden'>"
+            + "<div style='width:100%;height:100%;background:lime'></div></div>", 160, 160);
+        int max = 0;
+        for (int i = 0; i < img.Width * img.Height; i++)
+        {
+            int r = img.Pixels[i * 4], g = img.Pixels[(i * 4) + 1];
+            if (g > r)
+            {
+                max = Math.Max(max, r);
+            }
+        }
+
+        Assert.True(max <= 66, "fringe " + max);
+    }
+}
