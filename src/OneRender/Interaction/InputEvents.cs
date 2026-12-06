@@ -1,3 +1,4 @@
+using RecursiveAI.OneHtml.Mutation;
 using H = RecursiveAI.OneHtml.Events;
 
 namespace OneRender.Interaction;
@@ -32,6 +33,20 @@ public sealed class InputEvent : UIEvent
     {
         get => _i.InputType;
         internal set => _i.InputType = value;
+    }
+
+    /// <summary>
+    /// The content a <c>beforeinput</c> will change if it is not canceled (Input Events Level 2 §4, <c>getTargetRanges()</c>): one range per
+    /// edit, in the edited document's own nodes. Ranges come only from editing hosts (<c>contenteditable</c>). The list is empty for text
+    /// fields and text areas (the table in §4: their value is not DOM content), for <c>historyUndo</c> and <c>historyRedo</c>, for every
+    /// <c>input</c> event and for a <c>beforeinput</c> that cannot be canceled, such as the ones of an IME composition.
+    /// </summary>
+    /// <returns>The ranges, or an empty list. Allocates nothing.</returns>
+    public IReadOnlyList<StaticRange> GetTargetRanges() => _i.GetTargetRanges();
+
+    internal IReadOnlyList<StaticRange>? TargetRanges
+    {
+        set => _i.TargetRanges = value;
     }
 
     /// <summary>True while an IME composition is in progress.</summary>
