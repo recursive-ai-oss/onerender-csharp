@@ -543,9 +543,13 @@ public sealed partial class Painter
                     top = baseline - (ulPos * scale) - (thick / 2);
                 }
 
-                if (dv.Ext.SkipInk != 1 && _vertWidth < 0 && (!_decoOverride || _decoInkRange) && dv.TextDecorationStyle == TextDecorationStyleKind.Solid)
+                // Text Decoration 4 section 2.10.4 names the decorating box's value; a list marker's text takes its own (css-pseudo
+                // marker-text-decoration-skip-ink sets it on ::marker and expects it to apply to the decoration under the marker).
+                Box textBox = _boxes.Make(_tree.BoxOf(f));
+                byte skipInk = IsMarkerText(textBox) ? textBox.Values.Ext.SkipInk : dv.Ext.SkipInk;
+                if (skipInk != 1 && _vertWidth < 0 && (!_decoOverride || _decoInkRange) && dv.TextDecorationStyle == TextDecorationStyleKind.Solid)
                 {
-                    DrawSkippingInk(f, d * 3, in run, lx, top, lw, thick, baseline, scale, color, dv.Ext.SkipInk == 2);
+                    DrawSkippingInk(f, d * 3, in run, lx, top, lw, thick, baseline, scale, color, skipInk == 2);
                 }
                 else
                 {

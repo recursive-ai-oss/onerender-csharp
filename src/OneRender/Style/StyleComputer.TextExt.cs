@@ -311,6 +311,9 @@ internal sealed partial class StyleComputer
             case PropertyId.TextBoxEdge:
                 return ParseTextBoxEdge(v);
 
+            case PropertyId.InitialLetter:
+                return ParseInitialLetter(v);
+
             case PropertyId.TextWrapStyle:
             {
                 if (!Word(v, TextExt.TextWrapStyleWords, out int tw))
@@ -659,6 +662,84 @@ internal sealed partial class StyleComputer
 
     // Text Decoration 3 §3.1: none | [ [ filled | open ] || [ dot | circle | double-circle | triangle | sesame ] ] | <string>.
     // CSS Overflow 4 section 5.2: <integer [1,inf]> || auto.
+    // CSS Inline 3 section 7.3: normal | <number [1,inf]> <integer [1,inf]> | <number [1,inf]> && [ drop | raise ]?.
+    // drop (the default) sinks the letter by its size floored; raise sinks it by one line.
+    private bool ParseInitialLetter(ComponentValueList v)
+    {
+        if (IsWord(v, "normal"))
+        {
+            _r.Ext.InitialLetterSize = 0;
+            _r.Ext.InitialLetterSink = 0;
+            return true;
+        }
+
+        int n = SplitParts(v);
+        if (n is < 1 or > 2)
+        {
+            return false;
+        }
+
+        double size = 0;
+        int sink = 0;
+        int keyword = 0;
+        bool haveSize = false, haveSink = false;
+        for (int i = 0; i < n; i++)
+        {
+            ComponentValue p = _parts[i];
+            if (p.Kind == ComponentValueKind.Token && p.Token.Kind == CssTokenKind.Number)
+            {
+                double d = p.Token.NumberValue;
+                if (double.IsNaN(d) || double.IsInfinity(d) || d < 1)
+                {
+                    return false;
+                }
+
+                if (!haveSize)
+                {
+                    size = d;
+                    haveSize = true;
+                }
+                else if (!haveSink && keyword == 0 && d == Math.Floor(d) && d <= 1000000)
+                {
+                    sink = (int)d;
+                    haveSink = true;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+            else if (IsIdentPart(p, out ReadOnlySpan<char> t) && keyword == 0 && !haveSink)
+            {
+                if (t.Equals("drop", StringComparison.OrdinalIgnoreCase))
+                {
+                    keyword = 1;
+                }
+                else if (t.Equals("raise", StringComparison.OrdinalIgnoreCase))
+                {
+                    keyword = 2;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        if (!haveSize || size > 1000000)
+        {
+            return false;
+        }
+
+        _r.Ext.InitialLetterSize = size;
+        _r.Ext.InitialLetterSink = haveSink ? sink : keyword == 2 ? 1 : Math.Max(1, (int)Math.Floor(size));
+        return true;
+    }
+
     private bool ParseMaxLines(ComponentValueList v)
     {
         int n = SplitParts(v);

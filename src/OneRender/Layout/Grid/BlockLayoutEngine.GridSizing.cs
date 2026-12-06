@@ -108,10 +108,10 @@ public sealed partial class BlockLayoutEngine
         double max = double.IsPositiveInfinity(cx.MaxCH) ? double.NaN : cx.MaxCH;
         double avail = cx.CH;
         bool hasPercent = false;
-        GridTrackList list = v.GridTemplateRows;
+        GridTrackList list = LogicalAxis(in cx, 1) == 0 ? v.GridTemplateColumns : v.GridTemplateRows;
         if (double.IsNaN(avail))
         {
-            hasPercent = HasPercentTrack(list, v.GridAutoRows);
+            hasPercent = HasPercentTrack(list, LogicalAxis(in cx, 1) == 0 ? v.GridAutoColumns : v.GridAutoRows);
         }
 
         int mode = double.IsNaN(avail) ? 2 : 0;
@@ -165,7 +165,7 @@ public sealed partial class BlockLayoutEngine
             if (!hasPercent && Math.Abs(cx.SizedH - total) > 1e-6)
             {
                 // The container was clamped by min-/max-height: align the rows inside the clamped size.
-                AlignTracks(ax, in v, 1, cx.SizedH, false);
+                AlignTracks(ax, in v, LogicalAxis(in cx, 1), cx.SizedH, false);
             }
         }
         else
@@ -275,7 +275,7 @@ public sealed partial class BlockLayoutEngine
             L.Size[leaves + i] = L.Placeholder[i];
         }
 
-        AlignKind jc = a == 0 ? v.JustifyContent : v.AlignContent;
+        AlignKind jc = LogicalAxis(in cx, a) == 0 ? v.JustifyContent : v.AlignContent;
         bool stretchAuto = jc is AlignKind.Normal or AlignKind.Stretch;
         _sizer.Size(ax, items, available, mode == 0 && double.IsNaN(available) ? 2 : mode, containerMin, containerMax, stretchAuto);
         if (_sizer.HitLimit)
@@ -289,7 +289,7 @@ public sealed partial class BlockLayoutEngine
             inner = double.NaN;
         }
 
-        AlignTracks(ax, in v, a, inner, false);
+        AlignTracks(ax, in v, LogicalAxis(in cx, a), inner, false);
         _ = containerMin;
     }
 
@@ -299,7 +299,6 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private void MeasureRowItems(GridLevel L, int k, int leaves, int tracks)
     {
-        Box cbox = _boxes.Make(L.Ctx[k].Box);
         if (L.GroupBase.Length < tracks + 1)
         {
             L.GroupBase = new double[Math.Max(tracks + 1, L.GroupBase.Length * 2)];
@@ -310,7 +309,7 @@ public sealed partial class BlockLayoutEngine
         {
             ref GItem it = ref L.Item[L.SizeMap[i]];
             Box b = _boxes.Make(it.Box);
-            AlignKind al = SelfAlign(in b.Values, in cbox.Values, false, out AlignOverflowKind ao);
+            AlignKind al = SelfAlignIn(L, it.Ctx, in b.Values, false, out AlignOverflowKind ao);
             it.A = al;
             it.AO = ao;
             // Box Alignment 3 §9.3 and Grid 2 §6.3: an item whose block size is a percentage of an intrinsically sized track depends on that
@@ -435,7 +434,6 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private void MeasureColumnBaselines(GridLevel L, int k, int leaves, int tracks, int direct = -1)
     {
-        Box cbox = _boxes.Make(L.Ctx[k].Box);
         bool any = false;
         for (int i = 0; i < leaves; i++)
         {
@@ -448,7 +446,7 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
-            AlignKind j = SelfAlign(in _boxes.Make(it.Box).Values, in cbox.Values, true, out _);
+            AlignKind j = SelfAlignIn(L, it.Ctx, in _boxes.Make(it.Box).Values, true, out _);
             it.JB = j == AlignKind.Baseline;
             it.JL = j == AlignKind.LastBaseline;
             any |= it.JB | it.JL;
@@ -831,7 +829,7 @@ public sealed partial class BlockLayoutEngine
         ref readonly ComputedValues v = ref b.Values;
         GridAxis ax = L.AxisOf(k, a);
         int n = ax.Count;
-        GridTrackSize[] pattern = a == 0 ? v.GridAutoColumns : v.GridAutoRows;
+        GridTrackSize[] pattern = LogicalAxis(in cx, a) == 0 ? v.GridAutoColumns : v.GridAutoRows;
         int before = ax.Before;
         double gap = a == 0 ? cx.Eff0 : cx.Eff1;
         for (int i = 0; i < n; i++)
@@ -990,11 +988,17 @@ public sealed partial class BlockLayoutEngine
     }
 
     // The summed size of the rows an item spans when the grid has a plain template whose tracks there are all lengths.
+    private GridTrackList RowsTemplateOf(GridLevel L, int ctx)
+    {
+        ref readonly ComputedValues v = ref _boxes.Make(L.Ctx[ctx].Box).Values;
+        return LogicalAxis(in L.Ctx[ctx], 1) == 0 ? v.GridTemplateColumns : v.GridTemplateRows;
+    }
+
     private bool FixedRowsOf(GridLevel L, int ii, out double length)
     {
         length = 0;
         ref GItem it = ref L.Item[ii];
-        GridTrackList rows = _boxes.Make(L.Ctx[L.Ctx[it.Ctx].Owner1].Box).Values.GridTemplateRows;
+        GridTrackList rows = RowsTemplateOf(L, L.Ctx[it.Ctx].Owner1);
         if (rows.IsSubgrid || rows.HasAutoRepeat || it.Span1 <= 0 || it.O1 < 0 || it.O1 + it.Span1 > rows.Head.Length)
         {
             return false;
@@ -1045,7 +1049,7 @@ public sealed partial class BlockLayoutEngine
         ref GItem it = ref L.Item[ii];
         int o = L.Ctx[it.Ctx].Owner1;
         ref GCtx oc = ref L.Ctx[o];
-        GridTrackList rows = _boxes.Make(oc.Box).Values.GridTemplateRows;
+        GridTrackList rows = LogicalAxis(in oc, 1) == 0 ? _boxes.Make(oc.Box).Values.GridTemplateColumns : _boxes.Make(oc.Box).Values.GridTemplateRows;
         if (rows.IsSubgrid || rows.HasAutoRepeat || it.Span1 <= 0 || it.O1 < 0 || it.O1 + it.Span1 > rows.Head.Length)
         {
             return false;
@@ -1187,8 +1191,8 @@ public sealed partial class BlockLayoutEngine
         }
 
         if (v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Auto && !v.IsFlowRoot
-            && SelfAlign(in v, in _boxes.Make(L.Ctx[it.Ctx].Box).Values, false, out _) == AlignKind.Stretch
-            && (SelfAlign(in v, in _boxes.Make(L.Ctx[it.Ctx].Box).Values, true, out _) != AlignKind.Stretch || v.MarginLeft.IsAuto || v.MarginRight.IsAuto) && FixedRowsOf(L, ii, out double stretchLength))
+            && SelfAlignIn(L, it.Ctx, in v, false, out _) == AlignKind.Stretch
+            && (SelfAlignIn(L, it.Ctx, in v, true, out _) != AlignKind.Stretch || v.MarginLeft.IsAuto || v.MarginRight.IsAuto) && FixedRowsOf(L, ii, out double stretchLength))
         {
             // Grid 2 §6.2 with Sizing 4 §5.1: a box with a preferred aspect ratio that is stretched in the block axis to a definite
             // grid area takes its inline size from that height.
@@ -1476,7 +1480,7 @@ public sealed partial class BlockLayoutEngine
         double areaEnd = ax.Count == 0 ? 0 : ax.End[Math.Min(Math.Max(e, 1), ax.Count) - 1];
         double areaW = Math.Max(0, areaEnd - areaStart);
         bool rtl = cx.Sub0 ? L.Ctx[cx.Owner0].Rtl : cx.Rtl;
-        bool mirrored = cx.Sub0 && cx.Rtl != rtl;
+        bool mirrored = cx.Sub0 && cx.Dir0 != L.Ctx[cx.Owner0].Dir0;
         double mlv = MarginPx(v.MarginLeft, areaW), mrv = MarginPx(v.MarginRight, areaW);
         bool mlAuto = v.MarginLeft.IsAuto, mrAuto = v.MarginRight.IsAuto;
         double pl = Pad(v.PaddingLeft, areaW), pr = Pad(v.PaddingRight, areaW);
@@ -1486,7 +1490,7 @@ public sealed partial class BlockLayoutEngine
         // Logical (start, end) margins.
         double ms = (rtl ? mrv : mlv) + it.ES0, me = (rtl ? mlv : mrv) + it.EE0;
         bool msAuto = rtl ? mrAuto : mlAuto, meAuto = rtl ? mlAuto : mrAuto;
-        AlignKind j = SelfAlign(in v, in cbox.Values, true, out AlignOverflowKind jo);
+        AlignKind j = SelfAlignIn(L, it.Ctx, in v, true, out AlignOverflowKind jo);
         if (j == AlignKind.Baseline || j == AlignKind.LastBaseline)
         {
             // Box Alignment 3 §9.3: a baseline in the inline axis falls back to start (first) or safe end (last).
@@ -1564,7 +1568,7 @@ public sealed partial class BlockLayoutEngine
                     cwv = ratioW;
                     stretch = false;
                 }
-                else if (SelfAlign(in v, in cbox.Values, false, out _) == AlignKind.Stretch && j != AlignKind.Stretch)
+                else if (SelfAlignIn(L, it.Ctx, in v, false, out _) == AlignKind.Stretch && j != AlignKind.Stretch)
                 {
                     stretch = false;
                 }

@@ -38,6 +38,14 @@ public sealed partial class BlockLayoutEngine
         if ((trim & 2) != 0 && FindEdgeLine(frag, false, out int el, out double eTop))
         {
             endTrim = t.ContentTop + cursor - (eTop + _out.BorderBoxOf(el).Height - _out.LineEdgeOf(el).Under);
+            ClearKind br = ClearOfLastBreak(el);
+            if (br != ClearKind.None && _bsp > 0)
+            {
+                // The clearance a <br clear> asks for stays: the end edge may not move above the floats it clears.
+                double clearTo = ClearEdge(in _bfcs[_bsp - 1], br) - t.BfcTop;
+                endTrim = Math.Max(0, Math.Min(endTrim, cursor - clearTo));
+            }
+
             any = true;
         }
 
@@ -72,55 +80,201 @@ public sealed partial class BlockLayoutEngine
         t.Cursor = cursor;
     }
 
-    // The first (or last) line box under the fragment through blocks that have no border or padding on that side, with the top of that line
-    // in the fragment's border-box coordinates. Out-of-flow boxes are skipped; any other box that is not a plain block ends the search.
+    // The clear value of the <br> that ends a line, or none. Trimming the end of a container must not pull its end edge back across the
+    // floats that break clears (css-inline text-box-trim float-clear-br tests).
+    private ClearKind ClearOfLastBreak(int line)
+    {
+        for (int ch = _out.LastChildOf(line); ch >= 0; ch = _out.PreviousSiblingOf(ch))
+        {
+            if (_out.KindOf(ch) == (byte)FragmentKind.Box && _out.BoxOf(ch) >= 0)
+            {
+                Box b = _boxes.Make(_out.BoxOf(ch));
+                if (b.Kind == BoxKind.LineBreak)
+                {
+                    return b.Values.Clear;
+                }
+            }
+            else if (_out.KindOf(ch) == (byte)FragmentKind.Text)
+            {
+                return ClearKind.None;
+            }
+        }
+
+        return ClearKind.None;
+    }
+
+    // The first (or last) formatted line box under the fragment through blocks that have no border or padding on that side, with the top of
+    // that line in the fragment's border-box coordinates. Out-of-flow boxes are skipped, and so are lines with nothing on them (the empty
+    // part of an inline box that a block splits, CSS2 section 9.2.1.1); any other box that is not a plain block ends the search.
     private bool FindEdgeLine(int frag, bool start, out int line, out double top)
     {
         line = -1;
         top = 0;
-        double y = 0;
-        int cur = frag;
-        for (int depth = 0; depth < MaxTrimDepth; depth++)
+        int cur = start ? _out.FirstChildOf(frag) : _out.LastChildOf(frag);
+        for (int steps = 0; steps < MaxTrimDepth * 64; steps++)
         {
-            int ch = start ? _out.FirstChildOf(cur) : _out.LastChildOf(cur);
-            while (ch >= 0 && _out.KindOf(ch) == (byte)FragmentKind.Box && _out.BoxOf(ch) >= 0 && (_boxes.Make(_out.BoxOf(ch)).Flags & BoxTraits.OutOfFlow) != 0)
-            {
-                ch = start ? _out.NextSiblingOf(ch) : _out.PreviousSiblingOf(ch);
-            }
-
-            if (ch < 0)
+            if (cur < 0)
             {
                 return false;
             }
 
-            byte kind = _out.KindOf(ch);
-            if (kind == (byte)FragmentKind.Line)
+            byte kind = _out.KindOf(cur);
+            bool skip = false;
+            if (kind == (byte)FragmentKind.Box && _out.BoxOf(cur) >= 0 && (_boxes.Make(_out.BoxOf(cur)).Flags & BoxTraits.OutOfFlow) != 0)
             {
-                line = ch;
-                top = y + _out.BorderBoxOf(ch).Y;
+                skip = true;
+            }
+            else if (kind == (byte)FragmentKind.Line)
+            {
+                if (LineHasContent(cur, start, out bool decorated))
+                {
+                    line = cur;
+                    top = OffsetWithin(cur, frag);
+                    return true;
+                }
+
+                if (decorated)
+                {
+                    return false; // an inline box with block-axis border or padding stands between the container and its text
+                }
+
+                skip = true;
+            }
+            else if (kind != (byte)FragmentKind.Box || _out.BoxOf(cur) < 0)
+            {
+                return false;
+            }
+            else
+            {
+                Box b = _boxes.Make(_out.BoxOf(cur));
+                if (b.Kind == BoxKind.Inline)
+                {
+                    // The empty start or end of an inline box that a block splits (CSS2 section 9.2.1.1): nothing to trim to.
+                    // Borders or padding of the box on that side are intervening (css-inline half-leading-block-box-003).
+                    if (HasBlockDecoration(in b, start))
+                    {
+                        return false;
+                    }
+
+                    skip = true;
+                }
+                else
+                {
+                    if (b.Kind != BoxKind.Container || b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot)
+                        || !(b.Values.Display.IsBlockLevel || b.IsAnonymous) || b.Values.WritingMode != WritingModeKind.HorizontalTb)
+                    {
+                        return false;
+                    }
+
+                    Insets border = _out.BorderOf(cur), padding = _out.PaddingOf(cur);
+                    if (start ? border.Top + padding.Top != 0 : border.Bottom + padding.Bottom != 0)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            if (!skip)
+            {
+                int inner = start ? _out.FirstChildOf(cur) : _out.LastChildOf(cur);
+                if (inner >= 0)
+                {
+                    cur = inner;
+                    continue;
+                }
+
+                // A block with nothing in it stands between the container and its lines (css-inline text-box-trim half-leading-block-box-001).
+                if (kind == (byte)FragmentKind.Box)
+                {
+                    return false;
+                }
+            }
+
+            // Next in flow order, climbing out of finished blocks (never above frag).
+            int next = start ? _out.NextSiblingOf(cur) : _out.PreviousSiblingOf(cur);
+            while (next < 0)
+            {
+                cur = _out.ParentOf(cur);
+                if (cur < 0 || cur == frag)
+                {
+                    return false;
+                }
+
+                next = start ? _out.NextSiblingOf(cur) : _out.PreviousSiblingOf(cur);
+            }
+
+            cur = next;
+        }
+
+        return false;
+    }
+
+    // Border or padding on the block-start (or block-end) side of an inline box, from its computed style: an empty box lays out no
+    // fragment size, but still stands between the container and its lines.
+    private static bool HasBlockDecoration(in Box b, bool start)
+    {
+        ref readonly ComputedValues v = ref b.Values;
+        return start
+            ? v.BorderTopWidth != 0 || (v.PaddingTop.Kind == LengthKind.Px ? v.PaddingTop.Value != 0 : v.PaddingTop.Kind != LengthKind.Auto)
+            : v.BorderBottomWidth != 0 || (v.PaddingBottom.Kind == LengthKind.Px ? v.PaddingBottom.Value != 0 : v.PaddingBottom.Kind != LengthKind.Auto);
+    }
+
+    private double OffsetWithin(int node, int frag)
+    {
+        double y = 0;
+        for (int n = node; n >= 0 && n != frag; n = _out.ParentOf(n))
+        {
+            y += _out.BorderBoxOf(n).Y;
+        }
+
+        return y;
+    }
+
+    // A line has content when text, a break or an atomic inline sits on it; an inline box alone does not count.
+    private bool LineHasContent(int line, bool start, out bool decorated)
+    {
+        decorated = false;
+        int n = _out.FirstChildOf(line);
+        for (int steps = 0; n >= 0 && steps < 100000; steps++)
+        {
+            byte kind = _out.KindOf(n);
+            if (kind == (byte)FragmentKind.Text)
+            {
                 return true;
             }
 
-            if (kind != (byte)FragmentKind.Box || _out.BoxOf(ch) < 0)
+            if (kind == (byte)FragmentKind.Box && _out.BoxOf(n) >= 0)
+            {
+                if (_boxes.Make(_out.BoxOf(n)).Kind != BoxKind.Inline)
+                {
+                    return true;
+                }
+
+                Box ib = _boxes.Make(_out.BoxOf(n));
+                if (HasBlockDecoration(in ib, start))
+                {
+                    decorated = true;
+                }
+            }
+
+            int inner = _out.FirstChildOf(n);
+            if (inner >= 0)
+            {
+                n = inner;
+                continue;
+            }
+
+            while (n >= 0 && n != line && _out.NextSiblingOf(n) < 0)
+            {
+                n = _out.ParentOf(n);
+            }
+
+            if (n < 0 || n == line)
             {
                 return false;
             }
 
-            Box b = _boxes.Make(_out.BoxOf(ch));
-            if (b.Kind != BoxKind.Container || b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot)
-                || !b.Values.Display.IsBlockLevel || b.Values.WritingMode != WritingModeKind.HorizontalTb)
-            {
-                return false;
-            }
-
-            Insets border = _out.BorderOf(ch), padding = _out.PaddingOf(ch);
-            if (start ? border.Top + padding.Top != 0 : border.Bottom + padding.Bottom != 0)
-            {
-                return false;
-            }
-
-            y += _out.BorderBoxOf(ch).Y;
-            cur = ch;
+            n = _out.NextSiblingOf(n);
         }
 
         return false;
