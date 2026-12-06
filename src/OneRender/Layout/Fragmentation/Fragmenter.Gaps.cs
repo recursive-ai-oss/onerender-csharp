@@ -76,7 +76,7 @@ internal sealed partial class Fragmenter
         // Multi-column 1 §4: a column rule's endpoints lie at the opposing content edges of the container, so the columns of the last
         // run reach the container's content bottom when it is taller than they are (a balanced container with a set height).
         int lastChild = tree.LastChildOf(root);
-        if (!(plan.Nested && plan.ContentRows < plan.SubRows) && lastChild >= 0 && (FragmentKind)tree.KindOf(lastChild) == FragmentKind.Column)
+        if (!plan.Wrap && !(plan.Nested && plan.ContentRows < plan.SubRows) && lastChild >= 0 && (FragmentKind)tree.KindOf(lastChild) == FragmentKind.Column)
         {
             double contentBottom = tree.BorderBoxOf(root).Height - tree.BorderOf(root).Bottom - tree.PaddingOf(root).Bottom;
             if (contentBottom > _mcBottom[rows - 1])
@@ -126,7 +126,7 @@ internal sealed partial class Fragmenter
     {
         GapJoiner s = _joiner;
         // Overflow columns (an out-of-flow box that makes more fragmentainers than the count) carry rules between them too.
-        int n = plan.Columns;
+        int n = plan.Wrap && plan.PerRow > 0 ? plan.PerRow : plan.Columns;
         if (plan.SpanCount > 0 && plan.Stride > 0)
         {
             // The plan counts the columns of every run together; a run has the columns the count (or else what it holds) gives it.
@@ -185,7 +185,9 @@ internal sealed partial class Fragmenter
                         double crossE = r < r1 ? _mcTop[r + 1] - _mcBottom[r] : 0;
                         double ruleS = r > r0 ? other.ValueWidthOf(_mcOrd[r - 1], totalRowGaps) : 0;
                         double ruleE = r < r1 ? other.ValueWidthOf(_mcOrd[r], totalRowGaps) : 0;
-                        s.Add(_mcTop[r], _mcBottom[r], r > r0, r < r1, crossS, crossE, ruleS, ruleE);
+                        // CSS Gaps 1 §3.3: an end of the gap is a junction only where a painted segment of the row gap touches it.
+                        bool joinS = r > r0 && McRowTouches(in v, r - 1, g, n), joinE = r < r1 && McRowTouches(in v, r, g, n);
+                        s.Add(_mcTop[r], _mcBottom[r], joinS, joinE, crossS, crossE, ruleS, ruleE);
                         s.Visible[s.N - 1] = vis switch
                         {
                             RuleVisibilityKind.All => true,
@@ -195,7 +197,7 @@ internal sealed partial class Fragmenter
                     }
 
                     double cx = McGapLeft(in plan, g) + (gapW / 2);
-                    s.Emit(tree, 0, plan.Rtl ? n - 2 - g : g, n - 1, cx, brk, in ins, false, 0, gapW);
+                    s.Emit(tree, 0, g, n - 1, cx, brk, in ins, false, 0, gapW);
                 }
 
                 r0 = r1 + 1;
@@ -225,7 +227,7 @@ internal sealed partial class Fragmenter
                 }
 
                 double cx = McGapLeft(in plan, g) + (gapW / 2);
-                s.Emit(tree, 0, plan.Rtl ? n - 2 - g : g, n - 1, cx, brk, in ins, false, 0, gapW);
+                s.Emit(tree, 0, g, n - 1, cx, brk, in ins, false, 0, gapW);
             }
 
             return;
@@ -241,28 +243,58 @@ internal sealed partial class Fragmenter
             s.Reset();
             double at = plan.ContentLeft, prevW = 0;
             bool hadJ = false;
-            // The column gaps that abut this row gap, left to right.
+            int segCol = 0;
+            // The column gaps that abut this row gap, in flow order; right-to-left rows are laid out from their start, as if left-to-right,
+            // and mirrored when emitted, so that start and end insets fall on the right sides.
             for (int k = 0; k < n - 1; k++)
             {
-                int g = plan.Rtl ? n - 2 - k : k;
+                int g = k;
                 bool exists = g + 1 < _mcCols[r] || g + 1 < _mcCols[r + 1];
                 if (!exists && v.ColumnRuleVisibility != RuleVisibilityKind.All)
                 {
                     continue;
                 }
 
-                double j0 = McGapLeft(in plan, g);
+                double j0 = plan.ContentLeft + (g * plan.Stride) + plan.ColW;
                 double colRule = other.ValueWidthOf(g, n - 1);
                 s.Add(at, j0, hadJ, true, prevW, gapW, colRule, colRule);
+                s.Visible[s.N - 1] = McRowSegmentVisible(vis, r, segCol);
+                segCol = k + 1;
                 at = j0 + gapW;
                 prevW = gapW;
                 hadJ = true;
             }
 
             s.Add(at, contentR, hadJ, false, prevW, 0, other.ValueWidthOf(0, n - 1), 0);
+            s.Visible[s.N - 1] = McRowSegmentVisible(vis, r, segCol);
             double cross = (_mcBottom[r] + _mcTop[r + 1]) / 2;
-            s.Emit(tree, 1, _mcOrd[r], totalRowGaps, cross, brk, in ins, false, 0, _mcTop[r + 1] - _mcBottom[r]);
+            s.Emit(tree, 1, _mcOrd[r], totalRowGaps, cross, brk, in ins, plan.Rtl, (2 * plan.ContentLeft) + plan.ContentW, _mcTop[r + 1] - _mcBottom[r]);
         }
+    }
+
+    // Whether a painted segment of the row gap after row r touches the column gap after flow column g.
+    private bool McRowTouches(in ComputedValues v, int r, int g, int n)
+    {
+        if (v.RowRules.NeverPaints)
+        {
+            return false;
+        }
+
+        RuleVisibilityKind rv = v.RowRuleVisibility == RuleVisibilityKind.Normal ? RuleVisibilityKind.All : v.RowRuleVisibility;
+        return McRowSegmentVisible(rv, r, g) || McRowSegmentVisible(rv, r, Math.Min(g + 1, n - 1));
+    }
+
+    // CSS Gaps 1 §3.4: a row gap segment beside the column with flow index `flow` is painted by `all` always, by `around` when the column holds content
+    // in the row above or below, and by `between` when it does in both.
+    private bool McRowSegmentVisible(RuleVisibilityKind vis, int r, int flow)
+    {
+        if (vis == RuleVisibilityKind.All)
+        {
+            return true;
+        }
+
+        bool above = flow < _mcCols[r], below = flow < _mcCols[r + 1];
+        return vis == RuleVisibilityKind.Around ? above || below : above && below;
     }
 
     // The left edge of the gap after column g in flow order.
