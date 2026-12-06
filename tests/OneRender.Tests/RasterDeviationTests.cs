@@ -153,4 +153,26 @@ public class RasterDeviationTests
 
         Assert.True(max <= 66, "fringe " + max);
     }
+
+    [Fact]
+    public void CalcSizeGivesAFlexColumnItsMainSizeAfterLineBreaking()
+    {
+        // Flexbox section 9.2: lines break against the indefinite size; the calc-size() result (100px, from min(size, 100px) with a 120px
+        // content size) is then the size the two 60px items shrink into, so they end at 100px and not at 120px.
+        RgbaImage img = Render(
+            "<div style='display:flex;flex-direction:column;flex-wrap:wrap;width:100px;height:calc-size(auto, min(size, 100px));background:red'>"
+            + "<div style='width:100px;height:60px;background:lime'></div><div style='width:100px;height:60px;background:lime'></div></div>");
+        AssertColor(img, 50, 95, "0,255,0");
+        AssertColor(img, 50, 105, "255,255,255");
+    }
+
+    [Fact]
+    public void CalcSizeScalesItsLengthsByTheEffectiveZoom()
+    {
+        // CSS Viewport 1 section 4: with zoom 2 the 40px child is 80px wide and the calculation's own 10px is 20px, so the box is 100px.
+        RgbaImage img = Render(
+            "<div style='zoom:2;float:left;background:red;width:calc-size(fit-content, size + 10px)'><div style='width:40px;height:10px'></div></div>");
+        AssertColor(img, 95, 5, "255,0,0");
+        AssertColor(img, 105, 5, "255,255,255");
+    }
 }

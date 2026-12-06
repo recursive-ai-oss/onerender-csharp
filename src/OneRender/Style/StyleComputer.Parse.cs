@@ -627,6 +627,29 @@ internal sealed partial class StyleComputer
         return true;
     }
 
+    // A second argument list at the top level is invalid; commas inside min(), max(), clamp() and the like are part of the calculation.
+    private static bool HasTopLevelComma(string expr)
+    {
+        int depth = 0;
+        foreach (char c in expr)
+        {
+            if (c == '(')
+            {
+                depth++;
+            }
+            else if (c == ')')
+            {
+                depth--;
+            }
+            else if (c == ',' && depth == 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // CSS Values 5 calc-size(<basis>, <calc-sum>): the basis is auto, an intrinsic keyword, a length-percentage, `any` or another calc-size().
     private bool TryParseCalcSize(ComponentValue fn, in LengthContext ctx, out Length result)
     {
@@ -657,7 +680,7 @@ internal sealed partial class StyleComputer
         }
 
         string basisText = args.Substring(0, comma).Trim(), expr = args.Substring(comma + 1).Trim();
-        if (basisText.Length == 0 || expr.Length == 0 || expr.Contains(',', StringComparison.Ordinal))
+        if (basisText.Length == 0 || expr.Length == 0 || HasTopLevelComma(expr))
         {
             return false;
         }
@@ -669,7 +692,7 @@ internal sealed partial class StyleComputer
             return false;
         }
 
-        var value = new CalcSizeValue(basis, any, expr, in ctx);
+        var value = new CalcSizeValue(basis, any, expr, in ctx, _zoom);
         if (!value.TryEval(0, 0, out _))
         {
             return false;
