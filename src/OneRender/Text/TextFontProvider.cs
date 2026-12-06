@@ -31,6 +31,12 @@ public sealed class TextFontProvider : IFontProvider
     /// <inheritdoc/>
     public FontCatalog Catalog { get; }
 
+    /// <summary>
+    /// The hyphenator that finds the break points of words under <c>hyphens: auto</c>. Null (the default) uses <see cref="PatternHyphenator.English"/>, which
+    /// serves English only; text in other languages is then not hyphenated automatically. Set it before layout.
+    /// </summary>
+    public IHyphenator? Hyphenator { get; set; }
+
     /// <summary>The shaper behind <see cref="Shape"/>; use it for <see cref="TextShaper.ShapeInto(ShapedText, System.ReadOnlySpan{char}, FontRequest, bool, VerticalTextMode)"/> into retained buffers.</summary>
     public TextShaper Shaper { get; }
 

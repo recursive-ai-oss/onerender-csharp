@@ -46,9 +46,102 @@ internal sealed partial class InlineWorker
     /// Each text element's own style governs the positions after its characters, so <c>white-space: nowrap</c> on an inline box
     /// stops breaks inside it and at its end.
     /// </summary>
+    // CSS Text 4 section 6.2: with hyphens: auto the hyphenator for the text's language finds break points inside words; each is marked like a
+    // soft hyphen after the character before it, so the hyphen is drawn when a line ends there. A word runs across inline boxes, and boxes
+    // that take no text (out-of-flow ones) do not split it.
+    private void MarkAutomaticHyphens()
+    {
+        int rs = -1, re = -1;
+        string lang = string.Empty;
+        for (int r = 0; r < _rawN; r++)
+        {
+            ref Elem e = ref _raw[r];
+            if (e.Kind != EK.Text || e.Leader || e.Len <= 0)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues v = ref V(e.Box);
+            if (v.TextWrapMode != TextWrapModeKind.Wrap || v.Hyphens != HyphensKind.Auto)
+            {
+                continue;
+            }
+
+            if (rs >= 0 && e.Start <= re)
+            {
+                re = Math.Max(re, e.Start + e.Len);
+                continue;
+            }
+
+            if (rs >= 0)
+            {
+                MarkWords(rs, re, lang);
+            }
+
+            StyledNode node = _boxes.Make(e.Box).Node;
+            lang = node.IsNull ? string.Empty : node.Tree!.LanguageOf(node.Index);
+            rs = e.Start;
+            re = e.Start + e.Len;
+        }
+
+        if (rs >= 0)
+        {
+            MarkWords(rs, re, lang);
+        }
+    }
+
+    private void MarkWords(int start, int end, string lang)
+    {
+        IHyphenator hyphenator = (_fonts as TextFontProvider)?.Hyphenator ?? PatternHyphenator.English;
+        end = Math.Min(end, _n);
+        Span<bool> points = stackalloc bool[PatternHyphenator.MaxWordLength];
+        int i = start;
+        while (i < end)
+        {
+            if (!IsWordCharacter(_t[i]))
+            {
+                i++;
+                continue;
+            }
+
+            int ws = i;
+            bool conditional = false;
+            while (i < end && IsWordCharacter(_t[i]))
+            {
+                conditional |= (_cf[i] & CfShy) != 0 && i + 1 < end && IsWordCharacter(_t[i + 1]);
+                i++;
+            }
+
+            int len = i - ws;
+            if (conditional || len < 2 || len > PatternHyphenator.MaxWordLength)
+            {
+                continue; // a word with a soft hyphen of its own keeps only that one
+            }
+
+            Span<bool> found = points.Slice(0, len);
+            found.Clear();
+            if (!hyphenator.TryHyphenate(lang, _t.AsSpan(ws, len), found))
+            {
+                return; // no patterns for this language
+            }
+
+            for (int j = 1; j < len; j++)
+            {
+                if (found[j])
+                {
+                    _cf[ws + j - 1] |= CfShy;
+                }
+            }
+        }
+    }
+
+    private static bool IsWordCharacter(char c) =>
+        char.IsLetter(c) || System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.NonSpacingMark or System.Globalization.UnicodeCategory.SpacingCombiningMark;
+
     private void AdjustOpportunities()
     {
         int n = _n;
+        MarkAutomaticHyphens();
         for (int r = 0; r < _rawN; r++)
         {
             ref Elem e = ref _raw[r];
