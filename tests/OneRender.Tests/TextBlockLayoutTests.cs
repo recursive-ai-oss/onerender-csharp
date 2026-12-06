@@ -24,6 +24,29 @@ public class TextBlockLayoutTests
         return map;
     }
 
+    // CSS2 §9.5.1 rule 4: a float is placed after the margins that precede it, the bottom margin of a cleared block with text included.
+    [Fact]
+    public void AFloatAfterAClearedParagraphOfTextSitsBelowItsBottomMargin()
+    {
+        string t = "xxxxx xxxx xxx xx x xx xxx xxxx xxxxx xxxx xxx xx x xx xxx xxxx";
+        string f(string side) => "<div style='float:" + side + ";width:50px;height:50px'></div>";
+        Dictionary<string, ElementBox> m = Lay("<div>" + f("left") + "<p>" + t + "</p>" + f("left") + "<p style='clear:left'>" + t + "</p>" + f("right") + "<p style='clear:right'>" + t + "</p></div>",
+            "body{margin:0}div{font:15px/1 'Liberation Mono';width:300px;border:1px solid}p{margin:15px 0}");
+        ElementBox p2 = m["0/1/0/3"], f3 = m["0/1/0/4"];
+        Assert.Equal(p2.Y + p2.Height + 15, f3.Y, 3);
+    }
+
+    // CSS Values 4 §6.2: 1.5875cm is 60px up to the rounding of the conversion; the line boxes it makes must stack on whole pixels.
+    [Fact]
+    public void AbsoluteUnitsThatMakeAWholeFontSizeGiveWholeLineHeights()
+    {
+        Dictionary<string, ElementBox> m = Lay("<div style='font-size:0.625in;line-height:1'>x</div><div style='font-size:1.5875cm;line-height:1'>x</div><div style='font-size:15.875mm;line-height:1'>x</div>", "body{margin:0}");
+        Assert.Equal(60, m["0/1/0"].Height, 6);
+        Assert.Equal(60, m["0/1/1"].Height, 6);
+        Assert.Equal(60, m["0/1/2"].Height, 6);
+        Assert.Equal(120, m["0/1/2"].Y, 6);
+    }
+
     // HTML §15.3.2 (The page): the body's margins default to 8px.
     [Fact]
     public void BodyHasAnEightPixelMargin()

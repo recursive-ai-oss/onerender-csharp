@@ -272,6 +272,32 @@ public class FloatLayoutTests
     }
 
     [Fact]
+    public void AFloatAfterAClearedBlockSitsBelowItsBottomMargin()
+    {
+        // CSS2 §9.5.1 rule 4: a float is placed after the margins that precede it, the cleared block's bottom margin included.
+        Lay l = Run("<div style='border:1px solid;width:300px'>" + Fl("f1", "left", 50, 50)
+            + "<p id=p1 style='margin:15px 0;height:90px'></p>" + Fl("f2", "left", 50, 50)
+            + "<p id=p2 style='margin:15px 0;height:60px;clear:left'></p>" + Fl("f3", "right", 50, 50)
+            + "<p id=p3 style='margin:15px 0;height:60px;clear:right'></p></div>");
+        Assert.Equal(121, l["f2"].Y);
+        Assert.Equal(171, l["p2"].Y);
+        Assert.Equal(246, l["f3"].Y);
+        Assert.Equal(296, l["p3"].Y);
+    }
+
+    [Fact]
+    public void AnImageFloatAfterAClearedBlockSitsBelowItsBottomMargin()
+    {
+        string im(string side) => "<img class=" + side + " src=a height=50>";
+        Lay l = Run("<div style='border:1px solid;width:300px'>\n" + im("l") + "\n<p id=p1 style='height:90px'></p>\n" + im("l") + "\n<p id=p2 class=one style='height:60px'></p>\n"
+            + im("r") + "\n<p id=p3 class=two style='height:60px'></p>\n" + im("l") + im("r") + "<p id=p4 class=three style='height:60px'></p></div>",
+            "p{margin:15px 0}.l{float:left}.r{float:right}.one{clear:left}.two{clear:right}.three{clear:both}", images: new FixedImages(15, 15));
+        Assert.Equal(171, l["p2"].Y);
+        Assert.Equal(296, l["p3"].Y);
+        Assert.Equal(421, l["p4"].Y);
+    }
+
+    [Fact]
     public void ClearBothClearsFloatsOnEitherSide()
     {
         Lay l = Run(Fl("f", "left", 100, 30) + Fl("g", "right", 100, 80) + "<div id=p style='clear:both;height:10px'></div>");

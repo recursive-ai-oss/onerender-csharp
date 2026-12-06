@@ -60,7 +60,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             BaseUrl = baseUrl,
             StylesheetBytes = resources,
             // CSS Syntax 3 section 3.2: the transport label, else the sheet's own BOM or @charset, else the referring document's encoding.
-            StylesheetEncodingLabel = u => SheetCharset(u) ?? (documentCharset is not null && !HasOwnEncoding(Load(u)) ? documentCharset : null),
+            StylesheetEncodingLabel = u => SheetCharset(u) ?? (HasOwnEncoding(Load(u)) ? null : LinkCharset(source, u) ?? documentCharset),
             AnimationTime = 0,
             Scrollbars = _scrollbars,
         };
@@ -214,6 +214,55 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         }
 
         return end > at + 8 ? head[(at + 8)..end] : null;
+    }
+
+    // CSS 2 section 4.4 puts the charset attribute of the link that refers to a sheet before the referring document's encoding.
+    private static string? LinkCharset(string source, string uri)
+    {
+        int from = 0;
+        while (true)
+        {
+            int open = source.IndexOf("<link", from, StringComparison.OrdinalIgnoreCase);
+            if (open < 0)
+            {
+                return null;
+            }
+
+            int close = source.IndexOf('>', open);
+            if (close < 0)
+            {
+                return null;
+            }
+
+            from = close;
+            string tag = source[open..close];
+            string? href = AttributeOf(tag, "href");
+            if (href is not null && href.Length > 0 && uri.EndsWith(href, StringComparison.Ordinal))
+            {
+                return AttributeOf(tag, "charset");
+            }
+        }
+    }
+
+    private static string? AttributeOf(string tag, string name)
+    {
+        int at = 0;
+        while ((at = tag.IndexOf(name + "=", at, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            if (at > 0 && char.IsWhiteSpace(tag[at - 1]) && at + name.Length + 2 < tag.Length)
+            {
+                char q = tag[at + name.Length + 1];
+                int end = tag.IndexOf(q, at + name.Length + 2);
+                if ((q == '"' || q == '\'') && end > 0)
+                {
+                    return tag[(at + name.Length + 2)..end];
+                }
+            }
+
+            at += name.Length;
+        }
+
+        return null;
     }
 
     private static bool HasOwnEncoding(byte[]? sheet) =>
