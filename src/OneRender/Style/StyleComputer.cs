@@ -98,7 +98,9 @@ internal sealed partial class StyleComputer
                 }
 
                 Text.FontMetricsInfo m = Fonts.GetMetrics(in v);
-                return m.Ascent + m.Descent + m.LineGap;
+                // line-height: normal is the line box's own whole-pixel ascent + descent + gap, so the lh unit equals the lines it measures.
+                Layout.InlineWorker.RoundMetrics(m, _env.DevicePixelRatio, out double asc, out double desc, out double gap);
+                return asc + desc + gap;
         }
     }
 

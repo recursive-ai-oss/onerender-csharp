@@ -332,7 +332,7 @@ public sealed partial class BlockLayoutEngine
         int ti = _sp - 1;
         int pi = ti - 1;
         ref Frame t = ref _frames[ti];
-        if (t.Box >= 0 && t.Frag >= 0 && _boxes.Make(t.Box) is { ChildLayout: ChildLayout.Block } itemBox && (itemBox.Flags & BoxTraits.ListItem) != 0)
+        if (t.Box >= 0 && t.Frag >= 0 && _boxes.Make(t.Box) is { ChildLayout: ChildLayout.Block } itemBox && (itemBox.Flags & BoxTraits.ListItem) != 0 && !itemBox.Values.IsMulticol)
         {
             AlignMarkerToFirstLine(t.Frag);
         }
