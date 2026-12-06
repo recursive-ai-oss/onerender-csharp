@@ -700,10 +700,19 @@ internal sealed partial class StyleComputer
 
         if (_webkitBox && !_r.Display.IsNone && !_r.Display.IsContents)
         {
-            // Compatibility Standard §5.2: a -webkit-box that clamps its lines (an integer -webkit-line-clamp over a vertical -webkit-box-orient)
-            // is a block container (the clamp makes it a formatting context root), whether the clamp comes from -webkit-line-clamp or line-clamp (CSS Overflow 4 section 5.1.1); any other -webkit-box lays its children out like a flex container.
-            bool legacyClamp = _r.Ext.Continue is 2 or 3 && _r.Ext.BoxOrientVertical;
-            _r.Display = new DisplayType(_r.Display.Outside, legacyClamp ? (_r.Display.Outside == OuterDisplay.Inline ? InnerDisplay.FlowRoot : InnerDisplay.Flow) : InnerDisplay.Flex);
+            // Compatibility Standard §5.2: a -webkit-box that clamps its lines (an integer -webkit-line-clamp or a line-clamp over a vertical
+            // -webkit-box-orient) stays the block container it parsed as, and the clamp makes it a formatting context root; any other
+            // -webkit-box lays its children out like a flex container.
+            bool legacyClamp = _r.Ext.BoxOrientVertical && (_r.Ext.Continue is 2 or 3 || _r.Ext.MaxLines > 0 || _r.Ext.MaxLinesAuto);
+            if (!legacyClamp)
+            {
+                _r.Display = new DisplayType(_r.Display.Outside, InnerDisplay.Flex);
+            }
+            else if (_r.Display.Outside == OuterDisplay.Inline)
+            {
+                // -webkit-inline-box: an inline-level block container, as inline-block.
+                _r.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
+            }
         }
 
         // CSS Overflow 4 §3.1: visible cannot be combined with a scrolling value on the other axis and computes to auto.

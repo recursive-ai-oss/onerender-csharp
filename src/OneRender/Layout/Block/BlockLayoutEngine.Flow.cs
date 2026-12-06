@@ -41,8 +41,6 @@ public sealed partial class BlockLayoutEngine
         // CSS Containment 2 §3.2 and §3.3: layout and paint containment make the box an independent formatting context.
         || ((v.HasLayoutOrPaintContainment || v.IsQueryContainer) && c.Kind == BoxKind.Container && c.Index != _vpSource)
         || (v.IsScrollContainer && c.Index != _vpSource)
-        // HTML Standard section 15.3.12: a fieldset establishes an independent formatting context.
-        || (v.Control == Forms.ControlKind.Fieldset && c.Kind == BoxKind.Container)
         // CSS Box Alignment 3 §7.1: a block container whose align-content is not normal is an independent formatting context.
         || (v.AlignContent != AlignKind.Normal && c.Kind == BoxKind.Container)
         // CSS Rhythm 1 section 2.1: a block-level box with a block-step-size other than none is an independent formatting context.
