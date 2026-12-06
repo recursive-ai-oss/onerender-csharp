@@ -170,9 +170,11 @@ public sealed partial class BlockLayoutEngine
         public SizeItem[] Size = new SizeItem[16];
         public SizeItem[] Placeholder = new SizeItem[8]; // Grid 2 §9: the zero-size items standing in for an empty edge of a subgrid
         public int[] PlaceholderCtx = new int[8];
+        public double[] PlaceholderBoth = new double[8]; // the same edges counting both sides of the track, for automatically placed lanes subgrids
         public int PlaceholderCount;
         public int[] SizeMap = new int[16];
         public int[] Stack = new int[16];
+        public int[] BaseLeaf = new int[16]; // the items sharing row-lane baseline groups: lane items and the items of the subgrids below them
         public int[] Abs = new int[16];
         public int AbsCount;
         public long[] OrderKeys = new long[16];
@@ -857,6 +859,14 @@ public sealed partial class BlockLayoutEngine
         int parent = L.Ctx[k].Parent;
         if (parent < 0)
         {
+            return;
+        }
+
+        int owner = a == 0 ? L.Ctx[k].Owner0 : L.Ctx[k].Owner1;
+        if (parent == owner && L.Ctx[owner].LaneAxis == a && LanesAutoChain(L, owner, k))
+        {
+            // Grid 3 §3.2: an automatically placed subgrid is placed after sizing, so it cannot inherit the line names of the lines it
+            // does not yet sit on.
             return;
         }
 

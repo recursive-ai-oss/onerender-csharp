@@ -691,4 +691,14 @@ public class GridLayoutTests
         Lay l = Run(sb.ToString(), ".s{display:grid;grid-template-columns:subgrid;grid-template-rows:subgrid;grid-column:1 / 3}body>.s{grid-template-columns:20px 30px;grid-template-rows:10px;display:grid}i{display:block}");
         Assert.True(l.F.Count > 1);
     }
+
+    [Fact]
+    public void AnAutoPlacedLanesSubgridBroadcastsItsItemsToEveryTrack()
+    {
+        // Grid 3 section 3.4.1: the item in the subgrid's second column, with the half of the 100px gap it carries, widens the auto track
+        // too, because the subgrid could take any start.
+        Lay l = Run("<div id=g><div id=s><i id=a></i></div></div>",
+            "#g{display:grid-lanes;grid-template-columns:auto 200px;width:200px}#s{display:grid;grid-template-columns:subgrid;gap:100px;grid-column:span 2}#a{display:block;width:100px;height:100px;grid-column:2}");
+        Is(l, "a", 200, 0, 100, 100);
+    }
 }
