@@ -2010,15 +2010,16 @@ public sealed partial class Painter
         }
 
         // Overflow 4 §3.2: on an axis with overflow: clip the clip edge can sit at another box edge and be pushed outward.
-        bool clipX = v.OverflowX == OverflowKind.Clip, clipY = v.OverflowY == OverflowKind.Clip;
-        bool marginApplies = (clipX || clipY) && (v.OverflowClipMarginPx > 0 || v.OverflowClipMarginBox != ClipMarginBoxKind.PaddingBox);
+        bool clipX = v.ClipMarginAppliesX, clipY = v.ClipMarginAppliesY;
+        bool marginApplies = (clipX || clipY) && (v.OverflowClipMarginPx != 0 || v.OverflowClipMarginBox != ClipMarginBoxKind.PaddingBox);
         if (marginApplies)
         {
             Insets pad = _tree.PaddingOf(f);
-            double m = v.OverflowClipMarginPx;
+            v.ClipMarginFor(v.OverflowX, out ClipMarginBoxKind bx, out double mx);
+            v.ClipMarginFor(v.OverflowY, out ClipMarginBoxKind by, out double my);
             if (clipX)
             {
-                switch (v.OverflowClipMarginBox)
+                switch (bx)
                 {
                     case ClipMarginBoxKind.BorderBox:
                         x = _absX[f];
@@ -2030,13 +2031,13 @@ public sealed partial class Painter
                         break;
                 }
 
-                x -= m;
-                w += 2 * m;
+                x -= mx;
+                w += 2 * mx;
             }
 
             if (clipY)
             {
-                switch (v.OverflowClipMarginBox)
+                switch (by)
                 {
                     case ClipMarginBoxKind.BorderBox:
                         y = _absY[f];
@@ -2048,8 +2049,8 @@ public sealed partial class Painter
                         break;
                 }
 
-                y -= m;
-                h += 2 * m;
+                y -= my;
+                h += 2 * my;
             }
         }
 
