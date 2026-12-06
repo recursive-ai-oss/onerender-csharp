@@ -39,6 +39,8 @@ internal sealed partial class InlineWorker
         public double Shift;   // atomic: baseline shift relative to its owner's baseline
         public double Base;    // atomic: its baseline y in line coordinates, set once the line height is known
         public bool InkBefore; // abs: something that draws comes before it in logical order on the line
+        public int HangFrom1;  // text: separators from this logical cluster on (plus one; 0 for none) hang and take no justification
+        public int HyBox1;     // hyphen: the box whose style the hyphen takes, plus one; 0 for the text's own
     }
 
     private struct Seg
@@ -105,6 +107,7 @@ internal sealed partial class InlineWorker
     private double _firstBaseline;
     private double _lastBaseline;
     private double _maxRight;
+    private double _hangClip = double.PositiveInfinity; // the right edge of the scrollable part of the line being emitted
 
     // Extent of everything the lines occupy, in the container fragment's border-box coordinates (scrollable overflow).
     private double _ovL, _ovT, _ovR, _ovB;
@@ -1026,6 +1029,8 @@ internal sealed partial class InlineWorker
     {
         _pn = 0;
         _lineLast = e1 >= _elN || _lastBeforeClamp;
+        _lineFirst = e0 == 0 && c0 == 0;
+        _lineParaEnd = e1 >= _elN;
         bool ink = false;
         double x = indent;
         double tabBase = 0;
@@ -1126,11 +1131,13 @@ internal sealed partial class InlineWorker
                 if (_pc[j].Kind == PK.Text)
                 {
                     ref Elem pe = ref _el[_pc[j].Elem];
-                    AddPiece(PK.Hyphen, _pc[j].Elem, 0, 0, HyphenWidth(in pe), pe.Owner, pe.Level);
-                    // Ca of a hyphen piece is the source offset of the soft hyphen, right after the last character before the break.
                     ReadOnlySpan<GlyphCluster> hc = _shaped[_pc[j].Elem]!.Clusters;
                     GlyphCluster last = hc[(pe.Flags & EF.Rtl) != 0 ? hc.Length - _pc[j].Cb : _pc[j].Cb - 1];
                     int lastPos = pe.Start + last.TextStart + Math.Max(1, last.TextLength) - 1;
+                    int hyBox = HyphenBox(lastPos, pe.Box);
+                    AddPiece(PK.Hyphen, _pc[j].Elem, 0, 0, HyphenWidth(in pe, hyBox), pe.Owner, pe.Level);
+                    _pc[_pn - 1].HyBox1 = hyBox + 1;
+                    // Ca of a hyphen piece is the source offset of the soft hyphen, right after the last character before the break.
                     _pc[_pn - 1].Ca = _src[lastPos] + 1;
                     break;
                 }
@@ -1178,6 +1185,14 @@ internal sealed partial class InlineWorker
                     // The line ends inside this text: no letter-spacing after its last character (CSS Text 4).
                     p.W -= le.Ls;
                     p.LsTrim = le.Ls;
+                }
+
+                // The space text-autospace adds after a character is not part of a line that ends there.
+                double autoTrim = AutoAfter(in le, in _shaped[p.Elem]!.Clusters[(le.Flags & EF.Rtl) != 0 ? _shaped[p.Elem]!.Clusters.Length - p.Cb : p.Cb - 1]);
+                if (autoTrim > 0)
+                {
+                    p.W -= autoTrim;
+                    p.LsTrim += autoTrim;
                 }
             }
 

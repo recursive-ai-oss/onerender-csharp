@@ -629,6 +629,18 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
+            // CSS2 Appendix E: positioned boxes paint in tree order, so the placeholder stands before the first item that follows the box
+            // in the document, not after every item.
+            int placeholder = _abs[_absCount - 1].Frag;
+            for (int sib = _out.FirstChildOf(cx.Frag); sib >= 0 && sib != placeholder; sib = _out.NextSiblingOf(sib))
+            {
+                if ((FragmentKind)_out.KindOf(sib) == FragmentKind.Box && _out.BoxOf(sib) > c.Index)
+                {
+                    _out.MoveBefore(placeholder, sib);
+                    break;
+                }
+            }
+
             ref readonly ComputedValues av = ref c.Values;
             if (av.GridColumnStart.Kind == GridLineKind.Auto && av.GridColumnEnd.Kind == GridLineKind.Auto
                 && av.GridRowStart.Kind == GridLineKind.Auto && av.GridRowEnd.Kind == GridLineKind.Auto)

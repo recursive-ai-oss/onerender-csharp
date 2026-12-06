@@ -207,6 +207,19 @@ public sealed partial class HtmlFrontEnd
             v.BorderTopStyle = v.BorderRightStyle = v.BorderBottomStyle = v.BorderLeftStyle = BorderStyleKind.None;
         }
 
+        else if (v.Appearance != AppearanceKind.None)
+        {
+            // Painted by the rule but never given appearance: none: the thumb keeps the native 16 px square whatever size the rule asks for
+            // (Chrome 156 probe: a 30 px thumb with a background under an appearance: none input is 16 px).
+            v.Width = Length.FromPx(16);
+            v.Height = Length.FromPx(16);
+            v.MinWidth = Length.Auto;
+            v.MinHeight = Length.Auto;
+            v.MaxWidth = Length.None;
+            v.MaxHeight = Length.None;
+            v.BoxSizing = BoxSizingKind.BorderBox;
+        }
+
         if (v.Width.IsAuto)
         {
             v.Width = Length.FromPx(16); // the user-agent size of the thumb, which an author box keeps unless the rule sets its own

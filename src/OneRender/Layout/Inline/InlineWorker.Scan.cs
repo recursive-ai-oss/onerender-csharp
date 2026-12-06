@@ -30,7 +30,8 @@ internal sealed partial class InlineWorker
 
         double stops = Math.Floor((x + Eps) / unit) + 1;
         double w = stops * unit - x;
-        return w <= Eps ? unit : w;
+        // CSS Text 4 section 4.3.2: a tab that would end less than 0.5ch before its stop reaches the stop after it instead.
+        return w <= Eps || w < e.W2 - Eps ? w + unit : w;
     }
 
     // CSS Text 4 letter-spacing: the spacing goes between characters of one element, so the last character of a text has none after it.
@@ -64,9 +65,9 @@ internal sealed partial class InlineWorker
 
     private static double SpacingAfter(in Elem e, bool lastOfText, byte flags = 0) => (flags & CfNoLs) != 0 || (lastOfText && (e.Flags & EF.LsEnd) != 0) ? 0 : e.Ls;
 
-    private static double ClusterAdvance(in Elem e, in GlyphCluster cl, byte flags, bool lastOfText = false)
+    private double ClusterAdvance(in Elem e, in GlyphCluster cl, byte flags, bool lastOfText = false)
     {
-        double adv = cl.Advance + SpacingAfter(in e, lastOfText, flags);
+        double adv = cl.Advance + SpacingAfter(in e, lastOfText, flags) + AutoAfter(in e, in cl);
         if (e.Tail != 0 && cl.TextStart + cl.TextLength >= e.Len)
         {
             adv += e.Tail;
@@ -108,6 +109,10 @@ internal sealed partial class InlineWorker
         int ovE = -1, ovC = 0;
         double ovW = 0;
         double trailLs = 0; // the letter-spacing inside wTrim after the last character placed: a line has none after its last character
+        bool firstLine = e0 == 0 && c0 == 0;
+        // Preserved spaces and tabs just before a forced break or the end of the block hang only conditionally (CSS Text 4 section 4.3.2): they
+        // are left out of the fit, but the max-content size counts them (section 9.2).
+        double condTail = 0;
         while (true)
         {
             if ((++_tick & 1023) == 0)
@@ -117,7 +122,7 @@ internal sealed partial class InlineWorker
 
             if (e >= _elN)
             {
-                SetEnd(e, 0, true, false, wTrim - trailLs);
+                SetEnd(e, 0, true, false, wTrim - trailLs + (_measureWhich == 2 ? condTail : 0));
                 return;
             }
 
@@ -128,11 +133,27 @@ internal sealed partial class InlineWorker
                     if (ink && placed > 0 && _opp[el.Start] != OppNone && el.Start != candPos)
                     {
                         candE = e; candC = 0; candPos = el.Start; candW = wTrim - trailLs; candHy = false;
+                        if (el.Start > 0 && (_cf[el.Start - 1] & CfShy) != 0 && _opp[el.Start] == OppAllowed && V(el.Box).Hyphens != HyphensKind.None)
+                        {
+                            // A soft hyphen at the start of an inline box's text: the hyphen is drawn after the text before the box.
+                            double ohw = HyphenWidth(in el, HyphenBox(el.Start - 1, el.Box));
+                            if (wTrim + ohw <= avail + Eps)
+                            {
+                                candW += ohw;
+                                candHy = true;
+                            }
+                        }
                     }
 
                     w += el.W;
-                    wTrim = w;
-                    trailLs = 0;
+                    if (el.W != 0)
+                    {
+                        // A box edge keeps the hanging spaces before it in the line; one with no edge leaves them hanging.
+                        wTrim = w;
+                        condTail = 0;
+                        trailLs = 0;
+                    }
+
                     if (el.OutMarker)
                     {
                         tabBase = w;
@@ -170,6 +191,7 @@ internal sealed partial class InlineWorker
 
                     w += aw;
                     wTrim = w;
+                    condTail = 0;
                     trailLs = 0;
                     ink = true;
                     placed++;
@@ -184,16 +206,30 @@ internal sealed partial class InlineWorker
                     c = 0;
                     break;
                 case EK.Tab:
-                    w += TabAdvance(in el, w - tabBase);
-                    wTrim = w;
+                {
+                    double tabW = TabAdvance(in el, w - tabBase);
+                    w += tabW;
+                    ref readonly ComputedValues tv = ref V(el.Box);
+                    if (tv.TextWrapMode == TextWrapModeKind.Wrap && tv.WhiteSpaceCollapse == WhiteSpaceCollapseKind.Preserve)
+                    {
+                        // CSS Text 4 section 4.3.2: a preserved tab at the end of a wrapping line hangs like the preserved spaces.
+                        condTail += tabW;
+                    }
+                    else
+                    {
+                        wTrim = w;
+                        condTail = 0;
+                    }
+
                     trailLs = 0;
                     ink = true;
                     placed++;
                     e++;
                     c = 0;
                     break;
+                }
                 case EK.Newline:
-                    SetEnd(e + 1, 0, true, false, wTrim - trailLs);
+                    SetEnd(e + 1, 0, true, false, wTrim - trailLs + (_measureWhich == 2 ? condTail : 0));
                     return;
                 default:
                 {
@@ -235,7 +271,7 @@ internal sealed partial class InlineWorker
                         if (placed > 0 && wrap && _opp[pos] != OppNone && pos != candPos)
                         {
                             bool hy = pos > 0 && (_cf[pos - 1] & CfShy) != 0 && V(el.Box).Hyphens != HyphensKind.None && (_opp[pos] == OppAllowed);
-                            double hyW = hy ? HyphenWidth(in el) : 0;
+                            double hyW = hy ? HyphenWidth(in el, HyphenBox(pos - 1, el.Box)) : 0;
                             if (!hy || wTrim + hyW <= avail + Eps)
                             {
                                 candE = e; candC = i; candPos = pos; candW = wTrim - trailLs + hyW; candHy = hy;
@@ -248,7 +284,42 @@ internal sealed partial class InlineWorker
 
                         bool lastOfText = i == k - 1;
                         double adv = ClusterAdvance(in el, in cl, fl, lastOfText);
-                        double ownLs = SpacingAfter(in el, lastOfText, fl);
+                        double ownLs = SpacingAfter(in el, lastOfText, fl) + AutoAfter(in el, in cl); // like letter-spacing, the space text-autospace adds is not part of a line that ends at it
+                        byte hp = V(el.Box).Ext.HangPunct;
+                        if (hp != 0 && !collapsible)
+                        {
+                            char hch = _t[pos];
+                            if ((hp & HpFirst) != 0 && firstLine && placed == 0 && Math.Abs(w - indent) <= Eps && IsHangOpen(hch))
+                            {
+                                // CSS Text 4 section 9.2.1 first: an opening bracket or quote at the start of the first line is not measured.
+                                ink = true;
+                                placed++;
+                                continue;
+                            }
+
+                            bool endHang = false;
+                            if ((hp & (HpForceEnd | HpAllowEnd)) != 0 && IsHangStop(hch) && LineEndsAfter(e, i, false))
+                            {
+                                // force-end always hangs at the end of a line; allow-end only when it would overflow it, with what precedes it fitting.
+                                endHang = (hp & HpForceEnd) != 0 || (w <= avail + Eps && w + adv - ownLs > avail + Eps);
+                            }
+
+                            if (!endHang && (hp & HpLast) != 0 && IsHangClose(hch) && LineEndsAfter(e, i, true))
+                            {
+                                endHang = true;
+                            }
+
+                            if (endHang)
+                            {
+                                // The glyph stays in the line but wTrim does not grow: it is not measured unless more content follows it,
+                                // and the next glyph placed brings wTrim up to w again.
+                                w += adv;
+                                ink = true;
+                                placed++;
+                                continue;
+                            }
+                        }
+
                         // CSS Text 4 section 4.1.3: an ideographic space hangs at the end of a wrapped line, whatever the white-space value.
                         bool hang = collapsible || ((fl & CfPreserved) != 0 && wrap && (fl & CfBreakSpace) == 0 && !markerText)
                             || (wrap && _t[pos] == '\u3000' && V(el.Box).WhiteSpaceCollapse != WhiteSpaceCollapseKind.BreakSpaces);
@@ -259,12 +330,28 @@ internal sealed partial class InlineWorker
                             {
                                 ink = true;
                                 placed++;
+                                condTail = V(el.Box).WhiteSpaceCollapse == WhiteSpaceCollapseKind.Preserve ? condTail + adv : 0;
                             }
 
                             continue;
                         }
 
-                        if (placed > 0 && w + adv + (lastOfText ? TrailingEdges(e) : 0) - ownLs > avail + Eps)
+                        condTail = 0;
+
+                        // CSS Text 3 section 5: edges that stay with the word until the next break opportunity must fit with it. A negative end
+                        // margin takes room back only on a box whose start margin is negative too (the reference of hanging-punctuation
+                        // first-and-last-together needs it; css-grid/firefox-bug-1881495 needs a lone negative end margin not to).
+                        double edges = 0;
+                        if (i == k - 1)
+                        {
+                            edges = TrailingEdges(e);
+                            if (edges == 0)
+                            {
+                                edges = NegativeCloseWidth(e);
+                            }
+                        }
+
+                        if (placed > 0 && adv > 0 && w + adv + edges - ownLs > avail + Eps)
                         {
                             if (candE >= 0)
                             {
@@ -332,9 +419,9 @@ internal sealed partial class InlineWorker
 
     // CSS Text 4 section 6.3: with hyphenate-character auto the user agent picks the hyphen for the script; Arabic script joins its letters
     // with a tatweel, so a break there shows a joining kashida instead of a hyphen-minus.
-    private string HyphenText(in Elem el)
+    private string HyphenText(in Elem el, int box)
     {
-        string? set = V(el.Box).Ext.HyphenString;
+        string? set = V(box).Ext.HyphenString;
         if (set is not null)
         {
             return set;
@@ -358,11 +445,14 @@ internal sealed partial class InlineWorker
         return "-";
     }
 
-    private double HyphenWidth(in Elem el)
+    // The box whose style the hyphen at a soft hyphen takes: the one the soft hyphen is in (CSS Text 4 section 6.1), else the text's own.
+    private int HyphenBox(int pos, int fallback) => _shyBox.TryGetValue(pos, out int b) ? b : fallback;
+
+    private double HyphenWidth(in Elem el, int box)
     {
-        ref readonly ComputedValues v = ref V(el.Box);
+        ref readonly ComputedValues v = ref V(box);
         // CSS Text 4 section 6.3: hyphenate-character names the string drawn at the break; the empty string draws nothing.
-        string hs = HyphenText(in el);
+        string hs = HyphenText(in el, box);
         if (hs.Length == 0)
         {
             return 0;

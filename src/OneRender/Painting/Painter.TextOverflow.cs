@@ -452,7 +452,65 @@ public sealed partial class Painter
             any = true;
         }
 
+        if (any && !rtl && !_elVert && text.Length > 0)
+        {
+            anchor += AutospaceBeforeEllipsis(line, text, anchor, in v);
+        }
+
         _elAnchor = anchor;
+    }
+
+    // CSS Text 4 section 8.4: the ellipsis string sits against the kept content as the text that follows it would, so between a letter or numeral
+    // and an ideograph (either order) it gets the automatic space of the element that holds the boundary: the ellipsis belongs to the block, so its style decides.
+    private double AutospaceBeforeEllipsis(int line, string text, double anchor, in ComputedValues blockStyle)
+    {
+        int lastItem = -1;
+        for (int i = NextInLine(line, line); i >= 0; i = NextInLine(line, i))
+        {
+            if ((FragmentKind)_tree.KindOf(i) == FragmentKind.Text && ElExt(i) > 0 && TextKeep(i, out int f0, out int e0, out double edge) && e0 > f0 && Math.Abs(edge - anchor) <= EllipsisEpsilon)
+            {
+                lastItem = i;
+            }
+        }
+
+        if (lastItem < 0)
+        {
+            return 0;
+        }
+
+        TextKeep(lastItem, out _, out int end, out _);
+        GlyphRun run = _tree.GetGlyphRun(_tree.GlyphRunOf(lastItem));
+        ReadOnlySpan<int> cl = _tree.GlyphClusters(in run);
+        Box tb = _boxes.Make(_tree.BoxOf(lastItem));
+        ReadOnlySpan<char> src = tb.Text;
+        if (end < 1 || end > cl.Length)
+        {
+            return 0;
+        }
+
+        int at = run.TextStart + cl[end - 1];
+        if (at < 0 || at >= src.Length || char.IsSurrogate(src[at]) || char.IsSurrogate(text[0]))
+        {
+            return 0;
+        }
+
+        int before = InlineWorker.AutospaceClass(src[at]);
+        int after = InlineWorker.AutospaceClass(text[0]);
+        if (before == InlineWorker.AsNone || after == InlineWorker.AsNone || (before == InlineWorker.AsIdeograph) == (after == InlineWorker.AsIdeograph))
+        {
+            return 0;
+        }
+
+        ref readonly ComputedValues kv = ref blockStyle;
+        int other = before == InlineWorker.AsIdeograph ? after : before;
+        if (_fonts is null || (other == InlineWorker.AsLetter && (kv.Ext.Autospace & 1) != 0) || (other == InlineWorker.AsNumeral && (kv.Ext.Autospace & 2) != 0)
+            || (kv.LetterSpacing.Kind is LengthKind.Px or LengthKind.Percent && kv.LetterSpacing.Value != 0))
+        {
+            return 0;
+        }
+
+        double ic = _fonts.GetMetrics(in kv).IdeographicAdvance;
+        return 0.125 * (ic > 0 ? ic : kv.FontSize);
     }
 
     // The glyphs of a text run that stay: [first, end) in the run's visual order, cut on cluster boundaries. edge is the visual edge of the

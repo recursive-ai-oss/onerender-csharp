@@ -984,6 +984,51 @@ public sealed partial class FragmentTree
         return i;
     }
 
+    /// <summary>
+    /// Moves the child fragment <paramref name="frag"/> to sit just before its sibling <paramref name="before"/> (both children of the
+    /// same parent), so a box queued after its siblings can still stand where it is in the document.
+    /// </summary>
+    internal void MoveBefore(int frag, int before)
+    {
+        int p = _parent[frag];
+        if (frag == before || p < 0 || _parent[before] != p)
+        {
+            return;
+        }
+
+        int pr = _prev[frag], nx = _next[frag];
+        if (pr >= 0)
+        {
+            _next[pr] = nx;
+        }
+        else
+        {
+            _first[p] = nx;
+        }
+
+        if (nx >= 0)
+        {
+            _prev[nx] = pr;
+        }
+        else
+        {
+            _last[p] = pr;
+        }
+
+        int bp = _prev[before];
+        _prev[frag] = bp;
+        _next[frag] = before;
+        _prev[before] = frag;
+        if (bp >= 0)
+        {
+            _next[bp] = frag;
+        }
+        else
+        {
+            _first[p] = frag;
+        }
+    }
+
     private void Grow()
     {
         int n = _kind.Length * 2;
