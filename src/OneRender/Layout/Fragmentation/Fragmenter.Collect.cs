@@ -27,6 +27,13 @@ internal sealed partial class Fragmenter
 
         /// <summary>The text-box-trim sides (bit 0 start, bit 1 end) that apply to every fragment of the box rather than to its first and last only (CSS Inline 3 section 6.2).</summary>
         public byte TrimBits;
+
+        // Column sets between spanners: only the first set trims its start and only the last its end (see Visit).
+        public byte RootTrim;
+        public bool TrimInit;
+        public bool SpannerSeen;
+        public bool PastLastSpanner;
+        public int LastSpanner;
         public bool AvoidUp;
         public double CloneTop;
         public double CloneBottom;
@@ -661,6 +668,47 @@ internal sealed partial class Fragmenter
         Box box = _boxes.Make(_t.BoxOf(c));
         ref readonly ComputedValues v = ref box.Values;
         bool isRoot = _walk[wi].IsRoot;
+        if (isRoot && _spannersOn && _kind == FragmentationKind.Column)
+        {
+            // Multicol 1 section 6.1: spanners split the container into column sets. The container's text-box-trim reaches the first
+            // line of the first set and the last of the last; the sets between the spanners are not at the container's edges (css-inline
+            // text-box-trim multicol-014).
+            ref Walk rw = ref _walk[wi];
+            if (!rw.TrimInit)
+            {
+                rw.TrimInit = true;
+                rw.RootTrim = rw.TrimBits;
+                rw.LastSpanner = -1;
+                for (int s = _t.FirstChildOf(rw.Frag); s >= 0; s = _t.NextSiblingOf(s))
+                {
+                    if ((FragmentKind)_t.KindOf(s) == FragmentKind.Box && _t.BoxOf(s) >= 0 && IsSpannerBox(_boxes.Make(_t.BoxOf(s))))
+                    {
+                        rw.LastSpanner = s;
+                    }
+                }
+            }
+
+            byte bits = rw.RootTrim;
+            if (rw.SpannerSeen)
+            {
+                bits &= 0xFE;
+            }
+
+            if (rw.LastSpanner >= 0 && !rw.PastLastSpanner)
+            {
+                bits &= 0xFD;
+            }
+
+            rw.TrimBits = bits;
+            if (v.ColumnSpan == ColumnSpanKind.All && box.Level == BoxLevel.Block && (box.Flags & BoxTraits.OutOfFlow) == 0)
+            {
+                rw.SpannerSeen = true;
+                if (c == rw.LastSpanner)
+                {
+                    rw.PastLastSpanner = true;
+                }
+            }
+        }
         if ((box.Flags & BoxTraits.OutOfFlow) != 0)
         {
             bool isFloat = v.Floating != FloatKind.None;
