@@ -70,11 +70,15 @@ public sealed partial class HtmlFrontEnd
         StyleId ownerStyle = _tree.StyleOf(ownerIdx);
         ComputedValues o = table[ownerStyle];
         ComputedValues l = table[letterStyle];
-        if (fonts is null || o.WritingMode != WritingModeKind.HorizontalTb || l.FontSize <= 0 || o.FontSize <= 0)
+        if (fonts is null || l.FontSize <= 0 || o.FontSize <= 0)
         {
             return letterStyle;
         }
 
+        WritingModeKind wm = o.WritingMode;
+        bool vertical = wm != WritingModeKind.HorizontalTb;
+        bool centered = wm is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr; // mixed text hangs from the central baseline
+        bool startOnRight = wm is WritingModeKind.VerticalRl or WritingModeKind.SidewaysRl;
         double dpr = table.DevicePixelRatio;
         double n = l.Ext.InitialLetterSize;
         int sink = Math.Max(1, l.Ext.InitialLetterSink);
@@ -104,37 +108,78 @@ public sealed partial class HtmlFrontEnd
         // A line height that puts the baseline one cap height below the top of the float's box.
         double boxH = Math.Floor(df - af + (2 * capF));
         l.LineHeight = Length.FromPx(boxH);
+        if (centered)
+        {
+            // In vertical text with the central baseline the letter's box is centred on the N lines it spans (measured against the
+            // reference rendering of css-inline initial-letter vertical tests).
+            capTop0 = ((n * lineH) - boxH) / 2;
+        }
+
         double shift = Math.Max(0, n - sink) * lineH;
-        double userTop = l.MarginTop.Kind == LengthKind.Px ? l.MarginTop.Value : 0;
-        double userBottom = l.MarginBottom.Kind == LengthKind.Px ? l.MarginBottom.Value : 0;
-        double padT = l.PaddingTop.Kind == LengthKind.Px ? l.PaddingTop.Value : 0, padB = l.PaddingBottom.Kind == LengthKind.Px ? l.PaddingBottom.Value : 0;
-        double borderBottom = capTop0 + userTop + l.BorderTopWidth + padT + boxH + padB + l.BorderBottomWidth;
-        l.MarginTop = Length.FromPx(capTop0 + userTop - shift);
-        l.MarginBottom = Length.FromPx(Math.Max(userBottom, shift + (sink * lineH) - borderBottom));
+
+        // The block-start and block-end margins, border and padding sit on physical sides in a vertical mode.
+        double userStart = Px(startOnRight ? l.MarginRight : vertical ? l.MarginLeft : l.MarginTop);
+        double userEnd = Px(startOnRight ? l.MarginLeft : vertical ? l.MarginRight : l.MarginBottom);
+        double padStart = Px(startOnRight ? l.PaddingRight : vertical ? l.PaddingLeft : l.PaddingTop);
+        double padEnd = Px(startOnRight ? l.PaddingLeft : vertical ? l.PaddingRight : l.PaddingBottom);
+        double borderStart = startOnRight ? l.BorderRightWidth : vertical ? l.BorderLeftWidth : l.BorderTopWidth;
+        double borderEnd = startOnRight ? l.BorderLeftWidth : vertical ? l.BorderRightWidth : l.BorderBottomWidth;
+        double borderBottom = capTop0 + userStart + borderStart + padStart + boxH + padEnd + borderEnd;
+        Length marginStart = Length.FromPx(capTop0 + userStart - shift);
+        Length marginEnd = Length.FromPx(Math.Max(userEnd, shift + (sink * lineH) - borderBottom));
+        if (startOnRight)
+        {
+            l.MarginRight = marginStart;
+            l.MarginLeft = marginEnd;
+        }
+        else if (vertical)
+        {
+            l.MarginLeft = marginStart;
+            l.MarginRight = marginEnd;
+        }
+        else
+        {
+            l.MarginTop = marginStart;
+            l.MarginBottom = marginEnd;
+        }
+
         bool rtl = o.Direction == DirectionKind.Rtl;
         l.Floating = rtl ? FloatKind.Right : FloatKind.Left;
+        l.Display = l.Display.Blockified();
 
         // text-indent moves the first line's start edge, so the letter, which opens that line, starts after it. The letter's own box inherits
         // the indent as well, which puts the glyph at twice the indent from the container's edge.
         if (o.TextIndent.Kind == LengthKind.Px && o.TextIndent.Value != 0)
         {
             double indent = o.TextIndent.Value;
-            if (rtl)
+            if (!vertical)
             {
-                l.MarginRight = Length.FromPx((l.MarginRight.Kind == LengthKind.Px ? l.MarginRight.Value : 0) + indent);
+                if (rtl)
+                {
+                    l.MarginRight = Length.FromPx(Px(l.MarginRight) + indent);
+                }
+                else
+                {
+                    l.MarginLeft = Length.FromPx(Px(l.MarginLeft) + indent);
+                }
+            }
+            else if (rtl == (wm == WritingModeKind.SidewaysLr))
+            {
+                l.MarginTop = Length.FromPx(Px(l.MarginTop) + indent);
             }
             else
             {
-                l.MarginLeft = Length.FromPx((l.MarginLeft.Kind == LengthKind.Px ? l.MarginLeft.Value : 0) + indent);
+                l.MarginBottom = Length.FromPx(Px(l.MarginBottom) + indent);
             }
         }
-        l.Display = l.Display.Blockified();
+
         o.Ext.InitialLetterShift = shift;
         o.Ext.InitialLetterOwner = true;
         _tree.ReplaceStyle(ownerIdx, table.Derive(ownerStyle, in o));
-
         return table.Derive(letterStyle, in l);
     }
+
+    private static double Px(Length v) => v.Kind == LengthKind.Px ? v.Value : 0;
 
     private readonly List<(int Node, int Start, int Length)> _letterSegments = [];
     private bool _flDutch;
