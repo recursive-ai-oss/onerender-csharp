@@ -31,6 +31,8 @@ public sealed partial class BoxTree
         _twinOrigin.Clear();
         _spanOverride.Clear();
         _rubyBoxes = 0;
+        _runInSeen = false;
+        _inlineTableParts = false;
         _firstLineBackground.Clear();
         if (_nodeBox.Length < st.Count)
         {
@@ -238,7 +240,13 @@ public sealed partial class BoxTree
         {
             // CSS Display 3 §2.7 and CSS Tables 3 §5.2: a replaced element given a table display type (a form control counts) is handled as block for
             // table and as inline for every other table value, so it stays an atomic box and never becomes a table part.
-            if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow)
+            if (v.Control == Forms.ControlKind.Fieldset && d.Outside == OuterDisplay.TableInternal)
+            {
+                // HTML rendering §15.3.13 renders a fieldset as a block box. It is not replaced, so a table-internal display value
+                // does not make it a table part: it stays a regular block-level box.
+                d = DisplayType.Block;
+            }
+            else if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow)
             {
                 // A control is always an atomic inline-level box, even with display: inline.
                 d = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
@@ -313,6 +321,14 @@ public sealed partial class BoxTree
             Classify(d, out bk, out level, out ctx);
         }
 
+        // CSS Tables 3 §2.2.1: a table part directly in an inline box does not split it; the parts are wrapped in an anonymous
+        // inline-table when the inline box is finished.
+        if (d.Outside == OuterDisplay.TableInternal && !outOfFlow && parentBox >= 0 && (BoxKind)_kind[parentBox] == BoxKind.Inline)
+        {
+            level = BoxLevel.Inline;
+            _inlineTableParts = true;
+        }
+
         // CSS2 §9.2.1.1: a block-level box in an inline box splits the inline box around it. Out-of-flow boxes do not split it.
         int placeParent = parentBox;
         int splitBase = -1;
@@ -341,6 +357,15 @@ public sealed partial class BoxTree
         if (b < 0)
         {
             return;
+        }
+
+        if (d.IsRunIn)
+        {
+            _runInSeen = true;
+            if (_structMode)
+            {
+                _regenFailed = true; // run-ins move between subtrees: generate the whole tree again
+            }
         }
 
         if (level == BoxLevel.Block && !outOfFlow && placeParent >= 0 && (BoxKind)_kind[placeParent] == BoxKind.Container)
@@ -610,6 +635,11 @@ public sealed partial class BoxTree
             else
             {
                 _childLayout[f.Box] = (byte)(_first[f.Box] >= 0 ? ChildLayout.Inline : ChildLayout.Empty);
+                if (_inlineTableParts && (BoxKind)_kind[f.Box] == BoxKind.Inline)
+                {
+                    WrapStrayTableParts(f.Box, true);
+                }
+
                 if ((BoxKind)_kind[f.Box] == BoxKind.Inline && (BoxTraits)_flags[f.Box] is var tr && (tr & BoxTraits.Continuation) == 0
                     && Styled.Styles[new StyleId(_style[f.Box])].Display is { Outside: OuterDisplay.Inline, Inside: InnerDisplay.Ruby })
                 {
@@ -793,6 +823,11 @@ public sealed partial class BoxTree
 
     private void FinishFlow(int box)
     {
+        if (_runInSeen && ((BoxTraits)_flags[box] & BoxTraits.HasBlockChild) != 0)
+        {
+            RunInFixup(box);
+        }
+
         if ((((BoxTraits)_flags[box]) & (BoxTraits.ListItem | BoxTraits.HasBlockChild)) == (BoxTraits.ListItem | BoxTraits.HasBlockChild))
         {
             MoveMarkerToFirstLine(box);

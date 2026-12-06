@@ -210,7 +210,8 @@ public sealed partial class HtmlFrontEnd
             {
                 case NodeKind.Text:
                     ReadOnlySpan<char> data = TextOverrides is not null && TextOverrides.TryGetValue(child.Index, out string? replaced) ? replaced : child.Data;
-                    if (!data.IsEmpty)
+                    // HTML rendering section on the select element: a select renders its option and optgroup children only; loose text in it is not shown.
+                    if (!data.IsEmpty && !IsHtmlTag(f.Owner, "select"))
                     {
                         if (inDetailsContent)
                         {

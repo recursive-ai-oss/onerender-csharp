@@ -250,11 +250,87 @@ public sealed partial class BlockLayoutEngine
         p.OvB = Math.Max(p.OvB, y + dy + ovB);
     }
 
+    // CSS Lists 3 §3.1: an outside marker sits beside the first line box of its item, wherever the item's block children put it (a flow-root
+    // item's child margins, say, do not collapse through the item). The marker was placed at the item's content top, before the children.
+    private void AlignMarkerToFirstLine(int itemFrag)
+    {
+        int marker = _out.FirstChildOf(itemFrag);
+        if (marker < 0 || (FragmentKind)_out.KindOf(marker) != FragmentKind.Box || _out.BoxOf(marker) < 0)
+        {
+            return;
+        }
+
+        Box mb = _boxes.Make(_out.BoxOf(marker));
+        if (mb.Kind != BoxKind.Marker || (mb.Flags & BoxTraits.OutsideMarker) == 0)
+        {
+            return;
+        }
+
+        double off = 0;
+        int cur = _out.NextSiblingOf(marker);
+        int depth = 0;
+        for (int steps = 0; cur >= 0 && steps < 64; steps++)
+        {
+            FragmentKind kind = (FragmentKind)_out.KindOf(cur);
+            if (kind == FragmentKind.Line)
+            {
+                double lineTop = off + _out.BorderBoxOf(cur).Y;
+                Rect mr = _out.BorderBoxOf(marker);
+                if (lineTop > mr.Y + 0.01)
+                {
+                    _out.SetBorderBox(new Fragment(_out, marker), new Rect(mr.X, lineTop, mr.Width, mr.Height));
+                }
+
+                return;
+            }
+
+            if (kind == FragmentKind.Box && _out.BoxOf(cur) >= 0)
+            {
+                Box b = _boxes.Make(_out.BoxOf(cur));
+                if ((b.Flags & (BoxTraits.OutOfFlow | BoxTraits.OutsideMarker)) == 0)
+                {
+                    if (b.Kind != BoxKind.Container || b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot) || b.Values.IsScrollContainer)
+                    {
+                        return;
+                    }
+
+                    int child = _out.FirstChildOf(cur);
+                    if (child >= 0)
+                    {
+                        off += _out.BorderBoxOf(cur).Y;
+                        depth++;
+                        cur = child;
+                        continue;
+                    }
+                }
+            }
+
+            while (_out.NextSiblingOf(cur) < 0)
+            {
+                if (depth == 0)
+                {
+                    return;
+                }
+
+                cur = _out.ParentOf(cur);
+                off -= _out.BorderBoxOf(cur).Y;
+                depth--;
+            }
+
+            cur = _out.NextSiblingOf(cur);
+        }
+    }
+
     private void CloseTop()
     {
         int ti = _sp - 1;
         int pi = ti - 1;
         ref Frame t = ref _frames[ti];
+        if (t.Box >= 0 && t.Frag >= 0 && _boxes.Make(t.Box) is { ChildLayout: ChildLayout.Block } itemBox && (itemBox.Flags & BoxTraits.ListItem) != 0)
+        {
+            AlignMarkerToFirstLine(t.Frag);
+        }
+
         if (t.MemoRec)
         {
             MemoClose(in t);

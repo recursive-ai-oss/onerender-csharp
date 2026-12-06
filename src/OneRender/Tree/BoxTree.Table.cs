@@ -108,7 +108,7 @@ public sealed partial class BoxTree
     /// CSS2 §17.2.1 stage 3: table parts whose parent is not the table part they need (a cell outside a row, a row outside a table, ...)
     /// are wrapped, together with their consecutive siblings of the same kind, in an anonymous table. White space between them goes away.
     /// </summary>
-    private void WrapStrayTableParts(int box)
+    private void WrapStrayTableParts(int box, bool inlineParent = false)
     {
         int runHead = -1, runTail = -1;
         for (int c = _first[box]; c >= 0;)
@@ -125,20 +125,35 @@ public sealed partial class BoxTree
             }
             else if (!IsNeutral(c) && !IsCollapsibleWhiteSpace(c))
             {
-                WrapTableRun(box, ref runHead, ref runTail);
+                WrapTableRun(box, ref runHead, ref runTail, inlineParent);
             }
 
             c = next;
         }
 
-        WrapTableRun(box, ref runHead, ref runTail);
+        WrapTableRun(box, ref runHead, ref runTail, inlineParent);
     }
 
-    private void WrapTableRun(int parent, ref int head, ref int tail)
+    private void WrapTableRun(int parent, ref int head, ref int tail, bool inlineParent = false)
     {
         if (head >= 0)
         {
-            int anon = WrapRunAs(parent, head, tail, FormattingContext.Table, new DisplayType(OuterDisplay.Block, InnerDisplay.Table));
+            // CSS Tables 3 §2.2.1 (generate missing parents): where the misparented parts sit in an inline box (or a run-in or ruby box,
+            // which inlinify their children) the anonymous box is an inline-table, otherwise a table.
+            int anon = inlineParent
+                ? WrapRunAs(parent, head, tail, BoxKind.Container, BoxLevel.Inline, FormattingContext.Table, new DisplayType(OuterDisplay.Inline, InnerDisplay.Table))
+                : WrapRunAs(parent, head, tail, FormattingContext.Table, new DisplayType(OuterDisplay.Block, InnerDisplay.Table));
+            if (anon >= 0 && inlineParent)
+            {
+                for (int k = _first[anon]; k >= 0; k = _next[k])
+                {
+                    if (RoleOf(k) != 0)
+                    {
+                        _level[k] = (byte)BoxLevel.Block; // inside the table the parts are block-level again
+                    }
+                }
+            }
+
             if (anon >= 0)
             {
                 FinishContainer(anon);
