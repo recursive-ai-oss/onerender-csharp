@@ -42,6 +42,11 @@ public sealed partial class BlockLayoutEngine
         // through LogicalAxis. Dir0 and Dir1 are the physical directions (+1 or -1) of the level's axes as
         // this box's own axes run along them, so a subgrid compares equal to the grid owning the tracks when their lines run the same way.
         public bool Swap;
+
+        // An orthogonal subgrid's own tracks along the level's axis 0, sized ahead of the level's columns (SizeOrthogonalOwnAxes).
+        public bool HasOwnExtent0;
+        public double OwnExtent0;
+
         public sbyte Dir0;
         public sbyte Dir1;
         public int Owner0;

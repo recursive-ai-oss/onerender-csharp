@@ -42,6 +42,20 @@ public sealed partial class BlockLayoutEngine
         LayoutIndependent(box, parent, containingWidth, _atomicCbHeight, true, out margins);
 
     /// <inheritdoc />
+    double IColumnBaselines.ColumnLastBaseline(Fragment container)
+    {
+        int plan = _frag.PlanOf(container.Index);
+        if (plan < 0)
+        {
+            return double.NaN;
+        }
+
+        PlanRecord pr = _frag.PlanAt(plan);
+        double cb = _frag.LastBaseline(_out, in pr);
+        return double.IsNaN(cb) ? double.NaN : pr.ContentTop + cb;
+    }
+
+    /// <inheritdoc />
     void IAtomicInlineHost.GetAtomicContribution(Box box, out double minContent, out double maxContent)
     {
         // Atomic boxes nest (an inline-block holding text holding an inline-block ...); the measuring recursion is cut at a fixed

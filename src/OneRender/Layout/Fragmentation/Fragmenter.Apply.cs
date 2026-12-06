@@ -968,12 +968,21 @@ internal sealed partial class Fragmenter
             int parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
             double topCol = j == 0 ? cTop - YsV(k, in p) + TV(k, in p) : _pcContent[parentPiece];
             double botCol = k == kE ? cBot - YsV(k, in p) + TV(k, in p) : ColumnHeightOf(k) - p.AccBottom;
+            double runsTo = botCol;
             if (k != kE && !clone && box.Context == FormattingContext.Grid && _kind == FragmentationKind.Column && GridBreakBottom(firstChild, cTop, YeV(k, in p), out double rowsEnd))
             {
                 // CSS Grid 2 §12: a grid container broken between rows ends with the last row before the break; the space the pushed row
                 // leaves below it is not part of the fragment.
                 botCol = Math.Min(botCol, rowsEnd - YsV(k, in p) + TV(k, in p) - p.AccBottom);
             }
+
+            if (_gridCut.Length < count)
+            {
+                Array.Resize(ref _gridCut, Math.Max(count, _gridCut.Length * 2));
+            }
+
+            // The gap decorations of the piece still run to the break (CSS Gaps 1 section 3), though the box ends with its last row.
+            _gridCut[j] = Math.Max(0, runsTo - botCol);
 
             double h = Math.Max(0, botCol - topCol);
             bool first = j == 0, lastPiece = j == count - 1;
@@ -1397,6 +1406,9 @@ internal sealed partial class Fragmenter
             Contribute(parentPiece, rect, _t.OverflowOf(c));
         }
     }
+
+    // Per piece of the grid container being split: how much shorter the box was made than the fragmentainer ran (GridBreakBottom).
+    private double[] _gridCut = new double[16];
 
     // Where the last in-flow child of a grid container that ends by the break at strip position cut ends, when a later child is pushed past the
     // break and none straddles it (a child cut by the break keeps the fragment running to it). False when the break is not between rows.

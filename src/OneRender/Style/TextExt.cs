@@ -174,6 +174,9 @@ internal struct TextExt
     /// <summary><c>font-language-override</c> (CSS Fonts 4 section 6.12): the OpenType language system tag, or null for <c>normal</c>. Inherited.</summary>
     public string? LanguageOverride;
 
+    /// <summary><c>font-palette</c> (CSS Fonts 4 §9.2): null for <c>normal</c>, else <c>light</c>, <c>dark</c> or the dashed name of a <c>@font-palette-values</c> rule. Inherited.</summary>
+    public string? FontPalette;
+
     /// <summary><c>hyphenate-character</c> (CSS Text 4 section 6.3): the string drawn at a hyphenation break, or null for <c>auto</c> (a hyphen). Inherited.</summary>
     public string? HyphenString;
 
@@ -182,6 +185,10 @@ internal struct TextExt
 
     /// <summary><c>hanging-punctuation</c> (CSS Text 4 section 9.2.1) as flags: 1 first, 2 last, 4 force-end, 8 allow-end; 0 is none, the initial value.</summary>
     public byte HangPunct;
+    /// <summary><c>math-depth</c> (CSS Fonts 4 section 2.6, MathML Core): the script nesting depth, 0 initially. Inherited.</summary>
+    public int MathDepth;
+    /// <summary><c>math-style: compact</c>; false for <c>normal</c>. Inherited.</summary>
+    public bool MathCompact;
 
     /// <summary>The keywords of <see cref="TextWrapStyle"/>, in order.</summary>
     public static readonly string[] TextWrapStyleWords = ["auto", "balance", "stable", "pretty"];
@@ -252,9 +259,12 @@ internal struct TextExt
         t.TextBoxOver = parent.TextBoxOver;
         t.TextBoxUnder = parent.TextBoxUnder;
         t.LanguageOverride = parent.LanguageOverride;
+        t.FontPalette = parent.FontPalette;
         t.HyphenString = parent.HyphenString;
         t.Autospace = parent.Autospace;
         t.HangPunct = parent.HangPunct;
+        t.MathDepth = parent.MathDepth;
+        t.MathCompact = parent.MathCompact;
         return t;
     }
 
@@ -266,7 +276,7 @@ internal struct TextExt
         && MaxLines == o.MaxLines && MaxLinesAuto == o.MaxLinesAuto && BlockEllipsisKind == o.BlockEllipsisKind && string.Equals(BlockEllipsisString, o.BlockEllipsisString, StringComparison.Ordinal)
         && Continue == o.Continue && BoxOrientVertical == o.BoxOrientVertical
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
-        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && TextBoxTrim == o.TextBoxTrim && TextBoxOver == o.TextBoxOver && TextBoxUnder == o.TextBoxUnder && InitialLetterSize.Equals(o.InitialLetterSize) && InitialLetterSink == o.InitialLetterSink && InitialLetterShift.Equals(o.InitialLetterShift) && InitialLetterOwner == o.InitialLetterOwner && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal) && string.Equals(HyphenString, o.HyphenString, StringComparison.Ordinal) && Autospace == o.Autospace && HangPunct == o.HangPunct
+        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && TextBoxTrim == o.TextBoxTrim && TextBoxOver == o.TextBoxOver && TextBoxUnder == o.TextBoxUnder && InitialLetterSize.Equals(o.InitialLetterSize) && InitialLetterSink == o.InitialLetterSink && InitialLetterShift.Equals(o.InitialLetterShift) && InitialLetterOwner == o.InitialLetterOwner && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal) && string.Equals(HyphenString, o.HyphenString, StringComparison.Ordinal) && Autospace == o.Autospace && HangPunct == o.HangPunct && string.Equals(FontPalette, o.FontPalette, StringComparison.Ordinal) && MathDepth == o.MathDepth && MathCompact == o.MathCompact
         && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom)
         && CornerTopLeftK1.Equals(o.CornerTopLeftK1) && CornerTopRightK1.Equals(o.CornerTopRightK1) && CornerBottomRightK1.Equals(o.CornerBottomRightK1) && CornerBottomLeftK1.Equals(o.CornerBottomLeftK1)
         && Equals(BorderShapeOuter, o.BorderShapeOuter) && Equals(BorderShapeInner, o.BorderShapeInner) && MarginTrim == o.MarginTrim;
@@ -322,7 +332,10 @@ internal struct TextExt
         h.Add(InitialLetterShift);
         h.Add(InitialLetterOwner);
         h.Add(LanguageOverride, StringComparer.Ordinal);
+        h.Add(FontPalette, StringComparer.Ordinal);
         h.Add(HyphenString, StringComparer.Ordinal);
+        h.Add(MathDepth);
+        h.Add(MathCompact);
         h.Add(EffZoom);
         h.Add(CornerTopLeftK1);
         h.Add(CornerTopRightK1);
@@ -378,9 +391,12 @@ internal struct TextExt
             case PropertyId.InitialLetter: d.InitialLetterSize = s.InitialLetterSize; d.InitialLetterSink = s.InitialLetterSink; break;
             case PropertyId.TextBoxEdge: d.TextBoxOver = s.TextBoxOver; d.TextBoxUnder = s.TextBoxUnder; break;
             case PropertyId.FontLanguageOverride: d.LanguageOverride = s.LanguageOverride; break;
+            case PropertyId.FontPalette: d.FontPalette = s.FontPalette; break;
             case PropertyId.HyphenateCharacter: d.HyphenString = s.HyphenString; break;
             case PropertyId.TextAutospace: d.Autospace = s.Autospace; break;
             case PropertyId.HangingPunctuation: d.HangPunct = s.HangPunct; break;
+            case PropertyId.MathDepth: d.MathDepth = s.MathDepth; break;
+            case PropertyId.MathStyle: d.MathCompact = s.MathCompact; break;
             case PropertyId.FontVariantAlternates: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Alternates, s.Features?.Get(FontFeatureSet.Alternates)); break;
             case PropertyId.FontFeatureSettings: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Settings, s.Features?.Get(FontFeatureSet.Settings)); break;
             case PropertyId.Zoom: d.OwnZoom = s.OwnZoom; break;
@@ -521,11 +537,17 @@ internal struct TextExt
             case PropertyId.FontSizeAdjust:
             {
                 double a = v.Ext.FontSizeAdjust;
-                string value = a == 0 ? "none" : a < 0 ? "from-font" : CssText.Number(a);
+                string value = a == 0 ? "none" : a < 0 ? "from-font" : a < 1e-300 ? "0" : CssText.Number(a);
                 return a != 0 && v.Ext.FontSizeAdjustMetric != 0 ? AdjustMetrics[Math.Min((int)v.Ext.FontSizeAdjustMetric, AdjustMetrics.Length - 1)] + " " + value : value;
             }
             case PropertyId.HyphenateCharacter:
                 return v.Ext.HyphenString is null ? "auto" : "\"" + v.Ext.HyphenString.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+            case PropertyId.FontPalette:
+                return v.Ext.FontPalette ?? "normal";
+            case PropertyId.MathDepth:
+                return v.Ext.MathDepth.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            case PropertyId.MathStyle:
+                return v.Ext.MathCompact ? "compact" : "normal";
             case PropertyId.FontLanguageOverride:
                 return v.Ext.LanguageOverride is null ? "normal" : "\"" + v.Ext.LanguageOverride + "\"";
             case PropertyId.TextAutospace:

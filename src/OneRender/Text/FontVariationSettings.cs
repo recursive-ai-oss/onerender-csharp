@@ -41,6 +41,47 @@ public sealed class FontVariationSettings : IEquatable<FontVariationSettings>
         _hash = h.ToHashCode();
     }
 
+    /// <summary>
+    /// Parses the text of a <c>font-variation-settings</c> value or <c>@font-face</c> descriptor: <c>normal</c>, or a comma-separated list
+    /// of a quoted tag and a number. Null when the text is invalid (an invalid descriptor is ignored whole).
+    /// </summary>
+    internal static FontVariationSettings? Parse(string text)
+    {
+        text = text.Trim();
+        if (text.Length == 0 || text.Equals("normal", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        string[] items = text.Split(',');
+        if (items.Length > MaxEntries)
+        {
+            return null;
+        }
+
+        var tags = new string[items.Length];
+        var values = new float[items.Length];
+        for (int i = 0; i < items.Length; i++)
+        {
+            string item = items[i].Trim();
+            if (item.Length < 7 || (item[0] != '"' && item[0] != '\'') || item[5] != item[0])
+            {
+                return null;
+            }
+
+            string tag = item.Substring(1, 4);
+            if (!IsValidTag(tag) || !float.TryParse(item.AsSpan(6).Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float v) || !float.IsFinite(v))
+            {
+                return null;
+            }
+
+            tags[i] = tag;
+            values[i] = v;
+        }
+
+        return new FontVariationSettings(tags, values);
+    }
+
     /// <summary>The number of entries.</summary>
     public int Count => _tags.Length;
 
