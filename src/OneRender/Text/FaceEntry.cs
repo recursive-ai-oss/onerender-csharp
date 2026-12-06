@@ -134,6 +134,10 @@ internal sealed class FaceEntry
     public float WeightMin = 400;
     public float WeightMax = 400;
     public bool WeightAuto;
+    public bool StretchAuto;
+
+    /// <summary>The <c>font-variation-settings</c> descriptor (CSS Fonts 4 §4.7): axis values applied before the property's own; null when there are none.</summary>
+    public FontVariationSettings? DescriptorVariations;
     public float StretchMin = 100;
     public float StretchMax = 100;
     public FontStyleKind Style;
@@ -177,12 +181,14 @@ internal sealed class FaceEntry
             WeightMin = rule.WeightMin,
             WeightMax = rule.WeightMax,
             WeightAuto = rule.WeightAuto,
+            StretchAuto = rule.StretchAuto,
             StretchMin = rule.StretchMin,
             StretchMax = rule.StretchMax,
             Style = rule.Style,
             ObliqueMin = rule.ObliqueMin,
             ObliqueMax = rule.ObliqueMax,
             SizeAdjust = rule.SizeAdjust,
+            DescriptorVariations = rule.GetDescriptorText("font-variation-settings") is { } fv ? FontVariationSettings.Parse(fv) : null,
             DescriptorFeatures = rule.GetDescriptorText("font-feature-settings") is { } ft ? FontVariantParser.ParseSettings(ft) : null,
             AscentOverride = rule.AscentOverride,
             DescentOverride = rule.DescentOverride,

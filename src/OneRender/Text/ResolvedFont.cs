@@ -587,14 +587,15 @@ internal sealed class VariationPlan
             switch (a.Tag)
             {
                 case "wght":
-                    v = Math.Clamp(r.Weight, e.WeightMin, e.WeightMax);
+                    // font-weight: auto lets the font's own weight axis serve every weight it covers (CSS Fonts 4 §4.4).
+                    v = e.WeightAuto ? Math.Clamp(r.Weight, a.Minimum, a.Maximum) : Math.Clamp(r.Weight, e.WeightMin, e.WeightMax);
                     break;
                 case "wdth":
-                    v = Math.Clamp(r.Stretch, e.StretchMin, e.StretchMax);
+                    v = e.StretchAuto ? Math.Clamp(r.Stretch, a.Minimum, a.Maximum) : Math.Clamp(r.Stretch, e.StretchMin, e.StretchMax);
                     break;
                 case "ital":
-                    // An upright rule (font-style: normal) is the face the page asked to be italicised; a rule that says italic is already one.
-                    if (r.Style == FontStyleKind.Italic && e.Style == FontStyleKind.Normal)
+                    // CSS Fonts 4 §2.3: italic turns the ital axis on, in a face the rule calls upright or italic alike.
+                    if (r.Style == FontStyleKind.Italic && e.Style is FontStyleKind.Normal or FontStyleKind.Italic)
                     {
                         v = 1;
                         italicFromAxis = true;
@@ -626,6 +627,25 @@ internal sealed class VariationPlan
             }
 
             values[i] = v;
+        }
+
+        // CSS Fonts 4 §4.7: the descriptor's settings come after the values the other properties map to and before the property's own.
+        if (e.DescriptorVariations is { } ds)
+        {
+            for (int k = 0; k < ds.Count; k++)
+            {
+                for (int i = 0; i < tags.Length; i++)
+                {
+                    if (string.Equals(tags[i], ds.TagAt(k), StringComparison.Ordinal))
+                    {
+                        values[i] = ds.ValueAt(k);
+                        if (i == opsz)
+                        {
+                            opsz = -1;
+                        }
+                    }
+                }
+            }
         }
 
         if (r.Variations is { } s)
