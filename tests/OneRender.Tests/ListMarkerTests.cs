@@ -224,6 +224,16 @@ public class ListMarkerTests
     }
 
     [Fact]
+    public void AMalformedCounterCallGeneratesNothing()
+    {
+        // CSS Lists 3 section 8.1: none is not a counter style name, so counter(c, none) is invalid and the box has no content.
+        Assert.Equal("", Texts("<div id=t><span></span><span></span></div>",
+            "#t{counter-reset:c} #t span{counter-increment:c} span::before{content:counter(c,none) 'z'}"));
+        Assert.Equal("1z|2z", Texts("<div id=t><span></span><span></span></div>",
+            "#t{counter-reset:c} #t span{counter-increment:c} span::before{content:counter(c,decimal) 'z'}"));
+    }
+
+    [Fact]
     public void ListStyleTypeStringsAndTheMarkerPseudoElementAreText()
     {
         Assert.Equal("[x] |a", Texts("<ul><li style='list-style-type:\"[x] \"'>a</ul>"));

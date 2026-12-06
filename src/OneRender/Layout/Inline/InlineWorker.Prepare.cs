@@ -625,6 +625,7 @@ internal sealed partial class InlineWorker
             _el[i].Tail = 0;
         }
 
+        List<int>? zwjBefore = null, zwjAfter = null; // texts that take a joiner before / after them
         List<(int Elem, int Chars, int Other)>? joinBefore = null, joinAfter = null; // (element, characters of the neighbour before / after it that shape with it)
         int prev = -1;
         double between = 0; // margin, border and padding between the two texts: shaping is broken there (CSS Text 3 section 4.4)
@@ -646,7 +647,17 @@ internal sealed partial class InlineWorker
                     {
                         ref readonly ComputedValues pv = ref V(p.Box);
                         ref readonly ComputedValues ev = ref V(e.Box);
-                        if (SameShaping(in pv, in ev) && AlignKey(e.Box) == AlignKey(p.Box))
+                        if (!(SameShaping(in pv, in ev) && AlignKey(e.Box) == AlignKey(p.Box)))
+                        {
+                            // A style change that keeps the font apart still keeps cursive text joined (CSS Text 3 section 4.4): each side is shaped
+                            // with a zero width joiner where the other begins, which is what the specification's own examples write out.
+                            if (IsCursiveLetter(_t[e.Start - 1]) && IsCursiveLetter(_t[e.Start]))
+                            {
+                                (zwjAfter ??= []).Add(prev);
+                                (zwjBefore ??= []).Add(i);
+                            }
+                        }
+                        else
                         {
                             int a = e.Start - 1;
                             while (a > p.Start && _gs[a] == 0)
@@ -705,6 +716,77 @@ internal sealed partial class InlineWorker
         if (joinBefore is not null || joinAfter is not null)
         {
             ReshapeJoined(joinBefore ?? [], joinAfter ?? []);
+        }
+
+        if (zwjBefore is not null || zwjAfter is not null)
+        {
+            ReshapeWithJoiners(zwjBefore, zwjAfter, joinBefore, joinAfter);
+        }
+    }
+
+    // Shapes a text with a joiner at the edges that meet a cursive neighbour of another style and keeps the part for its own characters.
+    private void ReshapeWithJoiners(List<int>? before, List<int>? after, List<(int Elem, int Chars, int Other)>? chainBefore, List<(int Elem, int Chars, int Other)>? chainAfter)
+    {
+        var seen = new HashSet<int>();
+        for (int pass = 0; pass < 2; pass++)
+        {
+            List<int>? list = pass == 0 ? before : after;
+            if (list is null)
+            {
+                continue;
+            }
+
+            foreach (int idx in list)
+            {
+                if (!seen.Add(idx))
+                {
+                    continue;
+                }
+
+                ref Elem e = ref _el[idx];
+                bool inChain = false;
+                for (int pass2 = 0; pass2 < 2; pass2++)
+                {
+                    List<(int Elem, int Chars, int Other)>? chain = pass2 == 0 ? chainBefore : chainAfter;
+                    if (chain is null)
+                    {
+                        continue;
+                    }
+
+                    foreach ((int i, int _, int _) in chain)
+                    {
+                        inChain |= i == idx;
+                    }
+                }
+
+                if (inChain || _shaped[idx] is null || e.Len == 0 || e.Len > 4096)
+                {
+                    continue;
+                }
+
+                bool rtl = (e.Flags & EF.Rtl) != 0;
+                bool joinBefore = before is not null && before.Contains(idx), joinAfter = after is not null && after.Contains(idx);
+                // Logical order: the joiner goes before the first character of the text and after its last one.
+                int pre = joinBefore ? 1 : 0;
+                var buf = new char[e.Len + pre + (joinAfter ? 1 : 0)];
+                if (joinBefore)
+                {
+                    buf[0] = '\u200D';
+                }
+
+                _t.AsSpan(e.Start, e.Len).CopyTo(buf.AsSpan(pre));
+                if (joinAfter)
+                {
+                    buf[^1] = '\u200D';
+                }
+
+                ref readonly ComputedValues v = ref V(e.Box);
+                ShapedText whole = _fonts.Shape(buf, in v, rtl);
+                if (whole.Slice(pre, pre + e.Len, _t.AsSpan(e.Start, e.Len), allowJoiners: true) is { } piece)
+                {
+                    _shaped[idx] = piece;
+                }
+            }
         }
     }
 
@@ -911,7 +993,10 @@ internal sealed partial class InlineWorker
         {
             // The bullet and the gap after it, sized from the font like the outside marker's box (see the painter).
             ref readonly ComputedValues mv = ref V(e.Box);
-            e.W = e.W2 = Math.Max(1.0, Math.Round(mv.FontSize * 0.3125)) + (mv.FontSize * 0.5);
+            // Chrome 156, measured at 10 to 48 px in Liberation Sans (inside disc, circle and square give 14, 17, 19, 22, 27, 32, 43, 63 px at
+            // 10, 12, 14, 16, 20, 24, 32, 48 px): the bullet is a third of the ascent rounded, and the gap after it is the font size plus 1.
+            double ascent = _fonts.GetMetrics(in mv).Ascent;
+            e.W = e.W2 = Math.Max(1.0, Math.Round(ascent / 3, MidpointRounding.AwayFromZero)) + mv.FontSize + 1;
             e.H = 0;
             e.Base = 0;
             e.Frag = -1;

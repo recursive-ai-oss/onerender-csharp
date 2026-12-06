@@ -205,6 +205,57 @@ internal sealed class ContentList
     private static bool ReservedCounterName(string name) =>
         name.Length == 0 || name.ToLowerInvariantAscii() is "none" or "inherit" or "initial" or "unset" or "revert" or "revert-layer" or "default";
 
+    /// <summary>
+    /// Whether a <c>counter()</c> or <c>counters()</c> call in a content value is well formed (CSS Lists 3 section 8.1, 8.2): a counter name
+    /// that is not a reserved word, for <c>counters()</c> a string separator, and at most one counter style that is a name other than none or a
+    /// CSS-wide keyword (CSS Counter Styles 3 section 2) or <c>symbols()</c>. Any other function is accepted here.
+    /// </summary>
+    /// <param name="call">The function as written, <c>counter(c, upper-roman)</c>.</param>
+    /// <returns>False when the declaration holding it is invalid.</returns>
+    internal static bool IsValidCounterCall(string call)
+    {
+        int open = call.IndexOf('(', StringComparison.Ordinal);
+        if (open <= 0 || !call.EndsWith(')'))
+        {
+            return true;
+        }
+
+        string name = call[..open].Trim().ToLowerInvariantAscii();
+        if (name is not ("counter" or "counters"))
+        {
+            return true;
+        }
+
+        List<string> args = SplitArgs(call[(open + 1)..^1]);
+        bool plural = name == "counters";
+        int max = plural ? 3 : 2, min = plural ? 2 : 1;
+        if (args.Count < min || args.Count > max || ReservedCounterName(args[0].Trim()))
+        {
+            return false;
+        }
+
+        if (plural)
+        {
+            string sep = args[1].Trim();
+            if (sep.Length < 2 || sep[0] is not ('"' or '\''))
+            {
+                return false;
+            }
+        }
+
+        if (args.Count == max)
+        {
+            string style = args[max - 1].Trim();
+            bool symbols = style.StartsWith("symbols(", StringComparison.OrdinalIgnoreCase) && style.EndsWith(')');
+            if (!symbols && (style.Length == 0 || style.IndexOfAny(['"', '\'', '(', ')', ' ']) >= 0 || ReservedCounterName(style)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static GeneratedItem ParseFunction(string name, string inner)
     {
         List<string> args = SplitArgs(inner);

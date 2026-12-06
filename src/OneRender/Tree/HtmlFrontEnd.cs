@@ -174,6 +174,7 @@ public sealed partial class HtmlFrontEnd
             {
                 // Children done: ::after comes last (CSS Pseudo-Elements 4 §4).
                 AddPseudo(styles, f.Owner, f.StyledParent, PseudoElementKind.After, ChildDepth(top, f.StyledParent));
+                AddScrollParts(styles, f.Owner, f.StyledParent, ChildDepth(top, f.StyledParent));
                 AddFirstLetter(styles, f.Owner, f.StyledParent);
                 _gc?.Exit(_eff[top]);
                 top--;
@@ -210,7 +211,8 @@ public sealed partial class HtmlFrontEnd
             {
                 case NodeKind.Text:
                     ReadOnlySpan<char> data = TextOverrides is not null && TextOverrides.TryGetValue(child.Index, out string? replaced) ? replaced : child.Data;
-                    if (!data.IsEmpty)
+                    // HTML rendering section on the select element: a select renders its option and optgroup children only; loose text in it is not shown.
+                    if (!data.IsEmpty && !IsHtmlTag(f.Owner, "select"))
                     {
                         if (inDetailsContent)
                         {
@@ -899,6 +901,12 @@ public sealed partial class HtmlFrontEnd
             mv.TextTransform = TextTransformKind.None; // the UA style of ::marker (CSS Pseudo 4 section 4.1) does not take the item's case change
         }
 
+        if (marker is null || !marker.IsDeclared("font-variant-numeric"))
+        {
+            // The UA style of ::marker (CSS Lists 3 section 3.1.1): numbers have one width, so markers line up.
+            mv.Ext.Features = (mv.Ext.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Numeric, "tabular-nums");
+        }
+
         StyleId finalStyle = table.Derive(sid, in mv);
         int idx = _tree.NewNode(StyledNodeKind.Marker, listItemIdx, finalStyle, -1);
         if (idx >= 0)
@@ -923,7 +931,7 @@ public sealed partial class HtmlFrontEnd
     {
         StyleId sid = Resolve(cs, _tree.StyleOf(ownerIdx), true, false);
         ref readonly ComputedValues v = ref _tree.Styles[sid];
-        if (kind != StyledNodeKind.Marker && (v.Display.IsNone || v.Content is ContentKind.Normal or ContentKind.None))
+        if (kind != StyledNodeKind.Marker && (v.Display.IsNone || (kind != StyledNodeKind.ScrollMarkerGroup && v.Content is ContentKind.Normal or ContentKind.None)))
         {
             return; // CSS Generated Content 3 §2: no content, no box.
         }
