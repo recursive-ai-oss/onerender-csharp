@@ -863,7 +863,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         int owner = a == 0 ? L.Ctx[k].Owner0 : L.Ctx[k].Owner1;
-        if (owner >= 0 && owner != k && L.Ctx[owner].LaneAxis == a && LanesAutoChain(L, owner, k))
+        if (parent == owner && L.Ctx[owner].LaneAxis == a && LanesAutoChain(L, owner, k))
         {
             // Grid 3 §3.2: an automatically placed subgrid is placed after sizing, so it cannot inherit the line names of the lines it
             // does not yet sit on.
