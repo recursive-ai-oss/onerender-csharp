@@ -6,6 +6,32 @@ namespace OneRender.Layout;
 /// </summary>
 public static class StickyPositioning
 {
+    /// <summary>
+    /// <see cref="Offset(Rect, double, double, double, double, Rect, Rect, double, double, double, double, double, double, out double, out double, bool, bool)"/>
+    /// for a containing block whose flow runs left to right and top to bottom, where the start inset (top, left) wins an overconstrained axis.
+    /// </summary>
+    /// <param name="borderBox">The box's border box where layout put it, in the scroll container's unscrolled space.</param>
+    /// <param name="marginTop">Top margin in px.</param>
+    /// <param name="marginRight">Right margin in px.</param>
+    /// <param name="marginBottom">Bottom margin in px.</param>
+    /// <param name="marginLeft">Left margin in px.</param>
+    /// <param name="containingBlock">The box's containing block in the same space.</param>
+    /// <param name="scrollport">The scroll container's scrollport in the same space, before scrolling.</param>
+    /// <param name="scrollX">The scroll container's horizontal offset in px.</param>
+    /// <param name="scrollY">The scroll container's vertical offset in px.</param>
+    /// <param name="top">Resolved <c>top</c> in px, NaN for <c>auto</c>.</param>
+    /// <param name="right">Resolved <c>right</c> in px, NaN for <c>auto</c>.</param>
+    /// <param name="bottom">Resolved <c>bottom</c> in px, NaN for <c>auto</c>.</param>
+    /// <param name="left">Resolved <c>left</c> in px, NaN for <c>auto</c>.</param>
+    /// <param name="dx">Receives the horizontal shift in px.</param>
+    /// <param name="dy">Receives the vertical shift in px.</param>
+    public static void Offset(
+        Rect borderBox, double marginTop, double marginRight, double marginBottom, double marginLeft,
+        Rect containingBlock, Rect scrollport, double scrollX, double scrollY,
+        double top, double right, double bottom, double left,
+        out double dx, out double dy) =>
+        Offset(borderBox, marginTop, marginRight, marginBottom, marginLeft, containingBlock, scrollport, scrollX, scrollY, top, right, bottom, left, out dx, out dy, false, false);
+
     /// <summary>Whether a box's flow runs backward on each axis: x right to left, y bottom to top (CSS Writing Modes 4 §3).</summary>
     /// <param name="v">The containing block's computed values.</param>
     /// <param name="x">True when the end edge of the horizontal axis is the left one.</param>
@@ -44,7 +70,7 @@ public static class StickyPositioning
         Rect borderBox, double marginTop, double marginRight, double marginBottom, double marginLeft,
         Rect containingBlock, Rect scrollport, double scrollX, double scrollY,
         double top, double right, double bottom, double left,
-        out double dx, out double dy, bool endWinsX = false, bool endWinsY = false)
+        out double dx, out double dy, bool endWinsX, bool endWinsY)
     {
         dy = Axis(
             borderBox.Y, borderBox.Bottom, marginTop, marginBottom,
