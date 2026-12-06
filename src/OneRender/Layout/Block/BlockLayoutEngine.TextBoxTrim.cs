@@ -31,13 +31,16 @@ public sealed partial class BlockLayoutEngine
         bool any = false;
         if ((trim & 1) != 0 && FindEdgeLine(frag, true, out int sl, out double sTop))
         {
-            startTrim = sTop + _out.LineEdgeOf(sl).Over - t.ContentTop;
+            // A negative margin can put the line above the content edge; the line's own over side is still what is cut, no more.
+            // When a block between has trimmed itself, the line sits where that trim left it and the original distance is what remains.
+            startTrim = (_edgeThroughTrim ? sTop - t.ContentTop : Math.Max(0, sTop - t.ContentTop)) + _out.LineEdgeOf(sl).Over;
             any = true;
         }
 
         if ((trim & 2) != 0 && FindEdgeLine(frag, false, out int el, out double eTop))
         {
-            endTrim = t.ContentTop + cursor - (eTop + _out.BorderBoxOf(el).Height - _out.LineEdgeOf(el).Under);
+            double endGap = t.ContentTop + cursor - (eTop + _out.BorderBoxOf(el).Height);
+            endTrim = (_edgeThroughTrim ? endGap : Math.Max(0, endGap)) + _out.LineEdgeOf(el).Under;
             ClearKind br = ClearOfLastBreak(el);
             if (br != ClearKind.None && _bsp > 0)
             {
@@ -106,8 +109,11 @@ public sealed partial class BlockLayoutEngine
     // The first (or last) formatted line box under the fragment through blocks that have no border or padding on that side, with the top of
     // that line in the fragment's border-box coordinates. Out-of-flow boxes are skipped, and so are lines with nothing on them (the empty
     // part of an inline box that a block splits, CSS2 section 9.2.1.1); any other box that is not a plain block ends the search.
+    private bool _edgeThroughTrim;
+
     private bool FindEdgeLine(int frag, bool start, out int line, out double top)
     {
+        _edgeThroughTrim = false;
         line = -1;
         top = 0;
         int cur = start ? _out.FirstChildOf(frag) : _out.LastChildOf(frag);
@@ -164,6 +170,11 @@ public sealed partial class BlockLayoutEngine
                         || !(b.Values.Display.IsBlockLevel || b.IsAnonymous) || b.Values.WritingMode != WritingModeKind.HorizontalTb)
                     {
                         return false;
+                    }
+
+                    if (b.Values.Ext.TextBoxTrim != 0)
+                    {
+                        _edgeThroughTrim = true;
                     }
 
                     Insets border = _out.BorderOf(cur), padding = _out.PaddingOf(cur);
