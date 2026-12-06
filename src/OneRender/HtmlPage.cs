@@ -263,7 +263,9 @@ public sealed partial class HtmlPage
     /// </summary>
     // sub and sup keep the line-height they inherit: the reference browser's default sheet has no `line-height: normal` for them, so a
     // fixed line height on the paragraph also sizes the line around raised and lowered text.
-    internal const string UserAgentSupplement = "body { margin: 8px; } sub, sup { line-height: inherit; } " + RubyDefaults + OneRender.Forms.FormDefaults.Css;
+    internal const string UserAgentSupplement = "body { margin: 8px; } sub, sup { line-height: inherit; } marquee { width: stretch; } " + RubyDefaults + OneRender.Forms.FormDefaults.Css;
+
+    private const string HiddenElementsSheet = "area, base, basefont, datalist, head, link, meta, noembed, noframes, param, rp, script, style, template, title { display: none }";
 
     // CSS Ruby 1 appendix A.1 (the default style sheet for HTML ruby markup), with the annotation font size and the white-space rule the
     // reference browser applies; rp is hidden as the HTML rendering section asks.
@@ -420,6 +422,11 @@ public sealed partial class HtmlPage
             if (options.UserAgentStyles)
             {
                 sheets.Add(Stylesheet.Parse(UserAgentSupplement, null, null, cancellationToken));
+            }
+            else
+            {
+                // HTML Standard §15.3.1 (hidden elements): the elements that are never rendered stay hidden even with no user agent sheet.
+                sheets.Add(Stylesheet.Parse(HiddenElementsSheet, null, null, cancellationToken));
             }
 
             if (registered is not null)
