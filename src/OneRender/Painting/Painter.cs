@@ -636,8 +636,15 @@ public sealed partial class Painter
 
         if (kind == FragmentKind.Line)
         {
-            FlowFrame lineFrame = parent >= 0 && (FragmentKind)_tree.KindOf(parent) == FragmentKind.Box && _tree.BoxOf(parent) >= 0
-                ? _boxes.Make(_tree.BoxOf(parent)).Values.OwnFrame
+            // A line cut into a column hangs under the column fragment: its frame is the multi-column container's.
+            int frameParent = parent;
+            while (frameParent >= 0 && (FragmentKind)_tree.KindOf(frameParent) == FragmentKind.Column)
+            {
+                frameParent = _tree.ParentOf(frameParent);
+            }
+
+            FlowFrame lineFrame = frameParent >= 0 && (FragmentKind)_tree.KindOf(frameParent) == FragmentKind.Box && _tree.BoxOf(frameParent) >= 0
+                ? _boxes.Make(_tree.BoxOf(frameParent)).Values.OwnFrame
                 : FlowFrame.HorizontalTb;
             if (lineFrame == FlowFrame.HorizontalTb)
             {
