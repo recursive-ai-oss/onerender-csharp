@@ -192,6 +192,11 @@ internal sealed partial class Fragmenter
             }
         }
 
+        if (_kind == FragmentationKind.Column && plan.PerRow > 0 && _boxes.Make(tree.BoxOf(root)).Values.Ext.Continue == 1)
+        {
+            DiscardOverflowColumns(tree, root, plan.PerRow);
+        }
+
         // Scrollable overflow of the container: its own area and the columns, which may stick out sideways (Multicol 1 §8).
         Rect ov = tree.OverflowOf(root);
         double l = ov.X, t = ov.Y, rr = ov.Right, bb = ov.Bottom;
@@ -212,6 +217,39 @@ internal sealed partial class Fragmenter
             ApplyRepeats(tree);
         }
     }
+
+    /// <summary>
+    /// CSS Overflow 4 section 5.3.3 (<c>continue: discard</c>): a multicol container keeps its first row of columns and drops the overflow
+    /// columns, the column rows below and every <c>column-span: all</c> box with what follows it.
+    /// </summary>
+    private static void DiscardOverflowColumns(FragmentTree tree, int root, int perRow)
+    {
+        int columns = 0;
+        bool dropping = false;
+        int c = tree.FirstChildOf(root);
+        while (c >= 0)
+        {
+            int next = tree.NextSiblingOf(c);
+            if ((FragmentKind)tree.KindOf(c) == FragmentKind.Column)
+            {
+                if (dropping || ++columns > perRow)
+                {
+                    dropping = true;
+                    tree.Discard(tree.Make(c));
+                }
+            }
+            else if (columns > 0 || dropping)
+            {
+                dropping = true;
+                tree.Discard(tree.Make(c));
+            }
+
+            c = next;
+        }
+    }
+
+    /// <summary>The block size of the first row of columns of a plan (the rows below it, when there are any, are not part of it).</summary>
+    internal double FirstRowHeight(in PlanRecord plan) => plan.RowCount > 0 ? _rows[plan.RowStart].H : double.NaN;
 
     // Copies each repeating table's header group to the top of its pieces after the first, and its footer group to the bottom of its
     // pieces before the last.
@@ -887,7 +925,7 @@ internal sealed partial class Fragmenter
             }
 
             Box a = _boxes.Make(_t.BoxOf(_af[fi].Src));
-            if (a.Values.Position != PositionKind.Static || a.Values.CreatesTransformContext)
+            if (a.Values.Position != PositionKind.Static || a.Values.WillChangePosition || a.Values.CreatesTransformContext)
             {
                 return true;
             }

@@ -165,7 +165,7 @@ public sealed partial class BlockLayoutEngine
         // anyway), no automatic bar stays, and an incremental layout gives what a fresh one gives. Content that does not fit it keeps
         // the bars it needs under the room they leave, as a fresh layout arrives at them one after the other.
         ScrollbarBits.Gutters(in v, 0, out double stableL, out double stableR, out _);
-        bool rtl = v.Direction == DirectionKind.Rtl;
+        bool rtl = ScrollRange.RightToLeftOrigin(in v);
         bool fitsWithoutBars = t.OvB <= borderBoxHeight - border.Bottom + 0.001
             && (rtl ? t.OvL >= border.Left + stableL - 0.001 : t.OvR <= t.W - border.Right - stableR + 0.001);
         bool exceedsY = !fitsWithoutBars && t.OvB > borderBoxHeight - border.Bottom - t.GutB + 0.001;
@@ -200,7 +200,7 @@ public sealed partial class BlockLayoutEngine
         Rect bb = _out.BorderBoxOf(frag);
         Rect ov = _out.OverflowOf(frag);
         ScrollbarBits.GuttersOf(_boxes, boxIndex, in v, out double gl, out double gr, out double gb);
-        bool rtl = v.Direction == DirectionKind.Rtl;
+        bool rtl = ScrollRange.RightToLeftOrigin(in v);
         ScrollbarBits.Gutters(in v, 0, out double stableL, out double stableR, out _);
         bool fitsWithoutBars = ov.Bottom <= bb.Height - border.Bottom + 0.001
             && (rtl ? ov.X >= border.Left + stableL - 0.001 : ov.Right <= bb.Width - border.Right - stableR + 0.001);

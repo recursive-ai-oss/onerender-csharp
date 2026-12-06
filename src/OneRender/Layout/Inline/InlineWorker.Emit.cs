@@ -1008,9 +1008,11 @@ internal sealed partial class InlineWorker
                 {
                     // CSS2 §10.1 item 4: a positioned inline box is the containing block of the boxes inside it.
                     int cbf = -1;
+                    // A fixed box is contained by an inline box only when that box has a filter (or a will-change naming one), not for being positioned.
+                    bool fixedBox = V(_el[p.Elem].Box).Position == PositionKind.Fixed;
                     for (int sIdx = p.Seg; sIdx >= 0; sIdx = _sg[sIdx].Parent)
                     {
-                        if (V(_sg[sIdx].Box).Position != PositionKind.Static || V(_sg[sIdx].Box).CreatesFilterContainingBlock)
+                        if (fixedBox ? V(_sg[sIdx].Box).CreatesFilterContainingBlockOnInline : (V(_sg[sIdx].Box).Position != PositionKind.Static || V(_sg[sIdx].Box).WillChangePosition || V(_sg[sIdx].Box).CreatesFilterContainingBlockOnInline))
                         {
                             cbf = _segFragIndex[sIdx];
                             break;

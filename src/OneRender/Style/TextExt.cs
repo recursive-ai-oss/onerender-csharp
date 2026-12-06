@@ -127,6 +127,9 @@ internal struct TextExt
     /// </summary>
     public double FontSizeAdjust;
 
+    /// <summary><c>margin-trim</c> (CSS Box 4 §3.3): the trimmed sides as bits, 1 block-start, 2 block-end, 4 inline-start, 8 inline-end; 0 is <c>none</c>. Not inherited.</summary>
+    public byte MarginTrim;
+
     /// <summary>The metric of <see cref="FontSizeAdjust"/>: 0 ex-height (the default), 1 cap-height, 2 ch-width, 3 ic-width, 4 ic-height.</summary>
     public byte FontSizeAdjustMetric;
 
@@ -254,7 +257,7 @@ internal struct TextExt
         && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && TextBoxTrim == o.TextBoxTrim && TextBoxOver == o.TextBoxOver && TextBoxUnder == o.TextBoxUnder && InitialLetterSize.Equals(o.InitialLetterSize) && InitialLetterSink == o.InitialLetterSink && InitialLetterShift.Equals(o.InitialLetterShift) && InitialLetterOwner == o.InitialLetterOwner && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal)
         && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom)
         && CornerTopLeftK1.Equals(o.CornerTopLeftK1) && CornerTopRightK1.Equals(o.CornerTopRightK1) && CornerBottomRightK1.Equals(o.CornerBottomRightK1) && CornerBottomLeftK1.Equals(o.CornerBottomLeftK1)
-        && Equals(BorderShapeOuter, o.BorderShapeOuter) && Equals(BorderShapeInner, o.BorderShapeInner);
+        && Equals(BorderShapeOuter, o.BorderShapeOuter) && Equals(BorderShapeInner, o.BorderShapeInner) && MarginTrim == o.MarginTrim;
 
     public readonly void Add(ref HashCode h)
     {
@@ -312,6 +315,7 @@ internal struct TextExt
         h.Add(CornerBottomLeftK1);
         h.Add(BorderShapeOuter);
         h.Add(BorderShapeInner);
+        h.Add(MarginTrim);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -346,6 +350,7 @@ internal struct TextExt
             case PropertyId.ShapeImageThreshold: d.ShapeImageThreshold = s.ShapeImageThreshold; break;
             case PropertyId.ScrollMarkerGroup: d.ScrollMarkerGroup = s.ScrollMarkerGroup; break;
             case PropertyId.ContainerType: d.ContainerType = s.ContainerType; break;
+            case PropertyId.MarginTrim: d.MarginTrim = s.MarginTrim; break;
             case PropertyId.FontSizeAdjust: d.FontSizeAdjust = s.FontSizeAdjust; d.FontSizeAdjustMetric = s.FontSizeAdjustMetric; break;
             case PropertyId.FontVariantLigatures: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Ligatures, s.Features?.Get(FontFeatureSet.Ligatures)); break;
             case PropertyId.FontVariantCaps: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Caps, s.Features?.Get(FontFeatureSet.Caps)); break;
@@ -485,6 +490,8 @@ internal struct TextExt
                 return v.Ext.ShapeMargin.ToCss();
             case PropertyId.ShapeImageThreshold:
                 return v.Ext.ShapeImageThreshold.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+            case PropertyId.MarginTrim:
+                return MarginTrimText(v.Ext.MarginTrim);
             case PropertyId.ContainerType:
                 return v.Ext.ContainerType == 2 ? "size" : (v.Ext.ContainerType == 1 ? "inline-size" : "normal");
             case PropertyId.ScrollMarkerGroup:
@@ -541,6 +548,19 @@ internal struct TextExt
     {
         double k = 1 + k1;
         return "superellipse(" + (double.IsPositiveInfinity(k) ? "infinity" : double.IsNegativeInfinity(k) ? "-infinity" : CssText.Number(k)) + ")";
+    }
+
+    // CSS Box 4 section 3.3: both sides of an axis serialize as the axis keyword; none when nothing is trimmed.
+    private static string MarginTrimText(byte bits)
+    {
+        if (bits == 0)
+        {
+            return "none";
+        }
+
+        string block = (bits & 3) == 3 ? "block" : (bits & 1) != 0 ? "block-start" : (bits & 2) != 0 ? "block-end" : string.Empty;
+        string inline = (bits & 12) == 12 ? "inline" : (bits & 4) != 0 ? "inline-start" : (bits & 8) != 0 ? "inline-end" : string.Empty;
+        return block.Length == 0 ? inline : inline.Length == 0 ? block : block + " " + inline;
     }
 
     internal static readonly string[] BlockStepInsertWords = ["margin-box", "padding-box", "content-box"];

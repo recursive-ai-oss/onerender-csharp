@@ -31,6 +31,8 @@ public sealed partial class BoxTree
         _twinOrigin.Clear();
         _spanOverride.Clear();
         _rubyBoxes = 0;
+        _runInSeen = false;
+        _inlineTableParts = false;
         _rubyHome.Clear();
         _firstLineBackground.Clear();
         if (_nodeBox.Length < st.Count)
@@ -193,14 +195,24 @@ public sealed partial class BoxTree
         }
 
         ReplacedKind replaced = st.ReplacedOf(s);
-        bool isBr = kind == StyledNodeKind.Element && replaced == ReplacedKind.None && st.TagNameOf(s).Equals("br", StringComparison.Ordinal);
+        bool isBr = kind == StyledNodeKind.Element && replaced == ReplacedKind.None && st.IsLineBreakElement(s);
         if (d.IsContents)
         {
             // CSS Display 3 §2.5: the element generates no box and its children are generated as if they were its parent's children;
             // replaced elements and br have no children to promote, so they generate nothing.
-            if (replaced == ReplacedKind.None && !isBr && kind == StyledNodeKind.Element)
+            if (replaced == ReplacedKind.None && !isBr && (kind == StyledNodeKind.Element || (kind is StyledNodeKind.Before or StyledNodeKind.After && st.FirstChildOf(s) >= 0)))
             {
                 PushFrame(s, st.FirstChildOf(s), -1, -1);
+            }
+            else if (kind is StyledNodeKind.Before or StyledNodeKind.After && parentBox >= 0 && !st.TextOf(s).IsEmpty)
+            {
+                // The generated string of a ::before or ::after that computes to display: contents is its only child, so the text is
+                // generated in the pseudo-element's place (CSS Display 3 section 2.5).
+                int gt = NewBox(BoxKind.Text, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, sid, s, parentBox);
+                if (gt >= 0)
+                {
+                    MakeFirstLineTwin(gt, st.FirstLineOf(s), s);
+                }
             }
 
             return;
@@ -214,7 +226,7 @@ public sealed partial class BoxTree
         }
 
         bool combinedCell = false;
-        if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow && kind is StyledNodeKind.Element or StyledNodeKind.Before or StyledNodeKind.After && replaced == ReplacedKind.None && !isBr
+        if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow && kind is StyledNodeKind.Element or StyledNodeKind.Before or StyledNodeKind.After or StyledNodeKind.Marker && replaced == ReplacedKind.None && !isBr
             && (parentBox < 0 || (_flags[parentBox] & (ushort)BoxTraits.CombinedText) == 0) && CombinesUpright(st, s, in v))
         {
             // CSS Writing Modes 4 §9.1: text-combine-upright sets the text of the element horizontally in a cell one em wide, which
@@ -229,7 +241,13 @@ public sealed partial class BoxTree
         {
             // CSS Display 3 §2.7 and CSS Tables 3 §5.2: a replaced element given a table display type (a form control counts) is handled as block for
             // table and as inline for every other table value, so it stays an atomic box and never becomes a table part.
-            if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow)
+            if (v.Control == Forms.ControlKind.Fieldset && d.Outside == OuterDisplay.TableInternal)
+            {
+                // HTML rendering §15.3.13 renders a fieldset as a block box. It is not replaced, so a table-internal display value
+                // does not make it a table part: it stays a regular block-level box.
+                d = DisplayType.Block;
+            }
+            else if (d.Outside == OuterDisplay.Inline && d.Inside == InnerDisplay.Flow)
             {
                 // A control is always an atomic inline-level box, even with display: inline.
                 d = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
@@ -304,10 +322,24 @@ public sealed partial class BoxTree
             Classify(d, out bk, out level, out ctx);
         }
 
+        // CSS Tables 3 §2.2.1: a table part directly in an inline box does not split it; the parts are wrapped in an anonymous
+        // inline-table when the inline box is finished.
+        if (d.Outside == OuterDisplay.TableInternal && !outOfFlow && parentBox >= 0 && (BoxKind)_kind[parentBox] == BoxKind.Inline)
+        {
+            level = BoxLevel.Inline;
+            _inlineTableParts = true;
+        }
+
         // CSS2 §9.2.1.1: a block-level box in an inline box splits the inline box around it. Out-of-flow boxes do not split it.
         int placeParent = parentBox;
         int splitBase = -1;
-        if (parentBox >= 0 && level == BoxLevel.Block && !outOfFlow && (BoxKind)_kind[parentBox] == BoxKind.Inline)
+        if (parentBox >= 0 && d.Outside == OuterDisplay.TableInternal && !outOfFlow && (BoxKind)_kind[parentBox] == BoxKind.Inline && !isBr)
+        {
+            // CSS2 section 17.2.1 stage 3: a table part whose parent is an inline box is wrapped in an anonymous inline-table, so it does
+            // not split the inline box the way a block does; the wrapping is done when the inline box ends.
+            level = BoxLevel.Inline;
+        }
+        else if (parentBox >= 0 && level == BoxLevel.Block && !outOfFlow && (BoxKind)_kind[parentBox] == BoxKind.Inline)
         {
             int fc = FindContainerFrame(parentFrame);
             if (fc >= 0)
@@ -338,6 +370,15 @@ public sealed partial class BoxTree
         {
             // The inline box this block split (CSS2 §9.2.1.1); layout moves the block by that box's relative offset (CSS2 §9.4.3).
             _splitOrigin[b] = parentBox;
+        }
+
+        if (d.IsRunIn)
+        {
+            _runInSeen = true;
+            if (_structMode)
+            {
+                _regenFailed = true; // run-ins move between subtrees: generate the whole tree again
+            }
         }
 
         if (level == BoxLevel.Block && !outOfFlow && placeParent >= 0 && (BoxKind)_kind[placeParent] == BoxKind.Container)
@@ -619,7 +660,24 @@ public sealed partial class BoxTree
             }
             else
             {
+                if ((BoxKind)_kind[f.Box] == BoxKind.Inline)
+                {
+                    for (int c = _first[f.Box]; c >= 0; c = _next[c])
+                    {
+                        if (RoleOf(c) != 0)
+                        {
+                            WrapStrayTableParts(f.Box);
+                            break;
+                        }
+                    }
+                }
+
                 _childLayout[f.Box] = (byte)(_first[f.Box] >= 0 ? ChildLayout.Inline : ChildLayout.Empty);
+                if (_inlineTableParts && (BoxKind)_kind[f.Box] == BoxKind.Inline)
+                {
+                    WrapStrayTableParts(f.Box, true);
+                }
+
                 if ((BoxKind)_kind[f.Box] == BoxKind.Inline && (BoxTraits)_flags[f.Box] is var tr && (tr & BoxTraits.Continuation) == 0
                     && Styled.Styles[new StyleId(_style[f.Box])].Display is { Outside: OuterDisplay.Inline, Inside: InnerDisplay.Ruby })
                 {
@@ -804,6 +862,11 @@ public sealed partial class BoxTree
 
     private void FinishFlow(int box)
     {
+        if (_runInSeen && ((BoxTraits)_flags[box] & BoxTraits.HasBlockChild) != 0)
+        {
+            RunInFixup(box);
+        }
+
         if ((((BoxTraits)_flags[box]) & (BoxTraits.ListItem | BoxTraits.HasBlockChild)) == (BoxTraits.ListItem | BoxTraits.HasBlockChild))
         {
             MoveMarkerToFirstLine(box);
@@ -1047,32 +1110,29 @@ public sealed partial class BoxTree
 
     private void FinishItems(int box)
     {
-        // Flexbox §4 and Grid §6: each contiguous run of text in a flex or grid container becomes an anonymous block item;
-        // a run of only collapsible white space is not rendered.
+        // Flexbox §4 and Grid §6: each contiguous run of text in a flex or grid container becomes an anonymous block item; a run of only
+        // collapsible white space is not rendered. White space between two text boxes belongs to the run (display: contents children
+        // put their text next to each other), so the run is judged as a whole.
         int runHead = -1, runTail = -1;
+        bool anyText = false;
         for (int c = _first[box]; c >= 0;)
         {
             int next = _next[c];
             if ((BoxKind)_kind[c] == BoxKind.Text)
             {
-                if (IsWhiteSpaceOnly(c))
+                if (runHead < 0)
                 {
-                    Discard(c);
+                    runHead = c;
                 }
-                else
-                {
-                    if (runHead < 0)
-                    {
-                        runHead = c;
-                    }
 
-                    runTail = c;
-                }
+                runTail = c;
+                anyText |= !IsWhiteSpaceOnly(c);
             }
             else if (runHead >= 0)
             {
-                WrapRun(box, runHead, runTail);
+                FlushItemRun(box, runHead, runTail, anyText);
                 runHead = runTail = -1;
+                anyText = false;
             }
 
             c = next;
@@ -1080,10 +1140,26 @@ public sealed partial class BoxTree
 
         if (runHead >= 0)
         {
-            WrapRun(box, runHead, runTail);
+            FlushItemRun(box, runHead, runTail, anyText);
         }
 
         _childLayout[box] = (byte)(_first[box] >= 0 ? ChildLayout.Block : ChildLayout.Empty);
+    }
+
+    private void FlushItemRun(int box, int head, int tail, bool anyText)
+    {
+        if (anyText)
+        {
+            WrapRun(box, head, tail);
+            return;
+        }
+
+        for (int c = head; c >= 0;)
+        {
+            int next = c == tail ? -1 : _next[c];
+            Discard(c);
+            c = next;
+        }
     }
 
     /// <summary>Out-of-flow boxes and outside markers do not take part in the lines or block stack of their parent.</summary>

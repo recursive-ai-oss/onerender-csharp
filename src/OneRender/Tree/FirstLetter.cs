@@ -354,7 +354,7 @@ public sealed partial class HtmlFrontEnd
         return false;
     }
 
-    private bool IsLineBreak(int n) => _tree.TagNameOf(n).Equals("br", StringComparison.Ordinal);
+    private bool IsLineBreak(int n) => _tree.IsLineBreakElement(n);
 
     private static bool IsFlowChild(in ComputedValues v)
     {
