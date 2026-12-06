@@ -61,6 +61,27 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
     public override string ToString() => FormattableString.Invariant($"x {MinX:0.##}..{MaxX:0.##}, y {MinY:0.##}..{MaxY:0.##}");
 
     /// <summary>
+    /// Whether a horizontal box's content starts at its right edge, so its scroll positions run negative to the left. A grid lanes container
+    /// whose grid axis (column lanes, <c>track-reverse</c>) or stacking axis (row lanes, <c>fill-reverse</c>) is reversed starts at the left
+    /// edge even in a right-to-left direction (Grid Lanes 1 section 2.3), and its overflow to the right can be reached.
+    /// </summary>
+    internal static bool RightToLeftOrigin(in ComputedValues v)
+    {
+        if (v.Direction != DirectionKind.Rtl)
+        {
+            return false;
+        }
+
+        if (!v.IsGridLanes || v.WritingMode != WritingModeKind.HorizontalTb)
+        {
+            return true;
+        }
+
+        bool columns = v.GridLanesAxis == LanesAxis.Row ? false : v.GridLanesAxis == LanesAxis.Column || !(v.GridTemplateColumns.IsEmpty && !v.GridTemplateRows.IsEmpty);
+        return !(columns ? v.GridLanesTrackReverse : v.GridLanesFillReverse);
+    }
+
+    /// <summary>
     /// The range of a fragment's box. The scrollport is the padding box (Overflow 3 §2.1); the scrollable overflow area was recorded
     /// by layout. Overflow that extends before the start edge of a left-to-right container cannot be reached (Overflow 3 §2.2).
     /// </summary>
@@ -74,7 +95,7 @@ public readonly struct ScrollRange : IEquatable<ScrollRange>
         // on an axis whose content flows right to left (x) or bottom to top (y).
         bool vertical = v.WritingMode != WritingModeKind.HorizontalTb;
         bool rtl = v.Direction == DirectionKind.Rtl;
-        bool flowsLeft = vertical ? v.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.SidewaysRl : rtl;
+        bool flowsLeft = vertical ? v.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.SidewaysRl : RightToLeftOrigin(in v);
         bool flowsUp = vertical && (rtl != (v.WritingMode == WritingModeKind.SidewaysLr));
         // The scrollport is the padding box without the scrollbars' gutters (CSS Overflow 3 §3).
         ScrollbarBits.PhysicalGuttersOf(tree.Boxes, tree.BoxOf(fragment), in v, out double gutL, out double gutR, out double gutB);

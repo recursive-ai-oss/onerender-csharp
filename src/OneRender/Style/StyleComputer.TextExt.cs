@@ -84,6 +84,9 @@ internal sealed partial class StyleComputer
             case PropertyId.ScrollMarkerGroup:
                 return ParseScrollMarkerGroup(v);
 
+            case PropertyId.MarginTrim:
+                return ParseMarginTrim(v);
+
             case PropertyId.ContainerType:
             {
                 // CSS Containment 3 section 3.1: normal | [ size | inline-size ] || scroll-state. scroll-state only matters to queries.
@@ -289,6 +292,23 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.TextBoxTrim:
+            {
+                if (!Word(v, TextExt.TextBoxTrimWords, out int tb))
+                {
+                    return false;
+                }
+
+                _r.Ext.TextBoxTrim = (byte)tb;
+                return true;
+            }
+
+            case PropertyId.TextBoxEdge:
+                return ParseTextBoxEdge(v);
+
+            case PropertyId.InitialLetter:
+                return ParseInitialLetter(v);
+
             case PropertyId.TextWrapStyle:
             {
                 if (!Word(v, TextExt.TextWrapStyleWords, out int tw))
@@ -320,6 +340,73 @@ internal sealed partial class StyleComputer
             default:
                 return ApplyAnchor(id, v);
         }
+    }
+
+    // CSS Inline 3 section 6.3: text-box-edge: auto | <text-edge>, where text-edge is [ text | cap | ex | ideographic | ideographic-ink ]
+    // [ text | alphabetic | ideographic | ideographic-ink ]?. With one keyword, text and the ideographic ones name both edges; cap and ex
+    // take the alphabetic baseline for the under edge.
+    private bool ParseTextBoxEdge(ComponentValueList v)
+    {
+        if (IsWord(v, "auto"))
+        {
+            _r.Ext.TextBoxOver = 0;
+            _r.Ext.TextBoxUnder = 0;
+            return true;
+        }
+
+        int count = SplitParts(v);
+        if (count is < 1 or > 2)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            if (!IsIdent(_parts[i]))
+            {
+                return false;
+            }
+        }
+
+        int over = -1;
+        for (int i = 1; i < TextExt.TextBoxOverWords.Length; i++)
+        {
+            if (_parts[0].Raw.Equals(TextExt.TextBoxOverWords[i], StringComparison.OrdinalIgnoreCase))
+            {
+                over = i;
+            }
+        }
+
+        if (over < 0)
+        {
+            return false;
+        }
+
+        int under;
+        if (count == 2)
+        {
+            under = -1;
+            for (int i = 1; i < TextExt.TextBoxUnderWords.Length; i++)
+            {
+                if (_parts[1].Raw.Equals(TextExt.TextBoxUnderWords[i], StringComparison.OrdinalIgnoreCase))
+                {
+                    under = i;
+                }
+            }
+
+            if (under < 0)
+            {
+                return false;
+            }
+        }
+        else
+        {
+            under = over switch { 1 => 1, 2 or 3 => 2, 4 => 3, _ => 4 };
+        }
+
+        _r.Ext.TextBoxOver = (byte)over;
+        _r.Ext.TextBoxUnder = (byte)under;
+        return true;
     }
 
     // CSS Overflow 5 section 3.2: scroll-marker-group: none | [ [ before | after ] || [ links | tabs ] ].
@@ -374,6 +461,51 @@ internal sealed partial class StyleComputer
         }
 
         _r.Ext.Features = (_r.Ext.Features ?? FontFeatureSet.Empty).With(kind, text);
+        return true;
+    }
+
+    // CSS Box 4 section 3.3: margin-trim: none | [ block || inline ] | [ block-start || inline-start || block-end || inline-end ].
+    private bool ParseMarginTrim(ComponentValueList v)
+    {
+        int bits = 0, seen = 0;
+        bool longhand = false, axis = false, none = false;
+        foreach (ComponentValue c in v)
+        {
+            if (c.IsWhitespace)
+            {
+                continue;
+            }
+
+            if (!IsIdent(c) || ++seen > 4)
+            {
+                return false;
+            }
+
+            ReadOnlySpan<char> w = c.Raw;
+            int bit;
+            if (w.Equals("none", StringComparison.OrdinalIgnoreCase)) { none = true; continue; }
+            else if (w.Equals("block", StringComparison.OrdinalIgnoreCase)) { bit = 3; axis = true; }
+            else if (w.Equals("inline", StringComparison.OrdinalIgnoreCase)) { bit = 12; axis = true; }
+            else if (w.Equals("block-start", StringComparison.OrdinalIgnoreCase)) { bit = 1; longhand = true; }
+            else if (w.Equals("block-end", StringComparison.OrdinalIgnoreCase)) { bit = 2; longhand = true; }
+            else if (w.Equals("inline-start", StringComparison.OrdinalIgnoreCase)) { bit = 4; longhand = true; }
+            else if (w.Equals("inline-end", StringComparison.OrdinalIgnoreCase)) { bit = 8; longhand = true; }
+            else { return false; }
+
+            if ((bits & bit) != 0 || (axis && longhand))
+            {
+                return false;
+            }
+
+            bits |= bit;
+        }
+
+        if (seen == 0 || (none && seen != 1))
+        {
+            return false;
+        }
+
+        _r.Ext.MarginTrim = (byte)bits;
         return true;
     }
 
@@ -520,6 +652,84 @@ internal sealed partial class StyleComputer
 
     // Text Decoration 3 §3.1: none | [ [ filled | open ] || [ dot | circle | double-circle | triangle | sesame ] ] | <string>.
     // CSS Overflow 4 section 5.2: <integer [1,inf]> || auto.
+    // CSS Inline 3 section 7.3: normal | <number [1,inf]> <integer [1,inf]> | <number [1,inf]> && [ drop | raise ]?.
+    // drop (the default) sinks the letter by its size floored; raise sinks it by one line.
+    private bool ParseInitialLetter(ComponentValueList v)
+    {
+        if (IsWord(v, "normal"))
+        {
+            _r.Ext.InitialLetterSize = 0;
+            _r.Ext.InitialLetterSink = 0;
+            return true;
+        }
+
+        int n = SplitParts(v);
+        if (n is < 1 or > 2)
+        {
+            return false;
+        }
+
+        double size = 0;
+        int sink = 0;
+        int keyword = 0;
+        bool haveSize = false, haveSink = false;
+        for (int i = 0; i < n; i++)
+        {
+            ComponentValue p = _parts[i];
+            if (p.Kind == ComponentValueKind.Token && p.Token.Kind == CssTokenKind.Number)
+            {
+                double d = p.Token.NumberValue;
+                if (double.IsNaN(d) || double.IsInfinity(d) || d < 1)
+                {
+                    return false;
+                }
+
+                if (!haveSize)
+                {
+                    size = d;
+                    haveSize = true;
+                }
+                else if (!haveSink && keyword == 0 && d == Math.Floor(d) && d <= 1000000)
+                {
+                    sink = (int)d;
+                    haveSink = true;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+            else if (IsIdentPart(p, out ReadOnlySpan<char> t) && keyword == 0 && !haveSink)
+            {
+                if (t.Equals("drop", StringComparison.OrdinalIgnoreCase))
+                {
+                    keyword = 1;
+                }
+                else if (t.Equals("raise", StringComparison.OrdinalIgnoreCase))
+                {
+                    keyword = 2;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        if (!haveSize || size > 1000000)
+        {
+            return false;
+        }
+
+        _r.Ext.InitialLetterSize = size;
+        _r.Ext.InitialLetterSink = haveSink ? sink : keyword == 2 ? 1 : Math.Max(1, (int)Math.Floor(size));
+        return true;
+    }
+
     private bool ParseMaxLines(ComponentValueList v)
     {
         int n = SplitParts(v);

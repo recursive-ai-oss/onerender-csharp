@@ -36,6 +36,14 @@ public sealed partial class BlockLayoutEngine
         public bool Sub0;
         public bool Sub1;
         public bool Rtl;
+
+        // Grid 2 §9.1: a subgrid in a writing mode orthogonal to the grid that owns the level swaps its own axes with the level's (its
+        // columns run along the level's rows). Properties of the box that are per axis (templates, gaps, placement, alignment) are read
+        // through LogicalAxis. Dir0 and Dir1 are the physical directions (+1 or -1) of the level's axes as
+        // this box's own axes run along them, so a subgrid compares equal to the grid owning the tracks when their lines run the same way.
+        public bool Swap;
+        public sbyte Dir0;
+        public sbyte Dir1;
         public int Owner0;
         public int Owner1;
         public int Off0;
@@ -140,6 +148,9 @@ public sealed partial class BlockLayoutEngine
         // A replaced item's natural width-to-height ratio (0 for none), kept to derive its width from a stretched height.
         public double NatRatio;
         public double Shim;
+        /// <summary>Column lanes: the content-baseline shim computed for the item, and whether it opens its lane.</summary>
+        public double CbShim;
+        public bool CbFirst;
         public AlignKind J;
         public AlignKind A;
         public AlignOverflowKind JO;
@@ -271,6 +282,7 @@ public sealed partial class BlockLayoutEngine
 
         GridLevel L = LevelAt(_gridDepth);
         _gridDepth++;
+        int trimMark = _trimSaved.Count;
         bool outerFit = _lanesFit;
         _lanesFit = false;
         try
@@ -307,6 +319,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             rc.Rtl = c.Values.Direction == DirectionKind.Rtl;
+            DirectionsOf(in c.Values, c.Values.OwnFrame, false, out rc.Dir0, out rc.Dir1);
             rc.PadL = _frames[ni].ContentLeft;
             rc.PadT = _frames[ni].ContentTop;
             rc.Gap0 = rc.Gap1 = double.NaN;
@@ -318,6 +331,11 @@ public sealed partial class BlockLayoutEngine
             {
                 LanesLayout(L, ni, c);
                 return true;
+            }
+
+            if (c.Values.Ext.MarginTrim != 0)
+            {
+                TrimGridItemMargins(L, in c.Values);
             }
 
             double specifiedHeight = rc.CH;
@@ -336,8 +354,80 @@ public sealed partial class BlockLayoutEngine
         }
         finally
         {
+            RestoreTrimmedMargins(trimMark);
             _gridDepth--;
             _lanesFit = outerFit;
+        }
+    }
+
+    // Styles the items of a grid container were given with their margins discarded by margin-trim, to be put back when the grid is done.
+    private readonly List<long> _trimSaved = [];
+
+    /// <summary>
+    /// CSS Box 4 section 3.3: the margins of grid items that sit at the grid container's content edges are discarded: the block-start
+    /// margin of items in the first row, the block-end margin of those whose area ends at the last row, and the same for columns. The
+    /// items see styles with those margins zero until <see cref="RestoreTrimmedMargins"/>.
+    /// </summary>
+    private void TrimGridItemMargins(GridLevel L, in ComputedValues container)
+    {
+        PhysicalMarginTrim(in container, out bool top, out bool right, out bool bottom, out bool left);
+        int lastCol = 0, lastRow = 0;
+        for (int i = 0; i < L.ItemCount; i++)
+        {
+            ref GItem it = ref L.Item[i];
+            if (it.Ctx == 0 && it.Child < 0)
+            {
+                lastCol = Math.Max(lastCol, it.O0 + it.Span0);
+                lastRow = Math.Max(lastRow, it.O1 + it.Span1);
+            }
+        }
+
+        // The explicit tracks count even when no item reaches them.
+        lastCol = Math.Max(lastCol, L.AxisOf(0, 0).Explicit);
+        lastRow = Math.Max(lastRow, L.AxisOf(0, 1).Explicit);
+        StyleTable styles = _boxes.Styled.Styles;
+        for (int i = 0; i < L.ItemCount; i++)
+        {
+            ref GItem it = ref L.Item[i];
+            if (it.Ctx != 0 || it.Child >= 0)
+            {
+                continue;
+            }
+
+            bool t = top && it.O1 == 0, b = bottom && it.O1 + it.Span1 >= lastRow;
+            bool l = left && it.O0 == 0, r = right && it.O0 + it.Span0 >= lastCol;
+            if (!(t || b || l || r))
+            {
+                continue;
+            }
+
+            Box item = _boxes.Make(it.Box);
+            ComputedValues cv = item.Values;
+            if (t && cv.MarginTop.Kind != LengthKind.Auto) { cv.MarginTop = Length.Zero; }
+            if (b && cv.MarginBottom.Kind != LengthKind.Auto) { cv.MarginBottom = Length.Zero; }
+            if (l && cv.MarginLeft.Kind != LengthKind.Auto) { cv.MarginLeft = Length.Zero; }
+            if (r && cv.MarginRight.Kind != LengthKind.Auto) { cv.MarginRight = Length.Zero; }
+            StyleId original = _boxes.StyleOf(it.Box);
+            StyleId trimmed = styles.Derive(original, in cv);
+            if (trimmed.Index != original.Index)
+            {
+                _trimSaved.Add(((long)it.Box << 32) | (uint)original.Index);
+                _boxes.SetStyleRow(it.Box, trimmed);
+            }
+        }
+    }
+
+    private void RestoreTrimmedMargins(int mark)
+    {
+        for (int i = _trimSaved.Count - 1; i >= mark; i--)
+        {
+            long e = _trimSaved[i];
+            _boxes.SetStyleRow((int)(e >> 32), new StyleId((int)(e & 0xFFFFFFFF)));
+        }
+
+        if (_trimSaved.Count > mark)
+        {
+            _trimSaved.RemoveRange(mark, _trimSaved.Count - mark);
         }
     }
 
@@ -451,7 +541,7 @@ public sealed partial class BlockLayoutEngine
         double want = double.NaN;
         bool percent = v.Height.Kind == LengthKind.Percent || (it.Replaced && (v.MaxHeight.Kind == LengthKind.Percent || v.MinHeight.Kind == LengthKind.Percent));
         bool stretched = !it.Replaced && v.Height.Kind == LengthKind.Auto && !v.MarginTop.IsAuto && !v.MarginBottom.IsAuto
-            && SelfAlign(in v, in _boxes.Make(L.Ctx[it.Ctx].Box).Values, false, out _) is AlignKind.Normal or AlignKind.Stretch;
+            && SelfAlignIn(L, it.Ctx, in v, false, out _) is AlignKind.Normal or AlignKind.Stretch;
         if (percent || stretched)
         {
             double len = double.NaN;
@@ -606,10 +696,11 @@ public sealed partial class BlockLayoutEngine
             ax.ExpCount = 0;
             ax.AutoFrom = ax.AutoTo = 0;
             ax.AutoFit = false;
-            GridTrackList list = a == 0 ? v.GridTemplateColumns : v.GridTemplateRows;
+            int la = LogicalAxis(in cx, a);
+            GridTrackList list = la == 0 ? v.GridTemplateColumns : v.GridTemplateRows;
             bool sub = a == 0 ? cx.Sub0 : cx.Sub1;
             GridAreas areas = v.GridTemplateAreas;
-            int areaCount = a == 0 ? areas.Columns : areas.Rows;
+            int areaCount = la == 0 ? areas.Columns : areas.Rows;
             if (cx.LaneAxis >= 0 && a != cx.LaneAxis)
             {
                 // CSS Grid 3 §3.1: the template properties apply to the grid axis only; the stacking axis has no explicit tracks.
@@ -625,8 +716,8 @@ public sealed partial class BlockLayoutEngine
                 // spanned tracks is clamped to the subgrid's last line, since the subgrid has no tracks beyond its span.
                 for (int ar = 0; ar < areas.Names.Length; ar++)
                 {
-                    int s = Math.Min(Math.Max(0, (a == 0 ? areas.ColumnStart[ar] : areas.RowStart[ar]) - 1), span);
-                    int e = Math.Min(Math.Max(0, (a == 0 ? areas.ColumnEnd[ar] : areas.RowEnd[ar]) - 1), span);
+                    int s = Math.Min(Math.Max(0, (la == 0 ? areas.ColumnStart[ar] : areas.RowStart[ar]) - 1), span);
+                    int e = Math.Min(Math.Max(0, (la == 0 ? areas.ColumnEnd[ar] : areas.RowEnd[ar]) - 1), span);
                     ax.Names.AddArea(areas.Names[ar], s, e);
                 }
 
@@ -663,8 +754,8 @@ public sealed partial class BlockLayoutEngine
             ax.Explicit = Math.Max(ax.ExpCount, Math.Min(areaCount, GridTrackList.MaxTracks));
             for (int ar = 0; ar < areas.Names.Length; ar++)
             {
-                int s = a == 0 ? areas.ColumnStart[ar] - 1 : areas.RowStart[ar] - 1;
-                int e = a == 0 ? areas.ColumnEnd[ar] - 1 : areas.RowEnd[ar] - 1;
+                int s = la == 0 ? areas.ColumnStart[ar] - 1 : areas.RowStart[ar] - 1;
+                int e = la == 0 ? areas.ColumnEnd[ar] - 1 : areas.RowEnd[ar] - 1;
                 ax.Names.AddArea(areas.Names[ar], s, e);
             }
         }
@@ -678,7 +769,20 @@ public sealed partial class BlockLayoutEngine
         max = v.MaxWidth.Kind == LengthKind.Px ? Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value) : double.NaN;
         if (v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto)
         {
-            RatioTransfer(in v, double.NaN, 0, 0, ph, pv, out _, out double tMin, out _);
+            // A percentage min-height carries over to a width only when the containing block's height is definite (Sizing 4 section 5.1).
+            double basisH = double.NaN;
+            Box cb = _boxes.Make(boxIndex).Parent;
+            while (!cb.IsNull && (cb.IsAnonymous || cb.Kind == BoxKind.Inline))
+            {
+                cb = cb.Parent;
+            }
+
+            if (!cb.IsNull && !cb.Values.HasSizeContainment && DefiniteContentHeight(cb, 0, out double dh))
+            {
+                basisH = dh;
+            }
+
+            RatioTransfer(in v, basisH, 0, 0, ph, pv, out _, out double tMin, out _);
             if (tMin > 0)
             {
                 min = double.IsNaN(min) ? tMin : Math.Max(min, tMin);
@@ -884,10 +988,10 @@ public sealed partial class BlockLayoutEngine
         GridNameIndex src = ParentNames(L, parent, a);
         // The parent's names are numbered in its own direction; a parent that is itself turned around against the grid that owns the
         // tracks finds this subgrid at the mirrored offset.
-        bool parentMirrored = a == 0 && pc.Sub0 && pc.Rtl != L.Ctx[pc.Owner0].Rtl;
-        int itemStartInParent = parentMirrored ? pc.Span0 - off - span : off;
+        bool parentMirrored = a == 0 ? pc.Sub0 && pc.Dir0 != L.Ctx[pc.Owner0].Dir0 : pc.Sub1 && pc.Dir1 != L.Ctx[pc.Owner1].Dir1;
+        int itemStartInParent = parentMirrored ? (a == 0 ? pc.Span0 : pc.Span1) - off - span : off;
         _ = pax;
-        src.CopyRange(ax.Names, itemStartInParent, itemStartInParent + span, a == 0 && pc.Rtl != L.Ctx[k].Rtl);
+        src.CopyRange(ax.Names, itemStartInParent, itemStartInParent + span, a == 0 ? pc.Dir0 != L.Ctx[k].Dir0 : pc.Dir1 != L.Ctx[k].Dir1);
     }
 
     private static GridNameIndex ParentNames(GridLevel L, int parent, int a) => L.AxisOf(parent, a).Names;
@@ -918,21 +1022,24 @@ public sealed partial class BlockLayoutEngine
             ref readonly ComputedValues iv = ref ib.Values;
             ref GridPlaceItem pl = ref L.Place[ii];
             pl = default;
-            pl.ColStart = iv.GridColumnStart;
-            pl.ColEnd = iv.GridColumnEnd;
-            pl.RowStart = iv.GridRowStart;
-            pl.RowEnd = iv.GridRowEnd;
+            // The item's placement properties name lines of this box's own axes, which are the level's other way round when it is orthogonal.
+            pl.ColStart = cx.Swap ? iv.GridRowStart : iv.GridColumnStart;
+            pl.ColEnd = cx.Swap ? iv.GridRowEnd : iv.GridColumnEnd;
+            pl.RowStart = cx.Swap ? iv.GridColumnStart : iv.GridRowStart;
+            pl.RowEnd = cx.Swap ? iv.GridColumnEnd : iv.GridRowEnd;
             if (ib.Kind == BoxKind.Container && ib.Context == FormattingContext.Grid && SubgridDepth(L, k) < MaxSubgridDepth && !IndependentContext(in iv))
             {
                 // Grid 2 §9: a subgrid with an automatic span spans as many tracks as its line-name list names, at least one.
-                if (iv.GridTemplateColumns.IsSubgrid)
+                bool childSwap = cx.LaneAxis < 0 && L.Ctx[0].LaneAxis < 0 && (iv.OwnFrame == FlowFrame.HorizontalTb) != (_boxes.Make(L.Ctx[0].Box).Values.OwnFrame == FlowFrame.HorizontalTb);
+                GridTrackList childCols = childSwap ? iv.GridTemplateRows : iv.GridTemplateColumns, childRows = childSwap ? iv.GridTemplateColumns : iv.GridTemplateRows;
+                if (childCols.IsSubgrid)
                 {
-                    AutoSubgridSpan(ref pl.ColStart, ref pl.ColEnd, iv.GridTemplateColumns);
+                    AutoSubgridSpan(ref pl.ColStart, ref pl.ColEnd, childCols);
                 }
 
-                if (iv.GridTemplateRows.IsSubgrid)
+                if (childRows.IsSubgrid)
                 {
-                    AutoSubgridSpan(ref pl.RowStart, ref pl.RowEnd, iv.GridTemplateRows);
+                    AutoSubgridSpan(ref pl.RowStart, ref pl.RowEnd, childRows);
                 }
             }
         }
@@ -944,7 +1051,7 @@ public sealed partial class BlockLayoutEngine
             Explicit1 = a1.Explicit,
             Sub0 = cx.Sub0,
             Sub1 = cx.Sub1,
-            ColumnFlow = cv.GridAutoFlow == GridAutoFlowKind.Column,
+            ColumnFlow = (cv.GridAutoFlow == GridAutoFlowKind.Column) != cx.Swap,
             Dense = cv.GridAutoFlowDense,
         };
         if (cx.LaneAxis >= 0 && !cx.Sub0 && !cx.Sub1)
@@ -972,11 +1079,16 @@ public sealed partial class BlockLayoutEngine
             it.Span0 = pl.Span0;
             it.Pos1 = pl.Pos1;
             it.Span1 = pl.Span1;
-            if (cx.Sub0 && cx.Rtl != L.Ctx[cx.Owner0].Rtl)
+            if (cx.Sub0 && cx.Dir0 != L.Ctx[cx.Owner0].Dir0)
             {
                 // Grid 2 §9: lines of a subgrid with the opposite direction run from the far edge of the span; positions are kept in
                 // the order of the tracks they share.
                 it.Pos0 = Math.Max(0, cx.Span0 - it.Pos0 - it.Span0);
+            }
+
+            if (cx.Sub1 && cx.Dir1 != L.Ctx[cx.Owner1].Dir1)
+            {
+                it.Pos1 = Math.Max(0, cx.Span1 - it.Pos1 - it.Span1);
             }
 
             it.O0 = (cx.Sub0 ? cx.Off0 : 0) + it.Pos0;
@@ -1018,6 +1130,39 @@ public sealed partial class BlockLayoutEngine
         return d;
     }
 
+    /// <summary>The axis of a box's own (logical) properties that the level's axis <paramref name="axis"/> is, for a subgrid that may be orthogonal to it.</summary>
+    private static int LogicalAxis(in GCtx c, int axis) => c.Swap ? 1 - axis : axis;
+
+    // CSS Writing Modes 4 §3: the physical direction (+1 right or down, -1 left or up) in which a box's inline axis runs.
+    private static int InlineSign(FlowFrame frame, bool rtl) => frame switch
+    {
+        FlowFrame.SidewaysLr => rtl ? 1 : -1,
+        _ => rtl ? -1 : 1,
+    };
+
+    // The physical direction in which blocks stack: down, to the right for vertical-lr and to the left for vertical-rl.
+    private static int BlockSign(FlowFrame frame) => frame == FlowFrame.VerticalRl ? -1 : 1;
+
+    /// <summary>
+    /// The physical directions of the two axes of a level as a box's own axes run along them: the level's inline axis is the box's block
+    /// axis when the box is orthogonal to it (<paramref name="swap"/>), and the other way round for the level's block axis.
+    /// </summary>
+    private static void DirectionsOf(in ComputedValues v, FlowFrame levelFrame, bool swap, out sbyte dir0, out sbyte dir1)
+    {
+        _ = levelFrame;
+        bool rtl = v.Direction == DirectionKind.Rtl;
+        int inline = InlineSign(v.OwnFrame, rtl), block = BlockSign(v.OwnFrame);
+        dir0 = (sbyte)(swap ? block : inline);
+        dir1 = (sbyte)(swap ? inline : block);
+    }
+
+    /// <summary>
+    /// Box Alignment 3 §6 for an item of the context <paramref name="ctx"/>: the self-alignment in the level's axis (<paramref name="levelInline"/>
+    /// for axis 0), read from the property of the box's own axis that runs along it.
+    /// </summary>
+    private AlignKind SelfAlignIn(GridLevel L, int ctx, in ComputedValues v, bool levelInline, out AlignOverflowKind overflow) =>
+        SelfAlign(in v, in _boxes.Make(L.Ctx[ctx].Box).Values, levelInline != L.Ctx[ctx].Swap, out overflow);
+
     private void CreateSubgrids(GridLevel L, int k)
     {
         ref GCtx pc = ref L.Ctx[k];
@@ -1033,7 +1178,9 @@ public sealed partial class BlockLayoutEngine
                 continue;
             }
 
-            bool s0 = iv.GridTemplateColumns.IsSubgrid, s1 = iv.GridTemplateRows.IsSubgrid;
+            // Grid 2 §9.1: the subgrid's inline axis runs along the level's block axis when its writing mode is orthogonal to the level's.
+            bool swap = pc.LaneAxis < 0 && L.Ctx[0].LaneAxis < 0 && (iv.OwnFrame == FlowFrame.HorizontalTb) != (_boxes.Make(L.Ctx[0].Box).Values.OwnFrame == FlowFrame.HorizontalTb);
+            bool s0 = swap ? iv.GridTemplateRows.IsSubgrid : iv.GridTemplateColumns.IsSubgrid, s1 = swap ? iv.GridTemplateColumns.IsSubgrid : iv.GridTemplateRows.IsSubgrid;
             if (pc.LaneAxis >= 0)
             {
                 // Grid 3 §3.1: the stacking axis of a grid lanes container has no tracks to share, so a subgrid there is an ordinary auto axis.
@@ -1075,17 +1222,20 @@ public sealed partial class BlockLayoutEngine
             lastChild = m;
             cx.Sub0 = s0;
             cx.Sub1 = s1;
-            cx.Rtl = iv.Direction == DirectionKind.Rtl;
+            cx.Swap = swap;
+            cx.Rtl = swap ? BlockSign(iv.OwnFrame) != InlineSign(_boxes.Make(L.Ctx[0].Box).Values.OwnFrame, false) : iv.Direction == DirectionKind.Rtl;
+            DirectionsOf(in iv, _boxes.Make(L.Ctx[0].Box).Values.OwnFrame, swap, out cx.Dir0, out cx.Dir1);
             cx.Owner0 = s0 ? parent.Owner0 : m;
             cx.Owner1 = s1 ? parent.Owner1 : m;
             cx.Off0 = s0 ? it.O0 : 0;
             cx.Off1 = s1 ? it.O1 : 0;
             cx.Span0 = s0 ? it.Span0 : 0;
             cx.Span1 = s1 ? it.Span1 : 0;
-            cx.Gap0 = iv.ColumnGap.Kind == LengthKind.Normal ? double.NaN : ResolveGap(iv.ColumnGap, parent.CW);
-            cx.Gap1 = iv.RowGap.Kind == LengthKind.Normal ? double.NaN : ResolveGap(iv.RowGap, parent.CH);
-            cx.Eff0 = s0 ? (double.IsNaN(cx.Gap0) ? parent.Eff0 : cx.Gap0) : ResolveGap(iv.ColumnGap, double.NaN);
-            cx.Eff1 = s1 ? (double.IsNaN(cx.Gap1) ? parent.Eff1 : cx.Gap1) : ResolveGap(iv.RowGap, double.NaN);
+            Length gap0 = swap ? iv.RowGap : iv.ColumnGap, gap1 = swap ? iv.ColumnGap : iv.RowGap;
+            cx.Gap0 = gap0.Kind == LengthKind.Normal ? double.NaN : ResolveGap(gap0, parent.CW);
+            cx.Gap1 = gap1.Kind == LengthKind.Normal ? double.NaN : ResolveGap(gap1, parent.CH);
+            cx.Eff0 = s0 ? (double.IsNaN(cx.Gap0) ? parent.Eff0 : cx.Gap0) : ResolveGap(gap0, double.NaN);
+            cx.Eff1 = s1 ? (double.IsNaN(cx.Gap1) ? parent.Eff1 : cx.Gap1) : ResolveGap(gap1, double.NaN);
             double basis = parent.CW;
             double ml = MarginPx(iv.MarginLeft, basis), mr = MarginPx(iv.MarginRight, basis);
             // CSS Overflow 3 §3: the scrollbars of a scroll container take room inside its border, like padding.
