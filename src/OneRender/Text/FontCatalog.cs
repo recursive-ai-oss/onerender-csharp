@@ -884,6 +884,7 @@ public sealed partial class FontCatalog
             FontFace? face = Finish(FontLoader.Load(file, Limits), src.Value);
             if (face is not null)
             {
+                entry.Source = file;
                 return face;
             }
         }

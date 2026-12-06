@@ -160,6 +160,9 @@ internal sealed class FaceEntry
 
     public FontFace? Face { get; private set; }
 
+    /// <summary>The bytes an <c>@font-face</c> source supplied, kept so a drawing backend can load the same file; null for other faces.</summary>
+    public byte[]? Source;
+
     public static FaceEntry FromFace(int id, string family, FontFace face, float weight, FontStyleKind style, float stretch)
     {
         var e = new FaceEntry(id, family, FaceOrigin.Registered) { Face = face, _state = LoadState.Loaded };

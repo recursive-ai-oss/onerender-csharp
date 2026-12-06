@@ -66,7 +66,7 @@ internal sealed class SvgHitScene
     }
 
     /// <summary>Builds the scene of <paramref name="root"/>, which is drawn into a content box of the given size.</summary>
-    public static SvgHitScene Build(string markup, Node root, double width, double height, IFontProvider? fonts = null)
+    public static SvgHitScene Build(string markup, Node root, double width, double height, IFontProvider? fonts = null, ISvgGeometry? geometry = null)
     {
         var s = new SvgHitScene(markup, root.IsNull ? null : root.Document, root.IsNull ? -1 : root.Index);
         s.Width = width;
@@ -76,9 +76,79 @@ internal sealed class SvgHitScene
         {
             s.IsValid = true;
             s.BuildItems(width, height);
+            if (geometry is not null)
+            {
+                s.Measure(geometry, width, height);
+            }
         }
 
         return s;
+    }
+
+    // Boxes the host's measurer gave, by DOM element index. When present they answer TryBounds for every element, because the measurer
+    // lays text out with the fonts that draw it and knows which elements draw nothing.
+    private Dictionary<int, (double X, double Y, double W, double H)>? _measured;
+
+    // The measurer counts the markup's elements in document order (the root is 0); the count is checked against the element's name, so a
+    // markup the two read differently is dropped rather than misassigned.
+    private void Measure(ISvgGeometry geometry, double width, double height)
+    {
+        var rects = new List<SvgElementRect>();
+        if (!geometry.TryMeasure(Markup, width, height, rects))
+        {
+            return;
+        }
+
+        var byHandle = new Dictionary<int, SvgElementRect>(rects.Count);
+        foreach (SvgElementRect r in rects)
+        {
+            byHandle[r.Element] = r;
+        }
+
+        var measured = new Dictionary<int, (double, double, double, double)>(rects.Count);
+        int handle = 0;
+        for (int i = 0; i < _count; i++)
+        {
+            if (_nodes[i].Name == "#text")
+            {
+                continue;
+            }
+
+            if (byHandle.TryGetValue(handle, out SvgElementRect r) && !_nodes[i].Dom.IsNull && string.Equals(r.Name, _nodes[i].Name, StringComparison.Ordinal))
+            {
+                measured[_nodes[i].Dom.Index] = (r.X, r.Y, r.Width, r.Height);
+            }
+
+            handle++;
+        }
+
+        _measured = measured;
+
+        // Text is hit by the cells the measurer laid out rather than by the estimate (SVG 2 section 15.6: text is hit within its character cells).
+        for (int i = 0; i < _items.Count; i++)
+        {
+            Item it = _items[i];
+            if (it.Shape != ShapeText || it.Target.IsNull || !measured.TryGetValue(it.Target.Index, out (double X, double Y, double W, double H) m))
+            {
+                continue;
+            }
+
+            double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+            for (int k = 0; k < 4; k++)
+            {
+                it.Inverse.Apply((k & 1) == 0 ? m.X : m.X + m.W, (k & 2) == 0 ? m.Y : m.Y + m.H, out double lx, out double ly);
+                minX = Math.Min(minX, lx);
+                minY = Math.Min(minY, ly);
+                maxX = Math.Max(maxX, lx);
+                maxY = Math.Max(maxY, ly);
+            }
+
+            it.MinX = minX;
+            it.MinY = minY;
+            it.MaxX = maxX;
+            it.MaxY = maxY;
+            _items[i] = it;
+        }
     }
 
     // ---------------------------------------------------------------- queries
@@ -130,6 +200,17 @@ internal sealed class SvgHitScene
         if (!IsValid || element.IsNull)
         {
             return false;
+        }
+
+        if (_measured is not null)
+        {
+            if (!_measured.TryGetValue(element.Index, out (double X, double Y, double W, double H) m))
+            {
+                return false;
+            }
+
+            (x, y, width, height) = (m.X, m.Y, m.W, m.H);
+            return true;
         }
 
         double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
