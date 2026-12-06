@@ -953,6 +953,7 @@ public sealed partial class HtmlFrontEnd
         if (idx >= 0)
         {
             _tree.SetComputedSource(idx, cs);
+            _tree.SetPseudo(idx, pseudo);
         }
 
         if (idx >= 0 && kind != StyledNodeKind.Marker)

@@ -30,6 +30,7 @@ public sealed partial class StyledTree : IStyleHolder
     private int[] _source;
     private RecursiveAI.OneHtml.Css.ComputedStyle?[] _computed;
     private int[] _tsrc;
+    private byte[] _pseudo; // the pseudo-element a generated scroll part stands for (as a PseudoElementKind value)
     private int[] _tag;
     private int[] _textStart;
     private int[] _textLength;
@@ -72,6 +73,7 @@ public sealed partial class StyledTree : IStyleHolder
         _source = new int[64];
         _computed = new RecursiveAI.OneHtml.Css.ComputedStyle?[64];
         _tsrc = new int[64];
+        _pseudo = new byte[64];
         _tag = new int[64];
         _textStart = new int[64];
         _textLength = new int[64];
@@ -504,6 +506,10 @@ public sealed partial class StyledTree : IStyleHolder
     // equal engine values, and the written form (custom properties, properties with no layout effect) differs between those nodes.
     internal RecursiveAI.OneHtml.Css.ComputedStyle? ComputedSourceOf(int i) => _computed[i];
 
+    internal RecursiveAI.OneHtml.Css.PseudoElementKind PseudoOf(int i) => (RecursiveAI.OneHtml.Css.PseudoElementKind)_pseudo[i];
+
+    internal void SetPseudo(int i, RecursiveAI.OneHtml.Css.PseudoElementKind k) => _pseudo[i] = (byte)k;
+
     internal void SetComputedSource(int i, RecursiveAI.OneHtml.Css.ComputedStyle? cs) => _computed[i] = cs;
 
     /// <summary>The address relative references in computed values resolve against: the document address, or the <c>&lt;base href&gt;</c> of its head. Null when the page has none.</summary>
@@ -637,6 +643,7 @@ public sealed partial class StyledTree : IStyleHolder
         bool isText = kind == StyledNodeKind.Text;
         _source[i] = isText ? -1 : sourceIndex;
         _computed[i] = null;
+        _pseudo[i] = 0;
         _tsrc[i] = isText ? sourceIndex : -1;
         _tag[i] = 0;
         if (_lang.Count > 0)
@@ -1000,6 +1007,7 @@ public sealed partial class StyledTree : IStyleHolder
         Array.Resize(ref _source, n);
         Array.Resize(ref _computed, n);
         Array.Resize(ref _tsrc, n);
+        Array.Resize(ref _pseudo, n);
         Array.Resize(ref _tag, n);
         Array.Resize(ref _textStart, n);
         Array.Resize(ref _textLength, n);
