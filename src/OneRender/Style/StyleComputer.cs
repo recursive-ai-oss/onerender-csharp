@@ -108,11 +108,16 @@ internal sealed partial class StyleComputer
 
         Text.FontMetricsInfo m = Fonts.GetMetrics(in font);
         double size = font.FontSize;
+        // CSS Values 4 section 5.1.1: ch and ic are advance measures along the inline axis. In a vertical line the zero stands upright only with
+        // text-orientation: upright (mixed sets it sideways), and an ideograph stands upright in mixed and upright text.
+        bool vertical = Text.TextFontProvider.VerticalOrientation && font.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr;
+        float zero = vertical && font.TextOrientation == TextOrientationKind.Upright ? m.VerticalZeroAdvance : m.ZeroAdvance;
+        float ideo = vertical && font.TextOrientation != TextOrientationKind.Sideways ? m.VerticalIdeographicAdvance : m.IdeographicAdvance;
         return ctx with
         {
             ExRatio = m.XHeight > 0 ? m.XHeight / size : LengthContext.Default.ExRatio,
-            ChRatio = m.ZeroAdvance > 0 ? m.ZeroAdvance / size : LengthContext.Default.ChRatio,
-            IcRatio = m.IdeographicAdvance > 0 ? m.IdeographicAdvance / size : LengthContext.Default.IcRatio,
+            ChRatio = zero > 0 ? zero / size : LengthContext.Default.ChRatio,
+            IcRatio = ideo > 0 ? ideo / size : LengthContext.Default.IcRatio,
             CapRatio = m.CapHeight > 0 ? m.CapHeight / size : LengthContext.Default.CapRatio,
         };
     }

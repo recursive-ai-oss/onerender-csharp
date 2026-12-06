@@ -336,7 +336,7 @@ internal sealed class FaceEntry
             m.XHeight * scale, m.CapHeight * scale,
             m.UnderlinePosition * scale, m.UnderlineThickness * scale,
             m.StrikeoutPosition * scale, m.StrikeoutThickness * scale,
-            m.ZeroAdvance * scale, m.IdeographicAdvance * scale);
+            m.ZeroAdvance * scale, m.IdeographicAdvance * scale, m.ZeroAdvanceV * scale, m.IdeographicAdvanceV * scale);
     }
 }
 
@@ -355,6 +355,8 @@ internal sealed class FontMetricsBase
     public float StrikeoutThickness;
     public float ZeroAdvance;
     public float IdeographicAdvance;
+    public float ZeroAdvanceV;
+    public float IdeographicAdvanceV;
 
     public static FontMetricsBase Read(FontFace face)
     {
@@ -391,6 +393,8 @@ internal sealed class FontMetricsBase
         m.ZeroAdvance = zero != 0 ? face.GetAdvance(zero) : 0;
         int water = face.GetGlyphIndex(0x6C34);
         m.IdeographicAdvance = water != 0 ? face.GetAdvance(water) : 0;
+        m.ZeroAdvanceV = zero != 0 ? face.GetVerticalAdvance(zero) : 0;
+        m.IdeographicAdvanceV = water != 0 ? face.GetVerticalAdvance(water) : 0;
         if (m.UnderlineThickness <= 0)
         {
             m.UnderlineThickness = upem / 14f;

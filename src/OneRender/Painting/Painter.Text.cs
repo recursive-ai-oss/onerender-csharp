@@ -288,6 +288,12 @@ public sealed partial class Painter
     {
         // The list refuses a blur beyond its coordinate range; a blur that wide paints nothing visible anyway, so it is cut to the limit.
         blur = Math.Min(blur, 1e6f);
+        if (run.Upright && _shadowTurn == 1 && _scopes + 2 < MaxScopes)
+        {
+            DrawUprightRun(id, in run, ox, oy, color, count, text, blur, firstGlyph);
+            return;
+        }
+
         if ((run.SyntheticSlant > 0f) && blur <= 0f && _scopes + 2 < MaxScopes)
         {
             DrawSyntheticRun(id, in run, ox, oy, color, count, text, firstGlyph);
@@ -312,6 +318,31 @@ public sealed partial class Painter
     }
 
     private int[] _zeroClusters = new int[64];
+    private float[] _ux = new float[64], _uy = new float[64];
+
+    // CSS Writing Modes 4 section 5.1: glyphs that stand upright in a vertical line. The line is laid out and drawn in a frame turned a
+    // quarter turn, so the glyphs are drawn at their page offsets from the run's origin and the frame's turn is undone around that origin:
+    // a glyph at frame offset (x, y) lies at page offset (-y, x), and the transform maps it back to the frame, leaving the shape unturned.
+    private void DrawUprightRun(ItemId id, in GlyphRun run, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, float blur, int firstGlyph)
+    {
+        if (_ux.Length < count)
+        {
+            _ux = new float[Math.Max(count, _ux.Length * 2)];
+            _uy = new float[_ux.Length];
+        }
+
+        for (int k = 0; k < count; k++)
+        {
+            _ux[k] = -_gy[k];
+            _uy[k] = _gx[k];
+        }
+
+        _list.PushTransform(new ItemId(id.Value ^ 0x5500000000000000UL), new System.Numerics.Matrix3x2(0, -1, 1, 0, ox - oy, oy + ox));
+        _scopes++;
+        _list.DrawGlyphRun(id, run.Face, (float)run.FontSize, ox, oy, color, _tree.GlyphIds(in run).Slice(firstGlyph, count), _ux.AsSpan(0, count), _uy.AsSpan(0, count), _gc.AsSpan(0, count), text, run.RightToLeft, blur, run.SyntheticBold);
+        _list.PopTransform();
+        _scopes--;
+    }
 
     // CSS Fonts 4 §5.2 synthesis, as Chrome 156 does it: an oblique shear of tan(14 degrees) about the baseline, and bold by
     // emboldening the outline by 1/24 of the size at 9 px and below down to 1/32 at 36 px and above. Bold is a flag on the run; the

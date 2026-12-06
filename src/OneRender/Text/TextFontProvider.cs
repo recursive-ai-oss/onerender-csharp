@@ -77,10 +77,17 @@ public sealed class TextFontProvider : IFontProvider
     /// <inheritdoc/>
     public ResolvedFontList Resolve(in ComputedValues style) => Catalog.Resolve(GetRequest(in style));
 
+    // Upright and mixed orientation in vertical lines is built but not yet on: it loses css-writing-modes tests (see the notes in the repo history).
+    internal const bool VerticalOrientation = false;
+
     /// <inheritdoc/>
     public ShapedText Shape(ReadOnlySpan<char> text, in ComputedValues style, bool rightToLeft = false)
     {
-        ShapedText shaped = Shaper.Shape(text, GetRequest(in style), rightToLeft);
+        // The own frame, not the declared mode: the one-em cell of combined text is horizontal inside a vertical line.
+        VerticalTextMode vertical = VerticalOrientation && style.OwnFrame is Style.FlowFrame.VerticalRl or Style.FlowFrame.VerticalLr && style.WritingMode is Style.WritingModeKind.VerticalRl or Style.WritingModeKind.VerticalLr
+            ? style.TextOrientation switch { Style.TextOrientationKind.Upright => VerticalTextMode.Upright, Style.TextOrientationKind.Mixed => VerticalTextMode.Mixed, _ => VerticalTextMode.None }
+            : VerticalTextMode.None;
+        ShapedText shaped = Shaper.Shape(text, GetRequest(in style), rightToLeft, vertical);
         if (!(style.FontSize > 0))
         {
             shaped.ZeroAdvances();

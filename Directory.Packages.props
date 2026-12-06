@@ -5,7 +5,7 @@
   <ItemGroup Label="Family libraries, from NuGet">
     <PackageVersion Include="RecursiveAI.OneHtml" Version="1.9.0-preview.1" />
     <PackageVersion Include="RecursiveAI.OneHtml.Accessibility" Version="1.9.0-preview.1" />
-    <PackageVersion Include="RecursiveAI.OneFont" Version="1.7.0" />
+    <PackageVersion Include="RecursiveAI.OneFont" Version="1.8.0-preview.1" />
     <PackageVersion Include="RecursiveAI.OnePdf" Version="1.15.1" />
     <PackageVersion Include="RecursiveAI.OneImage" Version="1.11.3" />
     <PackageVersion Include="RecursiveAI.OneImage.Svg" Version="1.11.3" />
