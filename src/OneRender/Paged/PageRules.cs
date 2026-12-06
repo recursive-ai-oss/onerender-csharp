@@ -1215,7 +1215,8 @@ internal sealed class PageRuleSet
         area = Math.Max(area, 1);
         if (!autoStart && !autoEnd)
         {
-            return (start, end, Math.Min(14400, start + inset + area + end));
+            // Negative margins can make the sum smaller than the page area itself; the page box keeps at least 1 px.
+            return (start, end, Math.Clamp(start + inset + area + end, 1, 14400));
         }
 
         // The auto margins take what is left, which is negative when the page area is larger than the page (Paged Media 3 section 5.2).

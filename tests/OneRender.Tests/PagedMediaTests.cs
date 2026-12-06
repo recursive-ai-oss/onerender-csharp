@@ -25,6 +25,18 @@ public class PagedMediaTests
     }
 
     [Fact]
+    public void NegativeMarginsAroundASmallPageAreaKeepThePageBoxAtLeastOnePixel()
+    {
+        // Paged Media 3 section 5.2: margins of -3px around a 5px area sum to a page box of -1px; the box keeps a positive size.
+        PagedDocument d = Doc("@page{margin:-3px;height:5px}</style></head><body>" + Block(2, 50));
+        for (int i = 0; i < d.PageCount; i++)
+        {
+            PageGeometry g = d.GetPage(i).Geometry;
+            Assert.True(g.Width >= 1 && g.Height >= 1, "page " + i + " is " + g.Width + " by " + g.Height);
+        }
+    }
+
+    [Fact]
     public void PageSizeAndMarginsComeFromTheRule()
     {
         PagedDocument d = Doc("@page{size:200px 150px;margin:10px 20px 30px 40px}</style></head><body>" + Block(3, 50));
