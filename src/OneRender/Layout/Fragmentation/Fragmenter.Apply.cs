@@ -364,6 +364,11 @@ internal sealed partial class Fragmenter
                     Rect lb = tree.BorderBoxOf(lastBody);
                     int lastRow = tree.LastChildOf(lastBody);
                     double rowBottom = lastRow >= 0 ? lb.Y + tree.BorderBoxOf(lastRow).Bottom : lb.Bottom - rec.FooterReserve;
+                    if (lb.Bottom >= tree.BorderBoxOf(piece).Height - Eps)
+                    {
+                        // A row group cut inside a row runs to the end of the fragmentainer, rows included, and the footer's room is part of it.
+                        rowBottom = lb.Bottom - rec.FooterReserve;
+                    }
                     tree.CloneSubtree(rec.Footer, piece, new Rect(fr.X, rowBottom + (rec.FooterReserve - fr.Height), fr.Width, fr.Height));
                 }
             }

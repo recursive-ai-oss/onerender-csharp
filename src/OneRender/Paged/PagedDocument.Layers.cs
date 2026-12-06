@@ -70,7 +70,7 @@ public sealed partial class PagedDocument
             MarginBoxStyle? mb = style.Boxes[b];
             if (mb?.Content is { } content)
             {
-                texts[b] = EvaluateMarginContent(content, index, mb.Quotes);
+                texts[b] = EvaluateMarginContent(content, index, mb.Quotes, mb, style);
                 key.Append('\u0001').Append(texts[b]);
             }
             else
@@ -168,9 +168,142 @@ public sealed partial class PagedDocument
         return false;
     }
 
-    // The content of a margin box as markup: text is escaped, and element() inserts the markup of a running element.
-    private string EvaluateMarginContent(string raw, int pageIndex, string? quotes)
+    private static bool IsPageCounterName(string name) => name.Equals("page", StringComparison.OrdinalIgnoreCase) || name.Equals("pages", StringComparison.OrdinalIgnoreCase);
+
+    // The counters the document leaves, from the root's counter-reset (the values its content starts the pages from); set once after the layout.
+    internal SortedDictionary<string, int> DocumentCounters { get; } = new(StringComparer.Ordinal);
+
+    private List<SortedDictionary<string, int>>? _pageCounterSets;
+
+    // Paged Media 3 section 8.1 with Lists 3 section 4.4: counters other than page and pages in the page context. The values the document
+    // leaves carry from page to page and take the page context's increments and sets; a counter-reset on the page context makes a counter
+    // of that page alone, so the increments of the next page that does not reset it go on from the document's value.
+    private SortedDictionary<string, int> PageCounterSet(int index)
     {
+        if (_pageCounterSets is null)
+        {
+            var sets = new List<SortedDictionary<string, int>>(_pages.Length);
+            var carried = new SortedDictionary<string, int>(DocumentCounters, StringComparer.Ordinal);
+            for (int i = 0; i < _pages.Length; i++)
+            {
+                PageInfo info = GetPage(i);
+                PageStyle ps = _rules.Resolve(info.Name, i, info.IsRight, info.IsBlank);
+                var local = new SortedDictionary<string, int>(StringComparer.Ordinal);
+                foreach ((string name, int amount) in CounterOps(ps.CounterReset, 0))
+                {
+                    local[name] = amount;
+                }
+
+                foreach ((string name, int amount) in CounterOps(ps.CounterIncrement, 1))
+                {
+                    Add(name, amount);
+                }
+
+                foreach ((string name, int amount) in CounterOps(ps.CounterSet, 0))
+                {
+                    if (local.ContainsKey(name))
+                    {
+                        local[name] = amount;
+                    }
+                    else
+                    {
+                        carried[name] = amount;
+                    }
+                }
+
+                var view = new SortedDictionary<string, int>(carried, StringComparer.Ordinal);
+                foreach (KeyValuePair<string, int> kv in local)
+                {
+                    view[kv.Key] = kv.Value;
+                }
+
+                sets.Add(view);
+
+                void Add(string name, int amount)
+                {
+                    if (local.TryGetValue(name, out int v))
+                    {
+                        local[name] = (int)Math.Clamp((long)v + amount, int.MinValue, int.MaxValue);
+                    }
+                    else
+                    {
+                        carried[name] = (int)Math.Clamp((long)carried.GetValueOrDefault(name, 0) + amount, int.MinValue, int.MaxValue);
+                    }
+                }
+            }
+
+            _pageCounterSets = sets;
+        }
+
+        return index >= 0 && index < _pageCounterSets.Count ? _pageCounterSets[index] : new SortedDictionary<string, int>(StringComparer.Ordinal);
+    }
+
+    // The counters a margin box reads: the page's, then the box's own reset (inherit takes the page context's), increment and set.
+    private SortedDictionary<string, int> BoxCounters(int pageIndex, MarginBoxStyle? box, PageStyle? pageStyle)
+    {
+        var counters = new SortedDictionary<string, int>(PageCounterSet(pageIndex), StringComparer.Ordinal);
+        if (box is null)
+        {
+            return counters;
+        }
+
+        string? reset = box.CounterReset is not null && box.CounterReset.Trim().Equals("inherit", StringComparison.OrdinalIgnoreCase) ? pageStyle?.CounterReset : box.CounterReset;
+        foreach ((string name, int amount) in CounterOps(reset, 0))
+        {
+            counters[name] = amount;
+        }
+
+        foreach ((string name, int amount) in CounterOps(box.CounterIncrement, 1))
+        {
+            counters[name] = (int)Math.Clamp((long)counters.GetValueOrDefault(name, 0) + amount, int.MinValue, int.MaxValue);
+        }
+
+        foreach ((string name, int amount) in CounterOps(box.CounterSet, 0))
+        {
+            counters[name] = amount;
+        }
+
+        return counters;
+    }
+
+    // The (name, amount) pairs of a counter-reset, counter-increment or counter-set value; a name alone takes bareDefault. page and pages are left out.
+    private static List<(string Name, int Amount)> CounterOps(string? raw, int bareDefault)
+    {
+        var list = new List<(string, int)>();
+        if (raw is null)
+        {
+            return list;
+        }
+
+        string[] parts = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < parts.Length && list.Count < 64; i++)
+        {
+            string name = parts[i];
+            if (name.Equals("none", StringComparison.OrdinalIgnoreCase) || name.Equals("inherit", StringComparison.OrdinalIgnoreCase) || int.TryParse(name, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _))
+            {
+                continue;
+            }
+
+            int amount = bareDefault;
+            if (i + 1 < parts.Length && int.TryParse(parts[i + 1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int n))
+            {
+                amount = n;
+                i++;
+            }
+
+            if (!IsPageCounterName(name))
+            {
+                list.Add((name, amount));
+            }
+        }
+
+        return list;
+    }
+
+    // The content of a margin box as markup: text is escaped, and element() inserts the markup of a running element.
+    private string EvaluateMarginContent(string raw, int pageIndex, string? quotes, MarginBoxStyle? box = null, PageStyle? pageStyle = null)
+    {
+        SortedDictionary<string, int>? boxCounters = null;
         string[]? pairs = ParseQuotePairs(quotes);
         int depth = 0;
         if (!_contentCache.TryGetValue(raw, out ContentList? cv))
@@ -195,14 +328,20 @@ public sealed partial class PagedDocument
                 case GeneratedItemKind.Text:
                     sb.Append(Escape(it.A));
                     break;
+                case GeneratedItemKind.Counters when !IsPageCounterName(it.A):
+                case GeneratedItemKind.Counter when !IsPageCounterName(it.A):
+                    boxCounters ??= BoxCounters(pageIndex, box, pageStyle);
+                    CounterStyles.Append(sb, boxCounters.GetValueOrDefault(it.A, 0), it.Kind == GeneratedItemKind.Counter ? it.B : it.C);
+                    break;
                 case GeneratedItemKind.Counter:
+                case GeneratedItemKind.Counters:
                     if (it.A.Equals("page", StringComparison.OrdinalIgnoreCase))
                     {
-                        CounterStyles.Append(sb, PageCounter(pageIndex), it.B);
+                        CounterStyles.Append(sb, PageCounter(pageIndex), it.Kind == GeneratedItemKind.Counter ? it.B : it.C);
                     }
                     else if (it.A.Equals("pages", StringComparison.OrdinalIgnoreCase))
                     {
-                        CounterStyles.Append(sb, _pages.Length, it.B);
+                        CounterStyles.Append(sb, _pages.Length, it.Kind == GeneratedItemKind.Counter ? it.B : it.C);
                     }
 
                     break;
