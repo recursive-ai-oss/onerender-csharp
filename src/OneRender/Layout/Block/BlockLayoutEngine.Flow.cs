@@ -987,7 +987,7 @@ public sealed partial class BlockLayoutEngine
             case LengthKind.Px:
             case LengthKind.Percent:
             case LengthKind.Calc:
-                v = l.Resolve(containing);
+                v = l.ResolveIndefinite(containing);
                 if (double.IsNaN(v))
                 {
                     return double.NaN;
@@ -1370,7 +1370,7 @@ public sealed partial class BlockLayoutEngine
             case LengthKind.Px:
             case LengthKind.Percent:
             case LengthKind.Calc:
-                double v = l.Resolve(containing);
+                double v = l.ResolveIndefinite(containing);
                 return double.IsNaN(v) ? double.NaN : Math.Max(0, borderBox ? v - ph : v);
             case LengthKind.Stretch:
                 return available;
