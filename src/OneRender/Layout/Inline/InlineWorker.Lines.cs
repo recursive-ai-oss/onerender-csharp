@@ -287,7 +287,7 @@ internal sealed partial class InlineWorker
     private InlineLayoutResult LayoutLines(in InlineLayoutRequest request)
     {
         ref readonly ComputedValues cv = ref _container.Values;
-        double indentBase = Edge(cv.TextIndent, _availW);
+        double indentBase = cv.Ext.InitialLetterOwner ? 0 : Edge(cv.TextIndent, _availW);
         _measureWhich = 0;
         _measureMin = false;
         _firstBaseline = double.NaN;
@@ -296,7 +296,8 @@ internal sealed partial class InlineWorker
         _ovL = _ovT = double.PositiveInfinity;
         _ovR = _ovB = double.NegativeInfinity;
         IExclusionSpace ex = request.Exclusions;
-        double y = 0;
+        // CSS Inline 3 section 7.3: a raised initial letter pushes the first line down so the letter fits above its cap line.
+        double y = cv.Ext.InitialLetterShift;
         int lines = 0;
         int e = 0, c = 0;
         bool first = true;
