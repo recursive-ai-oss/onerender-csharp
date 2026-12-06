@@ -154,9 +154,14 @@ public sealed partial class Painter
         int start = Math.Clamp(_tree.TextStartOf(f), 0, all.Length);
         int length = Math.Clamp(_tree.TextLengthOf(f), 0, all.Length - start);
         ReadOnlySpan<char> text = all.Slice(start, length);
+        // A glyph's page position is the run origin plus its offset, added in single-precision floats by the backends. The same text split
+        // into different runs (another inline markup around it) would otherwise land its glyphs a few millionths of a pixel apart, enough to
+        // flip the rasterizer's rounding. Both parts are put on the 1/4096 px grid so the float sum is exact and depends only on the glyph's
+        // exact position (and is exact while the position is under 4096 px).
+        double gridOrigin = Q4096(_absX[f]);
         for (int k = 0; k < kept; k++)
         {
-            _gx[k] = C(xs[first + k]);
+            _gx[k] = C(Q4096(_absX[f] + xs[first + k]) - gridOrigin);
             _gy[k] = C(ys[first + k]);
             // Clusters are offsets into the box's text; the list wants them relative to the run's text.
             _gc[k] = Math.Clamp(clusters[first + k] - start, 0, length);
@@ -194,7 +199,7 @@ public sealed partial class Painter
         }
 
         PaintColor color = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
-        float ox = C(_absX[f]), oy = C(_baseY[f]);
+        float ox = C(gridOrigin), oy = C(_baseY[f]);
         if (_maskText)
         {
             DrawRun(Id2(f, PartTextMask, _maskLayer), in run, ox, oy, new PaintColor(0, 0, 0, 1), kept, text, 0f, first);
@@ -545,6 +550,8 @@ public sealed partial class Painter
 
         _ = textColor;
     }
+
+    private static double Q4096(double v) => Math.Round(v * 4096) / 4096;
 
     private double DecoratorBaseline(int f, in GlyphRun run, int decorator)
     {
@@ -1261,10 +1268,14 @@ public sealed partial class Painter
         var dest = new RectF(C(dx), C(dy), C(dw), C(dh));
         bool inside = dest.X >= cr.X - 0.001f && dest.Y >= cr.Y - 0.001f && dest.Right <= cr.Right + 0.001f && dest.Bottom <= cr.Bottom + 0.001f;
         // CSS Overflow 4 section 3: overflow applies to replaced elements, which clip their content unless overflow: visible is declared.
-        bool clip = (!inside || !g.ContentRadii.IsZero) && !v.OverflowVisibleDeclared && _scopes < MaxScopes;
+        bool clip = (!inside || !g.ContentRadii.IsZero || g.Shape != 0) && !v.OverflowVisibleDeclared && _scopes < MaxScopes;
         if (clip)
         {
-            if (g.ContentRadii.IsZero)
+            if (g.Shape != 0)
+            {
+                PushShapeClip(f, in g, EdgeKind.Content, Id2(f, 10, 0));
+            }
+            else if (g.ContentRadii.IsZero)
             {
                 _list.PushClipRect(Id2(f, 10, 0), cr);
             }

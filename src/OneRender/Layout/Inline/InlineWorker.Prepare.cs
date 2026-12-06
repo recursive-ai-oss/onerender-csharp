@@ -613,7 +613,7 @@ internal sealed partial class InlineWorker
 
     private static bool SameShaping(in ComputedValues a, in ComputedValues b) =>
         a.FontSize == b.FontSize && a.FontWeight == b.FontWeight && a.FontStyle == b.FontStyle && a.ObliqueAngle == b.ObliqueAngle && a.FontStretch == b.FontStretch
-        && a.FontOpticalSizingNone == b.FontOpticalSizingNone && a.FontSynthesisOff == b.FontSynthesisOff && a.FontKerningNone == b.FontKerningNone && Equals(a.FontVariationSettings, b.FontVariationSettings)
+        && a.FontOpticalSizingNone == b.FontOpticalSizingNone && a.FontSynthesisOff == b.FontSynthesisOff && a.FontKerningNone == b.FontKerningNone && Equals(a.FontVariationSettings, b.FontVariationSettings) && Equals(a.Ext.Features, b.Ext.Features) && TextFontProvider.Spaced(in a) == TextFontProvider.Spaced(in b) && string.Equals(a.Ext.LanguageOverride, b.Ext.LanguageOverride, StringComparison.Ordinal) && a.Ext.FontSizeAdjust.Equals(b.Ext.FontSizeAdjust) && a.Ext.FontSizeAdjustMetric == b.Ext.FontSizeAdjustMetric && a.Ext.NoPositionSynthesis == b.Ext.NoPositionSynthesis
         && (ReferenceEquals(a.FontFamily, b.FontFamily) || (a.FontFamily is not null && a.FontFamily.Equals(b.FontFamily)));
 
     // CSS Text 3 section 4.4 / CSS Fonts 4 section 6.4: text in adjacent inline boxes that use the same font XX
@@ -625,6 +625,7 @@ internal sealed partial class InlineWorker
             _el[i].Tail = 0;
         }
 
+        List<(int Elem, int Chars, int Other)>? joinBefore = null, joinAfter = null; // (element, characters of the neighbour before / after it that shape with it)
         int prev = -1;
         double between = 0; // margin, border and padding between the two texts: shaping is broken there (CSS Text 3 section 4.4)
         for (int i = Math.Max(0, from); i < _elN; i++)
@@ -665,8 +666,22 @@ internal sealed partial class InlineWorker
                                 _t.AsSpan(a, la).CopyTo(pair);
                                 _t.AsSpan(e.Start, lb).CopyTo(pair[la..]);
                                 bool rtl = (e.Flags & EF.Rtl) != 0;
-                                double joined = _fonts.Shape(pair[..(la + lb)], in pv, rtl).Width;
-                                double apart = _fonts.Shape(_t.AsSpan(a, la), in pv, rtl).Width + _fonts.Shape(_t.AsSpan(e.Start, lb), in pv, rtl).Width;
+                                ShapedText joinedRun = _fonts.Shape(pair[..(la + lb)], in pv, rtl);
+                                ShapedText partA = _fonts.Shape(_t.AsSpan(a, la), in pv, rtl);
+                                ShapedText partB = _fonts.Shape(_t.AsSpan(e.Start, lb), in pv, rtl);
+                                if (ChangesForms(joinedRun, rtl ? partB : partA, rtl ? partA : partB))
+                                {
+                                    // CSS Text 3 section 4.4: shaping is not broken at a boundary with no styling change, so the letters on each side
+                                    // take the joining or contextual form the other side gives them; each piece is then laid out apart.
+                                    (joinAfter ??= []).Add((prev, lb, i));
+                                    (joinBefore ??= []).Add((i, la, prev));
+                                    prev = i;
+                                    between = 0;
+                                    continue;
+                                }
+
+                                double joined = joinedRun.Width;
+                                double apart = partA.Width + partB.Width;
                                 double d = joined - apart;
                                 if (Math.Abs(d) > 1e-4 && Math.Abs(d) < pv.FontSize)
                                 {
@@ -685,6 +700,112 @@ internal sealed partial class InlineWorker
                 prev = -1;
                 between = 0;
             }
+        }
+
+        if (joinBefore is not null || joinAfter is not null)
+        {
+            ReshapeJoined(joinBefore ?? [], joinAfter ?? []);
+        }
+    }
+
+    // Whether shaping two texts together gives other glyphs than shaping them apart (display order: first, then second).
+    private static bool ChangesForms(ShapedText joined, ShapedText first, ShapedText second)
+    {
+        ReadOnlySpan<int> j = joined.GlyphIds, x = first.GlyphIds, y = second.GlyphIds;
+        if (j.Length != x.Length + y.Length)
+        {
+            return false; // ligatures and other many-to-one changes keep the width correction below
+        }
+
+        for (int i = 0; i < x.Length; i++)
+        {
+            if (j[i] != x[i])
+            {
+                return true;
+            }
+        }
+
+        for (int i = 0; i < y.Length; i++)
+        {
+            if (j[x.Length + i] != y[i])
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Shapes each text of a joined group with the rest of its chain of joined texts around it (cursive attachment runs along the whole word)
+    // and keeps its own part of the result.
+    private void ReshapeJoined(List<(int Elem, int Chars, int Other)> before, List<(int Elem, int Chars, int Other)> after)
+    {
+        foreach ((int idx, int _, int _) in before)
+        {
+            ReshapeOne(idx, before, after);
+        }
+
+        foreach ((int idx, int _, int _) in after)
+        {
+            ReshapeOne(idx, before, after);
+        }
+    }
+
+    private void ReshapeOne(int idx, List<(int Elem, int Chars, int Other)> before, List<(int Elem, int Chars, int Other)> after)
+    {
+        ref Elem e = ref _el[idx];
+        if (_shaped[idx] is null || e.Len == 0 || e.Len > 4096)
+        {
+            return;
+        }
+
+        int first = idx, last = idx;
+        for (int guard = 0; guard < 32; guard++)
+        {
+            int f = -1;
+            foreach ((int i, int _, int other) in before)
+            {
+                if (i == first)
+                {
+                    f = other;
+                }
+            }
+
+            if (f < 0 || _el[idx].Start - _el[f].Start > 512)
+            {
+                break;
+            }
+
+            first = f;
+        }
+
+        for (int guard = 0; guard < 32; guard++)
+        {
+            int l = -1;
+            foreach ((int i, int _, int other) in after)
+            {
+                if (i == last)
+                {
+                    l = other;
+                }
+            }
+
+            if (l < 0 || _el[l].Start + _el[l].Len - e.Start > 512)
+            {
+                break;
+            }
+
+            last = l;
+        }
+
+        int start = _el[first].Start, end = _el[last].Start + _el[last].Len;
+        int b = e.Start - start;
+        ref readonly ComputedValues v = ref V(e.Box);
+        bool rtl = (e.Flags & EF.Rtl) != 0;
+        ShapedText whole = _fonts.Shape(_t.AsSpan(start, end - start), in v, rtl);
+        if (whole.Slice(b, b + e.Len, _t.AsSpan(e.Start, e.Len)) is { } piece)
+        {
+            _shaped[idx] = piece;
         }
     }
 
@@ -825,10 +946,25 @@ internal sealed partial class InlineWorker
         }
 
         Box b = _boxes.Make(e.Box);
+        int absBefore = _host.AbsoluteCount;
         Fragment f = _host.LayoutAtomic(b, _parent, _availW, out Insets m);
         if (f.IsNull)
         {
             return;
+        }
+
+        if (_host.AbsoluteCount > absBefore)
+        {
+            int cbBox = (b.Flags & BoxTraits.RubyColumn) != 0 ? _boxes.RubyPositionedContainerOf(b.Index) : -1;
+            if (cbBox < 0)
+            {
+                cbBox = PositionedInlineAncestor(e.Box);
+            }
+
+            if (cbBox >= 0)
+            {
+                _host.SetAbsoluteContainingBox(absBefore, cbBox, f.Index);
+            }
         }
 
         Rect bb = f.BorderBox;

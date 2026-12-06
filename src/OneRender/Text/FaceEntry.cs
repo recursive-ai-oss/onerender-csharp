@@ -141,6 +141,13 @@ internal sealed class FaceEntry
     public float ObliqueMax = 14;
     public CodePointRange[]? Ranges;
     public float SizeAdjust = 1;
+
+    /// <summary>The features of the <c>font-feature-settings</c> descriptor (CSS Fonts 4 section 4.7), applied under the request's own; null when there are none.</summary>
+    public OneFont.FontFeature[]? DescriptorFeatures;
+
+    // The options built from the descriptor and the request options they were merged with, kept so a run does not rebuild them.
+    public OneFont.ShapingOptions? MergedFor;
+    public OneFont.ShapingOptions? Merged;
     public float AscentOverride = float.NaN;
     public float DescentOverride = float.NaN;
     public float LineGapOverride = float.NaN;
@@ -176,6 +183,7 @@ internal sealed class FaceEntry
             ObliqueMin = rule.ObliqueMin,
             ObliqueMax = rule.ObliqueMax,
             SizeAdjust = rule.SizeAdjust,
+            DescriptorFeatures = rule.GetDescriptorText("font-feature-settings") is { } ft ? FontVariantParser.ParseSettings(ft) : null,
             AscentOverride = rule.AscentOverride,
             DescentOverride = rule.DescentOverride,
             LineGapOverride = rule.LineGapOverride,

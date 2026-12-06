@@ -686,7 +686,16 @@ internal sealed partial class InlineWorker
                 flags |= CfBreakSpace; // CSS Text 4 section 4.1.3: under break-spaces a break may follow every ideographic space too
             }
 
-            if (v.TextTransform == TextTransformKind.None && v.Ext.TransformFlags == 0)
+            if (c is >= '\uFB00' and <= '\uFB06' && v.TextTransform == TextTransformKind.None && v.Ext.TransformFlags == 0 && SmallCapsDecomposes(in v))
+            {
+                // CSS Fonts 4 section 6.5: the compatibility ligatures have no small-caps forms, so small caps are made from the letters
+                // they stand for; each keeps the source index of the ligature.
+                foreach (char part in LatinLigatureLetters(c))
+                {
+                    Put(part, i, flags);
+                }
+            }
+            else if (v.TextTransform == TextTransformKind.None && v.Ext.TransformFlags == 0)
             {
                 Put(c, i, flags);
             }
@@ -699,6 +708,20 @@ internal sealed partial class InlineWorker
 
         FlushRun(tb, owner, ref runStart);
     }
+
+    private static bool SmallCapsDecomposes(in ComputedValues v) =>
+        v.Ext.Features?.Get(FontFeatureSet.Caps) is { } caps
+        && (caps.Contains("small-caps", StringComparison.OrdinalIgnoreCase) || caps.Contains("petite-caps", StringComparison.OrdinalIgnoreCase));
+
+    private static string LatinLigatureLetters(char c) => c switch
+    {
+        '\uFB00' => "ff",
+        '\uFB01' => "fi",
+        '\uFB02' => "fl",
+        '\uFB03' => "ffi",
+        '\uFB04' => "ffl",
+        _ => "st", // U+FB05 long s t and U+FB06 st
+    };
 
     /// <summary>Whether the paragraph text so far ends inside a word: a letter or digit, or an apostrophe that follows one.</summary>
     private bool InWord()

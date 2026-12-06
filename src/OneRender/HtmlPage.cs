@@ -661,6 +661,13 @@ public sealed partial class HtmlPage
                         }
 
                         break;
+                    case AtRuleKind.Unknown:
+                        if (node.HasBlock && node.NameEqualsIgnoreCase("font-feature-values"))
+                        {
+                            AddFeatureValues(node, catalog);
+                        }
+
+                        break;
                     case AtRuleKind.Media:
                         if (node.HasBlock && stack.Count < MaxRuleDepth && MediaQueryList.Parse(node.Prelude.Trimmed()).Matches(media))
                         {
@@ -676,6 +683,64 @@ public sealed partial class HtmlPage
                         }
 
                         break;
+                }
+            }
+        }
+    }
+
+    // CSS Fonts 4 section 6.4.2: @font-feature-values <family>#  { @styleset { name: n n; } @swash { ... } ... }.
+    private static void AddFeatureValues(CssNode node, FontCatalog catalog)
+    {
+        List<string>? families = FontFeatureValues.ParseFamilies(node.PreludeText.ToString());
+        if (families is null)
+        {
+            return;
+        }
+
+        FontFeatureValues table = catalog.FeatureValues ??= new FontFeatureValues();
+        foreach (CssNode block in node.Rules)
+        {
+            if (block.Kind != CssNodeKind.AtRule || !block.HasBlock)
+            {
+                continue;
+            }
+
+            string kind = block.Name.ToLowerInvariant();
+            if (kind is not ("stylistic" or "styleset" or "character-variant" or "swash" or "ornaments" or "annotation"))
+            {
+                continue;
+            }
+
+            foreach (CssNode decl in block.Declarations)
+            {
+                if (decl.Kind != CssNodeKind.Declaration || decl.Name.Length == 0)
+                {
+                    continue;
+                }
+
+                // <integer [0,infinity)>+; stylistic, swash, ornaments and annotation take exactly one, character-variant one or two.
+                string[] parts = decl.ValueText.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                int max = kind == "styleset" ? 64 : kind == "character-variant" ? 2 : 1;
+                if (parts.Length == 0 || parts.Length > max)
+                {
+                    continue;
+                }
+
+                var values = new int[parts.Length];
+                bool ok = true;
+                for (int i = 0; i < parts.Length && ok; i++)
+                {
+                    ok = int.TryParse(parts[i], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out values[i]);
+                }
+
+                if (!ok)
+                {
+                    continue;
+                }
+
+                foreach (string family in families)
+                {
+                    table.Add(family, kind, decl.Name, values);
                 }
             }
         }

@@ -35,9 +35,10 @@ public readonly struct GlyphCluster
 /// <summary>A stretch of a shaped run drawn with one face. Display order.</summary>
 public readonly struct ShapedTextSegment
 {
-    internal ShapedTextSegment(ResolvedFace face, int glyphStart, int glyphCount, int textStart, int textLength, int clusterStart, int clusterCount, float advance, bool upright = false)
+    internal ShapedTextSegment(ResolvedFace face, int glyphStart, int glyphCount, int textStart, int textLength, int clusterStart, int clusterCount, float advance, bool upright = false, float sizeScale = 1)
     {
         IsUpright = upright;
+        SizeScale = sizeScale;
         Face = face;
         GlyphStart = glyphStart;
         GlyphCount = glyphCount;
@@ -47,6 +48,9 @@ public readonly struct ShapedTextSegment
         ClusterCount = clusterCount;
         Advance = advance;
     }
+
+    /// <summary>The factor <c>font-size-adjust</c> scales the run's size by for this face; 1 when there is none.</summary>
+    public float SizeScale { get; }
 
     /// <summary>The face, with the synthetic bold and slant flags for the painter.</summary>
     public ResolvedFace Face { get; }
@@ -95,6 +99,7 @@ public sealed class ShapedText
     private int _textLength;
     private int[] _glyphIds = [];
     private float[] _x = [];
+    private float[] _xOffset = [];
     private float[] _y = [];
     private float[] _advance = [];
     private int[] _cluster = [];
@@ -129,6 +134,9 @@ public sealed class ShapedText
 
     /// <summary>Where each glyph's origin lies along the baseline: the pen position plus the glyph's own x offset.</summary>
     public ReadOnlySpan<float> X => new(_x, 0, _glyphCount);
+
+    /// <summary>The horizontal offset of each glyph from its pen position, as the font gave it (<see cref="X"/> is the pen position plus this, summed in single precision).</summary>
+    public ReadOnlySpan<float> Offsets => new(_xOffset, 0, _glyphCount);
 
     /// <summary>Each glyph's vertical offset from the baseline, positive downward (mark placement, superscript glyphs).</summary>
     public ReadOnlySpan<float> Y => new(_y, 0, _glyphCount);
@@ -182,6 +190,7 @@ public sealed class ShapedText
             int n = Grow(_glyphCount + 1, 16);
             Array.Resize(ref _glyphIds, n);
             Array.Resize(ref _x, n);
+            Array.Resize(ref _xOffset, n);
             Array.Resize(ref _y, n);
             Array.Resize(ref _advance, n);
             Array.Resize(ref _cluster, n);
@@ -189,6 +198,7 @@ public sealed class ShapedText
 
         _glyphIds[_glyphCount] = glyphId;
         _x[_glyphCount] = xOffset;
+        _xOffset[_glyphCount] = xOffset;
         _y[_glyphCount] = yOffset;
         _advance[_glyphCount] = advance;
         _cluster[_glyphCount] = clusterStart;
@@ -205,14 +215,14 @@ public sealed class ShapedText
         _clusters[_clusterCount++] = new GlyphCluster(textStart, textLength, glyphStart, glyphCount, advance, missing);
     }
 
-    internal void AddSegment(ResolvedFace face, int glyphStart, int glyphCount, int textStart, int textLength, int clusterStart, int clusterCount, float advance, bool upright = false)
+    internal void AddSegment(ResolvedFace face, int glyphStart, int glyphCount, int textStart, int textLength, int clusterStart, int clusterCount, float advance, bool upright = false, float sizeScale = 1)
     {
         if (_segmentCount == _segments.Length)
         {
             Array.Resize(ref _segments, Grow(_segmentCount + 1, 4));
         }
 
-        _segments[_segmentCount++] = new ShapedTextSegment(face, glyphStart, glyphCount, textStart, textLength, clusterStart, clusterCount, advance, upright);
+        _segments[_segmentCount++] = new ShapedTextSegment(face, glyphStart, glyphCount, textStart, textLength, clusterStart, clusterCount, advance, upright, sizeScale);
     }
 
     internal void NoteMissing(in TextDiagnostic diagnostic)
@@ -231,6 +241,7 @@ public sealed class ShapedText
         {
             Array.Reverse(_glyphIds, 0, n);
             Array.Reverse(_x, 0, n);
+            Array.Reverse(_xOffset, 0, n);
             Array.Reverse(_y, 0, n);
             Array.Reverse(_advance, 0, n);
             Array.Reverse(_cluster, 0, n);
@@ -245,7 +256,7 @@ public sealed class ShapedText
             for (int i = 0; i < s; i++)
             {
                 ShapedTextSegment g = _segments[i];
-                _segments[i] = new ShapedTextSegment(g.Face, n - (g.GlyphStart + g.GlyphCount), g.GlyphCount, g.TextStart, g.TextLength, c - (g.ClusterStart + g.ClusterCount), g.ClusterCount, g.Advance, g.IsUpright);
+                _segments[i] = new ShapedTextSegment(g.Face, n - (g.GlyphStart + g.GlyphCount), g.GlyphCount, g.TextStart, g.TextLength, c - (g.ClusterStart + g.ClusterCount), g.ClusterCount, g.Advance, g.IsUpright, g.SizeScale);
             }
         }
 
@@ -263,9 +274,19 @@ public sealed class ShapedText
     /// Makes the run take no room: every advance and pen position becomes 0. Text of <c>font-size: 0</c> is shaped at the smallest size a
     /// request allows, which would leave it a sliver of width, but CSS Fonts 4 §2.5 gives it none.
     /// </summary>
+    /// <summary>Moves every glyph down by <paramref name="dy"/> (up when negative).</summary>
+    internal void ShiftY(float dy)
+    {
+        for (int i = 0; i < _glyphCount; i++)
+        {
+            _y[i] += dy;
+        }
+    }
+
     internal void ZeroAdvances()
     {
         Array.Clear(_x, 0, _glyphCount);
+        Array.Clear(_xOffset, 0, _glyphCount);
         Array.Clear(_advance, 0, _glyphCount);
         for (int i = 0; i < _clusterCount; i++)
         {
@@ -276,10 +297,100 @@ public sealed class ShapedText
         for (int i = 0; i < _segmentCount; i++)
         {
             ShapedTextSegment g = _segments[i];
-            _segments[i] = new ShapedTextSegment(g.Face, g.GlyphStart, g.GlyphCount, g.TextStart, g.TextLength, g.ClusterStart, g.ClusterCount, 0f, g.IsUpright);
+            _segments[i] = new ShapedTextSegment(g.Face, g.GlyphStart, g.GlyphCount, g.TextStart, g.TextLength, g.ClusterStart, g.ClusterCount, 0f, g.IsUpright, g.SizeScale);
         }
 
         Width = 0;
+    }
+
+    /// <summary>
+    /// The part of this run that shapes the source characters <paramref name="textStart"/> up to <paramref name="textEnd"/>, as a run of its
+    /// own over <paramref name="pieceText"/> (those characters). A run shaped with neighbouring text around it keeps the joining and
+    /// contextual forms the neighbours give; the piece keeps them while the caller lays it out apart from them. Null when a cluster
+    /// crosses either edge (a ligature spanning the boundary) or a glyph of the piece is missing.
+    /// </summary>
+    internal ShapedText? Slice(int textStart, int textEnd, ReadOnlySpan<char> pieceText)
+    {
+        if (pieceText.Length != textEnd - textStart || MissingGlyphCount > 0)
+        {
+            return null;
+        }
+
+        int covered = 0;
+        for (int c = 0; c < _clusterCount; c++)
+        {
+            GlyphCluster k = _clusters[c];
+            int kEnd = k.TextStart + k.TextLength;
+            if (k.TextStart >= textStart && kEnd <= textEnd)
+            {
+                covered += k.TextLength;
+            }
+            else if (k.TextStart < textEnd && kEnd > textStart)
+            {
+                return null;
+            }
+        }
+
+        if (covered != pieceText.Length)
+        {
+            return null;
+        }
+
+        var piece = new ShapedText();
+        piece.Begin(pieceText, Size, RightToLeft);
+        int segGlyphStart = 0, segClusterStart = 0, segMin = 0, segMax = 0;
+        float segAdvance = 0;
+        int srcSeg = -1;
+        for (int c = 0; c < _clusterCount; c++)
+        {
+            GlyphCluster k = _clusters[c];
+            if (k.TextStart < textStart || k.TextStart + k.TextLength > textEnd)
+            {
+                continue;
+            }
+
+            int seg = 0;
+            while (seg < _segmentCount - 1 && c >= _segments[seg].ClusterStart + _segments[seg].ClusterCount)
+            {
+                seg++;
+            }
+
+            if (seg != srcSeg)
+            {
+                if (srcSeg >= 0)
+                {
+                    ShapedTextSegment g = _segments[srcSeg];
+                    piece.AddSegment(g.Face, segGlyphStart, piece._glyphCount - segGlyphStart, segMin, segMax - segMin, segClusterStart, piece._clusterCount - segClusterStart, segAdvance, g.IsUpright, g.SizeScale);
+                }
+
+                srcSeg = seg;
+                segGlyphStart = piece._glyphCount;
+                segClusterStart = piece._clusterCount;
+                segMin = int.MaxValue;
+                segMax = 0;
+                segAdvance = 0;
+            }
+
+            int newGlyphStart = piece._glyphCount;
+            for (int g = k.GlyphStart; g < k.GlyphStart + k.GlyphCount; g++)
+            {
+                piece.AddGlyph(_glyphIds[g], _advance[g], _xOffset[g], _y[g], k.TextStart - textStart);
+                segAdvance += _advance[g];
+            }
+
+            piece.AddCluster(k.TextStart - textStart, k.TextLength, newGlyphStart, k.GlyphCount, k.Advance, k.HasMissingGlyph);
+            segMin = Math.Min(segMin, k.TextStart - textStart);
+            segMax = Math.Max(segMax, k.TextStart - textStart + k.TextLength);
+        }
+
+        if (srcSeg >= 0)
+        {
+            ShapedTextSegment g = _segments[srcSeg];
+            piece.AddSegment(g.Face, segGlyphStart, piece._glyphCount - segGlyphStart, segMin, segMax - segMin, segClusterStart, piece._clusterCount - segClusterStart, segAdvance, g.IsUpright, g.SizeScale);
+        }
+
+        piece.Finish(false);
+        return piece;
     }
 
     private static int Grow(int needed, int min)

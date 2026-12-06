@@ -350,6 +350,38 @@ public sealed class ResolvedFontList
     /// <returns>The metrics.</returns>
     public FontMetricsInfo GetMetrics(float size) => PrimaryFace?.GetMetrics(size) ?? default;
 
+    // CSS Fonts 5 section 2.5: the factor that makes this face's chosen metric, over its size, equal the request's aspect value; from-font takes the
+    // aspect value of the first available font. 1 when the request has none or the face has no such metric.
+    internal float AdjustFactor(ResolvedFace face, float size)
+    {
+        float aspect = Request.AdjustAspect;
+        if (aspect == 0 || !(size > 0))
+        {
+            return 1;
+        }
+
+        var metric = (FontSizeAdjustMetric)Request.AdjustMetric;
+        if (aspect < 0)
+        {
+            ResolvedFace? primary = PrimaryFace;
+            if (primary is null)
+            {
+                return 1;
+            }
+
+            float pm = primary.GetMetrics(size).Measure(metric);
+            if (!(pm > 0))
+            {
+                return 1;
+            }
+
+            aspect = pm / size;
+        }
+
+        float m = face.GetMetrics(size).Measure(metric);
+        return m > 0 ? aspect * size / m : 1;
+    }
+
     private ResolvedFace? FindPrimary()
     {
         // CSS Fonts 4 §5.1: a listed family whose faces all leave U+0020 outside their unicode-range is not the first available

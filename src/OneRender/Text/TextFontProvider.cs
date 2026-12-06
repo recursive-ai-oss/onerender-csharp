@@ -45,7 +45,7 @@ public sealed class TextFontProvider : IFontProvider
     /// <returns>The cached request.</returns>
     public FontRequest GetRequest(in ComputedValues style)
     {
-        var key = new RequestKey(style.FontFamily, style.FontWeight, style.FontStyle, style.ObliqueAngle, style.FontStretch, style.FontSize, style.FontVariationSettings, style.FontOpticalSizingNone, style.FontSynthesisOff, style.FontKerningNone);
+        var key = new RequestKey(style.FontFamily, style.FontWeight, style.FontStyle, style.ObliqueAngle, style.FontStretch, style.FontSize, style.FontVariationSettings, style.FontOpticalSizingNone, style.FontSynthesisOff, style.FontKerningNone, style.Ext.Features, Spaced(in style), style.Ext.FontSizeAdjust, style.Ext.FontSizeAdjustMetric, style.Ext.LanguageOverride, style.Ext.Features?.Get(FontFeatureSet.Alternates) is null ? null : Catalog.FeatureValues);
         if (_requests.TryGetValue(key, out FontRequest? hit))
         {
             return hit;
@@ -58,9 +58,11 @@ public sealed class TextFontProvider : IFontProvider
 
         FontFamilyList list = style.FontFamily ?? FontFamilyList.Default;
         var names = new FontFamilyName[list.Count];
+        var family0 = new string[list.Count];
         for (int i = 0; i < names.Length; i++)
         {
             GenericFamily g = list.IsGeneric(i) ? FontFamilyName.GenericFromKeyword(list[i]) : GenericFamily.None;
+            family0[i] = list[i];
             names[i] = g != GenericFamily.None ? FontFamilyName.OfGeneric(g) : new FontFamilyName(list[i]);
         }
 
@@ -69,9 +71,30 @@ public sealed class TextFontProvider : IFontProvider
         double weight = double.IsNaN(style.FontWeight) ? 400 : Math.Clamp(style.FontWeight, 1, 1000);
         double stretch = style.FontStretch > 0 && double.IsFinite(style.FontStretch) ? Math.Clamp(style.FontStretch, 0.01, 10_000) : 100;
         double angle = double.IsNaN(style.ObliqueAngle) ? 14 : Math.Clamp(style.ObliqueAngle, -90, 90);
-        var request = new FontRequest(names, (float)size, (float)weight, style.FontStyle, (float)angle, (float)stretch, (FontSynthesis.All & ~(((style.FontSynthesisOff & 1) != 0 ? FontSynthesis.Weight : FontSynthesis.None) | ((style.FontSynthesisOff & 2) != 0 ? FontSynthesis.Style : FontSynthesis.None))), style.FontKerningNone ? NoKerning : null, null, style.FontVariationSettings, !style.FontOpticalSizingNone);
+        var request = new FontRequest(names, (float)size, (float)weight, style.FontStyle, (float)angle, (float)stretch, (FontSynthesis.All & ~(((style.FontSynthesisOff & 1) != 0 ? FontSynthesis.Weight : FontSynthesis.None) | ((style.FontSynthesisOff & 2) != 0 ? FontSynthesis.Style : FontSynthesis.None))), Features(in style, style.FontKerningNone, Spaced(in style), Catalog.FeatureValues, family0), style.Ext.LanguageOverride, style.FontVariationSettings, !style.FontOpticalSizingNone);
+        if (style.Ext.FontSizeAdjust != 0 && style.FontSize > 0)
+        {
+            request = request.WithAdjust((float)style.Ext.FontSizeAdjust, (byte)Math.Min(style.Ext.FontSizeAdjustMetric, (byte)3));
+        }
+
         _requests[key] = request;
         return request;
+    }
+
+    // CSS Text 3 section 7.3 and 8.4.1: when letter-spacing is not zero, or justification may add space between any two letters, the optional
+    // ligatures are not used.
+    internal static bool Spaced(in ComputedValues style) =>
+        style.LetterSpacing is { Kind: not LengthKind.Normal, Value: not 0 }
+        || (style.TextJustify == TextJustifyKind.InterCharacter && (style.TextAlign == TextAlignKind.Justify || style.TextAlignLast == TextAlignLastKind.Justify));
+
+    private static FontFeatureSettings? Features(in ComputedValues style, bool kerningNone, bool spaced, FontFeatureValues? values, string[] families)
+    {
+        if (style.Ext.Features is { } set)
+        {
+            return set.Resolve(kerningNone, spaced, values, families);
+        }
+
+        return spaced ? FontFeatureSet.Empty.Resolve(kerningNone, true) : kerningNone ? NoKerning : null;
     }
 
     /// <inheritdoc/>
@@ -83,23 +106,61 @@ public sealed class TextFontProvider : IFontProvider
     /// <inheritdoc/>
     public ShapedText Shape(ReadOnlySpan<char> text, in ComputedValues style, bool rightToLeft = false)
     {
+        FontRequest request = GetRequest(in style);
         // The own frame, not the declared mode: the one-em cell of combined text is horizontal inside a vertical line.
         VerticalTextMode vertical = VerticalOrientation && style.OwnFrame is Style.FlowFrame.VerticalRl or Style.FlowFrame.VerticalLr && style.WritingMode is Style.WritingModeKind.VerticalRl or Style.WritingModeKind.VerticalLr
             ? style.TextOrientation switch { Style.TextOrientationKind.Upright => VerticalTextMode.Upright, Style.TextOrientationKind.Mixed => VerticalTextMode.Mixed, _ => VerticalTextMode.None }
             : VerticalTextMode.None;
-        ShapedText shaped = Shaper.Shape(text, GetRequest(in style), rightToLeft, vertical);
+        ShapedText shaped = Shaper.Shape(text, request, rightToLeft, vertical);
         if (!(style.FontSize > 0))
         {
             shaped.ZeroAdvances();
+        }
+        else if (style.Ext.Features?.Get(FontFeatureSet.Position) is { } position && !style.Ext.NoPositionSynthesis)
+        {
+            shaped = SynthesizePosition(text, in style, request, shaped, position.Equals("sub", StringComparison.OrdinalIgnoreCase), rightToLeft);
         }
 
         return shaped;
     }
 
+    // CSS Fonts 4 section 6.3 (font-variant-position): where the font has no subscript or superscript glyph for some character of the run, the
+    // whole run is synthesized from the ordinary glyphs, drawn smaller and shifted. A font that has a glyph for every character is used as it is.
+    private ShapedText SynthesizePosition(ReadOnlySpan<char> text, in ComputedValues style, FontRequest request, ShapedText shaped, bool sub, bool rightToLeft)
+    {
+        ComputedValues plainStyle = style;
+        plainStyle.Ext.Features = style.Ext.Features!.With(FontFeatureSet.Position, null);
+        FontRequest plainRequest = GetRequest(in plainStyle);
+        ShapedText plain = Shaper.Shape(text, plainRequest, rightToLeft);
+        ReadOnlySpan<int> a = shaped.GlyphIds, b = plain.GlyphIds;
+        if (a.Length == 0 || a.Length != b.Length)
+        {
+            return shaped; // nothing to draw, or the font replaced glyphs one to many: it has its own forms
+        }
+
+        bool lacking = false;
+        for (int i = 0; i < a.Length && !lacking; i++)
+        {
+            lacking = a[i] == b[i];
+        }
+
+        if (!lacking)
+        {
+            return shaped;
+        }
+
+        // Proportions (the specification leaves them open): 0.7 of the size, raised by 0.35 em or lowered by 0.14 em.
+        float size = request.Size;
+        var run = new ShapedText();
+        Shaper.ShapeInto(run, text, plainRequest.WithSize(size * 0.7f), rightToLeft);
+        run.ShiftY(sub ? size * 0.14f : -size * 0.35f);
+        return run;
+    }
+
     /// <inheritdoc/>
     public FontMetricsInfo GetMetrics(in ComputedValues style) => Resolve(in style).GetMetrics((float)GetRequest(in style).Size);
 
-    private readonly struct RequestKey(FontFamilyList? families, double weight, FontStyleKind style, double angle, double stretch, double size, FontVariationSettings? variations, bool opticalNone, byte synthesisOff, bool kerningNone) : IEquatable<RequestKey>
+    private readonly struct RequestKey(FontFamilyList? families, double weight, FontStyleKind style, double angle, double stretch, double size, FontVariationSettings? variations, bool opticalNone, byte synthesisOff, bool kerningNone, FontFeatureSet? features, bool spaced, double adjust, byte adjustMetric, string? language, FontFeatureValues? values) : IEquatable<RequestKey>
     {
         private readonly FontFamilyList? _families = families;
         private readonly double _weight = weight;
@@ -111,14 +172,20 @@ public sealed class TextFontProvider : IFontProvider
         private readonly bool _opticalNone = opticalNone;
         private readonly byte _synthesisOff = synthesisOff;
         private readonly bool _kerningNone = kerningNone;
+        private readonly FontFeatureSet? _features = features;
+        private readonly bool _spaced = spaced;
+        private readonly double _adjust = adjust;
+        private readonly byte _adjustMetric = adjustMetric;
+        private readonly string? _language = language;
+        private readonly FontFeatureValues? _values = values;
 
         public bool Equals(RequestKey o) =>
             (ReferenceEquals(_families, o._families) || (_families is not null && _families.Equals(o._families)))
             && _weight.Equals(o._weight) && _style == o._style && _angle.Equals(o._angle) && _stretch.Equals(o._stretch) && _size.Equals(o._size)
-            && _opticalNone == o._opticalNone && _synthesisOff == o._synthesisOff && _kerningNone == o._kerningNone && Equals(_variations, o._variations);
+            && _opticalNone == o._opticalNone && _synthesisOff == o._synthesisOff && _kerningNone == o._kerningNone && Equals(_variations, o._variations) && Equals(_features, o._features) && _spaced == o._spaced && _adjust.Equals(o._adjust) && _adjustMetric == o._adjustMetric && string.Equals(_language, o._language, StringComparison.Ordinal) && ReferenceEquals(_values, o._values);
 
         public override bool Equals(object? obj) => obj is RequestKey k && Equals(k);
 
-        public override int GetHashCode() => HashCode.Combine(_families?.GetHashCode() ?? 0, _weight, (int)_style, _angle, _stretch, _size, _variations, HashCode.Combine(_opticalNone, _synthesisOff, _kerningNone));
+        public override int GetHashCode() => HashCode.Combine(_families?.GetHashCode() ?? 0, _weight, (int)_style, _angle, _stretch, _size, _variations, HashCode.Combine(_opticalNone, _synthesisOff, _kerningNone, _features, _spaced, _adjust, _adjustMetric, _language));
     }
 }
