@@ -54,8 +54,19 @@ public sealed partial class HtmlFrontEnd
                 return;
             }
 
+            // The user agent sheet styles a meter's parts (OneHtml 1.9.1), so a style alone does not mean the author wrote a rule for them.
             trackRules = _current.GetPseudoStyle(element, PseudoElementKind.SliderTrack);
             fillRules = _current.GetPseudoStyle(element, PseudoElementKind.SliderFill);
+            if (trackRules is not null && !AppearanceDisabling.PartDeclaredByAuthor(trackRules))
+            {
+                trackRules = null;
+            }
+
+            if (fillRules is not null && !AppearanceDisabling.PartDeclaredByAuthor(fillRules))
+            {
+                fillRules = null;
+            }
+
             if (trackRules is null && fillRules is null)
             {
                 return;
