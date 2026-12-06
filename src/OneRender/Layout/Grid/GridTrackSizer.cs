@@ -187,6 +187,20 @@ internal sealed class GridTrackSizer
 
     private static bool IsIntrinsicMax(TrackKind k) => k is TrackKind.Auto or TrackKind.MinContent or TrackKind.MaxContent or TrackKind.FitContent;
 
+    // True when every flexible track the item spans has the keyword auto as its minimum.
+    private static bool OnlyAutoMinFlex(GridAxis ax, in SizeItem it)
+    {
+        for (int t = it.Start; t < it.End && t < ax.Count; t++)
+        {
+            if (ax.MaxKind[t] == TrackKind.Flex && ax.MinKind[t] != TrackKind.Auto)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static bool SpansFlex(GridAxis ax, in SizeItem it)
     {
         for (int t = it.Start; t < it.End; t++)
@@ -705,7 +719,9 @@ internal sealed class GridTrackSizer
 
             // The minimum contribution is accommodated by the base sizes of the flexible tracks; with a max-content constraint
             // the limited max-content contribution is, too (§12.5: the flexible-track repetition of the span steps).
-            double contribution = mode == 2 ? Limited(ax, in it, it.MaxContent, 0) : mode == 1 ? Limited(ax, in it, it.MinContent, 0) : it.MinContribution;
+            // A flexible track whose minimum is auto takes the minimum contribution even under a min-content constraint (an item spanning a
+            // flexible track has no automatic minimum size, Grid 2 section 6.6, so it asks for nothing here).
+            double contribution = mode == 2 ? Limited(ax, in it, it.MaxContent, 0) : mode == 1 && !OnlyAutoMinFlex(ax, in it) ? Limited(ax, in it, it.MinContent, 0) : it.MinContribution;
             if (contribution <= 0 || double.IsNaN(contribution))
             {
                 continue;
