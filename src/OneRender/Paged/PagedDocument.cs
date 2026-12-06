@@ -230,9 +230,11 @@ public sealed partial class PagedDocument
         Node root = doc.DocumentElement;
         double em = 16;
         bool rtl = false;
+        bool rootHidden = false;
         if (!root.IsNull)
         {
             ComputedStyle rs = styles.GetStyle(root);
+            rootHidden = rs.GetPropertyValue("display").Equals("none", StringComparison.OrdinalIgnoreCase);
             string fs = rs.GetPropertyValue("font-size");
             if (fs.EndsWith("px", StringComparison.Ordinal) && double.TryParse(fs.AsSpan(0, fs.Length - 2), NumberStyles.Float, CultureInfo.InvariantCulture, out double fpx) && fpx > 0)
             {
@@ -293,9 +295,14 @@ public sealed partial class PagedDocument
         }
 
         var result = new PagedDocument(options, page, styles, rules, pages, pr.Truncated, firstRight, cw);
+        result._rootHidden = rootHidden;
         result.Finish(refs, stride, unstable, cancellationToken);
         return result;
     }
+
+    // Paged Media 3 section 3.2 with CSS Display 3 section 2.5: a root element with display: none leaves nothing to print, so the page
+    // boxes paint no background, border or margin content either.
+    private bool _rootHidden;
 
     private static bool IsRightPage(int index, bool firstRight) => ((index & 1) == 0) == firstRight;
 

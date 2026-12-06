@@ -42,6 +42,11 @@ public sealed partial class PagedDocument
     public DisplayList? GetPageLayer(int index, CancellationToken cancellationToken = default)
     {
         PageInfo info = GetPage(index);
+        if (_rootHidden)
+        {
+            return null;
+        }
+
         PageStyle style = _rules.Resolve(info.Name, index, info.IsRight, info.IsBlank);
         bool background = style.Css.Contains("background", StringComparison.Ordinal) || style.BoxCss.Length > 0;
         if (!style.HasBoxes && !background)
