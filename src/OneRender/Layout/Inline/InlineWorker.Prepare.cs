@@ -726,14 +726,66 @@ internal sealed partial class InlineWorker
                 j++;
             }
 
-            if (marker || j >= _elN || _el[j].Kind != EK.Text || (_el[j].Box != _el[i].Box && _el[j].Ls != _el[i].Ls))
+            _el[i].LsT = 0;
+            if (marker || j >= _elN || _el[j].Kind != EK.Text)
             {
                 _el[i].Flags |= EF.LsEnd;
+            }
+            else if (_el[j].Box != _el[i].Box)
+            {
+                // CSS Text 4 section 8.2: the spacing between two characters comes from their closest common ancestor.
+                double t = CommonAncestorSpacing(_el[i].Box, _el[j].Box);
+                if (t != _el[i].Ls)
+                {
+                    _el[i].Flags |= EF.LsEnd;
+                    _el[i].LsT = t;
+                }
             }
         }
 
         ComputeTails(0);
         ApplyOutsideMarkers();
+    }
+
+    private double CommonAncestorSpacing(int a, int b)
+    {
+        int da = 0, db = 0;
+        for (Box x = _boxes.Make(a); !x.IsNull && da < 100000; x = x.Parent)
+        {
+            da++;
+        }
+
+        for (Box x = _boxes.Make(b); !x.IsNull && db < 100000; x = x.Parent)
+        {
+            db++;
+        }
+
+        Box ba = _boxes.Make(a), bb = _boxes.Make(b);
+        while (da > db && !ba.IsNull)
+        {
+            ba = ba.Parent;
+            da--;
+        }
+
+        while (db > da && !bb.IsNull)
+        {
+            bb = bb.Parent;
+            db--;
+        }
+
+        while (!ba.IsNull && !bb.IsNull && ba.Index != bb.Index)
+        {
+            ba = ba.Parent;
+            bb = bb.Parent;
+        }
+
+        if (ba.IsNull)
+        {
+            return 0;
+        }
+
+        ref readonly ComputedValues v = ref ba.Values;
+        return v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : v.LetterSpacing.Kind == LengthKind.Percent ? v.LetterSpacing.Value / 100 * v.FontSize : 0;
     }
 
     // CSS Lists 3 section 3.1: an outside marker sits before the start of the list item's first line, so its box takes no room there:

@@ -1,0 +1,38 @@
+using OneRender.Image;
+using OneRender.Layout;
+using OneRender.Style;
+using OneRender.Tests.Support;
+using OneRender.TestSupport;
+using Xunit;
+
+namespace OneRender.Tests;
+
+// CSS Text 4 section 8.2: the letter-spacing between two characters comes from their closest common ancestor.
+public class LetterSpacingAncestorTests
+{
+    private static double WidthOf(string body)
+    {
+        Pipeline p = Pipeline.FromHtml("<!DOCTYPE html><html><head><meta charset=utf-8><style>body{margin:0;font:20px Liberation Mono}p{margin:0;display:inline-block;white-space:pre}.a{letter-spacing:10px}.z{letter-spacing:0}</style></head><body>" + body + "</body></html>", 800, 600);
+        var f = new FragmentTree(p.Boxes);
+        new BlockLayoutEngine().Layout(p.Boxes, new LayoutInput(800, double.NaN, FontProviders.ForCurrentThread()), f);
+        Assert.True(f.TryGetBorderBox(p.Document.GetElementById("p"), out Rect r));
+        return r.Width;
+    }
+
+    [Fact]
+    public void TheSpacingBetweenTwoSiblingSpansIsTheParents()
+    {
+        // The parent carries spacing, the spans reset it: only the gap between them is the parent's.
+        double gap = WidthOf("<p id=p class=a><span class=z>AA</span><span class=z>BB</span></p>");
+        double none = WidthOf("<p id=p class=z><span class=z>AA</span><span class=z>BB</span></p>");
+        Assert.Equal(10, gap - none, 3);
+    }
+
+    [Fact]
+    public void ASpanThatCarriesTheSpacingGivesItBetweenItsOwnCharactersOnly()
+    {
+        double w = WidthOf("<p id=p class=z><span class=a>AA</span><span class=a>BB</span></p>");
+        double none = WidthOf("<p id=p class=z><span class=z>AA</span><span class=z>BB</span></p>");
+        Assert.Equal(20, w - none, 3);
+    }
+}
