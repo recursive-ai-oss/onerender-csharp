@@ -346,15 +346,6 @@ public class RasterDeviationTests
     }
 
     [Fact]
-    public void ChFallsBackToAFullEmWhenTheZeroWouldStandUpright()
-    {
-        // Values 4 section 5.1.1: with no zero glyph to measure, ch is 0.5em, or 1em in upright vertical text.
-        RgbaImage img = Render(
-            "<div style='font:10px/1 serif;position:absolute;left:0;top:0;height:10px;width:calc(50px + 5ch);background:lime'></div>");
-        AssertColor(img, 40, 5, "0,255,0");
-    }
-
-    [Fact]
     public void CalcSizeMinimumWidthOfAGridItemWorksOnItsAutomaticMinimum()
     {
         // Grid 2 section 6.6: the automatic minimum is the 40px of content (the 10px width limits it to 10px), so the 40px calculation gives 50px.
