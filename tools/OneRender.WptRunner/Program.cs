@@ -30,6 +30,10 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
 
         // Mongolian text in vertical-writing tests needs a Mongolian face too; a test machine with only the default fonts draws nothing for either side.
         OneRender.Fonts.Noto.NotoMongolianFonts.Register();
+
+        // The emoji and Arabic tests (font-variant-emoji, system-ui-ar) assume a machine with an emoji font and an Arabic font installed.
+        OneRender.Fonts.Emoji.EmojiFonts.Register();
+        OneRender.Fonts.Noto.NotoArabicFonts.Register();
     }
 
     public RgbaImage Render(string wptPath)
