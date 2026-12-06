@@ -9,7 +9,7 @@ namespace OneRender.Style;
 /// </summary>
 internal sealed class FontFeatureSet : IEquatable<FontFeatureSet>
 {
-    public const int Ligatures = 0, Caps = 1, Numeric = 2, EastAsian = 3, Position = 4, Settings = 5, Alternates = 6, Kinds = 7;
+    public const int Ligatures = 0, Caps = 1, Numeric = 2, EastAsian = 3, Position = 4, Settings = 5, Alternates = 6, Emoji = 7, Kinds = 8;
 
     private readonly string?[] _text;
     private FontFeatureSettings? _resolved;
@@ -46,6 +46,16 @@ internal sealed class FontFeatureSet : IEquatable<FontFeatureSet>
 
     /// <summary>The settings the shaper takes, with kerning as <c>font-kerning</c> chose it and the optional ligatures off when letters are spaced.</summary>
     public FontFeatureSettings Resolve(bool kerningNone, bool spaced = false, FontFeatureValues? values = null, ReadOnlySpan<string> families = default)
+    {
+        FontFeatureSettings plain = ResolveFeatures(kerningNone, spaced, values, families);
+        return _text[Emoji] is { } emoji ? plain.WithEmoji(EmojiCode(emoji)) : plain;
+    }
+
+    // font-variant-emoji (CSS Fonts 4 section 6.7) picks which face draws a character, not an OpenType feature: it travels with the features so
+    // that requests, resolved font lists and shaped runs that differ in it stay apart.
+    private static byte EmojiCode(string written) => written.Equals("text", StringComparison.OrdinalIgnoreCase) ? FontFeatureSettings.EmojiText : written.Equals("emoji", StringComparison.OrdinalIgnoreCase) ? FontFeatureSettings.EmojiEmoji : FontFeatureSettings.EmojiUnicode;
+
+    private FontFeatureSettings ResolveFeatures(bool kerningNone, bool spaced, FontFeatureValues? values, ReadOnlySpan<string> families)
     {
         string? settings = _text[Settings];
         if (_text[Alternates] is { } alternates)

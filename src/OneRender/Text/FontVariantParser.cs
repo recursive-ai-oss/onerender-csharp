@@ -41,6 +41,7 @@ internal static class FontVariantParser
             3 => Variant(text, sink, EastAsianMap),
             4 => Variant(text, sink, PositionMap),
             6 => FontFeatureValues.IsValidAlternates(text),
+            7 => text.Equals("text", StringComparison.OrdinalIgnoreCase) || text.Equals("emoji", StringComparison.OrdinalIgnoreCase) || text.Equals("unicode", StringComparison.OrdinalIgnoreCase),
             _ => FeatureSettingsList(text, sink),
         };
     }
