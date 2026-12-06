@@ -79,6 +79,8 @@ internal sealed partial class InlineWorker
         public bool OutMarker; // Open: an outside list marker, which takes no room in the line (its content ends where the line starts); Atomic: the same for an atomic marker
         public double Dx;    // Atomic outside marker: how far left of its place in the line the box is drawn
         public double Over;  // Atomic: how much of the box above its base row is annotation, which the line's height ignores (ruby, CSS Ruby 1 section 3.6)
+        public double RubyTop; // after the move: the column's top to its base row's top
+        public bool RubyMoved; // the column's annotation rows were already moved against the base content area
         public bool NoLine;  // Atomic ruby column whose base row holds no line: it sits on the strut of the box around it
         public double Under; // Atomic: the same below the base row
         public bool Leader;  // Text: a leader (GCPM 3 section 3), a repeated pattern that fills the room left on its line

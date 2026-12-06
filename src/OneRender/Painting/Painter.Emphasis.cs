@@ -68,7 +68,10 @@ public sealed partial class Painter
         double halfTop = Math.Floor((leading * _dpr / 2) + 1e-9) / _dpr;
         double halfBottom = leading - halfTop;
         double inRow = (Math.Floor(((rowHeight - (ma + md)) * _dpr / 2) + 1e-9) / _dpr) + ma;
-        double markBaseline = over ? oy - a - halfTop - rowHeight + inRow : oy + d + halfBottom + inRow;
+        // The row sits directly against the content area of the characters, inside the half-leading (as a ruby annotation does); in vertical
+        // text the row belongs to the line and lies outside the line-height box.
+        bool horizontal = v.OwnFrame == FlowFrame.HorizontalTb;
+        double markBaseline = over ? oy - a - (horizontal ? 0 : halfTop) - rowHeight + inRow : oy + d + (horizontal ? 0 : halfBottom) + inRow;
         PaintColor color = ToColor(ext.EmphasisColor, textColor);
         if (color.IsTransparent)
         {
