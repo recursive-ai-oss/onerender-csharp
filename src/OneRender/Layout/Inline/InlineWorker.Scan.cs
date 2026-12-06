@@ -105,6 +105,16 @@ internal sealed partial class InlineWorker
                     if (ink && placed > 0 && _opp[el.Start] != OppNone && el.Start != candPos)
                     {
                         candE = e; candC = 0; candPos = el.Start; candW = wTrim - trailLs; candHy = false;
+                        if (el.Start > 0 && (_cf[el.Start - 1] & CfShy) != 0 && _opp[el.Start] == OppAllowed && V(el.Box).Hyphens != HyphensKind.None)
+                        {
+                            // A soft hyphen at the start of an inline box's text: the hyphen is drawn after the text before the box.
+                            double ohw = HyphenWidth(in el, HyphenBox(el.Start - 1, el.Box));
+                            if (wTrim + ohw <= avail + Eps)
+                            {
+                                candW += ohw;
+                                candHy = true;
+                            }
+                        }
                     }
 
                     w += el.W;
@@ -233,7 +243,7 @@ internal sealed partial class InlineWorker
                         if (placed > 0 && wrap && _opp[pos] != OppNone && pos != candPos)
                         {
                             bool hy = pos > 0 && (_cf[pos - 1] & CfShy) != 0 && V(el.Box).Hyphens != HyphensKind.None && (_opp[pos] == OppAllowed);
-                            double hyW = hy ? HyphenWidth(in el) : 0;
+                            double hyW = hy ? HyphenWidth(in el, HyphenBox(pos - 1, el.Box)) : 0;
                             if (!hy || wTrim + hyW <= avail + Eps)
                             {
                                 candE = e; candC = i; candPos = pos; candW = wTrim - trailLs + hyW; candHy = hy;
@@ -371,9 +381,9 @@ internal sealed partial class InlineWorker
 
     // CSS Text 4 section 6.3: with hyphenate-character auto the user agent picks the hyphen for the script; Arabic script joins its letters
     // with a tatweel, so a break there shows a joining kashida instead of a hyphen-minus.
-    private string HyphenText(in Elem el)
+    private string HyphenText(in Elem el, int box)
     {
-        string? set = V(el.Box).Ext.HyphenString;
+        string? set = V(box).Ext.HyphenString;
         if (set is not null)
         {
             return set;
@@ -397,11 +407,14 @@ internal sealed partial class InlineWorker
         return "-";
     }
 
-    private double HyphenWidth(in Elem el)
+    // The box whose style the hyphen at a soft hyphen takes: the one the soft hyphen is in (CSS Text 4 section 6.1), else the text's own.
+    private int HyphenBox(int pos, int fallback) => _shyBox.TryGetValue(pos, out int b) ? b : fallback;
+
+    private double HyphenWidth(in Elem el, int box)
     {
-        ref readonly ComputedValues v = ref V(el.Box);
+        ref readonly ComputedValues v = ref V(box);
         // CSS Text 4 section 6.3: hyphenate-character names the string drawn at the break; the empty string draws nothing.
-        string hs = HyphenText(in el);
+        string hs = HyphenText(in el, box);
         if (hs.Length == 0)
         {
             return 0;

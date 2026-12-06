@@ -118,6 +118,7 @@ internal sealed partial class InlineWorker
     private bool _prevSpace;
     private int _segPos = -1; // index of the space a collapsed segment break put in the text, while it is the last character
     private int _paraLevel;
+    private readonly Dictionary<int, int> _shyBox = []; // character before a soft hyphen -> the text box the soft hyphen is in
     private bool[] _paraRtl = new bool[16]; // per character: whether its paragraph resolved right-to-left (unicode-bidi: plaintext)
 
     private Elem[] _raw = new Elem[32];
@@ -142,6 +143,7 @@ internal sealed partial class InlineWorker
         _ct = ct;
         _layout = layout;
         _n = 0;
+        _shyBox.Clear();
         _hasMarkerEnd = false;
         _rawN = 0;
         _elN = 0;
@@ -707,9 +709,10 @@ internal sealed partial class InlineWorker
             {
                 // A soft hyphen is an invisible break opportunity (CSS Text 3 §6.1); it is dropped from the text and remembered on the
                 // character before it.
-                if (_n > runStart)
+                if (_n > 0)
                 {
                     _cf[_n - 1] |= CfShy;
+                    _shyBox[_n - 1] = tb.Index;
                 }
 
                 continue;

@@ -39,6 +39,7 @@ internal sealed partial class InlineWorker
         public double Shift;   // atomic: baseline shift relative to its owner's baseline
         public double Base;    // atomic: its baseline y in line coordinates, set once the line height is known
         public bool InkBefore; // abs: something that draws comes before it in logical order on the line
+        public int HyBox1;     // hyphen: the box whose style the hyphen takes, plus one; 0 for the text's own
     }
 
     private struct Seg
@@ -1098,11 +1099,13 @@ internal sealed partial class InlineWorker
                 if (_pc[j].Kind == PK.Text)
                 {
                     ref Elem pe = ref _el[_pc[j].Elem];
-                    AddPiece(PK.Hyphen, _pc[j].Elem, 0, 0, HyphenWidth(in pe), pe.Owner, pe.Level);
-                    // Ca of a hyphen piece is the source offset of the soft hyphen, right after the last character before the break.
                     ReadOnlySpan<GlyphCluster> hc = _shaped[_pc[j].Elem]!.Clusters;
                     GlyphCluster last = hc[(pe.Flags & EF.Rtl) != 0 ? hc.Length - _pc[j].Cb : _pc[j].Cb - 1];
                     int lastPos = pe.Start + last.TextStart + Math.Max(1, last.TextLength) - 1;
+                    int hyBox = HyphenBox(lastPos, pe.Box);
+                    AddPiece(PK.Hyphen, _pc[j].Elem, 0, 0, HyphenWidth(in pe, hyBox), pe.Owner, pe.Level);
+                    _pc[_pn - 1].HyBox1 = hyBox + 1;
+                    // Ca of a hyphen piece is the source offset of the soft hyphen, right after the last character before the break.
                     _pc[_pn - 1].Ca = _src[lastPos] + 1;
                     break;
                 }

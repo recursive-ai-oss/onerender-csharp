@@ -1295,8 +1295,9 @@ internal sealed partial class InlineWorker
     {
         ref Elem el = ref _el[p.Elem];
         ref BM ob = ref _bm[BmOf(p.Owner)];
-        Box tb = _boxes.Make(el.Box);
-        string hyphenText = HyphenText(in el);
+        int styleBox = hyphen && p.HyBox1 > 0 ? p.HyBox1 - 1 : el.Box;
+        Box tb = _boxes.Make(styleBox);
+        string hyphenText = hyphen ? HyphenText(in el, styleBox) : string.Empty;
         if (hyphen && hyphenText.Length == 0)
         {
             return;
