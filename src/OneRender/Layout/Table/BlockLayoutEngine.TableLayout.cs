@@ -121,7 +121,9 @@ public sealed partial class BlockLayoutEngine
             Box cap = _boxes.Make(L.Captions[i]);
             if (cap.Values.CaptionSide == CaptionSideKind.Top)
             {
-                y = PlaceCaption(ni, tableFragment, cap, borderW, L.Collapse ? 0 : originY, y);
+                // CSS Tables 3 §2: the caption belongs to the table wrapper box, outside the table's border and padding, so it starts at the
+                // frame's edge; the grid (with its border and padding) follows it.
+                y = PlaceCaption(ni, tableFragment, cap, borderW, 0, y);
             }
         }
 
@@ -564,7 +566,8 @@ public sealed partial class BlockLayoutEngine
                 }
                 else
                 {
-                    bottom = PlaceCaption(ni, tableFragment, cap, borderW, originY, bottom);
+                    // Below the grid's bottom border and padding, which the frame's content bottom does not include.
+                    bottom = PlaceCaption(ni, tableFragment, cap, borderW, originY + _frames[ni].BottomEdge, bottom);
                 }
             }
         }
