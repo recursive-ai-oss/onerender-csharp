@@ -82,6 +82,9 @@ internal sealed partial class InlineWorker
         double ovW = 0;
         double trailLs = 0; // the letter-spacing inside wTrim after the last character placed: a line has none after its last character
         bool firstLine = e0 == 0 && c0 == 0;
+        // Preserved spaces and tabs just before a forced break or the end of the block hang only conditionally (CSS Text 4 section 4.3.2): they
+        // are left out of the fit, but the max-content size counts them (section 9.2).
+        double condTail = 0;
         while (true)
         {
             if ((++_tick & 1023) == 0)
@@ -91,7 +94,7 @@ internal sealed partial class InlineWorker
 
             if (e >= _elN)
             {
-                SetEnd(e, 0, true, false, wTrim - trailLs);
+                SetEnd(e, 0, true, false, wTrim - trailLs + (_measureWhich == 2 ? condTail : 0));
                 return;
             }
 
@@ -106,6 +109,7 @@ internal sealed partial class InlineWorker
 
                     w += el.W;
                     wTrim = w;
+                    condTail = 0;
                     trailLs = 0;
                     if (el.OutMarker)
                     {
@@ -144,6 +148,7 @@ internal sealed partial class InlineWorker
 
                     w += aw;
                     wTrim = w;
+                    condTail = 0;
                     trailLs = 0;
                     ink = true;
                     placed++;
@@ -158,16 +163,30 @@ internal sealed partial class InlineWorker
                     c = 0;
                     break;
                 case EK.Tab:
-                    w += TabAdvance(in el, w - tabBase);
-                    wTrim = w;
+                {
+                    double tabW = TabAdvance(in el, w - tabBase);
+                    w += tabW;
+                    ref readonly ComputedValues tv = ref V(el.Box);
+                    if (tv.TextWrapMode == TextWrapModeKind.Wrap && tv.WhiteSpaceCollapse == WhiteSpaceCollapseKind.Preserve)
+                    {
+                        // CSS Text 4 section 4.3.2: a preserved tab at the end of a wrapping line hangs like the preserved spaces.
+                        condTail += tabW;
+                    }
+                    else
+                    {
+                        wTrim = w;
+                        condTail = 0;
+                    }
+
                     trailLs = 0;
                     ink = true;
                     placed++;
                     e++;
                     c = 0;
                     break;
+                }
                 case EK.Newline:
-                    SetEnd(e + 1, 0, true, false, wTrim - trailLs);
+                    SetEnd(e + 1, 0, true, false, wTrim - trailLs + (_measureWhich == 2 ? condTail : 0));
                     return;
                 default:
                 {
@@ -268,10 +287,13 @@ internal sealed partial class InlineWorker
                             {
                                 ink = true;
                                 placed++;
+                                condTail = V(el.Box).WhiteSpaceCollapse == WhiteSpaceCollapseKind.Preserve ? condTail + adv : 0;
                             }
 
                             continue;
                         }
+
+                        condTail = 0;
 
                         // A negative end margin (or its hanging-glyph equivalent) on the box that ends with this character takes room back from the
                         // line, so the character fits when the box's end edge does (CSS2 section 8.3: margins add to the width of the inline box).

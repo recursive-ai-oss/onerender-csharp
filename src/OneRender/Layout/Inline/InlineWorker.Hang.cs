@@ -122,6 +122,102 @@ internal sealed partial class InlineWorker
     }
 
     /// <summary>
+    /// How much of the line's trailing white space hangs (CSS Text 4 section 4.3.2): the preserved spaces, other space separators and tabs at its
+    /// end. They hang unconditionally unless the line ends at a forced break or the end of the block and the text is preserved
+    /// (<c>white-space-collapse: preserve</c>); those hang conditionally, only the part that does not fit. Unconditional ones before the
+    /// conditional ones hang only when every conditional one does.
+    /// </summary>
+    private double TrailingHang(double total, double regionW, bool followedByBreak, ref int seps)
+    {
+        double uncond = 0, cond = 0;
+        int uncondSeps = 0, condSeps = 0;
+        bool condRun = followedByBreak;
+        bool done = false;
+        for (int i = _pn - 1; i >= 0 && !done; i--)
+        {
+            ref Piece p = ref _pc[i];
+            if (p.Kind is PK.Close or PK.Open or PK.Abs or PK.Br or PK.Dead)
+            {
+                continue;
+            }
+
+            if (p.Kind == PK.Tab)
+            {
+                ref readonly ComputedValues tv = ref V(_el[p.Elem].Box);
+                if (tv.TextWrapMode != TextWrapModeKind.Wrap || tv.WhiteSpaceCollapse != WhiteSpaceCollapseKind.Preserve)
+                {
+                    break;
+                }
+
+                if (condRun)
+                {
+                    cond += p.W;
+                }
+                else
+                {
+                    uncond += p.W;
+                }
+
+                continue;
+            }
+
+            if (p.Kind != PK.Text || (_el[p.Elem].Flags & EF.Wrap) == 0)
+            {
+                break;
+            }
+
+            ref Elem el = ref _el[p.Elem];
+            ReadOnlySpan<GlyphCluster> cls = _shaped[p.Elem]!.Clusters;
+            int k = cls.Length;
+            bool rtlRun = (el.Flags & EF.Rtl) != 0;
+            bool preserve = V(el.Box).WhiteSpaceCollapse == WhiteSpaceCollapseKind.Preserve;
+            for (int c = p.Cb - 1; c >= p.Ca; c--)
+            {
+                GlyphCluster cl = cls[rtlRun ? k - 1 - c : c];
+                byte fl = _cf[el.Start + cl.TextStart];
+                // The ideographic spaces around a ruby base are what ruby-overhang spaces lets annotations overhang, so they stay in the base.
+                if ((fl & CfPreserved) == 0 || (fl & CfBreakSpace) != 0 || ((_container.Flags & BoxTraits.RubyPart) != 0 && _t[el.Start + cl.TextStart] == '　'))
+                {
+                    done = true;
+                    break;
+                }
+
+                double adv = ClusterAdvance(in el, in cl, fl);
+                int sp = (fl & CfWordSep) != 0 ? 1 : 0;
+                if (preserve && condRun)
+                {
+                    cond += adv;
+                    condSeps += sp;
+                }
+                else
+                {
+                    condRun = false;
+                    uncond += adv;
+                    uncondSeps += sp;
+                }
+            }
+        }
+
+        if (cond <= 0)
+        {
+            seps -= uncondSeps;
+            return uncond;
+        }
+
+        // The conditional part hangs only where it overflows the line; what precedes it, unconditional spaces included, is measured in full.
+        double fit = Math.Clamp(regionW - (total - cond), 0, cond);
+        if (fit <= Eps)
+        {
+            seps -= uncondSeps + condSeps;
+            return cond + uncond;
+        }
+
+        double over = cond - fit;
+        seps -= (int)(condSeps * over / cond);
+        return over;
+    }
+
+    /// <summary>
     /// The advances of the glyphs of the line being emitted that hang at its start edge (<c>first</c>) and its end edge (<c>last</c>,
     /// <c>force-end</c>, and <c>allow-end</c> when the line does not fit without it). <paramref name="total"/> is the width of all pieces,
     /// <paramref name="spaceHang"/> the part of it that is hanging spaces.

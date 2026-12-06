@@ -726,7 +726,7 @@ internal sealed partial class InlineWorker
         ResolveLeaders(lineW - indent);
 
         // ---- alignment and justification (CSS Text 3 §7)
-        double total = 0, hang = 0;
+        double total = 0;
         int seps = 0;
         for (int i = 0; i < _pn; i++)
         {
@@ -734,37 +734,8 @@ internal sealed partial class InlineWorker
             seps += _pc[i].Seps;
         }
 
-        // Preserved spaces at the end of a wrapping line hang: they stay but do not count when aligning.
-        for (int i = _pn - 1; i >= 0; i--)
-        {
-            ref Piece p = ref _pc[i];
-            if (p.Kind == PK.Close)
-            {
-                continue;
-            }
-
-            if (p.Kind == PK.Text && (_el[p.Elem].Flags & EF.Wrap) != 0)
-            {
-                ref Elem el = ref _el[p.Elem];
-                ReadOnlySpan<GlyphCluster> cls = _shaped[p.Elem]!.Clusters;
-                int k = cls.Length;
-                bool rtlRun = (el.Flags & EF.Rtl) != 0;
-                for (int c = p.Cb - 1; c >= p.Ca; c--)
-                {
-                    GlyphCluster cl = cls[rtlRun ? k - 1 - c : c];
-                    byte fl = _cf[el.Start + cl.TextStart];
-                    if ((fl & CfPreserved) == 0 || (fl & CfBreakSpace) != 0 || _t[el.Start + cl.TextStart] == '\u3000')
-                    {
-                        break;
-                    }
-
-                    hang += ClusterAdvance(in el, in cl, fl);
-                    seps--;
-                }
-            }
-
-            break;
-        }
+        // Preserved spaces and tabs at the end of a wrapping line hang: they stay but do not count when aligning (CSS Text 4 section 4.3.2).
+        double hang = TrailingHang(total, lineW - indent, lastLine, ref seps);
 
         int ta;
         if (!lastLine || cv.TextAlign == TextAlignKind.JustifyAll)
