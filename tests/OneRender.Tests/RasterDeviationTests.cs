@@ -241,4 +241,14 @@ public class RasterDeviationTests
         AssertColor(img, 20, 20, "0,255,0");
         AssertColor(img, 20, 60, "255,0,0");
     }
+
+    [Fact]
+    public void CoverScalesAgainstAZeroWidthPositioningArea()
+    {
+        // CSS Backgrounds 3 section 3.9: with a zero-width content box the height decides the cover scale, and the border box clips the image.
+        RgbaImage img = Render(
+            "<div style=\"height:50px;width:0;padding-right:50px;background-origin:content-box;background-repeat:no-repeat;background-size:cover;"
+            + "background-image:url('data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2210%22 height=%2210%22><rect width=%2210%22 height=%2210%22 fill=%22lime%22/></svg>')\"></div>");
+        AssertColor(img, 25, 25, "0,255,0");
+    }
 }

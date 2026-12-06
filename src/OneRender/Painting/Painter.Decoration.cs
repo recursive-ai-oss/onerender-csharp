@@ -876,7 +876,9 @@ public sealed partial class Painter
             origin = new RectF(0, 0, C(_vw), C(_vh));
         }
 
-        if (origin.IsEmpty)
+        // CSS Backgrounds 3 section 3.9: a positioning area with no width or height is still a size to scale against (cover scales by the other
+        // axis), and the layer is clipped to the painting area as usual.
+        if (!(origin.Width >= 0) || !(origin.Height >= 0))
         {
             return;
         }
