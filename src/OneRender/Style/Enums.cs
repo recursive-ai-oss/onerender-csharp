@@ -281,6 +281,9 @@ public enum WhiteSpaceCollapseKind : byte
 
     /// <summary><c>break-spaces</c>.</summary>
     BreakSpaces,
+
+    /// <summary><c>discard</c>: all collapsible white space, segment breaks included, is removed (CSS Text 4 section 3.1).</summary>
+    Discard,
 }
 
 /// <summary>The <c>text-wrap-mode</c> property (CSS Text 4 §5.1).</summary>
