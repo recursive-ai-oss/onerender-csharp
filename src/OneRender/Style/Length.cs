@@ -481,5 +481,55 @@ internal static class CssText
 
     public static string Px(double v) => Unzoom != 1 ? PxUnzoomed(v / Unzoom) : PxUnzoomed(v);
 
+    /// <summary>
+    /// Computed text that was written with scaled lengths (a filter, a shape) as the unscaled text a script sees (CSS Viewport 1 section 4.1):
+    /// every <c>&lt;number&gt;px</c> is divided by the effective zoom of the element being serialized. A string with no <c>px</c> is returned as is.
+    /// </summary>
+    internal static string UnscaleText(string text) => Unzoom == 1 ? text : ScaleText(text, 1 / Unzoom);
+
+    /// <summary>The text with every <c>&lt;number&gt;px</c> multiplied by <paramref name="factor"/>; the rest is kept.</summary>
+    internal static string ScaleText(string text, double factor)
+    {
+        if (factor == 1 || text.IndexOf("px", StringComparison.Ordinal) < 0)
+        {
+            return text;
+        }
+
+        var sb = new System.Text.StringBuilder(text.Length + 8);
+        int i = 0;
+        while (i < text.Length)
+        {
+            char c = text[i];
+            bool numberStart = (c is >= '0' and <= '9' || c == '.' || (c is '-' or '+' && i + 1 < text.Length && (text[i + 1] is >= '0' and <= '9' || text[i + 1] == '.')))
+                && (i == 0 || !(char.IsLetterOrDigit(text[i - 1]) || text[i - 1] is '_' or '.' or '-' or '#'));
+            if (!numberStart)
+            {
+                sb.Append(c);
+                i++;
+                continue;
+            }
+
+            int j = i + 1;
+            while (j < text.Length && (text[j] is >= '0' and <= '9' || text[j] == '.'))
+            {
+                j++;
+            }
+
+            bool px = j + 1 < text.Length && text[j] == 'p' && text[j + 1] == 'x' && (j + 2 >= text.Length || !char.IsLetterOrDigit(text[j + 2]));
+            if (px && double.TryParse(text.AsSpan(i, j - i), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double n))
+            {
+                sb.Append(Number(n * factor)).Append("px");
+                i = j + 2;
+            }
+            else
+            {
+                sb.Append(text, i, j - i);
+                i = j;
+            }
+        }
+
+        return sb.ToString();
+    }
+
     internal static string PxUnzoomed(double v) => double.IsInfinity(v) || Math.Abs(v) >= 33554428 ? (v < 0 ? "-3.35544e+07px" : "3.35544e+07px") : Number(v) + "px";
 }
