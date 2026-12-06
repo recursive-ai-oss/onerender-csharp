@@ -295,6 +295,96 @@ public sealed class ShapedText
         Width = 0;
     }
 
+    /// <summary>
+    /// The part of this run that shapes the source characters <paramref name="textStart"/> up to <paramref name="textEnd"/>, as a run of its
+    /// own over <paramref name="pieceText"/> (those characters). A run shaped with neighbouring text around it keeps the joining and
+    /// contextual forms the neighbours give; the piece keeps them while the caller lays it out apart from them. Null when a cluster
+    /// crosses either edge (a ligature spanning the boundary) or a glyph of the piece is missing.
+    /// </summary>
+    internal ShapedText? Slice(int textStart, int textEnd, ReadOnlySpan<char> pieceText)
+    {
+        if (pieceText.Length != textEnd - textStart || MissingGlyphCount > 0)
+        {
+            return null;
+        }
+
+        int covered = 0;
+        for (int c = 0; c < _clusterCount; c++)
+        {
+            GlyphCluster k = _clusters[c];
+            int kEnd = k.TextStart + k.TextLength;
+            if (k.TextStart >= textStart && kEnd <= textEnd)
+            {
+                covered += k.TextLength;
+            }
+            else if (k.TextStart < textEnd && kEnd > textStart)
+            {
+                return null;
+            }
+        }
+
+        if (covered != pieceText.Length)
+        {
+            return null;
+        }
+
+        var piece = new ShapedText();
+        piece.Begin(pieceText, Size, RightToLeft);
+        int segGlyphStart = 0, segClusterStart = 0, segMin = 0, segMax = 0;
+        float segAdvance = 0;
+        int srcSeg = -1;
+        for (int c = 0; c < _clusterCount; c++)
+        {
+            GlyphCluster k = _clusters[c];
+            if (k.TextStart < textStart || k.TextStart + k.TextLength > textEnd)
+            {
+                continue;
+            }
+
+            int seg = 0;
+            while (seg < _segmentCount - 1 && c >= _segments[seg].ClusterStart + _segments[seg].ClusterCount)
+            {
+                seg++;
+            }
+
+            if (seg != srcSeg)
+            {
+                if (srcSeg >= 0)
+                {
+                    ShapedTextSegment g = _segments[srcSeg];
+                    piece.AddSegment(g.Face, segGlyphStart, piece._glyphCount - segGlyphStart, segMin, segMax - segMin, segClusterStart, piece._clusterCount - segClusterStart, segAdvance, g.SizeScale);
+                }
+
+                srcSeg = seg;
+                segGlyphStart = piece._glyphCount;
+                segClusterStart = piece._clusterCount;
+                segMin = int.MaxValue;
+                segMax = 0;
+                segAdvance = 0;
+            }
+
+            int newGlyphStart = piece._glyphCount;
+            for (int g = k.GlyphStart; g < k.GlyphStart + k.GlyphCount; g++)
+            {
+                piece.AddGlyph(_glyphIds[g], _advance[g], _xOffset[g], _y[g], k.TextStart - textStart);
+                segAdvance += _advance[g];
+            }
+
+            piece.AddCluster(k.TextStart - textStart, k.TextLength, newGlyphStart, k.GlyphCount, k.Advance, k.HasMissingGlyph);
+            segMin = Math.Min(segMin, k.TextStart - textStart);
+            segMax = Math.Max(segMax, k.TextStart - textStart + k.TextLength);
+        }
+
+        if (srcSeg >= 0)
+        {
+            ShapedTextSegment g = _segments[srcSeg];
+            piece.AddSegment(g.Face, segGlyphStart, piece._glyphCount - segGlyphStart, segMin, segMax - segMin, segClusterStart, piece._clusterCount - segClusterStart, segAdvance, g.SizeScale);
+        }
+
+        piece.Finish(false);
+        return piece;
+    }
+
     private static int Grow(int needed, int min)
     {
         int size = Math.Max(min, needed);
