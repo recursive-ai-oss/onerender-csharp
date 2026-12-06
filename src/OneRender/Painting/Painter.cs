@@ -636,8 +636,15 @@ public sealed partial class Painter
 
         if (kind == FragmentKind.Line)
         {
-            FlowFrame lineFrame = parent >= 0 && (FragmentKind)_tree.KindOf(parent) == FragmentKind.Box && _tree.BoxOf(parent) >= 0
-                ? _boxes.Make(_tree.BoxOf(parent)).Values.OwnFrame
+            // A line cut into a column hangs under the column fragment: its frame is the multi-column container's.
+            int frameParent = parent;
+            while (frameParent >= 0 && (FragmentKind)_tree.KindOf(frameParent) == FragmentKind.Column)
+            {
+                frameParent = _tree.ParentOf(frameParent);
+            }
+
+            FlowFrame lineFrame = frameParent >= 0 && (FragmentKind)_tree.KindOf(frameParent) == FragmentKind.Box && _tree.BoxOf(frameParent) >= 0
+                ? _boxes.Make(_tree.BoxOf(frameParent)).Values.OwnFrame
                 : FlowFrame.HorizontalTb;
             if (lineFrame == FlowFrame.HorizontalTb)
             {
@@ -2089,9 +2096,9 @@ public sealed partial class Painter
             }
         }
 
-        if (_boxes.Make(_tree.BoxOf(f)).Context == FormattingContext.Table && !marginApplies)
+        if (_boxes.Make(_tree.BoxOf(f)).Context == FormattingContext.Table && !marginApplies && !v.HasPaintContainment)
         {
-            // CSS 2.2 errata for §11.1.1 (WPT css21-errata s-11-1-1b): overflow on a table clips at the table box, which excludes its captions.
+            // CSS 2.2 errata for §11.1.1 (WPT css21-errata s-11-1-1b): overflow on a table clips at the table box, which excludes its captions (paint containment clips the whole wrapper, CSS Containment 1 section 3.2).
             double top = 0, bottom = bb.Height;
             for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
             {

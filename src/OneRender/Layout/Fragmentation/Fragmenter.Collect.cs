@@ -148,6 +148,9 @@ internal sealed partial class Fragmenter
         _t = tree;
         _boxes = tree.Boxes;
         _kind = kind;
+        // CSS Overflow 4 section 5.3.3: a multicol container that discards its overflow has no later fragment to hold the widows of a
+        // paragraph, so the widows rule cannot push lines out of the last column that stays.
+        _noWidows = kind == FragmentationKind.Column && _boxes.Make(tree.BoxOf(root)).Values.Ext.Continue == 1;
         _cn = 0;
         _fn = 0;
         _flN = 0;
@@ -309,6 +312,88 @@ internal sealed partial class Fragmenter
         }
     }
 
+    // The lines of the anonymous blocks joined to `frag` through blocks that split an inline box: `before` lines come before it and `lines`
+    // becomes the total of the run.
+    private void SplitRunLines(int frag, ref int before, ref int lines)
+    {
+        int parent = _t.ParentOf(frag);
+        if (parent < 0)
+        {
+            return;
+        }
+
+        int run = 0, own = lines, total = 0, guard = 0;
+        bool inRun = false, seen = false;
+        int pending = 0;
+        for (int c = _t.FirstChildOf(parent); c >= 0 && ++guard < 100_000; c = _t.NextSiblingOf(c))
+        {
+            if ((FragmentKind)_t.KindOf(c) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            Box cb = _boxes.Make(_t.BoxOf(c));
+            if (cb.IsAnonymous)
+            {
+                int n = 0;
+                for (int l = _t.FirstChildOf(c); l >= 0; l = _t.NextSiblingOf(l))
+                {
+                    if ((FragmentKind)_t.KindOf(l) == FragmentKind.Line)
+                    {
+                        n++;
+                    }
+                }
+
+                if (!inRun)
+                {
+                    inRun = true;
+                    run = 0;
+                    total = 0;
+                    seen = false;
+                    pending = 0;
+                }
+
+                total += pending + n;
+                pending = 0;
+                if (c == frag)
+                {
+                    seen = true;
+                    before = run;
+                }
+                else if (!seen)
+                {
+                    run += n;
+                }
+            }
+            else if (inRun && _boxes.SplitOriginOf(_t.BoxOf(c)) >= 0)
+            {
+                pending = 1;
+                if (!seen)
+                {
+                    run += 1;
+                }
+            }
+            else
+            {
+                if (seen)
+                {
+                    break;
+                }
+
+                inRun = false;
+            }
+        }
+
+        if (seen && total > own)
+        {
+            lines = total;
+        }
+        else
+        {
+            before = 0;
+        }
+    }
+
     private void PushWalk(int frag, double top, bool isRoot, in Walk parent, int firstChild)
     {
         if (_wsp == _walk.Length)
@@ -329,6 +414,15 @@ internal sealed partial class Fragmenter
             }
         }
 
+        // A block inside an inline box splits it, but the lines before and after it still belong to one inline formatting context
+        // as far as orphans and widows go (CSS Fragmentation 3 §3.3, CSS2 §9.2.1.1): the anonymous blocks around such a block count
+        // their lines together, and the block counts as a line.
+        int lineBase = 0;
+        if (box.IsAnonymous && !isRoot)
+        {
+            SplitRunLines(frag, ref lineBase, ref lines);
+        }
+
         var w = new Walk
         {
             Frag = frag,
@@ -336,9 +430,10 @@ internal sealed partial class Fragmenter
             Top = top,
             PrevFrag = -1,
             NameFrag = -1,
+            LineNo = lineBase,
             Lines = lines,
             Orphans = v.Orphans,
-            Widows = v.Widows,
+            Widows = _noWidows ? 1 : v.Widows,
             ContentW = Math.Max(0, bb.Width - border.Horizontal - pad.Horizontal),
             IsRoot = isRoot,
             ClipBottom = isRoot || _kind != FragmentationKind.Column ? double.PositiveInfinity : Math.Min(parent.ClipBottom, top + bb.Height),

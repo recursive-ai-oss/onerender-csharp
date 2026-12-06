@@ -31,6 +31,12 @@ internal sealed partial class InlineWorker
             or UnicodeCategory.SpacingCombiningMark;
     }
 
+    // Bidi controls that open an isolate or embedding stay with what follows, and the ones that close it with what came before: a break goes
+    // outside them, so an atomic inline inside the isolate (a list marker) is not parted from the edges of its box by a break just inside.
+    private static bool OpensBidiScope(char c) => c is >= '\u2066' and <= '\u2068' or >= '\u202A' and <= '\u202B' or '\u202D' or '\u202E';
+
+    private static bool ClosesBidiScope(char c) => c is '\u2069' or '\u202C';
+
     private static bool NoBreakNeighbour(char c) => c is '\u2060' or '\u200D' or '\uFEFF' or '\u202F' or '\u2007' or '\u2011';
 
     /// <summary>
@@ -161,27 +167,54 @@ internal sealed partial class InlineWorker
 
                 case EK.Atomic:
                 {
-                    bool wrap = V(e.Owner).TextWrapMode == TextWrapModeKind.Wrap;
+                    // CSS Text 3 section 5.1: a boundary between two characters or atomic inlines is governed by text-wrap-mode of their nearest
+                    // common ancestor, so a nowrap box that starts right after normal text does not forbid the break before it.
+                    int before = e.Owner, after = e.Owner;
+                    for (int q = r - 1; q >= 0; q--)
+                    {
+                        if (_raw[q].Kind is EK.Text or EK.Atomic)
+                        {
+                            before = CommonBox(_raw[q].Kind == EK.Text ? _raw[q].Box : _raw[q].Owner, e.Owner);
+                            break;
+                        }
+                    }
+
+                    for (int q = r + 1; q < _rawN; q++)
+                    {
+                        if (_raw[q].Kind is EK.Text or EK.Atomic)
+                        {
+                            after = CommonBox(_raw[q].Kind == EK.Text ? _raw[q].Box : _raw[q].Owner, e.Owner);
+                            break;
+                        }
+                    }
+
+                    bool wrap = V(before).TextWrapMode == TextWrapModeKind.Wrap;
+                    bool wrapAfter = V(after).TextWrapMode == TextWrapModeKind.Wrap;
                     int p = e.Start;
                     // CSS Text 3 §5.1: a break is allowed before and after an atomic inline, unless a glue or joiner character is adjacent.
                     // CSS Writing Modes 4 §9.1.2: before and after combined text, breaking follows its actual contents, so a letter beside it
                     // stays attached the way two letters would.
                     bool combined = (_boxes.Make(e.Box).Flags & BoxTraits.CombinedText) != 0;
-                    if (wrap)
+                    if (wrap || wrapAfter)
                     {
-                        if (p > 0 && !NoBreakNeighbour(_t[p - 1]))
+                        if (wrap && p > 0 && !NoBreakNeighbour(_t[p - 1]) && !OpensBidiScope(_t[p - 1]))
                         {
                             _opp[p] = combined && (IsLetterOrNumber(_t[p - 1]) && !IsCjk(_t[p - 1]) || IsOpeningPunctuation(_t[p - 1])) ? OppNone : OppAllowed; // UAX 14 LB14: no break after an opening bracket
                         }
 
-                        if (p + 1 < n && !NoBreakNeighbour(_t[p + 1]))
+                        if (wrapAfter && p + 1 < n && !NoBreakNeighbour(_t[p + 1]) && !ClosesBidiScope(_t[p + 1]))
                         {
                             _opp[p + 1] = combined && (IsLetterOrNumber(_t[p + 1]) && !IsCjk(_t[p + 1]) || IsClosingPunctuation(_t[p + 1])) ? OppNone : OppAllowed; // LB13: no break before a closing bracket
                         }
                     }
-                    else
+
+                    if (!wrap)
                     {
                         _opp[p] = OppNone;
+                    }
+
+                    if (!wrapAfter)
+                    {
                         _opp[p + 1] = OppNone;
                     }
 
@@ -198,9 +231,70 @@ internal sealed partial class InlineWorker
 
         TailorLineBreaks();
 
+        // A break goes outside a bidi isolate or embedding: one just inside it (after its opening control or before its closing one) moves
+        // to the other side of the control, so the box the isolate wraps keeps its edges with the content that follows the break.
+        for (int p = 1; p < n; p++)
+        {
+            if (_opp[p] == OppAllowed && OpensBidiScope(_t[p - 1]))
+            {
+                _opp[p] = OppNone;
+                if (_opp[p - 1] == OppNone)
+                {
+                    _opp[p - 1] = OppAllowed;
+                }
+            }
+        }
+
+        for (int p = n - 1; p >= 1; p--)
+        {
+            if (_opp[p] == OppAllowed && ClosesBidiScope(_t[p]))
+            {
+                _opp[p] = OppNone;
+                if (_opp[p + 1] == OppNone)
+                {
+                    _opp[p + 1] = OppAllowed;
+                }
+            }
+        }
+
         // No break at the very start of the paragraph; the end is always a break.
         _opp[0] = OppNone;
         _opp[n] = OppMandatory;
+    }
+
+    // The nearest box that contains both boxes (the one whose white-space governs a boundary between their contents).
+    private int CommonBox(int a, int b)
+    {
+        int da = 0, db = 0;
+        for (int x = a; x >= 0; x = _boxes.ParentOf(x))
+        {
+            da++;
+        }
+
+        for (int x = b; x >= 0; x = _boxes.ParentOf(x))
+        {
+            db++;
+        }
+
+        while (da > db && a >= 0)
+        {
+            a = _boxes.ParentOf(a);
+            da--;
+        }
+
+        while (db > da && b >= 0)
+        {
+            b = _boxes.ParentOf(b);
+            db--;
+        }
+
+        while (a != b && a >= 0 && b >= 0)
+        {
+            a = _boxes.ParentOf(a);
+            b = _boxes.ParentOf(b);
+        }
+
+        return a >= 0 ? a : b;
     }
 
     private static bool IsOpeningPunctuation(char c) =>
