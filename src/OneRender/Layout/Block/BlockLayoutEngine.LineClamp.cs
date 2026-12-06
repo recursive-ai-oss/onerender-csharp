@@ -286,6 +286,12 @@ public sealed partial class BlockLayoutEngine
     {
         for (int k = ni; k >= 0; k--)
         {
+            // Compatibility Standard -webkit-line-clamp: a fieldset (and its legend) is skipped; its lines are not counted and not clamped.
+            if (_frames[k].Box >= 0 && _boxes.Make(_frames[k].Box).Values.Control == Forms.ControlKind.Fieldset)
+            {
+                return -1;
+            }
+
             if ((_frames[k].Flags & FrameFlags.Bfc) != 0)
             {
                 return _frames[k].Clamp ? k : -1;
