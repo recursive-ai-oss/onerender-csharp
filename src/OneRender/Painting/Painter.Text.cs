@@ -88,6 +88,7 @@ public sealed partial class Painter
         return false;
     }
 
+    private bool _decoInkRange;
     private double _vertWidth = -1;
     private int _shadowTurn; // 1 when the text is painted in a frame turned like vertical-rl, 2 like sideways-lr
 
@@ -281,6 +282,7 @@ public sealed partial class Painter
 
         int decorators = CollectDecorators(f);
         _decoOverride = trimmed || skipTail || _vertWidth >= 0;
+        _decoInkRange = skipTail && !trimmed; // only the trailing spaces are left out, so the ink skipping still sees the whole run
         _decoX = trimmed || skipTail ? decoX0 : 0;
         _decoW = trimmed || skipTail ? decoX1 - decoX0 : _vertWidth;
         if (decorators > 0)
@@ -541,7 +543,7 @@ public sealed partial class Painter
                     top = baseline - (ulPos * scale) - (thick / 2);
                 }
 
-                if (dv.Ext.SkipInk != 1 && _vertWidth < 0 && !_decoOverride && dv.TextDecorationStyle == TextDecorationStyleKind.Solid)
+                if (dv.Ext.SkipInk != 1 && _vertWidth < 0 && (!_decoOverride || _decoInkRange) && dv.TextDecorationStyle == TextDecorationStyleKind.Solid)
                 {
                     DrawSkippingInk(f, d * 3, in run, lx, top, lw, thick, baseline, scale, color, dv.Ext.SkipInk == 2);
                 }
