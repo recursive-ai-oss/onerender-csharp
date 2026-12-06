@@ -220,7 +220,7 @@ internal sealed partial class StyleComputer
         return true;
     }
 
-    private static void CopyPaintProperty(PropertyId id, ref ComputedValues d, in ComputedValues s)
+    private static void CopyPaintProperty(PropertyId id, ref ComputedValues d, in ComputedValues s, bool fromParent)
     {
         switch (id)
         {
@@ -239,7 +239,7 @@ internal sealed partial class StyleComputer
             case PropertyId.BorderImageRepeat: d.BorderImage = d.BorderImage.With(rx: s.BorderImage.RepeatX, ry: s.BorderImage.RepeatY); break;
             case PropertyId.BoxShadow: d.BoxShadow = s.BoxShadow; break;
             case PropertyId.TextShadow: d.TextShadow = s.TextShadow; break;
-            case PropertyId.OutlineWidth: d.OutlineWidth = s.OutlineWidth; break;
+            case PropertyId.OutlineWidth: d.OutlineWidth = fromParent ? Math.Max(s.OutlineWidth, s.Ext.OutlineWidthDeclared) : s.OutlineWidth; break;
             case PropertyId.OutlineStyle: d.OutlineStyle = s.OutlineStyle; d.OutlineAuto = s.OutlineAuto; break;
             case PropertyId.OutlineColor: d.OutlineColor = s.OutlineColor; break;
             case PropertyId.OutlineOffset: d.OutlineOffset = s.OutlineOffset; d.OutlineOffsetInset = s.OutlineOffsetInset; break;
