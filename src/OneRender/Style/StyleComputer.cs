@@ -740,6 +740,15 @@ internal sealed partial class StyleComputer
             }
         }
 
+        // CSS Overflow 3 §2: overflow applies to block containers, flex containers and grid containers, so rows, row groups and columns
+        // ignore it (a table cell is a block container and keeps it).
+        if (_r.Display.Outside == OuterDisplay.TableInternal && _r.Display.Inside is InnerDisplay.TableRow or InnerDisplay.TableRowGroup or InnerDisplay.TableHeaderGroup
+            or InnerDisplay.TableFooterGroup or InnerDisplay.TableColumn or InnerDisplay.TableColumnGroup)
+        {
+            _r.OverflowX = OverflowKind.Visible;
+            _r.OverflowY = OverflowKind.Visible;
+        }
+
         // CSS Overflow 4 §3.1: visible cannot be combined with a scrolling value on the other axis and computes to auto.
         // clip stays clip: the box is then a single-axis scroll container whose clip axis never scrolls.
         bool xScroll = _r.OverflowX is not (OverflowKind.Visible or OverflowKind.Clip);
