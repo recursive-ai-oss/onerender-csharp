@@ -712,8 +712,23 @@ public sealed partial class BlockLayoutEngine
                 // A subgrid of one track with no items stands for a single empty item that has both of its sides in that track.
                 es += s == ylo ? (a == 0 ? y.S0 : y.S1) : (side == 0 || span == 1 ? half : 0);
                 ee += s + 1 == yhi ? (a == 0 ? y.E0 : y.E1) : (side == 1 || span == 1 ? half : 0);
-                // Grid 3 §3.4.1: the contribution an edge could receive in lanes counts both sides of the track it falls in.
-                both += (s == ylo ? (a == 0 ? y.S0 : y.S1) : half) + (s + 1 == yhi ? (a == 0 ? y.E0 : y.E1) : half);
+            }
+
+            // Grid 3 §3.4.1: in lanes an empty item could sit in any track of the subgrid, and receives the margin, border, padding and
+            // gutter difference on both sides of the track it falls in; the largest of those goes to every track.
+            for (int t = lo; t < lo + span; t++)
+            {
+                double sum = 0;
+                for (int guard = 0, cc = c; cc != owner && cc >= 0 && guard < 4096; guard++, cc = L.Ctx[cc].Parent)
+                {
+                    ref GCtx y = ref L.Ctx[cc];
+                    int ylo = a == 0 ? y.Off0 : y.Off1;
+                    int yhi = ylo + (a == 0 ? y.Span0 : y.Span1);
+                    double half = ((a == 0 ? y.Eff0 : y.Eff1) - (a == 0 ? L.Ctx[y.Parent].Eff0 : L.Ctx[y.Parent].Eff1)) / 2;
+                    sum += (t == ylo ? (a == 0 ? y.S0 : y.S1) : half) + (t + 1 == yhi ? (a == 0 ? y.E0 : y.E1) : half);
+                }
+
+                both = Math.Max(both, sum);
             }
 
             if (L.PlaceholderCount == L.Placeholder.Length)
