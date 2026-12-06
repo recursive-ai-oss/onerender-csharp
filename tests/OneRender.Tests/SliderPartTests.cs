@@ -15,7 +15,7 @@ public class SliderPartTests
         var sb = new System.Text.StringBuilder();
         for (int i = 0; i < list.Count; i++)
         {
-            Item it = list[i];
+            DisplayItem it = list[i];
             if (it.Kind == ItemKind.FillRect && it.Paint.Color.G > 0.45f && it.Paint.Color.G < 0.55f && it.Paint.Color.R < 0.05f && it.Paint.Color.B < 0.05f)
             {
                 sb.Append(Math.Round(it.RootBounds.Width)).Append(' ');
