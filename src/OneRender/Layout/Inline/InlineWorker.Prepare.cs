@@ -581,6 +581,7 @@ internal sealed partial class InlineWorker
                     e.Level = (byte)_paraLevel;
                     e.Ls = v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : v.LetterSpacing.Kind == LengthKind.Percent ? v.LetterSpacing.Value / 100 * v.FontSize : 0; // CSS Text 4 §8.2: a percentage is of the font size
                     e.Ws = v.WordSpacing.Kind == LengthKind.Px ? v.WordSpacing.Value : 0;
+                    e.W2 = _fonts.GetMetrics(in v).ZeroAdvance * 0.5; // the shortest a tab may be (0.5ch)
                     Length ts = v.TabSize;
                     if (ts.Kind == LengthKind.Px)
                     {

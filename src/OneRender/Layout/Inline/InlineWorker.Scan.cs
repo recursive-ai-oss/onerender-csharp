@@ -30,7 +30,8 @@ internal sealed partial class InlineWorker
 
         double stops = Math.Floor((x + Eps) / unit) + 1;
         double w = stops * unit - x;
-        return w <= Eps ? unit : w;
+        // CSS Text 4 section 4.3.2: a tab that would end less than 0.5ch before its stop reaches the stop after it instead.
+        return w <= Eps || w < e.W2 - Eps ? w + unit : w;
     }
 
     // CSS Text 4 letter-spacing: the spacing goes between characters of one element, so the last character of a text has none after it.
