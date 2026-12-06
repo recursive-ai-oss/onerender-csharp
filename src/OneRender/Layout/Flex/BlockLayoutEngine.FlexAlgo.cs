@@ -83,6 +83,36 @@ public sealed partial class BlockLayoutEngine
         return l.CalcSize!.TryEval(auto + pad, 0, out double r) ? Math.Max(0, r - pad) : auto;
     }
 
+    // CSS Values 5 calc-size() as a column item's flex-basis: the basis is what flex-basis would give without it (auto: the height, or
+    // the content height when that is auto; a keyword: the content height; a length: itself) and the calculation runs on it.
+    private double CalcBasisColumn(in FlexItem it, double content, double containerH)
+    {
+        ref readonly ComputedValues iv = ref _boxes.Make(it.Box).Values;
+        CalcSizeValue cs = iv.FlexBasis.CalcSize!;
+        bool bb = iv.BoxSizing == BoxSizingKind.BorderBox;
+        double size = content;
+        if (!cs.Any)
+        {
+            Length b = cs.Basis;
+            if (b.Kind == LengthKind.Auto)
+            {
+                size = double.IsNaN(it.MainSpec) ? content : it.MainSpec;
+            }
+            else if (b.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc)
+            {
+                double r0 = b.Resolve(containerH);
+                size = double.IsNaN(r0) ? content : Math.Max(0, bb ? r0 - it.PBMain : r0);
+            }
+        }
+
+        if (!cs.TryEval(size + (bb ? it.PBMain : 0), containerH, out double r))
+        {
+            return content;
+        }
+
+        return Math.Max(0, bb ? r - it.PBMain : r);
+    }
+
     private static double Clamp(double v, double min, double max) => Math.Max(min, Math.Min(max, v));
 
     /// <summary>Flexbox §9.1 to §9.2: collects the items and settles everything about them that needs no layout.</summary>
@@ -421,9 +451,23 @@ public sealed partial class BlockLayoutEngine
             {
                 basis = mainS;
             }
+            else if (fb.Kind == LengthKind.CalcSize && !row)
+            {
+                // CSS Values 5 calc-size() on a column's flex-basis: the basis keyword is measured by the content-height trial, and the
+                // calculation runs on that size when the trial is back (see FlexResolve).
+                it.Flags |= BasisCalcFlag;
+            }
             else if (row)
             {
+                if (fb.Kind == LengthKind.CalcSize)
+                {
+                    // flex-basis: auto means the item's width, or its content when that is auto (Flexbox section 9.2 step 3).
+                    GetIntrinsic(k, out _, out double basisMax);
+                    _calcSizeAuto = double.IsNaN(mainS) ? basisMax : mainS;
+                }
+
                 basis = ResolveWidthLength(k, fb, cw, ph, iv.BoxSizing, availInner, false);
+                _calcSizeAuto = double.NaN;
             }
             else
             {
@@ -559,7 +603,7 @@ public sealed partial class BlockLayoutEngine
             it.MinM = double.IsNaN(minMain) ? 0 : minMain;
         }
 
-        if (needBaseTrial)
+        if (needBaseTrial || (it.Flags & BasisCalcFlag) != 0)
         {
             it.Flags |= NeedBaseTrial;
         }
@@ -658,7 +702,7 @@ public sealed partial class BlockLayoutEngine
                 double content = Math.Max(0, it.TrialH - it.PBMain);
                 if ((it.Flags & NeedBaseTrial) != 0)
                 {
-                    it.Base = content;
+                    it.Base = (it.Flags & BasisCalcFlag) != 0 ? CalcBasisColumn(in it, content, fx.SpecH) : content;
                 }
 
                 if ((it.Flags & NeedMinTrial) != 0)
