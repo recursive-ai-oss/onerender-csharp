@@ -145,7 +145,6 @@ public sealed partial class StyledTree : IStyleHolder
     /// <summary>Shapes of the document's inline svgs by id, as path data, for <c>offset-path: url(#id)</c>.</summary>
     internal Dictionary<string, string> OffsetShapes { get; } = new(StringComparer.Ordinal);
 
-    /// <summary>Removes every node and diagnostic; keeps all storage and cached styles.</summary>
     // br elements whose display the author declared: with the user-agent sheet's `display-outside: newline` replaced they are ordinary
     // inline boxes (HTML rendering section 15.3.1), not line breaks.
     private readonly HashSet<int> _plainBr = [];
@@ -155,6 +154,7 @@ public sealed partial class StyledTree : IStyleHolder
     /// <summary>Whether the element is a br that forces a line break: a br whose display the author did not set.</summary>
     internal bool IsLineBreakElement(int i) => TagNameOf(i).Equals("br", StringComparison.Ordinal) && (_plainBr.Count == 0 || !_plainBr.Contains(i));
 
+    /// <summary>Removes every node and diagnostic; keeps all storage and cached styles.</summary>
     public void Clear()
     {
         _plainBr.Clear();
