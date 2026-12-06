@@ -128,6 +128,10 @@ public sealed partial class BlockLayoutEngine
         public double BFallOff;
         public bool LastB;
 
+        // Box Alignment 3 §9.3 and §7.1: an item whose align-content is a baseline lines its content up with the others of its row group by
+        // growing its own padding edge, rather than by moving: 1 for the first baseline, 2 for the last, 0 for none.
+        public byte ContentBaseline;
+
         // Row-axis baseline sharing: 1 when the item's group is aligned at the start of its track, 2 at the end, 0 for none (Box Alignment 3 §9.3).
         public byte BEdge;
         public bool Opp;
