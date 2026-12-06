@@ -846,6 +846,11 @@ public sealed partial class BlockLayoutEngine
                 req = req with { HasLineLimit = true, LineLimit = Math.Max(0, _frames[clampFrame].ClampLeft), InFlowFollows = InFlowFollows(c, _frames[clampFrame].Box, true), ClampAtNextLine = _frames[clampFrame].ClampAuto };
             }
 
+            if (_probeBox >= 0)
+            {
+                req = req with { NoBalance = true };
+            }
+
             // CSS2 §10.5: the percentage height of an inline-block resolves against the height of the block container it sits in.
             double savedAtomicCb = _atomicCbHeight, savedAtomicStretch = _atomicStretchBasis;
             _atomicCbHeight = double.IsNaN(t.SpecH) && t.Box >= 0 && _boxes.Make(t.Box).IsAnonymous ? PercentBasisThroughAnonymous(in t) : t.SpecH;

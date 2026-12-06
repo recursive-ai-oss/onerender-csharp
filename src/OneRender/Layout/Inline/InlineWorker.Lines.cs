@@ -306,7 +306,7 @@ internal sealed partial class InlineWorker
         _quirks = _boxes.Styled.SourceDocument?.Mode is RecursiveAI.OneHtml.QuirksMode.Quirks or RecursiveAI.OneHtml.QuirksMode.LimitedQuirks;
         PrepareBlockEllipsis(in request, in cv);
         bool clamped = false;
-        double balanceW = cv.Ext.TextWrapStyle == 1 && cv.TextWrapMode == TextWrapModeKind.Wrap && !request.HasLineLimit ? BalancedWidth(indentBase, in cv, _availW) : double.PositiveInfinity;
+        double balanceW = cv.Ext.TextWrapStyle == 1 && cv.TextWrapMode == TextWrapModeKind.Wrap && !request.HasLineLimit && !request.NoBalance ? BalancedWidth(indentBase, in cv, _availW) : double.PositiveInfinity;
         if (request.HasLineLimit && request.LineLimit <= 0)
         {
             // The clamp point is before the first line: all of this container's lines are visually suppressed.
