@@ -862,6 +862,14 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        int owner = a == 0 ? L.Ctx[k].Owner0 : L.Ctx[k].Owner1;
+        if (owner >= 0 && owner != k && L.Ctx[owner].LaneAxis == a && LanesAutoChain(L, owner, k))
+        {
+            // Grid 3 §3.2: an automatically placed subgrid is placed after sizing, so it cannot inherit the line names of the lines it
+            // does not yet sit on.
+            return;
+        }
+
         int off = (a == 0 ? L.Ctx[k].Off0 : L.Ctx[k].Off1) - (a == 0 ? L.Ctx[parent].Off0 : L.Ctx[parent].Off1);
         ref GCtx pc = ref L.Ctx[parent];
         GridAxis pax = L.AxisOf((a == 0 ? pc.Owner0 : pc.Owner1), a);
