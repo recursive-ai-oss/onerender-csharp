@@ -126,8 +126,26 @@ internal static class CaseMapping
     }
 
     /// <summary>Lowercase of <paramref name="cp"/>. <paramref name="finalSigma"/> is true for a capital sigma that ends a word.</summary>
-    internal static int Lower(int cp, Tailoring t, bool finalSigma, bool dotAbove, Span<char> dest)
+    internal static int Lower(int cp, Tailoring t, bool finalSigma, bool dotAbove, Span<char> dest, bool moreAbove = false)
     {
+        if (t == Tailoring.Lithuanian)
+        {
+            // SpecialCasing.txt, Lithuanian: a dot above is kept where the capital's accent would sit on a lower case i.
+            switch (cp)
+            {
+                case 0xCC:
+                    return WriteString("i\u0307\u0300", dest);
+                case 0xCD:
+                    return WriteString("i\u0307\u0301", dest);
+                case 0x128:
+                    return WriteString("i\u0307\u0303", dest);
+                case 'I' or 'J' or 0x12E when moreAbove:
+                    dest[0] = (char)(cp == 'I' ? 'i' : cp == 'J' ? 'j' : 0x12F);
+                    dest[1] = '\u0307';
+                    return 2;
+            }
+        }
+
         if (t == Tailoring.Turkic)
         {
             if (cp == 'I')
