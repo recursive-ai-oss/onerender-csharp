@@ -143,6 +143,9 @@ public sealed partial class Painter
 
     // CSS Overflow 3 section 3.1 and CSS Text 4 section 4.1: the string is white space processed in the style of the block, so with the
     // default white-space-collapse a line feed, tab or run of spaces in it is one space, and with preserve-spaces a line feed is a space.
+    private static bool IsEastAsianWide(char c) =>
+        c is >= '\u1100' and <= '\u115F' or >= '\u2E80' and <= '\uA4CF' or >= '\uAC00' and <= '\uD7A3' or >= '\uF900' and <= '\uFAFF' or >= '\uFE30' and <= '\uFE6F' or >= '\uFF00' and <= '\uFF60' or >= '\uFFE0' and <= '\uFFE6';
+
     private static string EllipsisString(string s, in ComputedValues v)
     {
         WhiteSpaceCollapseKind k = v.WhiteSpaceCollapse;
@@ -153,8 +156,15 @@ public sealed partial class Painter
 
         var sb = new System.Text.StringBuilder(s.Length);
         bool lastSpace = false;
-        foreach (char c in s)
+        for (int i = 0; i < s.Length; i++)
         {
+            char c = s[i];
+            if (c is '\n' or '\r' or '\u2028' or '\u2029' && i > 0 && i + 1 < s.Length && IsEastAsianWide(s[i - 1]) && IsEastAsianWide(s[i + 1]))
+            {
+                // CSS Text 3 §4.1.2 segment break transformation: a break between two East Asian Wide characters is removed.
+                continue;
+            }
+
             if (c is '\n' or '\r' or '\t' or ' ' or '\u2028' or '\u2029')
             {
                 if (!lastSpace || k == WhiteSpaceCollapseKind.PreserveSpaces)
