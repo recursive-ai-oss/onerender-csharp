@@ -382,14 +382,15 @@ public sealed partial class BlockLayoutEngine
         it.OME = it.ME;
         it.OCS = it.CS;
         it.OCE = it.CE;
-        AlignKind a = iv.AlignSelf == AlignKind.Auto ? cv.AlignItems : iv.AlignSelf;
-        it.AlignOv = iv.AlignSelf == AlignKind.Auto ? cv.AlignItemsOverflow : iv.AlignSelfOverflow;
+        bool ownAlign = iv.AlignSelf != AlignKind.Auto && !cv.Ext.LegacyBox;
+        AlignKind a = ownAlign ? iv.AlignSelf : cv.AlignItems;
+        it.AlignOv = ownAlign ? iv.AlignSelfOverflow : cv.AlignItemsOverflow;
         if (a == AlignKind.Normal)
         {
             a = AlignKind.Stretch;
         }
 
-        if (!row && a is AlignKind.Baseline or AlignKind.LastBaseline && cv.WritingMode == WritingModeKind.HorizontalTb)
+        if (!row && a is AlignKind.Baseline or AlignKind.LastBaseline && cv.WritingMode == WritingModeKind.HorizontalTb && iv.WritingMode == WritingModeKind.HorizontalTb)
         {
             // A column's cross axis is the inline axis, where horizontal text has no baseline: the item's baseline is synthesized from its left
             // edge (a last baseline from its right edge), so the items of a line align there as a group that sits at the line's start (end)
@@ -400,7 +401,7 @@ public sealed partial class BlockLayoutEngine
             // Baselines are only shared along the cross axis of a row container; a column falls back to the start edge of the writing mode
             // for a first baseline and the end edge for a last one (Box Alignment 3 §9.3: safe start and safe end), whichever way wrap-reverse
             // turns the lines.
-            a = a == AlignKind.Baseline ? AlignKind.Start : AlignKind.End;
+            a = iv.WritingMode != cv.WritingMode ? AlignKind.FlexStart : a == AlignKind.Baseline ? AlignKind.Start : AlignKind.End;
         }
 
         it.Align = a;

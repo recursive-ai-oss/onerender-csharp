@@ -44,6 +44,14 @@ public sealed partial class BlockLayoutEngine
 
         // Box Alignment 3 §4.4: safe alignment falls back to the start edge instead of overflowing it.
         bool safe = ov == AlignOverflowKind.Safe && free < 0;
+        if (safe && e is AlignKind.FlexStart or AlignKind.FlexEnd or AlignKind.Center)
+        {
+            // The fallback is the start edge of the writing mode, which is where the flow ends when wrap-reverse or a reversed direction
+            // runs the flow the other way (Box Alignment 3 §4.4).
+            lead = startFlip ? free : 0;
+            return;
+        }
+
         switch (e)
         {
             case AlignKind.FlexEnd:

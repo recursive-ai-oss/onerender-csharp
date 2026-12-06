@@ -318,12 +318,13 @@ internal enum PropertyId : ushort
     MathDepth,
     MathStyle,
     FlexLineCount,
+    WebkitBoxAlign,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.FlexLineCount + 1;
+    public const int Count = (int)PropertyId.WebkitBoxAlign + 1;
 
     private static readonly string[] Names =
     [
@@ -378,6 +379,7 @@ internal static class Properties
         "font-palette",
         "math-depth", "math-style",
         "flex-line-count",
+        "-webkit-box-align",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();

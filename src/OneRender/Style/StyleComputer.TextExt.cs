@@ -312,6 +312,17 @@ internal sealed partial class StyleComputer
 
                 return true;
             }
+            case PropertyId.WebkitBoxAlign:
+            {
+                if (!Word(v, ["stretch", "start", "center", "end", "baseline"], out int ba))
+                {
+                    return false;
+                }
+
+                _r.Ext.BoxAlign = (byte)ba;
+                return true;
+            }
+
             case PropertyId.FlexLineCount:
             {
                 // Flexbox 2 section 6.1: <integer [1,∞]>.
