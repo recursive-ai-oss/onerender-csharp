@@ -22,6 +22,7 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 - `InteractivePage.IsComposingIn(Node)` tells whether an IME composition is in progress in a given field.
 
 ### Fixed
+- `::slider-fill` on range inputs, an author-painted `::slider-thumb` when the input has `appearance: none`, `::file-selector-button` background, border and color, and a serif default font for a `font-family` list that names nothing available. `::marker` defaults to `font-variant-numeric: tabular-nums`.
 
 - `::first-line { opacity }` makes the line one group (CSS Pseudo-Elements 4 section 2.1); `::first-letter` takes the typographic spaces between leading punctuation and the letter; a generated `display: table-column-group` adds no column.
 - Pending `scroll` and `scrollend` events follow their element through commits, and are dropped when it left the document, instead of throwing "The target belongs to another document" from `DispatchPendingScrollEvents`.

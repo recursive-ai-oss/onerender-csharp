@@ -475,9 +475,11 @@ public sealed partial class Painter
             ReadOnlySpan<float> sx = st.X, sy = st.Y;
             ReadOnlySpan<int> cl = st.GlyphClusters;
             float x0 = sx[seg.GlyphStart];
+            // The same 1/4096 px grid as ordinary text runs, so a glyph's page position is the float sum of two exact parts.
+            double gridOrigin = Q4096(originX + x0);
             for (int k = 0; k < count; k++)
             {
-                _gx[k] = sx[seg.GlyphStart + k] - x0;
+                _gx[k] = C(Q4096(originX + sx[seg.GlyphStart + k]) - gridOrigin);
                 _gy[k] = sy[seg.GlyphStart + k];
                 _gc[k] = Math.Clamp(cl[seg.GlyphStart + k] - seg.TextStart, 0, seg.TextLength);
             }
@@ -486,7 +488,7 @@ public sealed partial class Painter
                 Id2(f, PartEllipsis, s),
                 seg.Face.Face,
                 st.Size,
-                C(originX + x0),
+                C(gridOrigin),
                 C(_elBase),
                 color,
                 st.GlyphIds.Slice(seg.GlyphStart, count),

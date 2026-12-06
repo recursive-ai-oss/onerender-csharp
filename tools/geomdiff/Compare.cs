@@ -339,9 +339,21 @@ internal static class EngineSide
     {
         (SnapshotPage page, string html, Dictionary<string, (byte[] Body, string Type)> res) = Snapshots.Load(snapshotRoot, pageId);
         Func<Uri, byte[]?> resolve = uri => res.TryGetValue(Snapshots.UrlKey(uri.AbsoluteUri), out (byte[] Body, string Type) r) ? r.Body : null;
-        IReadOnlyList<ElementBox> boxes = PrefersDark
-            ? HtmlPage.Create(html, new HtmlPageOptions(Fonts) { ViewportWidth = vp.Width, ViewportHeight = vp.Height, BaseUrl = page.Url, PrefersDarkColorScheme = true, Scrollbars = ScrollbarSetting, StylesheetBytes = u => Uri.TryCreate(u, UriKind.Absolute, out Uri? a) ? resolve(a) : null }, ct).ElementBoxes(ct)
-            : GeometryProbe.LayOut(html, new Uri(page.Url), resolve, vp.Width, vp.Height, Fonts, ScrollbarSetting, null, ct);
+        // Chrome loads data: images (the corpus blocks every other image), so the engine gets the same image source: a data: SVG
+        // then has its natural size on both sides, as the sizes a page's author wrote assume.
+        var images = new OneRender.Image.ImageStore(u => Uri.TryCreate(u, UriKind.Absolute, out Uri? a) ? resolve(a) : null, page.Url);
+        var options = new HtmlPageOptions(Fonts)
+        {
+            ViewportWidth = vp.Width,
+            ViewportHeight = vp.Height,
+            BaseUrl = page.Url,
+            PrefersDarkColorScheme = PrefersDark,
+            Scrollbars = ScrollbarSetting,
+            Images = images,
+            Replaced = images,
+            StylesheetBytes = u => Uri.TryCreate(u, UriKind.Absolute, out Uri? a) ? resolve(a) : null,
+        };
+        IReadOnlyList<ElementBox> boxes = HtmlPage.Create(html, options, ct).ElementBoxes(ct);
         GeometryCapture cap = new() { Source = "engine", Page = pageId, Viewport = vp };
         foreach (ElementBox b in boxes)
         {
