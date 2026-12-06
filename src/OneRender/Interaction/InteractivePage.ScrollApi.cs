@@ -199,7 +199,7 @@ public sealed partial class InteractivePage
         double tx = useX ? r.ClampX(x) : ox, ty = useY ? r.ClampY(y) : oy;
         if (snap)
         {
-            SnapDestination(viewport, fragment, in r, useX, useY, ref tx, ref ty, directional, ox, oy, stops: true);
+            SnapDestination(viewport, fragment, in r, useX, useY, ref tx, ref ty, directional, ox, oy, stops: directional);
         }
 
         destX = tx;
@@ -504,6 +504,17 @@ public sealed partial class InteractivePage
                                 bestX = cx;
                             }
 
+                            // §5.2.2: an area larger than the snapport also offers the end of its covering range nearest the destination.
+                            if (sa.CoverX && x > sa.CoverHiX)
+                            {
+                                double edge = sa.CoverHiX;
+                                if ((!directional || (x > fromX ? edge > fromX : x < fromX && edge < fromX)) && Math.Abs(edge - x) < distX)
+                                {
+                                    distX = Math.Abs(edge - x);
+                                    bestX = edge;
+                                }
+                            }
+
                             // A destination inside the stop's own covering range ends the scroll within that area, not past it.
                             if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cx, fromX, x) && !(sa.CoverX && x >= sa.CoverLoX - 0.01 && x <= sa.CoverHiX + 0.01) && (double.IsNaN(stopX) || Math.Abs(cx - fromX) < Math.Abs(stopX - fromX)))
                             {
@@ -517,6 +528,17 @@ public sealed partial class InteractivePage
                             {
                                 distY = Math.Abs(cy - y);
                                 bestY = cy;
+                            }
+
+                            // §5.2.2: an area larger than the snapport also offers the end of its covering range nearest the destination.
+                            if (sa.CoverY && y > sa.CoverHiY)
+                            {
+                                double edge = sa.CoverHiY;
+                                if ((!directional || (y > fromY ? edge > fromY : y < fromY && edge < fromY)) && Math.Abs(edge - y) < distY)
+                                {
+                                    distY = Math.Abs(edge - y);
+                                    bestY = edge;
+                                }
                             }
 
                             // A destination inside the stop's own covering range ends the scroll within that area, not past it.
