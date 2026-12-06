@@ -311,9 +311,20 @@ public sealed partial class InteractivePage
         // any event of this move runs.
         doc.FocusSource = _focusVisible || reason == FocusReason.Keyboard ? FocusSource.Keyboard : FocusSource.PointingDevice;
         doc.FocusVisible = _focusVisible;
-        // HTML section 6.6.4 focus update steps: OneHtml 1.9 makes the new element the focused one before the old element's blur and focusout
-        // run, so listeners already see document.activeElement and :focus on the new state.
-        H.Focus.Update(doc, oldM, newM, _lastTime, _bridge);
+        // HTML §6.6.4 focus update steps: while blur and focusout run the old element is no longer the focused one, so a listener that asks
+        // document.activeElement or :focus sees the new state. OneHtml records the new focus after the old element's events; its first one
+        // is caught by a capturing listener on the document that leaves the document with nothing focused (the new element takes focus
+        // when its own events run).
+        HookFocusUpdate(doc);
+        _focusLeaving = !oldM.IsNull;
+        try
+        {
+            H.Focus.Update(doc, oldM, newM, _lastTime, _bridge);
+        }
+        finally
+        {
+            _focusLeaving = false;
+        }
 
         _bridge.ThrowPendingCancel();
         target = Renode(target);
@@ -346,6 +357,30 @@ public sealed partial class InteractivePage
         }
 
         return o;
+    }
+
+    private bool _focusLeaving;
+    private MutableDocument? _focusHookedOn;
+
+    private void HookFocusUpdate(MutableDocument doc)
+    {
+        if (ReferenceEquals(_focusHookedOn, doc))
+        {
+            return;
+        }
+
+        _focusHookedOn = doc;
+        var callback = new H.EventCallback(_ =>
+        {
+            if (_focusLeaving)
+            {
+                _focusLeaving = false;
+                H.Focus.Update(doc, default, default, _lastTime, _bridge);
+            }
+        });
+        var capture = new H.ListenerOptions { Capture = true };
+        H.NodeEvents.AddEventListener(doc.Root, "blur", callback, capture);
+        H.NodeEvents.AddEventListener(doc.Root, "focusout", callback, capture);
     }
 
     // ------------------------------------------------------------------ sequential navigation order
