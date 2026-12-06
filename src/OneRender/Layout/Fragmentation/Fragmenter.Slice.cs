@@ -151,6 +151,7 @@ internal sealed partial class Fragmenter
         double s = rowStart, t = 0;
         int p = c0;
         int k = 0;
+        int lastCut = -1;
         int cap = _cap;
         while (true)
         {
@@ -217,6 +218,30 @@ internal sealed partial class Fragmenter
                     {
                         int i1 = _last1[e];
                         cut = i1 >= lo ? i1 : e;
+                    }
+
+                    // Break 3 section 3.3 counts the lines of the block left in the fragment the break ends, so a block continued from
+                    // the previous fragmentainer starts its count there. A break that leaves too few is a violation like any other: prefer
+                    // one that leaves enough, else the latest allowed by the other rules.
+                    if (_c[cut].IsLine && !_c[cut].Forced && _c[cut].Level == 0 && OrphansShort(cut, lastCut))
+                    {
+                        int better = -1;
+                        for (int j = cut - 1; j >= lo && better < 0; j--)
+                        {
+                            if (!_c[j].Forced && _c[j].Level == 0 && !(_c[j].IsLine && OrphansShort(j, lastCut)))
+                            {
+                                better = j;
+                            }
+                        }
+
+                        if (better >= 0)
+                        {
+                            cut = better;
+                        }
+                        else if (_last1[e] > cut)
+                        {
+                            cut = _last1[e];
+                        }
                     }
                 }
 
@@ -313,6 +338,7 @@ internal sealed partial class Fragmenter
                 }
 
                 p = cut + 1;
+                lastCut = filler ? -1 : cut;
             }
 
             res.Count++;
@@ -503,4 +529,9 @@ internal sealed partial class Fragmenter
 
         return r.Count <= columns && !r.Overflow && (!strict || r.MaxLevel == 0);
     }
+
+    // Whether breaking after line candidate i leaves fewer lines of its block in the fragmentainer than the block's orphans, when the
+    // previous break (prev, or -1) fell inside the same block.
+    private bool OrphansShort(int i, int prev) =>
+        prev >= 0 && _c[prev].IsLine && _c[prev].Block == _c[i].Block && _c[i].LineNo - _c[prev].LineNo < _c[i].Orphans;
 }

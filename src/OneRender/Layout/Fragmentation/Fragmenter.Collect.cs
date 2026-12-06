@@ -1216,6 +1216,9 @@ internal sealed partial class Fragmenter
             Forced = forced,
             IsLine = isLine,
             Bits = bits,
+            LineNo = isLine ? w.LineNo : 0,
+            Block = w.Frag,
+            Orphans = w.Orphans,
         };
         _cn++;
     }
