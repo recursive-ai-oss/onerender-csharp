@@ -589,19 +589,6 @@ internal sealed partial class Fragmenter
         FragmentKind k = (FragmentKind)_t.KindOf(c);
         Rect r = _t.BorderBoxOf(c);
         double cTop = _walk[wi].Top + r.Y, cBot = cTop + r.Height;
-        if (k == FragmentKind.Box && _t.BoxOf(c) >= 0)
-        {
-            // CSS Position 3 section 3.1: a relative offset moves the box after layout, so breaks fall where the box would be unshifted;
-            // the piece that starts a fragmentainer keeps its offset from that start.
-            ref readonly ComputedValues rv = ref _boxes.Make(_t.BoxOf(c)).Values;
-            if (rv.Position == PositionKind.Relative)
-            {
-                double dy = rv.Top.Kind == LengthKind.Px ? rv.Top.Value : rv.Bottom.Kind == LengthKind.Px ? -rv.Bottom.Value : 0;
-                cTop -= dy;
-                cBot -= dy;
-            }
-        }
-
         if (k == FragmentKind.Line)
         {
             ref Walk lw = ref _walk[wi];
