@@ -127,13 +127,14 @@ public class ScrollAnchoringTests
     public void ScrollSnapStopAlwaysEndsAScrollThatWouldPassIt()
     {
         InteractivePage page = Open(SnapPage, out MutableDocument doc);
-        page.ScrollViewport(new ScrollToOptions { Top = 250 });
+        // A relative scroll has an intended direction; an absolute one only an end position, which goes to the nearest snap position (§6.2).
+        page.ScrollViewportBy(new ScrollToOptions { Top = 250 });
         Assert.Equal(100, page.Layout.ScrollTop(Find(doc.Root, "a").Parent.Parent));
-        page.ScrollViewport(new ScrollToOptions { Top = 400 });
+        page.ScrollViewportBy(new ScrollToOptions { Top = 300 });
         Assert.Equal(400, page.Layout.ScrollTop(Find(doc.Root, "a").Parent.Parent));
-        page.ScrollViewport(new ScrollToOptions { Top = 0 });
+        page.ScrollViewportBy(new ScrollToOptions { Top = -400 });
         Assert.Equal(100, page.Layout.ScrollTop(Find(doc.Root, "a").Parent.Parent)); // upward, the same stop is passed on the way
-        page.ScrollViewport(new ScrollToOptions { Top = 0 });
+        page.ScrollViewportBy(new ScrollToOptions { Top = -100 });
         Assert.Equal(0, page.Layout.ScrollTop(Find(doc.Root, "a").Parent.Parent));
     }
 }

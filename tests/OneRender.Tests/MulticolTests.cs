@@ -596,6 +596,30 @@ public class MulticolTests
     }
 
     [Fact]
+    public void ForcedBreaksBeyondTheColumnCountMakeTheContainerAsTallAsItsTallestColumn()
+    {
+        // Multicol 1 section 8: three forced columns in a two-column container leave nothing to balance; the height is the tallest column's.
+        Lay l = Run("<div id=m style='columns:2;column-gap:0;width:100px'><div style='height:20px'></div><div style='break-before:column;height:40px'></div><div style='break-before:column;height:100px'></div></div>");
+        Assert.Equal(100, l["m"].Height, 2);
+    }
+
+    [Fact]
+    public void ARowBelowASpannerIsAsTallAsWhatIsLeftOfItsGridRow()
+    {
+        // Multicol 2 section 4.4: the rows lie on a grid from the container's top (20px columns, 10px gaps). The row before the spanner is
+        // balanced (5px), the spanner follows it, and the content after it fills the rest of the first grid row (10px) before the next row begins at 30px.
+        Lay l = Run("<div id=m style='columns:2;column-gap:0;width:100px;column-height:20px;column-wrap:wrap;row-gap:10px'><div style='height:10px'></div>"
+            + "<div id=s style='column-span:all;height:5px'></div><div id=b style='height:30px'></div></div>");
+        Assert.Equal(5, l["s"].Y, 2);
+        Rect[] p = l.Pieces("b");
+        Assert.Equal(4, p.Length);
+        Assert.Equal(10, p[0].Y, 2);
+        Assert.Equal(10, p[0].Height, 2);
+        Assert.Equal(30, p[2].Y, 2);
+        Assert.Equal(5, p[2].Height, 2);
+    }
+
+    [Fact]
     public void TheLastRowOfAWrappedContainerBalancesInsideTheColumnHeight()
     {
         // Multicol 2 section 4.2: 180px in 50px columns fills the first row of two columns and balances the rest, 40px and 40px.

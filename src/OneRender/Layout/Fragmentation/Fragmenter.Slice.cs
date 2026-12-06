@@ -282,7 +282,7 @@ internal sealed partial class Fragmenter
                 if (cut < 0 && !filler)
                 {
                     int n = Math.Max(e + 1, lo);
-                    if (n < c1 && _kind == FragmentationKind.Page && _c[n].Ye > limit + Eps && h >= 1)
+                    if (_kind == FragmentationKind.Page && h >= 1 && (n < c1 ? _c[n].Ye > limit + Eps : rowEnd > limit + Eps))
                     {
                         // Content that cannot break (a monolithic box or a line taller than the page) runs on through the following
                         // pages, which are filled by its overflow; what comes after it starts on the page its end reaches (CSS Break 4
