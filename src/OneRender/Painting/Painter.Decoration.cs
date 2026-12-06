@@ -969,6 +969,13 @@ public sealed partial class Painter
             }
 
             natural = info.Width > 0 || info.Height > 0;
+            if (natural && _images is not null && _images.TryGetImageRatio(image.Url!, out double onlyRatio) && onlyRatio > 0)
+            {
+                // CSS Images 3 §5.3: an image with a ratio and no size is sized as if it had the largest size of that ratio that fits the
+                // positioning area, so the stand-in size the host reported for the ratio is replaced by that.
+                double fit = Math.Min(origin.Width / onlyRatio, origin.Height);
+                info = info with { Width = fit * onlyRatio * image.Resolution, Height = fit * image.Resolution };
+            }
         }
 
         double naturalW = info.Width / image.Resolution, naturalH = info.Height / image.Resolution;
