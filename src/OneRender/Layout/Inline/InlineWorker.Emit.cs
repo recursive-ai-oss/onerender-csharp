@@ -1369,12 +1369,23 @@ internal sealed partial class InlineWorker
     // text, so its glyphs map to nothing. It is styled by the container and sits on the container's baseline.
     private void EmitEllipsis(in Piece p, Fragment parent, double ox, double oy)
     {
-        ShapedText? st = _ellShaped;
-        if (st is null)
+        // The string was shaped for both paragraph directions; the piece's own level (a plaintext block's paragraph) picks one.
+        ShapedText[]? runs = (p.Level & 1) != 0 ? _ellRunsR : _ellRunsL;
+        if (runs is null)
         {
             return;
         }
 
+        double off = 0;
+        for (int i = 0; i < runs.Length; i++)
+        {
+            EmitEllipsisRun(in p, parent, ox, oy, runs[i], off);
+            off += runs[i].Width;
+        }
+    }
+
+    private void EmitEllipsisRun(in Piece p, Fragment parent, double ox, double oy, ShapedText st, double off)
+    {
         ref BM ob = ref _bm[BmOf(p.Owner)];
         ReadOnlySpan<GlyphCluster> cls = st.Clusters;
         ReadOnlySpan<ShapedTextSegment> segs = st.Segments;
@@ -1387,7 +1398,7 @@ internal sealed partial class InlineWorker
             return;
         }
 
-        bool rtl = (_paraLevel & 1) != 0;
+        bool rtl = st.RightToLeft;
         int g0 = cls[0].GlyphStart;
         int g1 = cls[k - 1].GlyphStart + cls[k - 1].GlyphCount;
         int gn = g1 - g0;
@@ -1450,7 +1461,7 @@ internal sealed partial class InlineWorker
                 sg.Face.SyntheticBold,
                 sg.Face.SyntheticSlant);
             double ty = ob.Base - ob.A - oy;
-            Fragment tf = _out.AddText(parent, tb, 0, 0, new Rect(p.X + x0 - ox, ty, x1 - x0, ob.A + ob.D), run);
+            Fragment tf = _out.AddText(parent, tb, 0, 0, new Rect(p.X + off + x0 - ox, ty, x1 - x0, ob.A + ob.D), run);
             if (ob.Central != 0)
             {
                 _out.SetBaseline(tf, ob.Central);

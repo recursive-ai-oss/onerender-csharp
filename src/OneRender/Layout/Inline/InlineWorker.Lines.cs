@@ -391,7 +391,7 @@ internal sealed partial class InlineWorker
                 {
                     // CSS Overflow 4 section 4.2: content is displaced from the end of the line as if wrapping, to the last soft wrap
                     // opportunity that leaves room for the ellipsis. Opportunities that overflow-wrap adds are ignored.
-                    _ellW = _ellShaped.Width;
+                    _ellW = _ellTotalW;
                     _ellNarrow = true;
                     ScanLine(e, c, Math.Max(0, avail - _ellW + _ellHang), indent);
                     _ellNarrow = false;
@@ -547,6 +547,8 @@ internal sealed partial class InlineWorker
     // The block overflow ellipsis of the container, shaped in its style (CSS Overflow 4 section 4.2), or null when there is none to place.
     private ShapedText? _ellShaped;
     private double _ellW;
+    private double _ellTotalW;
+    private ShapedText[]? _ellRunsL, _ellRunsR;
     private double _ellHang; // the part of the block ellipsis that hangs past the line end (hanging-punctuation)
     private bool _ellAnywhere;
     private bool _ellNarrow;
@@ -555,6 +557,7 @@ internal sealed partial class InlineWorker
     private void PrepareBlockEllipsis(in InlineLayoutRequest request, in ComputedValues cv)
     {
         _ellShaped = null;
+        _ellRunsL = _ellRunsR = null;
         _ellW = 0;
         _ellAnywhere = false;
         if (!request.HasLineLimit || cv.Ext.BlockEllipsisKind == 0)
@@ -570,19 +573,27 @@ internal sealed partial class InlineWorker
             text = (cv.Ext.BlockEllipsisString ?? string.Empty).Replace('\n', ' ').Replace('\r', ' ').Replace('\f', ' ');
         }
 
-        ShapedText st = _fonts.Shape(text, in cv, rtl);
-        if (cv.Ext.BlockEllipsisKind == 1 && st.MissingGlyphCount > 0)
+        // The string is an isolate at the paragraph's own level (CSS Overflow 4 section 4.2): reordered by UAX #9 on that direction, one
+        // shaped run per bidi run in visual order. A plaintext block can have paragraphs of either direction, so both are made.
+        _ellRunsL = ShapeEllipsisRuns(text, in cv, false, cv.Ext.BlockEllipsisKind == 1);
+        _ellRunsR = ShapeEllipsisRuns(text, in cv, true, cv.Ext.BlockEllipsisKind == 1);
+        ShapedText[] mine = rtl ? _ellRunsR : _ellRunsL;
+        double total = 0;
+        for (int i = 0; i < mine.Length; i++)
         {
-            st = _fonts.Shape("...", in cv, rtl);
+            total += mine[i].Width;
         }
 
+        ShapedText st = mine.Length > 0 ? mine[0] : _fonts.Shape(string.Empty, in cv, rtl);
+        _ellTotalW = total;
         _ellShaped = st;
 
         // CSS Overflow 4 §4.2 and CSS Text 4 §9.2: the block ellipsis is affected by hanging-punctuation, so a closing bracket or quote at the
         // end of its string (or a stop, with force-end) hangs past the line's end and takes no room.
         _ellHang = 0;
         byte hp = cv.Ext.HangPunct;
-        ReadOnlySpan<GlyphCluster> ecl = st.Clusters;
+        ShapedText edgeRun = mine.Length == 0 ? st : rtl ? mine[0] : mine[^1];
+        ReadOnlySpan<GlyphCluster> ecl = edgeRun.Clusters;
         if (hp != 0 && text.Length > 0 && ecl.Length > 0)
         {
             char lastCh = text[^1];
@@ -592,6 +603,38 @@ internal sealed partial class InlineWorker
                 _ellHang = ecl[rtl ? 0 : ecl.Length - 1].Advance;
             }
         }
+    }
+
+    private ShapedText[] ShapeEllipsisRuns(string text, in ComputedValues cv, bool rtl, bool dotsFallback)
+    {
+        if (dotsFallback)
+        {
+            ShapedText whole = _fonts.Shape(text, in cv, rtl);
+            if (whole.MissingGlyphCount > 0)
+            {
+                return new[] { _fonts.Shape("...", in cv, rtl) };
+            }
+        }
+
+        if (text.Length == 0)
+        {
+            return Array.Empty<ShapedText>();
+        }
+
+        var runs = new List<BidiRun>();
+        byte[]? levels = null;
+        TextAnalysis.GetBidiRuns(text, rtl ? OneFont.TextDirection.RightToLeft : OneFont.TextDirection.LeftToRight, runs, ref levels, out _);
+        var order = new int[runs.Count];
+        var scratch = new byte[runs.Count];
+        TextAnalysis.GetVisualOrder(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(runs), order, scratch);
+        var shaped = new ShapedText[runs.Count];
+        for (int i = 0; i < order.Length; i++)
+        {
+            BidiRun br = runs[order[i]];
+            shaped[i] = _fonts.Shape(text.AsSpan(br.Start, br.Length), in cv, br.RightToLeft);
+        }
+
+        return shaped;
     }
 
     // Atomic inline-level boxes are laid out before the lines are known; those from element <paramref name="from"/> on are visually

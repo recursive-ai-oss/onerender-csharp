@@ -317,6 +317,22 @@ public sealed partial class BlockLayoutEngine
             Box box = _boxes.Make(_out.BoxOf(f));
             if (box.Kind != BoxKind.Container || EstablishesBfc(box, in box.Values, false) || box.Context != FormattingContext.Block || (box.Flags & BoxTraits.OutOfFlow) != 0)
             {
+                if (box.Kind == BoxKind.Container && box.Level == BoxLevel.Block && (box.Flags & BoxTraits.OutOfFlow) == 0 && box.Values.Floating == FloatKind.None && b.Height > 0)
+                {
+                    // CSS Overflow 4 section 5.1: its lines are skipped, but the end of an in-flow block that holds its own formatting context
+                    // is still a clamp opportunity, between two inline formatting contexts and with no line right before it (no ellipsis).
+                    double afterBox = y0 + b.Y + b.Height - contentTop + BlockMarginBottom(f, pw) + TrailingExtent(stackP, sp - 1, root, pw);
+                    if (afterBox <= limit + 0.01)
+                    {
+                        best = lines;
+                        notImmediate = true;
+                    }
+                    else
+                    {
+                        over = true;
+                    }
+                }
+
                 continue;
             }
 
