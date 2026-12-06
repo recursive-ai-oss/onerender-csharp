@@ -206,6 +206,74 @@ internal sealed partial class InlineWorker
 
     private bool _lastForced;
 
+    private const int MaxBalancedLines = 6;
+
+    // CSS Text 4 section 5.2 (text-wrap-style: balance): the lines of a block are made as even as the line count allows. The count is that of
+    // ordinary breaking; the width is the narrowest one that keeps it. A paragraph of more lines than the limit is broken as usual, which the
+    // specification allows, and so is a box under a line clamp.
+    private double BalancedWidth(double indentBase, in ComputedValues cv, double full)
+    {
+        if (!(full > 0) || double.IsInfinity(full))
+        {
+            return double.PositiveInfinity;
+        }
+
+        int n = CountLines(full, indentBase, in cv, MaxBalancedLines + 1, out _);
+        if (n < 2 || n > MaxBalancedLines)
+        {
+            return double.PositiveInfinity;
+        }
+
+        // No line is made narrower than the longest unbreakable piece: balancing never breaks inside a word.
+        CountLines(0, indentBase, in cv, int.MaxValue, out double widest);
+        double lo = Math.Min(widest, full), hi = full;
+        for (int i = 0; i < 24; i++)
+        {
+            double mid = (lo + hi) / 2;
+            if (CountLines(mid, indentBase, in cv, n + 1, out _) <= n)
+            {
+                hi = mid;
+            }
+            else
+            {
+                lo = mid;
+            }
+        }
+
+        return hi;
+    }
+
+    private int CountLines(double width, double indentBase, in ComputedValues cv, int cap, out double widest)
+    {
+        widest = 0;
+        _ellNarrow = true;
+        bool savedForced = _lastForced;
+        int e = 0, c = 0, count = 0;
+        bool first = true;
+        _lastForced = false;
+        while (e < _elN && count < cap)
+        {
+            _ct.ThrowIfCancellationRequested();
+            ScanLine(e, c, width, IndentFor(in cv, first, first || _lastForced, indentBase));
+            widest = Math.Max(widest, _lineW);
+            _lastForced = _endForced;
+            first = false;
+            if (_endE == e && _endC == c)
+            {
+                _endE = e + 1;
+                _endC = 0;
+            }
+
+            e = _endE;
+            c = _endC;
+            count++;
+        }
+
+        _lastForced = savedForced;
+        _ellNarrow = false;
+        return count;
+    }
+
     // CSS Text 3 §7.2: text-indent indents the first formatted line, and with each-line the lines after a forced break; hanging
     // inverts which lines are indented.
     private static double IndentFor(in ComputedValues v, bool firstLine, bool afterForced, double indent)
@@ -238,6 +306,7 @@ internal sealed partial class InlineWorker
         _quirks = _boxes.Styled.SourceDocument?.Mode is RecursiveAI.OneHtml.QuirksMode.Quirks or RecursiveAI.OneHtml.QuirksMode.LimitedQuirks;
         PrepareBlockEllipsis(in request, in cv);
         bool clamped = false;
+        double balanceW = cv.Ext.TextWrapStyle == 1 && cv.TextWrapMode == TextWrapModeKind.Wrap && !request.HasLineLimit ? BalancedWidth(indentBase, in cv, _availW) : double.PositiveInfinity;
         if (request.HasLineLimit && request.LineLimit <= 0)
         {
             // The clamp point is before the first line: all of this container's lines are visually suppressed.
@@ -271,7 +340,7 @@ internal sealed partial class InlineWorker
                 _ellW = 0;
                 _ellAnywhere = false;
                 _ellAll = false;
-                ScanLine(e, c, avail, indent);
+                ScanLine(e, c, Math.Min(avail, balanceW), indent);
                 ee = _endE;
                 ec = _endC;
                 // Out-of-flow boxes right after the line's last item stay with it: they take no room and have no break of their own.
@@ -922,7 +991,8 @@ internal sealed partial class InlineWorker
         {
             ref Piece p = ref _pc[t];
             // A forced break ends the line, so the spaces before it are trailing too (CSS Text 3 §4.1.3: spaces at the end of a line are removed).
-            if (p.Kind is PK.Close or PK.Abs or PK.Br)
+            // An inline box that starts here with no border, padding or margin and holds nothing visible (a wbr) does not make the spaces before it count.
+            if (p.Kind is PK.Close or PK.Abs or PK.Br || (p.Kind == PK.Open && p.W == 0))
             {
                 t--;
                 continue;
@@ -930,7 +1000,8 @@ internal sealed partial class InlineWorker
 
             if (p.Kind == PK.Text)
             {
-                while (p.Cb > p.Ca && (ClusterFlags(p.Elem, p.Cb - 1) & CfCollapsible) != 0)
+                // A wbr produces no visible content, so the collapsible spaces before it are still at the end of the line.
+                while (p.Cb > p.Ca && (ClusterFlags(p.Elem, p.Cb - 1) & (CfCollapsible | CfWbr)) != 0)
                 {
                     p.Cb--;
                 }

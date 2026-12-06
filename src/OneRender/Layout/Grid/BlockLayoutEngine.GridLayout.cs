@@ -74,8 +74,10 @@ public sealed partial class BlockLayoutEngine
             var frag = new Fragment(_out, cx.Frag);
             Rect bb = _out.BorderBoxOf(cx.Frag);
             double l = Math.Min(0, cx.OvL), t = Math.Min(0, cx.OvT);
-            double r = Math.Max(bb.Width, cx.OvR), b = Math.Max(bb.Height, cx.OvB);
+            double r = Math.Max(bb.Width - cx.GutR, cx.OvR), b = Math.Max(bb.Height - cx.GutB, cx.OvB);
             _out.SetScrollableOverflow(frag, new Rect(l, t, r - l, b - t));
+            // A subgrid that is a scroll container wants the bars its content calls for, as a block container does when it closes.
+            ObserveScrollbarsAfterAbsolutes(cx.Frag);
             ref GCtx p = ref L.Ctx[cx.Parent];
             Box cbx = _boxes.Make(cx.Box);
             bool clipX = cbx.Values.OverflowX != OverflowKind.Visible, clipY = cbx.Values.OverflowY != OverflowKind.Visible;
@@ -263,6 +265,11 @@ public sealed partial class BlockLayoutEngine
             else
             {
                 h = it.MeasH;
+                if (it.ContentBaseline != 0 && cx.LaneAxis < 0 && !it.Replaced)
+                {
+                    // Box Alignment 3 §7.1, §9.3: the room that lines its baseline up with its group is part of the item's own box.
+                    h += it.Shim;
+                }
             }
         }
 
@@ -370,7 +377,15 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            frag = LayoutGridLeaf(L, ii, b, in v, aw, areaH, h, padH, padV);
+            double contentShim = it.ContentBaseline != 0 && cx.LaneAxis < 0 && !it.Replaced ? Math.Min(it.Shim, Math.Max(0, h - padV)) : 0;
+            frag = LayoutGridLeaf(L, ii, b, in v, aw, areaH, h, padH, padV + contentShim);
+            if (contentShim > 0 && it.ContentBaseline == 1 && !frag.IsNull)
+            {
+                // The first-baseline shim sits above the content (as extra block-start padding); the last-baseline one sits below it, where the
+                // content already ends.
+                ShiftContent(frag, contentShim);
+            }
+
             if (frag.IsNull)
             {
                 it.Frag = -1;
@@ -388,6 +403,15 @@ public sealed partial class BlockLayoutEngine
         }
 
         it.Frag = frag.Index;
+    }
+
+    private void ShiftContent(Fragment frag, double dy)
+    {
+        for (int c = _out.FirstChildOf(frag.Index); c >= 0; c = _out.NextSiblingOf(c))
+        {
+            Rect cb = _out.BorderBoxOf(c);
+            _out.SetBorderBox(new Fragment(_out, c), new Rect(cb.X, cb.Y + dy, cb.Width, cb.Height));
+        }
     }
 
     private Fragment LayoutGridLeaf(GridLevel L, int ii, Box b, in ComputedValues v, double areaW, double areaH, double h, double padH, double padV)
@@ -811,6 +835,17 @@ public sealed partial class BlockLayoutEngine
                 // names, so auto-placement fills that many rows instead of one.
                 rc.Sub1 = true;
                 rc.Span1 = SubgridSpanOf(b.Values.GridRowStart, b.Values.GridRowEnd, b.Values.GridTemplateRows);
+            }
+
+            if (rc.LaneAxis == 1)
+            {
+                // Grid 3 §5: row lanes whose row tracks repeat to fill need the container's block size to know how many lanes there are,
+                // even when only the inline size is being measured.
+                double pv = b.Values.BorderTopWidth + b.Values.BorderBottomWidth + Pad(b.Values.PaddingTop, 0) + Pad(b.Values.PaddingBottom, 0);
+                ResolveHeights(in b.Values, double.NaN, pv, 0, 0, double.NaN, double.NaN, out double specH, out double minH, out double maxH, out _);
+                rc.CH = specH;
+                rc.MinCH = minH;
+                rc.MaxCH = maxH;
             }
 
             rc.Gap0 = rc.Gap1 = double.NaN;

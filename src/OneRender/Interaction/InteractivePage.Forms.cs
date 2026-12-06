@@ -15,7 +15,6 @@ namespace OneRender.Interaction;
 // is passed to the live cascade as a form-state override (HTML §4.16.3), so a restyled control equals a page parsed with that state.
 public sealed partial class InteractivePage
 {
-    private static readonly SelectorList InvalidSelector = SelectorList.Parse(":invalid");
     private static readonly SelectorList FormSelector = SelectorList.Parse("form");
     private static readonly SelectorList DisabledSelector = SelectorList.Parse(":disabled");
 
@@ -714,7 +713,8 @@ public sealed partial class InteractivePage
         var invalid = new List<Node>();
         foreach (Node n in form.Descendants)
         {
-            if (n.IsElement && !_page.IsRemoved(n) && DocumentSnapshots.Current(n).Matches(InvalidSelector) && !FocusRules.IsHtml(n, "fieldset") && !FocusRules.IsHtml(n, "form"))
+            // The same validity source as CheckValidity, so form-associated custom elements count.
+            if (n.IsElement && !_page.IsRemoved(n) && IsValidationCandidate(n) && !GetValidity(n).Valid)
             {
                 invalid.Add(n);
             }

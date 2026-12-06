@@ -276,6 +276,9 @@ public partial struct ComputedValues
     /// <summary>The length of <c>overflow-clip-margin</c> in px (CSS Overflow 4 §3.2); 0 initially.</summary>
     public double OverflowClipMarginPx { get; internal set; }
 
+    /// <summary>True when a style rule gave <c>overflow</c> the value <c>visible</c> on an axis explicitly. A replaced element then lets its content paint outside its box instead of clipping it.</summary>
+    public bool OverflowVisibleDeclared { get; internal set; }
+
     /// <summary>The reference box of <c>overflow-clip-margin</c>; padding-box when the property omits it.</summary>
     public ClipMarginBoxKind OverflowClipMarginBox { get; internal set; }
 
@@ -402,6 +405,9 @@ public partial struct ComputedValues
 
     /// <summary>True for an element, text or generated box inside the contents of a <c>content-visibility: hidden</c> element (Containment 2 §3.2): it is laid out so geometry can be read, but is never painted, hit or focused, so its visibility is forced to hidden.</summary>
     internal bool InSkippedSubtree { get; set; }
+
+    /// <summary>True for the content box of a closed <c>details</c> element (HTML rendering section 15.5.4): its contents are not rendered at all, so they get no boxes, unlike <c>content-visibility: hidden</c> set by an author, which keeps them laid out.</summary>
+    internal bool DetailsClosed { get; set; }
 
     /// <summary>The content-box width in px of the nearest ancestor query container that exposes its width, which <c>cqw</c> and <c>cqi</c> resolve against; -1 when none is known. Inherited through the container chain, not through the cascade.</summary>
     internal double ContainerW { get; set; }
@@ -765,6 +771,34 @@ public partial struct ComputedValues
 
     /// <summary>The top and bottom border widths added.</summary>
     public readonly double BorderVertical => BorderTopWidth + BorderBottomWidth;
+
+    /// <summary>True when overflow-clip-margin moves the clip edge on the horizontal axis: it clips by <c>clip</c> or <c>hidden</c>, or by paint containment (CSS Overflow 4 §3.2, Containment 2 §3.3).</summary>
+    public readonly bool ClipMarginAppliesX => OverflowX is OverflowKind.Clip or OverflowKind.Hidden || (HasPaintContainment && OverflowX == OverflowKind.Visible);
+
+    /// <summary>
+    /// The overflow clip edge origin and offset for one axis. A scroll container (<c>hidden</c> here) keeps its clip edge at or inside the padding edge:
+    /// <c>border-box</c> is ignored together with its offset, and a positive offset is dropped (CSS Overflow 4 §3.2).
+    /// </summary>
+    public readonly void ClipMarginFor(OverflowKind axis, out ClipMarginBoxKind box, out double px)
+    {
+        box = OverflowClipMarginBox;
+        px = OverflowClipMarginPx;
+        if (axis == OverflowKind.Hidden)
+        {
+            if (box == ClipMarginBoxKind.BorderBox)
+            {
+                box = ClipMarginBoxKind.PaddingBox;
+                px = 0;
+            }
+            else if (px > 0)
+            {
+                px = 0;
+            }
+        }
+    }
+
+    /// <summary>The vertical counterpart of <see cref="ClipMarginAppliesX"/>.</summary>
+    public readonly bool ClipMarginAppliesY => OverflowY is OverflowKind.Clip or OverflowKind.Hidden || (HasPaintContainment && OverflowY == OverflowKind.Visible);
 
     /// <summary>True when the style establishes a scroll container on either axis (CSS Overflow 3 §3).</summary>
     public readonly bool IsScrollContainer => OverflowX is not (OverflowKind.Visible or OverflowKind.Clip) || OverflowY is not (OverflowKind.Visible or OverflowKind.Clip);

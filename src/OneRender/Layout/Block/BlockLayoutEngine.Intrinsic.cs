@@ -17,6 +17,10 @@ public sealed partial class BlockLayoutEngine
         public double Min;
         public double Max;
 
+        // The widest direct column-span: all children of a multi-column container, which sit outside the columns (Multicol 1 §6).
+        public double SpanMin;
+        public double SpanMax;
+
         // Sum of the max-content contributions of the floats since the last clear.
         public double FloatRun;
 
@@ -341,7 +345,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             double dmin = Math.Max(0, done.Min), dmax = Math.Max(0, Math.Max(done.Max, done.FloatRun));
-            MulticolIntrinsic(_boxes.Make(done.Box), ref dmin, ref dmax);
+            MulticolIntrinsic(_boxes.Make(done.Box), ref dmin, ref dmax, done.SpanMin, done.SpanMax);
             _minContent[done.Box] = dmin;
             _maxContent[done.Box] = dmax;
             _isp--;
@@ -352,6 +356,12 @@ public sealed partial class BlockLayoutEngine
                 if (_istack[_isp - 1].Flex != 0)
                 {
                     MergeFlex(ref _istack[_isp - 1], d, a, b);
+                }
+                else if (d.Values.ColumnSpan == ColumnSpanKind.All && _boxes.Make(_istack[_isp - 1].Box).Values.IsMulticol && d.Kind == BoxKind.Container && d.Level == BoxLevel.Block)
+                {
+                    ref IntrinsicFrame mf = ref _istack[_isp - 1];
+                    mf.SpanMin = Math.Max(mf.SpanMin, a);
+                    mf.SpanMax = Math.Max(mf.SpanMax, b);
                 }
                 else
                 {
@@ -904,7 +914,7 @@ public sealed partial class BlockLayoutEngine
             else
             {
                 // CSS Sizing 4 §5.2: the automatic minimum size (min-width: auto) is the content's min-content size.
-                a = b = Math.Max(rw, a);
+                a = b = v.MinWidth.Kind == LengthKind.CalcSize ? rw : Math.Max(rw, a);
             }
         }
 
@@ -950,6 +960,9 @@ public sealed partial class BlockLayoutEngine
                 break;
             case LengthKind.MaxContent:
                 a = b;
+                break;
+            case LengthKind.CalcSize:
+                CalcSizePair(w.CalcSize!, a, b, ph, borderBox, out a, out b);
                 break;
             case LengthKind.FitContentPx:
                 // CSS Sizing 3 §5.1: fit-content(L) is min(max-content, max(min-content, L)) for both contributions; a percentage argument
@@ -1003,9 +1016,71 @@ public sealed partial class BlockLayoutEngine
             }
         }
 
+        if (v.MaxWidth.Kind == LengthKind.CalcSize || v.MinWidth.Kind == LengthKind.CalcSize)
+        {
+            double ia = _minContent[c.Index], ib = _maxContent[c.Index];
+            if (v.MaxWidth.Kind == LengthKind.CalcSize)
+            {
+                CalcSizePair(v.MaxWidth.CalcSize!, ia, ib, ph, borderBox, out double lo, out double hi);
+                a = Math.Min(a, lo);
+                b = Math.Min(b, hi);
+            }
+
+            if (v.MinWidth.Kind == LengthKind.CalcSize)
+            {
+                // The automatic minimum is 0, or the min-content size of a box with a preferred ratio (CSS Sizing 4 §5.2).
+                double am = v.AspectRatio > 0 ? ia : 0;
+                CalcSizePair(v.MinWidth.CalcSize!, am, am, ph, borderBox, out double lo, out double hi);
+                a = Math.Max(a, lo);
+                b = Math.Max(b, hi);
+            }
+        }
+
         double edges = ph + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
         minC = a + edges;
         maxC = b + edges;
+    }
+
+    /// <summary>
+    /// calc-size() for the two intrinsic contributions (CSS Values 5): the basis auto, fit-content and stretch stand for the box's min-content size in
+    /// the min-content contribution and its max-content size in the max-content one (nothing is available to either); min-content and max-content
+    /// stand for themselves; a length is itself (a percentage is cyclic and counts as 0). The results are content-box sizes.
+    /// </summary>
+    private static void CalcSizePair(CalcSizeValue cs, double minContent, double maxContent, double ph, bool borderBox, out double low, out double high)
+    {
+        double pad = borderBox ? ph : 0;
+        double sa = 0, sb = 0;
+        if (!cs.Any)
+        {
+            Length b = cs.Basis;
+            switch (b.Kind)
+            {
+                case LengthKind.Px:
+                    sa = sb = b.Value;
+                    break;
+                case LengthKind.Percent or LengthKind.Calc:
+                    sa = sb = b.Resolve(0);
+                    break;
+                case LengthKind.CalcSize:
+                    CalcSizePair(b.CalcSize!, minContent, maxContent, ph, borderBox, out double l2, out double h2);
+                    sa = l2 + pad;
+                    sb = h2 + pad;
+                    break;
+                case LengthKind.MinContent:
+                    sa = sb = minContent + pad;
+                    break;
+                case LengthKind.MaxContent:
+                    sa = sb = maxContent + pad;
+                    break;
+                default:
+                    sa = minContent + pad;
+                    sb = maxContent + pad;
+                    break;
+            }
+        }
+
+        low = cs.TryEval(sa, 0, out double ra) ? Math.Max(0, ra - pad) : minContent;
+        high = cs.TryEval(sb, 0, out double rb) ? Math.Max(0, rb - pad) : maxContent;
     }
 
     /// <summary>The size an intrinsic sizing keyword gives for a min-content contribution (<paramref name="low"/>) and a max-content contribution (<paramref name="high"/>).</summary>

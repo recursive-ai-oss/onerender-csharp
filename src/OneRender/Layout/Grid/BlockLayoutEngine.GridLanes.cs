@@ -245,9 +245,8 @@ public sealed partial class BlockLayoutEngine
             {
                 // Grid 3 §3.2 (WG resolution on subgrid margins): a subgrid placed automatically must make room for its margin, border and
                 // padding at every start it could take, and so must everything nested in it.
-                int off = a == 0 ? L.Ctx[ownerCtx].Off0 : L.Ctx[ownerCtx].Off1;
-                int cs = a == 0 ? L.Ctx[ownerCtx].Span0 : L.Ctx[ownerCtx].Span1;
-                for (int start = s - off; start <= s - off + n - cs && start + sp <= n; start++)
+                // Grid 3 §3.4.1: every item of such a subgrid is placed into every track the subgrid could span, ignoring its own placement.
+                for (int start = 0; start + sp <= n; start++)
                 {
                     if (total >= MaxLanesSizeEntries)
                     {
@@ -346,6 +345,8 @@ public sealed partial class BlockLayoutEngine
                 // An empty edge of an automatically placed subgrid is sized into every track (WG resolution on subgrid margins).
                 from = 0;
                 to = n - 1;
+                double both = L.PlaceholderBoth[i];
+                ph.MinContent = ph.MaxContent = ph.MinContribution = both;
             }
 
             for (int start = from; start <= to && start < n && total < MaxLanesSizeEntries; start++)
@@ -587,6 +588,12 @@ public sealed partial class BlockLayoutEngine
 
                 LanesMoveSubgrid(L, in it, ga, start);
                 LanesSubgridAreas(L, ii, ga);
+                if (ga == 0 && it.Child >= 0 && L.Ctx[it.Child].Sub0 && !_lanesHypothetical)
+                {
+                    // The subgrid's origin and the inline positions of everything nested in it follow the lane it took.
+                    ResolveInline(L, ii);
+                    LanesResolveNested(L, it.Child);
+                }
             }
 
             if (ga == 1 && !_lanesMeasure && RegisterItemArea(L, ii, true))
@@ -1126,7 +1133,10 @@ public sealed partial class BlockLayoutEngine
             extent = Math.Max(extent, at + outer);
         }
 
-        ResolveHeights(in v, double.NaN, cx.BpT + cx.BpB, 0, 0, cx.CW + cx.BpL + cx.BpR, cx.CW, out double specH, out double minH, out double maxH, out _);
+        ResolveHeights(in v, double.NaN, cx.BpT + cx.BpB - cx.GutB, 0, 0, cx.CW + cx.BpL + cx.BpR, cx.CW, out double specH, out double minH, out double maxH, out _);
+        specH -= cx.GutB;
+        minH = Math.Max(0, minH - cx.GutB);
+        maxH -= cx.GutB;
         cx.CH = double.IsNaN(specH) ? Math.Max(minH, Math.Min(maxH, extent)) : specH;
         cx.SizedH = cx.CH;
         GridAxis rows = L.AxisOf(k, 1);
@@ -1225,6 +1235,37 @@ public sealed partial class BlockLayoutEngine
         ResolveInline(L, ii);
     }
 
+    /// <summary>Resolves the inline sizes and positions again of every item nested in subgrid context <paramref name="top"/>, outside in.</summary>
+    private void LanesResolveNested(GridLevel L, int top)
+    {
+        if (L.Stack.Length < 4)
+        {
+            L.Stack = new int[16];
+        }
+
+        int sp = 0;
+        L.Stack[sp++] = top;
+        while (sp > 0)
+        {
+            ref GCtx cx = ref L.Ctx[L.Stack[--sp]];
+            for (int j = 0; j < cx.ItemCount; j++)
+            {
+                int ij = cx.FirstItem + j;
+                ResolveInline(L, ij);
+                ref GItem x = ref L.Item[ij];
+                if (x.Child >= 0 && L.Ctx[x.Child].Sub0)
+                {
+                    if (sp == L.Stack.Length)
+                    {
+                        Array.Resize(ref L.Stack, sp * 2);
+                    }
+
+                    L.Stack[sp++] = x.Child;
+                }
+            }
+        }
+    }
+
     /// <summary>
     /// An automatically placed subgrid learns its lane only when the stacking chooses one: the lines of everything nested in it move to
     /// that lane (Grid 3 section 3.2).
@@ -1314,15 +1355,77 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>
+    /// Lists the lane items and the items of every subgrid hanging below them in <c>BaseLeaf</c>: the items of a subgrid share baseline
+    /// groups with the lane items of the lanes they fall in (Grid 3 section 3.2).
+    /// </summary>
+    private static int GatherLaneItems(GridLevel L, int first, int top)
+    {
+        int m = 0;
+        for (int i = 0; i < top; i++)
+        {
+            AddLaneItem(L, ref m, first + i);
+        }
+
+        for (int i = 0; i < top; i++)
+        {
+            ref GItem it = ref L.Item[first + i];
+            if (it.Child < 0 || !L.Ctx[it.Child].Sub1)
+            {
+                continue;
+            }
+
+            int sp = 0;
+            if (L.Stack.Length < 4)
+            {
+                L.Stack = new int[16];
+            }
+
+            L.Stack[sp++] = it.Child;
+            while (sp > 0)
+            {
+                ref GCtx cx = ref L.Ctx[L.Stack[--sp]];
+                for (int j = 0; j < cx.ItemCount; j++)
+                {
+                    int ii = cx.FirstItem + j;
+                    AddLaneItem(L, ref m, ii);
+                    ref GItem x = ref L.Item[ii];
+                    if (x.Child >= 0 && L.Ctx[x.Child].Sub1)
+                    {
+                        if (sp == L.Stack.Length)
+                        {
+                            Array.Resize(ref L.Stack, sp * 2);
+                        }
+
+                        L.Stack[sp++] = x.Child;
+                    }
+                }
+            }
+        }
+
+        return m;
+    }
+
+    private static void AddLaneItem(GridLevel L, ref int m, int ii)
+    {
+        if (m == L.BaseLeaf.Length)
+        {
+            Array.Resize(ref L.BaseLeaf, m * 2);
+        }
+
+        L.BaseLeaf[m++] = ii;
+    }
+
+    /// <summary>
     /// Box Alignment 3 section 9.3 in row lanes: items that start in the same lane and align on their first baseline share a group, and so do
     /// those that end in the same lane on their last baseline. The lane an automatically placed item takes is known only now.
     /// </summary>
-    private void LanesRowBaselines(GridLevel L, int first, int n, int tracks)
+    private void LanesRowBaselines(GridLevel L, int first, int top, int tracks)
     {
+        int n = GatherLaneItems(L, first, top);
         bool any = false;
         for (int i = 0; i < n; i++)
         {
-            ref GItem it = ref L.Item[first + i];
+            ref GItem it = ref L.Item[L.BaseLeaf[i]];
             it.Shim = 0;
             it.BFall = false;
             any |= (it.Baseline | it.LastB) && it.Child < 0;
@@ -1339,7 +1442,7 @@ public sealed partial class BlockLayoutEngine
         {
             for (int i = 0; i < n; i++)
             {
-                ref GItem it = ref L.Item[first + i];
+                ref GItem it = ref L.Item[L.BaseLeaf[i]];
                 int track = it.Baseline ? it.O1 : it.LastB ? LastTrack(in it, tracks) : -1;
                 if (it.Child >= 0 || track < 0 || track >= tracks)
                 {
@@ -1373,7 +1476,7 @@ public sealed partial class BlockLayoutEngine
         {
             for (int i = 0; i < n; i++)
             {
-                ref GItem it = ref L.Item[first + i];
+                ref GItem it = ref L.Item[L.BaseLeaf[i]];
                 int track = it.Baseline ? it.O1 : it.LastB ? LastTrack(in it, tracks) : -1;
                 if (it.Child >= 0 || track < 0 || track >= tracks || it.BEdge != 2)
                 {

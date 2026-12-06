@@ -261,7 +261,7 @@ internal sealed partial class StyleComputer
     private delegate bool SegmentParser<T>(ComponentValue[] segment, out T result);
 
     /// <summary>Splits at top-level commas into segments of non-whitespace component values. Empty segments make the value invalid.</summary>
-    private static bool SplitCommas(ComponentValueList v, out List<ComponentValue[]> segments)
+    private static bool SplitCommas(ComponentValueList v, out List<ComponentValue[]> segments, int maxSegments = 64)
     {
         segments = [];
         var cur = new List<ComponentValue>();
@@ -285,7 +285,7 @@ internal sealed partial class StyleComputer
             }
 
             cur.Add(cv);
-            if (segments.Count > 64 || cur.Count > MaxParts)
+            if (segments.Count > maxSegments || cur.Count > MaxParts)
             {
                 return false;
             }
@@ -573,6 +573,14 @@ internal sealed partial class StyleComputer
         if (p.IsFunctionNamed("image-set") || p.IsFunctionNamed("-webkit-image-set"))
         {
             return TryImageSet(p, out image);
+        }
+
+        if (p.IsFunctionNamed("image") && SinglePart(p.Children, out ComponentValue imageColorPart) && TryColorPart(imageColorPart, out ColorValue solid))
+        {
+            // CSS Images 4 §2.5: image(<color>) is an image of that one color, which is how a gradient of two equal stops paints.
+            var flat = new GradientStopSpec(solid, Length.Auto, false);
+            image = ImageSpec.FromGradient(new GradientSpec(GradientKind.Linear, false, [flat, flat]));
+            return true;
         }
 
         string name = p.Token.Value;
@@ -874,6 +882,12 @@ internal sealed partial class StyleComputer
             {
                 return false;
             }
+        }
+
+        if (!lastHint && stops.Count == 1)
+        {
+            // CSS Images 3 §3.4.3: a gradient with one color stop is that color alone, as two stops of it would be.
+            stops.Add(stops[0]);
         }
 
         if (lastHint || stops.Count < 2)

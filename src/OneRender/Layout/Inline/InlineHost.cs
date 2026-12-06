@@ -26,6 +26,17 @@ public interface IAtomicInlineHost
     /// <param name="maxContent">Receives the max-content contribution in px.</param>
     void GetAtomicContribution(Box box, out double minContent, out double maxContent);
 
+    /// <summary>The number of absolutely positioned boxes queued so far.</summary>
+    int AbsoluteCount => 0;
+
+    /// <summary>
+    /// Makes the positioned inline box <paramref name="box"/> the containing block of the boxes queued since <paramref name="from"/> that are not
+    /// contained by something inside <paramref name="innerFragment"/> or later (CSS2 §10.1 item 4, for boxes inside an atomic inline).
+    /// </summary>
+    void SetAbsoluteContainingBox(int from, int box, int innerFragment)
+    {
+    }
+
     /// <summary>
     /// Queues an absolutely or fixed positioned box found in inline content, with the place the box would have had in the flow
     /// (its static position). The box is laid out once the containing blocks are final.

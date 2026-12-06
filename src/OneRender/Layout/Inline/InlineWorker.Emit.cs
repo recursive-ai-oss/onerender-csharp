@@ -143,18 +143,17 @@ internal sealed partial class InlineWorker
         double dpr = _boxes.Styled.Styles.DevicePixelRatio;
         m.HL = Math.Floor((leading * dpr / 2) + 1e-9) / dpr;
         m.HB = leading - m.HL;
-        if (v.Ext.EmphasisShape != 0)
+        if (v.Ext.EmphasisShape != 0 && v.OwnFrame != FlowFrame.HorizontalTb)
         {
-            // CSS Text Decoration 3 §3.3: the marks sit in a lane of the mark font's content height (half the size) on the over or under
-            // side; the line grows when the half-leading on that side cannot hold it.
-            double lane = (a + d) / 2;
+            // CSS Text Decoration 4 section 3.4: the marks take the place of a ruby annotation. In vertical text the annotation row belongs to
+            // the line (in horizontal text it hangs outside, as ruby does), so the line grows by the row: half the font size at line-height 1.
             if (TextExt.EmphasisOver(in v))
             {
-                m.HL = Math.Max(m.HL, lane);
+                m.HL += v.FontSize / 2;
             }
             else
             {
-                m.HB = Math.Max(m.HB, lane);
+                m.HB += v.FontSize / 2;
             }
         }
 
@@ -775,9 +774,19 @@ internal sealed partial class InlineWorker
         // ---- fragment segments: one box fragment per run of consecutive pieces of an inline box
         _sgn = 0;
         int top = -1;
+        bool leading = true;
         for (int k = 0; k < _pn; k++)
         {
             ref Piece p = ref _pc[_order[k]];
+            if (leading && p.Kind == PK.Close && p.W == 0 && _el[p.Elem].Outer == 0)
+            {
+                // An inline box whose last content ended the line above (a forced break right before its end tag) has nothing on this
+                // line: browsers give it no fragment here, so its box stays as tall as the lines it has content on.
+                p.Seg = -1;
+                continue;
+            }
+
+            leading = false;
             int owner = p.Owner;
             int curBox = top >= 0 ? _sg[top].Box : root;
             if (curBox != owner)
@@ -836,16 +845,26 @@ internal sealed partial class InlineWorker
         _lineY = request.ContentTop + y;
         _lineH = lineH;
         AddOverflow(0, 0, lineW, lineH);
+        Fragment hold = line;
+        _holdX = 0;
+        _holdY = 0;
         if (_flOn && _boxes.FirstLineBackgroundOf(root) is int bgBox and >= 0 && x > x0)
         {
             // CSS2 section 5.12.1: the background of ::first-line covers the content area of the line's text.
-            _out.AddBox(line, _boxes.Make(bgBox), new Rect(x0, _bm[BmOf(root)].Base - _bm[BmOf(root)].A, x - x0, _bm[BmOf(root)].A + _bm[BmOf(root)].D));
+            Fragment bgFrag = _out.AddBox(line, _boxes.Make(bgBox), new Rect(x0, _bm[BmOf(root)].Base - _bm[BmOf(root)].A, x - x0, _bm[BmOf(root)].A + _bm[BmOf(root)].D));
+            if (_boxes.Make(bgBox).Values.Opacity < 1.0)
+            {
+                // CSS Pseudo 4 section 2.1: opacity on ::first-line applies to the line's content as one group, so the content goes inside the box.
+                hold = bgFrag;
+                _holdX = x0;
+                _holdY = _bm[BmOf(root)].Base - _bm[BmOf(root)].A;
+            }
         }
 
         AddOverflow(x0, 0, x - x0, lineH); // text that runs past the line end
         int cur = -1;
-        Fragment curFrag = line;
-        double ox = 0, oy = 0;
+        Fragment curFrag = hold;
+        double ox = _holdX, oy = _holdY;
         for (int k = 0; k < _pn; k++)
         {
             ref Piece p = ref _pc[_order[k]];
@@ -870,15 +889,15 @@ internal sealed partial class InlineWorker
                 }
 
                 cur = a;
-                curFrag = cur >= 0 ? FragmentOfSeg(cur) : line;
+                curFrag = cur >= 0 ? FragmentOfSeg(cur) : hold;
                 for (int q = cnt - 1; q >= 0; q--)
                 {
                     curFrag = CreateSegFragment(_path[q], cur, curFrag);
                     cur = _path[q];
                 }
 
-                ox = cur >= 0 ? _sg[cur].OriginX : 0;
-                oy = cur >= 0 ? _sg[cur].OriginY : 0;
+                ox = cur >= 0 ? _sg[cur].OriginX : _holdX;
+                oy = cur >= 0 ? _sg[cur].OriginY : _holdY;
             }
 
             switch (p.Kind)
@@ -1035,6 +1054,8 @@ internal sealed partial class InlineWorker
 
     private Fragment FragmentOfSeg(int seg) => _out.Make(_segFragIndex[seg]);
 
+    private double _holdX, _holdY; // origin of the fragment the line's top-level content hangs from (the line, or its first-line opacity box)
+
     private Fragment CreateSegFragment(int seg, int parentSeg, Fragment parentFrag)
     {
         ref Seg s = ref _sg[seg];
@@ -1054,8 +1075,8 @@ internal sealed partial class InlineWorker
         double rightP = rtl ? (hasStart ? pr : 0) : (hasEnd ? pr : 0);
         double top = m.Base - m.A - bt - pt;
         double h = m.A + m.D + bt + bb + pt + pb;
-        double px = parentSeg >= 0 ? _sg[parentSeg].OriginX : 0;
-        double py = parentSeg >= 0 ? _sg[parentSeg].OriginY : 0;
+        double px = parentSeg >= 0 ? _sg[parentSeg].OriginX : _holdX;
+        double py = parentSeg >= 0 ? _sg[parentSeg].OriginY : _holdY;
         double minX = double.IsInfinity(s.MinX) ? 0 : s.MinX;
         double maxX = double.IsInfinity(s.MaxX) ? minX : s.MaxX;
         s.OriginX = minX;
@@ -1173,7 +1194,7 @@ internal sealed partial class InlineWorker
 
             GlyphRunId run = _out.AddGlyphRun(
                 sg.Face.Face,
-                st.Size,
+                st.Size * sg.SizeScale,
                 0,
                 0,
                 rtl,
@@ -1201,8 +1222,9 @@ internal sealed partial class InlineWorker
         ReadOnlySpan<GlyphCluster> cls = st.Clusters;
         ReadOnlySpan<ShapedTextSegment> segs = st.Segments;
         ReadOnlySpan<int> ids = st.GlyphIds;
-        ReadOnlySpan<float> gxs = st.X;
         ReadOnlySpan<float> gys = st.Y;
+        ReadOnlySpan<float> offs = st.Offsets;
+        ReadOnlySpan<float> advs = st.Advances;
         int k = cls.Length;
         bool rtl = (el.Flags & EF.Rtl) != 0;
         int ca = hyphen ? 0 : p.Ca;
@@ -1222,12 +1244,6 @@ internal sealed partial class InlineWorker
             sepExtra = (p.W - natural) / p.Seps;
         }
 
-        double pen0 = 0;
-        for (int v = 0; v < va; v++)
-        {
-            pen0 += cls[v].Advance;
-        }
-
         int g0 = cls[va].GlyphStart;
         int g1 = cls[vb - 1].GlyphStart + cls[vb - 1].GlyphCount;
         int gn = g1 - g0;
@@ -1237,7 +1253,6 @@ internal sealed partial class InlineWorker
         Ensure(ref _gc, gn);
         Ensure(ref _clx, vb - va + 1);
         double cx = 0;
-        double pen = pen0;
         double yShift = ob.Abs;
         for (int v = va; v < vb; v++)
         {
@@ -1253,18 +1268,22 @@ internal sealed partial class InlineWorker
             _clx[v - va] = cx;
             double shiftRtl = rtl ? ex : 0;
             int srcOff = hyphen ? 0 : _src[el.Start + cl.TextStart];
+            // The shaper's positions are floats counted from the start of the shaped text, so their rounding error grows with the distance and
+            // differs between two markups that split the same text into different runs. Every glyph is placed from its cluster's exactly
+            // accumulated pen instead, plus the offset the font gave it and the advances of the glyphs before it in the cluster.
+            double inCluster = 0;
             for (int g = cl.GlyphStart; g < cl.GlyphStart + cl.GlyphCount; g++)
             {
                 int j = g - g0;
                 _gid[j] = ids[g];
-                _gx[j] = cx + shiftRtl + (gxs[g] - pen);
+                _gx[j] = cx + shiftRtl + inCluster + offs[g];
+                inCluster += advs[g];
                 _gy[j] = gys[g] + yShift;
                 _gc[j] = srcOff;
             }
 
             // Kerning with the text of the next inline box narrows or widens the box after the glyph, which stays at the box's start edge.
             cx += cl.Advance + ex + (el.Tail != 0 && !hyphen && cl.TextStart + cl.TextLength >= el.Len ? el.Tail : 0);
-            pen += cl.Advance;
         }
 
         _clx[vb - va] = cx;
@@ -1315,7 +1334,7 @@ internal sealed partial class InlineWorker
 
             GlyphRunId run = _out.AddGlyphRun(
                 sg.Face.Face,
-                st.Size,
+                st.Size * sg.SizeScale,
                 tmin,
                 tmax - tmin,
                 rtl,

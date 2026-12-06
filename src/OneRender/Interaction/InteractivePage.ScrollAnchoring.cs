@@ -233,8 +233,12 @@ public sealed partial class InteractivePage
         ref readonly ComputedValues cv = ref ScrollBoxValues(viewport, fragment);
         ScrollSnapAxis type = cv.ScrollSnapType;
         ref readonly ComputedValues av = ref _page.Boxes.Make(_page.Fragments.BoxOf(area)).Values;
-        ax = type is ScrollSnapAxis.X or ScrollSnapAxis.Inline or ScrollSnapAxis.Both or ScrollSnapAxis.Pair && av.ScrollSnapAlignInline != ScrollSnapAlignKind.None;
-        ay = type is ScrollSnapAxis.Y or ScrollSnapAxis.Block or ScrollSnapAxis.Both or ScrollSnapAxis.Pair && av.ScrollSnapAlignBlock != ScrollSnapAlignKind.None;
+        bool vertical = cv.WritingMode != WritingModeKind.HorizontalTb;
+        StickyPositioning.ReversedAxes(in cv, out bool backX, out bool backY);
+        SnapAxesOf(type, vertical, out ax, out ay);
+        ScrollSnapAlignKind lx = LogicalAlign(in av, vertical, true), ly = LogicalAlign(in av, vertical, false);
+        ax = ax && lx != ScrollSnapAlignKind.None;
+        ay = ay && ly != ScrollSnapAlignKind.None;
         int owner = viewport ? -1 : fragment;
         ax = ax && NearestScrollContainer(area, true) == owner;
         ay = ay && NearestScrollContainer(area, false) == owner;
@@ -264,8 +268,8 @@ public sealed partial class InteractivePage
 
         double pl = PaddingOf(cv.ScrollPaddingLeft, portW), pr = PaddingOf(cv.ScrollPaddingRight, portW);
         double pt = PaddingOf(cv.ScrollPaddingTop, portH), pb = PaddingOf(cv.ScrollPaddingBottom, portH);
-        cx = range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, range.MinX, av.ScrollSnapAlignInline));
-        cy = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, range.MinY, av.ScrollSnapAlignBlock));
+        cx = range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, PhysicalAlign(lx, backX)));
+        cy = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, PhysicalAlign(ly, backY)));
     }
 
     private void RecordAnchor(int scrollerFragment, bool viewport, double origin, double ox, double oy, double top, double bottom, StyledNode scrollerNode = default)

@@ -23,7 +23,7 @@ internal sealed partial class StyleComputer
     private static readonly string[] BoxSizingWords = ["content-box", "border-box"];
     private static readonly string[] BorderStyleWords = ["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"];
     private static readonly string[] ClipMarginWords = ["padding-box", "content-box", "border-box"];
-    private static readonly string[] OverflowWords = ["visible", "hidden", "clip", "scroll", "auto"];
+    private static readonly string[] OverflowWords = ["visible", "hidden", "clip", "scroll", "auto", "overlay"];
     private static readonly string[] VisibilityWords = ["visible", "hidden", "collapse"];
     private static readonly string[] VerticalAlignWords = ["baseline", "sub", "super", "text-top", "text-bottom", "middle", "top", "bottom"];
     private static readonly string[] CollapseWords = ["collapse", "preserve", "preserve-breaks", "preserve-spaces", "break-spaces"];
@@ -174,6 +174,17 @@ internal sealed partial class StyleComputer
                 if (!Word(v, OverflowWords, out int k))
                 {
                     return false;
+                }
+
+                // CSS Overflow 4 §3.1: overlay is a legacy alias of auto.
+                if (k == 5)
+                {
+                    k = (int)OverflowKind.Auto;
+                }
+
+                if (k == (int)OverflowKind.Visible)
+                {
+                    _r.OverflowVisibleDeclared = true;
                 }
 
                 if (id == PropertyId.OverflowX)
@@ -585,6 +596,11 @@ internal sealed partial class StyleComputer
             return true;
         }
 
+        if ((allow & LengthAllow.Sizing) != 0 && cv.IsFunctionNamed("calc-size"))
+        {
+            return TryParseCalcSize(cv, in ctx, out result);
+        }
+
         QuantityKinds kinds = QuantityKinds.Length | QuantityKinds.UnitlessZeroLength;
         if ((allow & LengthAllow.Percent) != 0)
         {
@@ -608,6 +624,58 @@ internal sealed partial class StyleComputer
         }
 
         result = ToLength(q, in ctx, nonNegative, (allow & LengthAllow.Number) != 0);
+        return true;
+    }
+
+    // CSS Values 5 calc-size(<basis>, <calc-sum>): the basis is auto, an intrinsic keyword, a length-percentage, `any` or another calc-size().
+    private bool TryParseCalcSize(ComponentValue fn, in LengthContext ctx, out Length result)
+    {
+        result = Length.Zero;
+        string raw = fn.Raw.ToString();
+        int open = raw.IndexOf('(', StringComparison.Ordinal);
+        int close = raw.LastIndexOf(')');
+        if (open < 0 || close <= open)
+        {
+            return false;
+        }
+
+        string args = raw.Substring(open + 1, close - open - 1);
+        int depth = 0, comma = -1;
+        for (int i = 0; i < args.Length && comma < 0; i++)
+        {
+            switch (args[i])
+            {
+                case '(': depth++; break;
+                case ')': depth--; break;
+                case ',' when depth == 0: comma = i; break;
+            }
+        }
+
+        if (comma < 0)
+        {
+            return false;
+        }
+
+        string basisText = args.Substring(0, comma).Trim(), expr = args.Substring(comma + 1).Trim();
+        if (basisText.Length == 0 || expr.Length == 0 || expr.Contains(',', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        bool any = basisText.Equals("any", StringComparison.OrdinalIgnoreCase);
+        Length basis = Length.Auto;
+        if (!any && !Len(CssTree.ParseComponentValueList(basisText).Values, LengthAllow.Auto | LengthAllow.Percent | LengthAllow.Sizing, in ctx, out basis))
+        {
+            return false;
+        }
+
+        var value = new CalcSizeValue(basis, any, expr, in ctx);
+        if (!value.TryEval(0, 0, out _))
+        {
+            return false;
+        }
+
+        result = new Length(value);
         return true;
     }
 
@@ -1209,7 +1277,7 @@ internal sealed partial class StyleComputer
 
     private bool ParseOverflowClipMargin(ComponentValueList v)
     {
-        // CSS Overflow 4 §3.2: <visual-box> || <length [0,∞]>; the box defaults to padding-box.
+        // CSS Overflow 4 §3.2: <visual-box> || <length>; the box defaults to padding-box and a negative length shrinks the edge.
         int n = SplitParts(v);
         if (n < 1 || n > 2)
         {
@@ -1234,7 +1302,7 @@ internal sealed partial class StyleComputer
             }
             else
             {
-                if (haveLength || !Len(RecursiveAI.OneHtml.Css.CssTree.ParseComponentValueList(_parts[i].Raw.ToString()).Values, LengthAllow.NonNegative, out Length l) || l.Kind != LengthKind.Px)
+                if (haveLength || !Len(RecursiveAI.OneHtml.Css.CssTree.ParseComponentValueList(_parts[i].Raw.ToString()).Values, LengthAllow.Length, out Length l) || l.Kind != LengthKind.Px)
                 {
                     return false;
                 }

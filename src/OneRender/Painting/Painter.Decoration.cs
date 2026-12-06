@@ -31,6 +31,10 @@ public sealed partial class Painter
         public CornerRadii BorderRadii;
         public CornerRadii PaddingRadii;
         public CornerRadii ContentRadii;
+
+        // 0 plain, 1 corner-shape, 2 border-shape; Ks holds the corner parameters of shape 1.
+        public byte Shape;
+        public CornerKs Ks;
     }
 
     // ------------------------------------------------------------------ pixel snapping
@@ -123,7 +127,52 @@ public sealed partial class Painter
         g.BorderRadii = ResolveRadii(in v, bb.Width, bb.Height, open | ((traits & FragmentTraits.BlockContinuesBefore) != 0 ? 4 : 0) | ((traits & FragmentTraits.BlockContinuesAfter) != 0 ? 8 : 0));
         g.PaddingRadii = Inner(g.BorderRadii, bl, br, bt, bb2);
         g.ContentRadii = Inner(g.PaddingRadii, pl, pr, pt, pb);
+        if (v.Ext.BorderShapeOuter is not null || v.Ext.HasCornerShape)
+        {
+            ApplyShape(in v, ref g);
+        }
+
         return g;
+    }
+
+    // CSS Tables 3 §2 (the table wrapper box): a table's background is drawn in the table grid box, which excludes its captions, so a caption
+    // above or below the grid sits on whatever is behind the table.
+    private BoxGeometry WithoutCaptions(int f, in BoxGeometry g)
+    {
+        Rect bb = _tree.BorderBoxOf(f);
+        double cutTop = 0, cutBottom = 0;
+        for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+        {
+            if ((FragmentKind)_tree.KindOf(c) != FragmentKind.Box || _boxes.Make(_tree.BoxOf(c)).Context != FormattingContext.TableCaption)
+            {
+                continue;
+            }
+
+            Rect cb = _tree.BorderBoxOf(c);
+            if (cb.Y + (cb.Height / 2) < bb.Height / 2)
+            {
+                cutTop = Math.Max(cutTop, cb.Y + cb.Height);
+            }
+            else
+            {
+                cutBottom = Math.Max(cutBottom, bb.Height - cb.Y);
+            }
+        }
+
+        if (cutTop <= 0 && cutBottom <= 0)
+        {
+            return g;
+        }
+
+        BoxGeometry r = g;
+        double top = _absY[f] + cutTop, height = Math.Max(0, bb.Height - cutTop - cutBottom);
+        r.Border = SnapRect(_absX[f], top, bb.Width, height);
+        float t = Math.Max(r.Border.Y, g.Padding.Y), b = Math.Min(r.Border.Bottom, g.Padding.Bottom);
+        r.Padding = new RectF(g.Padding.X, t, g.Padding.Width, Math.Max(0, b - t));
+        t = Math.Max(r.Border.Y, g.Content.Y);
+        b = Math.Min(r.Border.Bottom, g.Content.Bottom);
+        r.Content = new RectF(g.Content.X, t, g.Content.Width, Math.Max(0, b - t));
+        return r;
     }
 
     // Backgrounds 3 §5.2: the radii of an inner edge are the outer radii reduced by the widths between the edges.
@@ -197,7 +246,7 @@ public sealed partial class Painter
         {
             if (f != _skipBackground && (_skipBox < 0 || _tree.BoxOf(f) != _skipBox) && (f != 0 || _rootPaintsBackground) && look != NativeLook.Bare)
             {
-                PaintBackground(f, in v, in g, cur, false, default);
+                PaintBackground(f, in v, v.Display.Inside == InnerDisplay.Table ? WithoutCaptions(f, in g) : g, cur, false, default);
             }
 
             PaintInsetShadows(f, in v, in g, cur);
@@ -211,6 +260,9 @@ public sealed partial class Painter
         bool anyBorder = top > 0 || right > 0 || bottom > 0 || left > 0;
         // Backgrounds 3 §6: a border image replaces the border's style drawing.
         if (anyBorder && v.BorderImage.Source.Kind != ImageSourceKind.None && PaintBorderImage(f, in v, in g, top, right, bottom, left, cur))
+        {
+        }
+        else if (g.Shape != 0 && !legendGap && (anyBorder || g.Shape == 2) && PaintShapedBorder(f, in v, in g, top, right, bottom, left, cur))
         {
         }
         else if (anyBorder)
@@ -391,6 +443,12 @@ public sealed partial class Painter
                 continue;
             }
 
+            if (g.Shape != 0)
+            {
+                PaintShapedShadow(f, in g, s, c, i);
+                continue;
+            }
+
             _list.DrawBoxShadow(Id2(f, 2, i), g.Border, g.BorderRadii, c, C(s.OffsetX), C(s.OffsetY), C(Math.Max(0, s.Blur)), C(s.Spread), false);
         }
 
@@ -420,6 +478,12 @@ public sealed partial class Painter
             PaintColor c = ToColor(s.Color, cur);
             if (c.IsTransparent || g.Padding.IsEmpty)
             {
+                continue;
+            }
+
+            if (g.Shape != 0)
+            {
+                PaintShapedShadow(f, in g, s, c, i);
                 continue;
             }
 
@@ -455,11 +519,30 @@ public sealed partial class Painter
                 AvoidBleed(colorClip, f, in v, in g, ref cr, in crad);
             }
             PaintColor c = ToColor(v.BackgroundColor, cur);
+            bool ring = colorClip == BackgroundBoxKind.BorderArea && _scopes < MaxScopes;
+            if (ring)
+            {
+                PushBorderRingClip(Id2(f, 4, 0x7fff), in g);
+            }
+
             if (!cr.IsEmpty)
             {
                 if (PaintTableLayerColor(f, in v, in crad, c, cr))
                 {
                     // painted cell by cell
+                }
+                else if (g.Shape != 0 && colorClip != BackgroundBoxKind.MarginBox)
+                {
+                    if (EdgeRoundRect(f, in g, FillEdgeOf(colorClip), 0, out RectF frr, out CornerRadii fradii))
+                    {
+                        _list.FillRoundedRect(Id(f, 0), frr, fradii, c);
+                    }
+                    else
+                    {
+                        _shC.Clear();
+                        EdgePath(f, in g, FillEdgeOf(colorClip), 0, 0, 0, _shC);
+                        _list.FillPath(Id(f, 0), _shC, c);
+                    }
                 }
                 else if (crad.IsZero)
                 {
@@ -469,6 +552,12 @@ public sealed partial class Painter
                 {
                     _list.FillRoundedRect(Id(f, 0), cr, crad, c);
                 }
+            }
+
+            if (ring)
+            {
+                _list.PopClip();
+                _scopes--;
             }
         }
 
@@ -581,7 +670,12 @@ public sealed partial class Painter
             RectF r = SnapRect(_absX[cell], _absY[cell], b.Width, b.Height);
             if (!clip.IsEmpty)
             {
-                r = RectF.Intersect(r, clip);
+                // CSS Tables 3 §6.2: a column's background goes to the cells that start in the column, over the whole cell, so a cell that
+                // spans on past the column is coloured across all of it; a cell that starts in an earlier column is coloured there instead.
+                if (_absX[cell] < clip.X - 0.5 || _absX[cell] >= clip.Right - 0.5)
+                {
+                    continue;
+                }
             }
 
             if (!r.IsEmpty)
@@ -647,7 +741,7 @@ public sealed partial class Painter
     // antialiased pixels where two borders meet at a corner would blend with the background instead of with what is behind the box.
     private void AvoidBleed(BackgroundBoxKind k, int f, in ComputedValues v, in BoxGeometry g, ref RectF rect, in CornerRadii radii)
     {
-        if (k == BackgroundBoxKind.BorderBox && radii.IsZero && OpaqueSolidBorders(f, in v, in g))
+        if (k == BackgroundBoxKind.BorderBox && radii.IsZero && g.Shape == 0 && OpaqueSolidBorders(f, in v, in g))
         {
             rect = g.Padding;
         }
@@ -707,6 +801,20 @@ public sealed partial class Painter
         _cellClip = RectF.Empty;
     }
 
+    // Backgrounds 4 §3.7: an even-odd clip of the border edge and the padding edge leaves the ring the borders occupy.
+    private void PushBorderRingClip(ItemId id, in BoxGeometry g)
+    {
+        _scratchPath.Clear();
+        OffsetMotion.AddRoundRect(_scratchPath, g.Border.X, g.Border.Y, g.Border.Right, g.Border.Bottom, in g.BorderRadii);
+        if (!g.Padding.IsEmpty)
+        {
+            OffsetMotion.AddRoundRect(_scratchPath, g.Padding.X, g.Padding.Y, g.Padding.Right, g.Padding.Bottom, in g.PaddingRadii);
+        }
+
+        _list.PushClipPath(id, _scratchPath, FillRule.EvenOdd);
+        _scopes++;
+    }
+
     private void PaintLayer(int f, int i, in ComputedValues v, in BoxGeometry g, ImageSpec image, PaintColor cur, bool canvas, in RectF canvasRect)
     {
         BackgroundSpec bg = v.Background;
@@ -716,10 +824,12 @@ public sealed partial class Painter
         (BackgroundRepeatKind rx, BackgroundRepeatKind ry) = bg.Repeats[i % bg.Repeats.Length];
         PositionSpec pos = new(bg.PositionsX[i % bg.PositionsX.Length], bg.PositionsY[i % bg.PositionsY.Length]);
         BackgroundSizeSpec size = bg.Sizes[i % bg.Sizes.Length];
-        if (clipKind == BackgroundBoxKind.BorderArea)
+        // Backgrounds 4 §3.7 `border-area`: the layer shows where the border is, the border box without the padding box. The painting area
+        // is the border box, and an even-odd clip of both edges cuts the padding box out. On the canvas the root has no border to clip to.
+        bool ringClip = clipKind == BackgroundBoxKind.BorderArea && !canvas;
+        if (ringClip)
         {
-            Diagnostics.Add(DiagnosticKind.Unsupported, "background-clip: border-area is not painted");
-            return;
+            clipKind = BackgroundBoxKind.BorderBox;
         }
 
         // Backgrounds 4 §3.8 `text`: the layer shows only where the element's text (and its descendants' text) is drawn; the area is the border box.
@@ -863,7 +973,8 @@ public sealed partial class Painter
         }
 
         bool pushedClip = false;
-        bool roundedClip = !clipRadii.IsZero && !canvas;
+        bool shapedClip = g.Shape != 0 && !canvas && clipKind is BackgroundBoxKind.BorderBox or BackgroundBoxKind.PaddingBox or BackgroundBoxKind.ContentBox;
+        bool roundedClip = (!clipRadii.IsZero || shapedClip) && !canvas;
         if (_scopes + 5 >= MaxScopes)
         {
             return;
@@ -891,9 +1002,22 @@ public sealed partial class Painter
             }
         }
 
-        if (roundedClip)
+        if (ringClip)
         {
-            _list.PushClipRoundedRect(Id2(f, 4, i), clipRect, clipRadii);
+            PushBorderRingClip(Id2(f, 4, i), in g);
+            pushedClip = true;
+        }
+        else if (roundedClip)
+        {
+            if (shapedClip)
+            {
+                PushShapeClip(f, in g, FillEdgeOf(clipKind), Id2(f, 4, i));
+            }
+            else
+            {
+                _list.PushClipRoundedRect(Id2(f, 4, i), clipRect, clipRadii);
+            }
+
             _scopes++;
             pushedClip = true;
         }
@@ -1782,6 +1906,12 @@ public sealed partial class Painter
         // CSS UI 4 section 4.3: inset puts the outline as far inside the border edge as its width.
         double grow = v.OutlineOffsetInset ? -w : v.OutlineOffset;
         CornerRadii radii = ResolveRadii(in v, bb.Width, bb.Height, 0);
+        BoxGeometry shaped = default;
+        if (v.Ext.BorderShapeOuter is not null || v.Ext.HasCornerShape)
+        {
+            shaped = GeometryOf(f, in v);
+        }
+
         if (v.OutlineAuto)
         {
             // CSS UI 4 §4.4 leaves the rendering of `auto` to the user agent. Chrome 156 draws a 2 px ring (#101010 under the light scheme,
@@ -1794,9 +1924,22 @@ public sealed partial class Painter
             PaintColor ringColor = v.OutlineColor.IsCurrentColor ? (v.AccentColorAuto ? pal.FocusInner : AccentOf(in v, pal)) : color;
             // An inset auto outline lies wholly inside the border box (its outer 1 px ring included).
             double edge = v.OutlineOffsetInset ? -1 : grow + (bordered ? 0 : 1);
+            if (shaped.Shape != 0)
+            {
+                PaintShapedRing(f, in shaped, 1, edge, 2, ringColor);
+                PaintShapedRing(f, in shaped, 2, edge + 1, 1, pal.FocusOuter);
+                return;
+            }
+
             EnclosedExtent(f, out RectF? extent);
             DrawOutlineRing(f, 1, edge, 2, ringColor, BorderStyle.Solid, radii, 2, null, extent);
             DrawOutlineRing(f, 2, edge + 1, 1, pal.FocusOuter, BorderStyle.Solid, radii, 2, null, extent);
+            return;
+        }
+
+        if (shaped.Shape != 0)
+        {
+            PaintShapedRing(f, in shaped, 0, grow + w, w, color, MapStyle(v.OutlineStyle));
             return;
         }
 

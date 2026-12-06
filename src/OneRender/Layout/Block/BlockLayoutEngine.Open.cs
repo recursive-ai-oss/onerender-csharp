@@ -1025,7 +1025,7 @@ public sealed partial class BlockLayoutEngine
         tMax = double.PositiveInfinity;
         double ratio = v.AspectRatio;
         bool keywordWidth = v.Width.IsIntrinsicKeyword && v.Width.Kind != LengthKind.Stretch;
-        if (ratio <= 0 || (v.Width.Kind != LengthKind.Auto && !keywordWidth))
+        if (ratio <= 0 || (v.Width.Kind is not (LengthKind.Auto or LengthKind.CalcSize) && !keywordWidth))
         {
             return;
         }
@@ -1072,9 +1072,46 @@ public sealed partial class BlockLayoutEngine
 
         double mlFixed = mlAuto ? 0 : mlv, mrFixed = mrAuto ? 0 : mrv;
         double availContent = Math.Max(0, fill - mlFixed - mrFixed - ph);
-        double cw = ResolveWidthLength(c, v.Width, containing, ph, v.BoxSizing, availContent, isMin: false);
-        double minW = ResolveWidthLength(c, v.MinWidth, containing, ph, v.BoxSizing, availContent, isMin: true);
-        double maxW = ResolveWidthLength(c, v.MaxWidth, containing, ph, v.BoxSizing, availContent, isMin: false);
+        double cw, minW, maxW;
+        if (v.Width.Kind == LengthKind.CalcSize || v.MinWidth.Kind == LengthKind.CalcSize || v.MaxWidth.Kind == LengthKind.CalcSize)
+        {
+            // CSS Values 5: calc-size(auto, ...) works on the size auto gives this box: the ratio's width, the shrink-to-fit width or what is left;
+            // for min-width, the automatic minimum (CSS Sizing 4 §5.2: a ratio box's min-content size, otherwise 0).
+            double autoW;
+            if (!double.IsNaN(ratioW))
+            {
+                autoW = ratioW;
+            }
+            else if (shrink || c.Context == FormattingContext.Table)
+            {
+                GetIntrinsic(c, out double imin, out double imax);
+                autoW = Math.Min(imax, Math.Max(imin, availContent));
+            }
+            else
+            {
+                autoW = availContent;
+            }
+
+            double autoMin = 0;
+            if (!double.IsNaN(ratioW) && !v.IsScrollContainer)
+            {
+                GetIntrinsic(c, out autoMin, out _);
+            }
+
+            _calcSizeAuto = autoW;
+            cw = ResolveWidthLength(c, v.Width, containing, ph, v.BoxSizing, availContent, isMin: false);
+            _calcSizeAuto = autoMin;
+            minW = ResolveWidthLength(c, v.MinWidth, containing, ph, v.BoxSizing, availContent, isMin: true);
+            _calcSizeAuto = double.NaN;
+            maxW = ResolveWidthLength(c, v.MaxWidth, containing, ph, v.BoxSizing, availContent, isMin: false);
+        }
+        else
+        {
+            cw = ResolveWidthLength(c, v.Width, containing, ph, v.BoxSizing, availContent, isMin: false);
+            minW = ResolveWidthLength(c, v.MinWidth, containing, ph, v.BoxSizing, availContent, isMin: true);
+            maxW = ResolveWidthLength(c, v.MaxWidth, containing, ph, v.BoxSizing, availContent, isMin: false);
+        }
+
         if (gut > 0 && v.BoxSizing != BoxSizingKind.BorderBox)
         {
             // CSS Overflow 3 §3: the scrollbar sits inside the content box, so a content-box min or max length already holds the gutter that

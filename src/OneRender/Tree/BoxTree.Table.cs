@@ -140,6 +140,8 @@ public sealed partial class BoxTree
         {
             // CSS Tables 3 §2.2.1 (generate missing parents): where the misparented parts sit in an inline box (or a run-in or ruby box,
             // which inlinify their children) the anonymous box is an inline-table, otherwise a table.
+            DisplayType parentDisplay = Styled.Styles[new StyleId(_style[parent])].Display;
+            inlineParent |= parentDisplay.Outside == OuterDisplay.Inline && parentDisplay.Inside == InnerDisplay.Flow;
             int anon = inlineParent
                 ? WrapRunAs(parent, head, tail, BoxKind.Container, BoxLevel.Inline, FormattingContext.Table, new DisplayType(OuterDisplay.Inline, InnerDisplay.Table))
                 : WrapRunAs(parent, head, tail, FormattingContext.Table, new DisplayType(OuterDisplay.Block, InnerDisplay.Table));

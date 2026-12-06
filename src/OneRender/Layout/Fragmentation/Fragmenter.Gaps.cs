@@ -85,6 +85,19 @@ internal sealed partial class Fragmenter
             }
         }
 
+        if (plan.Nested && plan.ContentRows < plan.SubRows && lastChild >= 0 && (FragmentKind)tree.KindOf(lastChild) == FragmentKind.Column)
+        {
+            // Cut by the outer columns into sub-rows, the rules of the last row that holds content reach the end of that sub-row (and not
+            // the later empty ones): the container's content box continues through the sub-row.
+            double rowSize = plan.ContentRows <= 1 ? plan.FirstH : plan.RestH;
+            double contentBottom = tree.BorderBoxOf(root).Height - tree.BorderOf(root).Bottom - tree.PaddingOf(root).Bottom;
+            double reach = Math.Min(_mcTop[rows - 1] + rowSize, contentBottom);
+            if (rowSize > 0 && reach > _mcBottom[rows - 1])
+            {
+                _mcBottom[rows - 1] = reach;
+            }
+        }
+
         // The number of the row gap after each row, counted over the whole container.
         int ord = 0;
         for (int r = 0; r < rows; r++)

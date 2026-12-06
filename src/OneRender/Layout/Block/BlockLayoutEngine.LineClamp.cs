@@ -115,6 +115,9 @@ public sealed partial class BlockLayoutEngine
         Rect rb = _out.BorderBoxOf(root);
         Insets bd = _out.BorderOf(root), pd = _out.PaddingOf(root);
         double contentTop = bd.Top + pd.Top;
+        double pw = Math.Max(0, rb.Width - bd.Left - bd.Right - pd.Left - pd.Right);
+        int cachedParent = -1;
+        double cachedTrail = 0;
         int lines = 0;
         int fitting = 0;
         bool stopped = false;
@@ -122,8 +125,10 @@ public sealed partial class BlockLayoutEngine
         int sp = 0;
         int[] stackF = _probeStack;
         double[] stackY = _probeStackY;
+        int[] stackP = _probeStackP;
         stackF[sp] = _out.FirstChildOf(root);
         stackY[sp] = 0;
+        stackP[sp] = root;
         sp++;
         while (sp > 0)
         {
@@ -143,7 +148,16 @@ public sealed partial class BlockLayoutEngine
                 lines++;
                 if (!stopped)
                 {
-                    if (y0 + b.Y + b.Height - contentTop <= limit + 0.01)
+                    // CSS Overflow 4 section 5.1: the boxes the line sits in close right after it, so their bottom border, padding and
+                    // margin must fit as well.
+                    int parent = stackP[sp - 1];
+                    if (parent != cachedParent)
+                    {
+                        cachedParent = parent;
+                        cachedTrail = TrailingExtent(stackP, sp - 1, root, pw);
+                    }
+
+                    if (y0 + b.Y + b.Height - contentTop + cachedTrail <= limit + 0.01)
                     {
                         fitting++;
                     }
@@ -175,12 +189,44 @@ public sealed partial class BlockLayoutEngine
 
             stackF[sp] = _out.FirstChildOf(f);
             stackY[sp] = y0 + b.Y;
+            stackP[sp] = f;
             sp++;
         }
 
         return stopped ? fitting : -1;
     }
 
+    // The block-size the ancestors below the clamp root add after a clamp point inside them: each one's bottom border and padding, and the bottom
+    // margins that collapse together between them (the root is a block formatting context, so its own children's margins stay inside it).
+    private double TrailingExtent(int[] parents, int top, int root, double pw)
+    {
+        double trail = 0, pos = 0, neg = 0;
+        for (int k = top; k >= 1; k--)
+        {
+            int a = parents[k];
+            Insets b = _out.BorderOf(a), p = _out.PaddingOf(a);
+            double inner = b.Bottom + p.Bottom;
+            if (inner > 0)
+            {
+                trail += pos + neg + inner;
+                pos = neg = 0;
+            }
+
+            double mb = MarginPx(_boxes.Make(_out.BoxOf(a)).Values.MarginBottom, pw);
+            if (mb > 0)
+            {
+                pos = Math.Max(pos, mb);
+            }
+            else
+            {
+                neg = Math.Min(neg, mb);
+            }
+        }
+
+        return trail + pos + neg;
+    }
+
+    private readonly int[] _probeStackP = new int[4096];
     private readonly int[] _probeStack = new int[4096];
     private readonly double[] _probeStackY = new double[4096];
 

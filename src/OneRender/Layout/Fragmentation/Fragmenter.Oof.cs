@@ -11,6 +11,89 @@ internal sealed partial class Fragmenter
     private double _oofEnd = double.NegativeInfinity;
     private int _oofRoot;
 
+    // Positioned boxes are placed after the columns are planned, so a balanced container with an auto height learns where its positioned
+    // content lies from an earlier layout pass (the strip is the same in every pass): _ivSeen is what this pass found, _ivUse what the
+    // planner reads. The owner repeats the pass while the two differ.
+    private struct Interval
+    {
+        public int Box;
+        public double Start;
+        public double End;
+        public bool Mono;
+    }
+
+    private const int MaxIntervals = 256;
+    private readonly Interval[] _ivCur = new Interval[MaxIntervals];
+    private int _ivCurN;
+    private Interval[] _ivUse = [];
+    private Interval[] _ivSeen = [];
+    private int _ivUseN, _ivSeenN;
+
+    // The intervals of the box being balanced, as the planner sees them.
+    private readonly Interval[] _balIv = new Interval[MaxIntervals];
+    private int _balIvN;
+
+    internal void ResetHints()
+    {
+        _ivUseN = 0;
+        _ivSeenN = 0;
+    }
+
+    private void LoadHints(int box)
+    {
+        _balIvN = 0;
+        for (int i = 0; i < _ivUseN && _balIvN < MaxIntervals; i++)
+        {
+            if (_ivUse[i].Box == box)
+            {
+                _balIv[_balIvN++] = _ivUse[i];
+            }
+        }
+    }
+
+    private void NoteHint(int box)
+    {
+        if (box < 0 || _ivCurN == 0)
+        {
+            return;
+        }
+
+        if (_ivSeen.Length < _ivSeenN + _ivCurN)
+        {
+            Array.Resize(ref _ivSeen, Math.Max(_ivSeenN + _ivCurN, _ivSeen.Length * 2));
+            Array.Resize(ref _ivUse, _ivSeen.Length);
+        }
+
+        for (int i = 0; i < _ivCurN; i++)
+        {
+            _ivSeen[_ivSeenN] = _ivCur[i];
+            _ivSeen[_ivSeenN].Box = box;
+            _ivSeenN++;
+        }
+    }
+
+    /// <summary>Makes what the last pass found the input of the next; false when that is what the last pass was given.</summary>
+    internal bool AdvanceHints()
+    {
+        bool changed = _ivSeenN != _ivUseN;
+        for (int i = 0; !changed && i < _ivSeenN; i++)
+        {
+            ref Interval a = ref _ivSeen[i];
+            ref Interval b = ref _ivUse[i];
+            changed = a.Box != b.Box || a.Start != b.Start || a.End != b.End || a.Mono != b.Mono;
+        }
+
+        if (_ivUse.Length < _ivSeenN)
+        {
+            Array.Resize(ref _ivUse, _ivSeen.Length);
+        }
+
+        Array.Copy(_ivSeen, _ivUse, _ivSeenN);
+        _ivUseN = _ivSeenN;
+        _ivSeenN = 0;
+        return changed;
+    }
+
     // Whether the container being fragmented has a definite block size (see PlanRecord.DefiniteH); an auto-height multicol container grows to hold what overflows its blocks.
     private bool _heightDefinite = true;
     private int[] _oofNode = new int[32];
@@ -35,6 +118,7 @@ internal sealed partial class Fragmenter
     private void ComputeOofExtent(int root, double rootTop)
     {
         _oofEnd = double.NegativeInfinity;
+        _ivCurN = 0;
         _oofRoot = root;
         int sp = 0;
         int node = _t.FirstChildOf(root);
@@ -81,6 +165,10 @@ internal sealed partial class Fragmenter
                     }
 
                     _oofEnd = Math.Max(_oofEnd, nodeTop + h);
+                    if (abs && _ivCurN < MaxIntervals)
+                    {
+                        _ivCur[_ivCurN++] = new Interval { Start = nodeTop, End = nodeTop + h, Mono = Monolithic(b) };
+                    }
                 }
 
                 if (v.OverflowY != OverflowKind.Visible || (_kind == FragmentationKind.Column && IsMono(node, b)))

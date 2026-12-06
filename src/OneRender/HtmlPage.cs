@@ -263,7 +263,9 @@ public sealed partial class HtmlPage
     /// </summary>
     // sub and sup keep the line-height they inherit: the reference browser's default sheet has no `line-height: normal` for them, so a
     // fixed line height on the paragraph also sizes the line around raised and lowered text.
-    internal const string UserAgentSupplement = "body { margin: 8px; } sub, sup { line-height: inherit; } " + RubyDefaults + OneRender.Forms.FormDefaults.Css;
+    internal const string UserAgentSupplement = "body { margin: 8px; } sub, sup { line-height: inherit; } marquee { width: stretch; } " + RubyDefaults + OneRender.Forms.FormDefaults.Css;
+
+    private const string HiddenElementsSheet = "area, base, basefont, datalist, head, link, meta, noembed, noframes, param, rp, script, style, template, title { display: none }";
 
     // CSS Ruby 1 appendix A.1 (the default style sheet for HTML ruby markup), with the annotation font size and the white-space rule the
     // reference browser applies; rp is hidden as the HTML rendering section asks.
@@ -420,6 +422,11 @@ public sealed partial class HtmlPage
             if (options.UserAgentStyles)
             {
                 sheets.Add(Stylesheet.Parse(UserAgentSupplement, null, null, cancellationToken));
+            }
+            else
+            {
+                // HTML Standard §15.3.1 (hidden elements): the elements that are never rendered stay hidden even with no user agent sheet.
+                sheets.Add(Stylesheet.Parse(HiddenElementsSheet, null, null, cancellationToken));
             }
 
             if (registered is not null)
@@ -661,6 +668,13 @@ public sealed partial class HtmlPage
                         }
 
                         break;
+                    case AtRuleKind.Unknown:
+                        if (node.HasBlock && node.NameEqualsIgnoreCase("font-feature-values"))
+                        {
+                            AddFeatureValues(node, catalog);
+                        }
+
+                        break;
                     case AtRuleKind.Media:
                         if (node.HasBlock && stack.Count < MaxRuleDepth && MediaQueryList.Parse(node.Prelude.Trimmed()).Matches(media))
                         {
@@ -676,6 +690,64 @@ public sealed partial class HtmlPage
                         }
 
                         break;
+                }
+            }
+        }
+    }
+
+    // CSS Fonts 4 section 6.4.2: @font-feature-values <family>#  { @styleset { name: n n; } @swash { ... } ... }.
+    private static void AddFeatureValues(CssNode node, FontCatalog catalog)
+    {
+        List<string>? families = FontFeatureValues.ParseFamilies(node.PreludeText.ToString());
+        if (families is null)
+        {
+            return;
+        }
+
+        FontFeatureValues table = catalog.FeatureValues ??= new FontFeatureValues();
+        foreach (CssNode block in node.Rules)
+        {
+            if (block.Kind != CssNodeKind.AtRule || !block.HasBlock)
+            {
+                continue;
+            }
+
+            string kind = block.Name.ToLowerInvariant();
+            if (kind is not ("stylistic" or "styleset" or "character-variant" or "swash" or "ornaments" or "annotation"))
+            {
+                continue;
+            }
+
+            foreach (CssNode decl in block.Declarations)
+            {
+                if (decl.Kind != CssNodeKind.Declaration || decl.Name.Length == 0)
+                {
+                    continue;
+                }
+
+                // <integer [0,infinity)>+; stylistic, swash, ornaments and annotation take exactly one, character-variant one or two.
+                string[] parts = decl.ValueText.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                int max = kind == "styleset" ? 64 : kind == "character-variant" ? 2 : 1;
+                if (parts.Length == 0 || parts.Length > max)
+                {
+                    continue;
+                }
+
+                var values = new int[parts.Length];
+                bool ok = true;
+                for (int i = 0; i < parts.Length && ok; i++)
+                {
+                    ok = int.TryParse(parts[i], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out values[i]);
+                }
+
+                if (!ok)
+                {
+                    continue;
+                }
+
+                foreach (string family in families)
+                {
+                    table.Add(family, kind, decl.Name, values);
                 }
             }
         }

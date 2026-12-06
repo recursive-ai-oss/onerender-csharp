@@ -163,6 +163,13 @@ internal sealed partial class StyleComputer
 
             case PropertyId.ShapeOutside:
                 return ParseShapeOutside(v);
+            case PropertyId.CornerTopLeftShape:
+            case PropertyId.CornerTopRightShape:
+            case PropertyId.CornerBottomRightShape:
+            case PropertyId.CornerBottomLeftShape:
+                return ParseCornerShape(id, v);
+            case PropertyId.BorderShape:
+                return ParseBorderShape(v);
             case PropertyId.ShapeMargin:
             {
                 // CSS Shapes 1 section 6.2: <length-percentage [0,inf]>.
@@ -249,6 +256,67 @@ internal sealed partial class StyleComputer
                 return ParseEmphasisPosition(v);
             case PropertyId.FontSizeAdjust:
                 return ParseFontSizeAdjust(v);
+            case PropertyId.FontVariantLigatures:
+                return ParseFontFeatureText(FontFeatureSet.Ligatures, v);
+            case PropertyId.FontVariantCaps:
+                return ParseFontFeatureText(FontFeatureSet.Caps, v);
+            case PropertyId.FontVariantNumeric:
+                return ParseFontFeatureText(FontFeatureSet.Numeric, v);
+            case PropertyId.FontVariantEastAsian:
+                return ParseFontFeatureText(FontFeatureSet.EastAsian, v);
+            case PropertyId.FontVariantAlternates:
+                return ParseFontFeatureText(FontFeatureSet.Alternates, v);
+            case PropertyId.FontVariantPosition:
+                return ParseFontFeatureText(FontFeatureSet.Position, v);
+            case PropertyId.FontLanguageOverride:
+            {
+                if (IsWord(v, "normal"))
+                {
+                    _r.Ext.LanguageOverride = null;
+                    return true;
+                }
+
+                int count = SplitParts(v);
+                if (count != 1 || _parts[0].Kind != ComponentValueKind.Token || _parts[0].Token.Kind != CssTokenKind.QuotedString)
+                {
+                    return false;
+                }
+
+                string tag = _parts[0].Token.Value.Trim();
+                if (tag.Length is < 1 or > 4)
+                {
+                    return false;
+                }
+
+                _r.Ext.LanguageOverride = tag; // language system tags are case-sensitive: "trk" names no system
+                return true;
+            }
+
+            case PropertyId.TextWrapStyle:
+            {
+                if (!Word(v, TextExt.TextWrapStyleWords, out int tw))
+                {
+                    return false;
+                }
+
+                _r.Ext.TextWrapStyle = (byte)tw;
+                return true;
+            }
+
+            case PropertyId.FontSynthesisPosition:
+            {
+                bool none = IsWord(v, "none");
+                if (!none && !IsWord(v, "auto"))
+                {
+                    return false;
+                }
+
+                _r.Ext.NoPositionSynthesis = none;
+                return true;
+            }
+
+            case PropertyId.FontFeatureSettings:
+                return ParseFontFeatureText(FontFeatureSet.Settings, v);
             case PropertyId.Zoom:
                 // Read ahead of every other property (see ApplyZoom); here the value only has to be valid.
                 return ParseZoom(v, out _);
@@ -295,6 +363,20 @@ internal sealed partial class StyleComputer
         }
 
         _r.Ext.ScrollMarkerGroup = (byte)(place | (mode == 1 ? 4 : 0));
+        return true;
+    }
+
+    // CSS Fonts 4 sections 6 and 7: the font-variant-* and font-feature-settings values are kept as written once they are valid; the text
+    // service turns them into shaper features.
+    private bool ParseFontFeatureText(int kind, ComponentValueList v)
+    {
+        string text = v.Raw.ToString().Trim();
+        if (text.Length == 0 || !OneRender.Text.FontVariantParser.IsValid(kind, text))
+        {
+            return false;
+        }
+
+        _r.Ext.Features = (_r.Ext.Features ?? FontFeatureSet.Empty).With(kind, text);
         return true;
     }
 
@@ -637,6 +719,12 @@ internal sealed partial class StyleComputer
     private bool ParseEmphasisPosition(ComponentValueList v)
     {
         int n = SplitParts(v);
+        if (n == 1 && IsIdentPart(_parts[0], out ReadOnlySpan<char> autoWord) && autoWord.Equals("auto", StringComparison.OrdinalIgnoreCase))
+        {
+            _r.Ext.EmphasisPosition = TextExt.EmphasisAuto;
+            return true;
+        }
+
         if (n is < 1 or > 2)
         {
             return false;

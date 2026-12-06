@@ -321,6 +321,90 @@ public sealed partial class BlockLayoutEngine
     /// CSS2 §9.5.1: positions a laid-out float in the block formatting context on top of the stack and sets its border box in its
     /// containing block's fragment. Returns its margin box in block-formatting-context coordinates.
     /// </summary>
+    // Whether the float, whose margin box would start at y, belongs in the next column of a multi-column container with columns of a fixed
+    // height: it is taller than none of them, cannot break (break-inside: avoid, or a single line) and would cross a column's end.
+    private bool ColumnPush(in PendingFloat r, double y, double h, out double pushed)
+    {
+        pushed = y;
+        int j = _sp - 1;
+        while (j >= 0 && (_frames[j].Flags & FrameFlags.Bfc) == 0 && (_frames[j].Flags & FrameFlags.Multicol) == 0)
+        {
+            j--;
+        }
+
+        if (j < 0 || (_frames[j].Flags & FrameFlags.Multicol) == 0 || _frames[j].Box < 0)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues mv = ref _boxes.Make(_frames[j].Box).Values;
+        double colH;
+        if (mv.ColumnHeight.Kind == LengthKind.Px)
+        {
+            colH = mv.ColumnWrap != ColumnWrapKind.Nowrap ? double.NaN : mv.ColumnHeight.Value;
+        }
+        else
+        {
+            colH = mv.ColumnFill == ColumnFillKind.Auto ? _frames[j].SpecH : double.NaN;
+        }
+
+        if (!(colH >= 1) || double.IsInfinity(colH) || h > colH + 0.01 || HasSpannerChild(_frames[j].Box))
+        {
+            return false;
+        }
+
+        double top = Math.Floor((y + 0.01) / colH) * colH;
+        if (y <= top + 0.01 || y + h <= top + colH + 0.01)
+        {
+            return false;
+        }
+
+        Fragment f = new(_out, r.Frag);
+        if (!(f.Box.Values.BreakInside is BreakInsideKind.Avoid or BreakInsideKind.AvoidColumn || HasOneLine(r.Frag)))
+        {
+            return false;
+        }
+
+        pushed = top + colH;
+        return true;
+    }
+
+    private bool HasSpannerChild(int box)
+    {
+        for (Box c = _boxes.Make(box).FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.Values.ColumnSpan == ColumnSpanKind.All)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // A float with at most one line of text and nothing else that could break (no block children besides anonymous ones).
+    private bool HasOneLine(int frag)
+    {
+        int lines = 0, nodes = 0;
+        int node = _out.FirstChildOf(frag);
+        while (node >= 0 && nodes < 64)
+        {
+            nodes++;
+            if ((FragmentKind)_out.KindOf(node) == FragmentKind.Line)
+            {
+                lines++;
+            }
+            else
+            {
+                return false;
+            }
+
+            node = _out.NextSiblingOf(node);
+        }
+
+        return lines == 1 && node < 0;
+    }
+
     private Rect PlaceFloatRecord(in PendingFloat r, double ownerBfcTop, double minTop)
     {
         ref BfcState s = ref _bfcs[_bsp - 1];
@@ -355,6 +439,14 @@ public sealed partial class BlockLayoutEngine
                     : bandRight - w >= rawLeft - FitEpsilon && (double.IsPositiveInfinity(rawRight) || bandRight - w >= cbL - FitEpsilon);
                 if (fits || double.IsPositiveInfinity(next))
                 {
+                    // Break 3 section 5.1 (floats): a float that cannot break and would cross the end of a column of a container whose columns
+                    // have a fixed height moves to the top of the next column; what follows it in the flow stays in the column it was in.
+                    if (fits && ColumnPush(in r, y, h, out double pushed))
+                    {
+                        y = pushed;
+                        continue;
+                    }
+
                     // With nothing left to wait for, a float wider than its containing block sits against its edge (rules 1 and 7).
                     x = r.Left ? bandLeft : bandRight - w;
                     break;
@@ -422,7 +514,10 @@ public sealed partial class BlockLayoutEngine
 
         double borderLeft = x + r.Ml, borderTop = y + r.Mt;
         // CSS Overflow 3 section 2.2: a float adds what it overflows, not only its border box (a clipping float's own is its border box).
-        Rect fo = new Fragment(_out, r.Frag).ScrollableOverflow;
+        // A scroll container, or a box that clips or contains paint, keeps what it overflows to itself: its stored area is its scroll area.
+        ref readonly ComputedValues fv = ref _boxes.Make(new Fragment(_out, r.Frag).Box.Index).Values;
+        bool fclips = fv.OverflowX != OverflowKind.Visible || fv.OverflowY != OverflowKind.Visible || fv.HasPaintContainment;
+        Rect fo = fclips ? new Rect(0, 0, r.Bw, r.Bh) : new Fragment(_out, r.Frag).ScrollableOverflow;
         double fx = Math.Min(0, fo.X), fy = Math.Min(0, fo.Y);
         double fr = Math.Max(r.Bw, fo.X + fo.Width), fb = Math.Max(r.Bh, fo.Y + fo.Height);
         s.OvL = Math.Min(s.OvL, borderLeft + r.Dx + fx);
