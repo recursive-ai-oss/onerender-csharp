@@ -162,7 +162,9 @@ public class FragmentTreeTests
         Assert.False(second.IsNull);
         Rect r1 = fragments.AbsoluteBorderBox(fragments.FragmentOf(first));
         Rect r2 = fragments.AbsoluteBorderBox(fragments.FragmentOf(second));
-        Assert.Equal(r1.Union(r2), span);
+        // The box spans the pieces and the anonymous blocks around them (CSS2 §9.2.1.1), so it is as wide as the container.
+        Assert.Equal(span, span.Union(r1.Union(r2)));
+        Assert.Equal(100, span.Width, 6);
         Assert.True(span.Height >= r1.Height + r2.Height);
     }
 

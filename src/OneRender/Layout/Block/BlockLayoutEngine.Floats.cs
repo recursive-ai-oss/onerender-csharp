@@ -422,7 +422,10 @@ public sealed partial class BlockLayoutEngine
 
         double borderLeft = x + r.Ml, borderTop = y + r.Mt;
         // CSS Overflow 3 section 2.2: a float adds what it overflows, not only its border box (a clipping float's own is its border box).
-        Rect fo = new Fragment(_out, r.Frag).ScrollableOverflow;
+        // A scroll container, or a box that clips or contains paint, keeps what it overflows to itself: its stored area is its scroll area.
+        ref readonly ComputedValues fv = ref _boxes.Make(new Fragment(_out, r.Frag).Box.Index).Values;
+        bool fclips = fv.OverflowX != OverflowKind.Visible || fv.OverflowY != OverflowKind.Visible || fv.HasPaintContainment;
+        Rect fo = fclips ? new Rect(0, 0, r.Bw, r.Bh) : new Fragment(_out, r.Frag).ScrollableOverflow;
         double fx = Math.Min(0, fo.X), fy = Math.Min(0, fo.Y);
         double fr = Math.Max(r.Bw, fo.X + fo.Width), fb = Math.Max(r.Bh, fo.Y + fo.Height);
         s.OvL = Math.Min(s.OvL, borderLeft + r.Dx + fx);

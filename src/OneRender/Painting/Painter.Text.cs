@@ -872,6 +872,13 @@ public sealed partial class Painter
     {
         SyncTags(f, true);
         RectF r = g.Border;
+        if (_tags)
+        {
+            // A marker may be a vector shape, which a tagged PDF treats as decoration, or content that only exists when its glyphs fit; the
+            // empty anchor gives the label element (ISO 32000-2 14.8.4.3.3, Lbl) something to exist for in every case.
+            _list.FillRect(Id2(f, 11, 0), new RectF(C(r.X), C(r.Y), Math.Max(1f, C(r.Width)), Math.Max(1f, C(r.Height))), PaintColor.Transparent);
+        }
+
         int parent = _tree.ParentOf(f);
         int index = parent >= 0 ? Math.Max(1, _listIndex[parent]) : 1;
         double fs = v.FontSize;
