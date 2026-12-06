@@ -183,7 +183,26 @@ internal static class CssValueTokenizer
             else if (s[i] == '\\' && i + 1 < s.Length && s[i + 1] is not ('\n' or '\r' or '\f'))
             {
                 simple = false;
-                i += 2;
+                i++;
+                if (IsHex(s[i]))
+                {
+                    // CSS Syntax 4.3.7: up to six hex digits and one white space after them belong to the escape.
+                    int n = 0;
+                    while (i < s.Length && n < 6 && IsHex(s[i]))
+                    {
+                        i++;
+                        n++;
+                    }
+
+                    if (i < s.Length && IsWhite(s[i]))
+                    {
+                        i += s[i] == '\r' && i + 1 < s.Length && s[i + 1] == '\n' ? 2 : 1;
+                    }
+                }
+                else
+                {
+                    i++;
+                }
             }
             else
             {

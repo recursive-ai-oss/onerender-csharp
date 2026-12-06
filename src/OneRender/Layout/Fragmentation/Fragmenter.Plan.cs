@@ -4,6 +4,9 @@ namespace OneRender.Layout;
 internal struct PlanInput
 {
     public int Frag;
+
+    /// <summary>The container's box, which keys what an earlier layout pass learned about its positioned content.</summary>
+    public int Box;
     public double ContentLeft;
     public double ContentTop;
     public double ColW;
@@ -271,7 +274,14 @@ internal sealed partial class Fragmenter
                 {
                     if (balance)
                     {
+                        _balIvN = 0;
+                        if (last && double.IsInfinity(avail) && !inp.Nested)
+                        {
+                            LoadHints(inp.Box);
+                        }
+
                         h = Balance(c0, c1, rs, ce, inp.Columns, avail);
+                        _balIvN = 0;
                         // A trailing margin longer than the content itself (a monolithic float with 40px margins around 20px of box) is not
                         // shared out among the columns; it trails them as before (evidence: the monolithic-float margin reftests).
                         if (last && inp.Columns > 0 && inp.StripH - ce <= ce - cs)

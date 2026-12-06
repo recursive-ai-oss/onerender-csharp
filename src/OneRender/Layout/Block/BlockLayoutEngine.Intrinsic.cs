@@ -17,6 +17,10 @@ public sealed partial class BlockLayoutEngine
         public double Min;
         public double Max;
 
+        // The widest direct column-span: all children of a multi-column container, which sit outside the columns (Multicol 1 §6).
+        public double SpanMin;
+        public double SpanMax;
+
         // Sum of the max-content contributions of the floats since the last clear.
         public double FloatRun;
 
@@ -338,7 +342,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             double dmin = Math.Max(0, done.Min), dmax = Math.Max(0, Math.Max(done.Max, done.FloatRun));
-            MulticolIntrinsic(_boxes.Make(done.Box), ref dmin, ref dmax);
+            MulticolIntrinsic(_boxes.Make(done.Box), ref dmin, ref dmax, done.SpanMin, done.SpanMax);
             _minContent[done.Box] = dmin;
             _maxContent[done.Box] = dmax;
             _isp--;
@@ -349,6 +353,12 @@ public sealed partial class BlockLayoutEngine
                 if (_istack[_isp - 1].Flex != 0)
                 {
                     MergeFlex(ref _istack[_isp - 1], d, a, b);
+                }
+                else if (d.Values.ColumnSpan == ColumnSpanKind.All && _boxes.Make(_istack[_isp - 1].Box).Values.IsMulticol && d.Kind == BoxKind.Container && d.Level == BoxLevel.Block)
+                {
+                    ref IntrinsicFrame mf = ref _istack[_isp - 1];
+                    mf.SpanMin = Math.Max(mf.SpanMin, a);
+                    mf.SpanMax = Math.Max(mf.SpanMax, b);
                 }
                 else
                 {

@@ -22,3 +22,7 @@ A container inside a column-filling container of a definite column height, reach
 ## Overflow of fixed-height parents
 
 An in-flow block that overflows a fixed-height parent continues in the columns that follow (CSS Break 3 §5.1; Multicol 1 §7.1). A `break-inside: avoid` box taller than a fragmentainer is cut anyway (Break 3 §3.3).
+
+## Balancing with positioned content
+
+A balanced container with an auto height makes its columns tall enough for the positioned boxes whose containing block is inside it (Break 3 §5.1, Multicol 1 §7.1): such a box that starts where the flow ends and reaches past it would otherwise open further columns. Positioned boxes are only placed after the columns are planned, so the first layout pass records where each one lies in the strip, and the layout is repeated (at most three times, from scratch) with those intervals as an extra condition of the balancing search. A candidate height fits only if every interval ends within the columns, after the content pushed by breaks moved the static positions that follow it, and a box that cannot break (a replaced box, a scroll container, a size-contained box) does not cross a column's end.

@@ -51,6 +51,9 @@ internal struct TextExt
     public const byte EmphasisLeft = 2;
     public const byte EmphasisSideGiven = 4;
 
+    /// <summary><c>text-emphasis-position: auto</c>: under for Chinese text, over otherwise; the side is right.</summary>
+    public const byte EmphasisAuto = 8;
+
     /// <summary><c>frame-sizing</c> (CSS Sizing 4 section 6): 0 is <c>auto</c>, 1 is <c>content-height</c>.</summary>
     public byte FrameSizing;
     /// <summary><c>scroll-marker-group</c> (CSS Overflow 5 section 3.2): 0 none, 1 before, 2 after; 4 is added for tabs, 0 for links.</summary>
@@ -128,6 +131,24 @@ internal struct TextExt
     public byte FontSizeAdjustMetric;
 
     /// <summary>
+    /// The written <c>font-variant-ligatures</c>, <c>-caps</c>, <c>-numeric</c>, <c>-east-asian</c>, <c>-position</c> and <c>font-feature-settings</c>
+    /// (CSS Fonts 4 sections 6 and 7); null when all are <c>normal</c>. Inherited.
+    /// </summary>
+    public FontFeatureSet? Features;
+
+    /// <summary><c>font-synthesis-position: none</c> (CSS Fonts 4 section 2.5): no synthesized sub- or superscript glyphs. Inherited.</summary>
+    public bool NoPositionSynthesis;
+
+    /// <summary><c>text-wrap-style</c> (CSS Text 4 section 5.2): 0 auto, 1 balance, 2 stable, 3 pretty. Inherited.</summary>
+    public byte TextWrapStyle;
+
+    /// <summary><c>font-language-override</c> (CSS Fonts 4 section 6.12): the OpenType language system tag, or null for <c>normal</c>. Inherited.</summary>
+    public string? LanguageOverride;
+
+    /// <summary>The keywords of <see cref="TextWrapStyle"/>, in order.</summary>
+    public static readonly string[] TextWrapStyleWords = ["auto", "balance", "stable", "pretty"];
+
+    /// <summary>
     /// <c>corner-top-left-shape</c>, <c>-top-right-</c>, <c>-bottom-right-</c> and <c>-bottom-left-</c> (CSS Borders 4 section 3.7), each stored as the
     /// superellipse parameter K minus one so that the zero default is <c>round</c> (K = 1). K may be infinite (<c>square</c>, <c>notch</c>).
     /// </summary>
@@ -178,6 +199,10 @@ internal struct TextExt
         t.BlockEllipsisString = parent.BlockEllipsisString;
         t.FontSizeAdjust = parent.FontSizeAdjust;
         t.FontSizeAdjustMetric = parent.FontSizeAdjustMetric;
+        t.Features = parent.Features;
+        t.NoPositionSynthesis = parent.NoPositionSynthesis;
+        t.TextWrapStyle = parent.TextWrapStyle;
+        t.LanguageOverride = parent.LanguageOverride;
         return t;
     }
 
@@ -189,7 +214,7 @@ internal struct TextExt
         && MaxLines == o.MaxLines && MaxLinesAuto == o.MaxLinesAuto && BlockEllipsisKind == o.BlockEllipsisKind && string.Equals(BlockEllipsisString, o.BlockEllipsisString, StringComparison.Ordinal)
         && Continue == o.Continue && BoxOrientVertical == o.BoxOrientVertical
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
-        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric
+        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal)
         && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom)
         && CornerTopLeftK1.Equals(o.CornerTopLeftK1) && CornerTopRightK1.Equals(o.CornerTopRightK1) && CornerBottomRightK1.Equals(o.CornerBottomRightK1) && CornerBottomLeftK1.Equals(o.CornerBottomLeftK1)
         && Equals(BorderShapeOuter, o.BorderShapeOuter) && Equals(BorderShapeInner, o.BorderShapeInner);
@@ -232,6 +257,10 @@ internal struct TextExt
         h.Add(ContainerType);
         h.Add(FontSizeAdjust);
         h.Add(FontSizeAdjustMetric);
+        h.Add(Features);
+        h.Add(NoPositionSynthesis);
+        h.Add(TextWrapStyle);
+        h.Add(LanguageOverride, StringComparer.Ordinal);
         h.Add(EffZoom);
         h.Add(CornerTopLeftK1);
         h.Add(CornerTopRightK1);
@@ -274,6 +303,16 @@ internal struct TextExt
             case PropertyId.ScrollMarkerGroup: d.ScrollMarkerGroup = s.ScrollMarkerGroup; break;
             case PropertyId.ContainerType: d.ContainerType = s.ContainerType; break;
             case PropertyId.FontSizeAdjust: d.FontSizeAdjust = s.FontSizeAdjust; d.FontSizeAdjustMetric = s.FontSizeAdjustMetric; break;
+            case PropertyId.FontVariantLigatures: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Ligatures, s.Features?.Get(FontFeatureSet.Ligatures)); break;
+            case PropertyId.FontVariantCaps: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Caps, s.Features?.Get(FontFeatureSet.Caps)); break;
+            case PropertyId.FontVariantNumeric: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Numeric, s.Features?.Get(FontFeatureSet.Numeric)); break;
+            case PropertyId.FontVariantEastAsian: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.EastAsian, s.Features?.Get(FontFeatureSet.EastAsian)); break;
+            case PropertyId.FontVariantPosition: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Position, s.Features?.Get(FontFeatureSet.Position)); break;
+            case PropertyId.FontSynthesisPosition: d.NoPositionSynthesis = s.NoPositionSynthesis; break;
+            case PropertyId.TextWrapStyle: d.TextWrapStyle = s.TextWrapStyle; break;
+            case PropertyId.FontLanguageOverride: d.LanguageOverride = s.LanguageOverride; break;
+            case PropertyId.FontVariantAlternates: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Alternates, s.Features?.Get(FontFeatureSet.Alternates)); break;
+            case PropertyId.FontFeatureSettings: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Settings, s.Features?.Get(FontFeatureSet.Settings)); break;
             case PropertyId.Zoom: d.OwnZoom = s.OwnZoom; break;
             case PropertyId.CornerTopLeftShape: d.CornerTopLeftK1 = s.CornerTopLeftK1; break;
             case PropertyId.CornerTopRightShape: d.CornerTopRightK1 = s.CornerTopRightK1; break;
@@ -368,6 +407,11 @@ internal struct TextExt
             case PropertyId.TextEmphasisPosition:
             {
                 int p = v.Ext.EmphasisPosition;
+                if ((p & EmphasisAuto) != 0)
+                {
+                    return "auto";
+                }
+
                 string vert = (p & EmphasisUnder) != 0 ? "under" : "over";
                 return (p & EmphasisSideGiven) == 0 ? vert + " right" : vert + ((p & EmphasisLeft) != 0 ? " left" : " right");
             }
@@ -408,6 +452,10 @@ internal struct TextExt
                 string value = a == 0 ? "none" : a < 0 ? "from-font" : CssText.Number(a);
                 return a != 0 && v.Ext.FontSizeAdjustMetric != 0 ? AdjustMetrics[Math.Min((int)v.Ext.FontSizeAdjustMetric, AdjustMetrics.Length - 1)] + " " + value : value;
             }
+            case PropertyId.FontLanguageOverride:
+                return v.Ext.LanguageOverride is null ? "normal" : "\"" + v.Ext.LanguageOverride + "\"";
+            case PropertyId.TextWrapStyle:
+                return TextWrapStyleWords[Math.Min(v.Ext.TextWrapStyle, (byte)3)];
             case PropertyId.Zoom:
                 return CssText.Number(v.Ext.OwnZoom);
             case PropertyId.CornerTopLeftShape: return CornerText(v.Ext.CornerTopLeftK1);
@@ -445,20 +493,20 @@ internal struct TextExt
 
     /// <summary>
     /// Whether the marks of the style sit on the flow-frame "over" side (CSS Text Decoration 3 §3.3). Horizontal text uses over and under;
-    /// vertical text uses right and left, with <c>over</c> meaning right and <c>under</c> left when no side keyword is given. Sideways-lr
+    /// vertical text uses right and left, with the side defaulting to right when no side keyword is given. Sideways-lr
     /// text is turned a quarter turn the other way, so its right side is the flow frame's under side.
     /// </summary>
-    public static bool EmphasisOver(in ComputedValues v)
+    public static bool EmphasisOver(in ComputedValues v, bool chinese = false)
     {
         int p = v.Ext.EmphasisPosition;
-        bool under = (p & EmphasisUnder) != 0;
+        bool under = (p & EmphasisAuto) != 0 ? chinese : (p & EmphasisUnder) != 0;
         FlowFrame frame = v.OwnFrame;
         if (frame == FlowFrame.HorizontalTb)
         {
             return !under;
         }
 
-        bool left = (p & EmphasisSideGiven) != 0 ? (p & EmphasisLeft) != 0 : under;
+        bool left = (p & EmphasisSideGiven) != 0 && (p & EmphasisLeft) != 0; // CSS Text Decoration 4 section 3.4: right when no side keyword is given
         return frame == FlowFrame.SidewaysLr ? left : !left;
     }
 }
