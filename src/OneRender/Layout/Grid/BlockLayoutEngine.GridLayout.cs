@@ -98,7 +98,9 @@ public sealed partial class BlockLayoutEngine
             if ((tw > 0 || th > 0) && (rootV.OverflowX != OverflowKind.Visible || rootV.OverflowY != OverflowKind.Visible))
             {
                 double cwid = double.IsNaN(root.CW) ? 0 : root.CW;
-                double x0 = root.Rtl ? root.PadL + cwid - tw : root.PadL;
+                // Reversed track or fill order puts the first tracks at the other edge (Grid 3 section 2.3).
+                bool tracksRtl = root.Rtl != (root.LaneAxis == 0 ? rootV.GridLanesTrackReverse : root.LaneAxis == 1 && rootV.GridLanesFillReverse);
+                double x0 = tracksRtl ? root.PadL + cwid - tw : root.PadL;
                 // The padding at the end of the tracks joins them when they, not an item, reach furthest (Overflow 3 §2.2); layout then
                 // does not add it a second time.
                 Insets rp = _out.PaddingOf(root.Frag);
@@ -109,7 +111,7 @@ public sealed partial class BlockLayoutEngine
                 root.OvT = Math.Min(root.OvT, root.PadT);
                 root.OvR = Math.Max(root.OvR, x0 + tw);
                 root.OvB = Math.Max(root.OvB, root.PadT + th);
-                if (tracksEndX && !root.Rtl)
+                if (tracksEndX && !tracksRtl)
                 {
                     root.OvR += rp.Right;
                     f.Flags |= FrameFlags.EndPaddingInOverflow;
@@ -330,7 +332,14 @@ public sealed partial class BlockLayoutEngine
 
         double ox0 = cx.Sub0 ? cx.Org0 : 0, oy1 = cx.Sub1 ? cx.Org1 : 0;
         double lx = it.X - ox0;
-        double px = (cx.Sub0 ? L.Ctx[cx.Owner0].Rtl : cx.Rtl) ? cx.CW - lx - it.W : lx;
+        double mirrorBasis = cx.CW;
+        if (cx.Rtl && cx.LaneAxis == 0 && _boxes.Make(cx.Box).Values.GridLanesTrackReverse)
+        {
+            // Reversed against the right-to-left direction, the tracks start at the left edge: they hang from it when they overflow.
+            mirrorBasis = Math.Max(mirrorBasis, ax0.Count == 0 ? 0 : ax0.End[ax0.Count - 1]);
+        }
+
+        double px = (cx.Sub0 ? L.Ctx[cx.Owner0].Rtl : cx.Rtl) ? mirrorBasis - lx - it.W : lx;
         double localX = cx.PadL + px;
         double localY = cx.PadT + (it.Y - oy1);
         RelativeOffset(in v, aw, basisH, cx.Rtl, out double relDx, out double relDy);

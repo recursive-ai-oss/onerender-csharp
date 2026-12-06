@@ -685,12 +685,11 @@ public sealed partial class BlockLayoutEngine
                 }
             }
 
-            if (!filled)
+            for (int t = s; t < s + sp; t++)
             {
-                for (int t = s; t < s + sp; t++)
-                {
-                    _laneRun[t] = Math.Max(pos, pos + outerRaw + stackGap);
-                }
+                // A backfilled item that reaches past a lane's running position (the lane was empty there) still pushes it on, so the
+                // next item does not land on top of it.
+                _laneRun[t] = filled ? Math.Max(_laneRun[t], Math.Max(pos, pos + outerRaw + stackGap)) : Math.Max(pos, pos + outerRaw + stackGap);
             }
 
             extent = Math.Max(extent, pos + outer);
