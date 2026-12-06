@@ -317,6 +317,12 @@ internal sealed partial class Fragmenter
                     {
                         h = sr.MaxExtent;
                     }
+                    else if (balance && last && double.IsNaN(inp.ColHeight) && inp.Columns > 0 && sr.Count > inp.Columns && sr.MaxExtent >= 1 && h > sr.MaxExtent + Eps)
+                    {
+                        // Multicol 1 section 8: forced breaks that make more columns than the container has leave nothing to balance; the
+                        // columns are as tall as the tallest of them, not as the whole content (the overflow columns exist whatever the height).
+                        h = sr.MaxExtent;
+                    }
 
                     count = sr.Count;
                 }

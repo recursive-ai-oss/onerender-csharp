@@ -596,6 +596,14 @@ public class MulticolTests
     }
 
     [Fact]
+    public void ForcedBreaksBeyondTheColumnCountMakeTheContainerAsTallAsItsTallestColumn()
+    {
+        // Multicol 1 section 8: three forced columns in a two-column container leave nothing to balance; the height is the tallest column's.
+        Lay l = Run("<div id=m style='columns:2;column-gap:0;width:100px'><div style='height:20px'></div><div style='break-before:column;height:40px'></div><div style='break-before:column;height:100px'></div></div>");
+        Assert.Equal(100, l["m"].Height, 2);
+    }
+
+    [Fact]
     public void TheLastRowOfAWrappedContainerBalancesInsideTheColumnHeight()
     {
         // Multicol 2 section 4.2: 180px in 50px columns fills the first row of two columns and balances the rest, 40px and 40px.
