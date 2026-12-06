@@ -162,4 +162,15 @@ public class BrowserMatchingLayoutTests
         InteractivePage p = Page("", "<div style='width:200px'><span>word</span></div>");
         Assert.True(Box(p, "0/1/0/0").Width < 100);
     }
+
+    [Fact]
+    public void APointPastTheVisualEndOfARightToLeftLineIsAtItsLogicalEnd()
+    {
+        // The last word of the paragraph (abc) sits at the visual left; a point left of it is after the whole text, not before abc.
+        InteractivePage p = Page("", "<p style='margin:0;width:200px;direction:rtl'>\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd abc</p>");
+        Assert.True(p.CaretPositionFromPoint(10, 10, out _, out int offset));
+        Assert.Equal(13, offset);
+        Assert.True(p.CaretPositionFromPoint(199, 10, out _, out int right));
+        Assert.True(right <= 1);
+    }
 }
