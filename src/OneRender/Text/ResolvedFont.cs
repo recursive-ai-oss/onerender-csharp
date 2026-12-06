@@ -595,7 +595,7 @@ internal sealed class VariationPlan
                     break;
                 case "ital":
                     // CSS Fonts 4 §2.3: italic turns the ital axis on, in a face the rule calls upright or italic alike.
-                    if (r.Style == FontStyleKind.Italic && e.Style is FontStyleKind.Normal or FontStyleKind.Italic)
+                    if (r.Style == FontStyleKind.Italic && (e.Style == FontStyleKind.Italic || (e.Style == FontStyleKind.Normal && e.StyleAuto)))
                     {
                         v = 1;
                         italicFromAxis = true;
@@ -603,13 +603,13 @@ internal sealed class VariationPlan
 
                     break;
                 case "slnt":
-                    if (r.Style == FontStyleKind.Oblique && e.Style is FontStyleKind.Normal or FontStyleKind.Oblique)
+                    if (r.Style == FontStyleKind.Oblique && (e.Style == FontStyleKind.Oblique || (e.Style == FontStyleKind.Normal && e.StyleAuto)))
                     {
                         float angle = e.Style == FontStyleKind.Oblique ? Math.Clamp(r.ObliqueAngle, e.ObliqueMin, e.ObliqueMax) : r.ObliqueAngle;
                         v = -angle;
                         italicFromAxis = true;
                     }
-                    else if (r.Style == FontStyleKind.Italic && !hasItal && e.Style is FontStyleKind.Normal or FontStyleKind.Oblique)
+                    else if (r.Style == FontStyleKind.Italic && !hasItal && (e.Style == FontStyleKind.Oblique || (e.Style == FontStyleKind.Normal && e.StyleAuto)))
                     {
                         // No italic axis: the slant axis stands in at the default oblique angle (CSS Fonts 4 §2.3), kept within the rule's range.
                         v = -(e.Style == FontStyleKind.Oblique ? Math.Clamp(14f, e.ObliqueMin, e.ObliqueMax) : 14f);

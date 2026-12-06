@@ -95,6 +95,9 @@ public sealed class FontFaceRule
     /// <summary>True when the rule has no <c>font-weight</c> descriptor or it is <c>auto</c>, which lets a weight axis of the font serve any weight it covers (CSS Fonts 4 §4.4).</summary>
     public bool WeightAuto { get; private set; } = true;
 
+    /// <summary>True when the rule has no <c>font-style</c> descriptor or it is <c>auto</c>, which lets the slant and italic axes of the font serve <c>oblique</c> and <c>italic</c> requests (CSS Fonts 4 §4.3).</summary>
+    public bool StyleAuto { get; private set; } = true;
+
     /// <summary>True when the rule has no <c>font-stretch</c> descriptor or it is <c>auto</c>, which lets a width axis of the font serve any width it covers (CSS Fonts 4 §4.5).</summary>
     public bool StretchAuto { get; private set; } = true;
 
@@ -265,6 +268,7 @@ public sealed class FontFaceRule
             WeightMax = rule.WeightMax,
             WeightAuto = rule.WeightAuto,
             StretchAuto = rule.StretchAuto,
+            StyleAuto = rule.StyleAuto,
             StretchMin = rule.StretchMin,
             StretchMax = rule.StretchMax,
             Style = rule.Style,
@@ -588,12 +592,14 @@ public sealed class FontFaceRule
         if (t.Count == 1 && (w.Equals("normal", StringComparison.OrdinalIgnoreCase) || w.Equals("auto", StringComparison.OrdinalIgnoreCase)))
         {
             Style = FontStyleKind.Normal;
+            StyleAuto = w.Equals("auto", StringComparison.OrdinalIgnoreCase);
             return true;
         }
 
         if (t.Count == 1 && w.Equals("italic", StringComparison.OrdinalIgnoreCase))
         {
             Style = FontStyleKind.Italic;
+            StyleAuto = false;
             return true;
         }
 
@@ -613,6 +619,7 @@ public sealed class FontFaceRule
             }
 
             Style = FontStyleKind.Oblique;
+            StyleAuto = false;
             ObliqueMin = Math.Min(a, b);
             ObliqueMax = Math.Max(a, b);
             return true;

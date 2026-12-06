@@ -135,6 +135,7 @@ internal sealed class FaceEntry
     public float WeightMax = 400;
     public bool WeightAuto;
     public bool StretchAuto;
+    public bool StyleAuto;
 
     /// <summary>The <c>font-variation-settings</c> descriptor (CSS Fonts 4 §4.7): axis values applied before the property's own; null when there are none.</summary>
     public FontVariationSettings? DescriptorVariations;
@@ -182,6 +183,7 @@ internal sealed class FaceEntry
             WeightMax = rule.WeightMax,
             WeightAuto = rule.WeightAuto,
             StretchAuto = rule.StretchAuto,
+            StyleAuto = rule.StyleAuto,
             StretchMin = rule.StretchMin,
             StretchMax = rule.StretchMax,
             Style = rule.Style,
@@ -215,6 +217,7 @@ internal sealed class FaceEntry
         WeightMin = WeightMax = Math.Clamp(weight, 1, 1000);
         StretchMin = StretchMax = stretch > 0 ? stretch : 100;
         Style = style;
+        StyleAuto = true;
     }
 
     public bool InRange(int cp)
