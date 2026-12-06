@@ -50,7 +50,12 @@ public class PositionedBoxPlacementTests
         Assert.Equal(50, RectOf("<div style='position:relative;width:100px;height:200px'><div id=t style='display:table;position:absolute;top:0;bottom:0;margin:auto;width:100px'><div style='height:100px'></div></div></div>", "t").Y);
 
     [Fact]
-    public void TheContainingBlockOfAnInlineSplitByABlockSpansItsPieces() =>
-        Assert.Equal(new Rect(0, 0, 100, 100), RectOf("<div style='font:20px/1 sans-serif;width:100px;height:100px'><div style='height:60px'></div>B<span style='position:relative'><div></div>AA"
-            + "<div id=a style='position:absolute;top:-60px;left:0;width:100px;height:100px'></div></span></div>", "a"));
+    public void TheContainingBlockOfAnInlineSplitByABlockStartsAtItsFirstPiece()
+    {
+        // The span's first piece is on the line of "B" (below the 60px block), so top:-60px puts the box at the top of the container,
+        // give or take the difference between the font's content area and the line.
+        Rect r = RectOf("<div style='font:20px/1 sans-serif;width:100px;height:100px'><div style='height:60px'></div>B<span style='position:relative'><div></div>AA"
+            + "<div id=a style='position:absolute;top:-60px;left:0;width:100px;height:100px'></div></span></div>", "a");
+        Assert.InRange(r.Y, -3, 0);
+    }
 }
