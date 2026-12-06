@@ -53,7 +53,7 @@ internal sealed partial class Rasterizer
             return;
         }
 
-        Path shape = Shapes.RoundedRect(s, GrowRadii(radii, spread));
+        Path shape = Shapes.RoundedRect(s, spread > 0f ? OutsetRadii(radii, spread, box.Width, box.Height) : GrowRadii(radii, spread));
         Path boxDevice = Shapes.RoundedRect(box, radii).Transform(_ctm);
         RectF dev = s.Transform(_ctm);
         RectI region = LayerRegion(dev, margin);
@@ -126,6 +126,41 @@ internal sealed partial class Rasterizer
     private static CornerRadii GrowRadii(in CornerRadii r, float by) => new(
         G(r.TopLeftX, by), G(r.TopLeftY, by), G(r.TopRightX, by), G(r.TopRightY, by),
         G(r.BottomRightX, by), G(r.BottomRightY, by), G(r.BottomLeftX, by), G(r.BottomLeftY, by));
+
+    // CSS Borders 4 (outset-adjusted border radius): an outer shadow's spread grows a corner by the full spread when the radius exceeds it or the
+    // corner covers more than half the edge, and by less otherwise, so a small radius with a big spread is not made disproportionally round.
+    private static CornerRadii OutsetRadii(in CornerRadii r, float by, float width, float height)
+    {
+        static void One(float rx, float ry, float by, float w, float h, out float gx, out float gy)
+        {
+            if (rx <= 0f || ry <= 0f)
+            {
+                gx = gy = 0f;
+                return;
+            }
+
+            double coverage = 2.0 * Math.Min(w > 0f ? rx / w : 1.0, h > 0f ? ry / h : 1.0);
+            gx = rx + (float)Dim(coverage, rx, by);
+            gy = ry + (float)Dim(coverage, ry, by);
+        }
+
+        static double Dim(double coverage, double radius, double outset)
+        {
+            if (radius > outset || coverage > 1.0)
+            {
+                return outset;
+            }
+
+            double q = 1.0 - (radius / outset);
+            return outset * (1.0 - (q * q * q * (1.0 - (coverage * coverage * coverage))));
+        }
+
+        One(r.TopLeftX, r.TopLeftY, by, width, height, out float tlx, out float tly);
+        One(r.TopRightX, r.TopRightY, by, width, height, out float trx, out float try_);
+        One(r.BottomRightX, r.BottomRightY, by, width, height, out float brx, out float bry);
+        One(r.BottomLeftX, r.BottomLeftY, by, width, height, out float blx, out float bly);
+        return new CornerRadii(tlx, tly, trx, try_, brx, bry, blx, bly);
+    }
 
     private static float G(float v, float by) => v > 0f ? Math.Max(0f, v + by) : 0f;
 

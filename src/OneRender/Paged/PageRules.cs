@@ -66,6 +66,9 @@ internal sealed class MarginBoxStyle
     /// <summary>The value of <c>content</c> as written, or null when it is absent, <c>none</c> or <c>normal</c> (the box is not generated).</summary>
     public string? Content;
 
+    /// <summary>The value of <c>quotes</c> as written for the box, or for its page context when the box has none; null when neither declares it (<c>auto</c>).</summary>
+    public string? Quotes;
+
     /// <summary>Border plus padding left and right, in px.</summary>
     public double BoxH;
 
@@ -102,6 +105,9 @@ internal sealed class PageStyle
 
     /// <summary>True when some margin box generates content.</summary>
     public bool HasBoxes;
+
+    /// <summary>The page context's <c>counter-increment</c>, <c>counter-set</c> and <c>counter-reset</c> as written, or null (Paged Media 3 section 8.1).</summary>
+    public string? CounterIncrement, CounterSet, CounterReset;
 }
 
 /// <summary>
@@ -142,6 +148,7 @@ internal sealed class PageRuleSet
     {
         public Selector Selector = null!;
         public int Order;
+        public int Layer = int.MaxValue;
         public List<(string Name, string Value)> Decls = [];
         public List<(string Box, List<(string Name, string Value)> Decls)> Boxes = [];
     }
@@ -166,6 +173,37 @@ internal sealed class PageRuleSet
     /// <summary>Diagnostics for what was ignored or unsupported.</summary>
     public DiagnosticBag Diagnostics { get; } = new();
 
+    /// <summary>The root element's <c>writing-mode</c> (<c>horizontal-tb</c> when unset), which maps the logical margin and padding properties of the page context to sides.</summary>
+    internal string WritingMode = "horizontal-tb";
+
+    /// <summary>Whether the root element's direction is right-to-left.</summary>
+    internal bool Rtl;
+
+    // CSS Writing Modes 4 section 6: a logical margin or padding of the page context is the physical side that the root's writing mode
+    // and direction give it; percentages then refer to the page box's width for left and right and its height for top and bottom.
+    private string PhysicalName(string name, string mode)
+    {
+        int dash = name.IndexOf('-', StringComparison.Ordinal);
+        if (dash <= 0 || (!name.StartsWith("margin-", StringComparison.Ordinal) && !name.StartsWith("padding-", StringComparison.Ordinal)))
+        {
+            return name;
+        }
+
+        string prefix = name[..dash];
+        string side = name[(dash + 1)..];
+        bool vertical = mode.StartsWith("vertical", StringComparison.Ordinal) || mode.StartsWith("sideways", StringComparison.Ordinal);
+        bool blockStartRight = mode.Equals("vertical-rl", StringComparison.Ordinal) || mode.Equals("sideways-rl", StringComparison.Ordinal);
+        string? physical = side switch
+        {
+            "inline-start" => vertical ? "top" : Rtl ? "right" : "left",
+            "inline-end" => vertical ? "bottom" : Rtl ? "left" : "right",
+            "block-start" => vertical ? (blockStartRight ? "right" : "left") : "top",
+            "block-end" => vertical ? (blockStartRight ? "left" : "right") : "bottom",
+            _ => null,
+        };
+        return physical is null ? name : prefix + "-" + physical;
+    }
+
     /// <summary>Reads the <c>@page</c> rules of the author and user sheets of <paramref name="styles"/>.</summary>
     /// <param name="styles">The cascade.</param>
     /// <param name="media">The media the document is rendered for; groups whose condition fails are skipped.</param>
@@ -176,6 +214,9 @@ internal sealed class PageRuleSet
     {
         var set = new PageRuleSet(defaults, emPx > 0 ? emPx : 16);
         var stack = new Stack<IEnumerator<CssNode>>();
+        var layerOf = new Stack<string?>();
+        var layerRank = new Dictionary<string, int>(StringComparer.Ordinal);
+        int anonymous = 0;
         int order = 0;
         foreach (StyleSheetInfo info in styles.Sheets)
         {
@@ -185,6 +226,7 @@ internal sealed class PageRuleSet
             }
 
             stack.Push(((IEnumerable<CssNode>)info.Sheet.Rules).GetEnumerator());
+            layerOf.Push(null);
             while (stack.Count > 0)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -193,6 +235,7 @@ internal sealed class PageRuleSet
                 {
                     rules.Dispose();
                     stack.Pop();
+                    layerOf.Pop();
                     continue;
                 }
 
@@ -207,7 +250,16 @@ internal sealed class PageRuleSet
                     case AtRuleKind.Page:
                         if (set._rules.Count < MaxRules)
                         {
+                            int before = set._rules.Count;
                             set.AddRule(info.Sheet.Text, node, ref order);
+                            string? current = layerOf.Peek();
+                            if (current is not null)
+                            {
+                                for (int i = before; i < set._rules.Count; i++)
+                                {
+                                    set._rules[i].Layer = layerRank[current];
+                                }
+                            }
                         }
                         else
                         {
@@ -219,14 +271,41 @@ internal sealed class PageRuleSet
                         if (node.HasBlock && stack.Count < MaxRuleDepth && MediaQueryList.Parse(node.Prelude.Trimmed()).Matches(media))
                         {
                             stack.Push(node.Rules.GetEnumerator());
+                            layerOf.Push(layerOf.Peek());
                         }
 
                         break;
-                    case AtRuleKind.Layer:
                     case AtRuleKind.Supports:
                         if (node.HasBlock && stack.Count < MaxRuleDepth)
                         {
                             stack.Push(node.Rules.GetEnumerator());
+                            layerOf.Push(layerOf.Peek());
+                        }
+
+                        break;
+                    case AtRuleKind.Layer:
+                        // Cascade 5 section 6.4: layers rank in the order their names first appear (a statement or a block), later ones win;
+                        // unlayered rules win over every layer.
+                        string[] names = node.HasBlock && node.PreludeText.ToString().Trim().Length == 0
+                            ? ["\0anonymous" + anonymous++]
+                            : node.PreludeText.ToString().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                        string? outer = layerOf.Peek();
+                        string? last = null;
+                        for (int n = 0; n < names.Length && layerRank.Count < 4096; n++)
+                        {
+                            string full = outer is null ? names[n] : outer + "." + names[n];
+                            if (!layerRank.ContainsKey(full))
+                            {
+                                layerRank[full] = layerRank.Count;
+                            }
+
+                            last = full;
+                        }
+
+                        if (node.HasBlock && last is not null && stack.Count < MaxRuleDepth)
+                        {
+                            stack.Push(node.Rules.GetEnumerator());
+                            layerOf.Push(last);
                         }
 
                         break;
@@ -692,6 +771,12 @@ internal sealed class PageRuleSet
 
         matching.Sort(static (a, b) =>
         {
+            int byLayer = a.Layer.CompareTo(b.Layer);
+            if (byLayer != 0)
+            {
+                return byLayer;
+            }
+
             int d = a.Selector.Specificity.CompareTo(b.Selector.Specificity);
             return d != 0 ? d : a.Order.CompareTo(b.Order);
         });
@@ -702,10 +787,24 @@ internal sealed class PageRuleSet
         var ctxOrder = new List<string>();
         var boxDecls = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
         var boxOrder = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        // Writing Modes 4 section 6: the page context's own writing-mode, when it declares one, maps its logical sides.
+        string mode = WritingMode;
         foreach (Rule r in matching)
         {
-            foreach ((string pn, string pv) in r.Decls)
+            foreach ((string declared, string pv) in r.Decls)
             {
+                if (declared.Equals("writing-mode", StringComparison.Ordinal))
+                {
+                    mode = pv.Trim().ToLowerInvariantAscii();
+                }
+            }
+        }
+
+        foreach (Rule r in matching)
+        {
+            foreach ((string declared, string pv) in r.Decls)
+            {
+                string pn = PhysicalName(declared, mode);
                 switch (pn)
                 {
                     case "size":
@@ -778,6 +877,9 @@ internal sealed class PageRuleSet
         }
 
         style.Css = css.ToString();
+        style.CounterIncrement = ctx.GetValueOrDefault("counter-increment");
+        style.CounterSet = ctx.GetValueOrDefault("counter-set");
+        style.CounterReset = ctx.GetValueOrDefault("counter-reset");
         for (int b = 0; b < BoxNames.Length; b++)
         {
             if (!boxDecls.TryGetValue(BoxNames[b], out Dictionary<string, string>? map))
@@ -795,6 +897,7 @@ internal sealed class PageRuleSet
                     case "content":
                         mb.Content = v.Equals("none", StringComparison.OrdinalIgnoreCase) || v.Equals("normal", StringComparison.OrdinalIgnoreCase) ? null : v;
                         break;
+                    case "quotes": mb.Quotes = v; break;
                     case "width": mb.Width = NoneOrAuto(v); break;
                     case "height": mb.Height = NoneOrAuto(v); break;
                     case "min-width": mb.MinWidth = NoneOrAuto(v); break;
@@ -817,6 +920,11 @@ internal sealed class PageRuleSet
 
                         break;
                 }
+            }
+
+            if (mb.Quotes is null && ctx.TryGetValue("quotes", out string? pageQuotes))
+            {
+                mb.Quotes = pageQuotes;
             }
 
             mb.Css = bcss.ToString();

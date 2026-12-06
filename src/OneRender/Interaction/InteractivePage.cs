@@ -56,6 +56,12 @@ public sealed partial class InteractivePage
         _events = new EventDispatcher(_bridge) { ListenerExceptionHandler = io.ListenerExceptionHandler };
         _hits = NewHitTester(page);
         _queries = new LayoutQueries(page, _hits, this);
+        if (mutable is not null)
+        {
+            // Joins the document's form state feed now, so changes made from here on reach this page whichever page flushes first.
+            _ = Feed;
+        }
+
         HookTopLayer();
         InitEvents();
         NoteFontFaces();
@@ -358,7 +364,7 @@ public sealed partial class InteractivePage
 
     private HitTester NewHitTester(HtmlPage page)
     {
-        var h = new HitTester(page.Fragments, page.Scroll, _options.ViewportWidth, _options.ViewportHeight) { Fonts = page.Options.Fonts };
+        var h = new HitTester(page.Fragments, page.Scroll, _options.ViewportWidth, _options.ViewportHeight) { Fonts = page.Options.Fonts, SvgGeometry = page.Options.SvgGeometry };
         h.Rebuild();
         return h;
     }

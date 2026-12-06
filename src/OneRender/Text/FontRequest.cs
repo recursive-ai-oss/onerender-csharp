@@ -70,6 +70,12 @@ public enum FontSynthesis : byte
 
     /// <summary>Everything (<c>font-synthesis: weight style small-caps position</c>, the initial value).</summary>
     All = 15,
+
+    /// <summary>
+    /// <c>font-synthesis-style: oblique-only</c>: a request for italic does not fall back on an oblique face while an upright one exists
+    /// (CSS Fonts 4, <c>font-synthesis-style</c>); the engine slants the upright face instead. Combine with <see cref="Style"/>.
+    /// </summary>
+    ObliqueOnly = 16,
 }
 
 /// <summary>One entry of a <c>font-family</c> list: a family name or a generic family.</summary>

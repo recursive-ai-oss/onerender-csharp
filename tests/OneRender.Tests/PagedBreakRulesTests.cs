@@ -113,6 +113,21 @@ public class PagedBreakRulesTests
     }
 
     [Fact]
+    public void ChildrenThatOverflowTheirParentOfferNoBreakBetweenThemSoAnAvoidedBreakMovesTheParent()
+    {
+        // Break 3 section 3: the second child of the 10 px box starts below the box's bottom edge, so there is no break between the children;
+        // the box has to travel with the avoid-before box that follows it, and both start the second column.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='columns:2;column-gap:0;column-fill:auto;height:150px;width:100px;position:relative'>"
+            + "<div style='height:50px'></div><div style='height:50px'></div>"
+            + "<div id='a' style='height:10px'><div style='height:20px'></div><div style='height:20px'></div></div>"
+            + "<div id='b' style='break-before:avoid;break-inside:avoid;height:90px'></div></div>");
+        Assert.Equal(50, l["a"].X, 2);
+        Assert.Equal(0, l["a"].Y, 2);
+        Assert.Equal(10, l["b"].Y, 2);
+    }
+
+    [Fact]
     public void AFloatThatStartsBelowTheLastLineAndDoesNotFitGoesToTheNextFragmentainer()
     {
         PositioningTests.Lay l = PositioningTests.Run(
@@ -121,5 +136,39 @@ public class PagedBreakRulesTests
         // The float cannot be cut; it moves to the second column instead of overflowing the first.
         Assert.Equal(50, l["f"].X, 2);
         Assert.Equal(0, l["f"].Y, 2);
+    }
+
+    [Fact]
+    public void ABlockThatStartsOnAWiderPageIsLaidOutAtThatPagesWidth()
+    {
+        // Paged Media 3 section 7: a named page can have its own size. The first box starts on a 100 px wide page, the second on a 300 px wide one;
+        // its 50% width is half of its own page, and the page regions are as wide as the pages.
+        PagedDocument d = Doc("@page{size:100px 50px;margin:0}@page wide{size:300px 50px}</style></head><body><div style='height:10px'>a</div><div id='w' style='page:wide;width:50%;height:10px'>b</div>");
+        Assert.Equal(2, d.PageCount);
+        Assert.Equal(100, d.GetPage(0).ContentRegion.Width, 2);
+        Assert.Equal(300, d.GetPage(1).ContentRegion.Width, 2);
+        Assert.True(d.Content.Fragments.TryGetBorderBox(d.Content.Document.GetElementById("w"), out Rect r));
+        Assert.Equal(150, r.Width, 2);
+    }
+
+    [Fact]
+    public void ABreakInsideAnAbsoluteBoxThatIsTheOnlyContentMakesAnotherPage()
+    {
+        // Break 3 section 5.1: an absolutely positioned box is fragmented with the pages, so its forced break starts page 2.
+        PagedDocument d = Doc("@page{size:100px;margin:0}</style></head><body><div style='position:absolute'><div>a</div><div style='break-before:page'>b</div></div>");
+        Assert.Equal(2, d.PageCount);
+    }
+
+    [Fact]
+    public void AnAvoidBoxTallerThanTheColumnOnlyThroughItsMinimumHeightIsNotCutAndStartsTheNextColumn()
+    {
+        // Break 3 section 3.3: the empty blocks are 40 px high in 30 px columns. The first overflows into the second column; the second starts
+        // the column after it (the break before it is allowed) and carries on from there.
+        PositioningTests.Lay l = PositioningTests.Run(
+            "<div style='columns:3;column-gap:0;column-fill:auto;width:300px;height:30px'>"
+            + "<div id='a' style='break-inside:avoid;min-height:40px'></div><div id='b' style='break-inside:avoid;min-height:40px'></div></div>");
+        Assert.Equal(0, l["a"].X, 2);
+        Assert.Equal(200, l["b"].X, 2);
+        Assert.Equal(0, l["b"].Y, 2);
     }
 }

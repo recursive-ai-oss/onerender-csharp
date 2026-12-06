@@ -134,6 +134,11 @@ internal sealed class FaceEntry
     public float WeightMin = 400;
     public float WeightMax = 400;
     public bool WeightAuto;
+    public bool StretchAuto;
+    public bool StyleAuto;
+
+    /// <summary>The <c>font-variation-settings</c> descriptor (CSS Fonts 4 §4.7): axis values applied before the property's own; null when there are none.</summary>
+    public FontVariationSettings? DescriptorVariations;
     public float StretchMin = 100;
     public float StretchMax = 100;
     public FontStyleKind Style;
@@ -154,6 +159,9 @@ internal sealed class FaceEntry
     public FontDisplay Display;
 
     public FontFace? Face { get; private set; }
+
+    /// <summary>The bytes an <c>@font-face</c> source supplied, kept so a drawing backend can load the same file; null for other faces.</summary>
+    public byte[]? Source;
 
     public static FaceEntry FromFace(int id, string family, FontFace face, float weight, FontStyleKind style, float stretch)
     {
@@ -177,12 +185,15 @@ internal sealed class FaceEntry
             WeightMin = rule.WeightMin,
             WeightMax = rule.WeightMax,
             WeightAuto = rule.WeightAuto,
+            StretchAuto = rule.StretchAuto,
+            StyleAuto = rule.StyleAuto,
             StretchMin = rule.StretchMin,
             StretchMax = rule.StretchMax,
             Style = rule.Style,
             ObliqueMin = rule.ObliqueMin,
             ObliqueMax = rule.ObliqueMax,
             SizeAdjust = rule.SizeAdjust,
+            DescriptorVariations = rule.GetDescriptorText("font-variation-settings") is { } fv ? FontVariationSettings.Parse(fv) : null,
             DescriptorFeatures = rule.GetDescriptorText("font-feature-settings") is { } ft ? FontVariantParser.ParseSettings(ft) : null,
             AscentOverride = rule.AscentOverride,
             DescentOverride = rule.DescentOverride,
@@ -209,6 +220,7 @@ internal sealed class FaceEntry
         WeightMin = WeightMax = Math.Clamp(weight, 1, 1000);
         StretchMin = StretchMax = stretch > 0 ? stretch : 100;
         Style = style;
+        StyleAuto = true;
     }
 
     public bool InRange(int cp)

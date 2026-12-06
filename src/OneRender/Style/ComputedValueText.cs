@@ -190,7 +190,8 @@ internal static partial class ComputedValueText
                 return v.ListStyleTypeIsString ? "\"" + v.ListStyleType.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"" : v.ListStyleType;
             case PropertyId.FontKerning: return v.FontKerningNone ? "none" : "auto";
             case PropertyId.FontSynthesisWeight: return (v.FontSynthesisOff & 1) != 0 ? "none" : "auto";
-            case PropertyId.FontSynthesisStyle: return (v.FontSynthesisOff & 2) != 0 ? "none" : "auto";
+            case PropertyId.FontSynthesisStyle: return (v.FontSynthesisOff & 2) != 0 ? "none" : (v.FontSynthesisOff & 8) != 0 ? "oblique-only" : "auto";
+            case PropertyId.FontSynthesisSmallCaps: return (v.FontSynthesisOff & 4) != 0 ? "none" : "auto";
             case PropertyId.Quotes:
             {
                 if (v.Quotes is "auto" or "none")

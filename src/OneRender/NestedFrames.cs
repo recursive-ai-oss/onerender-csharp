@@ -316,6 +316,7 @@ internal sealed class NestedFrames
             ViewportHeight = Math.Max(1, height),
             BaseUrl = baseUrl,
             StylesheetBytes = parent.StylesheetBytes,
+            StylesheetEncodingLabel = parent.StylesheetEncodingLabel,
             Replaced = parent.Replaced is null ? null : resources,
             Images = parent.Images is null ? null : resources,
             DevicePixelRatio = parent.DevicePixelRatio,
@@ -325,6 +326,7 @@ internal sealed class NestedFrames
             PrefersReducedMotion = parent.PrefersReducedMotion,
             PrefersDarkColorScheme = dark,
             AnimationTime = parent.AnimationTime,
+            SvgGeometry = parent.SvgGeometry,
             FrameDepth = _depth + 1,
         };
         if (!string.IsNullOrEmpty(fragment))

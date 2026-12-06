@@ -223,6 +223,13 @@ internal sealed class ElementEffects
 
     /// <summary>True while the row holds values that standard properties took from a running custom property.</summary>
     public bool CustomApplied;
+
+    /// <summary>The custom property values the standard properties of the element and its followers were last resolved with; a tick that finds the same values skips the work.</summary>
+    public Dictionary<string, string>? CustomLast;
+
+    /// <summary>True when a running effect drives a custom property that descendants may inherit, so descendants that read it through <c>var()</c> follow.</summary>
+    public bool CustomDriven;
+    public string[] CustomNames = [];
     public List<AnimationInstance> Animations = [];
     public bool ChangedCompositor;
     public bool ChangedOther;

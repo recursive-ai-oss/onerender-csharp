@@ -378,6 +378,7 @@ internal sealed partial class StyleComputer
                 return true;
             case PropertyId.FontSynthesisWeight:
             case PropertyId.FontSynthesisStyle:
+            case PropertyId.FontSynthesisSmallCaps:
             {
                 // auto | none, and oblique-only for style (faking an oblique, not an italic, which a slant already is here).
                 bool none = IsWord(v, "none");
@@ -386,8 +387,11 @@ internal sealed partial class StyleComputer
                     return false;
                 }
 
-                int bit = id == PropertyId.FontSynthesisWeight ? 1 : 2;
-                _r.FontSynthesisOff = (byte)(none ? _r.FontSynthesisOff | bit : _r.FontSynthesisOff & ~bit);
+                // Bit 1 is weight none, bit 2 style none, bit 4 small-caps none, bit 8 style oblique-only.
+                int bit = id == PropertyId.FontSynthesisWeight ? 1 : id == PropertyId.FontSynthesisStyle ? 2 : 4;
+                int obliqueOnly = id == PropertyId.FontSynthesisStyle && IsWord(v, "oblique-only") ? 8 : 0;
+                int clear = id == PropertyId.FontSynthesisStyle ? 10 : bit;
+                _r.FontSynthesisOff = (byte)(none ? (_r.FontSynthesisOff & ~clear) | bit : (_r.FontSynthesisOff & ~clear) | obliqueOnly);
                 return true;
             }
             case PropertyId.ListStylePosition:
@@ -901,6 +905,15 @@ internal sealed partial class StyleComputer
 
     private bool ParseFontSize(ComponentValueList v)
     {
+        // CSS Fonts 4 section 2.5: `math` scales the parent's size by the change of math-depth between the parent and this element.
+        if (IsWord(v, "math"))
+        {
+            _r.FontSize = _parentCtx.FontSize * MathScale(_r.Ext.MathDepth - _parent.Ext.MathDepth) * _zoom;
+            _r.FontSizeKeyword = 0;
+            _r.FontSizeRelative = _parent.FontSizeRelative;
+            return true;
+        }
+
         // CSS Fonts 4 §2.5: em and % refer to the parent's font size.
         if (!TypedProperties.TryParseFontSize(v, out FontSizeValue? fs) || fs is null)
         {

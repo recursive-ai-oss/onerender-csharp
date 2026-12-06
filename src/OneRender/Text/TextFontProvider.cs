@@ -45,7 +45,10 @@ public sealed class TextFontProvider : IFontProvider
     /// <returns>The cached request.</returns>
     public FontRequest GetRequest(in ComputedValues style)
     {
-        var key = new RequestKey(style.FontFamily, style.FontWeight, style.FontStyle, style.ObliqueAngle, style.FontStretch, style.FontSize, style.FontVariationSettings, style.FontOpticalSizingNone, style.FontSynthesisOff, style.FontKerningNone, style.Ext.Features, Spaced(in style), style.Ext.FontSizeAdjust, style.Ext.FontSizeAdjustMetric, style.Ext.LanguageOverride, style.Ext.Features?.Get(FontFeatureSet.Alternates) is null ? null : Catalog.FeatureValues);
+        // font-language-override names the language system itself; without it the content language of the text (the lang attribute) picks the
+        // font's language-specific forms (CSS Fonts 4 §6.12, font-language-override: normal).
+        string? language = style.Ext.LanguageOverride ?? (string.IsNullOrEmpty(ContentLanguage) ? null : ContentLanguage);
+        var key = new RequestKey(style.FontFamily, style.FontWeight, style.FontStyle, style.ObliqueAngle, style.FontStretch, style.FontSize, style.FontVariationSettings, style.FontOpticalSizingNone, style.FontSynthesisOff, style.FontKerningNone, style.Ext.Features, Spaced(in style), style.Ext.FontSizeAdjust, style.Ext.FontSizeAdjustMetric, language, style.Ext.Features?.Get(FontFeatureSet.Alternates) is null ? null : Catalog.FeatureValues);
         if (_requests.TryGetValue(key, out FontRequest? hit))
         {
             return hit;
@@ -88,10 +91,10 @@ public sealed class TextFontProvider : IFontProvider
         double weight = double.IsNaN(style.FontWeight) ? 400 : Math.Clamp(style.FontWeight, 1, 1000);
         double stretch = style.FontStretch > 0 && double.IsFinite(style.FontStretch) ? Math.Clamp(style.FontStretch, 0.01, 10_000) : 100;
         double angle = double.IsNaN(style.ObliqueAngle) ? 14 : Math.Clamp(style.ObliqueAngle, -90, 90);
-        var request = new FontRequest(names, (float)size, (float)weight, style.FontStyle, (float)angle, (float)stretch, (FontSynthesis.All & ~(((style.FontSynthesisOff & 1) != 0 ? FontSynthesis.Weight : FontSynthesis.None) | ((style.FontSynthesisOff & 2) != 0 ? FontSynthesis.Style : FontSynthesis.None))), Features(in style, style.FontKerningNone, Spaced(in style), Catalog.FeatureValues, family0), style.Ext.LanguageOverride, style.FontVariationSettings, !style.FontOpticalSizingNone);
+        var request = new FontRequest(names, (float)size, (float)weight, style.FontStyle, (float)angle, (float)stretch, (FontSynthesis.All & ~(((style.FontSynthesisOff & 1) != 0 ? FontSynthesis.Weight : FontSynthesis.None) | ((style.FontSynthesisOff & 2) != 0 ? FontSynthesis.Style : FontSynthesis.None))) | ((style.FontSynthesisOff & 8) != 0 && (style.FontSynthesisOff & 2) == 0 ? FontSynthesis.ObliqueOnly : FontSynthesis.None), Features(in style, style.FontKerningNone, Spaced(in style), Catalog.FeatureValues, family0), language, style.FontVariationSettings, !style.FontOpticalSizingNone);
         if (style.Ext.FontSizeAdjust != 0 && style.FontSize > 0)
         {
-            request = request.WithAdjust((float)style.Ext.FontSizeAdjust, (byte)Math.Min(style.Ext.FontSizeAdjustMetric, (byte)3));
+            request = request.WithAdjust(style.Ext.FontSizeAdjust < 0 ? -1f : Math.Max((float)style.Ext.FontSizeAdjust, float.Epsilon), (byte)Math.Min(style.Ext.FontSizeAdjustMetric, (byte)3));
         }
 
         _requests[key] = request;
@@ -120,6 +123,12 @@ public sealed class TextFontProvider : IFontProvider
     // Upright and mixed orientation in vertical lines is built but not yet on: it loses css-writing-modes tests (see the notes in the repo history).
     internal const bool VerticalOrientation = true;
 
+    /// <summary>
+    /// The content language (a BCP 47 tag from the <c>lang</c> attribute) of the text about to be shaped, or null. The inline layout sets it around
+    /// each shaping call; it applies only when <c>font-language-override</c> is <c>normal</c>.
+    /// </summary>
+    internal string? ContentLanguage { get; set; }
+
     /// <inheritdoc/>
     public ShapedText Shape(ReadOnlySpan<char> text, in ComputedValues style, bool rightToLeft = false)
     {
@@ -137,8 +146,97 @@ public sealed class TextFontProvider : IFontProvider
         {
             shaped = SynthesizePosition(text, in style, request, shaped, position.Equals("sub", StringComparison.OrdinalIgnoreCase), rightToLeft);
         }
+        else if (!rightToLeft && style.Ext.Features?.Get(FontFeatureSet.Caps) is { } caps && IsSmallCapsKeyword(caps) && (style.FontSynthesisOff & 4) == 0)
+        {
+            shaped = SynthesizeSmallCaps(text, in style, request, shaped, caps.StartsWith("all-", StringComparison.OrdinalIgnoreCase));
+        }
 
         return shaped;
+    }
+
+    private static bool IsSmallCapsKeyword(string caps) =>
+        caps.Equals("small-caps", StringComparison.OrdinalIgnoreCase) || caps.Equals("all-small-caps", StringComparison.OrdinalIgnoreCase)
+        || caps.Equals("petite-caps", StringComparison.OrdinalIgnoreCase) || caps.Equals("all-petite-caps", StringComparison.OrdinalIgnoreCase);
+
+    // The size of synthesized small capitals relative to the font size (the specification leaves it to the user agent).
+    private const float SmallCapsScale = 0.7f;
+
+    // CSS Fonts 4 section 6.5 (font-variant-caps, "Synthesized small caps"): where the font has no small-capital glyphs for the lowercase letters
+    // of the run, they are drawn as capital letters scaled down; with the all- keywords the capitals too. Uppercase mapping is done one
+    // character to one character, so a character whose capital is longer (the sharp s) stays as it is.
+    private ShapedText SynthesizeSmallCaps(ReadOnlySpan<char> text, in ComputedValues style, FontRequest request, ShapedText shaped, bool all)
+    {
+        ComputedValues plainStyle = style;
+        plainStyle.Ext.Features = style.Ext.Features!.With(FontFeatureSet.Caps, null);
+        FontRequest plainRequest = GetRequest(in plainStyle);
+        ShapedText plain = Shaper.Shape(text, plainRequest, false);
+        ReadOnlySpan<int> a = shaped.GlyphIds, b = plain.GlyphIds;
+        bool anyLower = false, lacking = false;
+        if (a.Length != b.Length)
+        {
+            return shaped; // the font substitutes glyphs many to one: it has its own forms
+        }
+
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (IsLowerWithCapital(text[i], out _) || (all && char.IsUpper(text[i])))
+            {
+                anyLower = true;
+            }
+        }
+
+        if (!anyLower)
+        {
+            return shaped;
+        }
+
+        // A font that changes any glyph for the feature has small caps of its own (it may have them for only some letters).
+        lacking = true;
+        for (int i = 0; i < a.Length && lacking; i++)
+        {
+            lacking = a[i] == b[i];
+        }
+
+        if (!lacking)
+        {
+            return shaped;
+        }
+
+        float size = request.Size;
+        var result = new ShapedText();
+        result.Begin(text, size, false);
+        var part = new ShapedText();
+        char[] buffer = new char[text.Length];
+        int start = 0;
+        while (start < text.Length)
+        {
+            bool small = IsSmall(text[start], all);
+            int end = start + 1;
+            while (end < text.Length && IsSmall(text[end], all) == small)
+            {
+                end++;
+            }
+
+            for (int i = start; i < end; i++)
+            {
+                buffer[i - start] = small && IsLowerWithCapital(text[i], out char upper) ? upper : text[i];
+            }
+
+            Shaper.ShapeInto(part, buffer.AsSpan(0, end - start), small ? plainRequest.WithSize(size * SmallCapsScale) : plainRequest, false);
+            result.AppendFrom(part, start, small ? SmallCapsScale : 1f);
+            start = end;
+        }
+
+        result.Finish(false);
+        return result;
+    }
+
+    private static bool IsSmall(char c, bool all) => IsLowerWithCapital(c, out _) || (all && char.IsUpper(c));
+
+    private static bool IsLowerWithCapital(char c, out char upper)
+    {
+        upper = char.ToUpperInvariant(c);
+        return upper != c && char.IsLower(c);
     }
 
     // CSS Fonts 4 section 6.3 (font-variant-position): where the font has no subscript or superscript glyph for some character of the run, the

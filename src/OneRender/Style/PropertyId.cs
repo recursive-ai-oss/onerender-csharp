@@ -311,12 +311,16 @@ internal enum PropertyId : ushort
     MarginTrim,
     InitialLetter,
     HyphenateCharacter,
+    FontSynthesisSmallCaps,
+    FontPalette,
+    MathDepth,
+    MathStyle,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.HyphenateCharacter + 1;
+    public const int Count = (int)PropertyId.MathStyle + 1;
 
     private static readonly string[] Names =
     [
@@ -365,6 +369,9 @@ internal static class Properties
         "margin-trim",
         "initial-letter",
         "hyphenate-character",
+        "font-synthesis-small-caps",
+        "font-palette",
+        "math-depth", "math-style",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
@@ -385,11 +392,11 @@ internal static class Properties
             or PropertyId.TextShadow or PropertyId.ImageRendering or PropertyId.ListStyleImage or PropertyId.ImageOrientation
             or PropertyId.TextUnderlineOffset or PropertyId.TextUnderlinePosition or PropertyId.WordSpaceTransform
             or PropertyId.TextFillColor or PropertyId.TextEmphasisStyle or PropertyId.TextEmphasisColor or PropertyId.TextEmphasisPosition
-            or PropertyId.FontVariantLigatures or PropertyId.FontVariantCaps or PropertyId.FontVariantNumeric or PropertyId.FontVariantEastAsian or PropertyId.FontVariantPosition or PropertyId.FontVariantAlternates or PropertyId.FontFeatureSettings or PropertyId.FontSynthesisPosition or PropertyId.TextWrapStyle or PropertyId.FontLanguageOverride or PropertyId.TextBoxEdge or PropertyId.HyphenateCharacter
+            or PropertyId.FontVariantLigatures or PropertyId.FontVariantCaps or PropertyId.FontVariantNumeric or PropertyId.FontVariantEastAsian or PropertyId.FontVariantPosition or PropertyId.FontVariantAlternates or PropertyId.FontFeatureSettings or PropertyId.FontPalette or PropertyId.MathDepth or PropertyId.MathStyle or PropertyId.FontSynthesisPosition or PropertyId.TextWrapStyle or PropertyId.FontLanguageOverride or PropertyId.TextBoxEdge or PropertyId.HyphenateCharacter
             or PropertyId.TextDecorationSkipInk or PropertyId.RubyAlign or PropertyId.RubyPosition or PropertyId.RubyOverhang or PropertyId.RubyMerge
             or PropertyId.WordBreak or PropertyId.OverflowWrap or PropertyId.LineBreak or PropertyId.Hyphens or PropertyId.TabSize
             or PropertyId.TextAlignLast or PropertyId.TextJustify or PropertyId.TextTransform
-            or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing or PropertyId.Quotes or PropertyId.FontSynthesisWeight or PropertyId.FontSynthesisStyle or PropertyId.FontKerning or PropertyId.FontSizeAdjust or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.TextCombineUpright or PropertyId.BlockEllipsis => true,
+            or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing or PropertyId.Quotes or PropertyId.FontSynthesisWeight or PropertyId.FontSynthesisStyle or PropertyId.FontSynthesisSmallCaps or PropertyId.FontKerning or PropertyId.FontSizeAdjust or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.TextCombineUpright or PropertyId.BlockEllipsis => true,
         _ => false,
     };
 

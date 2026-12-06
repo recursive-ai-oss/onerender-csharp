@@ -224,7 +224,7 @@ Edges of backgrounds, borders and clips snap to `round(x * dpr) / dpr` per edge 
 
 - **Computed `contain`.** `container-type` applies containment to the used box only; the computed `contain` stays as written.
 - **Print resolution.** Print media reports 300 dpi (3.125 dppx) to the `resolution` media feature, so `min-resolution: 2dppx` holds and `resolution: 1dppx` does not, as in the browsers' print output.
-- **Custom properties that animate.** A standard property that reads `var(--x)` follows a transitioning or animating `--x` of the same element: each tick the element's declarations are substituted again with the running values (OneHtml's custom property overrides at the animation or transition origin) and every property no effect writes itself takes the result. Descendants that read an inherited animated value through their own `var()` are not re-resolved yet. Pages with custom motion allocate per tick; others are unaffected.
+- **Custom properties that animate.** A standard property that reads `var(--x)` follows a transitioning or animating `--x` of the same element: each tick the element's declarations are substituted again with the running values (OneHtml's custom property overrides at the animation or transition origin) and every property no effect writes itself takes the result. Descendants that inherit the property (they declare no value of their own for it, and it is not registered with `inherits: false`) follow: each is resolved from its own declarations under the same running values, against its already updated parent, and text and markers take the inherited values of their parent. A descendant with transitions or animations of its own is not followed. A tick whose running values equal the previous tick's does no work. Pages with custom motion allocate per tick that changes a value; others are unaffected.
 
 ## Fixed boxes and the clip of a scroller above their stacking context
 
@@ -239,6 +239,22 @@ CSS Position 3 §3: the containing block of a fixed box is the viewport, so the 
 - A block that establishes an independent formatting context (overflow other than visible, float, containment, multi-column, flex, grid, table, flow-root) is not run into. A block whose children are all block-level is run into only through its first child; when that child is itself such a formatting-context root, the sequence becomes an anonymous block at the start of the outer block.
 - A sequence that is not followed by a block stays inline content of its parent. Older drafts and CSS 2 turned it into a block; some WPT tests in `css-display/run-in` still expect that and are listed as exclusions.
 - A tree that has a run-in is regenerated whole when its structure changes, because the boxes of a run-in sit under another box than its element's parent.
+
+## Synthesized small capitals (CSS Fonts 4 section 6.5)
+
+`font-variant-caps` with `small-caps`, `all-small-caps`, `petite-caps` or `all-petite-caps` asks the font for its small-capital glyphs first. When the font changes no glyph of the run for the feature (it has none), the engine makes them: each lowercase letter (and, with the `all-` keywords, each capital) is drawn as the capital letter at 0.7 of the font size, the others as they are. The scale is the engine's choice (the specification leaves it to the user agent; petite capitals use the same). The capital is the one-to-one uppercase mapping of the character, so a character whose capital is longer (the sharp s) stays lowercase. Right-to-left runs are not synthesized. `font-synthesis-small-caps: none` (or `font-synthesis: none`) turns the synthesis off. A font that has the feature for only some letters is used as it is.
+
+## Collapsed borders along a table side
+
+CSS 2 section 17.6.2: where the winning border changes along a side of the table (a border on one column, one cell), the table's own box draws nothing on that side and each outer cell draws the outer half of its own border instead, as far out as half its width reaches. This is only done when cells cover the whole side; otherwise the table draws its widest border along the side as before.
+
+## `clear` on a line break
+
+CSS 2 section 9.5.2 limits `clear` to block-level boxes, but browsers honour it on `<br>` (the `clear` attribute maps to it): the line after the break starts below the floats the break clears, `left`, `right` or `both`. The line holding the break keeps its own height; the next line starts at the lowest of that line's bottom and the bottom of the floats in the way.
+
+## Words and the end edges of inline boxes
+
+CSS Text 3 section 5: a word is tested against the line together with the end margin, border and padding of the inline boxes that close right after it, and the start edges of the boxes that open there, up to the next break opportunity. So a word followed by `</span>` with a wide `margin-right` moves to the next line when the margin does not fit.
 
 ## Table parts in inline boxes
 

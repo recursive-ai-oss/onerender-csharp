@@ -70,6 +70,15 @@ public sealed partial class BlockLayoutEngine
         ref Frame f = ref _frames[pi];
         // Multicol 1 §6: a column-span: all box is as wide as the whole container, not one column.
         double w = f.ContentWidth;
+        if (_out.PageWidthDeltas is { } widthDeltas && !outOfFlow && (uint)c.Index < (uint)widthDeltas.Length && !double.IsNaN(widthDeltas[c.Index]))
+        {
+            // Paged Media 3 §7: a box that starts on a page of another width is laid out against that page's width. The parent's own
+            // adjustment is already in its width, so only the difference between the two pages' widths is added.
+            int parentBox = f.Box;
+            double parentDelta = parentBox >= 0 && (uint)parentBox < (uint)widthDeltas.Length && !double.IsNaN(widthDeltas[parentBox]) ? widthDeltas[parentBox] : 0;
+            w = Math.Max(0, w + widthDeltas[c.Index] - parentDelta);
+        }
+
         double spanShift = 0;
         ClearKind clearK = v.Clear;
         if (v.ColumnSpan == ColumnSpanKind.All && !outOfFlow)

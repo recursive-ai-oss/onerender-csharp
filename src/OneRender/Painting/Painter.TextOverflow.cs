@@ -12,6 +12,7 @@ public sealed partial class Painter
 {
     private const int PartEllipsis = 17;
     private const double EllipsisEpsilon = 0.01;
+    private static readonly System.Buffers.SearchValues<char> Breaks = System.Buffers.SearchValues.Create("\n\r\t \u2028\u2029");
 
     private bool _elAny;
     private int _elLine = -1;
@@ -22,6 +23,7 @@ public sealed partial class Painter
     private bool _elHiddenBlock;
     private bool _elRtl;
     private int _elBlock;
+    private bool _elFirstLine;
     private double _elCut;
     private double _elAnchor;
     private double _elBase;
@@ -158,19 +160,30 @@ public sealed partial class Painter
 
     // CSS Overflow 3 section 3.1 and CSS Text 4 section 4.1: the string is white space processed in the style of the block, so with the
     // default white-space-collapse a line feed, tab or run of spaces in it is one space, and with preserve-spaces a line feed is a space.
+    // Hangul is left out on purpose: CSS Text 3 §4.1.2 keeps the space when either side of the break is Hangul (Korean separates words by spaces).
+    private static bool IsEastAsianWide(char c) =>
+        c is >= '\u2E80' and <= '\uA4CF' or >= '\uF900' and <= '\uFAFF' or >= '\uFE30' and <= '\uFE6F' or >= '\uFF00' and <= '\uFF60' or >= '\uFFE0' and <= '\uFFE6';
+
     private static string EllipsisString(string s, in ComputedValues v)
     {
         WhiteSpaceCollapseKind k = v.WhiteSpaceCollapse;
-        if (k is WhiteSpaceCollapseKind.Preserve or WhiteSpaceCollapseKind.PreserveBreaks || s.AsSpan().IndexOfAny("\n\r\t ") < 0)
+        if (k is WhiteSpaceCollapseKind.Preserve or WhiteSpaceCollapseKind.PreserveBreaks || s.AsSpan().IndexOfAny(Breaks) < 0)
         {
             return s;
         }
 
         var sb = new System.Text.StringBuilder(s.Length);
         bool lastSpace = false;
-        foreach (char c in s)
+        for (int i = 0; i < s.Length; i++)
         {
-            if (c is '\n' or '\r' or '\t' or ' ')
+            char c = s[i];
+            if (c is '\n' or '\r' or '\u2028' or '\u2029' && i > 0 && i + 1 < s.Length && IsEastAsianWide(s[i - 1]) && IsEastAsianWide(s[i + 1]))
+            {
+                // CSS Text 3 §4.1.2 segment break transformation: a break between two East Asian Wide characters is removed.
+                continue;
+            }
+
+            if (c is '\n' or '\r' or '\t' or ' ' or '\u2028' or '\u2029')
             {
                 if (!lastSpace || k == WhiteSpaceCollapseKind.PreserveSpaces)
                 {
@@ -228,6 +241,52 @@ public sealed partial class Painter
         }
 
         return total;
+    }
+
+    // CSS Writing Modes 3 §2.4 (unicode-bidi: plaintext): the paragraph's direction comes from its first strong character, here the first one
+    // among the line's text, and the ellipsis follows it rather than the direction property. UAX #9 rules P2 and P3.
+    private bool PlaintextIsRtl(int line, bool fallback)
+    {
+        for (int i = NextInLine(line, line); i >= 0; i = NextInLine(line, i))
+        {
+            if ((FragmentKind)_tree.KindOf(i) != FragmentKind.Text)
+            {
+                continue;
+            }
+
+            ReadOnlySpan<char> all = _boxes.Make(_tree.BoxOf(i)).Text;
+            int start = Math.Clamp(_tree.TextStartOf(i), 0, all.Length);
+            ReadOnlySpan<char> t = all.Slice(start, Math.Clamp(_tree.TextLengthOf(i), 0, all.Length - start));
+            foreach (char c in t)
+            {
+                if (c is >= '\u0590' and <= '\u08FF' or >= '\uFB1D' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFF')
+                {
+                    return true;
+                }
+
+                if (char.IsLetter(c))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return fallback;
+    }
+
+    // Whether no other line precedes this one in its parent.
+    private bool IsFirstLineOfBlock(int line)
+    {
+        int parent = _tree.ParentOf(line);
+        for (int c = parent >= 0 ? _tree.FirstChildOf(parent) : -1; c >= 0 && c != line; c = _tree.NextSiblingOf(c))
+        {
+            if ((FragmentKind)_tree.KindOf(c) == FragmentKind.Line)
+            {
+                return false;
+            }
+        }
+
+        return parent >= 0;
     }
 
     private bool EllipsisFor(int line)
@@ -298,6 +357,13 @@ public sealed partial class Painter
         {
             cl = _absX[p] + bd.Left + pd.Left;
             cr = _absX[p] + bb.Width - bd.Right - pd.Right;
+            // CSS Overflow 3 §3.1: the ellipsis goes at the edge of the line box, which a float beside the line pulls in from the block's edge.
+            Rect lb = _tree.BorderBoxOf(line);
+            if (lb.Width > 0)
+            {
+                cl = Math.Max(cl, _absX[line]);
+                cr = Math.Min(cr, _absX[line] + lb.Width);
+            }
         }
         else if (!_elFlip)
         {
@@ -310,7 +376,7 @@ public sealed partial class Painter
             cr = -(_absY[p] + bd.Top + pd.Top);
         }
 
-        bool rtl = v.Direction == DirectionKind.Rtl;
+        bool rtl = v.UnicodeBidi == UnicodeBidiKind.Plaintext ? PlaintextIsRtl(line, v.Direction == DirectionKind.Rtl) : v.Direction == DirectionKind.Rtl;
 
         // Does any item pass the inline-end edge?
         bool over = false;
@@ -349,6 +415,7 @@ public sealed partial class Painter
         // CSS Overflow 3 §3.1: the first character or atomic inline of a line is clipped, never replaced by the ellipsis.
         _elStart = rtl ? lastWide : firstItem;
         _elBlock = p;
+        _elFirstLine = IsFirstLineOfBlock(line);
         // CSS Overflow 3 §3.1: the ellipsis is part of the block's own rendering, so with visibility other than visible it still takes room but isn't drawn.
         _elHiddenBlock = v.Visibility != VisibilityKind.Visible;
         _elRtl = rtl;
@@ -520,7 +587,11 @@ public sealed partial class Painter
             return;
         }
 
-        PaintColor color = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
+        // CSS Pseudo-Elements 4 §2.1: the ellipsis is part of the line, so on a styled ::first-line it takes that style's colour.
+        int twin = _elFirstLine ? _boxes.TwinOf(_tree.BoxOf(_elBlock)) : -1;
+        Box twinBox = _boxes.Make(twin >= 0 ? twin : _tree.BoxOf(_elBlock));
+        ref readonly ComputedValues cv = ref twinBox.Values;
+        PaintColor color = new(cv.Color.R, cv.Color.G, cv.Color.B, cv.Color.A);
         OneFont.FontFace? face = null;
         // Vertical lines: the ellipsis is drawn in the frame the line's text is drawn in (turned onto the page by a transform), at the
         // text's own x offset along the axis. Inside a text run's frame already, that frame is used; otherwise one is set up from a text

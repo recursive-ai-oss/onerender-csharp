@@ -212,13 +212,26 @@ internal sealed partial class StyleComputer
         _ctx = _parentCtx;
         // font-family is resolved first because the size of a generic `monospace` list depends on it (see MonospaceScale).
         Step(PropertyId.FontFamily, hasParent);
+        // font-size: math reads the element's math-depth, so the math properties are resolved first.
+        Step(PropertyId.MathStyle, hasParent);
+        Step(PropertyId.MathDepth, hasParent);
         Step(PropertyId.FontSize, hasParent);
         // Everything after font-size resolves em against the element's own size (CSS Values 4 §6.1.1).
         _r.FontSize = Math.Max(0, _r.FontSize);
+        // Absolute units (in, cm, mm, pt, pc) reach a whole size only up to the rounding of the conversion factor (0.625in is 60.00000000000001px);
+        // the used line height and glyph positions are laid out on a 1/64 px grid, where that residue would shift whole lines by a step.
+        double snapped = Math.Round(_r.FontSize * 64) / 64;
+        if (Math.Abs(snapped - _r.FontSize) < 1e-9 * Math.Max(1, _r.FontSize))
+        {
+            _r.FontSize = snapped;
+        }
+
         _ctx = _parentCtx with { FontSize = _r.FontSize / _zoom, RootFontSize = isRoot ? _r.FontSize / _zoom : _parentCtx.RootFontSize };
         Step(PropertyId.FontWeight, hasParent);
         Step(PropertyId.FontStyle, hasParent);
         Step(PropertyId.FontStretch, hasParent);
+        // font-size-adjust changes the used size the ex, cap, ch and ic units measure, whatever order the declarations came in.
+        Step(PropertyId.FontSizeAdjust, hasParent);
         ApplyFontRelativeRatios();
         // line-height comes right after the font because the lh unit (CSS Values 4 §6.1.2) is the element's own computed line height
         // everywhere except in line-height itself, where it is the parent's.
@@ -229,7 +242,7 @@ internal sealed partial class StyleComputer
         for (int i = 0; i < Properties.Count; i++)
         {
             var id = (PropertyId)i;
-            if (id is PropertyId.FontFamily or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.FontStyle or PropertyId.FontStretch or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.LineHeight or PropertyId.ColorScheme or PropertyId.Zoom)
+            if (id is PropertyId.FontFamily or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.FontStyle or PropertyId.FontStretch or PropertyId.FontSizeAdjust or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.LineHeight or PropertyId.ColorScheme or PropertyId.Zoom or PropertyId.MathStyle or PropertyId.MathDepth)
             {
                 continue;
             }
@@ -540,10 +553,10 @@ internal sealed partial class StyleComputer
             case PropertyId.PaddingRight: d.PaddingRight = s.PaddingRight; break;
             case PropertyId.PaddingBottom: d.PaddingBottom = s.PaddingBottom; break;
             case PropertyId.PaddingLeft: d.PaddingLeft = s.PaddingLeft; break;
-            case PropertyId.BorderTopWidth: _rawBorderWidth[0] = fromParent ? s.BorderTopWidth * _zoomRatio : 3 * _zoom; break;
-            case PropertyId.BorderRightWidth: _rawBorderWidth[1] = fromParent ? s.BorderRightWidth * _zoomRatio : 3 * _zoom; break;
-            case PropertyId.BorderBottomWidth: _rawBorderWidth[2] = fromParent ? s.BorderBottomWidth * _zoomRatio : 3 * _zoom; break;
-            case PropertyId.BorderLeftWidth: _rawBorderWidth[3] = fromParent ? s.BorderLeftWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderTopWidth: _rawBorderWidth[0] = fromParent ? s.SpecifiedBorderTopWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderRightWidth: _rawBorderWidth[1] = fromParent ? s.SpecifiedBorderRightWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderBottomWidth: _rawBorderWidth[2] = fromParent ? s.SpecifiedBorderBottomWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderLeftWidth: _rawBorderWidth[3] = fromParent ? s.SpecifiedBorderLeftWidth * _zoomRatio : 3 * _zoom; break;
             case PropertyId.BorderTopStyle: d.BorderTopStyle = s.BorderTopStyle; break;
             case PropertyId.BorderRightStyle: d.BorderRightStyle = s.BorderRightStyle; break;
             case PropertyId.BorderBottomStyle: d.BorderBottomStyle = s.BorderBottomStyle; break;
@@ -584,7 +597,8 @@ internal sealed partial class StyleComputer
             case PropertyId.Quotes: d.Quotes = s.Quotes; break;
             case PropertyId.FontKerning: d.FontKerningNone = s.FontKerningNone; break;
             case PropertyId.FontSynthesisWeight: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~1) | (s.FontSynthesisOff & 1)); break;
-            case PropertyId.FontSynthesisStyle: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~2) | (s.FontSynthesisOff & 2)); break;
+            case PropertyId.FontSynthesisStyle: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~10) | (s.FontSynthesisOff & 10)); break;
+            case PropertyId.FontSynthesisSmallCaps: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~4) | (s.FontSynthesisOff & 4)); break;
             case PropertyId.WordBreak: d.WordBreak = s.WordBreak; break;
             case PropertyId.TextTransform: d.TextTransform = s.TextTransform; d.Ext.TransformFlags = s.Ext.TransformFlags; break;
             case PropertyId.OverflowWrap: d.OverflowWrap = s.OverflowWrap; break;
@@ -594,7 +608,7 @@ internal sealed partial class StyleComputer
             case PropertyId.TextAlignLast: d.TextAlignLast = s.TextAlignLast; break;
             case PropertyId.TextJustify: d.TextJustify = s.TextJustify; break;
             case PropertyId.OverflowClipMargin: d.OverflowClipMarginPx = s.OverflowClipMarginPx; d.OverflowClipMarginBox = s.OverflowClipMarginBox; break;
-            default: CopyFlexProperty(id, ref d, in s, fromParent); CopyGridProperty(id, ref d, in s); CopyPaintProperty(id, ref d, in s); CopyTableProperty(id, ref d, in s); CopyInteractionProperty(id, ref d, in s); CopyMotionProperty(id, ref d, in s); CopyEffectsProperty(id, ref d, in s); CopyGapProperty(id, ref d, in s); break;
+            default: CopyFlexProperty(id, ref d, in s, fromParent); CopyGridProperty(id, ref d, in s); CopyPaintProperty(id, ref d, in s, fromParent); CopyTableProperty(id, ref d, in s); CopyInteractionProperty(id, ref d, in s); CopyMotionProperty(id, ref d, in s); CopyEffectsProperty(id, ref d, in s); CopyGapProperty(id, ref d, in s); break;
         }
     }
 
@@ -660,6 +674,8 @@ internal sealed partial class StyleComputer
             _r.BorderBottomWidth = VisibleBorder(_r.BorderBottomStyle) ? SnapBorderWidth(_rawBorderWidth[2], dpr) : 0;
             _r.BorderLeftWidth = VisibleBorder(_r.BorderLeftStyle) ? SnapBorderWidth(_rawBorderWidth[3], dpr) : 0;
         }
+
+        _r.Ext.OutlineWidthDeclared = _r.OutlineWidth;
 
         // CSS UI 4 §4.1: an outline whose style is none has a computed width of 0.
         if (_r.OutlineStyle == BorderStyleKind.None && !_r.OutlineAuto && !KeepWidthsUnresolved)
@@ -739,6 +755,15 @@ internal sealed partial class StyleComputer
                 // -webkit-inline-box: an inline-level block container, as inline-block.
                 _r.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
             }
+        }
+
+        // CSS Overflow 3 §2: overflow applies to block containers, flex containers and grid containers, so rows, row groups and columns
+        // ignore it (a table cell is a block container and keeps it).
+        if (_r.Display.Outside == OuterDisplay.TableInternal && _r.Display.Inside is InnerDisplay.TableRow or InnerDisplay.TableRowGroup or InnerDisplay.TableHeaderGroup
+            or InnerDisplay.TableFooterGroup or InnerDisplay.TableColumn or InnerDisplay.TableColumnGroup)
+        {
+            _r.OverflowX = OverflowKind.Visible;
+            _r.OverflowY = OverflowKind.Visible;
         }
 
         // CSS Overflow 4 §3.1: visible cannot be combined with a scrolling value on the other axis and computes to auto.

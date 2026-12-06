@@ -20,6 +20,7 @@ internal sealed partial class AnimationController
         e.FollowerRows = [];
         e.FollowerOriginals = [];
         PropertyId[] touched = e.Touched;
+        CollectCustomNames(e);
         int inheritedCount = 0;
         for (int i = 0; i < touched.Length; i++)
         {
@@ -29,7 +30,7 @@ internal sealed partial class AnimationController
             }
         }
 
-        if (inheritedCount == 0)
+        if (inheritedCount == 0 && !e.CustomDriven)
         {
             e.Inherited = [];
             return;
@@ -55,7 +56,7 @@ internal sealed partial class AnimationController
         int d = tree.FirstChildOf(node);
         while (d >= 0 && nodes.Count < MaxFollowers)
         {
-            bool follows = FollowsParent(tree, table, d, e, inherited);
+            bool follows = FollowsParent(tree, table, d, e, inherited) && (!e.CustomDriven || FollowsCustom(tree, d, e));
             StyleId original = tree.StyleOf(d);
             if (follows && AllocateRow(table, in table[original], out StyleId row))
             {
@@ -119,6 +120,63 @@ internal sealed partial class AnimationController
 
         ReleaseFollowerRows(table, e);
         e.Inherited = [];
+    }
+
+    // The custom properties a running effect of the element drives (CSS Properties and Values 1 section 5, CSS Animations 1 section 3), by name.
+    private static void CollectCustomNames(ElementEffects e)
+    {
+        var names = new List<string>();
+        foreach (TransitionInstance t in e.Transitions)
+        {
+            if (t.CustomName is not null && !names.Contains(t.CustomName))
+            {
+                names.Add(t.CustomName);
+            }
+        }
+
+        foreach (AnimationInstance a in e.Animations)
+        {
+            foreach (CustomTrack track in a.CustomTracks)
+            {
+                if (!names.Contains(track.Name))
+                {
+                    names.Add(track.Name);
+                }
+            }
+        }
+
+        e.CustomNames = names.ToArray();
+        e.CustomDriven = names.Count > 0;
+    }
+
+    // CSS Variables 1 section 2.2: a custom property inherits (unless it is registered with inherits: false), so a descendant sees the animated
+    // value while it declares no value of its own for the name, which shows as the same value as its parent's.
+    private bool FollowsCustom(StyledTree tree, int d, ElementEffects e)
+    {
+        int parent = tree.ParentOf(d);
+        if (parent < 0)
+        {
+            return false;
+        }
+
+        IReadOnlyDictionary<string, string>? own = tree.CustomOf(d), up = tree.CustomOf(parent);
+        foreach (string name in e.CustomNames)
+        {
+            if (Registry().TryGetValue(name, out CustomRegistration reg) && !reg.Inherits)
+            {
+                return false;
+            }
+
+            string? a = null, b = null;
+            bool hasA = own is not null && own.TryGetValue(name, out a);
+            bool hasB = up is not null && up.TryGetValue(name, out b);
+            if (hasA != hasB || !string.Equals(a, b, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool FollowsParent(StyledTree tree, StyleTable table, int d, ElementEffects e, PropertyId[] inherited)

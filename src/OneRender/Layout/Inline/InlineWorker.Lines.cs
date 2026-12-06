@@ -509,6 +509,11 @@ internal sealed partial class InlineWorker
             }
 
             y = top + lineHeight;
+            if (ee > e && ee <= _elN && _el[ee - 1].Kind == EK.Newline && (_el[ee - 1].Flags & EF.Br) != 0 && _boxes.Make(_el[ee - 1].Box).Values.Clear is var brClear && brClear != ClearKind.None)
+            {
+                y = ClearBreak(in request, ex, y, brClear);
+            }
+
             PlaceDeferredFloats(in request, ex, y);
             afterForced = _endForced;
             e = ee;
@@ -606,6 +611,32 @@ internal sealed partial class InlineWorker
                 }
             }
         }
+    }
+
+    // A <br> whose clear is set puts what follows it below the floats it clears: the line after it starts where no float of that side
+    // is left at the line's top (as browsers treat clear on a line break, which CSS 2 section 9.5.2 leaves to block-level boxes).
+    private double ClearBreak(in InlineLayoutRequest request, IExclusionSpace ex, double y, ClearKind clear)
+    {
+        double left = request.BfcLeft, right = request.BfcLeft + _availW;
+        for (int guard = 0; guard < MaxLineAttempts; guard++)
+        {
+            ex.Query(request.BfcTop + y, 0, left, right, out double start, out double end, out double next);
+            bool leftBlocked = start > left + Eps, rightBlocked = end < right - Eps;
+            bool blocked = clear switch
+            {
+                ClearKind.Left => leftBlocked,
+                ClearKind.Right => rightBlocked,
+                _ => leftBlocked || rightBlocked,
+            };
+            if (!blocked || double.IsPositiveInfinity(next))
+            {
+                break;
+            }
+
+            y = next - request.BfcTop;
+        }
+
+        return y;
     }
 
     // Whether the line [(e0, c0), (e1, c1)) has a soft wrap opportunity between two of its characters (the ones nowrap inhibits do not count).
@@ -1156,7 +1187,31 @@ internal sealed partial class InlineWorker
         if (_ellW > 0 && _ellShaped is not null)
         {
             // The block overflow ellipsis ends the line, as an isolate at the paragraph's own level (CSS Overflow 4 section 4.2).
-            AddPiece(PK.Ellipsis, 0, 0, 0, _ellW, _container.Index, (byte)_paraLevel);
+            // With unicode-bidi: plaintext the paragraph is the one the line's last text belongs to, so it sets the ellipsis's level.
+            byte ellLevel = (byte)_paraLevel;
+            if (_container.Values.UnicodeBidi == UnicodeBidiKind.Plaintext)
+            {
+                for (int j = _pn - 1; j >= 0; j--)
+                {
+                    if (_pc[j].Kind != PK.Text)
+                    {
+                        continue;
+                    }
+
+                    ref Elem pe = ref _el[_pc[j].Elem];
+                    ReadOnlySpan<GlyphCluster> pcl = _shaped[_pc[j].Elem]!.Clusters;
+                    int ci = (pe.Flags & EF.Rtl) != 0 ? pcl.Length - _pc[j].Cb : _pc[j].Cb - 1;
+                    int pos = ci >= 0 && ci < pcl.Length ? pe.Start + pcl[ci].TextStart : -1;
+                    if (pos >= 0 && pos < _n && pos < _paraRtl.Length)
+                    {
+                        ellLevel = (byte)(_paraRtl[pos] ? 1 : 0);
+                    }
+
+                    break;
+                }
+            }
+
+            AddPiece(PK.Ellipsis, 0, 0, 0, _ellW, _container.Index, ellLevel);
         }
 
         bool content = false;

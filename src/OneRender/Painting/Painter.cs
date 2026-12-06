@@ -18,6 +18,12 @@ public readonly struct PaintOptions
         ViewportHeight = viewportHeight;
     }
 
+    /// <summary>
+    /// The x coordinate in CSS px of the tree that becomes x = 0 of the list: the whole list is shifted left by this much, so a backend whose surface
+    /// is narrower than the tree (many wide pages side by side) can draw one window of it. Default 0 (no shift); not finite means 0.
+    /// </summary>
+    public double OriginX { get; init; }
+
     /// <summary>Viewport width in CSS px; 0 or less means unknown.</summary>
     public double ViewportWidth { get; }
 
@@ -295,7 +301,17 @@ public sealed partial class Painter
         _lastTree = fragments;
         try
         {
+            bool shifted = options.OriginX != 0 && double.IsFinite(options.OriginX);
+            if (shifted)
+            {
+                list.PushTransform(ItemId.Of(uint.MaxValue, 1), System.Numerics.Matrix3x2.CreateTranslation(-(float)options.OriginX, 0));
+            }
+
             Run(options, cancellationToken);
+            if (shifted)
+            {
+                list.PopTransform();
+            }
         }
         finally
         {
@@ -2288,19 +2304,19 @@ public sealed partial class Painter
         if (marginApplies && !outer.IsZero && clipX && clipY)
         {
             // Overflow 4 §3.2: the clip edge is the chosen box's edge moved out by the margin; its corners are the box's radii grown by
-            // the margin the way a shadow's spread grows them (Backgrounds 3 §7.1.1): linear when the radius is at least the margin,
-            // eased for smaller ones, and square corners stay square.
+            // the margin the way a shadow's spread grows them, and square corners stay square.
             v.ClipMarginFor(v.OverflowX, out ClipMarginBoxKind kb, out double km);
             Insets pad2 = _tree.PaddingOf(f);
             double l = kb == ClipMarginBoxKind.BorderBox ? 0 : border.Left + (kb == ClipMarginBoxKind.ContentBox ? pad2.Left : 0);
             double t = kb == ClipMarginBoxKind.BorderBox ? 0 : border.Top + (kb == ClipMarginBoxKind.ContentBox ? pad2.Top : 0);
             double rr = kb == ClipMarginBoxKind.BorderBox ? 0 : border.Right + (kb == ClipMarginBoxKind.ContentBox ? pad2.Right : 0);
             double b2 = kb == ClipMarginBoxKind.BorderBox ? 0 : border.Bottom + (kb == ClipMarginBoxKind.ContentBox ? pad2.Bottom : 0);
-            var grown = new CornerRadii(
-                Grow(Shrink(outer.TopLeftX, l), km), Grow(Shrink(outer.TopLeftY, t), km),
-                Grow(Shrink(outer.TopRightX, rr), km), Grow(Shrink(outer.TopRightY, t), km),
-                Grow(Shrink(outer.BottomRightX, rr), km), Grow(Shrink(outer.BottomRightY, b2), km),
-                Grow(Shrink(outer.BottomLeftX, l), km), Grow(Shrink(outer.BottomLeftY, b2), km));
+            double ew = Math.Max(0, w - (2 * km)), eh = Math.Max(0, h - (2 * km));
+            Grow(outer.TopLeftX, outer.TopLeftY, l, t, km, ew, eh, out float tlx, out float tly);
+            Grow(outer.TopRightX, outer.TopRightY, rr, t, km, ew, eh, out float trx, out float try_);
+            Grow(outer.BottomRightX, outer.BottomRightY, rr, b2, km, ew, eh, out float brx, out float bry);
+            Grow(outer.BottomLeftX, outer.BottomLeftY, l, b2, km, ew, eh, out float blx, out float bly);
+            var grown = new CornerRadii(tlx, tly, trx, try_, brx, bry, blx, bly);
             _list.PushClipRoundedRect(id, rect, grown);
             return;
         }
@@ -2323,16 +2339,41 @@ public sealed partial class Painter
     // The list rejects coordinates beyond 1e9; hostile or overflowing geometry is pulled inside instead of failing the paint.
     private static float C(double v) => double.IsNaN(v) ? 0f : (float)Math.Clamp(v, -5e8, 5e8);
 
-    // Backgrounds 3 §7.1.1: a radius grown by a spread m is r + m when r >= m, and r + m * (1 + (r/m - 1)^3) below that; zero stays zero.
-    private static float Grow(float radius, double m)
+    // Borders 4 (outset-adjusted border radius): the clip edge is the border edge moved in by insetX/insetY (to the padding or content box) and out by
+    // the margin m, and its corner is the box-shadow corner of that cumulative offset. A corner that is square on the border box stays square. Where
+    // the radius left after the inset is positive and the margin grows it, a corner is r + m when r is greater than m or covers more than half the
+    // edge, and otherwise r + m * (1 - (1 - r/m)^3 * (1 - coverage^3)) per dimension, so a small radius with a big outset is not made
+    // disproportionally round; otherwise the offsets just add and floor at zero.
+    private static void Grow(float rx, float ry, double insetX, double insetY, double m, double edgeW, double edgeH, out float gx, out float gy)
     {
-        if (radius <= 0 || m <= 0)
+        gx = gy = 0f;
+        if (rx <= 0 || ry <= 0)
         {
-            return (float)Math.Max(0, radius + Math.Min(0, m));
+            return;
         }
 
-        double q = radius / m - 1;
-        return (float)(radius >= m ? radius + m : radius + (m * (1 + (q * q * q))));
+        double ax = rx - insetX, ay = ry - insetY;
+        if (m > 0 && ax > 0 && ay > 0)
+        {
+            double coverage = 2 * Math.Min(edgeW > 0 ? ax / edgeW : 1, edgeH > 0 ? ay / edgeH : 1);
+            gx = (float)GrowDimension(coverage, ax, m);
+            gy = (float)GrowDimension(coverage, ay, m);
+            return;
+        }
+
+        gx = (float)Math.Max(0, ax + m);
+        gy = (float)Math.Max(0, ay + m);
+    }
+
+    private static double GrowDimension(double coverage, double radius, double m)
+    {
+        if (radius > m || coverage > 1)
+        {
+            return radius + m;
+        }
+
+        double q = 1 - (radius / m);
+        return radius + (m * (1 - (q * q * q * (1 - (coverage * coverage * coverage)))));
     }
 
     private static float Shrink(float radius, double border) => (float)Math.Max(0, radius - border);

@@ -36,4 +36,13 @@ public class ReplacedPercentSizingTests
         var m = Lay("<div style='display:flex;flex-direction:column;width:100px;height:100px;align-items:center'><div style='max-height:100%'><svg width='200' height='200' style='max-height:100%'></svg></div></div>");
         Assert.Equal(100, m["0/1/0/0"].Width, 6);
     }
+
+    // CSS Tables 3 §3.6: a cell with a percentage height in a one-row table of specified height is as tall as that row, so a percentage
+    // height inside it resolves against the row.
+    [Fact]
+    public void PercentHeightInsideACellOfASpecifiedHeightTableResolves()
+    {
+        var m = Lay("<div style='display:table;width:min-content;height:100px'><div style='display:table-cell;height:100%'><canvas width='10' height='4' style='height:40%;vertical-align:top'></canvas></div></div>");
+        Assert.Equal(40, m["0/1/0/0/0"].Height, 6);
+    }
 }

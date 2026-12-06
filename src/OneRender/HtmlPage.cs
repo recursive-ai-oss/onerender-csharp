@@ -1,3 +1,4 @@
+using OneRender.Interaction;
 using OneRender.Layout;
 using OneRender.Painting;
 using OneRender.Style;
@@ -38,11 +39,24 @@ public sealed class HtmlPageOptions
     /// </summary>
     public Func<string, byte[]?>? StylesheetBytes { get; init; }
 
+    /// <summary>
+    /// Returns the <c>charset</c> of the transport's <c>Content-Type</c> for a sheet returned by <see cref="StylesheetBytes"/>, or null when there is none.
+    /// Per CSS Syntax 3 §3.2 that label decides how the bytes are decoded ahead of an <c>@charset</c> rule and a byte order mark;
+    /// without it the sheet's own <c>@charset</c>, then UTF-8, decide. Null (the default) gives no sheet a label.
+    /// </summary>
+    public Func<string, string?>? StylesheetEncodingLabel { get; init; }
+
     /// <summary>Tells the engine the natural size of replaced content such as images; null means unknown.</summary>
     public IResourceResolver? Replaced { get; init; }
 
     /// <summary>Supplies the images that <c>url()</c> values and <c>img</c> elements refer to when painting; null means every image is missing (a diagnostic each).</summary>
     public IImageSource? Images { get; init; }
+
+    /// <summary>
+    /// Measures the elements of inline svg documents with the code that draws them (see <see cref="ISvgGeometry"/>). Null (the default) estimates
+    /// their boxes from the shapes and the font size.
+    /// </summary>
+    public ISvgGeometry? SvgGeometry { get; init; }
 
     /// <summary>Device pixels per CSS px, used to snap box edges to whole device pixels when painting. Default 1.</summary>
     public double DevicePixelRatio { get; init; } = 1;
@@ -80,6 +94,9 @@ public sealed class HtmlPageOptions
     // Paged output of a document whose root is vertical cuts the root's flow in its own frame, so the layout leaves the root unturned.
     internal bool DeferRootFlowMap { get; init; }
 
+    // Paged output whose pages differ in width: per box index, how much wider or narrower than the layout width the page a box starts on is.
+    internal double[]? PageWidthDeltas { get; set; }
+
     /// <summary>Whether media queries see the <c>print</c> media type instead of <c>screen</c> (CSS Media Queries 5 §2.3). Default false.</summary>
     public bool PrintMedia { get; init; }
 
@@ -109,6 +126,7 @@ public sealed class HtmlPageOptions
         ViewportHeight = ViewportHeight,
         BaseUrl = baseUrl,
         StylesheetBytes = StylesheetBytes,
+        StylesheetEncodingLabel = StylesheetEncodingLabel,
         Replaced = replaced,
         Images = images,
         DevicePixelRatio = DevicePixelRatio,
@@ -116,10 +134,12 @@ public sealed class HtmlPageOptions
         UserAgentStyles = UserAgentStyles,
         PrintMedia = PrintMedia,
         DeferRootFlowMap = DeferRootFlowMap,
+        PageWidthDeltas = PageWidthDeltas,
         Scrollbars = Scrollbars,
         PrefersReducedMotion = PrefersReducedMotion,
         PrefersDarkColorScheme = PrefersDarkColorScheme,
         AnimationTime = AnimationTime,
+        SvgGeometry = SvgGeometry,
     };
 
     // The same options for another viewport and device pixel ratio; every other setting is carried over.
@@ -129,6 +149,7 @@ public sealed class HtmlPageOptions
         ViewportHeight = height,
         BaseUrl = BaseUrl,
         StylesheetBytes = StylesheetBytes,
+        StylesheetEncodingLabel = StylesheetEncodingLabel,
         Replaced = Replaced,
         Images = Images,
         DevicePixelRatio = devicePixelRatio,
@@ -140,6 +161,7 @@ public sealed class HtmlPageOptions
         PrefersReducedMotion = PrefersReducedMotion,
         PrefersDarkColorScheme = PrefersDarkColorScheme,
         AnimationTime = AnimationTime,
+        SvgGeometry = SvgGeometry,
         FrameDepth = FrameDepth,
     };
 }
@@ -468,7 +490,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
                 Resolver = bytes is null ? null : url =>
                 {
                     byte[]? b = bytes(url);
-                    return b is null ? null : new StylesheetResource(b);
+                    return b is null ? null : new StylesheetResource(b, options.StylesheetEncodingLabel?.Invoke(url));
                 },
             };
             return styleSources is null ? made : styleSources(made);
@@ -614,7 +636,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
 
         var boxes = new BoxTree(styled);
         boxes.Build(cancellationToken);
-        var fragments = new FragmentTree(boxes) { DeferRootMap = options.DeferRootFlowMap };
+        var fragments = new FragmentTree(boxes) { DeferRootMap = options.DeferRootFlowMap, PageWidthDeltas = options.PageWidthDeltas };
         // An interactive page keeps what it needs to restyle and lay out only what a state change reaches.
         BlockLayoutEngine? reusing = incremental && options.Layout is null ? new BlockLayoutEngine() : null;
         ILayoutEngine engine = options.Layout ?? reusing ?? new BlockLayoutEngine();
@@ -661,14 +683,19 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     private static void AddFontFaces(DocumentStyles styles, FontCatalog catalog, MediaFeatures media, CancellationToken cancellationToken)
     {
         int added = 0;
-        var stack = new Stack<(IEnumerator<CssNode> Rules, string? BaseUrl)>();
+        // Cascade layers order the @font-feature-values rules: a rule in a later layer wins over an earlier one, and a rule outside any layer
+        // over all of them (CSS Cascade 5 section 6.4), whatever order the sheet wrote them in. Only top-level layer names are ranked.
+        var layerOrder = new List<string>();
+        var featureRules = new List<(int Rank, CssNode Node)>();
+        const int Unlayered = int.MaxValue;
+        var stack = new Stack<(IEnumerator<CssNode> Rules, string? BaseUrl, int Rank)>();
         foreach (StyleSheetInfo info in styles.Sheets)
         {
-            stack.Push((((IEnumerable<CssNode>)info.Sheet.Rules).GetEnumerator(), info.Url));
+            stack.Push((((IEnumerable<CssNode>)info.Sheet.Rules).GetEnumerator(), info.Url, Unlayered));
             while (stack.Count > 0)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                (IEnumerator<CssNode> rules, string? baseUrl) = stack.Peek();
+                (IEnumerator<CssNode> rules, string? baseUrl, int rank) = stack.Peek();
                 if (!rules.MoveNext())
                 {
                     rules.Dispose();
@@ -694,28 +721,207 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
                     case AtRuleKind.Unknown:
                         if (node.HasBlock && node.NameEqualsIgnoreCase("font-feature-values"))
                         {
-                            AddFeatureValues(node, catalog);
+                            if (featureRules.Count < 4096)
+                            {
+                                featureRules.Add((rank, node));
+                            }
+                        }
+                        else if (node.HasBlock && node.NameEqualsIgnoreCase("font-palette-values"))
+                        {
+                            AddPaletteValues(node, catalog);
                         }
 
                         break;
                     case AtRuleKind.Media:
                         if (node.HasBlock && stack.Count < MaxRuleDepth && MediaQueryList.Parse(node.Prelude.Trimmed()).Matches(media))
                         {
-                            stack.Push((node.Rules.GetEnumerator(), baseUrl));
+                            stack.Push((node.Rules.GetEnumerator(), baseUrl, rank));
                         }
 
                         break;
                     case AtRuleKind.Layer:
+                        // @layer a, b; fixes the order of the names; @layer a { } puts its rules in that layer.
+                        LayerRule layerRule = node.AsLayer()!.Value;
+                        foreach (string layerName in layerRule.Names)
+                        {
+                            string trimmed = layerName.Trim();
+                            if (trimmed.Length > 0 && layerOrder.IndexOf(trimmed) < 0 && layerOrder.Count < 1024)
+                            {
+                                layerOrder.Add(trimmed);
+                            }
+                        }
+
+                        if (node.HasBlock && stack.Count < MaxRuleDepth)
+                        {
+                            string blockName = layerRule.Names.Count > 0 ? layerRule.Names[0].Trim() : string.Empty;
+                            int blockRank = rank != Unlayered ? rank : blockName.Length > 0 ? layerOrder.IndexOf(blockName) : layerOrder.Count;
+                            stack.Push((node.Rules.GetEnumerator(), baseUrl, blockRank < 0 ? Unlayered : blockRank));
+                        }
+
+                        break;
                     case AtRuleKind.Supports:
                         if (node.HasBlock && stack.Count < MaxRuleDepth)
                         {
-                            stack.Push((node.Rules.GetEnumerator(), baseUrl));
+                            stack.Push((node.Rules.GetEnumerator(), baseUrl, rank));
                         }
 
                         break;
                 }
             }
         }
+
+        // Stable by layer rank: rules of the same layer keep their source order.
+        for (int i = 1; i < featureRules.Count; i++)
+        {
+            (int Rank, CssNode Node) item = featureRules[i];
+            int j = i - 1;
+            while (j >= 0 && featureRules[j].Rank > item.Rank)
+            {
+                featureRules[j + 1] = featureRules[j];
+                j--;
+            }
+
+            featureRules[j + 1] = item;
+        }
+
+        foreach ((int _, CssNode featureNode) in featureRules)
+        {
+            AddFeatureValues(featureNode, catalog);
+        }
+    }
+
+    private const int MaxPaletteRules = 1024;
+    private const int MaxPaletteOverrides = 4096;
+
+    // CSS Fonts 4 §9.3: @font-palette-values <dashed-ident> { font-family: <family-name>#; base-palette: <integer> | light | dark;
+    // override-colors: [<integer> <color>]#; }. A rule without a dashed name or a font-family does nothing.
+    private static void AddPaletteValues(CssNode node, FontCatalog catalog)
+    {
+        string name = node.PreludeText.ToString().Trim();
+        if (name.Length < 3 || !name.StartsWith("--", StringComparison.Ordinal) || name.AsSpan().IndexOfAny(" \t\n,") >= 0)
+        {
+            return;
+        }
+
+        var rule = new PaletteRule { Name = name };
+        bool hasFamily = false;
+        foreach (CssNode decl in node.Declarations)
+        {
+            if (decl.Kind != CssNodeKind.Declaration)
+            {
+                continue;
+            }
+
+            string value = decl.ValueText.ToString().Trim();
+            switch (decl.Name.ToLowerInvariant())
+            {
+                case "font-family":
+                    if (FontFeatureValues.ParseFamilies(value) is { } families)
+                    {
+                        rule.Families = families.ConvertAll(static f => f.ToLowerInvariant()).ToArray();
+                        hasFamily = true;
+                    }
+
+                    break;
+                case "base-palette":
+                    if (value.Equals("light", StringComparison.OrdinalIgnoreCase))
+                    {
+                        rule.BasePalette = PaletteRule.BaseLight;
+                    }
+                    else if (value.Equals("dark", StringComparison.OrdinalIgnoreCase))
+                    {
+                        rule.BasePalette = PaletteRule.BaseDark;
+                    }
+                    else if (int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int index))
+                    {
+                        rule.BasePalette = index;
+                    }
+
+                    break;
+                case "override-colors":
+                    ParseOverrideColors(value, rule.Overrides);
+                    break;
+            }
+        }
+
+        if (!hasFamily)
+        {
+            return;
+        }
+
+        List<PaletteRule> rules = catalog.PaletteRules ??= [];
+        if (rules.Count < MaxPaletteRules)
+        {
+            rules.Add(rule);
+        }
+    }
+
+    private static bool TryIndex(string text, out int index)
+    {
+        if (int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out index))
+        {
+            return true;
+        }
+
+        index = 0;
+        if (!CssQuantity.TryParse(CssTree.ParseComponentValueList(text).Values, QuantityKinds.Number, out CssQuantity q))
+        {
+            return false;
+        }
+
+        LengthContext context = LengthContext.Default;
+        double v = q.Calc is not null ? q.Calc.Resolve(in context, 0) : q.Value;
+        if (!(v >= 0) || v > int.MaxValue || v != Math.Floor(v))
+        {
+            return false;
+        }
+
+        index = (int)v;
+        return true;
+    }
+
+    // <integer [0,inf)> <color>, separated by top-level commas; an invalid pair makes the whole descriptor invalid.
+    private static void ParseOverrideColors(string text, List<(int Entry, PaintColor Color)> into)
+    {
+        var found = new List<(int, PaintColor)>();
+        int depth = 0, start = 0;
+        for (int i = 0; i <= text.Length; i++)
+        {
+            char c = i < text.Length ? text[i] : ',';
+            if (c == '(')
+            {
+                depth++;
+            }
+            else if (c == ')')
+            {
+                depth--;
+            }
+            else if (c == ',' && depth == 0)
+            {
+                string pair = text.Substring(start, i - start).Trim();
+                start = i + 1;
+                // The index is an integer or a calc() of numbers (CSS Values 4 section 10), up to the first space outside parentheses.
+                int space = -1, level = 0;
+                for (int q = 0; q < pair.Length && space < 0; q++)
+                {
+                    level += pair[q] == '(' ? 1 : pair[q] == ')' ? -1 : 0;
+                    space = pair[q] == ' ' && level == 0 ? q : -1;
+                }
+
+                if (space < 0 || !TryIndex(pair.Substring(0, space), out int entry)
+                    || !CssColor.TryParse(CssTree.ParseComponentValueList(pair.Substring(space + 1)).Values, out CssColor color, ColorParseOptions.Default) || color.IsCurrentColor
+                    || found.Count >= MaxPaletteOverrides)
+                {
+                    return;
+                }
+
+                (double r, double g, double b, double a) = color.ToSrgb();
+                found.Add((entry, new PaintColor((float)r, (float)g, (float)b, (float)a)));
+            }
+        }
+
+        into.Clear();
+        into.AddRange(found);
     }
 
     // CSS Fonts 4 section 6.4.2: @font-feature-values <family>#  { @styleset { name: n n; } @swash { ... } ... }.
@@ -796,7 +1002,7 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
     /// </summary>
     /// <remarks>
     /// These are layout boxes: <c>transform</c> (own or inherited from an ancestor) and sticky offsets are not applied, as for
-    /// <c>offsetLeft</c>. A host that wants the boxes a browser's bounding-rectangle query reports asks
+    /// <c>offsetLeft</c>. Elements inside an inline <c>svg</c> are included, in the svg's own box space (see <see cref="HtmlPageOptions.SvgGeometry"/>). A host that wants the boxes a browser's bounding-rectangle query reports asks
     /// <c>GetBoundingClientRect</c> of the interactive page's layout instead.
     /// </remarks>
     /// <param name="cancellationToken">Cancels the walk.</param>
@@ -812,6 +1018,8 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
 
         // Depth-first over elements with an explicit stack of (node, its path).
         var stack = new Stack<(Node Node, string Path)>();
+        HitTester? svgHits = null;
+        var svgScenes = new Dictionary<int, (SvgHitScene? Scene, double X, double Y)>();
         stack.Push((root, "0"));
         int visited = 0;
         while (stack.Count > 0)
@@ -825,6 +1033,10 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
             if (Fragments.TryGetBorderBox(node, out Rect r))
             {
                 result.Add(new ElementBox(path, node.LocalName, r.X, r.Y, r.Width, r.Height));
+            }
+            else if (TrySvgElementBox(node, ref svgHits, svgScenes, out Rect sr))
+            {
+                result.Add(new ElementBox(path, node.LocalName, sr.X, sr.Y, sr.Width, sr.Height));
             }
 
             // Children are pushed in reverse so they pop in document order.
@@ -855,5 +1067,60 @@ public sealed partial class HtmlPage : Animation.IReferenceBoxes
         }
 
         return result;
+    }
+
+    // An element inside an inline svg has no box of its own: its box is where the svg's drawing puts it (CSSOM View: the bounding box of the
+    // element's geometry), in the svg's content box and so in layout space. The nearest svg that is a replaced element answers.
+    private bool TrySvgElementBox(Node element, ref HitTester? hits, Dictionary<int, (SvgHitScene? Scene, double X, double Y)> scenes, out Rect rect)
+    {
+        rect = default;
+        if (!element.IsElement || element.Namespace != ElementNamespace.Svg)
+        {
+            return false;
+        }
+
+        for (Node a = element.Parent; !a.IsNull; a = a.Parent)
+        {
+            if (!a.IsElement || a.Namespace != ElementNamespace.Svg || !a.LocalName.Equals("svg", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!scenes.TryGetValue(a.Index, out (SvgHitScene? Scene, double X, double Y) ctx))
+            {
+                ctx = default;
+                StyledNode svg = Fragments.Boxes.Styled.FindBySource(a.Index);
+                if (!svg.IsNull && svg.Replaced == ReplacedKind.Svg)
+                {
+                    Fragment first = Fragments.FragmentOf(Fragments.Boxes.PrincipalBox(svg));
+                    if (!first.IsNull)
+                    {
+                        hits ??= new HitTester(Fragments) { Fonts = Options.Fonts, SvgGeometry = Options.SvgGeometry };
+                        if (hits.SvgSceneOf(first.Index, svg, out double ox, out double oy) is { } scene)
+                        {
+                            Rect box = Fragments.AbsoluteBorderBox(first);
+                            ctx = (scene, box.X + ox, box.Y + oy);
+                        }
+                    }
+                }
+
+                scenes[a.Index] = ctx;
+            }
+
+            if (ctx.Scene is null)
+            {
+                continue;
+            }
+
+            if (!ctx.Scene.TryBounds(element, out double x, out double y, out double w, out double h))
+            {
+                return false;
+            }
+
+            rect = new Rect(ctx.X + x, ctx.Y + y, w, h);
+            return true;
+        }
+
+        return false;
     }
 }

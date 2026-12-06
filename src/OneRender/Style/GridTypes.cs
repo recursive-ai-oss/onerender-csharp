@@ -47,6 +47,9 @@ public readonly struct GridBreadth : IEquatable<GridBreadth>
     /// <summary>Whether the breadth is a length that does not depend on a percentage basis the grid lacks, or a keyword that never needs one.</summary>
     internal bool IsFixedKind => Kind == GridBreadthKind.Length;
 
+    /// <summary>The breadth with its length (a track length or a fit-content limit) multiplied by <paramref name="f"/>; keywords and flex factors are unchanged.</summary>
+    internal GridBreadth Scaled(double f) => Kind is GridBreadthKind.Length or GridBreadthKind.FitContent ? new GridBreadth(Kind, Length.Scaled(f), Flex) : this;
+
     /// <inheritdoc />
     public bool Equals(GridBreadth other) => Kind == other.Kind && Length.Equals(other.Length) && Flex.Equals(other.Flex);
 
@@ -91,6 +94,26 @@ public readonly struct GridTrackSize : IEquatable<GridTrackSize>
 
     /// <summary><c>auto</c>, the initial value of <c>grid-auto-rows</c> and <c>grid-auto-columns</c>.</summary>
     public static GridTrackSize Auto => new(GridBreadth.Auto, GridBreadth.Auto);
+
+    /// <summary>The track size with its lengths multiplied by <paramref name="f"/>.</summary>
+    internal GridTrackSize Scaled(double f) => new(Min.Scaled(f), Max.Scaled(f));
+
+    /// <summary>The tracks with every length multiplied by <paramref name="f"/> (the zoom an element adds to an inherited value).</summary>
+    internal static GridTrackSize[] ScaledAll(GridTrackSize[] a, double f)
+    {
+        if (a.Length == 0)
+        {
+            return a;
+        }
+
+        var r = new GridTrackSize[a.Length];
+        for (int i = 0; i < r.Length; i++)
+        {
+            r[i] = a[i].Scaled(f);
+        }
+
+        return r;
+    }
 
     /// <inheritdoc />
     public bool Equals(GridTrackSize other) => Min.Equals(other.Min) && Max.Equals(other.Max);
@@ -157,6 +180,10 @@ public sealed class GridTrackList : IEquatable<GridTrackList>
 
     /// <summary>The value as written when it has a fixed <c>repeat()</c> (the computed value of a non-grid-container keeps it), else null.</summary>
     internal string? Written { get; }
+
+    /// <summary>The list with every track length multiplied by <paramref name="f"/>; line names are shared with this list.</summary>
+    internal GridTrackList Scaled(double f) =>
+        IsSubgrid || IsEmpty ? this : new GridTrackList(false, GridTrackSize.ScaledAll(Head, f), HeadNames, GridTrackSize.ScaledAll(Auto, f), AutoNames, AutoFit, GridTrackSize.ScaledAll(Tail, f), TailNames, HasAutoRepeat, Written);
 
     /// <summary>The value <c>none</c>.</summary>
     public static GridTrackList None { get; } = new(false, [], NoNames, [], NoNames, false, [], NoNames);

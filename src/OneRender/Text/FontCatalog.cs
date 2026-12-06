@@ -206,6 +206,57 @@ public sealed partial class FontCatalog
     /// <summary>The <c>@font-feature-values</c> rules of the document being laid out; null when it has none. Replaced with the faces.</summary>
     internal FontFeatureValues? FeatureValues { get; set; }
 
+    /// <summary>The <c>@font-palette-values</c> rules of the document being laid out, in source order; null when it has none. Replaced with the faces.</summary>
+    internal List<PaletteRule>? PaletteRules { get; set; }
+
+    /// <summary>The family name an <c>@font-face</c> or registered face was added under, or null for a face the catalog did not add (a variable instance, say).</summary>
+    internal string? FamilyOfFace(OneFont.FontFace face)
+    {
+        foreach (KeyValuePair<string, List<FaceEntry>> kv in _web)
+        {
+            foreach (FaceEntry e in kv.Value)
+            {
+                if (ReferenceEquals(e.Face, face))
+                {
+                    return kv.Key;
+                }
+            }
+        }
+
+        foreach (KeyValuePair<string, List<FaceEntry>> kv in _registered)
+        {
+            foreach (FaceEntry e in kv.Value)
+            {
+                if (ReferenceEquals(e.Face, face))
+                {
+                    return kv.Key;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The last rule named <paramref name="name"/> that applies to a family of the list, or null.</summary>
+    internal PaletteRule? FindPaletteRule(string name, Style.FontFamilyList? families, string? usedFamily = null)
+    {
+        if (PaletteRules is null)
+        {
+            return null;
+        }
+
+        for (int i = PaletteRules.Count - 1; i >= 0; i--)
+        {
+            PaletteRule r = PaletteRules[i];
+            if (string.Equals(r.Name, name, StringComparison.Ordinal) && (usedFamily is not null ? r.AppliesTo(usedFamily) : r.AppliesTo(families)))
+            {
+                return r;
+            }
+        }
+
+        return null;
+    }
+
     internal void NoteFaceFailed() => Changed();
 
     /// <summary>
@@ -215,6 +266,7 @@ public sealed partial class FontCatalog
     public void ClearFontFaces()
     {
         FeatureValues = null;
+        PaletteRules = null;
         int removed = 0;
         foreach (List<FaceEntry> l in _web.Values)
         {
@@ -313,7 +365,8 @@ public sealed partial class FontCatalog
         {
             FaceEntry e = group[i];
             bool bold = (request.Synthesis & FontSynthesis.Weight) != 0 && request.Weight >= 600 && e.WeightMax < 600;
-            bool italic = (request.Synthesis & FontSynthesis.Style) != 0 && request.Style != FontStyleKind.Normal && e.Style == FontStyleKind.Normal;
+            // oblique-only fakes a slant for an oblique request but not for italic (CSS Fonts 4, font-synthesis-style).
+            bool italic = (request.Synthesis & FontSynthesis.Style) != 0 && request.Style != FontStyleKind.Normal && e.Style == FontStyleKind.Normal && !((request.Synthesis & FontSynthesis.ObliqueOnly) != 0 && request.Style == FontStyleKind.Italic);
             resolved[i] = new ResolvedFace(e, bold, italic, request.SyntheticSlant, request);
         }
 
@@ -341,14 +394,16 @@ public sealed partial class FontCatalog
     private List<FaceEntry>? FindFamily(string name, bool generic, out string canonical)
     {
         canonical = name;
-        if (name.Length == 0)
-        {
-            return null;
-        }
-
+        // An empty family name is a name like any other when an @font-face rule defines it (CSS Fonts 4 §4.1 takes a string), and
+        // matches nothing else.
         if (_web.TryGetValue(name, out List<FaceEntry>? web))
         {
             return web;
+        }
+
+        if (name.Length == 0)
+        {
+            return null;
         }
 
         if (_registered.TryGetValue(name, out List<FaceEntry>? reg))
@@ -356,7 +411,8 @@ public sealed partial class FontCatalog
             return reg;
         }
 
-        if (!generic && Aliases is not null && Aliases.TryResolve(name.AsSpan(), out string? target))
+        // A quoted family named like a generic keyword is an ordinary name (CSS Fonts 4 §2.1), so the generic aliases do not answer for it.
+        if (!generic && Aliases is not null && FontFamilyName.GenericFromKeyword(name) is GenericFamily.None or (>= GenericFamily.SystemUi and <= GenericFamily.UiRounded) && Aliases.TryResolve(name.AsSpan(), out string? target))
         {
             canonical = target;
             if (_web.TryGetValue(target, out List<FaceEntry>? aliasWeb))
@@ -521,6 +577,16 @@ public sealed partial class FontCatalog
                     ?? Italic(set)
                     ?? Oblique(set, float.NegativeInfinity, -Eps, ascending: false, mirror: false);
                 break;
+            case FontStyleKind.Italic when (request.Synthesis & FontSynthesis.ObliqueOnly) != 0:
+                // font-synthesis-style: oblique-only: an oblique face stands in for italic only when the family has no upright one, and then
+                // every oblique face stays a candidate for the weight and stretch steps (CSS Fonts 4, font-synthesis-style).
+                picked = Italic(set) ?? Upright(set) ?? set.FindAll(static e => e.Style == FontStyleKind.Oblique);
+                if (picked.Count == 0)
+                {
+                    picked = null;
+                }
+
+                break;
             case FontStyleKind.Italic:
                 picked = Italic(set)
                     ?? Oblique(set, 11, float.PositiveInfinity, ascending: true, mirror: false)
@@ -553,6 +619,20 @@ public sealed partial class FontCatalog
             set.Clear();
             set.AddRange(picked);
         }
+    }
+
+    private static List<FaceEntry>? Upright(List<FaceEntry> set)
+    {
+        List<FaceEntry>? r = null;
+        foreach (FaceEntry e in set)
+        {
+            if (e.Style == FontStyleKind.Normal)
+            {
+                (r ??= []).Add(e);
+            }
+        }
+
+        return r;
     }
 
     private static List<FaceEntry>? Italic(List<FaceEntry> set)
@@ -804,6 +884,7 @@ public sealed partial class FontCatalog
             FontFace? face = Finish(FontLoader.Load(file, Limits), src.Value);
             if (face is not null)
             {
+                entry.Source = file;
                 return face;
             }
         }

@@ -270,6 +270,32 @@ public sealed class ShapedText
         Width = pen;
     }
 
+    // Adds the glyphs of a run that was shaped for the text at `textOffset` of this one (in the same direction, left to right), drawn at
+    // `scale` times this run's size. The part's glyph offsets and advances are already in the size it was shaped at.
+    internal void AppendFrom(ShapedText part, int textOffset, float scale)
+    {
+        int glyphBase = _glyphCount, clusterBase = _clusterCount;
+        for (int g = 0; g < part._glyphCount; g++)
+        {
+            AddGlyph(part._glyphIds[g], part._advance[g], part._xOffset[g], part._y[g], part._cluster[g] + textOffset);
+        }
+
+        for (int c = 0; c < part._clusterCount; c++)
+        {
+            GlyphCluster k = part._clusters[c];
+            AddCluster(k.TextStart + textOffset, k.TextLength, k.GlyphStart + glyphBase, k.GlyphCount, k.Advance, k.HasMissingGlyph);
+        }
+
+        for (int i = 0; i < part._segmentCount; i++)
+        {
+            ShapedTextSegment g = part._segments[i];
+            AddSegment(g.Face, g.GlyphStart + glyphBase, g.GlyphCount, g.TextStart + textOffset, g.TextLength, g.ClusterStart + clusterBase, g.ClusterCount, g.Advance, g.IsUpright, g.SizeScale * scale);
+        }
+
+        MissingGlyphCount += part.MissingGlyphCount;
+        FirstMissingGlyph ??= part.FirstMissingGlyph;
+    }
+
     /// <summary>
     /// Makes the run take no room: every advance and pen position becomes 0. Text of <c>font-size: 0</c> is shaped at the smallest size a
     /// request allows, which would leave it a sliver of width, but CSS Fonts 4 §2.5 gives it none.

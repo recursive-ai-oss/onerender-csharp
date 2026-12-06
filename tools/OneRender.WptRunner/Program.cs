@@ -43,6 +43,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         // What HtmlRenderSeam does, but parsing here so the document carries what the server would send: the content type from the file
         // extension and the Content-Language from the test's .headers file (WPT serves those).
         string baseUrl = Origin + "/" + wptPath;
+        string? documentCharset = MetaCharset(source);
         Func<string, byte[]?> resources = url => Load(url.StartsWith(Origin, StringComparison.Ordinal) ? url[Origin.Length..] : url);
         var images = new ImageStore(resources, baseUrl);
         var parse = new RecursiveAI.OneHtml.ParseOptions
@@ -58,6 +59,8 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             ViewportHeight = 600,
             BaseUrl = baseUrl,
             StylesheetBytes = resources,
+            // CSS Syntax 3 section 3.2: the transport label, else the sheet's own BOM or @charset, else the referring document's encoding.
+            StylesheetEncodingLabel = u => SheetCharset(u) ?? (HasOwnEncoding(Load(u)) ? null : LinkCharset(source, u) ?? documentCharset),
             AnimationTime = 0,
             Scrollbars = _scrollbars,
         };
@@ -75,7 +78,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
 
         var list = new DisplayList();
         page.Paint(list, null);
-        return DisplayListRasterizer.Render(list, 800, 600, new RasterOptions { Background = PaintColor.White, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root) });
+        return DisplayListRasterizer.Render(list, 800, 600, new RasterOptions { Background = PaintColor.White, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root), SvgFontCatalog = WptSystemFonts.ForCurrentThread(_store.Root).Catalog });
     }
 
     private string? HeaderValue(string wptPath, string name)
@@ -85,7 +88,13 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             return null;
         }
 
-        string file = _store.FullPath(wptPath) + ".headers";
+        return HeaderOfFile(_store.FullPath(wptPath), name);
+    }
+
+    // The value of a header the suite's server sends for a file, from the file's .headers companion.
+    private static string? HeaderOfFile(string path, string name)
+    {
+        string file = path + ".headers";
         if (!File.Exists(file))
         {
             return null;
@@ -135,9 +144,13 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             ch = Math.Max(ch, (int)Math.Ceiling(r.Bottom));
         }
 
-        var raster = new RasterOptions { Background = PaintColor.Transparent, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root) };
-        RgbaImage content = DisplayListRasterizer.Render(list, cw, ch, raster);
+        var raster = new RasterOptions { Background = PaintColor.Transparent, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root), SvgFontCatalog = WptSystemFonts.ForCurrentThread(_store.Root).Catalog };
+        // Pages side by side can be wider than a raster surface: then each page's window is painted and drawn on its own.
+        bool split = cw > DisplayListRasterizer.MaxDimension;
+        RgbaImage content = split ? null! : DisplayListRasterizer.Render(list, cw, ch, raster);
         var backdrops = new Dictionary<uint, RgbaImage>();
+        DisplayList backdropList = list;
+        int backdropWidth = cw;
         RgbaImage? OnBackdrop(uint rgb)
         {
             if (backdrops.TryGetValue(rgb, out RgbaImage? known))
@@ -151,7 +164,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             }
 
             var colour = PaintColor.FromBytes((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
-            return backdrops[rgb] = DisplayListRasterizer.Render(list, cw, ch, new RasterOptions { Background = colour, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root) });
+            return backdrops[rgb] = DisplayListRasterizer.Render(backdropList, backdropWidth, ch, new RasterOptions { Background = colour, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root), SvgFontCatalog = WptSystemFonts.ForCurrentThread(_store.Root).Catalog });
         }
 
         var pages = new List<RgbaImage>(doc.PageCount);
@@ -169,7 +182,20 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
 
             RectF r = p.ContentRegion;
             int w = (int)Math.Round(Math.Min(r.Width, g.ContentWidth)), h = (int)Math.Round(Math.Min(r.Height, g.ContentHeight));
-            PageCompositor.Over(page, content, (int)Math.Round(r.X), (int)Math.Round(r.Y), w, h, (int)Math.Round(g.MarginLeft), (int)Math.Round(g.MarginTop), OnBackdrop);
+            int srcX = (int)Math.Round(r.X);
+            if (split)
+            {
+                int x0 = (int)Math.Floor(r.X);
+                var window = new DisplayList();
+                doc.PaintContent(window, x0);
+                backdrops.Clear();
+                backdropList = window;
+                backdropWidth = Math.Max(1, (int)Math.Ceiling(r.Width) + 1);
+                content = DisplayListRasterizer.Render(window, backdropWidth, ch, raster);
+                srcX = (int)Math.Round(r.X) - x0;
+            }
+
+            PageCompositor.Over(page, content, srcX, (int)Math.Round(r.Y), w, h, (int)Math.Round(g.MarginLeft), (int)Math.Round(g.MarginTop), OnBackdrop);
             pages.Add(PageCompositor.Rotate(page, g.Rotation));
         }
 
@@ -188,8 +214,158 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         return WptServerRules.IsSubstituted(wptPath) ? WptServerRules.Substitute(text, 8000, wptPath) : text;
     }
 
+    // The encoding a document names in a meta element near its start (a charset attribute or an http-equiv Content-Type), or null.
+    private static string? MetaCharset(string source)
+    {
+        string head = source.Length > 1024 ? source[..1024] : source;
+        int at = head.IndexOf("charset=", StringComparison.OrdinalIgnoreCase);
+        if (at < 0 || head.LastIndexOf("<meta", at, StringComparison.OrdinalIgnoreCase) < 0)
+        {
+            return null;
+        }
+
+        int end = at + 8;
+        while (end < head.Length && (char.IsAsciiLetterOrDigit(head[end]) || head[end] is '-' or '_' or ':' or '.'))
+        {
+            end++;
+        }
+
+        return end > at + 8 ? head[(at + 8)..end] : null;
+    }
+
+    // CSS 2 section 4.4 puts the charset attribute of the link that refers to a sheet before the referring document's encoding.
+    private static string? LinkCharset(string source, string uri)
+    {
+        int from = 0;
+        while (true)
+        {
+            int open = source.IndexOf("<link", from, StringComparison.OrdinalIgnoreCase);
+            if (open < 0)
+            {
+                return null;
+            }
+
+            int close = source.IndexOf('>', open);
+            if (close < 0)
+            {
+                return null;
+            }
+
+            from = close;
+            string tag = source[open..close];
+            string? href = AttributeOf(tag, "href");
+            if (href is not null && href.Length > 0 && uri.EndsWith(href, StringComparison.Ordinal))
+            {
+                return AttributeOf(tag, "charset");
+            }
+        }
+    }
+
+    private static string? AttributeOf(string tag, string name)
+    {
+        int at = 0;
+        while ((at = tag.IndexOf(name + "=", at, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            if (at > 0 && char.IsWhiteSpace(tag[at - 1]) && at + name.Length + 2 < tag.Length)
+            {
+                char q = tag[at + name.Length + 1];
+                int end = tag.IndexOf(q, at + name.Length + 2);
+                if ((q == '"' || q == '\'') && end > 0)
+                {
+                    return tag[(at + name.Length + 2)..end];
+                }
+            }
+
+            at += name.Length;
+        }
+
+        return null;
+    }
+
+    private static bool HasOwnEncoding(byte[]? sheet) =>
+        sheet is not null && (sheet.AsSpan().StartsWith("@charset"u8) || sheet.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }) || sheet.AsSpan().StartsWith(new byte[] { 0xFE, 0xFF }) || sheet.AsSpan().StartsWith(new byte[] { 0xFF, 0xFE }));
+
+    private string? SheetPath(string uri)
+    {
+        int scheme = uri.IndexOf("://", StringComparison.Ordinal);
+        if (scheme > 0 && scheme <= 5)
+        {
+            int slash = uri.IndexOf('/', scheme + 3);
+            uri = slash < 0 ? "/" : uri[slash..];
+        }
+
+        return _store.FullPath(ReftestParser.Resolve("/", uri));
+    }
+
+    // The charset parameter of the Content-Type the server sends a style sheet (CSS Syntax 3 section 3.2: it beats @charset and the BOM).
+    private string? SheetCharset(string uri)
+    {
+        if (uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        string? type = HeaderOfFile(SheetPath(uri)!, "Content-Type");
+        int at = type is null ? -1 : type.IndexOf("charset=", StringComparison.OrdinalIgnoreCase);
+        return at < 0 ? null : type![(at + 8)..].Split(';')[0].Trim().Trim('"', '\'');
+    }
+
+    // RFC 2397: data:[<type>][;base64],<data>; the data is percent-decoded to bytes.
+    private static byte[]? DataUrl(string uri)
+    {
+        int comma = uri.IndexOf(',', StringComparison.Ordinal);
+        if (comma < 0)
+        {
+            return null;
+        }
+
+        string data = uri[(comma + 1)..];
+        if (uri.AsSpan(0, comma).EndsWith(";base64", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                return Convert.FromBase64String(Uri.UnescapeDataString(data));
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
+        }
+
+        var bytes = new List<byte>(data.Length);
+        for (int i = 0; i < data.Length; i++)
+        {
+            if (data[i] == '%' && i + 2 < data.Length && Uri.IsHexDigit(data[i + 1]) && Uri.IsHexDigit(data[i + 2]))
+            {
+                bytes.Add(Convert.ToByte(data.Substring(i + 1, 2), 16));
+                i += 2;
+            }
+            else
+            {
+                bytes.AddRange(System.Text.Encoding.UTF8.GetBytes(data[i].ToString()));
+            }
+        }
+
+        return bytes.ToArray();
+    }
+
     private byte[]? Load(string uri)
     {
+        // A style sheet sent as something other than text/css is not a style sheet (CSS 2 section 4.1.5 / HTML: the type is checked in standards-compliant mode).
+        if (uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            return DataUrl(uri);
+        }
+
+        if (uri.EndsWith(".css", StringComparison.Ordinal) || uri.EndsWith(".txt", StringComparison.Ordinal))
+        {
+            string? ct = HeaderOfFile(SheetPath(uri)!, "Content-Type") ?? (uri.EndsWith(".txt", StringComparison.Ordinal) ? "text/plain" : "text/css");
+            if (!ct.AsSpan().TrimStart().StartsWith("text/css", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+        }
+
         // An absolute URL names a host of the suite's server (the alternate origin included); every host serves the same files.
         int scheme = uri.IndexOf("://", StringComparison.Ordinal);
         if (scheme > 0 && scheme <= 5)

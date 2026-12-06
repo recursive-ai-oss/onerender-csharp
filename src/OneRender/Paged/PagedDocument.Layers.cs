@@ -42,6 +42,11 @@ public sealed partial class PagedDocument
     public DisplayList? GetPageLayer(int index, CancellationToken cancellationToken = default)
     {
         PageInfo info = GetPage(index);
+        if (_rootHidden)
+        {
+            return null;
+        }
+
         PageStyle style = _rules.Resolve(info.Name, index, info.IsRight, info.IsBlank);
         bool background = style.Css.Contains("background", StringComparison.Ordinal) || style.BoxCss.Length > 0;
         if (!style.HasBoxes && !background)
@@ -65,7 +70,7 @@ public sealed partial class PagedDocument
             MarginBoxStyle? mb = style.Boxes[b];
             if (mb?.Content is { } content)
             {
-                texts[b] = EvaluateMarginContent(content, index);
+                texts[b] = EvaluateMarginContent(content, index, mb.Quotes);
                 key.Append('\u0001').Append(texts[b]);
             }
             else
@@ -97,10 +102,77 @@ public sealed partial class PagedDocument
     }
 
     private bool _usedRunning;
+    private int[]? _pageCounters;
+
+    // Paged Media 3 section 8.1: the page counter is 0 before the first page and takes counter-reset, counter-increment and counter-set (Lists 3 section 4.4 order) of
+    // each page's context in turn; without a declared increment it grows by one per page.
+    private int PageCounter(int index)
+    {
+        if (_pageCounters is null)
+        {
+            var counters = new int[_pages.Length];
+            long value = 0;
+            for (int i = 0; i < counters.Length; i++)
+            {
+                PageInfo info = GetPage(i);
+                PageStyle ps = _rules.Resolve(info.Name, i, info.IsRight, info.IsBlank);
+                if (PageCounterOp(ps.CounterReset, 0, out int reset))
+                {
+                    value = reset;
+                }
+
+                int increment = 1;
+                if (ps.CounterIncrement is not null)
+                {
+                    increment = PageCounterOp(ps.CounterIncrement, 1, out int n) ? n : 0;
+                }
+
+                value = Math.Clamp(value + increment, int.MinValue, int.MaxValue);
+
+                if (PageCounterOp(ps.CounterSet, 0, out int set))
+                {
+                    value = set;
+                }
+
+                counters[i] = (int)value;
+            }
+
+            _pageCounters = counters;
+        }
+
+        return index >= 0 && index < _pageCounters.Length ? _pageCounters[index] : index + 1;
+    }
+
+    // The integer that a counter-increment, counter-set or counter-reset value gives the counter named page (the property's default
+    // when only the name is written); false when the value does not mention it.
+    private static bool PageCounterOp(string? raw, int whenBare, out int amount)
+    {
+        amount = 0;
+        if (raw is null)
+        {
+            return false;
+        }
+
+        string[] parts = raw.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (!parts[i].Equals("page", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            amount = i + 1 < parts.Length && int.TryParse(parts[i + 1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int n) ? n : whenBare;
+            return true;
+        }
+
+        return false;
+    }
 
     // The content of a margin box as markup: text is escaped, and element() inserts the markup of a running element.
-    private string EvaluateMarginContent(string raw, int pageIndex)
+    private string EvaluateMarginContent(string raw, int pageIndex, string? quotes)
     {
+        string[]? pairs = ParseQuotePairs(quotes);
+        int depth = 0;
         if (!_contentCache.TryGetValue(raw, out ContentList? cv))
         {
             cv = ContentList.Parse(raw);
@@ -126,7 +198,7 @@ public sealed partial class PagedDocument
                 case GeneratedItemKind.Counter:
                     if (it.A.Equals("page", StringComparison.OrdinalIgnoreCase))
                     {
-                        CounterStyles.Append(sb, pageIndex + 1, it.B);
+                        CounterStyles.Append(sb, PageCounter(pageIndex), it.B);
                     }
                     else if (it.A.Equals("pages", StringComparison.OrdinalIgnoreCase))
                     {
@@ -142,10 +214,17 @@ public sealed partial class PagedDocument
                     sb.Append(Lookup(_running, it.A, it.B, pageIndex));
                     break;
                 case GeneratedItemKind.OpenQuote:
-                    sb.Append('\u201C');
+                    AppendQuote(sb, pairs, depth, false);
+                    depth++;
                     break;
                 case GeneratedItemKind.CloseQuote:
-                    sb.Append('\u201D');
+                    // CSS2 section 12.3.1: a close-quote at depth 0 leaves the depth at 0 and draws nothing.
+                    if (depth > 0)
+                    {
+                        depth--;
+                        AppendQuote(sb, pairs, depth, true);
+                    }
+
                     break;
                 case GeneratedItemKind.Leader:
                     sb.Append(' ');
@@ -154,6 +233,58 @@ public sealed partial class PagedDocument
         }
 
         return sb.ToString();
+    }
+
+    // Generated Content 3 section 3: the strings of quotes: [<string> <string>]+ ; null for auto, an empty array for none.
+    private static string[]? ParseQuotePairs(string? raw)
+    {
+        if (raw is null || raw.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var list = new List<string>();
+        int i = 0;
+        while (i < raw.Length && list.Count < 64)
+        {
+            char q = raw[i];
+            if (q != '"' && q != '\'')
+            {
+                i++;
+                continue;
+            }
+
+            var sb = new StringBuilder();
+            i++;
+            while (i < raw.Length && raw[i] != q)
+            {
+                if (raw[i] == '\\' && i + 1 < raw.Length)
+                {
+                    i++;
+                }
+
+                sb.Append(raw[i]);
+                i++;
+            }
+
+            i++;
+            list.Add(sb.ToString());
+        }
+
+        return list.Count >= 2 && (list.Count & 1) == 0 ? list.ToArray() : (raw.Trim().Equals("none", StringComparison.OrdinalIgnoreCase) ? [] : null);
+    }
+
+    private static void AppendQuote(StringBuilder sb, string[]? pairs, int depth, bool close)
+    {
+        if (pairs is null)
+        {
+            sb.Append(QuoteMarks.Get(string.Empty, depth, close));
+        }
+        else if (pairs.Length > 0)
+        {
+            int pair = Math.Min(depth, (pairs.Length / 2) - 1);
+            sb.Append(pairs[(pair * 2) + (close ? 1 : 0)]);
+        }
     }
 
     // GCPM 3 §2.2 and §3.2: the value string(name, keyword) or element(name, keyword) takes on a page.
@@ -214,7 +345,7 @@ public sealed partial class PagedDocument
             // The page box: its border and padding sit inside the margins; the page area is what is left.
             sb.Append("<div class=\"orbox\" style=\"left:").Append(Px(g.MarginLeft - g.InsetLeft)).Append(";top:").Append(Px(g.MarginTop - g.InsetTop))
                 .Append(";width:").Append(Px(g.Width - (g.MarginLeft - g.InsetLeft) - (g.MarginRight - g.InsetRight)))
-                .Append(";height:").Append(Px(g.Height - (g.MarginTop - g.InsetTop) - (g.MarginBottom - g.InsetBottom))).Append(';').Append(Attr(style.BoxCss)).Append("\"></div>");
+                .Append(";height:").Append(Px(g.Height - (g.MarginTop - g.InsetTop) - (g.MarginBottom - g.InsetBottom))).Append(';').Append(Attr(style.BoxCss)).Append(Attr(_canvasCss)).Append("\"></div>");
         }
 
         for (int b = 0; b < 16; b++)
@@ -233,7 +364,7 @@ public sealed partial class PagedDocument
         }
 
         sb.Append("</div></body></html>");
-        HtmlPage page = HtmlPage.CreateForLayer(sb.ToString(), LayerOptions(g.Width, g.Height), pageIndex + 1, _pages.Length, ct);
+        HtmlPage page = HtmlPage.CreateForLayer(sb.ToString(), LayerOptions(g.Width, g.Height), PageCounter(pageIndex), _pages.Length, ct);
         var list = new DisplayList();
         new Painter().Paint(page.Fragments, list, new PaintOptions(g.Width, g.Height) { Scroll = page.Scroll, Images = _options.Images, Fonts = _options.Fonts, DevicePixelRatio = 1, BaseUrl = _options.BaseUrl }, ct);
         return list;
@@ -574,7 +705,7 @@ public sealed partial class PagedDocument
 
         sb.Append("</div></body></html>");
         PageGeometry g = style.Geometry.WithoutInsets();
-        HtmlPage probe = HtmlPage.CreateForLayer(sb.ToString(), LayerOptions(g.Width, g.Height), pageIndex + 1, _pages.Length, ct);
+        HtmlPage probe = HtmlPage.CreateForLayer(sb.ToString(), LayerOptions(g.Width, g.Height), PageCounter(pageIndex), _pages.Length, ct);
         for (int s = 0; s < 4; s++)
         {
             for (int k = 0; k < 3; k++)

@@ -110,7 +110,7 @@ internal sealed partial class Rasterizer : IDisposable
         _width = _surfaceW = width;
         _height = _surfaceH = height;
         _dpr = options.DevicePixelRatio;
-        _root = new Canvas(width, height, PixelFormat.Rgba8);
+        _root = new Canvas(width, height, PixelFormat.Rgba8) { SrcOverArithmetic = OneImage.SrcOverArithmetic.Shift };
         _target = _root;
         _ctm = Matrix3x2.CreateScale(_dpr);
         _clip = default;
@@ -623,8 +623,8 @@ internal sealed partial class Rasterizer : IDisposable
             }
 
             // Font units have y up; the screen has y down.
-            float baseline = run.OriginY + ys[i];
-            Matrix3x2 m = new(scale, 0, 0, -scale, run.OriginX + xs[i], baseline);
+            SnapGlyphOrigin(run.OriginX + xs[i], run.OriginY + ys[i], out float originX, out float baseline);
+            Matrix3x2 m = new(scale, 0, 0, -scale, originX, baseline);
             sink.BeginMeasure();
             outline.Write(sink, m);
             sink.EndMeasure();
@@ -673,7 +673,8 @@ internal sealed partial class Rasterizer : IDisposable
                 GlyphOutline outline = face.GetOutline(ids[i]);
                 if (!outline.IsEmpty)
                 {
-                    outline.Write(sink2, new Matrix3x2(scale, 0, 0, -scale, run.OriginX + xs[i] + dx, run.OriginY + ys[i]));
+                    SnapGlyphOrigin(run.OriginX + xs[i], run.OriginY + ys[i], out float originX, out float baseline2);
+                    outline.Write(sink2, new Matrix3x2(scale, 0, 0, -scale, originX + dx, baseline2));
                 }
             }
 
@@ -685,12 +686,43 @@ internal sealed partial class Rasterizer : IDisposable
         }
     }
 
+    // Where a glyph's origin lands on the device grid when the text is upright. A browser positions glyphs on a quarter pixel across and a whole
+    // pixel down, so an origin within an eighth of a pixel of a whole pixel (layout's 1/64 steps leave such residue: 45.3% of 106px is 48.018px)
+    // is drawn on that pixel, and text that layout put on the same pixel by two routes covers the same pixels. Other positions are kept as they
+    // are. A matrix that turns, shears or scales the text leaves the origin alone.
+    private void SnapGlyphOrigin(float x, float y, out float snappedX, out float snappedY)
+    {
+        snappedX = x;
+        snappedY = y;
+        Matrix3x2 m = _ctm;
+        // A turn by a whole number of revolutions leaves a residue in the off-diagonal terms; it is still upright.
+        if (MathF.Abs(m.M12) > 1e-5f || MathF.Abs(m.M21) > 1e-5f || MathF.Abs(m.M11 - _dpr) > 1e-4f || MathF.Abs(m.M22 - _dpr) > 1e-4f)
+        {
+            return;
+        }
+
+        float dx = (m.M11 * x) + m.M31, dy = (m.M22 * y) + m.M32;
+        float rx = MathF.Round(dx), ry = MathF.Round(dy);
+        if (MathF.Abs(dx - rx) <= 0.125f)
+        {
+            snappedX = (rx - m.M31) / m.M11;
+        }
+
+        if (MathF.Abs(dy - ry) <= 0.125f)
+        {
+            snappedY = (ry - m.M32) / m.M22;
+        }
+    }
+
     // Whether the matrix only moves, scales by the device ratio and turns by quarters: then offsets that are exact in a float stay exact
     // through it. A squeeze or a shear rounds at every step whichever way the sum is split, so there is nothing to gain from splitting it.
     private bool IsUnitScaleTurn(in Matrix3x2 m)
     {
         float d = _dpr;
-        return _turns > 0 && (m.M11 == 0f || MathF.Abs(m.M11) == d) && (m.M12 == 0f || MathF.Abs(m.M12) == d) && (m.M21 == 0f || MathF.Abs(m.M21) == d) && (m.M22 == 0f || MathF.Abs(m.M22) == d);
+        // A 45 degree shear has entries of exactly 0 and 1 too, so the columns must also be at right angles: a shear is not a turn, and
+        // glyphs drawn one by one under it would show AA seams where abutting glyph boxes meet along the slanted edge.
+        return _turns > 0 && (m.M11 == 0f || MathF.Abs(m.M11) == d) && (m.M12 == 0f || MathF.Abs(m.M12) == d) && (m.M21 == 0f || MathF.Abs(m.M21) == d) && (m.M22 == 0f || MathF.Abs(m.M22) == d)
+            && (m.M11 * m.M21) + (m.M12 * m.M22) == 0f;
     }
 
     // Text turned a quarter by the current matrix (vertical writing modes): every glyph is built around its own origin, which the matrix

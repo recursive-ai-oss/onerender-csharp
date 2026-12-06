@@ -188,8 +188,10 @@ internal sealed class OneHtmlSource : DeclarationSource
     private readonly ComponentValueList[] _valueOverride = new ComponentValueList[Properties.Count];
     private readonly string?[] _urlOverride = new string?[Properties.Count];
     private readonly List<(PropertyId Id, ComponentValueList Value)> _scratch = new(8);
+    private readonly bool[] _logicalWins = new bool[Properties.Count];
     private ComputedStyle? _style;
     private bool _hasOverride;
+    private bool _anyLogicalWins;
 
     // A pseudo-element whose parent in this tree is not the element the cascade inherited it from (::first-letter, which inherits from the
     // element holding its text, CSS Pseudo-Elements 4 section 2.2): inherited properties it does not declare itself take the parent's value here.
@@ -200,10 +202,18 @@ internal sealed class OneHtmlSource : DeclarationSource
         _style = style;
         _inheritUndeclared = inheritUndeclared;
         _hasOverride = false;
+        if (_anyLogicalWins)
+        {
+            Array.Clear(_logicalWins);
+            _anyLogicalWins = false;
+        }
+
         if (style is null)
         {
             return;
         }
+
+        ApplyLogicalCornerShapes(style);
 
         // The cascade keeps these shorthands whole; expand the ones that were declared so the longhands can be computed.
         foreach (string shorthand in ShorthandFallbacks.Names)
@@ -250,6 +260,124 @@ internal sealed class OneHtmlSource : DeclarationSource
                         break;
                 }
             }
+        }
+    }
+
+    // CSS Borders 4 section 3.7 and 3.8: corner-start-start-shape and its three siblings, and the corner-block-start-shape family of two-corner
+    // shorthands, name corners relative to the writing mode and direction. The cascade does not know their physical partners, so the
+    // longhands they stand for are filled in here, from the element's own writing mode and direction.
+    private void ApplyLogicalCornerShapes(ComputedStyle style)
+    {
+        string wm = style.GetValue("writing-mode")?.Text ?? "horizontal-tb";
+        bool rtl = string.Equals(style.GetValue("direction")?.Text, "rtl", StringComparison.OrdinalIgnoreCase);
+        for (int k = 0; k < LogicalCorners.Length; k++)
+        {
+            StyleValue? sv = style.GetValue(LogicalCorners[k]);
+            if (sv is null || sv.IsInitial || sv.IsInherited || sv.Tokens.IsEmpty)
+            {
+                continue;
+            }
+
+            SetLogicalCorner(style, k, sv, sv.Tokens, wm, rtl);
+        }
+
+        for (int k = 0; k < LogicalSides.Length; k++)
+        {
+            StyleValue? sv = style.GetValue(LogicalSides[k].Name);
+            if (sv is null || sv.IsInitial || sv.IsInherited || sv.Tokens.IsEmpty)
+            {
+                continue;
+            }
+
+            var parts = new List<ComponentValueList>(2);
+            bool ok = true;
+            foreach (ComponentValue part in sv.Tokens)
+            {
+                if (part.IsWhitespace)
+                {
+                    continue;
+                }
+
+                if (parts.Count == 2)
+                {
+                    ok = false;
+                    break;
+                }
+
+                parts.Add(CssTree.ParseComponentValueList(part.Raw.ToString()).Values);
+            }
+
+            if (!ok || parts.Count == 0)
+            {
+                continue;
+            }
+
+            SetLogicalCorner(style, LogicalSides[k].First, sv, parts[0], wm, rtl);
+            SetLogicalCorner(style, LogicalSides[k].Second, sv, parts.Count > 1 ? parts[1] : parts[0], wm, rtl);
+        }
+    }
+
+    // Logical corner index: 0 start-start, 1 start-end, 2 end-start, 3 end-end (block side first, then inline side).
+    private static readonly string[] LogicalCorners = ["corner-start-start-shape", "corner-start-end-shape", "corner-end-start-shape", "corner-end-end-shape"];
+
+    private static readonly (string Name, int First, int Second)[] LogicalSides =
+    [
+        ("corner-block-start-shape", 0, 1), ("corner-block-end-shape", 2, 3), ("corner-inline-start-shape", 0, 2), ("corner-inline-end-shape", 1, 3),
+    ];
+
+    private static readonly PropertyId[] PhysicalShapeIds = [PropertyId.CornerTopLeftShape, PropertyId.CornerTopRightShape, PropertyId.CornerBottomRightShape, PropertyId.CornerBottomLeftShape];
+
+    // CSS Writing Modes 4 section 6.2 and CSS Logical Properties 1 section 4: the physical corner a logical one stands for, as an index into
+    // top-left, top-right, bottom-right, bottom-left.
+    private static int PhysicalCorner(int logical, string writingMode, bool rtl)
+    {
+        bool blockEndSide = (logical & 2) != 0, inlineEndSide = (logical & 1) != 0;
+        bool horizontal = !writingMode.StartsWith("vertical", StringComparison.OrdinalIgnoreCase) && !writingMode.StartsWith("sideways", StringComparison.OrdinalIgnoreCase);
+        bool rightToLeftBlocks = writingMode.Equals("vertical-rl", StringComparison.OrdinalIgnoreCase) || writingMode.Equals("sideways-rl", StringComparison.OrdinalIgnoreCase);
+        if (horizontal)
+        {
+            bool bottom = blockEndSide;
+            bool right = rtl != inlineEndSide;
+            return bottom ? (right ? 2 : 3) : (right ? 1 : 0);
+        }
+
+        // Vertical: the block axis is horizontal (start on the right for rl), the inline axis is vertical.
+        bool rightSide = rightToLeftBlocks != blockEndSide;
+        bool startTop = writingMode.Equals("sideways-lr", StringComparison.OrdinalIgnoreCase) ? rtl : !rtl;
+        bool bottomSide = startTop == inlineEndSide;
+        return bottomSide ? (rightSide ? 2 : 3) : (rightSide ? 1 : 0);
+    }
+
+    private void SetLogicalCorner(ComputedStyle style, int logical, StyleValue source, ComponentValueList value, string wm, bool rtl)
+    {
+        PropertyId id = PhysicalShapeIds[PhysicalCorner(logical, wm, rtl)];
+        if (!_hasOverride)
+        {
+            Array.Clear(_originOverride);
+            _hasOverride = true;
+        }
+
+        switch (CssWideKeywords.Detect(value))
+        {
+            case CssWideKeyword.Initial: _originOverride[(int)id] = ValueOrigin.Initial; break;
+            case CssWideKeyword.Inherit: _originOverride[(int)id] = ValueOrigin.Inherit; break;
+            case CssWideKeyword.Unset: _originOverride[(int)id] = ValueOrigin.Unset; break;
+            default:
+                _originOverride[(int)id] = ValueOrigin.Specified;
+                _valueOverride[(int)id] = value;
+                _urlOverride[(int)id] = source.Source?.SheetUrl;
+                break;
+        }
+
+        // CSS Cascade 5 section 6.4: a logical and a physical declaration of the same property compete by order. Within one rule or style
+        // attribute the later declaration wins; across rules the physical one keeps the place it has always had.
+        StyleValue? physical = style.GetValue(Properties.NameOf(id));
+        if (physical is not null && !physical.IsInitial && !physical.IsInherited && !physical.Tokens.IsEmpty
+            && physical.Source is { } ps && source.Source is { } ls && ps.Kind == ls.Kind && ps.Owner.Equals(ls.Owner) && ps.Rule.Equals(ls.Rule)
+            && ls.Declaration.Range.Start > ps.Declaration.Range.Start)
+        {
+            _logicalWins[(int)id] = true;
+            _anyLogicalWins = true;
         }
     }
 
@@ -303,7 +431,7 @@ internal sealed class OneHtmlSource : DeclarationSource
         }
 
         StyleValue? sv = _style?.GetValue(Properties.NameOf(id));
-        bool declared = sv is not null && !sv.IsInitial && !sv.IsInherited && !sv.Tokens.IsEmpty;
+        bool declared = sv is not null && !sv.IsInitial && !sv.IsInherited && !sv.Tokens.IsEmpty && !_logicalWins[(int)id];
         if (!declared && _hasOverride && _originOverride[(int)id] != ValueOrigin.Unset)
         {
             value = _valueOverride[(int)id];

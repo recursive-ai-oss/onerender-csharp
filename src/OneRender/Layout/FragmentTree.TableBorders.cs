@@ -7,6 +7,15 @@ internal struct TableBorderPaint
 {
     public BorderStyleKind StyleTop, StyleRight, StyleBottom, StyleLeft;
     public ColorValue ColorTop, ColorRight, ColorBottom, ColorLeft;
+
+    /// <summary>
+    /// For a table: the sides whose outer border differs along the side (bit 0 top, 1 right, 2 bottom, 3 left). Its box draws nothing on them;
+    /// the outer cells draw their own outer halves instead. Zero for other boxes.
+    /// </summary>
+    public byte Segmented;
+
+    /// <summary>For a cell: how far its own border reaches outside its box on each side the table segmented, in px (CSS2 §17.6.2: half of the border centred on the grid line).</summary>
+    public float OuterTop, OuterRight, OuterBottom, OuterLeft;
 }
 
 public sealed partial class FragmentTree
