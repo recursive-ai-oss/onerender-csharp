@@ -142,11 +142,31 @@ internal struct TextExt
     /// <summary><c>text-wrap-style</c> (CSS Text 4 section 5.2): 0 auto, 1 balance, 2 stable, 3 pretty. Inherited.</summary>
     public byte TextWrapStyle;
 
+    /// <summary><c>text-box-trim</c> (CSS Inline 3 section 6.2): 0 none, 1 trim-start, 2 trim-end, 3 trim-both. Not inherited.</summary>
+    public byte TextBoxTrim;
+
+    /// <summary>
+    /// <c>text-box-edge</c> (CSS Inline 3 section 6.3), the over metric: 0 auto, 1 text, 2 cap, 3 ex, 4 ideographic, 5 ideographic-ink. Inherited.
+    /// </summary>
+    public byte TextBoxOver;
+
+    /// <summary>The under metric of <c>text-box-edge</c>: 0 auto, 1 text, 2 alphabetic, 3 ideographic, 4 ideographic-ink. Inherited.</summary>
+    public byte TextBoxUnder;
+
     /// <summary><c>font-language-override</c> (CSS Fonts 4 section 6.12): the OpenType language system tag, or null for <c>normal</c>. Inherited.</summary>
     public string? LanguageOverride;
 
     /// <summary>The keywords of <see cref="TextWrapStyle"/>, in order.</summary>
     public static readonly string[] TextWrapStyleWords = ["auto", "balance", "stable", "pretty"];
+
+    /// <summary>The keywords of <see cref="TextBoxTrim"/>, in order.</summary>
+    public static readonly string[] TextBoxTrimWords = ["none", "trim-start", "trim-end", "trim-both"];
+
+    /// <summary>The over keywords of <c>text-box-edge</c>, indexed by <see cref="TextBoxOver"/> (0 is auto).</summary>
+    public static readonly string[] TextBoxOverWords = ["auto", "text", "cap", "ex", "ideographic", "ideographic-ink"];
+
+    /// <summary>The under keywords of <c>text-box-edge</c>, indexed by <see cref="TextBoxUnder"/> (0 is auto).</summary>
+    public static readonly string[] TextBoxUnderWords = ["auto", "text", "alphabetic", "ideographic", "ideographic-ink"];
 
     /// <summary>
     /// <c>corner-top-left-shape</c>, <c>-top-right-</c>, <c>-bottom-right-</c> and <c>-bottom-left-</c> (CSS Borders 4 section 3.7), each stored as the
@@ -202,6 +222,8 @@ internal struct TextExt
         t.Features = parent.Features;
         t.NoPositionSynthesis = parent.NoPositionSynthesis;
         t.TextWrapStyle = parent.TextWrapStyle;
+        t.TextBoxOver = parent.TextBoxOver;
+        t.TextBoxUnder = parent.TextBoxUnder;
         t.LanguageOverride = parent.LanguageOverride;
         return t;
     }
@@ -214,7 +236,7 @@ internal struct TextExt
         && MaxLines == o.MaxLines && MaxLinesAuto == o.MaxLinesAuto && BlockEllipsisKind == o.BlockEllipsisKind && string.Equals(BlockEllipsisString, o.BlockEllipsisString, StringComparison.Ordinal)
         && Continue == o.Continue && BoxOrientVertical == o.BoxOrientVertical
         && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
-        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal)
+        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && TextBoxTrim == o.TextBoxTrim && TextBoxOver == o.TextBoxOver && TextBoxUnder == o.TextBoxUnder && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal)
         && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom)
         && CornerTopLeftK1.Equals(o.CornerTopLeftK1) && CornerTopRightK1.Equals(o.CornerTopRightK1) && CornerBottomRightK1.Equals(o.CornerBottomRightK1) && CornerBottomLeftK1.Equals(o.CornerBottomLeftK1)
         && Equals(BorderShapeOuter, o.BorderShapeOuter) && Equals(BorderShapeInner, o.BorderShapeInner);
@@ -260,6 +282,9 @@ internal struct TextExt
         h.Add(Features);
         h.Add(NoPositionSynthesis);
         h.Add(TextWrapStyle);
+        h.Add(TextBoxTrim);
+        h.Add(TextBoxOver);
+        h.Add(TextBoxUnder);
         h.Add(LanguageOverride, StringComparer.Ordinal);
         h.Add(EffZoom);
         h.Add(CornerTopLeftK1);
@@ -310,6 +335,8 @@ internal struct TextExt
             case PropertyId.FontVariantPosition: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Position, s.Features?.Get(FontFeatureSet.Position)); break;
             case PropertyId.FontSynthesisPosition: d.NoPositionSynthesis = s.NoPositionSynthesis; break;
             case PropertyId.TextWrapStyle: d.TextWrapStyle = s.TextWrapStyle; break;
+            case PropertyId.TextBoxTrim: d.TextBoxTrim = s.TextBoxTrim; break;
+            case PropertyId.TextBoxEdge: d.TextBoxOver = s.TextBoxOver; d.TextBoxUnder = s.TextBoxUnder; break;
             case PropertyId.FontLanguageOverride: d.LanguageOverride = s.LanguageOverride; break;
             case PropertyId.FontVariantAlternates: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Alternates, s.Features?.Get(FontFeatureSet.Alternates)); break;
             case PropertyId.FontFeatureSettings: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Settings, s.Features?.Get(FontFeatureSet.Settings)); break;
@@ -456,6 +483,24 @@ internal struct TextExt
                 return v.Ext.LanguageOverride is null ? "normal" : "\"" + v.Ext.LanguageOverride + "\"";
             case PropertyId.TextWrapStyle:
                 return TextWrapStyleWords[Math.Min(v.Ext.TextWrapStyle, (byte)3)];
+            case PropertyId.TextBoxTrim:
+                return TextBoxTrimWords[Math.Min(v.Ext.TextBoxTrim, (byte)3)];
+            case PropertyId.TextBoxEdge:
+            {
+                byte o = v.Ext.TextBoxOver, u = v.Ext.TextBoxUnder;
+                if (o == 0)
+                {
+                    return "auto";
+                }
+
+                if (o == 1 && u == 1)
+                {
+                    return "text";
+                }
+
+                return TextBoxOverWords[Math.Min((int)o, 5)] + " " + TextBoxUnderWords[Math.Min((int)u, 4)];
+            }
+
             case PropertyId.Zoom:
                 return CssText.Number(v.Ext.OwnZoom);
             case PropertyId.CornerTopLeftShape: return CornerText(v.Ext.CornerTopLeftK1);
