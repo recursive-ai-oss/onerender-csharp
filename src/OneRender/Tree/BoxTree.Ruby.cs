@@ -65,6 +65,29 @@ public sealed partial class BoxTree
     }
 
     private int _rubyBoxes;
+    private readonly Dictionary<int, int> _rubyHome = [];
+
+    /// <summary>The positioned ruby base container a column table's bases came from, or -1.</summary>
+    internal int RubyPositionedContainerOf(int table)
+    {
+        if (_rubyHome.Count == 0)
+        {
+            return -1;
+        }
+
+        for (int row = _first[table]; row >= 0; row = _next[row])
+        {
+            for (int cell = _first[row]; cell >= 0; cell = _next[cell])
+            {
+                if (_rubyHome.TryGetValue(cell, out int home))
+                {
+                    return home;
+                }
+            }
+        }
+
+        return -1;
+    }
 
     /// <summary>True when the tree holds a box built by ruby layout; edits to such boxes generate the tree again.</summary>
     private bool HasRuby => _rubyBoxes > 0;
@@ -108,9 +131,9 @@ public sealed partial class BoxTree
 
             int last = i;
             int j = i + 1;
-            while (j < kids.Count && RoleOf(kids[j], 0) is RubyRole.Base or RubyRole.Text or RubyRole.BaseContainer or RubyRole.TextContainer or RubyRole.Space)
+            while (j < kids.Count && (RoleOf(kids[j], 0) is RubyRole.Base or RubyRole.Text or RubyRole.BaseContainer or RubyRole.TextContainer or RubyRole.Space || IsWhiteSpaceOnlyText(kids[j])))
             {
-                if (RoleOf(kids[j], 0) != RubyRole.Space)
+                if (RoleOf(kids[j], 0) != RubyRole.Space && !IsWhiteSpaceOnlyText(kids[j]))
                 {
                     last = j;
                 }
@@ -181,6 +204,83 @@ public sealed partial class BoxTree
         return role;
     }
 
+    // Whether a base or annotation holds nothing but one space, bare or inside a chain of single inline boxes.
+    private bool IsLoneSpace(int box)
+    {
+        int c = box;
+        for (int depth = 0; depth < 8; depth++)
+        {
+            int kid = _first[c];
+            if (kid < 0 || _next[kid] >= 0)
+            {
+                return false;
+            }
+
+            if ((BoxKind)_kind[kid] == BoxKind.Text)
+            {
+                ReadOnlySpan<char> t = Styled.TextOf(_node[kid]);
+                return t.Length == 1 && t[0] == ' ';
+            }
+
+            if ((BoxKind)_kind[kid] != BoxKind.Inline)
+            {
+                return false;
+            }
+
+            c = kid;
+        }
+
+        return false;
+    }
+
+    // A lone space in a base or annotation keeps its width instead of collapsing away at the start of the cell's line (section 2.2).
+    private void KeepSpace(int cell)
+    {
+        var stack = new Stack<int>();
+        stack.Push(cell);
+        while (stack.Count > 0)
+        {
+            int b = stack.Pop();
+            ComputedValues v = Styled.Styles[new StyleId(_style[b])];
+            v.WhiteSpaceCollapse = WhiteSpaceCollapseKind.BreakSpaces; // as white-space: break-spaces: the space keeps its width at the end of its line
+            _style[b] = Styled.Styles.Derive(new StyleId(_style[b]), in v).Index;
+            for (int t = _first[b]; t >= 0; t = _next[t])
+            {
+                stack.Push(t);
+            }
+        }
+    }
+
+    // Text of nothing but white space, collapsible or preserved: it joins the run of ruby parts around it (section 2.2).
+    private bool IsWhiteSpaceOnlyText(int c)
+    {
+        if ((BoxKind)_kind[c] != BoxKind.Text)
+        {
+            return false;
+        }
+
+        foreach (char ch in Styled.TextOf(_node[c]))
+        {
+            if (ch is not (' ' or '\t' or '\n' or '\r' or '\f'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // Whether the box is a ruby base, annotation or container element, whatever it is made of.
+    private bool IsRubyPart(int c)
+    {
+        if ((BoxKind)_kind[c] != BoxKind.Inline || ((BoxTraits)_flags[c] & BoxTraits.OutOfFlow) != 0)
+        {
+            return false;
+        }
+
+        return Styled.Styles[new StyleId(_style[c])].Display.Inside is InnerDisplay.RubyBase or InnerDisplay.RubyText or InnerDisplay.RubyBaseContainer or InnerDisplay.RubyTextContainer;
+    }
+
     private static DisplayType CellDisplay => new(OuterDisplay.TableInternal, InnerDisplay.TableCell);
 
     // Wraps a run of sibling boxes in an anonymous table cell standing in for a ruby base or annotation.
@@ -207,6 +307,33 @@ public sealed partial class BoxTree
             kids.Add(c);
         }
 
+        if (context != 0)
+        {
+            // CSS Ruby 1 section 2.2: a ruby part that is not allowed where it stands (an annotation inside a base container, a base
+            // inside an annotation container) is wrapped, with the parts next to it, in an anonymous ruby container.
+            for (int k = 0; k < kids.Count; k++)
+            {
+                if (!IsRubyPart(kids[k]) || RoleOf(kids[k], context) != RubyRole.Content)
+                {
+                    continue;
+                }
+
+                int last = k;
+                while (last + 1 < kids.Count && IsRubyPart(kids[last + 1]) && RoleOf(kids[last + 1], context) == RubyRole.Content)
+                {
+                    last++;
+                }
+
+                int anon = WrapRunAs(parent, kids[k], kids[last], BoxKind.Inline, BoxLevel.Inline, FormattingContext.None, new DisplayType(OuterDisplay.Inline, InnerDisplay.Ruby));
+                if (anon >= 0)
+                {
+                    FixupRuby(anon);
+                    kids.RemoveRange(k + 1, last - k);
+                    kids[k] = anon;
+                }
+            }
+        }
+
         var entries = new List<RubyEntry>();
         int i = 0;
         while (i < kids.Count)
@@ -221,10 +348,20 @@ public sealed partial class BoxTree
                     break;
                 case RubyRole.Base:
                     entries.Add(new RubyEntry { Type = RubyEntryType.Base, Box = c });
+                    if (IsLoneSpace(c))
+                    {
+                        KeepSpace(c);
+                    }
+
                     i++;
                     break;
                 case RubyRole.Text:
                     entries.Add(new RubyEntry { Type = RubyEntryType.Annotation, Box = c });
+                    if (IsLoneSpace(c))
+                    {
+                        KeepSpace(c);
+                    }
+
                     i++;
                     break;
                 case RubyRole.BaseContainer:
@@ -297,7 +434,7 @@ public sealed partial class BoxTree
             bool sole = p < 0 && n < 0;
             RubyEntryType pt = p >= 0 ? entries[p].Type : RubyEntryType.Gone;
             RubyEntryType nt = n >= 0 ? entries[n].Type : RubyEntryType.Gone;
-            bool remove = !sole && (p < 0 || n < 0)
+            bool remove = sole || (p < 0 || n < 0)
                 || nt == RubyEntryType.AnnotationContainer
                 || nt == RubyEntryType.Annotation && pt != RubyEntryType.Annotation;
             if (remove)
@@ -328,10 +465,19 @@ public sealed partial class BoxTree
             if (pt == RubyEntryType.Base && nt == RubyEntryType.Base)
             {
                 e.Type = RubyEntryType.Base;
+                // A single space between two bases is a base of its own and keeps its width (section 2.2); longer runs collapse away as before.
+                if (IsLoneSpace(cell))
+                {
+                    KeepSpace(cell);
+                }
             }
             else if (pt == RubyEntryType.Annotation && nt == RubyEntryType.Annotation)
             {
                 e.Type = RubyEntryType.Annotation;
+                if (IsLoneSpace(cell))
+                {
+                    KeepSpace(cell);
+                }
             }
             else
             {
@@ -361,6 +507,15 @@ public sealed partial class BoxTree
 
         _childLayout[container] = (byte)ChildLayout.Empty;
         StripBoxModel(container);
+        if (Styled.Styles[new StyleId(_style[container])].Position != PositionKind.Static)
+        {
+            // The bases leave their container for the column tables, but what is positioned inside them is still contained by it.
+            foreach (RubyEntry u in units)
+            {
+                _rubyHome[u.Box] = container;
+            }
+        }
+
         return units;
     }
 

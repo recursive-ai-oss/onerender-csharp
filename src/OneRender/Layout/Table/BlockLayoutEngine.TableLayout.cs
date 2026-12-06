@@ -508,6 +508,7 @@ public sealed partial class BlockLayoutEngine
                 }
 
                 PlaceCell(L, ref cell, rowX, rowAbsY, originY, ref ovL, ref ovT, ref ovR, ref ovB);
+                ShiftRelative(L, cell.Frag, cell.Box, cell.Width, row.Spec);
                 if (double.IsNaN(firstBaseline) && r == FirstVisibleRow(L))
                 {
                     double bl = row.Ascent > 0 ? row.Ascent : cell.Baseline;
@@ -522,6 +523,25 @@ public sealed partial class BlockLayoutEngine
                         firstBaseline = originY + row.Y + bl;
                     }
                 }
+            }
+        }
+
+        // CSS2 §9.4.3 and CSS Position 3 §3.1: a relatively positioned row or row group moves after the table is laid out; its cells and rows
+        // move with it, and the space it took stays where it was.
+        for (int r = 0; r < R; r++)
+        {
+            if (L.Rows[r].Frag >= 0)
+            {
+                ShiftRelative(L, L.Rows[r].Frag, L.Rows[r].Box, rowW,
+                    L.Rows[r].Group >= 0 ? SpecifiedPx(in _boxes.Make(L.Groups[L.Rows[r].Group].Box).Values) : SpecifiedPx(in _boxes.Make(L.BoxIndex).Values));
+            }
+        }
+
+        for (int g = 0; g < L.GroupCount; g++)
+        {
+            if (L.Groups[g].Frag >= 0)
+            {
+                ShiftRelative(L, L.Groups[g].Frag, L.Groups[g].Box, rowW, SpecifiedPx(in _boxes.Make(L.BoxIndex).Values));
             }
         }
 
@@ -645,7 +665,9 @@ public sealed partial class BlockLayoutEngine
 
         Rect r = _out.BorderBoxOf(cf.Index);
         y += m.Top;
-        _out.SetBorderBox(cf, new Rect(m.Left, originY + y, r.Width, r.Height));
+        // CSS2 §9.4.3: a relatively positioned caption is moved after it is placed; the space it took stays where it was.
+        RelativeOffset(in cap.Values, tableBorderW, double.NaN, (_frames[ni].Flags & FrameFlags.Rtl) != 0, out double cdx, out double cdy);
+        _out.SetBorderBox(cf, new Rect(m.Left + cdx, originY + y + cdy, r.Width, r.Height));
         Rect ov = _out.OverflowOf(cf.Index);
         ref Frame f = ref _frames[ni];
         f.OvL = Math.Min(f.OvL, m.Left + Math.Min(0, ov.X));
@@ -704,6 +726,15 @@ public sealed partial class BlockLayoutEngine
         }
 
         int savedAbs = _absCount;
+        if (_boxes.Make(_out.BoxOf(rowFrag.Index)).Values.Position != PositionKind.Static)
+        {
+            _cbOverride = rowFrag.Index;
+        }
+        else if (!rowFrag.Parent.IsNull && _boxes.Make(_out.BoxOf(rowFrag.Parent.Index)).Values.Position != PositionKind.Static)
+        {
+            _cbOverride = rowFrag.Parent.Index;
+        }
+
         Fragment f = RunIndependent(cb, rowFrag, tableContentW, double.NaN, out _);
         _absForce = false;
         _tcActive = false;
@@ -735,6 +766,26 @@ public sealed partial class BlockLayoutEngine
         {
             _out.Truncate(collapsedMark);
             cell.Frag = _out.AddBox(rowFrag, cb, new Rect(0, 0, 0, 0)).Index;
+        }
+    }
+
+    private static double SpecifiedPx(in ComputedValues v) => v.Height.Kind == LengthKind.Px ? v.Height.Resolve(0) : double.NaN;
+
+    // Moves a table part's border box by its own relative offset; percentages resolve against the part's containing block width, and a height that
+    // depends on content makes a percentage inset auto; the height basis is the containing part's specified height (CSS Position 3 §3.1).
+    private void ShiftRelative(TableLevel L, int frag, int box, double basisW, double basisH)
+    {
+        ref readonly ComputedValues v = ref _boxes.Make(box).Values;
+        if (v.Position != PositionKind.Relative)
+        {
+            return;
+        }
+
+        RelativeOffset(in v, basisW, basisH, L.Rtl, out double dx, out double dy);
+        if (dx != 0 || dy != 0)
+        {
+            Rect b = _out.BorderBoxOf(frag);
+            _out.SetBorderBox(new Fragment(_out, frag), new Rect(b.X + dx, b.Y + dy, b.Width, b.Height));
         }
     }
 

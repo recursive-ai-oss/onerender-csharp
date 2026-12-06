@@ -140,6 +140,7 @@ public sealed partial class BlockLayoutEngine
         var input = new PlanInput
         {
             Frag = t.Frag,
+            Box = t.Box,
             ContentLeft = t.ContentLeft,
             ContentTop = t.ContentTop,
             ColW = t.McColW,
