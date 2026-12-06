@@ -796,6 +796,7 @@ internal sealed partial class StyleComputer
             return false;
         }
 
+        _webkitBox = d.Kind == DisplayKind.Box && d.Inside == RecursiveAI.OneHtml.Css.DisplayInside.WebkitBox;
         switch (d.Kind)
         {
             case DisplayKind.None:

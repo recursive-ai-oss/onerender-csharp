@@ -288,6 +288,16 @@ public class ComputedValueTests
     }
 
     [Fact]
+    public void WebkitBoxClampsAsABlockContainerOtherwiseFlexes()
+    {
+        // Compatibility Standard §5.2.
+        Assert.Equal(InnerDisplay.Flow, Compute("display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3").Display.Inside);
+        Assert.Equal(InnerDisplay.Flex, Compute("display: -webkit-box; -webkit-line-clamp: 3").Display.Inside);
+        Assert.Equal(InnerDisplay.Flex, Compute("display: -webkit-box").Display.Inside);
+        Assert.Equal(OuterDisplay.Inline, Compute("display: -webkit-inline-box").Display.Outside);
+    }
+
+    [Fact]
     public void ZIndexVisibilityAndOpacity()
     {
         Assert.True(Compute("z-index:auto").ZIndexAuto);
