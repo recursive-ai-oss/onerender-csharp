@@ -1130,6 +1130,31 @@ public sealed partial class Painter
                 double[]? areaH = vertical ? null : _tree.PageAreaHeights;
                 // The layers are placed against the root element's own box, which the pages cut into slices of their page areas' heights.
                 double total = Math.Max(1, _tree.BorderBoxOf(root).Height);
+                if (areaH is not null && areaH.Length > 1)
+                {
+                    // The root's box was laid out before the pages were cut and does not grow by what the cuts add (padding after a break, say),
+                    // so the box the pages show is the earlier pages whole plus how far the last page's content reaches.
+                    double used = 0;
+                    int lastPage = firstPage;
+                    for (int c = firstPage; c >= 0; c = _tree.NextSiblingOf(c))
+                    {
+                        lastPage = c;
+                    }
+
+                    for (int ch = _tree.FirstChildOf(lastPage); ch >= 0; ch = _tree.NextSiblingOf(ch))
+                    {
+                        Rect cb = _tree.BorderBoxOf(ch);
+                        used = Math.Max(used, cb.Y + cb.Height);
+                    }
+
+                    double earlier = 0;
+                    for (int i = 0; i < areaH.Length - 1; i++)
+                    {
+                        earlier += areaH[i];
+                    }
+
+                    total = Math.Max(total, earlier + Math.Min(used, areaH[^1]));
+                }
 
                 int index = 0;
                 double before = 0;
