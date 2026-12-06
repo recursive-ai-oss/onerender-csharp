@@ -553,7 +553,7 @@ public sealed partial class LayoutQueries
         int client = ClientWidth(element);
         if (IsRoot(s))
         {
-            return Math.Max(client, Round(_fragments.OverflowOf(0).Right));
+            return Math.Max(client, Round(_fragments.OverflowOf(0).Right + _fragments.BorderBoxOf(0).X));
         }
 
         // The overflow rect always includes the border box; only content past it extends the padding-edge-based scroll area.
@@ -598,7 +598,7 @@ public sealed partial class LayoutQueries
         int client = ClientHeight(element);
         if (IsRoot(s))
         {
-            return Math.Max(client, Round(_fragments.OverflowOf(0).Bottom));
+            return Math.Max(client, Round(_fragments.OverflowOf(0).Bottom + _fragments.BorderBoxOf(0).Y));
         }
 
         double reach = f.ScrollableOverflow.Bottom;
