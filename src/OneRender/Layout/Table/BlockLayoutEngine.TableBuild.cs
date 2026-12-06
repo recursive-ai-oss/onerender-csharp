@@ -161,7 +161,9 @@ public sealed partial class BlockLayoutEngine
         if (!any)
         {
             // A column group without column children stands for as many columns as its span says.
-            int span = group.Node.IsNull ? 1 : _boxes.Styled.ColumnSpanOf(group.Node.Index);
+            // A generated column group has no span attribute to read and holds only text, which a column group never draws: it stands for
+            // no column of its own.
+            int span = group.Node.IsNull ? 1 : (StyledNodeKind)_boxes.Styled.KindOf(group.Node.Index) is StyledNodeKind.Before or StyledNodeKind.After ? 0 : _boxes.Styled.ColumnSpanOf(group.Node.Index);
             for (int i = 0; i < span && L.ColumnCount < MaxTableColumns; i++)
             {
                 ref TableColumn col = ref L.AddColumn();
