@@ -869,9 +869,41 @@ public sealed partial class BlockLayoutEngine
             {
                 basisH = _gridRowLength[b.Index];
             }
-            else if (!cb.IsNull && !cb.Values.HasSizeContainment && DefiniteContentHeight(cb, 0, out double dh))
+            else if (!cb.IsNull && !cb.Values.HasSizeContainment && cb.Context != FormattingContext.TableCell && DefiniteContentHeight(cb, 0, out double dh))
             {
                 basisH = dh;
+            }
+
+            if (double.IsNaN(basisH) && v.Height.Kind == LengthKind.Auto && v.MaxHeight.Kind == LengthKind.Percent && !cb.IsNull && !cb.Values.HasSizeContainment
+                && cb.Values.Height.Kind == LengthKind.Auto && cb.Values.PaddingTop.IsPx && cb.Values.PaddingBottom.IsPx
+                && (cb.Values.MaxHeight.Kind == LengthKind.Px || cb.Values.MaxHeight.Kind == LengthKind.Percent) && cb.Values.BoxSizing == BoxSizingKind.ContentBox)
+            {
+                // CSS Sizing 3 §5.2.1: a percentage max-height of a replaced element has the container's used height as its basis, and
+                // the used height of a container with an auto height and a definite max-height never exceeds that maximum, so the maximum
+                // is the cap the ratio carries into the width.
+                double cap = double.NaN;
+                if (cb.Values.MaxHeight.Kind == LengthKind.Px)
+                {
+                    cap = cb.Values.MaxHeight.Value;
+                }
+                else
+                {
+                    Box up = cb.Parent;
+                    while (!up.IsNull && (up.IsAnonymous || up.Kind == BoxKind.Inline))
+                    {
+                        up = up.Parent;
+                    }
+
+                    if (!up.IsNull && !up.Values.HasSizeContainment && DefiniteContentHeight(up, 0, out double upH))
+                    {
+                        cap = cb.Values.MaxHeight.Resolve(upH);
+                    }
+                }
+
+                if (double.IsFinite(cap))
+                {
+                    basisH = cap;
+                }
             }
 
             double pvPlain = v.BorderTopWidth + v.BorderBottomWidth + (v.PaddingTop.IsPx ? Math.Max(0, v.PaddingTop.Value) : 0) + (v.PaddingBottom.IsPx ? Math.Max(0, v.PaddingBottom.Value) : 0);

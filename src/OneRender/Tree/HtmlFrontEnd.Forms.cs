@@ -752,7 +752,18 @@ public sealed partial class HtmlFrontEnd
                 // aligns its children by align-items and align-content, not by the centring a block-flow button gets.
                 if (v.Display.Inside is not (InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes))
                 {
-                    CenterVertically(ref v, FormMetrics.LineSpacing(fonts, in v, withGap: true), borderBox);
+                    // Padding stands in for the centring of one line of text; an image in it, whose height may be a
+                    // percentage of the button's, is centred by layout instead, once its own height is known.
+                    bool elementContent = false;
+                    for (Node c = element.FirstChild; !c.IsNull && !elementContent; c = c.NextSibling)
+                    {
+                        elementContent = c.IsElement && (IsHtmlTag(c, "img") || IsHtmlTag(c, "canvas") || IsHtmlTag(c, "picture") || IsHtmlTag(c, "video"));
+                    }
+
+                    if (!elementContent)
+                    {
+                        CenterVertically(ref v, FormMetrics.LineSpacing(fonts, in v, withGap: true), borderBox);
+                    }
                 }
                 else if (v.Display.IsBlockLevel && v.Width.IsAuto)
                 {
