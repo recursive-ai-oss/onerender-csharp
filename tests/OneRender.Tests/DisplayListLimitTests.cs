@@ -179,8 +179,8 @@ public class DisplayListLimitTests
         DisplayList l = new();
         Assert.Throws<ArgumentNullException>(() => DisplayListRasterizer.Render(null!, 1, 1));
         Assert.Throws<ArgumentOutOfRangeException>(() => DisplayListRasterizer.Render(l, 0, 5));
-        Assert.Throws<ArgumentOutOfRangeException>(() => DisplayListRasterizer.Render(l, 16385, 5));
-        Assert.Throws<ArgumentOutOfRangeException>(() => DisplayListRasterizer.Render(l, 16384, 16384));
+        Assert.Throws<SurfaceTooLargeException>(() => DisplayListRasterizer.Render(l, 16385, 5));
+        Assert.Throws<SurfaceTooLargeException>(() => DisplayListRasterizer.Render(l, 16384, 16384));
         Assert.Throws<ArgumentOutOfRangeException>(() => DisplayListRasterizer.Render(l, 5, 5, new RasterOptions { DevicePixelRatio = float.NaN }));
         l.PushGroup(Id(1), 1f);
         Assert.Throws<DisplayListException>(() => DisplayListRasterizer.Render(l, 5, 5));
