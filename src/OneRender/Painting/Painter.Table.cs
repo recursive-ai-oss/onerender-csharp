@@ -38,7 +38,30 @@ public sealed partial class Painter
 
         if (top.Width > 0 || right.Width > 0 || bottom.Width > 0 || left.Width > 0)
         {
-            _list.DrawBorder(Id(f, 1), rect, default, top, right, bottom, left);
+            if (JoinsDiffer(in top, in right, in bottom, in left))
+            {
+                // Where borders of different colors or styles meet, the edges that separate the rows run through the joint and the ones
+                // between them stop at it, with no diagonal seam (CSS2 §17.6.2.1 leaves the joint to the user agent).
+                bool across = BorderTableOf(f) is int tb && _boxes.Make(_tree.BoxOf(tb)).Values.WritingMode != WritingModeKind.HorizontalTb;
+                var none = new BorderSide(0, BorderStyle.None, PaintColor.Black);
+                if (across)
+                {
+                    float l = left.Style == BorderStyle.None ? 0 : left.Width, r = right.Style == BorderStyle.None ? 0 : right.Width;
+                    _list.DrawBorder(Id(f, 1), rect, default, none, right, none, left);
+                    _list.DrawBorder(Id2(f, 48, 0), new RectF(rect.X + l, rect.Y, Math.Max(0, rect.Width - l - r), rect.Height), default, top, none, bottom, none);
+                }
+                else
+                {
+                    float tw = top.Style == BorderStyle.None ? 0 : top.Width, bw = bottom.Style == BorderStyle.None ? 0 : bottom.Width;
+                    _list.DrawBorder(Id(f, 1), rect, default, top, none, bottom, none);
+                    _list.DrawBorder(Id2(f, 48, 0), new RectF(rect.X, rect.Y + tw, rect.Width, Math.Max(0, rect.Height - tw - bw)), default, none, right, none, left);
+                }
+            }
+            else
+            {
+                _list.DrawBorder(Id(f, 1), rect, default, top, right, bottom, left);
+            }
+
             PaintEmptyRowReach(f, rect, in top, in bottom);
         }
 
@@ -49,13 +72,68 @@ public sealed partial class Painter
             // The outer half of a border ends where the neighbouring cell's border half begins: its end reaches over that half too, so the corner
             // where a border between two cells meets the table's edge is filled even when the neighbour draws nothing along the edge.
             float el = (float)b.Left, er = (float)b.Right, et = (float)b.Top, eb = (float)b.Bottom;
-            if (p.OuterTop > 0) { PaintOuterHalf(f, 0, new RectF(rect.X - el, rect.Y - p.OuterTop, rect.Width + el + er, p.OuterTop), TableSide(p.OuterTop, p.StyleTop, p.ColorTop, cur), none, none, none); }
-            if (p.OuterBottom > 0) { PaintOuterHalf(f, 1, new RectF(rect.X - el, rect.Bottom, rect.Width + el + er, p.OuterBottom), none, none, TableSide(p.OuterBottom, p.StyleBottom, p.ColorBottom, cur), none); }
-            if (p.OuterLeft > 0) { PaintOuterHalf(f, 2, new RectF(rect.X - p.OuterLeft, rect.Y - et, p.OuterLeft, rect.Height + et + eb), none, none, none, TableSide(p.OuterLeft, p.StyleLeft, p.ColorLeft, cur)); }
-            if (p.OuterRight > 0) { PaintOuterHalf(f, 3, new RectF(rect.Right, rect.Y - et, p.OuterRight, rect.Height + et + eb), none, TableSide(p.OuterRight, p.StyleRight, p.ColorRight, cur), none, none); }
+            // Where the edge that separates the rows (top and bottom, or left and right in a vertical table) is another color than the outer
+            // half across it, that edge runs through the joint and the outer half stops short of it (see JoinsDiffer).
+            bool across = BorderTableOf(f) is int tb0 && _boxes.Make(_tree.BoxOf(tb0)).Values.WritingMode != WritingModeKind.HorizontalTb;
+            BorderSide st = TableSide(p.OuterTop, p.StyleTop, p.ColorTop, cur), sb = TableSide(p.OuterBottom, p.StyleBottom, p.ColorBottom, cur);
+            BorderSide sl = TableSide(p.OuterLeft, p.StyleLeft, p.ColorLeft, cur), sr = TableSide(p.OuterRight, p.StyleRight, p.ColorRight, cur);
+            (float t0, float t1) = across ? JoinStops(in left, in right, in st, rect.X, rect.Right, el, er) : (rect.X - el, rect.Right + er);
+            (float b0, float b1) = across ? JoinStops(in left, in right, in sb, rect.X, rect.Right, el, er) : (rect.X - el, rect.Right + er);
+            (float l0, float l1) = across ? (rect.Y - et, rect.Bottom + eb) : JoinStops(in top, in bottom, in sl, rect.Y, rect.Bottom, et, eb);
+            (float r0, float r1) = across ? (rect.Y - et, rect.Bottom + eb) : JoinStops(in top, in bottom, in sr, rect.Y, rect.Bottom, et, eb);
+            if (p.OuterTop > 0) { PaintOuterHalf(f, 0, new RectF(t0, rect.Y - p.OuterTop, Math.Max(0, t1 - t0), p.OuterTop), st, none, none, none); }
+            if (p.OuterBottom > 0) { PaintOuterHalf(f, 1, new RectF(b0, rect.Bottom, Math.Max(0, b1 - b0), p.OuterBottom), none, none, sb, none); }
+            if (p.OuterLeft > 0) { PaintOuterHalf(f, 2, new RectF(rect.X - p.OuterLeft, l0, p.OuterLeft, Math.Max(0, l1 - l0)), none, none, none, sl); }
+            if (p.OuterRight > 0) { PaintOuterHalf(f, 3, new RectF(rect.Right, r0, p.OuterRight, Math.Max(0, r1 - r0)), none, sr, none, none); }
         }
 
         return true;
+    }
+
+    // The span along a cell's side that its outer half of the table border covers. It reaches over the neighbouring halves at both ends
+    // (reach0, reach1) unless the edge there is another color, which then runs through the joint: the span starts after the whole edge,
+    // that is the cell's own half of the edge (the other half lies on the far side of the grid line, in the neighbour).
+    private static (float, float) JoinStops(in BorderSide lo, in BorderSide hi, in BorderSide outer, float from, float to, float reach0, float reach1)
+    {
+        float start = from - reach0, end = to + reach1;
+        if (lo.Width > 0 && lo.Style != BorderStyle.None && (lo.Style != outer.Style || lo.Color != outer.Color))
+        {
+            start = from + (lo.Width);
+        }
+
+        if (hi.Width > 0 && hi.Style != BorderStyle.None && (hi.Style != outer.Style || hi.Color != outer.Color))
+        {
+            end = to - (hi.Width);
+        }
+
+        return (start, Math.Min(Math.Max(start, end), to + reach1));
+    }
+
+    // Whether the sides that show differ in color or style, so a single mitered border would draw a diagonal between them.
+    private static bool JoinsDiffer(in BorderSide a, in BorderSide b, in BorderSide c, in BorderSide d)
+    {
+        bool have = false;
+        BorderSide first = default;
+        for (int i = 0; i < 4; i++)
+        {
+            BorderSide s = i switch { 0 => a, 1 => b, 2 => c, _ => d };
+            if (s.Width <= 0 || s.Style == BorderStyle.None)
+            {
+                continue;
+            }
+
+            if (!have)
+            {
+                first = s;
+                have = true;
+            }
+            else if (s.Style != first.Style || s.Color != first.Color)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void PaintOuterHalf(int cell, int k, RectF area, BorderSide top, BorderSide right, BorderSide bottom, BorderSide left)
@@ -152,6 +230,12 @@ public sealed partial class Painter
                     if (v.Visibility == VisibilityKind.Visible)
                     {
                         BoxGeometry g = GeometryOf(f, in v);
+                        if (f == table)
+                        {
+                            // The table's own border surrounds its grid, not the captions around it (CSS Tables 3 §2).
+                            g = WithoutCaptions(f, in g);
+                        }
+
                         PaintTableBorders(f, g.Border, deferred: true);
                     }
                 }
