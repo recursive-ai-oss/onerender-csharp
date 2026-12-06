@@ -185,6 +185,15 @@ public class GridSizingAlignRegressionTests
         Assert.Equal(100, m["0/1/0/0/0"].Height, 6);
     }
 
+    // Multicol 1 with Box Alignment 3 §9.1: a multi-column container's first baseline is the highest first baseline among its columns, so a line in
+    // the second column aligns with a neighbour's line when the first column holds only an empty block.
+    [Fact]
+    public void MulticolBaselineIsTheHighestOfItsColumns()
+    {
+        var m = Lay("<div style='display:flex;align-items:baseline;font:16px/1 Ahem'><div style='width:50px'><br></div><div style='columns:2;column-fill:auto;height:100px;width:50px'><div style='height:100px'></div><br></div></div>");
+        Assert.Equal(m["0/1/0/0"].Y, m["0/1/0/1"].Y, 6);
+    }
+
     // Flexbox §8.3: flex items aligned on their last baseline share the baseline of their last line, so a wrapped item and a one-line item end together.
     [Fact]
     public void FlexLastBaselineUsesTheLastLineOfAWrappedItem()
