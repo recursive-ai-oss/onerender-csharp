@@ -284,7 +284,7 @@ internal sealed partial class InlineWorker
         int p = _n++;
         _t[p] = c;
         _src[p] = src;
-        _cf[p] = IsCursiveLetter(c) || IsBidiControl(c) || c is '\u200E' or '\u200F' or '\u061C' ? (byte)(flags | CfNoLs) : flags;
+        _cf[p] = IsCursiveLetter(c) || IsBidiControl(c) || c is '\u200E' or '\u200F' or '\u061C' or '\u200B' or '\u200C' or '\u200D' or '\u2060' or '\uFEFF' ? (byte)(flags | CfNoLs) : flags;
         return p;
     }
 
@@ -649,6 +649,8 @@ internal sealed partial class InlineWorker
 
             if (c is ' ' or '\t' or '\n' or '\r')
             {
+                // CSS Text 3 section 2.1: full-width maps a space (after white-space processing) to the ideographic space.
+                char spaceChar = (v.Ext.TransformFlags & 1) != 0 ? '\u3000' : ' ';
                 bool segmentBreak = c == '\n';
                 if (segmentBreak && keepBreaks)
                 {
@@ -666,7 +668,7 @@ internal sealed partial class InlineWorker
                     // across element boundaries.
                     if (!_prevSpace)
                     {
-                        int sp = Put(' ', i, (byte)(collapse ? CfCollapsible | CfWordSep : keepFlag));
+                        int sp = Put(spaceChar, i, (byte)(collapse ? CfCollapsible | CfWordSep : keepFlag));
                         _segPos = segmentBreak && collapse ? sp : -1;
                         _prevSpace = collapse;
                     }
@@ -688,7 +690,7 @@ internal sealed partial class InlineWorker
                 }
                 else
                 {
-                    Put(' ', i, keepFlag);
+                    Put(spaceChar, i, keepFlag);
                 }
 
                 _prevSpace = false;
@@ -807,12 +809,13 @@ internal sealed partial class InlineWorker
         }
         else if (!collapse)
         {
-            Put(' ', src, keepFlag);
+            Put((v.Ext.TransformFlags & 1) != 0 ? '\u3000' : ' ', src, keepFlag);
             _prevSpace = false;
         }
         else if (!_prevSpace)
         {
-            Put(' ', src, CfCollapsible | CfWordSep);
+            // text-transform: full-width runs after word-space-transform and maps the space to the ideographic space (CSS Text 3 section 2.1).
+            Put((v.Ext.TransformFlags & 1) != 0 ? '\u3000' : ' ', src, CfCollapsible | CfWordSep);
             _prevSpace = true;
         }
     }
