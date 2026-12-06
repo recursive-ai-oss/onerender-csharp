@@ -273,7 +273,14 @@ internal sealed partial class InlineWorker
     private double HyphenWidth(in Elem el)
     {
         ref readonly ComputedValues v = ref V(el.Box);
-        ShapedText h = _fonts.Shape("-", in v, (el.Flags & EF.Rtl) != 0);
+        // CSS Text 4 section 6.3: hyphenate-character names the string drawn at the break; the empty string draws nothing.
+        string hs = v.Ext.HyphenString ?? "-";
+        if (hs.Length == 0)
+        {
+            return 0;
+        }
+
+        ShapedText h = _fonts.Shape(hs, in v, (el.Flags & EF.Rtl) != 0);
         return h.Width + el.Ls;
     }
 }

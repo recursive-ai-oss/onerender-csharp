@@ -292,6 +292,25 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.HyphenateCharacter:
+            {
+                // CSS Text 4 section 6.3: auto | <string>.
+                if (IsWord(v, "auto"))
+                {
+                    _r.Ext.HyphenString = null;
+                    return true;
+                }
+
+                if (SplitParts(v) != 1 || _parts[0].Kind != ComponentValueKind.Token || _parts[0].Token.Kind != CssTokenKind.QuotedString)
+                {
+                    return false;
+                }
+
+                string text = _parts[0].Token.Value ?? string.Empty;
+                _r.Ext.HyphenString = text.Length > 64 ? text[..64] : text;
+                return true;
+            }
+
             case PropertyId.TextBoxTrim:
             {
                 if (!Word(v, TextExt.TextBoxTrimWords, out int tb))
