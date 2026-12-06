@@ -108,14 +108,13 @@ public sealed partial class HtmlFrontEnd
         // A line height that puts the baseline one cap height below the top of the float's box.
         double boxH = Math.Floor(df - af + (2 * capF));
         l.LineHeight = Length.FromPx(boxH);
+        double shift = Math.Max(0, n - sink) * lineH;
         if (centered)
         {
             // In vertical text with the central baseline the letter's box is centred on the N lines it spans (measured against the
             // reference rendering of css-inline initial-letter vertical tests).
             capTop0 = ((n * lineH) - boxH) / 2;
         }
-
-        double shift = Math.Max(0, n - sink) * lineH;
 
         // The block-start and block-end margins, border and padding sit on physical sides in a vertical mode.
         double userStart = Px(startOnRight ? l.MarginRight : vertical ? l.MarginLeft : l.MarginTop);
