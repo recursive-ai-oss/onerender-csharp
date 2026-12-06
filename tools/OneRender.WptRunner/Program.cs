@@ -145,8 +145,12 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         }
 
         var raster = new RasterOptions { Background = PaintColor.Transparent, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root) };
-        RgbaImage content = DisplayListRasterizer.Render(list, cw, ch, raster);
+        // Pages side by side can be wider than a raster surface: then each page's window is painted and drawn on its own.
+        bool split = cw > DisplayListRasterizer.MaxDimension;
+        RgbaImage content = split ? null! : DisplayListRasterizer.Render(list, cw, ch, raster);
         var backdrops = new Dictionary<uint, RgbaImage>();
+        DisplayList backdropList = list;
+        int backdropWidth = cw;
         RgbaImage? OnBackdrop(uint rgb)
         {
             if (backdrops.TryGetValue(rgb, out RgbaImage? known))
@@ -160,7 +164,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             }
 
             var colour = PaintColor.FromBytes((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
-            return backdrops[rgb] = DisplayListRasterizer.Render(list, cw, ch, new RasterOptions { Background = colour, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root) });
+            return backdrops[rgb] = DisplayListRasterizer.Render(backdropList, backdropWidth, ch, new RasterOptions { Background = colour, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root) });
         }
 
         var pages = new List<RgbaImage>(doc.PageCount);
@@ -178,7 +182,20 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
 
             RectF r = p.ContentRegion;
             int w = (int)Math.Round(Math.Min(r.Width, g.ContentWidth)), h = (int)Math.Round(Math.Min(r.Height, g.ContentHeight));
-            PageCompositor.Over(page, content, (int)Math.Round(r.X), (int)Math.Round(r.Y), w, h, (int)Math.Round(g.MarginLeft), (int)Math.Round(g.MarginTop), OnBackdrop);
+            int srcX = (int)Math.Round(r.X);
+            if (split)
+            {
+                int x0 = (int)Math.Floor(r.X);
+                var window = new DisplayList();
+                doc.PaintContent(window, x0);
+                backdrops.Clear();
+                backdropList = window;
+                backdropWidth = Math.Max(1, (int)Math.Ceiling(r.Width) + 1);
+                content = DisplayListRasterizer.Render(window, backdropWidth, ch, raster);
+                srcX = (int)Math.Round(r.X) - x0;
+            }
+
+            PageCompositor.Over(page, content, srcX, (int)Math.Round(r.Y), w, h, (int)Math.Round(g.MarginLeft), (int)Math.Round(g.MarginTop), OnBackdrop);
             pages.Add(PageCompositor.Rotate(page, g.Rotation));
         }
 
