@@ -63,4 +63,16 @@ public class ScrollSnapCoveringTests
         page.ScrollTo(s, new ScrollToOptions { Left = 300, Top = 0 });
         Assert.Equal(200d, page.Layout.ScrollLeft(s));
     }
+
+    [Fact]
+    public void FocusScrollIsFollowedBySnapping()
+    {
+        // CSS Scroll Snap 1 section 6.1: the scroll that focusing an element causes ends on the snap position nearest its destination.
+        MutableDocument doc = MutableDocument.Parse("<!DOCTYPE html><html><head><style>body{margin:8px}div{position:absolute;margin:0}#scroller{height:500px;width:500px;overflow-y:scroll;scroll-snap-type:y mandatory}"
+            + ".snap{width:100%;height:300px;left:0;scroll-snap-align:start none}.no-snap{width:100%;height:300px;left:0}.area{width:100%;height:2000px}</style></head><body>"
+            + "<div id=scroller><div class=area></div><div class=snap style='top:0'></div><div id=ns class=no-snap style='top:1000px' tabindex=-1></div><div class=snap style='top:1200px'></div></div></body></html>");
+        InteractivePage page = InteractivePage.Create(doc, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 800, ViewportHeight = 600 });
+        page.Focus(Find(doc.Root, "ns"));
+        Assert.Equal(1200d, page.Layout.ScrollTop(Find(doc.Root, "scroller")));
+    }
 }

@@ -1061,7 +1061,7 @@ public sealed partial class BlockLayoutEngine
 
         for (Box p = _boxes.Make(a.Box).Parent; !p.IsNull && p.Kind == BoxKind.Inline; p = p.Parent)
         {
-            if (!p.Values.CreatesEffectContext)
+            if (!p.Values.CreatesEffectContextOnInline)
             {
                 continue;
             }

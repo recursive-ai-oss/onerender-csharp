@@ -242,7 +242,17 @@ public sealed partial class InteractivePage
             var snapport = new Rect(port.X + pl, port.Y + pt, Math.Max(0, port.Width - pl - pr), Math.Max(0, port.Height - pt - pb));
             double dx = only is null ? RevealDelta(grown.X, grown.Right, snapport.X, snapport.Right) : NearestDelta(target.X, target.Right, snapport.X, snapport.Right);
             double dy = only is null ? RevealDelta(grown.Y, grown.Bottom, snapport.Y, snapport.Bottom) : NearestDelta(target.Y, target.Bottom, snapport.Y, snapport.Bottom);
-            if ((dx != 0 || dy != 0) && SetContainerScroll(s, ox + dx, oy + dy))
+            double tx = ox + dx, ty = oy + dy;
+            if (only is null && (dx != 0 || dy != 0))
+            {
+                // CSS Scroll Snap 1 §6.1: a scroll that focus causes is followed by snapping to the position nearest where it was going.
+                ScrollRange sr = _hits.RangeOf(s);
+                tx = sr.ClampX(tx);
+                ty = sr.ClampY(ty);
+                SnapDestination(false, s, in sr, dx != 0, dy != 0, ref tx, ref ty);
+            }
+
+            if ((dx != 0 || dy != 0) && SetContainerScroll(s, tx, ty))
             {
                 any = true;
                 if (only is not null)
