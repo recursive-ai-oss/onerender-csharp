@@ -33,8 +33,12 @@ public sealed partial class Painter
         mv.FontSize = v.FontSize / 2;
         mv.LetterSpacing = Length.Zero;
         mv.WordSpacing = Length.Zero;
-        // The mark is a sideways glyph in the turned frame whatever the text it marks does; shaped upright it would carry a vertical origin.
-        mv.TextOrientation = TextOrientationKind.Sideways;
+        // A string mark stands upright in vertical text (CSS Text Decoration 4 section 3.1: marks are set as ruby annotations with text-orientation upright).
+        if (ext.EmphasisShape == 6)
+        {
+            mv.TextOrientation = TextOrientationKind.Upright;
+        }
+
         ShapedText st = _fonts.Shape(mark, in mv, false);
         if (st.MissingGlyphCount > 0 || st.GlyphCount == 0)
         {
@@ -117,7 +121,18 @@ public sealed partial class Painter
                         }
 
                         float sc = st.Size / Math.Max(1, face.UnitsPerEm);
-                        outline.Write(sink, new System.Numerics.Matrix3x2(sc, 0, 0, -sc, C(originX + st.X[gi]), C(markBaseline + st.Y[gi])));
+                        if (seg.IsUpright)
+                        {
+                            // A mark that stands upright in a vertical line (a geometric shape, as in the annotation a ruby would give it): its
+                            // outline point (u, v) lies at frame offset (-v, -u) times the scale from its origin, which sits on the central
+                            // baseline of the row, half the row's ascent less descent above the alphabetic one.
+                            double centralY = markBaseline - ((ma - md) / 2);
+                            outline.Write(sink, new System.Numerics.Matrix3x2(0, -sc, -sc, 0, C(originX + st.X[gi]), C(centralY + st.Y[gi])));
+                        }
+                        else
+                        {
+                            outline.Write(sink, new System.Numerics.Matrix3x2(sc, 0, 0, -sc, C(originX + st.X[gi]), C(markBaseline + st.Y[gi])));
+                        }
                     }
                 }
 
