@@ -50,7 +50,6 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             ContentType = XhtmlSource.IsXhtml(wptPath) ? "application/xhtml+xml" : null,
             ContentLanguage = HeaderValue(wptPath, "Content-Language"),
         };
-        RecursiveAI.OneHtml.Document document = RecursiveAI.OneHtml.Document.Parse(source, parse);
         var pageOptions = new HtmlPageOptions(WptSystemFonts.ForCurrentThread(_store.Root))
         {
             Images = images,
@@ -62,7 +61,18 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             AnimationTime = 0,
             Scrollbars = _scrollbars,
         };
-        HtmlPage page = HtmlPage.Create(document, pageOptions);
+        HtmlPage page;
+        if (parse.ContentType is null && parse.ContentLanguage is null && source.Contains("scroll-snap-type", StringComparison.Ordinal))
+        {
+            // A browser snaps scroll containers after the first layout (CSS Scroll Snap 1 section 4.1.2); only the interactive page does that,
+            // so pages that use snapping are made through it. Its first layout leaves the snapped offsets in the page's scroll state.
+            page = OneRender.Interaction.InteractivePage.Create(source, pageOptions).Page;
+        }
+        else
+        {
+            page = HtmlPage.Create(RecursiveAI.OneHtml.Document.Parse(source, parse), pageOptions);
+        }
+
         var list = new DisplayList();
         page.Paint(list, null);
         return DisplayListRasterizer.Render(list, 800, 600, new RasterOptions { Background = PaintColor.White, Images = images, SvgFontFiles = WptSystemFonts.SvgFiles(_store.Root) });

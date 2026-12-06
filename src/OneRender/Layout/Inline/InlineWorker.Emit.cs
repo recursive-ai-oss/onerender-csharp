@@ -835,16 +835,26 @@ internal sealed partial class InlineWorker
         _lineY = request.ContentTop + y;
         _lineH = lineH;
         AddOverflow(0, 0, lineW, lineH);
+        Fragment hold = line;
+        _holdX = 0;
+        _holdY = 0;
         if (_flOn && _boxes.FirstLineBackgroundOf(root) is int bgBox and >= 0 && x > x0)
         {
             // CSS2 section 5.12.1: the background of ::first-line covers the content area of the line's text.
-            _out.AddBox(line, _boxes.Make(bgBox), new Rect(x0, _bm[BmOf(root)].Base - _bm[BmOf(root)].A, x - x0, _bm[BmOf(root)].A + _bm[BmOf(root)].D));
+            Fragment bgFrag = _out.AddBox(line, _boxes.Make(bgBox), new Rect(x0, _bm[BmOf(root)].Base - _bm[BmOf(root)].A, x - x0, _bm[BmOf(root)].A + _bm[BmOf(root)].D));
+            if (_boxes.Make(bgBox).Values.Opacity < 1.0)
+            {
+                // CSS Pseudo 4 section 2.1: opacity on ::first-line applies to the line's content as one group, so the content goes inside the box.
+                hold = bgFrag;
+                _holdX = x0;
+                _holdY = _bm[BmOf(root)].Base - _bm[BmOf(root)].A;
+            }
         }
 
         AddOverflow(x0, 0, x - x0, lineH); // text that runs past the line end
         int cur = -1;
-        Fragment curFrag = line;
-        double ox = 0, oy = 0;
+        Fragment curFrag = hold;
+        double ox = _holdX, oy = _holdY;
         for (int k = 0; k < _pn; k++)
         {
             ref Piece p = ref _pc[_order[k]];
@@ -869,15 +879,15 @@ internal sealed partial class InlineWorker
                 }
 
                 cur = a;
-                curFrag = cur >= 0 ? FragmentOfSeg(cur) : line;
+                curFrag = cur >= 0 ? FragmentOfSeg(cur) : hold;
                 for (int q = cnt - 1; q >= 0; q--)
                 {
                     curFrag = CreateSegFragment(_path[q], cur, curFrag);
                     cur = _path[q];
                 }
 
-                ox = cur >= 0 ? _sg[cur].OriginX : 0;
-                oy = cur >= 0 ? _sg[cur].OriginY : 0;
+                ox = cur >= 0 ? _sg[cur].OriginX : _holdX;
+                oy = cur >= 0 ? _sg[cur].OriginY : _holdY;
             }
 
             switch (p.Kind)
@@ -1032,6 +1042,8 @@ internal sealed partial class InlineWorker
 
     private Fragment FragmentOfSeg(int seg) => _out.Make(_segFragIndex[seg]);
 
+    private double _holdX, _holdY; // origin of the fragment the line's top-level content hangs from (the line, or its first-line opacity box)
+
     private Fragment CreateSegFragment(int seg, int parentSeg, Fragment parentFrag)
     {
         ref Seg s = ref _sg[seg];
@@ -1051,8 +1063,8 @@ internal sealed partial class InlineWorker
         double rightP = rtl ? (hasStart ? pr : 0) : (hasEnd ? pr : 0);
         double top = m.Base - m.A - bt - pt;
         double h = m.A + m.D + bt + bb + pt + pb;
-        double px = parentSeg >= 0 ? _sg[parentSeg].OriginX : 0;
-        double py = parentSeg >= 0 ? _sg[parentSeg].OriginY : 0;
+        double px = parentSeg >= 0 ? _sg[parentSeg].OriginX : _holdX;
+        double py = parentSeg >= 0 ? _sg[parentSeg].OriginY : _holdY;
         double minX = double.IsInfinity(s.MinX) ? 0 : s.MinX;
         double maxX = double.IsInfinity(s.MaxX) ? minX : s.MaxX;
         s.OriginX = minX;

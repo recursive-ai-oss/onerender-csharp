@@ -1715,7 +1715,7 @@ public sealed partial class BlockLayoutEngine
         _absMl = ml;
         _absMr = mr;
         _absH = double.NaN;
-        Fragment f = RunIndependent(b, parent, areaW, double.NaN, out _);
+        Fragment f = RunIndependent(b, parent, areaW, cx.LaneAxis == 0 && double.IsFinite(cx.CH) ? cx.CH : double.NaN, out _);
         _absForce = false;
         if (f.IsNull)
         {
