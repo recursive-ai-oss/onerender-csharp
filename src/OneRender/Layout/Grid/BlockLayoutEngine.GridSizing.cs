@@ -427,7 +427,7 @@ public sealed partial class BlockLayoutEngine
     /// </summary>
     private static byte ContentBaselineColumnOf(Box b, in ComputedValues v, bool replaced, int laneAxis)
     {
-        if (replaced || laneAxis >= 0 || b.Kind != BoxKind.Container || b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot)
+        if (replaced || laneAxis == 0 || b.Kind != BoxKind.Container || b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot)
             || (v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
         {
             return 0;
