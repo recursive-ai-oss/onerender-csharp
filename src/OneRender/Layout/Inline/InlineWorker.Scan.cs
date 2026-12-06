@@ -30,8 +30,11 @@ internal sealed partial class InlineWorker
 
         double stops = Math.Floor((x + Eps) / unit) + 1;
         double w = stops * unit - x;
-        // CSS Text 4 section 4.3.2: a tab that would end less than 0.5ch before its stop reaches the stop after it instead.
-        return w <= Eps || w < e.W2 - Eps ? w + unit : w;
+        // CSS Text 4 section 4.3.2: a tab that would end less than 0.5ch before its stop reaches the stop after it instead. A tab size
+        // that is almost exactly 0.5ch (one space of a proportional font: tab-size 1) is laid out by Chrome 156 as plain stops, not
+        // doubled, while a clearly smaller one (0.4ch) is; the rule is skipped only for sizes within 1% below 0.5ch.
+        bool threshold = unit > e.W2 + Eps || unit < e.W2 * 0.99;
+        return w <= Eps || (threshold && w < e.W2 - Eps) ? w + unit : w;
     }
 
     // CSS Text 4 letter-spacing: the spacing goes between characters of one element, so the last character of a text has none after it.
