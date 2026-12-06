@@ -24,6 +24,18 @@ public class TextBlockLayoutTests
         return map;
     }
 
+    // CSS2 §9.5.1 rule 4: a float is placed after the margins that precede it, the bottom margin of a cleared block with text included.
+    [Fact]
+    public void AFloatAfterAClearedParagraphOfTextSitsBelowItsBottomMargin()
+    {
+        string t = "xxxxx xxxx xxx xx x xx xxx xxxx xxxxx xxxx xxx xx x xx xxx xxxx";
+        string f(string side) => "<div style='float:" + side + ";width:50px;height:50px'></div>";
+        Dictionary<string, ElementBox> m = Lay("<div>" + f("left") + "<p>" + t + "</p>" + f("left") + "<p style='clear:left'>" + t + "</p>" + f("right") + "<p style='clear:right'>" + t + "</p></div>",
+            "body{margin:0}div{font:15px/1 'Liberation Mono';width:300px;border:1px solid}p{margin:15px 0}");
+        ElementBox p2 = m["0/1/0/3"], f3 = m["0/1/0/4"];
+        Assert.Equal(p2.Y + p2.Height + 15, f3.Y, 3);
+    }
+
     // HTML §15.3.2 (The page): the body's margins default to 8px.
     [Fact]
     public void BodyHasAnEightPixelMargin()

@@ -215,6 +215,14 @@ internal sealed partial class StyleComputer
         Step(PropertyId.FontSize, hasParent);
         // Everything after font-size resolves em against the element's own size (CSS Values 4 §6.1.1).
         _r.FontSize = Math.Max(0, _r.FontSize);
+        // Absolute units (in, cm, mm, pt, pc) reach a whole size only up to the rounding of the conversion factor (0.625in is 60.00000000000001px);
+        // the used line height and glyph positions are laid out on a 1/64 px grid, where that residue would shift whole lines by a step.
+        double snapped = Math.Round(_r.FontSize * 64) / 64;
+        if (Math.Abs(snapped - _r.FontSize) < 1e-9 * Math.Max(1, _r.FontSize))
+        {
+            _r.FontSize = snapped;
+        }
+
         _ctx = _parentCtx with { FontSize = _r.FontSize / _zoom, RootFontSize = isRoot ? _r.FontSize / _zoom : _parentCtx.RootFontSize };
         Step(PropertyId.FontWeight, hasParent);
         Step(PropertyId.FontStyle, hasParent);
