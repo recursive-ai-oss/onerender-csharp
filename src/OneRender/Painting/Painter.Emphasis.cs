@@ -33,6 +33,8 @@ public sealed partial class Painter
         mv.FontSize = v.FontSize / 2;
         mv.LetterSpacing = Length.Zero;
         mv.WordSpacing = Length.Zero;
+        // The mark is a sideways glyph in the turned frame whatever the text it marks does; shaped upright it would carry a vertical origin.
+        mv.TextOrientation = TextOrientationKind.Sideways;
         ShapedText st = _fonts.Shape(mark, in mv, false);
         if (st.MissingGlyphCount > 0 || st.GlyphCount == 0)
         {
@@ -73,6 +75,10 @@ public sealed partial class Painter
         ClipPathSink sink = _emphasisSink;
         double letterSpacing = v.LetterSpacing.Kind == LengthKind.Px ? v.LetterSpacing.Value : v.LetterSpacing.Kind == LengthKind.Percent ? v.LetterSpacing.Value / 100 * v.FontSize : 0;
         int index = 0;
+        // An upright glyph's position is where its outline's origin lies, which is the pen position moved along the line by the font's
+        // vertical origin; the first glyph's pen is at the run's start, so its position is the shift to take out (CSS Text Decoration 4 section 3.1
+        // centres a mark on the character's advance, not on its ink).
+        double penShift = run.Upright && xs.Length > 0 ? xs[0] : 0;
         int count = first + kept;
         int k = first;
         while (k < count)
@@ -84,8 +90,8 @@ public sealed partial class Painter
                 k2++;
             }
 
-            double x0 = xs[k];
-            double x1 = k2 < xs.Length ? xs[k2] - letterSpacing : _vertWidth >= 0 ? _vertWidth : _tree.BorderBoxOf(f).Width; // CSS Text Decoration 4 section 3.1: marks center on the character, not on the character and its letter-spacing
+            double x0 = xs[k] - penShift;
+            double x1 = k2 < xs.Length ? xs[k2] - penShift - letterSpacing : _vertWidth >= 0 ? _vertWidth : _tree.BorderBoxOf(f).Width; // CSS Text Decoration 4 section 3.1: marks center on the character, not on the character and its letter-spacing
             bool draw = (uint)cluster < (uint)text.Length && Rune.DecodeFromUtf16(text.Slice(cluster), out Rune r, out _) == System.Buffers.OperationStatus.Done && !(Rune.IsWhiteSpace(r) || Rune.IsControl(r) || Rune.IsSeparator(r) || Rune.IsPunctuation(r));
             if (draw)
             {
