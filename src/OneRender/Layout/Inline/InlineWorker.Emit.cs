@@ -821,9 +821,19 @@ internal sealed partial class InlineWorker
         // ---- fragment segments: one box fragment per run of consecutive pieces of an inline box
         _sgn = 0;
         int top = -1;
+        bool leading = true;
         for (int k = 0; k < _pn; k++)
         {
             ref Piece p = ref _pc[_order[k]];
+            if (leading && p.Kind == PK.Close && p.W == 0 && _el[p.Elem].Outer == 0)
+            {
+                // An inline box whose last content ended the line above (a forced break right before its end tag) has nothing on this
+                // line: browsers give it no fragment here, so its box stays as tall as the lines it has content on.
+                p.Seg = -1;
+                continue;
+            }
+
+            leading = false;
             int owner = p.Owner;
             int curBox = top >= 0 ? _sg[top].Box : root;
             if (curBox != owner)

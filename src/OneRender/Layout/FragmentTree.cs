@@ -575,22 +575,13 @@ public sealed partial class FragmentTree
             for (Fragment f = FragmentOf(box); !f.IsNull; f = f.NextOfBox)
             {
                 Rect r = AbsoluteBorderBox(f);
-                borderBox = found ? borderBox.Union(r) : r;
+                // CSSOM View getBoundingClientRect: after the first rectangle, empty ones (no width or no height) do not count; a piece of a split
+                // inline with nothing in it is such a rectangle.
+                borderBox = !found ? r : split && (r.Width <= 0 || r.Height <= 0) ? borderBox : borderBox.Union(r);
                 found = true;
-                if (split)
+                if (split && !box.NextPiece.IsNull && f.NextOfBox.IsNull)
                 {
-                    // CSS2 §9.2.1.1: an inline that a block split in two has anonymous blocks around its pieces; the browsers' box of the element
-                    // spans them, so it is as wide as the block that holds the whole inline.
-                    Fragment up = f.Parent;
-                    while (!up.IsNull && (up.Kind == FragmentKind.Line || (up.Kind == FragmentKind.Box && up.Box.Kind == BoxKind.Inline)))
-                    {
-                        up = up.Parent;
-                    }
-
-                    if (!up.IsNull && up.Kind == FragmentKind.Box && up.Box.IsAnonymous)
-                    {
-                        borderBox = borderBox.Union(AbsoluteBorderBox(up));
-                    }
+                    borderBox = UnionBlockContinuations(f, borderBox);
                 }
             }
 
@@ -598,6 +589,59 @@ public sealed partial class FragmentTree
         }
 
         return found;
+    }
+
+    /// <summary>
+    /// The rectangle of the <paramref name="index"/>-th block that follows the anonymous block holding <paramref name="piece"/>, a fragment of an
+    /// inline box that a block split (CSS2 §9.2.1.1): as wide as the container and as tall as the block, in absolute layout space.
+    /// </summary>
+    /// <param name="piece">A fragment of a piece of the split inline box.</param>
+    /// <param name="index">Which block after the piece, from 0.</param>
+    /// <param name="rect">The rectangle.</param>
+    /// <returns>False when there is no such block.</returns>
+    internal bool TryGetBlockContinuation(Fragment piece, int index, out Rect rect)
+    {
+        rect = default;
+        Fragment up = piece.Parent;
+        while (!up.IsNull && (up.Kind == FragmentKind.Line || (up.Kind == FragmentKind.Box && up.Box.Kind == BoxKind.Inline)))
+        {
+            up = up.Parent;
+        }
+
+        if (up.IsNull || up.Kind != FragmentKind.Box || !up.Box.IsAnonymous)
+        {
+            return false;
+        }
+
+        Rect container = AbsoluteBorderBox(up);
+        int k = 0;
+        for (Fragment n = up.NextSibling; !n.IsNull && n.Kind == FragmentKind.Box && !n.Box.IsAnonymous; n = n.NextSibling, k++)
+        {
+            if (k == index)
+            {
+                Rect b = AbsoluteBorderBox(n);
+                rect = new Rect(container.X, b.Y, container.Width, b.Height);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // CSS2 §9.2.1.1: the blocks that split an inline sit between the anonymous blocks holding its pieces. Browsers count each of them as a
+    // rectangle as wide as the container and as tall as the block, so the element's box spans the container's width.
+    private Rect UnionBlockContinuations(Fragment piece, Rect box)
+    {
+        for (int i = 0; TryGetBlockContinuation(piece, i, out Rect r); i++)
+        {
+            // An empty block (a closed details element's skipped content) is an empty rectangle, which does not count (CSSOM View getBoundingClientRect).
+            if (r.Width > 0 && r.Height > 0)
+            {
+                box = box.Union(r);
+            }
+        }
+
+        return box;
     }
 
     /// <summary>The border box of a OneHtml node in document coordinates; see <see cref="TryGetBorderBox(StyledNode, out Rect)"/>.</summary>
