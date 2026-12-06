@@ -131,4 +131,48 @@ public class LineClampTests
         Assert.Equal(b, a);
         Assert.StartsWith("1|2|3|", a, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ABlockEllipsisThatEndsInAClosingBracketHangsWithHangingPunctuationLast()
+    {
+        // CSS Overflow 4 section 4.2 and CSS Text 4 section 9.2: the block ellipsis is affected by hanging-punctuation, so its ")" hangs
+        // and the text before it may fill the whole line.
+        string css = "font:16px monospace;width:20ch;line-clamp:1 ')';";
+        string hung = Texts(Page($"<div style=\"{css}hanging-punctuation:last\">aaaaaaaaaa bbbbbbbbb cccc dddd</div>"));
+        string plain = Texts(Page($"<div style=\"{css}\">aaaaaaaaaa bbbbbbbbb cccc dddd</div>"));
+        Assert.Contains("bbbbbbbbb", hung, StringComparison.Ordinal);
+        Assert.DoesNotContain("bbbbbbbbb", plain, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void APreservedTabAtTheEndOfTheLastLineGoesBeforeTheBlockEllipsis()
+    {
+        // CSS Overflow 4 section 4.2: the ellipsis takes the place of hanging white space, so the tab is removed and the ellipsis follows the text.
+        InteractivePage p = Page("<div id=c style=\"font:16px monospace;white-space:pre;tab-size:4;line-clamp:1\">ab\t\nsecond</div>");
+        string t = Texts(p);
+        Assert.StartsWith("ab|", t, StringComparison.Ordinal);
+        Assert.DoesNotContain("second", t, StringComparison.Ordinal);
+        // The ellipsis follows "ab" directly: no tab advance (2 columns here) between them.
+        var list = new OneRender.Painting.DisplayList();
+        p.Page.Paint(list);
+        float abRight = 0, ellLeft = 0;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i].Kind != OneRender.Painting.ItemKind.GlyphRun)
+            {
+                continue;
+            }
+
+            if (list[i].GlyphRun.Text.ToString() == "ab")
+            {
+                abRight = list[i].RootBounds.Right - 4f;
+            }
+            else if (ellLeft == 0)
+            {
+                ellLeft = list[i].RootBounds.X + 4f;
+            }
+        }
+
+        Assert.True(ellLeft - abRight < 12f, abRight + " " + ellLeft);
+    }
 }
