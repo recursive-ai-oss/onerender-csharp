@@ -46,10 +46,13 @@ public sealed partial class Painter
         {
             // This cell lies on a side of the table where the outer border changes along the side: it draws its own outer half (CSS2 §17.6.2).
             var none = new BorderSide(0, BorderStyle.None, PaintColor.Black);
-            if (p.OuterTop > 0) { PaintOuterHalf(f, 0, new RectF(rect.X, rect.Y - p.OuterTop, rect.Width, p.OuterTop), TableSide(p.OuterTop, p.StyleTop, p.ColorTop, cur), none, none, none); }
-            if (p.OuterBottom > 0) { PaintOuterHalf(f, 1, new RectF(rect.X, rect.Bottom, rect.Width, p.OuterBottom), none, none, TableSide(p.OuterBottom, p.StyleBottom, p.ColorBottom, cur), none); }
-            if (p.OuterLeft > 0) { PaintOuterHalf(f, 2, new RectF(rect.X - p.OuterLeft, rect.Y, p.OuterLeft, rect.Height), none, none, none, TableSide(p.OuterLeft, p.StyleLeft, p.ColorLeft, cur)); }
-            if (p.OuterRight > 0) { PaintOuterHalf(f, 3, new RectF(rect.Right, rect.Y, p.OuterRight, rect.Height), none, TableSide(p.OuterRight, p.StyleRight, p.ColorRight, cur), none, none); }
+            // The outer half of a border ends where the neighbouring cell's border half begins: its end reaches over that half too, so the corner
+            // where a border between two cells meets the table's edge is filled even when the neighbour draws nothing along the edge.
+            float el = (float)b.Left, er = (float)b.Right, et = (float)b.Top, eb = (float)b.Bottom;
+            if (p.OuterTop > 0) { PaintOuterHalf(f, 0, new RectF(rect.X - el, rect.Y - p.OuterTop, rect.Width + el + er, p.OuterTop), TableSide(p.OuterTop, p.StyleTop, p.ColorTop, cur), none, none, none); }
+            if (p.OuterBottom > 0) { PaintOuterHalf(f, 1, new RectF(rect.X - el, rect.Bottom, rect.Width + el + er, p.OuterBottom), none, none, TableSide(p.OuterBottom, p.StyleBottom, p.ColorBottom, cur), none); }
+            if (p.OuterLeft > 0) { PaintOuterHalf(f, 2, new RectF(rect.X - p.OuterLeft, rect.Y - et, p.OuterLeft, rect.Height + et + eb), none, none, none, TableSide(p.OuterLeft, p.StyleLeft, p.ColorLeft, cur)); }
+            if (p.OuterRight > 0) { PaintOuterHalf(f, 3, new RectF(rect.Right, rect.Y - et, p.OuterRight, rect.Height + et + eb), none, TableSide(p.OuterRight, p.StyleRight, p.ColorRight, cur), none, none); }
         }
 
         return true;
