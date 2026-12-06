@@ -1049,29 +1049,24 @@ internal sealed partial class Fragmenter
         return bits;
     }
 
-    // Paged Media 3 section 7.3: the page property reaches only boxes that take part in the page's own block flow; a box inside an
-    // orthogonal flow (a vertical box in a horizontal document or the reverse) has its names ignored.
+    // Paged Media 3 section 7.3: the page property reaches only boxes that take part in the page's own block flow; a box that lives in a
+    // flow orthogonal to the root's (a vertical box in a horizontal document or the reverse) has its names ignored, while a box inside
+    // that one which is turned back to the root's orientation counts again.
     private bool InOrthogonalFlow(int c)
     {
         int n = _t.ParentOf(c);
-        for (int depth = 0; n >= 0 && depth < 100_000; depth++)
+        while (n >= 0 && (FragmentKind)_t.KindOf(n) != FragmentKind.Box)
         {
-            int p = _t.ParentOf(n);
-            if (p < 0 || (FragmentKind)_t.KindOf(n) != FragmentKind.Box || (FragmentKind)_t.KindOf(p) != FragmentKind.Box)
-            {
-                break;
-            }
-
-            WritingModeKind a = _boxes.Make(_t.BoxOf(n)).Values.WritingMode, b = _boxes.Make(_t.BoxOf(p)).Values.WritingMode;
-            if ((a == WritingModeKind.HorizontalTb) != (b == WritingModeKind.HorizontalTb))
-            {
-                return true;
-            }
-
-            n = p;
+            n = _t.ParentOf(n);
         }
 
-        return false;
+        if (n < 0 || (FragmentKind)_t.KindOf(0) != FragmentKind.Box)
+        {
+            return false;
+        }
+
+        bool rootHorizontal = _boxes.Make(_t.BoxOf(0)).Values.WritingMode == WritingModeKind.HorizontalTb;
+        return (_boxes.Make(_t.BoxOf(n)).Values.WritingMode == WritingModeKind.HorizontalTb) != rootHorizontal;
     }
 
     private void ClassA(int wi, int c, double cTop, in ComputedValues cv)
