@@ -43,6 +43,7 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         // What HtmlRenderSeam does, but parsing here so the document carries what the server would send: the content type from the file
         // extension and the Content-Language from the test's .headers file (WPT serves those).
         string baseUrl = Origin + "/" + wptPath;
+        string? documentCharset = MetaCharset(source);
         Func<string, byte[]?> resources = url => Load(url.StartsWith(Origin, StringComparison.Ordinal) ? url[Origin.Length..] : url);
         var images = new ImageStore(resources, baseUrl);
         var parse = new RecursiveAI.OneHtml.ParseOptions
@@ -58,6 +59,8 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             ViewportHeight = 600,
             BaseUrl = baseUrl,
             StylesheetBytes = resources,
+            // CSS Syntax 3 section 3.2: the transport label, else the sheet's own BOM or @charset, else the referring document's encoding.
+            StylesheetEncodingLabel = u => SheetCharset(u) ?? (documentCharset is not null && !HasOwnEncoding(Load(u)) ? documentCharset : null),
             AnimationTime = 0,
             Scrollbars = _scrollbars,
         };
@@ -85,7 +88,13 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
             return null;
         }
 
-        string file = _store.FullPath(wptPath) + ".headers";
+        return HeaderOfFile(_store.FullPath(wptPath), name);
+    }
+
+    // The value of a header the suite's server sends for a file, from the file's .headers companion.
+    private static string? HeaderOfFile(string path, string name)
+    {
+        string file = path + ".headers";
         if (!File.Exists(file))
         {
             return null;
@@ -188,8 +197,109 @@ internal sealed class EngineRenderer : IPagedReftestRenderer
         return WptServerRules.IsSubstituted(wptPath) ? WptServerRules.Substitute(text, 8000, wptPath) : text;
     }
 
+    // The encoding a document names in a meta element near its start (a charset attribute or an http-equiv Content-Type), or null.
+    private static string? MetaCharset(string source)
+    {
+        string head = source.Length > 1024 ? source[..1024] : source;
+        int at = head.IndexOf("charset=", StringComparison.OrdinalIgnoreCase);
+        if (at < 0 || head.LastIndexOf("<meta", at, StringComparison.OrdinalIgnoreCase) < 0)
+        {
+            return null;
+        }
+
+        int end = at + 8;
+        while (end < head.Length && (char.IsAsciiLetterOrDigit(head[end]) || head[end] is '-' or '_' or ':' or '.'))
+        {
+            end++;
+        }
+
+        return end > at + 8 ? head[(at + 8)..end] : null;
+    }
+
+    private static bool HasOwnEncoding(byte[]? sheet) =>
+        sheet is not null && (sheet.AsSpan().StartsWith("@charset"u8) || sheet.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }) || sheet.AsSpan().StartsWith(new byte[] { 0xFE, 0xFF }) || sheet.AsSpan().StartsWith(new byte[] { 0xFF, 0xFE }));
+
+    private string? SheetPath(string uri)
+    {
+        int scheme = uri.IndexOf("://", StringComparison.Ordinal);
+        if (scheme > 0 && scheme <= 5)
+        {
+            int slash = uri.IndexOf('/', scheme + 3);
+            uri = slash < 0 ? "/" : uri[slash..];
+        }
+
+        return _store.FullPath(ReftestParser.Resolve("/", uri));
+    }
+
+    // The charset parameter of the Content-Type the server sends a style sheet (CSS Syntax 3 section 3.2: it beats @charset and the BOM).
+    private string? SheetCharset(string uri)
+    {
+        if (uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        string? type = HeaderOfFile(SheetPath(uri)!, "Content-Type");
+        int at = type is null ? -1 : type.IndexOf("charset=", StringComparison.OrdinalIgnoreCase);
+        return at < 0 ? null : type![(at + 8)..].Split(';')[0].Trim().Trim('"', '\'');
+    }
+
+    // RFC 2397: data:[<type>][;base64],<data>; the data is percent-decoded to bytes.
+    private static byte[]? DataUrl(string uri)
+    {
+        int comma = uri.IndexOf(',', StringComparison.Ordinal);
+        if (comma < 0)
+        {
+            return null;
+        }
+
+        string data = uri[(comma + 1)..];
+        if (uri.AsSpan(0, comma).EndsWith(";base64", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                return Convert.FromBase64String(Uri.UnescapeDataString(data));
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
+        }
+
+        var bytes = new List<byte>(data.Length);
+        for (int i = 0; i < data.Length; i++)
+        {
+            if (data[i] == '%' && i + 2 < data.Length && Uri.IsHexDigit(data[i + 1]) && Uri.IsHexDigit(data[i + 2]))
+            {
+                bytes.Add(Convert.ToByte(data.Substring(i + 1, 2), 16));
+                i += 2;
+            }
+            else
+            {
+                bytes.AddRange(System.Text.Encoding.UTF8.GetBytes(data[i].ToString()));
+            }
+        }
+
+        return bytes.ToArray();
+    }
+
     private byte[]? Load(string uri)
     {
+        // A style sheet sent as something other than text/css is not a style sheet (CSS 2 section 4.1.5 / HTML: the type is checked in standards-compliant mode).
+        if (uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            return DataUrl(uri);
+        }
+
+        if (uri.EndsWith(".css", StringComparison.Ordinal) || uri.EndsWith(".txt", StringComparison.Ordinal))
+        {
+            string? ct = HeaderOfFile(SheetPath(uri)!, "Content-Type") ?? (uri.EndsWith(".txt", StringComparison.Ordinal) ? "text/plain" : "text/css");
+            if (!ct.AsSpan().TrimStart().StartsWith("text/css", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+        }
+
         // An absolute URL names a host of the suite's server (the alternate origin included); every host serves the same files.
         int scheme = uri.IndexOf("://", StringComparison.Ordinal);
         if (scheme > 0 && scheme <= 5)

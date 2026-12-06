@@ -946,7 +946,7 @@ public sealed partial class Painter
                 return;
             }
 
-            natural = info.Width > 0 && info.Height > 0;
+            natural = info.Width > 0 || info.Height > 0;
         }
 
         double naturalW = info.Width / image.Resolution, naturalH = info.Height / image.Resolution;
@@ -1485,14 +1485,17 @@ public sealed partial class Painter
     // Images 3 §5.3 default sizing with a specified size (Backgrounds 3 §3.9), then `round` (§3.4).
     private static void ComputeTileSize(in BackgroundSizeSpec s, bool natural, double nw, double nh, double aw, double ah, BackgroundRepeatKind rx, BackgroundRepeatKind ry, out double w, out double h)
     {
-        double ratio = natural ? nw / nh : 0;
+        // CSS Images 3 §5.3 (default sizing algorithm): an image can have a width, a height, both (and so a ratio) or neither. A missing
+        // dimension that no ratio supplies is the positioning area's (the default object size).
+        bool hasW = natural && nw > 0, hasH = natural && nh > 0, hasRatio = hasW && hasH;
+        double ratio = hasRatio ? nw / nh : 0;
         bool autoW = s.Kind == BackgroundSizeKind.Explicit && s.Width.IsAuto;
         bool autoH = s.Kind == BackgroundSizeKind.Explicit && s.Height.IsAuto;
         switch (s.Kind)
         {
             case BackgroundSizeKind.Cover:
             case BackgroundSizeKind.Contain:
-                if (!natural)
+                if (!hasRatio)
                 {
                     w = aw;
                     h = ah;
@@ -1511,16 +1514,16 @@ public sealed partial class Painter
                 h = autoH ? double.NaN : s.Height.ResolveOr(ah, 0);
                 if (autoW && autoH)
                 {
-                    w = natural ? nw : aw;
-                    h = natural ? nh : ah;
+                    w = hasW ? nw : aw;
+                    h = hasH ? nh : ah;
                 }
                 else if (autoW)
                 {
-                    w = natural ? h * ratio : aw;
+                    w = hasRatio ? h * ratio : hasW ? nw : aw;
                 }
                 else if (autoH)
                 {
-                    h = natural ? w / ratio : ah;
+                    h = hasRatio ? w / ratio : hasH ? nh : ah;
                 }
 
                 break;

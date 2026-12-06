@@ -571,7 +571,9 @@ public sealed partial class BlockLayoutEngine
 
         if (L.Collapse)
         {
-            _out.SetTableBorders(tableFrag, CollapsedPaint(in L.Tt, in L.Tr, in L.Tb, in L.Tl));
+            TableBorderPaint tp = CollapsedPaint(in L.Tt, in L.Tr, in L.Tb, in L.Tl);
+            tp.Segmented = L.Segmented;
+            _out.SetTableBorders(tableFrag, tp);
         }
 
         ref Frame f = ref _frames[ni];
@@ -815,7 +817,13 @@ public sealed partial class BlockLayoutEngine
         var frag = new Fragment(_out, cell.Frag);
         if (L.Collapse)
         {
-            _out.SetTableBorders(cell.Frag, CollapsedPaint(in cell.Et, in cell.Er, in cell.Eb, in cell.El));
+            TableBorderPaint cp = CollapsedPaint(in cell.Et, in cell.Er, in cell.Eb, in cell.El);
+            int rows = L.RowCount, cols = L.ColumnCount;
+            if ((L.Segmented & 1) != 0 && cell.Row == 0) { cp.OuterTop = (float)HalfBefore(cell.Et.Width); }
+            if ((L.Segmented & 2) != 0 && (L.Rtl ? cell.Col == 0 : cell.Col + cell.ColSpan == cols)) { cp.OuterRight = (float)(cell.Er.Width - HalfBefore(cell.Er.Width)); }
+            if ((L.Segmented & 4) != 0 && cell.Row + cell.RowSpan == rows) { cp.OuterBottom = (float)(cell.Eb.Width - HalfBefore(cell.Eb.Width)); }
+            if ((L.Segmented & 8) != 0 && (L.Rtl ? cell.Col + cell.ColSpan == cols : cell.Col == 0)) { cp.OuterLeft = (float)HalfBefore(cell.El.Width); }
+            _out.SetTableBorders(cell.Frag, cp);
         }
 
         Rect old = _out.BorderBoxOf(cell.Frag);

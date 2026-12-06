@@ -38,6 +38,13 @@ public sealed class HtmlPageOptions
     /// </summary>
     public Func<string, byte[]?>? StylesheetBytes { get; init; }
 
+    /// <summary>
+    /// Returns the <c>charset</c> of the transport's <c>Content-Type</c> for a sheet returned by <see cref="StylesheetBytes"/>, or null when there is none.
+    /// Per CSS Syntax 3 §3.2 that label decides how the bytes are decoded ahead of an <c>@charset</c> rule and a byte order mark;
+    /// without it the sheet's own <c>@charset</c>, then UTF-8, decide. Null (the default) gives no sheet a label.
+    /// </summary>
+    public Func<string, string?>? StylesheetEncodingLabel { get; init; }
+
     /// <summary>Tells the engine the natural size of replaced content such as images; null means unknown.</summary>
     public IResourceResolver? Replaced { get; init; }
 
@@ -109,6 +116,7 @@ public sealed class HtmlPageOptions
         ViewportHeight = ViewportHeight,
         BaseUrl = baseUrl,
         StylesheetBytes = StylesheetBytes,
+        StylesheetEncodingLabel = StylesheetEncodingLabel,
         Replaced = replaced,
         Images = images,
         DevicePixelRatio = DevicePixelRatio,
@@ -129,6 +137,7 @@ public sealed class HtmlPageOptions
         ViewportHeight = height,
         BaseUrl = BaseUrl,
         StylesheetBytes = StylesheetBytes,
+        StylesheetEncodingLabel = StylesheetEncodingLabel,
         Replaced = Replaced,
         Images = Images,
         DevicePixelRatio = devicePixelRatio,
@@ -453,7 +462,7 @@ public sealed partial class HtmlPage
                 Resolver = bytes is null ? null : url =>
                 {
                     byte[]? b = bytes(url);
-                    return b is null ? null : new StylesheetResource(b);
+                    return b is null ? null : new StylesheetResource(b, options.StylesheetEncodingLabel?.Invoke(url));
                 },
             };
             return styleSources is null ? made : styleSources(made);

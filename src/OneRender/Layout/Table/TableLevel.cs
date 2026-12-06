@@ -141,6 +141,9 @@ internal sealed class TableLevel
     public double Bt, Br, Bb, Bl, Pt, Pr, Pb, Pl;
     public TableEdge Tt, Tr, Tb, Tl;
 
+    // Sides of the table whose collapsed outer border is not the same all along (bits 0 top, 1 right, 2 bottom, 3 left), see TableBorderPaint.Segmented.
+    public byte Segmented;
+
     // Column totals of the last analysis: the grid's content-box widths without caption influence.
     public double GridMin;
     public double GridMax;
