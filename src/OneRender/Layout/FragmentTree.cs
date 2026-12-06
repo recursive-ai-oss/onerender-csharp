@@ -326,6 +326,40 @@ public sealed partial class FragmentTree
         _last[p] = i;
     }
 
+    /// <summary>Moves the last child of a fragment to stand just before another of its children, so paint order follows document order.</summary>
+    internal void MoveLastBefore(int parent, int before)
+    {
+        int i = _last[parent];
+        if (i < 0 || i == before || _parent[before] != parent)
+        {
+            return;
+        }
+
+        int prev = _prev[i];
+        _last[parent] = prev;
+        if (prev >= 0)
+        {
+            _next[prev] = -1;
+        }
+        else
+        {
+            _first[parent] = -1;
+        }
+
+        int bp = _prev[before];
+        _prev[i] = bp;
+        _next[i] = before;
+        _prev[before] = i;
+        if (bp >= 0)
+        {
+            _next[bp] = i;
+        }
+        else
+        {
+            _first[parent] = i;
+        }
+    }
+
     /// <summary>
     /// Takes a fragment and its subtree out of the tree, as if their boxes had produced none (the boxes' fragment lists forget them). Inline
     /// layout lays atomic inline-level boxes out before it knows where the lines end; those after a line-clamp container's clamp point

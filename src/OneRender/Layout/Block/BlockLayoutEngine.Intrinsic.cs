@@ -83,6 +83,30 @@ public sealed partial class BlockLayoutEngine
         }
 
         Enqueue(in _frames[_sp - 1], box, staticStart, staticEnd, staticTop);
+        // Positioned boxes of the same layer paint in document order (CSS2 Appendix E), which is the order of the fragments. The line that holds
+        // this box may have placed floats that come after it in the document before the box was queued; it stands in front of them.
+        int placeholder = _abs[_absCount - 1].Frag, container = _out.ParentOf(placeholder), earliest = -1;
+        for (int s = _out.PreviousSiblingOf(placeholder); s >= 0; s = _out.PreviousSiblingOf(s))
+        {
+            int sb = _out.BoxOf(s);
+            if (sb < 0 && (FragmentKind)_out.KindOf(s) == FragmentKind.Line)
+            {
+                continue; // the line holding the box comes after the floats it placed
+            }
+
+            if (sb < 0 || sb <= box.Index || _boxes.Make(sb).Values.Floating == FloatKind.None || (_boxes.Make(sb).Flags & BoxTraits.OutOfFlow) == 0)
+            {
+                break;
+            }
+
+            earliest = s;
+        }
+
+        if (earliest >= 0 && _out.LastChildOf(container) == placeholder)
+        {
+            _out.MoveLastBefore(container, earliest);
+        }
+
         if (containingFragment >= 0)
         {
             _abs[_absCount - 1].Cb = containingFragment;
