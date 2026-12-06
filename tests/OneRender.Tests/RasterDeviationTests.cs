@@ -322,4 +322,37 @@ public class RasterDeviationTests
         AssertColor(img, 120, 3, "0,255,0");
         AssertColor(img, 120, 63, "255,255,255");
     }
+
+    [Fact]
+    public void ABorderImageOfAnEmptyBoxDrawsOutsideIt()
+    {
+        // Backgrounds 3 section 6.2: with a border-image-outset the image area can lie wholly outside a box that has no area.
+        RgbaImage img = Render(
+            "<div style='margin:50px;width:0;height:0;border:0 none;border-image-source:linear-gradient(lime,lime);border-image-slice:1;border-image-width:50px;border-image-outset:50px'></div>", 160, 160);
+        AssertColor(img, 10, 10, "0,255,0");
+        AssertColor(img, 90, 90, "0,255,0");
+        AssertColor(img, 110, 110, "255,255,255");
+    }
+
+    [Fact]
+    public void AnInlineTableSitsOnTheBaselineOfItsFirstRowEvenWithEmptyCells()
+    {
+        // CSS2 section 17.5.3: an empty cell's baseline is the bottom of its content, so a 64px first row puts the baseline 64px down and the
+        // small box beside it ends there, not at the bottom of the 100px table.
+        RgbaImage img = Render(
+            "<div style='line-height:0'><div style='display:inline-table;background:blue;height:100px;width:50px'><div style='display:table-row'><div style='display:table-cell;height:64px;width:50px'></div></div>"
+            + "<div style='display:table-row'><div style='display:table-cell'></div></div></div><span style='display:inline-block;width:10px;height:5px;background:red'></span></div>");
+        AssertColor(img, 55, 61, "255,0,0");
+        AssertColor(img, 55, 70, "255,255,255");
+    }
+
+    [Fact]
+    public void CalcSizeMinimumWidthOfAGridItemWorksOnItsAutomaticMinimum()
+    {
+        // Grid 2 section 6.6: the automatic minimum is the 40px of content (the 10px width limits it to 10px), so the 40px calculation gives 50px.
+        RgbaImage img = Render(
+            "<div style='display:grid;grid-template-columns:auto 1fr;justify-items:start;width:150px'><div style='background:red;min-width:calc-size(auto, size + 40px);width:10px'><div style='width:40px;height:10px'></div></div><div></div></div>");
+        AssertColor(img, 45, 5, "255,0,0");
+        AssertColor(img, 55, 5, "255,255,255");
+    }
 }
