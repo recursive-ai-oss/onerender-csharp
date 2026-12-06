@@ -77,6 +77,6 @@ A descendant that sets a property to `inherit` takes the value of its parent (Ca
 
 - A positioned box whose anchor sits inside an orthogonal flow root between them is measured in the wrong frame; such boxes are not anchored.
 - `flip-start` and the logical names inside `@position-try` rules (`inset-block-start`, ...) are written for horizontal-tb.
-- Anchors inside fragmented content (multi-column) are measured before the content is split into columns, so a box outside the multi-column container that anchors to something inside it sees the stacked position, not the final one.
+- Anchors inside multi-column content (§2): a box whose containing block is inside the container sees the anchor unfragmented, in the stacked layout the columns are cut from. A box whose containing block is the container itself or lies outside it sees the bounding rectangle of the anchor's fragments in the cut tree. The columns are only cut after the whole layout, so when such a reference is found the pass is repeated once with the anchors measured in the cut tree; a transformed anchor is transformed fragment by fragment about each fragment's own box. Nested containers are not handled: only the nearest container is considered. `anchor-name` on `::marker` is ignored.
 - Animation of anchor-dependent lengths is not done. The tree of a name comes from its element, not from the style sheet that declared it.
 - Only the properties a `@position-try` rule sets are re-inherited; a position-area or flip option changes no such property.

@@ -87,7 +87,8 @@ public sealed partial class BlockLayoutEngine
         int n = _boxes.Count;
         for (int i = 0; i < n; i++)
         {
-            if (_boxes.Make(i).Values.AnchorData?.Names is null || (_boxes.Make(i).Flags & BoxTraits.Continuation) != 0)
+            // anchor-name applies to elements that generate a principal box (Anchor Positioning 1 §2.1), which a ::marker does not.
+            if (_boxes.Make(i).Values.AnchorData?.Names is null || (_boxes.Make(i).Flags & BoxTraits.Continuation) != 0 || _boxes.Make(i).Kind == BoxKind.Marker)
             {
                 continue;
             }
@@ -506,8 +507,140 @@ public sealed partial class BlockLayoutEngine
         return _anDefault;
     }
 
+    // Anchor Positioning 1 §2 (fragmented anchors): a box outside the fragmentation context that holds the anchor measures the bounding
+    // rectangle of the anchor's box fragments, while a box inside it sees the anchor unfragmented. The columns are only cut once the whole
+    // layout is done, so the first pass lists the anchors that outside boxes refer to, and a second pass measures them in the cut tree.
+    private int[] _anWant = new int[8];
+    private int[] _anFrWant = new int[32];
+    private int[] _anFrFrag = new int[32];
+    private double[] _anFrR = new double[128];
+    private int _anFrN;
+    private int _anChainBox = -1;
+    private Matrix4x4 _anChainM;
+    private bool _anChainHas;
+    private Matrix4x4[] _anFrM = new Matrix4x4[32];
+    private bool[] _anFrHas = new bool[32];
+    private int _anWantN;
+    private bool _anFinalPass;
+
+    private int MulticolOfBox(int box)
+    {
+        for (int x = _boxes.ParentOf(box), n = 0; x >= 0 && n < 100_000; x = _boxes.ParentOf(x), n++)
+        {
+            if (_boxes.Make(x).Values.IsMulticol)
+            {
+                return x;
+            }
+        }
+
+        return -1;
+    }
+
     /// <summary>The border box of an anchor in document space: the bounding rectangle of its fragments (§2).</summary>
     private bool RectOfBox(int box, out double l, out double t, out double r, out double b)
+    {
+        if (_anQuery >= 0 && _anCbFrag != -2)
+        {
+            int m = MulticolOfBox(box);
+            if (m >= 0)
+            {
+                int cbBox = _anCbFrag >= 0 ? _out.BoxOf(_anCbFrag) : -1;
+                if (cbBox == m || !IsDescendantOrSelf(cbBox, m))
+                {
+                    int w = -1;
+                    for (int i = 0; i < _anWantN; i++)
+                    {
+                        if (_anWant[i] == box)
+                        {
+                            w = i;
+                            break;
+                        }
+                    }
+
+                    if (_anFinalPass && w >= 0)
+                    {
+                        // A transformed anchor is transformed fragment by fragment, each about its own box (Transforms 1 §2).
+                        l = t = double.PositiveInfinity;
+                        r = b = double.NegativeInfinity;
+                        for (int j = 0; j < _anFrN; j++)
+                        {
+                            if (_anFrWant[j] != w)
+                            {
+                                continue;
+                            }
+
+                            double fl = _anFrR[j * 4], ft = _anFrR[(j * 4) + 1], fr = _anFrR[(j * 4) + 2], fb = _anFrR[(j * 4) + 3];
+                            _anChainBox = box;
+                            _anChainM = _anFrM[j];
+                            _anChainHas = _anFrHas[j];
+                            TransformToContainingBlock(box, ref fl, ref ft, ref fr, ref fb);
+                            _anChainBox = -1;
+                            l = Math.Min(l, fl);
+                            t = Math.Min(t, ft);
+                            r = Math.Max(r, fr);
+                            b = Math.Max(b, fb);
+                        }
+
+                        return _anFrN > 0 && l <= r;
+                    }
+
+                    if (!_anFinalPass && w < 0 && _anWantN < 4096)
+                    {
+                        if (_anWantN == _anWant.Length)
+                        {
+                            Array.Resize(ref _anWant, _anWantN * 2);
+                        }
+
+                        _anWant[_anWantN++] = box;
+                    }
+                }
+            }
+        }
+
+        return RectOfBoxRaw(box, out l, out t, out r, out b);
+    }
+
+    // After a pass: the document-space rectangle of each fragment of each wanted anchor in the cut tree.
+    private void MeasureWantedAnchors()
+    {
+        int n = _out.Count;
+        EnsureOrigins(n);
+        FillOrigins(0, n);
+        _anFrN = 0;
+        for (int i = 0; i < _anWantN; i++)
+        {
+            for (int piece = _anWant[i], guard = 0; piece >= 0 && guard < 1024; piece = _boxes.NextPieceOf(piece), guard++)
+            {
+                for (int f = _out.FirstFragmentOfBox(piece); f >= 0; f = _out.NextOfBoxOf(f))
+                {
+                    if (_anFrN == _anFrWant.Length)
+                    {
+                        Array.Resize(ref _anFrWant, _anFrN * 2);
+                        Array.Resize(ref _anFrFrag, _anFrN * 2);
+                        Array.Resize(ref _anFrM, _anFrN * 2);
+                        Array.Resize(ref _anFrHas, _anFrN * 2);
+                        Array.Resize(ref _anFrR, _anFrN * 8);
+                    }
+
+                    Rect bb = _out.BorderBoxOf(f);
+                    _anFrWant[_anFrN] = i;
+                    _anFrFrag[_anFrN] = f;
+                    _anFrR[_anFrN * 4] = _ox[f];
+                    _anFrR[(_anFrN * 4) + 1] = _oy[f];
+                    _anFrR[(_anFrN * 4) + 2] = _ox[f] + bb.Width;
+                    _anFrR[(_anFrN * 4) + 3] = _oy[f] + bb.Height;
+                    var own = new RectF((float)_ox[f], (float)_oy[f], (float)bb.Width, (float)bb.Height);
+                    Matrix4x4 om = Matrix4x4.Identity;
+                    _anFrHas[_anFrN] = _boxes.Make(piece).Values.HasTransform && TransformGeometry.Compute(in _boxes.Make(piece).Values, in own, in own, out om);
+                    _anFrM[_anFrN] = om;
+                    _anFrN++;
+                }
+            }
+        }
+    }
+
+    // The same without the fragmentation rule.
+    private bool RectOfBoxRaw(int box, out double l, out double t, out double r, out double b)
     {
         l = t = double.PositiveInfinity;
         r = b = double.NegativeInfinity;
@@ -667,6 +800,18 @@ public sealed partial class BlockLayoutEngine
             Box bx = _boxes.Make(x);
             if (!bx.Values.HasTransform || bx.Kind == BoxKind.Inline)
             {
+                continue;
+            }
+
+            if (x == _anChainBox)
+            {
+                // The anchor's own fragment, measured in the cut tree (the tree being laid out has not been cut yet).
+                if (_anChainHas)
+                {
+                    m *= _anChainM;
+                    any = true;
+                }
+
                 continue;
             }
 
