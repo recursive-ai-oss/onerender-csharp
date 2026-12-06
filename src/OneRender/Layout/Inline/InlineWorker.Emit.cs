@@ -753,7 +753,7 @@ internal sealed partial class InlineWorker
                 {
                     GlyphCluster cl = cls[rtlRun ? k - 1 - c : c];
                     byte fl = _cf[el.Start + cl.TextStart];
-                    if ((fl & CfPreserved) == 0 || (fl & CfBreakSpace) != 0)
+                    if ((fl & CfPreserved) == 0 || (fl & CfBreakSpace) != 0 || _t[el.Start + cl.TextStart] == '\u3000')
                     {
                         break;
                     }

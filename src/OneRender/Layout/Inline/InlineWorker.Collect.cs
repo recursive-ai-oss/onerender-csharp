@@ -595,6 +595,9 @@ internal sealed partial class InlineWorker
     /// <summary>CSS Text 3 §4.1: collapse, preserve and transform the white space of one text box into the paragraph text.</summary>
     private const int LeaderChars = 200;
 
+    // Unicode Zs other than U+0020 and the no-break space (CSS Text 4 section 4.3).
+    private static bool IsOtherSpaceSeparator(char c) => c is '\u1680' or (>= '\u2000' and <= '\u200A') or '\u202F' or '\u205F' or '\u3000';
+
     private void AddText(Box tb, int owner)
     {
         ref readonly ComputedValues v = ref tb.Values;
@@ -711,9 +714,15 @@ internal sealed partial class InlineWorker
             }
 
             byte flags = c == '\u00A0' ? CfWordSep : (byte)0;
-            if (c == '\u3000' && mode == WhiteSpaceCollapseKind.BreakSpaces)
+            if (IsOtherSpaceSeparator(c))
             {
-                flags |= CfBreakSpace; // CSS Text 4 section 4.1.3: under break-spaces a break may follow every ideographic space too
+                // CSS Text 4 sections 4.1.2 and 4.1.3: the other space separators hang at the end of a line like preserved spaces, and under
+                // break-spaces a break may follow each of them and they take room at the line's end.
+                flags |= CfPreserved;
+                if (mode == WhiteSpaceCollapseKind.BreakSpaces && c is not ('\u2007' or '\u202F'))
+                {
+                    flags |= CfBreakSpace; // not the no-break ones: UAX 14 gives no break after a GL character
+                }
             }
 
             if (c is >= '\uFB00' and <= '\uFB06' && v.TextTransform == TextTransformKind.None && v.Ext.TransformFlags == 0 && SmallCapsDecomposes(in v))
