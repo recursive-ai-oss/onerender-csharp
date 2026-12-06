@@ -170,7 +170,36 @@ public sealed partial class InteractivePage
                 PseudoElementTarget.Selection => PseudoElementKind.Selection,
                 _ => PseudoElementKind.Marker,
             });
+        if (computed is null && pseudo is PseudoElementTarget.Placeholder or PseudoElementTarget.Selection)
+        {
+            return UnstyledPseudoValue(styles.GetStyle(element), property);
+        }
+
         return computed?.GetComputedValue(property) ?? string.Empty;
+    }
+
+    // CSS Pseudo 4 §3 (highlight inheritance) and §4.2 (::placeholder): a highlight or placeholder that no rule styles still has a computed
+    // style. An inherited property takes the originating element's value; any other takes its initial value, which for a colour that is
+    // `transparent` reads as rgba(0, 0, 0, 0) (CSSOM §6.7.2).
+    private static string UnstyledPseudoValue(ComputedStyle? owner, string property)
+    {
+        if (owner is null)
+        {
+            return string.Empty;
+        }
+
+        if (property.StartsWith("--", StringComparison.Ordinal) || !PropertyTable.TryGet(property, out PropertyInfo? info) || info.Inherited == PropertyInheritance.Yes)
+        {
+            return owner.GetComputedValue(property);
+        }
+
+        return info.InitialText switch
+        {
+            "transparent" => "rgba(0, 0, 0, 0)",
+            "currentcolor" or "currentColor" => owner.GetComputedValue("color"),
+            null => string.Empty,
+            _ => info.InitialKind == PropertyInitialKind.Value ? info.InitialText : owner.GetComputedValue(property),
+        };
     }
 
     /// <summary><see cref="GetResolvedValue(Node, string, PseudoElementTarget)"/> for a node of the mutable document; pending edits are shown first.</summary>
