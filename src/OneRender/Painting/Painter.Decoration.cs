@@ -878,6 +878,11 @@ public sealed partial class Painter
             else
             {
                 BoxGeometry gj = GeometryOf(j, in v);
+                if (v.Display.Inside == InnerDisplay.Table)
+                {
+                    gj = WithoutCaptions(j, in gj);
+                }
+
                 ClipBoxOf(kind, in gj, out r, out _);
             }
 
