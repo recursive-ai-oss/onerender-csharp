@@ -140,7 +140,7 @@ internal sealed partial class StyleComputer
         from = PositionSpec.Origin;
         cmds = [];
         text = new StringBuilder();
-        if (!SplitCommas(fn.Children, out List<ComponentValue[]> segs) || segs.Count < 2 || segs.Count > maxCommands + 1)
+        if (!SplitCommas(fn.Children, out List<ComponentValue[]> segs, maxCommands + 1) || segs.Count < 2 || segs.Count > maxCommands + 1)
         {
             return false;
         }

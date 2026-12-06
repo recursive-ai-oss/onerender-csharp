@@ -42,7 +42,11 @@ public sealed partial class Painter
 
         // The frame's own page is painted through a second painter into this list; this painter's incremental paths know nothing of it.
         _noPatch = true;
-        if (g.ContentRadii.IsZero)
+        if (g.Shape != 0)
+        {
+            PushShapeClip(f, in g, EdgeKind.Content, Id2(f, PartFrameClip, 0));
+        }
+        else if (g.ContentRadii.IsZero)
         {
             _list.PushClipRect(Id2(f, PartFrameClip, 0), cr);
         }

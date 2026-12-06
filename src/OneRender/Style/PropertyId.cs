@@ -291,6 +291,11 @@ internal enum PropertyId : ushort
     ContainerType,
     FontSizeAdjust,
     Zoom,
+    CornerTopLeftShape,
+    CornerTopRightShape,
+    CornerBottomRightShape,
+    CornerBottomLeftShape,
+    BorderShape,
     FontVariantLigatures,
     FontVariantCaps,
     FontVariantNumeric,
@@ -349,6 +354,7 @@ internal static class Properties
         "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility",
         "text-decoration-skip-ink", "ruby-align", "ruby-position", "ruby-overhang", "ruby-merge",
         "shape-outside", "shape-margin", "shape-image-threshold", "scroll-marker-group", "container-type", "font-size-adjust", "zoom",
+        "corner-top-left-shape", "corner-top-right-shape", "corner-bottom-right-shape", "corner-bottom-left-shape", "border-shape",
         "font-variant-ligatures", "font-variant-caps", "font-variant-numeric", "font-variant-east-asian", "font-variant-position", "font-feature-settings", "font-synthesis-position", "text-wrap-style", "font-language-override", "font-variant-alternates",
     ];
 
