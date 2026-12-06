@@ -1238,7 +1238,7 @@ public sealed partial class Painter
         // no descendant reads the backdrop. That is only visible where the element clips what it contains (the antialiased edge of a
         // rounded overflow clip rasterizes through the group), so the group is made there and a plain backdrop filter keeps drawing directly.
         bool backdropRoot = !v.BackdropFilter.IsNone && (_flags[f] & FlagClips) != 0 && _tree.FirstChildOf(f) >= 0 && _tree.ParentOf(f) >= 0;
-        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeEffects || _blendInside[f] || backdropRoot) && (_flags[f] & FlagStackingContext) != 0 && ScopeRoom())
+        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeGroup || _blendInside[f] || backdropRoot) && (_flags[f] & FlagStackingContext) != 0 && ScopeRoom())
         {
             ItemId gid = Id(f, 4);
             _list.PushGroup(gid, (float)Math.Clamp(v.Opacity, 0.0, 1.0), v.MixBlendMode);
@@ -2086,6 +2086,54 @@ public sealed partial class Painter
 
                 y -= my;
                 h += 2 * my;
+            }
+        }
+
+        if (_boxes.Make(_tree.BoxOf(f)).Context == FormattingContext.Table && !marginApplies)
+        {
+            // CSS 2.2 errata for §11.1.1 (WPT css21-errata s-11-1-1b): overflow on a table clips at the table box, which excludes its captions.
+            double top = 0, bottom = bb.Height;
+            for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+            {
+                if ((FragmentKind)_tree.KindOf(c) != FragmentKind.Box || _tree.BoxOf(c) < 0)
+                {
+                    continue;
+                }
+
+                Box cb = _boxes.Make(_tree.BoxOf(c));
+                if (cb.Context != FormattingContext.TableCaption)
+                {
+                    continue;
+                }
+
+                Rect cr = _tree.BorderBoxOf(c);
+                double mt = cb.Values.MarginTop.Resolve(bb.Width), mb = cb.Values.MarginBottom.Resolve(bb.Width);
+                if (double.IsNaN(mt))
+                {
+                    mt = 0;
+                }
+
+                if (double.IsNaN(mb))
+                {
+                    mb = 0;
+                }
+
+                if (cb.Values.CaptionSide == CaptionSideKind.Top)
+                {
+                    top = Math.Max(top, cr.Y + cr.Height + mb);
+                }
+                else
+                {
+                    bottom = Math.Min(bottom, cr.Y - mt);
+                }
+            }
+
+            if (top > 0 || bottom < bb.Height)
+            {
+                double y0 = _absY[f] + top + border.Top;
+                double y1 = _absY[f] + bottom - border.Bottom;
+                y = y0;
+                h = Math.Max(0, y1 - y0);
             }
         }
 
