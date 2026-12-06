@@ -240,6 +240,18 @@ CSS Position 3 §3: the containing block of a fixed box is the viewport, so the 
 - A sequence that is not followed by a block stays inline content of its parent. Older drafts and CSS 2 turned it into a block; some WPT tests in `css-display/run-in` still expect that and are listed as exclusions.
 - A tree that has a run-in is regenerated whole when its structure changes, because the boxes of a run-in sit under another box than its element's parent.
 
+## Synthesized small capitals (CSS Fonts 4 section 6.5)
+
+`font-variant-caps` with `small-caps`, `all-small-caps`, `petite-caps` or `all-petite-caps` asks the font for its small-capital glyphs first. When the font changes no glyph of the run for the feature (it has none), the engine makes them: each lowercase letter (and, with the `all-` keywords, each capital) is drawn as the capital letter at 0.7 of the font size, the others as they are. The scale is the engine's choice (the specification leaves it to the user agent; petite capitals use the same). The capital is the one-to-one uppercase mapping of the character, so a character whose capital is longer (the sharp s) stays lowercase. Right-to-left runs are not synthesized. `font-synthesis-small-caps: none` (or `font-synthesis: none`) turns the synthesis off. A font that has the feature for only some letters is used as it is.
+
+## Collapsed borders along a table side
+
+CSS 2 section 17.6.2: where the winning border changes along a side of the table (a border on one column, one cell), the table's own box draws nothing on that side and each outer cell draws the outer half of its own border instead, as far out as half its width reaches. This is only done when cells cover the whole side; otherwise the table draws its widest border along the side as before.
+
+## Words and the end edges of inline boxes
+
+CSS Text 3 section 5: a word is tested against the line together with the end margin, border and padding of the inline boxes that close right after it, and the start edges of the boxes that open there, up to the next break opportunity. So a word followed by `</span>` with a wide `margin-right` moves to the next line when the margin does not fit.
+
 ## Table parts in inline boxes
 
 CSS Tables 3 section 2.2.1 (generate missing parents): consecutive table parts whose parent is an inline box (or a run-in) get an anonymous inline-table around them, so they do not split the inline box. A fieldset given a table-internal display value is a regular block-level box, not a table part.
