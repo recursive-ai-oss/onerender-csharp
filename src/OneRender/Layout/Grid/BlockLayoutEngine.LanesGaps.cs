@@ -425,6 +425,13 @@ public sealed partial class BlockLayoutEngine
 
                 Rect r = _out.BorderBoxOf(it.Frag);
                 double lo = (ga == 0 ? r.Y : r.X) - offStack, hi = (ga == 0 ? r.Bottom : r.Right) - offStack;
+                if (!_lnReverse && double.IsFinite(it.SEnd))
+                {
+                    // An item takes part in the visibility anywhere within its alignment container, not only where its box is.
+                    lo = Math.Min(lo, it.SPos + _lnShift);
+                    hi = Math.Max(hi, it.SEnd + _lnShift);
+                }
+
                 if (mid > lo && mid < hi)
                 {
                     left |= onT;
