@@ -33,6 +33,14 @@ public class SliderPartTests
     }
 
     [Fact]
+    public void RangeThumbKeepsTheNativeSizeUnlessItsAppearanceIsOff()
+    {
+        // A size and background on a thumb whose appearance is still auto leave the input 16 px high; appearance: none on the thumb honors them.
+        Assert.Equal("16", GreenRects("<input type=range style='width:100px'>", "input{appearance:none} ::slider-thumb{width:30px;height:30px;background:green}"));
+        Assert.Equal("30", GreenRects("<input type=range style='width:100px'>", "input{appearance:none} ::slider-thumb{appearance:none;width:30px;height:30px;background:green}"));
+    }
+
+    [Fact]
     public void RangeFillCoversTheTrackUpToTheThumb() =>
         Assert.Equal("50", GreenRects("<input type=range style='width:100px'>", "input{appearance:none} ::slider-fill{background:green}"));
 }
