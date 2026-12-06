@@ -1095,7 +1095,59 @@ internal sealed partial class Fragmenter
             level = 2; // a break right after a repeated header would leave a page of header and nothing else
         }
 
+        // Text-box-trim: the lines on either side of a break between blocks lose their trimmed edges to the break, as lines do at one
+        // between lines (css-inline text-box-trim multicol-012: orphans push the lines after a block into the next column).
+        if ((w.TrimBits & 1) != 0 && EdgeLine(c, true) is int nextLine and >= 0)
+        {
+            ys += _t.LineEdgeOf(nextLine).Over;
+        }
+
+        if ((w.TrimBits & 2) != 0 && w.PrevFrag >= 0 && EdgeLine(w.PrevFrag, false) is int prevLine and >= 0)
+        {
+            ye -= _t.LineEdgeOf(prevLine).Under;
+        }
+
         Add(ye, ys, in w, level, forced, false, bits);
+    }
+
+    // The first (or last) line box of a block through blocks with no border or padding on that side, or -1.
+    private int EdgeLine(int frag, bool first)
+    {
+        int cur = frag;
+        for (int depth = 0; depth < 64 && cur >= 0; depth++)
+        {
+            if ((FragmentKind)_t.KindOf(cur) == FragmentKind.Line)
+            {
+                return cur;
+            }
+
+            if ((FragmentKind)_t.KindOf(cur) != FragmentKind.Box || _t.BoxOf(cur) < 0)
+            {
+                return -1;
+            }
+
+            Box b = _boxes.Make(_t.BoxOf(cur));
+            if (b.Kind != BoxKind.Container || (b.Flags & BoxTraits.OutOfFlow) != 0)
+            {
+                return -1;
+            }
+
+            Insets bo = _t.BorderOf(cur), pa = _t.PaddingOf(cur);
+            if (first ? bo.Top + pa.Top != 0 : bo.Bottom + pa.Bottom != 0)
+            {
+                return -1;
+            }
+
+            int next = first ? _t.FirstChildOf(cur) : _t.LastChildOf(cur);
+            while (next >= 0 && (FragmentKind)_t.KindOf(next) == FragmentKind.Box && _t.BoxOf(next) >= 0 && (_boxes.Make(_t.BoxOf(next)).Flags & BoxTraits.OutOfFlow) != 0)
+            {
+                next = first ? _t.NextSiblingOf(next) : _t.PreviousSiblingOf(next);
+            }
+
+            cur = next;
+        }
+
+        return -1;
     }
 
     private void Add(double ye, double ys, in Walk w, int level, bool forced, bool isLine, BreakBits bits)
