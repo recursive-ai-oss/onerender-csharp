@@ -251,4 +251,15 @@ public class RasterDeviationTests
             + "background-image:url('data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2210%22 height=%2210%22><rect width=%2210%22 height=%2210%22 fill=%22lime%22/></svg>')\"></div>");
         AssertColor(img, 25, 25, "0,255,0");
     }
+
+    [Fact]
+    public void BorderImageDrawsWithoutABorder()
+    {
+        // CSS Backgrounds 3 section 6.2: the border image area exists whatever the border style and width, here outside a box with none.
+        RgbaImage img = Render(
+            "<div style='margin:20px;width:40px;height:40px;border-style:none;border-image-source:linear-gradient(lime,lime);"
+            + "border-image-slice:1;border-image-width:10px;border-image-outset:10px'></div>");
+        AssertColor(img, 15, 40, "0,255,0");
+        AssertColor(img, 40, 40, "255,255,255");
+    }
 }
