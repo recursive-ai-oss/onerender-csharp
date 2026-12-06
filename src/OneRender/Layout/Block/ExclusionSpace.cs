@@ -67,3 +67,10 @@ public sealed class NoExclusions : IExclusionSpace
         return default;
     }
 }
+
+/// <summary>Floats that inline layout can move after placing them (an initial letter follows the real height of the first line).</summary>
+internal interface IFloatMover
+{
+    /// <summary>Moves the float whose fragment is <paramref name="fragment"/> down by <paramref name="dy"/> px and its margin box's top by <paramref name="dTop"/>.</summary>
+    void MoveFloat(int fragment, double dy, double dTop);
+}
