@@ -11,6 +11,7 @@ public sealed partial class BlockLayoutEngine
     private void SizeAllColumns(GridLevel L)
     {
         bool intrinsicOnly = _gridIntrinsicMode != 0;
+        SizeOrthogonalOwnAxes(L);
         for (int k = 0; k < L.CtxCount; k++)
         {
             if ((++_counter & 63) == 0)
@@ -60,6 +61,29 @@ public sealed partial class BlockLayoutEngine
             }
 
             PlaceBaselineGroupsAtEnd(L, k);
+        }
+    }
+
+    /// <summary>
+    /// Grid 2 section 9.1: a subgrid whose writing mode is orthogonal to the grid and that does not share this axis sizes its own tracks here
+    /// (its rows, along the grid's columns) from its items' block sizes. The grid needs that total as the subgrid's contribution, before it
+    /// has sized its own columns, so the subgrid is measured first at its max-content size.
+    /// </summary>
+    private void SizeOrthogonalOwnAxes(GridLevel L)
+    {
+        for (int k = 1; k < L.CtxCount; k++)
+        {
+            ref GCtx cx = ref L.Ctx[k];
+            cx.HasOwnExtent0 = false;
+            if (!cx.Swap || cx.Sub0 || cx.LaneAxis >= 0 || L.Ctx[cx.Parent].LaneAxis >= 0)
+            {
+                continue;
+            }
+
+            SizeAxisFor(L, k, 0, double.NaN, 2, double.NaN, double.NaN);
+            GridAxis own = L.AxisOf(k, 0);
+            L.Ctx[k].OwnExtent0 = own.Count == 0 ? 0 : own.End[own.Count - 1];
+            L.Ctx[k].HasOwnExtent0 = true;
         }
     }
 
@@ -1228,7 +1252,13 @@ public sealed partial class BlockLayoutEngine
 
         GetIntrinsic(b, out double imin, out double imax);
         Contribution(b, out double minC, out double maxC);
-        if (v.IsFlowRoot && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && AreaRowsOf(L, ii, out double lineLength))
+        if (it.Child >= 0 && L.Ctx[it.Child].HasOwnExtent0)
+        {
+            // An orthogonal subgrid that keeps its own tracks in this axis is as wide as those tracks are, edges apart.
+            imin = imax = L.Ctx[it.Child].OwnExtent0;
+            minC = maxC = imax + FixedPadding(b.Index, in v) + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
+        }
+        else if (v.IsFlowRoot && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && AreaRowsOf(L, ii, out double lineLength))
         {
             // An orthogonal item's width is its content's block size, which depends on the line length it gets: the rows it spans
             // when those are fixed (CSS Writing Modes 4 §7.3.1; Grid 2 §6.2).
