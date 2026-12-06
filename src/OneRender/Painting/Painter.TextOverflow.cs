@@ -19,6 +19,7 @@ public sealed partial class Painter
     private int _elStart = -1;
     private bool _elActive;
     private bool _elDrawn;
+    private bool _elHiddenBlock;
     private bool _elRtl;
     private int _elBlock;
     private double _elCut;
@@ -264,7 +265,7 @@ public sealed partial class Painter
 
         Box blk = _boxes.Make(_tree.BoxOf(p));
         ref readonly ComputedValues v = ref blk.Values;
-        if (v.TextOverflow == TextOverflowKind.Clip || v.OverflowX == OverflowKind.Visible || blk.Kind == BoxKind.Inline || v.Visibility != VisibilityKind.Visible)
+        if (v.TextOverflow == TextOverflowKind.Clip || v.OverflowX == OverflowKind.Visible || blk.Kind == BoxKind.Inline)
         {
             return;
         }
@@ -312,6 +313,8 @@ public sealed partial class Painter
         // CSS Overflow 3 §3.1: the first character or atomic inline of a line is clipped, never replaced by the ellipsis.
         _elStart = rtl ? lastWide : firstItem;
         _elBlock = p;
+        // CSS Overflow 3 §3.1: the ellipsis is part of the block's own rendering, so with visibility other than visible it still takes room but isn't drawn.
+        _elHiddenBlock = v.Visibility != VisibilityKind.Visible;
         _elRtl = rtl;
         _elWidth = w;
         _elBase = _baseY[line];
@@ -477,7 +480,7 @@ public sealed partial class Painter
         _elDrawn = true;
         Box blk = _boxes.Make(_tree.BoxOf(_elBlock));
         ref readonly ComputedValues v = ref blk.Values;
-        if (_elRuns.Count == 0 || _fonts is null)
+        if (_elRuns.Count == 0 || _fonts is null || _elHiddenBlock)
         {
             return;
         }

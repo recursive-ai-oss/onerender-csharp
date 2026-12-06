@@ -220,4 +220,13 @@ public class TextOverflowTests
         Assert.Equal("\u2026", runs[^2].Text);
         Assert.True(runs[^3].Right - runs[^3].Left > 50f && runs[^3].Right - runs[^3].Left < 80f && runs[^2].Left > 190f, runs[^3].Left + ".." + runs[^3].Right + " ell " + runs[^2].Left + ".." + runs[^2].Right);
     }
+
+    [Fact]
+    public void AHiddenBlockStillMakesRoomForItsEllipsisButDrawsNone()
+    {
+        // CSS Overflow 3 section 3.1: with a visible descendant of a hidden block, the text is cut for an ellipsis that is not drawn.
+        InteractivePage p = Open("<!doctype html><meta charset=utf-8><style>div{font:16px monospace;visibility:hidden;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;width:4ch}span{visibility:visible}</style><div><span>ABCABCABC</span></div>");
+        string joined = Joined(Runs(Paint(p)));
+        Assert.Equal("ABC", joined);
+    }
 }
