@@ -330,7 +330,8 @@ public class RasterDeviationTests
         RgbaImage img = Render(
             "<div style='margin:50px;width:0;height:0;border:0 none;border-image-source:linear-gradient(lime,lime);border-image-slice:1;border-image-width:50px;border-image-outset:50px'></div>", 160, 160);
         AssertColor(img, 10, 10, "0,255,0");
-        AssertColor(img, 100, 100, "0,255,0");
+        AssertColor(img, 90, 90, "0,255,0");
+        AssertColor(img, 110, 110, "255,255,255");
     }
 
     [Fact]
