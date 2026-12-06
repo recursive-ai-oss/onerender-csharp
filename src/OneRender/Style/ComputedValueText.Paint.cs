@@ -6,7 +6,7 @@ namespace OneRender.Style;
 internal static partial class ComputedValueText
 {
     private static readonly string[] RepeatNames = ["repeat", "no-repeat", "space", "round"];
-    private static readonly string[] BoxNames = ["border-box", "padding-box", "content-box", "text", "border-area", "margin-box", "no-clip"];
+    private static readonly string[] BoxNames = ["border-box", "padding-box", "content-box", "text", "border-area", "margin-box", "no-clip", "border-area text"];
     private static readonly string[] AttachmentNames = ["scroll", "fixed", "local"];
     private static readonly string[] DecorationStyleNames = ["solid", "double", "dotted", "dashed", "wavy"];
     private static readonly string[] ObjectFitNames = ["fill", "contain", "cover", "none", "scale-down"];
