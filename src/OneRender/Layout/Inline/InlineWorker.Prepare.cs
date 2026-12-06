@@ -875,7 +875,7 @@ internal sealed partial class InlineWorker
                 }
 
                 ref readonly ComputedValues v = ref V(e.Box);
-                ShapedText whole = _fonts.Shape(buf, in v, rtl);
+                ShapedText whole = ShapeIn(buf, in v, rtl, e.Box);
                 if (whole.Slice(pre, pre + e.Len, _t.AsSpan(e.Start, e.Len), allowJoiners: true) is { } piece)
                 {
                     _shaped[idx] = piece;
@@ -978,10 +978,31 @@ internal sealed partial class InlineWorker
         int b = e.Start - start;
         ref readonly ComputedValues v = ref V(e.Box);
         bool rtl = (e.Flags & EF.Rtl) != 0;
-        ShapedText whole = _fonts.Shape(_t.AsSpan(start, end - start), in v, rtl);
+        ShapedText whole = ShapeIn(_t.AsSpan(start, end - start), in v, rtl, e.Box);
         if (whole.Slice(b, b + e.Len, _t.AsSpan(e.Start, e.Len)) is { } piece)
         {
             _shaped[idx] = piece;
+        }
+    }
+
+    // Shapes a piece of the text of a box with the language of the box's element, so the font's language-specific forms (OpenType locl and
+    // the language systems of GSUB and GPOS) follow the lang attribute.
+    private ShapedText ShapeIn(ReadOnlySpan<char> text, in ComputedValues v, bool rtl, int box)
+    {
+        if (_fonts is not Text.TextFontProvider provider)
+        {
+            return _fonts.Shape(text, in v, rtl);
+        }
+
+        StyledNode n = _boxes.Make(box).Node;
+        provider.ContentLanguage = n.IsNull ? null : n.Tree!.LanguageOf(n.Index);
+        try
+        {
+            return provider.Shape(text, in v, rtl);
+        }
+        finally
+        {
+            provider.ContentLanguage = null;
         }
     }
 
@@ -1075,7 +1096,7 @@ internal sealed partial class InlineWorker
             e.Ws = ws;
             bool rtl = (lvl & 1) != 0;
             e.Flags = baseFlags | (rtl ? EF.Rtl : EF.None);
-            ShapedText st = _fonts.Shape(_t.AsSpan(pos, runEnd - pos), in v, rtl);
+            ShapedText st = ShapeIn(_t.AsSpan(pos, runEnd - pos), in v, rtl, e.Box);
             AddElem(in e, st);
             pos = runEnd;
         }

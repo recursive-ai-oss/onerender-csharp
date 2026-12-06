@@ -541,6 +541,13 @@ public sealed class TextShaper
         }
 
         var o = new ShapingOptions { Vertical = true };
+        // CSS Fonts 4 §6.4 (font-kerning): in vertical text the font's vertical kerning, vkrn, takes the place of kern; the author's
+        // settings, added after it, still win.
+        if (list.Options is not { Kerning: KerningMode.None })
+        {
+            o.Features.Add(new FontFeature("vkrn"));
+        }
+
         if (list.Options is { } h)
         {
             o.Language = h.Language;
