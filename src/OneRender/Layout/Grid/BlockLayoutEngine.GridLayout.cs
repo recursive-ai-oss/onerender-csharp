@@ -414,6 +414,11 @@ public sealed partial class BlockLayoutEngine
                     ShiftContentX(frag, it.ShimX);
                 }
             }
+
+            if (it.CBX != 0 && it.ShimX > 0 && !frag.IsNull)
+            {
+                AddShimPadding(frag, true, (it.CBX == 1) == (v.OwnFrame != FlowFrame.VerticalRl), it.ShimX);
+            }
             // A box whose blocks stack against the grid's lays its content out from the side it started on: the shim is padding on its
             // block-start side (first baseline) or block-end side (last), which is the left one only for vertical-lr (first) or vertical-rl (last).
             bool shiftsContent = it.Opp ? (it.ContentBaseline == 1 ? v.OwnFrame != FlowFrame.VerticalRl : v.OwnFrame == FlowFrame.VerticalRl) : it.ContentBaseline == 1;
@@ -429,6 +434,11 @@ public sealed partial class BlockLayoutEngine
                 {
                     ShiftContent(frag, contentShim);
                 }
+            }
+
+            if (contentShim > 0 && !frag.IsNull)
+            {
+                AddShimPadding(frag, false, it.Opp ? it.ContentBaseline == 2 : shiftsContent, contentShim);
             }
 
             if (frag.IsNull)
@@ -448,6 +458,34 @@ public sealed partial class BlockLayoutEngine
         }
 
         it.Frag = frag.Index;
+    }
+
+    /// <summary>
+    /// Box Alignment 3 §5.4: baseline content-alignment increases the box's padding, so a background clipped to the content box leaves the
+    /// added space out. The padding goes on the side the content was moved away from (<paramref name="atStart"/>), or the opposite one.
+    /// </summary>
+    /// <param name="frag">The item's fragment.</param>
+    /// <param name="alongX">Whether the shim runs along the horizontal axis of the grid's frame, rather than the vertical one.</param>
+    /// <param name="atStart">Whether the padding is on the left or top side.</param>
+    /// <param name="shim">The added padding, in px.</param>
+    private void AddShimPadding(Fragment frag, bool alongX, bool atStart, double shim)
+    {
+        Insets p = _out.PaddingOf(frag.Index);
+        double t = p.Top, r = p.Right, b = p.Bottom, l = p.Left;
+        if (alongX)
+        {
+            if (atStart) { l += shim; } else { r += shim; }
+        }
+        else if (atStart)
+        {
+            t += shim;
+        }
+        else
+        {
+            b += shim;
+        }
+
+        _out.SetEdges(frag, _out.BorderOf(frag.Index), new Insets(t, r, b, l));
     }
 
     private void ShiftContentX(Fragment frag, double dx)

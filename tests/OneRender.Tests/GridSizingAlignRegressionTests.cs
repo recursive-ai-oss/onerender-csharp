@@ -322,4 +322,19 @@ public class GridSizingAlignRegressionTests
         Assert.True(aligned["0/1/0/0"].Width > plain["0/1/0/0"].Width + 1e-6);
         Assert.Equal(plain["0/1/0/1"].Width, aligned["0/1/0/1"].Width, 6);
     }
+
+    // Grid 3 §6.5 with Box Alignment 3 §9.3: in row lanes the items that open their lanes share a column-axis baseline group, so the smaller
+    // text's box grows (its first-baseline shim sits on its block-start side) and the larger one's does not; a last baseline keeps its fallback.
+    [Fact]
+    public void RowLanesShareAColumnAxisContentBaseline()
+    {
+        const string items = "<div style='writing-mode:vertical-lr;justify-self:start{0}'>A</div><div style='writing-mode:vertical-lr;font-size:40px;justify-self:start{0}'>B</div>";
+        string css = ".g{display:grid-lanes;grid-template-rows:50px 50px;font:20px/1 Liberation Sans}";
+        var plain = Lay("<div class='g'>" + string.Format(items, "") + "</div>", css);
+        var aligned = Lay("<div class='g'>" + string.Format(items, ";align-content:baseline") + "</div>", css);
+        Assert.True(aligned["0/1/0/0"].Width > plain["0/1/0/0"].Width + 1e-6);
+        Assert.Equal(plain["0/1/0/1"].Width, aligned["0/1/0/1"].Width, 6);
+        var last = Lay("<div class='g'>" + string.Format(items, ";align-content:last baseline") + "</div>", css);
+        Assert.Equal(plain["0/1/0/0"].Width, last["0/1/0/0"].Width, 6);
+    }
 }
