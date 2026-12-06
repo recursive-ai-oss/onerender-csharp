@@ -221,4 +221,13 @@ public class RasterDeviationTests
         Assert.NotEqual("0,255,0", edge);
         Assert.True(img.Pixels[((45 * img.Width) + 45) * 4 + 1] > 250, "centre " + Px(img, 45, 45));
     }
+
+    [Fact]
+    public void MinHeightCalculationCountsPercentagesAsZeroInAnAutoHeightContainer()
+    {
+        // CSS2 section 10.7: the percentage has nothing to refer to, so calc(25px + 50%) is 25px.
+        RgbaImage img = Render("<div style='width:50px'><div style='background:red;min-height:calc(25px + 50%)'></div></div>");
+        AssertColor(img, 10, 20, "255,0,0");
+        AssertColor(img, 10, 30, "255,255,255");
+    }
 }
