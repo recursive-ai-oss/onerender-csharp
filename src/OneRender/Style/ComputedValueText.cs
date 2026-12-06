@@ -104,7 +104,10 @@ internal static partial class ComputedValueText
 
         switch (id)
         {
-            case PropertyId.FontSize: return CssText.Px(v.FontSize);
+            case PropertyId.FontSize:
+                // The minimum logical font size (6 px) shows in the computed value of a size that derives from a keyword through percentages
+                // and em only; lengths resolved against the size use the unraised one (Chrome 156: :root at 25% reports 6px, 25rem is 100px).
+                return CssText.Px(v.FontSizeRelative && v.FontSize > 0 && v.FontSize < 6 * v.Zoom ? 6 * v.Zoom : v.FontSize);
             case PropertyId.Display: return v.Display.ToCss();
             case PropertyId.Position: return v.Position.ToString().ToLowerInvariant();
             case PropertyId.Float: return v.Floating.ToString().ToLowerInvariant();

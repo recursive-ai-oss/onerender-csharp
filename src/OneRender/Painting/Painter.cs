@@ -2094,9 +2094,9 @@ public sealed partial class Painter
             }
         }
 
-        if (_boxes.Make(_tree.BoxOf(f)).Context == FormattingContext.Table && !marginApplies)
+        if (_boxes.Make(_tree.BoxOf(f)).Context == FormattingContext.Table && !marginApplies && !v.HasPaintContainment)
         {
-            // CSS 2.2 errata for §11.1.1 (WPT css21-errata s-11-1-1b): overflow on a table clips at the table box, which excludes its captions.
+            // CSS 2.2 errata for §11.1.1 (WPT css21-errata s-11-1-1b): overflow on a table clips at the table box, which excludes its captions (paint containment clips the whole wrapper, CSS Containment 1 section 3.2).
             double top = 0, bottom = bb.Height;
             for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
             {

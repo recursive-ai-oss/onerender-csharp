@@ -953,6 +953,7 @@ public sealed partial class HtmlFrontEnd
         if (idx >= 0)
         {
             _tree.SetComputedSource(idx, cs);
+            _tree.SetPseudo(idx, pseudo);
         }
 
         if (idx >= 0 && kind != StyledNodeKind.Marker)
@@ -1126,15 +1127,15 @@ public sealed partial class HtmlFrontEnd
         return idx;
     }
 
-    private StyleId Resolve(ComputedStyle cs, StyleId parentStyle, bool hasParent, bool isRoot)
+    private StyleId Resolve(ComputedStyle cs, StyleId parentStyle, bool hasParent, bool isRoot, bool inheritUndeclared = false)
     {
         StyleTable table = _tree.Styles;
-        if (table.TryGetCached(cs, 0, parentStyle, out StyleId sid))
+        if (!inheritUndeclared && table.TryGetCached(cs, 0, parentStyle, out StyleId sid))
         {
             return sid;
         }
 
-        _source.Reset(cs);
+        _source.Reset(cs, inheritUndeclared);
         return table.Compute(cs, 0, _source, parentStyle, hasParent, isRoot);
     }
 

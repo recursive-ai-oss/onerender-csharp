@@ -345,7 +345,8 @@ public sealed partial class BlockLayoutEngine
         if (trial)
         {
             ref FlexFrame f0 = ref _fx[fi];
-            if (MemoLookup(box.Index, forceW, forceH, f0.CW, f0.SpecH, out double rh, out double rb))
+            // The memo keeps first baselines only, so an item that aligns on its last baseline is always measured.
+            if ((_items[idx].Flags & LastBaselineFlag) == 0 && MemoLookup(box.Index, forceW, forceH, f0.CW, f0.SpecH, out double rh, out double rb))
             {
                 _items[idx].TrialH = rh;
                 _items[idx].TrialBase = rb;
@@ -417,6 +418,13 @@ public sealed partial class BlockLayoutEngine
             it.TrialH = h;
             it.TrialBase = baseline;
             it.TrialBaseLast = baseline;
+            if ((it.Flags & LastBaselineFlag) != 0)
+            {
+                // Flexbox §8.5: items aligned on their last baseline share the baseline of their last line, which is not the first one for a wrapped item.
+                Fragment measured = _out.FragmentOf(_boxes.Make(it.Box));
+                it.TrialBaseLast = measured.IsNull ? double.NaN : LastBaselineFromFragment(measured, h);
+            }
+
             MemoStore(it.Box, fx.ForceW, fx.ForceH, fx.CW, fx.SpecH, h, baseline);
             _out.Truncate(fx.Mark);
             MemoTruncate(fx.Mark.Count);
@@ -466,36 +474,50 @@ public sealed partial class BlockLayoutEngine
         fx.Mode = ModeIdle;
     }
 
-    /// <summary>The last baseline of a laid-out box: the baseline of its last line box, found down the chain of last children; NaN when it has none.</summary>
+    /// <summary>
+    /// The last baseline of a laid-out box: the baseline of the last line box in flow order, which skips trailing boxes that have no line
+    /// (CSS Box Alignment 3 section 9.1: the last in-flow child that has a baseline), and in a multi-column container is the last
+    /// column's that has one. NaN when the box has no line. The walk is iterative and bounded, so tree depth cannot overflow the stack.
+    /// </summary>
     private static double LastBaselineFromFragment(Fragment frag, double height)
     {
         _ = height;
-        double offset = 0;
-        Fragment f = frag;
-        for (int guard = 0; guard < 4096 && !f.IsNull; guard++)
+        double best = double.NaN, off = 0;
+        Fragment cur = frag.FirstChild;
+        for (int guard = 0; guard < 1_000_000 && !cur.IsNull; guard++)
         {
-            Fragment last = f.LastChild;
-            if (last.IsNull)
+            FragmentKind kind = cur.Kind;
+            if (kind == FragmentKind.Line)
             {
-                return double.NaN;
+                best = off + cur.BorderBox.Y + cur.Baseline;
+            }
+            else if ((kind == FragmentKind.Box || kind == FragmentKind.Column) && !cur.FirstChild.IsNull)
+            {
+                off += cur.BorderBox.Y;
+                cur = cur.FirstChild;
+                continue;
             }
 
-            Rect r = last.BorderBox;
-            offset += r.Y;
-            if (last.Kind == FragmentKind.Line)
+            while (!cur.IsNull && cur.NextSibling.IsNull)
             {
-                return offset + last.Baseline;
+                cur = cur.Parent;
+                if (cur.IsNull || cur.Index == frag.Index)
+                {
+                    return best;
+                }
+
+                off -= cur.BorderBox.Y;
             }
 
-            if (last.Kind != FragmentKind.Box)
+            if (cur.IsNull)
             {
-                return double.NaN;
+                break;
             }
 
-            f = last;
+            cur = cur.NextSibling;
         }
 
-        return double.NaN;
+        return best;
     }
 
     private void FlexClose(int top, int fi)
