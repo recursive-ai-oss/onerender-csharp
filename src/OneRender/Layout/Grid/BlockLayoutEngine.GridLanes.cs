@@ -588,6 +588,12 @@ public sealed partial class BlockLayoutEngine
 
                 LanesMoveSubgrid(L, in it, ga, start);
                 LanesSubgridAreas(L, ii, ga);
+                if (ga == 0 && it.Child >= 0 && L.Ctx[it.Child].Sub0 && !_lanesHypothetical)
+                {
+                    // The subgrid's origin and the inline positions of everything nested in it follow the lane it took.
+                    ResolveInline(L, ii);
+                    LanesResolveNested(L, it.Child);
+                }
             }
 
             if (ga == 1 && !_lanesMeasure && RegisterItemArea(L, ii, true))
@@ -1227,6 +1233,37 @@ public sealed partial class BlockLayoutEngine
         }
 
         ResolveInline(L, ii);
+    }
+
+    /// <summary>Resolves the inline sizes and positions again of every item nested in subgrid context <paramref name="top"/>, outside in.</summary>
+    private void LanesResolveNested(GridLevel L, int top)
+    {
+        if (L.Stack.Length < 4)
+        {
+            L.Stack = new int[16];
+        }
+
+        int sp = 0;
+        L.Stack[sp++] = top;
+        while (sp > 0)
+        {
+            ref GCtx cx = ref L.Ctx[L.Stack[--sp]];
+            for (int j = 0; j < cx.ItemCount; j++)
+            {
+                int ij = cx.FirstItem + j;
+                ResolveInline(L, ij);
+                ref GItem x = ref L.Item[ij];
+                if (x.Child >= 0 && L.Ctx[x.Child].Sub0)
+                {
+                    if (sp == L.Stack.Length)
+                    {
+                        Array.Resize(ref L.Stack, sp * 2);
+                    }
+
+                    L.Stack[sp++] = x.Child;
+                }
+            }
+        }
     }
 
     /// <summary>

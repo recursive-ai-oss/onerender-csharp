@@ -325,7 +325,7 @@ public sealed partial class BlockLayoutEngine
     /// the same with the max-content width. Without a column count the container is one column wide at its narrowest, and without
     /// a column width a column is as wide as the content needs.
     /// </summary>
-    private static void MulticolIntrinsic(Box b, ref double min, ref double max)
+    private static void MulticolIntrinsic(Box b, ref double min, ref double max, double spanMin = 0, double spanMax = 0)
     {
         ref readonly ComputedValues v = ref b.Values;
         if (!v.IsMulticol || b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot))
@@ -342,9 +342,11 @@ public sealed partial class BlockLayoutEngine
         gap = Math.Max(0, gap);
         double cw = v.ColumnWidth.Kind == LengthKind.Auto ? 0 : Math.Max(0, v.ColumnWidth.Value);
         int n = Math.Max(1, v.ColumnCount);
-        double colMin = Math.Max(min, cw);
+        // A given column-width is what the columns are at their narrowest (the content is allowed to overflow them); the column-span: all
+        // children are outside the columns, so the widest of them is a floor for the whole container.
+        double colMin = v.ColumnWidth.Kind == LengthKind.Auto ? min : cw;
         double colMax = Math.Max(max, cw);
-        min = (n * colMin) + ((n - 1) * gap);
-        max = (n * colMax) + ((n - 1) * gap);
+        min = Math.Max((n * colMin) + ((n - 1) * gap), spanMin);
+        max = Math.Max((n * colMax) + ((n - 1) * gap), spanMax);
     }
 }
