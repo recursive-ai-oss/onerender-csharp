@@ -1127,7 +1127,10 @@ public sealed partial class BlockLayoutEngine
             extent = Math.Max(extent, at + outer);
         }
 
-        ResolveHeights(in v, double.NaN, cx.BpT + cx.BpB, 0, 0, cx.CW + cx.BpL + cx.BpR, cx.CW, out double specH, out double minH, out double maxH, out _);
+        ResolveHeights(in v, double.NaN, cx.BpT + cx.BpB - cx.GutB, 0, 0, cx.CW + cx.BpL + cx.BpR, cx.CW, out double specH, out double minH, out double maxH, out _);
+        specH -= cx.GutB;
+        minH = Math.Max(0, minH - cx.GutB);
+        maxH -= cx.GutB;
         cx.CH = double.IsNaN(specH) ? Math.Max(minH, Math.Min(maxH, extent)) : specH;
         cx.SizedH = cx.CH;
         GridAxis rows = L.AxisOf(k, 1);

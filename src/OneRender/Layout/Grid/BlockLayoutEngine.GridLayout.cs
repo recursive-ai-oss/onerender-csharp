@@ -74,8 +74,10 @@ public sealed partial class BlockLayoutEngine
             var frag = new Fragment(_out, cx.Frag);
             Rect bb = _out.BorderBoxOf(cx.Frag);
             double l = Math.Min(0, cx.OvL), t = Math.Min(0, cx.OvT);
-            double r = Math.Max(bb.Width, cx.OvR), b = Math.Max(bb.Height, cx.OvB);
+            double r = Math.Max(bb.Width - cx.GutR, cx.OvR), b = Math.Max(bb.Height - cx.GutB, cx.OvB);
             _out.SetScrollableOverflow(frag, new Rect(l, t, r - l, b - t));
+            // A subgrid that is a scroll container wants the bars its content calls for, as a block container does when it closes.
+            ObserveScrollbarsAfterAbsolutes(cx.Frag);
             ref GCtx p = ref L.Ctx[cx.Parent];
             Box cbx = _boxes.Make(cx.Box);
             bool clipX = cbx.Values.OverflowX != OverflowKind.Visible, clipY = cbx.Values.OverflowY != OverflowKind.Visible;

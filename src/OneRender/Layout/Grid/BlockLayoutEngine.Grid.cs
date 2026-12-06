@@ -75,6 +75,7 @@ public sealed partial class BlockLayoutEngine
         public double BpR;
         public double BpT;
         public double BpB;
+        public double GutL, GutR, GutB; // the scrollbar gutters counted in Bp: inside the specified size, not added to it
 
         public int CbFrag;
         public int TfFrag;
@@ -1083,10 +1084,20 @@ public sealed partial class BlockLayoutEngine
             cx.Eff1 = s1 ? (double.IsNaN(cx.Gap1) ? parent.Eff1 : cx.Gap1) : ResolveGap(iv.RowGap, double.NaN);
             double basis = parent.CW;
             double ml = MarginPx(iv.MarginLeft, basis), mr = MarginPx(iv.MarginRight, basis);
-            cx.BpL = iv.BorderLeftWidth + Pad(iv.PaddingLeft, basis);
-            cx.BpR = iv.BorderRightWidth + Pad(iv.PaddingRight, basis);
+            // CSS Overflow 3 §3: the scrollbars of a scroll container take room inside its border, like padding.
+            double gutL = 0, gutR = 0, gutB = 0;
+            if (_sbOn && ScrollbarBits.Applies(in iv))
+            {
+                ScrollbarBits.GuttersOf(_boxes, ib.Index, in iv, out gutL, out gutR, out gutB);
+            }
+
+            cx.GutL = gutL;
+            cx.GutR = gutR;
+            cx.GutB = gutB;
+            cx.BpL = iv.BorderLeftWidth + Pad(iv.PaddingLeft, basis) + gutL;
+            cx.BpR = iv.BorderRightWidth + Pad(iv.PaddingRight, basis) + gutR;
             cx.BpT = iv.BorderTopWidth + Pad(iv.PaddingTop, basis);
-            cx.BpB = iv.BorderBottomWidth + Pad(iv.PaddingBottom, basis);
+            cx.BpB = iv.BorderBottomWidth + Pad(iv.PaddingBottom, basis) + gutB;
             // Start and end here are in the order of the shared tracks, which is the direction of the grid that owns them.
             bool ownerRtl = s0 ? L.Ctx[parent.Owner0].Rtl : cx.Rtl;
             cx.S0 = ownerRtl ? mr + cx.BpR : ml + cx.BpL;
