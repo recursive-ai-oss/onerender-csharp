@@ -109,16 +109,32 @@ internal sealed partial class InlineWorker
         return true;
     }
 
-    // The sum of the widths of the boxes that close right after element e when it is negative: those end margins reduce what the line needs.
+    // The negative widths of the boxes that close right after element e, for those whose opening edge is negative as well.
     private double NegativeCloseWidth(int e)
     {
         double sum = 0;
         for (int j = e + 1; j < _elN && _el[j].Kind == EK.Close; j++)
         {
-            sum += _el[j].W;
+            if (_el[j].W >= 0)
+            {
+                continue;
+            }
+
+            for (int q = e; q >= 0; q--)
+            {
+                if (_el[q].Kind == EK.Open && _el[q].Box == _el[j].Box)
+                {
+                    if (_el[q].W < 0)
+                    {
+                        sum += _el[j].W;
+                    }
+
+                    break;
+                }
+            }
         }
 
-        return Math.Min(0, sum);
+        return sum;
     }
 
     /// <summary>

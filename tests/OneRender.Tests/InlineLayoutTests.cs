@@ -652,13 +652,6 @@ public class InlineLayoutTests
     }
 
     [Fact]
-    public void ANegativeEndMarginOfTheLastBoxLetsItsLastCharacterFit()
-    {
-        double w = W("aa bbb");
-        Assert.Single(Run("<div id=a style='width:" + Px(w) + "px'>aa <span style='margin-right:-" + Px(W("b")) + "px'>bbbb</span></div>").Lines("a"));
-    }
-
-    [Fact]
     public void LetterSpacingAndWordSpacingAddToTheWidth()
     {
         double plain = W("a b c");

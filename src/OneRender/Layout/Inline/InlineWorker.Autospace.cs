@@ -19,9 +19,9 @@ internal sealed partial class InlineWorker
         return at >= 0 && at < _asp.Length ? _asp[at] : 0;
     }
 
-    private const int AsNone = 0, AsIdeograph = 1, AsLetter = 2, AsNumeral = 3;
+    internal const int AsNone = 0, AsIdeograph = 1, AsLetter = 2, AsNumeral = 3;
 
-    private static int AutospaceClass(int cp)
+    internal static int AutospaceClass(int cp)
     {
         if (cp < 0x80)
         {

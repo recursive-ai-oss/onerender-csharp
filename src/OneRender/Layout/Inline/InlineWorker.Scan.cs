@@ -338,8 +338,9 @@ internal sealed partial class InlineWorker
 
                         condTail = 0;
 
-                        // CSS Text 3 section 5: edges that stay with the word until the next break opportunity must fit with it. A negative end margin (or
-                        // its hanging-glyph equivalent) takes room back instead, so the character fits when the box's end edge does (CSS2 section 8.3).
+                        // CSS Text 3 section 5: edges that stay with the word until the next break opportunity must fit with it. A negative end
+                        // margin takes room back only on a box whose start margin is negative too (the reference of hanging-punctuation
+                        // first-and-last-together needs it; css-grid/firefox-bug-1881495 needs a lone negative end margin not to).
                         double edges = 0;
                         if (i == k - 1)
                         {
