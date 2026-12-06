@@ -12,6 +12,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Fixed
 
+- Engine-level HTML drag and drop (`InteractionOptions.DragAndDrop`) is opt-in and off by default, so a host that drives its own drag from pointer events keeps a readable `dataTransfer` and its `dragover` events.
+- Element state updates (hover, active, focus) that name a node removed from the document, for example when a component replaces its shadow content under the pointer, are retargeted or dropped instead of throwing.
 - A `meter` or `progress` with `appearance: none` draws its fallback bar again: the default track and fill parts the user agent style sheet now styles only make boxes when an author styles them (HTML rendering of meter and progress).
 - `tab-size: 1` (one space, just under half a `ch`) no longer doubles each tab to the next stop (CSS Text 3 section 6).
 - Layout and text conformance: fragmentation of floats, tables and paged media (parallel float flows, repeated table headers and footers, page-context counters, margin-box sizing), grid baselines in vertical writing modes, gap decorations, grid percentage sizes, text-autospace, ruby line height, letter-spacing and text-transform, text-overflow and block ellipsis, WOFF2 block validation, and SVG images with only a view box.
