@@ -103,7 +103,10 @@ public sealed partial class LayoutQueries
         double x0 = abs.X + b.Left + p.Left + gl, y0 = abs.Y + b.Top + p.Top;
         double dw = Math.Round((x0 + cw) * dpr, MidpointRounding.AwayFromZero) - Math.Round(x0 * dpr, MidpointRounding.AwayFromZero);
         double dh = Math.Round((y0 + ch) * dpr, MidpointRounding.AwayFromZero) - Math.Round(y0 * dpr, MidpointRounding.AwayFromZero);
-        result = new ResizeObservation(new ObservedSize(cw, ch), new ObservedSize(bb.Width, bb.Height), new ObservedSize(dw, dh), p.Left, p.Top);
+        // CSS Viewport 1 section 4.1: the sizes an observer reports are unscaled lengths, like the other geometry APIs except the rectangles; the
+        // device-pixel size is what is drawn.
+        double z = Z(s);
+        result = new ResizeObservation(new ObservedSize(cw / z, ch / z), new ObservedSize(bb.Width / z, bb.Height / z), new ObservedSize(dw, dh), p.Left / z, p.Top / z);
         return true;
     }
 

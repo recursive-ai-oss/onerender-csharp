@@ -534,6 +534,7 @@ public sealed partial class Painter
             // side, and there the overline takes the under side.
             bool flipSides = false;
             bool verticalMode = false;
+            bool autoSide = false;
             if (_vertWidth >= 0 && dv.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr && dv.TextOrientation != TextOrientationKind.Sideways)
             {
                 // Vertical typographic mode. Left and right are "treated as auto" elsewhere (sideways text is set on the alphabetic baseline). Auto
@@ -542,6 +543,7 @@ public sealed partial class Painter
                 TextUnderlinePositionKind sideWanted = dv.TextUnderlinePosition & (TextUnderlinePositionKind.Left | TextUnderlinePositionKind.Right);
                 if (sideWanted == TextUnderlinePositionKind.Auto)
                 {
+                    autoSide = true;
                     string lang = _boxes.Styled.LanguageOf(_boxes.Make(_decoratorBoxes[d]).Node.Index);
                     bool rightHanded = lang.StartsWith("ja", StringComparison.OrdinalIgnoreCase) || lang.StartsWith("ko", StringComparison.OrdinalIgnoreCase) || lang.StartsWith("mn", StringComparison.OrdinalIgnoreCase);
                     sideWanted = rightHanded ? TextUnderlinePositionKind.Right : TextUnderlinePositionKind.Left;
@@ -578,6 +580,12 @@ public sealed partial class Painter
                     // have centred it at; in horizontal text the centred form is what Chrome 156 draws.
                     double centred = verticalMode ? Math.Max(ulThick * scale, 1.0 / _dpr) : thick;
                     top = baseline - (ulPos * scale) - (centred / 2);
+                    if (verticalMode && autoSide && !run.Upright)
+                    {
+                        // With the side left to auto, sideways glyphs in vertical text have the under side of their own frame: the line goes at the edge of the em box
+                        // (the descent line), outside the glyphs, as it does when the font's underline lies beyond the ink.
+                        top = Math.Max(top, baseline - (2 * ulPos * scale));
+                    }
                 }
 
                 // Text Decoration 4 section 2.10.4 names the decorating box's value; a list marker's text takes its own (css-pseudo

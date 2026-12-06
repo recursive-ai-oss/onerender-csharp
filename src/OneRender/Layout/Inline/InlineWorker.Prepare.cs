@@ -1161,6 +1161,7 @@ internal sealed partial class InlineWorker
         e.NoLine = false;
         e.RubyMoved = false;
         e.RubyTop = 0;
+        e.RubyUnder = 0;
         if ((b.Flags & BoxTraits.RubyColumn) != 0 && bv.Frame == FlowFrame.HorizontalTb && RubyBaseRow(f, out double rowTop, out double rowHeight, out double rowBase))
         {
             // CSS Ruby 1 section 3.6: a ruby column sits on its bases' baseline, and the annotation rows above and below it hang outside the
@@ -1239,6 +1240,12 @@ internal sealed partial class InlineWorker
             if (double.IsNaN(last) && b.Context == FormattingContext.Table)
             {
                 last = LastLineBaseline(f, true);
+                if (double.IsNaN(last) && !double.IsNaN(f.Baseline))
+                {
+                    // CSS2 section 17.5.3 and 10.8.1: the first row of the table gives it its baseline even when its cells are empty (the
+                    // bottom of their content, which the table layout worked out).
+                    last = f.Baseline;
+                }
             }
 
             if (bv.Control == OneRender.Forms.ControlKind.Button && (bv.Contain & ContainParts.Layout) != 0)
@@ -1420,6 +1427,7 @@ internal sealed partial class InlineWorker
         double newH = baseTop - up + baseH + Math.Max(0, underH - bottom);
         tree.SetBorderBox(table, new Rect(tb.X, tb.Y, tb.Width, newH));
         e.RubyTop = baseTop - up;
+        e.RubyUnder = Math.Max(0, underH - bottom);
         e.Base -= up;
         e.H -= tb.Height - newH;
         e.Over = 0;

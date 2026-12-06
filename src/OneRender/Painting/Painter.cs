@@ -253,6 +253,7 @@ public sealed partial class Painter
         public bool Outer;
         public bool Scroll;
         public bool Bars;
+        public bool Gutter;
         public bool Host;
         public bool ClipProp;
         public bool ClampClip;
@@ -553,6 +554,15 @@ public sealed partial class Painter
         {
             // CSS2 Appendix E step 10: outlines are painted over everything else of their paint unit, in tree order.
             int owner = _ownerFor[i];
+            if (owner == i && (_flags[i] & (FlagClips | FlagStackingContext)) == FlagClips && v.Position == PositionKind.Static && v.Floating == FloatKind.None
+                && b.Level == BoxLevel.Block && _tree.ParentOf(i) is int po && po >= 0 && _tree.BoxOf(po) >= 0
+                && _boxes.Make(_tree.BoxOf(po)).Context is not (FormattingContext.Flex or FormattingContext.Grid))
+            {
+                // A block that only clips is atomic for its content, but its own outline is not part of that: the outline is drawn over the
+                // positioned descendants of the paint unit around it, outside the clip.
+                owner = _ownerFor[po];
+            }
+
             int t = _outlineTail[owner];
             if (t < 0)
             {
@@ -1115,22 +1125,33 @@ public sealed partial class Painter
             BoxGeometry g = GeometryOf(root, in rv);
             var paint = new PaintColor(bgValues.Color.R, bgValues.Color.G, bgValues.Color.B, bgValues.Color.A);
             int firstPage = _tree.FirstChildOf(root);
-            if (_tree.DeferredRootFrame != FlowFrame.HorizontalTb && firstPage >= 0 && (FragmentKind)_tree.KindOf(firstPage) == FragmentKind.Column)
+            if ((_tree.DeferredRootFrame != FlowFrame.HorizontalTb || _tree.PageAreaHeights is not null) && firstPage >= 0 && (FragmentKind)_tree.KindOf(firstPage) == FragmentKind.Column)
             {
-                // Paged output of a vertical root: each page's canvas shows its own slice of the root box taken whole, with the pages end to end
-                // from the left edge, so the layers are positioned over all the pages and clipped to the one being painted.
+                // Paged output: each page's canvas shows its own slice of the root box taken whole, the pages end to end (down the page for a
+                // horizontal root, from the left edge for a vertical one), so the layers are positioned over all the pages and clipped to the
+                // one being painted.
+                bool vertical = _tree.DeferredRootFrame != FlowFrame.HorizontalTb;
                 int pages = 0;
                 for (int c = firstPage; c >= 0; c = _tree.NextSiblingOf(c))
                 {
                     pages++;
                 }
 
+                double[]? areaH = vertical ? null : _tree.PageAreaHeights;
+                // The layers are placed against the root element's own box, which the pages cut into slices of their page areas' heights.
+                double total = Math.Max(1, _tree.BorderBoxOf(root).Height);
+
                 int index = 0;
+                double before = 0;
                 for (int c = firstPage; c >= 0; c = _tree.NextSiblingOf(c), index++)
                 {
                     Rect pb = _tree.BorderBoxOf(c);
-                    var page = new RectF((float)_absX[c], (float)_absY[c], (float)pb.Width, (float)pb.Height);
-                    var whole = new RectF(page.X - (index * page.Width), page.Y, pages * page.Width, page.Height);
+                    double ph = areaH is not null && index < areaH.Length ? areaH[index] : pb.Height;
+                    var page = new RectF((float)_absX[c], (float)_absY[c], (float)pb.Width, (float)ph);
+                    RectF whole = vertical
+                        ? new RectF(page.X - (index * page.Width), page.Y, pages * page.Width, page.Height)
+                        : new RectF(page.X, page.Y - (float)before, page.Width, (float)total);
+                    before += ph;
                     BoxGeometry gp = g;
                     gp.Border = gp.Padding = gp.Content = whole;
                     PaintBackground(root, in bgValues, in gp, paint, true, in page);
@@ -1355,6 +1376,23 @@ public sealed partial class Painter
             PushOverflowClip(f, in v, Id(f, 5));
             _scopes++;
             _stack[top].Clip = true;
+            if (ScrollbarBits.Applies(in v) && _scopes < MaxScopes)
+            {
+                // Overflow 3 §3: the scrollbars take room from the scrollport, so content never paints under them (the bars themselves are
+                // drawn after this inner clip is gone).
+                ScrollbarBits.PhysicalGuttersOf(_boxes, _tree.BoxOf(f), in v, out double gl, out double gr, out double gb);
+                if (gl != 0 || gr != 0 || gb != 0)
+                {
+                    Rect gbb = _tree.BorderBoxOf(f);
+                    Insets gborder = _tree.BorderOf(f);
+                    double gx = _absX[f] + gborder.Left + gl, gy = _absY[f] + gborder.Top;
+                    double gw = Math.Max(0, gbb.Width - gborder.Horizontal - gl - gr), gh = Math.Max(0, gbb.Height - gborder.Vertical - gb);
+                    _list.PushClipRect(Id(f, 58), new RectF(C(gx), C(gy), C(gw), C(gh)));
+                    _scopes++;
+                    _stack[top].Gutter = true;
+                }
+            }
+
             if ((_flags[f] & FlagScrollable) != 0 && _scopes < MaxScopes)
             {
                 // The content scrolls inside the clip, which stays put.
@@ -1380,6 +1418,12 @@ public sealed partial class Painter
         if (_stack[top].Scroll)
         {
             _list.PopTransform();
+            _scopes--;
+        }
+
+        if (_stack[top].Gutter)
+        {
+            _list.PopClip();
             _scopes--;
         }
 
@@ -1907,7 +1951,7 @@ public sealed partial class Painter
             {
                 ComputeBoxMatrix(e.Fragment, in v, out Matrix4x4 m);
                 bool perspective = m.M14 != 0f || m.M24 != 0f;
-                if (perspective != (e.LastX != 0f) || (!perspective && !(m.M44 > 0f)) || !MatrixFitsList(in m))
+                if (perspective != (e.LastX != 0f) || (!perspective && !(m.M44 > 0f)) || !MatrixFitsList(in m, !perspective))
                 {
                     // The item was written as the other kind of transform (planar or with perspective); it cannot be patched into that shape.
                     needsRepaint = true;
@@ -2216,6 +2260,26 @@ public sealed partial class Painter
         }
 
         CornerRadii outer = ResolveRadii(in v, bb.Width, bb.Height, 0);
+        if (marginApplies && !outer.IsZero && clipX && clipY)
+        {
+            // Overflow 4 §3.2: the clip edge is the chosen box's edge moved out by the margin; its corners are the box's radii grown by
+            // the margin the way a shadow's spread grows them (Backgrounds 3 §7.1.1): linear when the radius is at least the margin,
+            // eased for smaller ones, and square corners stay square.
+            v.ClipMarginFor(v.OverflowX, out ClipMarginBoxKind kb, out double km);
+            Insets pad2 = _tree.PaddingOf(f);
+            double l = kb == ClipMarginBoxKind.BorderBox ? 0 : border.Left + (kb == ClipMarginBoxKind.ContentBox ? pad2.Left : 0);
+            double t = kb == ClipMarginBoxKind.BorderBox ? 0 : border.Top + (kb == ClipMarginBoxKind.ContentBox ? pad2.Top : 0);
+            double rr = kb == ClipMarginBoxKind.BorderBox ? 0 : border.Right + (kb == ClipMarginBoxKind.ContentBox ? pad2.Right : 0);
+            double b2 = kb == ClipMarginBoxKind.BorderBox ? 0 : border.Bottom + (kb == ClipMarginBoxKind.ContentBox ? pad2.Bottom : 0);
+            var grown = new CornerRadii(
+                Grow(Shrink(outer.TopLeftX, l), km), Grow(Shrink(outer.TopLeftY, t), km),
+                Grow(Shrink(outer.TopRightX, rr), km), Grow(Shrink(outer.TopRightY, t), km),
+                Grow(Shrink(outer.BottomRightX, rr), km), Grow(Shrink(outer.BottomRightY, b2), km),
+                Grow(Shrink(outer.BottomLeftX, l), km), Grow(Shrink(outer.BottomLeftY, b2), km));
+            _list.PushClipRoundedRect(id, rect, grown);
+            return;
+        }
+
         if (outer.IsZero || marginApplies)
         {
             _list.PushClipRect(id, rect);
@@ -2233,6 +2297,18 @@ public sealed partial class Painter
 
     // The list rejects coordinates beyond 1e9; hostile or overflowing geometry is pulled inside instead of failing the paint.
     private static float C(double v) => double.IsNaN(v) ? 0f : (float)Math.Clamp(v, -5e8, 5e8);
+
+    // Backgrounds 3 §7.1.1: a radius grown by a spread m is r + m when r >= m, and r + m * (1 + (r/m - 1)^3) below that; zero stays zero.
+    private static float Grow(float radius, double m)
+    {
+        if (radius <= 0 || m <= 0)
+        {
+            return (float)Math.Max(0, radius + Math.Min(0, m));
+        }
+
+        double q = radius / m - 1;
+        return (float)(radius >= m ? radius + m : radius + (m * (1 + (q * q * q))));
+    }
 
     private static float Shrink(float radius, double border) => (float)Math.Max(0, radius - border);
 
