@@ -286,10 +286,12 @@ public sealed partial class PagedDocument
         double em = 16;
         bool rtl = false;
         bool rootHidden = false;
+        string writingMode = "horizontal-tb";
         if (!root.IsNull)
         {
             ComputedStyle rs = styles.GetStyle(root);
             rootHidden = rs.GetPropertyValue("display").Equals("none", StringComparison.OrdinalIgnoreCase);
+            writingMode = rs.GetPropertyValue("writing-mode");
             string fs = rs.GetPropertyValue("font-size");
             if (fs.EndsWith("px", StringComparison.Ordinal) && double.TryParse(fs.AsSpan(0, fs.Length - 2), NumberStyles.Float, CultureInfo.InvariantCulture, out double fpx) && fpx > 0)
             {
@@ -299,7 +301,14 @@ public sealed partial class PagedDocument
             rtl = rs.GetPropertyValue("direction").Equals("rtl", StringComparison.OrdinalIgnoreCase);
         }
 
+        if (writingMode.Length == 0)
+        {
+            writingMode = "horizontal-tb";
+        }
+
         PageRuleSet rules = PageRuleSet.Parse(styles, styles.Context.Media, def, em, cancellationToken);
+        rules.WritingMode = writingMode;
+        rules.Rtl = rtl;
         bool firstRight = !rtl;
         PageStyle first = rules.Resolve(null, 0, firstRight, false);
         double cw = first.Geometry.ContentWidth, ch = first.Geometry.ContentHeight;
@@ -309,6 +318,8 @@ public sealed partial class PagedDocument
             layoutOptions = Layout(cw, ch);
             styles = HtmlPage.CreateStyles(doc, layoutOptions, cancellationToken);
             rules = PageRuleSet.Parse(styles, styles.Context.Media, def, em, cancellationToken);
+            rules.WritingMode = writingMode;
+            rules.Rtl = rtl;
         }
 
         var refs = new ReferenceTable();
