@@ -109,6 +109,7 @@ internal sealed partial class InlineWorker
     private char[] _t = new char[256];
     private int[] _src = new int[256];
     private byte[] _cf = new byte[256];
+    private float[] _asp = new float[256]; // extra advance after each character from text-autospace (CSS Text 4 section 8.4)
     private byte[] _lv = new byte[256];
     private byte[] _opp = new byte[257];
     private byte[] _soft = new byte[257]; // 1 where keep-all suppressed a break that may still be used when a line has no other
@@ -117,6 +118,7 @@ internal sealed partial class InlineWorker
     private bool _prevSpace;
     private int _segPos = -1; // index of the space a collapsed segment break put in the text, while it is the last character
     private int _paraLevel;
+    private readonly Dictionary<int, int> _shyBox = []; // character before a soft hyphen -> the text box the soft hyphen is in
     private bool[] _paraRtl = new bool[16]; // per character: whether its paragraph resolved right-to-left (unicode-bidi: plaintext)
 
     private Elem[] _raw = new Elem[32];
@@ -141,6 +143,7 @@ internal sealed partial class InlineWorker
         _ct = ct;
         _layout = layout;
         _n = 0;
+        _shyBox.Clear();
         _hasMarkerEnd = false;
         _rawN = 0;
         _elN = 0;
@@ -163,6 +166,7 @@ internal sealed partial class InlineWorker
         Array.Resize(ref _t, size);
         Array.Resize(ref _src, size);
         Array.Resize(ref _cf, size);
+        Array.Resize(ref _asp, size);
         Array.Resize(ref _lv, size);
         _opp = new byte[size + 1];
         _soft = new byte[size + 1];
@@ -598,6 +602,9 @@ internal sealed partial class InlineWorker
     /// <summary>CSS Text 3 §4.1: collapse, preserve and transform the white space of one text box into the paragraph text.</summary>
     private const int LeaderChars = 200;
 
+    // Unicode Zs other than U+0020 and the no-break space (CSS Text 4 section 4.3).
+    private static bool IsOtherSpaceSeparator(char c) => c is '\u1680' or (>= '\u2000' and <= '\u200A') or '\u202F' or '\u205F' or '\u3000';
+
     private void AddText(Box tb, int owner)
     {
         ref readonly ComputedValues v = ref tb.Values;
@@ -705,18 +712,25 @@ internal sealed partial class InlineWorker
             {
                 // A soft hyphen is an invisible break opportunity (CSS Text 3 §6.1); it is dropped from the text and remembered on the
                 // character before it.
-                if (_n > runStart)
+                if (_n > 0)
                 {
                     _cf[_n - 1] |= CfShy;
+                    _shyBox[_n - 1] = tb.Index;
                 }
 
                 continue;
             }
 
             byte flags = c == '\u00A0' ? CfWordSep : (byte)0;
-            if (c == '\u3000' && mode == WhiteSpaceCollapseKind.BreakSpaces)
+            if (IsOtherSpaceSeparator(c))
             {
-                flags |= CfBreakSpace; // CSS Text 4 section 4.1.3: under break-spaces a break may follow every ideographic space too
+                // CSS Text 4 sections 4.1.2 and 4.1.3: the other space separators hang at the end of a line like preserved spaces, and under
+                // break-spaces a break may follow each of them and they take room at the line's end.
+                flags |= CfPreserved;
+                if (mode == WhiteSpaceCollapseKind.BreakSpaces && c is not ('\u2007' or '\u202F'))
+                {
+                    flags |= CfBreakSpace; // not the no-break ones: UAX 14 gives no break after a GL character
+                }
             }
 
             if ((c is >= '\uFB00' and <= '\uFB06' or '\u00DF') && v.TextTransform == TextTransformKind.None && v.Ext.TransformFlags == 0 && SmallCapsDecomposes(in v))

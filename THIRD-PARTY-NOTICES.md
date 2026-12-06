@@ -57,6 +57,12 @@ The Noto script files are the `unhinted/ttf` files of the release archives publi
 
 The copyright line in a Noto script package's `OFL.txt` is the repository's ("Copyright 2022 The Noto Project Authors"). The fonts' own copyright strings differ in year for Bengali (2025), Hebrew (2024) and Mongolian (2023), and Noto Sans Math declares "Copyright 2022 Google LLC. All Rights Reserved." under the same licence.
 
+## Hyphenation patterns in `RecursiveAI.OneRender`
+
+`src/OneRender/Text/EnglishHyphenationPatterns.g.cs` embeds the American English hyphenation patterns and exceptions of `hyph-en-us.tex` from the hyph-utf8 collection (<https://github.com/hyphenation/tex-hyphen>, commit `5684c0f51c0b81133db2efbe60a408b4155a3ff5`), converted to a plain text list (patterns lower-cased, one per line). Copyright (C) 1990, 2004, 2005 Gerard D.C. Kuiken. The file carries this permission:
+
+> Copying and distribution of this file, with or without modification, are permitted in any medium without royalty provided the copyright notice and this notice are preserved.
+
 ## web-platform-tests (test use only)
 
 The reftest runner reads the web-platform-tests suite at the commit pinned in `tools/wpt/WPT_COMMIT`. It is fetched by `tools/wpt/fetch-wpt.sh` into a local cache and is not committed. Result files under `testdata/wpt-results/` contain test file names only.
