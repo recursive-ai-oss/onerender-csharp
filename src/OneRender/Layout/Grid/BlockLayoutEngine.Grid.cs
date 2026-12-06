@@ -42,6 +42,11 @@ public sealed partial class BlockLayoutEngine
         // through LogicalAxis. Dir0 and Dir1 are the physical directions (+1 or -1) of the level's axes as
         // this box's own axes run along them, so a subgrid compares equal to the grid owning the tracks when their lines run the same way.
         public bool Swap;
+
+        // An orthogonal subgrid's own tracks along the level's axis 0, sized ahead of the level's columns (SizeOrthogonalOwnAxes).
+        public bool HasOwnExtent0;
+        public double OwnExtent0;
+
         public sbyte Dir0;
         public sbyte Dir1;
         public int Owner0;
@@ -127,6 +132,11 @@ public sealed partial class BlockLayoutEngine
         public double MeasBase;
         public double MeasLastBase;
         public double ShimX;
+
+        // Box Alignment 3 §9.3 and §7.1 in the column axis: a box whose block axis runs along the grid's inline axis and whose align-content is a
+        // baseline lines its content up with the others of its column by growing its padding edge on its block-start (1, first baseline) or
+        // block-end (2, last baseline) side by ShimX.
+        public byte CBX;
         public bool JB;
         public bool JL;
         public int GKey;
@@ -568,7 +578,7 @@ public sealed partial class BlockLayoutEngine
         Box b = _boxes.Make(it.Box);
         ref readonly ComputedValues v = ref b.Values;
         double want = double.NaN;
-        bool percent = v.Height.Kind == LengthKind.Percent || (it.Replaced && (v.MaxHeight.Kind == LengthKind.Percent || v.MinHeight.Kind == LengthKind.Percent));
+        bool percent = v.Height.IsPercentage || (it.Replaced && (v.MaxHeight.IsPercentage || v.MinHeight.IsPercentage));
         bool stretched = !it.Replaced && v.Height.Kind == LengthKind.Auto && !v.MarginTop.IsAuto && !v.MarginBottom.IsAuto
             && SelfAlignIn(L, it.Ctx, in v, false, out _) is AlignKind.Normal or AlignKind.Stretch;
         if (percent || stretched)

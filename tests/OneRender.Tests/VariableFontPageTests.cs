@@ -22,7 +22,7 @@ public class VariableFontPageTests
     private const string Faces =
         "@font-face{font-family:V;src:url(sans.woff2) format('woff2');font-weight:400 900}" +
         "@font-face{font-family:N;src:url(serif.woff2) format('woff2');font-weight:200 800}" +
-        "@font-face{font-family:Fixed;src:url(sans.woff2) format('woff2')}";
+        "@font-face{font-family:Fixed;src:url(sans.woff2) format('woff2');font-weight:400}";
 
     private static byte[]? Load(string address) =>
         address.EndsWith("sans.woff2", StringComparison.Ordinal) ? Sans : address.EndsWith("serif.woff2", StringComparison.Ordinal) ? Serif : null;
@@ -66,7 +66,7 @@ public class VariableFontPageTests
     [Fact]
     public void ANarrowRangeStopsAtItsEndAndTheRestIsFaked()
     {
-        // font-weight: 400 only (no range) cannot go heavier than 400: bold is synthesized from that instance, as for a static face.
+        // font-weight: 400 only (no range, and not auto) cannot go heavier than 400: bold is synthesized from that instance, as for a static face.
         InteractivePage p = Page("<span id=a style='font-family:Fixed;font-weight:400'>Hamburgefonstiv</span><br><span id=b style='font-family:Fixed;font-weight:900'>Hamburgefonstiv</span>");
         InteractivePage q = Page("<span id=a style='font-family:V;font-weight:400'>Hamburgefonstiv</span><br><span id=b style='font-family:V;font-weight:900'>Hamburgefonstiv</span>");
         Assert.True(Width(q, "b") > Width(p, "b") + 5, "the range gives the real 900 advances, wider than 400 plus synthetic bold");

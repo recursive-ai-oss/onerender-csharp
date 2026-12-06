@@ -875,7 +875,7 @@ internal sealed partial class InlineWorker
                 }
 
                 ref readonly ComputedValues v = ref V(e.Box);
-                ShapedText whole = _fonts.Shape(buf, in v, rtl);
+                ShapedText whole = ShapeIn(buf, in v, rtl, e.Box);
                 if (whole.Slice(pre, pre + e.Len, _t.AsSpan(e.Start, e.Len), allowJoiners: true) is { } piece)
                 {
                     _shaped[idx] = piece;
@@ -978,10 +978,31 @@ internal sealed partial class InlineWorker
         int b = e.Start - start;
         ref readonly ComputedValues v = ref V(e.Box);
         bool rtl = (e.Flags & EF.Rtl) != 0;
-        ShapedText whole = _fonts.Shape(_t.AsSpan(start, end - start), in v, rtl);
+        ShapedText whole = ShapeIn(_t.AsSpan(start, end - start), in v, rtl, e.Box);
         if (whole.Slice(b, b + e.Len, _t.AsSpan(e.Start, e.Len)) is { } piece)
         {
             _shaped[idx] = piece;
+        }
+    }
+
+    // Shapes a piece of the text of a box with the language of the box's element, so the font's language-specific forms (OpenType locl and
+    // the language systems of GSUB and GPOS) follow the lang attribute.
+    private ShapedText ShapeIn(ReadOnlySpan<char> text, in ComputedValues v, bool rtl, int box)
+    {
+        if (_fonts is not Text.TextFontProvider provider)
+        {
+            return _fonts.Shape(text, in v, rtl);
+        }
+
+        StyledNode n = _boxes.Make(box).Node;
+        provider.ContentLanguage = n.IsNull ? null : n.Tree!.LanguageOf(n.Index);
+        try
+        {
+            return provider.Shape(text, in v, rtl);
+        }
+        finally
+        {
+            provider.ContentLanguage = null;
         }
     }
 
@@ -1075,7 +1096,7 @@ internal sealed partial class InlineWorker
             e.Ws = ws;
             bool rtl = (lvl & 1) != 0;
             e.Flags = baseFlags | (rtl ? EF.Rtl : EF.None);
-            ShapedText st = _fonts.Shape(_t.AsSpan(pos, runEnd - pos), in v, rtl);
+            ShapedText st = ShapeIn(_t.AsSpan(pos, runEnd - pos), in v, rtl, e.Box);
             AddElem(in e, st);
             pos = runEnd;
         }
@@ -1681,11 +1702,24 @@ internal sealed partial class InlineWorker
             }
             else if (cur.Kind == FragmentKind.Box)
             {
+                bool inColumnsDone = false;
+                if (!first && _host is IColumnBaselines columns)
+                {
+                    // Box Alignment 3 section 9.1: a multi-column container's last baseline is the lowest of its columns', not that of the
+                    // last line of the strip its columns are cut from.
+                    double inColumns = columns.ColumnLastBaseline(cur);
+                    if (!double.IsNaN(inColumns))
+                    {
+                        best = off + r.Y + inColumns;
+                        inColumnsDone = true;
+                    }
+                }
+
                 ref readonly ComputedValues v = ref cur.Box.Values;
                 // The rows and cells of a table are searched too: a table's baseline comes from its rows (CSS2 §17.4, §10.8.1).
                 // CSS Align 3 §9.1: an orthogonal flow contributes no baseline to its parent, so the walk skips over it.
                 // CSS Containment 2 §3.2: a box with layout containment has no baseline, so no line inside it is looked at.
-                descend = !v.IsOutOfFlow && v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible
+                descend = !inColumnsDone && !v.IsOutOfFlow && v.OverflowX == OverflowKind.Visible && v.OverflowY == OverflowKind.Visible
                     && !((v.Contain & ContainParts.Layout) != 0 && v.HasLayoutOrPaintContainment)
                     && cur.Box.Kind == BoxKind.Container && cur.Box.Context != FormattingContext.Table && (cur.Box.Level == BoxLevel.Block || cur.Box.Context is FormattingContext.Table or FormattingContext.TableRowGroup
                         or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup or FormattingContext.TableRow or FormattingContext.TableCell)

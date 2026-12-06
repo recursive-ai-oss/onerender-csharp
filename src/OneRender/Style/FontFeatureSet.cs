@@ -53,7 +53,7 @@ internal sealed class FontFeatureSet : IEquatable<FontFeatureSet>
             // font-variant-alternates sits below font-feature-settings: the settings come last and win.
             string alt = FontFeatureValues.ToSettings(alternates, values, families);
             settings = alt.Length == 0 ? settings : settings is null ? alt : alt + ", " + settings;
-            string? ligs = _text[Ligatures] ?? (spaced ? "no-common-ligatures no-discretionary-ligatures no-historical-ligatures" : null);
+            string? ligs = SpacedLigatures(_text[Ligatures], spaced);
             return FontFeatureSettings.FromCss(kerningNone ? "none" : null, ligs, _text[Caps], _text[Numeric], _text[EastAsian], _text[Position], settings);
         }
 
@@ -62,8 +62,22 @@ internal sealed class FontFeatureSet : IEquatable<FontFeatureSet>
             return _resolved ??= FontFeatureSettings.FromCss(null, _text[Ligatures], _text[Caps], _text[Numeric], _text[EastAsian], _text[Position], _text[Settings]);
         }
 
-        string? ligatures = _text[Ligatures] ?? (spaced ? "no-common-ligatures no-discretionary-ligatures no-historical-ligatures" : null);
+        string? ligatures = SpacedLigatures(_text[Ligatures], spaced);
         return FontFeatureSettings.FromCss(kerningNone ? "none" : null, ligatures, _text[Caps], _text[Numeric], _text[EastAsian], _text[Position], _text[Settings]);
+    }
+
+    // CSS Text 3 §7.2 and the feature resolution order of CSS Fonts 4 §6.12: letter-spacing sits above font-variant-ligatures, so spaced letters
+    // lose the optional ligatures whatever the property asked for; contextual forms stay as the property left them. font-feature-settings,
+    // applied after, can still turn them on.
+    private static string? SpacedLigatures(string? written, bool spaced)
+    {
+        const string off = "no-common-ligatures no-discretionary-ligatures no-historical-ligatures";
+        if (!spaced)
+        {
+            return written;
+        }
+
+        return written is null or "normal" or "none" ? written is "none" ? written : off : written + " " + off;
     }
 
     /// <summary>The same features without <c>font-variant-position</c> and any <c>subs</c>/<c>sups</c> setting, for a font that lacks the glyphs.</summary>
