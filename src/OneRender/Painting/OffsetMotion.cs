@@ -395,7 +395,7 @@ internal static class OffsetMotion
     internal static void AppendRoundRect(PathBuffer p, double x0, double y0, double x1, double y1, in CornerRadii radii) => AddRoundRect(p, x0, y0, x1, y1, in radii);
 
     // The outline of a rectangle: from the left end of the top straight edge, clockwise, ending with a close (Motion Path 1 §3).
-    private static void AddRoundRect(PathBuffer p, double x0, double y0, double x1, double y1, in CornerRadii radii)
+    internal static void AddRoundRect(PathBuffer p, double x0, double y0, double x1, double y1, in CornerRadii radii)
     {
         CornerRadii r = radii.Constrained((float)(x1 - x0), (float)(y1 - y0));
         p.MoveTo((float)(x0 + r.TopLeftX), (float)y0);
