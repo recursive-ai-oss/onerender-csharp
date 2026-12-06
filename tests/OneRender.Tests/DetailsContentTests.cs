@@ -22,8 +22,8 @@ public class DetailsContentTests
     {
         InteractivePage closed = Ix.Page("<details id=d><summary id=s>Title</summary><div id=c style='height:50px'>Body</div></details>");
         Assert.True(Height(closed, "s") > 0);
-        // The skipped content stays laid out (its geometry can be read) but adds nothing to the details' height.
-        Assert.Equal(50, Height(closed, "c"));
+        // HTML rendering section 15.5.4: the content of a closed details has no boxes, so its rectangle is empty.
+        Assert.Equal(0, Height(closed, "c"));
         Assert.Equal(Height(closed, "s"), Height(closed, "d"));
 
         InteractivePage open = Ix.Page("<details id=d open><summary id=s>Title</summary><div id=c style='height:50px'>Body</div></details>");
@@ -99,7 +99,7 @@ public class DetailsContentTests
     public void ADetailsWithoutASummaryShowsTheDefaultSummaryAndHidesItsContentWhileClosed()
     {
         InteractivePage p = Ix.Page("<details id=d><div id=c style='height:50px'>Body</div></details>");
-        Assert.Equal(50, Height(p, "c"));
+        Assert.Equal(0, Height(p, "c"));
         Assert.True(Height(p, "d") > 0);
         InteractivePage open = Ix.Page("<details id=d open><div id=c style='height:50px'>Body</div></details>");
         Assert.Equal(50, Height(open, "c"));
@@ -119,5 +119,16 @@ public class DetailsContentTests
     {
         InteractivePage p = Ix.Page("<details id=d open style='column-count:3;width:400px'><summary>S</summary><h3 id=h style='column-span:all;margin:0'>spanner</h3><div id=c>block</div></details>");
         Assert.Equal(400, p.Layout.GetBoundingClientRect(Ix.Id(p, "h")).Width);
+    }
+
+    [Fact]
+    public void TheChildrenOfAClosedDetailsGetNoBoxesAndAnOpenOneDoes()
+    {
+        // HTML rendering section 15.5.4: only the summary of a closed details is rendered.
+        string Page(string attr) => "<!DOCTYPE html><body style='margin:0'><details" + attr + "><summary>S</summary><div id=a style='height:30px'>x<p>y</p></div><span>z</span></details></body>";
+        var fonts = OneRender.Image.FontProviders.CreateDefault();
+        string[] closed = [.. GeometryProbe.LayOut(Page(""), null, null, 400, 300, fonts).Select(b => b.Tag)];
+        Assert.Equal(["html", "body", "details", "summary"], closed);
+        Assert.Contains("p", GeometryProbe.LayOut(Page(" open"), null, null, 400, 300, fonts).Select(b => b.Tag));
     }
 }

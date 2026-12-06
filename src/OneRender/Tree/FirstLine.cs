@@ -69,13 +69,14 @@ public sealed partial class HtmlFrontEnd
             StyleId first = FirstLineOnly(owner, resolved, rules);
             _tree.SetFirstLine(container, first);
             ref readonly ComputedValues fv = ref _tree.Styles[first];
-            if (fv.BackgroundColor.A > 0 || !fv.Background.Equals(ComputedValues.Initial.Background))
+            if (fv.BackgroundColor.A > 0 || !fv.Background.Equals(ComputedValues.Initial.Background) || fv.Opacity < 1.0)
             {
                 // The background of the line goes behind its content, on an anonymous inline box that carries nothing else of the container.
                 StyleId anon = _tree.Styles.GetAnonymous(first, DisplayType.Inline);
                 ComputedValues bg = _tree.Styles[anon];
                 bg.BackgroundColor = fv.BackgroundColor;
                 bg.Background = fv.Background;
+                bg.Opacity = fv.Opacity;
                 _tree.SetFirstLineBackground(container, _tree.Styles.Derive(anon, in bg));
             }
 
