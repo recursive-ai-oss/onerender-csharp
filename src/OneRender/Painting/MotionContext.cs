@@ -21,6 +21,7 @@ internal readonly struct MotionContext
         Padding = padding;
         Content = content;
         Radii = radii;
+        Ks = CornerKs.Round;
         IsValid = true;
     }
 
@@ -41,6 +42,9 @@ internal readonly struct MotionContext
 
     /// <summary>The containing block element's border radii.</summary>
     public CornerRadii Radii { get; }
+
+    /// <summary>The containing block element's corner shapes (CSS Borders 4 §3.7); round unless it sets <c>corner-shape</c>.</summary>
+    public CornerKs Ks { get; init; }
 }
 
 /// <summary>Reusable storage for building offset paths, so an animated offset allocates nothing once warm.</summary>

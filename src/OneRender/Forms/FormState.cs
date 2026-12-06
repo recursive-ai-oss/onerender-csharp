@@ -20,7 +20,19 @@ internal sealed class FormState
     /// <summary>What the painter draws over the control being edited, or null.</summary>
     internal TextEditView? ActiveView { get; set; }
 
+    /// <summary>What the painter draws for the editing host being edited, or null.</summary>
+    internal HostEditView? HostView { get; set; }
+
     /// <summary>True when some control has checkedness or selection state that the cascade reads.</summary>
+    /// <summary>
+    /// Answers where an element stands in the top layer (1 for the first one added, 0 when it is not in it). Set by the interactive page, which
+    /// is fed the state by the host; the front end reads it while it builds the styled tree.
+    /// </summary>
+    internal Func<Node, int>? TopLayerOrderOf { get; set; }
+
+    /// <summary>How many elements are in the top layer; the front end asks nothing while it is 0.</summary>
+    internal int TopLayerCount { get; set; }
+
     internal bool HasStyleState => _checked.Count + _indeterminate.Count + _selected.Count > 0;
 
     /// <summary>Bumped on every change, so a page can tell whether it is up to date.</summary>

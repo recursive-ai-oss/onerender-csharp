@@ -135,6 +135,39 @@ public sealed partial class Painter
             && b.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed);
     }
 
+    // CSS Overflow 3 section 3.1 and CSS Text 4 section 4.1: the string is white space processed in the style of the block, so with the
+    // default white-space-collapse a line feed, tab or run of spaces in it is one space, and with preserve-spaces a line feed is a space.
+    private static string EllipsisString(string s, in ComputedValues v)
+    {
+        WhiteSpaceCollapseKind k = v.WhiteSpaceCollapse;
+        if (k is WhiteSpaceCollapseKind.Preserve or WhiteSpaceCollapseKind.PreserveBreaks || s.AsSpan().IndexOfAny("\n\r\t ") < 0)
+        {
+            return s;
+        }
+
+        var sb = new System.Text.StringBuilder(s.Length);
+        bool lastSpace = false;
+        foreach (char c in s)
+        {
+            if (c is '\n' or '\r' or '\t' or ' ')
+            {
+                if (!lastSpace || k == WhiteSpaceCollapseKind.PreserveSpaces)
+                {
+                    sb.Append(' ');
+                }
+
+                lastSpace = k != WhiteSpaceCollapseKind.PreserveSpaces;
+            }
+            else
+            {
+                sb.Append(c);
+                lastSpace = false;
+            }
+        }
+
+        return sb.ToString();
+    }
+
     private bool EllipsisFor(int line)
     {
         if (line != _elLine)
@@ -224,7 +257,7 @@ public sealed partial class Painter
         }
 
         // The string: U+2026, or three full stops when no face has it (CSS Overflow 3 §3.1).
-        string text = v.TextOverflow == TextOverflowKind.Custom ? v.TextOverflowString ?? string.Empty : "\u2026";
+        string text = v.TextOverflow == TextOverflowKind.Custom ? EllipsisString(v.TextOverflowString ?? string.Empty, in v) : "\u2026";
         double w = 0;
         if (text.Length > 0)
         {
@@ -405,7 +438,7 @@ public sealed partial class Painter
         _elDrawn = true;
         Box blk = _boxes.Make(_tree.BoxOf(_elBlock));
         ref readonly ComputedValues v = ref blk.Values;
-        string text = v.TextOverflow == TextOverflowKind.Custom ? v.TextOverflowString ?? string.Empty : "\u2026";
+        string text = v.TextOverflow == TextOverflowKind.Custom ? EllipsisString(v.TextOverflowString ?? string.Empty, in v) : "\u2026";
         if (text.Length == 0 || _fonts is null)
         {
             return;
@@ -469,6 +502,7 @@ public sealed partial class Painter
         {
             var run = new GlyphRun(face, st.Size, 0, 0, 0, 0, _elRtl);
             _decorators[0] = _elBlock;
+            _decoratorBoxes[0] = _tree.BoxOf(_elBlock);
             _decoOverride = true;
             _decoX = originX;
             _decoW = st.Width;

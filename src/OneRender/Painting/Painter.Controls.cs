@@ -253,7 +253,22 @@ public sealed partial class Painter
                 PaintRadio(f, in v, r, disabled);
                 break;
             case ControlKind.Range:
-                PaintRange(f, in v, r, g.Content, disabled);
+                if (v.WritingMode != WritingModeKind.HorizontalTb)
+                {
+                    // A vertical slider is drawn as a horizontal one in a frame laid along the page (see PushBarAxis).
+                    RectF rr = r;
+                    bool startBottom = (v.WritingMode == WritingModeKind.SidewaysLr) != (v.Direction == DirectionKind.Rtl);
+                    RectF cr = g.Content;
+                    float along = startBottom ? (r.Y + r.Height) - (cr.Y + cr.Height) : cr.Y - r.Y;
+                    bool turned = PushBarAxis(f, in v, ref rr);
+                    PaintRange(f, in v, rr, new RectF(along, cr.X - r.X, cr.Height, cr.Width), disabled, false);
+                    PopBarAxis(turned);
+                }
+                else
+                {
+                    PaintRange(f, in v, r, g.Content, disabled, v.Direction == DirectionKind.Rtl);
+                }
+
                 break;
             case ControlKind.RangeThumb:
                 // The thumb is drawn where layout put it, not snapped to device pixels (measured from Chrome's rendering).
@@ -264,14 +279,7 @@ public sealed partial class Painter
                 {
                     RectF pr = r;
                     bool turned = PushBarAxis(f, in v, ref pr);
-                    if (!v.NativeWidget)
-                    {
-                        PaintPlainBar(f, in v, pr);
-                    }
-                    else
-                    {
-                        PaintProgress(f, in v, pr);
-                    }
+                    PaintProgress(f, in v, pr);
 
                     PopBarAxis(turned);
                 }
@@ -281,14 +289,7 @@ public sealed partial class Painter
                 {
                     RectF mr = r;
                     bool turned = PushBarAxis(f, in v, ref mr);
-                    if (!v.NativeWidget)
-                    {
-                        PaintPlainBar(f, in v, mr);
-                    }
-                    else
-                    {
-                        PaintMeter(f, in v, mr);
-                    }
+                    PaintMeter(f, in v, mr);
 
                     PopBarAxis(turned);
                 }
@@ -331,23 +332,42 @@ public sealed partial class Painter
         return true;
     }
 
-    // appearance: none leaves the bar as plain boxes: a flat track with a flat value part along the inline axis.
-    private void PaintPlainBar(int f, in ComputedValues v, in RectF r)
+    // appearance: none on a meter or progress leaves the user agent's own bar (probed on Chrome 156): a progress bar is a gray track
+    // (#808080) filling the content box with a green (#008000) part for the value; a meter is a bar half as high as the content box,
+    // centered, with a vertical gradient (#ddd, #eee 20%, #ccc 45%, #ccc 55%, #ddd) and its value part in the green, yellow or red gradient of
+    // the optimum, suboptimum and even-less-good regions. Both run along the inline axis.
+    private void PaintFallbackBar(int f, in ComputedValues v, in RectF content)
     {
-        if (r.IsEmpty)
+        RectF r = content;
+        bool turned = PushBarAxis(f, in v, ref r);
+        float t = (float)Math.Clamp(v.ControlFraction, 0, 1);
+        if (v.Control == ControlKind.Progress)
         {
-            return;
+            _list.FillRect(ControlId(f, 10), r, Rgb(128, 128, 128));
+            if (t > 0)
+            {
+                _list.FillRect(ControlId(f, 11), new RectF(r.X, r.Y, r.Width * t, r.Height), Rgb(0, 128, 0));
+            }
+        }
+        else
+        {
+            var bar = new RectF(r.X, r.Y + (r.Height / 4), r.Width, r.Height / 2);
+            _list.FillRect(ControlId(f, 10), bar, BarGradient(bar, Rgb(0xdd, 0xdd, 0xdd), Rgb(0xee, 0xee, 0xee), Rgb(0xcc, 0xcc, 0xcc)));
+            if (t > 0)
+            {
+                bool bad = (v.ControlState & ControlStates.MeterBad) != 0, sub = (v.ControlState & ControlStates.MeterSuboptimum) != 0;
+                OneRender.Painting.Paint value = bad ? BarGradient(bar, Rgb(0xff, 0x77, 0x77), Rgb(0xff, 0xcc, 0xcc), Rgb(0xdd, 0x44, 0x44))
+                    : sub ? BarGradient(bar, Rgb(0xff, 0xee, 0x77), Rgb(0xff, 0xff, 0xcc), Rgb(0xdd, 0xbb, 0x33))
+                    : BarGradient(bar, Rgb(0xaa, 0xdd, 0x77), Rgb(0xcc, 0xee, 0xaa), Rgb(0x77, 0xaa, 0x33));
+                _list.FillRect(ControlId(f, 11), new RectF(bar.X, bar.Y, bar.Width * t, bar.Height), value);
+            }
         }
 
-        FormPalette pal = FormPalette.For(v.DarkScheme);
-        PaintColor accent = AccentOf(in v, pal);
-        _list.FillRect(ControlId(f, 10), r, v.DarkScheme ? Rgb(60, 60, 60) : Rgb(230, 230, 230));
-        float t = (float)Math.Clamp(v.ControlFraction, 0, 1);
-        if (t > 0)
-        {
-            _list.FillRect(ControlId(f, 11), new RectF(r.X, r.Y, r.Width * t, r.Height), accent);
-        }
+        PopBarAxis(turned);
     }
+
+    private OneRender.Painting.Paint BarGradient(in RectF bar, PaintColor edge, PaintColor light, PaintColor dark) =>
+        _list.LinearGradient(0, bar.Y, 0, bar.Bottom, [new GradientStop(0, edge), new GradientStop(0.2f, light), new GradientStop(0.45f, dark), new GradientStop(0.55f, dark), new GradientStop(1, edge)]);
 
     private void PopBarAxis(bool turned)
     {
@@ -416,13 +436,12 @@ public sealed partial class Painter
     // the thumb is a 16 px accent circle that travels between 8 px in from each end. The input draws the native track and the filled part;
     // the thumb is a box of its own inside the range (its fragment is placed by layout, see BlockLayoutEngine.RelativeOffset) and draws
     // itself through PaintRangeThumb, so an author-styled track or thumb replaces either one independently.
-    private void PaintRange(int f, in ComputedValues v, in RectF r, in RectF content, bool disabled)
+    private void PaintRange(int f, in ComputedValues v, in RectF r, in RectF content, bool disabled, bool rtl)
     {
         FormPalette pal = FormPalette.For(v.DarkScheme);
         float cy = r.Y + (r.Height / 2);
         PaintColor accent = disabled ? pal.DisabledRangeAccent : AccentOf(in v, pal);
         float travel = Math.Max(0, content.Width - 16f);
-        bool rtl = v.Direction == DirectionKind.Rtl;
         float t = (float)Math.Clamp(v.ControlFraction, 0, 1);
         // The thumb is a box in the content box, so the filled part ends at its center.
         float cx = content.X + 8f + (travel * (rtl ? 1f - t : t));

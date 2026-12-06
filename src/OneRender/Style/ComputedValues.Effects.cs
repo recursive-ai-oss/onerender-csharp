@@ -14,6 +14,15 @@ public partial struct ComputedValues
     /// <summary>True when the element has a transform or a perspective: it then is a stacking context and the containing block of fixed and absolute boxes (Transforms 1 §2, Transforms 2 §10).</summary>
     internal readonly bool CreatesTransformContext => HasTransform || Perspective > 0;
 
+    /// <summary>
+    /// True when <c>transform-style: preserve-3d</c> takes effect: the used value is <c>flat</c> when the element clips or scrolls its
+    /// overflow, or has opacity, a filter, a clip-path, a mask, a blend mode or isolation (Transforms 2 §9).
+    /// </summary>
+    internal readonly bool UsesPreserve3D =>
+        TransformStyle == TransformStyleKind.Preserve3D && OverflowX is OverflowKind.Visible or OverflowKind.Clip && OverflowY is OverflowKind.Visible or OverflowKind.Clip
+        && Opacity >= 1.0 && Filter.IsNone && BackdropFilter.IsNone && ClipPath.Kind == ClipPathKind.None && !Mask.HasImages
+        && MixBlendMode == BlendMode.Normal && !Isolate;
+
     /// <summary>True when the element paints as a stacking context because of opacity, transforms, filters, masking or compositing (Compositing 1 §3, Transforms 1 §2, Filter Effects 1 §3, Masking 1 §5 and §6).</summary>
     internal readonly bool CreatesEffectContext =>
         Opacity < 1.0 || AnimatesOpacity || CreatesTransformContext || TransformStyle == TransformStyleKind.Preserve3D || !Filter.IsNone || !BackdropFilter.IsNone

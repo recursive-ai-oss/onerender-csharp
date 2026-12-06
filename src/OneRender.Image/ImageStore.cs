@@ -67,6 +67,80 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         return true;
     }
 
+    /// <summary>
+    /// HTML §4.8.4.3, reduced to what needs no viewport or network: an <c>img</c> inside a <c>picture</c> shows the first preceding
+    /// <c>source</c> sibling that has a <c>srcset</c>, no <c>media</c> condition (or <c>all</c>) and an image type this store can decode;
+    /// an <c>img</c> with a <c>srcset</c> and no <c>src</c> shows the first candidate of the <c>srcset</c>. Density and width descriptors
+    /// are ignored: the first candidate wins.
+    /// </summary>
+    /// <param name="element">The <c>img</c> element.</param>
+    /// <param name="address">The chosen address as written in the document.</param>
+    /// <returns>False when the <c>src</c> attribute applies.</returns>
+    public bool TryGetElementSource(RecursiveAI.OneHtml.Node element, out string address)
+    {
+        address = string.Empty;
+        RecursiveAI.OneHtml.Node parent = element.Parent;
+        if (!parent.IsNull && parent.IsElement && parent.LocalName.Equals("picture", StringComparison.Ordinal))
+        {
+            for (RecursiveAI.OneHtml.Node s = parent.FirstChild; !s.IsNull && s.Index != element.Index; s = s.NextSibling)
+            {
+                if (!s.IsElement || !s.LocalName.Equals("source", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                string? media = s.GetAttribute("media");
+                if (media is { Length: > 0 } && !media.AsSpan().Trim().Equals("all", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string? type = s.GetAttribute("type");
+                if (type is { Length: > 0 } && !IsImageType(type.AsSpan().Trim()))
+                {
+                    continue;
+                }
+
+                if (FirstCandidate(s.GetAttribute("srcset"), out address))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return element.GetAttribute("src") is not { Length: > 0 } && FirstCandidate(element.GetAttribute("srcset"), out address);
+    }
+
+    private static bool IsImageType(ReadOnlySpan<char> type) =>
+        type.Equals("image/png", StringComparison.OrdinalIgnoreCase) || type.Equals("image/jpeg", StringComparison.OrdinalIgnoreCase)
+        || type.Equals("image/gif", StringComparison.OrdinalIgnoreCase) || type.Equals("image/webp", StringComparison.OrdinalIgnoreCase)
+        || type.Equals("image/bmp", StringComparison.OrdinalIgnoreCase) || type.Equals("image/svg+xml", StringComparison.OrdinalIgnoreCase);
+
+    private static bool FirstCandidate(string? srcset, out string url)
+    {
+        url = string.Empty;
+        if (srcset is null)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> s = srcset.AsSpan().Trim();
+        int end = 0;
+        while (end < s.Length && !char.IsWhiteSpace(s[end]))
+        {
+            end++;
+        }
+
+        ReadOnlySpan<char> u = s[..end].TrimEnd(',');
+        if (u.IsEmpty)
+        {
+            return false;
+        }
+
+        url = u.ToString();
+        return true;
+    }
+
     /// <inheritdoc/>
     public RgbaImage? Resolve(ImageHandle handle)
     {
@@ -104,6 +178,11 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
             // An SVG document with no size of its own is 100% by 100% (SVG 2 §8.2): infinity tells layout to use the available width.
             width = height = double.PositiveInfinity;
         }
+        else if (kind == ReplacedKind.Image && GetSvg(info.Handle) is { RatioOnly: true })
+        {
+            // CSS Images 3 §5.1: an SVG image with a viewBox and no width or height has a ratio and no natural size.
+            width = height = double.PositiveInfinity;
+        }
 
         return true;
     }
@@ -112,12 +191,48 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
     public bool TryGetNaturalRatio(ReplacedKind kind, ReadOnlySpan<char> source, out double ratio)
     {
         ratio = 0;
-        if (kind != ReplacedKind.Embedded || source.IsEmpty || !TryGetImage(source.ToString(), out ImageInfo info) || GetSvg(info.Handle) is not { RatioOnly: true, Height: > 0 } svg)
+        if ((kind != ReplacedKind.Embedded && kind != ReplacedKind.Image) || source.IsEmpty || !TryGetImage(source.ToString(), out ImageInfo info) || GetSvg(info.Handle) is not { RatioOnly: true, Height: > 0 } svg)
         {
             return false;
         }
 
         ratio = svg.Width / svg.Height;
+        return true;
+    }
+
+    private readonly Dictionary<int, byte[]> _alpha = [];
+
+    /// <inheritdoc/>
+    public bool TryGetImageAlpha(ReadOnlySpan<char> address, out int width, out int height, out ReadOnlyMemory<byte> alpha)
+    {
+        width = height = 0;
+        alpha = default;
+        if (address.IsEmpty || !TryGetImage(address.ToString(), out ImageInfo info))
+        {
+            return false;
+        }
+
+        RgbaImage? image = Resolve(info.Handle);
+        if (image is null || (long)image.Width * image.Height > 16_000_000)
+        {
+            return false;
+        }
+
+        if (!_alpha.TryGetValue(info.Handle.Value, out byte[]? plane))
+        {
+            plane = new byte[image.Width * image.Height];
+            byte[] px = image.Pixels;
+            for (int i = 0; i < plane.Length; i++)
+            {
+                plane[i] = px[(i * 4) + 3];
+            }
+
+            _alpha[info.Handle.Value] = plane;
+        }
+
+        width = image.Width;
+        height = image.Height;
+        alpha = plane;
         return true;
     }
 
@@ -152,6 +267,10 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
         return Array.IndexOf(b, (byte)0) < 0;
     }
 
+    private const long MaxColourlessPixels = 1L << 26;
+
+    private static bool IsGif(byte[] b) => b.Length >= 6 && b[0] == (byte)'G' && b[1] == (byte)'I' && b[2] == (byte)'F' && b[3] == (byte)'8';
+
     private int Lookup(string address, bool storedOrientation = false)
     {
         // A second entry per address holds the pixels as stored in the file, for image-orientation: none. It is only made when asked for
@@ -184,14 +303,24 @@ public sealed class ImageStore : IImageSource, IImageResolver, IResourceResolver
             try
             {
                 OneImage.Image img = storedOrientation ? OneImage.Image.Load(bytes, new OneImage.LoadOptions { AutoOrient = false }) : OneImage.Image.Load(bytes);
-                Rgba32[] px = img.ToArray<Rgba32>();
-                byte[] raw = new byte[px.Length * 4];
-                for (int i = 0; i < px.Length; i++)
+                byte[] raw;
+                try
                 {
-                    raw[i * 4] = px[i].R;
-                    raw[(i * 4) + 1] = px[i].G;
-                    raw[(i * 4) + 2] = px[i].B;
-                    raw[(i * 4) + 3] = px[i].A;
+                    Rgba32[] px = img.ToArray<Rgba32>();
+                    raw = new byte[px.Length * 4];
+                    for (int i = 0; i < px.Length; i++)
+                    {
+                        raw[i * 4] = px[i].R;
+                        raw[(i * 4) + 1] = px[i].G;
+                        raw[(i * 4) + 2] = px[i].B;
+                        raw[(i * 4) + 3] = px[i].A;
+                    }
+                }
+                catch (ImageFormatException) when (IsGif(bytes) && img.Width > 0 && img.Height > 0 && (long)img.Width * img.Height <= MaxColourlessPixels)
+                {
+                    // GIF89a lets a stream carry no global or local colour table. The header still gives the size, so the image is
+                    // complete (HTML 4.8.4.3) and, with no colours to draw, shows nothing: all pixels transparent.
+                    raw = new byte[img.Width * img.Height * 4];
                 }
 
                 decoded = new RgbaImage(img.Width, img.Height, raw);

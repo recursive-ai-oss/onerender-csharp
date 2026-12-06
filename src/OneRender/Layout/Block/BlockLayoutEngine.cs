@@ -86,6 +86,11 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
 
     private struct Frame
     {
+        // A line-clamp container with a limit (LineClamp.cs): the lines it may still show before its clamp point.
+        public bool Clamp;
+        public bool ClampAuto;
+        public int ClampLeft;
+
         public int Box;
         public int Frag;
         public int NextChild;
@@ -216,7 +221,39 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         boxes.EnterFrameViews();
         try
         {
+            _anWantN = 0;
+            _frag.ResetHints();
             LayoutPassCore(boxes, in input, output, cancellationToken);
+            // What only the cut columns tell is learned from a finished pass, and everything is laid out again with it: the bounds of
+            // anchors inside columns that boxes outside them refer to, and where positioned content ends in a balanced container.
+            // Each repeat starts from scratch, so it is not an incremental result; it is bounded.
+            bool measured = false;
+            for (int again = 0; again < 3; again++)
+            {
+                bool hints = _frag.AdvanceHints();
+                bool anchors = _anWantN > 0 && (!measured || hints);
+                if (!hints && !anchors)
+                {
+                    break;
+                }
+
+                if (anchors)
+                {
+                    MeasureWantedAnchors();
+                    measured = true;
+                }
+
+                var repeat = new LayoutInput(input.AvailableWidth, input.AvailableHeight, input.Fonts) { Scrollbars = input.Scrollbars };
+                _anFinalPass = _anWantN > 0;
+                try
+                {
+                    LayoutPassCore(boxes, in repeat, output, cancellationToken);
+                }
+                finally
+                {
+                    _anFinalPass = false;
+                }
+            }
         }
         finally
         {
@@ -238,6 +275,8 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         _pos = _neg = 0;
         _bsp = 0;
         _floatCount = 0;
+        _shapeCount = 0;
+        _shapeRows = 0;
         _liveCount = 0;
         _defCount = 0;
         bool reuseRun = input.Reuse && !boxes.Root.IsNull;
@@ -332,6 +371,8 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         return RunIndependent(box, parent, containingWidth, containingHeight, out margins);
     }
 
+    private int _cbOverride = -1;
+
     private Fragment RunIndependent(Box box, Fragment parent, double containingWidth, double containingHeight, out Insets margins)
     {
         margins = default;
@@ -344,7 +385,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
         double savedPos = _pos, savedNeg = _neg;
         _pos = _neg = 0;
         int baseSp = _sp;
-        int inheritedCb = _sp > 0 ? _frames[_sp - 1].CbFrag : -1;
+        // A relatively positioned table row or row group is the containing block of the absolute boxes in its cells (CSS2 §10.1).
+        int inheritedCb = _cbOverride >= 0 ? _cbOverride : _sp > 0 ? _frames[_sp - 1].CbFrag : -1;
+        _cbOverride = -1;
         int inheritedTf = _sp > 0 ? _frames[_sp - 1].TfFrag : -1;
         int savedBsp = _bsp, savedFloats = _floatCount, savedLive = _liveCount, savedDef = _defCount;
         int savedFlex = _fxCount, savedItems = _itemTop, savedLines = _lineTop;
@@ -355,7 +398,9 @@ public sealed partial class BlockLayoutEngine : ILayoutEngine, IExclusionSpace, 
             Box = -1,
             Frag = parent.IsNull ? -1 : parent.Index,
             NextChild = -1,
-            Flags = FrameFlags.Bfc,
+            // The initial containing block takes the root's direction (CSS Writing Modes 4 §8.1), so an over-wide root overflows to the left of an
+            // rtl viewport.
+            Flags = parent.IsNull && box.Index == 0 && box.Values.Direction == DirectionKind.Rtl && box.Values.OwnFrame == FlowFrame.HorizontalTb ? FrameFlags.Bfc | FrameFlags.Rtl : FrameFlags.Bfc,
             ContentWidth = containingWidth,
             SpecH = containingHeight,
             MinH = 0,

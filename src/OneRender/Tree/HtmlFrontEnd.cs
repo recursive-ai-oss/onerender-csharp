@@ -99,6 +99,7 @@ public sealed partial class HtmlFrontEnd
             Generated();
         }
 
+        _tree.AuthorCounterStyles = _gcConfigured ? _gc!.User : null;
         _tree.SetDocument(identity, doc.NodeCount);
         _current = styles;
         _tree.Styler = this;
@@ -370,7 +371,8 @@ public sealed partial class HtmlFrontEnd
     }
 
     // SVG 2 §8.2 (the width and height attributes are presentational hints): a percentage width or height on the outermost svg is a CSS
-    // percentage size, resolved against the containing block, wherever the style leaves the property auto.
+    // percentage size, resolved against the containing block, wherever the style leaves the property auto. Under size containment the natural
+    // size is zero (CSS Containment 2 section 3.1), so an absolute attribute is the only size the box has and acts as the CSS size too.
     private void ApplySvgPercentSize(Node element, int idx)
     {
         ComputedValues v = _tree.Styles[_tree.StyleOf(idx)];
@@ -378,7 +380,7 @@ public sealed partial class HtmlFrontEnd
         foreach (Attr a in element.Attributes)
         {
             bool isW = a.LocalName.Equals("width", StringComparison.Ordinal);
-            if ((isW || a.LocalName.Equals("height", StringComparison.Ordinal)) && TryParseHintDimension(a.Value, out Length l) && l.Kind == LengthKind.Percent)
+            if ((isW || a.LocalName.Equals("height", StringComparison.Ordinal)) && TryParseHintDimension(a.Value, out Length l) && (l.Kind == LengthKind.Percent || (l.Kind == LengthKind.Px && v.HasSizeContainment)))
             {
                 if (isW && v.Width.Kind == LengthKind.Auto)
                 {
@@ -459,6 +461,9 @@ public sealed partial class HtmlFrontEnd
         else if (element.Namespace == ElementNamespace.Html && tag.Equals("iframe", StringComparison.Ordinal))
         {
             ApplyFrameHints(element, idx);
+        }        else if (element.Namespace == ElementNamespace.Html && tag.Equals("hr", StringComparison.Ordinal))
+        {
+            ApplyRuleHints(element, idx);
         }
         if (element.Namespace == ElementNamespace.Html && tag.Length is 3 or 4 or 8 && (tag.Equals("body", StringComparison.Ordinal) || tag.Equals("img", StringComparison.Ordinal) || tag.Equals("col", StringComparison.Ordinal) || tag.Equals("colgroup", StringComparison.Ordinal)))
         {
@@ -494,9 +499,10 @@ public sealed partial class HtmlFrontEnd
         }
 
         if (replaced == ReplacedKind.Embedded && tag.Equals("object", StringComparison.Ordinal) && element.Namespace == ElementNamespace.Html
-            && element.GetAttribute("data") is not { Length: > 0 })
+            && element.GetAttribute("data") is not { Length: > 0 } && HasFallbackContent(element))
         {
-            // HTML Standard section 4.8.7: an object with no resource shows its fallback content, as an element of its own.
+            // HTML Standard section 4.8.7: an object with no resource shows its fallback content, as an element of its own. With no fallback
+            // content at all there is nothing to show instead, and the object stays an empty replaced box of the default 300x150 size.
             replaced = ReplacedKind.None;
             _tree.SetElementInfo(idx, tag, replaced);
             if (_tree.Styles[_tree.StyleOf(idx)].Display.IsContents)
@@ -536,6 +542,12 @@ public sealed partial class HtmlFrontEnd
 
             ReadOnlySpan<char> src = contentImage.Kind != ImageSourceKind.None ? (contentImage.Kind == ImageSourceKind.Url ? contentImage.Url.AsSpan() : default) : ImageSourceOf(element, replaced);
             _tree.SetDefaultNaturalSize(idx, replaced, src);
+            if (replaced == ReplacedKind.Image && _tree.Styles[_tree.StyleOf(idx)].BrokenImage == 2)
+            {
+                // HTML rendering §15.4.1: a broken image with no alt attribute is as large as its icon.
+                _tree.SetNatural(idx, 16, 16);
+            }
+
             UseStoredOrientationSize(idx, replaced, src);
             _tree.SetReplacedSource(idx, src);
             ApplySizeAttributes(element, idx, replaced);
@@ -560,9 +572,16 @@ public sealed partial class HtmlFrontEnd
             return idx;
         }
 
+        AddBackdrop(styles, element, idx, parentIdx);
+
         if (control == ControlKind.None && IsFileInput(element))
         {
             AddFileInputParts(element, idx);
+        }
+
+        if (control == ControlKind.None && IsColorInput(element))
+        {
+            AddColorInputParts(element, idx);
         }
 
         if (control != ControlKind.None)
@@ -598,6 +617,51 @@ public sealed partial class HtmlFrontEnd
 
         AddPseudo(styles, element, idx, PseudoElementKind.Before, depth + 1);
         return idx;
+    }
+
+    // Whether an element has an element child or text other than whitespace.
+    private static bool HasFallbackContent(Node element)
+    {
+        for (Node c = element.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            if (c.IsElement)
+            {
+                return true;
+            }
+
+            if (c.Kind == NodeKind.Text && !string.IsNullOrWhiteSpace(c.TextContent))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // CSS Position 4 (top layer): the ::backdrop of an element in the top layer is a fixed box over the viewport, painted just below the element
+    // and above everything under it. It is a sibling after the element, so it never takes part in the element's own overflow, clip or scroll.
+    private void AddBackdrop(DocumentStyles styles, Node element, int idx, int parentIdx)
+    {
+        int rank = _tree.Styles[_tree.StyleOf(idx)].TopLayerOrder;
+        if (rank <= 0 || parentIdx < 0 || styles.GetPseudoStyle(element, PseudoElementKind.Backdrop) is not { } backdrop)
+        {
+            return;
+        }
+
+        StyleId sid = Resolve(backdrop, _tree.StyleOf(idx), true, false);
+        ComputedValues v = _tree.Styles[sid];
+        if (v.Display.IsNone)
+        {
+            return;
+        }
+
+        v.Display = new DisplayType(OuterDisplay.Block, InnerDisplay.Flow);
+        v.Position = PositionKind.Fixed;
+        v.Left = v.Top = v.Right = v.Bottom = Length.FromPx(0);
+        v.Width = v.Height = Length.Auto;
+        v.MarginTop = v.MarginRight = v.MarginBottom = v.MarginLeft = Length.FromPx(0);
+        v.TopLayerOrder = rank - 1;
+        _ = _tree.NewNode(StyledNodeKind.Element, parentIdx, _tree.Styles.Derive(sid, in v), -1);
     }
 
     // HTML Standard §15.5.4: a details element without a summary child shows a user agent summary whose text is "Details".
@@ -851,11 +915,11 @@ public sealed partial class HtmlFrontEnd
         ComputedStyle? ps = styles.GetPseudoStyle(owner, kind);
         if (ps is not null)
         {
-            CreatePseudoNode(kind == PseudoElementKind.Before ? StyledNodeKind.Before : StyledNodeKind.After, ps, ownerIdx, owner, depth);
+            CreatePseudoNode(kind == PseudoElementKind.Before ? StyledNodeKind.Before : StyledNodeKind.After, ps, ownerIdx, owner, depth, styles, kind);
         }
     }
 
-    private void CreatePseudoNode(StyledNodeKind kind, ComputedStyle cs, int ownerIdx, Node owner, int depth)
+    private void CreatePseudoNode(StyledNodeKind kind, ComputedStyle cs, int ownerIdx, Node owner, int depth, DocumentStyles? styles = null, PseudoElementKind pseudo = PseudoElementKind.Before)
     {
         StyleId sid = Resolve(cs, _tree.StyleOf(ownerIdx), true, false);
         ref readonly ComputedValues v = ref _tree.Styles[sid];
@@ -884,9 +948,18 @@ public sealed partial class HtmlFrontEnd
             {
                 // CSS Lists 3 section 3: a pseudo-element with display: list-item is a list item, so it has a marker of its own, first in its box;
                 // its text then comes after the marker, as a child of its own.
-                if (!TryCreateRichMarker(null, idx, owner, depth + 1))
+                // ::before::marker and ::after::marker style it (CSS Pseudo 4 section 4.1: the marker of a pseudo-element that is a list item).
+                ComputedStyle? mk = styles?.GetPseudoStyle(owner, pseudo == PseudoElementKind.Before ? PseudoElementKind.BeforeMarker : PseudoElementKind.AfterMarker);
+                if (!TryCreateRichMarker(mk, idx, owner, depth + 1))
                 {
-                    _tree.AddMarker(idx, default);
+                    if (mk is null)
+                    {
+                        _tree.AddMarker(idx, default);
+                    }
+                    else
+                    {
+                        CreatePseudoNode(StyledNodeKind.Marker, mk, idx, owner, depth + 1);
+                    }
                 }
 
                 if (v.Content is ContentKind.Text or ContentKind.Other && v.ContentImage.Kind == ImageSourceKind.None)
@@ -982,7 +1055,10 @@ public sealed partial class HtmlFrontEnd
         StyleId anon = table.GetAnonymous(_tree.StyleOf(boxIdx), DisplayType.Inline);
         ComputedValues cv = table[anon];
         cv.ContentImage = image;
-        if (image.Kind != ImageSourceKind.Url)
+        double fadeWidth = 0, fadeHeight = 0;
+        // CSS Images 4 section 2.6.1: a cross-fade of images that have sizes has a size of its own (their weighted average).
+        bool fadeSize = image.Kind == ImageSourceKind.CrossFade && Painting.Painter.CrossFadeNaturalSize(image, Images, cv.ImageOrientationNone, out fadeWidth, out fadeHeight);
+        if (image.Kind != ImageSourceKind.Url && !fadeSize)
         {
             cv.Width = new Length(LengthKind.Percent, 100);
             cv.Height = new Length(LengthKind.Percent, 100);
@@ -998,6 +1074,11 @@ public sealed partial class HtmlFrontEnd
         ReadOnlySpan<char> src = image.Kind == ImageSourceKind.Url ? image.Url.AsSpan() : default;
         _ = _tree.SetDefaultNaturalSize(child, ReplacedKind.Image, src);
         UseStoredOrientationSize(child, ReplacedKind.Image, src);
+        if (fadeSize)
+        {
+            _tree.SetNatural(child, fadeWidth, fadeHeight);
+        }
+
         _tree.SetReplacedSource(child, src);
     }
 
@@ -1005,6 +1086,11 @@ public sealed partial class HtmlFrontEnd
     {
         StyleId parentStyle = parentIdx < 0 ? default : _tree.StyleOf(parentIdx);
         StyleId sid = Resolve(cs, parentStyle, parentIdx >= 0, parentIdx < 0);
+        if (kind == StyledNodeKind.Element)
+        {
+            sid = WithOwnContainer(sid, sourceIndex);
+        }
+
         int idx = _tree.NewNode(kind, parentIdx, sid, sourceIndex);
         if (idx >= 0)
         {
@@ -1151,6 +1237,47 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
+    // HTML Standard §15.3.3 (hr): width, align and size are presentational hints. A hint applies where the computed value is still the user
+    // agent's default (an author rule wins). Chrome gives a sized rule a border box of exactly `size` px, so the content height is size - 2.
+    private void ApplyRuleHints(Node element, int idx)
+    {
+        ComputedValues v = _tree.Styles[_tree.StyleOf(idx)];
+        bool changed = false;
+        foreach (Attr a in element.Attributes)
+        {
+            ReadOnlySpan<char> name = a.LocalName;
+            if (name.Equals("width", StringComparison.Ordinal) && v.Width.Kind == LengthKind.Auto && TryParseHintDimension(a.Value, out Length w))
+            {
+                v.Width = w;
+                changed = true;
+            }
+            else if (name.Equals("size", StringComparison.Ordinal) && v.Height.Kind == LengthKind.Auto && TryParseHintDimension(a.Value, out Length sz) && sz.Kind == LengthKind.Px && sz.Value > 1)
+            {
+                v.Height = new Length(LengthKind.Px, sz.Value - 2);
+                changed = true;
+            }
+            else if (name.Equals("align", StringComparison.Ordinal) && v.MarginLeft.Kind == LengthKind.Auto && v.MarginRight.Kind == LengthKind.Auto)
+            {
+                ReadOnlySpan<char> value = a.Value.Trim();
+                if (value.Equals("left", StringComparison.OrdinalIgnoreCase))
+                {
+                    v.MarginLeft = Length.Zero;
+                    changed = true;
+                }
+                else if (value.Equals("right", StringComparison.OrdinalIgnoreCase))
+                {
+                    v.MarginRight = Length.Zero;
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed)
+        {
+            _tree.ReplaceStyle(idx, _tree.Styles.Derive(_tree.StyleOf(idx), in v));
+        }
+    }
+
     // HTML Standard §15.4.1 (Embedded content): an iframe whose frameborder attribute is 0 has no border; the user agent sheet's inset border
     // stays for any other value. An author rule that set its own border is left alone.
     private void ApplyFrameHints(Node element, int idx)
@@ -1243,8 +1370,11 @@ public sealed partial class HtmlFrontEnd
 
     private static void ApplyImageHint(ReadOnlySpan<char> name, ReadOnlySpan<char> value, ref ComputedValues v, ref bool changed)
     {
+        // The user agent sheet gives an image with align=left a 3 px right margin and one with align=right a 3 px left margin; the hint has
+        // higher precedence than the sheet, so hspace replaces those too.
         if (name.Equals("hspace", StringComparison.Ordinal) && TryParseHintDimension(value, out Length h) && h.Kind == LengthKind.Px
-            && v.MarginLeft.Kind == LengthKind.Px && v.MarginLeft.Value == 0 && v.MarginRight.Kind == LengthKind.Px && v.MarginRight.Value == 0)
+            && v.MarginLeft.Kind == LengthKind.Px && (v.MarginLeft.Value == 0 || (v.MarginLeft.Value == 3 && v.Floating == FloatKind.Right))
+            && v.MarginRight.Kind == LengthKind.Px && (v.MarginRight.Value == 0 || (v.MarginRight.Value == 3 && v.Floating == FloatKind.Left)))
         {
             v.MarginLeft = v.MarginRight = h;
             changed = true;
@@ -1268,13 +1398,18 @@ public sealed partial class HtmlFrontEnd
             if (value.Equals("left", StringComparison.OrdinalIgnoreCase) && v.Floating == FloatKind.None)
             {
                 v.Floating = FloatKind.Left;
-                v.Display = v.Display.Blockified();
                 changed = true;
             }
             else if (value.Equals("right", StringComparison.OrdinalIgnoreCase) && v.Floating == FloatKind.None)
             {
                 v.Floating = FloatKind.Right;
-                v.Display = v.Display.Blockified();
+                changed = true;
+            }
+            else if (value.Equals("bottom", StringComparison.OrdinalIgnoreCase) && v.VerticalAlign == VerticalAlignKind.Bottom)
+            {
+                // HTML §15.4.3 maps align=bottom to the baseline (the image rests on it); the user agent sheet's vertical-align: bottom for it
+                // would put the image on the line's bottom, and browsers keep the baseline.
+                v.VerticalAlign = VerticalAlignKind.Baseline;
                 changed = true;
             }
             else if (v.VerticalAlign == VerticalAlignKind.Baseline && !v.VerticalAlignBaselineMiddle)
@@ -1282,10 +1417,6 @@ public sealed partial class HtmlFrontEnd
                 if (value.Equals("top", StringComparison.OrdinalIgnoreCase))
                 {
                     v.VerticalAlign = VerticalAlignKind.Top;
-                }
-                else if (value.Equals("bottom", StringComparison.OrdinalIgnoreCase))
-                {
-                    v.VerticalAlign = VerticalAlignKind.Bottom;
                 }
                 else if (value.Equals("texttop", StringComparison.OrdinalIgnoreCase))
                 {
@@ -1588,7 +1719,9 @@ public sealed partial class HtmlFrontEnd
 
         if (ps is null || !ps.IsDeclared("content-visibility"))
         {
-            v.ContentVisibility = !details.IsNull && details.HasAttribute("open") ? ContentVisibilityKind.Visible : ContentVisibilityKind.Hidden;
+            bool closed = details.IsNull || !details.HasAttribute("open");
+            v.ContentVisibility = closed ? ContentVisibilityKind.Hidden : ContentVisibilityKind.Visible;
+            v.DetailsClosed = closed;
         }
 
         return table.Derive(sid, in v);

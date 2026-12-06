@@ -166,6 +166,16 @@ public class MulticolTests
     }
 
     [Fact]
+    public void BalancingMakesRoomForPositionedContentThatReachesPastTheFlow()
+    {
+        // Two 100px blocks and a 100px positioned box that starts where they end: balanced columns of 100px would leave it in a third
+        // column, so the columns grow until all of it fits in two (Break 3 §5.1).
+        Lay l = Run("<div id=m style='column-count:2;column-gap:0;width:400px'>" + Block("a", 100) + Block("b", 100)
+            + "<div style='position:relative'><div style='position:absolute;height:100px;width:10px'></div></div></div>");
+        Assert.Equal(200, l["m"].Height, 2);
+    }
+
+    [Fact]
     public void FillAutoUsesTheContainerHeight()
     {
         Lay l = Run("<div id=m style='column-count:3;column-gap:0;column-fill:auto;height:100px;width:300px'>" + Block("a", 50) + Block("b", 50) + Block("c", 50) + "</div>");
@@ -492,6 +502,22 @@ public class MulticolTests
         Assert.Equal(50, pieces[2].Height, 2);
     }
 
+    // ---------------------------------------------------------------- nested containers (Multicol 1 section 8, Fragmentation 3 section 4)
+
+    [Fact]
+    public void ANestedContainerFillsTheRoomLeftInTheOuterColumnThenContinuesInTheNext()
+    {
+        // The inner container starts 50px down a 100px outer column: its first row of columns is 50px tall, and the block that does not fit
+        // there starts a taller row in the next outer column, so the inner container is cut between the outer columns.
+        string css = "#o{column-count:2;column-gap:0;column-fill:auto;width:200px;height:100px}#i{column-count:2;column-gap:0;column-fill:auto}";
+        Lay l = Run("<div id=o>" + Block("a", 50) + "<div id=i>" + Block("b", 50) + "<div id=c style='height:100px;break-inside:avoid'></div></div></div>", css);
+        Assert.Equal(0, l["b"].X, 2);
+        Assert.Equal(50, l["b"].Y, 2);
+        Assert.Equal(100, l["c"].X, 2); // the second outer column
+        Assert.Equal(0, l["c"].Y, 2);
+        Assert.Equal(2, l.Pieces("i").Length);
+    }
+
     // ---------------------------------------------------------------- column-span, rules, gaps, direction
 
     [Fact]
@@ -505,6 +531,110 @@ public class MulticolTests
         Assert.Equal(new Rect(100, 70, 100, 40), l["d"]);
         Assert.Equal(110, l["m"].Height, 2);
         Assert.Equal(4, l.Columns("m").Length);
+    }
+
+    [Fact]
+    public void ASpannerInsideABlockSpansTheContainerAndSplitsTheBlock()
+    {
+        // Multicol 1 section 6.1: the spanner is as wide as the container whatever padding the blocks around it have, and the block is
+        // cut in two pieces, one in each row of columns.
+        Lay l = Run("<div id=m style='column-count:2;column-gap:0;width:200px'><div id=w style='padding:0 10px'>" + Block("a", 40) + Block("s", 30, "column-span:all") + Block("b", 40) + "</div></div>");
+        Assert.Equal(new Rect(0, 40, 200, 30), l["s"]);
+        Assert.Equal(2, l.Pieces("w").Length);
+        Assert.Equal(40, l["a"].Y + l["a"].Height, 2);
+        Assert.Equal(70, l["b"].Y, 2);
+    }
+
+    [Fact]
+    public void ABlockOfAGivenHeightKeepsItAcrossASpanner()
+    {
+        // The spanner takes none of the block's 100px: 40px before it, 60px after it, and what follows the block moves down by the spanner.
+        Lay l = Run("<div id=m style='column-count:1;width:200px'><div id=w style='height:100px'>" + Block("a", 40) + Block("s", 30, "column-span:all") + Block("b", 60) + "</div>" + Block("z", 10) + "</div>");
+        Assert.Equal(40, l["a"].Height, 2);
+        Assert.Equal(40, l["s"].Y, 2);
+        Assert.Equal(70, l["b"].Y, 2);
+        Assert.Equal(130, l["z"].Y, 2);
+    }
+
+    [Fact]
+    public void TheLastRowOfAWrappedContainerBalancesInsideTheColumnHeight()
+    {
+        // Multicol 2 section 4.2: 180px in 50px columns fills the first row of two columns and balances the rest, 40px and 40px.
+        Lay l = Run("<div id=m style='columns:2;column-gap:0;row-gap:10px;column-wrap:wrap;height:50px;width:100px'><div id=a style='height:180px'></div></div>");
+        Rect[] p = l.Pieces("a");
+        Assert.Equal(4, p.Length);
+        Assert.Equal(50, p[0].Height, 2);
+        Assert.Equal(40, p[2].Height, 2);
+        Assert.Equal(40, p[3].Height, 2);
+    }
+
+    [Fact]
+    public void APositionedBoxAfterASpannerSitsInTheRowThatFollowsIt()
+    {
+        // Position 3 section 4.1: a box with no offsets sits where it would in the flow, which is below the spanner here, not at the container's top.
+        Lay l = Run("<div id=m style='columns:2;column-gap:0;width:200px'>" + Block("a", 20) + Block("s", 10, "column-span:all") + Block("b", 20) + "<div id=x style='position:absolute;width:10px;height:10px'></div></div>");
+        Assert.True(l["x"].Y >= 30 - 0.01, "the box starts below the spanner");
+    }
+
+    [Fact]
+    public void AFloatThatMustNotBreakMovesToTheNextColumnWhole()
+    {
+        // Break 3 section 5.1: the 100px float does not fit in the 50px left of the first column, fits a whole column, and moves.
+        Lay l = Run("<div id=m style='columns:2;column-fill:auto;column-gap:0;width:100px;height:100px'>" + Block("a", 50) + "<div style='height:100px'><div id=f style='float:left;break-inside:avoid;width:100%;height:100px'></div></div></div>");
+        Rect[] p = l.Pieces("f");
+        Assert.Single(p);
+        Assert.Equal(50, p[0].X, 2);
+        Assert.Equal(0, p[0].Y, 2);
+    }
+
+    [Fact]
+    public void ABoxThatClearsAFloatStartsTheNextColumnWhenTheFloatEndsTheFirst()
+    {
+        // Break 3 section 4.1 class C: the floats stay in the first column, the clearing box that follows them starts the second.
+        Lay l = Run("<div id=m style='columns:2;column-fill:auto;column-gap:0;width:100px;height:100px'>" + Block("a", 50) + "<div><div id=f style='float:left;width:100%;height:50px'></div><div id=c style='clear:left;height:100px'></div></div></div>");
+        Assert.Equal(0, l["f"].X, 2);
+        Assert.Equal(50, l["c"].X, 2);
+        Assert.Equal(0, l["c"].Y, 2);
+    }
+
+    [Fact]
+    public void ASpannerOfAContainerInsideAColumnIsCutWithTheOuterColumns()
+    {
+        // Multicol 1 section 6.1 with Fragmentation 3 section 4.4: the inner container's spanners are blocks that the outer 100px column cuts.
+        Lay l = Run("<div style='columns:2;width:100px;height:100px;column-fill:auto;column-gap:0'><div id=i style='columns:2;column-gap:0'><div style='height:40px'></div><div id=s style='column-span:all;height:60px'></div><div id=t style='column-span:all;height:100px'></div></div></div>");
+        Rect[] p = l.Pieces("t");
+        Assert.Equal(2, p.Length);
+        Assert.Equal(0, p[0].X, 2);
+        Assert.Equal(50, p[1].X, 2);
+        Assert.Equal(100, p[0].Height + p[1].Height, 2);
+    }
+
+    [Fact]
+    public void ForcedBreaksInAWrappedContainerMakeOneColumnEach()
+    {
+        // Multicol 2 section 4.2: four boxes with a column break after each fill two rows of two columns; balancing the last row does
+        // not take the break that began it a second time.
+        string items = Block("a", 1, "break-after:column") + Block("b", 1, "break-after:column") + Block("c", 1, "break-after:column") + Block("d", 1, "break-after:column");
+        Lay l = Run("<div id=m style='columns:2;column-height:25px;column-wrap:wrap;gap:0;width:100px'>" + items + "</div>");
+        Assert.Equal(50, l["m"].Height, 2);
+        Assert.Equal(0, l["c"].X, 2);
+        Assert.Equal(50, l["d"].X, 2);
+    }
+
+    [Fact]
+    public void ABreakBeforeASpannerOfAContainerInsideAColumnStartsTheNextColumn()
+    {
+        // Break 3 section 3.1: break-before: column on the spanner is a forced break between the pieces the outer columns cut.
+        Lay l = Run("<div style='columns:2;width:100px;height:100px;column-fill:auto;column-gap:0'><div style='columns:2;column-gap:0'><div style='height:60px'></div><div id=s style='column-span:all;break-before:column;height:30px'></div></div></div>");
+        Assert.Equal(50, l["s"].X, 2);
+        Assert.Equal(0, l["s"].Y, 2);
+    }
+
+    [Fact]
+    public void ANegativeMarginBetweenSpannersPullsTheSecondOneUp()
+    {
+        Lay l = Run("<div style='columns:2;width:100px'><div style='column-span:all;height:100px;margin-bottom:-30px'></div><div id=t style='column-span:all;height:40px'></div></div>");
+        Assert.Equal(70, l["t"].Y, 2);
     }
 
     [Fact]

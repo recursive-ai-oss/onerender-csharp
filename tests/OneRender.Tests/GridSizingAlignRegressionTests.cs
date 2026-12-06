@@ -53,6 +53,21 @@ public class GridSizingAlignRegressionTests
         Assert.Equal(11 + 14 + 20 + 5, m["0/1/0"].Height, 6);
     }
 
+    // Grid 2 §11.5: an auto column takes the widest max-content item of any row that has an item in it.
+    [Fact]
+    public void AutoColumnTakesTheWidestMaxContentItemOfAllRows()
+    {
+        var m = Lay("<div style='display:grid;grid-template:auto auto auto/auto auto auto;width:870px;gap:20px;padding:20px;align-items:start;font:15px/1 monospace'>"
+            + "<div style='grid-row:1'>This is some text</div><div style='grid-row:2'>Some larger words in this sentence</div>"
+            + "<div style='grid-row:3'>The cat cannot be separated from milk</div>"
+            + "<div style='grid-row:1/3;align-self:stretch;transform:translateX(-3em)'>The cat still cannot be separated from milk</div>"
+            + "<div style='grid-row:1/3;align-self:stretch;transform:translateX(-3em)'>The cat still cannot be separated from milk</div></div>",
+            "#x{}div>div{width:max-content;padding:10px}");
+        // Padding 20, the first column as wide as the third item, then a gap of 20.
+        double want = 20 + m["0/1/0/2"].Width + 20;
+        Assert.True(System.Math.Abs(want - m["0/1/0/3"].X) < 0.1, "want " + want + " got " + m["0/1/0/3"].X);
+    }
+
     // Box Alignment 3 §7.1: align-content centers the content of a block container.
     [Fact]
     public void BlockAlignContentCentersContent()
@@ -157,5 +172,60 @@ public class GridSizingAlignRegressionTests
         var m = Lay("<div style='display:grid;writing-mode:vertical-lr;grid-template:200px/100px 100px;align-items:baseline;font:20px/1 Ahem'><div>x</div><div style='writing-mode:vertical-rl'>x</div></div>");
         Assert.Equal(0, m["0/1/0/0"].X, 6);
         Assert.Equal(200, m["0/1/0/1"].X + m["0/1/0/1"].Width, 6);
+    }
+
+    // Grid 2 §11.5.1: a spanning item's max-content space never grows a fit-content() track past its limit, even when it is all that is left.
+    [Fact]
+    public void SpanningMaxContentStopsAtTheFitContentLimit()
+    {
+        var m = Lay("<div style='display:grid;justify-content:start;width:100px;column-gap:5px;grid-template-columns:fit-content(20px) 50%'><div style='grid-column:1/-1'><span style='display:inline-block;width:30px'></span> <span style='display:inline-block;width:20px'></span> <span style='display:inline-block;width:30px'></span></div><div style='grid-row:2;grid-column:1;height:1px'></div><div style='grid-row:2;grid-column:2;height:1px'></div></div>");
+        Assert.Equal(20, m["0/1/0/1"].Width, 6);
+        Assert.Equal(50, m["0/1/0/2"].Width, 6);
+    }
+
+    // Grid 2 §10.2: the static position of an out-of-flow child of a vertical grid is in the grid's axes, so align-self (block axis)
+    // moves it across the page and justify-self (inline axis) down it.
+    [Fact]
+    public void StaticPositionInAVerticalGridFollowsTheGridAxes()
+    {
+        string css = "div.c{display:grid;writing-mode:vertical-rl;width:30px;height:60px;grid:20px/40px}div.c>div{position:absolute;width:6px;height:8px}";
+        var end = Lay("<div class=c><div style='align-self:end'></div></div>", css);
+        var start = Lay("<div class=c><div style='align-self:start'></div></div>", css);
+        var justifyEnd = Lay("<div class=c><div style='justify-self:end'></div></div>", css);
+        // Blocks stack from the right in vertical-rl: the block end is the left edge, and the inline end is the bottom.
+        Assert.Equal(0, end["0/1/0/0"].X, 6);
+        Assert.Equal(30 - 6, start["0/1/0/0"].X, 6);
+        Assert.Equal(0, end["0/1/0/0"].Y, 6);
+        Assert.Equal(60 - 8, justifyEnd["0/1/0/0"].Y, 6);
+    }
+
+    // Grid 2 §6.2 and Writing Modes 4 §7.3.1: a vertical item in a horizontal grid is as tall as its lines are long, so a fit-content() row
+    // clamps it, its lines then wrap inside that row and the auto column grows by a line.
+    [Fact]
+    public void OrthogonalItemWrapsInAFitContentRow()
+    {
+        var m = Lay("<div style='display:grid;width:100px;height:100px;justify-content:start;align-content:start;grid-template-rows:fit-content(40px)'><div style='writing-mode:vertical-lr;font:10px/1 Liberation Mono'>XXXX XXXX</div></div>");
+        Assert.True(m["0/1/0/0"].Height <= 40 + 1e-6);
+        Assert.True(m["0/1/0/0"].Width > 14);
+    }
+
+    // Grid 3 lanes, Box Alignment 3 §9.3: single-line vertical-rl boxes keep their alphabetic baseline in a column lane (as in a plain grid),
+    // so the 20px box and the 28px box in one lane differ by the difference of their descents.
+    [Fact]
+    public void SingleLineSidewaysBoxesInALaneShareTheirAlphabeticBaseline()
+    {
+        var m = Lay("<div style='display:grid-lanes;grid-template-columns:60px;justify-items:baseline;width:60px;font:20px/1 Ahem'><i style='font-size:20px'>X</i><i style='font-size:28px'>X</i></div>", "i{display:block;font-style:normal;writing-mode:vertical-rl}");
+        double a = m["0/1/0/0"].X, f = m["0/1/0/1"].X;
+        Assert.InRange(a - f, 1, 2);
+    }
+
+    // Box Alignment 3 §7.1, §9.3: align-content: baseline on grid items lines their content up by growing each item's own block-start padding.
+    [Fact]
+    public void ContentBaselineGrowsTheItemInsteadOfMovingIt()
+    {
+        var m = Lay("<div style='display:grid;grid-template-columns:50px 50px;font:20px/1 Liberation Sans'><div style='align-content:baseline;font-size:40px'>A</div><div style='align-content:baseline'>B</div></div>");
+        Assert.True(m["0/1/0/1"].Height > 20 + 1e-6);
+        Assert.Equal(m["0/1/0/0"].Y, m["0/1/0/1"].Y, 6);
+        Assert.Equal(m["0/1/0/0"].Height, m["0/1/0/1"].Height, 6);
     }
 }

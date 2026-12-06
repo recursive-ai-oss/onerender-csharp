@@ -564,6 +564,14 @@ public class InlineLayoutTests
     }
 
     [Fact]
+    public void SpacesBeforeAForcedBreakAreTrailingAndDoNotMoveRightAlignedText()
+    {
+        // CSS Text 3 §4.1.3: spaces at the end of a line are removed, and a <br> ends the line.
+        Lay l = Run("<div id=a style='width:300px;text-align:right'>hello <br>x</div>");
+        Assert.Equal(300, Extent(l, l.Lines("a")[0]).right, 2);
+    }
+
+    [Fact]
     public void MatchParentResolvesStartAndEndAgainstTheParentDirection()
     {
         Lay l = Run("<div style='direction:rtl;text-align:start'><div id=a style='direction:ltr;width:300px;text-align:match-parent'>hello</div></div>");
@@ -721,8 +729,8 @@ public class InlineLayoutTests
     public void IntrinsicSizesIncludeLetterSpacingAndInlineEdges()
     {
         Lay l = Run("<div id=a style='float:left;width:max-content;letter-spacing:1px'>ab<span style='padding:0 4px;border-left:2px solid'>c</span></div>");
-        // "ab" has one gap; the spacing after the last character of an element is dropped, so "c" adds none.
-        Assert.Equal(W("abc", "letter-spacing:1px") + 9, l["a"].Width, 2);
+        // Neighbouring elements with the same spacing lay out like one text: a gap after b, none after the line's last character.
+        Assert.Equal(W("abc", "letter-spacing:1px") + 10, l["a"].Width, 2);
     }
 
     // ------------------------------------------------------------------ floats and other containers

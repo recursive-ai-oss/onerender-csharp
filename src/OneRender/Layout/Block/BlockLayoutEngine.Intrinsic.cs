@@ -134,6 +134,42 @@ public sealed partial class BlockLayoutEngine
     // The sizes of an orthogonal flow root as its own content sees them (its inline axis), apart from the ones its parent sees.
     private double[] _minInner = [], _maxInner = [];
 
+    // The orthogonal flow root whose own inline sizes are being computed (its content seen from inside), or -1.
+    private int _innerOrthogonal = -1;
+
+    /// <summary>
+    /// The min- and max-content sizes of an orthogonal flow root along its own inline axis (CSS Writing Modes 4 §7.3.1; Sizing 3 §5): for a
+    /// vertical box in a horizontal grid they are the heights it needs when its lines break at every opportunity or never, which is what the
+    /// rows it sits in contribute. They are not the widths it presents to its parent.
+    /// </summary>
+    private void GetOrthogonalInner(Box box, out double min, out double max)
+    {
+        if (_minInner.Length < _minContent.Length)
+        {
+            _minInner = new double[_minContent.Length];
+            _maxInner = new double[_minContent.Length];
+            Array.Fill(_minInner, double.NaN);
+            Array.Fill(_maxInner, double.NaN);
+        }
+
+        if (double.IsNaN(_minInner[box.Index]))
+        {
+            double outerMin = _minContent[box.Index], outerMax = _maxContent[box.Index];
+            int saved = _innerOrthogonal;
+            _innerOrthogonal = box.Index;
+            _minContent[box.Index] = double.NaN;
+            ComputeIntrinsic(box);
+            _innerOrthogonal = saved;
+            _minInner[box.Index] = _minContent[box.Index];
+            _maxInner[box.Index] = _maxContent[box.Index];
+            _minContent[box.Index] = outerMin;
+            _maxContent[box.Index] = outerMax;
+        }
+
+        min = _minInner[box.Index];
+        max = _maxInner[box.Index];
+    }
+
     private void GetIntrinsic(Box box, out double min, out double max)
     {
         if (box.Values.OwnFrame == box.Values.Frame && _boxes.IsFlowRootBox(box.Index))
@@ -211,7 +247,7 @@ public sealed partial class BlockLayoutEngine
     /// <summary>Post-order walk with an explicit stack, so the depth of the tree never reaches the call stack.</summary>
     private void ComputeIntrinsic(Box root)
     {
-        if (root.Kind == BoxKind.Container && root.Values.IsFlowRoot && (root.Values.Frame == FlowFrame.HorizontalTb) != (root.Values.OwnFrame == FlowFrame.HorizontalTb) && IsFlowRootContext(root.Context))
+        if (root.Kind == BoxKind.Container && root.Values.IsFlowRoot && root.Index != _innerOrthogonal && (root.Values.Frame == FlowFrame.HorizontalTb) != (root.Values.OwnFrame == FlowFrame.HorizontalTb) && IsFlowRootContext(root.Context))
         {
             // An orthogonal flow root is as wide as its content is tall (CSS Writing Modes 4 §7.3.1), whatever the room it is given.
             ref readonly ComputedValues rv = ref root.Values;
@@ -674,7 +710,16 @@ public sealed partial class BlockLayoutEngine
             // CSS Containment 2 §3.1 and CSS Sizing 4 §6: a box with size containment sizes as if it had no content; its width is
             // contain-intrinsic-width, or 0 for none.
             double cw = b.Values.ContainIntrinsicWidth;
-            _minContent[b.Index] = _maxContent[b.Index] = double.IsNaN(cw) ? 0 : cw;
+            double cmin = double.IsNaN(cw) ? 0 : cw, cmax = cmin;
+            // A multi-column container with no content still has its columns and gaps (Multicol 1 §3).
+            MulticolIntrinsic(b, ref cmin, ref cmax);
+            if (b.Values.Frame == FlowFrame.HorizontalTb && double.IsNaN(cw) && ContainedGridExtent(b, columns: true) is var gw && !double.IsNaN(gw))
+            {
+                cmin = cmax = gw;
+            }
+
+            _minContent[b.Index] = cmin;
+            _maxContent[b.Index] = cmax;
             return;
         }
 
@@ -747,6 +792,12 @@ public sealed partial class BlockLayoutEngine
 
             // A size that did not come out finite must not poison every container that sums or maximizes over this box.
             min = max = double.IsFinite(w) ? Math.Max(0, w) : 0;
+            if (max == 0 && v.Width.IsPercentage && double.IsNaN(b.Node.NaturalWidth) && v.OwnFrame == v.Frame && !v.HasSizeContainment)
+            {
+                // A percentage width cannot be resolved while the container's width is being found, so the box counts as auto, and an auto
+                // width with only a ratio takes the 300 px default object width (CSS2 section 10.3.2, CSS Sizing 3 section 5.2.2).
+                max = 300;
+            }
             if (v.Width.IsPercentage || (v.MaxWidth.IsPercentage && v.Width.Kind == LengthKind.Auto && v.OwnFrame == v.Frame))
             {
                 // CSS Sizing 3 §5.2.2: a percentage width or maximum width on a replaced box is zero for its min-content contribution.

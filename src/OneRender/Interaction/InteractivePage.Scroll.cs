@@ -94,13 +94,15 @@ public sealed partial class InteractivePage
     }
 
     /// <summary>
-    /// <c>element.scrollIntoView()</c> with no argument (CSSOM View §7): aligns the element's top to the top of each scrolling box above it
-    /// (<c>block: start</c>, <c>inline: nearest</c>), then the viewport. Use <see cref="ScrollIntoView(Node, in ScrollIntoViewOptions)"/> for
-    /// another alignment, <see cref="ScrollIntoViewOptions.Block"/> <see cref="ScrollLogicalPosition.Nearest"/> to only reveal the element.
+    /// Reveals the element: block and inline <see cref="ScrollLogicalPosition.Nearest"/>, through every scroll container above it and then the
+    /// viewport, so nothing moves when the element is already inside all of them. This is the behavior of this overload in every release; it
+    /// is not CSSOM View's <c>scrollIntoView()</c> default. A script binding that must follow CSSOM View (block <c>start</c>, inline <c>nearest</c>)
+    /// calls <see cref="ScrollIntoView(Node, in ScrollIntoViewOptions)"/>, whose default <see cref="ScrollIntoViewOptions.Block"/> is
+    /// <see cref="ScrollLogicalPosition.Start"/>.
     /// </summary>
     /// <param name="element">The element.</param>
     /// <returns>True when any position changed.</returns>
-    public bool ScrollIntoView(Node element) => !element.IsNull && ScrollIntoView(element, new ScrollIntoViewOptions());
+    public bool ScrollIntoView(Node element) => !element.IsNull && ScrollIntoView(element, ScrollIntoViewOptions.Nearest);
 
     private int FragmentIndexOf(Node element)
     {
@@ -203,7 +205,9 @@ public sealed partial class InteractivePage
         _events.Dispatch(e, EventTarget.Of(target));
     }
 
-    private InputOutcome ScrollIntoViewCore(Node element)
+    // With a rect (in viewport coordinates, for instance the caret line) the scroll is the least that shows that rect, starting from the
+    // element's own box when it scrolls; without one it is the element's box that is revealed.
+    private InputOutcome ScrollIntoViewCore(Node element, Rect? only = null)
     {
         int f = FragmentIndexOf(element);
         if (f < 0)
@@ -212,14 +216,15 @@ public sealed partial class InteractivePage
         }
 
         bool any = false;
-        for (int s = _hits.ContainingOf(f); s >= 0; s = _hits.ContainingOf(s))
+        Rect cur = only ?? default;
+        for (int s = only is null ? _hits.ContainingOf(f) : f; s >= 0; s = _hits.ContainingOf(s))
         {
             if (!_hits.IsScrollContainer(s) || !_hits.RangeOf(s).CanScroll)
             {
                 continue;
             }
 
-            Rect target = _queries.ViewportRectOf(element);
+            Rect target = only is null ? _queries.ViewportRectOf(element) : cur;
             Fragment sf = _page.Fragments.Make(s);
             Rect abs = _hits.AbsoluteBox(s);
             Insets b = sf.Border;
@@ -235,17 +240,22 @@ public sealed partial class InteractivePage
             double pl = PaddingOf(box.Values.ScrollPaddingLeft, port.Width), pr = PaddingOf(box.Values.ScrollPaddingRight, port.Width);
             double pt = PaddingOf(box.Values.ScrollPaddingTop, port.Height), pb = PaddingOf(box.Values.ScrollPaddingBottom, port.Height);
             var snapport = new Rect(port.X + pl, port.Y + pt, Math.Max(0, port.Width - pl - pr), Math.Max(0, port.Height - pt - pb));
-            double dx = RevealDelta(grown.X, grown.Right, snapport.X, snapport.Right);
-            double dy = RevealDelta(grown.Y, grown.Bottom, snapport.Y, snapport.Bottom);
+            double dx = only is null ? RevealDelta(grown.X, grown.Right, snapport.X, snapport.Right) : NearestDelta(target.X, target.Right, snapport.X, snapport.Right);
+            double dy = only is null ? RevealDelta(grown.Y, grown.Bottom, snapport.Y, snapport.Bottom) : NearestDelta(target.Y, target.Bottom, snapport.Y, snapport.Bottom);
             if ((dx != 0 || dy != 0) && SetContainerScroll(s, ox + dx, oy + dy))
             {
                 any = true;
+                if (only is not null)
+                {
+                    (double nx, double ny) = _page.Scroll.GetOffset(_page.Fragments, box);
+                    cur = new Rect(cur.X - (nx - ox), cur.Y - (ny - oy), cur.Width, cur.Height);
+                }
             }
         }
 
         if (_hits.ViewportRange.CanScroll)
         {
-            Rect target = _queries.ViewportRectOf(element);
+            Rect target = only is null ? _queries.ViewportRectOf(element) : cur;
             ViewportOffset(out double vx, out double vy);
             byte vpBars = _page.Boxes.ViewportBars;
             double vpThickness = vpBars == 0 ? 0 : ScrollbarBits.Thickness(in _page.Boxes.Root.Values);

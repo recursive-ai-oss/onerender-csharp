@@ -117,7 +117,7 @@ internal sealed partial class StyleComputer
                 if (Len(v, LengthAllow.Length | LengthAllow.NonNegative, out Length pl) && pl.Kind == LengthKind.Px)
                 {
                     // Transforms 2 §10: a perspective of less than 1px is treated as 1px.
-                    _r.Perspective = Math.Max(1, pl.Value);
+                    _r.Perspective = Math.Max(_zoom, pl.Value);
                     return true;
                 }
 
@@ -468,6 +468,24 @@ internal sealed partial class StyleComputer
         return double.IsFinite(n);
     }
 
+    // CSS Transforms 2 §scale(): a scale factor is a <number> or a <percentage>, and 50% denotes the number 0.5.
+    private bool ScaleFactorOf(ComponentValue[] seg, out double factor)
+    {
+        factor = 0;
+        if (NumberOf(seg, out factor))
+        {
+            return true;
+        }
+
+        if (seg.Length == 1 && TryLengthPart(seg[0], LengthAllow.Percent, out Length l) && l.Kind == LengthKind.Percent)
+        {
+            factor = l.Value / 100;
+            return double.IsFinite(factor);
+        }
+
+        return false;
+    }
+
     private bool LengthOf(ComponentValue[] seg, bool allowPercent, out Length l)
     {
         l = Length.Zero;
@@ -547,7 +565,8 @@ internal sealed partial class StyleComputer
                     }
 
                     f.Kind = TransformKind.Matrix;
-                    f.M = new Matrix4x4((float)m[0], (float)m[1], 0, 0, (float)m[2], (float)m[3], 0, 0, 0, 0, 1, 0, (float)m[4], (float)m[5], 0, 1);
+                    // CSS Viewport 1 §4: the translation of a matrix is a length, so the zoom scales it.
+                    f.M = new Matrix4x4((float)m[0], (float)m[1], 0, 0, (float)m[2], (float)m[3], 0, 0, 0, 0, 1, 0, (float)(m[4] * _zoom), (float)(m[5] * _zoom), 0, 1);
                     return true;
                 }
 
@@ -570,7 +589,7 @@ internal sealed partial class StyleComputer
                     }
 
                     f.Kind = TransformKind.Matrix;
-                    f.M = new Matrix4x4(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
+                    f.M = new Matrix4x4(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9], m[10], m[11], (float)(m[12] * _zoom), (float)(m[13] * _zoom), (float)(m[14] * _zoom), m[15]);
                     return true;
                 }
 
@@ -619,25 +638,25 @@ internal sealed partial class StyleComputer
                 return true;
             case "scale":
                 f.Kind = TransformKind.Scale;
-                if (c is < 1 or > 2 || !NumberOf(a[0], out f.A))
+                if (c is < 1 or > 2 || !ScaleFactorOf(a[0], out f.A))
                 {
                     return false;
                 }
 
                 f.B = f.A;
-                return c == 1 || NumberOf(a[1], out f.B);
+                return c == 1 || ScaleFactorOf(a[1], out f.B);
             case "scalex":
                 f.Kind = TransformKind.Scale;
-                return c == 1 && NumberOf(a[0], out f.A);
+                return c == 1 && ScaleFactorOf(a[0], out f.A);
             case "scaley":
                 f.Kind = TransformKind.Scale;
-                return c == 1 && NumberOf(a[0], out f.B);
+                return c == 1 && ScaleFactorOf(a[0], out f.B);
             case "scalez":
                 f.Kind = TransformKind.Scale;
-                return c == 1 && NumberOf(a[0], out f.C);
+                return c == 1 && ScaleFactorOf(a[0], out f.C);
             case "scale3d":
                 f.Kind = TransformKind.Scale;
-                return c == 3 && NumberOf(a[0], out f.A) && NumberOf(a[1], out f.B) && NumberOf(a[2], out f.C);
+                return c == 3 && ScaleFactorOf(a[0], out f.A) && ScaleFactorOf(a[1], out f.B) && ScaleFactorOf(a[2], out f.C);
             case "rotate":
             case "rotatez":
                 f.Kind = TransformKind.Rotate;
@@ -696,7 +715,7 @@ internal sealed partial class StyleComputer
                 }
 
                 d = l.Value;
-                f.Z = Math.Max(1, d);
+                f.Z = Math.Max(_zoom, d);
                 return true;
             default:
                 return false;
@@ -929,8 +948,8 @@ internal sealed partial class StyleComputer
             }
 
             // The properties that make a stacking context and a backdrop root when they have a non-initial value (Filter Effects 2 §2).
-            effects |= name is "opacity" or "filter" or "backdrop-filter" or "mask" or "mask-image" or "mask-border" or "clip-path" or "mix-blend-mode" or "isolation";
-            containing |= name is "transform" or "translate" or "rotate" or "scale" or "perspective" or "filter" or "backdrop-filter";
+            effects |= name is "opacity" or "filter" or "backdrop-filter" or "mask" or "mask-image" or "mask-border" or "clip-path" or "mix-blend-mode" or "isolation" or "contain";
+            containing |= name is "transform" or "translate" or "rotate" or "scale" or "perspective" or "filter" or "backdrop-filter" or "contain";
             if (i > 0)
             {
                 text.Append(", ");
@@ -1265,13 +1284,7 @@ internal sealed partial class StyleComputer
                         }
                     }
 
-                    var sb = new StringBuilder("inset(").Append(t.ToCss()).Append(' ').Append(r.ToCss()).Append(' ').Append(b.ToCss()).Append(' ').Append(lf.ToCss());
-                    foreach (Length rl in radii)
-                    {
-                        sb.Append(' ').Append(rl.ToCss());
-                    }
-
-                    spec = new ClipPathSpec(ClipPathKind.Shape, sb.Append(')').Append(boxText).ToString()) { Shape = ShapeKind.Inset, Box = box, Lengths = [t, r, b, lf], Radii = radii };
+                    spec = new ClipPathSpec(ClipPathKind.Shape, ShapeText.Inset([t, r, b, lf], radii) + boxText) { Shape = ShapeKind.Inset, Box = box, Lengths = [t, r, b, lf], Radii = radii };
                     return true;
                 }
 
@@ -1353,29 +1366,30 @@ internal sealed partial class StyleComputer
                         }
                     }
 
-                    var sb = new StringBuilder(name).Append('(');
+                    var sb = new StringBuilder();
                     for (int k = 0; k < radiusCount; k++)
                     {
                         sb.Append(k > 0 ? " " : string.Empty).Append(keys[k] == 1 ? "closest-side" : keys[k] == 2 ? "farthest-side" : keys[k] == 3 ? "closest-corner" : keys[k] == 4 ? "farthest-corner" : radiusLens[k].ToCss());
                     }
 
-                    sb.Append(" at ").Append(center.X.FromEnd ? "end " : string.Empty).Append(center.X.Offset.ToCss()).Append(' ').Append(center.Y.FromEnd ? "end " : string.Empty).Append(center.Y.Offset.ToCss()).Append(')').Append(boxText);
-                    spec = new ClipPathSpec(ClipPathKind.Shape, sb.ToString())
+                    bool centerGiven = i < items.Count;
+                    spec = new ClipPathSpec(ClipPathKind.Shape, ShapeText.Round(circle, sb.ToString(), center, centerGiven) + boxText)
                     {
+                        CenterGiven = centerGiven,
                         Shape = circle ? ShapeKind.Circle : ShapeKind.Ellipse,
                         Box = box,
                         Lengths = circle ? [radiusLens[0]] : [radiusLens[0], radiusLens[1]],
                         RadiusKeyX = keys[0],
                         RadiusKeyY = keys[1],
                         Center = center,
-                        CenterWritten = i < items.Count,
                     };
                     return true;
                 }
 
             case "polygon":
                 {
-                    if (!SplitCommas(fn.Children, out List<ComponentValue[]> segs))
+                    // A polygon may have as many points as ClipPathSpec allows, far more than the 64 items a layer list takes.
+                    if (!SplitCommas(fn.Children, out List<ComponentValue[]> segs, ClipPathSpec.MaxPoints + 1))
                     {
                         return false;
                     }

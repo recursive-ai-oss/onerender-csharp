@@ -9,7 +9,7 @@ namespace OneRender.Style;
 internal static partial class ShorthandFallbacks
 {
     /// <summary>The shorthands this class expands, for callers that look at the cascade's declarations.</summary>
-    public static readonly string[] Names = ["border-radius", "overflow", "flex", "flex-flow", "place-items", "place-content", "place-self", "columns", "column-rule", "row-rule", "rule", "rule-width", "rule-style", "rule-color", "rule-break", "rule-visibility-items", "column-rule-inset", "row-rule-inset", "rule-inset", "column-rule-inset-cap", "column-rule-inset-junction", "column-rule-inset-start", "column-rule-inset-end", "row-rule-inset-cap", "row-rule-inset-junction", "row-rule-inset-start", "row-rule-inset-end", "rule-inset-cap", "rule-inset-junction", "rule-inset-start", "rule-inset-end", "page-break-before", "page-break-after", "page-break-inside", "grid-area", "grid-row", "grid-column", "grid-template", "grid", "border-image", "mask", "offset", "position-try"];
+    public static readonly string[] Names = ["border-radius", "overflow", "flex", "flex-flow", "place-items", "place-content", "place-self", "columns", "column-rule", "row-rule", "rule", "rule-width", "rule-style", "rule-color", "rule-break", "rule-visibility-items", "column-rule-inset", "row-rule-inset", "rule-inset", "column-rule-inset-cap", "column-rule-inset-junction", "column-rule-inset-start", "column-rule-inset-end", "row-rule-inset-cap", "row-rule-inset-junction", "row-rule-inset-start", "row-rule-inset-end", "rule-inset-cap", "rule-inset-junction", "rule-inset-start", "rule-inset-end", "page-break-before", "page-break-after", "page-break-inside", "grid-area", "grid-row", "grid-column", "grid-template", "grid", "border-image", "mask", "offset", "line-clamp", "-webkit-line-clamp", "position-try", "corner-shape", "corner-top-shape", "corner-right-shape", "corner-bottom-shape", "corner-left-shape", "text-emphasis"];
 
     /// <summary>
     /// The shorthands the OneHtml cascade expands to longhands itself. The cascade front end reads their longhands and never these names; the
@@ -64,6 +64,16 @@ internal static partial class ShorthandFallbacks
         if (IsGridShorthand(name))
         {
             return ExpandGrid(name, value, output);
+        }
+
+        if (name.Equals("text-emphasis", StringComparison.OrdinalIgnoreCase))
+        {
+            return ExpandTextEmphasis(value, output);
+        }
+
+        if (IsCornerShapeShorthand(name))
+        {
+            return ExpandCornerShape(name, value, output);
         }
 
         if (name.Equals("border-radius", StringComparison.OrdinalIgnoreCase))
@@ -121,6 +131,11 @@ internal static partial class ShorthandFallbacks
             return ExpandPageBreak(name, value, output);
         }
 
+        if (name.EndsWith("line-clamp", StringComparison.OrdinalIgnoreCase))
+        {
+            return ExpandLineClamp(name.StartsWith('-'), value, output);
+        }
+
         return ExpandOverflow(value, output);
     }
 
@@ -131,9 +146,19 @@ internal static partial class ShorthandFallbacks
             return GridLonghands(name);
         }
 
+        if (IsCornerShapeShorthand(name))
+        {
+            return CornerShapeLonghands(name);
+        }
+
         if (name.Equals("position-try", StringComparison.OrdinalIgnoreCase))
         {
             return new[] { PropertyId.PositionTryOrder, PropertyId.PositionTryFallbacks };
+        }
+
+        if (name.Equals("text-emphasis", StringComparison.OrdinalIgnoreCase))
+        {
+            return new[] { PropertyId.TextEmphasisStyle, PropertyId.TextEmphasisColor };
         }
 
         if (name.Equals("border-radius", StringComparison.OrdinalIgnoreCase))
@@ -191,6 +216,11 @@ internal static partial class ShorthandFallbacks
             return GapLonghands(name);
         }
 
+        if (name.EndsWith("line-clamp", StringComparison.OrdinalIgnoreCase))
+        {
+            return new[] { PropertyId.MaxLines, PropertyId.BlockEllipsis, PropertyId.Continue };
+        }
+
         if (name.Equals("page-break-before", StringComparison.OrdinalIgnoreCase))
         {
             return new[] { PropertyId.BreakBefore };
@@ -207,6 +237,59 @@ internal static partial class ShorthandFallbacks
         }
 
         return new[] { PropertyId.OverflowX, PropertyId.OverflowY };
+    }
+
+    // CSS Text Decoration 3 section 3.3: <'text-emphasis-style'> || <'text-emphasis-color'>. The words of the style are told from the color by
+    // their spelling; each longhand then checks its own part, so a part that fits neither makes its longhand (and the declaration) invalid.
+    private static bool ExpandTextEmphasis(ComponentValueList value, List<(PropertyId, ComponentValueList)> output)
+    {
+        var style = new System.Text.StringBuilder();
+        var color = new System.Text.StringBuilder();
+        bool styleDone = false, colorDone = false;
+        foreach (ComponentValue part in value)
+        {
+            if (part.IsWhitespace)
+            {
+                continue;
+            }
+
+            bool isStyle = part.Kind == ComponentValueKind.Token
+                && (part.Token.Kind == CssTokenKind.QuotedString
+                    || (part.Token.Kind == CssTokenKind.Ident && part.Raw.ToString().ToLowerInvariant() is "none" or "filled" or "open" or "dot" or "circle" or "double-circle" or "triangle" or "sesame"));
+            if (isStyle)
+            {
+                // A style is one string, none, or a fill keyword and a shape keyword in either order; they sit together.
+                if (styleDone)
+                {
+                    return false;
+                }
+
+                if (style.Length > 0)
+                {
+                    styleDone = true;
+                }
+
+                style.Append(style.Length > 0 ? " " : string.Empty).Append(part.Raw);
+                if (part.Token.Kind == CssTokenKind.QuotedString || part.Raw.ToString().Equals("none", StringComparison.OrdinalIgnoreCase))
+                {
+                    styleDone = true;
+                }
+            }
+            else
+            {
+                if (colorDone)
+                {
+                    return false;
+                }
+
+                colorDone = true;
+                color.Append(part.Raw);
+            }
+        }
+
+        output.Add((PropertyId.TextEmphasisStyle, Text(style.Length == 0 ? "none" : style.ToString())));
+        output.Add((PropertyId.TextEmphasisColor, Text(color.Length == 0 ? "currentcolor" : color.ToString())));
+        return true;
     }
 
     private static ComponentValueList Text(string css) => CssTree.ParseComponentValueList(css).Values;
@@ -557,6 +640,110 @@ internal static partial class ShorthandFallbacks
 
         PropertyId id = inside ? PropertyId.BreakInside : name.EndsWith("before", StringComparison.OrdinalIgnoreCase) ? PropertyId.BreakBefore : PropertyId.BreakAfter;
         output.Add((id, Text(word)));
+        return true;
+    }
+
+    // CSS Overflow 4 section 5.1: line-clamp is none | [ <integer [1,inf]> || auto || <'block-ellipsis'> ] -webkit-legacy?, and section 5.1.1:
+    // -webkit-line-clamp is none | <integer [1,inf]>, which sets continue to -webkit-legacy and block-ellipsis to ellipsis.
+    private static bool ExpandLineClamp(bool legacyName, ComponentValueList value, List<(PropertyId, ComponentValueList)> output)
+    {
+        string? lines = null, ellipsis = null;
+        bool auto = false, legacy = false, none = false;
+        int count = 0;
+        foreach (ComponentValue part in value)
+        {
+            if (part.IsWhitespace)
+            {
+                continue;
+            }
+
+            if (legacy)
+            {
+                return false;
+            }
+
+            count++;
+            if (part.Kind == ComponentValueKind.Token && part.Token.Kind == CssTokenKind.Number)
+            {
+                double d = part.Token.NumberValue;
+                if (lines is not null || double.IsNaN(d) || d < 1 || d != Math.Floor(d) || double.IsInfinity(d))
+                {
+                    return false;
+                }
+
+                lines = ((long)Math.Min(d, int.MaxValue)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            else if (part.Kind == ComponentValueKind.Token && part.Token.Kind == CssTokenKind.QuotedString)
+            {
+                if (legacyName || ellipsis is not null)
+                {
+                    return false;
+                }
+
+                string text = part.Token.Value ?? string.Empty;
+                ellipsis = "\"" + text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal).Replace("\n", "\\A ", StringComparison.Ordinal) + "\"";
+            }
+            else if (part.Kind == ComponentValueKind.Token && part.Token.Kind == CssTokenKind.Ident)
+            {
+                string word = part.Raw.ToString();
+                if (word.Equals("none", StringComparison.OrdinalIgnoreCase) && count == 1)
+                {
+                    none = true;
+                }
+                else if (legacyName)
+                {
+                    return false;
+                }
+                else if (word.Equals("auto", StringComparison.OrdinalIgnoreCase) && !auto)
+                {
+                    auto = true;
+                }
+                else if ((word.Equals("ellipsis", StringComparison.OrdinalIgnoreCase) || word.Equals("no-ellipsis", StringComparison.OrdinalIgnoreCase)) && ellipsis is null)
+                {
+                    ellipsis = word.ToLowerInvariant();
+                }
+                else if (word.Equals("-webkit-legacy", StringComparison.OrdinalIgnoreCase) && count > 1)
+                {
+                    legacy = true;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        if (count == 0 || (none && count != 1))
+        {
+            return false;
+        }
+
+        if (none)
+        {
+            output.Add((PropertyId.MaxLines, Text("auto")));
+            output.Add((PropertyId.BlockEllipsis, Text("no-ellipsis")));
+            output.Add((PropertyId.Continue, Text("normal")));
+            return true;
+        }
+
+        if (legacyName && lines is null)
+        {
+            return false;
+        }
+
+        if (legacy && lines is null && !auto && ellipsis is null)
+        {
+            return false;
+        }
+
+        string max = lines is null ? "auto" : auto ? lines + " auto" : lines;
+        output.Add((PropertyId.MaxLines, Text(max)));
+        output.Add((PropertyId.BlockEllipsis, Text(ellipsis ?? "ellipsis")));
+        output.Add((PropertyId.Continue, Text(legacyName || legacy ? "-webkit-legacy" : "collapse")));
         return true;
     }
 

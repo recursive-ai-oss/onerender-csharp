@@ -268,6 +268,10 @@ internal enum PropertyId : ushort
     ColumnWrap,
     OverflowAnchor,
     TextFillColor,
+    MaxLines,
+    BlockEllipsis,
+    Continue,
+    WebkitBoxOrient,
     AnchorName,
     AnchorScope,
     PositionAnchor,
@@ -275,12 +279,39 @@ internal enum PropertyId : ushort
     PositionTryFallbacks,
     PositionTryOrder,
     PositionVisibility,
+    TextDecorationSkipInk,
+    RubyAlign,
+    RubyPosition,
+    RubyOverhang,
+    RubyMerge,
+    ShapeOutside,
+    ShapeMargin,
+    ShapeImageThreshold,
+    ScrollMarkerGroup,
+    ContainerType,
+    FontSizeAdjust,
+    Zoom,
+    FontVariantLigatures,
+    FontVariantCaps,
+    FontVariantNumeric,
+    FontVariantEastAsian,
+    FontVariantPosition,
+    FontFeatureSettings,
+    FontSynthesisPosition,
+    TextWrapStyle,
+    FontLanguageOverride,
+    FontVariantAlternates,
+    CornerTopLeftShape,
+    CornerTopRightShape,
+    CornerBottomRightShape,
+    CornerBottomLeftShape,
+    BorderShape,
 }
 
 /// <summary>Names and inheritance of <see cref="PropertyId"/> values.</summary>
 internal static class Properties
 {
-    public const int Count = (int)PropertyId.PositionVisibility + 1;
+    public const int Count = (int)PropertyId.BorderShape + 1;
 
     private static readonly string[] Names =
     [
@@ -318,10 +349,13 @@ internal static class Properties
         "text-decoration-inset", "word-space-transform", "baseline-shift", "reading-flow", "reading-order", "frame-sizing",
         "text-emphasis-style", "text-emphasis-color", "text-emphasis-position", "touch-action",
         "block-step-size", "block-step-insert", "block-step-align", "block-step-round",
-        "column-height", "column-wrap",
-        "overflow-anchor",
-        "-webkit-text-fill-color",
+        "column-height", "column-wrap", "overflow-anchor", "-webkit-text-fill-color",
+        "max-lines", "block-ellipsis", "continue", "-webkit-box-orient",
         "anchor-name", "anchor-scope", "position-anchor", "position-area", "position-try-fallbacks", "position-try-order", "position-visibility",
+        "text-decoration-skip-ink", "ruby-align", "ruby-position", "ruby-overhang", "ruby-merge",
+        "shape-outside", "shape-margin", "shape-image-threshold", "scroll-marker-group", "container-type", "font-size-adjust", "zoom",
+        "font-variant-ligatures", "font-variant-caps", "font-variant-numeric", "font-variant-east-asian", "font-variant-position", "font-feature-settings", "font-synthesis-position", "text-wrap-style", "font-language-override", "font-variant-alternates",
+        "corner-top-left-shape", "corner-top-right-shape", "corner-bottom-right-shape", "corner-bottom-left-shape", "border-shape",
     ];
 
     private static readonly Dictionary<string, PropertyId> ByName = BuildByName();
@@ -342,9 +376,11 @@ internal static class Properties
             or PropertyId.TextShadow or PropertyId.ImageRendering or PropertyId.ListStyleImage or PropertyId.ImageOrientation
             or PropertyId.TextUnderlineOffset or PropertyId.TextUnderlinePosition or PropertyId.WordSpaceTransform
             or PropertyId.TextFillColor or PropertyId.TextEmphasisStyle or PropertyId.TextEmphasisColor or PropertyId.TextEmphasisPosition
+            or PropertyId.FontVariantLigatures or PropertyId.FontVariantCaps or PropertyId.FontVariantNumeric or PropertyId.FontVariantEastAsian or PropertyId.FontVariantPosition or PropertyId.FontVariantAlternates or PropertyId.FontFeatureSettings or PropertyId.FontSynthesisPosition or PropertyId.TextWrapStyle or PropertyId.FontLanguageOverride
+            or PropertyId.TextDecorationSkipInk or PropertyId.RubyAlign or PropertyId.RubyPosition or PropertyId.RubyOverhang or PropertyId.RubyMerge
             or PropertyId.WordBreak or PropertyId.OverflowWrap or PropertyId.LineBreak or PropertyId.Hyphens or PropertyId.TabSize
             or PropertyId.TextAlignLast or PropertyId.TextJustify or PropertyId.TextTransform
-            or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing or PropertyId.Quotes or PropertyId.FontSynthesisWeight or PropertyId.FontSynthesisStyle or PropertyId.FontKerning or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.TextCombineUpright => true,
+            or PropertyId.BorderCollapse or PropertyId.BorderSpacing or PropertyId.EmptyCells or PropertyId.CaptionSide or PropertyId.PointerEvents or PropertyId.AccentColor or PropertyId.CaretColor or PropertyId.ColorScheme or PropertyId.Cursor or PropertyId.ScrollbarColor or PropertyId.Page or PropertyId.FontVariationSettings or PropertyId.FontOpticalSizing or PropertyId.Quotes or PropertyId.FontSynthesisWeight or PropertyId.FontSynthesisStyle or PropertyId.FontKerning or PropertyId.FontSizeAdjust or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.TextCombineUpright or PropertyId.BlockEllipsis => true,
         _ => false,
     };
 

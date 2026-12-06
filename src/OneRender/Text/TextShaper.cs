@@ -387,6 +387,52 @@ public sealed class TextShaper
 
     // ---- shaping ---------------------------------------------------------------------------------------------------
 
+    // CSS Fonts 4 section 4.7: the features a face's own @font-face rule names apply to its text, under what the request asks for.
+    private static OneFont.ShapingOptions? WithDescriptor(FaceEntry entry, OneFont.ShapingOptions? request)
+    {
+        OneFont.FontFeature[]? own = entry.DescriptorFeatures;
+        if (own is null || own.Length == 0)
+        {
+            return request;
+        }
+
+        if (entry.Merged is not null && ReferenceEquals(entry.MergedFor, request))
+        {
+            return entry.Merged;
+        }
+
+        var merged = new OneFont.ShapingOptions { Language = request?.Language, Kerning = request?.Kerning ?? OneFont.KerningMode.Normal, Script = request?.Script ?? 0 };
+        foreach (OneFont.FontFeature f in own)
+        {
+            // A tag the request sets itself replaces the descriptor's setting for it.
+            bool replaced = false;
+            if (request is not null)
+            {
+                foreach (OneFont.FontFeature r in request.Features)
+                {
+                    replaced |= string.Equals(r.Tag, f.Tag, StringComparison.Ordinal);
+                }
+            }
+
+            if (!replaced)
+            {
+                merged.Features.Add(f);
+            }
+        }
+
+        if (request is not null)
+        {
+            foreach (OneFont.FontFeature f in request.Features)
+            {
+                merged.Features.Add(f);
+            }
+        }
+
+        entry.MergedFor = request;
+        entry.Merged = merged;
+        return merged;
+    }
+
     private void ShapeSegments(ShapedText run, ReadOnlySpan<char> text, ResolvedFontList list, float size, bool rtl)
     {
         for (int s = 0; s < _segCount; s++)
@@ -394,20 +440,21 @@ public sealed class TextShaper
             ResolvedFace face = _segFace[s]!.At(size);
             int start = _segStart[s];
             int length = _segLength[s];
-            float scale = size * face.SizeAdjust / face.Face.UnitsPerEm;
+            float adjust = list.AdjustFactor(face, size);
+            float scale = size * adjust * face.SizeAdjust / face.Face.UnitsPerEm;
             int glyphStart = run.GlyphCount;
             int clusterStart = run.ClusterCountInternal;
             float advance = 0;
             try
             {
-                TextShaping.ShapeRun(text.Slice(start, length), face.Face, _shaped, rtl, list.Options);
+                TextShaping.ShapeRun(text.Slice(start, length), face.Face, _shaped, rtl, WithDescriptor(face.Entry, list.Options));
             }
             catch (FontFormatException)
             {
                 // Damaged glyph data: the segment draws nothing, and the cluster map still covers the text.
                 _fonts.Diagnostics.Report(new TextDiagnostic(TextDiagnosticKind.FontLoadFailed, Subject: face.FamilyName, Detail: "The font data is damaged."));
                 run.AddCluster(start, length, glyphStart, 0, 0, false);
-                run.AddSegment(face, glyphStart, 0, start, length, clusterStart, 1, 0);
+                run.AddSegment(face, glyphStart, 0, start, length, clusterStart, 1, 0, adjust);
                 continue;
             }
 
@@ -433,7 +480,7 @@ public sealed class TextShaper
                 }
             }
 
-            run.AddSegment(face, glyphStart, run.GlyphCount - glyphStart, start, length, clusterStart, run.ClusterCountInternal - clusterStart, advance);
+            run.AddSegment(face, glyphStart, run.GlyphCount - glyphStart, start, length, clusterStart, run.ClusterCountInternal - clusterStart, advance, adjust);
         }
 
         run.Finish(rtl);

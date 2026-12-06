@@ -15,7 +15,7 @@ public class FrontEndAgreementTests
         "<body style=\"display:block; margin:8px; font-size:20px\">" +
         "<div style=\"display:block; width:50%; color:red; padding:1em 2em\">Hello <span style=\"display:inline; font-weight:bold\">world</span><p style=\"display:block; margin:0 auto\">para</p> tail</div>" +
         "<ul style=\"display:block; list-style-type:square\"><li style=\"display:list-item\">one</li><li style=\"display:list-item; list-style-position:inside\">two<br>three</li></ul>" +
-        "<span style=\"display:inline-block; height:calc(100% - 5px)\"><img src=\"a.png\" style=\"width:10px\"><i style=\"display:contents\">c<b>d</b></i></span>" +
+        "<span style=\"display:inline-block; height:calc(100% - 5px)\"><img style=\"width:10px\"><i style=\"display:contents\">c<b>d</b></i></span>" +
         "<div style=\"display:flex\">flex text<em style=\"display:inline\">item</em></div>" +
         "<div style=\"display:none\">hidden</div>" +
         "</body></html>";

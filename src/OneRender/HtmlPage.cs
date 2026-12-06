@@ -263,7 +263,14 @@ public sealed partial class HtmlPage
     /// </summary>
     // sub and sup keep the line-height they inherit: the reference browser's default sheet has no `line-height: normal` for them, so a
     // fixed line height on the paragraph also sizes the line around raised and lowered text.
-    internal const string UserAgentSupplement = "body { margin: 8px; } sub, sup { line-height: inherit; } " + OneRender.Forms.FormDefaults.Css;
+    internal const string UserAgentSupplement = "body { margin: 8px; } sub, sup { line-height: inherit; } " + RubyDefaults + OneRender.Forms.FormDefaults.Css;
+
+    // CSS Ruby 1 appendix A.1 (the default style sheet for HTML ruby markup), with the annotation font size and the white-space rule the
+    // reference browser applies; rp is hidden as the HTML rendering section asks.
+    private const string RubyDefaults = "rp { display: none; } rbc { display: ruby-base-container; } rtc { display: ruby-text-container; } rb { display: ruby-base; white-space: nowrap; } "
+        + "ruby, rb, rt, rbc, rtc { unicode-bidi: isolate; } "
+        + "rtc, rt { font-variant-east-asian: ruby; text-emphasis: none; white-space: nowrap; line-height: 1; } "
+        + "rtc, :not(rtc) > rt { font-size: 50%; } ";
 
     /// <summary>Parses <paramref name="html"/>, cascades, builds the box tree and lays it out.</summary>
     /// <param name="html">The document source, decoded to text.</param>
@@ -310,10 +317,13 @@ public sealed partial class HtmlPage
     public static HtmlPage Create(Document document, HtmlPageOptions options, CancellationToken cancellationToken = default) =>
         CreateWithStyles(document, options, out _, cancellationToken);
 
-    internal static HtmlPage CreateWithStyles(Document document, HtmlPageOptions options, out DocumentStyles styles, CancellationToken cancellationToken, bool incremental = false, bool animate = false, double startTime = 0)
+    // styleSources lets a mutable document add what only it knows (the style sheets its nodes adopted) to the cascade's options.
+    internal static HtmlPage CreateWithStyles(Document document, HtmlPageOptions options, out DocumentStyles styles, CancellationToken cancellationToken, bool incremental = false, bool animate = false, double startTime = 0, Func<StyleSourceOptions, StyleSourceOptions>? styleSources = null)
     {
-        styles = CreateStyles(document, options, cancellationToken);
-        return BuildFromStyles(document, styles, options, null, cancellationToken, incremental, animate, startTime);
+        styles = CreateStyles(document, options, cancellationToken, styleSources);
+        HtmlPage page = BuildFromStyles(document, styles, options, null, cancellationToken, incremental, animate, startTime);
+        styles = page.ContainerStyles ?? styles;
+        return page;
     }
 
     // HTML Standard, the base element: the first base element with an href attribute sets the address relative references resolve
@@ -375,6 +385,13 @@ public sealed partial class HtmlPage
             return replaced.TryGetNaturalSize(kind, source.IsEmpty ? source : ResourceAddress.Resolve(baseUrl, source.ToString()).AsSpan(), out width, out height);
         }
 
+        public bool TryGetImageAlpha(ReadOnlySpan<char> address, out int width, out int height, out ReadOnlyMemory<byte> alpha)
+        {
+            width = height = 0;
+            alpha = default;
+            return replaced is not null && replaced.TryGetImageAlpha(address.IsEmpty ? address : ResourceAddress.Resolve(baseUrl, address.ToString()).AsSpan(), out width, out height, out alpha);
+        }
+
         private static bool Fail(out ImageInfo image)
         {
             image = default;
@@ -382,8 +399,12 @@ public sealed partial class HtmlPage
         }
     }
 
+    // Media Queries 5 (the resolution feature): a printer's resolution is the device's, not the screen's pixel ratio. Print media reports 300 dpi,
+    // the usual printer resolution, which is also what the browsers' print output answers (`min-resolution: 2dppx` holds, `resolution: 1dppx` does not).
+    private const double PrintResolutionDppx = 300.0 / 96.0;
+
     // The cascade of a document for the given viewport and media; @property initial values are fed back as a user sheet.
-    internal static DocumentStyles CreateStyles(Document document, HtmlPageOptions options, CancellationToken cancellationToken)
+    internal static DocumentStyles CreateStyles(Document document, HtmlPageOptions options, CancellationToken cancellationToken, Func<StyleSourceOptions, StyleSourceOptions>? styleSources = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(options);
@@ -391,7 +412,7 @@ public sealed partial class HtmlPage
         ArgumentOutOfRangeException.ThrowIfLessThan(options.ViewportHeight, 1);
         cancellationToken.ThrowIfCancellationRequested();
         options = WithDocumentBase(document, options);
-        var context = new StyleContext { Media = new MediaFeatures { Width = options.MediaWidth ?? options.ViewportWidth, Height = options.MediaHeight ?? options.ViewportHeight, DevicePixelRatio = options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1, Type = options.PrintMedia ? MediaType.Print : MediaType.Screen, ReducedMotion = options.PrefersReducedMotion ? PrefersReduced.Reduce : PrefersReduced.NoPreference, ColorScheme = options.PrefersDarkColorScheme ? PrefersColorScheme.Dark : PrefersColorScheme.Light } };
+        var context = new StyleContext { Media = new MediaFeatures { Width = options.MediaWidth ?? options.ViewportWidth, Height = options.MediaHeight ?? options.ViewportHeight, DevicePixelRatio = options.PrintMedia ? PrintResolutionDppx : options.DevicePixelRatio > 0 && double.IsFinite(options.DevicePixelRatio) ? options.DevicePixelRatio : 1, Type = options.PrintMedia ? MediaType.Print : MediaType.Screen, ReducedMotion = options.PrefersReducedMotion ? PrefersReduced.Reduce : PrefersReduced.NoPreference, ColorScheme = options.PrefersDarkColorScheme ? PrefersColorScheme.Dark : PrefersColorScheme.Light } };
         Func<string, byte[]?>? bytes = options.StylesheetBytes;
         StyleSourceOptions MakeOptions(string? registered)
         {
@@ -412,7 +433,7 @@ public sealed partial class HtmlPage
                 sheets.Add(Stylesheet.Parse(":root { color-scheme: " + scheme + " }", null, null, cancellationToken));
             }
 
-            return new StyleSourceOptions
+            var made = new StyleSourceOptions
             {
                 IncludeUserAgentSheet = options.UserAgentStyles,
                 UserSheets = sheets.Count > 0 ? sheets : null,
@@ -424,6 +445,7 @@ public sealed partial class HtmlPage
                     return b is null ? null : new StylesheetResource(b);
                 },
             };
+            return styleSources is null ? made : styleSources(made);
         }
 
         DocumentStyles styles = DocumentStyles.Create(document, context, MakeOptions(null), cancellationToken);
@@ -519,7 +541,32 @@ public sealed partial class HtmlPage
         }
     }
 
+    // Builds the page, and lays it out again under the container sizes it measured until the container queries settle (CSS Conditional 5
+    // section 5: the cascade has no layout, so the page hands it the sizes). A page with no query container is built once.
     private static HtmlPage Build(Document document, DocumentStyles styles, HtmlPageOptions options, ScrollState? scroll, ReferenceTable? references, CancellationToken cancellationToken,
+        bool incremental = false, Animation.AnimationController? motion = null, StyledTree? previous = null, double now = 0, double sampleAt = double.NaN, Forms.FormState? form = null, Dictionary<int, string>? textOverrides = null, Dictionary<int, string>? contentOverrides = null)
+    {
+        HtmlPage page = BuildOnce(document, styles, options, scroll, references, cancellationToken, incremental, motion, previous, now, sampleAt, form, textOverrides, contentOverrides);
+        for (int pass = 0; pass < MaxContainerPasses && page.MayHaveContainers && page.MeasureContainers(); pass++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            styles = styles.WithContext(styles.Context.WithContainerSizes(page.RememberedContainerSizes()), cancellationToken);
+            HtmlPage next = BuildOnce(document, styles, options, scroll, references, cancellationToken, incremental, motion, previous, now, sampleAt, form, textOverrides, contentOverrides);
+            next._cqNode = page._cqNode;
+            next._cqW = page._cqW;
+            next._cqH = page._cqH;
+            next._cqCount = page._cqCount;
+            page = next;
+            page.ContainerStyles = styles;
+        }
+
+        return page;
+    }
+
+    /// <summary>The cascade the page was finally built from when container sizes changed it (the one to restyle from), or null when the page was built from the one it was given.</summary>
+    internal DocumentStyles? ContainerStyles { get; private set; }
+
+    private static HtmlPage BuildOnce(Document document, DocumentStyles styles, HtmlPageOptions options, ScrollState? scroll, ReferenceTable? references, CancellationToken cancellationToken,
         bool incremental = false, Animation.AnimationController? motion = null, StyledTree? previous = null, double now = 0, double sampleAt = double.NaN, Forms.FormState? form = null, Dictionary<int, string>? textOverrides = null, Dictionary<int, string>? contentOverrides = null)
     {
         var table = new StyleTable();
@@ -614,6 +661,13 @@ public sealed partial class HtmlPage
                         }
 
                         break;
+                    case AtRuleKind.Unknown:
+                        if (node.HasBlock && node.NameEqualsIgnoreCase("font-feature-values"))
+                        {
+                            AddFeatureValues(node, catalog);
+                        }
+
+                        break;
                     case AtRuleKind.Media:
                         if (node.HasBlock && stack.Count < MaxRuleDepth && MediaQueryList.Parse(node.Prelude.Trimmed()).Matches(media))
                         {
@@ -634,6 +688,64 @@ public sealed partial class HtmlPage
         }
     }
 
+    // CSS Fonts 4 section 6.4.2: @font-feature-values <family>#  { @styleset { name: n n; } @swash { ... } ... }.
+    private static void AddFeatureValues(CssNode node, FontCatalog catalog)
+    {
+        List<string>? families = FontFeatureValues.ParseFamilies(node.PreludeText.ToString());
+        if (families is null)
+        {
+            return;
+        }
+
+        FontFeatureValues table = catalog.FeatureValues ??= new FontFeatureValues();
+        foreach (CssNode block in node.Rules)
+        {
+            if (block.Kind != CssNodeKind.AtRule || !block.HasBlock)
+            {
+                continue;
+            }
+
+            string kind = block.Name.ToLowerInvariant();
+            if (kind is not ("stylistic" or "styleset" or "character-variant" or "swash" or "ornaments" or "annotation"))
+            {
+                continue;
+            }
+
+            foreach (CssNode decl in block.Declarations)
+            {
+                if (decl.Kind != CssNodeKind.Declaration || decl.Name.Length == 0)
+                {
+                    continue;
+                }
+
+                // <integer [0,infinity)>+; stylistic, swash, ornaments and annotation take exactly one, character-variant one or two.
+                string[] parts = decl.ValueText.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                int max = kind == "styleset" ? 64 : kind == "character-variant" ? 2 : 1;
+                if (parts.Length == 0 || parts.Length > max)
+                {
+                    continue;
+                }
+
+                var values = new int[parts.Length];
+                bool ok = true;
+                for (int i = 0; i < parts.Length && ok; i++)
+                {
+                    ok = int.TryParse(parts[i], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out values[i]);
+                }
+
+                if (!ok)
+                {
+                    continue;
+                }
+
+                foreach (string family in families)
+                {
+                    table.Add(family, kind, decl.Name, values);
+                }
+            }
+        }
+    }
+
     internal sealed class PageFontResolver(Func<string, byte[]?> bytes, string? documentBase) : IFontResourceResolver
     {
         public byte[]? LoadFont(string url, string? baseUrl) => bytes(ResourceAddress.Resolve(baseUrl ?? documentBase, url));
@@ -646,7 +758,7 @@ public sealed partial class HtmlPage
     public void Paint(DisplayList list, Painter? painter = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(list);
-        (painter ?? new Painter()).Paint(Fragments, list, new PaintOptions(Options.ViewportWidth, Options.ViewportHeight) { Scroll = Scroll, Images = Options.Images, Fonts = Options.Fonts, DevicePixelRatio = Options.DevicePixelRatio, Editing = Form.ActiveView, Frames = NestedFrames }, cancellationToken);
+        (painter ?? new Painter()).Paint(Fragments, list, new PaintOptions(Options.ViewportWidth, Options.ViewportHeight) { Scroll = Scroll, Images = Options.Images, Fonts = Options.Fonts, DevicePixelRatio = Options.DevicePixelRatio, Editing = Form.ActiveView, HostEditing = Form.HostView, Frames = NestedFrames }, cancellationToken);
     }
 
     /// <summary>

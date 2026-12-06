@@ -1,5 +1,6 @@
 using OneRender.Forms;
 using OneRender.Style;
+using OneRender.Text;
 using OneRender.Tree;
 
 namespace OneRender.Layout;
@@ -12,7 +13,9 @@ public sealed partial class BlockLayoutEngine
         public int Parent; // fragment the box is a child of (its parent box's fragment)
         public int Frag; // the placeholder fragment, created in tree order so paint order sees the box where it sits in the document
         public int Cb; // containing block fragment, -1 for the initial containing block
+        public int CbBoxPlus1; // a positioned inline box (box index + 1) whose fragment becomes the containing block once the line has made it; 0 for none
         public bool Fixed;
+        public bool Resolved; // placed early because a later box anchors to something inside it
         public bool ParentRtl;
         public double StaticStart; // parent-relative border-box coordinates of the hypothetical box's margin edges
         public double StaticEnd;
@@ -53,6 +56,9 @@ public sealed partial class BlockLayoutEngine
     private double _absMl;
     private double _absMr;
     private double _absH;
+    private bool _absLimits; // the used min-height and max-height below are those of the position option in force, not the box's own style
+    private double _absMinH;
+    private double _absMaxH;
     private int _vpSource = -1;
     private double _icbW;
     private double _icbH;
@@ -251,6 +257,39 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    /// <inheritdoc />
+    int IAtomicInlineHost.AbsoluteCount => _absCount;
+
+    /// <inheritdoc />
+    void IAtomicInlineHost.SetAbsoluteContainingBox(int from, int box, int innerFragment)
+    {
+        for (int e = Math.Max(0, from); e < _absCount; e++)
+        {
+            if (!_abs[e].Fixed && _abs[e].Cb < innerFragment)
+            {
+                _abs[e].CbBoxPlus1 = box + 1;
+            }
+        }
+    }
+
+    // CSS2 §10.1 item 4: a box inside an atomic inline that sits in a positioned inline box is contained by that inline box; the box's
+    // fragment exists once the line holding it has been emitted, which is before any containing block that could resolve the entry closes.
+    private void RetargetToInlineBox(int e)
+    {
+        int box = _abs[e].CbBoxPlus1 - 1;
+        if (box < 0)
+        {
+            return;
+        }
+
+        Fragment cf = _out.FragmentOf(_boxes.Make(box));
+        if (!cf.IsNull)
+        {
+            _abs[e].Cb = cf.Index;
+            _abs[e].CbBoxPlus1 = 0;
+        }
+    }
+
     private void EnqueueRoot(Box root)
     {
         Fragment placeholder = _out.AddBox(default, root, default);
@@ -380,6 +419,9 @@ public sealed partial class BlockLayoutEngine
                 _token.ThrowIfCancellationRequested();
             }
 
+            _pendFrom = 0;
+            _pendFirst = int.MinValue;
+            _pendIcb = true;
             ResolveOne(e);
         }
 
@@ -403,9 +445,18 @@ public sealed partial class BlockLayoutEngine
         bool any = false;
         for (int e = from; e < _absCount; e++)
         {
+            RetargetToInlineBox(e);
             if (_abs[e].Cb >= firstFragment || (includeIcb && _abs[e].Cb == -1))
             {
+                int sf = _pendFrom, sx = _pendFirst;
+                bool si = _pendIcb;
+                _pendFrom = from;
+                _pendFirst = firstFragment;
+                _pendIcb = includeIcb;
                 ResolveOne(e);
+                _pendFrom = sf;
+                _pendFirst = sx;
+                _pendIcb = si;
                 _abs[e].Cb = int.MinValue;
                 any = true;
             }
@@ -461,6 +512,36 @@ public sealed partial class BlockLayoutEngine
         cbh = bottom - top;
     }
 
+    // CSS Ruby 1 section 3.3: a ruby base or annotation is an inline-level box, so when it is positioned the containing block of what is inside is
+    // the box's content area (the font's ascent and descent about the baseline), not the table cell this engine lays it out as.
+    private void RubyCellContainingBlock(int cb, ref double cby, ref double cbh)
+    {
+        Box b = _boxes.Make(_out.BoxOf(cb));
+        if ((b.Flags & BoxTraits.RubyPart) == 0 || (b.Flags & BoxTraits.Anonymous) != 0 || b.Context != FormattingContext.TableCell || b.Values.Position == PositionKind.Static)
+        {
+            return;
+        }
+
+        // The first line of the cell sits at its top, so the content area is the font's ascent and descent centred in the line (half-leading).
+        FontMetricsInfo m = _fonts.GetMetrics(in b.Values);
+        double asc = Math.Round(m.Ascent), desc = Math.Round(m.Descent);
+        double fs = b.Values.FontSize;
+        Length lh = b.Values.LineHeight;
+        double line = lh.Kind switch
+        {
+            LengthKind.Number => Math.Floor(lh.Value * fs),
+            LengthKind.Px => Math.Floor(lh.Value),
+            LengthKind.Percent => Math.Floor(lh.Value / 100 * fs),
+            _ => asc + desc + Math.Round(m.LineGap),
+        };
+        cby += Math.Floor((line - (asc + desc)) / 2);
+        cbh = asc + desc;
+    }
+
+    // CSS Position 3 §5.3 and Box Alignment 3 §9: `normal` and `stretch` fill the room the insets leave; any other self-alignment makes an
+    // auto size fit-content so there is room to align in.
+    private static bool AlignsAwayFromStretch(AlignKind k) => k is not (AlignKind.Normal or AlignKind.Auto or AlignKind.Stretch);
+
     private void ResolveCore(int e, in ComputedValues vIn, AnchorStyle? an, byte[] tactics)
     {
         AbsEntry a = _abs[e];
@@ -486,6 +567,8 @@ public sealed partial class BlockLayoutEngine
         }
 
         bool cbRtl = _boxes.Root.Values.Direction == DirectionKind.Rtl;
+        double gridPbX = 0, gridPbY = 0, gridPbW = 0, gridPbH = 0;
+        bool gridPb = false;
         if (a.Cb >= 0)
         {
             Rect cbb = _out.BorderBoxOf(a.Cb);
@@ -499,6 +582,11 @@ public sealed partial class BlockLayoutEngine
             {
                 SplitInlineContainingBlock(a.Cb, cbRtl, ref cbx, ref cby, ref cbw, ref cbh);
             }
+            else
+            {
+                RubyCellContainingBlock(a.Cb, ref cby, ref cbh);
+            }
+
             if (_sbOn)
             {
                 // Overflow 3 §3: the scrollbars' gutters are not part of the area a scroll container's positioned children size against.
@@ -512,6 +600,8 @@ public sealed partial class BlockLayoutEngine
             if (a.HasGridArea)
             {
                 // Grid 2 §10.1: the containing block is the grid area; a missing line is the padding edge.
+                gridPb = true;
+                (gridPbX, gridPbY, gridPbW, gridPbH) = (cbx, cby, cbw, cbh);
                 double x0 = double.IsNaN(a.GridAreaL) ? 0 : a.GridAreaL, x1 = double.IsNaN(a.GridAreaR) ? cbw : a.GridAreaR;
                 double y0 = double.IsNaN(a.GridAreaT) ? 0 : a.GridAreaT, y1 = double.IsNaN(a.GridAreaB) ? cbh : a.GridAreaB;
                 cbx += x0;
@@ -549,10 +639,16 @@ public sealed partial class BlockLayoutEngine
 
         // CSS Anchor Positioning 1: the anchor functions, the position area and the alignment that goes with it are settled against the
         // containing block before any size is read.
-        double cb0x = cbx, cb0y = cby, cb0w = cbw, cb0h = cbh;
-        bool anchored = an is not null && cbFrame == FlowFrame.HorizontalTb && v.Frame == FlowFrame.HorizontalTb;
+        // The box a shifted alignment stays inside (Anchor Positioning 1 §4.1) is the containing block of the box, which for a grid child is the
+        // grid container's padding box rather than its grid area.
+        double cb0x = gridPb ? gridPbX : cbx, cb0y = gridPb ? gridPbY : cby, cb0w = gridPb ? gridPbW : cbw, cb0h = gridPb ? gridPbH : cbh;
+        // Anchored boxes work in the frame their containing block's content is laid out in; a box turned into page axes (above) is not.
+        bool anchored = an is not null && cbFrame == v.Frame;
         if (anchored)
         {
+            _anCbFrag = a.Cb;
+            _anFrame = cbFrame;
+            _anIsFixed = a.Fixed;
             AnchorBegin(a.Box, an!, tactics, ref anchoredCopy, ref cbx, ref cby, ref cbw, ref cbh, cbRtl);
         }
 
@@ -696,7 +792,7 @@ public sealed partial class BlockLayoutEngine
                     double room = cbw - left - right - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph;
                     sizeW = Math.Min(fitMax, Math.Max(fitMin, Math.Max(0, room)));
                 }
-                else if (anchored && _anShrinkX && !double.IsNaN(left) && !double.IsNaN(right))
+                else if ((anchored ? _anShrinkX : AlignsAwayFromStretch(v.JustifySelf)) && !double.IsNaN(left) && !double.IsNaN(right))
                 {
                     // Anchor Positioning 1 §4.1 and Position 3 §5.3: a box aligned toward the anchor does not stretch; its auto size is fit-content.
                     sizeW = Math.Min(fitMax, Math.Max(fitMin, Math.Max(0, cbw - left - right - (double.IsNaN(mlv) ? 0 : mlv) - (double.IsNaN(mrv) ? 0 : mrv) - ph)));
@@ -745,7 +841,7 @@ public sealed partial class BlockLayoutEngine
         double usedTop = 0, usedH = double.NaN, mt = 0, mb = 0;
         // CSS Sizing 3 §5.1: a min-content, max-content or fit-content height is the content height, never the room between the insets.
         bool heightKeyword = !replaced && v.Height.Kind is LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContent or LengthKind.FitContentPx or LengthKind.FitContentPercent;
-        bool shrinkH = anchored && _anShrinkY && double.IsNaN(sizeH) && !replaced;
+        bool shrinkH = (anchored ? _anShrinkY : AlignsAwayFromStretch(v.AlignSelf)) && double.IsNaN(sizeH) && !replaced;
         bool heightKnown = !double.IsNaN(sizeH) || (!double.IsNaN(top) && !double.IsNaN(bottom) && !heightKeyword && !shrinkH);
         if (heightKnown)
         {
@@ -760,6 +856,14 @@ public sealed partial class BlockLayoutEngine
         int before = _out.Count;
         Fragment parent = a.Parent < 0 ? default : new Fragment(_out, a.Parent);
         _absPre = a.Frag;
+        // A position-try option may change min-height and max-height; the box's own layout reads its own style, so it is told the option's.
+        _absLimits = anchored && !replaced && (!v.MinHeight.Equals(c.Values.MinHeight) || !v.MaxHeight.Equals(c.Values.MaxHeight));
+        if (_absLimits)
+        {
+            _absMinH = minH;
+            _absMaxH = maxH;
+        }
+
         if (!replaced || island)
         {
             _absForce = true;
@@ -779,6 +883,7 @@ public sealed partial class BlockLayoutEngine
         RunIndependent(c, parent, cbw, stretchIndefinite ? double.NaN : cbh, out _);
         _absPre = -1;
         _absForce = false;
+        _absLimits = false;
         _gridReplacedForce = false;
 
         var frag = new Fragment(_out, a.Frag);
@@ -1159,8 +1264,21 @@ public sealed partial class BlockLayoutEngine
             Rect t = _out.OverflowOf(target);
             double l = Math.Min(t.X, ov.X + dx), tp = Math.Min(t.Y, ov.Y + dy);
             double r = Math.Max(t.Right, ov.Right + dx), b = Math.Max(t.Bottom, ov.Bottom + dy);
+            Box scroller = _boxes.Make(_out.BoxOf(target));
+            if ((target == 0 || scroller.Index == _vpSource || scroller.Values.IsScrollContainer) && scroller.Values.Direction == DirectionKind.Rtl
+                && scroller.Values.Frame == FlowFrame.HorizontalTb)
+            {
+                // CSS Overflow 3 §2.2: overflow past the inline-start edge cannot be scrolled to, so in a right-to-left scroller it never
+                // lengthens the scrollable area on the right.
+                r = t.Right;
+            }
+
             _out.SetScrollableOverflow(new Fragment(_out, target), new Rect(l, tp, r - l, b - tp));
             _dirty[target] = 1;
+            if (abs)
+            {
+                ObserveScrollbarsAfterAbsolutes(target);
+            }
         }
     }
 

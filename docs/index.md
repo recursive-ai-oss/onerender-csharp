@@ -12,10 +12,13 @@ Normative descriptions of how the engine behaves where the specifications leave 
 | [vertical-writing-modes.md](vertical-writing-modes.md) | `writing-mode` other than `horizontal-tb`: flow frames, orthogonal flow roots, positioned boxes, scroll bars and text in vertical flows, and what is not done yet. |
 | [lists-and-markers.md](lists-and-markers.md) | List item numbering (`start`, `reversed`, `value`, counter properties), markers as text boxes, `::first-line`/`::first-letter` splitting, `quotes`, and kerning across inline boxes. |
 | [reading-order.md](reading-order.md) | `reading-flow` and `reading-order`: which elements are items, the sort keys of each keyword, out-of-flow items, `display: contents` groups, slots, and how focus navigation uses the order. |
+| [multicol-fragmentation.md](multicol-fragmentation.md) | How a multi-column container's content is cut into columns: spanners inside blocks, floats, nested containers, fixed-height overflow. |
 | [nested-documents.md](nested-documents.md) | `iframe`, `object` and `embed` showing HTML documents: how the host supplies them, layout, paint, defaults and known gaps. |
 | [forms.md](forms.md) | Form controls, their metrics and states, text editing and IME composition. |
+| [editing-hosts.md](editing-hosts.md) | `contenteditable` and design mode: what is editable, caret, typing and deleting with Input Events, composition, what is not done. |
 | [animations.md](animations.md) | CSS Transitions and Animations on the host's clock, and where they deviate from the specifications. |
 | [anchor-positioning.md](anchor-positioning.md) | CSS Anchor Positioning 1: how anchors are found, how the area, alignment and fallbacks are applied, hiding, known gaps. |
+| [corner-shape.md](corner-shape.md) | `corner-shape` and `border-shape`: how the contour is built, what draws with it, outside-of-spec choices, known gaps. |
 | [motion-path.md](motion-path.md) | CSS Motion Path 1: values, the offset transform and its order, where path coordinates start, SVG shapes by `url()`, animation, known gaps. |
 | [pdf.md](pdf.md) | PDF output: pages, vector or raster islands, tags, limits, known limitations, how it is validated. |
 | [razor.md](razor.md) | Rendering a Razor component to a PDF or an image. |

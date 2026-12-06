@@ -201,10 +201,13 @@ public sealed partial class BoxTree
         head = tail = -1;
     }
 
-    private int WrapRunAs(int parent, int head, int tail, FormattingContext ctx, DisplayType display)
+    private int WrapRunAs(int parent, int head, int tail, FormattingContext ctx, DisplayType display) =>
+        WrapRunAs(parent, head, tail, BoxKind.Container, BoxLevel.Block, ctx, display);
+
+    private int WrapRunAs(int parent, int head, int tail, BoxKind kind, BoxLevel level, FormattingContext ctx, DisplayType display)
     {
         StyleId style = Styled.Styles.GetAnonymous(new StyleId(_style[parent]), display);
-        int anon = NewBox(BoxKind.Container, BoxLevel.Block, ctx, BoxTraits.Anonymous, style, -1, -1);
+        int anon = NewBox(kind, level, ctx, BoxTraits.Anonymous, style, -1, -1);
         if (anon < 0)
         {
             return -1;
@@ -242,7 +245,7 @@ public sealed partial class BoxTree
             _parent[c] = anon;
         }
 
-        _childLayout[anon] = (byte)ChildLayout.Block;
+        _childLayout[anon] = (byte)(kind == BoxKind.Container ? ChildLayout.Block : ChildLayout.Inline);
         return anon;
     }
 }

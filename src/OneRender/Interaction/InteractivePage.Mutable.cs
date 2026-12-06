@@ -60,7 +60,7 @@ public sealed partial class InteractivePage
         interaction ??= new InteractionOptions();
         document.Commit();
         WorkingSnapshot snap = document.Snapshot(cancellationToken);
-        HtmlPage page = HtmlPage.CreateWithStyles(snap.Document, options, out DocumentStyles styles, cancellationToken, incremental: true, animate: true, startTime: interaction.AnimationStartTime);
+        HtmlPage page = HtmlPage.CreateWithStyles(snap.Document, options, out DocumentStyles styles, cancellationToken, incremental: true, animate: true, startTime: interaction.AnimationStartTime, styleSources: o => document.CreateStyleSourceOptions(snap, o));
         var created = new InteractivePage(page, styles, options, interaction, document, snap) { _mutable = document, _snap = snap, _seenVersion = snap.Version };
         created._motionNow = interaction.AnimationStartTime;
         return created;
@@ -570,6 +570,7 @@ public sealed partial class InteractivePage
             _queries = new LayoutQueries(_page, _hits, this);
         }
 
+        SettleContainers(ct);
         _generation++;
         outcome |= InputOutcome.Relaid;
         if (_page.Motion is { } motion)
@@ -587,6 +588,7 @@ public sealed partial class InteractivePage
         }
 
         FlushSelectionSignal();
+        RefreshHostViewAfterFlush();
         return outcome | FlushStates(ct);
     }
 
@@ -729,6 +731,8 @@ public sealed partial class InteractivePage
         _lastDownNode = Re(_lastDownNode);
         _dragRange = Re(_dragRange);
         RemapPointers(Re);
+        RemapPendingScroll(Re);
+        _labelFocus = Re(_labelFocus);
         for (int i = 0; i < _downTarget.Length; i++)
         {
             _downTarget[i] = Re(_downTarget[i]);

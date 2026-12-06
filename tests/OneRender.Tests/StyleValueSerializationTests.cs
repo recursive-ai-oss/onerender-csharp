@@ -126,4 +126,12 @@ public class StyleValueSerializationTests
         Assert.Equal("repeat, repeat, repeat", Value("<div id=t style='background:url(a.png),url(b.png),url(c.png)'></div>", "background-repeat"));
         Assert.Equal("no-repeat", Value("<div id=t style='background-image:url(a.png),url(b.png);background-repeat:no-repeat'></div>", "background-repeat"));
     }
+
+    [Fact]
+    public void TheInitialTextStrokeWidthIsAnAbsoluteLengthWithItsUnit()
+    {
+        // CSSOM 6.7.2: a computed length serializes with its unit, also when it is the initial 0.
+        Assert.Equal("0px", Value("<div id=t></div>", "-webkit-text-stroke-width"));
+        Assert.Equal("2px", Value("<div id=t style='-webkit-text-stroke-width:2px'></div>", "-webkit-text-stroke-width"));
+    }
 }

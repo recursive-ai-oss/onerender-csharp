@@ -26,16 +26,17 @@ internal static class FormDefaults
         "input{padding-block:1px;padding-inline:2px;border:2px inset;border-color:light-dark(#767676,#858585);background-color:Field;}" +
         "input:is([type=checkbox i],[type=radio i]){padding:0;border:0 none;background-color:transparent;margin:3px 3px 3px 4px;}" +
         "input[type=radio i]{margin:3px 3px 0 5px;}" +
-        // Chrome 156 under the dark scheme: a range computes the field color for its background and #9d968e for its color (so its border-color).
-        "input[type=range i]{padding:0;border:0 none;background-color:light-dark(transparent,#3b3b3b);color:light-dark(FieldText,#9d968e);margin:2px;}" +
+        // Chrome 156 under either scheme: a range computes the field color for its background and #9d968e for its color (so its border-color).
+        "input[type=range i]{padding:0;border:0 none;background-color:Field;color:#9d968e;margin:2px;}" +
         "input:is([type=image i],[type=file i]){padding:0;border:0 none;background-color:transparent;}" +
         "input:is([type=button i],[type=submit i],[type=reset i]),button{padding-block:1px;padding-inline:6px;border:2px outset;border-color:ButtonBorder;background-color:ButtonFace;text-align:center;}" +
         "textarea{padding:2px;border:1px solid;border-color:light-dark(#767676,#858585);background-color:Field;overflow:auto;white-space:pre-wrap;}" +
+        "textarea[wrap=off i]{white-space:pre;}" +
         "select{padding:0;border:1px solid;border-color:light-dark(#767676,#858585);background-color:ButtonFace;white-space:pre;text-align:start;overflow:clip;}" +
         "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])){background-color:Field;vertical-align:text-bottom;white-space:nowrap;overflow:hidden;}" +
         // The HTML standard's customizable-select rules in the family sheet (rounded corners, 24 px minimums, hover tints, flex options)
         // are not what a default select looks like in Chrome: put the classic box model back.
-        "select{border-radius:0;min-height:0;gap:0;}" +
+        "select{border-radius:0;min-height:0;gap:0;block-size:auto;}" +
         "select:enabled:hover,select:enabled:active{background-color:ButtonFace;}" +
         "select:is([multiple]:not([size=\"1\"]),[size]:not([size=\"0\"],[size=\"1\"])):enabled:hover{background-color:Field;}" +
         "option{display:block;padding:0 2px 1px;white-space:nowrap;min-width:0;min-height:1.2em;align-items:normal;gap:0;}" +

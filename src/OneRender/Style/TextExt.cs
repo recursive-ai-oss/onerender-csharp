@@ -51,8 +51,16 @@ internal struct TextExt
     public const byte EmphasisLeft = 2;
     public const byte EmphasisSideGiven = 4;
 
+    /// <summary><c>text-emphasis-position: auto</c>: under for Chinese text, over otherwise; the side is right.</summary>
+    public const byte EmphasisAuto = 8;
+
     /// <summary><c>frame-sizing</c> (CSS Sizing 4 section 6): 0 is <c>auto</c>, 1 is <c>content-height</c>.</summary>
     public byte FrameSizing;
+    /// <summary><c>scroll-marker-group</c> (CSS Overflow 5 section 3.2): 0 none, 1 before, 2 after; 4 is added for tabs, 0 for links.</summary>
+    public byte ScrollMarkerGroup;
+
+    /// <summary><c>container-type</c> (CSS Containment 3 section 3.1): 0 normal, 1 inline-size, 2 size.</summary>
+    public byte ContainerType;
 
     /// <summary><c>block-step-size</c> (CSS Rhythm 1 section 2.1): the step unit in px; 0 is <c>none</c> (a zero length changes nothing either).</summary>
     public double BlockStepSize;
@@ -66,8 +74,109 @@ internal struct TextExt
     /// <summary><c>block-step-round</c> (section 2.4): 0 up, 1 down, 2 nearest.</summary>
     public byte BlockStepRound;
 
+    /// <summary><c>text-decoration-skip-ink</c> (Text Decoration 4 section 3.2): 0 auto, 1 none, 2 all.</summary>
+    public byte SkipInk;
+
+    /// <summary><c>ruby-align</c> (CSS Ruby 1 section 4.2): 0 space-around (initial), 1 start, 2 center, 3 space-between.</summary>
+    public byte RubyAlign;
+
+    /// <summary><c>ruby-position</c> (section 4.1): 0 alternate, 1 alternate under, 2 over, 3 under, 4 inter-character.</summary>
+    public byte RubyPosition;
+
+    /// <summary><c>ruby-overhang</c> (section 4.4): 0 auto, 1 none, 2 spaces.</summary>
+    public byte RubyOverhang;
+
+    /// <summary><c>ruby-merge</c> (section 4.3): 0 separate, 1 merge, 2 auto.</summary>
+    public byte RubyMerge;
+
+    /// <summary><c>max-lines</c> (CSS Overflow 4 section 5.2): the integer, or 0 when none was given.</summary>
+    public int MaxLines;
+
+    /// <summary>Whether <c>max-lines</c> includes <c>auto</c> (the initial value is <c>auto</c> alone).</summary>
+    public bool MaxLinesAuto;
+
+    /// <summary><c>block-ellipsis</c> (section 4.2): 0 no-ellipsis, 1 ellipsis, 2 a string. Inherited.</summary>
+    public byte BlockEllipsisKind;
+
+    /// <summary>The string of <c>block-ellipsis</c> when <see cref="BlockEllipsisKind"/> is 2.</summary>
+    public string? BlockEllipsisString;
+
+    /// <summary><c>continue</c> (section 5.3): 0 normal, 1 discard, 2 collapse, 3 -webkit-legacy.</summary>
+    public byte Continue;
+
+    /// <summary>Whether <c>-webkit-box-orient</c> is <c>vertical</c> or <c>block-axis</c>.</summary>
+    public bool BoxOrientVertical;
+    /// <summary>
+    /// <c>shape-outside</c> when it names a basic shape or a box (CSS Shapes 1 §6.1): the shape or box with its reference box, or null. The reference box
+    /// is <see cref="GeometryBox.MarginBox"/> unless one was written.
+    /// </summary>
+    public ClipPathSpec? ShapeOutline;
+
+    /// <summary><c>shape-outside</c> when it names an image: the image, or null.</summary>
+    public ImageSpec? ShapeImage;
+
+    /// <summary><c>shape-margin</c> (CSS Shapes 1 §6.2): a length or percentage of the containing block's inline size; zero initially.</summary>
+    public Length ShapeMargin;
+
+    /// <summary><c>shape-image-threshold</c> (CSS Shapes 1 §6.3): the least alpha, 0 to 1, that counts as inside the shape; zero initially.</summary>
+    public double ShapeImageThreshold;
+
+    /// <summary>
+    /// <c>font-size-adjust</c> (CSS Fonts 5 §2.5): the aspect value; 0 is <c>none</c> and -1 is <c>from-font</c>. Inherited. The value is computed and
+    /// reported; the used font size does not follow it yet.
+    /// </summary>
+    public double FontSizeAdjust;
+
+    /// <summary>The metric of <see cref="FontSizeAdjust"/>: 0 ex-height (the default), 1 cap-height, 2 ch-width, 3 ic-width, 4 ic-height.</summary>
+    public byte FontSizeAdjustMetric;
+
+    /// <summary>
+    /// The written <c>font-variant-ligatures</c>, <c>-caps</c>, <c>-numeric</c>, <c>-east-asian</c>, <c>-position</c> and <c>font-feature-settings</c>
+    /// (CSS Fonts 4 sections 6 and 7); null when all are <c>normal</c>. Inherited.
+    /// </summary>
+    public FontFeatureSet? Features;
+
+    /// <summary><c>font-synthesis-position: none</c> (CSS Fonts 4 section 2.5): no synthesized sub- or superscript glyphs. Inherited.</summary>
+    public bool NoPositionSynthesis;
+
+    /// <summary><c>text-wrap-style</c> (CSS Text 4 section 5.2): 0 auto, 1 balance, 2 stable, 3 pretty. Inherited.</summary>
+    public byte TextWrapStyle;
+
+    /// <summary><c>font-language-override</c> (CSS Fonts 4 section 6.12): the OpenType language system tag, or null for <c>normal</c>. Inherited.</summary>
+    public string? LanguageOverride;
+
+    /// <summary>The keywords of <see cref="TextWrapStyle"/>, in order.</summary>
+    public static readonly string[] TextWrapStyleWords = ["auto", "balance", "stable", "pretty"];
+
+    /// <summary>
+    /// <c>corner-top-left-shape</c>, <c>-top-right-</c>, <c>-bottom-right-</c> and <c>-bottom-left-</c> (CSS Borders 4 section 3.7), each stored as the
+    /// superellipse parameter K minus one so that the zero default is <c>round</c> (K = 1). K may be infinite (<c>square</c>, <c>notch</c>).
+    /// </summary>
+    public double CornerTopLeftK1, CornerTopRightK1, CornerBottomRightK1, CornerBottomLeftK1;
+
+    /// <summary>The superellipse parameter of corner <paramref name="corner"/> (0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left).</summary>
+    public readonly double CornerK(int corner) => 1 + (corner switch { 0 => CornerTopLeftK1, 1 => CornerTopRightK1, 2 => CornerBottomRightK1, _ => CornerBottomLeftK1 });
+
+    /// <summary>True when some corner is not <c>round</c>.</summary>
+    public readonly bool HasCornerShape => CornerTopLeftK1 != 0 || CornerTopRightK1 != 0 || CornerBottomRightK1 != 0 || CornerBottomLeftK1 != 0;
+
+    /// <summary><c>border-shape</c> (CSS Borders 4 section 7): the first (outer, or only) shape with its reference box, or null for <c>none</c>.</summary>
+    public ClipPathSpec? BorderShapeOuter;
+
+    /// <summary>The second (inner) shape of <c>border-shape</c>, or null when the property names one shape or none.</summary>
+    public ClipPathSpec? BorderShapeInner;
+
+    /// <summary>The metric keywords of <see cref="FontSizeAdjustMetric"/>, in order.</summary>
+    public static readonly string[] AdjustMetrics = ["ex-height", "cap-height", "ch-width", "ic-width", "ic-height"];
+
+    /// <summary><c>zoom</c> as computed (CSS Viewport 1 §4): a factor, 1 for <c>normal</c> and for 0. Not inherited, so it reads 1 on an element that sets none.</summary>
+    public double OwnZoom;
+
+    /// <summary>The element's effective zoom: the product of its own zoom and its flat-tree ancestors' (CSS Viewport 1 §4), clamped to a sane range. Every length in the element's computed values already includes it.</summary>
+    public double EffZoom;
+
     /// <summary>The initial values.</summary>
-    public static TextExt Initial => new() { InsetStart = Length.Zero, InsetEnd = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true), FillColor = new ColorValue(0, 0, 0, 1, true) };
+    public static TextExt Initial => new() { MaxLinesAuto = true, OwnZoom = 1, EffZoom = 1, InsetStart = Length.Zero, InsetEnd = Length.Zero, ShapeMargin = Length.Zero, EmphasisColor = new ColorValue(0, 0, 0, 1, true), FillColor = new ColorValue(0, 0, 0, 1, true) };
 
     /// <summary>The values a child gets from its parent without declaring anything: the inherited properties only.</summary>
     public static TextExt Inherited(in TextExt parent)
@@ -81,14 +190,34 @@ internal struct TextExt
         t.EmphasisColor = parent.EmphasisColor;
         t.FillColor = parent.FillColor;
         t.EmphasisPosition = parent.EmphasisPosition;
+        t.SkipInk = parent.SkipInk;
+        t.RubyAlign = parent.RubyAlign;
+        t.RubyPosition = parent.RubyPosition;
+        t.RubyOverhang = parent.RubyOverhang;
+        t.RubyMerge = parent.RubyMerge;
+        t.BlockEllipsisKind = parent.BlockEllipsisKind;
+        t.BlockEllipsisString = parent.BlockEllipsisString;
+        t.FontSizeAdjust = parent.FontSizeAdjust;
+        t.FontSizeAdjustMetric = parent.FontSizeAdjustMetric;
+        t.Features = parent.Features;
+        t.NoPositionSynthesis = parent.NoPositionSynthesis;
+        t.TextWrapStyle = parent.TextWrapStyle;
+        t.LanguageOverride = parent.LanguageOverride;
         return t;
     }
 
-    public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags
+    public readonly bool Equals(in TextExt o) => InsetStart.Equals(o.InsetStart) && InsetEnd.Equals(o.InsetEnd) && WordSpaceTransform == o.WordSpaceTransform && TransformFlags == o.TransformFlags && SkipInk == o.SkipInk && RubyAlign == o.RubyAlign && RubyPosition == o.RubyPosition && RubyOverhang == o.RubyOverhang && RubyMerge == o.RubyMerge
         && ReadingFlow == o.ReadingFlow && ReadingOrder == o.ReadingOrder && FrameSizing == o.FrameSizing
         && BlockStepSize.Equals(o.BlockStepSize) && BlockStepInsert == o.BlockStepInsert && BlockStepAlign == o.BlockStepAlign && BlockStepRound == o.BlockStepRound
+        && ShapeMargin.Equals(o.ShapeMargin) && ShapeImageThreshold.Equals(o.ShapeImageThreshold) && Equals(ShapeOutline, o.ShapeOutline) && Equals(ShapeImage, o.ShapeImage)
         && EmphasisShape == o.EmphasisShape && EmphasisOpen == o.EmphasisOpen && string.Equals(EmphasisString, o.EmphasisString, StringComparison.Ordinal)
-        && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition;
+        && MaxLines == o.MaxLines && MaxLinesAuto == o.MaxLinesAuto && BlockEllipsisKind == o.BlockEllipsisKind && string.Equals(BlockEllipsisString, o.BlockEllipsisString, StringComparison.Ordinal)
+        && Continue == o.Continue && BoxOrientVertical == o.BoxOrientVertical
+        && EmphasisColor.Equals(o.EmphasisColor) && FillColor.Equals(o.FillColor) && EmphasisPosition == o.EmphasisPosition && ScrollMarkerGroup == o.ScrollMarkerGroup && ContainerType == o.ContainerType
+        && FontSizeAdjust.Equals(o.FontSizeAdjust) && FontSizeAdjustMetric == o.FontSizeAdjustMetric && Equals(Features, o.Features) && NoPositionSynthesis == o.NoPositionSynthesis && TextWrapStyle == o.TextWrapStyle && string.Equals(LanguageOverride, o.LanguageOverride, StringComparison.Ordinal)
+        && OwnZoom.Equals(o.OwnZoom) && EffZoom.Equals(o.EffZoom)
+        && CornerTopLeftK1.Equals(o.CornerTopLeftK1) && CornerTopRightK1.Equals(o.CornerTopRightK1) && CornerBottomRightK1.Equals(o.CornerBottomRightK1) && CornerBottomLeftK1.Equals(o.CornerBottomLeftK1)
+        && Equals(BorderShapeOuter, o.BorderShapeOuter) && Equals(BorderShapeInner, o.BorderShapeInner);
 
     public readonly void Add(ref HashCode h)
     {
@@ -96,6 +225,11 @@ internal struct TextExt
         h.Add(InsetEnd);
         h.Add(WordSpaceTransform);
         h.Add(TransformFlags);
+        h.Add(SkipInk);
+        h.Add(RubyAlign);
+        h.Add(RubyPosition);
+        h.Add(RubyOverhang);
+        h.Add(RubyMerge);
         h.Add(ReadingFlow);
         h.Add(ReadingOrder);
         h.Add(FrameSizing);
@@ -109,6 +243,31 @@ internal struct TextExt
         h.Add(BlockStepInsert);
         h.Add(BlockStepAlign);
         h.Add(BlockStepRound);
+        h.Add(MaxLines);
+        h.Add(MaxLinesAuto);
+        h.Add(BlockEllipsisKind);
+        h.Add(BlockEllipsisString, StringComparer.Ordinal);
+        h.Add(Continue);
+        h.Add(BoxOrientVertical);
+        h.Add(ShapeMargin);
+        h.Add(ShapeImageThreshold);
+        h.Add(ShapeOutline);
+        h.Add(ShapeImage);
+        h.Add(ScrollMarkerGroup);
+        h.Add(ContainerType);
+        h.Add(FontSizeAdjust);
+        h.Add(FontSizeAdjustMetric);
+        h.Add(Features);
+        h.Add(NoPositionSynthesis);
+        h.Add(TextWrapStyle);
+        h.Add(LanguageOverride, StringComparer.Ordinal);
+        h.Add(EffZoom);
+        h.Add(CornerTopLeftK1);
+        h.Add(CornerTopRightK1);
+        h.Add(CornerBottomRightK1);
+        h.Add(CornerBottomLeftK1);
+        h.Add(BorderShapeOuter);
+        h.Add(BorderShapeInner);
     }
 
     /// <summary>Copies one property (all the fields that make it up) from <paramref name="s"/>.</summary>
@@ -118,6 +277,11 @@ internal struct TextExt
         {
             case PropertyId.TextDecorationInset: d.InsetStart = s.InsetStart; d.InsetEnd = s.InsetEnd; break;
             case PropertyId.WordSpaceTransform: d.WordSpaceTransform = s.WordSpaceTransform; break;
+            case PropertyId.TextDecorationSkipInk: d.SkipInk = s.SkipInk; break;
+            case PropertyId.RubyAlign: d.RubyAlign = s.RubyAlign; break;
+            case PropertyId.RubyPosition: d.RubyPosition = s.RubyPosition; break;
+            case PropertyId.RubyOverhang: d.RubyOverhang = s.RubyOverhang; break;
+            case PropertyId.RubyMerge: d.RubyMerge = s.RubyMerge; break;
             case PropertyId.ReadingFlow: d.ReadingFlow = s.ReadingFlow; break;
             case PropertyId.ReadingOrder: d.ReadingOrder = s.ReadingOrder; break;
             case PropertyId.FrameSizing: d.FrameSizing = s.FrameSizing; break;
@@ -129,6 +293,32 @@ internal struct TextExt
             case PropertyId.BlockStepInsert: d.BlockStepInsert = s.BlockStepInsert; break;
             case PropertyId.BlockStepAlign: d.BlockStepAlign = s.BlockStepAlign; break;
             case PropertyId.BlockStepRound: d.BlockStepRound = s.BlockStepRound; break;
+            case PropertyId.MaxLines: d.MaxLines = s.MaxLines; d.MaxLinesAuto = s.MaxLinesAuto; break;
+            case PropertyId.BlockEllipsis: d.BlockEllipsisKind = s.BlockEllipsisKind; d.BlockEllipsisString = s.BlockEllipsisString; break;
+            case PropertyId.Continue: d.Continue = s.Continue; break;
+            case PropertyId.WebkitBoxOrient: d.BoxOrientVertical = s.BoxOrientVertical; break;
+            case PropertyId.ShapeOutside: d.ShapeOutline = s.ShapeOutline; d.ShapeImage = s.ShapeImage; break;
+            case PropertyId.ShapeMargin: d.ShapeMargin = s.ShapeMargin; break;
+            case PropertyId.ShapeImageThreshold: d.ShapeImageThreshold = s.ShapeImageThreshold; break;
+            case PropertyId.ScrollMarkerGroup: d.ScrollMarkerGroup = s.ScrollMarkerGroup; break;
+            case PropertyId.ContainerType: d.ContainerType = s.ContainerType; break;
+            case PropertyId.FontSizeAdjust: d.FontSizeAdjust = s.FontSizeAdjust; d.FontSizeAdjustMetric = s.FontSizeAdjustMetric; break;
+            case PropertyId.FontVariantLigatures: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Ligatures, s.Features?.Get(FontFeatureSet.Ligatures)); break;
+            case PropertyId.FontVariantCaps: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Caps, s.Features?.Get(FontFeatureSet.Caps)); break;
+            case PropertyId.FontVariantNumeric: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Numeric, s.Features?.Get(FontFeatureSet.Numeric)); break;
+            case PropertyId.FontVariantEastAsian: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.EastAsian, s.Features?.Get(FontFeatureSet.EastAsian)); break;
+            case PropertyId.FontVariantPosition: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Position, s.Features?.Get(FontFeatureSet.Position)); break;
+            case PropertyId.FontSynthesisPosition: d.NoPositionSynthesis = s.NoPositionSynthesis; break;
+            case PropertyId.TextWrapStyle: d.TextWrapStyle = s.TextWrapStyle; break;
+            case PropertyId.FontLanguageOverride: d.LanguageOverride = s.LanguageOverride; break;
+            case PropertyId.FontVariantAlternates: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Alternates, s.Features?.Get(FontFeatureSet.Alternates)); break;
+            case PropertyId.FontFeatureSettings: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Settings, s.Features?.Get(FontFeatureSet.Settings)); break;
+            case PropertyId.Zoom: d.OwnZoom = s.OwnZoom; break;
+            case PropertyId.CornerTopLeftShape: d.CornerTopLeftK1 = s.CornerTopLeftK1; break;
+            case PropertyId.CornerTopRightShape: d.CornerTopRightK1 = s.CornerTopRightK1; break;
+            case PropertyId.CornerBottomRightShape: d.CornerBottomRightK1 = s.CornerBottomRightK1; break;
+            case PropertyId.CornerBottomLeftShape: d.CornerBottomLeftK1 = s.CornerBottomLeftK1; break;
+            case PropertyId.BorderShape: d.BorderShapeOuter = s.BorderShapeOuter; d.BorderShapeInner = s.BorderShapeInner; break;
         }
     }
 
@@ -177,6 +367,16 @@ internal struct TextExt
                 return k == 0 ? "none" : (k == 1 ? "space" : "ideographic-space") + ap;
             }
 
+            case PropertyId.TextDecorationSkipInk:
+                return SkipInkWords[Math.Min(v.Ext.SkipInk, (byte)2)];
+            case PropertyId.RubyAlign:
+                return RubyAlignWords[Math.Min(v.Ext.RubyAlign, (byte)3)];
+            case PropertyId.RubyPosition:
+                return RubyPositionWords[Math.Min(v.Ext.RubyPosition, (byte)4)];
+            case PropertyId.RubyOverhang:
+                return RubyOverhangWords[Math.Min(v.Ext.RubyOverhang, (byte)2)];
+            case PropertyId.RubyMerge:
+                return RubyMergeWords[Math.Min(v.Ext.RubyMerge, (byte)2)];
             case PropertyId.ReadingFlow:
                 return ReadingFlowWords[Math.Min(v.Ext.ReadingFlow, (byte)(ReadingFlowWords.Length - 1))];
             case PropertyId.ReadingOrder:
@@ -207,6 +407,11 @@ internal struct TextExt
             case PropertyId.TextEmphasisPosition:
             {
                 int p = v.Ext.EmphasisPosition;
+                if ((p & EmphasisAuto) != 0)
+                {
+                    return "auto";
+                }
+
                 string vert = (p & EmphasisUnder) != 0 ? "under" : "over";
                 return (p & EmphasisSideGiven) == 0 ? vert + " right" : vert + ((p & EmphasisLeft) != 0 ? " left" : " right");
             }
@@ -219,14 +424,67 @@ internal struct TextExt
                 return BlockStepAlignWords[Math.Min(v.Ext.BlockStepAlign, (byte)3)];
             case PropertyId.BlockStepRound:
                 return BlockStepRoundWords[Math.Min(v.Ext.BlockStepRound, (byte)2)];
+            case PropertyId.MaxLines:
+                return v.Ext.MaxLines == 0 ? "auto" : v.Ext.MaxLinesAuto ? v.Ext.MaxLines.ToString(System.Globalization.CultureInfo.InvariantCulture) + " auto" : v.Ext.MaxLines.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            case PropertyId.BlockEllipsis:
+                return v.Ext.BlockEllipsisKind == 0 ? "no-ellipsis" : v.Ext.BlockEllipsisKind == 1 ? "ellipsis" : "\"" + (v.Ext.BlockEllipsisString ?? string.Empty).Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal) + "\"";
+            case PropertyId.Continue:
+                return ContinueWords[Math.Min(v.Ext.Continue, (byte)3)];
+            case PropertyId.WebkitBoxOrient:
+                return v.Ext.BoxOrientVertical ? "vertical" : "horizontal";
+            case PropertyId.ShapeOutside:
+                return v.Ext.ShapeOutline is { } outline ? outline.Text : v.Ext.ShapeImage is { } image ? ComputedValueText.ImageText(image) : "none";
+            case PropertyId.ShapeMargin:
+                return v.Ext.ShapeMargin.ToCss();
+            case PropertyId.ShapeImageThreshold:
+                return v.Ext.ShapeImageThreshold.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+            case PropertyId.ContainerType:
+                return v.Ext.ContainerType == 2 ? "size" : (v.Ext.ContainerType == 1 ? "inline-size" : "normal");
+            case PropertyId.ScrollMarkerGroup:
+            {
+                int g = v.Ext.ScrollMarkerGroup;
+                return (g & 3) == 0 ? "none" : ((g & 3) == 1 ? "before" : "after") + ((g & 4) != 0 ? " tabs" : " links");
+            }
+
+            case PropertyId.FontSizeAdjust:
+            {
+                double a = v.Ext.FontSizeAdjust;
+                string value = a == 0 ? "none" : a < 0 ? "from-font" : CssText.Number(a);
+                return a != 0 && v.Ext.FontSizeAdjustMetric != 0 ? AdjustMetrics[Math.Min((int)v.Ext.FontSizeAdjustMetric, AdjustMetrics.Length - 1)] + " " + value : value;
+            }
+            case PropertyId.FontLanguageOverride:
+                return v.Ext.LanguageOverride is null ? "normal" : "\"" + v.Ext.LanguageOverride + "\"";
+            case PropertyId.TextWrapStyle:
+                return TextWrapStyleWords[Math.Min(v.Ext.TextWrapStyle, (byte)3)];
+            case PropertyId.Zoom:
+                return CssText.Number(v.Ext.OwnZoom);
+            case PropertyId.CornerTopLeftShape: return CornerText(v.Ext.CornerTopLeftK1);
+            case PropertyId.CornerTopRightShape: return CornerText(v.Ext.CornerTopRightK1);
+            case PropertyId.CornerBottomRightShape: return CornerText(v.Ext.CornerBottomRightK1);
+            case PropertyId.CornerBottomLeftShape: return CornerText(v.Ext.CornerBottomLeftK1);
+            case PropertyId.BorderShape:
+                return v.Ext.BorderShapeOuter is null ? "none" : v.Ext.BorderShapeInner is null ? v.Ext.BorderShapeOuter.Text : v.Ext.BorderShapeOuter.Text + " " + v.Ext.BorderShapeInner.Text;
             default:
                 return null;
         }
     }
 
+    // CSS Borders 4 section 3.7: the computed value of a corner shape is its superellipse() form.
+    private static string CornerText(double k1)
+    {
+        double k = 1 + k1;
+        return "superellipse(" + (double.IsPositiveInfinity(k) ? "infinity" : double.IsNegativeInfinity(k) ? "-infinity" : CssText.Number(k)) + ")";
+    }
+
     internal static readonly string[] BlockStepInsertWords = ["margin-box", "padding-box", "content-box"];
     internal static readonly string[] BlockStepAlignWords = ["auto", "center", "start", "end"];
+    internal static readonly string[] ContinueWords = ["normal", "discard", "collapse", "-webkit-legacy"];
     internal static readonly string[] BlockStepRoundWords = ["up", "down", "nearest"];
+    internal static readonly string[] SkipInkWords = ["auto", "none", "all"];
+    internal static readonly string[] RubyAlignWords = ["space-around", "start", "center", "space-between"];
+    internal static readonly string[] RubyPositionWords = ["alternate", "alternate under", "over", "under", "inter-character"];
+    internal static readonly string[] RubyOverhangWords = ["auto", "none", "spaces"];
+    internal static readonly string[] RubyMergeWords = ["separate", "merge", "auto"];
 
     /// <summary>The keywords of <c>reading-flow</c>, indexed by <see cref="ReadingFlowKind"/>.</summary>
     internal static readonly string[] ReadingFlowWords = ["normal", "source-order", "flex-visual", "flex-flow", "grid-rows", "grid-columns", "grid-order"];
@@ -235,20 +493,20 @@ internal struct TextExt
 
     /// <summary>
     /// Whether the marks of the style sit on the flow-frame "over" side (CSS Text Decoration 3 §3.3). Horizontal text uses over and under;
-    /// vertical text uses right and left, with <c>over</c> meaning right and <c>under</c> left when no side keyword is given. Sideways-lr
+    /// vertical text uses right and left, with the side defaulting to right when no side keyword is given. Sideways-lr
     /// text is turned a quarter turn the other way, so its right side is the flow frame's under side.
     /// </summary>
-    public static bool EmphasisOver(in ComputedValues v)
+    public static bool EmphasisOver(in ComputedValues v, bool chinese = false)
     {
         int p = v.Ext.EmphasisPosition;
-        bool under = (p & EmphasisUnder) != 0;
+        bool under = (p & EmphasisAuto) != 0 ? chinese : (p & EmphasisUnder) != 0;
         FlowFrame frame = v.OwnFrame;
         if (frame == FlowFrame.HorizontalTb)
         {
             return !under;
         }
 
-        bool left = (p & EmphasisSideGiven) != 0 ? (p & EmphasisLeft) != 0 : under;
+        bool left = (p & EmphasisSideGiven) != 0 && (p & EmphasisLeft) != 0; // CSS Text Decoration 4 section 3.4: right when no side keyword is given
         return frame == FlowFrame.SidewaysLr ? left : !left;
     }
 }

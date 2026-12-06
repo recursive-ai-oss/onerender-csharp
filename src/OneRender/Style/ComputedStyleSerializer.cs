@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 using OneRender.Layout;
 using OneRender.Tree;
@@ -16,7 +17,26 @@ public static class ComputedStyleSerializer
     public static string? Get(StyledNode node, string property)
     {
         ArgumentNullException.ThrowIfNull(property);
-        return !node.IsValid ? null : WithAttributes(node, property, Modeled(property, node));
+        if (property.StartsWith("--", StringComparison.Ordinal) && CustomProperty(node, property) is { } custom)
+        {
+            return custom;
+        }
+
+        if (!node.IsValid)
+        {
+            return null;
+        }
+
+        double previous = CssText.Unzoom;
+        CssText.Unzoom = node.Values.Zoom;
+        try
+        {
+            return WithAttributes(node, property, Modeled(property, node));
+        }
+        finally
+        {
+            CssText.Unzoom = previous;
+        }
     }
 
     // The properties the engine computes come from its own values; custom properties and the properties it has no use for (no layout or
@@ -51,12 +71,25 @@ public static class ComputedStyleSerializer
 
         if (text is not null)
         {
+            // CSS Containment 3 §3.1: container-type applies layout, style and size containment to the box, but only as used values;
+            // the computed `contain` stays what was written.
+            if (property == "contain" && values.Ext.ContainerType != 0 && sourceStyle is { } containWritten)
+            {
+                string writtenContain = containWritten.GetPropertyValue("contain");
+                return writtenContain.Length == 0 ? "none" : writtenContain;
+            }
+
             // CSS Display 3 §2.7: the display of an item of a flex or grid container is blockified in the computed value.
             if (property == "display" && node.Kind == StyledNodeKind.Element && node.Parent is { IsNull: false } container
                 && container.Values.Display.Inside is InnerDisplay.Flex or InnerDisplay.Grid or InnerDisplay.GridLanes
                 && !values.Display.IsNone && !values.Display.IsContents)
             {
                 text = values.Display.Blockified().ToCss();
+            }
+
+            if (property == "font-size-adjust")
+            {
+                text = FontSizeAdjustText(text, node, in values);
             }
 
             // CSS Content 3 §2: on an element (not a pseudo-element) none computes to normal.
@@ -133,6 +166,8 @@ public static class ComputedStyleSerializer
         {
             "font-feature-settings" => FeatureSettings(other),
             "font-size-adjust" => FontSizeAdjustText(other, node, in values),
+            // The property is an absolute length: the initial 0 serializes with its unit (CSSOM 6.7.2).
+            "-webkit-text-stroke-width" => other == "0" ? "0px" : other,
             _ => other,
         };
     }
@@ -169,6 +204,25 @@ public static class ComputedStyleSerializer
         };
         string ratio = CssText.Number(basis / size);
         return metric.Length == 0 ? ratio : metric + " " + ratio;
+    }
+
+    // CSS Properties and Values API 1 §5: the computed value of a custom property on the node, or what a running transition or animation
+    // shows for it (CSS Transitions 1 §3). Null when the element declares none.
+    private static string? CustomProperty(StyledNode node, string name)
+    {
+        if (!node.IsValid)
+        {
+            return null;
+        }
+
+        StyledTree tree = node.Tree!;
+        int index = node.Index;
+        if (tree.CustomMotion is { } motion && motion.TryGetCustomValue(tree, index, name, out string animated))
+        {
+            return animated;
+        }
+
+        return tree.CustomOf(index) is { } own && own.TryGetValue(name, out string? value) ? value : null;
     }
 
     // CSS Generated Content 3 section 2: attr() in content is replaced by the attribute's value (the fallback, or nothing, when the
@@ -224,11 +278,30 @@ public static class ComputedStyleSerializer
     public static string? Get(StyledNode node, string property, Fragment fragment)
     {
         ArgumentNullException.ThrowIfNull(property);
+        if (property.StartsWith("--", StringComparison.Ordinal) && CustomProperty(node, property) is { } custom)
+        {
+            return custom;
+        }
+
         if (!node.IsValid)
         {
             return null;
         }
 
+        double previous = CssText.Unzoom;
+        CssText.Unzoom = node.Values.Zoom;
+        try
+        {
+            return UsedValue(node, property, fragment);
+        }
+        finally
+        {
+            CssText.Unzoom = previous;
+        }
+    }
+
+    private static string? UsedValue(StyledNode node, string property, Fragment fragment)
+    {
         string? value = WithAttributes(node, property, Modeled(property, node));
         if (value is null)
         {
@@ -252,7 +325,7 @@ public static class ComputedStyleSerializer
                         used -= isWidth ? border.Horizontal + padding.Horizontal : border.Vertical + padding.Vertical;
                     }
 
-                    return Number(Math.Max(0, used)) + "px";
+                    return Px(Math.Max(0, used));
                 }
 
                 break;
@@ -280,33 +353,14 @@ public static class ComputedStyleSerializer
                 }
 
                 break;
-            case "transform":
-                if (box)
-                {
-                    Rect tb = fragment.BorderBox;
-                    return ComputedValueText.TransformText(node.Values.Transform, tb.Width, tb.Height);
-                }
-
-                break;
-            case "transform-origin":
-            case "perspective-origin":
-                if (box)
-                {
-                    Rect ob = fragment.BorderBox;
-                    PositionSpec at = property[0] == 't' ? node.Values.TransformOrigin : node.Values.PerspectiveOrigin;
-                    string xy = Px(at.X.Resolve(ob.Width)) + " " + Px(at.Y.Resolve(ob.Height));
-                    return property[0] == 't' && node.Values.TransformOriginZ != 0 ? xy + " " + Px(node.Values.TransformOriginZ) : xy;
-                }
-
-                break;
             case "padding-top":
-                return box && fragment.Box.Kind != BoxKind.Inline && !node.Values.PaddingTop.IsPx ? Number(fragment.Padding.Top) + "px" : Numbers(value);
+                return box && fragment.Box.Kind != BoxKind.Inline && !node.Values.PaddingTop.IsPx ? Px(fragment.Padding.Top) : Numbers(value);
             case "padding-right":
-                return box && fragment.Box.Kind != BoxKind.Inline && !node.Values.PaddingRight.IsPx ? Number(fragment.Padding.Right) + "px" : Numbers(value);
+                return box && fragment.Box.Kind != BoxKind.Inline && !node.Values.PaddingRight.IsPx ? Px(fragment.Padding.Right) : Numbers(value);
             case "padding-bottom":
-                return box && fragment.Box.Kind != BoxKind.Inline && !node.Values.PaddingBottom.IsPx ? Number(fragment.Padding.Bottom) + "px" : Numbers(value);
+                return box && fragment.Box.Kind != BoxKind.Inline && !node.Values.PaddingBottom.IsPx ? Px(fragment.Padding.Bottom) : Numbers(value);
             case "padding-left":
-                return box && fragment.Box.Kind != BoxKind.Inline && !node.Values.PaddingLeft.IsPx ? Number(fragment.Padding.Left) + "px" : Numbers(value);
+                return box && fragment.Box.Kind != BoxKind.Inline && !node.Values.PaddingLeft.IsPx ? Px(fragment.Padding.Left) : Numbers(value);
             case "margin-left":
             case "margin-right":
                 if (box && fragment.Box.Kind != BoxKind.Inline && (property[7] == 'l' ? node.Values.MarginLeft : node.Values.MarginRight) is { IsPx: false } side)
@@ -353,10 +407,25 @@ public static class ComputedStyleSerializer
                 }
 
                 break;
+            case "transform":
+                if (box)
+                {
+                    return ResolvedTransform(node, fragment);
+                }
+
+                break;
+            case "transform-origin":
+            case "perspective-origin":
+                if (box)
+                {
+                    return ResolvedOrigin(node, fragment, property[0] == 'p');
+                }
+
+                break;
             case "line-height":
                 if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double factor))
                 {
-                    return Number(factor * node.Values.FontSize) + "px";
+                    return Px(factor * node.Values.FontSize);
                 }
 
                 break;
@@ -368,6 +437,58 @@ public static class ComputedStyleSerializer
         }
 
         return Numbers(value);
+    }
+
+    // CSS Transforms 1 §... resolved value of transform: none, or the matrix() / matrix3d() of the transform list with the reference box of the element.
+    internal static string ResolvedTransform(StyledNode node, Fragment f)
+    {
+        ref readonly ComputedValues v = ref node.Values;
+        if (v.Transform.IsNone)
+        {
+            return "none";
+        }
+
+        Rect bb = f.BorderBox;
+        Insets bd = f.Border, pd = f.Padding;
+        double w = v.TransformBox == TransformBoxKind.ContentBox ? Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal) : bb.Width;
+        double h = v.TransformBox == TransformBoxKind.ContentBox ? Math.Max(0, bb.Height - bd.Vertical - pd.Vertical) : bb.Height;
+        Matrix4x4 m = v.Transform.ToMatrix(w, h);
+        bool flat = m.M13 == 0 && m.M14 == 0 && m.M23 == 0 && m.M24 == 0 && m.M31 == 0 && m.M32 == 0 && m.M34 == 0 && m.M43 == 0 && m.M33 == 1 && m.M44 == 1;
+        if (flat)
+        {
+            return "matrix(" + string.Join(", ", Num(m.M11), Num(m.M12), Num(m.M21), Num(m.M22), Num(m.M41 / CssText.Unzoom), Num(m.M42 / CssText.Unzoom)) + ")";
+        }
+
+        return "matrix3d(" + string.Join(", ",
+            Num(m.M11), Num(m.M12), Num(m.M13), Num(m.M14),
+            Num(m.M21), Num(m.M22), Num(m.M23), Num(m.M24),
+            Num(m.M31), Num(m.M32), Num(m.M33), Num(m.M34),
+            Num(m.M41 / CssText.Unzoom), Num(m.M42 / CssText.Unzoom), Num(m.M43 / CssText.Unzoom), Num(m.M44)) + ")";
+    }
+
+    // CSS Transforms 1 §... resolved value of transform-origin and perspective-origin: the used offsets from the reference box's top left.
+    private static string ResolvedOrigin(StyledNode node, Fragment f, bool perspective)
+    {
+        ref readonly ComputedValues v = ref node.Values;
+        Rect bb = f.BorderBox;
+        Insets bd = f.Border, pd = f.Padding;
+        bool content = !perspective && v.TransformBox == TransformBoxKind.ContentBox;
+        double w = content ? Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal) : bb.Width;
+        double h = content ? Math.Max(0, bb.Height - bd.Vertical - pd.Vertical) : bb.Height;
+        PositionSpec o = perspective ? v.PerspectiveOrigin : v.TransformOrigin;
+        double x = o.X.Offset.ResolveOr(w, 0), y = o.Y.Offset.ResolveOr(h, 0);
+        if (o.X.FromEnd)
+        {
+            x = w - x;
+        }
+
+        if (o.Y.FromEnd)
+        {
+            y = h - y;
+        }
+
+        string text = Px(x) + " " + Px(y);
+        return !perspective && v.TransformOriginZ != 0 ? text + " " + Px(v.TransformOriginZ) : text;
     }
 
     // CSSOM §7.1.2: for a positioned box the resolved top, right, bottom and left are the used offsets. A relative box takes the
@@ -401,6 +522,14 @@ public static class ComputedStyleSerializer
                         break;
                     }
                 }
+            }
+
+            // An inset that is not auto reads as itself, even when the box is over-constrained and the used offset is another number
+            // (Chrome 156 does this; the used offset is only reported for an auto inset).
+            Length written = side switch { 0 => v.Top, 1 => v.Right, 2 => v.Bottom, _ => v.Left };
+            if (written.Kind != LengthKind.Auto)
+            {
+                return written.ResolveOr(side is 0 or 2 ? cbHeight : cbWidth, 0);
             }
 
             return side switch
@@ -454,7 +583,8 @@ public static class ComputedStyleSerializer
             case "appearance":
                 return Array.IndexOf(AppearanceWords, source.GetPropertyValue(property)) >= 0 ? source.GetPropertyValue(property) : engine;
             case "pointer-events":
-                return Array.IndexOf(PointerWords, source.GetPropertyValue(property)) >= 0 ? source.GetPropertyValue(property) : engine;
+                // The written keyword only stands for engine auto; a running animation can have moved the engine value to none.
+                return engine == "auto" && Array.IndexOf(PointerWords, source.GetPropertyValue(property)) >= 0 ? source.GetPropertyValue(property) : engine;
             case "display":
                 // CSS Ruby 1 §2: the ruby box types are kept as written; layout treats them all as inline ruby.
                 return engine == "ruby" && source.GetPropertyValue(property) is "ruby-text" or "ruby-base" or "ruby-text-container" or "ruby-base-container" ? source.GetPropertyValue(property) : engine;
@@ -734,7 +864,7 @@ public static class ComputedStyleSerializer
         Rect bb = fragment.BorderBox;
         double contentLeft = pb.Left + pp.Left;
         double contentRight = parent.BorderBox.Width - pb.Right - pp.Right;
-        return Number(left ? bb.X - contentLeft : contentRight - bb.Right) + "px";
+        return Px(left ? bb.X - contentLeft : contentRight - bb.Right);
     }
 
     private static string? UsedFlexCrossMargin(Fragment fragment, bool top)
@@ -755,7 +885,7 @@ public static class ComputedStyleSerializer
         Rect bb = fragment.BorderBox;
         double contentTop = parent.Border.Top + parent.Padding.Top;
         double contentBottom = parent.BorderBox.Height - parent.Border.Bottom - parent.Padding.Bottom;
-        return Number(top ? bb.Y - contentTop : contentBottom - bb.Bottom) + "px";
+        return Px(top ? bb.Y - contentTop : contentBottom - bb.Bottom);
     }
 
     private static string? UsedPercentMargin(StyledNode node, Fragment fragment, Length margin)
@@ -768,13 +898,13 @@ public static class ComputedStyleSerializer
         }
 
         double basis = parent.BorderBox.Width - parent.Border.Horizontal - parent.Padding.Horizontal;
-        return Number(margin.Value / 100 * basis) + "px";
+        return Px(margin.Value / 100 * basis);
     }
 
     private static string Number(double v) => Numbers(CssText.Number(v));
 
     /// <summary>A length in px as <c>getComputedStyle()</c> prints it.</summary>
-    internal static string Px(double v) => Number(v) + "px";
+    internal static string Px(double v) => Number(v / CssText.Unzoom) + "px";
 
     /// <summary>A number as <c>getComputedStyle()</c> prints it.</summary>
     internal static string Num(double v) => Number(v);

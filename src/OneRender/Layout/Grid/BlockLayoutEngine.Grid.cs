@@ -75,6 +75,7 @@ public sealed partial class BlockLayoutEngine
         public double BpR;
         public double BpT;
         public double BpB;
+        public double GutL, GutR, GutB; // the scrollbar gutters counted in Bp: inside the specified size, not added to it
 
         public int CbFrag;
         public int TfFrag;
@@ -122,7 +123,15 @@ public sealed partial class BlockLayoutEngine
         public bool JL;
         public int GKey;
         public bool GEnd;
+
+        // A baseline group that overflows its lane gives up its alignment: its members sit at the start (Box Alignment 3 section 9.3, safe end fallback).
+        public bool BFall;
+        public double BFallOff;
         public bool LastB;
+
+        // Box Alignment 3 §9.3 and §7.1: an item whose align-content is a baseline lines its content up with the others of its row group by
+        // growing its own padding edge, rather than by moving: 1 for the first baseline, 2 for the last, 0 for none.
+        public byte ContentBaseline;
 
         // Row-axis baseline sharing: 1 when the item's group is aligned at the start of its track, 2 at the end, 0 for none (Box Alignment 3 §9.3).
         public byte BEdge;
@@ -166,9 +175,11 @@ public sealed partial class BlockLayoutEngine
         public SizeItem[] Size = new SizeItem[16];
         public SizeItem[] Placeholder = new SizeItem[8]; // Grid 2 §9: the zero-size items standing in for an empty edge of a subgrid
         public int[] PlaceholderCtx = new int[8];
+        public double[] PlaceholderBoth = new double[8]; // the same edges counting both sides of the track, for automatically placed lanes subgrids
         public int PlaceholderCount;
         public int[] SizeMap = new int[16];
         public int[] Stack = new int[16];
+        public int[] BaseLeaf = new int[16]; // the items sharing row-lane baseline groups: lane items and the items of the subgrids below them
         public int[] Abs = new int[16];
         public int AbsCount;
         public long[] OrderKeys = new long[16];
@@ -176,6 +187,8 @@ public sealed partial class BlockLayoutEngine
         public double[] GroupBase = new double[16];
         public double[] GroupBaseLast = new double[16];
         public double[] GroupRow = new double[16];
+        public bool[] GroupOver = new bool[16];
+        public double[] GroupExt = new double[16];
         public int ColLeaves;
         public bool[] Used = new bool[16];
 
@@ -328,6 +341,42 @@ public sealed partial class BlockLayoutEngine
         }
     }
 
+    /// <summary>
+    /// CSS Grid 2 §12 with CSS Containment 2 §3.1: a grid with size containment has no item contributions, so an axis is as large as its
+    /// fixed-length tracks and gaps; keyword, flexible and percentage tracks count as zero. NaN when the box is not such a grid
+    /// or its template repeats to fill the room.
+    /// </summary>
+    private static double ContainedGridExtent(Box b, bool columns)
+    {
+        ref readonly ComputedValues v = ref b.Values;
+        if (b.Context != FormattingContext.Grid || (v.IsGridLanes && LanesGridAxis(in v) != (columns ? 0 : 1)))
+        {
+            // Grid Lanes 1: only the axis the lanes' tracks are written for is sized by them; the other one is stacked items.
+            return double.NaN;
+        }
+
+        GridTrackList list = columns ? v.GridTemplateColumns : v.GridTemplateRows;
+        if (list.IsSubgrid || list.HasAutoRepeat)
+        {
+            return double.NaN;
+        }
+
+        double sum = 0;
+        int n = 0;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            foreach (GridTrackSize t in pass == 0 ? list.Head : list.Tail)
+            {
+                double size = t.Max.Kind == GridBreadthKind.Length && t.Max.Length.Kind == LengthKind.Px ? t.Max.Length.Value
+                    : t.Min.Kind == GridBreadthKind.Length && t.Min.Length.Kind == LengthKind.Px ? t.Min.Length.Value : 0;
+                sum += Math.Max(0, size);
+                n++;
+            }
+        }
+
+        return n == 0 ? double.NaN : sum + ResolveGap(columns ? v.ColumnGap : v.RowGap, double.NaN) * (n - 1);
+    }
+
     private static double ResolveGap(Length g, double basis)
     {
         if (g.Kind is not (LengthKind.Px or LengthKind.Percent or LengthKind.Calc))
@@ -376,52 +425,64 @@ public sealed partial class BlockLayoutEngine
         bool changed = false;
         for (int i = 0; i < L.ItemCount; i++)
         {
-            ref GItem it = ref L.Item[i];
-            if (it.Box >= _gridRowLength.Length || it.Ctx != 0 || it.Child >= 0)
-            {
-                continue;
-            }
-
-            Box b = _boxes.Make(it.Box);
-            ref readonly ComputedValues v = ref b.Values;
-            double want = double.NaN;
-            bool percent = v.Height.Kind == LengthKind.Percent || (it.Replaced && (v.MaxHeight.Kind == LengthKind.Percent || v.MinHeight.Kind == LengthKind.Percent));
-            bool stretched = !it.Replaced && v.Height.Kind == LengthKind.Auto && !v.MarginTop.IsAuto && !v.MarginBottom.IsAuto
-                && SelfAlign(in v, in _boxes.Make(L.Ctx[0].Box).Values, false, out _) is AlignKind.Normal or AlignKind.Stretch;
-            if (percent || stretched)
-            {
-                double len = double.NaN;
-                if (sized)
-                {
-                    GridAxis ax1 = L.AxisOf(0, 1);
-                    int e1 = it.O1 + Math.Max(it.Span1, 1);
-                    if (it.O1 >= 0 && e1 <= ax1.Count)
-                    {
-                        len = ax1.End[e1 - 1] - ax1.Start[it.O1];
-                    }
-                }
-                else if (FixedRowsOf(L, i, out double fixedLen))
-                {
-                    len = fixedLen;
-                }
-
-                if (double.IsFinite(len))
-                {
-                    want = len;
-                }
-            }
-
-            if (_gridRowLength[it.Box].Equals(want))
-            {
-                continue;
-            }
-
-            _gridRowLength[it.Box] = want;
-            changed = true;
-            InvalidateIntrinsicSubtree(b);
+            changed |= RegisterItemArea(L, i, sized);
         }
 
         return changed;
+    }
+
+    /// <summary>The grid area basis of one item (see <see cref="RegisterItemAreas"/>); items of a subgrid take it from the rows they share.</summary>
+    private bool RegisterItemArea(GridLevel L, int i, bool sized)
+    {
+        ref GItem it = ref L.Item[i];
+        if (it.Box >= _gridRowLength.Length || it.Child >= 0 || (it.Ctx != 0 && !L.Ctx[it.Ctx].Sub1))
+        {
+            return false;
+        }
+
+        if (_boxes.Make(L.Ctx[L.Ctx[it.Ctx].Owner1].Box).Values.GridTemplateRows.IsSubgrid)
+        {
+            // A subgrid measured on its own has no rows of its own to resolve against: the basis its parent grid registered stands.
+            return false;
+        }
+
+        Box b = _boxes.Make(it.Box);
+        ref readonly ComputedValues v = ref b.Values;
+        double want = double.NaN;
+        bool percent = v.Height.Kind == LengthKind.Percent || (it.Replaced && (v.MaxHeight.Kind == LengthKind.Percent || v.MinHeight.Kind == LengthKind.Percent));
+        bool stretched = !it.Replaced && v.Height.Kind == LengthKind.Auto && !v.MarginTop.IsAuto && !v.MarginBottom.IsAuto
+            && SelfAlign(in v, in _boxes.Make(L.Ctx[it.Ctx].Box).Values, false, out _) is AlignKind.Normal or AlignKind.Stretch;
+        if (percent || stretched)
+        {
+            double len = double.NaN;
+            if (sized)
+            {
+                GridAxis ax1 = L.AxisOf(L.Ctx[it.Ctx].Owner1, 1);
+                int e1 = it.O1 + Math.Max(it.Span1, 1);
+                if (it.O1 >= 0 && e1 <= ax1.Count)
+                {
+                    len = ax1.End[e1 - 1] - ax1.Start[it.O1];
+                }
+            }
+            else if (FixedRowsOf(L, i, out double fixedLen))
+            {
+                len = fixedLen;
+            }
+
+            if (double.IsFinite(len))
+            {
+                want = len;
+            }
+        }
+
+        if (_gridRowLength[it.Box].Equals(want))
+        {
+            return false;
+        }
+
+        _gridRowLength[it.Box] = want;
+        InvalidateIntrinsicSubtree(b);
+        return true;
     }
 
     private void InvalidateIntrinsicSubtree(Box b)
@@ -806,6 +867,14 @@ public sealed partial class BlockLayoutEngine
             return;
         }
 
+        int owner = a == 0 ? L.Ctx[k].Owner0 : L.Ctx[k].Owner1;
+        if (parent == owner && L.Ctx[owner].LaneAxis == a && LanesAutoChain(L, owner, k))
+        {
+            // Grid 3 §3.2: an automatically placed subgrid is placed after sizing, so it cannot inherit the line names of the lines it
+            // does not yet sit on.
+            return;
+        }
+
         int off = (a == 0 ? L.Ctx[k].Off0 : L.Ctx[k].Off1) - (a == 0 ? L.Ctx[parent].Off0 : L.Ctx[parent].Off1);
         ref GCtx pc = ref L.Ctx[parent];
         GridAxis pax = L.AxisOf((a == 0 ? pc.Owner0 : pc.Owner1), a);
@@ -917,7 +986,7 @@ public sealed partial class BlockLayoutEngine
 
     // Grid 2 §9: a grid item that establishes an independent formatting context (layout or paint containment; size containment does not) cannot
     // share its parent's tracks, so its `subgrid` computes to `none`.
-    private static bool IndependentContext(in ComputedValues v) => v.HasLayoutOrPaintContainment;
+    private static bool IndependentContext(in ComputedValues v) => v.HasLayoutOrPaintContainment || v.IsQueryContainer;
 
     private static void AutoSubgridSpan(ref GridLine start, ref GridLine end, GridTrackList list)
     {
@@ -1019,10 +1088,20 @@ public sealed partial class BlockLayoutEngine
             cx.Eff1 = s1 ? (double.IsNaN(cx.Gap1) ? parent.Eff1 : cx.Gap1) : ResolveGap(iv.RowGap, double.NaN);
             double basis = parent.CW;
             double ml = MarginPx(iv.MarginLeft, basis), mr = MarginPx(iv.MarginRight, basis);
-            cx.BpL = iv.BorderLeftWidth + Pad(iv.PaddingLeft, basis);
-            cx.BpR = iv.BorderRightWidth + Pad(iv.PaddingRight, basis);
+            // CSS Overflow 3 §3: the scrollbars of a scroll container take room inside its border, like padding.
+            double gutL = 0, gutR = 0, gutB = 0;
+            if (_sbOn && ScrollbarBits.Applies(in iv))
+            {
+                ScrollbarBits.GuttersOf(_boxes, ib.Index, in iv, out gutL, out gutR, out gutB);
+            }
+
+            cx.GutL = gutL;
+            cx.GutR = gutR;
+            cx.GutB = gutB;
+            cx.BpL = iv.BorderLeftWidth + Pad(iv.PaddingLeft, basis) + gutL;
+            cx.BpR = iv.BorderRightWidth + Pad(iv.PaddingRight, basis) + gutR;
             cx.BpT = iv.BorderTopWidth + Pad(iv.PaddingTop, basis);
-            cx.BpB = iv.BorderBottomWidth + Pad(iv.PaddingBottom, basis);
+            cx.BpB = iv.BorderBottomWidth + Pad(iv.PaddingBottom, basis) + gutB;
             // Start and end here are in the order of the shared tracks, which is the direction of the grid that owns them.
             bool ownerRtl = s0 ? L.Ctx[parent.Owner0].Rtl : cx.Rtl;
             cx.S0 = ownerRtl ? mr + cx.BpR : ml + cx.BpL;

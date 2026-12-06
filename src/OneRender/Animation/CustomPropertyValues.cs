@@ -645,6 +645,19 @@ internal static class CustomPropertyValues
             return true;
         }
 
+        // Named colours and the colour functions of CSS Color 4 and 5 go through the cascade's own colour parser; what it leaves is read below.
+        if (s.Length > 0 && s.Length < 512 && char.IsAsciiLetter(s[0])
+            && RecursiveAI.OneHtml.Css.CssColor.TryParse(RecursiveAI.OneHtml.Css.CssTree.ParseComponentValueList(s).Values, out RecursiveAI.OneHtml.Css.CssColor parsed, RecursiveAI.OneHtml.Css.ColorParseOptions.Default)
+            && !parsed.IsCurrentColor && parsed.SystemName is null)
+        {
+            (double pr, double pg, double pb, double pa) = parsed.ToSrgb();
+            r = Math.Clamp(pr * 255, 0, 255);
+            g = Math.Clamp(pg * 255, 0, 255);
+            b = Math.Clamp(pb * 255, 0, 255);
+            a = Math.Clamp(pa, 0, 1);
+            return true;
+        }
+
         if (s.Length > 0 && s[0] == '#')
         {
             return TryHex(s, out r, out g, out b, out a);

@@ -33,6 +33,21 @@ internal sealed class WptSystemFonts : ISystemFontProvider
 
     private static readonly ThreadLocal<(string Root, TextFontProvider Provider)?> PerThread = new(() => null);
 
+    private static (string Root, ReadOnlyMemory<byte>[] Files)? s_files;
+
+    /// <summary>The font files text in inline SVG may use: the same Ahem the page text uses.</summary>
+    public static IReadOnlyList<ReadOnlyMemory<byte>> SvgFiles(string wptRoot)
+    {
+        (string Root, ReadOnlyMemory<byte>[] Files)? cur = s_files;
+        if (cur is null || cur.Value.Root != wptRoot)
+        {
+            cur = (wptRoot, [File.ReadAllBytes(Path.Combine(wptRoot, "fonts", "Ahem.ttf"))]);
+            s_files = cur;
+        }
+
+        return cur.Value.Files;
+    }
+
     /// <summary>The calling thread's provider: the package fonts plus the WPT fonts. Providers are single-thread objects.</summary>
     public static TextFontProvider ForCurrentThread(string wptRoot)
     {

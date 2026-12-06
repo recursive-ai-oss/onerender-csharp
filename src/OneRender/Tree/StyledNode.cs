@@ -89,6 +89,22 @@ public interface IResourceResolver
         ratio = 0;
         return false;
     }
+
+    /// <summary>
+    /// Looks up the alpha channel of an image, for <c>shape-outside</c> (CSS Shapes 1 §5, "Shapes from Image"): the float area is where the
+    /// image is more opaque than <c>shape-image-threshold</c>. The engine never decodes images itself.
+    /// </summary>
+    /// <param name="address">The address as written in the <c>url()</c> of the style sheet.</param>
+    /// <param name="width">The width of the alpha grid in pixels, 1 or more.</param>
+    /// <param name="height">The height of the alpha grid in pixels, 1 or more.</param>
+    /// <param name="alpha">One byte per pixel, 0 transparent to 255 opaque, row by row from the top left, at least <paramref name="width"/> × <paramref name="height"/> bytes. Pixels of an image with no alpha channel are all 255. At most 16 million pixels are read; larger grids are refused.</param>
+    /// <returns>False when the host has no such image (the float then wraps by its margin box); the default implementation returns false.</returns>
+    bool TryGetImageAlpha(ReadOnlySpan<char> address, out int width, out int height, out ReadOnlyMemory<byte> alpha)
+    {
+        width = height = 0;
+        alpha = default;
+        return false;
+    }
 }
 
 /// <summary>A handle to a node of a <see cref="StyledTree"/>. Cheap to copy; valid until the node is removed and its slot reclaimed, or the tree is cleared (see <see cref="IsValid"/>).</summary>
@@ -175,6 +191,12 @@ public readonly struct StyledNode : IEquatable<StyledNode>
 
     /// <summary>The natural height of replaced content in px, or NaN when it has none.</summary>
     public double NaturalHeight => T.NaturalHeightOf(Index);
+
+    /// <summary>The natural width times the element's effective zoom: CSS Viewport 1 §4 multiplies the natural size of replaced elements by the used zoom. NaN when there is no natural size.</summary>
+    internal double ScaledNaturalWidth => NaturalWidth * Values.Zoom;
+
+    /// <summary>The natural height times the element's effective zoom; see <see cref="ScaledNaturalWidth"/>.</summary>
+    internal double ScaledNaturalHeight => NaturalHeight * Values.Zoom;
 
     /// <summary>The natural aspect ratio (width over height) of replaced content that has a ratio but no size (an <c>svg</c> with only a <c>viewBox</c>), or 0.</summary>
     public double NaturalRatio => T.NaturalRatioOf(Index);

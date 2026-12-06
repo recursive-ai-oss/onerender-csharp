@@ -31,6 +31,21 @@ public sealed partial class LayoutQueries
         string name = property.StartsWith("--", StringComparison.Ordinal) ? property : property.ToLowerInvariant();
         name = Physical(name, node.Values.WritingMode, node.Values.Direction == DirectionKind.Rtl);
         Fragment f = FirstFragment(node);
+        // CSS Viewport 1 §4.1: resolved lengths are reported unscaled.
+        double previous = CssText.Unzoom;
+        CssText.Unzoom = node.Values.Zoom;
+        try
+        {
+            return ResolvedValue(node, name, f);
+        }
+        finally
+        {
+            CssText.Unzoom = previous;
+        }
+    }
+
+    private string? ResolvedValue(StyledNode node, string name, Fragment f)
+    {
         switch (name)
         {
             case "top":
@@ -46,7 +61,7 @@ public sealed partial class LayoutQueries
             case "transform":
                 if (!f.IsNull && f.Kind == FragmentKind.Box)
                 {
-                    return ResolvedTransform(node, f);
+                    return ComputedStyleSerializer.ResolvedTransform(node, f);
                 }
 
                 break;
@@ -249,32 +264,5 @@ public sealed partial class LayoutQueries
         Insets bd = _fragments.BorderOf(fragment), pd = _fragments.PaddingOf(fragment);
         w = Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal);
         h = Math.Max(0, bb.Height - bd.Vertical - pd.Vertical);
-    }
-
-    // CSS Transforms 1 §... resolved value of transform: none, or the matrix() / matrix3d() of the transform list with the reference box of the element.
-    private static string ResolvedTransform(StyledNode node, Fragment f)
-    {
-        ref readonly ComputedValues v = ref node.Values;
-        if (v.Transform.IsNone)
-        {
-            return "none";
-        }
-
-        Rect bb = f.BorderBox;
-        Insets bd = f.Border, pd = f.Padding;
-        double w = v.TransformBox == TransformBoxKind.ContentBox ? Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal) : bb.Width;
-        double h = v.TransformBox == TransformBoxKind.ContentBox ? Math.Max(0, bb.Height - bd.Vertical - pd.Vertical) : bb.Height;
-        Matrix4x4 m = v.Transform.ToMatrix(w, h);
-        bool flat = m.M13 == 0 && m.M14 == 0 && m.M23 == 0 && m.M24 == 0 && m.M31 == 0 && m.M32 == 0 && m.M34 == 0 && m.M43 == 0 && m.M33 == 1 && m.M44 == 1;
-        if (flat)
-        {
-            return "matrix(" + string.Join(", ", ComputedStyleSerializer.Num(m.M11), ComputedStyleSerializer.Num(m.M12), ComputedStyleSerializer.Num(m.M21), ComputedStyleSerializer.Num(m.M22), ComputedStyleSerializer.Num(m.M41), ComputedStyleSerializer.Num(m.M42)) + ")";
-        }
-
-        return "matrix3d(" + string.Join(", ",
-            ComputedStyleSerializer.Num(m.M11), ComputedStyleSerializer.Num(m.M12), ComputedStyleSerializer.Num(m.M13), ComputedStyleSerializer.Num(m.M14),
-            ComputedStyleSerializer.Num(m.M21), ComputedStyleSerializer.Num(m.M22), ComputedStyleSerializer.Num(m.M23), ComputedStyleSerializer.Num(m.M24),
-            ComputedStyleSerializer.Num(m.M31), ComputedStyleSerializer.Num(m.M32), ComputedStyleSerializer.Num(m.M33), ComputedStyleSerializer.Num(m.M34),
-            ComputedStyleSerializer.Num(m.M41), ComputedStyleSerializer.Num(m.M42), ComputedStyleSerializer.Num(m.M43), ComputedStyleSerializer.Num(m.M44)) + ")";
     }
 }

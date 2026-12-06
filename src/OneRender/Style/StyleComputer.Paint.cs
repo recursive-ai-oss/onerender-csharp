@@ -51,7 +51,8 @@ internal sealed partial class StyleComputer
             case PropertyId.OutlineWidth:
                 if (ParseLineWidth(v, out double ow))
                 {
-                    _r.OutlineWidth = ow;
+                    // CSS UI 4 section 4.1: like border widths, an outline width computes to whole pixels, at least one when it is above zero.
+                    _r.OutlineWidth = ow > 0 ? Math.Max(1, Math.Floor(ow)) : 0;
                     return true;
                 }
 
@@ -66,7 +67,7 @@ internal sealed partial class StyleComputer
 
                 return false;
             case PropertyId.OutlineColor:
-                if (IsWord(v, "invert"))
+                if (IsWord(v, "invert") || IsWord(v, "auto"))
                 {
                     _r.OutlineColor = ColorValue.CurrentColor;
                     return true;
@@ -74,9 +75,17 @@ internal sealed partial class StyleComputer
 
                 return TryColorList(v, out ColorValue oc) && SetColor(ref _r, id, oc);
             case PropertyId.OutlineOffset:
+                if (IsWord(v, "inset"))
+                {
+                    _r.OutlineOffset = 0;
+                    _r.OutlineOffsetInset = true;
+                    return true;
+                }
+
                 if (Len(v, LengthAllow.Length, out Length off))
                 {
                     _r.OutlineOffset = off.Value;
+                    _r.OutlineOffsetInset = false;
                     return true;
                 }
 
@@ -233,7 +242,7 @@ internal sealed partial class StyleComputer
             case PropertyId.OutlineWidth: d.OutlineWidth = s.OutlineWidth; break;
             case PropertyId.OutlineStyle: d.OutlineStyle = s.OutlineStyle; d.OutlineAuto = s.OutlineAuto; break;
             case PropertyId.OutlineColor: d.OutlineColor = s.OutlineColor; break;
-            case PropertyId.OutlineOffset: d.OutlineOffset = s.OutlineOffset; break;
+            case PropertyId.OutlineOffset: d.OutlineOffset = s.OutlineOffset; d.OutlineOffsetInset = s.OutlineOffsetInset; break;
             case PropertyId.TextDecorationLine: d.TextDecorationLine = s.TextDecorationLine; break;
             case PropertyId.TextDecorationStyle: d.TextDecorationStyle = s.TextDecorationStyle; break;
             case PropertyId.TextDecorationColor: d.TextDecorationColor = s.TextDecorationColor; break;
@@ -252,7 +261,7 @@ internal sealed partial class StyleComputer
     private delegate bool SegmentParser<T>(ComponentValue[] segment, out T result);
 
     /// <summary>Splits at top-level commas into segments of non-whitespace component values. Empty segments make the value invalid.</summary>
-    private static bool SplitCommas(ComponentValueList v, out List<ComponentValue[]> segments)
+    private static bool SplitCommas(ComponentValueList v, out List<ComponentValue[]> segments, int maxSegments = 64)
     {
         segments = [];
         var cur = new List<ComponentValue>();
@@ -276,7 +285,7 @@ internal sealed partial class StyleComputer
             }
 
             cur.Add(cv);
-            if (segments.Count > 64 || cur.Count > MaxParts)
+            if (segments.Count > maxSegments || cur.Count > MaxParts)
             {
                 return false;
             }
@@ -355,7 +364,10 @@ internal sealed partial class StyleComputer
             return new ColorValue((float)r, (float)g, (float)b, (float)a, (byte)((int)c.Space + 1), (float)c.C1, (float)c.C2, (float)c.C3, c.MissingMask);
         }
 
-        return new ColorValue((float)r, (float)g, (float)b, (float)a);
+        // A `none` component written in rgb(), hsl() or hwb() still serializes as the legacy form but the color is no longer a legacy color for
+        // interpolation (CSS Color 4 §12.1), so the mask stays with it.
+        return c.MissingMask == 0 ? new ColorValue((float)r, (float)g, (float)b, (float)a)
+            : new ColorValue((float)r, (float)g, (float)b, (float)a, 0, 0, 0, 0, (byte)(c.MissingMask | (_legacyFunction ? 0 : ColorValue.FromHslMask)));
     }
 
     // CSS Color 4 §15.1: rgb() with a none component still serializes as the legacy rgb(), as hsl() and hwb() always do.
@@ -529,6 +541,11 @@ internal sealed partial class StyleComputer
             return TryImageSet(p, out image);
         }
 
+        if (p.IsFunctionNamed("cross-fade"))
+        {
+            return TryCrossFade(p, out image);
+        }
+
         if (p.IsFunctionNamed("filter"))
         {
             // Filter Effects 1 §6: filter(<image>, <filter-value-list>).
@@ -585,6 +602,109 @@ internal sealed partial class StyleComputer
         }
 
         image = ImageSpec.FromGradient(g!);
+        return true;
+    }
+
+    private const int MaxCrossFadeItems = 64;
+
+    // CSS Images 4 §2.6: cross-fade( [ <image> | <color> ] && <percentage [0,100]>? , ... ). Omitted percentages share what the written ones
+    // leave of 100% (floored at 0%) at computed-value time, and a directly nested cross-fade() is flattened by distributing its percentage (§2.6.3).
+    private bool TryCrossFade(ComponentValue fn, out ImageSpec image)
+    {
+        image = ImageSpec.None;
+        if (!SplitCommas(fn.Children, out List<ComponentValue[]> args) || args.Count == 0 || args.Count > MaxCrossFadeItems)
+        {
+            return false;
+        }
+
+        var items = new List<CrossFadeItem>(args.Count);
+        double sum = 0;
+        int omitted = 0;
+        foreach (ComponentValue[] arg in args)
+        {
+            if (arg.Length is < 1 or > 2)
+            {
+                return false;
+            }
+
+            double percent = -1;
+            ComponentValue? subject = null;
+            foreach (ComponentValue part in arg)
+            {
+                if (part.Kind == ComponentValueKind.Token && part.Token.Kind == CssTokenKind.Percentage)
+                {
+                    if (percent >= 0 || !(part.Token.NumberValue >= 0 && part.Token.NumberValue <= 100))
+                    {
+                        return false;
+                    }
+
+                    percent = part.Token.NumberValue;
+                }
+                else if (subject is null)
+                {
+                    subject = part;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+
+            if (subject is not { } s)
+            {
+                return false;
+            }
+
+            ImageSpec? img = null;
+            ColorValue color = default;
+            // image(<color>) is a solid-color image (Images 4 section 2.5), the same as the bare color here.
+            bool imageColor = s.IsFunctionNamed("image") && SinglePart(s.Children, out ComponentValue innerColor) && TryColorPart(innerColor, out color);
+            if (!imageColor && !TryColorPart(s, out color))
+            {
+                if (!TryImage(s, out ImageSpec parsed) || parsed.Kind == ImageSourceKind.None)
+                {
+                    return false;
+                }
+
+                img = parsed;
+            }
+
+            if (percent < 0)
+            {
+                omitted++;
+            }
+            else
+            {
+                sum += percent;
+            }
+
+            items.Add(new CrossFadeItem(img, color, percent));
+        }
+
+        double share = omitted > 0 ? Math.Max(0, 100 - sum) / omitted : 0;
+        var flat = new List<CrossFadeItem>(items.Count);
+        foreach (CrossFadeItem it in items)
+        {
+            double pct = it.Percent >= 0 ? it.Percent : share;
+            if (it.Image is { Kind: ImageSourceKind.CrossFade, FadeItems: { } inner })
+            {
+                foreach (CrossFadeItem n in inner)
+                {
+                    flat.Add(n with { Percent = n.Percent * pct / 100 });
+                }
+            }
+            else
+            {
+                flat.Add(it with { Percent = pct });
+            }
+
+            if (flat.Count > MaxCrossFadeItems * 4)
+            {
+                return false;
+            }
+        }
+
+        image = ImageSpec.FromCrossFade(flat.ToArray());
         return true;
     }
 
@@ -676,7 +796,9 @@ internal sealed partial class StyleComputer
         ComponentValue[] head = segs[0];
         string? header = null;
         bool interpolation = false;
-        if (!SplitInterpolation(ref head, out interpolation))
+        byte space = 0;
+        int hueMethod = 0;
+        if (!SplitInterpolation(ref head, out interpolation, out space, out hueMethod))
         {
             return false;
         }
@@ -772,12 +894,37 @@ internal sealed partial class StyleComputer
             CenterX = centerX,
             CenterY = centerY,
             Header = header,
+            InterpolationSpace = space,
+            HueMethod = (byte)hueMethod,
         };
         return true;
     }
 
     private static readonly string[] InterpolationSpaces = ["srgb", "srgb-linear", "display-p3", "a98-rgb", "prophoto-rgb", "rec2020", "lab", "oklab", "xyz", "xyz-d50", "xyz-d65", "hsl", "hwb", "lch", "oklch"];
     private static readonly string[] HueMethods = ["shorter", "longer", "increasing", "decreasing"];
+
+    // RecursiveAI.OneHtml.Css.ColorSpace values of InterpolationSpaces, in the same order.
+    private static readonly byte[] InterpolationSpaceIds =
+    [
+        (byte)RecursiveAI.OneHtml.Css.ColorSpace.Srgb, (byte)RecursiveAI.OneHtml.Css.ColorSpace.SrgbLinear, (byte)RecursiveAI.OneHtml.Css.ColorSpace.DisplayP3,
+        (byte)RecursiveAI.OneHtml.Css.ColorSpace.A98Rgb, (byte)RecursiveAI.OneHtml.Css.ColorSpace.ProphotoRgb, (byte)RecursiveAI.OneHtml.Css.ColorSpace.Rec2020,
+        (byte)RecursiveAI.OneHtml.Css.ColorSpace.Lab, (byte)RecursiveAI.OneHtml.Css.ColorSpace.Oklab, (byte)RecursiveAI.OneHtml.Css.ColorSpace.XyzD65,
+        (byte)RecursiveAI.OneHtml.Css.ColorSpace.XyzD50, (byte)RecursiveAI.OneHtml.Css.ColorSpace.XyzD65, (byte)RecursiveAI.OneHtml.Css.ColorSpace.Hsl,
+        (byte)RecursiveAI.OneHtml.Css.ColorSpace.Hwb, (byte)RecursiveAI.OneHtml.Css.ColorSpace.Lch, (byte)RecursiveAI.OneHtml.Css.ColorSpace.Oklch,
+    ];
+
+    private static int IndexOfWord(string[] words, ComponentValue cv)
+    {
+        for (int i = 0; i < words.Length; i++)
+        {
+            if (Ident(cv, words[i]))
+            {
+                return i;
+            }
+        }
+
+        return 0;
+    }
 
     private static bool InWords(string[] words, ComponentValue cv)
     {
@@ -792,11 +939,13 @@ internal sealed partial class StyleComputer
         return false;
     }
 
-    // CSS Images 4 §3.5: `in <color-space> [<hue-interpolation-method> hue]?` may stand before or after the direction. The colors are
-    // interpolated in sRGB here; the clause is accepted and kept so the computed value round-trips.
-    private static bool SplitInterpolation(ref ComponentValue[] head, out bool found)
+    // CSS Images 4 §3.5: `in <color-space> [<hue-interpolation-method> hue]?` may stand before or after the direction. The space is
+    // returned as the CSS Color 4 space number + 1 (0 = none written, sRGB) and the hue method as its index in HueMethods.
+    private static bool SplitInterpolation(ref ComponentValue[] head, out bool found, out byte space, out int hueMethod)
     {
         found = false;
+        space = 0;
+        hueMethod = 0;
         for (int i = 0; i < head.Length; i++)
         {
             if (!Ident(head[i], "in"))
@@ -810,10 +959,12 @@ internal sealed partial class StyleComputer
             }
 
             int len = 2;
+            space = (byte)(InterpolationSpaceIds[IndexOfWord(InterpolationSpaces, head[i + 1])] + 1);
             bool polar = Ident(head[i + 1], "hsl") || Ident(head[i + 1], "hwb") || Ident(head[i + 1], "lch") || Ident(head[i + 1], "oklch");
             if (polar && i + 3 < head.Length && InWords(HueMethods, head[i + 2]) && Ident(head[i + 3], "hue"))
             {
                 len = 4;
+                hueMethod = IndexOfWord(HueMethods, head[i + 2]);
             }
 
             var rest = new List<ComponentValue>(head.Length);
@@ -1634,15 +1785,15 @@ internal sealed partial class StyleComputer
         {
             if (Ident(bp, "thin"))
             {
-                px = 1;
+                px = 1 * _zoom;
             }
             else if (Ident(bp, "medium"))
             {
-                px = 3;
+                px = 3 * _zoom;
             }
             else if (Ident(bp, "thick"))
             {
-                px = 5;
+                px = 5 * _zoom;
             }
             else
             {
@@ -1720,7 +1871,7 @@ internal sealed partial class StyleComputer
             return false;
         }
 
-        TextUnderlinePositionKind k = TextUnderlinePositionKind.Auto;
+        TextUnderlinePositionKind k = TextUnderlinePositionKind.Auto, side = TextUnderlinePositionKind.Auto;
         for (int i = 0; i < n; i++)
         {
             if (Ident(_parts[i], "auto"))
@@ -1744,13 +1895,21 @@ internal sealed partial class StyleComputer
             {
                 k = TextUnderlinePositionKind.Under;
             }
-            else if (!Ident(_parts[i], "left") && !Ident(_parts[i], "right"))
+            else if (Ident(_parts[i], "left"))
+            {
+                side |= TextUnderlinePositionKind.Left;
+            }
+            else if (Ident(_parts[i], "right"))
+            {
+                side |= TextUnderlinePositionKind.Right;
+            }
+            else
             {
                 return false;
             }
         }
 
-        _r.TextUnderlinePosition = k;
+        _r.TextUnderlinePosition = k | side;
         return true;
     }
 }

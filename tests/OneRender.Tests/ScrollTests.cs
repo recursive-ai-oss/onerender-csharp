@@ -363,4 +363,29 @@ public class ScrollTests
         // content box of the 60x40 border box (padding 10): x 30..., outset 5.
         Assert.Equal(new RectF(25, 25, 50, 30), clip.Rect);
     }
+
+    [Fact]
+    public void ABoxAlignedToAnAnchorInAScrollerFollowsTheScrollWithoutRelayout()
+    {
+        // Anchor Positioning 1 §3.5: the box sits outside the scroller, so it moves by the anchor's scroll offset.
+        HtmlPage page = Page(
+            "<div id=s style='overflow:auto;width:100px;height:60px'><div style='height:20px'></div>" +
+            "<div style='anchor-name:--a;width:30px;height:10px;background:#ff0000'></div><div style='height:300px'></div></div>" +
+            "<div style='position:absolute;position-anchor:--a;position-area:right;width:10px;height:10px;background:#00ff00'></div>", out CountingLayout layout, w: 300, h: 200);
+        var painter = new Painter();
+        var retained = new RetainedDisplayList();
+        painter.Paint(page.Fragments, retained, Options(page));
+        Assert.Equal(new RectF(30, 20, 10, 10), FillWithColor(retained.Current, 0, 1, 0));
+        int runs = layout.Runs;
+
+        page.Scroll.SetOffset(BoxOf(page, "s"), 0, 15);
+        Assert.True(painter.PatchScroll(retained) >= 2);
+        Assert.Equal(runs, layout.Runs);
+        Assert.Equal(new RectF(30, 5, 10, 10), FillWithColor(retained.Current, 0, 1, 0));
+
+        var fresh = new DisplayList();
+        new Painter().Paint(page.Fragments, fresh, Options(page));
+        Assert.Equal(FillWithColor(fresh, 0, 1, 0), FillWithColor(retained.Current, 0, 1, 0));
+        Assert.Equal(FillWithColor(fresh, 1, 0, 0), FillWithColor(retained.Current, 1, 0, 0));
+    }
 }

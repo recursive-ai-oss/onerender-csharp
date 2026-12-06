@@ -198,4 +198,13 @@ public class TextOverflowTests
 
         Assert.True(ink > 3, "dots drawn near the baseline: " + ink);
     }
+
+    [Fact]
+    public void ATextareaWithWrapOffKeepsLongLinesWholeAndEllipsesThem()
+    {
+        // HTML rendering, textarea: wrap=off does not wrap lines, so a long line passes the inline-end edge and takes the string.
+        InteractivePage p = Open("<!doctype html><meta charset=utf-8><style>textarea{text-overflow:'[...]'}</style><textarea id=a wrap=off rows=2>aa\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</textarea>");
+        Assert.Equal("pre", p.GetResolvedValue(Ix.Id(p, "a"), "white-space"));
+        Assert.Contains("[...]", Joined(Runs(Paint(p))), StringComparison.Ordinal);
+    }
 }

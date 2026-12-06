@@ -276,6 +276,9 @@ public partial struct ComputedValues
     /// <summary>The length of <c>overflow-clip-margin</c> in px (CSS Overflow 4 §3.2); 0 initially.</summary>
     public double OverflowClipMarginPx { get; internal set; }
 
+    /// <summary>True when a style rule gave <c>overflow</c> the value <c>visible</c> on an axis explicitly. A replaced element then lets its content paint outside its box instead of clipping it.</summary>
+    public bool OverflowVisibleDeclared { get; internal set; }
+
     /// <summary>The reference box of <c>overflow-clip-margin</c>; padding-box when the property omits it.</summary>
     public ClipMarginBoxKind OverflowClipMarginBox { get; internal set; }
 
@@ -397,8 +400,26 @@ public partial struct ComputedValues
     /// <summary><c>scrollbar-gutter</c> (CSS Overflow 4 §3); not inherited.</summary>
     public ScrollbarGutterKind ScrollbarGutter { get; internal set; }
 
-    /// <summary><c>content-visibility</c> (CSS Containment 2); not inherited. Only <c>Element.checkVisibility()</c> reads it; the engine does not skip hidden content.</summary>
+    /// <summary><c>content-visibility</c> (CSS Containment 2); not inherited. <c>hidden</c> keeps the contents laid out but sizes the box as empty and never shows them.</summary>
     public ContentVisibilityKind ContentVisibility { get; internal set; }
+
+    /// <summary>True for an element, text or generated box inside the contents of a <c>content-visibility: hidden</c> element (Containment 2 §3.2): it is laid out so geometry can be read, but is never painted, hit or focused, so its visibility is forced to hidden.</summary>
+    internal bool InSkippedSubtree { get; set; }
+
+    /// <summary>True for the content box of a closed <c>details</c> element (HTML rendering section 15.5.4): its contents are not rendered at all, so they get no boxes, unlike <c>content-visibility: hidden</c> set by an author, which keeps them laid out.</summary>
+    internal bool DetailsClosed { get; set; }
+
+    /// <summary>The content-box width in px of the nearest ancestor query container that exposes its width, which <c>cqw</c> and <c>cqi</c> resolve against; -1 when none is known. Inherited through the container chain, not through the cascade.</summary>
+    internal double ContainerW { get; set; }
+
+    /// <summary>As <see cref="ContainerW"/> for the height (<c>cqh</c>, <c>cqb</c>); -1 when none is known.</summary>
+    internal double ContainerH { get; set; }
+
+    /// <summary>The content-box width of this element when it is a query container whose size the page measured; -1 otherwise. What its descendants see as <see cref="ContainerW"/>.</summary>
+    internal double OwnContainerW { get; set; }
+
+    /// <summary>As <see cref="OwnContainerW"/> for the height.</summary>
+    internal double OwnContainerH { get; set; }
 
     /// <summary><c>touch-action</c>; not inherited. The gestures the element itself allows; the effective set of a touch is the intersection up the ancestors to the scroller.</summary>
     public TouchActionKinds TouchAction { get; internal set; }
@@ -516,6 +537,12 @@ public partial struct ComputedValues
     internal bool NativeFrame { get; set; }
 
     /// <summary>
+    /// What a broken <c>img</c> draws (HTML rendering §15.4.1): 0 nothing, 1 a box of its own size with a 1 px border and the icon, 2 the icon alone
+    /// (an axis was left to the icon's own 16 px), 3 the icon at the start of the box that holds the alt text. Set by the front end.
+    /// </summary>
+    internal byte BrokenImage { get; set; }
+
+    /// <summary>
     /// An author declaration of one of the appearance-disabling properties (CSS UI 4 §6.1.1) won the cascade for this button, text field, text area,
     /// list box, meter or progress element, so it is drawn as a plain box and not with its native look, as if <c>appearance</c> were <c>none</c>.
     /// Set by the front end; not a CSS property, and <see cref="Appearance"/> keeps the declared keyword.
@@ -552,6 +579,13 @@ public partial struct ComputedValues
     /// widget, not of the author's box, so a percentage width does not count it toward a minimum size. 0 for every other box.
     /// </summary>
     internal double ControlInnerPadding { get; set; }
+
+    /// <summary>
+    /// 0 for an element outside the top layer. For an element in the top layer (a modal <c>dialog</c>, a showing popover; HTML §6.12.1 and
+    /// CSS Position 4 §top layer) its place among them, 1 for the one added first: higher numbers paint and hit-test above lower ones, and all
+    /// above the page. Set by the front end from the host-fed form state; never from a style declaration.
+    /// </summary>
+    internal int TopLayerOrder { get; set; }
 
     /// <summary><c>appearance</c> (CSS UI 4 §6.1): <see cref="AppearanceKind.None"/> draws a form control as an ordinary box; every other keyword is the native look. Not inherited.</summary>
     public AppearanceKind Appearance { get; internal set; }
@@ -738,6 +772,34 @@ public partial struct ComputedValues
     /// <summary>The top and bottom border widths added.</summary>
     public readonly double BorderVertical => BorderTopWidth + BorderBottomWidth;
 
+    /// <summary>True when overflow-clip-margin moves the clip edge on the horizontal axis: it clips by <c>clip</c> or <c>hidden</c>, or by paint containment (CSS Overflow 4 §3.2, Containment 2 §3.3).</summary>
+    public readonly bool ClipMarginAppliesX => OverflowX is OverflowKind.Clip or OverflowKind.Hidden || (HasPaintContainment && OverflowX == OverflowKind.Visible);
+
+    /// <summary>
+    /// The overflow clip edge origin and offset for one axis. A scroll container (<c>hidden</c> here) keeps its clip edge at or inside the padding edge:
+    /// <c>border-box</c> is ignored together with its offset, and a positive offset is dropped (CSS Overflow 4 §3.2).
+    /// </summary>
+    public readonly void ClipMarginFor(OverflowKind axis, out ClipMarginBoxKind box, out double px)
+    {
+        box = OverflowClipMarginBox;
+        px = OverflowClipMarginPx;
+        if (axis == OverflowKind.Hidden)
+        {
+            if (box == ClipMarginBoxKind.BorderBox)
+            {
+                box = ClipMarginBoxKind.PaddingBox;
+                px = 0;
+            }
+            else if (px > 0)
+            {
+                px = 0;
+            }
+        }
+    }
+
+    /// <summary>The vertical counterpart of <see cref="ClipMarginAppliesX"/>.</summary>
+    public readonly bool ClipMarginAppliesY => OverflowY is OverflowKind.Clip or OverflowKind.Hidden || (HasPaintContainment && OverflowY == OverflowKind.Visible);
+
     /// <summary>True when the style establishes a scroll container on either axis (CSS Overflow 3 §3).</summary>
     public readonly bool IsScrollContainer => OverflowX is not (OverflowKind.Visible or OverflowKind.Clip) || OverflowY is not (OverflowKind.Visible or OverflowKind.Clip);
 
@@ -821,6 +883,12 @@ public partial struct ComputedValues
 
     /// <summary><c>outline-offset</c> in px.</summary>
     public double OutlineOffset { get; internal set; }
+
+    /// <summary>Whether an outline is drawn: <c>auto</c> ignores the width (CSS UI 4 section 4.1), the other styles need a visible one.</summary>
+    internal bool HasOutline => OutlineAuto || (OutlineWidth > 0 && OutlineStyle != BorderStyleKind.None);
+
+    /// <summary><c>outline-offset: inset</c> (CSS UI 4 section 4.3): the outline sits inside the border edge, as far in as its own width (an <c>auto</c> outline lies wholly inside).</summary>
+    public bool OutlineOffsetInset { get; internal set; }
 
     /// <summary><c>text-decoration-line</c>. Not inherited, but it decorates descendant text (Text Decoration 4 §2.1).</summary>
     public TextDecorationLines TextDecorationLine { get; internal set; }

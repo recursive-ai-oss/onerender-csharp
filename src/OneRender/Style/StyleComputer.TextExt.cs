@@ -14,6 +14,52 @@ internal sealed partial class StyleComputer
                 return ParseWordSpaceTransform(v);
             case PropertyId.BaselineShift:
                 return ParseBaselineShift(v);
+            case PropertyId.TextDecorationSkipInk:
+            {
+                if (!Word(v, TextExt.SkipInkWords, out int si))
+                {
+                    return false;
+                }
+
+                _r.Ext.SkipInk = (byte)si;
+                return true;
+            }
+
+            case PropertyId.RubyAlign:
+            {
+                if (!Word(v, TextExt.RubyAlignWords, out int ra))
+                {
+                    return false;
+                }
+
+                _r.Ext.RubyAlign = (byte)ra;
+                return true;
+            }
+
+            case PropertyId.RubyOverhang:
+            {
+                if (!Word(v, TextExt.RubyOverhangWords, out int ro))
+                {
+                    return false;
+                }
+
+                _r.Ext.RubyOverhang = (byte)ro;
+                return true;
+            }
+
+            case PropertyId.RubyMerge:
+            {
+                if (!Word(v, TextExt.RubyMergeWords, out int rm))
+                {
+                    return false;
+                }
+
+                _r.Ext.RubyMerge = (byte)rm;
+                return true;
+            }
+
+            case PropertyId.RubyPosition:
+                return ParseRubyPosition(v);
             case PropertyId.ReadingFlow:
             {
                 if (!Word(v, TextExt.ReadingFlowWords, out int rf))
@@ -33,6 +79,37 @@ internal sealed partial class StyleComputer
                 }
 
                 _r.Ext.FrameSizing = (byte)fs;
+                return true;
+            }
+            case PropertyId.ScrollMarkerGroup:
+                return ParseScrollMarkerGroup(v);
+
+            case PropertyId.ContainerType:
+            {
+                // CSS Containment 3 section 3.1: normal | [ size | inline-size ] || scroll-state. scroll-state only matters to queries.
+                int type = 0, seen = 0;
+                bool normal = false, scrollState = false;
+                foreach (ComponentValue c in v)
+                {
+                    if (!IsIdent(c) || ++seen > 2)
+                    {
+                        return false;
+                    }
+
+                    ReadOnlySpan<char> w = c.Raw;
+                    if (w.Equals("normal", StringComparison.OrdinalIgnoreCase)) { normal = true; }
+                    else if (w.Equals("size", StringComparison.OrdinalIgnoreCase) && type == 0) { type = 2; }
+                    else if (w.Equals("inline-size", StringComparison.OrdinalIgnoreCase) && type == 0) { type = 1; }
+                    else if (w.Equals("scroll-state", StringComparison.OrdinalIgnoreCase) && !scrollState) { scrollState = true; }
+                    else { return false; }
+                }
+
+                if (seen == 0 || (normal && seen != 1))
+                {
+                    return false;
+                }
+
+                _r.Ext.ContainerType = (byte)type;
                 return true;
             }
 
@@ -81,6 +158,39 @@ internal sealed partial class StyleComputer
                 return true;
             }
 
+            case PropertyId.ShapeOutside:
+                return ParseShapeOutside(v);
+            case PropertyId.CornerTopLeftShape:
+            case PropertyId.CornerTopRightShape:
+            case PropertyId.CornerBottomRightShape:
+            case PropertyId.CornerBottomLeftShape:
+                return ParseCornerShape(id, v);
+            case PropertyId.BorderShape:
+                return ParseBorderShape(v);
+            case PropertyId.ShapeMargin:
+            {
+                // CSS Shapes 1 section 6.2: <length-percentage [0,inf]>.
+                if (!Len(v, LengthAllow.Percent | LengthAllow.NonNegative, out Length sm))
+                {
+                    return false;
+                }
+
+                _r.Ext.ShapeMargin = sm;
+                return true;
+            }
+
+            case PropertyId.ShapeImageThreshold:
+            {
+                // CSS Shapes 1 section 6.3: <opacity-value>, a number or a percentage, clamped to 0..1.
+                if (!TypedProperties.TryParseOpacity(v, out double th))
+                {
+                    return false;
+                }
+
+                _r.Ext.ShapeImageThreshold = th;
+                return true;
+            }
+
             case PropertyId.ReadingOrder:
             {
                 // CSS Display 4 section 5.1: <integer>.
@@ -91,6 +201,33 @@ internal sealed partial class StyleComputer
                 }
 
                 _r.Ext.ReadingOrder = (int)Math.Clamp(ro.Token.NumberValue, int.MinValue, int.MaxValue);
+                return true;
+            }
+
+            case PropertyId.MaxLines:
+                return ParseMaxLines(v);
+            case PropertyId.BlockEllipsis:
+                return ParseBlockEllipsis(v);
+            case PropertyId.Continue:
+            {
+                // CSS Overflow 4 section 5.3 and 5.1.1: normal | discard | collapse, plus the -webkit-legacy value.
+                if (!Word(v, TextExt.ContinueWords, out int ct))
+                {
+                    return false;
+                }
+
+                _r.Ext.Continue = (byte)ct;
+                return true;
+            }
+
+            case PropertyId.WebkitBoxOrient:
+            {
+                if (!Word(v, ["horizontal", "vertical", "inline-axis", "block-axis"], out int bo))
+                {
+                    return false;
+                }
+
+                _r.Ext.BoxOrientVertical = bo is 1 or 3;
                 return true;
             }
 
@@ -114,9 +251,194 @@ internal sealed partial class StyleComputer
                 return false;
             case PropertyId.TextEmphasisPosition:
                 return ParseEmphasisPosition(v);
+            case PropertyId.FontSizeAdjust:
+                return ParseFontSizeAdjust(v);
+            case PropertyId.FontVariantLigatures:
+                return ParseFontFeatureText(FontFeatureSet.Ligatures, v);
+            case PropertyId.FontVariantCaps:
+                return ParseFontFeatureText(FontFeatureSet.Caps, v);
+            case PropertyId.FontVariantNumeric:
+                return ParseFontFeatureText(FontFeatureSet.Numeric, v);
+            case PropertyId.FontVariantEastAsian:
+                return ParseFontFeatureText(FontFeatureSet.EastAsian, v);
+            case PropertyId.FontVariantAlternates:
+                return ParseFontFeatureText(FontFeatureSet.Alternates, v);
+            case PropertyId.FontVariantPosition:
+                return ParseFontFeatureText(FontFeatureSet.Position, v);
+            case PropertyId.FontLanguageOverride:
+            {
+                if (IsWord(v, "normal"))
+                {
+                    _r.Ext.LanguageOverride = null;
+                    return true;
+                }
+
+                int count = SplitParts(v);
+                if (count != 1 || _parts[0].Kind != ComponentValueKind.Token || _parts[0].Token.Kind != CssTokenKind.QuotedString)
+                {
+                    return false;
+                }
+
+                string tag = _parts[0].Token.Value.Trim();
+                if (tag.Length is < 1 or > 4)
+                {
+                    return false;
+                }
+
+                _r.Ext.LanguageOverride = tag; // language system tags are case-sensitive: "trk" names no system
+                return true;
+            }
+
+            case PropertyId.TextWrapStyle:
+            {
+                if (!Word(v, TextExt.TextWrapStyleWords, out int tw))
+                {
+                    return false;
+                }
+
+                _r.Ext.TextWrapStyle = (byte)tw;
+                return true;
+            }
+
+            case PropertyId.FontSynthesisPosition:
+            {
+                bool none = IsWord(v, "none");
+                if (!none && !IsWord(v, "auto"))
+                {
+                    return false;
+                }
+
+                _r.Ext.NoPositionSynthesis = none;
+                return true;
+            }
+
+            case PropertyId.FontFeatureSettings:
+                return ParseFontFeatureText(FontFeatureSet.Settings, v);
+            case PropertyId.Zoom:
+                // Read ahead of every other property (see ApplyZoom); here the value only has to be valid.
+                return ParseZoom(v, out _);
             default:
                 return ApplyAnchor(id, v);
         }
+    }
+
+    // CSS Overflow 5 section 3.2: scroll-marker-group: none | [ [ before | after ] || [ links | tabs ] ].
+    private bool ParseScrollMarkerGroup(ComponentValueList v)
+    {
+        int place = 0, mode = -1, seen = 0;
+        bool none = false;
+        foreach (ComponentValue c in v)
+        {
+            if (!IsIdent(c) || ++seen > 2)
+            {
+                return false;
+            }
+
+            ReadOnlySpan<char> w = c.Raw;
+            if (w.Equals("none", StringComparison.OrdinalIgnoreCase)) { none = true; }
+            else if (w.Equals("before", StringComparison.OrdinalIgnoreCase) && place == 0) { place = 1; }
+            else if (w.Equals("after", StringComparison.OrdinalIgnoreCase) && place == 0) { place = 2; }
+            else if (w.Equals("links", StringComparison.OrdinalIgnoreCase) && mode < 0) { mode = 0; }
+            else if (w.Equals("tabs", StringComparison.OrdinalIgnoreCase) && mode < 0) { mode = 1; }
+            else { return false; }
+        }
+
+        if (none)
+        {
+            if (seen != 1)
+            {
+                return false;
+            }
+
+            _r.Ext.ScrollMarkerGroup = 0;
+            return true;
+        }
+
+        if (place == 0)
+        {
+            return false;
+        }
+
+        _r.Ext.ScrollMarkerGroup = (byte)(place | (mode == 1 ? 4 : 0));
+        return true;
+    }
+
+    // CSS Fonts 4 sections 6 and 7: the font-variant-* and font-feature-settings values are kept as written once they are valid; the text
+    // service turns them into shaper features.
+    private bool ParseFontFeatureText(int kind, ComponentValueList v)
+    {
+        string text = v.Raw.ToString().Trim();
+        if (text.Length == 0 || !OneRender.Text.FontVariantParser.IsValid(kind, text))
+        {
+            return false;
+        }
+
+        _r.Ext.Features = (_r.Ext.Features ?? FontFeatureSet.Empty).With(kind, text);
+        return true;
+    }
+
+    // CSS Fonts 5 §2.5: font-size-adjust: none | [ ex-height | cap-height | ch-width | ic-width | ic-height ]? [ from-font | <number [0,∞]> ].
+    private bool ParseFontSizeAdjust(ComponentValueList v)
+    {
+        int n = SplitParts(v);
+        if (n is < 1 or > 2)
+        {
+            return false;
+        }
+
+        int metric = 0;
+        int last = n - 1;
+        if (n == 2)
+        {
+            if (!IsIdentPart(_parts[0], out ReadOnlySpan<char> m))
+            {
+                return false;
+            }
+
+            metric = -1;
+            for (int i = 0; i < TextExt.AdjustMetrics.Length; i++)
+            {
+                if (m.Equals(TextExt.AdjustMetrics[i], StringComparison.OrdinalIgnoreCase))
+                {
+                    metric = i;
+                }
+            }
+
+            if (metric < 0)
+            {
+                return false;
+            }
+        }
+
+        ComponentValue p = _parts[last];
+        if (IsIdentPart(p, out ReadOnlySpan<char> w))
+        {
+            if (n == 1 && w.Equals("none", StringComparison.OrdinalIgnoreCase))
+            {
+                _r.Ext.FontSizeAdjust = 0;
+                _r.Ext.FontSizeAdjustMetric = 0;
+                return true;
+            }
+
+            if (w.Equals("from-font", StringComparison.OrdinalIgnoreCase))
+            {
+                _r.Ext.FontSizeAdjust = -1;
+                _r.Ext.FontSizeAdjustMetric = (byte)metric;
+                return true;
+            }
+
+            return false;
+        }
+
+        if (p.Kind == ComponentValueKind.Token && p.Token.Kind == CssTokenKind.Number && p.Token.NumberValue >= 0)
+        {
+            // A zero aspect value is none in effect; it keeps the spelling "0" so a round trip is stable, but is stored as none.
+            _r.Ext.FontSizeAdjust = p.Token.NumberValue;
+            _r.Ext.FontSizeAdjustMetric = (byte)metric;
+            return true;
+        }
+
+        return false;
     }
 
     // CSS Inline 3 §4.3: baseline-shift: <length-percentage> | sub | super | top | center | bottom. The shift is the one vertical-align gives
@@ -197,6 +519,78 @@ internal sealed partial class StyleComputer
     }
 
     // Text Decoration 3 §3.1: none | [ [ filled | open ] || [ dot | circle | double-circle | triangle | sesame ] ] | <string>.
+    // CSS Overflow 4 section 5.2: <integer [1,inf]> || auto.
+    private bool ParseMaxLines(ComponentValueList v)
+    {
+        int n = SplitParts(v);
+        if (n is < 1 or > 2)
+        {
+            return false;
+        }
+
+        int count = 0;
+        bool auto = false;
+        for (int i = 0; i < n; i++)
+        {
+            ComponentValue p = _parts[i];
+            if (p.Kind == ComponentValueKind.Token && p.Token.Kind == CssTokenKind.Number && count == 0)
+            {
+                double d = p.Token.NumberValue;
+                if (double.IsNaN(d) || d < 1 || d != Math.Floor(d))
+                {
+                    return false;
+                }
+
+                count = (int)Math.Min(d, int.MaxValue);
+            }
+            else if (IsIdentPart(p, out ReadOnlySpan<char> t) && t.Equals("auto", StringComparison.OrdinalIgnoreCase) && !auto)
+            {
+                auto = true;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        _r.Ext.MaxLines = count;
+        _r.Ext.MaxLinesAuto = auto || count == 0;
+        return true;
+    }
+
+    // CSS Overflow 4 section 4.2: no-ellipsis | ellipsis | <string>. The empty string behaves as no-ellipsis.
+    private bool ParseBlockEllipsis(ComponentValueList v)
+    {
+        if (!SinglePart(v, out ComponentValue p))
+        {
+            return false;
+        }
+
+        if (p.Kind == ComponentValueKind.Token && p.Token.Kind == CssTokenKind.QuotedString)
+        {
+            string text = p.Token.Value ?? string.Empty;
+            _r.Ext.BlockEllipsisKind = text.Length == 0 ? (byte)0 : (byte)2;
+            _r.Ext.BlockEllipsisString = text.Length == 0 ? null : text;
+            return true;
+        }
+
+        if (IsIdent(p) && p.Raw.Equals("no-ellipsis", StringComparison.OrdinalIgnoreCase))
+        {
+            _r.Ext.BlockEllipsisKind = 0;
+            _r.Ext.BlockEllipsisString = null;
+            return true;
+        }
+
+        if (IsIdent(p) && p.Raw.Equals("ellipsis", StringComparison.OrdinalIgnoreCase))
+        {
+            _r.Ext.BlockEllipsisKind = 1;
+            _r.Ext.BlockEllipsisString = null;
+            return true;
+        }
+
+        return false;
+    }
+
     private bool ParseEmphasisStyle(ComponentValueList v)
     {
         int n = SplitParts(v);
@@ -277,6 +671,12 @@ internal sealed partial class StyleComputer
     private bool ParseEmphasisPosition(ComponentValueList v)
     {
         int n = SplitParts(v);
+        if (n == 1 && IsIdentPart(_parts[0], out ReadOnlySpan<char> autoWord) && autoWord.Equals("auto", StringComparison.OrdinalIgnoreCase))
+        {
+            _r.Ext.EmphasisPosition = TextExt.EmphasisAuto;
+            return true;
+        }
+
         if (n is < 1 or > 2)
         {
             return false;
@@ -323,6 +723,49 @@ internal sealed partial class StyleComputer
     }
 
     // Text 4 word-space-transform: none | [ space | ideographic-space ] && auto-phrase?
+    // CSS Ruby 1 section 4.1: [ alternate || [ over | under ] ] | inter-character.
+    private bool ParseRubyPosition(ComponentValueList v)
+    {
+        int n = SplitParts(v);
+        if (n is < 1 or > 2)
+        {
+            return false;
+        }
+
+        bool alternate = false, over = false, under = false, inter = false;
+        for (int i = 0; i < n; i++)
+        {
+            if (!IsIdentPart(_parts[i], out ReadOnlySpan<char> t))
+            {
+                return false;
+            }
+
+            if (t.Equals("alternate", StringComparison.OrdinalIgnoreCase) && !alternate)
+            {
+                alternate = true;
+            }
+            else if (t.Equals("over", StringComparison.OrdinalIgnoreCase) && !over && !under)
+            {
+                over = true;
+            }
+            else if (t.Equals("under", StringComparison.OrdinalIgnoreCase) && !over && !under)
+            {
+                under = true;
+            }
+            else if (t.Equals("inter-character", StringComparison.OrdinalIgnoreCase) && n == 1)
+            {
+                inter = true;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        _r.Ext.RubyPosition = inter ? (byte)4 : alternate ? (under ? (byte)1 : (byte)0) : under ? (byte)3 : over ? (byte)2 : (byte)0;
+        return true;
+    }
+
     private bool ParseWordSpaceTransform(ComponentValueList v)
     {
         int n = SplitParts(v);

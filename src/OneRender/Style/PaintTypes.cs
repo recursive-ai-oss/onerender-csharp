@@ -14,6 +14,9 @@ public enum ImageSourceKind : byte
 
     /// <summary>A <c>filter()</c> image: another image with a filter list applied to it (Filter Effects 1 §6).</summary>
     Filter,
+
+    /// <summary>A <c>cross-fade()</c> image: a weighted average of images and colors (CSS Images 4 §2.6).</summary>
+    CrossFade,
 }
 
 /// <summary>The shape of a gradient (CSS Images 3 §3).</summary>
@@ -105,6 +108,12 @@ public sealed class GradientSpec : IEquatable<GradientSpec>
     /// <summary>The direction, shape, position and interpolation words as written (for example <c>to right</c> or <c>circle at 10px 20px in oklch</c>), or null when none were; the computed value keeps them.</summary>
     internal string? Header { get; set; }
 
+    /// <summary>The color space stops are interpolated in (CSS Images 4 §3.5): 0 for sRGB as written by default, else a OneHtml <c>ColorSpace</c> value plus one.</summary>
+    internal byte InterpolationSpace { get; set; }
+
+    /// <summary>The hue interpolation method of a polar space: 0 shorter, 1 longer, 2 increasing, 3 decreasing (CSS Color 4 §12.4).</summary>
+    internal byte HueMethod { get; set; }
+
     /// <summary>Linear: the angle in radians clockwise from "up" (valid when <see cref="CornerKeyword"/> is false). Conic: the <c>from</c> angle.</summary>
     public double Angle { get; internal set; }
 
@@ -141,7 +150,7 @@ public sealed class GradientSpec : IEquatable<GradientSpec>
         if (other is null || Kind != other.Kind || Repeating != other.Repeating || Stops.Length != other.Stops.Length
             || !Angle.Equals(other.Angle) || CornerKeyword != other.CornerKeyword || CornerX != other.CornerX || CornerY != other.CornerY
             || Circle != other.Circle || Extent != other.Extent || !RadiusX.Equals(other.RadiusX) || !RadiusY.Equals(other.RadiusY)
-            || !CenterX.Equals(other.CenterX) || !CenterY.Equals(other.CenterY) || !string.Equals(Header, other.Header, StringComparison.Ordinal))
+            || !CenterX.Equals(other.CenterX) || !CenterY.Equals(other.CenterY) || !string.Equals(Header, other.Header, StringComparison.Ordinal) || InterpolationSpace != other.InterpolationSpace || HueMethod != other.HueMethod)
         {
             return false;
         }
@@ -167,9 +176,10 @@ public sealed class GradientSpec : IEquatable<GradientSpec>
 /// <summary>A computed <c>&lt;image&gt;</c>: nothing, a host-resolved address or a gradient. Immutable.</summary>
 public sealed class ImageSpec : IEquatable<ImageSpec>
 {
-    private ImageSpec(ImageSourceKind kind, string? url, GradientSpec? gradient, ImageSpec? inner = null, FilterSpec? filter = null, double resolution = 1, ImageSetItem[]? set = null)
+    private ImageSpec(ImageSourceKind kind, string? url, GradientSpec? gradient, ImageSpec? inner = null, FilterSpec? filter = null, double resolution = 1, ImageSetItem[]? set = null, CrossFadeItem[]? fade = null)
     {
         Set = set;
+        FadeItems = fade;
         Resolution = resolution;
         Kind = kind;
         Url = url;
@@ -199,7 +209,12 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
     /// <summary>The candidates of an <c>image-set()</c> this image was chosen from (CSS Images 4 §2.4), or null; the image itself is the chosen candidate.</summary>
     internal ImageSetItem[]? Set { get; }
 
-    internal static ImageSpec FromSet(ImageSpec chosen, double resolution, ImageSetItem[] set) => new(chosen.Kind, chosen.Url, chosen.Gradient, chosen.FilterInner, chosen.FilterOps, chosen.Kind == ImageSourceKind.Url ? resolution : 1, set);
+    internal static ImageSpec FromSet(ImageSpec chosen, double resolution, ImageSetItem[] set) => new(chosen.Kind, chosen.Url, chosen.Gradient, chosen.FilterInner, chosen.FilterOps, chosen.Kind == ImageSourceKind.Url ? resolution : 1, set, chosen.FadeItems);
+
+    /// <summary>The arguments of a <see cref="ImageSourceKind.CrossFade"/> image with their computed percentages, or null.</summary>
+    internal CrossFadeItem[]? FadeItems { get; }
+
+    internal static ImageSpec FromCrossFade(CrossFadeItem[] items) => new(ImageSourceKind.CrossFade, null, null, fade: items);
 
     internal static ImageSpec FromFilter(ImageSpec inner, FilterSpec filter) => new(ImageSourceKind.Filter, null, null, inner, filter);
 
@@ -213,7 +228,30 @@ public sealed class ImageSpec : IEquatable<ImageSpec>
     /// <inheritdoc/>
     public bool Equals(ImageSpec? other) =>
         other is not null && Kind == other.Kind && string.Equals(Url, other.Url, StringComparison.Ordinal) && Resolution == other.Resolution && Equals(Gradient, other.Gradient)
-        && Equals(FilterInner, other.FilterInner) && Equals(FilterOps, other.FilterOps) && SameSet(Set, other.Set);
+        && Equals(FilterInner, other.FilterInner) && Equals(FilterOps, other.FilterOps) && SameSet(Set, other.Set) && SameFade(FadeItems, other.FadeItems);
+
+    private static bool SameFade(CrossFadeItem[]? a, CrossFadeItem[]? b)
+    {
+        if (a is null || b is null)
+        {
+            return a is null && b is null;
+        }
+
+        if (a.Length != b.Length)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < a.Length; i++)
+        {
+            if (!a[i].Equals(b[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private static bool SameSet(ImageSetItem[]? a, ImageSetItem[]? b)
     {
@@ -560,6 +598,24 @@ public sealed class ShadowList : IEquatable<ShadowList>
     /// <summary>The shadows, first on top.</summary>
     public ShadowSpec[] Items { get; }
 
+    /// <summary>The list with every offset, blur and spread multiplied by <paramref name="factor"/> (an inherited text shadow under a different zoom).</summary>
+    internal ShadowList Scaled(double factor)
+    {
+        if (Items.Length == 0)
+        {
+            return this;
+        }
+
+        var scaled = new ShadowSpec[Items.Length];
+        for (int i = 0; i < scaled.Length; i++)
+        {
+            ShadowSpec s = Items[i];
+            scaled[i] = s with { OffsetX = s.OffsetX * factor, OffsetY = s.OffsetY * factor, Blur = s.Blur * factor, Spread = s.Spread * factor };
+        }
+
+        return new ShadowList(scaled);
+    }
+
     /// <summary>The number of shadows.</summary>
     public int Count => Items.Length;
 
@@ -609,17 +665,24 @@ public enum TextDecorationStyleKind : byte
     Wavy,
 }
 
-/// <summary><c>text-underline-position</c> keywords (Text Decoration 4 §3.2), the horizontal ones.</summary>
+/// <summary><c>text-underline-position</c> keywords (Text Decoration 4 §3.2). The vertical part (<see cref="FromFont"/>, <see cref="Under"/>) and the side (<see cref="Left"/>, <see cref="Right"/>) combine.</summary>
+[Flags]
 public enum TextUnderlinePositionKind : byte
 {
     /// <summary><c>auto</c> (initial).</summary>
-    Auto,
+    Auto = 0,
 
     /// <summary><c>from-font</c>.</summary>
-    FromFont,
+    FromFont = 1,
 
     /// <summary><c>under</c>.</summary>
-    Under,
+    Under = 2,
+
+    /// <summary><c>left</c>: in vertical text the underline is on the left of the text.</summary>
+    Left = 4,
+
+    /// <summary><c>right</c>: in vertical text the underline is on the right of the text.</summary>
+    Right = 8,
 }
 
 /// <summary><c>object-fit</c> (Images 3 §5.5).</summary>
@@ -659,3 +722,6 @@ public enum ImageRenderingKind : byte
 
 /// <summary>One candidate of an <c>image-set()</c>: the image, its resolution in image pixels per CSS px, and the <c>type()</c> text if one was written.</summary>
 internal readonly record struct ImageSetItem(ImageSpec Image, double Resolution, string? Type);
+
+/// <summary>One argument of a <c>cross-fade()</c>: an image or, when <see cref="Image"/> is null, a color, with its computed percentage (CSS Images 4 §2.6).</summary>
+internal readonly record struct CrossFadeItem(ImageSpec? Image, ColorValue Color, double Percent);

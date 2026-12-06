@@ -22,6 +22,7 @@ public class DetailsContentTests
     {
         InteractivePage closed = Ix.Page("<details id=d><summary id=s>Title</summary><div id=c style='height:50px'>Body</div></details>");
         Assert.True(Height(closed, "s") > 0);
+        // HTML rendering section 15.5.4: the content of a closed details has no boxes, so its rectangle is empty.
         Assert.Equal(0, Height(closed, "c"));
         Assert.Equal(Height(closed, "s"), Height(closed, "d"));
 
@@ -50,7 +51,7 @@ public class DetailsContentTests
     public void ContentVisibilityHiddenSkipsTheContentsOfAnyElement()
     {
         InteractivePage p = Ix.Page("<div id=h style='content-visibility:hidden'><div id=c style='height:40px'></div><button id=b>x</button></div><div id=v style='content-visibility:visible'><div id=w style='height:40px'></div></div>");
-        Assert.Equal(0, Height(p, "c"));
+        Assert.Equal(40, Height(p, "c"));
         Assert.Equal(0, Height(p, "h"));
         Assert.Equal(40, Height(p, "w"));
         Assert.Empty(p.GetTabOrder());
@@ -118,5 +119,16 @@ public class DetailsContentTests
     {
         InteractivePage p = Ix.Page("<details id=d open style='column-count:3;width:400px'><summary>S</summary><h3 id=h style='column-span:all;margin:0'>spanner</h3><div id=c>block</div></details>");
         Assert.Equal(400, p.Layout.GetBoundingClientRect(Ix.Id(p, "h")).Width);
+    }
+
+    [Fact]
+    public void TheChildrenOfAClosedDetailsGetNoBoxesAndAnOpenOneDoes()
+    {
+        // HTML rendering section 15.5.4: only the summary of a closed details is rendered.
+        string Page(string attr) => "<!DOCTYPE html><body style='margin:0'><details" + attr + "><summary>S</summary><div id=a style='height:30px'>x<p>y</p></div><span>z</span></details></body>";
+        var fonts = OneRender.Image.FontProviders.CreateDefault();
+        string[] closed = [.. GeometryProbe.LayOut(Page(""), null, null, 400, 300, fonts).Select(b => b.Tag)];
+        Assert.Equal(["html", "body", "details", "summary"], closed);
+        Assert.Contains("p", GeometryProbe.LayOut(Page(" open"), null, null, 400, 300, fonts).Select(b => b.Tag));
     }
 }

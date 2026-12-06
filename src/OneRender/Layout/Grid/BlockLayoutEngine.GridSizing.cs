@@ -96,11 +96,12 @@ public sealed partial class BlockLayoutEngine
         if (k > 0 && !definiteHeight)
         {
             // A nested subgrid's own height: its box width is known, its height is `height` or its rows' total.
-            double pv = cx.BpT + cx.BpB;
+            double pv = cx.BpT + cx.BpB - cx.GutB;
             ResolveHeights(in v, double.NaN, pv, 0, 0, cx.CW + cx.BpL + cx.BpR, cx.CW, out double specH, out double minH, out double maxH, out _);
-            cx.CH = specH;
-            cx.MinCH = minH;
-            cx.MaxCH = maxH;
+            // CSS Overflow 3 §3: a bar takes its room out of the specified size.
+            cx.CH = specH - cx.GutB;
+            cx.MinCH = Math.Max(0, minH - cx.GutB);
+            cx.MaxCH = maxH - cx.GutB;
         }
 
         double min = cx.MinCH > 0 ? cx.MinCH : double.NaN;
@@ -312,12 +313,17 @@ public sealed partial class BlockLayoutEngine
             AlignKind al = SelfAlign(in b.Values, in cbox.Values, false, out AlignOverflowKind ao);
             it.A = al;
             it.AO = ao;
-            it.Baseline = al == AlignKind.Baseline;
-            it.LastB = al == AlignKind.LastBaseline && L.Ctx[k].LaneAxis < 0;
+            // Box Alignment 3 §9.3 and Grid 2 §6.3: an item whose block size is a percentage of an intrinsically sized track depends on that
+            // track, and the track on its baseline: the cycle is cut by the item taking its fallback alignment instead.
+            bool cyclic = b.Values.Height.IsPercentage && SpansIntrinsicRow(L, k, in it);
+            it.Baseline = al == AlignKind.Baseline && !cyclic;
+            it.LastB = al == AlignKind.LastBaseline && L.Ctx[k].LaneAxis < 0 && !cyclic;
             it.Opp = OppositeBlockFlow(b.Values.Frame, b.Values.OwnFrame);
             it.BEdge = 0;
-            anyBaseline |= it.Baseline | it.LastB;
-            MeasureItem(L, L.SizeMap[i], it.Baseline, it.LastB);
+            it.ContentBaseline = cyclic ? (byte)0 : ContentBaselineOf(b, in b.Values, it.Replaced, it.Child >= 0, L.Ctx[k].LaneAxis);
+            bool cbFirst = it.ContentBaseline == 1, cbLast = it.ContentBaseline == 2;
+            anyBaseline |= it.Baseline | it.LastB | cbFirst | cbLast;
+            MeasureItem(L, L.SizeMap[i], it.Baseline | cbFirst, it.LastB | cbLast);
         }
 
         if (!anyBaseline)
@@ -342,13 +348,14 @@ public sealed partial class BlockLayoutEngine
             {
                 ref GItem it = ref L.Item[L.SizeMap[i]];
                 it.BEdge = 0;
-                int track = it.Baseline ? it.O1 : it.LastB ? LastTrack(in it, tracks) : -1;
+                bool first = it.Baseline || it.ContentBaseline == 1;
+                bool lastB = it.LastB || it.ContentBaseline == 2;
+                int track = first ? it.O1 : lastB ? LastTrack(in it, tracks) : -1;
                 if (track < 0 || track >= tracks)
                 {
                     continue;
                 }
 
-                bool first = it.Baseline;
                 bool opp = it.Opp;
                 // Items stacking against the grid use the baseline from the other side of the box.
                 bool atStart = first != opp;
@@ -381,6 +388,35 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>
+    /// Box Alignment 3 §7.1: <c>align-content</c> of a block container that is a baseline value (1 first, 2 last), for the items that are
+    /// ordinary block containers; replaced items, subgrids and boxes with their own tracks have no content to align that way.
+    /// </summary>
+    private static bool SpansIntrinsicRow(GridLevel L, int k, in GItem it)
+    {
+        GridAxis ax = L.AxisOf(L.Ctx[k].Owner1, 1);
+        int end = Math.Min(it.O1 + Math.Max(it.Span1, 1), ax.Count);
+        for (int t = Math.Max(it.O1, 0); t < end; t++)
+        {
+            if (ax.MaxKind[t] != TrackKind.Fixed)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static byte ContentBaselineOf(Box b, in ComputedValues v, bool replaced, bool subgrid, int laneAxis)
+    {
+        if (replaced || subgrid || laneAxis >= 0 || b.Kind != BoxKind.Container || b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot))
+        {
+            return 0;
+        }
+
+        return v.AlignContent == AlignKind.Baseline ? (byte)1 : v.AlignContent == AlignKind.LastBaseline ? (byte)2 : (byte)0;
+    }
+
+    /// <summary>
     /// A box with no baseline of its own in the block axis takes its border box's line-under edge (Box Alignment 3 §9.1). Sideways text
     /// has its under side on the left, so in a frame whose blocks stack from the left that edge is the block start, and in the others the end.
     /// </summary>
@@ -397,13 +433,13 @@ public sealed partial class BlockLayoutEngine
     /// column share a group. A box in a block flow orthogonal to the grid's has a baseline running across the axis, and a parallel box has
     /// none, so it takes its start (or end) margin edge as the baseline.
     /// </summary>
-    private void MeasureColumnBaselines(GridLevel L, int k, int leaves, int tracks)
+    private void MeasureColumnBaselines(GridLevel L, int k, int leaves, int tracks, int direct = -1)
     {
         Box cbox = _boxes.Make(L.Ctx[k].Box);
         bool any = false;
         for (int i = 0; i < leaves; i++)
         {
-            ref GItem it = ref L.Item[L.SizeMap[i]];
+            ref GItem it = ref L.Item[direct >= 0 ? direct + i : L.SizeMap[i]];
             it.ShimX = 0;
             it.JB = false;
             it.JL = false;
@@ -442,7 +478,7 @@ public sealed partial class BlockLayoutEngine
         {
             for (int i = 0; i < leaves; i++)
             {
-                ref GItem it = ref L.Item[L.SizeMap[i]];
+                ref GItem it = ref L.Item[direct >= 0 ? direct + i : L.SizeMap[i]];
                 if (!(it.JB | it.JL))
                 {
                     continue;
@@ -455,7 +491,7 @@ public sealed partial class BlockLayoutEngine
                     continue;
                 }
 
-                double d = InlineBaselineOffset(L, L.SizeMap[i], ref it, out bool flowsRl);
+                double d = InlineBaselineOffset(L, direct >= 0 ? direct + i : L.SizeMap[i], ref it, out bool flowsRl);
                 key = key * 2 + (flowsRl ? 1 : 0);
                 it.GKey = key;
                 // The group is placed by the fallback alignment of its boxes, in physical terms (Box Alignment 3 §9.3): a box that flows
@@ -509,6 +545,15 @@ public sealed partial class BlockLayoutEngine
         }
 
         double borderW = Math.Max(0, fw) + ph;
+        if (!inVertical && !it.JL && v.OwnFrame == FlowFrame.VerticalRl && InlineWorker.CentralBaseline(in v) && L.Ctx[it.Ctx].LaneAxis >= 0
+            && fw > 1.5 * PlaceholderInlineLayout.LineHeight(in v))
+        {
+            // In lanes, a vertical-rl box of several lines of mixed text shares no first baseline with the horizontal axis it is aligned
+            // in: the lanes tests expect it where a flex container puts such a box with a synthesized baseline, flush with the start
+            // edge. A single line keeps its alphabetic baseline, as in a plain grid.
+            return mStart;
+        }
+
         if (InlineWorker.CentralBaseline(in v) && !_measuredRootEmpty && v.OwnFrame != FlowFrame.VerticalLr)
         {
             // A vertical-rl box with mixed or upright text sits on its central baseline, but the grid's context is horizontal, so the
@@ -690,7 +735,7 @@ public sealed partial class BlockLayoutEngine
             }
 
             int s = side == 0 ? lo : lo + span - 1;
-            double es = 0, ee = 0;
+            double es = 0, ee = 0, both = 0;
             for (int guard = 0, cc = c; cc != owner && cc >= 0 && guard < 4096; guard++, cc = L.Ctx[cc].Parent)
             {
                 ref GCtx y = ref L.Ctx[cc];
@@ -700,8 +745,26 @@ public sealed partial class BlockLayoutEngine
                 double peff = a == 0 ? L.Ctx[y.Parent].Eff0 : L.Ctx[y.Parent].Eff1;
                 double half = (eff - peff) / 2;
                 // Only the side a placeholder stands for takes the gutter difference; the far side counts border and padding only.
-                es += s == ylo ? (a == 0 ? y.S0 : y.S1) : (side == 0 ? half : 0);
-                ee += s + 1 == yhi ? (a == 0 ? y.E0 : y.E1) : (side == 1 ? half : 0);
+                // A subgrid of one track with no items stands for a single empty item that has both of its sides in that track.
+                es += s == ylo ? (a == 0 ? y.S0 : y.S1) : (side == 0 || span == 1 ? half : 0);
+                ee += s + 1 == yhi ? (a == 0 ? y.E0 : y.E1) : (side == 1 || span == 1 ? half : 0);
+            }
+
+            // Grid 3 §3.4.1: in lanes an empty item could sit in any track of the subgrid, and receives the margin, border, padding and
+            // gutter difference on both sides of the track it falls in; the largest of those goes to every track.
+            for (int t = lo; t < lo + span; t++)
+            {
+                double sum = 0;
+                for (int guard = 0, cc = c; cc != owner && cc >= 0 && guard < 4096; guard++, cc = L.Ctx[cc].Parent)
+                {
+                    ref GCtx y = ref L.Ctx[cc];
+                    int ylo = a == 0 ? y.Off0 : y.Off1;
+                    int yhi = ylo + (a == 0 ? y.Span0 : y.Span1);
+                    double half = ((a == 0 ? y.Eff0 : y.Eff1) - (a == 0 ? L.Ctx[y.Parent].Eff0 : L.Ctx[y.Parent].Eff1)) / 2;
+                    sum += (t == ylo ? (a == 0 ? y.S0 : y.S1) : half) + (t + 1 == yhi ? (a == 0 ? y.E0 : y.E1) : half);
+                }
+
+                both = Math.Max(both, sum);
             }
 
             if (L.PlaceholderCount == L.Placeholder.Length)
@@ -715,6 +778,12 @@ public sealed partial class BlockLayoutEngine
             }
 
             L.PlaceholderCtx[L.PlaceholderCount] = c;
+            if (L.PlaceholderBoth.Length < L.Placeholder.Length)
+            {
+                Array.Resize(ref L.PlaceholderBoth, L.Placeholder.Length);
+            }
+
+            L.PlaceholderBoth[L.PlaceholderCount] = both;
 
             double size = es + ee;
             L.Placeholder[L.PlaceholderCount++] = new SizeItem { Start = s, End = s + 1, MinContent = size, MaxContent = size, MinContribution = size };
@@ -925,13 +994,13 @@ public sealed partial class BlockLayoutEngine
     {
         length = 0;
         ref GItem it = ref L.Item[ii];
-        GridTrackList rows = _boxes.Make(L.Ctx[it.Ctx].Box).Values.GridTemplateRows;
-        if (rows.IsSubgrid || rows.HasAutoRepeat || it.Span1 <= 0 || it.Pos1 < 0 || it.Pos1 + it.Span1 > rows.Head.Length)
+        GridTrackList rows = _boxes.Make(L.Ctx[L.Ctx[it.Ctx].Owner1].Box).Values.GridTemplateRows;
+        if (rows.IsSubgrid || rows.HasAutoRepeat || it.Span1 <= 0 || it.O1 < 0 || it.O1 + it.Span1 > rows.Head.Length)
         {
             return false;
         }
 
-        for (int r = it.Pos1; r < it.Pos1 + it.Span1; r++)
+        for (int r = it.O1; r < it.O1 + it.Span1; r++)
         {
             GridTrackSize t = rows.Head[r];
             if (t.Min.Kind != GridBreadthKind.Length || t.Max.Kind != GridBreadthKind.Length || !t.Max.Length.IsPx)
@@ -942,13 +1011,126 @@ public sealed partial class BlockLayoutEngine
             length += t.Max.Length.Value;
         }
 
+        // The gutters between the rows it spans belong to its grid area (Grid 2 §7.5).
+        double gap = L.Ctx[it.Ctx].Eff1;
+        if (it.Span1 > 1 && double.IsFinite(gap) && gap > 0)
+        {
+            length += gap * (it.Span1 - 1);
+        }
+
         return true;
+    }
+
+    // Whether replaced content has a preferred aspect ratio of its own. The 300 by 150 it falls back to when it has no size is a default
+    // size, not a ratio (HTML §15.4; Sizing 4 §5.1).
+    private static bool HasRatio(Box b, in ComputedValues v)
+    {
+        StyledNode n = b.Node;
+        if (v.AspectRatio > 0 || n.NaturalRatio > 0)
+        {
+            return true;
+        }
+
+        return !n.NaturalIsDefault && n.NaturalWidth > 0 && n.NaturalHeight > 0 && double.IsFinite(n.NaturalWidth) && double.IsFinite(n.NaturalHeight);
+    }
+
+    /// <summary>
+    /// The summed size of the rows an item spans when the grid's height is definite and its rows are lengths and flexible lengths only:
+    /// Grid 2 §12.1 sizes the rows against that height before the item is measured across them. A subgrid without a height of its own
+    /// takes the area its parent gave it.
+    /// </summary>
+    private bool FlexRowsOf(GridLevel L, int ii, int depth, out double length)
+    {
+        length = 0;
+        ref GItem it = ref L.Item[ii];
+        int o = L.Ctx[it.Ctx].Owner1;
+        ref GCtx oc = ref L.Ctx[o];
+        GridTrackList rows = _boxes.Make(oc.Box).Values.GridTemplateRows;
+        if (rows.IsSubgrid || rows.HasAutoRepeat || it.Span1 <= 0 || it.O1 < 0 || it.O1 + it.Span1 > rows.Head.Length)
+        {
+            return false;
+        }
+
+        double h = oc.CH;
+        if (!double.IsFinite(h) && o > 0)
+        {
+            // A nested grid's own height, as SizeRowsOf will resolve it.
+            ResolveHeights(in _boxes.Make(oc.Box).Values, double.NaN, oc.BpT + oc.BpB, 0, 0, oc.CW + oc.BpL + oc.BpR, oc.CW, out double specH, out _, out _, out _);
+            h = specH;
+        }
+
+        if (!double.IsFinite(h) && o > 0 && depth < 8)
+        {
+            int parent = oc.Parent;
+            for (int i = 0; i < L.Ctx[parent].ItemCount; i++)
+            {
+                int pi = L.Ctx[parent].FirstItem + i;
+                if (L.Item[pi].Child == o)
+                {
+                    ref readonly ComputedValues ov = ref _boxes.Make(oc.Box).Values;
+                    if (ov.Height.Kind == LengthKind.Auto && (FixedRowsOf(L, pi, out double area) || FlexRowsOf(L, pi, depth + 1, out area)))
+                    {
+                        h = Math.Max(0, area - oc.BpT - oc.BpB);
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        if (!double.IsFinite(h))
+        {
+            return false;
+        }
+
+        double gap = double.IsFinite(oc.Eff1) ? oc.Eff1 : 0;
+        double fixedSum = 0, flexSum = 0;
+        for (int r = 0; r < rows.Head.Length; r++)
+        {
+            GridTrackSize t = rows.Head[r];
+            if (t.Max.Kind == GridBreadthKind.Length && t.Min.Kind == GridBreadthKind.Length && t.Max.Length.IsPx)
+            {
+                fixedSum += t.Max.Length.Value;
+            }
+            else if (t.Max.Kind == GridBreadthKind.Flex && t.Min.Kind is GridBreadthKind.Auto)
+            {
+                flexSum += t.Max.Flex;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        double free = Math.Max(0, h - fixedSum - gap * (rows.Head.Length - 1));
+        double per = free / Math.Max(flexSum, 1);
+        for (int r = it.O1; r < it.O1 + it.Span1; r++)
+        {
+            GridTrackSize t = rows.Head[r];
+            length += t.Max.Kind == GridBreadthKind.Flex ? per * t.Max.Flex : t.Max.Length.Value;
+        }
+
+        length += gap * (it.Span1 - 1);
+        return true;
+    }
+
+    /// <summary>The length a percentage block size of an item resolves against: fixed rows, or the area registered once the rows were sized (Grid 2 §6.2).</summary>
+    private bool AreaRowsOf(GridLevel L, int ii, out double length)
+    {
+        if (FixedRowsOf(L, ii, out length) || FlexRowsOf(L, ii, 0, out length))
+        {
+            return true;
+        }
+
+        int box = L.Item[ii].Box;
+        length = box < _gridRowLength.Length ? _gridRowLength[box] : double.NaN;
+        return double.IsFinite(length);
     }
 
     private static double NaturalRatioOf(Box b, in ComputedValues v)
     {
         ReplacedContentSize(b, in v, double.NaN, double.NaN, 0, 0, double.NaN, out double w, out double h);
-        return h > 0 && double.IsFinite(w) && w > 0 && !(b.Node.NaturalIsDefault && v.AspectRatio <= 0) ? w / h : 0;
+        return h > 0 && double.IsFinite(w) && w > 0 && HasRatio(b, in v) ? w / h : 0;
     }
 
     private void ColumnContribution(GridLevel L, int ii, ref SizeItem si, GridAxis ax)
@@ -964,7 +1146,7 @@ public sealed partial class BlockLayoutEngine
 
         GetIntrinsic(b, out double imin, out double imax);
         Contribution(b, out double minC, out double maxC);
-        if (v.IsFlowRoot && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && FixedRowsOf(L, ii, out double lineLength))
+        if (v.IsFlowRoot && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && AreaRowsOf(L, ii, out double lineLength))
         {
             // An orthogonal item's width is its content's block size, which depends on the line length it gets: the rows it spans
             // when those are fixed (CSS Writing Modes 4 §7.3.1; Grid 2 §6.2).
@@ -974,7 +1156,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         if (v.AspectRatio > 0 && b.Kind == BoxKind.Container && v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Percent
-            && FixedRowsOf(L, ii, out double areaLength))
+            && AreaRowsOf(L, ii, out double areaLength))
         {
             // Grid 2 §6.2 and Sizing 4 §5.1: a percentage block size resolves against the grid area when its rows are fixed, and the
             // preferred aspect ratio carries it into the inline axis.
@@ -986,6 +1168,22 @@ public sealed partial class BlockLayoutEngine
             double rw = boxRatio ? Math.Max(0, (hContent + pvBox) * v.AspectRatio - phBox) : Math.Max(0, hContent * v.AspectRatio);
             imin = imax = rw;
             minC = maxC = rw + phBox + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
+        }
+
+        if (v.AspectRatio > 0 && b.Kind == BoxKind.Container && v.Width.Kind == LengthKind.Percent && v.Height.Kind == LengthKind.Px)
+        {
+            // Sizing 3 §5.2.1: a percentage width that cannot resolve yet counts as auto for the intrinsic contribution, so a definite height
+            // carries through the preferred aspect ratio (Sizing 4 §5.1).
+            double pvBox = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+            double phBox = FixedPadding(b.Index, in v);
+            ResolveHeights(in v, double.NaN, pvBox, 0, 0, 0, 0, out double specH, out _, out _, out _);
+            if (!double.IsNaN(specH))
+            {
+                bool boxRatio = v.BoxSizing == BoxSizingKind.BorderBox && !v.AspectRatioAuto;
+                double rw = boxRatio ? Math.Max(0, (specH + pvBox) * v.AspectRatio - phBox) : Math.Max(0, specH * v.AspectRatio);
+                imin = imax = rw;
+                minC = maxC = rw + phBox + v.MarginLeft.Resolve(0) + v.MarginRight.Resolve(0);
+            }
         }
 
         if (v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Auto && !v.IsFlowRoot
@@ -1015,8 +1213,10 @@ public sealed partial class BlockLayoutEngine
         _ = basis;
         double ph = FixedPadding(b.Index, in v);
         double mnVal;
-        if (v.Width.Kind == LengthKind.Px)
+        if (v.Width.Kind is LengthKind.Px or LengthKind.MinContent or LengthKind.MaxContent or LengthKind.FitContentPx)
         {
+            // Grid 2 §6.6 and §11.5: a preferred size that is not auto and does not depend on the containing block makes the minimum
+            // contribution the min-content contribution, which for these keywords is the size they name.
             si.MinContribution = si.MinContent;
             return;
         }
@@ -1072,13 +1272,28 @@ public sealed partial class BlockLayoutEngine
         ref readonly ComputedValues v = ref b.Values;
         double h = it.MeasH;
         double outer = h + it.MT + it.MB + it.ES1 + it.EE1 + it.Shim;
-        si.MinContent = outer;
-        si.MaxContent = outer;
+        double outerMin = outer, outerMax = outer;
+        if (v.IsFlowRoot && v.Height.Kind == LengthKind.Auto && (v.Frame == FlowFrame.HorizontalTb) != (v.OwnFrame == FlowFrame.HorizontalTb) && it.Child < 0 && !it.Replaced)
+        {
+            // An orthogonal box is as tall as its lines are long: its min-content contribution is the longest unbreakable piece, not the
+            // length of the unbroken line it was measured at (CSS Writing Modes 4 §7.3.1; Grid 2 §6.2).
+            GetOrthogonalInner(b, out double innerMin, out double innerMax);
+            if (double.IsFinite(innerMin) && double.IsFinite(innerMax))
+            {
+                double pvO = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, 0) + Pad(v.PaddingBottom, 0);
+                double edgesO = pvO + it.MT + it.MB + it.ES1 + it.EE1 + it.Shim;
+                outerMin = innerMin + edgesO;
+                outerMax = innerMax + edgesO;
+            }
+        }
+
+        si.MinContent = outerMin;
+        si.MaxContent = outerMax;
         double pv = it.MT + it.MB;
         _ = pv;
         if (v.Height.Kind == LengthKind.Px)
         {
-            si.MinContribution = outer;
+            si.MinContribution = outerMin;
             return;
         }
 
@@ -1092,7 +1307,7 @@ public sealed partial class BlockLayoutEngine
 
         if (AutomaticMinimumApplies(ax, in v, 1, si.Start, si.End))
         {
-            si.MinContribution = outer;
+            si.MinContribution = outerMin;
             // Grid 2 §6.6: spanning only tracks with a fixed maximum, the automatic minimum is also limited to the room those tracks give.
             bool allFixed = si.End > si.Start;
             double room = ax.GapsBetween(si.Start, si.End);
@@ -1127,6 +1342,12 @@ public sealed partial class BlockLayoutEngine
         AlignKind kind = a == 0 ? v.JustifyContent : v.AlignContent;
         AlignOverflowKind ov = a == 0 ? v.JustifyContentOverflow : v.AlignContentOverflow;
         bool rtlAxis = a == 0 && v.Direction == DirectionKind.Rtl;
+        if (v.IsGridLanes && v.GridLanesTrackReverse && LanesGridAxis(in v) == a)
+        {
+            // Grid 3 section 6.2: flow-start and flow-end follow the placement direction, which track-reverse turns around.
+            kind = kind switch { AlignKind.FlexStart => AlignKind.End, AlignKind.FlexEnd => AlignKind.Start, _ => kind };
+        }
+
         double total = 0;
         int nonCollapsed = 0;
         for (int t = 0; t < n; t++)
@@ -1268,13 +1489,27 @@ public sealed partial class BlockLayoutEngine
         AlignKind j = SelfAlign(in v, in cbox.Values, true, out AlignOverflowKind jo);
         if (j == AlignKind.Baseline || j == AlignKind.LastBaseline)
         {
-            // Box Alignment 3 §9.3: a baseline in the inline axis falls back to start (first) or end (last).
-            j = j == AlignKind.LastBaseline && cx.LaneAxis != 1 ? AlignKind.End : AlignKind.Start;
+            // Box Alignment 3 §9.3: a baseline in the inline axis falls back to start (first) or safe end (last).
+            if (j == AlignKind.LastBaseline && cx.LaneAxis != 1)
+            {
+                // A group on the side the box's own flow starts from (a box flowing right to left in a left-to-right grid) sits at the start.
+                j = it.JL && !it.GEnd ? AlignKind.Start : AlignKind.End;
+                jo = AlignOverflowKind.Safe;
+            }
+            else
+            {
+                j = AlignKind.Start;
+            }
         }
 
         if (cx.LaneAxis == 1 && j == AlignKind.Normal)
         {
             j = AlignKind.Start; // Grid 3 §6.4: in the stacking axis only an explicit stretch stretches; normal behaves as the start.
+        }
+
+        if (cx.LaneAxis == 1 ? cbox.Values.GridLanesFillReverse : cx.LaneAxis == 0 && cbox.Values.GridLanesTrackReverse)
+        {
+            j = j switch { AlignKind.FlexStart => AlignKind.End, AlignKind.FlexEnd => AlignKind.Start, _ => j };
         }
 
         bool widthAuto = v.Width.Kind is LengthKind.Auto or LengthKind.Stretch || v.WidthIsIntrinsic;
@@ -1292,7 +1527,7 @@ public sealed partial class BlockLayoutEngine
             double rowBasis = (v.Height.Kind == LengthKind.Percent || v.MaxHeight.Kind == LengthKind.Percent || v.MinHeight.Kind == LengthKind.Percent) && b.Index < _gridRowLength.Length ? _gridRowLength[b.Index] : double.NaN;
             ReplacedContentSize(b, in v, areaW, rowBasis, ph, v.BorderTopWidth + v.BorderBottomWidth, availContent, out double rw, out double rh);
             // HTML 15.4: the 300 by 150 default of a replaced box with no size or ratio of its own is not an aspect ratio.
-            bool hasRatio = rh > 0 && double.IsFinite(rw) && !(b.Node.NaturalIsDefault && v.AspectRatio <= 0);
+            bool hasRatio = rh > 0 && double.IsFinite(rw) && HasRatio(b, in v);
             it.NatRatio = hasRatio && v.Width.Kind == LengthKind.Auto && v.Height.Kind == LengthKind.Auto ? rw / rh : 0;
             if (stretch && j == AlignKind.Stretch)
             {
@@ -1319,7 +1554,9 @@ public sealed partial class BlockLayoutEngine
                 // otherwise `normal` stretches it in the inline axis, unless the block axis is explicitly stretched (then the
                 // width follows the final height, see PlaceGridItem).
                 double pvv = v.BorderTopWidth + v.BorderBottomWidth + Pad(v.PaddingTop, areaW) + Pad(v.PaddingBottom, areaW);
-                RatioTransfer(in v, double.NaN, 0, 0, ph, pvv, out double ratioW, out double tMin, out double tMax);
+                // A percentage block size resolves against the grid area when its rows are fixed (Grid 2 §6.2).
+                double ratioBasis = v.Height.Kind == LengthKind.Percent && AreaRowsOf(L, ii, out double rowsLength) ? rowsLength : double.NaN;
+                RatioTransfer(in v, ratioBasis, it.MT, it.MB, ph, pvv, out double ratioW, out double tMin, out double tMax);
                 minW = double.IsNaN(minW) ? tMin : Math.Max(minW, tMin);
                 maxW = double.IsNaN(maxW) ? (double.IsPositiveInfinity(tMax) ? double.NaN : tMax) : Math.Min(maxW, tMax);
                 if (!double.IsNaN(ratioW) && j != AlignKind.Stretch)
@@ -1539,7 +1776,7 @@ public sealed partial class BlockLayoutEngine
         _absMl = ml;
         _absMr = mr;
         _absH = double.NaN;
-        Fragment f = RunIndependent(b, parent, areaW, double.NaN, out _);
+        Fragment f = RunIndependent(b, parent, areaW, cx.LaneAxis == 0 && double.IsFinite(cx.CH) ? cx.CH : double.NaN, out _);
         _absForce = false;
         if (f.IsNull)
         {

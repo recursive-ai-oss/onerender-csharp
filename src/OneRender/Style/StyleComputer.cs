@@ -64,6 +64,9 @@ internal sealed partial class StyleComputer
     private ComputeEnvironment _env;
     private int _floatLogical;
     private int _clearLogical;
+    // CSS Viewport 1 §4: the element's effective zoom, and the factor its own zoom adds to the parent's (what an inherited length is rescaled by).
+    private double _zoom = 1;
+    private double _zoomRatio = 1;
 
     /// <summary>
     /// The text service that answers font metrics for <c>ex</c>, <c>ch</c> and <c>ic</c> units, or null to use the fallbacks
@@ -118,7 +121,8 @@ internal sealed partial class StyleComputer
     internal ComputeEnvironment WithRootFont(ComputeEnvironment env, in ComputedValues root)
     {
         LengthContext c = WithFontRatios(LengthContext.Default, in root);
-        return env with { RootFontSize = root.FontSize, RootExRatio = c.ExRatio, RootCapRatio = c.CapRatio, RootChRatio = c.ChRatio, RootIcRatio = c.IcRatio, RootLineHeight = UsedLineHeight(in root) };
+        double rz = root.Zoom;
+        return env with { RootFontSize = root.FontSize / rz, RootExRatio = c.ExRatio, RootCapRatio = c.CapRatio, RootChRatio = c.ChRatio, RootIcRatio = c.IcRatio, RootLineHeight = UsedLineHeight(in root) / rz };
     }
 
     /// <summary>Counts declarations that did not parse, in the last <see cref="Compute"/>.</summary>
@@ -144,10 +148,12 @@ internal sealed partial class StyleComputer
         _r = hasParent ? InheritedFrom(in parent) : ComputedValues.Initial;
         _floatLogical = 0;
         _clearLogical = 0;
-        _rawBorderWidth[0] = _rawBorderWidth[1] = _rawBorderWidth[2] = _rawBorderWidth[3] = 3;
+        ApplyZoom(hasParent);
+        _rawBorderWidth[0] = _rawBorderWidth[1] = _rawBorderWidth[2] = _rawBorderWidth[3] = 3 * _zoom;
         _parentCtx = LengthContext.Default with
         {
-            FontSize = _parent.FontSize,
+            // Lengths resolve against unzoomed font sizes and are scaled by the zoom afterwards (see Px).
+            FontSize = _parent.FontSize / _parent.Zoom,
             RootFontSize = env.RootFontSize,
             // CSS Values 4 §6.1.2: rex, rcap, rch and ric use the root element's font, not the element's.
             RootExRatio = env.RootExRatio,
@@ -160,6 +166,18 @@ internal sealed partial class StyleComputer
         };
         // font-size itself is computed in the parent's font, so its ex and ch come from the parent's face (CSS Values 4 §6.1.1).
         _parentCtx = WithFontRatios(_parentCtx, in _parent);
+        if (_r.ContainerW >= 0 || _r.ContainerH >= 0)
+        {
+            // CSS Containment 3 section 4.1: cq units use the nearest ancestor container that exposes the axis, else the small viewport.
+            _parentCtx = _parentCtx with
+            {
+                HasContainer = true,
+                ContainerWidth = _r.ContainerW >= 0 ? _r.ContainerW : env.ViewportWidth,
+                ContainerHeight = _r.ContainerH >= 0 ? _r.ContainerH : env.ViewportHeight,
+                VerticalWritingMode = hasParent && _parent.WritingMode != WritingModeKind.HorizontalTb,
+            };
+        }
+
         _ctx = _parentCtx;
         // color-scheme is resolved first because every color keyword and light-dark() below reads the used scheme (CSS Color Adjust 1 §2.2).
         Step(PropertyId.ColorScheme, hasParent);
@@ -175,21 +193,21 @@ internal sealed partial class StyleComputer
         Step(PropertyId.FontSize, hasParent);
         // Everything after font-size resolves em against the element's own size (CSS Values 4 §6.1.1).
         _r.FontSize = Math.Max(0, _r.FontSize);
-        _ctx = _parentCtx with { FontSize = _r.FontSize, RootFontSize = isRoot ? _r.FontSize : _parentCtx.RootFontSize };
+        _ctx = _parentCtx with { FontSize = _r.FontSize / _zoom, RootFontSize = isRoot ? _r.FontSize / _zoom : _parentCtx.RootFontSize };
         Step(PropertyId.FontWeight, hasParent);
         Step(PropertyId.FontStyle, hasParent);
         Step(PropertyId.FontStretch, hasParent);
         ApplyFontRelativeRatios();
         // line-height comes right after the font because the lh unit (CSS Values 4 §6.1.2) is the element's own computed line height
         // everywhere except in line-height itself, where it is the parent's.
-        _ctx = _ctx with { LineHeight = hasParent ? UsedLineHeight(in _parent) : 0 };
+        _ctx = _ctx with { LineHeight = hasParent ? UsedLineHeight(in _parent) / _parent.Zoom : 0 };
         Step(PropertyId.LineHeight, hasParent);
-        double ownLineHeight = UsedLineHeight(in _r);
+        double ownLineHeight = UsedLineHeight(in _r) / _zoom;
         _ctx = _ctx with { LineHeight = ownLineHeight, RootLineHeight = isRoot ? ownLineHeight : _ctx.RootLineHeight };
         for (int i = 0; i < Properties.Count; i++)
         {
             var id = (PropertyId)i;
-            if (id is PropertyId.FontFamily or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.FontStyle or PropertyId.FontStretch or PropertyId.LineHeight or PropertyId.ColorScheme)
+            if (id is PropertyId.FontFamily or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.FontStyle or PropertyId.FontStretch or PropertyId.LineHeight or PropertyId.ColorScheme or PropertyId.Zoom)
             {
                 continue;
             }
@@ -217,6 +235,8 @@ internal sealed partial class StyleComputer
         _rawBorderWidth[0] = _rawBorderWidth[1] = _rawBorderWidth[2] = _rawBorderWidth[3] = 3;
         _parentCtx = LengthContext.Default;
         _ctx = _parentCtx;
+        _zoom = 1;
+        _zoomRatio = 1;
         return Apply(id, value);
     }
 
@@ -322,7 +342,7 @@ internal sealed partial class StyleComputer
         _r.FontSizeKeyword = kw;
         if (kw != 0)
         {
-            _r.FontSize = KeywordPx[kw] * (IsMonospaceOnly(_r.FontFamily) ? MonospaceScale : 1);
+            _r.FontSize = KeywordPx[kw] * (IsMonospaceOnly(_r.FontFamily) ? MonospaceScale : 1) * _zoom;
         }
     }
 
@@ -342,6 +362,7 @@ internal sealed partial class StyleComputer
     public static ComputedValues Anonymous(in ComputedValues parent, DisplayType display)
     {
         ComputedValues v = InheritedFrom(in parent);
+        v.Ext.EffZoom = parent.Zoom;
         v.Display = display;
         if (v.TextAlign == TextAlignKind.MatchParent)
         {
@@ -355,6 +376,14 @@ internal sealed partial class StyleComputer
     {
         ComputedValues v = ComputedValues.Initial;
         v.Visibility = p.Visibility;
+        v.ContainerW = p.OwnContainerW >= 0 ? p.OwnContainerW : p.ContainerW;
+        v.ContainerH = p.OwnContainerH >= 0 ? p.OwnContainerH : p.ContainerH;
+        if (p.InSkippedSubtree || p.SkipsContents)
+        {
+            v.InSkippedSubtree = true;
+            v.Visibility = VisibilityKind.Hidden;
+        }
+
         v.PointerEvents = p.PointerEvents;
         v.Cursor = p.Cursor;
         v.CursorUrl = p.CursorUrl;
@@ -427,11 +456,23 @@ internal sealed partial class StyleComputer
 
     // ---- inherit / initial ----
 
-    private void CopyFromParent(PropertyId id) => CopyProperty(id, ref _r, in _parent, true);
+    private void CopyFromParent(PropertyId id)
+    {
+        CopyProperty(id, ref _r, in _parent, true);
+        if (_zoomRatio != 1)
+        {
+            ScaleProperty(id, ref _r, _zoomRatio);
+        }
+    }
 
     private void SetFromInitial(PropertyId id)
     {
         CopyProperty(id, ref _r, in ComputedValues.Initial, false);
+        if (_zoom != 1)
+        {
+            ScaleProperty(id, ref _r, _zoom);
+        }
+
         if (id == PropertyId.Color)
         {
             // `color: initial` is CanvasText under the element's own used scheme (CSS Color Adjust 1 §2.2).
@@ -474,10 +515,10 @@ internal sealed partial class StyleComputer
             case PropertyId.PaddingRight: d.PaddingRight = s.PaddingRight; break;
             case PropertyId.PaddingBottom: d.PaddingBottom = s.PaddingBottom; break;
             case PropertyId.PaddingLeft: d.PaddingLeft = s.PaddingLeft; break;
-            case PropertyId.BorderTopWidth: _rawBorderWidth[0] = fromParent ? s.BorderTopWidth : 3; break;
-            case PropertyId.BorderRightWidth: _rawBorderWidth[1] = fromParent ? s.BorderRightWidth : 3; break;
-            case PropertyId.BorderBottomWidth: _rawBorderWidth[2] = fromParent ? s.BorderBottomWidth : 3; break;
-            case PropertyId.BorderLeftWidth: _rawBorderWidth[3] = fromParent ? s.BorderLeftWidth : 3; break;
+            case PropertyId.BorderTopWidth: _rawBorderWidth[0] = fromParent ? s.BorderTopWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderRightWidth: _rawBorderWidth[1] = fromParent ? s.BorderRightWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderBottomWidth: _rawBorderWidth[2] = fromParent ? s.BorderBottomWidth * _zoomRatio : 3 * _zoom; break;
+            case PropertyId.BorderLeftWidth: _rawBorderWidth[3] = fromParent ? s.BorderLeftWidth * _zoomRatio : 3 * _zoom; break;
             case PropertyId.BorderTopStyle: d.BorderTopStyle = s.BorderTopStyle; break;
             case PropertyId.BorderRightStyle: d.BorderRightStyle = s.BorderRightStyle; break;
             case PropertyId.BorderBottomStyle: d.BorderBottomStyle = s.BorderBottomStyle; break;
@@ -490,7 +531,7 @@ internal sealed partial class StyleComputer
             case PropertyId.BorderTopRightRadius: d.BorderTopRightRadius = s.BorderTopRightRadius; break;
             case PropertyId.BorderBottomRightRadius: d.BorderBottomRightRadius = s.BorderBottomRightRadius; break;
             case PropertyId.BorderBottomLeftRadius: d.BorderBottomLeftRadius = s.BorderBottomLeftRadius; break;
-            case PropertyId.OverflowX: d.OverflowX = s.OverflowX; break;
+            case PropertyId.OverflowX: d.OverflowX = s.OverflowX; d.OverflowVisibleDeclared = s.OverflowVisibleDeclared; break;
             case PropertyId.OverflowY: d.OverflowY = s.OverflowY; break;
             case PropertyId.ZIndex: d.ZIndexAuto = s.ZIndexAuto; d.ZIndex = s.ZIndex; break;
             case PropertyId.Visibility: d.Visibility = s.Visibility; break;
@@ -553,6 +594,21 @@ internal sealed partial class StyleComputer
 
     private void Finalize(bool isRoot)
     {
+        // Containment 2 §3.2: what a content-visibility: hidden element holds stays laid out (so geometry queries answer) but is not shown,
+        // whatever visibility the descendant declares.
+        if (_hasParent && (_parent.InSkippedSubtree || _parent.SkipsContents))
+        {
+            _r.InSkippedSubtree = true;
+            _r.Visibility = VisibilityKind.Hidden;
+        }
+
+        // CSS Containment 3 section 3.1: a size container has style and size containment (no layout containment), an inline-size container the
+        // inline-size kind in place of size; these come on top of whatever contain says and cannot be switched off by it.
+        if (_r.Ext.ContainerType != 0)
+        {
+            _r.Contain |= ContainParts.Style | (_r.Ext.ContainerType == 2 ? ContainParts.Size : ContainParts.InlineSize);
+        }
+
         // CSS Backgrounds 3 §4.1: a border whose style is none or hidden has a computed width of 0.
         // The scalar column-rule values are the first item of each list; multi-column layout and its single rule read them.
         _r.ColumnRuleStyle = _r.ColumnRules.Styles.First;
@@ -638,18 +694,25 @@ internal sealed partial class StyleComputer
             _r.Display = _r.Display.Blockified();
         }
 
-        // CSS Overflow 3 §3.1: visible and clip cannot be combined with a scrolling value on the other axis.
+        // CSS Overflow 4 §3.1: visible cannot be combined with a scrolling value on the other axis and computes to auto.
+        // clip stays clip: the box is then a single-axis scroll container whose clip axis never scrolls.
         bool xScroll = _r.OverflowX is not (OverflowKind.Visible or OverflowKind.Clip);
         bool yScroll = _r.OverflowY is not (OverflowKind.Visible or OverflowKind.Clip);
         if (xScroll != yScroll)
         {
             if (xScroll)
             {
-                _r.OverflowY = _r.OverflowY == OverflowKind.Visible ? OverflowKind.Auto : OverflowKind.Hidden;
+                if (_r.OverflowY == OverflowKind.Visible)
+                {
+                    _r.OverflowY = OverflowKind.Auto;
+                }
             }
             else
             {
-                _r.OverflowX = _r.OverflowX == OverflowKind.Visible ? OverflowKind.Auto : OverflowKind.Hidden;
+                if (_r.OverflowX == OverflowKind.Visible)
+                {
+                    _r.OverflowX = OverflowKind.Auto;
+                }
             }
         }
     }

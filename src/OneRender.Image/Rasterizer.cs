@@ -34,7 +34,13 @@ internal sealed partial class Rasterizer : IDisposable
     private bool _in3D;
     private int _skip;
     private int _next = -1;
-    private readonly float _dpr;
+    // Device pixels per CSS px of the current plane (the surface's ratio, or the scale a local plane is drawn at).
+    private float _dpr;
+
+    // Inside a local plane (a transformed group drawn flat, then transformed): the map from root space to the plane's CSS px.
+    private bool _plane;
+    private Matrix3x2 _planeInv;
+    private int[]? _blendPrefix;
     private readonly Frame[] _stack = new Frame[DisplayListLimits.MaxNestingDepth + 1];
     private readonly Dictionary<int, RgbaImage?> _images = [];
     private readonly Dictionary<long, RgbaImage?> _svgTiles = [];
@@ -68,6 +74,9 @@ internal sealed partial class Rasterizer : IDisposable
         public float[]? Coverage;
         public bool HasMaskLayer;
         public Matrix4x4 Proj;
+        public float Dpr;
+        public bool Plane;
+        public Matrix3x2 PlaneInv;
     }
 
     // A clip in device pixels. Rectangles are kept as rectangles so that nested rectangular clips need no path booleans.
@@ -276,6 +285,12 @@ internal sealed partial class Rasterizer : IDisposable
                     break;
                 case ItemKind.PushTransform:
                     {
+                        if (NeedsLocalPlane(i, it))
+                        {
+                            PushLocalPlane(i, it);
+                            break;
+                        }
+
                         Save(ItemKind.PushTransform);
                         _ctm = it.Matrix * _ctm;
 
@@ -354,7 +369,7 @@ internal sealed partial class Rasterizer : IDisposable
             return false;
         }
 
-        RectF b = _in3D ? it.LayerBounds : it.RootBounds;
+        RectF b = _plane ? it.LayerBounds.Transform(_planeInv) : _in3D ? it.LayerBounds : it.RootBounds;
         return !b.IsEmpty && !RectF.Intersect(b, _visible).IsEmpty;
     }
 
@@ -400,7 +415,7 @@ internal sealed partial class Rasterizer : IDisposable
             throw new RasterizationException("Nesting is deeper than the display list limit.");
         }
 
-        _stack[_sp++] = new Frame { Kind = kind, Ctm = _ctm, Clip = _clip, Target = _target, Off = _off, W = _width, H = _height, Visible = _visible, In3D = _in3D };
+        _stack[_sp++] = new Frame { Kind = kind, Ctm = _ctm, Clip = _clip, Target = _target, Off = _off, W = _width, H = _height, Visible = _visible, In3D = _in3D, Dpr = _dpr, Plane = _plane, PlaneInv = _planeInv };
     }
 
     private void Restore()
@@ -578,6 +593,8 @@ internal sealed partial class Rasterizer : IDisposable
         float scale = run.FontSize / Math.Max(1, face.UnitsPerEm);
         PathBuilder pb = new();
         GlyphSink sink = new(pb);
+        OneFont.FontMetrics fm = face.Metrics;
+        float ascentUnits = fm.Ascender, descentUnits = -fm.Descender;
         ReadOnlySpan<float> xs = run.X, ys = run.Y;
         for (int i = 0; i < ids.Length; i++)
         {
@@ -593,7 +610,12 @@ internal sealed partial class Rasterizer : IDisposable
             }
 
             // Font units have y up; the screen has y down.
-            Matrix3x2 m = new(scale, 0, 0, -scale, run.OriginX + xs[i], run.OriginY + ys[i]);
+            float baseline = run.OriginY + ys[i];
+            Matrix3x2 m = new(scale, 0, 0, -scale, run.OriginX + xs[i], baseline);
+            sink.BeginMeasure();
+            outline.Write(sink, m);
+            sink.EndMeasure();
+            sink.SetZones(baseline, ascentUnits * scale, descentUnits * scale);
             outline.Write(sink, m);
         }
 
@@ -650,16 +672,107 @@ internal sealed partial class Rasterizer : IDisposable
         }
     }
 
+    /// <summary>
+    /// Collects outline points. A glyph whose outline spans exactly from the font's ascent line to its descent line (the test font
+    /// Ahem draws every glyph as a full em box) is stretched slightly so those two lines fall on the whole-pixel distances from the
+    /// baseline that line boxes use (ascent and descent each rounded to a pixel), the way a grid-fitted raster puts such a glyph's
+    /// edges on pixel rows: it then covers its line box exactly instead of spilling a fraction of a pixel into the border below.
+    /// Other glyphs are left alone.
+    /// </summary>
     private sealed class GlyphSink(PathBuilder b) : IOutlineSink
     {
-        public void MoveTo(float x, float y) => b.MoveTo(x, y);
+        private bool _fit;
+        private float _top, _topTo, _bottom, _bottomTo;
 
-        public void LineTo(float x, float y) => b.LineTo(x, y);
+        public float MinY = float.PositiveInfinity, MaxY = float.NegativeInfinity;
+        private bool _measure;
 
-        public void QuadTo(float cx, float cy, float x, float y) => b.QuadraticBezierTo(cx, cy, x, y);
+        /// <summary>Starts measuring the vertical extent of the next outline instead of collecting it.</summary>
+        public void BeginMeasure()
+        {
+            _measure = true;
+            MinY = float.PositiveInfinity;
+            MaxY = float.NegativeInfinity;
+        }
 
-        public void CubicTo(float c1x, float c1y, float c2x, float c2y, float x, float y) => b.CubicBezierTo(c1x, c1y, c2x, c2y, x, y);
+        public void EndMeasure() => _measure = false;
 
-        public void Close() => b.Close();
+        public void SetZones(float baseline, float ascent, float descent)
+        {
+            _fit = false;
+            if (MathF.Abs(baseline - MathF.Round(baseline)) > 0.25f)
+            {
+                // A baseline half way between pixel rows (a central baseline in vertical text, say) has no grid to fit the glyph to; one
+                // that lies a little off a row (a line box at a fractional offset) is fitted like any other.
+                return;
+            }
+
+            _top = baseline - ascent;
+            _bottom = baseline + descent;
+            if (MathF.Abs(MinY - _top) > 0.002f || MathF.Abs(MaxY - _bottom) > 0.002f)
+            {
+                return;
+            }
+
+            _topTo = baseline - MathF.Round(ascent, MidpointRounding.AwayFromZero);
+            _bottomTo = baseline + MathF.Round(descent, MidpointRounding.AwayFromZero);
+            _fit = _topTo != _top || _bottomTo != _bottom;
+        }
+
+        private float Y(float y)
+        {
+            if (_measure)
+            {
+                MinY = MathF.Min(MinY, y);
+                MaxY = MathF.Max(MaxY, y);
+                return y;
+            }
+
+            return _fit ? _topTo + ((y - _top) * (_bottomTo - _topTo) / (_bottom - _top)) : y;
+        }
+
+        public void MoveTo(float x, float y)
+        {
+            float t = Y(y);
+            if (!_measure)
+            {
+                b.MoveTo(x, t);
+            }
+        }
+
+        public void LineTo(float x, float y)
+        {
+            float t = Y(y);
+            if (!_measure)
+            {
+                b.LineTo(x, t);
+            }
+        }
+
+        public void QuadTo(float cx, float cy, float x, float y)
+        {
+            float c = Y(cy), t = Y(y);
+            if (!_measure)
+            {
+                b.QuadraticBezierTo(cx, c, x, t);
+            }
+        }
+
+        public void CubicTo(float c1x, float c1y, float c2x, float c2y, float x, float y)
+        {
+            float c1 = Y(c1y), c2 = Y(c2y), t = Y(y);
+            if (!_measure)
+            {
+                b.CubicBezierTo(c1x, c1, c2x, c2, x, t);
+            }
+        }
+
+        public void Close()
+        {
+            if (!_measure)
+            {
+                b.Close();
+            }
+        }
     }
 }

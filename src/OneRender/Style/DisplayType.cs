@@ -32,6 +32,9 @@ public readonly struct DisplayType : IEquatable<DisplayType>
     /// <summary><c>none</c>.</summary>
     public static DisplayType None => new(OuterDisplay.None, InnerDisplay.Flow);
 
+    /// <summary>True for the ruby-base, ruby-text and ruby container types, which take part in a ruby container's structure (CSS Ruby 1 §2.1).</summary>
+    public bool IsRubyInternal => Inside is InnerDisplay.RubyBase or InnerDisplay.RubyText or InnerDisplay.RubyBaseContainer or InnerDisplay.RubyTextContainer;
+
     /// <summary>True for <c>display: none</c>.</summary>
     public bool IsNone => Outside == OuterDisplay.None;
 
@@ -50,7 +53,7 @@ public readonly struct DisplayType : IEquatable<DisplayType>
     /// </summary>
     public DisplayType Blockified() => Outside switch
     {
-        OuterDisplay.Inline => new DisplayType(OuterDisplay.Block, Inside, IsListItem),
+        OuterDisplay.Inline => new DisplayType(OuterDisplay.Block, IsRubyInternal ? InnerDisplay.Flow : Inside, IsListItem),
         OuterDisplay.TableInternal => Block,
         _ => this,
     };
@@ -92,6 +95,10 @@ public readonly struct DisplayType : IEquatable<DisplayType>
             InnerDisplay.Flex => block ? "flex" : "inline-flex",
             InnerDisplay.Grid => block ? "grid" : "inline-grid",
             InnerDisplay.GridLanes => block ? "grid-lanes" : "inline-grid-lanes",
+            InnerDisplay.RubyBase => "ruby-base",
+            InnerDisplay.RubyText => "ruby-text",
+            InnerDisplay.RubyBaseContainer => "ruby-base-container",
+            InnerDisplay.RubyTextContainer => "ruby-text-container",
             _ => block ? "block ruby" : "ruby",
         };
     }
@@ -188,6 +195,9 @@ public readonly struct ColorValue : IEquatable<ColorValue>
     // Bit i set: component i was written as `none` (CSS Color 4 §4.4), kept so the serialization says so.
     internal byte Missing { get; }
 
+    // Set in Missing of a legacy color that came from hsl() or hwb() with a `none`: its component bits are not red, green and blue.
+    internal const byte FromHslMask = 0x10;
+
     internal float C1 { get; }
 
     internal float C2 { get; }
@@ -282,6 +292,8 @@ public readonly struct CornerRadius
         Horizontal = horizontal;
         Vertical = vertical;
     }
+
+    internal CornerRadius Scaled(double factor) => new(Horizontal.Scaled(factor), Vertical.Scaled(factor));
 
     /// <summary>The horizontal radius.</summary>
     public Length Horizontal { get; }

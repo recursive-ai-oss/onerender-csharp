@@ -8,6 +8,7 @@ internal sealed partial class Fragmenter
     private double[] _fkT = new double[16];
     private double[] _fkB = new double[16];
     private bool[] _fkBlank = new bool[16];
+    private bool[] _fkForced = new bool[16];
     private int _fkN;
 
     // Page planning: the block sizes of the first fragmentainers repeat their last two entries alternately when set, so a left/right
@@ -17,6 +18,9 @@ internal sealed partial class Fragmenter
     private bool _firstRight = true;
     private int _cap = MaxFragmentainers;
     private int _maxCols = int.MaxValue;
+
+    // Set while a wrapped container's last row is sliced again from the break that began it: that break is not taken twice.
+    private bool _skipStartForced;
 
     // The size of a whole fragmentainer when the first one being sliced is only part of one (a flex item that starts part way down a column): monolithic content that fits a whole fragmentainer moves instead of being cut.
     private double _monoH;
@@ -35,6 +39,7 @@ internal sealed partial class Fragmenter
             Array.Resize(ref _fkT, n);
             Array.Resize(ref _fkB, n);
             Array.Resize(ref _fkBlank, n);
+            Array.Resize(ref _fkForced, n);
         }
 
         _fkYs[_fkN] = ys;
@@ -42,6 +47,7 @@ internal sealed partial class Fragmenter
         _fkT[_fkN] = t;
         _fkB[_fkN] = b;
         _fkBlank[_fkN] = false;
+        _fkForced[_fkN] = false;
         _fkN++;
     }
 
@@ -104,7 +110,7 @@ internal sealed partial class Fragmenter
             double cut = limit - f.CloneBottom;
             // Monolithic content that is too tall for the last column overflows it instead of making another one; on pages, and in
             // earlier columns, it is cut where the fragmentainer ends. Content that fits a fragmentainer is moved, never cut.
-            if (f.Mono && (_kind == FragmentationKind.Column && k + 1 >= _maxCols || f.Bottom - f.Top <= Math.Max(h, _monoH) + Eps))
+            if (f.Mono && (_kind == FragmentationKind.Column && (k + 1 >= _maxCols || (_nestMode && !f.Avoidable)) || f.Bottom - f.Top <= Math.Max(h, _monoH) + Eps))
             {
                 continue;
             }
@@ -165,6 +171,13 @@ internal sealed partial class Fragmenter
             double fy = 0, fT = 0, fB = 0;
             bool final = false;
             int f = p < c1 ? Math.Min(_nextForced[p], c1) : c1;
+            if (k == 0 && _skipStartForced && f < c1 && _c[f].Ye <= s + Eps && _c[f].Ys >= s - Eps)
+            {
+                // Break 3 section 3.1: a forced break where a fragmentainer starts has nothing before it to break, so it does not
+                // make an empty one; this matters when a row is sliced again from the break that began it.
+                p = f + 1;
+                f = p < c1 ? Math.Min(_nextForced[p], c1) : c1;
+            }
             bool capped = k + 1 >= cap;
             if (f < c1 && _c[f].Ye <= limit + Eps && !capped)
             {
@@ -228,6 +241,16 @@ internal sealed partial class Fragmenter
                     fy = limit;
                 }
 
+                if (cut < 0 && !filler && _emptyOk && LaterSizeAbove(sizes, k, h))
+                {
+                    // Fragmentation 3 section 4.4 in a nested container: nothing fits this column and the later rows are taller, so the
+                    // column stays empty and the content starts the next row, in the next outer column.
+                    filler = true;
+                    fy = s;
+                    fT = t;
+                    fB = 0;
+                }
+
                 if (cut < 0 && !filler)
                 {
                     int n = Math.Max(e + 1, lo);
@@ -261,6 +284,7 @@ internal sealed partial class Fragmenter
 
                 res.Count++;
                 res.MaxExtent = Math.Max(res.MaxExtent, rowEnd - s + t);
+                res.LastExtent = rowEnd - s + t;
                 if (record)
                 {
                     Record(s, rowEnd, t, 0);
@@ -296,6 +320,7 @@ internal sealed partial class Fragmenter
             if (record)
             {
                 Record(s, ye, t, nb);
+                _fkForced[_fkN - 1] = !filler && _c[cut].Forced;
             }
 
             if (res.Count > stopAbove)
@@ -324,6 +349,19 @@ internal sealed partial class Fragmenter
                 }
             }
         }
+    }
+
+    private bool LaterSizeAbove(ReadOnlySpan<double> sizes, int k, double h)
+    {
+        for (int i = k + 1; i < sizes.Length - _nestTail; i++)
+        {
+            if (sizes[i] > h + Eps)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Slices with one block size for every fragmentainer.</summary>
@@ -413,6 +451,28 @@ internal sealed partial class Fragmenter
     private bool Fits(int c0, int c1, double rowStart, double rowEnd, double h, int columns, bool strict)
     {
         SliceResult r = Slice(c0, c1, rowStart, rowEnd, h, columns, false);
+        if (r.Count <= columns && _balIvN > 0)
+        {
+            // Break 3 section 5.1 / Multicol 1 section 7.1: a positioned box that reaches past the in-flow content continues in the columns
+            // after it, so balancing makes the columns tall enough for it; the content pushed by breaks moves the static position of what
+            // follows it. A box that cannot break is pushed whole into the next column when it would cross a column's end.
+            double shift = (((r.Count - 1) * h) + r.LastExtent) - rowEnd;
+            for (int i = 0; i < _balIvN; i++)
+            {
+                double s0 = _balIv[i].Start + (_balIv[i].Start >= rowEnd - Eps ? shift : 0);
+                double e0 = _balIv[i].End + (_balIv[i].Start >= rowEnd - Eps ? shift : 0);
+                if (e0 > (columns * h) + Eps)
+                {
+                    return false;
+                }
+
+                if (_balIv[i].Mono && e0 - s0 <= h + Eps && Math.Floor((s0 + Eps) / h) != Math.Floor((e0 - Eps) / h))
+                {
+                    return false;
+                }
+            }
+        }
+
         return r.Count <= columns && !r.Overflow && (!strict || r.MaxLevel == 0);
     }
 }

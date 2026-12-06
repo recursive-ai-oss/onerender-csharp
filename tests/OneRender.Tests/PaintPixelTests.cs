@@ -358,7 +358,7 @@ public class PaintPixelTests
     [Fact]
     public void DecorationStylesAndThickness()
     {
-        RgbaImage thick = Render("<p style='margin:10px 0;font:16px Liberation Sans;color:#000;text-decoration:underline #f00 4px'>Hello world</p>", 120, 40);
+        RgbaImage thick = Render("<p style='margin:10px 0;font:16px Liberation Sans;color:#000;text-decoration:underline #f00 4px;text-decoration-skip-ink:none'>Hello world</p>", 120, 40);
         int rows = 0;
         for (int y = 0; y < thick.Height; y++)
         {
@@ -537,5 +537,50 @@ public class PaintPixelTests
             "<ul style='margin:2px;padding-left:30px;font:14px Liberation Sans;list-style:square'><li>sq</li></ul>",
             140, 130);
         Golden.Check("paint2-text", img);
+    }
+
+    [Fact]
+    public void AGradientInterpolatesInTheSpaceItNames()
+    {
+        // CSS Images 4 §3.5 and CSS Color 4 §12.4: hsl from red (0deg) to blue (240deg) the longer way goes through lime at the midpoint;
+        // the shorter way goes through magenta (300deg); without a space the colors mix in sRGB.
+        RgbaImage longer = Render("<div style='width:64px;height:8px;background:linear-gradient(to right in hsl longer hue, red, blue)'></div>");
+        Near(Lime, longer, 32, 4, 20);
+        RgbaImage shorter = Render("<div style='width:64px;height:8px;background:linear-gradient(to right in hsl, red, blue)'></div>");
+        Near((255, 0, 255), shorter, 32, 4, 12);
+        RgbaImage plain = Render("<div style='width:64px;height:8px;background:linear-gradient(to right, red, blue)'></div>");
+        Near((128, 0, 128), plain, 32, 4, 6);
+        RgbaImage lch = Render("<div style='width:64px;height:8px;background:linear-gradient(to right in lch longer hue, red, blue)'></div>");
+        Assert.NotEqual(Px(plain, 32, 4), Px(lch, 32, 4));
+    }
+
+    [Fact]
+    public void AGradientWithAModernColorAndNoSpaceInterpolatesInOklabAndLegacyColorsStayInSrgb()
+    {
+        // CSS Images 4 §3.5: the default space is Oklab; stops that are all legacy sRGB colors keep the premultiplied sRGB mix.
+        // A `none` component makes the color modern (CSS Color 4 §4.4) and counts as 0 after conversion (§12.2).
+        RgbaImage oklab = Render("<div style='width:64px;height:8px;background:linear-gradient(to right in oklab, rgb(0 255 0), rgb(255 0 0))'></div>");
+        RgbaImage implied = Render("<div style='width:64px;height:8px;background:linear-gradient(to right, rgb(none 255 0), rgb(255, 0, 0))'></div>");
+        Assert.Equal(Px(oklab, 32, 4), Px(implied, 32, 4));
+        RgbaImage legacy = Render("<div style='width:64px;height:8px;background:linear-gradient(to right, rgb(0, 255, 0), rgb(255, 0, 0))'></div>");
+        Assert.NotEqual(Px(oklab, 32, 4), Px(legacy, 32, 4));
+        Near((128, 128, 0), legacy, 32, 4, 6);
+    }
+
+    [Fact]
+    public void ANoneComponentCarriesForwardThroughAnalogousSpaces()
+    {
+        // CSS Color 4 §12.2: lightness is analogous in oklch and oklab, so a missing L in oklch takes the other end's lightness; chroma is
+        // not analogous to a, so it does not carry. Equal lightness at both ends keeps the midpoint as light as the end.
+        RgbaImage carried = Render("<div style='width:64px;height:8px;background:linear-gradient(to right in oklab, oklch(none 0.1 30), oklab(0.6 0 0))'></div>");
+        RgbaImage plain = Render("<div style='width:64px;height:8px;background:linear-gradient(to right in oklab, oklch(0.6 0.1 30), oklab(0.6 0 0))'></div>");
+        Assert.Equal(Px(plain, 32, 4), Px(carried, 32, 4));
+        // In the same space the mask is the color's own: a missing red takes the other end's red.
+        RgbaImage same = Render("<div style='width:64px;height:8px;background:linear-gradient(to right in srgb, rgb(none 0 0), rgb(200 0 0))'></div>");
+        Near((200, 0, 0), same, 4, 4, 6);
+        // The components of an hsl() are not red, green and blue: a `none` saturation is 0, not a missing green that carries forward.
+        RgbaImage hsl = Render("<div style='width:64px;height:8px;background:linear-gradient(to right in srgb, hsl(60deg none 50%), yellow)'></div>");
+        RgbaImage hslZero = Render("<div style='width:64px;height:8px;background:linear-gradient(to right in srgb, hsl(60deg 0% 50%), yellow)'></div>");
+        Assert.Equal(Px(hslZero, 32, 4), Px(hsl, 32, 4));
     }
 }

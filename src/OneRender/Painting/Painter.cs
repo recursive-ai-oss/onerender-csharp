@@ -55,6 +55,9 @@ public readonly struct PaintOptions
     /// <summary>The editing state of the focused text control (selection, caret, preedit), or null when nothing is being edited. See <see cref="OneRender.Forms.TextEditView"/>.</summary>
     public OneRender.Forms.TextEditView? Editing { get; init; }
 
+    /// <summary>The caret, selection and composition of an editing host (an element with <c>contenteditable</c>, or a document in design mode), or null when none is being edited. See <see cref="OneRender.Forms.HostEditView"/>.</summary>
+    public OneRender.Forms.HostEditView? HostEditing { get; init; }
+
     // The nested documents (iframe, object, embed with an HTML resource) of the page being painted; null when the page has none.
     internal NestedFrames? Frames { get; init; }
 
@@ -196,6 +199,8 @@ public sealed partial class Painter
     private const byte PatchThumbKind = 4;
     private const byte PatchAnimTransformKind = 5;
     private const byte PatchAnimOpacityKind = 6;
+    private const byte PatchAnchorShiftKind = 7;
+    private const int PartAnchorShift = 36;
 
     private struct PatchEntry
     {
@@ -221,6 +226,9 @@ public sealed partial class Painter
         public double Right;
         public double Bottom;
         public double Left;
+        public bool EndWinsX;
+        public bool EndWinsY;
+        public bool Shifts; // a fixed entry that also carries the default scroll shift of its fragment
         public double TotalX;
         public double TotalY;
 
@@ -244,6 +252,7 @@ public sealed partial class Painter
         public bool Bars;
         public bool Host;
         public bool ClipProp;
+        public bool ClampClip;
         public byte FxOuter;
         public byte FxInner;
         public ulong PreMask;
@@ -373,6 +382,7 @@ public sealed partial class Painter
         _vpRange = _scroll is null ? default : ScrollState.GetViewportRange(_tree, _vw, _vh);
 
         ResolveEditing(in options);
+        ResolveHostEditing(in options);
         PrepareTags(in options);
         Prepass(n, ct);
         _canvasStart = _list.Count;
@@ -512,7 +522,7 @@ public sealed partial class Painter
 
         _jflags[i] = JournalFlagsOf(b, in v);
         AddAnchor(i);
-        if (v.OutlineWidth > 0 && (v.OutlineStyle != BorderStyleKind.None || v.OutlineAuto) && v.Visibility == VisibilityKind.Visible)
+        if (v.HasOutline && v.Visibility == VisibilityKind.Visible)
         {
             // CSS2 Appendix E step 10: outlines are painted over everything else of their paint unit, in tree order.
             int owner = _ownerFor[i];
@@ -691,7 +701,9 @@ public sealed partial class Painter
         bool item = parentBox >= 0 && v.Position != PositionKind.Absolute && v.Position != PositionKind.Fixed && v.Floating == FloatKind.None
             && _boxes.Make(parentBox).Context is FormattingContext.Flex or FormattingContext.Grid;
         bool zApplies = positioned || item;
-        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || v.CreatesEffectContext;
+        bool stacking = (positioned && (v.Position is PositionKind.Fixed or PositionKind.Sticky || !v.ZIndexAuto)) || (item && !v.ZIndexAuto) || v.CreatesEffectContext
+            || v.HasLayoutOrPaintContainment // Containment 2 §3.2, §3.3: layout and paint containment make a stacking context
+            || v.TopLayerOrder > 0;
         if (stacking)
         {
             // Compositing 1 §3: opacity below 1 paints like a positioned element with z-index 0 in a stacking context of its own.
@@ -806,7 +818,9 @@ public sealed partial class Painter
         // where its first piece does; a positioned box inside the later lines then still paints over the pieces, as it does over the first.
         int order = _sortCount;
         int box = (FragmentKind)_tree.KindOf(fragment) == FragmentKind.Box ? _tree.BoxOf(fragment) : -1;
-        int first = box >= 0 ? _tree.FirstFragmentOfBox(box) : -1;
+        // Block-level boxes cut by a column or page break are not such pieces: each paints in its own fragmentainer, in tree order there
+        // (CSS Break 3 §5), so a positioned block's later fragment must not sort before a sibling that first appears in an earlier column.
+        int first = box >= 0 && _boxes.Make(box).Level == BoxLevel.Inline ? _tree.FirstFragmentOfBox(box) : -1;
         if (first >= 0 && first != fragment && first < _deferOrder.Length && _deferOrder[first] >= 0)
         {
             order = _deferOrder[first];
@@ -814,6 +828,14 @@ public sealed partial class Painter
         else if (fragment < _deferOrder.Length)
         {
             _deferOrder[fragment] = order;
+        }
+
+        int rank = TopLayerRankOf(fragment);
+        if (rank > 0)
+        {
+            // The top layer sorts after every z-index, by its own ranking and then tree order.
+            z = int.MaxValue;
+            order = (rank << 24) | Math.Min(order, 0xFFFFFF);
         }
 
         _sortKeys[_sortCount] = (((long)z + 0x80000000L) << 32) | (uint)order;
@@ -837,15 +859,61 @@ public sealed partial class Painter
         {
             int f = _sortFrags[k];
             int z = (int)((_sortKeys[k] >> 32) - 0x80000000L);
-            int context = IsTopLayer(f) ? 0 : ContextOf(f);
+            int context = IsTopLayer(f) || EscapesClippedContext(f) ? 0 : ContextOf(f);
             int phase = z < 0 ? PhaseNegative : (z == 0 ? PhaseZero : PhasePositive);
             AddEntry(context, phase, f);
         }
     }
 
-    // CSS Position 4 top layer (the open drop-down list): painted last in the root stacking context, outside the clips of its ancestors.
-    private bool IsTopLayer(int f) =>
-        (FragmentKind)_tree.KindOf(f) == FragmentKind.Box && _boxes.Make(_tree.BoxOf(f)).Values.Control == Forms.ControlKind.SelectPopup;
+    // CSS Position 4 top layer (a modal dialog, a showing popover, the open drop-down list): painted last in the root stacking context, outside
+    // the clips of its ancestors. The ranking orders them among themselves (TopLayerRank).
+    private bool IsTopLayer(int f) => TopLayerRankOf(f) > 0;
+
+    private int TopLayerRankOf(int f)
+    {
+        if ((FragmentKind)_tree.KindOf(f) != FragmentKind.Box)
+        {
+            return 0;
+        }
+
+        ref readonly ComputedValues v = ref _boxes.Make(_tree.BoxOf(f)).Values;
+        return v.Control == Forms.ControlKind.SelectPopup ? TopLayerRank.Popup : v.TopLayerOrder;
+    }
+
+    // CSS Position 3 §3: a fixed box's containing block is the viewport, so the overflow clip of a scroller above its stacking context does not
+    // clip it. Such a box inside a clipped, effect-free stacking context is painted in the root context instead, at its own z-order.
+    private bool EscapesClippedContext(int f)
+    {
+        if ((FragmentKind)_tree.KindOf(f) != FragmentKind.Box || _boxes.Make(_tree.BoxOf(f)).Values.Position != PositionKind.Fixed)
+        {
+            return false;
+        }
+
+        int context = ContextOf(f);
+        if (context <= 0 || HasTransformedAncestor(f))
+        {
+            return false;
+        }
+
+        bool clipped = false;
+        for (int a = context, steps = 0; a > 0 && steps < MaxClipSteps; a = _tree.ParentOf(a), steps++)
+        {
+            if ((FragmentKind)_tree.KindOf(a) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues av = ref _boxes.Make(_tree.BoxOf(a)).Values;
+            if (av.CreatesEffectContext || av.CreatesFilterContainingBlock)
+            {
+                return false;
+            }
+
+            clipped |= (_flags[a] & (FlagClips | FlagScroller)) != 0;
+        }
+
+        return clipped;
+    }
 
     // The stacking context a deferred fragment paints in: its parent's context.
     private int ContextOf(int f)
@@ -959,6 +1027,11 @@ public sealed partial class Painter
                 Box b = _boxes.Make(_tree.BoxOf(c));
                 if (!b.IsAnonymous && b.Kind == BoxKind.Container && string.Equals(b.Node.TagName, "body", StringComparison.Ordinal))
                 {
+                    if (((rv.Contain | b.Values.Contain) & ViewportOverflow.PropagationBlockers) != 0)
+                    {
+                        break;
+                    }
+
                     bgValues = b.Values;
                     bg = b.Values.BackgroundColor.Resolve(b.Values.Color);
                     _skipBackground = c;
@@ -1107,6 +1180,15 @@ public sealed partial class Painter
             observer.EnterUnit(_tree.Make(f), stackingContext || v.Position != PositionKind.Static || (_flags[f] & FlagClips) != 0, stackingContext, _list.Count);
         }
 
+        // CSS Overflow 4 section 5.3.1: a float in a line-clamp container is clipped to the container's block-end content edge. The clip
+        // is in the container's space, so it goes on before the float's own transform.
+        if (v.Floating != FloatKind.None && _scopes < MaxScopes && ClampContainerBottom(f, out double clampBottom))
+        {
+            _list.PushClipRect(Id2(f, PartClampClip, 0), new RectF(C(-1e6), C(-1e6), C(2e6), C(Snap(clampBottom) + 1e6)));
+            _scopes++;
+            _stack[top].ClampClip = true;
+        }
+
         if (_scroll is not null && PushOuterTransform(f, in v))
         {
             _stack[top].Outer = true;
@@ -1117,7 +1199,11 @@ public sealed partial class Painter
             _stack[top].FxOuter = EnterTransform(f, in v);
         }
 
-        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeEffects || _blendInside[f]) && (_flags[f] & FlagStackingContext) != 0 && ScopeRoom())
+        // Filter Effects 2 §2: an element with a backdrop filter is a backdrop root, so what it contains composites as one unit even when
+        // no descendant reads the backdrop. That is only visible where the element clips what it contains (the antialiased edge of a
+        // rounded overflow clip rasterizes through the group), so the group is made there and a plain backdrop filter keeps drawing directly.
+        bool backdropRoot = !v.BackdropFilter.IsNone && (_flags[f] & FlagClips) != 0 && _tree.FirstChildOf(f) >= 0 && _tree.ParentOf(f) >= 0;
+        if ((v.Opacity < 1.0 || v.AnimatesOpacity || v.MixBlendMode != BlendMode.Normal || v.Isolate || v.WillChangeEffects || _blendInside[f] || backdropRoot) && (_flags[f] & FlagStackingContext) != 0 && ScopeRoom())
         {
             ItemId gid = Id(f, 4);
             _list.PushGroup(gid, (float)Math.Clamp(v.Opacity, 0.0, 1.0), v.MixBlendMode);
@@ -1264,6 +1350,12 @@ public sealed partial class Painter
             _scopes--;
         }
 
+        if (_stack[top].ClampClip)
+        {
+            _list.PopClip();
+            _scopes--;
+        }
+
         ulong mask = _stack[top].PreMask;
         for (int k = _stack[top].PreClips; k > 0; k--)
         {
@@ -1342,6 +1434,17 @@ public sealed partial class Painter
             id = Id(f, 8);
             k = AddEntry(PatchFixedKind, _tree.BoxOf(f), id.Value);
             _patch[k].Range = _vpRange;
+            if (_tree.AnyScrollShift && _tree.ScrollShiftBoxOf(f) >= 0)
+            {
+                _patch[k].Fragment = f;
+                _patch[k].Shifts = true;
+            }
+        }
+        else if (v.Position == PositionKind.Absolute && _tree.AnyScrollShift && _tree.ScrollShiftBoxOf(f) >= 0)
+        {
+            id = Id2(f, PartAnchorShift, 0);
+            k = AddEntry(PatchAnchorShiftKind, _tree.BoxOf(f), id.Value);
+            _patch[k].Fragment = f;
         }
         else if (v.Position == PositionKind.Sticky)
         {
@@ -1424,6 +1527,7 @@ public sealed partial class Painter
         e.Right = right;
         e.Bottom = bottom;
         e.Left = left;
+        StickyPositioning.ReversedAxes(in _boxes.Make(_tree.BoxOf(p)).Values, out e.EndWinsX, out e.EndWinsY);
         e.ScrollerEntry = s < 0 ? _vpEntry : _scrollEntryOf[s];
         int above = _stickyAbove[f];
         e.ParentEntry = above >= 0 ? _stickyEntryOf[above] : -1;
@@ -1461,6 +1565,80 @@ public sealed partial class Painter
         }
     }
 
+    // CSS Anchor Positioning 1 §3.5, default scroll shift: a box aligned to its default anchor follows the anchor when a scroll container
+    // that holds the anchor but not the box scrolls (and, for a fixed box, when the viewport does), as if it were transformed by the
+    // anchor's own scroll. The scroll containers are found from the fragments, so the entry needs no list of them.
+    private void AnchorShiftOf(int f, out double dx, out double dy)
+    {
+        dx = dy = 0;
+        int box = _tree.ScrollShiftBoxOf(f);
+        int a = box < 0 || _scroll is null ? -1 : _tree.FirstFragmentOfBox(box);
+        if (a < 0)
+        {
+            return;
+        }
+
+        int axes = _tree.ScrollShiftAxesOf(f);
+        double sx = 0, sy = 0;
+        bool underFixed = false;
+        for (int s = _tree.ParentOf(a), steps = 0; s >= 0 && steps < 4096; s = _tree.ParentOf(s), steps++)
+        {
+            if (IsAncestorOrSelf(s, f))
+            {
+                break;
+            }
+
+            if ((FragmentKind)_tree.KindOf(s) != FragmentKind.Box)
+            {
+                continue;
+            }
+
+            int bi = _tree.BoxOf(s);
+            Box b = _boxes.Make(bi);
+            if (b.IsAnonymous)
+            {
+                continue;
+            }
+
+            ref readonly ComputedValues sv = ref b.Values;
+            underFixed |= sv.Position == PositionKind.Fixed;
+            if (bi == _vpSource || !sv.IsScrollContainer)
+            {
+                continue;
+            }
+
+            ScrollRange range = ScrollRange.Of(_tree, s, in sv);
+            if (range.CanScroll)
+            {
+                int node = _boxes.NodeIndexOf(bi);
+                sx += range.ClampX(_scroll!.RequestedX(node, _boxes.Styled.GenerationOf(node)));
+                sy += range.ClampY(_scroll.RequestedY(node, _boxes.Styled.GenerationOf(node)));
+            }
+        }
+
+        if (_boxes.Make(_tree.BoxOf(f)).Values.Position == PositionKind.Fixed && !underFixed && _vpRange.CanScroll && !HasTransformedAncestor(f))
+        {
+            sx += _vpRange.ClampX(_scroll!.ViewportX);
+            sy += _vpRange.ClampY(_scroll.ViewportY);
+        }
+
+        dx = (axes & 1) != 0 ? -sx : 0;
+        dy = (axes & 2) != 0 ? -sy : 0;
+    }
+
+    private bool IsAncestorOrSelf(int ancestor, int f)
+    {
+        for (int p = f, steps = 0; p >= 0 && steps < 4096; p = _tree.ParentOf(p), steps++)
+        {
+            if (p == ancestor)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // The translation an entry's transform item should have for the host's current scroll positions.
     private void ComputeEntry(int k, out float tx, out float ty)
     {
@@ -1479,13 +1657,23 @@ public sealed partial class Painter
                 OffsetOf(e.ScrollerEntry, out double sx, out double sy);
                 StickyPositioning.Offset(
                     e.BorderBox.Translate(bx, by), e.MarginTop, e.MarginRight, e.MarginBottom, e.MarginLeft,
-                    e.Cb.Translate(bx, by), e.Port, sx, sy, e.Top, e.Right, e.Bottom, e.Left, out x, out y);
+                    e.Cb.Translate(bx, by), e.Port, sx, sy, e.Top, e.Right, e.Bottom, e.Left, out x, out y, e.EndWinsX, e.EndWinsY);
                 e.TotalX = bx + x;
                 e.TotalY = by + y;
                 break;
             case PatchFixedKind:
                 x = e.Range.ClampX(_scroll!.ViewportX);
                 y = e.Range.ClampY(_scroll.ViewportY);
+                if (e.Shifts)
+                {
+                    AnchorShiftOf(e.Fragment, out double fx, out double fy);
+                    x += fx;
+                    y += fy;
+                }
+
+                break;
+            case PatchAnchorShiftKind:
+                AnchorShiftOf(e.Fragment, out x, out y);
                 break;
             case PatchThumbKind:
             {
@@ -1540,10 +1728,31 @@ public sealed partial class Painter
     public int PatchScroll(DisplayList list, DamageRegion? damage = null)
     {
         ArgumentNullException.ThrowIfNull(list);
+        // Default scroll shifts read the fragment tree of the last paint, which was released when that paint ended.
+        if (_tree is null && _lastTree is not null)
+        {
+            _tree = _lastTree;
+            _boxes = _lastTree.Boxes;
+            try
+            {
+                return PatchScrollCore(list, damage);
+            }
+            finally
+            {
+                _tree = null!;
+                _boxes = null!;
+            }
+        }
+
+        return PatchScrollCore(list, damage);
+    }
+
+    private int PatchScrollCore(DisplayList list, DamageRegion? damage)
+    {
         int changed = 0;
         for (int k = 0; k < _patchCount; k++)
         {
-            if (_patch[k].Kind >= PatchAnimTransformKind)
+            if (_patch[k].Kind is PatchAnimTransformKind or PatchAnimOpacityKind)
             {
                 continue;
             }
@@ -1615,7 +1824,7 @@ public sealed partial class Painter
         for (int k = 0; k < _patchCount; k++)
         {
             ref PatchEntry e = ref _patch[k];
-            if (e.Kind < PatchAnimTransformKind || (uint)e.Box >= (uint)_animStamp.Length || _animStamp[e.Box] != _animStampValue)
+            if (e.Kind is not (PatchAnimTransformKind or PatchAnimOpacityKind) || (uint)e.Box >= (uint)_animStamp.Length || _animStamp[e.Box] != _animStampValue)
             {
                 continue;
             }
@@ -1683,7 +1892,9 @@ public sealed partial class Painter
             Box box = _boxes.Make(_tree.BoxOf(a));
             ref readonly ComputedValues av = ref box.Values;
             ItemId id = ItemId.Of((uint)(_tree.BoxOf(entry) + 1), (ushort)(3 | (k << 4)), (ushort)_ordinal[entry]);
-            PushOverflowClip(a, in av, id);
+            // Only an in-flow box that is a stacking context because of containment is kept off the scroll bars; a transformed or positioned one has always painted over them.
+            Box entryBox = _boxes.Make(_tree.BoxOf(entry));
+            PushOverflowClip(a, in av, id, KeepsOffScrollBars(in entryBox.Values));
             _scopes++;
             int slot = pushed++;
             if ((_flags[a] & FlagScrollable) != 0 && _scopes < MaxScopes)
@@ -1778,7 +1989,10 @@ public sealed partial class Painter
         return -1;
     }
 
-    private void PushOverflowClip(int f, in ComputedValues v, ItemId id)
+    private static bool KeepsOffScrollBars(in ComputedValues e) =>
+        e.Position == PositionKind.Static && e.HasLayoutOrPaintContainment && !e.CreatesEffectContext;
+
+    private void PushOverflowClip(int f, in ComputedValues v, ItemId id, bool excludeGutters = false)
     {
         Rect bb = _tree.BorderBoxOf(f);
         Insets border = _tree.BorderOf(f);
@@ -1786,17 +2000,26 @@ public sealed partial class Painter
         double y = _absY[f] + border.Top;
         double w = Math.Max(0, bb.Width - border.Horizontal);
         double h = Math.Max(0, bb.Height - border.Vertical);
+        if (excludeGutters && ScrollbarBits.Applies(in v))
+        {
+            // A box painted after this one's own scope (a stacking context inside it) must not cover the scroll bars the box painted.
+            ScrollbarBits.PhysicalGuttersOf(_boxes, _tree.BoxOf(f), in v, out double gutL, out double gutR, out double gutB);
+            x += gutL;
+            w = Math.Max(0, w - gutL - gutR);
+            h = Math.Max(0, h - gutB);
+        }
 
         // Overflow 4 §3.2: on an axis with overflow: clip the clip edge can sit at another box edge and be pushed outward.
-        bool clipX = v.OverflowX == OverflowKind.Clip, clipY = v.OverflowY == OverflowKind.Clip;
-        bool marginApplies = (clipX || clipY) && (v.OverflowClipMarginPx > 0 || v.OverflowClipMarginBox != ClipMarginBoxKind.PaddingBox);
+        bool clipX = v.ClipMarginAppliesX, clipY = v.ClipMarginAppliesY;
+        bool marginApplies = (clipX || clipY) && (v.OverflowClipMarginPx != 0 || v.OverflowClipMarginBox != ClipMarginBoxKind.PaddingBox);
         if (marginApplies)
         {
             Insets pad = _tree.PaddingOf(f);
-            double m = v.OverflowClipMarginPx;
+            v.ClipMarginFor(v.OverflowX, out ClipMarginBoxKind bx, out double mx);
+            v.ClipMarginFor(v.OverflowY, out ClipMarginBoxKind by, out double my);
             if (clipX)
             {
-                switch (v.OverflowClipMarginBox)
+                switch (bx)
                 {
                     case ClipMarginBoxKind.BorderBox:
                         x = _absX[f];
@@ -1808,13 +2031,13 @@ public sealed partial class Painter
                         break;
                 }
 
-                x -= m;
-                w += 2 * m;
+                x -= mx;
+                w += 2 * mx;
             }
 
             if (clipY)
             {
-                switch (v.OverflowClipMarginBox)
+                switch (by)
                 {
                     case ClipMarginBoxKind.BorderBox:
                         y = _absY[f];
@@ -1826,8 +2049,8 @@ public sealed partial class Painter
                         break;
                 }
 
-                y -= m;
-                h += 2 * m;
+                y -= my;
+                h += 2 * my;
             }
         }
 
@@ -1845,6 +2068,19 @@ public sealed partial class Painter
         }
 
         RectF rect = SnapRect(x, y, w, h);
+        if ((v.Ext.BorderShapeOuter is not null || v.Ext.HasCornerShape) && v.OverflowX != OverflowKind.Visible && v.OverflowY != OverflowKind.Visible)
+        {
+            // CSS Borders 4 §3.9.4 and §7.5.3: the clip follows the inner contour, or the contour moved to the clip margin edge.
+            BoxGeometry sg = GeometryOf(f, in v);
+            if (sg.Shape != 0)
+            {
+                _shC.Clear();
+                RectPath(f, in sg, EdgeKind.Padding, rect, _shC);
+                _list.PushClipPath(id, _shC, sg.Shape == 1 ? FillRule.EvenOdd : FillRule.NonZero);
+                return;
+            }
+        }
+
         CornerRadii outer = ResolveRadii(in v, bb.Width, bb.Height, 0);
         if (outer.IsZero || marginApplies)
         {

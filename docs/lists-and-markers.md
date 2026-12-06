@@ -16,6 +16,7 @@ Normative notes for behaviour the specifications leave open or that a port must 
 - A marker is a box of text when `list-style-type` is a string or a counting style, or when `::marker` declares a property that acts on a box or text (`content`, spacing, `text-transform`, `line-height`, `padding`, and so on). `disc`, `circle` and `square` stay drawn shapes unless `::marker` declares `content`, a box property, a text decoration, shadow or opacity; text-shaping and bidi properties do not turn them into text.
 - The marker's `display` is always inline. Its `text-transform` is `none` unless `::marker` sets it; white space is preserved and wraps.
 - An outside marker is placed against the list item's start edge, not at the indented start of the first line: its start edge is negative by its own width plus the first line's `text-indent`, and its end edge gives the indent back. Collapsible white space after it is at the start of the line. Tab stops inside it count from its own start.
+- Floats beside the item shorten its first line, and the marker hangs before the shortened line's start, not before the item's own edge (an item with no content still has that line). Text in an outside marker does not size the line, but an image or other atomic box in it does.
 - A marker image that loads is drawn as an image; one that does not load falls back to the list style type. A gradient image is always drawn.
 
 ## First line and first letter

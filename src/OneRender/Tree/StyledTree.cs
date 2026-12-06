@@ -328,6 +328,18 @@ public sealed partial class StyledTree : IStyleHolder
         }
     }
 
+    /// <summary>The style a declaration gives a box below <paramref name="parentStyle"/>, cached by declaration and parent (the front end's own parts, such as the bars of a base-appearance meter, are written as declarations).</summary>
+    internal StyleId StyleFromDeclaration(StyleDeclaration declaration, StyleId parentStyle)
+    {
+        if (!Styles.TryGetCached(declaration, declaration.Version, parentStyle, out StyleId style))
+        {
+            _builderSource.Declaration = declaration;
+            style = Styles.Compute(declaration, declaration.Version, _builderSource, parentStyle, true, false);
+        }
+
+        return style;
+    }
+
     private StyledNode AddBuilderElement(int parent, string tag, StyleDeclaration? declaration)
     {
         StyleId parentStyle = parent < 0 ? default : new StyleId(_style[parent]);
@@ -784,6 +796,9 @@ public sealed partial class StyledTree : IStyleHolder
         _firstLine[i] = style.Index;
         HasSplitText = true;
     }
+
+    /// <summary>The counter styles the document's own <c>@counter-style</c> rules define, which the painter uses for a list marker whose type an animation changed; null when there are none.</summary>
+    internal CounterStyles.UserSet? AuthorCounterStyles { get; set; }
 
     /// <summary>True when a text node was split into pseudo-element parts while building (::first-letter), so edits to that text go through a full rebuild.</summary>
     internal bool HasSplitText { get; set; }

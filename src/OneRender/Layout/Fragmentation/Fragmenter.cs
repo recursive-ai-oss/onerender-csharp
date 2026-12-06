@@ -65,6 +65,9 @@ internal struct SliceResult
     public bool Overflow;
     public bool Truncated;
     public double MaxExtent;
+
+    /// <summary>The content height of the last fragmentainer.</summary>
+    public double LastExtent;
 }
 
 /// <summary>A flow cut into fragmentainers: where each one starts and ends in strip coordinates.</summary>
@@ -75,6 +78,15 @@ internal struct RowRecord
     public double H;
     public double OutY;
     public int ColBase;
+
+    /// <summary>The block size of the columns of a wrapped container's last row when they were balanced inside the column height; NaN otherwise.</summary>
+    public double LastH;
+
+    /// <summary>The block size left in the container for a row that holds no in-flow content (NaN when it does or the container's height is not definite); positioned boxes that reach on are cut into columns this tall.</summary>
+    public double Room;
+
+    /// <summary>The strip offset where such a row's columns start.</summary>
+    public double RoomStart;
 }
 
 internal struct SpannerRecord
@@ -87,6 +99,9 @@ internal struct SpannerRecord
 
 internal struct PlanRecord
 {
+    /// <summary>The container's block size, or its column height, is definite: only then do in-flow boxes that overflow a fixed-height parent continue in further columns.</summary>
+    public bool DefiniteH;
+
     public int Frag;
     public double ContentLeft;
     public double ContentTop;
@@ -101,6 +116,9 @@ internal struct PlanRecord
     public double OutH;
     public int Columns;
 
+    /// <summary>The most columns any one row of the container has (rows are separated by <c>column-span: all</c> boxes).</summary>
+    public int MaxRowColumns;
+
     /// <summary>The container balances its columns (<c>column-fill: balance</c>); absolutely positioned content then adds no columns.</summary>
     public bool Balanced;
 
@@ -112,6 +130,28 @@ internal struct PlanRecord
 
     /// <summary>The gap between rows of columns when <see cref="Wrap"/> is set.</summary>
     public double RowGap;
+
+    /// <summary>The columns were planned as rows that follow the outer container's columns (see <see cref="PlanInput.Nested"/>); the row heights below apply.</summary>
+    public bool Nested;
+
+    /// <summary>The container starts the next outer column: a forced break precedes it, so its first row is as tall as the outer columns.</summary>
+    public bool PushBefore;
+
+    /// <summary>The container has a definite height: content past it overflows sideways instead of making rows.</summary>
+    public bool Definite;
+
+    /// <summary>Room the container leaves empty at its top because its columns start in the next outer column.</summary>
+    public double Lead;
+
+    public double FirstH;
+    public double RestH;
+
+    /// <summary>The block size of the columns in the last row that holds content.</summary>
+    public double LastH;
+
+    /// <summary>The rows of columns that hold content, and all the rows the container's height makes (more when the height is definite).</summary>
+    public int ContentRows;
+    public int SubRows;
 }
 
 /// <summary>
@@ -156,7 +196,8 @@ internal sealed partial class Fragmenter
 
         // CSS Tables 3 §17: a row taller than the fragmentainer breaks inside its cells, which fragment side by side. The walk offers
         // the places inside a row only as a last resort (see Walk.RowUp), so rows still move whole when they fit on the next page.
-        if (b.Context is FormattingContext.Table or FormattingContext.TableRowGroup or FormattingContext.TableRow or FormattingContext.TableCell)
+        if (b.Context is FormattingContext.Table or FormattingContext.TableRowGroup or FormattingContext.TableRow or FormattingContext.TableCell
+            or FormattingContext.TableColumn or FormattingContext.TableColumnGroup)
         {
             return b.Values.IsScrollContainer || b.Values.IsMulticol;
         }
@@ -169,7 +210,8 @@ internal sealed partial class Fragmenter
             return b.Values.IsScrollContainer || b.Values.IsMulticol;
         }
 
-        if (b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot))
+        // A table caption is a block container: its lines and children break like a block's (CSS Tables 3 §17).
+        if (b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.TableCaption))
         {
             return true;
         }
@@ -182,7 +224,7 @@ internal sealed partial class Fragmenter
     // fragmentainer ("monolithic overflow", CSS Break 4 §4.1): it is walked like an empty box, with a filler that is only used when
     // the box is taller than a fragmentainer. Everything else that is monolithic stays whole.
     private bool IsMono(int frag, Box b) =>
-        Monolithic(b) && !(b.Kind == BoxKind.Container && b.Values.HasSizeContainment && !b.Values.IsScrollContainer && !b.Values.IsMulticol
+        Monolithic(b) && !IsNested(frag) && !IsSpanNested(frag) && !(b.Kind == BoxKind.Container && b.Values.HasSizeContainment && !b.Values.IsScrollContainer && !b.Values.IsMulticol
             && (b.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex or FormattingContext.Grid) && _t.FirstChildOf(frag) < 0);
 
     private static BreakBits Map(BreakKind k) => k switch

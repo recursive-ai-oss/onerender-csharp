@@ -9,15 +9,117 @@ internal sealed partial class Fragmenter
     // Such a box can reach past the in-flow content; the fragmentainers it reaches are then added, empty of in-flow content
     // (CSS Break 3 §5.1, Multicol 1 §7.1: overflow columns).
     private double _oofEnd = double.NegativeInfinity;
+    private int _oofRoot;
+
+    // Positioned boxes are placed after the columns are planned, so a balanced container with an auto height learns where its positioned
+    // content lies from an earlier layout pass (the strip is the same in every pass): _ivSeen is what this pass found, _ivUse what the
+    // planner reads. The owner repeats the pass while the two differ.
+    private struct Interval
+    {
+        public int Box;
+        public double Start;
+        public double End;
+        public bool Mono;
+    }
+
+    private const int MaxIntervals = 256;
+    private readonly Interval[] _ivCur = new Interval[MaxIntervals];
+    private int _ivCurN;
+    private Interval[] _ivUse = [];
+    private Interval[] _ivSeen = [];
+    private int _ivUseN, _ivSeenN;
+
+    // The intervals of the box being balanced, as the planner sees them.
+    private readonly Interval[] _balIv = new Interval[MaxIntervals];
+    private int _balIvN;
+
+    internal void ResetHints()
+    {
+        _ivUseN = 0;
+        _ivSeenN = 0;
+    }
+
+    private void LoadHints(int box)
+    {
+        _balIvN = 0;
+        for (int i = 0; i < _ivUseN && _balIvN < MaxIntervals; i++)
+        {
+            if (_ivUse[i].Box == box)
+            {
+                _balIv[_balIvN++] = _ivUse[i];
+            }
+        }
+    }
+
+    private void NoteHint(int box)
+    {
+        if (box < 0 || _ivCurN == 0)
+        {
+            return;
+        }
+
+        if (_ivSeen.Length < _ivSeenN + _ivCurN)
+        {
+            Array.Resize(ref _ivSeen, Math.Max(_ivSeenN + _ivCurN, _ivSeen.Length * 2));
+            Array.Resize(ref _ivUse, _ivSeen.Length);
+        }
+
+        for (int i = 0; i < _ivCurN; i++)
+        {
+            _ivSeen[_ivSeenN] = _ivCur[i];
+            _ivSeen[_ivSeenN].Box = box;
+            _ivSeenN++;
+        }
+    }
+
+    /// <summary>Makes what the last pass found the input of the next; false when that is what the last pass was given.</summary>
+    internal bool AdvanceHints()
+    {
+        bool changed = _ivSeenN != _ivUseN;
+        for (int i = 0; !changed && i < _ivSeenN; i++)
+        {
+            ref Interval a = ref _ivSeen[i];
+            ref Interval b = ref _ivUse[i];
+            changed = a.Box != b.Box || a.Start != b.Start || a.End != b.End || a.Mono != b.Mono;
+        }
+
+        if (_ivUse.Length < _ivSeenN)
+        {
+            Array.Resize(ref _ivUse, _ivSeen.Length);
+        }
+
+        Array.Copy(_ivSeen, _ivUse, _ivSeenN);
+        _ivUseN = _ivSeenN;
+        _ivSeenN = 0;
+        return changed;
+    }
+
+    // Whether the container being fragmented has a definite block size (see PlanRecord.DefiniteH); an auto-height multicol container grows to hold what overflows its blocks.
+    private bool _heightDefinite = true;
     private int[] _oofNode = new int[32];
     private double[] _oofTop = new double[32];
     private bool[] _oofCb = new bool[32];
     private bool[] _oofClip = new bool[32];
 
+    // Whether the bottom of an in-flow box (strip offset bottom) lies below the border box of its parent, whose top is parentTop: a
+    // fixed-height parent does not contain it, and the part below continues in the fragmentainers that follow (CSS Break 3 section 5.1).
+    private bool OverflowsParent(int node, double parentTop, double bottom)
+    {
+        int parent = _t.ParentOf(node);
+        if (parent < 0 || parent == _oofRoot || (FragmentKind)_t.KindOf(parent) != FragmentKind.Box)
+        {
+            return false;
+        }
+
+        return bottom > parentTop + _t.BorderBoxOf(parent).Height + Eps;
+    }
+
     // Walks every fragment once, in tree order with an explicit stack, tracking whether a positioned (or transformed) box is open.
     private void ComputeOofExtent(int root, double rootTop)
     {
         _oofEnd = double.NegativeInfinity;
+        _ivCurN = 0;
+        _oofRoot = root;
         int sp = 0;
         int node = _t.FirstChildOf(root);
         double top = rootTop;
@@ -53,7 +155,7 @@ internal sealed partial class Fragmenter
                 Box b = _boxes.Make(_t.BoxOf(node));
                 ref readonly ComputedValues v = ref b.Values;
                 bool abs = IsAbsolute(b);
-                if (!clip && v.Position != PositionKind.Relative && v.Position != PositionKind.Sticky && ((!abs && _kind == FragmentationKind.Page && b.Level == BoxLevel.Block) || (abs && cb && v.Position != PositionKind.Fixed && !IsMono(node, b) && !ParentIsFlexOrGrid(node))))
+                if (!clip && v.Position != PositionKind.Relative && v.Position != PositionKind.Sticky && ((!abs && b.Level == BoxLevel.Block && (_kind == FragmentationKind.Page || (_heightDefinite && OverflowsParent(node, top, nodeTop + r.Height) && !IsMono(node, b)))) || (abs && cb && v.Position != PositionKind.Fixed && !IsMono(node, b) && !ParentIsFlexOrGrid(node))))
                 {
                     // In-flow boxes that overflow a fixed-height parent are printed on the pages after it, like abspos boxes (Break 3 §5.1).
                     double h = r.Height;
@@ -63,10 +165,15 @@ internal sealed partial class Fragmenter
                     }
 
                     _oofEnd = Math.Max(_oofEnd, nodeTop + h);
+                    if (abs && _ivCurN < MaxIntervals)
+                    {
+                        _ivCur[_ivCurN++] = new Interval { Start = nodeTop, End = nodeTop + h, Mono = Monolithic(b) };
+                    }
                 }
 
-                if (v.OverflowY != OverflowKind.Visible)
+                if (v.OverflowY != OverflowKind.Visible || (_kind == FragmentationKind.Column && IsMono(node, b)))
                 {
+                    // What a monolithic box holds is part of it: it never makes fragmentainers of its own.
                     childClip = true;
                 }
 

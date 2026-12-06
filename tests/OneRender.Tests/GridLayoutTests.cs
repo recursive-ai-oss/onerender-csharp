@@ -111,6 +111,39 @@ public class GridLayoutTests
     }
 
     [Fact]
+    public void RowLanesAlignTheFirstBaselinesOfTheItemsOfALane()
+    {
+        // Box Alignment 3 section 9.3: boxes without a line box take their bottom edge as the baseline, so the lower edges meet.
+        Lay l = Run("<div id=g><i id=a style='height:10px'></i><i id=b style='height:30px'></i></div>",
+            "#g{display:grid-lanes;grid-template-rows:100px;width:100px;align-items:baseline;flow-tolerance:0}i{display:block;width:30px}");
+        Is(l, "a", 0, 20, 30, 10);
+        Is(l, "b", 30, 0, 30, 30);
+    }
+
+    [Fact]
+    public void FlowEndFollowsTheTrackReversedPlacementOfLanes()
+    {
+        // Grid 3 section 6.2: with track-reverse the flow starts at the right, so flow-end is the left edge of the track.
+        Lay l = Run("<div id=g><i id=a></i></div>",
+            "#g{display:grid-lanes;grid-lanes-direction:column track-reverse;grid-template-columns:repeat(2,60px);width:120px;justify-items:flow-end}i{display:block;width:20px;height:10px}");
+        Is(l, "a", 60, 0, 20, 10);
+    }
+
+    [Fact]
+    public void AnAutoFitRepeatCollapsesTheTrackAfterTheFirstNTracksAndItsGutter()
+    {
+        // Grid 3 section 3.3.1: N is the sum of the auto-placed spans (7), so tracks 1 to 7 count as occupied and track 8 collapses; the
+        // item placed at line 9 then starts one gutter after track 7.
+        Lay l = Run("<div id=g><div id=a style='grid-column:span 4;width:200px'></div><div id=b style='grid-column:4 / span 2;width:100px'></div>"
+            + "<div id=c style='grid-column:9 / span 2;width:100px'></div><div id=d style='grid-column:7'></div>"
+            + "<div id=e style='grid-column:span 2;width:100px'></div><div id=f></div></div>",
+            "#g{display:grid-lanes;flow-tolerance:0;grid-template-columns:repeat(auto-fit,auto);height:200px;width:500px;gap:10px}#g>div{width:50px;height:100px}");
+        Is(l, "d", 360, 0, 50, 100);
+        Is(l, "c", 420, 0, 100, 100);
+        Is(l, "f", 420, 110, 50, 100);
+    }
+
+    [Fact]
     public void AnIntrinsicAutoRepeatOfLanesCountsRepetitionsFromHypotheticalTrackSizes()
     {
         // Grid 3 section 3.1.1: five 100px items and one that spans two tracks size three auto tracks of 100px in a 300px container.
@@ -122,6 +155,71 @@ public class GridLayoutTests
         Is(l, "d", 0, 100, 100, 100);
         Is(l, "e", 100, 100, 100, 100);
         Is(l, "f", 0, 200, 200, 100);
+    }
+
+    [Fact]
+    public void AnAutoPlacedRowSubgridMeasuresItsOwnColumnsAgainstTheLaneItTook()
+    {
+        // Grid 3 section 3.2: the subgrid's rows are the lane it was placed in (100px), so its square child, 100% high, is 100px wide.
+        Lay l = Run("<div id=lanes><div id=k></div><div id=s><div id=p></div></div></div>",
+            "#lanes{display:grid-lanes;grid-template-rows:50px 100px;flow-tolerance:0}#k{grid-row:1;width:100px;height:50px}"
+            + "#s{display:grid;grid:subgrid / auto;grid-row:auto / span 1;overflow:hidden}#p{aspect-ratio:1;height:100%}");
+        Is(l, "k", 0, 0, 100, 50);
+        Is(l, "s", 0, 50, 100, 100);
+        Is(l, "p", 0, 50, 100, 100);
+    }
+
+    [Fact]
+    public void AnAutoPlacedRowSubgridMeasuresAgainstAnAutoLaneStretchedByTheContainer()
+    {
+        Lay l = Run("<div id=lanes><div id=k></div><div id=s><div id=p></div></div></div>",
+            "#lanes{display:grid-lanes;grid-template-rows:50px auto;flow-tolerance:0;height:150px}#k{grid-row:1;width:100px;height:50px}"
+            + "#s{display:grid;grid:subgrid / auto;grid-row:auto / span 1;overflow:hidden}#p{aspect-ratio:1;height:100%}");
+        Is(l, "s", 0, 50, 100, 100);
+        Is(l, "p", 0, 50, 100, 100);
+    }
+
+    [Fact]
+    public void NestedRowLanesSubgridsSizeTheirColumnsFromWhatTheyHold()
+    {
+        Lay l = Run("<div id=root><div id=outer><div id=middle><div id=inner><div id=leaf></div></div></div></div></div>",
+            "#root{display:grid-lanes;grid-template-rows:100px 200px 300px;height:600px;width:max-content}"
+            + "#outer,#middle,#inner{padding-left:10px;padding-right:10px}"
+            + "#outer{display:grid-lanes;grid-row:1 / -1;grid-template-rows:subgrid}"
+            + "#middle{display:grid-lanes;grid-row:2 / 3;grid-template-rows:subgrid}"
+            + "#inner{display:grid;grid-row:1 / -1;grid-template-columns:auto;grid-template-rows:subgrid}"
+            + "#leaf{grid-column:1;grid-row:1;width:40px}");
+        Is(l, "root", 0, 0, 100, 600);
+        Is(l, "leaf", 30, 100, 40, 200);
+    }
+
+    [Fact]
+    public void RowLanesResolveAPercentageHeightAgainstTheStretchedLane()
+    {
+        // Grid 2 section 12.1 step 3 with Grid 3: the lane is 100px once stretched, so a 50% high box is 50px.
+        Lay l = Run("<div id=g><i id=a></i></div>",
+            "#g{display:grid-lanes;grid-template-rows:auto;height:100px;width:200px}i{display:block;height:50%;width:20px}");
+        Is(l, "a", 0, 0, 20, 50);
+    }
+
+    [Fact]
+    public void ColumnLanesResolveAPercentageHeightAgainstTheContainerContentBox()
+    {
+        // Grid 3 section 6.6: the stacking axis has no tracks, so the percentage is of the container's 80px content height.
+        Lay l = Run("<div id=g><i id=a></i></div>",
+            "#g{display:grid-lanes;grid-template-columns:50px;height:80px;width:200px}i{display:block;height:25%;max-height:100%;width:20px}");
+        Is(l, "a", 0, 0, 20, 20);
+    }
+
+    [Fact]
+    public void AnAutoPlacedRowSubgridNestedInASubgridMeasuresAgainstTheLaneToo()
+    {
+        Lay l = Run("<div id=lanes><div id=k></div><div id=s><div id=n><div id=p></div></div></div></div>",
+            "#lanes{display:grid-lanes;grid-template-rows:50px 100px;flow-tolerance:0}#k{grid-row:1;width:100px;height:50px}"
+            + "#s{display:grid;grid:subgrid / auto;grid-row:auto / span 1;overflow:hidden}#n{display:grid;grid:subgrid / auto;grid-row:1 / -1}"
+            + "#p{aspect-ratio:1;height:100%}");
+        Is(l, "s", 0, 50, 100, 100);
+        Is(l, "p", 0, 50, 100, 100);
     }
 
     [Fact]
@@ -592,5 +690,15 @@ public class GridLayoutTests
 
         Lay l = Run(sb.ToString(), ".s{display:grid;grid-template-columns:subgrid;grid-template-rows:subgrid;grid-column:1 / 3}body>.s{grid-template-columns:20px 30px;grid-template-rows:10px;display:grid}i{display:block}");
         Assert.True(l.F.Count > 1);
+    }
+
+    [Fact]
+    public void AnAutoPlacedLanesSubgridBroadcastsItsItemsToEveryTrack()
+    {
+        // Grid 3 section 3.4.1: the item in the subgrid's second column, with the half of the 100px gap it carries, widens the auto track
+        // too, because the subgrid could take any start.
+        Lay l = Run("<div id=g><div id=s><i id=a></i></div></div>",
+            "#g{display:grid-lanes;grid-template-columns:auto 200px;width:200px}#s{display:grid;grid-template-columns:subgrid;gap:100px;grid-column:span 2}#a{display:block;width:100px;height:100px;grid-column:2}");
+        Is(l, "a", 200, 0, 100, 100);
     }
 }

@@ -1,0 +1,28 @@
+# Multi-column fragmentation
+
+How the engine cuts a multi-column container's content (CSS Multi-column Layout 1 and 2, CSS Fragmentation 3). The container's content is laid out once as one tall strip at the column width and then cut into columns; these are the rules the cut follows where the specifications leave room or the strip needs a convention. A port can reproduce the results from this text.
+
+## Spanners inside blocks
+
+A `column-span: all` box is a spanner when every block between it and the container is an in-flow block container that starts no formatting context of its own: not a float, flex or grid item, table part, scroll container, multi-column container, absolutely positioned or fixed box, or a box with layout or paint containment, a transform or filter, a query container, a non-normal `align-content`, a `block-step-size`, or another writing mode. Anything else keeps the span inside it.
+
+- **Width.** A spanner is laid out as wide as the container's content box and starts at its edge, whatever margins, borders and padding the blocks around it have.
+- **Lifting.** Before the columns are planned, each such spanner becomes a child of the container, between two pieces of every block that held it: the part before it, which ends at the spanner's top margin edge, and a continuation that starts below its bottom margin edge and takes what followed the spanner. The pieces are fragments of one box (`NextOfBox` chain), the first keeps the block's top border and padding, the continuation its bottom border and padding (both keep them with `box-decoration-break: clone`). A part with no height, border or padding is dropped.
+- **Given heights.** A block with a `height` shares it among its pieces; the spanner takes none of it. What follows the outermost block with a given height moves down by the spanner's room (its height and margins), and the container's strip grows by the same amount. An auto block is as tall as the content the strip counted around the spanner.
+- **Rows.** Rows before a spanner are balanced like the last one, but no taller than what is left of the container's height; columns that do not fit make overflow columns beside the row. The container overflows sideways by its widest row, not by all rows together.
+
+## Floats
+
+A float taller than the column it starts in is cut across columns like a block (it is a filler the cut may use only when it does not fit a column whole); a float that fits is moved whole to the next column when it does not fit the one it starts in. Content that follows a pushed float is still laid out beside the float's strip position, so it does not flow on in the earlier column beside the float (known difference from Chrome; see the css-break `tall-float-pushed-to-next-fragmentainer` tests).
+
+## Nested containers
+
+A container inside a column-filling container of a definite column height, reached through plain in-flow blocks, is cut by the outer columns into rows of its own columns. The first row is as tall as the room left in the outer column where the container starts (estimated from the strip offsets, so earlier early breaks in the outer container are not seen), later rows as tall as the outer columns. A column that would only hold content that cannot be cut where it stands stays empty so that content starts the next, taller row; a container whose first row cannot be cut without breaking an avoid rule moves to the next outer column when the next full column can. With a definite height, rows past it become overflow columns beside the last row. Nested containers with spanners are not cut this way yet.
+
+## Overflow of fixed-height parents
+
+An in-flow block that overflows a fixed-height parent continues in the columns that follow (CSS Break 3 §5.1; Multicol 1 §7.1). A `break-inside: avoid` box taller than a fragmentainer is cut anyway (Break 3 §3.3).
+
+## Balancing with positioned content
+
+A balanced container with an auto height makes its columns tall enough for the positioned boxes whose containing block is inside it (Break 3 §5.1, Multicol 1 §7.1): such a box that starts where the flow ends and reaches past it would otherwise open further columns. Positioned boxes are only placed after the columns are planned, so the first layout pass records where each one lies in the strip, and the layout is repeated (at most three times, from scratch) with those intervals as an extra condition of the balancing search. A candidate height fits only if every interval ends within the columns, after the content pushed by breaks moved the static positions that follow it, and a box that cannot break (a replaced box, a scroll container, a size-contained box) does not cross a column's end.

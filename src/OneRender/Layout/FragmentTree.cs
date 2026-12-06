@@ -20,6 +20,8 @@ public sealed partial class FragmentTree
 {
     private byte[] _kind = new byte[64];
     private byte[] _traits = new byte[64];
+    private int[] _anchorBox = new int[64]; // 1 + the box a positioned fragment follows when that box's scroll container scrolls (default scroll shift); 0 for none
+    private byte[] _anchorAxes = new byte[64]; // bit 0: the horizontal axis compensates, bit 1: the vertical one
     private int[] _box = new int[64];
     private int[] _parent = new int[64];
     private int[] _first = new int[64];
@@ -321,6 +323,109 @@ public sealed partial class FragmentTree
         _last[p] = i;
     }
 
+    /// <summary>
+    /// Takes a fragment and its subtree out of the tree, as if their boxes had produced none (the boxes' fragment lists forget them). Inline
+    /// layout lays atomic inline-level boxes out before it knows where the lines end; those after a line-clamp container's clamp point
+    /// (CSS Overflow 4 section 5.3.1) are dropped this way. The storage stays allocated until the tree is cleared.
+    /// </summary>
+    internal void Discard(Fragment fragment)
+    {
+        Check(fragment);
+        int i = fragment.Index;
+        int old = _parent[i];
+        if (old < 0)
+        {
+            return;
+        }
+
+        int prev = _prev[i];
+        int next = _next[i];
+        if (prev >= 0)
+        {
+            _next[prev] = next;
+        }
+        else
+        {
+            _first[old] = next;
+        }
+
+        if (next >= 0)
+        {
+            _prev[next] = prev;
+        }
+        else
+        {
+            _last[old] = prev;
+        }
+
+        _srcOf[i] = -1;
+        _parent[i] = -1;
+        _next[i] = -1;
+        _prev[i] = -1;
+        // Forget the box fragments of the subtree: walk it without a stack, going down by first child and up by parent.
+        int cur = i;
+        while (true)
+        {
+            if ((FragmentKind)_kind[cur] == FragmentKind.Box)
+            {
+                ForgetBoxFragment(cur);
+            }
+
+            if (_first[cur] >= 0)
+            {
+                cur = _first[cur];
+                continue;
+            }
+
+            while (cur != i && _next[cur] < 0)
+            {
+                cur = _parent[cur];
+            }
+
+            if (cur == i)
+            {
+                break;
+            }
+
+            cur = _next[cur];
+        }
+    }
+
+    private void ForgetBoxFragment(int j)
+    {
+        int b = _box[j];
+        if ((uint)b >= (uint)_boxFirst.Length || _boxFirst[b] < 0)
+        {
+            return;
+        }
+
+        if (_boxFirst[b] == j)
+        {
+            _boxFirst[b] = _nextOfBox[j];
+            if (_boxLast[b] == j)
+            {
+                _boxLast[b] = -1;
+            }
+
+            return;
+        }
+
+        int c = _boxFirst[b];
+        while (_nextOfBox[c] >= 0 && _nextOfBox[c] != j)
+        {
+            c = _nextOfBox[c];
+        }
+
+        if (_nextOfBox[c] == j)
+        {
+            _nextOfBox[c] = _nextOfBox[j];
+            if (_boxLast[b] == j)
+            {
+                _boxLast[b] = c;
+            }
+        }
+    }
+
     /// <summary>Marks how a fragment continues into or from its box's other fragments.</summary>
     /// <param name="fragment">A fragment of this tree.</param>
     /// <param name="traits">The flags.</param>
@@ -463,6 +568,7 @@ public sealed partial class FragmentTree
         borderBox = default;
         Box box = Boxes.PrincipalBox(node);
         bool found = false;
+        bool split = !box.IsNull && !box.NextPiece.IsNull;
         while (!box.IsNull)
         {
             for (Fragment f = FragmentOf(box); !f.IsNull; f = f.NextOfBox)
@@ -470,6 +576,21 @@ public sealed partial class FragmentTree
                 Rect r = AbsoluteBorderBox(f);
                 borderBox = found ? borderBox.Union(r) : r;
                 found = true;
+                if (split)
+                {
+                    // CSS2 §9.2.1.1: an inline that a block split in two has anonymous blocks around its pieces; the browsers' box of the element
+                    // spans them, so it is as wide as the block that holds the whole inline.
+                    Fragment up = f.Parent;
+                    while (!up.IsNull && (up.Kind == FragmentKind.Line || (up.Kind == FragmentKind.Box && up.Box.Kind == BoxKind.Inline)))
+                    {
+                        up = up.Parent;
+                    }
+
+                    if (!up.IsNull && up.Kind == FragmentKind.Box && up.Box.IsAnonymous)
+                    {
+                        borderBox = borderBox.Union(AbsoluteBorderBox(up));
+                    }
+                }
             }
 
             box = box.NextPiece;
@@ -608,6 +729,22 @@ public sealed partial class FragmentTree
 
     internal byte TraitsOf(int i) => _traits[i];
 
+    /// <summary>The box whose scrolling a positioned fragment follows (Anchor Positioning 1 §3.5, default scroll shift), or -1.</summary>
+    internal int ScrollShiftBoxOf(int i) => _anchorBox[i] - 1;
+
+    /// <summary>The axes the shift applies to: bit 0 horizontal, bit 1 vertical.</summary>
+    internal int ScrollShiftAxesOf(int i) => _anchorAxes[i];
+
+    /// <summary>True once a fragment of this tree was given a default scroll shift; it stays set (a cheap guard for the paint and hit-test walks).</summary>
+    internal bool AnyScrollShift { get; private set; }
+
+    internal void SetScrollShift(int i, int box, int axes)
+    {
+        _anchorBox[i] = box + 1;
+        _anchorAxes[i] = (byte)axes;
+        AnyScrollShift = true;
+    }
+
     /// <summary>True once a fragment of this tree was marked <see cref="FragmentTraits.Hidden"/>; it stays set (a cheap guard for the paint and hit-test walks).</summary>
     internal bool AnyHidden { get; private set; }
 
@@ -709,6 +846,8 @@ public sealed partial class FragmentTree
         _kind[i] = (byte)kind;
         _srcOf[i] = -1;
         _traits[i] = 0;
+        _anchorBox[i] = 0;
+        _anchorAxes[i] = 0;
         _box[i] = box;
         _parent[i] = p;
         _first[i] = -1;
@@ -753,6 +892,8 @@ public sealed partial class FragmentTree
         Array.Resize(ref _kind, n);
         Array.Resize(ref _srcOf, n);
         Array.Resize(ref _traits, n);
+        Array.Resize(ref _anchorBox, n);
+        Array.Resize(ref _anchorAxes, n);
         Array.Resize(ref _box, n);
         Array.Resize(ref _parent, n);
         Array.Resize(ref _first, n);

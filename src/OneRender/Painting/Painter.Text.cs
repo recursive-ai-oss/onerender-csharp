@@ -11,6 +11,7 @@ public sealed partial class Painter
     private const int MaxDecorators = 16;
     private static readonly string[] RomanSymbols = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"];
     private readonly int[] _decorators = new int[MaxDecorators];
+    private readonly int[] _decoratorBoxes = new int[MaxDecorators]; // the box whose style declares decorator d; its fragment is not always an ancestor of the text
     private byte[] _wavVerbs = new byte[64];
     private float[] _wavCoords = new float[256];
 
@@ -19,12 +20,13 @@ public sealed partial class Painter
         FlowFrame frame = _boxes.Make(_tree.BoxOf(f)).Values.OwnFrame;
         if (frame == FlowFrame.HorizontalTb)
         {
-            double squeeze = CombinedTextScale(f);
+            double squeeze = CombinedTextScale(f, out double cellLeft);
             if (squeeze < 1)
             {
                 // CSS Writing Modes 4 §9.1.1: text wider than the one-em cell is compressed horizontally to fit it.
+                // The text's left edge lands on the cell's content edge, so text that overflows its start side (a right-to-left override) fits too.
                 double x0 = _absX[f];
-                _list.PushTransform(Id2(f, 42, 0), new System.Numerics.Matrix3x2((float)squeeze, 0, 0, 1, C(x0 * (1 - squeeze)), 0));
+                _list.PushTransform(Id2(f, 42, 0), new System.Numerics.Matrix3x2((float)squeeze, 0, 0, 1, C(cellLeft - (x0 * squeeze)), 0));
                 _scopes++;
                 PaintTextHorizontal(f);
                 _list.PopTransform();
@@ -64,8 +66,9 @@ public sealed partial class Painter
     private int _shadowTurn; // 1 when the text is painted in a frame turned like vertical-rl, 2 like sideways-lr
 
     // The factor that fits a run into the combined-text cell around it (1 when it is not in one, or already fits).
-    private double CombinedTextScale(int f)
+    private double CombinedTextScale(int f, out double cellLeft)
     {
+        cellLeft = _absX[f];
         int a = _tree.ParentOf(f);
         for (int depth = 0; a >= 0 && depth < 8; depth++, a = _tree.ParentOf(a))
         {
@@ -89,6 +92,7 @@ public sealed partial class Painter
             Insets bd = _tree.BorderOf(a), pd = _tree.PaddingOf(a);
             double room = cell.Width - bd.Left - bd.Right - pd.Left - pd.Right;
             double w = _tree.BorderBoxOf(f).Width;
+            cellLeft = _absX[a] + bd.Left + pd.Left;
             return w > room && w > 0 && room > 0 ? room / w : 1;
         }
 
@@ -150,9 +154,14 @@ public sealed partial class Painter
         int start = Math.Clamp(_tree.TextStartOf(f), 0, all.Length);
         int length = Math.Clamp(_tree.TextLengthOf(f), 0, all.Length - start);
         ReadOnlySpan<char> text = all.Slice(start, length);
+        // A glyph's page position is the run origin plus its offset, added in single-precision floats by the backends. The same text split
+        // into different runs (another inline markup around it) would otherwise land its glyphs a few millionths of a pixel apart, enough to
+        // flip the rasterizer's rounding. Both parts are put on the 1/4096 px grid so the float sum is exact and depends only on the glyph's
+        // exact position (and is exact while the position is under 4096 px).
+        double gridOrigin = Q4096(_absX[f]);
         for (int k = 0; k < kept; k++)
         {
-            _gx[k] = C(xs[first + k]);
+            _gx[k] = C(Q4096(_absX[f] + xs[first + k]) - gridOrigin);
             _gy[k] = C(ys[first + k]);
             // Clusters are offsets into the box's text; the list wants them relative to the run's text.
             _gc[k] = Math.Clamp(clusters[first + k] - start, 0, length);
@@ -190,7 +199,7 @@ public sealed partial class Painter
         }
 
         PaintColor color = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
-        float ox = C(_absX[f]), oy = C(_baseY[f]);
+        float ox = C(gridOrigin), oy = C(_baseY[f]);
         if (_maskText)
         {
             DrawRun(Id2(f, PartTextMask, _maskLayer), in run, ox, oy, new PaintColor(0, 0, 0, 1), kept, text, 0f, first);
@@ -348,7 +357,31 @@ public sealed partial class Painter
             Box b = _boxes.Make(_tree.BoxOf(p));
             if (b.Values.TextDecorationLine != TextDecorationLines.None)
             {
+                _decoratorBoxes[n] = b.Index;
                 _decorators[n++] = p;
+            }
+
+            // A block inside an inline box splits the inline around it; the inline's fragments are not ancestors of the block's, but its
+            // decoration still reaches the block's text (Text Decoration 3 section 2: every in-flow child of the decorating box).
+            if (b.Kind == BoxKind.Container && !b.IsAtomicInline && b.Values.Floating == FloatKind.None && b.Values.Position is not (PositionKind.Absolute or PositionKind.Fixed))
+            {
+                // Walk the styled parents: the inline elements the block sits in, whose pieces are in sibling anonymous blocks.
+                StyledNode boxParent = b.Parent.IsNull ? default : b.Parent.Node;
+                StyledNode sn = b.Node.IsNull ? default : b.Node.Parent;
+                for (int up = 0; !sn.IsNull && (boxParent.IsNull || sn.Index != boxParent.Index) && up < 256 && n < MaxDecorators; up++, sn = sn.Parent)
+                {
+                    Box a = _boxes.PrincipalBox(sn);
+                    if (a.IsNull || a.Kind != BoxKind.Inline)
+                    {
+                        break;
+                    }
+
+                    if (a.Values.TextDecorationLine != TextDecorationLines.None)
+                    {
+                        _decoratorBoxes[n] = a.Index;
+                        _decorators[n++] = p;
+                    }
+                }
             }
 
             // Text Decoration 3 §2: a decoration propagates to every in-flow descendant box, block-level ones included, but not into
@@ -375,7 +408,7 @@ public sealed partial class Painter
 
         for (int d = 0; d < decorators; d++)
         {
-            Box b = _boxes.Make(_tree.BoxOf(_decorators[d]));
+            Box b = _boxes.Make(_decoratorBoxes[d]);
             ref readonly ComputedValues dv = ref b.Values;
 
             // Text Decoration 3 §2.2: the decorations of one decorating box share one thickness and position on a line, those of its own
@@ -414,15 +447,43 @@ public sealed partial class Painter
                 }
             }
 
+            // Text Decoration 4 §3.3: in vertical text `left` and `right` pick the side of the text the underline is on. Text is drawn in a
+            // frame turned a quarter turn, whose under side is the page's left; the other side is the frame's over
+            // side, and there the overline takes the under side.
+            bool flipSides = false;
+            if (_vertWidth >= 0 && dv.WritingMode is WritingModeKind.VerticalRl or WritingModeKind.VerticalLr && dv.TextOrientation != TextOrientationKind.Sideways)
+            {
+                // Vertical typographic mode. Left and right are "treated as auto" elsewhere (sideways text is set on the alphabetic baseline). Auto
+                // is the under side, the left, except for the languages that underline vertical text on its right: Japanese, Korean and
+                // Mongolian (as the css-text-decor tests ask; Chinese and unmarked text keep the left).
+                TextUnderlinePositionKind sideWanted = dv.TextUnderlinePosition & (TextUnderlinePositionKind.Left | TextUnderlinePositionKind.Right);
+                if (sideWanted == TextUnderlinePositionKind.Auto)
+                {
+                    string lang = _boxes.Styled.LanguageOf(_boxes.Make(_decoratorBoxes[d]).Node.Index);
+                    bool rightHanded = lang.StartsWith("ja", StringComparison.OrdinalIgnoreCase) || lang.StartsWith("ko", StringComparison.OrdinalIgnoreCase) || lang.StartsWith("mn", StringComparison.OrdinalIgnoreCase);
+                    sideWanted = rightHanded ? TextUnderlinePositionKind.Right : TextUnderlinePositionKind.Left;
+                }
+
+                flipSides = sideWanted == TextUnderlinePositionKind.Right;
+            }
+
             if (under && (lines & TextDecorationLines.Underline) != 0)
             {
                 double top;
+                // Left and right place the underline only in upright or mixed vertical text (CSS Text Decoration 4 section 2.8).
+                ref readonly ComputedValues v0 = ref _boxes.Make(_tree.BoxOf(f)).Values;
                 Length off = dv.TextUnderlineOffset;
-                if (off.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc)
+                double offPx = off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Kind == LengthKind.Percent ? off.Value / 100 * fs : 0;
+                if (flipSides)
                 {
-                    top = baseline + (off.Kind == LengthKind.Px ? off.Value : off.Kind == LengthKind.Calc ? off.Resolve(fs) : off.Value / 100 * fs);
+                    // Aligned as `under` but to the over edge of the text: just outside the ascent line, the offset moving it further out.
+                    top = baseline - (asc * scale) - thick - offPx;
                 }
-                else if (dv.TextUnderlinePosition == TextUnderlinePositionKind.Under)
+                else if (off.Kind is LengthKind.Px or LengthKind.Percent or LengthKind.Calc)
+                {
+                    top = baseline + offPx;
+                }
+                else if ((dv.TextUnderlinePosition & TextUnderlinePositionKind.Under) != 0)
                 {
                     top = baseline + (asc > 0 ? Math.Abs(fs * 0.2) : 0);
                 }
@@ -431,13 +492,20 @@ public sealed partial class Painter
                     top = baseline - (ulPos * scale) - (thick / 2);
                 }
 
-                DrawDecorationLine(f, d * 3, lx, top, lw, thick, dv.TextDecorationStyle, color);
+                if (dv.Ext.SkipInk != 1 && _vertWidth < 0 && !_decoOverride && dv.TextDecorationStyle == TextDecorationStyleKind.Solid)
+                {
+                    DrawSkippingInk(f, d * 3, in run, lx, top, lw, thick, baseline, scale, color, dv.Ext.SkipInk == 2);
+                }
+                else
+                {
+                    DrawDecorationLine(f, d * 3, lx, top, lw, thick, dv.TextDecorationStyle, color);
+                }
             }
 
             if (under && (lines & TextDecorationLines.Overline) != 0)
             {
                 // Chrome 156 (probes at 15 and 28 px): the line sits above the ascent, its bottom edge on the ascent line.
-                DrawDecorationLine(f, (d * 3) + 1, lx, baseline - (asc * scale) - thick, lw, thick, dv.TextDecorationStyle, color);
+                DrawDecorationLine(f, (d * 3) + 1, lx, flipSides ? baseline + (asc > 0 ? Math.Abs(fs * 0.2) : 0) : baseline - (asc * scale) - thick, lw, thick, dv.TextDecorationStyle, color);
             }
 
             if (!under && (lines & TextDecorationLines.LineThrough) != 0)
@@ -451,6 +519,8 @@ public sealed partial class Painter
 
         _ = textColor;
     }
+
+    private static double Q4096(double v) => Math.Round(v * 4096) / 4096;
 
     private double DecoratorBaseline(int f, in GlyphRun run, int decorator)
     {
@@ -600,6 +670,108 @@ public sealed partial class Painter
         stThick = m.StrikeoutSize > 0 ? m.StrikeoutSize : ulThick;
     }
 
+    private double[] _inkGaps = new double[32];
+
+    // Text Decoration 4 section 3.2 (text-decoration-skip-ink: auto): an underline stops where it would cross a glyph's ink, with a margin of
+    // one line thickness (capped) on each side. The glyph outlines come from the face (intercepts of the line's band); the line is drawn in the
+    // pieces between the gaps.
+    private void DrawSkippingInk(int f, int index, in GlyphRun run, double x, double top, double w, double thick, double baseline, double scale, PaintColor color, bool all)
+    {
+        ReadOnlySpan<double> xs = _tree.GlyphX(in run);
+        ReadOnlySpan<int> ids = _tree.GlyphIds(in run);
+        double ox = _absX[f];
+        float bandBottom = (float)((baseline - (top + thick)) / scale);
+        float bandTop = (float)((baseline - top) / scale);
+        // The gap extends only a small distance from the ink (Text Decoration 4 section 3.2): one line thickness, but never more than
+        // a twelfth of the font size, so a very thick line does not erase itself.
+        double margin = Math.Min(thick, run.FontSize / 12);
+        int n = 0;
+        Span<float> iv = stackalloc float[32];
+        for (int g = 0; g < ids.Length; g++)
+        {
+            int need = run.Face.GetGlyphIntercepts(ids[g], bandBottom, bandTop, iv);
+            if (need == 0 || need > iv.Length)
+            {
+                continue;
+            }
+
+            for (int k = 0; k + 1 < need; k += 2)
+            {
+                if (n + 2 > _inkGaps.Length)
+                {
+                    Array.Resize(ref _inkGaps, _inkGaps.Length * 2);
+                }
+
+                _inkGaps[n++] = ox + xs[g] + (iv[k] * scale) - margin;
+                _inkGaps[n++] = ox + xs[g] + (iv[k + 1] * scale) + margin;
+            }
+        }
+
+        if (n == 0)
+        {
+            DrawDecorationLine(f, index, x, top, w, thick, TextDecorationStyleKind.Solid, color);
+            return;
+        }
+
+        // Sort the gaps by start (insertion sort: the count is small), then draw what lies between them.
+        for (int i = 2; i < n; i += 2)
+        {
+            double a = _inkGaps[i], b = _inkGaps[i + 1];
+            int j = i - 2;
+            while (j >= 0 && _inkGaps[j] > a)
+            {
+                _inkGaps[j + 2] = _inkGaps[j];
+                _inkGaps[j + 3] = _inkGaps[j + 1];
+                j -= 2;
+            }
+
+            _inkGaps[j + 2] = a;
+            _inkGaps[j + 3] = b;
+        }
+
+        // auto only "may" interrupt the line (Text Decoration 4 section 3.2): when the ink would leave nothing of a line as thick as a
+        // quarter of the font size (a bar, not an underline), it is drawn whole.
+        double reach = x;
+        bool any = false;
+        for (int i = 0; i < n && reach < x + w; i += 2)
+        {
+            any |= _inkGaps[i] > reach + 0.01;
+            reach = Math.Max(reach, _inkGaps[i + 1]);
+        }
+
+        if (!all && thick >= run.FontSize / 4 && !any && reach >= x + w - 0.01)
+        {
+            DrawDecorationLine(f, index, x, top, w, thick, TextDecorationStyleKind.Solid, color);
+            return;
+        }
+
+        double pos = x, end = x + w;
+        int piece = 0;
+        for (int i = 0; i < n && pos < end; i += 2)
+        {
+            if (_inkGaps[i] > pos)
+            {
+                FillInkPiece(f, index, piece++, pos, Math.Min(_inkGaps[i], end) - pos, top, thick, color);
+            }
+
+            pos = Math.Max(pos, _inkGaps[i + 1]);
+        }
+
+        if (pos < end)
+        {
+            FillInkPiece(f, index, piece, pos, end - pos, top, thick, color);
+        }
+    }
+
+    private void FillInkPiece(int f, int index, int piece, double x, double w, double top, double thick, PaintColor color)
+    {
+        RectF r = SnapRect(x, top, w, thick);
+        if (!r.IsEmpty)
+        {
+            _list.FillRect(Id2(f, 8, (index * 4) + (piece * 64)), r, color);
+        }
+    }
+
     private void DrawDecorationLine(int f, int index, double x, double top, double w, double thick, TextDecorationStyleKind style, PaintColor color)
     {
         switch (style)
@@ -707,6 +879,13 @@ public sealed partial class Painter
     {
         SyncTags(f, true);
         RectF r = g.Border;
+        if (_tags)
+        {
+            // A marker may be a vector shape, which a tagged PDF treats as decoration, or content that only exists when its glyphs fit; the
+            // empty anchor gives the label element (ISO 32000-2 14.8.4.3.3, Lbl) something to exist for in every case.
+            _list.FillRect(Id2(f, 11, 0), new RectF(C(r.X), C(r.Y), Math.Max(1f, C(r.Width)), Math.Max(1f, C(r.Height))), PaintColor.Transparent);
+        }
+
         int parent = _tree.ParentOf(f);
         int index = parent >= 0 ? Math.Max(1, _listIndex[parent]) : 1;
         double fs = v.FontSize;
@@ -722,7 +901,7 @@ public sealed partial class Painter
         PaintColor color = ToColor(v.Ext.FillColor, new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A));
 
         ImageSpec li = v.ListStyleImage;
-        if (li.Kind == ImageSourceKind.Url && TryImage(li.Url!, out ImageInfo info, v.ImageOrientationNone) && info.Width > 0 && info.Height > 0)
+        if (li.Kind == ImageSourceKind.Url && TryImage(li.Url!, out ImageInfo info, v.ImageOrientationNone, v.Zoom) && info.Width > 0 && info.Height > 0)
         {
             double iw = info.Width, ih = info.Height;
             // Chrome 156 leaves 7 px between an outside image marker and the item (measured with a 20 px font and a 4 px image).
@@ -771,6 +950,26 @@ public sealed partial class Painter
             return;
         }
 
+        // Text markers sit on the baseline of the item's first line, whose ascent and descent are whole device pixels like the inline layout's.
+        double dpr = _boxes.Styled.Styles.DevicePixelRatio;
+        double ra = Math.Round(asc * dpr, MidpointRounding.AwayFromZero) / dpr;
+        double rd = Math.Round(desc * dpr, MidpointRounding.AwayFromZero) / dpr;
+        baseline = r.Y + ra;
+        _ = rd;
+
+        CounterStyles.UserSet? author = _boxes.Styled.AuthorCounterStyles;
+        if (author is not null && author.Map.ContainsKey(type))
+        {
+            // A style the document defines (possibly under a predefined name): its own prefix, symbols and suffix (CSS Counter Styles 3 section 2).
+            author.Mode = (v.Direction == DirectionKind.Rtl ? 1 : 0) | (v.WritingMode != WritingModeKind.HorizontalTb ? 2 : 0) | (v.WritingMode == WritingModeKind.VerticalRl ? 4 : 0);
+            _markerText.Clear();
+            _markerText.Append(CounterStyles.Prefix(type, author));
+            CounterStyles.Append(_markerText, index, type, author);
+            _markerText.Append(CounterStyles.Suffix(type, author));
+            DrawMarkerText(f, in v, _markerText.ToString(), r, baseline, color);
+            return;
+        }
+
         Span<char> buf = stackalloc char[40];
         int n = FormatCounter(type, index, buf);
         buf[n++] = '.';
@@ -778,6 +977,8 @@ public sealed partial class Painter
         DrawMarkerText(f, in v, string.Empty, r, baseline, color, buf.Slice(0, n));
         _ = box;
     }
+
+    private readonly System.Text.StringBuilder _markerText = new();
 
     private void DrawMarkerText(int f, in ComputedValues v, string literal, RectF r, double baseline, PaintColor color, ReadOnlySpan<char> text = default)
     {
@@ -941,7 +1142,12 @@ public sealed partial class Painter
         SyncTags(f, true);
         if (box.Node.Replaced == ReplacedKind.Svg)
         {
-            PaintSvg(f, box, in v, in g);
+            // CSS Containment 2 §4: content-visibility: hidden skips the contents of the root svg element as well; the svg is atomic, so it applies.
+            if (v.ContentVisibility != ContentVisibilityKind.Hidden)
+            {
+                PaintSvg(f, box, in v, in g);
+            }
+
             return;
         }
 
@@ -967,6 +1173,13 @@ public sealed partial class Painter
             return;
         }
 
+        if (v.ContentImage.Kind == ImageSourceKind.CrossFade && !cr.IsEmpty)
+        {
+            // CSS Images 4 section 2.6.2: each argument is rescaled to the size of the box the image fills.
+            PaintCrossFade(f, 0, v.ContentImage, in cr, new PaintColor(v.Color.R, v.Color.G, v.Color.B, v.Color.A), v.ImageOrientationNone, SamplingOf(in v));
+            return;
+        }
+
         ImageInfo info;
         if (box.Node.Replaced == ReplacedKind.Canvas)
         {
@@ -976,10 +1189,15 @@ public sealed partial class Painter
                 return;
             }
 
-            info = new ImageInfo(bitmap, box.Node.NaturalWidth, box.Node.NaturalHeight);
+            info = new ImageInfo(bitmap, box.Node.ScaledNaturalWidth, box.Node.ScaledNaturalHeight);
         }
-        else if (string.IsNullOrEmpty(src) || cr.IsEmpty || !TryImage(src, out info, v.ImageOrientationNone && box.Node.Replaced == ReplacedKind.Image))
+        else if (string.IsNullOrEmpty(src) || cr.IsEmpty || !TryImage(src, out info, v.ImageOrientationNone && box.Node.Replaced == ReplacedKind.Image, v.Zoom))
         {
+            if (v.BrokenImage is 1 or 2 && !cr.IsEmpty)
+            {
+                PaintBrokenImage(f, in v, cr);
+            }
+
             return;
         }
 
@@ -1018,10 +1236,15 @@ public sealed partial class Painter
         double dy = cr.Y + (imageDocument ? (cr.Height - dh) / 2 : v.ObjectPosition.Y.Resolve(cr.Height - dh));
         var dest = new RectF(C(dx), C(dy), C(dw), C(dh));
         bool inside = dest.X >= cr.X - 0.001f && dest.Y >= cr.Y - 0.001f && dest.Right <= cr.Right + 0.001f && dest.Bottom <= cr.Bottom + 0.001f;
-        bool clip = (!inside || !g.ContentRadii.IsZero) && _scopes < MaxScopes;
+        // CSS Overflow 4 section 3: overflow applies to replaced elements, which clip their content unless overflow: visible is declared.
+        bool clip = (!inside || !g.ContentRadii.IsZero || g.Shape != 0) && !v.OverflowVisibleDeclared && _scopes < MaxScopes;
         if (clip)
         {
-            if (g.ContentRadii.IsZero)
+            if (g.Shape != 0)
+            {
+                PushShapeClip(f, in g, EdgeKind.Content, Id2(f, 10, 0));
+            }
+            else if (g.ContentRadii.IsZero)
             {
                 _list.PushClipRect(Id2(f, 10, 0), cr);
             }

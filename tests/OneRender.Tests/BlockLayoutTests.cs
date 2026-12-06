@@ -378,6 +378,44 @@ public class BlockLayoutTests
         Assert.Equal(40, l["a"].X);
     }
 
+    [Theory]
+    [InlineData("item")]
+    [InlineData("")]
+    public void AnOutsideMarkerBesideAFloatSitsAtTheShortenedFirstLine(string text)
+    {
+        // CSS Lists 3 section 3.1 with CSS2 9.4.2: the first line starts after the float, and the marker hangs before that start.
+        Lay l = Run("<div style='float:left;width:96px;height:96px'></div><div id=a style='display:list-item;font-size:10px'>" + text + "</div>");
+        Fragment li = l.F.FragmentOf(l.P.Boxes.PrincipalBox(l.P.Styled.FindBySource(l.P.Document.GetElementById("a").Index)));
+        Fragment marker = li.FirstChild;
+        Assert.Equal(BoxKind.Marker, marker.Box.Kind);
+        Assert.Equal(86, marker.BorderBox.X);
+    }
+
+    [Fact]
+    public void AFloatsOverflowCountsTowardsItsScrollContainer()
+    {
+        // CSS Overflow 3 section 2.2: the scrollable overflow of a float is part of its container's.
+        Lay l = Run("<div id=m style='width:300px;height:50px;overflow:auto'><div style='float:left;width:50px'><div style='width:400px;height:5px'></div></div></div>");
+        Fragment m = l.F.FragmentOf(l.P.Boxes.PrincipalBox(l.P.Styled.FindBySource(l.P.Document.GetElementById("m").Index)));
+        Assert.True(m.ScrollableOverflow.Width >= 400, m.ScrollableOverflow.Width.ToString());
+    }
+
+    [Fact]
+    public void TheSpaceAfterAnInsideMarkerInARightToLeftItemHangsPastTheLineEnd()
+    {
+        // CSS Text 3 section 4.1.3: with the marker's trailing space hanging, the the marker's box ends at the item's right content edge.
+        Lay l = Run("<ol dir=rtl style='margin:0;padding:0;list-style-position:inside;font:10px monospace'><li id=a style='margin:0'>x</li></ol>");
+        Fragment li = l.F.FragmentOf(l.P.Boxes.PrincipalBox(l.P.Styled.FindBySource(l.P.Document.GetElementById("a").Index)));
+        Fragment line = li.FirstChild;
+        double right = 0;
+        for (Fragment c = line.FirstChild; !c.IsNull; c = c.NextSibling)
+        {
+            right = Math.Max(right, c.BorderBox.X + c.BorderBox.Width);
+        }
+
+        Assert.True(right <= li.BorderBox.Width + 0.01, right + " > " + li.BorderBox.Width);
+    }
+
     // ---- dumps are stable and deterministic ----
 
     [Fact]

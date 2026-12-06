@@ -29,6 +29,7 @@ public partial struct ComputedValues
         a.OutlineAuto == b.OutlineAuto &&
         a.OutlineColor.Equals(b.OutlineColor) &&
         a.OutlineOffset.Equals(b.OutlineOffset) &&
+        a.OutlineOffsetInset == b.OutlineOffsetInset &&
         a.TextDecorationLine == b.TextDecorationLine &&
         a.TextDecorationStyle == b.TextDecorationStyle &&
         a.TextDecorationColor.Equals(b.TextDecorationColor) &&

@@ -40,34 +40,36 @@ public sealed partial class Painter
 
     // polygon(): straight edges, or with `round <length>` each vertex is replaced by a circular arc of that radius tangent to both edges,
     // limited so no edge gives up more than half its length (CSS Shapes 1 §3.1.2).
-    private static void BuildPolygon(ClipPathSpec cp, RectF r, PathBuffer path)
+    internal static void BuildPolygon(ClipPathSpec cp, RectF r, PathBuffer path)
     {
         double w = r.Width, h = r.Height;
         int n = cp.Points.Length / 2;
+        if (!(cp.PolygonRound > 0) || n < 3)
+        {
+            // Straight corners need no working arrays, so a repaint of a polygon allocates nothing.
+            for (int i = 0; i < n; i++)
+            {
+                float x = C(r.X + cp.Points[i * 2].ResolveOr(w, 0)), y = C(r.Y + cp.Points[(i * 2) + 1].ResolveOr(h, 0));
+                if (i == 0)
+                {
+                    path.MoveTo(x, y);
+                }
+                else
+                {
+                    path.LineTo(x, y);
+                }
+            }
+
+            path.Close();
+            return;
+        }
+
         var px = new double[n];
         var py = new double[n];
         for (int i = 0; i < n; i++)
         {
             px[i] = r.X + cp.Points[i * 2].ResolveOr(w, 0);
             py[i] = r.Y + cp.Points[(i * 2) + 1].ResolveOr(h, 0);
-        }
-
-        if (!(cp.PolygonRound > 0) || n < 3)
-        {
-            for (int i = 0; i < n; i++)
-            {
-                if (i == 0)
-                {
-                    path.MoveTo(C(px[i]), C(py[i]));
-                }
-                else
-                {
-                    path.LineTo(C(px[i]), C(py[i]));
-                }
-            }
-
-            path.Close();
-            return;
         }
 
         var ax = new double[n];

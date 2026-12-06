@@ -260,17 +260,31 @@ public class ComputedValueTests
     [Fact]
     public void OverflowAdjustsVisibleAndClipNextToScrollingValues()
     {
-        // CSS Overflow 3 §3.1.
+        // CSS Overflow 4 §3.1: visible becomes auto; clip stays clip (a single-axis scroll container).
         ComputedValues v = Compute("overflow: hidden visible");
         Assert.Equal(OverflowKind.Hidden, v.OverflowX);
         Assert.Equal(OverflowKind.Auto, v.OverflowY);
         v = Compute("overflow-x: clip; overflow-y: scroll");
-        Assert.Equal(OverflowKind.Hidden, v.OverflowX);
+        Assert.Equal(OverflowKind.Clip, v.OverflowX);
+        Assert.True(v.IsScrollContainer);
         Assert.Equal(OverflowKind.Scroll, v.OverflowY);
         v = Compute("overflow: clip");
         Assert.Equal(OverflowKind.Clip, v.OverflowX);
         Assert.False(v.IsScrollContainer);
         Assert.True(Compute("overflow: auto").IsScrollContainer);
+    }
+
+    [Fact]
+    public void OverlayIsAutoAndNegativeClipMarginsAreKept()
+    {
+        // CSS Overflow 4 §3.1: overlay is a legacy alias of auto; §3.2: a negative overflow-clip-margin length shrinks the clip edge.
+        Assert.Equal(OverflowKind.Auto, Compute("overflow: overlay").OverflowY);
+        ComputedValues v = Compute("overflow: clip; overflow-clip-margin: padding-box -10px");
+        Assert.Equal(-10, v.OverflowClipMarginPx);
+        Assert.True(v.ClipMarginAppliesX);
+        Assert.False(Compute("overflow: auto").ClipMarginAppliesX);
+        Assert.True(Compute("overflow: visible").OverflowVisibleDeclared);
+        Assert.False(Compute("overflow: clip").OverflowVisibleDeclared);
     }
 
     [Fact]

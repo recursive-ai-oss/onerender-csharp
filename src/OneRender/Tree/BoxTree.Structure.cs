@@ -121,6 +121,11 @@ public sealed partial class BoxTree
         }
 
         _fresh[b] = 0;
+        if (_spanOverride.Count > 0)
+        {
+            _spanOverride.Remove(b);
+        }
+
         _parent[b] = -1;
         _first[b] = -1;
         _last[b] = -1;
@@ -401,7 +406,7 @@ public sealed partial class BoxTree
         _childLayout[c] = (byte)ChildLayout.Empty;
         _regenBox = c;
         _top = -1;
-        PushFrame(x, ContentsSkipped(x) ? -1 : st.FirstChildOf(x), c, -1);
+        PushFrame(x, ContentsNotRendered(x) ? -1 : st.FirstChildOf(x), c, -1);
         RunFrames(cancellationToken);
         _regenBox = -1;
 

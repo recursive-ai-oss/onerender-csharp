@@ -120,6 +120,14 @@ public sealed partial class InteractivePage
         // CSSOM View §7: a missing option leaves the axis; NaN and infinities are 0 (WebIDL unrestricted double normalised by the algorithm).
         bool useX = options.Left.HasValue, useY = options.Top.HasValue;
         double x = useX ? Finite(options.Left!.Value) : 0, y = useY ? Finite(options.Top!.Value) : 0;
+        if (!viewport)
+        {
+            // CSS Viewport 1 §4.1: the offsets script passes and reads are unscaled; the box scrolls in its own scaled lengths.
+            double zoom = ScrollBoxValues(viewport, fragment).Zoom;
+            x *= zoom;
+            y *= zoom;
+        }
+
         if (relative)
         {
             x += ox;
@@ -128,7 +136,8 @@ public sealed partial class InteractivePage
             useY |= y != oy;
         }
 
-        return ScrollBoxTo(viewport, fragment, x, y, useX, useY, options.Behavior, snap: true, out _, out _);
+        // CSS Scroll Snap 1 §6.1: scrollBy has an intended direction as well as an intended end position; scrollTo only the end position.
+        return ScrollBoxTo(viewport, fragment, x, y, useX, useY, options.Behavior, snap: true, out _, out _, directional: relative);
     }
 
     private static double Finite(double v) => double.IsFinite(v) ? v : 0;
@@ -184,13 +193,13 @@ public sealed partial class InteractivePage
         ref viewport ? ref _page.Boxes.Root.Values : ref _page.Boxes.Make(_page.Fragments.Make(fragment).Box.Index).Values;
 
     // Moves one scrolling box to (x, y): clamp, snap, then jump or start a smooth scroll. destX and destY are where the box ends up.
-    private bool ScrollBoxTo(bool viewport, int fragment, double x, double y, bool useX, bool useY, ScrollBehavior behavior, bool snap, out double destX, out double destY)
+    private bool ScrollBoxTo(bool viewport, int fragment, double x, double y, bool useX, bool useY, ScrollBehavior behavior, bool snap, out double destX, out double destY, bool directional = false)
     {
         BoxScrollState(viewport, fragment, out double ox, out double oy, out ScrollRange r);
         double tx = useX ? r.ClampX(x) : ox, ty = useY ? r.ClampY(y) : oy;
         if (snap)
         {
-            SnapDestination(viewport, fragment, in r, useX, useY, ref tx, ref ty, directional: false, ox, oy, stops: true);
+            SnapDestination(viewport, fragment, in r, useX, useY, ref tx, ref ty, directional, ox, oy, stops: true);
         }
 
         destX = tx;
@@ -242,9 +251,14 @@ public sealed partial class InteractivePage
         ScrollLogicalPosition block = options.Block ?? ScrollLogicalPosition.Start;
         ScrollLogicalPosition inline = options.Inline ?? ScrollLogicalPosition.Nearest;
         Rect target = _queries.ViewportRectOf(element);
+        double mL, mT, mR, mB;
         {
             ref readonly ComputedValues ev = ref _page.Boxes.Make(_page.Fragments.Make(f).Box.Index).Values;
-            target = new Rect(target.X - ev.ScrollMarginLeft, target.Y - ev.ScrollMarginTop, target.Width + ev.ScrollMarginLeft + ev.ScrollMarginRight, target.Height + ev.ScrollMarginTop + ev.ScrollMarginBottom);
+            mL = ev.ScrollMarginLeft;
+            mT = ev.ScrollMarginTop;
+            mR = ev.ScrollMarginRight;
+            mB = ev.ScrollMarginBottom;
+            target = new Rect(target.X - mL, target.Y - mT, target.Width + mL + mR, target.Height + mT + mB);
         }
 
         // A box that sticky positioning holds away from its laid-out place is already where the scroll container wants it: its scroll-padding
@@ -260,6 +274,9 @@ public sealed partial class InteractivePage
             }
 
             any |= AlignInBox(viewport: false, s, ref target, block, inline, in options, stuckX != 0, stuckY != 0);
+            // What an outer box has to show is the part of the element the scroller can show, with the element's scroll-margin around that
+            // part (CSS Scroll Snap 1 §3.1): an element hanging out of the scrollport's start edge is aligned from that edge, not from where it ends.
+            target = ClipToScrollport(target, _queries.ScrollportOf(s), mL, mT, mR, mB);
             done = options.Container == ScrollIntoViewContainer.Nearest;
         }
 
@@ -271,12 +288,61 @@ public sealed partial class InteractivePage
         return any;
     }
 
+    /// <summary>
+    /// Scrolls to the element a URL fragment names (HTML Standard §7.4.6): block start and inline nearest, except on an axis where the element sets
+    /// <c>scroll-snap-align</c>, which says where on that axis it wants to rest (CSS Scroll Snap 1 §6.2), even when the container's
+    /// <c>scroll-snap-type</c> is <c>none</c>.
+    /// </summary>
+    internal bool ScrollToFragment(Node element)
+    {
+        FlushPending();
+        int f = element.IsNull ? -1 : FragmentIndexOf(element);
+        if (f < 0)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues ev = ref _page.Boxes.Make(_page.Fragments.Make(f).Box.Index).Values;
+        return ScrollIntoView(element, new ScrollIntoViewOptions
+        {
+            Behavior = ScrollBehavior.Instant,
+            Block = FromAlign(ev.ScrollSnapAlignBlock, ScrollLogicalPosition.Start),
+            Inline = FromAlign(ev.ScrollSnapAlignInline, ScrollLogicalPosition.Nearest),
+        });
+    }
+
+    private static ScrollLogicalPosition FromAlign(ScrollSnapAlignKind a, ScrollLogicalPosition none) => a switch
+    {
+        ScrollSnapAlignKind.Start => ScrollLogicalPosition.Start,
+        ScrollSnapAlignKind.End => ScrollLogicalPosition.End,
+        ScrollSnapAlignKind.Center => ScrollLogicalPosition.Center,
+        _ => none,
+    };
+
     /// <summary><see cref="ScrollIntoView(Node, in ScrollIntoViewOptions)"/> for a node of the mutable document; pending edits are shown first.</summary>
     /// <param name="element">The element.</param>
     /// <param name="options">Alignment and behavior.</param>
     /// <returns>True when any position changed or a smooth scroll started.</returns>
     /// <exception cref="InvalidOperationException">The page follows no mutable document.</exception>
     public bool ScrollIntoView(MutableNode element, in ScrollIntoViewOptions options) => ScrollIntoView(NodeOf(element), in options);
+
+    private static Rect ClipToScrollport(Rect grown, Rect port, double mL, double mT, double mR, double mB)
+    {
+        double x = grown.X + mL, y = grown.Y + mT, r = grown.Right - mR, b = grown.Bottom - mB;
+        if (r > port.X && x < port.Right)
+        {
+            x = Math.Max(x, port.X);
+            r = Math.Min(r, port.Right);
+        }
+
+        if (b > port.Y && y < port.Bottom)
+        {
+            y = Math.Max(y, port.Y);
+            b = Math.Min(b, port.Bottom);
+        }
+
+        return new Rect(x - mL, y - mT, r - x + mL + mR, b - y + mT + mB);
+    }
 
     // Aligns `target` (viewport coordinates, already margin-grown) in one scrolling box and moves `target` to where it will be once the box has scrolled.
     private bool AlignInBox(bool viewport, int fragment, ref Rect target, ScrollLogicalPosition block, ScrollLogicalPosition inline, in ScrollIntoViewOptions options, bool stuckX, bool stuckY)
@@ -338,8 +404,13 @@ public sealed partial class InteractivePage
             return;
         }
 
-        bool snapX = useX && type is ScrollSnapAxis.X or ScrollSnapAxis.Inline or ScrollSnapAxis.Both or ScrollSnapAxis.Pair;
-        bool snapY = useY && type is ScrollSnapAxis.Y or ScrollSnapAxis.Block or ScrollSnapAxis.Both or ScrollSnapAxis.Pair;
+        // A container only establishes snap positions on the axes it scrolls (CSS Scroll Snap 1 §4.1).
+        bool scrollsX = viewport || ScrollsOnAxis(in cv, true), scrollsY = viewport || ScrollsOnAxis(in cv, false);
+        bool vertical = cv.WritingMode != WritingModeKind.HorizontalTb;
+        StickyPositioning.ReversedAxes(in cv, out bool backX, out bool backY);
+        SnapAxesOf(type, vertical, out bool typeX, out bool typeY);
+        bool snapX = scrollsX && useX && typeX;
+        bool snapY = scrollsY && useY && typeY;
         if (!snapX && !snapY)
         {
             return;
@@ -381,18 +452,23 @@ public sealed partial class InteractivePage
             if (i != fragment && (FragmentKind)tree.KindOf(i) == FragmentKind.Box)
             {
                 ref readonly ComputedValues av = ref boxes.Make(tree.BoxOf(i)).Values;
-                bool alignX = snapX && av.ScrollSnapAlignInline != ScrollSnapAlignKind.None;
-                bool alignY = snapY && av.ScrollSnapAlignBlock != ScrollSnapAlignKind.None;
+                ScrollSnapAlignKind lx = LogicalAlign(in av, vertical, true), ly = LogicalAlign(in av, vertical, false);
+                ScrollSnapAlignKind px = PhysicalAlign(lx, backX), py = PhysicalAlign(ly, backY);
+                bool alignX = snapX && lx != ScrollSnapAlignKind.None;
+                bool alignY = snapY && ly != ScrollSnapAlignKind.None;
                 if (type == ScrollSnapAxis.Pair && !(alignX && alignY))
                 {
                     alignX = alignY = false; // CSS Scroll Snap 1 §4.1.1: with pair, an area that aligns on one axis only is ignored
                 }
 
-                if ((alignX || alignY) && NearestScrollContainer(i) == stop)
+                // §4.1: a single-axis scroll container (overflow clip or visible on one axis) takes snap areas only on its scrollable axis;
+                // the other axis belongs to the next scroll container up.
+                alignX = alignX && NearestScrollContainer(i, true) == stop;
+                alignY = alignY && NearestScrollContainer(i, false) == stop;
+                if ((alignX || alignY) && SnapAreaBounds(i, stop, out Rect a))
                 {
-                    Rect a = _hits.AbsoluteBox(i);
-                    double cx = alignX ? range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, range.MinX, av.ScrollSnapAlignInline)) : x;
-                    double cy = alignY ? range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, range.MinY, av.ScrollSnapAlignBlock)) : y;
+                    double cx = alignX ? range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, px)) : x;
+                    double cy = alignY ? range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, py)) : y;
                     // CSS Scroll Snap 1 §5.2.1: a position that would leave the snap area entirely outside the snapport is not a snap position.
                     // The axis the area does not snap on stays where the scroll is going.
                     if (SnapAreaVisible(in a, cx, cy, portX, portY, portW, portH, pl, pr, pt, pb, in range))
@@ -402,7 +478,23 @@ public sealed partial class InteractivePage
                             Array.Resize(ref _snapAreas, _snapAreaCount * 2);
                         }
 
-                        _snapAreas[_snapAreaCount++] = new SnapArea { X = cx, Y = cy, Box = a };
+                        ref SnapArea sa = ref _snapAreas[_snapAreaCount++];
+                        sa = new SnapArea { X = cx, Y = cy, Box = a, AlignX = alignX, AlignY = alignY };
+                        double extX = Math.Max(0, portW - pl - pr), extY = Math.Max(0, portH - pt - pb);
+                        if (alignX && (a.Width + av.ScrollMarginLeft + av.ScrollMarginRight) > extX)
+                        {
+                            sa.CoverLoX = range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, ScrollSnapAlignKind.Start));
+                            sa.CoverHiX = range.ClampX(SnapPosition(a.X - av.ScrollMarginLeft, a.Right + av.ScrollMarginRight, portX, portW, pl, pr, ScrollSnapAlignKind.End));
+                            sa.CoverX = true;
+                        }
+
+                        if (alignY && (a.Height + av.ScrollMarginTop + av.ScrollMarginBottom) > extY)
+                        {
+                            sa.CoverLoY = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, ScrollSnapAlignKind.Start));
+                            sa.CoverHiY = range.ClampY(SnapPosition(a.Y - av.ScrollMarginTop, a.Bottom + av.ScrollMarginBottom, portY, portH, pt, pb, ScrollSnapAlignKind.End));
+                            sa.CoverY = true;
+                        }
+
                         if (alignX)
                         {
                             // §6.1 (directional snapping): a scroll with an intended direction only snaps to positions ahead of where it started.
@@ -412,7 +504,8 @@ public sealed partial class InteractivePage
                                 bestX = cx;
                             }
 
-                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cx, fromX, x) && (double.IsNaN(stopX) || Math.Abs(cx - fromX) < Math.Abs(stopX - fromX)))
+                            // A destination inside the stop's own covering range ends the scroll within that area, not past it.
+                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cx, fromX, x) && !(sa.CoverX && x >= sa.CoverLoX - 0.01 && x <= sa.CoverHiX + 0.01) && (double.IsNaN(stopX) || Math.Abs(cx - fromX) < Math.Abs(stopX - fromX)))
                             {
                                 stopX = cx;
                             }
@@ -426,7 +519,8 @@ public sealed partial class InteractivePage
                                 bestY = cy;
                             }
 
-                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cy, fromY, y) && (double.IsNaN(stopY) || Math.Abs(cy - fromY) < Math.Abs(stopY - fromY)))
+                            // A destination inside the stop's own covering range ends the scroll within that area, not past it.
+                            if (useStops && av.ScrollSnapStop == ScrollSnapStopKind.Always && IsBeyond(cy, fromY, y) && !(sa.CoverY && y >= sa.CoverLoY - 0.01 && y <= sa.CoverHiY + 0.01) && (double.IsNaN(stopY) || Math.Abs(cy - fromY) < Math.Abs(stopY - fromY)))
                             {
                                 stopY = cy;
                             }
@@ -462,12 +556,53 @@ public sealed partial class InteractivePage
             }
         }
 
+        // CSS Scroll Snap 1 §5.2.2: where an area larger than the snapport covers it, every scroll position that keeps it covering is a snap
+        // position, provided the snap positions on either side of it are further apart than the snapport.
+        if (snapX && CoveringPosition(x, true, portW - pl - pr))
+        {
+            bestX = x;
+            distX = 0;
+        }
+
+        if (snapY && CoveringPosition(y, false, portH - pt - pb))
+        {
+            bestY = y;
+            distY = 0;
+        }
+
         // Both axes snap independently, but when the nearest position of each axis leaves every area outside the snapport the pair is not a snap
         // position; the area whose own pair is nearest in two dimensions is chosen instead (§5.2.1 note).
         if (snapX && snapY && !double.IsNaN(bestX) && !double.IsNaN(bestY) && (type == ScrollSnapAxis.Pair || !AnySnapAreaVisibleAt(bestX, bestY, portX, portY, portW, portH, pl, pr, pt, pb, in range)))
         {
             double bestD = double.PositiveInfinity;
-            for (int k = 0; k < _snapAreaCount; k++)
+            // A relative scroll with a direction in both axes prefers the area whose displacement from the start points most the way the scroll
+            // was going (cosine similarity), over the one nearest the intended end point (CSS Scroll Snap 1 §6.2: progress in the intended direction).
+            double sx = x - fromX, sy = y - fromY, bestCos = 0;
+            bool byDirection = directional && sx != 0 && sy != 0;
+            double sLen = Math.Sqrt((sx * sx) + (sy * sy));
+            if (byDirection)
+            {
+                for (int k = 0; k < _snapAreaCount; k++)
+                {
+                    double ax = _snapAreas[k].X - fromX, ay = _snapAreas[k].Y - fromY;
+                    double len = Math.Sqrt((ax * ax) + (ay * ay));
+                    if (len == 0)
+                    {
+                        continue;
+                    }
+
+                    double cos = ((ax * sx) + (ay * sy)) / (len * sLen);
+                    if (cos > bestCos + 1e-9)
+                    {
+                        bestCos = cos;
+                        bestX = _snapAreas[k].X;
+                        bestY = _snapAreas[k].Y;
+                        bestD = 0;
+                    }
+                }
+            }
+
+            for (int k = 0; k < _snapAreaCount && bestD != 0; k++)
             {
                 double dx = _snapAreas[k].X - x, dy = _snapAreas[k].Y - y;
                 double d = (dx * dx) + (dy * dy);
@@ -504,11 +639,92 @@ public sealed partial class InteractivePage
         }
     }
 
+    // The snap area of a box: the union of all its fragments (a box cut by columns or pages is one area), with transforms applied, in the content
+    // space of the scroll container that scrolls it. False for a fragment that is not the box's first.
+    private bool SnapAreaBounds(int fragment, int scroller, out Rect union)
+    {
+        union = default;
+        FragmentTree tree = _page.Fragments;
+        Box box = tree.Make(fragment).Box;
+        if (box.IsNull)
+        {
+            return false;
+        }
+
+        StyledNode n = box.Node;
+        if (!n.IsNull)
+        {
+            Box principal = _page.Boxes.PrincipalBox(n);
+            if (principal.IsNull || principal.Index != box.Index)
+            {
+                return false;
+            }
+        }
+
+        Fragment first = tree.FragmentOf(box);
+        if (first.IsNull || first.Index != fragment)
+        {
+            return false;
+        }
+
+        bool any = false;
+        for (Box b = box; !b.IsNull; b = b.NextPiece)
+        {
+            for (Fragment f = tree.FragmentOf(b); !f.IsNull; f = f.NextOfBox)
+            {
+                Rect r = _hits.BoundsWithinScroller(f.Index, scroller);
+                union = any ? union.Union(r) : r;
+                any = true;
+            }
+        }
+
+        return any;
+    }
+
+    private bool CoveringPosition(double pos, bool horizontal, double extent)
+    {
+        double prev = double.NegativeInfinity, next = double.PositiveInfinity;
+        bool covered = false;
+        for (int k = 0; k < _snapAreaCount; k++)
+        {
+            ref SnapArea a = ref _snapAreas[k];
+            if (horizontal ? !a.AlignX : !a.AlignY)
+            {
+                continue;
+            }
+
+            double c = horizontal ? a.X : a.Y;
+            if (c <= pos + 0.01)
+            {
+                prev = Math.Max(prev, c);
+            }
+            else
+            {
+                next = Math.Min(next, c);
+            }
+
+            if (horizontal ? (a.CoverX && pos >= a.CoverLoX - 0.01 && pos <= a.CoverHiX + 0.01) : (a.CoverY && pos >= a.CoverLoY - 0.01 && pos <= a.CoverHiY + 0.01))
+            {
+                covered = true;
+            }
+        }
+
+        return covered && next - prev > extent;
+    }
+
     private struct SnapArea
     {
         public double X;
         public double Y;
         public Rect Box;
+        public bool AlignX;
+        public bool AlignY;
+        public bool CoverX;
+        public bool CoverY;
+        public double CoverLoX;
+        public double CoverHiX;
+        public double CoverLoY;
+        public double CoverHiY;
     }
 
     private SnapArea[] _snapAreas = new SnapArea[16];
@@ -528,11 +744,11 @@ public sealed partial class InteractivePage
     }
 
     // Whether any part of the area (layout space) lies in the snapport of a box scrolled to (offX, offY). A box scrolled by `offset` shows layout
-    // positions from portStart + (offset - min) on each axis.
+    // positions from portStart + offset on each axis (negative toward the end of a right-to-left or bottom-to-top flow).
     private static bool SnapAreaVisible(in Rect a, double offX, double offY, double portX, double portY, double portW, double portH, double pl, double pr, double pt, double pb, in ScrollRange range)
     {
-        double xs = portX + (offX - range.MinX) + pl, xe = xs + Math.Max(0, portW - pl - pr);
-        double ys = portY + (offY - range.MinY) + pt, ye = ys + Math.Max(0, portH - pt - pb);
+        double xs = portX + offX + pl, xe = xs + Math.Max(0, portW - pl - pr);
+        double ys = portY + offY + pt, ye = ys + Math.Max(0, portH - pt - pb);
         return Overlaps(a.X, a.Right, xs, xe) && Overlaps(a.Y, a.Bottom, ys, ye);
     }
 
@@ -550,9 +766,27 @@ public sealed partial class InteractivePage
         return to > from ? position > from + 0.01 && position <= to + 0.01 : position < from - 0.01 && position >= to - 0.01;
     }
 
+    // CSS Scroll Snap 1 §4.1 and §4.2: scroll-snap-type's block and inline axes and scroll-snap-align's two keywords follow the scroll container's
+    // writing mode, and "start" is the physical end of an axis whose flow runs right to left or bottom to top.
+    private static void SnapAxesOf(ScrollSnapAxis type, bool vertical, out bool x, out bool y)
+    {
+        x = type is ScrollSnapAxis.X or ScrollSnapAxis.Both or ScrollSnapAxis.Pair || (vertical ? type == ScrollSnapAxis.Block : type == ScrollSnapAxis.Inline);
+        y = type is ScrollSnapAxis.Y or ScrollSnapAxis.Both or ScrollSnapAxis.Pair || (vertical ? type == ScrollSnapAxis.Inline : type == ScrollSnapAxis.Block);
+    }
+
+    private static ScrollSnapAlignKind LogicalAlign(in ComputedValues av, bool vertical, bool horizontalAxis) =>
+        horizontalAxis != vertical ? av.ScrollSnapAlignInline : av.ScrollSnapAlignBlock;
+
+    private static ScrollSnapAlignKind PhysicalAlign(ScrollSnapAlignKind logical, bool back) => !back ? logical : logical switch
+    {
+        ScrollSnapAlignKind.Start => ScrollSnapAlignKind.End,
+        ScrollSnapAlignKind.End => ScrollSnapAlignKind.Start,
+        _ => logical,
+    };
+
     // The scroll offset at which a snap area [start, end] (layout space, scroll-margin included) sits at its alignment in the snapport. A box scrolled
-    // by `offset` shows layout positions from portStart + gutter + (offset - min); min is negative for a right-to-left container.
-    private static double SnapPosition(double start, double end, double portStart, double portExtent, double padStart, double padEnd, double min, ScrollSnapAlignKind align)
+    // by `offset` shows layout positions from portStart + gutter + offset; offset is negative toward the end of a right-to-left flow.
+    private static double SnapPosition(double start, double end, double portStart, double portExtent, double padStart, double padEnd, ScrollSnapAlignKind align)
     {
         double snapStart = portStart + padStart;
         double snapExtent = Math.Max(0, portExtent - padStart - padEnd);
@@ -562,10 +796,26 @@ public sealed partial class InteractivePage
             ScrollSnapAlignKind.End => end - (snapStart + snapExtent),
             _ => ((start + end) / 2) - (snapStart + (snapExtent / 2)),
         };
-        return contentPos + min;
+        return contentPos;
     }
 
     // The scroll container whose scrolling moves a fragment: the first one up its containing block chain, or -1 for the viewport.
+    private static bool ScrollsOnAxis(in ComputedValues v, bool horizontal) =>
+        (horizontal ? v.OverflowX : v.OverflowY) is not (OverflowKind.Visible or OverflowKind.Clip);
+
+    private int NearestScrollContainer(int fragment, bool horizontal)
+    {
+        for (int c = _hits.ContainingOf(fragment); c >= 0; c = _hits.ContainingOf(c))
+        {
+            if (_hits.IsScrollContainer(c) && ScrollsOnAxis(in _page.Boxes.Make(_page.Fragments.BoxOf(c)).Values, horizontal))
+            {
+                return c;
+            }
+        }
+
+        return -1;
+    }
+
     private int NearestScrollContainer(int fragment)
     {
         for (int c = _hits.ContainingOf(fragment); c >= 0; c = _hits.ContainingOf(c))

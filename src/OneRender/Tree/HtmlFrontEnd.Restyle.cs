@@ -39,7 +39,7 @@ public sealed partial class HtmlFrontEnd : INodeStyler
         ComputedStyle cascaded = styles.GetStyle(element);
         tree.SetComputedSource(node, cascaded);
         tree.RestyleCustom(node, cascaded.CustomProperties as Dictionary<string, string>);
-        StyleId resolved = Resolve(cascaded, parentStyle, parent >= 0, parent < 0);
+        StyleId resolved = WithOwnContainer(Resolve(cascaded, parentStyle, parent >= 0, parent < 0), source);
         resolved = AdjustControlStyle(element, SplitFieldset(element, node, resolved), parent < 0 ? default : tree.StyleOf(parent));
         if (tree.Styles[resolved].Control == Forms.ControlKind.Range)
         {
@@ -74,6 +74,14 @@ public sealed partial class HtmlFrontEnd : INodeStyler
             StyleId old = tree.StyleOf(node);
             tree.ReplaceStyle(node, resolved);
             ApplyFrameHints(element, node);
+            resolved = tree.StyleOf(node);
+            tree.ReplaceStyle(node, old);
+        }
+        else if (element.Namespace == ElementNamespace.Html && tag.Equals("hr", StringComparison.Ordinal))
+        {
+            StyleId old = tree.StyleOf(node);
+            tree.ReplaceStyle(node, resolved);
+            ApplyRuleHints(element, node);
             resolved = tree.StyleOf(node);
             tree.ReplaceStyle(node, old);
         }

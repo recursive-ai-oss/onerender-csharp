@@ -31,6 +31,10 @@ public sealed partial class Painter
         public CornerRadii BorderRadii;
         public CornerRadii PaddingRadii;
         public CornerRadii ContentRadii;
+
+        // 0 plain, 1 corner-shape, 2 border-shape; Ks holds the corner parameters of shape 1.
+        public byte Shape;
+        public CornerKs Ks;
     }
 
     // ------------------------------------------------------------------ pixel snapping
@@ -123,6 +127,11 @@ public sealed partial class Painter
         g.BorderRadii = ResolveRadii(in v, bb.Width, bb.Height, open | ((traits & FragmentTraits.BlockContinuesBefore) != 0 ? 4 : 0) | ((traits & FragmentTraits.BlockContinuesAfter) != 0 ? 8 : 0));
         g.PaddingRadii = Inner(g.BorderRadii, bl, br, bt, bb2);
         g.ContentRadii = Inner(g.PaddingRadii, pl, pr, pt, pb);
+        if (v.Ext.BorderShapeOuter is not null || v.Ext.HasCornerShape)
+        {
+            ApplyShape(in v, ref g);
+        }
+
         return g;
     }
 
@@ -213,6 +222,9 @@ public sealed partial class Painter
         if (anyBorder && v.BorderImage.Source.Kind != ImageSourceKind.None && PaintBorderImage(f, in v, in g, top, right, bottom, left, cur))
         {
         }
+        else if (g.Shape != 0 && !legendGap && (anyBorder || g.Shape == 2) && PaintShapedBorder(f, in v, in g, top, right, bottom, left, cur))
+        {
+        }
         else if (anyBorder)
         {
             if (legendGap)
@@ -263,6 +275,10 @@ public sealed partial class Painter
         {
             PaintNativeParts(f, in v, in g);
         }
+        else if (v.Control is ControlKind.Progress or ControlKind.Meter && !v.NativeWidget && v.Appearance != AppearanceKind.Base && !sliced && !g.Content.IsEmpty)
+        {
+            PaintFallbackBar(f, in v, g.Content);
+        }
 
         if (box.Kind == BoxKind.Replaced)
         {
@@ -274,6 +290,12 @@ public sealed partial class Painter
         else if (box.Kind == BoxKind.Marker)
         {
             PaintMarker(f, box, in v, in g);
+        }
+        else if (v.BrokenImage == 3 && !g.Content.IsEmpty)
+        {
+            // The room the front end left at the start of the content, before the alt text.
+            SyncTags(f, true);
+            PaintBrokenIcon(f, g.Content.X - 16, g.Content.Y);
         }
     }
 
@@ -381,6 +403,12 @@ public sealed partial class Painter
                 continue;
             }
 
+            if (g.Shape != 0)
+            {
+                PaintShapedShadow(f, in g, s, c, i);
+                continue;
+            }
+
             _list.DrawBoxShadow(Id2(f, 2, i), g.Border, g.BorderRadii, c, C(s.OffsetX), C(s.OffsetY), C(Math.Max(0, s.Blur)), C(s.Spread), false);
         }
 
@@ -410,6 +438,12 @@ public sealed partial class Painter
             PaintColor c = ToColor(s.Color, cur);
             if (c.IsTransparent || g.Padding.IsEmpty)
             {
+                continue;
+            }
+
+            if (g.Shape != 0)
+            {
+                PaintShapedShadow(f, in g, s, c, i);
                 continue;
             }
 
@@ -451,6 +485,19 @@ public sealed partial class Painter
                 {
                     // painted cell by cell
                 }
+                else if (g.Shape != 0 && colorClip != BackgroundBoxKind.MarginBox)
+                {
+                    if (EdgeRoundRect(f, in g, FillEdgeOf(colorClip), 0, out RectF frr, out CornerRadii fradii))
+                    {
+                        _list.FillRoundedRect(Id(f, 0), frr, fradii, c);
+                    }
+                    else
+                    {
+                        _shC.Clear();
+                        EdgePath(f, in g, FillEdgeOf(colorClip), 0, 0, 0, _shC);
+                        _list.FillPath(Id(f, 0), _shC, c);
+                    }
+                }
                 else if (crad.IsZero)
                 {
                     _list.FillRect(Id(f, 0), cr, c);
@@ -467,6 +514,9 @@ public sealed partial class Painter
             return;
         }
 
+        // A row, row group or column of a separated-borders table shows its images under its cells only, like its color; each image is
+        // still positioned against the whole box, so a gradient runs on through the spacing (CSS2 §17.5.1, CSS Tables 3 §17).
+        int cells = canvas ? -1 : CollectTableLayerCells(f, in v, in g.BorderRadii, in g.Border);
         for (int i = layers - 1; i >= 0; i--)
         {
             ImageSpec image = bg.Images[i];
@@ -477,13 +527,13 @@ public sealed partial class Painter
                 {
                     _list.PushGroup(Id2(f, 29, i), 1f, mode);
                     _scopes++;
-                    PaintLayer(f, i, in v, in g, image, cur, canvas, in canvasRect);
+                    PaintLayerInCells(f, i, in v, in g, image, cur, canvas, in canvasRect, cells);
                     _list.PopGroup();
                     _scopes--;
                 }
                 else
                 {
-                    PaintLayer(f, i, in v, in g, image, cur, canvas, in canvasRect);
+                    PaintLayerInCells(f, i, in v, in g, image, cur, canvas, in canvasRect, cells);
                 }
             }
         }
@@ -496,15 +546,16 @@ public sealed partial class Painter
     }
 
     // CSS2 §17.5.1: with separate borders the background of a column, column group, row or row group shows under its cells only; the spacing
-    // between the cells shows the table's own background. Returns false when the box is not such a layer.
-    private bool PaintTableLayerColor(int f, in ComputedValues v, in CornerRadii radii, PaintColor c, in RectF area)
+    // between the cells shows the table's own background. Fills `_cellRects` with the cells of such a layer (a column's cut to its span)
+    // and returns their count, or -1 when the box is not such a layer.
+    private int CollectTableLayerCells(int f, in ComputedValues v, in CornerRadii radii, in RectF area)
     {
         FormattingContext ctx = _boxes.Make(_tree.BoxOf(f)).Context;
         bool column = ctx is FormattingContext.TableColumn or FormattingContext.TableColumnGroup;
         if (!(column || ctx is FormattingContext.TableRow or FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
             || v.BorderCollapse != BorderCollapseKind.Separate || !radii.IsZero || !(v.BorderSpacingH > 0 || v.BorderSpacingV > 0))
         {
-            return false;
+            return -1;
         }
 
         int k = 0;
@@ -524,13 +575,13 @@ public sealed partial class Painter
                     FormattingContext gc = _boxes.Make(_tree.BoxOf(g)).Context;
                     if (gc == FormattingContext.TableRow)
                     {
-                        FillCellColors(f, g, c, ref k, in area);
+                        CollectCells(g, ref k, in area);
                     }
                     else if (gc is FormattingContext.TableRowGroup or FormattingContext.TableHeaderGroup or FormattingContext.TableFooterGroup)
                     {
                         for (int row = _tree.FirstChildOf(g); row >= 0; row = _tree.NextSiblingOf(row))
                         {
-                            FillCellColors(f, row, c, ref k, in area);
+                            CollectCells(row, ref k, in area);
                         }
                     }
                 }
@@ -538,21 +589,23 @@ public sealed partial class Painter
         }
         else if (ctx == FormattingContext.TableRow)
         {
-            FillCellColors(f, f, c, ref k, RectF.Empty);
+            CollectCells(f, ref k, RectF.Empty);
         }
         else
         {
             for (int row = _tree.FirstChildOf(f); row >= 0; row = _tree.NextSiblingOf(row))
             {
-                FillCellColors(f, row, c, ref k, RectF.Empty);
+                CollectCells(row, ref k, RectF.Empty);
             }
         }
 
-        return true;
+        return k;
     }
 
+    private RectF[] _cellRects = new RectF[16];
+
     // A non-empty clip cuts each cell to it (a column's span); an empty one leaves the cell whole.
-    private void FillCellColors(int owner, int row, PaintColor c, ref int k, in RectF clip)
+    private void CollectCells(int row, ref int k, in RectF clip)
     {
         for (int cell = _tree.FirstChildOf(row); cell >= 0; cell = _tree.NextSiblingOf(cell))
         {
@@ -570,10 +623,26 @@ public sealed partial class Painter
 
             if (!r.IsEmpty)
             {
-                _list.FillRect(k == 0 ? Id(owner, 0) : Id2(owner, 44, k), r, c);
-                k++;
+                if (k == _cellRects.Length)
+                {
+                    Array.Resize(ref _cellRects, k * 2);
+                }
+
+                _cellRects[k++] = r;
             }
         }
+    }
+
+    // Fills the layer color cell by cell; false when the box is not a table layer.
+    private bool PaintTableLayerColor(int f, in ComputedValues v, in CornerRadii radii, PaintColor c, in RectF area)
+    {
+        int n = CollectTableLayerCells(f, in v, in radii, in area);
+        for (int k = 0; k < n; k++)
+        {
+            _list.FillRect(k == 0 ? Id(f, 0) : Id2(f, 44, k), _cellRects[k], c);
+        }
+
+        return n >= 0;
     }
 
     private static bool AnyBlend(BlendMode[] modes)
@@ -615,7 +684,7 @@ public sealed partial class Painter
     // antialiased pixels where two borders meet at a corner would blend with the background instead of with what is behind the box.
     private void AvoidBleed(BackgroundBoxKind k, int f, in ComputedValues v, in BoxGeometry g, ref RectF rect, in CornerRadii radii)
     {
-        if (k == BackgroundBoxKind.BorderBox && radii.IsZero && OpaqueSolidBorders(f, in v, in g))
+        if (k == BackgroundBoxKind.BorderBox && radii.IsZero && g.Shape == 0 && OpaqueSolidBorders(f, in v, in g))
         {
             rect = g.Padding;
         }
@@ -653,6 +722,26 @@ public sealed partial class Painter
                 radii = g.BorderRadii;
                 break;
         }
+    }
+
+    private RectF _cellClip = RectF.Empty;
+
+    // Paints one layer once, or once per cell of a table layer (cells: the count from CollectTableLayerCells, -1 for an ordinary box).
+    private void PaintLayerInCells(int f, int i, in ComputedValues v, in BoxGeometry g, ImageSpec image, PaintColor cur, bool canvas, in RectF canvasRect, int cells)
+    {
+        if (cells < 0)
+        {
+            PaintLayer(f, i, in v, in g, image, cur, canvas, in canvasRect);
+            return;
+        }
+
+        for (int k = 0; k < cells; k++)
+        {
+            _cellClip = _cellRects[k];
+            PaintLayer(f, i, in v, in g, image, cur, canvas, in canvasRect);
+        }
+
+        _cellClip = RectF.Empty;
     }
 
     private void PaintLayer(int f, int i, in ComputedValues v, in BoxGeometry g, ImageSpec image, PaintColor cur, bool canvas, in RectF canvasRect)
@@ -694,6 +783,11 @@ public sealed partial class Painter
         {
             ClipBoxOf(clipKind, f, in v, in g, out clipRect, out clipRadii);
             AvoidBleed(clipKind, f, in v, in g, ref clipRect, in clipRadii);
+        }
+
+        if (!_cellClip.IsEmpty)
+        {
+            clipRect = RectF.Intersect(clipRect, _cellClip);
         }
 
         if (clipRect.IsEmpty)
@@ -741,7 +835,7 @@ public sealed partial class Painter
         bool natural = false;
         if (image.Kind == ImageSourceKind.Url)
         {
-            if (!TryImage(image.Url!, out info, v.ImageOrientationNone))
+            if (!TryImage(image.Url!, out info, v.ImageOrientationNone, v.Zoom))
             {
                 return;
             }
@@ -749,7 +843,14 @@ public sealed partial class Painter
             natural = info.Width > 0 && info.Height > 0;
         }
 
-        ComputeTileSize(in size, natural, info.Width / image.Resolution, info.Height / image.Resolution, origin.Width, origin.Height, rx, ry, out double tw, out double th);
+        double naturalW = info.Width / image.Resolution, naturalH = info.Height / image.Resolution;
+        if (image.Kind == ImageSourceKind.CrossFade)
+        {
+            // CSS Images 4 section 2.6.1: the natural size of a cross-fade is the weighted average of its images' sizes.
+            natural = CrossFadeNaturalSize(image, _images, v.ImageOrientationNone, out naturalW, out naturalH);
+        }
+
+        ComputeTileSize(in size, natural, naturalW, naturalH, origin.Width, origin.Height, rx, ry, out double tw, out double th);
         if (!(tw > 0) || !(th > 0))
         {
             return;
@@ -799,7 +900,8 @@ public sealed partial class Painter
         }
 
         bool pushedClip = false;
-        bool roundedClip = !clipRadii.IsZero && !canvas;
+        bool shapedClip = g.Shape != 0 && !canvas && clipKind is BackgroundBoxKind.BorderBox or BackgroundBoxKind.PaddingBox or BackgroundBoxKind.ContentBox;
+        bool roundedClip = (!clipRadii.IsZero || shapedClip) && !canvas;
         if (_scopes + 5 >= MaxScopes)
         {
             return;
@@ -829,11 +931,19 @@ public sealed partial class Painter
 
         if (roundedClip)
         {
-            _list.PushClipRoundedRect(Id2(f, 4, i), clipRect, clipRadii);
+            if (shapedClip)
+            {
+                PushShapeClip(f, in g, FillEdgeOf(clipKind), Id2(f, 4, i));
+            }
+            else
+            {
+                _list.PushClipRoundedRect(Id2(f, 4, i), clipRect, clipRadii);
+            }
+
             _scopes++;
             pushedClip = true;
         }
-        else if (fixedToViewport || imageFilter is not null || (nx == 1 && ny == 1 && image.Kind == ImageSourceKind.Url))
+        else if (fixedToViewport || imageFilter is not null || (nx == 1 && ny == 1 && image.Kind is ImageSourceKind.Url or ImageSourceKind.CrossFade))
         {
             _list.PushClipRect(Id2(f, 4, i), clipRect);
             _scopes++;
@@ -868,6 +978,29 @@ public sealed partial class Painter
                 // One item for the whole repetition (display list 1.1); the area is limited to the rows or columns that repeat.
                 RectF cover = RectF.Intersect(area, new RectF(C(repX ? area.X : firstX), C(repY ? area.Y : firstY), C(repX ? area.Width : tw), C(repY ? area.Height : th)));
                 _list.DrawImageTiled(Id2(f, 1, i << 12), info.Handle, default, tile, cover, C(gapX), C(gapY), sampling);
+            }
+        }
+        else if (image.Kind == ImageSourceKind.CrossFade)
+        {
+            int count = 0;
+            for (int ty = 0; ty < ny; ty++)
+            {
+                for (int tx = 0; tx < nx; tx++)
+                {
+                    if (count >= MaxTiles)
+                    {
+                        Diagnostics.Add(DiagnosticKind.LimitExceeded, "too many background tiles; the rest are not painted");
+                        goto done;
+                    }
+
+                    var cell = new RectF(C(firstX + (tx * (tw + gapX))), C(firstY + (ty * (th + gapY))), C(tw), C(th));
+                    if (!RectF.Intersect(cell, area).IsEmpty)
+                    {
+                        PaintCrossFade(f, (i << 12) | count, image, in cell, cur, v.ImageOrientationNone, sampling);
+                    }
+
+                    count++;
+                }
             }
         }
         else
@@ -1156,11 +1289,17 @@ public sealed partial class Painter
     private static ImageSampling SamplingOf(in ComputedValues v) =>
         v.ImageRendering is ImageRenderingKind.Pixelated or ImageRenderingKind.CrispEdges ? ImageSampling.Pixelated : ImageSampling.Smooth;
 
-    private bool TryImage(string address, out ImageInfo info, bool storedOrientation = false)
+    // CSS Viewport 1 §4: the natural size of an image is multiplied by the used zoom of the element that draws it.
+    private bool TryImage(string address, out ImageInfo info, bool storedOrientation = false, double zoom = 1)
     {
         info = default;
         if (_images is not null && _images.TryGetImage(address, storedOrientation, out info))
         {
+            if (zoom != 1)
+            {
+                info = info with { Width = info.Width * zoom, Height = info.Height * zoom };
+            }
+
             return true;
         }
 
@@ -1338,7 +1477,7 @@ public sealed partial class Painter
     }
 
     // Images 3 §3.2.1: the ending shape's radii. (cx, cy) is the center relative to the box; the box is bw by bh.
-    private static void RadialRadii(GradientSpec g, double cx, double cy, double bw, double bh, out double rx, out double ry)
+    internal static void RadialRadii(GradientSpec g, double cx, double cy, double bw, double bh, out double rx, out double ry)
     {
         double left = Math.Abs(cx), right = Math.Abs(bw - cx), top = Math.Abs(cy), bottom = Math.Abs(bh - cy);
         double nearX = Math.Min(left, right), farX = Math.Max(left, right), nearY = Math.Min(top, bottom), farY = Math.Max(top, bottom);
@@ -1531,39 +1670,79 @@ public sealed partial class Painter
             i = j;
         }
 
-        // Pass 2: write stops, expanding hints into intermediate stops (the midpoint color sits at the hint).
+        // Pass 2: write stops, expanding hints into intermediate stops (the midpoint color sits at the hint). A gradient that interpolates in
+        // another color space gets intermediate stops in every gap, each mixed in that space (CSS Images 4 §3.5).
+        byte space = g.InterpolationSpace;
+        if (space == 0)
+        {
+            // CSS Images 4 §3.5: with no `in` clause the colors interpolate in Oklab; only a gradient whose stops are all legacy sRGB
+            // colors (hex, named, rgb() and hsl() with commas, no `none`) keeps interpolating in premultiplied sRGB, as browsers do.
+            for (int i = 0; i < m; i++)
+            {
+                if (_stopColor[i].SpaceCode != 0 || _stopColor[i].Missing != 0)
+                {
+                    space = (byte)RecursiveAI.OneHtml.Css.ColorSpace.Oklab + 1;
+                    break;
+                }
+            }
+        }
+        else if (space == (byte)RecursiveAI.OneHtml.Css.ColorSpace.Srgb + 1)
+        {
+            // Plain sRGB mixing has no missing components to carry forward; a stop with `none` needs the general path (CSS Color 4 §12.2).
+            bool missingComponent = false;
+            for (int i = 0; i < m; i++)
+            {
+                missingComponent |= (_stopColor[i].Missing & 7) != 0 && (_stopColor[i].Missing & ColorValue.FromHslMask) == 0;
+            }
+
+            space = missingComponent ? space : (byte)0;
+        }
+
+        ColorValue curValue = new(cur.R, cur.G, cur.B, cur.A);
+        int steps = space == 0 || m < 2 ? 0 : Math.Clamp((DisplayListLimits.MaxStopsPerGradient / m) - 2, 0, 256);
         int outN = 0;
         for (int i = 0; i < m; i++)
         {
             PaintColor c = ToColor(_stopColor[i], cur);
             Put(ref outN, (float)pos[i], c);
-            if (i + 1 < m && !double.IsNaN(_hintOf[i]))
+            if (i + 1 < m)
             {
-                double a = pos[i], b = pos[i + 1], h = Math.Clamp(_hintOf[i], a, b);
+                double a = pos[i], b = pos[i + 1];
                 PaintColor c2 = ToColor(_stopColor[i + 1], cur);
-                double t = b > a ? (h - a) / (b - a) : 0.5;
-                if (b <= a)
+                bool hinted = !double.IsNaN(_hintOf[i]);
+                if (b <= a || (!hinted && steps == 0))
                 {
                     continue;
                 }
 
-                if (t <= 0.0001)
+                double h = hinted ? Math.Clamp(_hintOf[i], a, b) : (a + b) / 2;
+                double t = (h - a) / (b - a);
+                if (hinted && t <= 0.0001)
                 {
                     Put(ref outN, (float)a, c2);
                 }
-                else if (t >= 0.9999)
+                else if (hinted && t >= 0.9999)
                 {
                     Put(ref outN, (float)b, c);
                 }
                 else
                 {
-                    double exponent = Math.Log(0.5) / Math.Log(t);
-                    const int Steps = 12;
-                    for (int k = 1; k <= Steps; k++)
+                    double exponent = hinted ? Math.Log(0.5) / Math.Log(t) : 1;
+                    // In another color space the gap gets a stop at the centre of every pixel it covers along the line (a conic gradient, with
+                    // no length here, gets evenly spaced ones), so each pixel of an axis-aligned gradient reads the exact interpolated color
+                    // however the gap is split; sampling anywhere else leaves kinks of the hue curves (hsl yellow, cyan) off by a few levels.
+                    double pa = a * lineLen, pb = b * lineLen;
+                    bool atCentres = space != 0 && !conic && lineLen > 0 && pb - pa < steps;
+                    int first = atCentres ? (int)Math.Ceiling(pa - 0.5 + 1e-9) : 1;
+                    int last = atCentres ? (int)Math.Floor(pb - 0.5 - 1e-9) : space == 0 ? 12 : Math.Min(steps, 96);
+                    for (int k = first; k <= last; k++)
                     {
-                        double u = (double)k / (Steps + 1);
-                        double w = Math.Pow(u, exponent);
-                        Put(ref outN, (float)(a + ((b - a) * u)), Mix(c, c2, (float)w));
+                        double u = atCentres ? ((k + 0.5) - pa) / (pb - pa) : (double)k / (last + 1);
+                        float w = (float)Math.Pow(u, exponent);
+                        PaintColor mixed = space == 0
+                            ? Mix(c, c2, w)
+                            : GradientInterpolation.Mix(_stopColor[i].Resolve(curValue), _stopColor[i + 1].Resolve(curValue), space, g.HueMethod, w);
+                        Put(ref outN, (float)(a + ((b - a) * u)), mixed);
                     }
                 }
             }
@@ -1637,7 +1816,7 @@ public sealed partial class Painter
             return; // CSS2 §17.3: columns take only border, background, width and visibility
         }
 
-        if (v.Visibility != VisibilityKind.Visible || !(v.OutlineWidth > 0) || (v.OutlineStyle == BorderStyleKind.None && !v.OutlineAuto))
+        if (v.Visibility != VisibilityKind.Visible || !v.HasOutline)
         {
             return;
         }
@@ -1646,8 +1825,15 @@ public sealed partial class Painter
         PaintColor cur = new(v.Color.R, v.Color.G, v.Color.B, v.Color.A);
         PaintColor color = ToColor(v.OutlineColor, cur);
         double w = v.OutlineWidth;
-        double grow = v.OutlineOffset;
+        // CSS UI 4 section 4.3: inset puts the outline as far inside the border edge as its width.
+        double grow = v.OutlineOffsetInset ? -w : v.OutlineOffset;
         CornerRadii radii = ResolveRadii(in v, bb.Width, bb.Height, 0);
+        BoxGeometry shaped = default;
+        if (v.Ext.BorderShapeOuter is not null || v.Ext.HasCornerShape)
+        {
+            shaped = GeometryOf(f, in v);
+        }
+
         if (v.OutlineAuto)
         {
             // CSS UI 4 §4.4 leaves the rendering of `auto` to the user agent. Chrome 156 draws a 2 px ring (#101010 under the light scheme,
@@ -1656,10 +1842,26 @@ public sealed partial class Painter
             // button and rounded div; docs/forms.md), and a 1 px ring just outside it (white light, #101010 dark).
             bool bordered = v.BorderTopWidth > 0 || v.BorderRightWidth > 0 || v.BorderBottomWidth > 0 || v.BorderLeftWidth > 0;
             FormPalette pal = FormPalette.For(v.DarkScheme);
-            PaintColor ringColor = v.OutlineColor.IsCurrentColor ? pal.FocusInner : color;
-            double edge = grow + (bordered ? 0 : 1);
-            DrawOutlineRing(f, 1, edge, 2, ringColor, BorderStyle.Solid, radii, 2);
-            DrawOutlineRing(f, 2, edge + 1, 1, pal.FocusOuter, BorderStyle.Solid, radii, 2);
+            // CSS UI 4 section 4.2: an auto outline color is the accent color when the author set one (accent-color: auto leaves the user agent's ring).
+            PaintColor ringColor = v.OutlineColor.IsCurrentColor ? (v.AccentColorAuto ? pal.FocusInner : AccentOf(in v, pal)) : color;
+            // An inset auto outline lies wholly inside the border box (its outer 1 px ring included).
+            double edge = v.OutlineOffsetInset ? -1 : grow + (bordered ? 0 : 1);
+            if (shaped.Shape != 0)
+            {
+                PaintShapedRing(f, in shaped, 1, edge, 2, ringColor);
+                PaintShapedRing(f, in shaped, 2, edge + 1, 1, pal.FocusOuter);
+                return;
+            }
+
+            EnclosedExtent(f, out RectF? extent);
+            DrawOutlineRing(f, 1, edge, 2, ringColor, BorderStyle.Solid, radii, 2, null, extent);
+            DrawOutlineRing(f, 2, edge + 1, 1, pal.FocusOuter, BorderStyle.Solid, radii, 2, null, extent);
+            return;
+        }
+
+        if (shaped.Shape != 0)
+        {
+            PaintShapedRing(f, in shaped, 0, grow + w, w, color, MapStyle(v.OutlineStyle));
             return;
         }
 
@@ -1667,14 +1869,114 @@ public sealed partial class Painter
     }
 
     // outer: how far the ring's outer edge lies from the border box.
-    private void DrawOutlineRing(int f, int index, double outer, double width, PaintColor color, BorderStyle fallback, in CornerRadii radii, double minRadius, BorderStyle? style = null)
+    private int[] _outlineStack = new int[64];
+
+    // CSS UI 4 section 4.1 lets an auto outline follow the content: a block whose in-flow boxes overflow its border box (an inline-block wider
+    // than the block) gets a ring around the union. The union is in document coordinates; null when nothing sticks out. Boxes that clip their own
+    // overflow (scroll containers) count as themselves, and out-of-flow boxes are left out. At most 4096 fragments are visited.
+    private void EnclosedExtent(int f, out RectF? extent)
+    {
+        extent = null;
+        Rect own = _tree.BorderBoxOf(f);
+        double x0 = _absX[f], y0 = _absY[f], x1 = x0 + own.Width, y1 = y0 + own.Height;
+        bool grew = false;
+        int top = 0, visited = 0;
+        for (int c = _tree.FirstChildOf(f); c >= 0; c = _tree.NextSiblingOf(c))
+        {
+            _outlineStack[top++] = c;
+            if (top == _outlineStack.Length)
+            {
+                Array.Resize(ref _outlineStack, top * 2);
+            }
+        }
+
+        while (top > 0 && visited++ < 4096)
+        {
+            int n = _outlineStack[--top];
+            FragmentKind kind = (FragmentKind)_tree.KindOf(n);
+            if (kind == FragmentKind.Box)
+            {
+                ref readonly ComputedValues nv = ref _boxes.Make(_tree.BoxOf(n)).Values;
+                if (nv.Position is PositionKind.Absolute or PositionKind.Fixed)
+                {
+                    continue;
+                }
+
+                Rect r = _tree.BorderBoxOf(n);
+                if (r.Width > 0 && r.Height > 0)
+                {
+                    double nx = _absX[n], ny = _absY[n];
+                    if (nx < x0 - 0.01 || ny < y0 - 0.01 || nx + r.Width > x1 + 0.01 || ny + r.Height > y1 + 0.01)
+                    {
+                        grew = true;
+                    }
+
+                    x0 = Math.Min(x0, nx);
+                    y0 = Math.Min(y0, ny);
+                    x1 = Math.Max(x1, nx + r.Width);
+                    y1 = Math.Max(y1, ny + r.Height);
+                }
+
+                if (nv.IsScrollContainer)
+                {
+                    continue;
+                }
+            }
+            else if (kind == FragmentKind.Text)
+            {
+                Rect tr = _tree.BorderBoxOf(n);
+                if (tr.Width > 0 && tr.Height > 0)
+                {
+                    double tx = _absX[n], ty = _absY[n];
+                    if (tx < x0 - 0.01 || ty < y0 - 0.01 || tx + tr.Width > x1 + 0.01 || ty + tr.Height > y1 + 0.01)
+                    {
+                        grew = true;
+                    }
+
+                    x0 = Math.Min(x0, tx);
+                    y0 = Math.Min(y0, ty);
+                    x1 = Math.Max(x1, tx + tr.Width);
+                    y1 = Math.Max(y1, ty + tr.Height);
+                }
+
+                continue;
+            }
+
+            for (int c = _tree.FirstChildOf(n); c >= 0; c = _tree.NextSiblingOf(c))
+            {
+                _outlineStack[top++] = c;
+                if (top == _outlineStack.Length)
+                {
+                    Array.Resize(ref _outlineStack, top * 2);
+                }
+            }
+        }
+
+        if (grew)
+        {
+            extent = new RectF(C(x0), C(y0), C(x1 - x0), C(y1 - y0));
+        }
+    }
+
+    private void DrawOutlineRing(int f, int index, double outer, double width, PaintColor color, BorderStyle fallback, in CornerRadii radii, double minRadius, BorderStyle? style = null, RectF? around = null)
     {
         if (color.IsTransparent || !(width > 0))
         {
             return;
         }
 
-        RectF r = SnapRect(_absX[f] - outer, _absY[f] - outer, _tree.BorderBoxOf(f).Width + (2 * outer), _tree.BorderBoxOf(f).Height + (2 * outer));
+        // CSS UI 4 section 4.3: a negative offset never makes the shape's outside smaller than twice the outline width, in either direction.
+        Rect obb = _tree.BorderBoxOf(f);
+        double baseX = _absX[f], baseY = _absY[f];
+        if (around is { } a)
+        {
+            baseX = a.X;
+            baseY = a.Y;
+            obb = new Rect(a.X, a.Y, a.Width, a.Height);
+        }
+
+        double outerX = Math.Max(outer, width - (obb.Width / 2)), outerY = Math.Max(outer, width - (obb.Height / 2));
+        RectF r = SnapRect(baseX - outerX, baseY - outerY, obb.Width + (2 * outerX), obb.Height + (2 * outerY));
         if (r.IsEmpty)
         {
             return;
