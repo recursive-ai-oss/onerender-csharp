@@ -97,7 +97,10 @@ public sealed partial class BlockLayoutEngine
             ref readonly ComputedValues rv = ref boxes.Root.Values;
             double t = ScrollbarBits.Thickness(in rv);
             byte used = boxes.ViewportBars;
+            // The root's overflow is in the root's own space; its margins put that space away from the canvas origin.
+            Rect rootBox = output.BorderBoxOf(0);
             Rect ov = output.OverflowOf(0);
+            ov = new Rect(ov.X + rootBox.X, ov.Y + rootBox.Y, ov.Width, ov.Height);
             ScrollbarBits.ViewportGutters(boxes, used, out double vgl, out double vgr, out double vgb);
             double clientW = input.AvailableWidth - vgl - vgr;
             double clientH = input.AvailableHeight - vgb;

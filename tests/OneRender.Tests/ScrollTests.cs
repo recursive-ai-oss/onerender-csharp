@@ -191,6 +191,14 @@ public class ScrollTests
     }
 
     [Fact]
+    public void ViewportRangeCountsTheRootsOwnMargin()
+    {
+        // The root's overflow is kept in its own space, which starts at its margin edge: a 300px box in a root with a 5px left margin ends at 305.
+        HtmlPage page = HtmlPage.Create(Head + "<style>html{margin:0 0 0 5px}</style><div style='height:10px;width:300px'></div>", new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 200, ViewportHeight = 100, Scrollbars = ScrollbarMode.Hidden });
+        Assert.Equal(105, ScrollState.GetViewportRange(page.Fragments, 200, 100).MaxX);
+    }
+
+    [Fact]
     public void ViewportRangeIsTheRootsScrollableOverflowBeyondTheViewport()
     {
         HtmlPage page = Page("<div style='height:150px;width:260px'></div>", out _);
