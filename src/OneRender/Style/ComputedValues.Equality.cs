@@ -60,6 +60,7 @@ public partial struct ComputedValues
         a.FontFamily.Equals(b.FontFamily) &&
         a.FontSize.Equals(b.FontSize) &&
         a.FontSizeKeyword == b.FontSizeKeyword &&
+        a.FontSizeRelative == b.FontSizeRelative &&
         a.FontWeight.Equals(b.FontWeight) &&
         a.FontStyle == b.FontStyle &&
         a.ObliqueAngle.Equals(b.ObliqueAngle) &&
@@ -170,6 +171,7 @@ public partial struct ComputedValues
         h.Add(v.FontFamily);
         h.Add(v.FontSize);
         h.Add(v.FontSizeKeyword);
+        h.Add(v.FontSizeRelative);
         h.Add(v.FontWeight);
         h.Add(v.FontStyle);
         h.Add(v.ObliqueAngle);
