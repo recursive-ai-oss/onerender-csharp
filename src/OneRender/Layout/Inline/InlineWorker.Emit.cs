@@ -1476,7 +1476,10 @@ internal sealed partial class InlineWorker
             if ((fl & CfWordSep) != 0)
             {
                 ex += (el.Flags & EF.WsPercent) != 0 ? el.Ws * cl.Advance : el.Ws;
-                ex += sepExtra;
+                if (p.HangFrom1 == 0 || (rtl ? k - 1 - v : v) < p.HangFrom1 - 1)
+                {
+                    ex += sepExtra;
+                }
             }
 
             _clx[v - va] = cx;

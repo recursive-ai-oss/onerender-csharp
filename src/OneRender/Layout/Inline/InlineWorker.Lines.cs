@@ -39,6 +39,7 @@ internal sealed partial class InlineWorker
         public double Shift;   // atomic: baseline shift relative to its owner's baseline
         public double Base;    // atomic: its baseline y in line coordinates, set once the line height is known
         public bool InkBefore; // abs: something that draws comes before it in logical order on the line
+        public int HangFrom1;  // text: separators from this logical cluster on (plus one; 0 for none) hang and take no justification
         public int HyBox1;     // hyphen: the box whose style the hyphen takes, plus one; 0 for the text's own
     }
 
@@ -1156,7 +1157,7 @@ internal sealed partial class InlineWorker
                 }
 
                 // The space text-autospace adds after a character is not part of a line that ends there.
-                double autoTrim = AutoAfter(in le, in _shaped[p.Elem]!.Clusters[le.Flags.HasFlag(EF.Rtl) ? _shaped[p.Elem]!.Clusters.Length - p.Cb : p.Cb - 1]);
+                double autoTrim = AutoAfter(in le, in _shaped[p.Elem]!.Clusters[(le.Flags & EF.Rtl) != 0 ? _shaped[p.Elem]!.Clusters.Length - p.Cb : p.Cb - 1]);
                 if (autoTrim > 0)
                 {
                     p.W -= autoTrim;

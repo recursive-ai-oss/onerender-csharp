@@ -127,12 +127,25 @@ internal sealed partial class InlineWorker
     /// (<c>white-space-collapse: preserve</c>); those hang conditionally, only the part that does not fit. Unconditional ones before the
     /// conditional ones hang only when every conditional one does.
     /// </summary>
+    private struct HangSeps
+    {
+        public int FromU, FromC, NU, NC;
+    }
+
+    private HangSeps[] _hs = new HangSeps[32];
+
     private double TrailingHang(double total, double regionW, bool followedByBreak, ref int seps)
     {
         double uncond = 0, cond = 0;
         int uncondSeps = 0, condSeps = 0;
         bool condRun = followedByBreak;
         bool done = false;
+        Ensure(ref _hs, _pn);
+        for (int i = 0; i < _pn; i++)
+        {
+            _hs[i] = new HangSeps { FromU = int.MaxValue, FromC = int.MaxValue };
+        }
+
         for (int i = _pn - 1; i >= 0 && !done; i--)
         {
             ref Piece p = ref _pc[i];
@@ -183,38 +196,79 @@ internal sealed partial class InlineWorker
                 }
 
                 double adv = ClusterAdvance(in el, in cl, fl);
-                int sp = (fl & CfWordSep) != 0 ? 1 : 0;
+                bool sep = (fl & CfWordSep) != 0;
                 if (preserve && condRun)
                 {
                     cond += adv;
-                    condSeps += sp;
+                    if (sep)
+                    {
+                        condSeps++;
+                        _hs[i].NC++;
+                        _hs[i].FromC = Math.Min(_hs[i].FromC, c);
+                    }
                 }
                 else
                 {
                     condRun = false;
                     uncond += adv;
-                    uncondSeps += sp;
+                    if (sep)
+                    {
+                        uncondSeps++;
+                        _hs[i].NU++;
+                        _hs[i].FromU = Math.Min(_hs[i].FromU, c);
+                    }
                 }
             }
         }
 
+        // The conditional part hangs only where it overflows the line; what precedes it, unconditional spaces included, is measured in full.
+        // When the whole trailing run hangs, its separators take no part in justification.
+        bool useU = true, useC = false;
+        double hang;
         if (cond <= 0)
         {
-            seps -= uncondSeps;
-            return uncond;
+            hang = uncond;
         }
-
-        // The conditional part hangs only where it overflows the line; what precedes it, unconditional spaces included, is measured in full.
-        double fit = Math.Clamp(regionW - (total - cond), 0, cond);
-        if (fit <= Eps)
+        else
         {
-            seps -= uncondSeps + condSeps;
-            return cond + uncond;
+            double fit = Math.Clamp(regionW - (total - cond), 0, cond);
+            if (fit <= Eps)
+            {
+                hang = cond + uncond;
+                useC = true;
+            }
+            else
+            {
+                hang = cond - fit;
+                useU = false;
+                seps -= (int)(condSeps * hang / cond);
+            }
         }
 
-        double over = cond - fit;
-        seps -= (int)(condSeps * over / cond);
-        return over;
+        for (int i = 0; i < _pn; i++)
+        {
+            int from = int.MaxValue, n = 0;
+            if (useU)
+            {
+                from = Math.Min(from, _hs[i].FromU);
+                n += _hs[i].NU;
+            }
+
+            if (useC)
+            {
+                from = Math.Min(from, _hs[i].FromC);
+                n += _hs[i].NC;
+            }
+
+            if (n > 0)
+            {
+                _pc[i].Seps -= n;
+                _pc[i].HangFrom1 = from + 1;
+                seps -= n;
+            }
+        }
+
+        return hang;
     }
 
     /// <summary>
