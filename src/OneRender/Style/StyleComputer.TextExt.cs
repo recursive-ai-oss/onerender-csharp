@@ -591,10 +591,14 @@ internal sealed partial class StyleComputer
             return false;
         }
 
-        if (p.Kind == ComponentValueKind.Token && p.Token.Kind == CssTokenKind.Number && p.Token.NumberValue >= 0)
+        // CSS Values 4 §10: the number may be a calc() of numbers.
+        double aspect = 0;
+        bool isNumber = p.Kind == ComponentValueKind.Token ? PartNumber(p, out aspect) : p.Kind == ComponentValueKind.Function && ListNumber(ListOf(p), out aspect);
+        if (isNumber)
         {
-            // A zero aspect value is none in effect; it keeps the spelling "0" so a round trip is stable, but is stored as none.
-            _r.Ext.FontSizeAdjust = p.Token.NumberValue;
+            // CSS Fonts 5 §2.5: 0 makes the used font size 0, which differs from none. It is stored as the smallest positive value, which
+            // the serializer writes back as 0.
+            _r.Ext.FontSizeAdjust = aspect > 0 ? aspect : double.Epsilon;
             _r.Ext.FontSizeAdjustMetric = (byte)metric;
             return true;
         }

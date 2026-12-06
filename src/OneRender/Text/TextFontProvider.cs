@@ -91,7 +91,7 @@ public sealed class TextFontProvider : IFontProvider
         var request = new FontRequest(names, (float)size, (float)weight, style.FontStyle, (float)angle, (float)stretch, (FontSynthesis.All & ~(((style.FontSynthesisOff & 1) != 0 ? FontSynthesis.Weight : FontSynthesis.None) | ((style.FontSynthesisOff & 2) != 0 ? FontSynthesis.Style : FontSynthesis.None))), Features(in style, style.FontKerningNone, Spaced(in style), Catalog.FeatureValues, family0), style.Ext.LanguageOverride, style.FontVariationSettings, !style.FontOpticalSizingNone);
         if (style.Ext.FontSizeAdjust != 0 && style.FontSize > 0)
         {
-            request = request.WithAdjust((float)style.Ext.FontSizeAdjust, (byte)Math.Min(style.Ext.FontSizeAdjustMetric, (byte)3));
+            request = request.WithAdjust(style.Ext.FontSizeAdjust < 0 ? -1f : Math.Max((float)style.Ext.FontSizeAdjust, float.Epsilon), (byte)Math.Min(style.Ext.FontSizeAdjustMetric, (byte)3));
         }
 
         _requests[key] = request;

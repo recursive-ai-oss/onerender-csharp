@@ -358,6 +358,12 @@ public sealed class ResolvedFontList
 
         // CSS Fonts 5 section 2.5: font-size-adjust changes the used font size, so the line-box metrics (ascent, descent, gap) are those of the adjusted size.
         float adjust = AdjustFactor(face, size);
+        if (adjust == 0)
+        {
+            // font-size-adjust: 0 gives a used size of 0, whose line metrics are all 0; the face cannot be sized at 0.
+            return default;
+        }
+
         return face.GetMetrics(adjust == 1 ? size : (float)Math.Round(size * adjust, 3));
     }
 
@@ -371,6 +377,12 @@ public sealed class ResolvedFontList
             return 1;
         }
 
+        // font-size-adjust: 0 makes the used size 0 (CSS Fonts 5 §2.5); the request holds it as the smallest positive aspect value.
+        if (aspect == float.Epsilon)
+        {
+            return 0;
+        }
+
         var metric = (FontSizeAdjustMetric)Request.AdjustMetric;
         if (aspect < 0)
         {
@@ -380,7 +392,7 @@ public sealed class ResolvedFontList
                 return 1;
             }
 
-            float pm = primary.GetMetrics(size).Measure(metric);
+            float pm = MeasureOrFallback(primary.GetMetrics(size), metric, size);
             if (!(pm > 0))
             {
                 return 1;
@@ -389,8 +401,21 @@ public sealed class ResolvedFontList
             aspect = pm / size;
         }
 
-        float m = face.GetMetrics(size).Measure(metric);
+        float m = MeasureOrFallback(face.GetMetrics(size), metric, size);
         return m > 0 ? aspect * size / m : 1;
+    }
+
+    // CSS Values 4 §6.1.1: a face with no zero glyph has a ch of half an em, and one with no U+6C34 an ic of one em; the same stand-ins measure
+    // font-size-adjust's ch-width and ic-width.
+    private static float MeasureOrFallback(in FontMetricsInfo m, FontSizeAdjustMetric metric, float size)
+    {
+        float v = m.Measure(metric);
+        if (v > 0)
+        {
+            return v;
+        }
+
+        return metric == FontSizeAdjustMetric.IcWidth ? size : metric == FontSizeAdjustMetric.ChWidth ? size * 0.5f : 0;
     }
 
     private ResolvedFace? FindPrimary()

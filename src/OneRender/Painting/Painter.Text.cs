@@ -342,6 +342,12 @@ public sealed partial class Painter
 
     private void DrawRun(ItemId id, in GlyphRun run, float ox, float oy, PaintColor color, int count, ReadOnlySpan<char> text, float blur, int firstGlyph = 0)
     {
+        // A run drawn at size 0 (font-size-adjust: 0, CSS Fonts 5 §2.5) has no ink and the list refuses it.
+        if (!(run.FontSize > 0))
+        {
+            return;
+        }
+
         // The list refuses a blur beyond its coordinate range; a blur that wide paints nothing visible anyway, so it is cut to the limit.
         blur = Math.Min(blur, 1e6f);
         if (run.Upright && _shadowTurn == 1 && _scopes + 2 < MaxScopes)
@@ -481,6 +487,8 @@ public sealed partial class Painter
     {
         FontFaceMetrics(run, out double upem, out double asc, out double ulPos, out double ulThick, out _, out _);
         double fsRun = run.FontSize;
+        double ownFs = _boxes.Make(_tree.BoxOf(f)).Values.FontSize;
+        double runAdjust = ownFs > 0 && fsRun > 0 ? fsRun / ownFs : 1;
         double x = _decoOverride ? _decoX : _absX[f];
         double w = _decoOverride ? _decoW : _tree.BorderBoxOf(f).Width;
         if (!(w > 0))
@@ -496,7 +504,10 @@ public sealed partial class Painter
             // Text Decoration 3 §2.2: the decorations of one decorating box share one thickness and position on a line, those of its own
             // font and baseline, however small or raised the text they run under.
             double fs = dv.FontSize > 0 ? dv.FontSize : fsRun;
-            double scale = fs / upem;
+            // The font's own measures (thickness, position, glyph outlines) are those of the size the glyphs are drawn at, which differs from the
+            // decorating box's font size by the face's size-adjust and by font-size-adjust (CSS Fonts 5 §2.5, CSS Fonts 4 size-adjust); em and
+            // percentage lengths still follow the font size itself.
+            double scale = fs * runAdjust / upem;
             double baseline = DecoratorBaseline(f, in run, _decorators[d]);
             PaintColor color = ToColor(dv.TextDecorationColor, new PaintColor(dv.Color.R, dv.Color.G, dv.Color.B, dv.Color.A));
             if (color.IsTransparent)

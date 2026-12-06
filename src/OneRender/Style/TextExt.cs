@@ -509,7 +509,7 @@ internal struct TextExt
             case PropertyId.FontSizeAdjust:
             {
                 double a = v.Ext.FontSizeAdjust;
-                string value = a == 0 ? "none" : a < 0 ? "from-font" : CssText.Number(a);
+                string value = a == 0 ? "none" : a < 0 ? "from-font" : a < 1e-300 ? "0" : CssText.Number(a);
                 return a != 0 && v.Ext.FontSizeAdjustMetric != 0 ? AdjustMetrics[Math.Min((int)v.Ext.FontSizeAdjustMetric, AdjustMetrics.Length - 1)] + " " + value : value;
             }
             case PropertyId.HyphenateCharacter:
