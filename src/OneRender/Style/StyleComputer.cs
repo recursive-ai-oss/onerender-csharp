@@ -202,6 +202,9 @@ internal sealed partial class StyleComputer
         Step(PropertyId.FontWeight, hasParent);
         Step(PropertyId.FontStyle, hasParent);
         Step(PropertyId.FontStretch, hasParent);
+        // ch and ic depend on the writing mode and text orientation (CSS Values 4 section 5.1.1), so those are known before the ratios.
+        Step(PropertyId.WritingMode, hasParent);
+        Step(PropertyId.TextOrientation, hasParent);
         ApplyFontRelativeRatios();
         // line-height comes right after the font because the lh unit (CSS Values 4 §6.1.2) is the element's own computed line height
         // everywhere except in line-height itself, where it is the parent's.
@@ -212,7 +215,7 @@ internal sealed partial class StyleComputer
         for (int i = 0; i < Properties.Count; i++)
         {
             var id = (PropertyId)i;
-            if (id is PropertyId.FontFamily or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.FontStyle or PropertyId.FontStretch or PropertyId.LineHeight or PropertyId.ColorScheme or PropertyId.Zoom)
+            if (id is PropertyId.FontFamily or PropertyId.FontSize or PropertyId.FontWeight or PropertyId.FontStyle or PropertyId.FontStretch or PropertyId.WritingMode or PropertyId.TextOrientation or PropertyId.LineHeight or PropertyId.ColorScheme or PropertyId.Zoom)
             {
                 continue;
             }

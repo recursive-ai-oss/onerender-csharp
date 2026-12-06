@@ -411,6 +411,7 @@ public sealed class TextShaper
     private void SplitByOrientation(ReadOnlySpan<char> text, VerticalTextMode mode)
     {
         int n = 0;
+        bool afterMong = false;
         for (int s = 0; s < _segCount; s++)
         {
             int pos = _segStart[s];
@@ -428,7 +429,10 @@ public sealed class TextShaper
                 {
                     // CSS Writing Modes 4 section 5.1: text-orientation: upright does not affect Mongolian and Phags-pa, which stay sideways.
                     int u = CodePointAt(text, pos, out _);
-                    o = (u >= 0x1800 && u <= 0x18AF) || (u >= 0xA840 && u <= 0xA877) ? (byte)0 : (byte)1;
+                    bool mong = (u >= 0x1800 && u <= 0x18AF) || (u >= 0xA840 && u <= 0xA877);
+                    // A space between such words belongs to the sideways run, as in mixed orientation.
+                    o = mong || (afterMong && u is 0x20 or 0xA0 or 0x202F) ? (byte)0 : (byte)1;
+                    afterMong = mong || (afterMong && u is 0x20 or 0xA0 or 0x202F);
                 }
                 else
                 {
