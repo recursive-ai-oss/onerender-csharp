@@ -62,7 +62,6 @@ public sealed partial class Painter
             case ControlKind.RangeThumb:
             case ControlKind.Checkbox:
             case ControlKind.Radio:
-                return NativeLook.Overlay;
             case ControlKind.Progress:
             case ControlKind.Meter:
                 return NativeLook.Overlay;
