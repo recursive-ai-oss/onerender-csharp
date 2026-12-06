@@ -176,6 +176,15 @@ public class GridSizingAlignRegressionTests
         Assert.InRange(gap, 0.5, 4);
     }
 
+    // Grid 3 §3.2: a grid lanes container with layout containment has no parent tracks to share, so it lays out as an ordinary grid and its item fills it.
+    [Fact]
+    public void ContainedGridLanesSubgridLaysOutAsAnOrdinaryGrid()
+    {
+        var m = Lay("<div style='display:grid;width:100px;grid-template-rows:0 100px'><div style='display:grid-lanes;grid-template-rows:subgrid;grid-row:1/3;width:100px;height:100px;contain:layout'><div style='grid-row:1'></div></div></div>");
+        Assert.Equal(100, m["0/1/0/0/0"].Width, 6);
+        Assert.Equal(100, m["0/1/0/0/0"].Height, 6);
+    }
+
     // Flexbox §8.3: flex items aligned on their last baseline share the baseline of their last line, so a wrapped item and a one-line item end together.
     [Fact]
     public void FlexLastBaselineUsesTheLastLineOfAWrappedItem()

@@ -25,6 +25,14 @@ public sealed partial class BlockLayoutEngine
     private bool _lanesHypothetical;
 
     /// <summary>Grid 3 §2.3: the axis whose tracks the template defines: 0 for columns, 1 for rows.</summary>
+    /// <summary>
+    /// Whether a box lays out in grid lanes. A grid lanes container that asks for subgrid tracks but is an independent formatting context
+    /// (layout or paint containment, a size query container) has no parent tracks to share and lays out as an ordinary grid, the way a
+    /// grid lanes subgrid of a grid does (Grid 3 section 3.2): its items stretch in both axes.
+    /// </summary>
+    private static bool LaysOutAsLanes(in ComputedValues v) =>
+        v.IsGridLanes && !(IndependentContext(in v) && (v.GridTemplateColumns.IsSubgrid || v.GridTemplateRows.IsSubgrid));
+
     private static int LanesGridAxis(in ComputedValues v) =>
         v.GridLanesAxis == LanesAxis.Row ? 1
         : v.GridLanesAxis == LanesAxis.Column ? 0

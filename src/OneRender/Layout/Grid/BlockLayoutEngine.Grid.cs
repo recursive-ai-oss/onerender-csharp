@@ -321,7 +321,7 @@ public sealed partial class BlockLayoutEngine
             rc.Gap0 = rc.Gap1 = double.NaN;
             rc.Eff0 = ResolveGap(c.Values.ColumnGap, cw);
             rc.Eff1 = ResolveGap(c.Values.RowGap, specH);
-            rc.LaneAxis = c.Values.IsGridLanes ? LanesGridAxis(in c.Values) : -1;
+            rc.LaneAxis = LaysOutAsLanes(in c.Values) ? LanesGridAxis(in c.Values) : -1;
             BuildGrid(L);
             if (rc.LaneAxis >= 0)
             {
@@ -468,7 +468,7 @@ public sealed partial class BlockLayoutEngine
     private static double ContainedGridExtent(Box b, bool columns)
     {
         ref readonly ComputedValues v = ref b.Values;
-        if (b.Context != FormattingContext.Grid || (v.IsGridLanes && LanesGridAxis(in v) != (columns ? 0 : 1)))
+        if (b.Context != FormattingContext.Grid || (LaysOutAsLanes(in v) && LanesGridAxis(in v) != (columns ? 0 : 1)))
         {
             // Grid Lanes 1: only the axis the lanes' tracks are written for is sized by them; the other one is stacked items.
             return double.NaN;
