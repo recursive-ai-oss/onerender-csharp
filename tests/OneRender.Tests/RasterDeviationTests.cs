@@ -230,4 +230,15 @@ public class RasterDeviationTests
         AssertColor(img, 10, 20, "255,0,0");
         AssertColor(img, 10, 30, "255,255,255");
     }
+
+    [Fact]
+    public void LightDarkPicksAnImageByTheColorScheme()
+    {
+        // CSS Color 5 section 4: light-dark() also takes images.
+        RgbaImage img = Render(
+            "<style>div{width:40px;height:40px;background-image:light-dark(linear-gradient(lime), linear-gradient(red))}</style>"
+            + "<div style='color-scheme:light'></div><div style='color-scheme:dark'></div>");
+        AssertColor(img, 20, 20, "0,255,0");
+        AssertColor(img, 20, 60, "255,0,0");
+    }
 }

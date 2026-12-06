@@ -536,6 +536,19 @@ internal sealed partial class StyleComputer
             return false;
         }
 
+        if (p.IsFunctionNamed("light-dark"))
+        {
+            // CSS Color 5 section 4: light-dark() takes two images as well as two colors and picks by the used color scheme.
+            if (!SplitCommas(p.Children, out List<ComponentValue[]> pair) || pair.Count != 2 || pair[0].Length != 1 || pair[1].Length != 1
+                || !TryImage(pair[0][0], out ImageSpec light) || !TryImage(pair[1][0], out ImageSpec dark))
+            {
+                return false;
+            }
+
+            image = _r.DarkScheme ? dark : light;
+            return true;
+        }
+
         if (p.IsFunctionNamed("image-set") || p.IsFunctionNamed("-webkit-image-set"))
         {
             return TryImageSet(p, out image);
