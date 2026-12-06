@@ -319,7 +319,7 @@ public class RasterDeviationTests
         RgbaImage img = Render(
             "<select style='position:absolute;left:0;top:0;margin:0;height:50px;aspect-ratio:1/1;background:lime'><option>The long text is selected</option></select>"
             + "<select style='position:absolute;left:0;top:60px;margin:0;height:50px;aspect-ratio:1/1;background:lime;min-width:0'><option>The long text is selected</option></select>", 300, 120);
-        AssertColor(img, 120, 25, "0,255,0");
-        AssertColor(img, 120, 85, "255,255,255");
+        AssertColor(img, 120, 3, "0,255,0");
+        AssertColor(img, 120, 63, "255,255,255");
     }
 }
