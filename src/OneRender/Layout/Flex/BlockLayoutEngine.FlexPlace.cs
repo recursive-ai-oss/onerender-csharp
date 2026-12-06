@@ -222,6 +222,7 @@ public sealed partial class BlockLayoutEngine
 
         // §9.4 step 9 and §9.6: align-content for a multi-line container.
         double lead = 0, between = 0;
+        fx.LineSlack = 0;
         if (fx.Wrap && fx.LineCount > 0)
         {
             double free = fx.CrossSize - sumCross;
@@ -230,7 +231,9 @@ public sealed partial class BlockLayoutEngine
             {
                 if (free > 0)
                 {
-                    double share = free / fx.LineCount;
+                    // Box Alignment 3 00a77.2 (stretch): equal shares of the free space, cut to the layout grid as lengths are.
+                    double share = fx.LineCount > 1 ? LayoutUnits.Floor(free / fx.LineCount) : free;
+                    fx.LineSlack = free - (share * fx.LineCount);
                     for (int l = 0; l < fx.LineCount; l++)
                     {
                         _lines[fx.LineStart + l].Cross += share;
@@ -454,7 +457,7 @@ public sealed partial class BlockLayoutEngine
             double mpos = it.PosMain + it.MS;
             double physMain = fx.MainRev ? fx.MainSize - (mpos + mainBB) : mpos;
             double cpos = it.PosCross + it.CS;
-            double physCross = fx.CrossRev ? fx.CrossSize - (cpos + it.Cross) : cpos;
+            double physCross = fx.CrossRev ? fx.CrossSize - fx.LineSlack - (cpos + it.Cross) : cpos;
             if (fx.Row)
             {
                 it.X = physMain;
@@ -501,12 +504,12 @@ public sealed partial class BlockLayoutEngine
         }
 
         // Flexbox 1 §8.5: the baseline of the items that share one on the first line, else that of the startmost item. With wrap-reverse the
-        // startmost item is on the line at the physical start of the cross axis, the last one in order (observed in Chrome 156).
+        // first line is the one at the physical start of the cross axis, the last in order (observed in Chrome 156).
+        ref FlexLine line = ref _lines[fx.LineStart + (fx.WrapRev ? fx.LineCount - 1 : 0)];
         int pick = -1;
-        ref FlexLine firstLine = ref _lines[fx.LineStart];
         if (fx.Row)
         {
-            for (int i = firstLine.First; i < firstLine.First + firstLine.Count; i++)
+            for (int i = line.First; i < line.First + line.Count; i++)
             {
                 if ((_items[i].Flags & BaselineFlag) != 0)
                 {
@@ -518,10 +521,12 @@ public sealed partial class BlockLayoutEngine
 
         if (pick < 0)
         {
-            ref FlexLine line = ref _lines[fx.LineStart + (fx.WrapRev ? fx.LineCount - 1 : 0)];
-            pick = line.First;
-            for (int i = line.First; i < line.First + line.Count; i++)
+            // A column's startmost item is the one at its top: the last in order when the main axis is reversed.
+            bool fromEnd = !fx.Row && fx.MainRev;
+            pick = fromEnd ? line.First + line.Count - 1 : line.First;
+            for (int k = 0; k < line.Count; k++)
             {
+                int i = fromEnd ? line.First + line.Count - 1 - k : line.First + k;
                 if ((_items[i].Flags & CollapsedFlag) == 0)
                 {
                     pick = i;

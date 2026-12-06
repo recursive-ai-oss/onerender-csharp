@@ -1013,6 +1013,12 @@ public sealed partial class BlockLayoutEngine
                     return double.NaN;
                 }
 
+                if (l.Kind == LengthKind.Percent)
+                {
+                    // A percentage of a length is cut to the layout grid like any computed length.
+                    v = LayoutUnits.Floor(v);
+                }
+
                 return Math.Max(0, sizing == BoxSizingKind.BorderBox ? v - ph : v);
             case LengthKind.MinContent:
                 GetIntrinsic(c, out v, out double unusedMax);

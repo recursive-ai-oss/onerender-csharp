@@ -63,6 +63,10 @@ public sealed partial class BlockLayoutEngine
         public bool WrapRev;
         public bool Balance;
 
+        // What the equal shares of free space left unshared once cut to the layout grid; the lines of a reversed cross axis keep it at the
+        // far end, where a line of floats would leave it.
+        public double LineSlack;
+
         // Flexbox §9.4 step 11: some item has visibility: collapse; the algorithm runs a second round without it (Round2) once the first has
         // measured the struts, with the container's own sizes as the style gave them restored.
         public bool Collapsing;

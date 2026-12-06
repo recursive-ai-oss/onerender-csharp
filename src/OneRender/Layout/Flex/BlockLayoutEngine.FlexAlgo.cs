@@ -629,6 +629,11 @@ public sealed partial class BlockLayoutEngine
             double mainBox = row ? crossBox * ratio : crossBox / ratio;
             baseSize = Math.Max(0, ratioBorderBox ? mainBox - it.PBMain : mainBox);
         }
+        else if (row && IsOrthogonalFlowRoot(k) && it.Align == AlignKind.Stretch && (mask & 12) == 0 && !fx.Wrap && !double.IsNaN(fx.SpecH))
+        {
+            // Flexbox §9.8: the stretched cross size of an orthogonal item is definite, so its content is measured at that line length.
+            baseSize = OrthogonalContentWidth(k, Math.Max(0, fx.SpecH - it.CS - it.CE - it.PBCross));
+        }
         else if (row)
         {
             GetIntrinsic(k, out _, out double imax);
