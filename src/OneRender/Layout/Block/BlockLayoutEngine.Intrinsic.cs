@@ -407,6 +407,12 @@ public sealed partial class BlockLayoutEngine
                 {
                     MergeFlex(ref _istack[top], c, a, b);
                 }
+                else if (c.Values.ColumnSpan == ColumnSpanKind.All && c.Kind == BoxKind.Container && c.Level == BoxLevel.Block && _boxes.Make(_istack[top].Box).Values.IsMulticol)
+                {
+                    // Multicol 1 section 6.1: a spanner is outside the columns, so its width is a floor for the container, not part of the columns' content.
+                    _istack[top].SpanMin = Math.Max(_istack[top].SpanMin, a);
+                    _istack[top].SpanMax = Math.Max(_istack[top].SpanMax, b);
+                }
                 else
                 {
                     Merge(ref _istack[top], c, a, b);

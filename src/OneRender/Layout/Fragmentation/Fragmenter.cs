@@ -87,6 +87,9 @@ internal struct RowRecord
     /// <summary>The block size of the columns of a wrapped container's last row when they were balanced inside the column height; NaN otherwise.</summary>
     public double LastH;
 
+    /// <summary>The block size of the first row of a wrapped container's row group that starts inside a grid row (after a spanner); NaN or 0 when it is a whole column height.</summary>
+    public double FirstH;
+
     /// <summary>The block size left in the container for a row that holds no in-flow content (NaN when it does or the container's height is not definite); positioned boxes that reach on are cut into columns this tall.</summary>
     public double Room;
 
