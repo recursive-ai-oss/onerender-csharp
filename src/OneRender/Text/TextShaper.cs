@@ -404,7 +404,20 @@ public sealed class TextShaper
         var merged = new OneFont.ShapingOptions { Language = request?.Language, Kerning = request?.Kerning ?? OneFont.KerningMode.Normal, Script = request?.Script ?? 0 };
         foreach (OneFont.FontFeature f in own)
         {
-            merged.Features.Add(f);
+            // A tag the request sets itself replaces the descriptor's setting for it.
+            bool replaced = false;
+            if (request is not null)
+            {
+                foreach (OneFont.FontFeature r in request.Features)
+                {
+                    replaced |= string.Equals(r.Tag, f.Tag, StringComparison.Ordinal);
+                }
+            }
+
+            if (!replaced)
+            {
+                merged.Features.Add(f);
+            }
         }
 
         if (request is not null)

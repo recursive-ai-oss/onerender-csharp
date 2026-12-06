@@ -254,6 +254,8 @@ internal sealed partial class StyleComputer
                 return ParseFontFeatureText(FontFeatureSet.Numeric, v);
             case PropertyId.FontVariantEastAsian:
                 return ParseFontFeatureText(FontFeatureSet.EastAsian, v);
+            case PropertyId.FontVariantAlternates:
+                return ParseFontFeatureText(FontFeatureSet.Alternates, v);
             case PropertyId.FontVariantPosition:
                 return ParseFontFeatureText(FontFeatureSet.Position, v);
             case PropertyId.FontLanguageOverride:

@@ -282,6 +282,7 @@ internal struct TextExt
             case PropertyId.FontSynthesisPosition: d.NoPositionSynthesis = s.NoPositionSynthesis; break;
             case PropertyId.TextWrapStyle: d.TextWrapStyle = s.TextWrapStyle; break;
             case PropertyId.FontLanguageOverride: d.LanguageOverride = s.LanguageOverride; break;
+            case PropertyId.FontVariantAlternates: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Alternates, s.Features?.Get(FontFeatureSet.Alternates)); break;
             case PropertyId.FontFeatureSettings: d.Features = (d.Features ?? FontFeatureSet.Empty).With(FontFeatureSet.Settings, s.Features?.Get(FontFeatureSet.Settings)); break;
             case PropertyId.Zoom: d.OwnZoom = s.OwnZoom; break;
         }

@@ -40,6 +40,7 @@ internal static class FontVariantParser
             2 => Variant(text, sink, NumericMap),
             3 => Variant(text, sink, EastAsianMap),
             4 => Variant(text, sink, PositionMap),
+            6 => FontFeatureValues.IsValidAlternates(text),
             _ => FeatureSettingsList(text, sink),
         };
     }

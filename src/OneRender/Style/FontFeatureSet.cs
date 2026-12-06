@@ -9,7 +9,7 @@ namespace OneRender.Style;
 /// </summary>
 internal sealed class FontFeatureSet : IEquatable<FontFeatureSet>
 {
-    public const int Ligatures = 0, Caps = 1, Numeric = 2, EastAsian = 3, Position = 4, Settings = 5, Kinds = 6;
+    public const int Ligatures = 0, Caps = 1, Numeric = 2, EastAsian = 3, Position = 4, Settings = 5, Alternates = 6, Kinds = 7;
 
     private readonly string?[] _text;
     private FontFeatureSettings? _resolved;
@@ -45,8 +45,18 @@ internal sealed class FontFeatureSet : IEquatable<FontFeatureSet>
     }
 
     /// <summary>The settings the shaper takes, with kerning as <c>font-kerning</c> chose it and the optional ligatures off when letters are spaced.</summary>
-    public FontFeatureSettings Resolve(bool kerningNone, bool spaced = false)
+    public FontFeatureSettings Resolve(bool kerningNone, bool spaced = false, FontFeatureValues? values = null, ReadOnlySpan<string> families = default)
     {
+        string? settings = _text[Settings];
+        if (_text[Alternates] is { } alternates)
+        {
+            // font-variant-alternates sits below font-feature-settings: the settings come last and win.
+            string alt = FontFeatureValues.ToSettings(alternates, values, families);
+            settings = alt.Length == 0 ? settings : settings is null ? alt : alt + ", " + settings;
+            string? ligs = _text[Ligatures] ?? (spaced ? "no-common-ligatures no-discretionary-ligatures no-historical-ligatures" : null);
+            return FontFeatureSettings.FromCss(kerningNone ? "none" : null, ligs, _text[Caps], _text[Numeric], _text[EastAsian], _text[Position], settings);
+        }
+
         if (!kerningNone && !spaced)
         {
             return _resolved ??= FontFeatureSettings.FromCss(null, _text[Ligatures], _text[Caps], _text[Numeric], _text[EastAsian], _text[Position], _text[Settings]);
