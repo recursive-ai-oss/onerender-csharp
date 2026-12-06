@@ -183,6 +183,21 @@ internal sealed partial class Fragmenter
 
     private double[] _wsz = new double[8];
 
+    // Whether the candidates in [c0, c1) hold an authored forced break with content after it (a forced break at the very end of the content
+    // starts nothing, and the breaks an unfolded flex container carries are the fragmenter's own, so neither makes columns beyond the count).
+    private bool AnyForcedCut(int c0, int c1, double contentEnd)
+    {
+        for (int i = c0; i < c1; i++)
+        {
+            if (_c[i].Forced && (_c[i].Bits & BreakBits.Unfolded) == 0 && _c[i].Ye < contentEnd - Eps)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private double PlanOnce(FragmentTree tree, in PlanInput inp, CancellationToken ct)
     {
         bool wrap = inp.Wrap && inp.Columns > 0 && !double.IsNaN(inp.ColHeight);
@@ -350,7 +365,7 @@ internal sealed partial class Fragmenter
                     {
                         h = sr.MaxExtent;
                     }
-                    else if (balance && last && double.IsNaN(inp.ColHeight) && inp.Columns > 0 && sr.Count > inp.Columns && sr.MaxExtent >= 1 && h > sr.MaxExtent + Eps)
+                    else if (balance && last && double.IsNaN(inp.ColHeight) && inp.Columns > 0 && sr.Count > inp.Columns && sr.MaxExtent >= 1 && h > sr.MaxExtent + Eps && AnyForcedCut(c0, c1, ce))
                     {
                         // Multicol 1 section 8: forced breaks that make more columns than the container has leave nothing to balance; the
                         // columns are as tall as the tallest of them, not as the whole content (the overflow columns exist whatever the height).
