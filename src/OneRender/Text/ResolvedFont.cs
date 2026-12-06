@@ -348,7 +348,18 @@ public sealed class ResolvedFontList
     /// <summary>The measurements of the first available face at a size; all zeros when there is none.</summary>
     /// <param name="size">The font size in CSS pixels.</param>
     /// <returns>The metrics.</returns>
-    public FontMetricsInfo GetMetrics(float size) => PrimaryFace?.GetMetrics(size) ?? default;
+    public FontMetricsInfo GetMetrics(float size)
+    {
+        ResolvedFace? face = PrimaryFace;
+        if (face is null)
+        {
+            return default;
+        }
+
+        // CSS Fonts 5 section 2.5: font-size-adjust changes the used font size, so the line-box metrics (ascent, descent, gap) are those of the adjusted size.
+        float adjust = AdjustFactor(face, size);
+        return face.GetMetrics(adjust == 1 ? size : (float)Math.Round(size * adjust, 3));
+    }
 
     // CSS Fonts 5 section 2.5: the factor that makes this face's chosen metric, over its size, equal the request's aspect value; from-font takes the
     // aspect value of the first available font. 1 when the request has none or the face has no such metric.
