@@ -886,6 +886,13 @@ internal sealed partial class Fragmenter
             reachBot = Math.Max(cBot, floatReach);
         }
 
+        if (_kind == FragmentationKind.Column && !oof && box.Values.OverflowX != OverflowKind.Visible && box.Values.OverflowY == OverflowKind.Visible)
+        {
+            // CSS Overflow 3 section 3: a box that clips one axis keeps clipping what overflows it on the other, in the fragmentainers
+            // that overflow reaches, so it has a (possibly empty) fragment in each of them for its descendants to hang from.
+            reachBot = Math.Max(reachBot, cTop + _t.OverflowOf(c).Bottom);
+        }
+
         int kE = Math.Max(kS, FindKEnd(reachBot, rs, re, in rangeFrame));
         bool staticFits = staticMoved && _rH >= 1 && _rH < 1e29 && cBot - YsV(kS, in rangeFrame) <= _rH + Eps;
         if (staticFits)

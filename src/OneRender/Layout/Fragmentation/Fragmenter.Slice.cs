@@ -84,12 +84,17 @@ internal sealed partial class Fragmenter
     // The filler found is an avoid-inside box taller than a fragmentainer: a legal break before it is preferred to cutting it (Break 3 section 3.3).
     private bool _fillerAvoidMono;
 
+    // The filler found is a trailing margin: the fragmentainer after the cut starts where the margin ends.
+    private bool _fillerTrailMargin;
+    private double _fillerEnd;
+
     private bool FindFiller(double limit, double start, double h, int k, out double y, out double cloneTop, out double cloneBottom, out bool inRow, out double rowBottom)
     {
         y = 0;
         _fillerOverflows = false;
         _fillerMonoCut = false;
         _fillerAvoidMono = false;
+        _fillerTrailMargin = false;
         inRow = false;
         rowBottom = 0;
         cloneTop = cloneBottom = 0;
@@ -133,6 +138,8 @@ internal sealed partial class Fragmenter
                 y = cut;
                 inRow = f.InRow;
                 _fillerOverflows = f.Clip > 0 && f.Clip <= cut + Eps;
+                _fillerTrailMargin = f.TrailingMargin;
+                _fillerEnd = f.Bottom;
                 rowBottom = f.RowBottom;
                 cloneTop = f.CloneTop;
                 cloneBottom = f.CloneBottom;
@@ -163,6 +170,7 @@ internal sealed partial class Fragmenter
         int p = c0;
         int k = 0;
         int lastCut = -1;
+        bool skipForcedAtStart = false;
         int cap = _cap;
         while (true)
         {
@@ -183,13 +191,14 @@ internal sealed partial class Fragmenter
             double fy = 0, fT = 0, fB = 0;
             bool final = false;
             int f = p < c1 ? Math.Min(_nextForced[p], c1) : c1;
-            if (k == 0 && _skipStartForced && f < c1 && _c[f].Ye <= s + Eps && _c[f].Ys >= s - Eps)
+            if (((k == 0 && _skipStartForced) || skipForcedAtStart) && f < c1 && _c[f].Ye <= s + Eps && _c[f].Ys >= s - Eps)
             {
                 // Break 3 section 3.1: a forced break where a fragmentainer starts has nothing before it to break, so it does not
                 // make an empty one; this matters when a row is sliced again from the break that began it.
                 p = f + 1;
                 f = p < c1 ? Math.Min(_nextForced[p], c1) : c1;
             }
+            skipForcedAtStart = false;
             bool capped = k + 1 >= cap;
             if (f < c1 && _c[f].Ye <= limit + Eps && !capped)
             {
@@ -334,6 +343,12 @@ internal sealed partial class Fragmenter
             if (filler)
             {
                 ye = ys = fy;
+                if (_fillerTrailMargin && _fillerEnd > fy + Eps)
+                {
+                    // Break 3 section 5.2: the margin that is cut by the break is truncated, so what follows starts where it ends.
+                    ys = _fillerEnd;
+                    skipForcedAtStart = true;
+                }
                 nt = fT;
                 nb = fB;
             }

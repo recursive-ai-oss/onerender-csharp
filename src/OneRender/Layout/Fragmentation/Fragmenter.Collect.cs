@@ -81,6 +81,9 @@ internal sealed partial class Fragmenter
         /// <summary>The box has size containment: it is only cut when it is taller than a fragmentainer.</summary>
         public bool Mono;
 
+        /// <summary>The filler is the trailing margin of the last child of a box with an automatic height: a break inside it ends the box there and drops the rest of the margin (Break 3 section 5.2).</summary>
+        public bool TrailingMargin;
+
         /// <summary>A float that may break: when it reaches past the end of a fragmentainer it is cut there, like a block (Fragmentation 3 section 5.1).</summary>
         public bool BreakableFloat;
 
@@ -293,7 +296,17 @@ internal sealed partial class Fragmenter
         // Break 3 section 3.3 as shipping browsers apply it: a break-inside: avoid box whose content fits a column but whose minimum or fixed
         // block size does not is cut only in that empty tail, and as monolithic overflow: it starts the next column when a break before it
         // is available, and carries on in the columns after it.
-        _fillers[_fn++] = new Filler { Top = last, Bottom = end, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = avoidSelf, Avoidable = avoidSelf, Span = avoidSelf ? bb.Height : 0 };
+        ref readonly ComputedValues bv = ref box.Values;
+        bool trailingMargin = _kind == FragmentationKind.Column && !avoidSelf && bv.Height.Kind == LengthKind.Auto && bv.MinHeight.Kind is LengthKind.Auto or LengthKind.Px && (bv.MinHeight.Kind == LengthKind.Auto || bv.MinHeight.Value <= 0)
+            && box.Context is FormattingContext.Block or FormattingContext.FlowRoot && w.PrevFrag >= 0 && w.LineNo == 0 && Math.Abs(w.PrevBottom - last) <= Eps;
+        if (trailingMargin)
+        {
+            // The gap must be the last child's own bottom margin and nothing else.
+            Length mb = _boxes.Make(_t.BoxOf(w.PrevFrag)).Values.MarginBottom;
+            trailingMargin = mb.Kind == LengthKind.Px && Math.Abs(mb.Value - (end - last)) <= Eps;
+        }
+
+        _fillers[_fn++] = new Filler { Top = last, Bottom = end, CloneTop = w.CloneTop, CloneBottom = w.CloneBottom, Mono = avoidSelf, Avoidable = avoidSelf, Span = avoidSelf ? bb.Height : 0, TrailingMargin = trailingMargin };
     }
 
     private void ResetRow(int r)
