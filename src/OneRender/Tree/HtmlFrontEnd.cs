@@ -346,6 +346,23 @@ public sealed partial class HtmlFrontEnd
     private int ChildDepth(int top, int styledParent) =>
         _eff[top] + (_tree.Styles[_tree.StyleOf(styledParent)].Display.IsContents ? 0 : 1);
 
+    // The environment lengths inside an svg are resolved in: the page's viewport and root font, and the svg's own font, all unzoomed because the
+    // svg is scaled by its zoom as a whole (CSS Viewport 1 section 4).
+    internal static SvgLengthEnv SvgLengthsOf(StyledTree tree, StyleId style)
+    {
+        ref readonly ComputedValues v = ref tree.Styles[style];
+        double z = v.Zoom, fs = v.FontSize / z;
+        Length lh = v.LineHeight;
+        double line = lh.Kind switch
+        {
+            LengthKind.Px => lh.Value / z,
+            LengthKind.Number => lh.Value * fs,
+            LengthKind.Percent => lh.Value / 100 * fs,
+            _ => 1.2 * fs,
+        };
+        return new SvgLengthEnv(tree.Styles.RootEnvironment, fs, line);
+    }
+
     // Inline svg is replaced content: the subtree is serialized for the SVG renderer, and its size comes from width, height and viewBox.
     private void AddSvg(StyleSource styles, Node element, int idx)
     {
@@ -358,7 +375,7 @@ public sealed partial class HtmlFrontEnd
             motion = (node, cs) => OffsetTransformOf(node, cs, _tree.StyleOf(idx), vw, vh);
         }
 
-        string? markup = SvgSerializer.Serialize(element, _svgText, styles, _tree.Styles[_tree.StyleOf(idx)].Color, _tree.Styles[_tree.StyleOf(idx)].DarkScheme, motion);
+        string? markup = SvgSerializer.Serialize(element, _svgText, styles, _tree.Styles[_tree.StyleOf(idx)].Color, _tree.Styles[_tree.StyleOf(idx)].DarkScheme, motion, lengths: SvgLengthsOf(_tree, _tree.StyleOf(idx)));
         if (markup is null)
         {
             _tree.Diagnostics.Add(DiagnosticKind.LimitExceeded, "inline svg: more than " + SvgSerializer.MaxNodes + " nodes or " + SvgSerializer.MaxChars + " characters; it is not drawn");
@@ -947,13 +964,15 @@ public sealed partial class HtmlFrontEnd
         }
     }
 
-    private void CreatePseudoNode(StyledNodeKind kind, ComputedStyle cs, int ownerIdx, Node owner, int depth, DocumentStyles? styles = null, PseudoElementKind pseudo = PseudoElementKind.Before)
+    // Returns whether a box was made (a pseudo-element whose content is none makes none). styleParentIdx is the node the style inherits from, the
+    // originating element when the box is added somewhere other than inside it; -1 means ownerIdx.
+    private bool CreatePseudoNode(StyledNodeKind kind, ComputedStyle cs, int ownerIdx, Node owner, int depth, DocumentStyles? styles = null, PseudoElementKind pseudo = PseudoElementKind.Before, int styleParentIdx = -1)
     {
-        StyleId sid = Resolve(cs, _tree.StyleOf(ownerIdx), true, false);
+        StyleId sid = Resolve(cs, _tree.StyleOf(styleParentIdx >= 0 ? styleParentIdx : ownerIdx), true, false);
         ref readonly ComputedValues v = ref _tree.Styles[sid];
         if (kind != StyledNodeKind.Marker && (v.Display.IsNone || (kind != StyledNodeKind.ScrollMarkerGroup && v.Content is ContentKind.Normal or ContentKind.None)))
         {
-            return; // CSS Generated Content 3 §2: no content, no box.
+            return false; // CSS Generated Content 3 §2: no content, no box.
         }
 
         int idx = _tree.NewNode(kind, ownerIdx, sid, -1);
@@ -1027,6 +1046,8 @@ public sealed partial class HtmlFrontEnd
                 _gc!.Exit(depth); // a counter the pseudo-element made on top of its owner's lives only for the pseudo-element
             }
         }
+
+        return idx >= 0;
     }
 
     // CSS Generated Content 3 section 2: a content list with images is a run of text pieces and anonymous replaced boxes in the pseudo-element,

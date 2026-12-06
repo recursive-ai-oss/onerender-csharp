@@ -542,6 +542,51 @@ public sealed partial class BlockLayoutEngine
         L.Bl = HalfBefore(L.Tl.Width);
         L.Br = L.Tr.Width - HalfBefore(L.Tr.Width);
         L.Pt = L.Pr = L.Pb = L.Pl = 0;
+        L.Segmented = SegmentedSides(L);
+    }
+
+    // CSS2 §17.6.2: along one side of the table the winning border can change from cell to cell (a column's border, a cell's). The table's box
+    // draws one border per side, so such a side is left to the outer cells, which then draw their own outer halves; that is only done when
+    // cells cover the whole side, so no piece is left undrawn.
+    private byte SegmentedSides(TableLevel L)
+    {
+        int R = L.RowCount, C = L.ColumnCount;
+        if (R == 0 || C == 0)
+        {
+            return 0;
+        }
+
+        byte mask = 0;
+        for (int side = 0; side < 4; side++)
+        {
+            bool horizontal = side is 0 or 2;
+            int need = horizontal ? C : R, covered = 0;
+            bool differs = false;
+            ref readonly TableEdge whole = ref (side == 0 ? ref L.Tt : ref side == 1 ? ref L.Tr : ref side == 2 ? ref L.Tb : ref L.Tl);
+            for (int i = 0; i < L.CellCount; i++)
+            {
+                ref TableCell cell = ref L.Cells[i];
+                bool outer = side switch { 0 => cell.Row == 0, 1 => L.Rtl ? cell.Col == 0 : cell.Col + cell.ColSpan == C, 2 => cell.Row + cell.RowSpan == R, _ => L.Rtl ? cell.Col + cell.ColSpan == C : cell.Col == 0 };
+                if (!outer)
+                {
+                    continue;
+                }
+
+                covered += horizontal ? cell.ColSpan : cell.RowSpan;
+                ref readonly TableEdge e = ref (side == 0 ? ref cell.Et : ref side == 1 ? ref cell.Er : ref side == 2 ? ref cell.Eb : ref cell.El);
+                if (e.Width != whole.Width || EdgeStyle(in e) != EdgeStyle(in whole) || !EdgeColor(in e).Equals(EdgeColor(in whole)))
+                {
+                    differs = true;
+                }
+            }
+
+            if (differs && covered == need)
+            {
+                mask |= (byte)(1 << side);
+            }
+        }
+
+        return mask;
     }
 
     // In a right-to-left table column 0 is the rightmost, so a box's left edge lies on the grid line after its last column.

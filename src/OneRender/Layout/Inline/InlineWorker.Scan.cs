@@ -34,6 +34,34 @@ internal sealed partial class InlineWorker
     }
 
     // CSS Text 4 letter-spacing: the spacing goes between characters of one element, so the last character of a text has none after it.
+    // CSS Text 3 section 5: the end margin, border and padding of inline boxes that close right after a word, and the start edges of boxes that open
+    // there, stay with it until the next break opportunity (a space follows), so the word fits only if they do too.
+    private double TrailingEdges(int e)
+    {
+        double sum = 0;
+        int j = e + 1;
+        for (; j < _elN; j++)
+        {
+            EK k = _el[j].Kind;
+            if (k == EK.Close || (k == EK.Open && !_el[j].OutMarker))
+            {
+                sum += _el[j].W;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        if (sum <= 0 || j >= _elN || _el[j].Kind != EK.Text || _el[j].Len == 0)
+        {
+            return 0;
+        }
+
+        int pos = _el[j].Start;
+        return (_cf[pos] & CfCollapsible) != 0 || _opp[pos] != OppNone ? sum : 0;
+    }
+
     private static double SpacingAfter(in Elem e, bool lastOfText, byte flags = 0) => (flags & CfNoLs) != 0 || (lastOfText && (e.Flags & EF.LsEnd) != 0) ? 0 : e.Ls;
 
     private static double ClusterAdvance(in Elem e, in GlyphCluster cl, byte flags, bool lastOfText = false)
@@ -236,7 +264,7 @@ internal sealed partial class InlineWorker
                             continue;
                         }
 
-                        if (placed > 0 && w + adv - ownLs > avail + Eps)
+                        if (placed > 0 && w + adv + (lastOfText ? TrailingEdges(e) : 0) - ownLs > avail + Eps)
                         {
                             if (candE >= 0)
                             {

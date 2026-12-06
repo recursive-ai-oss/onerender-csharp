@@ -25,6 +25,8 @@ internal static partial class PropertyAnimator
             return;
         }
 
+        s_zoom = underlying.Zoom;
+
         switch (Kinds[(int)id])
         {
             case Kind.Number:
@@ -114,10 +116,10 @@ internal static partial class PropertyAnimator
             return new Length(LengthKind.Number, a.Value + b.Value);
         }
 
-        string text = "calc(" + a.ToCss() + " + " + b.ToCss() + ")";
+        string text = "calc(" + UnzoomedCss(a) + " + " + UnzoomedCss(b) + ")";
         if (CssQuantity.TryParse(CssTree.ParseComponentValueList(text).Values, QuantityKinds.LengthPercentage, out CssQuantity q))
         {
-            return new Length(LengthKind.Calc, 0, new CalcValue(q, LengthContext.Default));
+            return new Length(LengthKind.Calc, 0, new CalcValue(q, LengthContext.Default, AnimZoom));
         }
 
         return b;

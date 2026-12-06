@@ -814,7 +814,10 @@ internal sealed partial class Fragmenter
             }
         }
 
-        if (_walk[wi].PrevFrag >= 0)
+        // Break 3 section 3: a break between siblings is a break inside the parent, so a sibling that starts below the parent's own bottom edge
+        // (overflow of a box shorter than its children) offers none; the parent is cut before it or not at all.
+        bool overflowing = !_walk[wi].IsRoot && cTop > _walk[wi].Top + _t.BorderBoxOf(_walk[wi].Frag).Height + Eps;
+        if (_walk[wi].PrevFrag >= 0 && !overflowing)
         {
             if (!_walk[wi].Overlapping || cTop >= _walk[wi].PrevBottom - Eps)
             {

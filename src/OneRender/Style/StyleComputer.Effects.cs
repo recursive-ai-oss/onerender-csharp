@@ -1503,7 +1503,7 @@ internal sealed partial class StyleComputer
                         return false;
                     }
 
-                    spec = new ClipPathSpec(ClipPathKind.Shape, "path(" + (evenOdd ? "evenodd, " : string.Empty) + "\"" + data + "\")" + boxText) { Shape = ShapeKind.Path, Box = box, PathData = data, EvenOdd = evenOdd };
+                    spec = new ClipPathSpec(ClipPathKind.Shape, "path(" + (evenOdd ? "evenodd, " : string.Empty) + "\"" + data + "\")" + boxText) { Shape = ShapeKind.Path, Box = box, PathData = data, PathZoom = _zoom, EvenOdd = evenOdd };
                     return true;
                 }
 

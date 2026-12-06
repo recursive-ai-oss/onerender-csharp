@@ -422,6 +422,21 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>
+    /// Box Alignment 3 §7.1 and §9.3 in the column axis: the baseline kind (1 first, 2 last, 0 none) of the <c>align-content</c> of an
+    /// ordinary block container whose block axis runs along the grid's inline axis, so that its content is what lines up across a column.
+    /// </summary>
+    private static byte ContentBaselineColumnOf(Box b, in ComputedValues v, bool replaced, int laneAxis)
+    {
+        if (replaced || laneAxis == 0 || b.Kind != BoxKind.Container || b.Context is not (FormattingContext.Block or FormattingContext.FlowRoot)
+            || (v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
+        {
+            return 0;
+        }
+
+        return v.AlignContent == AlignKind.Baseline ? (byte)1 : v.AlignContent == AlignKind.LastBaseline ? (byte)2 : (byte)0;
+    }
+
+    /// <summary>
     /// A box with no baseline of its own in the block axis takes its border box's line-under edge (Box Alignment 3 §9.1). Sideways text
     /// has its under side on the left, so in a frame whose blocks stack from the left that edge is the block start, and in the others the end.
     /// </summary>
@@ -447,15 +462,18 @@ public sealed partial class BlockLayoutEngine
             it.ShimX = 0;
             it.JB = false;
             it.JL = false;
+            it.CBX = 0;
             if (L.Ctx[it.Ctx].LaneAxis == 1 || it.Child >= 0)
             {
                 continue;
             }
 
-            AlignKind j = SelfAlignIn(L, it.Ctx, in _boxes.Make(it.Box).Values, true, out _);
+            Box ib = _boxes.Make(it.Box);
+            AlignKind j = SelfAlignIn(L, it.Ctx, in ib.Values, true, out _);
             it.JB = j == AlignKind.Baseline;
             it.JL = j == AlignKind.LastBaseline;
-            any |= it.JB | it.JL;
+            it.CBX = ContentBaselineColumnOf(ib, in ib.Values, it.Replaced, L.Ctx[it.Ctx].LaneAxis);
+            any |= it.JB | it.JL | (it.CBX != 0);
         }
 
         if (!any)
@@ -465,7 +483,9 @@ public sealed partial class BlockLayoutEngine
 
         // Two groups per track: boxes whose blocks flow left to right and those whose blocks flow right to left share no baseline of
         // the same preference (Box Alignment 3 §9.2). A parallel box counts as flowing with the grid's direction (§9.1).
-        int slots = 2 * (tracks + 1);
+        // The groups of content baselines (align-content) are separate from those of self baselines, in the upper half of the slots.
+        int half = 2 * (tracks + 1);
+        int slots = 2 * half;
         if (L.GroupBase.Length < slots)
         {
             L.GroupBase = new double[Math.Max(slots, L.GroupBase.Length * 2)];
@@ -483,20 +503,42 @@ public sealed partial class BlockLayoutEngine
             for (int i = 0; i < leaves; i++)
             {
                 ref GItem it = ref L.Item[direct >= 0 ? direct + i : L.SizeMap[i]];
-                if (!(it.JB | it.JL))
+                bool content = it.CBX != 0;
+                if (!(it.JB | it.JL | content))
                 {
                     continue;
                 }
 
-                int key = it.JB ? it.O0 : it.O0 + Math.Max(it.Span0, 1) - 1;
+                bool firstPref = content ? it.CBX == 1 : it.JB;
+                int key = firstPref ? it.O0 : it.O0 + Math.Max(it.Span0, 1) - 1;
                 if (key < 0 || key >= tracks)
                 {
                     it.JB = it.JL = false;
+                    it.CBX = 0;
                     continue;
                 }
 
-                double d = InlineBaselineOffset(L, direct >= 0 ? direct + i : L.SizeMap[i], ref it, out bool flowsRl);
+                double d = InlineBaselineOffset(L, direct >= 0 ? direct + i : L.SizeMap[i], ref it, out bool flowsRl, content);
                 key = key * 2 + (flowsRl ? 1 : 0);
+                if (content)
+                {
+                    // Box Alignment 3 §9.3: the padding that lines the baselines up sits on the box's block-start side (first baseline) or
+                    // block-end side (last).
+                    key += half;
+                    it.GKey = -1;
+                    double[] cg = firstPref ? L.GroupBase : L.GroupBaseLast;
+                    if (pass == 0)
+                    {
+                        cg[key] = Math.Max(cg[key], d);
+                    }
+                    else
+                    {
+                        it.ShimX = double.IsFinite(cg[key] - d) ? cg[key] - d : 0;
+                    }
+
+                    continue;
+                }
+
                 it.GKey = key;
                 // The group is placed by the fallback alignment of its boxes, in physical terms (Box Alignment 3 §9.3): a box that flows
                 // against the grid's inline direction starts on the opposite side, so its first-baseline group goes to the end.
@@ -515,8 +557,9 @@ public sealed partial class BlockLayoutEngine
     }
 
     /// <summary>The distance from an item's start (first baseline) or end (last baseline) margin edge to its baseline in the inline axis.</summary>
-    private double InlineBaselineOffset(GridLevel L, int ii, ref GItem it, out bool flowsRl)
+    private double InlineBaselineOffset(GridLevel L, int ii, ref GItem it, out bool flowsRl, bool content = false)
     {
+        bool last = content ? it.CBX == 2 : it.JL;
         ref GCtx cx = ref L.Ctx[it.Ctx];
         Box b = _boxes.Make(it.Box);
         ref readonly ComputedValues v = ref b.Values;
@@ -527,7 +570,7 @@ public sealed partial class BlockLayoutEngine
         flowsRl = rtl;
         if (!v.IsFlowRoot || (v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
         {
-            return it.JL ? mEnd : mStart;
+            return last ? mEnd : mStart;
         }
 
         // A horizontal box in a vertical grid has its block axis along the grid's inline axis, so its ordinary first baseline counts, from its top.
@@ -541,15 +584,18 @@ public sealed partial class BlockLayoutEngine
         }
 
         double ph = FixedPadding(b.Index, in v);
+        bool trueLast = last;
+        _measureRootLast = trueLast;
         MeasureFlowRoot(b, _out.Count == 0 ? default : _out.Root, in v, double.NaN, lineLength, ph, 0, double.NaN, double.NaN, out double fw, out _);
-        double bl = _measuredRootBaseline;
+        _measureRootLast = false;
+        double bl = trueLast ? _measuredRootLastBaseline : _measuredRootBaseline;
         if (double.IsNaN(bl) || !double.IsFinite(fw))
         {
-            return it.JL ? mEnd : mStart;
+            return last ? mEnd : mStart;
         }
 
         double borderW = Math.Max(0, fw) + ph;
-        if (!inVertical && !it.JL && v.OwnFrame == FlowFrame.VerticalRl && InlineWorker.CentralBaseline(in v) && L.Ctx[it.Ctx].LaneAxis >= 0
+        if (!content && !inVertical && !it.JL && v.OwnFrame == FlowFrame.VerticalRl && InlineWorker.CentralBaseline(in v) && L.Ctx[it.Ctx].LaneAxis >= 0
             && fw > 1.5 * PlaceholderInlineLayout.LineHeight(in v))
         {
             // In lanes, a vertical-rl box of several lines of mixed text shares no first baseline with the horizontal axis it is aligned
@@ -568,9 +614,35 @@ public sealed partial class BlockLayoutEngine
             bl += (Math.Round(fm.Ascent, MidpointRounding.AwayFromZero) - Math.Round(fm.Descent, MidpointRounding.AwayFromZero)) / 2;
         }
 
+        if (content)
+        {
+            // The distance from the box's block-start (first baseline) or block-end (last) margin edge to the baseline. The box's block
+            // start is its inline start when its flow runs with the grid's inline direction.
+            bool with = flowsRl == rtl;
+            return last ? (with ? mEnd : mStart) + borderW - bl : (with ? mStart : mEnd) + bl;
+        }
+
         double fromLeft = inVertical ? (v.Frame == FlowFrame.SidewaysLr ? borderW - bl : bl) : v.OwnFrame == FlowFrame.VerticalLr ? bl : borderW - bl;
         double fromStart = rtl ? borderW - fromLeft : fromLeft;
-        return it.JL ? mEnd + borderW - fromStart : mStart + fromStart;
+        // A last-baseline group of boxes that flow against the grid's inline direction sits at the start (see ResolveInline), so its
+        // distances are measured from there.
+        return it.JL && flowsRl == rtl ? mEnd + borderW - fromStart : mStart + fromStart;
+    }
+
+    /// <summary>
+    /// Whether the start-to-end direction of the box's own writing mode along the grid's inline axis is the grid's (Box Alignment 3 §6.1,
+    /// <c>self-start</c> and <c>self-end</c>). A box whose block axis runs along that axis, in an orthogonal flow, has its block direction
+    /// there, not its inline one.
+    /// </summary>
+    private static bool SelfFlowsWithGrid(in ComputedValues v, bool gridRtl)
+    {
+        if (!v.IsFlowRoot || (v.Frame == FlowFrame.HorizontalTb) == (v.OwnFrame == FlowFrame.HorizontalTb))
+        {
+            return (v.Direction == DirectionKind.Rtl) == gridRtl;
+        }
+
+        bool flowsRl = v.OwnFrame == FlowFrame.HorizontalTb ? gridRtl != (v.Frame == FlowFrame.SidewaysLr) : v.OwnFrame != FlowFrame.VerticalLr;
+        return flowsRl == gridRtl;
     }
 
     private static bool RtlOf(GridLevel L, ref GItem it)
@@ -1237,6 +1309,11 @@ public sealed partial class BlockLayoutEngine
         {
             mnVal = Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MinWidth.Value - ph : v.MinWidth.Value);
         }
+        else if (v.MinWidth.Kind is LengthKind.MaxContent or LengthKind.MinContent)
+        {
+            // Sizing 3 §4: a min-width keyword is the item's own min- or max-content size, which is its minimum contribution too.
+            mnVal = v.MinWidth.Kind == LengthKind.MaxContent ? imax : imin;
+        }
         else if (AutomaticMinimumApplies(ax, in v, 0, si.Start, si.End))
         {
             // Grid 2 §6.6: the content-based minimum size, clamped by a definite maximum size.
@@ -1271,7 +1348,7 @@ public sealed partial class BlockLayoutEngine
         }
 
         si.MinContribution = Math.Min(si.MinContent, mnVal + edges + extra);
-        if (v.MinWidth.Kind == LengthKind.Px)
+        if (v.MinWidth.Kind is LengthKind.Px or LengthKind.MaxContent or LengthKind.MinContent)
         {
             si.MinContribution = mnVal + edges + extra;
         }
@@ -1492,7 +1569,7 @@ public sealed partial class BlockLayoutEngine
         double mlv = MarginPx(v.MarginLeft, areaW), mrv = MarginPx(v.MarginRight, areaW);
         bool mlAuto = v.MarginLeft.IsAuto, mrAuto = v.MarginRight.IsAuto;
         double pl = Pad(v.PaddingLeft, areaW), pr = Pad(v.PaddingRight, areaW);
-        double ph = pl + pr + v.BorderLeftWidth + v.BorderRightWidth + GutterWidth(it.Box, in v);
+        double ph = pl + pr + v.BorderLeftWidth + v.BorderRightWidth + GutterWidth(it.Box, in v) + (it.CBX != 0 ? it.ShimX : 0);
         bool isSubgridInline = it.Child >= 0 && L.Ctx[it.Child].Sub0;
 
         // Logical (start, end) margins.
@@ -1536,7 +1613,7 @@ public sealed partial class BlockLayoutEngine
         double borderW;
         if (it.Replaced)
         {
-            double rowBasis = (v.Height.Kind == LengthKind.Percent || v.MaxHeight.Kind == LengthKind.Percent || v.MinHeight.Kind == LengthKind.Percent) && b.Index < _gridRowLength.Length ? _gridRowLength[b.Index] : double.NaN;
+            double rowBasis = (v.Height.IsPercentage || v.MaxHeight.IsPercentage || v.MinHeight.IsPercentage) && b.Index < _gridRowLength.Length ? _gridRowLength[b.Index] : double.NaN;
             ReplacedContentSize(b, in v, areaW, rowBasis, ph, v.BorderTopWidth + v.BorderBottomWidth, availContent, out double rw, out double rh);
             // HTML 15.4: the 300 by 150 default of a replaced box with no size or ratio of its own is not an aspect ratio.
             bool hasRatio = rh > 0 && double.IsFinite(rw) && HasRatio(b, in v);
@@ -1691,10 +1768,10 @@ public sealed partial class BlockLayoutEngine
                     shift = free;
                     break;
                 case AlignKind.SelfEnd:
-                    shift = (v.Direction == DirectionKind.Rtl) == rtl ? free : 0;
+                    shift = SelfFlowsWithGrid(in v, rtl) ? free : 0;
                     break;
                 case AlignKind.SelfStart:
-                    shift = (v.Direction == DirectionKind.Rtl) == rtl ? 0 : free;
+                    shift = SelfFlowsWithGrid(in v, rtl) ? 0 : free;
                     break;
                 case AlignKind.Left:
                     shift = rtl ? free : 0;
@@ -1712,7 +1789,7 @@ public sealed partial class BlockLayoutEngine
                 shift = 0;
             }
 
-            offset = ms + shift + (it.JB ? it.ShimX : 0) - (it.JL ? it.ShimX : 0);
+            offset = ms + shift + (it.JB || (it.JL && !it.GEnd) ? it.ShimX : 0) - (it.JL && it.GEnd ? it.ShimX : 0);
         }
 
         it.X = areaStart + offset;
@@ -1819,7 +1896,7 @@ public sealed partial class BlockLayoutEngine
         int savedAbs = _absCount;
         _shrinkNext = false;
         _absForce = true;
-        _absW = it.W;
+        _absW = it.CBX != 0 ? Math.Max(0, it.W - it.ShimX) : it.W;
         double ml = it.ML, mr = it.MR;
         _absMl = ml;
         _absMr = mr;
@@ -1838,7 +1915,7 @@ public sealed partial class BlockLayoutEngine
             it.MeasBase = _out.BaselineOf(f.Index);
             if (needLast)
             {
-                it.MeasLastBase = LastBaselineFromFragment(f, r.Height);
+                it.MeasLastBase = LastBaselineFromFragment(f, r.Height, true, it.Opp);
             }
 
             MemoStore(b.Index, it.W, double.NaN, areaW, double.NaN, it.MeasH, it.MeasBase, memoX, memoY);

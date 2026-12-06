@@ -220,6 +220,12 @@ public sealed partial class BlockLayoutEngine
             a = a switch { AlignKind.FlexStart => AlignKind.End, AlignKind.FlexEnd => AlignKind.Start, _ => a };
         }
 
+        if (a is AlignKind.SelfStart or AlignKind.SelfEnd && OppositeBlockFlow(v.Frame, v.OwnFrame))
+        {
+            // Box Alignment 3 §6.1: self-start is the start of the box's own writing mode, and a box whose blocks stack against the grid's has it at the grid's end.
+            a = a == AlignKind.SelfStart ? AlignKind.SelfEnd : AlignKind.SelfStart;
+        }
+
         it.A = a;
         it.AO = ao;
         // Grids size the row axis's baseline groups in MeasureRowItems; grid lanes set their own shims and leave the edge unset.
@@ -233,7 +239,7 @@ public sealed partial class BlockLayoutEngine
         }
         else
         {
-            ResolveHeights(in v, basisH, padV, mt, mb, it.W, Math.Max(0, it.W - padH), out double specH, out double minH, out double maxH, out double ratioH);
+            ResolveHeights(in v, cx.LaneAxis == 0 && double.IsFinite(cx.CH) ? cx.CH : basisH, padV, mt, mb, it.W, Math.Max(0, it.W - padH), out double specH, out double minH, out double maxH, out double ratioH);
             bool heightAuto = v.Height.Kind is LengthKind.Auto or LengthKind.Stretch || v.HeightIsIntrinsic;
             bool stretch = heightAuto && !mtAuto && !mbAuto && (it.Replaced ? a == AlignKind.Stretch : a is AlignKind.Normal or AlignKind.Stretch);
             // Grid 2 §6.2: with a preferred aspect ratio, `normal` in the block axis behaves as `start`: the height follows the width. An
@@ -395,11 +401,44 @@ public sealed partial class BlockLayoutEngine
         {
             double contentShim = it.ContentBaseline != 0 && cx.LaneAxis != 1 && !it.Replaced ? Math.Min(it.Shim, Math.Max(0, h - padV)) : 0;
             frag = LayoutGridLeaf(L, ii, b, in v, aw, areaH, h, padH, padV + contentShim);
-            if (contentShim > 0 && it.ContentBaseline == 1 && !frag.IsNull)
+            if (it.CBX != 0 && it.ShimX > 0 && !frag.IsNull && (it.CBX == 1) == (v.OwnFrame != FlowFrame.VerticalRl))
+            {
+                // The shim of a column-axis content baseline is padding on the box's block-start side (first baseline) or block-end side
+                // (last). The content sits in the box's own frame, so it only moves when that side is the top or left one.
+                if (v.OwnFrame == FlowFrame.HorizontalTb)
+                {
+                    ShiftContent(frag, it.ShimX);
+                }
+                else
+                {
+                    ShiftContentX(frag, it.ShimX);
+                }
+            }
+
+            if (it.CBX != 0 && it.ShimX > 0 && !frag.IsNull)
+            {
+                AddShimPadding(frag, true, (it.CBX == 1) == (v.OwnFrame != FlowFrame.VerticalRl), it.ShimX);
+            }
+            // A box whose blocks stack against the grid's lays its content out from the side it started on: the shim is padding on its
+            // block-start side (first baseline) or block-end side (last), which is the left one only for vertical-lr (first) or vertical-rl (last).
+            bool shiftsContent = it.Opp ? (it.ContentBaseline == 1 ? v.OwnFrame != FlowFrame.VerticalRl : v.OwnFrame == FlowFrame.VerticalRl) : it.ContentBaseline == 1;
+            if (contentShim > 0 && shiftsContent && !frag.IsNull)
             {
                 // The first-baseline shim sits above the content (as extra block-start padding); the last-baseline one sits below it, where the
                 // content already ends.
-                ShiftContent(frag, contentShim);
+                if (it.Opp)
+                {
+                    ShiftContentX(frag, contentShim);
+                }
+                else
+                {
+                    ShiftContent(frag, contentShim);
+                }
+            }
+
+            if (contentShim > 0 && !frag.IsNull)
+            {
+                AddShimPadding(frag, false, it.Opp ? it.ContentBaseline == 2 : shiftsContent, contentShim);
             }
 
             if (frag.IsNull)
@@ -419,6 +458,43 @@ public sealed partial class BlockLayoutEngine
         }
 
         it.Frag = frag.Index;
+    }
+
+    /// <summary>
+    /// Box Alignment 3 §5.4: baseline content-alignment increases the box's padding, so a background clipped to the content box leaves the
+    /// added space out. The padding goes on the side the content was moved away from (<paramref name="atStart"/>), or the opposite one.
+    /// </summary>
+    /// <param name="frag">The item's fragment.</param>
+    /// <param name="alongX">Whether the shim runs along the horizontal axis of the grid's frame, rather than the vertical one.</param>
+    /// <param name="atStart">Whether the padding is on the left or top side.</param>
+    /// <param name="shim">The added padding, in px.</param>
+    private void AddShimPadding(Fragment frag, bool alongX, bool atStart, double shim)
+    {
+        Insets p = _out.PaddingOf(frag.Index);
+        double t = p.Top, r = p.Right, b = p.Bottom, l = p.Left;
+        if (alongX)
+        {
+            if (atStart) { l += shim; } else { r += shim; }
+        }
+        else if (atStart)
+        {
+            t += shim;
+        }
+        else
+        {
+            b += shim;
+        }
+
+        _out.SetEdges(frag, _out.BorderOf(frag.Index), new Insets(t, r, b, l));
+    }
+
+    private void ShiftContentX(Fragment frag, double dx)
+    {
+        for (int c = _out.FirstChildOf(frag.Index); c >= 0; c = _out.NextSiblingOf(c))
+        {
+            Rect cb = _out.BorderBoxOf(c);
+            _out.SetBorderBox(new Fragment(_out, c), new Rect(cb.X + dx, cb.Y, cb.Width, cb.Height));
+        }
     }
 
     private void ShiftContent(Fragment frag, double dy)
@@ -444,7 +520,8 @@ public sealed partial class BlockLayoutEngine
         else
         {
             _absForce = true;
-            _absW = it.W;
+            // The room a column-axis content baseline adds is padding of the box: the lines are laid out in what is left of it.
+            _absW = it.CBX != 0 ? Math.Max(0, it.W - it.ShimX) : it.W;
             _absMl = it.ML;
             _absMr = it.MR;
             _absH = Math.Max(0, h - padV);

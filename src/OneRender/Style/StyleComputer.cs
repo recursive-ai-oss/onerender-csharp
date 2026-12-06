@@ -589,7 +589,8 @@ internal sealed partial class StyleComputer
             case PropertyId.Quotes: d.Quotes = s.Quotes; break;
             case PropertyId.FontKerning: d.FontKerningNone = s.FontKerningNone; break;
             case PropertyId.FontSynthesisWeight: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~1) | (s.FontSynthesisOff & 1)); break;
-            case PropertyId.FontSynthesisStyle: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~6) | (s.FontSynthesisOff & 6)); break;
+            case PropertyId.FontSynthesisStyle: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~10) | (s.FontSynthesisOff & 10)); break;
+            case PropertyId.FontSynthesisSmallCaps: d.FontSynthesisOff = (byte)((d.FontSynthesisOff & ~4) | (s.FontSynthesisOff & 4)); break;
             case PropertyId.WordBreak: d.WordBreak = s.WordBreak; break;
             case PropertyId.TextTransform: d.TextTransform = s.TextTransform; d.Ext.TransformFlags = s.Ext.TransformFlags; break;
             case PropertyId.OverflowWrap: d.OverflowWrap = s.OverflowWrap; break;
@@ -744,6 +745,15 @@ internal sealed partial class StyleComputer
                 // -webkit-inline-box: an inline-level block container, as inline-block.
                 _r.Display = new DisplayType(OuterDisplay.Inline, InnerDisplay.FlowRoot);
             }
+        }
+
+        // CSS Overflow 3 §2: overflow applies to block containers, flex containers and grid containers, so rows, row groups and columns
+        // ignore it (a table cell is a block container and keeps it).
+        if (_r.Display.Outside == OuterDisplay.TableInternal && _r.Display.Inside is InnerDisplay.TableRow or InnerDisplay.TableRowGroup or InnerDisplay.TableHeaderGroup
+            or InnerDisplay.TableFooterGroup or InnerDisplay.TableColumn or InnerDisplay.TableColumnGroup)
+        {
+            _r.OverflowX = OverflowKind.Visible;
+            _r.OverflowY = OverflowKind.Visible;
         }
 
         // CSS Overflow 4 §3.1: visible cannot be combined with a scrolling value on the other axis and computes to auto.
