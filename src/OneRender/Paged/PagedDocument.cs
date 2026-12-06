@@ -94,6 +94,7 @@ public sealed partial class PagedDocument
     private readonly Dictionary<string, DisplayList> _layerCache = new(StringComparer.Ordinal);
     private readonly Dictionary<PageStyle, int> _styleIds = new(ReferenceEqualityComparer.Instance);
     private readonly string _rootCss;
+    private readonly string _canvasCss;
     private readonly string _fontFaceCss;
     private readonly bool _firstRight;
     private readonly double _contentWidth;
@@ -116,6 +117,7 @@ public sealed partial class PagedDocument
         _contentWidth = contentWidth;
         _fontFaceCss = CollectFontFaces(styles);
         _rootCss = RootCss(content, styles);
+        _canvasCss = CanvasCss(content, styles);
         if (GeneratedContent.MentionsRunning(styles))
         {
             // Running elements are laid out in the page layers, which need the sheets that style them.
@@ -130,6 +132,59 @@ public sealed partial class PagedDocument
 
             _authorCss = css.ToString().Replace("</", "<\\/", StringComparison.Ordinal);
         }
+    }
+
+    private static readonly string[] BackgroundProperties = ["background-color", "background-image", "background-repeat", "background-position", "background-size", "background-origin", "background-attachment"];
+
+    // CSS Backgrounds 3 section 2.11.2: the root's background, or the body's when the root has none, paints the canvas. On paper that is the
+    // page box too, over the page context's own background; read once like the root's text properties.
+    private static string CanvasCss(HtmlPage content, DocumentStyles styles)
+    {
+        Node root = content.Document.DocumentElement;
+        if (root.IsNull)
+        {
+            return "";
+        }
+
+        ComputedStyle source = styles.GetStyle(root);
+        if (!HasBackground(source))
+        {
+            Node body = default;
+            for (Node c = root.FirstChild; !c.IsNull; c = c.NextSibling)
+            {
+                if (c.IsElement && c.TagName.Equals("body", StringComparison.OrdinalIgnoreCase))
+                {
+                    body = c;
+                    break;
+                }
+            }
+
+            if (body.IsNull || !HasBackground(styles.GetStyle(body)))
+            {
+                return "";
+            }
+
+            source = styles.GetStyle(body);
+        }
+
+        var sb = new StringBuilder();
+        foreach (string p in BackgroundProperties)
+        {
+            string v = source.GetPropertyValue(p);
+            if (v.Length > 0 && v.Length < 2048)
+            {
+                sb.Append(p).Append(':').Append(Attr(v)).Append(';');
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static bool HasBackground(ComputedStyle s)
+    {
+        string image = s.GetPropertyValue("background-image");
+        string color = s.GetPropertyValue("background-color");
+        return (image.Length > 0 && !image.Equals("none", StringComparison.OrdinalIgnoreCase)) || (color.Length > 0 && !color.Equals("transparent", StringComparison.OrdinalIgnoreCase) && !color.Replace(" ", string.Empty, StringComparison.Ordinal).EndsWith(",0)", StringComparison.Ordinal));
     }
 
     // The root's text properties, which the margin boxes inherit; read once so the cascade does not have to stay in memory.
