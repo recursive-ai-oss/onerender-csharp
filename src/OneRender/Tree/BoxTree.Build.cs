@@ -197,9 +197,19 @@ public sealed partial class BoxTree
         {
             // CSS Display 3 §2.5: the element generates no box and its children are generated as if they were its parent's children;
             // replaced elements and br have no children to promote, so they generate nothing.
-            if (replaced == ReplacedKind.None && !isBr && kind == StyledNodeKind.Element)
+            if (replaced == ReplacedKind.None && !isBr && (kind == StyledNodeKind.Element || (kind is StyledNodeKind.Before or StyledNodeKind.After && st.FirstChildOf(s) >= 0)))
             {
                 PushFrame(s, st.FirstChildOf(s), -1, -1);
+            }
+            else if (kind is StyledNodeKind.Before or StyledNodeKind.After && parentBox >= 0 && !st.TextOf(s).IsEmpty)
+            {
+                // The generated string of a ::before or ::after that computes to display: contents is its only child, so the text is
+                // generated in the pseudo-element's place (CSS Display 3 section 2.5).
+                int gt = NewBox(BoxKind.Text, BoxLevel.Inline, FormattingContext.None, BoxTraits.None, sid, s, parentBox);
+                if (gt >= 0)
+                {
+                    MakeFirstLineTwin(gt, st.FirstLineOf(s), s);
+                }
             }
 
             return;
