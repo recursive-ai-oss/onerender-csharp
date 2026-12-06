@@ -259,7 +259,7 @@ public sealed partial class Painter
         double left = (open & 1) != 0 ? 0 : SideWidth(border.Left, v.BorderLeftStyle);
         bool anyBorder = top > 0 || right > 0 || bottom > 0 || left > 0;
         // Backgrounds 3 §6: a border image replaces the border's style drawing.
-        if (anyBorder && v.BorderImage.Source.Kind != ImageSourceKind.None && PaintBorderImage(f, in v, in g, top, right, bottom, left, cur))
+        if (v.BorderImage.Source.Kind != ImageSourceKind.None && PaintBorderImage(f, in v, in g, top, right, bottom, left, cur))
         {
         }
         else if (g.Shape != 0 && !legendGap && (anyBorder || g.Shape == 2) && PaintShapedBorder(f, in v, in g, top, right, bottom, left, cur))
