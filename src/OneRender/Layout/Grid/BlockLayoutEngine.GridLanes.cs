@@ -446,6 +446,8 @@ public sealed partial class BlockLayoutEngine
         axS.Ensure(n + 2);
         double cw = cx.CW;
         double stackGap = st == 1 ? cx.Eff1 : cx.Eff0;
+        ResetSubgridPercentGaps(L, 0);
+        ResetSubgridPercentGaps(L, 1);
 
         if (ga == 0)
         {
@@ -623,6 +625,14 @@ public sealed partial class BlockLayoutEngine
                 finally
                 {
                     _lanesFit = false;
+                }
+
+                Box ob = _boxes.Make(it.Box);
+                if (!it.Replaced && it.Child < 0 && ob.Values.IsFlowRoot && (ob.Values.Frame == FlowFrame.HorizontalTb) != (ob.Values.OwnFrame == FlowFrame.HorizontalTb))
+                {
+                    // An orthogonal item's height is its line length, which a percentage maximum bounds against the lane: measure it again
+                    // now that the lane is known (it was measured while the lanes were still being sized).
+                    MeasureItem(L, ii, it.ContentBaseline == 1, it.ContentBaseline == 2);
                 }
             }
 
