@@ -31,6 +31,7 @@ public sealed partial class BoxTree
         _twinOrigin.Clear();
         _spanOverride.Clear();
         _rubyBoxes = 0;
+        _rubyHome.Clear();
         _firstLineBackground.Clear();
         if (_nodeBox.Length < st.Count)
         {

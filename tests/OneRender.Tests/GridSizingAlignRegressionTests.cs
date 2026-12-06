@@ -218,4 +218,14 @@ public class GridSizingAlignRegressionTests
         double a = m["0/1/0/0"].X, f = m["0/1/0/1"].X;
         Assert.InRange(a - f, 1, 2);
     }
+
+    // Box Alignment 3 §7.1, §9.3: align-content: baseline on grid items lines their content up by growing each item's own block-start padding.
+    [Fact]
+    public void ContentBaselineGrowsTheItemInsteadOfMovingIt()
+    {
+        var m = Lay("<div style='display:grid;grid-template-columns:50px 50px;font:20px/1 Liberation Sans'><div style='align-content:baseline;font-size:40px'>A</div><div style='align-content:baseline'>B</div></div>");
+        Assert.True(m["0/1/0/1"].Height > 20 + 1e-6);
+        Assert.Equal(m["0/1/0/0"].Y, m["0/1/0/1"].Y, 6);
+        Assert.Equal(m["0/1/0/0"].Height, m["0/1/0/1"].Height, 6);
+    }
 }

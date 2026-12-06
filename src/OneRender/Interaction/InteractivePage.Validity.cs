@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Mutation;
+using RecursiveAI.OneHtml.Selectors;
 
 namespace OneRender.Interaction;
 
@@ -127,6 +129,11 @@ public sealed partial class InteractivePage
         }
 
         FlushPending();
+        if (IsFace(control))
+        {
+            return FaceValidity(control);
+        }
+
         ushort bits = _customValidity.ContainsKey(ValidityKey(control)) ? ValidityState.BitCustomError : (ushort)0;
         if (IsBarredFromValidation(control))
         {
@@ -207,10 +214,59 @@ public sealed partial class InteractivePage
         _events.Dispatch(e, EventTarget.Of(n));
     }
 
-    private static bool IsValidationCandidate(Node n) =>
+    // HTML §4.13.7.4: a form-associated custom element is valid until its ElementInternals.setValidity says otherwise; the host reports that
+    // through the Valid form state (the library cannot reach the element's internals, so the state is the only source). The library gives
+    // such an element the state when it becomes form-associated, so a custom element carrying it is one.
+    private bool IsFace(Node n)
+    {
+        if (_mutable is null || !n.IsElement || n.Namespace != ElementNamespace.Html || n.LocalName.IndexOf('-') < 0)
+        {
+            return false;
+        }
+
+        MutableNode m = _bridge.ToMutable(n);
+        return !m.IsNull && _bridge.Doc.GetFormState(m, FormStateKind.Valid) is not null;
+    }
+
+    // HTML §4.13.7.4: a disabled, read-only or datalist-descendant element is barred from validation (willValidate false) and reports valid.
+    private ValidityState FaceValidity(Node n)
+    {
+        ushort bits = _customValidity.ContainsKey(ValidityKey(n)) ? ValidityState.BitCustomError : (ushort)0;
+        if (!IsFaceCandidate(n) && bits == 0)
+        {
+            return default;
+        }
+
+        if (IsFaceCandidate(n) && _bridge.Doc.GetFormState(_bridge.ToMutable(n), FormStateKind.Valid) == false)
+        {
+            // The host reported only that the element is invalid; custom error is the closest flag that does not claim a native cause.
+            bits |= ValidityState.BitCustomError;
+        }
+
+        return new ValidityState(bits);
+    }
+
+    private static bool IsFaceCandidate(Node n)
+    {
+        if (IsDisabledControl(n) || FocusRules.HasAttribute(n, "readonly"))
+        {
+            return false;
+        }
+
+        for (Node a = n.Parent; !a.IsNull; a = a.Parent)
+        {
+            if (FocusRules.IsHtml(a, "datalist"))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool IsValidationCandidate(Node n) =>
         n.IsElement && n.Namespace == ElementNamespace.Html
-        && (FocusRules.IsHtml(n, "input") || FocusRules.IsHtml(n, "textarea") || FocusRules.IsHtml(n, "select") || FocusRules.IsHtml(n, "button"))
-        && !IsBarredFromValidation(n);
+        && (IsFace(n) ? IsFaceCandidate(n) : (FocusRules.IsHtml(n, "input") || FocusRules.IsHtml(n, "textarea") || FocusRules.IsHtml(n, "select") || FocusRules.IsHtml(n, "button")) && !IsBarredFromValidation(n));
 
     // HTML §4.10.20.1: a disabled control, an input of a type that has no value to check, a read-only field and anything inside a datalist
     // is barred from constraint validation.
