@@ -460,9 +460,22 @@ public sealed partial class Painter
         if (clipBreak)
         {
             const float Far = 1e6f;
-            float top = (traits & FragmentTraits.BlockContinuesBefore) != 0 ? g.Border.Y : -Far;
-            float bottom = (traits & FragmentTraits.BlockContinuesAfter) != 0 ? g.Border.Y + g.Border.Height : Far;
-            _list.PushClipRect(Id2(f, 30, 0), new RectF(-Far, top, 2 * Far, bottom - top));
+            bool contBefore = (traits & FragmentTraits.BlockContinuesBefore) != 0, contAfter = (traits & FragmentTraits.BlockContinuesAfter) != 0;
+            if (v.OwnFrame == FlowFrame.HorizontalTb)
+            {
+                float top = contBefore ? g.Border.Y : -Far;
+                float bottom = contAfter ? g.Border.Y + g.Border.Height : Far;
+                _list.PushClipRect(Id2(f, 30, 0), new RectF(-Far, top, 2 * Far, bottom - top));
+            }
+            else
+            {
+                // The block axis is horizontal: blocks stack from the right in vertical-rl, so a fragment's block start is its right edge.
+                bool rl = v.OwnFrame == FlowFrame.VerticalRl;
+                float left = (rl ? contAfter : contBefore) ? g.Border.X : -Far;
+                float right = (rl ? contBefore : contAfter) ? g.Border.X + g.Border.Width : Far;
+                _list.PushClipRect(Id2(f, 30, 0), new RectF(left, -Far, right - left, 2 * Far));
+            }
+
             _scopes++;
         }
 
@@ -833,6 +846,70 @@ public sealed partial class Painter
         }
     }
 
+    // CSS Break 3 section 5.4 (box-decoration-break: slice): the fragments of a box are laid end to end along the block axis as if there
+    // had been no break, and background layers are positioned in that whole area, so each fragment shows its own part of it.
+    private RectF SlicedOrigin(int f, in ComputedValues v, BackgroundBoxKind kind, RectF origin)
+    {
+        int box = _tree.BoxOf(f);
+        int first = box < 0 ? -1 : _tree.FirstFragmentOfBox(box);
+        if (first < 0)
+        {
+            return origin;
+        }
+
+        bool vertical = v.OwnFrame != FlowFrame.HorizontalTb;
+        bool reverse = v.OwnFrame == FlowFrame.VerticalRl;
+        double before = 0, total = 0;
+        bool seen = false;
+        int guard = 0;
+        for (int j = first; j >= 0 && guard++ < 4096; j = _tree.NextOfBoxOf(j))
+        {
+            if (_tree.BoxOf(j) != box)
+            {
+                break;
+            }
+
+            RectF r;
+            if (j == f)
+            {
+                r = origin;
+                seen = true;
+            }
+            else
+            {
+                BoxGeometry gj = GeometryOf(j, in v);
+                if (v.Display.Inside == InnerDisplay.Table)
+                {
+                    gj = WithoutCaptions(j, in gj);
+                }
+
+                ClipBoxOf(kind, in gj, out r, out _);
+            }
+
+            double ext = vertical ? r.Width : r.Height;
+            if (!seen)
+            {
+                before += ext;
+            }
+
+            total += ext;
+        }
+
+        if (!seen || total <= 0)
+        {
+            return origin;
+        }
+
+        if (!vertical)
+        {
+            return new RectF(origin.X, origin.Y - C(before), origin.Width, C(total));
+        }
+
+        return reverse
+            ? new RectF(origin.Right + C(before) - C(total), origin.Y, C(total), origin.Height)
+            : new RectF(origin.X - C(before), origin.Y, C(total), origin.Height);
+    }
+
     private RectF _cellClip = RectF.Empty;
 
     // Paints one layer once, or once per cell of a table layer (cells: the count from CollectTableLayerCells, -1 for an ordinary box).
@@ -926,6 +1003,11 @@ public sealed partial class Painter
         if (fixedToViewport)
         {
             origin = new RectF(0, 0, C(_vw), C(_vh));
+        }
+        else if (!canvas && attach != BackgroundAttachmentKind.Fixed && ((FragmentTraits)_tree.TraitsOf(f) & (FragmentTraits.BlockContinuesBefore | FragmentTraits.BlockContinuesAfter)) != 0
+            && v.BoxDecorationBreak != BoxDecorationBreakKind.Clone)
+        {
+            origin = SlicedOrigin(f, in v, originKind == BackgroundBoxKind.Text ? BackgroundBoxKind.PaddingBox : originKind, origin);
         }
 
         // CSS Backgrounds 3 section 3.9: a positioning area with no width or height is still a size to scale against (cover scales by the other

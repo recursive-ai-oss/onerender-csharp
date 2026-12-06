@@ -195,7 +195,9 @@ internal sealed partial class Fragmenter
 
             Box b = _boxes.Make(tree.BoxOf(next));
             name = b.Values.PageName;
-            if (IsMono(next, b))
+            // The page value propagates from a box's first child whether or not the box can be cut (an overflow: hidden block still
+            // has a first child); a box whose inside is not a block flow (a flex item, a replaced box) ends the search.
+            if (IsMono(next, b) && !(b.Values.IsScrollContainer && b.Context is FormattingContext.Block or FormattingContext.FlowRoot))
             {
                 return name;
             }

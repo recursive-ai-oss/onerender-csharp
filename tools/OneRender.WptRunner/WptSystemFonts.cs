@@ -14,7 +14,7 @@ internal sealed class WptSystemFonts : ISystemFontProvider
     private readonly List<SystemFontFace> _faces = [];
 
     /// <summary>Reads the required fonts from the <c>fonts</c> directory of the WPT checkout; a missing file is an error.</summary>
-    public WptSystemFonts(string wptRoot)
+    public WptSystemFonts(string wptRoot, bool namedLikeGenerics = false)
     {
         byte[] ahem = File.ReadAllBytes(Path.Combine(wptRoot, "fonts", "Ahem.ttf"));
         _faces.Add(new SystemFontFace("Ahem", 400, FontStyleKind.Normal, 100, "Ahem", "Ahem", () => ahem));
@@ -48,6 +48,14 @@ internal sealed class WptSystemFonts : ISystemFontProvider
                 {
                     foreach (string family in families)
                     {
+                        // The fonts called cursive and fantasy belong only to the tests that ask for them (the prerequisite line of
+                        // font-family-rule-014 and -015): installed everywhere they would answer for the quoted names that
+                        // quoted-generic-ignored says must not match anything.
+                        if (!namedLikeGenerics && (family.Equals("cursive", StringComparison.OrdinalIgnoreCase) || family.Equals("fantasy", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            continue;
+                        }
+
                         _faces.Add(new SystemFontFace(family, weight, italic ? FontStyleKind.Italic : FontStyleKind.Normal, 100, full, post, () => bytes));
                     }
                 }
@@ -135,6 +143,7 @@ internal sealed class WptSystemFonts : ISystemFontProvider
     public SystemFontFace? FindFallback(int codePoint) => null;
 
     private static readonly ThreadLocal<(string Root, TextFontProvider Provider)?> PerThread = new(() => null);
+    private static readonly ThreadLocal<(string Root, TextFontProvider Provider)?> PerThreadWithGenericNames = new(() => null);
 
     private static (string Root, ReadOnlyMemory<byte>[] Files)? s_files;
 
@@ -152,13 +161,14 @@ internal sealed class WptSystemFonts : ISystemFontProvider
     }
 
     /// <summary>The calling thread's provider: the package fonts plus the WPT fonts. Providers are single-thread objects.</summary>
-    public static TextFontProvider ForCurrentThread(string wptRoot)
+    public static TextFontProvider ForCurrentThread(string wptRoot, bool namedLikeGenerics = false)
     {
-        (string Root, TextFontProvider Provider)? cur = PerThread.Value;
+        ThreadLocal<(string Root, TextFontProvider Provider)?> slot = namedLikeGenerics ? PerThreadWithGenericNames : PerThread;
+        (string Root, TextFontProvider Provider)? cur = slot.Value;
         if (cur is null || cur.Value.Root != wptRoot)
         {
-            cur = (wptRoot, FontProviders.CreateDefault(null, new WptSystemFonts(wptRoot)));
-            PerThread.Value = cur;
+            cur = (wptRoot, FontProviders.CreateDefault(null, new WptSystemFonts(wptRoot, namedLikeGenerics)));
+            slot.Value = cur;
         }
 
         return cur.Value.Provider;

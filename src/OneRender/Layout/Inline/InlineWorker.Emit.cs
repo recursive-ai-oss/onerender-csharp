@@ -9,6 +9,16 @@ internal sealed partial class InlineWorker
 {
     // ------------------------------------------------------------------ font metrics and line-height
 
+    // The room a first line leaves above it for ruby annotation rows and emphasis marks: unlimited in a plain block, whose first line lets
+    // them overflow its start (measured in Chrome with margins of 0 and 30 px alike). None when the block has a top border, forms its own
+    // formatting context (inline-block, table cell, flex item, float, ...) or has a float beside the line, where the line grows by the rows.
+    private double FirstLineRoom()
+    {
+        ref readonly ComputedValues cv = ref _container.Values;
+        bool own = _container.Context != FormattingContext.Block || cv.Floating != FloatKind.None || cv.Position is PositionKind.Absolute or PositionKind.Fixed || cv.IsScrollContainer;
+        return own || _besideFloat || cv.BorderTopWidth > 0 ? 0 : double.PositiveInfinity;
+    }
+
     private void FontBox(in ComputedValues v, StyleId style, out double a, out double d, out double gap, out double xh)
     {
         int slot = style.Index & 255;
@@ -210,7 +220,10 @@ internal sealed partial class InlineWorker
             bool chinese = (v.Ext.EmphasisPosition & TextExt.EmphasisAuto) != 0 && _boxes.Styled.LanguageOf(bx.Node.Index).StartsWith("zh", StringComparison.OrdinalIgnoreCase);
             if (TextExt.EmphasisOver(in v, chinese))
             {
-                m.HL = Math.Max(m.HL, v.FontSize / 2);
+                // The row's bottom edge lies 0.8 em above the baseline (as for a ruby annotation), a little inside the content area, and it
+                // may use what the previous line leaves below its text, or overflow a block's start, as ruby annotations do (RubyOverlap).
+                double room = _lineFirst ? FirstLineRoom() : Math.Max(0, m.HB);
+                m.HL = Math.Max(m.HL, (v.FontSize / 2) - (a - (Math.Round(v.FontSize * 0.8 * dpr, MidpointRounding.AwayFromZero) / dpr)) - room);
             }
             else
             {
@@ -689,7 +702,16 @@ internal sealed partial class InlineWorker
             if (!el.RubyMoved && (el.Over > 0 || el.Under > 0) && el.Frag >= 0 && (ab.Flags & BoxTraits.RubyColumn) != 0)
             {
                 el.RubyMoved = true;
-                RubyOverlap(_out.Make(el.Frag), Math.Max(0, ob.HL), Math.Max(0, ob.HB), ref el);
+                // The rows' bottom edge lies 0.8 em above the base baseline; the base font's rounded ascent says how far that is inside its
+                // content area. The room above is the previous line's half-leading below its text (FirstLineRoom on a block's first line).
+                FontBox(in av, ab.Style, out double ra, out double rd, out double rgap, out _);
+                double dpr = _boxes.Styled.Styles.DevicePixelRatio;
+                // Only text sets the edge: a base row made taller by an atomic inline has its own top, which the rows sit on.
+                Fragment colFrag = _out.Make(el.Frag);
+                bool textRow = FindRubyBaseRow(colFrag, out _, out _, out _, out double rowH) && rowH <= Math.Max(ob.A + ob.D + ob.HL + ob.HB, LineHeightOf(in av, ra, rd, rgap)) + 0.001;
+                double inset = !textRow || HoldsRubyColumn(colFrag) ? 0 : ra - (Math.Round(av.FontSize * 0.8 * dpr, MidpointRounding.AwayFromZero) / dpr);
+                double room = !textRow ? 0 : _lineFirst ? FirstLineRoom() : Math.Max(0, ob.HB);
+                RubyOverlap(_out.Make(el.Frag), ob.HL, Math.Max(0, ob.HB), inset, room, ref el);
             }
 
             double a = el.Base - el.Over, d = el.H - el.Base - el.Under;
@@ -943,10 +965,11 @@ internal sealed partial class InlineWorker
             }
         }
 
-        if (baseRtl && hang > 0 && hangInMarker)
+        if (baseRtl && hang > 0 && (hangInMarker || ta == 3))
         {
-            // CSS Text 3 section 4.1.3: the space after an inside marker hangs past the line end, which in a right-to-left paragraph
-            // is its left; the content keeps its aligned place and the space hangs outside it.
+            // CSS Text 3 section 4.1.3 (the space after an inside marker) and CSS Text 4 section 4.3.2 (justified lines): a hanging space
+            // lies past the line end, which in a right-to-left paragraph is its left; the content keeps its aligned place and the space
+            // hangs outside it.
             x0 -= hang;
         }
 

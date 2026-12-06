@@ -376,6 +376,41 @@ public sealed partial class Painter
             cr = -(_absY[p] + bd.Top + pd.Top);
         }
 
+        // CSS Overflow 3 §3 and CSS2 §9.5: the ellipsis goes at the edge of the line box, which a float beside the line moves in from the
+        // block container's content edge.
+        if (!_elVert)
+        {
+            Rect lb = _tree.BorderBoxOf(line);
+            double lineTop = _absY[line], lineBottom = lineTop + lb.Height;
+            for (int lvl = line, guard = 0; lvl >= 0 && guard < 64; lvl = lvl == p ? -1 : _tree.ParentOf(lvl), guard++)
+            {
+                for (int sib = _tree.FirstChildOf(lvl); sib >= 0; sib = _tree.NextSiblingOf(sib))
+                {
+                    if (sib == line || (FragmentKind)_tree.KindOf(sib) != FragmentKind.Box || _boxes.Make(_tree.BoxOf(sib)).Values.Floating == FloatKind.None)
+                    {
+                        continue;
+                    }
+
+                    Rect fb = _tree.BorderBoxOf(sib);
+                    // The float may not have been visited yet when its line is painted, so its place comes from its parent's.
+                    double fTop = _absY[lvl] + fb.Y, fLeft = _absX[lvl] + fb.X;
+                    if (fTop >= lineBottom || fTop + fb.Height <= lineTop || fb.Width <= 0)
+                    {
+                        continue;
+                    }
+
+                    if (fLeft + (fb.Width / 2) < (cl + cr) / 2)
+                    {
+                        cl = Math.Max(cl, fLeft + fb.Width);
+                    }
+                    else
+                    {
+                        cr = Math.Min(cr, fLeft);
+                    }
+                }
+            }
+        }
+
         bool rtl = v.UnicodeBidi == UnicodeBidiKind.Plaintext ? PlaintextIsRtl(line, v.Direction == DirectionKind.Rtl) : v.Direction == DirectionKind.Rtl;
 
         // Does any item pass the inline-end edge?
