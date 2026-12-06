@@ -156,7 +156,31 @@ public static class ComputedStyleSerializer
                 }
         }
 
+        // CSS Fonts 4 §6 and §7: the feature properties are held as written by the engine (an unset one is `normal`), and the written text
+        // is their computed value; the cascade's own text is only the fallback for font-variant-emoji, which shaping does not read.
+        int featureKind = property switch
+        {
+            "font-variant-ligatures" => FontFeatureSet.Ligatures,
+            "font-variant-caps" => FontFeatureSet.Caps,
+            "font-variant-numeric" => FontFeatureSet.Numeric,
+            "font-variant-east-asian" => FontFeatureSet.EastAsian,
+            "font-variant-position" => FontFeatureSet.Position,
+            "font-variant-alternates" => FontFeatureSet.Alternates,
+            "font-feature-settings" => FontFeatureSet.Settings,
+            _ => -1,
+        };
+        if (featureKind >= 0)
+        {
+            string? written = values.Ext.Features?.Get(featureKind);
+            return written is null ? "normal" : featureKind == FontFeatureSet.Settings ? FeatureSettings(written) : written;
+        }
+
         string other = source.GetPropertyValue(property);
+        if (property == "font-variant-emoji" && other.Length == 0)
+        {
+            return "normal";
+        }
+
         if (other == "currentcolor")
         {
             return values.Color.ToCss();
