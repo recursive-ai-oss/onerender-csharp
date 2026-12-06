@@ -52,6 +52,7 @@ public partial struct ComputedValues
         a.OverflowX == b.OverflowX &&
         a.OverflowY == b.OverflowY &&
         a.OverflowClipMarginPx.Equals(b.OverflowClipMarginPx) &&
+        a.OverflowVisibleDeclared == b.OverflowVisibleDeclared &&
         a.OverflowClipMarginBox == b.OverflowClipMarginBox &&
         a.ZIndexAuto.Equals(b.ZIndexAuto) &&
         a.ZIndex.Equals(b.ZIndex) &&
@@ -161,6 +162,7 @@ public partial struct ComputedValues
         h.Add(v.OverflowX);
         h.Add(v.OverflowY);
         h.Add(v.OverflowClipMarginPx);
+        h.Add(v.OverflowVisibleDeclared);
         h.Add(v.OverflowClipMarginBox);
         h.Add(v.ZIndexAuto);
         h.Add(v.ZIndex);
