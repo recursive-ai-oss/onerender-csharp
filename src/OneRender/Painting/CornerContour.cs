@@ -125,29 +125,17 @@ internal static class CornerContour
     /// <param name="startAtTopEdge">Start the figure where the top edge begins (clockwise from there), as a motion path does.</param>
     public static void Append(PathBuffer dst, double x, double y, double w, double h, in CornerRadii radii, in CornerKs ks, double top, double right, double bottom, double left, double dx = 0, double dy = 0, bool startAtTopEdge = false)
     {
-        double tx = x + left, ty = y + top, rx = x + w - right, by = y + h - bottom;
+        int concave = (ks.TopLeft < 0 ? 1 : 0) + (ks.TopRight < 0 ? 1 : 0) + (ks.BottomRight < 0 ? 1 : 0) + (ks.BottomLeft < 0 ? 1 : 0);
+        if ((top > 0 || right > 0 || bottom > 0 || left > 0) && concave >= 3 && !startAtTopEdge)
+        {
+            AppendResolved(dst, x, y, w, h, in radii, in ks, top, right, bottom, left, dx, dy);
+            return;
+        }
+
         Scratch work = Work;
         work.Figure.Clear();
-        var sink = new Sink(work.Figure);
-        var rect = new Bounds(tx, ty, Math.Max(tx, rx), Math.Max(ty, by));
-        if (rx < tx)
-        {
-            rect = new Bounds((tx + rx) / 2, rect.Top, (tx + rx) / 2, rect.Bottom);
-        }
-
-        if (by < ty)
-        {
-            rect = new Bounds(rect.Left, (ty + by) / 2, rect.Right, (ty + by) / 2);
-        }
-
-        AdjustedInset(radii.TopRightX, radii.TopRightY, right, top, w, h, out double triW, out double triH);
-        Corner(ref sink, in rect, radii.TopRightY, radii.TopRightX, triH, triW, new V(rx, ty), new V(-1, 0), new V(0, 1), ks.TopRight);
-        AdjustedInset(radii.BottomRightX, radii.BottomRightY, right, bottom, w, h, out double briW, out double briH);
-        Corner(ref sink, in rect, radii.BottomRightX, radii.BottomRightY, briW, briH, new V(rx, by), new V(0, -1), new V(-1, 0), ks.BottomRight);
-        AdjustedInset(radii.BottomLeftX, radii.BottomLeftY, left, bottom, w, h, out double bliW, out double bliH);
-        Corner(ref sink, in rect, radii.BottomLeftY, radii.BottomLeftX, bliH, bliW, new V(tx, by), new V(1, 0), new V(0, -1), ks.BottomLeft);
-        AdjustedInset(radii.TopLeftX, radii.TopLeftY, left, top, w, h, out double tliW, out double tliH);
-        Corner(ref sink, in rect, radii.TopLeftX, radii.TopLeftY, tliW, tliH, new V(tx, ty), new V(0, 1), new V(1, 0), ks.TopLeft);
+        Span<int> unused = stackalloc int[8];
+        Trace(work.Figure, x, y, w, h, in radii, in ks, top, right, bottom, left, unused);
         if ((top > 0 || right > 0 || bottom > 0 || left > 0) && (ks.TopLeft < 0 || ks.TopRight < 0 || ks.BottomRight < 0 || ks.BottomLeft < 0))
         {
             RemoveReversedLoops(work.Figure, work.Loop);
@@ -176,6 +164,271 @@ internal static class CornerContour
         }
 
         dst.Close();
+    }
+
+    // The contour as the corners trace it, clockwise from the top right: each corner's arc (or the corner point itself) in turn. `ranges` receives
+    // the first point and the end of each corner's points, in the order top-right, bottom-right, bottom-left, top-left (two numbers each).
+    private static void Trace(List<V> figure, double x, double y, double w, double h, in CornerRadii radii, in CornerKs ks, double top, double right, double bottom, double left, Span<int> ranges)
+    {
+        double tx = x + left, ty = y + top, rx = x + w - right, by = y + h - bottom;
+        var sink = new Sink(figure);
+        var rect = new Bounds(tx, ty, Math.Max(tx, rx), Math.Max(ty, by));
+        if (rx < tx)
+        {
+            rect = new Bounds((tx + rx) / 2, rect.Top, (tx + rx) / 2, rect.Bottom);
+        }
+
+        if (by < ty)
+        {
+            rect = new Bounds(rect.Left, (ty + by) / 2, rect.Right, (ty + by) / 2);
+        }
+
+        ranges[0] = figure.Count;
+        AdjustedInset(radii.TopRightX, radii.TopRightY, right, top, w, h, out double triW, out double triH);
+        Corner(ref sink, in rect, radii.TopRightY, radii.TopRightX, triH, triW, new V(rx, ty), new V(-1, 0), new V(0, 1), ks.TopRight);
+        ranges[1] = figure.Count;
+        ranges[2] = figure.Count;
+        AdjustedInset(radii.BottomRightX, radii.BottomRightY, right, bottom, w, h, out double briW, out double briH);
+        Corner(ref sink, in rect, radii.BottomRightX, radii.BottomRightY, briW, briH, new V(rx, by), new V(0, -1), new V(-1, 0), ks.BottomRight);
+        ranges[3] = figure.Count;
+        ranges[4] = figure.Count;
+        AdjustedInset(radii.BottomLeftX, radii.BottomLeftY, left, bottom, w, h, out double bliW, out double bliH);
+        Corner(ref sink, in rect, radii.BottomLeftY, radii.BottomLeftX, bliH, bliW, new V(tx, by), new V(1, 0), new V(0, -1), ks.BottomLeft);
+        ranges[5] = figure.Count;
+        ranges[6] = figure.Count;
+        AdjustedInset(radii.TopLeftX, radii.TopLeftY, left, top, w, h, out double tliW, out double tliH);
+        Corner(ref sink, in rect, radii.TopLeftX, radii.TopLeftY, tliW, tliH, new V(tx, ty), new V(0, 1), new V(1, 0), ks.TopLeft);
+        ranges[7] = figure.Count;
+    }
+
+    // CSS Borders 4 section 3.9.4: with three or more concave corners the cut-outs of the inset contour overlap in ways a single traced figure
+    // cannot describe, loops of either winding appearing inside the cut-outs. The region is what lies inside the contour of every corner taken
+    // alone (that corner shaped, the others square) and the contour of the convex corners together; its boundary is the part of the traced
+    // figure that lies inside all of those, cut where the figure crosses itself. Allocates; only boxes with three or more scoops or notches and a
+    // border or padding reach it.
+    private static void AppendResolved(PathBuffer dst, double x, double y, double w, double h, in CornerRadii radii, in CornerKs ks, double top, double right, double bottom, double left, double dx, double dy)
+    {
+        double[] k = [ks.TopLeft, ks.TopRight, ks.BottomRight, ks.BottomLeft];
+        double inf = double.PositiveInfinity;
+        // Region polygons: 0 the convex corners alone, then each concave corner alone.
+        var regions = new List<List<V>>();
+        var owners = new List<int>(); // which corner (0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left) each region belongs to; -1 for the convex ones
+        Span<int> scratchRanges = stackalloc int[8];
+        var convexKs = new CornerKs(k[0] < 0 ? inf : k[0], k[1] < 0 ? inf : k[1], k[2] < 0 ? inf : k[2], k[3] < 0 ? inf : k[3]);
+        var first = new List<V>();
+        Trace(first, x, y, w, h, in radii, in convexKs, top, right, bottom, left, scratchRanges);
+        regions.Add(first);
+        owners.Add(-1);
+        for (int c = 0; c < 4; c++)
+        {
+            if (!(k[c] < 0))
+            {
+                continue;
+            }
+
+            var only = new CornerKs(c == 0 ? k[0] : inf, c == 1 ? k[1] : inf, c == 2 ? k[2] : inf, c == 3 ? k[3] : inf);
+            var poly = new List<V>();
+            Trace(poly, x, y, w, h, in radii, in only, top, right, bottom, left, scratchRanges);
+            regions.Add(poly);
+            owners.Add(c);
+        }
+
+        var figure = new List<V>();
+        int[] ranges = new int[8];
+        Trace(figure, x, y, w, h, in radii, in ks, top, right, bottom, left, ranges);
+        int n = figure.Count;
+        if (n < 3 || n > 2048)
+        {
+            // Too large to resolve (not reachable with the arc segment count above): fall back to the plain figure.
+            EmitFigure(dst, figure, dx, dy);
+            return;
+        }
+
+        // Which corner a segment (i to i + 1) belongs to: -1 for a straight edge between corners. Ranges are in trace order TR, BR, BL, TL.
+        int[] cornerOfTrace = [1, 2, 3, 0];
+        int OwnerOfSegment(int i)
+        {
+            int j = (i + 1) % n;
+            for (int c = 0; c < 4; c++)
+            {
+                int lo = ranges[c * 2], hi = ranges[(c * 2) + 1];
+                if (i >= lo && j >= lo && i < hi && j < hi && j == i + 1)
+                {
+                    return cornerOfTrace[c];
+                }
+            }
+
+            return -1;
+        }
+
+        // Split every segment at the points where it crosses another, with one shared point per crossing.
+        var pts = new List<V>(figure);
+        var cuts = new List<(double T, int Id)>[n];
+        for (int i = 0; i < n; i++)
+        {
+            cuts[i] = [];
+        }
+
+        for (int i = 0; i < n; i++)
+        {
+            V a = figure[i], b = figure[(i + 1) % n];
+            for (int j = i + 2; j < n; j++)
+            {
+                if (i == 0 && j == n - 1)
+                {
+                    continue;
+                }
+
+                V c = figure[j], d = figure[(j + 1) % n];
+                if (!SegmentsCrossAt(a, b, c, d, out double t, out double u))
+                {
+                    continue;
+                }
+
+                int id = pts.Count;
+                pts.Add(new V(a.X + ((b.X - a.X) * t), a.Y + ((b.Y - a.Y) * t)));
+                cuts[i].Add((t, id));
+                cuts[j].Add((u, id));
+            }
+        }
+
+        var kept = new List<(int From, int To)>();
+        for (int i = 0; i < n; i++)
+        {
+            cuts[i].Sort(static (p, q) => p.T.CompareTo(q.T));
+            int owner = OwnerOfSegment(i);
+            int prev = i;
+            for (int m = 0; m <= cuts[i].Count; m++)
+            {
+                int next = m < cuts[i].Count ? cuts[i][m].Id : (i + 1) % n;
+                V p0 = pts[prev], p1 = pts[next];
+                if (Math.Abs(p1.X - p0.X) + Math.Abs(p1.Y - p0.Y) > 1e-9)
+                {
+                    var mid = new V((p0.X + p1.X) / 2, (p0.Y + p1.Y) / 2);
+                    bool inside = true;
+                    for (int r = 0; r < regions.Count && inside; r++)
+                    {
+                        // A segment of a corner's own arc lies on that corner's region by construction.
+                        if (owners[r] == owner && owner >= 0)
+                        {
+                            continue;
+                        }
+
+                        inside = InsideOrOn(regions[r], mid);
+                    }
+
+                    if (inside)
+                    {
+                        kept.Add((prev, next));
+                    }
+                }
+
+                prev = next;
+            }
+        }
+
+        var byStart = new Dictionary<int, int>();
+        for (int e = 0; e < kept.Count; e++)
+        {
+            byStart.TryAdd(kept[e].From, e);
+        }
+
+        var used = new bool[kept.Count];
+        for (int e = 0; e < kept.Count; e++)
+        {
+            if (used[e])
+            {
+                continue;
+            }
+
+            int startId = kept[e].From;
+            bool opened = false;
+            int cur = e;
+            for (int guard = 0; guard <= kept.Count && cur >= 0 && !used[cur]; guard++)
+            {
+                used[cur] = true;
+                V s0 = pts[kept[cur].From];
+                if (!opened)
+                {
+                    dst.MoveTo(Clamp(s0.X + dx), Clamp(s0.Y + dy));
+                    opened = true;
+                }
+
+                V s1 = pts[kept[cur].To];
+                dst.LineTo(Clamp(s1.X + dx), Clamp(s1.Y + dy));
+                if (kept[cur].To == startId)
+                {
+                    break;
+                }
+
+                cur = byStart.TryGetValue(kept[cur].To, out int nx) ? nx : -1;
+            }
+
+            if (opened)
+            {
+                dst.Close();
+            }
+        }
+    }
+
+    private static void EmitFigure(PathBuffer dst, List<V> fig, double dx, double dy)
+    {
+        for (int i = 0; i < fig.Count; i++)
+        {
+            float px = Clamp(fig[i].X + dx), py = Clamp(fig[i].Y + dy);
+            if (i == 0)
+            {
+                dst.MoveTo(px, py);
+            }
+            else
+            {
+                dst.LineTo(px, py);
+            }
+        }
+
+        dst.Close();
+    }
+
+    // Proper crossing of segment ab with segment cd, with the parameter along each.
+    private static bool SegmentsCrossAt(V a, V b, V c, V d, out double t, out double u)
+    {
+        t = u = 0;
+        double d1x = b.X - a.X, d1y = b.Y - a.Y, d2x = d.X - c.X, d2y = d.Y - c.Y;
+        double den = (d1x * d2y) - (d1y * d2x);
+        if (Math.Abs(den) < 1e-12)
+        {
+            return false;
+        }
+
+        t = (((c.X - a.X) * d2y) - ((c.Y - a.Y) * d2x)) / den;
+        u = (((c.X - a.X) * d1y) - ((c.Y - a.Y) * d1x)) / den;
+        return !(t <= 1e-9 || t >= 1 - 1e-9 || u <= 1e-9 || u >= 1 - 1e-9);
+    }
+
+    // The point is inside the polygon or within a hair of its boundary (the traced figure runs along the edges of the regions it is tested against).
+    private static bool InsideOrOn(List<V> poly, V p)
+    {
+        int n = poly.Count;
+        bool inside = false;
+        for (int i = 0, j = n - 1; i < n; j = i++)
+        {
+            V a = poly[i], b = poly[j];
+            double ex = b.X - a.X, ey = b.Y - a.Y;
+            double len2 = (ex * ex) + (ey * ey);
+            double t = len2 > 0 ? Math.Clamp((((p.X - a.X) * ex) + ((p.Y - a.Y) * ey)) / len2, 0, 1) : 0;
+            double qx = a.X + (t * ex) - p.X, qy = a.Y + (t * ey) - p.Y;
+            if ((qx * qx) + (qy * qy) < 1e-8)
+            {
+                return true;
+            }
+
+            if ((a.Y > p.Y) != (b.Y > p.Y) && p.X < (((b.X - a.X) * (p.Y - a.Y)) / (b.Y - a.Y)) + a.X)
+            {
+                inside = !inside;
+            }
+        }
+
+        return inside;
     }
 
     private static float Clamp(double v) => double.IsNaN(v) ? 0f : (float)Math.Clamp(v, -5e8, 5e8);

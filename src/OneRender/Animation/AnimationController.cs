@@ -453,6 +453,7 @@ internal sealed partial class AnimationController : IStyleHolder
         {
             // The row keeps what the last tick wrote; the cascaded values of the properties no effect touches may have changed.
             table.MutableRow(e.Row) = e.Base;
+            e.CustomApplied = false;
             ReleaseFollowerRows(table, e);
         }
 

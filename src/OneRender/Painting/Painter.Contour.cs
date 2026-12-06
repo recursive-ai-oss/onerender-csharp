@@ -118,6 +118,117 @@ public sealed partial class Painter
         return true;
     }
 
+    private readonly PathBuffer _shHit = new();
+
+    /// <summary>
+    /// Whether a point lies inside the contour of a box's <c>border-shape</c> (CSS Borders 4 section 7): the outer shape, or the outer edge of
+    /// the stroke when the property names one shape, or with <paramref name="paddingEdge"/> the inner edge that clips overflow (section 7.5.3).
+    /// Hit testing uses it; the painter itself draws from the same contours.
+    /// </summary>
+    /// <param name="tree">The fragment tree.</param>
+    /// <param name="f">A box fragment whose box has a border-shape.</param>
+    /// <param name="x">X in the fragment's border box space.</param>
+    /// <param name="y">Y in the fragment's border box space.</param>
+    /// <param name="paddingEdge">True for the inner (padding) contour, false for the border contour.</param>
+    internal bool BorderShapeContains(FragmentTree tree, int f, double x, double y, bool paddingEdge)
+    {
+        FragmentTree savedTree = _tree;
+        BoxTree savedBoxes = _boxes;
+        _tree = tree;
+        _boxes = tree.Boxes;
+        try
+        {
+            Rect bb = tree.BorderBoxOf(f);
+            Insets border = tree.BorderOf(f), pad = tree.PaddingOf(f);
+            var g = new BoxGeometry
+            {
+                Border = new RectF(0, 0, (float)bb.Width, (float)bb.Height),
+                Padding = new RectF((float)border.Left, (float)border.Top, (float)Math.Max(0, bb.Width - border.Horizontal), (float)Math.Max(0, bb.Height - border.Vertical)),
+                Shape = 2,
+            };
+            g.Content = new RectF(g.Padding.X + (float)pad.Left, g.Padding.Y + (float)pad.Top, (float)Math.Max(0, g.Padding.Width - pad.Horizontal), (float)Math.Max(0, g.Padding.Height - pad.Vertical));
+            _shHit.Clear();
+            if (!BorderShapeEdge(f, in g, paddingEdge ? EdgeKind.Padding : EdgeKind.Border, 0, 0, 0, _shHit))
+            {
+                return true;
+            }
+
+            // Every figure counts with the nonzero rule, the way a fill of the contour is drawn.
+            ReadOnlySpan<byte> verbs = _shHit.Verbs;
+            ReadOnlySpan<float> co = _shHit.Coords;
+            int winding = 0, at = 0, start = -1;
+            double px = 0, py = 0, sx = 0, sy = 0;
+            for (int i = 0; i < verbs.Length; i++)
+            {
+                switch ((PathVerb)verbs[i])
+                {
+                    case PathVerb.Move:
+                        if (start >= 0)
+                        {
+                            winding += Crossing(px, py, sx, sy, x, y);
+                        }
+
+                        px = sx = co[at];
+                        py = sy = co[at + 1];
+                        at += 2;
+                        start = i;
+                        break;
+                    case PathVerb.Line:
+                        {
+                            double nx = co[at], ny = co[at + 1];
+                            at += 2;
+                            winding += Crossing(px, py, nx, ny, x, y);
+                            px = nx;
+                            py = ny;
+                            break;
+                        }
+
+                    case PathVerb.Close:
+                        winding += Crossing(px, py, sx, sy, x, y);
+                        px = sx;
+                        py = sy;
+                        break;
+                    case PathVerb.Quad:
+                        at += 4;
+                        break;
+                    default:
+                        at += 6;
+                        break;
+                }
+            }
+
+            if (start >= 0 && (px != sx || py != sy))
+            {
+                winding += Crossing(px, py, sx, sy, x, y);
+            }
+
+            return winding != 0;
+        }
+        finally
+        {
+            _tree = savedTree;
+            _boxes = savedBoxes;
+        }
+
+        // Winding contribution of the edge (x0,y0)-(x1,y1) for a ray from (x,y) towards +x.
+        static int Crossing(double x0, double y0, double x1, double y1, double x, double y)
+        {
+            if (y0 <= y)
+            {
+                if (y1 > y && ((x1 - x0) * (y - y0)) - ((x - x0) * (y1 - y0)) > 0)
+                {
+                    return 1;
+                }
+            }
+            else if (y1 <= y && ((x1 - x0) * (y - y0)) - ((x - x0) * (y1 - y0)) < 0)
+            {
+                return -1;
+            }
+
+            return 0;
+        }
+    }
+
     // The contour of an edge of a shaped box, moved inward by `extra` (negative: outward) and by (dx, dy), appended to dst as closed figures.
     private bool EdgePath(int f, in BoxGeometry g, EdgeKind kind, double extra, double dx, double dy, PathBuffer dst)
     {

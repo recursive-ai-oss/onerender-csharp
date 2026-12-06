@@ -193,9 +193,11 @@ internal sealed partial class AnimationController
 
     // CSS Properties and Values API 1 §3.3 and CSS Variables 1 §3: a standard property whose value reads var(--x) follows the animated or
     // transitioning value of --x. OneHtml re-substitutes the element's declarations with the running values placed at the animation (or
-    // transition) origin; every property the effects do not write themselves then takes the result. Only pages with custom motion pay for
-    // this, and they allocate (the overrides and a computed style per tick); other pages never reach it. Descendants that read an inherited
-    // animated value through their own var() are not re-resolved.
+    // transition) origin; every property the effects do not write themselves then takes the result. The descendants that inherit the animated
+    // custom property (the element's followers, see BuildFollowers) are resolved the same way against their own declarations, so a var() read
+    // far below the animated element follows (CSS Variables 1 section 3: the value substituted is the computed value the element inherits).
+    // Only pages with custom motion pay for this, and they allocate (the overrides and a computed style per tick); other pages never reach it.
+    // A tick whose animated values equal the last one's changes nothing and does no work.
     private MotionLevel ApplyCustomDependents(StyleTable table, ElementEffects e, ref ComputedValues row)
     {
         bool running = e.CustomNow is { Count: > 0 };
@@ -204,6 +206,12 @@ internal sealed partial class AnimationController
             return MotionLevel.None;
         }
 
+        if (running && e.CustomApplied && SameCustomValues(e))
+        {
+            return MotionLevel.None;
+        }
+
+        RecursiveAI.OneHtml.Css.CustomPropertyOverrides? overrides = null;
         ComputedValues source = e.Base;
         if (running)
         {
@@ -215,7 +223,7 @@ internal sealed partial class AnimationController
                 return MotionLevel.None;
             }
 
-            var overrides = new RecursiveAI.OneHtml.Css.CustomPropertyOverrides();
+            overrides = new RecursiveAI.OneHtml.Css.CustomPropertyOverrides();
             foreach (KeyValuePair<string, string> kv in e.CustomNow!)
             {
                 bool transition = false;
@@ -234,6 +242,7 @@ internal sealed partial class AnimationController
         }
 
         e.CustomApplied = running;
+        RememberCustomValues(e, running);
         MotionLevel level = MotionLevel.None;
         for (int i = 0; i < Properties.Count; i++)
         {
@@ -248,6 +257,115 @@ internal sealed partial class AnimationController
             if (l > level)
             {
                 level = l;
+            }
+        }
+
+        MotionLevel below = ApplyCustomFollowers(table, e, overrides, running);
+        return below > level ? below : level;
+    }
+
+    private static bool SameCustomValues(ElementEffects e)
+    {
+        Dictionary<string, string>? now = e.CustomNow, last = e.CustomLast;
+        if (now is null || last is null || now.Count != last.Count)
+        {
+            return false;
+        }
+
+        foreach (KeyValuePair<string, string> kv in now)
+        {
+            if (!last.TryGetValue(kv.Key, out string? v) || !string.Equals(v, kv.Value, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static void RememberCustomValues(ElementEffects e, bool running)
+    {
+        if (!running)
+        {
+            e.CustomLast?.Clear();
+            return;
+        }
+
+        Dictionary<string, string> last = e.CustomLast ??= new Dictionary<string, string>(StringComparer.Ordinal);
+        last.Clear();
+        foreach (KeyValuePair<string, string> kv in e.CustomNow!)
+        {
+            last[kv.Key] = kv.Value;
+        }
+    }
+
+    // The followers of an element whose custom properties are driven: elements are resolved under the same overrides as the element itself, from
+    // their own declarations and the style of their (already updated) parent, and text and markers take the inherited values of their parent.
+    // Without running values the followers go back to the styles they had.
+    private MotionLevel ApplyCustomFollowers(StyleTable table, ElementEffects e, RecursiveAI.OneHtml.Css.CustomPropertyOverrides? overrides, bool running)
+    {
+        int[] nodes = e.FollowerNodes;
+        StyledTree? tree = _tree;
+        if (!e.CustomDriven || nodes.Length == 0 || tree is null || (running && overrides is null))
+        {
+            return MotionLevel.None;
+        }
+
+        MotionLevel level = MotionLevel.None;
+        var declarations = new OneHtmlSource();
+        for (int f = 0; f < nodes.Length; f++)
+        {
+            int d = nodes[f];
+            if (d >= tree.Count)
+            {
+                continue;
+            }
+
+            ComputedValues source;
+            if (!running)
+            {
+                source = table[e.FollowerOriginals[f]];
+            }
+            else if (tree.KindOf(d) == (byte)StyledNodeKind.Element)
+            {
+                int sourceIndex = tree.SourceIndexOf(d);
+                RecursiveAI.OneHtml.Node node = sourceIndex < 0 || _styles.IsNull ? default : _styles.Document.GetNode(sourceIndex);
+                if (node.IsNull || !node.IsElement)
+                {
+                    continue;
+                }
+
+                declarations.Reset(_styles.GetStyle(node, overrides!));
+                source = table.ComputeDetached(declarations, tree.StyleOf(tree.ParentOf(d)), true);
+            }
+            else
+            {
+                source = table[e.FollowerOriginals[f]];
+                ref readonly ComputedValues up = ref table[tree.StyleOf(tree.ParentOf(d))];
+                for (int i = 0; i < Properties.Count; i++)
+                {
+                    if (Properties.IsInherited((PropertyId)i))
+                    {
+                        table.CopyProperty((PropertyId)i, ref source, in up);
+                    }
+                }
+            }
+
+            ref ComputedValues target = ref table.MutableRow(e.FollowerRows[f]);
+            for (int i = 0; i < Properties.Count; i++)
+            {
+                var id = (PropertyId)i;
+                if (PropertyAnimator.ValuesEqual(table, id, in target, in source))
+                {
+                    continue;
+                }
+
+                table.CopyProperty(id, ref target, in source);
+                MotionLevel l = LevelOf(id);
+                if (l > level)
+                {
+                    level = l;
+                }
             }
         }
 
