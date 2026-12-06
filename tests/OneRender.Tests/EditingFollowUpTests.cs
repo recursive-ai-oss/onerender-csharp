@@ -1,0 +1,249 @@
+using OneRender.Image;
+using OneRender.Interaction;
+using OneRender.Style;
+using OneRender.TestSupport;
+using RecursiveAI.OneHtml;
+using RecursiveAI.OneHtml.Css;
+using RecursiveAI.OneHtml.Mutation;
+using RecursiveAI.OneHtml.Selectors;
+using Xunit;
+
+namespace OneRender.Tests;
+
+/// <summary>
+/// The target ranges of beforeinput (Input Events Level 2 §4, getTargetRanges), the analogous-component table colour interpolation
+/// shares with the colour library (CSS Color 4 §12.2), and letting go of a mutable document.
+/// </summary>
+public class EditingFollowUpTests
+{
+    private const string Doc =
+        "<!DOCTYPE html><html><head><style>html,body{margin:0}body{font:16px Liberation Sans}#ed{width:300px;white-space:pre-wrap}</style></head>" +
+        "<body><div id=ed contenteditable=true>abc</div><input id=f value=field><textarea id=t>text</textarea></body></html>";
+
+    private sealed class Clip : ITextClipboard
+    {
+        public string? Text;
+
+        public string? GetText() => Text;
+
+        public void SetText(string text) => Text = text;
+    }
+
+    private static (MutableDocument Doc, InteractivePage Page) Make(string html = Doc)
+    {
+        MutableDocument md = MutableDocument.Parse(html);
+        return (md, InteractivePage.Create(md, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300, Scrollbars = OneRender.Layout.ScrollbarMode.Hidden }));
+    }
+
+    private static MutableNode Find(MutableDocument md, string id)
+    {
+        var stack = new Stack<MutableNode>();
+        stack.Push(md.Root);
+        while (stack.Count > 0)
+        {
+            MutableNode n = stack.Pop();
+            if (n.Kind == NodeKind.Element && n.GetAttribute("id") == id)
+            {
+                return n;
+            }
+
+            for (MutableNode c = n.LastChild; !c.IsNull; c = c.PreviousSibling)
+            {
+                stack.Push(c);
+            }
+        }
+
+        return default;
+    }
+
+    private static void Type(InteractivePage p, string text)
+    {
+        foreach (char c in text)
+        {
+            p.HandleKey(Ix.Key(c.ToString()));
+            p.HandleKey(Ix.Key(c.ToString(), down: false));
+        }
+    }
+
+    private static void Press(InteractivePage p, string key, KeyModifiers m = KeyModifiers.None) => p.HandleKey(Ix.Key(key, true, m));
+
+    // Records "inputType start-end" of each beforeinput's range, "-" when it has none, as the listener sees it.
+    private static List<string> Record(InteractivePage p, Node target, MutableNode textNode)
+    {
+        var log = new List<string>();
+        p.Events.AddEventListener(EventTarget.Of(target), "beforeinput", e =>
+        {
+            var ie = (InputEvent)e;
+            IReadOnlyList<StaticRange> r = ie.GetTargetRanges();
+            if (r.Count == 0)
+            {
+                log.Add(ie.InputType + " -");
+                return;
+            }
+
+            StaticRange s = r[0];
+            Assert.Single(r);
+            Assert.True(s.StartContainer == textNode && s.EndContainer == textNode, ie.InputType + " in the text node");
+            log.Add(ie.InputType + " " + s.StartOffset + "-" + s.EndOffset);
+        }, new EventListenerOptions());
+        p.Events.AddEventListener(EventTarget.Of(target), "input", e => Assert.Empty(((InputEvent)e).GetTargetRanges()), new EventListenerOptions());
+        return log;
+    }
+
+    private static (MutableDocument Doc, InteractivePage Page, MutableNode Ed, List<string> Log) Started(int offset)
+    {
+        (MutableDocument md, InteractivePage p) = Make();
+        MutableNode ed = Find(md, "ed");
+        p.Focus(ed, FocusReason.Script);
+        p.CollapseSelection(ed.FirstChild, offset);
+        return (md, p, ed, Record(p, p.NodeOf(ed), ed.FirstChild));
+    }
+
+    private static void Select(InteractivePage p, MutableNode text, int from, int to) =>
+        Assert.True(p.SetBaseAndExtent(p.NodeOf(text), from, p.NodeOf(text), to));
+
+    [Fact]
+    public void TypingReportsTheCaretAndAReplacedSelectionAsTheTargetRange()
+    {
+        (MutableDocument _, InteractivePage p, MutableNode ed, List<string> log) = Started(1);
+        Type(p, "X");
+        Assert.Equal("aXbc", ed.TextContent);
+        Select(p, ed.FirstChild, 1, 3);
+        Type(p, "Y");
+        Assert.Equal(["insertText 1-1", "insertText 1-3"], log);
+    }
+
+    [Fact]
+    public void DeletionsReportWhatOneStepOrTheSelectionRemoves()
+    {
+        (MutableDocument _, InteractivePage p, MutableNode ed, List<string> log) = Started(2);
+        Press(p, "Backspace");
+        Press(p, "Delete");
+        Assert.Equal("a", ed.TextContent);
+        Assert.Equal(["deleteContentBackward 1-2", "deleteContentForward 1-2"], log);
+        Press(p, "Backspace", KeyModifiers.Control);
+        Assert.Equal(["deleteContentBackward 1-2", "deleteContentForward 1-2", "deleteWordBackward 0-1"], log);
+    }
+
+    [Fact]
+    public void PasteAndCutReportTheSelectionAndUndoReportsNoRange()
+    {
+        (MutableDocument _, InteractivePage p, MutableNode ed, List<string> log) = Started(1);
+        p.Clipboard = new Clip { Text = "12" };
+        Press(p, "v", KeyModifiers.Control);
+        Assert.Equal("a12bc", ed.TextContent);
+        Select(p, ed.FirstChild, 0, 2);
+        Press(p, "x", KeyModifiers.Control);
+        Press(p, "z", KeyModifiers.Control);
+        Assert.Equal(["insertFromPaste 1-1", "deleteByCut 0-2", "historyUndo -"], log);
+    }
+
+    [Fact]
+    public void ACompositionAndATextFieldCarryNoRanges()
+    {
+        (MutableDocument md, InteractivePage p, MutableNode ed, List<string> log) = Started(1);
+        p.CompositionStart(10);
+        p.CompositionUpdate("ni", -1, -1, -1, 20);
+        p.CompositionEnd("\u4F60", 40);
+        Assert.NotEmpty(log);
+        Assert.All(log, l => Assert.EndsWith(" -", l));
+
+        // A text field and a text area hold their value outside the DOM: the table in Input Events 2 §4 gives them an empty list.
+        foreach (string id in new[] { "f", "t" })
+        {
+            MutableNode field = Find(md, id);
+            p.Focus(field, FocusReason.Script);
+            var seen = new List<int>();
+            p.Events.AddEventListener(EventTarget.Of(p.NodeOf(field)), "beforeinput", e =>
+            {
+                Assert.True(e.Cancelable);
+                seen.Add(((InputEvent)e).GetTargetRanges().Count);
+            }, new EventListenerOptions());
+            Type(p, "Z");
+            Press(p, "Backspace");
+            Assert.Equal([0, 0], seen);
+        }
+
+        _ = ed;
+    }
+
+    // ------------------------------------------------------------------ colour interpolation
+
+    [Fact]
+    public void MissingComponentsCarryToTheirAnalogues()
+    {
+        // CSS Color 4 §12.2: lightness to lightness, chroma and saturation to colourfulness, hue to hue, x/y/z to red/green/blue.
+        Assert.Equal(1, ColorInterpolation.Carry(ColorSpace.Lab, 1, ColorSpace.Oklch));
+        Assert.Equal(2, ColorInterpolation.Carry(ColorSpace.Hsl, 2, ColorSpace.Lch));
+        Assert.Equal(4, ColorInterpolation.Carry(ColorSpace.Hsl, 1, ColorSpace.Oklch));
+        Assert.Equal(4 | 8, ColorInterpolation.Carry(ColorSpace.Hsl, 1 | 8, ColorSpace.Oklch));
+        Assert.Equal(1, ColorInterpolation.Carry(ColorSpace.Srgb, 1, ColorSpace.XyzD65));
+        Assert.Equal(4, ColorInterpolation.Carry(ColorSpace.XyzD50, 4, ColorSpace.DisplayP3));
+        Assert.Equal(0, ColorInterpolation.Carry(ColorSpace.Lab, 2, ColorSpace.Srgb));
+        Assert.Equal(0, ColorInterpolation.Carry(ColorSpace.Hwb, 2 | 4, ColorSpace.Hsl));
+        Assert.Equal(1, ColorInterpolation.Carry(ColorSpace.Hwb, 1, ColorSpace.Hsl));
+        Assert.Equal(2 | 4, ColorInterpolation.Carry(ColorSpace.Oklab, 2 | 4, ColorSpace.Lab));
+    }
+
+    // ------------------------------------------------------------------ dispose
+
+    private const string Two =
+        "<!DOCTYPE html><html><head><style>html,body{margin:0}#a{width:50%;height:40px;background:#f00}i{display:block;width:10px;height:5px}#c:checked+i{width:30px}</style></head>" +
+        "<body><div id=a></div><input id=c type=checkbox><i></i></body></html>";
+
+    [Fact]
+    public void DisposingOnePageLeavesTheOtherFollowingTheDocument()
+    {
+        MutableDocument md = MutableDocument.Parse(Two);
+        var opts = new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 };
+        InteractivePage first = InteractivePage.Create(md, opts), second = InteractivePage.Create(md, opts);
+        int firstCalls = 0, secondCalls = 0;
+        Node a1 = first.NodeOf(Find(md, "a")), a2 = second.NodeOf(Find(md, "a"));
+        first.Events.AddEventListener(EventTarget.Of(a1), "custom", _ => firstCalls++, new EventListenerOptions());
+        second.Events.AddEventListener(EventTarget.Of(a2), "custom", _ => secondCalls++, new EventListenerOptions());
+        _ = first.EventDocument;
+        Assert.NotNull(md.EventHooks);
+
+        first.Dispose();
+        first.Dispose();
+        Assert.True(first.IsDisposed);
+        Assert.Null(md.EventHooks);
+
+        second.Events.Dispatch(new DomEvent("custom", true, false), EventTarget.Of(a2));
+        Assert.Equal(0, firstCalls);
+        Assert.Equal(1, secondCalls);
+
+        // Edits and form state still reach the second page, which takes them from the shared feed.
+        md.SetFormState(Find(md, "c"), FormStateKind.Checked, true);
+        Find(md, "a").SetAttribute("style", "height:80px");
+        Assert.NotEqual(InputOutcome.None, second.Flush());
+        Assert.Equal(80, second.GetBoundingClientRect(Find(md, "a")).Height, 3);
+        Assert.Equal(30, second.GetBoundingClientRect(Find(md, "c").NextSibling).Width, 3);
+        Assert.Equal(InputOutcome.None, first.Flush());
+        Assert.NotNull(second.EventDocument.EventHooks);
+    }
+
+    [Fact]
+    public void ADisposedPageIsNotKeptAliveByTheDocument()
+    {
+        MutableDocument md = MutableDocument.Parse(Two);
+        WeakReference weak = Create(md);
+        for (int i = 0; i < 3; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.False(weak.IsAlive);
+        GC.KeepAlive(md);
+
+        static WeakReference Create(MutableDocument d)
+        {
+            InteractivePage p = InteractivePage.Create(d, new HtmlPageOptions(FontProviders.CreateDefault()) { ViewportWidth = 400, ViewportHeight = 300 });
+            p.Events.AddEventListener(EventTarget.Of(p.NodeOf(Find(d, "a"))), "click", _ => { }, new EventListenerOptions());
+            _ = p.EventDocument;
+            p.Dispose();
+            return new WeakReference(p);
+        }
+    }
+}
