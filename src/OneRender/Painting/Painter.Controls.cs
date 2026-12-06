@@ -65,8 +65,7 @@ public sealed partial class Painter
                 return NativeLook.Overlay;
             case ControlKind.Progress:
             case ControlKind.Meter:
-                // CSS UI 4 section 6.2: appearance: none leaves the bar to the box and the parts the author styles.
-                return v.Appearance == AppearanceKind.None ? NativeLook.None : NativeLook.Overlay;
+                return NativeLook.Overlay;
             case ControlKind.TextField:
             case ControlKind.Password:
                 return IsDefaultFrame(in v, square, 2, BorderStyleKind.Inset, field: true) ? NativeLook.Replace : NativeLook.None;

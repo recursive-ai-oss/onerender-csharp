@@ -288,6 +288,37 @@ public sealed partial class InteractivePage
         return any;
     }
 
+    /// <summary>
+    /// Scrolls to the element a URL fragment names (HTML Standard §7.4.6): block start and inline nearest, except on an axis where the element sets
+    /// <c>scroll-snap-align</c>, which says where on that axis it wants to rest (CSS Scroll Snap 1 §6.2), even when the container's
+    /// <c>scroll-snap-type</c> is <c>none</c>.
+    /// </summary>
+    internal bool ScrollToFragment(Node element)
+    {
+        FlushPending();
+        int f = element.IsNull ? -1 : FragmentIndexOf(element);
+        if (f < 0)
+        {
+            return false;
+        }
+
+        ref readonly ComputedValues ev = ref _page.Boxes.Make(_page.Fragments.Make(f).Box.Index).Values;
+        return ScrollIntoView(element, new ScrollIntoViewOptions
+        {
+            Behavior = ScrollBehavior.Instant,
+            Block = FromAlign(ev.ScrollSnapAlignBlock, ScrollLogicalPosition.Start),
+            Inline = FromAlign(ev.ScrollSnapAlignInline, ScrollLogicalPosition.Nearest),
+        });
+    }
+
+    private static ScrollLogicalPosition FromAlign(ScrollSnapAlignKind a, ScrollLogicalPosition none) => a switch
+    {
+        ScrollSnapAlignKind.Start => ScrollLogicalPosition.Start,
+        ScrollSnapAlignKind.End => ScrollLogicalPosition.End,
+        ScrollSnapAlignKind.Center => ScrollLogicalPosition.Center,
+        _ => none,
+    };
+
     /// <summary><see cref="ScrollIntoView(Node, in ScrollIntoViewOptions)"/> for a node of the mutable document; pending edits are shown first.</summary>
     /// <param name="element">The element.</param>
     /// <param name="options">Alignment and behavior.</param>

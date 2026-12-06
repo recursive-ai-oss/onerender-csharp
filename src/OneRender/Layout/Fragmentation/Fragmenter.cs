@@ -65,6 +65,9 @@ internal struct SliceResult
     public bool Overflow;
     public bool Truncated;
     public double MaxExtent;
+
+    /// <summary>The content height of the last fragmentainer.</summary>
+    public double LastExtent;
 }
 
 /// <summary>A flow cut into fragmentainers: where each one starts and ends in strip coordinates.</summary>

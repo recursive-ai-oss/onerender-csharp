@@ -131,24 +131,6 @@ internal struct TextExt
     public byte FontSizeAdjustMetric;
 
     /// <summary>
-    /// <c>corner-top-left-shape</c>, <c>-top-right-</c>, <c>-bottom-right-</c> and <c>-bottom-left-</c> (CSS Borders 4 section 3.7), each stored as the
-    /// superellipse parameter K minus one so that the zero default is <c>round</c> (K = 1). K may be infinite (<c>square</c>, <c>notch</c>).
-    /// </summary>
-    public double CornerTopLeftK1, CornerTopRightK1, CornerBottomRightK1, CornerBottomLeftK1;
-
-    /// <summary>The superellipse parameter of corner <paramref name="corner"/> (0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left).</summary>
-    public readonly double CornerK(int corner) => 1 + (corner switch { 0 => CornerTopLeftK1, 1 => CornerTopRightK1, 2 => CornerBottomRightK1, _ => CornerBottomLeftK1 });
-
-    /// <summary>True when some corner is not <c>round</c>.</summary>
-    public readonly bool HasCornerShape => CornerTopLeftK1 != 0 || CornerTopRightK1 != 0 || CornerBottomRightK1 != 0 || CornerBottomLeftK1 != 0;
-
-    /// <summary><c>border-shape</c> (CSS Borders 4 section 7): the first (outer, or only) shape with its reference box, or null for <c>none</c>.</summary>
-    public ClipPathSpec? BorderShapeOuter;
-
-    /// <summary>The second (inner) shape of <c>border-shape</c>, or null when the property names one shape or none.</summary>
-    public ClipPathSpec? BorderShapeInner;
-
-    /// <summary>
     /// The written <c>font-variant-ligatures</c>, <c>-caps</c>, <c>-numeric</c>, <c>-east-asian</c>, <c>-position</c> and <c>font-feature-settings</c>
     /// (CSS Fonts 4 sections 6 and 7); null when all are <c>normal</c>. Inherited.
     /// </summary>
@@ -165,6 +147,24 @@ internal struct TextExt
 
     /// <summary>The keywords of <see cref="TextWrapStyle"/>, in order.</summary>
     public static readonly string[] TextWrapStyleWords = ["auto", "balance", "stable", "pretty"];
+
+    /// <summary>
+    /// <c>corner-top-left-shape</c>, <c>-top-right-</c>, <c>-bottom-right-</c> and <c>-bottom-left-</c> (CSS Borders 4 section 3.7), each stored as the
+    /// superellipse parameter K minus one so that the zero default is <c>round</c> (K = 1). K may be infinite (<c>square</c>, <c>notch</c>).
+    /// </summary>
+    public double CornerTopLeftK1, CornerTopRightK1, CornerBottomRightK1, CornerBottomLeftK1;
+
+    /// <summary>The superellipse parameter of corner <paramref name="corner"/> (0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left).</summary>
+    public readonly double CornerK(int corner) => 1 + (corner switch { 0 => CornerTopLeftK1, 1 => CornerTopRightK1, 2 => CornerBottomRightK1, _ => CornerBottomLeftK1 });
+
+    /// <summary>True when some corner is not <c>round</c>.</summary>
+    public readonly bool HasCornerShape => CornerTopLeftK1 != 0 || CornerTopRightK1 != 0 || CornerBottomRightK1 != 0 || CornerBottomLeftK1 != 0;
+
+    /// <summary><c>border-shape</c> (CSS Borders 4 section 7): the first (outer, or only) shape with its reference box, or null for <c>none</c>.</summary>
+    public ClipPathSpec? BorderShapeOuter;
+
+    /// <summary>The second (inner) shape of <c>border-shape</c>, or null when the property names one shape or none.</summary>
+    public ClipPathSpec? BorderShapeInner;
 
     /// <summary>The metric keywords of <see cref="FontSizeAdjustMetric"/>, in order.</summary>
     public static readonly string[] AdjustMetrics = ["ex-height", "cap-height", "ch-width", "ic-width", "ic-height"];
