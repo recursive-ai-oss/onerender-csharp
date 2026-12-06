@@ -213,6 +213,37 @@ public sealed partial class Painter
         return total;
     }
 
+    // CSS Writing Modes 3 §2.4 (unicode-bidi: plaintext): the paragraph's direction comes from its first strong character, here the first one
+    // among the line's text, and the ellipsis follows it rather than the direction property. UAX #9 rules P2 and P3.
+    private bool PlaintextIsRtl(int line, bool fallback)
+    {
+        for (int i = NextInLine(line, line); i >= 0; i = NextInLine(line, i))
+        {
+            if ((FragmentKind)_tree.KindOf(i) != FragmentKind.Text)
+            {
+                continue;
+            }
+
+            ReadOnlySpan<char> all = _boxes.Make(_tree.BoxOf(i)).Text;
+            int start = Math.Clamp(_tree.TextStartOf(i), 0, all.Length);
+            ReadOnlySpan<char> t = all.Slice(start, Math.Clamp(_tree.TextLengthOf(i), 0, all.Length - start));
+            foreach (char c in t)
+            {
+                if (c is >= '\u0590' and <= '\u08FF' or >= '\uFB1D' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFF')
+                {
+                    return true;
+                }
+
+                if (char.IsLetter(c))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return fallback;
+    }
+
     private bool EllipsisFor(int line)
     {
         if (line != _elLine)
@@ -274,7 +305,7 @@ public sealed partial class Painter
         Insets bd = _tree.BorderOf(p), pd = _tree.PaddingOf(p);
         double cl = _absX[p] + bd.Left + pd.Left;
         double cr = _absX[p] + bb.Width - bd.Right - pd.Right;
-        bool rtl = v.Direction == DirectionKind.Rtl;
+        bool rtl = v.UnicodeBidi == UnicodeBidiKind.Plaintext ? PlaintextIsRtl(line, v.Direction == DirectionKind.Rtl) : v.Direction == DirectionKind.Rtl;
 
         // Does any item pass the inline-end edge?
         bool over = false;

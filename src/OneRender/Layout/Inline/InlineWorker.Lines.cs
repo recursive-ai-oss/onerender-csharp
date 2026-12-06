@@ -1075,7 +1075,31 @@ internal sealed partial class InlineWorker
         if (_ellW > 0 && _ellShaped is not null)
         {
             // The block overflow ellipsis ends the line, as an isolate at the paragraph's own level (CSS Overflow 4 section 4.2).
-            AddPiece(PK.Ellipsis, 0, 0, 0, _ellW, _container.Index, (byte)_paraLevel);
+            // With unicode-bidi: plaintext the paragraph is the one the line's last text belongs to, so it sets the ellipsis's level.
+            byte ellLevel = (byte)_paraLevel;
+            if (_container.Values.UnicodeBidi == UnicodeBidiKind.Plaintext)
+            {
+                for (int j = _pn - 1; j >= 0; j--)
+                {
+                    if (_pc[j].Kind != PK.Text)
+                    {
+                        continue;
+                    }
+
+                    ref Elem pe = ref _el[_pc[j].Elem];
+                    ReadOnlySpan<GlyphCluster> pcl = _shaped[_pc[j].Elem]!.Clusters;
+                    int ci = (pe.Flags & EF.Rtl) != 0 ? pcl.Length - _pc[j].Cb : _pc[j].Cb - 1;
+                    int pos = ci >= 0 && ci < pcl.Length ? pe.Start + pcl[ci].TextStart : -1;
+                    if (pos >= 0 && pos < _n && pos < _paraRtl.Length)
+                    {
+                        ellLevel = (byte)(_paraRtl[pos] ? 1 : 0);
+                    }
+
+                    break;
+                }
+            }
+
+            AddPiece(PK.Ellipsis, 0, 0, 0, _ellW, _container.Index, ellLevel);
         }
 
         bool content = false;
