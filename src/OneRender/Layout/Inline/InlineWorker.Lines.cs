@@ -455,6 +455,11 @@ internal sealed partial class InlineWorker
             if (hasContent)
             {
                 lineHeight = EmitLine(in request, top, xOff, avail, indent, _endForced || ee >= _elN, out double baseline);
+                if (lines == 0 && cv.Ext.InitialLetterOwner && cv.Frame == FlowFrame.HorizontalTb && ex is IFloatMover mover)
+                {
+                    top += FitInitialLetterToFirstLine(mover, in cv);
+                }
+
                 if (_flOn)
                 {
                     // The first line is done: what follows is styled as usual (CSS2 section 5.12.1).
@@ -766,6 +771,60 @@ internal sealed partial class InlineWorker
     /// </summary>
     /// <returns>True when a float was placed on this line.</returns>
     private double _letterPush;
+
+    // CSS Inline 3 section 7.3: the initial letter is aligned to the first line as it really is. Ruby annotations over the first line hang
+    // above it past its half-leading by g, and the letter's cap line goes down by what the raise does not already cover; when the
+    // overhang covers the whole raise, the line needs no push. (Measured against the css-inline initial-letter ruby references.)
+    // Returns how far the line moved.
+    private double FitInitialLetterToFirstLine(IFloatMover mover, in ComputedValues cv)
+    {
+        double g = 0;
+        for (int i = 0; i < _pn; i++)
+        {
+            ref Piece p = ref _pc[i];
+            if (p.Kind != PK.Atomic)
+            {
+                continue;
+            }
+
+            ref Elem pe = ref _el[p.Elem];
+            if (pe.Over > 0 && (_boxes.Make(pe.Box).Flags & BoxTraits.RubyColumn) != 0)
+            {
+                g = Math.Max(g, pe.Over - _bm[BmOf(p.Owner)].HL);
+            }
+        }
+
+        if (!(g > Eps))
+        {
+            return 0;
+        }
+
+        double shift = cv.Ext.InitialLetterShift;
+        double dLine = g > shift ? -shift : 0;
+        double dLetter = Math.Max(0, g - shift);
+        for (int ch = _out.LastChildOf(_parent.Index); ch >= 0; ch = _out.PreviousSiblingOf(ch))
+        {
+            if (_out.KindOf(ch) == (byte)FragmentKind.Line)
+            {
+                Rect r = _out.BorderBoxOf(ch);
+                _out.SetBorderBox(_out.Make(ch), new Rect(r.X, r.Y + dLine, r.Width, r.Height));
+                break;
+            }
+        }
+
+        for (int k = 0; k < _elN; k++)
+        {
+            ref Elem el = ref _el[k];
+            if (el.Kind == EK.Float && el.Frag >= 0 && el.Frag != int.MaxValue && (el.Flags & EF.Abs) == 0 && _boxes.Make(el.Box).Values.Ext.InitialLetterSize >= 1)
+            {
+                mover.MoveFloat(el.Frag, dLetter, dLine);
+
+                break;
+            }
+        }
+
+        return dLine;
+    }
 
     private bool PlaceLineFloats(in InlineLayoutRequest request, IExclusionSpace ex, int e0, int c0, int e1, int c1, double avail, double top)
     {
