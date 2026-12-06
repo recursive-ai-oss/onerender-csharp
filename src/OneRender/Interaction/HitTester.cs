@@ -1275,7 +1275,13 @@ public sealed class HitTester
         var padding = new RectF((float)(ax + bd.Left), (float)(ay + bd.Top), (float)Math.Max(0, bb.Width - bd.Horizontal), (float)Math.Max(0, bb.Height - bd.Vertical));
         var content = new RectF((float)(ax + bd.Left + pd.Left), (float)(ay + bd.Top + pd.Top),
             (float)Math.Max(0, bb.Width - bd.Horizontal - pd.Horizontal), (float)Math.Max(0, bb.Height - bd.Vertical - pd.Vertical));
-        return new MotionContext(in border, in padding, in content, Painter.ResolveBorderRadii(in cv, bb.Width, bb.Height)) { Shapes = ShapesOf(a) };
+        CornerRadii radii = Painter.ResolveBorderRadii(in cv, bb.Width, bb.Height);
+        if (Painter.ShapedCornerRadii(in cv, radii, bb.Width, bb.Height, out CornerRadii shaped, out CornerKs ks))
+        {
+            return new MotionContext(in border, in padding, in content, in shaped) { Shapes = ShapesOf(a), Ks = ks };
+        }
+
+        return new MotionContext(in border, in padding, in content, in radii) { Shapes = ShapesOf(a) };
     }
 
     private bool InverseTransform(int a, ref double qx, ref double qy)
@@ -1594,7 +1600,54 @@ public sealed class HitTester
     private static bool InRoundedBox(in ComputedValues v, double w, double h, double x, double y, bool sliceStart, bool sliceEnd)
     {
         Radii r = ResolveRadii(in v, w, h, sliceStart, sliceEnd);
-        return r.IsZero || InRounded(x, y, w, h, r);
+        if (r.IsZero)
+        {
+            return true;
+        }
+
+        if (v.Ext.BorderShapeOuter is null && v.Ext.HasCornerShape)
+        {
+            var ks = new Painting.CornerKs(v.Ext.CornerK(0), v.Ext.CornerK(1), v.Ext.CornerK(2), v.Ext.CornerK(3));
+            if (!ks.IsRound)
+            {
+                return InShapedCorners(r, ks, w, h, x, y);
+            }
+        }
+
+        return InRounded(x, y, w, h, r);
+    }
+
+    // CSS Borders 4 §3.9.4: the point is inside the border contour, which has the shaped corners.
+    private static bool InShapedCorners(Radii r, Painting.CornerKs ks, double w, double h, double x, double y)
+    {
+        if (!(x >= 0 && y >= 0 && x < w && y < h))
+        {
+            return false;
+        }
+
+        var cr = new Painting.CornerRadii((float)r.Tlx, (float)r.Tly, (float)r.Trx, (float)r.Try, (float)r.Brx, (float)r.Bry, (float)r.Blx, (float)r.Bly);
+        double s = Painting.CornerContour.OppositeScale(w, h, in cr, in ks);
+        if (s < 1)
+        {
+            float f = (float)s;
+            cr = new Painting.CornerRadii(cr.TopLeftX * f, cr.TopLeftY * f, cr.TopRightX * f, cr.TopRightY * f, cr.BottomRightX * f, cr.BottomRightY * f, cr.BottomLeftX * f, cr.BottomLeftY * f);
+        }
+
+        var path = new Painting.PathBuffer();
+        Painting.CornerContour.Append(path, 0, 0, w, h, in cr, in ks, 0, 0, 0, 0);
+        ReadOnlySpan<float> co = path.Coords;
+        int n = co.Length / 2;
+        bool inside = false;
+        for (int i = 0, j = n - 1; i < n; j = i++)
+        {
+            double xi = co[i * 2], yi = co[(i * 2) + 1], xj = co[j * 2], yj = co[(j * 2) + 1];
+            if ((yi > y) != (yj > y) && x < ((xj - xi) * (y - yi) / (yj - yi)) + xi)
+            {
+                inside = !inside;
+            }
+        }
+
+        return inside;
     }
 
     // x and y are relative to the rectangle's top-left corner.

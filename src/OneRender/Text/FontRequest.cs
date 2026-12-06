@@ -296,6 +296,13 @@ public sealed class FontRequest : IEquatable<FontRequest>
     /// <param name="opticalSizingAuto"><c>font-optical-sizing: auto</c> (true) sets an <c>opsz</c> axis to the font size in CSS pixels; <c>none</c> (false) leaves it at its default.</param>
     /// <exception cref="ArgumentException">A value is out of range, or the family list is longer than <see cref="MaxFamilies"/>.</exception>
     public FontRequest(ReadOnlySpan<FontFamilyName> families, float size, float weight, FontStyleKind style, float obliqueAngle, float stretch, FontSynthesis synthesis, FontFeatureSettings? features, string? language, FontVariationSettings? variations, bool opticalSizingAuto)
+        : this(families, size, weight, style, obliqueAngle, stretch, synthesis, features, language, variations, opticalSizingAuto, 0, 0)
+    {
+    }
+
+    // font-size-adjust (CSS Fonts 5 section 2.5): the aspect value (0 none, -1 from-font) and the metric (0 ex-height, 1 cap-height, 2 ch-width, 3 ic-width)
+    // every face of the request is scaled by, so its metric over its size equals the aspect value.
+    internal FontRequest(ReadOnlySpan<FontFamilyName> families, float size, float weight, FontStyleKind style, float obliqueAngle, float stretch, FontSynthesis synthesis, FontFeatureSettings? features, string? language, FontVariationSettings? variations, bool opticalSizingAuto, float adjustAspect, byte adjustMetric)
     {
         if (families.Length > MaxFamilies)
         {
@@ -318,6 +325,8 @@ public sealed class FontRequest : IEquatable<FontRequest>
         Language = string.IsNullOrEmpty(language) ? null : language;
         Variations = variations is { Count: > 0 } ? variations : null;
         OpticalSizingAuto = opticalSizingAuto;
+        AdjustAspect = adjustAspect;
+        AdjustMetric = adjustMetric;
 
         var h = new HashCode();
         foreach (FontFamilyName f in _families)
@@ -334,6 +343,8 @@ public sealed class FontRequest : IEquatable<FontRequest>
         h.Add(Language, StringComparer.OrdinalIgnoreCase);
         h.Add(Variations);
         h.Add(opticalSizingAuto);
+        h.Add(adjustAspect);
+        h.Add(adjustMetric);
         _styleHash = h.ToHashCode();
     }
 
@@ -342,6 +353,10 @@ public sealed class FontRequest : IEquatable<FontRequest>
 
     /// <summary>The font size in CSS pixels.</summary>
     public float Size { get; }
+
+    internal float AdjustAspect { get; }
+
+    internal byte AdjustMetric { get; }
 
     /// <summary>The weight, 1 to 1000.</summary>
     public float Weight { get; }
@@ -378,7 +393,9 @@ public sealed class FontRequest : IEquatable<FontRequest>
     /// <summary>The same request at another size.</summary>
     /// <param name="size">The new size in CSS pixels.</param>
     /// <returns>A request equal to this one in everything but size.</returns>
-    public FontRequest WithSize(float size) => new(_families, size, Weight, Style, SyntheticSlant, Stretch, Synthesis, Features, Language, Variations, OpticalSizingAuto);
+    public FontRequest WithSize(float size) => new(_families, size, Weight, Style, SyntheticSlant, Stretch, Synthesis, Features, Language, Variations, OpticalSizingAuto, AdjustAspect, AdjustMetric);
+
+    internal FontRequest WithAdjust(float aspect, byte metric) => new(_families, Size, Weight, Style, SyntheticSlant, Stretch, Synthesis, Features, Language, Variations, OpticalSizingAuto, aspect, metric);
 
     /// <summary>Whether two requests match fonts and shape identically, ignoring size.</summary>
     /// <param name="other">The other request.</param>
@@ -392,7 +409,7 @@ public sealed class FontRequest : IEquatable<FontRequest>
 
         if (other is null || _styleHash != other._styleHash || _families.Length != other._families.Length || Weight != other.Weight || Style != other.Style
             || Stretch != other.Stretch || Synthesis != other.Synthesis || !string.Equals(Language, other.Language, StringComparison.OrdinalIgnoreCase)
-            || !Features.Equals(other.Features) || ObliqueAngle != other.ObliqueAngle || OpticalSizingAuto != other.OpticalSizingAuto || !Equals(Variations, other.Variations))
+            || !Features.Equals(other.Features) || ObliqueAngle != other.ObliqueAngle || OpticalSizingAuto != other.OpticalSizingAuto || AdjustAspect != other.AdjustAspect || AdjustMetric != other.AdjustMetric || !Equals(Variations, other.Variations))
         {
             return false;
         }
