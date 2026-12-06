@@ -1301,6 +1301,36 @@ internal sealed partial class Fragmenter
 
     private void Add(double ye, double ys, in Walk w, int level, bool forced, bool isLine, BreakBits bits)
     {
+        if (!forced && ys > ye + Eps && _kind == FragmentationKind.Column && _floatsBreak && FloatFillsGap(ye, ys, out double floatBottom))
+        {
+            // The room between the break's two sides holds a float that may break: it is cut like in-flow content, so the break comes
+            // before it (the float starts the next fragmentainer) and another after it (what follows starts below it).
+            AddCandidate(ye, ye, in w, level, false, isLine, bits);
+            AddCandidate(floatBottom, ys, in w, level, false, isLine, BreakBits.None);
+            return;
+        }
+
+        AddCandidate(ye, ys, in w, level, forced, isLine, bits);
+    }
+
+    // A breakable float that lies wholly between ye and ys.
+    private bool FloatFillsGap(double ye, double ys, out double bottom)
+    {
+        bottom = 0;
+        for (int i = _fn - 1; i >= 0 && i >= _fn - 16; i--)
+        {
+            if (_fillers[i].BreakableFloat && _fillers[i].Top >= ye - Eps && _fillers[i].Bottom <= ys + Eps && _fillers[i].Bottom > ye + Eps)
+            {
+                bottom = _fillers[i].Bottom;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void AddCandidate(double ye, double ys, in Walk w, int level, bool forced, bool isLine, BreakBits bits)
+    {
         if (_cn == _c.Length)
         {
             Array.Resize(ref _c, _c.Length * 2);
