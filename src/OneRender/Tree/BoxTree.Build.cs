@@ -333,6 +333,12 @@ public sealed partial class BoxTree
             return;
         }
 
+        if (splitBase >= 0)
+        {
+            // The inline box this block split (CSS2 §9.2.1.1); layout moves the block by that box's relative offset (CSS2 §9.4.3).
+            _splitOrigin[b] = parentBox;
+        }
+
         if (level == BoxLevel.Block && !outOfFlow && placeParent >= 0 && (BoxKind)_kind[placeParent] == BoxKind.Container)
         {
             _flags[placeParent] |= (ushort)BoxTraits.HasBlockChild;
@@ -409,6 +415,11 @@ public sealed partial class BoxTree
         _twin[box] = t;
         _twinOrigin[t] = box;
     }
+
+    private readonly Dictionary<int, int> _splitOrigin = [];
+
+    /// <summary>The inline box a block-level box split (the box it was written inside), or -1.</summary>
+    internal int SplitOriginOf(int box) => _splitOrigin.Count > 0 && _splitOrigin.TryGetValue(box, out int o) ? o : -1;
 
     /// <summary>The first-line twin of a box (see <see cref="Build"/>), or -1.</summary>
     internal int TwinOf(int box) => _twin.Count > 0 && _twin.TryGetValue(box, out int t) ? t : -1;

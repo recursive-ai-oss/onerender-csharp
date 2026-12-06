@@ -519,6 +519,13 @@ public sealed partial class BlockLayoutEngine
         }
 
         RelativeOffset(in v, w, PercentBasisH(in f), rtl, out double relDx, out double relDy, borderW);
+        // CSS2 §9.4.3: a relatively positioned inline box that a block split moves the block with the rest of its content.
+        for (int io = _boxes.SplitOriginOf(c.Index); io >= 0 && (BoxKind)_boxes.Make(io).Kind == BoxKind.Inline; io = _boxes.ParentOf(io))
+        {
+            RelativeOffset(in _boxes.Make(io).Values, w, PercentBasisH(in f), rtl, out double idx, out double idy);
+            relDx += idx;
+            relDy += idy;
+        }
         if (replaced)
         {
             double bh = replacedH + pv;
