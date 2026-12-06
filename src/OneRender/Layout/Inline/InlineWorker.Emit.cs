@@ -143,6 +143,20 @@ internal sealed partial class InlineWorker
         double dpr = _boxes.Styled.Styles.DevicePixelRatio;
         m.HL = Math.Floor((leading * dpr / 2) + 1e-9) / dpr;
         m.HB = leading - m.HL;
+        if (v.Ext.EmphasisShape != 0 && v.OwnFrame != FlowFrame.HorizontalTb)
+        {
+            // CSS Text Decoration 4 section 3.4: the marks take the place of a ruby annotation. In vertical text the annotation row belongs to
+            // the line (in horizontal text it hangs outside, as ruby does), so the line grows by the row: half the font size at line-height 1.
+            if (TextExt.EmphasisOver(in v))
+            {
+                m.HL += v.FontSize / 2;
+            }
+            else
+            {
+                m.HB += v.FontSize / 2;
+            }
+        }
+
         m.XH = xh;
         m.Size = v.FontSize;
         m.Mode = 0;
