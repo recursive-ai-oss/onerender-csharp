@@ -62,6 +62,8 @@ internal sealed partial class Fragmenter
     private int _rColBase;
     private double _rH;
     private double _rLastH = double.NaN;
+    private double _rFirstH = double.NaN;
+    private RowRecord _rRec;
     private bool _rNest;
     private PlanRecord _rPlan;
 
@@ -381,6 +383,8 @@ internal sealed partial class Fragmenter
         _rColBase = rec.ColBase;
         _rH = rec.H;
         _rLastH = rec.LastH;
+        _rFirstH = rec.FirstH;
+        _rRec = rec;
         _rNest = plan.Nested;
         _rPlan = plan;
         _plTop = 0;
@@ -408,7 +412,7 @@ internal sealed partial class Fragmenter
         {
             // Multicol 2 section 4.4: with column-wrap the columns beyond one row's worth start a new row below.
             int inRow = plan.Wrap ? k % plan.PerRow : k;
-            double rowOffset = plan.Wrap ? (k / plan.PerRow) * (rec.H + plan.RowGap) : 0;
+            double rowOffset = plan.Wrap ? WrapRowOffset(in rec, k / plan.PerRow, plan.RowGap) : 0;
             int sub = plan.Nested ? k / plan.PerRow : 0;
             if (plan.Nested && plan.Definite && sub >= plan.SubRows)
             {
@@ -418,13 +422,14 @@ internal sealed partial class Fragmenter
             }
 
             double x = plan.Rtl ? plan.ContentLeft + plan.ContentW - plan.ColW - (inRow * plan.Stride) : plan.ContentLeft + (inRow * plan.Stride);
-            double colH = BalancedRowColumn(k / Math.Max(1, plan.PerRow)) ? rec.LastH : rec.H;
+            double colH = BalancedRowColumn(k / Math.Max(1, plan.PerRow)) ? rec.LastH : plan.Wrap && k < plan.PerRow && rec.FirstH > 0 ? rec.FirstH : rec.H;
             if (plan.Nested)
             {
                 colH = NestedColumnHeight(in plan, sub);
                 rowOffset = plan.Lead + (sub == 0 ? 0 : plan.FirstH + ((sub - 1) * plan.RestH));
             }
 
+            colH = Math.Max(1, colH); // Break 3 section 4: a fragmentainer is at least 1px high
             int col = _t.AddColumnFragment(root, new Rect(x, plan.ContentTop + rec.OutY + rowOffset, plan.ColW, colH), _rColBase + k);
             EnsureFragments(_t.Count + 16);
             _pieces[k] = col;
@@ -439,11 +444,25 @@ internal sealed partial class Fragmenter
         _plTop = _rCount;
     }
 
+    // Multicol 2 section 4.4: the row below a spanner that ended inside a grid row is as tall as what is left of that row, and the rows after it are a row gap apart.
+    private static double WrapRowOffset(in RowRecord rec, int subRow, double gap)
+    {
+        if (subRow == 0)
+        {
+            return 0;
+        }
+
+        double s0 = rec.FirstH > 0 ? rec.FirstH : rec.H;
+        return s0 + gap + ((subRow - 1) * (rec.H + gap));
+    }
+
     private static double NestedColumnHeight(in PlanRecord plan, int subRow) =>
         subRow == plan.ContentRows - 1 ? plan.LastH : subRow == 0 ? plan.FirstH : plan.RestH;
 
     // The block size of fragmentainer k of the row being applied.
-    private double ColumnHeightOf(int k) => _rNest ? NestedColumnHeight(in _rPlan, _rPlan.Definite ? Math.Min(k / _rPlan.PerRow, _rPlan.SubRows - 1) : k / _rPlan.PerRow) : BalancedRowColumn(k / Math.Max(1, _rPlan.PerRow)) ? _rLastH : _rH;
+    private double ColumnHeightOf(int k) => Math.Max(1, ColumnHeightRaw(k));
+
+    private double ColumnHeightRaw(int k) => _rNest ? NestedColumnHeight(in _rPlan, _rPlan.Definite ? Math.Min(k / _rPlan.PerRow, _rPlan.SubRows - 1) : k / _rPlan.PerRow) : BalancedRowColumn(k / Math.Max(1, _rPlan.PerRow)) ? _rLastH : _rPlan.Wrap && k < _rPlan.PerRow && _rFirstH > 0 ? _rFirstH : _rH;
 
     // Multicol 2 section 4.2: the columns of the last row of a wrapped container are balanced inside the column height, so they are shorter than the rows above.
     private bool BalancedRowColumn(int subRow) => !double.IsNaN(_rLastH) && subRow == (_rCount - 1) / Math.Max(1, _rPlan.PerRow);
@@ -760,14 +779,14 @@ internal sealed partial class Fragmenter
                 colY = cTop - YsV(k, in p) + TV(k, in p);
             }
 
-            bool physical = PhysicalAbsolute(box, c, pi) && _rH >= 1 && _rH < 1e29;
+            bool physical = PhysicalAbsolute(box, c, pi) && ((_rH >= 1 && _rH < 1e29) || (_rPlan.Wrap && _rPlan.PerRow > 0 && _rH >= 0 && _rH < 1e29 && _rH + _rPlan.RowGap >= 1));
             if (physical)
             {
                 // Multicol 1 section 7 / Break 3 section 5.1: a box positioned against the multicol container itself with an explicit
                 // offset sits where that offset says in the container, whichever way the columns were cut, so the column is the one
                 // that physically lies at that distance from the top of the row (the columns are all _rH high).
                 double rowStart = _pYs[_rFk];
-                int pk = (int)Math.Clamp(Math.Floor((cTop - rowStart + Eps) / _rH), 0, _rCount - 1);
+                int pk = _rH >= 1 ? (int)Math.Clamp(Math.Floor((cTop - rowStart + Eps) / _rH), 0, _rCount - 1) : 0;
                 k = Math.Clamp(pk, p.KStart, p.KEnd);
                 colY = cTop - rowStart - (k * _rH);
                 if (_rPlan.Wrap && _rPlan.PerRow > 0)
@@ -775,9 +794,12 @@ internal sealed partial class Fragmenter
                     // Multicol 2 section 4.4: the rows of columns are a row gap apart, so the offset is measured against the row it falls
                     // in (or the gap below it), and the box hangs from that row's first column.
                     double period = _rH + _rPlan.RowGap;
-                    int row = (int)Math.Clamp(Math.Floor((cTop - rowStart + Eps) / period), 0, (_rCount - 1) / _rPlan.PerRow);
+                    double off = cTop - rowStart;
+                    double firstSlot = _rFirstH > 0 ? _rFirstH : _rH;
+                    int row = off + Eps >= firstSlot + _rPlan.RowGap ? 1 + (int)Math.Clamp(Math.Floor((off - firstSlot - _rPlan.RowGap + Eps) / period), 0, _rCount) : 0;
+                    row = Math.Min(row, (_rCount - 1) / _rPlan.PerRow);
                     k = Math.Clamp(row * _rPlan.PerRow, p.KStart, p.KEnd);
-                    colY = cTop - rowStart - (row * period);
+                    colY = off - WrapRowOffset(in _rRec, row, _rPlan.RowGap);
                 }
 
                 if (staticAbs && box.Values.Left.Kind == LengthKind.Auto && box.Values.Right.Kind == LengthKind.Auto)
