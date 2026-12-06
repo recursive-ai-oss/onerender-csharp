@@ -18,6 +18,71 @@ internal sealed class WptSystemFonts : ISystemFontProvider
     {
         byte[] ahem = File.ReadAllBytes(Path.Combine(wptRoot, "fonts", "Ahem.ttf"));
         _faces.Add(new SystemFontFace("Ahem", 400, FontStyleKind.Normal, 100, "Ahem", "Ahem", () => ahem));
+
+        // The CSS 2 font tests name more Ahem variants as installed fonts (a family called "White Space", "default", "inherit", ...). The
+        // family and style come from each file's name table.
+        string extra = Path.Combine(wptRoot, "fonts", "ahem-extra");
+        if (Directory.Exists(extra))
+        {
+            foreach (string file in Directory.GetFiles(extra, "*.TTF").Order(StringComparer.Ordinal))
+            {
+                byte[] bytes = File.ReadAllBytes(file);
+                if (!TryReadNames(bytes, out string family, out string subfamily, out string full, out string postScript))
+                {
+                    continue;
+                }
+
+                int weight = subfamily.Contains("Bold", StringComparison.OrdinalIgnoreCase) ? 700 : 400;
+                FontStyleKind style = subfamily.Contains("Italic", StringComparison.OrdinalIgnoreCase) ? FontStyleKind.Italic
+                    : subfamily.Contains("Oblique", StringComparison.OrdinalIgnoreCase) ? FontStyleKind.Oblique : FontStyleKind.Normal;
+                _faces.Add(new SystemFontFace(family, weight, style, 100, full, postScript, () => bytes));
+            }
+        }
+    }
+
+    // Family (name id 1), subfamily (2), full name (4) and PostScript name (6) from a TrueType file's name table; false when it has none.
+    private static bool TryReadNames(byte[] d, out string family, out string subfamily, out string full, out string postScript)
+    {
+        family = subfamily = full = postScript = string.Empty;
+        if (d.Length < 12)
+        {
+            return false;
+        }
+
+        int tables = (d[4] << 8) | d[5];
+        for (int i = 0; i < tables && 12 + (16 * i) + 16 <= d.Length; i++)
+        {
+            int at = 12 + (16 * i);
+            if (d[at] != 'n' || d[at + 1] != 'a' || d[at + 2] != 'm' || d[at + 3] != 'e')
+            {
+                continue;
+            }
+
+            int offset = (d[at + 8] << 24) | (d[at + 9] << 16) | (d[at + 10] << 8) | d[at + 11];
+            int count = (d[offset + 2] << 8) | d[offset + 3], strings = offset + ((d[offset + 4] << 8) | d[offset + 5]);
+            for (int j = 0; j < count; j++)
+            {
+                int r = offset + 6 + (12 * j);
+                int platform = (d[r] << 8) | d[r + 1], id = (d[r + 6] << 8) | d[r + 7], len = (d[r + 8] << 8) | d[r + 9], off = (d[r + 10] << 8) | d[r + 11];
+                if (platform != 3 || id is not (1 or 2 or 4 or 6))
+                {
+                    continue; // the Windows records are UTF-16, the same names as the Macintosh ones
+                }
+
+                string text = System.Text.Encoding.BigEndianUnicode.GetString(d, strings + off, len);
+                switch (id)
+                {
+                    case 1: family = text; break;
+                    case 2: subfamily = text; break;
+                    case 4: full = text; break;
+                    default: postScript = text; break;
+                }
+            }
+
+            return family.Length > 0;
+        }
+
+        return false;
     }
 
     public IReadOnlyList<SystemFontFace> GetFaces(string family) =>
