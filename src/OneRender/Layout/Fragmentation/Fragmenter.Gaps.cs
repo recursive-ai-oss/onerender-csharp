@@ -129,13 +129,19 @@ internal sealed partial class Fragmenter
         int n = plan.Columns;
         if (plan.SpanCount > 0 && plan.Stride > 0)
         {
-            // The plan counts the columns of every run together; a run has the columns the width gives it.
-            n = Math.Max(1, (int)Math.Round((plan.ContentW + (plan.Stride - plan.ColW)) / plan.Stride));
+            // The plan counts the columns of every run together; a run has the columns the count (or else what it holds) gives it.
+            n = v.ColumnCount > 0 ? Math.Max(1, (int)Math.Round((plan.ContentW + (plan.Stride - plan.ColW)) / plan.Stride)) : 1;
         }
 
         for (int r = 0; r < rows; r++)
         {
             n = Math.Max(n, _mcCols[r]);
+        }
+
+        if (axis == 0 && v.ColumnRuleVisibility == RuleVisibilityKind.All && v.ColumnCount > 0 && plan.Stride > 0)
+        {
+            // Visibility all paints the gaps of columns with no content too.
+            n = Math.Max(n, (int)Math.Round((plan.ContentW + (plan.Stride - plan.ColW)) / plan.Stride));
         }
 
         double colW = plan.ColW;
@@ -149,7 +155,7 @@ internal sealed partial class Fragmenter
         GapRuleSet other = axis == 0 ? v.RowRules : v.ColumnRules;
         double contentR = plan.ContentLeft + plan.ContentW;
 
-        int nUsed = plan.SpanCount > 0 && plan.Stride > 0 ? Math.Max(1, (int)Math.Round((plan.ContentW + gapW) / plan.Stride)) : n;
+        int nUsed = plan.SpanCount > 0 && plan.Stride > 0 && v.ColumnCount > 0 ? Math.Max(1, (int)Math.Round((plan.ContentW + gapW) / plan.Stride)) : n;
         int gStart = brk == RuleBreakKind.None && plan.SpanCount > 0 ? 0 : nUsed < n ? nUsed - 1 : n;
         if (axis == 0)
         {
