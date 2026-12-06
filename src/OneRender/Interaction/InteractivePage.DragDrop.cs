@@ -194,7 +194,7 @@ public sealed partial class InteractivePage
     {
         deferSelection = false;
         _dragPending = false;
-        if (_drag is not null || _clickCount != 1 || (p.Modifiers & KeyModifiers.Shift) != 0 || IsTouch(in p) || p.NotPrimary)
+        if (!_io.DragAndDrop || _drag is not null || _clickCount != 1 || (p.Modifiers & KeyModifiers.Shift) != 0 || IsTouch(in p) || p.NotPrimary)
         {
             return false;
         }
