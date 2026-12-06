@@ -140,6 +140,9 @@ public sealed partial class BlockLayoutEngine
         // A replaced item's natural width-to-height ratio (0 for none), kept to derive its width from a stretched height.
         public double NatRatio;
         public double Shim;
+        /// <summary>Column lanes: the content-baseline shim computed for the item, and whether it opens its lane.</summary>
+        public double CbShim;
+        public bool CbFirst;
         public AlignKind J;
         public AlignKind A;
         public AlignOverflowKind JO;
@@ -789,7 +792,20 @@ public sealed partial class BlockLayoutEngine
         max = v.MaxWidth.Kind == LengthKind.Px ? Math.Max(0, v.BoxSizing == BoxSizingKind.BorderBox ? v.MaxWidth.Value - ph : v.MaxWidth.Value) : double.NaN;
         if (v.AspectRatio > 0 && v.Width.Kind == LengthKind.Auto)
         {
-            RatioTransfer(in v, double.NaN, 0, 0, ph, pv, out _, out double tMin, out _);
+            // A percentage min-height carries over to a width only when the containing block's height is definite (Sizing 4 section 5.1).
+            double basisH = double.NaN;
+            Box cb = _boxes.Make(boxIndex).Parent;
+            while (!cb.IsNull && (cb.IsAnonymous || cb.Kind == BoxKind.Inline))
+            {
+                cb = cb.Parent;
+            }
+
+            if (!cb.IsNull && !cb.Values.HasSizeContainment && DefiniteContentHeight(cb, 0, out double dh))
+            {
+                basisH = dh;
+            }
+
+            RatioTransfer(in v, basisH, 0, 0, ph, pv, out _, out double tMin, out _);
             if (tMin > 0)
             {
                 min = double.IsNaN(min) ? tMin : Math.Max(min, tMin);

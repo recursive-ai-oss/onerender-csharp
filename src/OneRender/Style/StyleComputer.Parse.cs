@@ -796,6 +796,7 @@ internal sealed partial class StyleComputer
             return false;
         }
 
+        _webkitBox = d.Kind == DisplayKind.Box && d.Inside == RecursiveAI.OneHtml.Css.DisplayInside.WebkitBox;
         switch (d.Kind)
         {
             case DisplayKind.None:
@@ -1387,6 +1388,10 @@ internal sealed partial class StyleComputer
             else
             {
                 onlyStrings = false;
+                if (p.Kind == ComponentValueKind.Function && !OneRender.Tree.ContentList.IsValidCounterCall(p.Raw.ToString().Trim()))
+                {
+                    return false;
+                }
             }
         }
 

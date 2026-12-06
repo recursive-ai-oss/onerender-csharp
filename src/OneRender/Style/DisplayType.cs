@@ -7,8 +7,17 @@ public readonly struct DisplayType : IEquatable<DisplayType>
     /// <param name="outside">The outer type.</param>
     /// <param name="inside">The inner type.</param>
     /// <param name="isListItem">True for <c>list-item</c>.</param>
+    public DisplayType(OuterDisplay outside, InnerDisplay inside, bool isListItem = false)
+        : this(outside, inside, isListItem, false)
+    {
+    }
+
+    /// <summary>Creates a display type that may be a run-in.</summary>
+    /// <param name="outside">The outer type.</param>
+    /// <param name="inside">The inner type.</param>
+    /// <param name="isListItem">True for <c>list-item</c>.</param>
     /// <param name="isRunIn">True for <c>run-in</c>: an inline-level box that merges into the block that follows it (CSS Display 3 §7).</param>
-    public DisplayType(OuterDisplay outside, InnerDisplay inside, bool isListItem = false, bool isRunIn = false)
+    public DisplayType(OuterDisplay outside, InnerDisplay inside, bool isListItem, bool isRunIn)
     {
         Outside = outside;
         Inside = inside;

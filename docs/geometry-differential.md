@@ -17,7 +17,7 @@ Chrome is a black box: only DevTools Protocol output is read. It is fetched to `
 
 `scripts/fontconfig.sh <fonts-dir> <out.conf>` writes a fontconfig file that exposes exactly the font files under `<fonts-dir>` and nothing else (Chrome is started with `FONTCONFIG_FILE` pointing at it). `<fonts-dir>` is either the cache filled by `scripts/fetch-fonts.sh` or the fonts package folder (`src/OneRender.Fonts/fonts`); both have the same layout and bytes. Set `FONTS_DIR` for `run-set.sh` to choose.
 
-The file maps names the way the fonts package does: `sans-serif`, `system-ui`, `ui-sans-serif`, Arial, Helvetica → Liberation Sans; `serif`, `ui-serif`, Times, Times New Roman, `cursive`, `fantasy` → Liberation Serif; `monospace`, `ui-monospace`, Courier, Courier New → Liberation Mono; Calibri → Carlito; Cambria → Caladea. A pattern that names nothing else ends at Liberation Sans. Hinting and sub-pixel rendering are off (see "Chrome settings").
+The file maps names the way the fonts package does: `sans-serif`, `system-ui`, `ui-sans-serif`, Arial, Helvetica → Liberation Sans; `serif`, Times, Times New Roman, `cursive`, `fantasy` → Liberation Serif; `monospace`, `ui-monospace`, Courier, Courier New → Liberation Mono; Calibri and `ui-rounded` → Carlito; Cambria and `ui-serif` → Caladea. A pattern that names nothing else ends at Liberation Sans. Hinting and sub-pixel rendering are off (see "Chrome settings").
 
 `onerender-geomdiff fonts-check` loads `testdata/geomdiff/fonts-check.html` and asks Chrome (`CSS.getPlatformFontsForNode`) which platform fonts rendered each line; it fails if any is outside the five shipped families or not the expected one. The result is `results/geometry/fonts-check.md`.
 
