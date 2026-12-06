@@ -133,8 +133,6 @@ public sealed partial class BlockLayoutEngine
         public bool GEnd;
 
         // A baseline group that overflows its lane gives up its alignment: its members sit at the start (Box Alignment 3 section 9.3, safe end fallback).
-        public bool BFall;
-        public double BFallOff;
         public bool LastB;
 
         // Box Alignment 3 §9.3 and §7.1: an item whose align-content is a baseline lines its content up with the others of its row group by
@@ -198,8 +196,6 @@ public sealed partial class BlockLayoutEngine
         public double[] GroupBase = new double[16];
         public double[] GroupBaseLast = new double[16];
         public double[] GroupRow = new double[16];
-        public bool[] GroupOver = new bool[16];
-        public double[] GroupExt = new double[16];
         public int ColLeaves;
         public bool[] Used = new bool[16];
 
@@ -325,7 +321,7 @@ public sealed partial class BlockLayoutEngine
             rc.Gap0 = rc.Gap1 = double.NaN;
             rc.Eff0 = ResolveGap(c.Values.ColumnGap, cw);
             rc.Eff1 = ResolveGap(c.Values.RowGap, specH);
-            rc.LaneAxis = c.Values.IsGridLanes ? LanesGridAxis(in c.Values) : -1;
+            rc.LaneAxis = LaysOutAsLanes(in c.Values) ? LanesGridAxis(in c.Values) : -1;
             BuildGrid(L);
             if (rc.LaneAxis >= 0)
             {
@@ -472,7 +468,7 @@ public sealed partial class BlockLayoutEngine
     private static double ContainedGridExtent(Box b, bool columns)
     {
         ref readonly ComputedValues v = ref b.Values;
-        if (b.Context != FormattingContext.Grid || (v.IsGridLanes && LanesGridAxis(in v) != (columns ? 0 : 1)))
+        if (b.Context != FormattingContext.Grid || (LaysOutAsLanes(in v) && LanesGridAxis(in v) != (columns ? 0 : 1)))
         {
             // Grid Lanes 1: only the axis the lanes' tracks are written for is sized by them; the other one is stacked items.
             return double.NaN;

@@ -226,13 +226,6 @@ public sealed partial class BlockLayoutEngine
         bool firstPref = a == AlignKind.Baseline && it.Baseline, lastPref = a == AlignKind.LastBaseline && it.LastB;
         bool baselineItem = cx.LaneAxis != 0 && (it.BEdge == 1 ? firstPref || lastPref : it.BEdge == 0 && firstPref);
         bool endBaseline = cx.LaneAxis != 0 && (it.BEdge == 2 ? firstPref || lastPref : it.BEdge == 0 && lastPref);
-        if (it.BFall)
-        {
-            baselineItem = endBaseline = false;
-            a = AlignKind.Start;
-            it.A = a;
-        }
-
         double h;
         if (sub1)
         {
@@ -332,14 +325,16 @@ public sealed partial class BlockLayoutEngine
         }
 
         it.Y = areaTop + it.ES1 + ownT + shift + (baselineItem ? it.Shim : 0) - (endBaseline ? it.Shim : 0);
-        if (it.BFall)
-        {
-            it.Y = areaTop + it.BFallOff + it.ES1 + ownT;
-        }
-
         if (!double.IsFinite(it.Y))
         {
             it.Y = areaTop;
+        }
+
+        if (cx.Swap && !cx.Sub1 && it.Child < 0 && cx.Parent >= 0 && cx.Dir1 != L.Ctx[0].Dir1 && double.IsFinite(cx.CH))
+        {
+            // Grid 2 §9.1, Writing Modes 4 §7.3: the tracks a subgrid keeps for itself along the level's block axis follow the subgrid's
+            // own inline direction, which runs against the level's here (a vertical subgrid with direction rtl starts at the bottom).
+            it.Y = cx.CH - it.Y - h;
         }
 
         double ox0 = cx.Sub0 ? cx.Org0 : 0, oy1 = cx.Sub1 ? cx.Org1 : 0;
@@ -843,7 +838,7 @@ public sealed partial class BlockLayoutEngine
             ref GCtx rc = ref L.Ctx[root];
             rc = default;
             rc.Box = b.Index;
-            rc.LaneAxis = b.Values.IsGridLanes ? LanesGridAxis(in b.Values) : -1;
+            rc.LaneAxis = LaysOutAsLanes(in b.Values) ? LanesGridAxis(in b.Values) : -1;
             rc.Frag = -1;
             rc.Parent = -1;
             rc.FirstChild = -1;

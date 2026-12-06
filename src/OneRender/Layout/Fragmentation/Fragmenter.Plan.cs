@@ -88,6 +88,7 @@ internal sealed partial class Fragmenter
         _spanN = 0;
         _pN = 0;
         _fgN = 0;
+        ClearRelative();
         if (_bmUsed)
         {
             Array.Clear(_bm);
@@ -104,6 +105,7 @@ internal sealed partial class Fragmenter
     /// <summary>Drops the plans of containers whose fragments were discarded by a trial layout (index at or after <paramref name="fragmentCount"/>).</summary>
     internal void DropPlansFrom(int fragmentCount)
     {
+        DropRelativeFrom(fragmentCount);
         while (_fgN > 0 && _fg[_fgN - 1].Frag >= fragmentCount)
         {
             _fgN--;
@@ -137,6 +139,7 @@ internal sealed partial class Fragmenter
     internal double Plan(FragmentTree tree, in PlanInput input, CancellationToken ct)
     {
         PlanInput inp = input;
+        UnshiftRelative(tree, inp.Frag, inp.ColW);
         if (!inp.Nested)
         {
             inp.StripH += LiftSpanners(tree, inp.Frag);

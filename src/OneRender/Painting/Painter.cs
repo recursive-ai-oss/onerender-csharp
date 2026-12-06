@@ -636,8 +636,15 @@ public sealed partial class Painter
 
         if (kind == FragmentKind.Line)
         {
-            FlowFrame lineFrame = parent >= 0 && (FragmentKind)_tree.KindOf(parent) == FragmentKind.Box && _tree.BoxOf(parent) >= 0
-                ? _boxes.Make(_tree.BoxOf(parent)).Values.OwnFrame
+            // A line cut into a column hangs under the column fragment: its frame is the multi-column container's.
+            int frameParent = parent;
+            while (frameParent >= 0 && (FragmentKind)_tree.KindOf(frameParent) == FragmentKind.Column)
+            {
+                frameParent = _tree.ParentOf(frameParent);
+            }
+
+            FlowFrame lineFrame = frameParent >= 0 && (FragmentKind)_tree.KindOf(frameParent) == FragmentKind.Box && _tree.BoxOf(frameParent) >= 0
+                ? _boxes.Make(_tree.BoxOf(frameParent)).Values.OwnFrame
                 : FlowFrame.HorizontalTb;
             if (lineFrame == FlowFrame.HorizontalTb)
             {
@@ -743,6 +750,11 @@ public sealed partial class Painter
         {
             // Compositing 1 §3: opacity below 1 paints like a positioned element with z-index 0 in a stacking context of its own.
             int z = zApplies && !v.ZIndexAuto ? v.ZIndex : 0;
+            if (v.ZIndexAuto && InPreserve3DContext(i))
+            {
+                z = Depth3D(i, in v);
+            }
+
             _flags[i] |= FlagAtomic | FlagStackingContext;
             _ownerFor[i] = i;
             _contextFor[i] = i;
@@ -1101,7 +1113,33 @@ public sealed partial class Painter
         {
             // The layers are positioned against the root element's boxes and cover the whole canvas.
             BoxGeometry g = GeometryOf(root, in rv);
-            PaintBackground(root, in bgValues, in g, new PaintColor(bgValues.Color.R, bgValues.Color.G, bgValues.Color.B, bgValues.Color.A), true, in canvas);
+            var paint = new PaintColor(bgValues.Color.R, bgValues.Color.G, bgValues.Color.B, bgValues.Color.A);
+            int firstPage = _tree.FirstChildOf(root);
+            if (_tree.DeferredRootFrame != FlowFrame.HorizontalTb && firstPage >= 0 && (FragmentKind)_tree.KindOf(firstPage) == FragmentKind.Column)
+            {
+                // Paged output of a vertical root: each page's canvas shows its own slice of the root box taken whole, with the pages end to end
+                // from the left edge, so the layers are positioned over all the pages and clipped to the one being painted.
+                int pages = 0;
+                for (int c = firstPage; c >= 0; c = _tree.NextSiblingOf(c))
+                {
+                    pages++;
+                }
+
+                int index = 0;
+                for (int c = firstPage; c >= 0; c = _tree.NextSiblingOf(c), index++)
+                {
+                    Rect pb = _tree.BorderBoxOf(c);
+                    var page = new RectF((float)_absX[c], (float)_absY[c], (float)pb.Width, (float)pb.Height);
+                    var whole = new RectF(page.X - (index * page.Width), page.Y, pages * page.Width, page.Height);
+                    BoxGeometry gp = g;
+                    gp.Border = gp.Padding = gp.Content = whole;
+                    PaintBackground(root, in bgValues, in gp, paint, true, in page);
+                }
+            }
+            else
+            {
+                PaintBackground(root, in bgValues, in g, paint, true, in canvas);
+            }
         }
     }
 
