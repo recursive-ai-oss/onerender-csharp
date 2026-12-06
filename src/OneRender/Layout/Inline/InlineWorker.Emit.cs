@@ -667,7 +667,7 @@ internal sealed partial class InlineWorker
         InitAnonFirstLine();
 
         // ---- vertical metrics (CSS2 §10.8, CSS Inline 3 §4)
-        double minTop = double.PositiveInfinity, maxBottom = double.NegativeInfinity, tallAligned = 0;
+        double minTop = double.PositiveInfinity, maxBottom = double.NegativeInfinity, tallAligned = 0, tallBottom = 0;
         for (int i = 0; i < _pn; i++)
         {
             ref Piece p = ref _pc[i];
@@ -715,6 +715,10 @@ internal sealed partial class InlineWorker
             if (mode != 0)
             {
                 tallAligned = Math.Max(tallAligned, el.H);
+                if (mode == 2)
+                {
+                    tallBottom = Math.Max(tallBottom, el.H);
+                }
             }
             else if (!ob.ExclHard)
             {
@@ -763,7 +767,12 @@ internal sealed partial class InlineWorker
 
             if (m.Mode != 0)
             {
-                tallAligned = Math.Max(tallAligned, m.A + m.D + m.HL + m.HB);
+                double hgt = m.A + m.D + m.HL + m.HB;
+                tallAligned = Math.Max(tallAligned, hgt);
+                if (m.Mode == 2)
+                {
+                    tallBottom = Math.Max(tallBottom, hgt);
+                }
             }
             else if (!m.Excl)
             {
@@ -773,7 +782,17 @@ internal sealed partial class InlineWorker
         }
 
         rb = -minTop;
-        lineH = Math.Max(maxBottom - minTop, tallAligned);
+        // CSS Inline 3 §4.2.3 leaves open where the rest of the line sits when a bottom-aligned box is taller than it. In horizontal text browsers
+        // grow the line upward for such a box (and downward for a top-aligned one), so the other boxes move down with the baseline;
+        // the vertical modes keep the rest of the line at the line-over side.
+        double rest = maxBottom - minTop;
+        if (double.IsFinite(rest) && tallBottom > rest && _container.Values.WritingMode == WritingModeKind.HorizontalTb)
+        {
+            rb += tallBottom - rest;
+            rest = tallBottom;
+        }
+
+        lineH = Math.Max(rest, tallAligned);
         for (int i = 0; i < _tn; i++)
         {
             ref BM m = ref _bm[_touched[i]];
