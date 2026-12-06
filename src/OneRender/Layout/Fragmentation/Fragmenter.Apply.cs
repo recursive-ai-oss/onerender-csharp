@@ -959,6 +959,11 @@ internal sealed partial class Fragmenter
             int parentPiece = _pieces[p.PiecesBase + (k - p.KStart)];
             double topCol = j == 0 ? cTop - YsV(k, in p) + TV(k, in p) : _pcContent[parentPiece];
             double botCol = k == kE ? cBot - YsV(k, in p) + TV(k, in p) : ColumnHeightOf(k) - p.AccBottom;
+            if (k != kE && box.Context == FormattingContext.Grid && _kind == FragmentationKind.Column)
+            {
+                // CSS Grid 2 §12: a grid container broken between rows ends where the break is; the space the pushed row leaves below is not part of the fragment.
+                botCol = Math.Min(botCol, YeV(k, in p) - YsV(k, in p) + TV(k, in p) - p.AccBottom);
+            }
             double h = Math.Max(0, botCol - topCol);
             bool first = j == 0, lastPiece = j == count - 1;
             var b2 = new Insets(first || clone ? border.Top : 0, border.Right, lastPiece || clone ? border.Bottom : 0, border.Left);
