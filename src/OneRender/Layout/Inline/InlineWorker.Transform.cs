@@ -35,7 +35,7 @@ internal sealed partial class InlineWorker
                 n = UpperOf(cp, next, tailoring, buf);
                 break;
             case TextTransformKind.Lowercase:
-                n = CaseMapping.Lower(cp, tailoring, FinalSigma(cp, next), next == 0x307, buf);
+                n = CaseMapping.Lower(cp, tailoring, FinalSigma(cp, next), next == 0x307, buf, IsMoreAbove(next));
                 break;
             case TextTransformKind.Capitalize:
                 if (_dutchJ && cp is 'j' or 'J')
@@ -126,6 +126,10 @@ internal sealed partial class InlineWorker
 
         return 0;
     }
+
+    // Combining marks of class 230 (above), the condition SpecialCasing.txt calls More_Above.
+    private static bool IsMoreAbove(int c) =>
+        c is (>= 0x300 and <= 0x314) or (>= 0x33D and <= 0x344) or 0x346 or (>= 0x34A and <= 0x34C) or (>= 0x350 and <= 0x352) or 0x357 or 0x35B or (>= 0x363 and <= 0x36F);
 
     private int UpperOf(int cp, int next, CaseMapping.Tailoring tailoring, Span<char> buf)
     {

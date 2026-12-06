@@ -129,6 +129,34 @@ public sealed partial class FontCatalog
             return false;
         }
 
+        // A rule whose only source is local() of a platform UI family, that no installed font answers, takes every face of the family the
+        // host maps that keyword to (regular and bold, upright and italic), as the real UI family has real bold and italic faces.
+        if (rule.Sources.Count == 1 && rule.Sources[0].Kind == FontSourceKind.Local && SystemFonts?.FindByName(rule.Sources[0].Value) is null
+            && FontFamilyName.GenericFromKeyword(rule.Sources[0].Value) is >= GenericFamily.SystemUi and <= GenericFamily.UiRounded and var ui
+            && FindFamily(ResolveGeneric(ui), true, out _) is { Count: > 0 } uiFaces)
+        {
+            if (!_web.TryGetValue(rule.Family, out List<FaceEntry>? uiList))
+            {
+                _web[rule.Family] = uiList = [];
+            }
+
+            int added = 0;
+            foreach (FaceEntry src in uiFaces.ToArray())
+            {
+                if ((_nextId - _released) < MaxFaces && src.EnsureLoaded(this) && src.Face is { } f)
+                {
+                    uiList.Add(FaceEntry.FromFace(_nextId++, rule.Family, f, src.WeightMin, src.Style, src.StretchMin));
+                    added++;
+                }
+            }
+
+            if (added > 0)
+            {
+                Changed();
+                return true;
+            }
+        }
+
         FaceEntry e = FaceEntry.FromRule(_nextId++, rule);
         if (!_web.TryGetValue(rule.Family, out List<FaceEntry>? list))
         {
@@ -668,6 +696,24 @@ public sealed partial class FontCatalog
 
     // ---- loading ---------------------------------------------------------------------------------------------------
 
+    // local() of a platform UI family (system-ui, ui-serif, ui-rounded, ...) that no installed font answers stands for the registered family
+    // the host maps that keyword to; any other name is never matched against the packaged fonts.
+    private FontFace? PlatformUiFace(string name, FaceEntry self)
+    {
+        GenericFamily g = FontFamilyName.GenericFromKeyword(name);
+        if (g is < GenericFamily.SystemUi or > GenericFamily.UiRounded)
+        {
+            return null;
+        }
+
+        if (FindFamily(ResolveGeneric(g), true, out _) is { Count: > 0 } faces && !ReferenceEquals(faces[0], self) && faces[0].EnsureLoaded(this))
+        {
+            return faces[0].Face;
+        }
+
+        return null;
+    }
+
     internal FontFace? LoadFace(FaceEntry entry, byte[]? data, FontFaceRule? rule, SystemFontFace? system)
     {
         if (data is not null)
@@ -700,6 +746,11 @@ public sealed partial class FontCatalog
                 ISystemFontProvider? provider = SystemFonts;
                 if (provider is null)
                 {
+                    if (PlatformUiFace(src.Value, entry) is { } uiFace)
+                    {
+                        return uiFace;
+                    }
+
                     Diagnostics.Report(new TextDiagnostic(TextDiagnosticKind.SourceSkipped, Subject: src.Value, Detail: "local() needs a system font provider."));
                     continue;
                 }
@@ -708,6 +759,11 @@ public sealed partial class FontCatalog
                 byte[]? local = sf?.Load();
                 if (local is null)
                 {
+                    if (PlatformUiFace(src.Value, entry) is { } uiFace)
+                    {
+                        return uiFace;
+                    }
+
                     Diagnostics.Report(new TextDiagnostic(TextDiagnosticKind.SourceSkipped, Subject: src.Value, Detail: "No installed font has this name."));
                     continue;
                 }

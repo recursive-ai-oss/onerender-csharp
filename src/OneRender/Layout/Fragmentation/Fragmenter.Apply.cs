@@ -908,6 +908,15 @@ internal sealed partial class Fragmenter
             return _boxes.Make(_t.BoxOf(c)).Values.Position != PositionKind.Fixed;
         }
 
+        // CSS2 §10.1 item 4: a positioned inline box around the box is its containing block, and that box is inside the container.
+        for (Box ib = _boxes.Make(_t.BoxOf(c)).Parent; !ib.IsNull && ib.Kind == BoxKind.Inline; ib = ib.Parent)
+        {
+            if (ib.Values.Position != PositionKind.Static || ib.Values.CreatesTransformContext)
+            {
+                return true;
+            }
+        }
+
         for (int fi = pi; fi >= 1; fi--)
         {
             if (_af[fi].Src < 0)

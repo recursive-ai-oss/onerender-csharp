@@ -193,6 +193,7 @@ public sealed partial class BlockLayoutEngine
             && _mcOpen == 0
             && c.Kind == BoxKind.Container
             && !IsLineClamp(c, in c.Values)
+            && c.Values.Ext.TextBoxTrim == 0
             && (c.Context is FormattingContext.Block or FormattingContext.FlowRoot or FormattingContext.Flex || (c.Context == FormattingContext.Grid && !IsSubgridBox(c)))
             && (nf.Flags & (FrameFlags.Multicol | FrameFlags.Flex | FrameFlags.Float)) == 0
             && _boxes.HazardOf(c.Index) == 0
